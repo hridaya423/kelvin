@@ -498,7 +498,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(panel::search_trigger(s).pin(None, Some(e), Some(e), None))
             .child(row().key("ds-tools-row").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(strip::view(s)))
             .children(tree::view(s, room).map(|t| t.pin(Some(e), Some(below_top), None, None)))
-            .children(panel::view(s, room - toasts::LANE).map(|p| p.pin(None, Some(below_top), Some(e), None)));
+            .children(panel::view(s, room - toasts::lane(s)).map(|p| p.pin(None, Some(below_top), Some(e), None)));
     }
     root.child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
         .child(panel::status(s).pin(Some(0.0), None, Some(0.0), Some(0.0)))

@@ -93,6 +93,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_import::SHEET_ADD_FROM_FILE,
     super::sch_import::SHEET_IMPORT,
     sch_create::SHEET_PIN_ADD,
+    sch_create::SHEET_PIN_SET,
     sch_draw::BUS_ENTRY_ADD,
     sch_draw::TEXT_ADD,
     sch_draw::TEXT_BOX_ADD,

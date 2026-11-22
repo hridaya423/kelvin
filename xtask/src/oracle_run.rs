@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use std::{fs, thread};
@@ -25,6 +25,15 @@ pub(crate) fn child_process_line() -> String {
     )
 }
 
+pub(crate) fn count_child_end(status: Option<std::process::ExitStatus>) {
+    let counter = match status {
+        Some(status) if status.success() => &ENDED_WITH_ZERO,
+        Some(_) => &ENDED_WITH_OTHER,
+        None => &STOPPED_AT_LIMIT,
+    };
+    counter.fetch_add(1, Ordering::Relaxed);
+}
+
 pub(crate) fn run_child(command: &mut Command, limit: Duration) -> Result<i32, String> {
     let mut child = command.spawn().map_err(|e| {
         ENDED_WITH_OTHER.fetch_add(1, Ordering::Relaxed);
@@ -34,16 +43,14 @@ pub(crate) fn run_child(command: &mut Command, limit: Duration) -> Result<i32, S
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                let code = status.code().unwrap_or(-1);
-                let counter = if code == 0 { &ENDED_WITH_ZERO } else { &ENDED_WITH_OTHER };
-                counter.fetch_add(1, Ordering::Relaxed);
-                return Ok(code);
+                count_child_end(Some(status));
+                return Ok(status.code().unwrap_or(-1));
             }
             Ok(None) if started.elapsed() < limit => thread::sleep(Duration::from_millis(200)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                STOPPED_AT_LIMIT.fetch_add(1, Ordering::Relaxed);
+                count_child_end(None);
                 return Err(format!("stopped at the time limit of {} s", limit.as_secs()));
             }
         }
@@ -66,11 +73,6 @@ pub(crate) fn non_empty_output(path: &Path) -> Result<(), String> {
         Ok(_) => Err(format!("output {} is empty", path.display())),
         Err(e) => Err(format!("output {} missing: {e}", path.display())),
     }
-}
-
-pub(crate) fn run_oracle_writing(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
-    run_oracle(command, limit, &[0])?;
-    non_empty_output(output)
 }
 
 #[cfg(test)]
@@ -124,4 +126,122 @@ mod tests {
         assert!(child_process_line().starts_with("child processes: "));
         let _ = fs::remove_dir_all(&folder);
     }
+}
+
+fn marker(output: &Path) -> std::path::PathBuf {
+    let mut name = output.file_name().expect("an oracle output has a name").to_os_string();
+    name.push(".exit0");
+    output.with_file_name(name)
+}
+
+fn discard(output: &Path) {
+    let _ = fs::remove_file(marker(output));
+    let _ = fs::remove_file(output);
+}
+
+pub(crate) fn stored(output: &Path) -> bool {
+    output.is_file() && marker(output).is_file()
+}
+
+pub(crate) fn produce(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
+    discard(output);
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let result = run_oracle(command, limit, &[0]).and_then(|()| non_empty_output(output));
+    match result {
+        Ok(()) => fs::write(marker(output), "exit code 0\n").map_err(|e| format!("cannot mark {} as complete: {e}", output.display())),
+        Err(reason) => {
+            discard(output);
+            Err(format!("kicad-cli {reason}"))
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fakes {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    pub(crate) use super::dying::exits_with;
+
+    pub(crate) fn never_ends() -> Command {
+        super::dying::hangs()
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn writes_then_exits_with(path: &Path, code: i32) -> Command {
+        use std::os::windows::process::CommandExt;
+        let mut command = Command::new("cmd");
+        command.raw_arg(format!("/C echo cut>{} & exit {code}", path.display()));
+        command
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn writes_then_exits_with(path: &Path, code: i32) -> Command {
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!("echo cut > '{}'; exit {code}", path.display()));
+        command
+    }
+
+    pub(crate) fn writes_and_ends(path: &Path) -> Command {
+        writes_then_exits_with(path, 0)
+    }
+
+    pub(crate) fn scratch(name: &str) -> PathBuf {
+        let directory = std::env::temp_dir().join(format!("kelvin-oracle-run-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create the scratch directory");
+        directory
+    }
+}
+
+#[cfg(test)]
+mod produce_tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    const LIMIT: Duration = Duration::from_secs(20);
+
+    #[test]
+    fn an_oracle_file_is_stored_only_after_a_run_that_ended_with_exit_code_zero_and_wrote_it() {
+        let work = fakes::scratch("produce");
+        let output = work.join("kicad.svg");
+        let error = produce(&mut fakes::writes_then_exits_with(&output, 3), LIMIT, &output).expect_err("exit code 3 fails");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        assert!(!output.exists() && !stored(&output), "the cut output is removed and not marked");
+        let error = produce(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
+        assert!(error.contains("stopped at the time limit"), "{error}");
+        let error = produce(&mut fakes::exits_with(0), LIMIT, &output).expect_err("exit code 0 without a file fails");
+        assert!(error.contains("missing"), "{error}");
+        let error = produce(&mut Command::new("kelvin-no-such-program"), LIMIT, &output).expect_err("a missing program fails");
+        assert!(error.contains("could not start"), "{error}");
+        produce(&mut fakes::writes_and_ends(&output), LIMIT, &output).expect("a complete run succeeds");
+        assert!(stored(&output));
+        fs::remove_file(marker(&output)).expect("remove the marker");
+        assert!(!stored(&output), "a file without the marker of a complete run is not stored");
+    }
+}
+
+const KNOWN_FAILURES: &str = include_str!("known_oracle_failures.txt");
+
+pub(crate) fn run_logged(command: &mut Command, log: &Path, limit: Duration) -> Result<String, String> {
+    let file = fs::File::create(log).map_err(|e| format!("could not make the log {}: {e}", log.display()))?;
+    let copy = file.try_clone().map_err(|e| format!("could not share the log {}: {e}", log.display()))?;
+    command.stdin(Stdio::null()).stdout(file).stderr(copy);
+    let ended = run_child(command, limit);
+    let text = fs::read(log).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+    let _ = fs::remove_file(log);
+    match ended? {
+        0 => Ok(text),
+        code => Err(format!("ended with exit code {code}: {}", text.trim())),
+    }
+}
+
+pub(crate) fn is_known_failure(gate: &str, file: &str) -> bool {
+    KNOWN_FAILURES.lines().any(|line| line.strip_prefix(gate).and_then(|rest| rest.strip_prefix(' ')) == Some(file))
+}
+
+pub(crate) fn run_oracle_writing(command: &mut Command, limit: Duration, output: &Path) -> Result<(), String> {
+    run_oracle(command, limit, &[0])?;
+    non_empty_output(output)
 }

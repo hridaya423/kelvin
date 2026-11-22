@@ -356,7 +356,7 @@ impl State {
             Action::SchShowOpVoltages => cfg.appearance_show_op_voltages,
             Action::SchShowOpCurrents => cfg.appearance_show_op_currents,
             Action::SchMarkSimExclusions => cfg.appearance_mark_sim_exclusions,
-            Action::AnnotateAuto => self.ui.annotate_auto,
+            Action::AnnotateAuto => cfg.annotation_automatic,
             Action::LineModeFree => cfg.drawing_line_mode == 0,
             Action::LineMode90 => cfg.drawing_line_mode == 1,
             Action::LineMode45 => cfg.drawing_line_mode == 2,
@@ -475,4 +475,5 @@ pub fn scene_inside(s: &mut State, cell: bool) {
         s.set_selection(std::iter::once(id).collect());
         s.zoom_to_selection(false);
     }
+    s.ui.toasts.clear();
 }

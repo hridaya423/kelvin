@@ -65,7 +65,10 @@ pub(in crate::core) const LIB_SYMBOL_EXPORT_SVG: CommandDef = CommandDef {
     args: &[
         LIBRARY,
         SYMBOL,
-        ArgDef::new("directory", ArgKind::Text, "The folder for the SVG files, absolute or relative to the project directory; created when absent.").required(),
+        ArgDef::new("directory", ArgKind::Text, "The folder for the SVG files, absolute or relative to the project directory; created when absent. Left out when `file` is given."),
+        ArgDef::new("file", ArgKind::Text, "One SVG file, absolute or relative to the project directory, for the unit and body style below only, as the symbol editor's Export Symbol as SVG writes it."),
+        ArgDef::new("unit", ArgKind::Integer, "The unit that `file` holds, from 1.").default("1"),
+        ArgDef::new("body_style", ArgKind::Integer, "The body style that `file` holds, from 1.").default("1"),
         ArgDef::new("black_and_white", ArgKind::Bool, "Plots in black and white.").default("false"),
         ArgDef::new("include_hidden_pins", ArgKind::Bool, "Plots the hidden pins.").default("false"),
         ArgDef::new("include_hidden_fields", ArgKind::Bool, "Plots the hidden fields.").default("false"),
@@ -249,9 +252,15 @@ fn lib_symbol_export(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
 }
 
 fn lib_symbol_export_svg(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let directory = {
-        let given = Path::new(args.text("directory"));
+    let resolved = |name: &str| {
+        let given = Path::new(args.text(name));
         if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) }
+    };
+    let single = args.opt_text("file").filter(|file| !file.is_empty()).map(|_| resolved("file"));
+    let directory = match (&single, args.opt_text("directory").filter(|directory| !directory.is_empty())) {
+        (None, Some(_)) => resolved("directory"),
+        (None, None) => return Err(CommandError::argument("directory", "give a folder, or a file for one unit".to_string())),
+        (Some(_), _) => PathBuf::new(),
     };
     let design = commit.design();
     let source = design.library_view(args.text("library"))?;
@@ -266,9 +275,12 @@ fn lib_symbol_export_svg(commit: &mut Commit, args: &Args) -> Result<(), Command
     job.black_and_white = args.bool("black_and_white");
     job.include_hidden_pins = args.bool("include_hidden_pins");
     job.include_hidden_fields = args.bool("include_hidden_fields");
-    let result = crate::sch::plot::sym_export::run_sym_export_svg(&job);
+    let result = match &single {
+        Some(file) => crate::sch::plot::sym_export::run_symbol_unit_svg(&job, args.int("unit") as i32, args.int("body_style") as i32, file),
+        None => crate::sch::plot::sym_export::run_sym_export_svg(&job).map(drop),
+    };
     let _ = std::fs::remove_file(&staged);
-    result.map(drop).map_err(|error| CommandError::Refused(error.to_string()))
+    result.map_err(|error| CommandError::Refused(error.to_string()))
 }
 
 fn import_source(path: &Path) -> Result<SymbolLib, CommandError> {

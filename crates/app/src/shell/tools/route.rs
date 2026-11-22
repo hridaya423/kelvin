@@ -399,6 +399,9 @@ pub fn scene(s: &mut State, kind: &str) {
             if let Some(&(start, head)) = chosen.and_then(|i| pairs.get(i)) {
                 if step(s, "route.start", json!({ "at": [start.x, start.y], "layer": layer, "mode": mode })) {
                     step(s, "route.move", json!({ "at": [head.x, head.y] }));
+                    if let Some(r) = route(s) {
+                        r.cursor = Some((head, None));
+                    }
                 }
             }
         }
@@ -671,6 +674,13 @@ pub fn corner_mode(s: &State) -> Option<String> {
     match &s.tools.active {
         Some(Active::Route(r)) if !r.corner_mode.is_empty() => Some(r.corner_mode.clone()),
         Some(Active::Route(_)) => Some("mitered_45".to_owned()),
+        _ => None,
+    }
+}
+
+pub fn head_end(s: &State) -> Option<V2> {
+    match &s.tools.active {
+        Some(Active::Route(r)) if r.routing => r.cursor.map(|(cursor, _)| cursor),
         _ => None,
     }
 }

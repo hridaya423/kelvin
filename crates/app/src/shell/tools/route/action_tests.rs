@@ -211,3 +211,17 @@ fn the_track_drag_setting_chooses_what_the_mouse_drag_of_a_track_does_and_the_ke
     s.run(Action::DragTrack45);
     assert!(route(&mut s).is_some_and(|r| r.dragging() && !r.free_angle()), "the D key drags in 45 degree mode whatever the setting says, as KiCad's action does");
 }
+
+#[test]
+fn the_layer_card_of_a_via_opens_at_the_end_point_of_the_track() {
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    s.canvases[crate::shell::BOARD].set_viewport([1440.0, 860.0]);
+    let end = head_end(&s).expect("the route has a head end");
+    let point = screen(&s, end);
+    let viewport = s.canvases[editor(&s).canvas()].viewport();
+    assert!(point[0] > 8.0 && point[1] > 8.0 && f64::from(point[0]) < viewport[0] - 240.0 && f64::from(point[1]) < viewport[1] - 200.0, "the head end lies inside the view for this board: {point:?}");
+    s.run(Action::RouteSelectLayerVia);
+    assert_eq!(s.tools.via_card, Some("through"));
+    let layers = super::super::pair_card::names(&s).len();
+    assert_eq!(super::super::via_card::origin(&s, layers), point, "the card origin is the screen point of the head end");
+}

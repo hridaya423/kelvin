@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kelvin_engine::pcb::model3d::vrml::load_vrml;
+
+use crate::oracle_end::{produce, stored};
 
 pub(crate) const BOARDS: &[&str] = &[
     "ecc83/ecc83-pp_v2.kicad_pcb",
@@ -78,7 +80,7 @@ fn memory_query(options: &[&str], path: &Path) -> serde_json::Value {
     })
 }
 
-const TIMEOUT: Duration = Duration::from_secs(600);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(600);
 
 fn project_vrml_model(block: &str) -> Option<&str> {
     let name = block.strip_prefix("(model \"${KIPRJMOD}/")?.split('"').next()?;
@@ -175,8 +177,7 @@ fn prepare_node_models(board: &Path, work: &Path, demos: &Path) {
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "vrml", "--units", "mm", "--models-dir", "shapes3D", "--models-relative", "-o"]);
     command.arg(nested.join("ecc83-pp_v2.wrl")).arg(&copy);
-    let code = run_with_timeout(&mut command);
-    println!("nested model: kicad-cli exit {code:?}");
+    produce(&mut command, TIMEOUT, &nested.join("ecc83-pp_v2.wrl")).expect("kicad-cli writes the nested model");
 }
 
 pub(crate) fn prepare(board: &Path, work: &Path, models: Models, demos: &Path) -> PathBuf {
@@ -217,20 +218,8 @@ fn project_vrml_names(text: &str) -> Vec<String> {
     names
 }
 
-pub(crate) fn run_with_timeout(command: &mut Command) -> Option<i32> {
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
-    let started = Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return status.code(),
-            Ok(None) if started.elapsed() < TIMEOUT => std::thread::sleep(Duration::from_millis(100)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
+pub(crate) fn kicad_oracle(stem: &str, command: &mut Command, limit: Duration, expected: &Path) -> Result<(), String> {
+    produce(command, limit, expected).map_err(|error| format!("{stem}: {error}"))
 }
 
 #[derive(Debug, Clone)]
@@ -669,13 +658,17 @@ pub fn compare(rest: &[&str]) -> ExitCode {
         let copy = prepare(&board, &work, models, &demos);
         let suffix = &base_format["vrml".len()..];
         let expected_path = work.join(format!("kicad{suffix}.wrl"));
-        if !expected_path.exists() {
+        if !stored(&expected_path) {
             let _ = fs::remove_dir_all(work.join("shapes3D"));
             let started = Instant::now();
             let mut command = crate::kicad_cli::command();
             command.args(["pcb", "export", "vrml"]).args(options).arg("-o").arg(&expected_path).arg(&copy);
-            let code = run_with_timeout(&mut command);
-            println!("{stem}: kicad-cli exit {code:?} in {:.1} s", started.elapsed().as_secs_f64());
+            let produced = kicad_oracle(&stem, &mut command, TIMEOUT, &expected_path);
+            println!("{stem}: kicad-cli {} in {:.1} s", if produced.is_ok() { "ended with exit code 0" } else { "failed" }, started.elapsed().as_secs_f64());
+            if let Err(error) = produced {
+                failed.push(error);
+                continue;
+            }
             if linked {
                 let _ = fs::remove_dir_all(work.join("shapes3D-kicad"));
                 fs::rename(work.join("shapes3D"), work.join("shapes3D-kicad")).expect("keep kicad-cli's model directory");
@@ -766,5 +759,26 @@ mod tests {
         };
         let p = apply(&transform_matrix(&node), [2.0, 0.0, 0.0]);
         assert!(close(p, [1.0, 1.0, 5.0]), "{p:?}");
+    }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::*;
+    use crate::oracle_end::{fakes, stored};
+
+    #[test]
+    fn the_model_gate_fails_a_board_when_its_oracle_run_ends_early() {
+        let work = fakes::scratch("model3d");
+        let expected = work.join("kicad.wrl");
+        let error = kicad_oracle("ecc83", &mut fakes::writes_then_exits_with(&expected, 3), Duration::from_secs(20), &expected).expect_err("a run with exit code 3 fails");
+        assert_eq!(error, "ecc83: kicad-cli ended with exit code 3");
+        assert!(!expected.exists() && !stored(&expected), "the cut file is not kept as an oracle");
+        let error = kicad_oracle("ecc83", &mut fakes::never_ends(), Duration::from_millis(300), &expected).expect_err("a run that does not end fails");
+        assert_eq!(error, "ecc83: kicad-cli stopped at the time limit");
+        let error = kicad_oracle("ecc83", &mut fakes::exits_with(0), Duration::from_secs(20), &expected).expect_err("a run that writes no file fails");
+        assert!(error.contains("wrote no"), "{error}");
+        kicad_oracle("ecc83", &mut fakes::writes_and_ends(&expected), Duration::from_secs(20), &expected).expect("a complete run succeeds");
+        assert!(stored(&expected));
     }
 }

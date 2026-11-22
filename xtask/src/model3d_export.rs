@@ -3,7 +3,8 @@ use std::process::ExitCode;
 use std::time::Instant;
 use std::{env, fs};
 
-use crate::model3d::{prepare, run_with_timeout, Models, BOARDS, STEP_BOARDS};
+use crate::model3d::{kicad_oracle, prepare, Models, BOARDS, STEP_BOARDS, TIMEOUT};
+use crate::oracle_end::stored;
 
 const BOARD_LAYERS: &[&str] = &["--include-tracks", "--include-pads", "--include-zones", "--include-inner-copper", "--include-silkscreen", "--include-soldermask"];
 
@@ -659,12 +660,17 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         let work = oracle.join(&stem);
         let copy = prepare(&board, &work, if with_models { Models::Library } else { Models::None }, &demos);
         let expected_path = work.join(format!("kicad-{case}.{extension}"));
-        if !expected_path.exists() {
+        if !stored(&expected_path) {
             let started = Instant::now();
             let mut command = crate::kicad_cli::command();
             command.args(["pcb", "export", format]).args(options).arg("-o").arg(&expected_path).arg(&copy);
-            let code = run_with_timeout(&mut command);
-            println!("{stem}: kicad-cli exit {code:?} in {:.1} s", started.elapsed().as_secs_f64());
+            let produced = kicad_oracle(&stem, &mut command, TIMEOUT, &expected_path);
+            println!("{stem}: kicad-cli {} in {:.1} s", if produced.is_ok() { "ended with exit code 0" } else { "failed" }, started.elapsed().as_secs_f64());
+            if let Err(error) = produced {
+                println!("  {error}");
+                failed.push(stem);
+                continue;
+            }
         }
         let actual_path = work.join(format!("kelvin-{case}.{extension}"));
         let _ = fs::remove_file(&actual_path);
@@ -679,11 +685,14 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         let seconds = started.elapsed().as_secs_f64();
         if matches!(format, "brep" | "xao") {
             let reference = work.join(format!("kicad-{case}-ref.step"));
-            if !reference.exists() {
+            if !stored(&reference) {
                 let mut command = crate::kicad_cli::command();
                 command.args(["pcb", "export", "step"]).args(options).arg("-o").arg(&reference).arg(&copy);
-                let code = run_with_timeout(&mut command);
-                println!("{stem}: kicad-cli step reference exit {code:?}");
+                if let Err(error) = kicad_oracle(&stem, &mut command, TIMEOUT, &reference) {
+                    println!("  {error}");
+                    failed.push(stem);
+                    continue;
+                }
             }
             let (differences, summary) = brep_differences(format, &expected_path, &actual_path, &reference).unwrap_or_else(|error| (vec![format!("{error} (Kelvin exit {}: {}{})", outcome.code, outcome.stdout, outcome.stderr)], String::new()));
             if differences.is_empty() {
@@ -752,4 +761,29 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
         println!("FAIL {failure}");
     }
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::Duration;
+
+    use crate::oracle_end::{fakes, stored};
+
+    #[test]
+    fn the_export_gate_fails_when_the_oracle_run_ends_early() {
+        let work = fakes::scratch("model3d-export");
+        let output = work.join("kicad-glb.glb");
+        let call = |command: &mut Command, limit: Duration, output: &Path| crate::model3d::kicad_oracle("board", command, limit, output);
+        let error = call(&mut fakes::writes_then_exits_with(&output, 3), Duration::from_secs(20), &output).expect_err("a run that ends with exit code 3 fails");
+        assert!(error.contains("ended with exit code 3"), "{error}");
+        assert!(!output.exists() && !stored(&output), "the cut output is not kept as an oracle");
+        let error = call(&mut fakes::never_ends(), Duration::from_millis(300), &output).expect_err("a run that does not end fails");
+        assert!(error.contains("stopped at the time limit"), "{error}");
+        let error = call(&mut fakes::exits_with(0), Duration::from_secs(20), &output).expect_err("a run that writes no output fails");
+        assert!(error.contains("wrote no"), "{error}");
+        call(&mut fakes::writes_and_ends(&output), Duration::from_secs(20), &output).expect("a complete run succeeds");
+        assert!(stored(&output));
+    }
 }

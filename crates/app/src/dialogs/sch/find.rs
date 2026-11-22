@@ -17,6 +17,7 @@ use crate::shell::palette::form;
 const PLAIN: i32 = 0;
 const WHOLE_WORD: i32 = 1;
 const WILDCARD: i32 = 2;
+const REGEX: i32 = 3;
 
 #[derive(Default)]
 pub struct Tool {
@@ -74,6 +75,7 @@ pub struct Bar {
     pub match_case: bool,
     pub whole_word: bool,
     pub wildcards: bool,
+    pub regex: bool,
     pub hidden: bool,
     pub pins: bool,
     pub sheet_only: bool,
@@ -87,6 +89,7 @@ pub fn bar_settings(s: &State) -> Bar {
         match_case: params.find_replace_match_case,
         whole_word: params.find_replace_match_mode == WHOLE_WORD,
         wildcards: params.find_replace_match_mode == WILDCARD,
+        regex: params.find_replace_match_mode == REGEX,
         hidden: cfg.find_replace_search_all_fields,
         pins: cfg.find_replace_search_all_pins,
         sheet_only: cfg.find_replace_search_current_sheet_only,
@@ -98,7 +101,15 @@ pub fn bar_store(s: &mut State, bar: &Bar) {
     let cfg = &mut s.ui.eeschema;
     cfg.base.params.find_replace_find_string = bar.find.clone();
     cfg.base.params.find_replace_match_case = bar.match_case;
-    cfg.base.params.find_replace_match_mode = if bar.whole_word { WHOLE_WORD } else if bar.wildcards { WILDCARD } else { PLAIN };
+    cfg.base.params.find_replace_match_mode = if bar.whole_word {
+        WHOLE_WORD
+    } else if bar.wildcards {
+        WILDCARD
+    } else if bar.regex {
+        REGEX
+    } else {
+        PLAIN
+    };
     cfg.find_replace_search_all_fields = bar.hidden;
     cfg.find_replace_search_all_pins = bar.pins;
     cfg.find_replace_search_current_sheet_only = bar.sheet_only;
@@ -156,6 +167,7 @@ fn query(cfg: &EeschemaSettings) -> Value {
     let mode = match params.find_replace_match_mode {
         WHOLE_WORD => "whole_word",
         WILDCARD => "wildcard",
+        REGEX => "regex",
         _ => "plain",
     };
     json!({

@@ -296,6 +296,26 @@ fn the_schematic_find_bar_counts_the_matches_steps_through_them_and_leaves_the_s
 }
 
 #[test]
+fn the_schematic_find_bar_searches_with_a_regular_expression_and_keeps_the_mode_in_the_settings() {
+    let Some(mut s) = schematic() else { return };
+    s.run(Action::Find);
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("BAT[0-9]+");
+    super::find_bar::search(&mut s, true);
+    assert_eq!(find_words(&s), "not found", "without the regular expression mode the text is plain");
+    {
+        let options = &mut s.find_bar.as_mut().unwrap().options;
+        options.regex = true;
+    }
+    super::find_bar::search(&mut s, true);
+    let total = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT[0-9]+", "mode": "regex" })).unwrap()["matches"].as_array().unwrap().len();
+    assert!(total > 0 && find_words(&s) == format!("1 of {total}"), "{} of {total}", find_words(&s));
+    assert_eq!(s.ui.eeschema.base.params.find_replace_match_mode, 3, "the mode is kept as KiCad's REGEX in the settings");
+    super::find_bar::close(&mut s);
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.regex, "the bar comes back in the mode it had");
+}
+
+#[test]
 fn find_and_replace_opens_the_bar_with_the_replace_row_and_no_dialog() {
     let Some(mut s) = schematic() else { return };
     s.run(Action::FindAndReplace);

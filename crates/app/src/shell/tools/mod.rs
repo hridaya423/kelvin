@@ -688,6 +688,14 @@ pub fn route_scene(s: &mut State, kind: &str) {
     route::scene(s, kind);
 }
 
+pub fn label_staged_scene(s: &mut State) {
+    sheet_draw::scene_label_staged(s);
+}
+
+pub fn stage_label(s: &mut State, call: kelvin_engine::core::Call) {
+    sheet_draw::stage(s, call);
+}
+
 pub fn begin_import(s: &mut State, args: serde_json::Value) {
     draw_import::start(s, args);
 }

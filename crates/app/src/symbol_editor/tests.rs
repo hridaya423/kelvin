@@ -353,6 +353,25 @@ fn the_symbol_editor_action_toggles_the_view_and_edit_library_symbol_opens_the_s
     assert_eq!(s.ui.view, View::Schematic);
 }
 
+#[test]
+fn export_symbol_as_svg_asks_for_a_file_and_writes_the_shown_unit_to_it() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.run(Action::SymbolExportSvg);
+    assert!(s.take_symbol_svg(&mut rune::Tx::default()), "the request is taken");
+    assert!(!s.take_symbol_svg(&mut rune::Tx::default()), "the request is taken once");
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(Action::SymbolExportSvg);
+    assert!(s.take_symbol_svg(&mut rune::Tx::default()), "the file dialog is requested");
+    let directory = std::env::temp_dir().join(format!("kelvin-symbol-svg-test-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    s.export_symbol_svg_to("Device", "R", &directory.join("resistor"));
+    let svg = std::fs::read_to_string(directory.join("resistor.svg")).expect("the chosen file gets the extension");
+    assert!(svg.contains("<svg"), "{svg}");
+    assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1, "one file, not one for each unit");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 fn pin_names(s: &State) -> Vec<(String, String)> {
     let answer = s.engine.as_ref().unwrap().query("lib_symbol.pin_table", &serde_json::json!({ "library": "Amplifier_Operational", "symbol": "LM2904" })).unwrap();
     let mut pins: Vec<(String, String)> = answer["pins"].as_array().unwrap().iter().map(|pin| (pin["number"].as_str().unwrap().to_owned(), pin["name"].as_str().unwrap().to_owned())).collect();

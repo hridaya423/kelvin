@@ -355,6 +355,9 @@ fn save_as_export_and_import_write_and_read_library_files() {
     apply(&mut engine, "lib_symbol.export_svg", json!({ "library": "Lib", "symbol": "Child", "directory": "svg" }));
     let svg = std::fs::read_to_string(dir.join("svg").join("Child_unit1.svg")).unwrap();
     assert!(svg.contains("<svg"), "{svg}");
+    apply(&mut engine, "lib_symbol.export_svg", json!({ "library": "Lib", "symbol": "Child", "file": "one.svg", "unit": 1, "body_style": 1 }));
+    assert!(std::fs::read_to_string(dir.join("one.svg")).unwrap().contains("<svg"));
+    assert!(engine.apply_batch(&[crate::core::Call { command: "lib_symbol.export_svg".into(), args: json!({ "library": "Lib", "symbol": "Child" }) }]).is_err(), "a folder or a file is needed");
 
     apply(&mut engine, "symbol_library.create", json!({ "path": "Into.kicad_sym" }));
     apply(&mut engine, "lib_symbol.import", json!({ "library": "Into", "path": "Copy.kicad_sym", "symbols": ["Child"] }));

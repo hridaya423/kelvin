@@ -41,6 +41,7 @@ const FILTER: &str = "sym-filter";
 
 #[derive(Default)]
 pub struct SymbolEditor {
+    pub svg_requested: bool,
     pub filter: TextEdit,
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
@@ -132,6 +133,34 @@ impl State {
         let name = open.split_once(':').map_or(open.as_str(), |(_, name)| name).replace(['/', '\\'], "_");
         let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
         self.export_symbol_view_to(&dir.join(format!("{name}.png")));
+    }
+
+    pub fn take_symbol_svg(&mut self, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut self.symbol_editor.svg_requested) {
+            return false;
+        }
+        let Some(open) = self.symbol_editor.open.clone() else {
+            self.toast("Export Symbol as SVG", "No symbol to export", false);
+            return true;
+        };
+        let Some((library, name)) = open.split_once(':').map(|(library, name)| (library.to_owned(), name.to_owned())) else { return true };
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = rune::FileDialogOptions { title: "SVG File Name".into(), directory, file_name: Some(format!("{name}.svg").replace(['/', '\\'], "_")), ..Default::default() }.filter("SVG files", &["svg"]);
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                s.export_symbol_svg_to(&library, &name, &path);
+            }
+        });
+        true
+    }
+
+    pub fn export_symbol_svg_to(&mut self, library: &str, name: &str, path: &std::path::Path) {
+        let path = if path.extension().is_none() { path.with_extension("svg") } else { path.to_path_buf() };
+        let (unit, body_style) = (self.symbol_editor.unit, self.symbol_editor.body_style);
+        let args = json!({ "library": library, "symbol": name, "file": path.to_string_lossy(), "unit": unit, "body_style": body_style });
+        if self.symbol_call("lib_symbol.export_svg", args) {
+            self.toast("Export Symbol as SVG", format!("The symbol is saved as {}.", path.display()), false);
+        }
     }
 
     pub fn export_symbol_view_to(&mut self, path: &std::path::Path) {

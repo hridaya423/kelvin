@@ -2905,6 +2905,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("sheet-fields-dialog", |s| {
+        inspector::scene(s, "sheet", false);
+        for _ in 0..2 {
+            s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": s.shown_selection()[0].to_string() }) });
+        }
+        s.item_action(model::ItemAction::FieldProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("field", "Sheetname");
+        }
+    }),
     ("inspect-mixed", |s| inspector::scene(s, "mixed", false)),
     ("inspect-mixed-edit", |s| inspector::scene(s, "mixed", true)),
     ("inspect-error", |s| inspector::scene(s, "error", true)),

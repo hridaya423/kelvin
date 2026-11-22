@@ -1451,6 +1451,7 @@ impl State {
             Action::FindNext => crate::dialogs::sch::find::next(self, false),
             Action::ReplaceAndFindNext => crate::dialogs::sch::find::replace_and_find_next(self),
             Action::FindPrevious => crate::dialogs::sch::find::next(self, true),
+            Action::FindNextMarker => crate::dialogs::sch::find::next_marker(self),
             Action::SchematicSetup => self.open_setup(crate::setup::Kind::Schematic),
             Action::DsInspector | Action::DsPreviewSettings | Action::DsNormalMode | Action::DsEditMode | Action::DsAppend => {}
             Action::ShowCalculator => {

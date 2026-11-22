@@ -182,8 +182,6 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .child(icon(&icons::MARK, 16.0).color(c.ink))
         .child(col().shrink().child(text(files.root.clone()).font(ty::BODY_STRONG).color(c.ink).truncate()).child(text(files.project.parent().map(|p| p.display().to_string()).unwrap_or_default()).font(ty::MICRO).color(c.ink_muted).truncate().help(files.watcher_info().unwrap_or_default())))
         .child(spacer())
-        .child(launcher(s, Action::EditSchematic, "Edit the project schematic", c))
-        .child(launcher(s, Action::EditPcb, "Edit the project PCB design", c))
         .child(button("files-browse", "Browse", false, c).help(s.keymap.binding(Action::BrowseProject).name.clone()).on_press(|s: &mut State| s.run(Action::BrowseProject)))
         .child(button("files-archive", "Archive\u{2026}", false, c).on_press(|s: &mut State| s.run(Action::ArchiveProject)))
         .child(button("files-close", "Close", false, c).help(s.keymap.binding(Action::CloseProject).name.clone()).on_press(|s: &mut State| s.run(Action::CloseProject)));
@@ -203,7 +201,19 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         );
         col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).grow(1.0)
     };
-    face(col(), "pane-files").key("pane-files").h(height).child(header).child(body)
+    let launchers = row()
+        .h(space::CONTROL + 8.0)
+        .pl(16.0)
+        .pr(8.0)
+        .gap(8.0)
+        .items_center()
+        .border_sides([0.0, 0.0, 0.5, 0.0], c.rule)
+        .child(launcher(s, Action::EditSchematic, "Edit the project schematic", c))
+        .child(launcher(s, Action::ManagerSymbolEditor, "Edit global and/or project symbol libraries", c))
+        .child(launcher(s, Action::EditPcb, "Edit the project PCB design", c))
+        .child(launcher(s, Action::ManagerFootprintEditor, "Edit global and/or project PCB footprint libraries", c))
+        .child(launcher(s, Action::ViewGerber, "Preview Gerber files", c));
+    face(col(), "pane-files").key("pane-files").h(height).child(header).child(launchers).child(body)
 }
 
 fn main_pane(s: &State, height: f32) -> El {

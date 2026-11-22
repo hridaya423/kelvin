@@ -71,7 +71,7 @@ fn the_highlight_tool_stays_active_after_a_click_and_each_click_picks_the_connec
     assert!(super::tools::status(&s).is_some_and(|hint| hint.contains("highlight its net")));
     s.canvases[super::SHEET].set_viewport([800.0, 600.0]);
     let at = first_item_at(&s, "/PC-DATA-OUT").expect("the net has an item on the current sheet");
-    s.canvases[super::SHEET].jump_to(([at[0] as f64 * 100.0, at[1] as f64 * 100.0], 1e-5));
+    s.canvases[super::SHEET].jump_to(([at[0] as f64, at[1] as f64], 1e-3));
     super::sch_highlight::highlight_net_at(&mut s, [400.0, 300.0]);
     assert_eq!(highlighted(&s).0, "/PC-DATA-OUT");
     assert!(super::tools::highlighting_nets(&s), "the picker stays for the next click");

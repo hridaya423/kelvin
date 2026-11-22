@@ -89,6 +89,8 @@ mod import_board_tests;
 #[cfg(test)]
 mod clipboard_tests;
 #[cfg(test)]
+mod footprint_text_table_tests;
+#[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
 mod fp_fields_tests;
@@ -1134,6 +1136,34 @@ impl State {
         }
     }
 
+    fn quit_editor(&mut self) {
+        if self.ui.view == View::Board3d {
+            self.set_view(View::Board);
+            return;
+        }
+        let Some(engine) = self.engine.as_ref() else { return };
+        let go = |s: &mut State| s.manager.shown = true;
+        if !plot::unsaved(engine) {
+            go(self);
+            return;
+        }
+        let name = self.manager.project().and_then(|project| project.file_name()).map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        confirm::handle_unsaved_changes(
+            self,
+            &format!("Save changes to \"{name}\" before closing?"),
+            |s| {
+                s.save();
+                s.engine.as_ref().is_some_and(|engine| !plot::unsaved(engine))
+            },
+            move |s| {
+                if s.engine.as_ref().is_some_and(plot::unsaved) {
+                    s.reopen();
+                }
+                go(s);
+            },
+        );
+    }
+
     fn save(&mut self) {
         let Some(engine) = self.engine.as_mut() else { return };
         let saved = engine.save().map_err(|error| error.to_string());
@@ -1470,6 +1500,7 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::QuitEditor => self.quit_editor(),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
             Action::ZoomFitObjects => self.zoom_to_objects(),
@@ -2160,6 +2191,33 @@ fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched:
     fill_dialog(s, action, typed, switched);
 }
 
+fn repeat_layout_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", true);
+}
+
+fn generate_rule_areas_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.generatePlacementRuleAreas", false);
+}
+
+fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
+    let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    for name in ["issue21184.kicad_pcb", "issue21184.kicad_pro", "issue21184.kicad_sch", "Test.kicad_sch"] {
+        let _ = std::fs::copy(source.join(name), dir.join(name));
+    }
+    let Ok(opened) = open::open(&dir.join("issue21184.kicad_pro"), s.look(), None) else { return };
+    s.install(opened);
+    s.set_view(View::Board);
+    let reference = s.engine.as_ref().and_then(|engine| engine.design().pcb().zones.iter().find(|zone| zone.is_rule_area && zone.name == "Test1").map(|zone| zone.uuid));
+    s.set_selection(reference.into_iter().filter(|_| select_reference).collect());
+    s.run(Action::Command(action));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn board_fields_scene(s: &mut State, edited: bool) {
     select_footprints(s, &["U1"]);
     crate::dialogs::open(s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
@@ -2512,6 +2570,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         find_bar::search(s, true);
     }),
+    ("find-net-names", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("GND");
+            bar.options.net_names = true;
+            bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
     ("find-regex", |s| {
         s.set_view(View::Schematic);
         s.run(Action::Find);
@@ -2720,6 +2788,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
+    ("draw-textbox-form", |s| tools::draw_scene(s, "textbox", "commit")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
@@ -2771,6 +2840,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("footprint-text-table", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_text".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "at": [0, 2_500_000], "text": "TO-92" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-4_000_000, 4_000_000], "end": [4_000_000, 7_000_000] }) });
+        let table = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid) } else { None })
+        });
+        s.set_selection(table.into_iter().collect());
+    }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;
@@ -3251,6 +3332,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">view");
     }),
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
+    ("gerber-grid-cursor", |s| {
+        s.ui.pointer = Some([640.0, 360.0]);
+        s.run(Action::CursorFullCrosshairs);
+    }),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-context-menu", gerbview::context_menu_scene),
@@ -3501,6 +3586,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-tune-multi", crate::simulator::scenes::tune_multi),
     ("simulator-tune-wide", crate::simulator::scenes::tune_wide),
     ("simulator-tran", crate::simulator::scenes::tran),
+    ("simulator-power", crate::simulator::scenes::power),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),
     ("simulator-dark", crate::simulator::scenes::dark),
@@ -3654,6 +3740,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
+    ("repeat-multichannel-layout", repeat_layout_scene),
+    ("generate-multichannel-rule-areas", generate_rule_areas_scene),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
     ("board-footprint-fields-edited", |s| board_fields_scene(s, true)),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),

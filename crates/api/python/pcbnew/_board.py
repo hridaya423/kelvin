@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import tempfile
 import uuid
@@ -10,11 +11,13 @@ from kipy.proto.common.types import KiCadObjectType as KOT
 
 from . import _constants as C
 from . import _items as items
+from . import _layer_ids as layer_ids
 from . import _session as _session_module
 from ._design import BOARD_DESIGN_SETTINGS
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
 from ._lset import LSET
+from ._netclass import NET_SETTINGS, NETCLASS
 from ._plot import PCB_PLOT_PARAMS
 from ._session import Session
 
@@ -109,6 +112,9 @@ class TITLE_BLOCK:
     def _push(self):
         if self._board is not None:
             self._board._title_block_changed(self)
+
+
+LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
 class BOARD(items.BOARD_ITEM):
@@ -215,7 +221,24 @@ class BOARD(items.BOARD_ITEM):
         if "net_classes" not in self._cache:
             names = list(self._nets())
             self._cache["net_classes"] = self._session.net_classes(names) if self._session is not None else {}
-        return self._cache["net_classes"].get(net_name, "Default")
+        found = self._cache["net_classes"].get(net_name)
+        return "Default" if found is None else NETCLASS(found, self).GetName()
+
+    def _effective_net_class(self, net_name):
+        self._net_class_name(net_name)
+        found = self._cache["net_classes"].get(net_name)
+        return self.GetDesignSettings().m_NetSettings.GetDefaultNetclass() if found is None else NETCLASS(found, self)
+
+    def _net_class_objects(self):
+        if "net_class_objects" not in self._cache:
+            messages = self._session.all_net_classes() if self._session is not None else []
+            self._cache["net_class_objects"] = {message.name: NETCLASS(message, self) for message in messages}
+        return self._cache["net_class_objects"]
+
+    def GetAllNetClasses(self):
+        classes = {name: net_class for name, net_class in self._net_class_objects().items() if name != "Default"}
+        classes["Default"] = self.GetDesignSettings().m_NetSettings.GetDefaultNetclass()
+        return classes
 
     def _bounding_box(self, item, mode):
         self._flush()
@@ -513,6 +536,7 @@ class BOARD(items.BOARD_ITEM):
     def GetDesignSettings(self):
         if getattr(self, "_design_settings", None) is None:
             self._design_settings = BOARD_DESIGN_SETTINGS(self._session.filename if self._session is not None else None)
+            self._design_settings.m_NetSettings = NET_SETTINGS(self)
         return self._design_settings
 
     def BuildConnectivity(self, *_arguments):
@@ -520,6 +544,44 @@ class BOARD(items.BOARD_ITEM):
 
     def IsLayerEnabled(self, layer):
         return int(layer) in {int(item) for item in self.GetEnabledLayers().Seq()}
+
+    def _layer_types(self):
+        if "layer_types" not in self._cache:
+            types = {}
+            try:
+                with open(self._session.filename, encoding="utf-8") as handle:
+                    text = handle.read()
+            except (OSError, AttributeError):
+                text = ""
+            start = text.find("(layers")
+            end = text.find("\n\t)", start) if start >= 0 else -1
+            for number, kind in re.findall(r'\((\d+)\s+(?:"[^"]*"|\S+)\s+(\w+)', text[start:end] if end > start else ""):
+                types[int(number)] = LAYER_TYPES.get(kind, C.LT_UNDEFINED)
+            self._cache["layer_types"] = types
+        return self._cache["layer_types"]
+
+    def GetLayerType(self, layer):
+        layer = int(layer)
+        if self.IsLayerEnabled(layer) and layer in self._layer_types():
+            return self._layer_types()[layer]
+        if layer >= C.User_1 and not layer_ids.IsCopperLayer(layer):
+            return C.LT_AUX
+        if layer_ids.IsCopperLayer(layer):
+            return C.LT_SIGNAL
+        return C.LT_UNDEFINED
+
+    def IsFrontLayer(self, layer):
+        return layer_ids.IsFrontLayer(layer) or self.GetLayerType(layer) == C.LT_FRONT
+
+    def IsBackLayer(self, layer):
+        return layer_ids.IsBackLayer(layer) or self.GetLayerType(layer) == C.LT_BACK
+
+    def GetCopperLayerStackMaxId(self):
+        count = self.GetCopperLayerCount()
+        return C.B_Cu if count <= 2 else (count - 1) * 2
+
+    def GetNetcodeFromNetname(self, netname):
+        return self.GetNetsByName()[netname].GetNetCode()
 
     @staticmethod
     def GetStandardLayerName(layer):

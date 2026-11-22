@@ -13,6 +13,9 @@ BOARD_PATH = sys.argv[1]
 SAMPLE = int(os.environ.get("KELVIN_PCBNEW_SAMPLE", "12"))
 
 
+NETCLASS_MEMBERS = ["Clearance", "TrackWidth", "ViaDiameter", "ViaDrill", "DiffPairWidth", "DiffPairGap", "DiffPairViaGap", "WireWidth", "BusWidth"]
+
+
 def normalize(value):
     name = type(value).__name__
     if value is None or isinstance(value, (bool, str)):
@@ -32,6 +35,8 @@ def normalize(value):
         return ["K", value.AsString()]
     if name == "LSET":
         return ["L", sorted(int(layer) for layer in value.Seq())]
+    if hasattr(value, "GetPriority") and hasattr(value, "GetViaDrill"):
+        return ["NC", value.GetName(), value.IsDefault(), value.GetPriority()] + [getattr(value, prefix + member)() for prefix in ("Get", "Has") for member in NETCLASS_MEMBERS]
     if name == "NETINFO_ITEM":
         return ["N", value.GetNetname(), value.GetNetCode()]
     if hasattr(value, "m_Uuid") and hasattr(value, "GetClass"):
@@ -319,10 +324,61 @@ for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAn
     call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
 for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+LAYER_SAMPLE = [0, 1, 2, 3, 4, 5, 6, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 51, 60, 61, 127]
+INT_LAYER_FUNCTIONS = ["IsValidLayer", "IsPcbLayer", "IsCopperLayer", "IsExternalCopperLayer", "IsInnerCopperLayer", "IsNonCopperLayer", "IsViaPadLayer", "IsHoleLayer", "IsSolderMaskLayer", "IsNetnameLayer", "IsZoneFillLayer", "IsPadCopperLayer", "IsViaCopperLayer", "IsClearanceLayer", "IsPointsLayer", "IsDCodeLayer"]
+for name in INT_LAYER_FUNCTIONS:
+    for layer in LAYER_SAMPLE + [-1, 128, 262, 265, 283, 300, 450, 600, 800, 1000, 1200, 1300]:
+        call(f"{name}({layer})", lambda: getattr(pcbnew, name)(layer))
+for layer in LAYER_SAMPLE:
+    call(f"IsCopperLayer({layer},True)", lambda: pcbnew.IsCopperLayer(layer, True))
+    for name in ["IsUserLayer", "IsFrontLayer", "IsBackLayer"]:
+        call(f"{name}({layer})", lambda: getattr(pcbnew, name)(layer))
+    for count in [0, 2, 4, 6, 32]:
+        call(f"FlipLayer({layer},{count})", lambda: pcbnew.FlipLayer(layer, count))
+    for other in [0, 2, 4, 6, 31]:
+        call(f"IsCopperLayerLowerThan({layer},{other})", lambda: pcbnew.IsCopperLayerLowerThan(layer, other))
+    if layer % 2 == 0:
+        call(f"CopperLayerToOrdinal({layer})", lambda: pcbnew.CopperLayerToOrdinal(layer))
+CAST_NAMES = ["BOARD_ITEM", "FOOTPRINT", "PAD", "PCB_ARC", "PCB_GROUP", "PCB_SHAPE", "PCB_TEXT", "PCB_TEXTBOX", "PCB_TRACK", "PCB_VIA", "ZONE"]
+cast_items = list(board.GetFootprints())[:2] + list(board.GetTracks())[:6] + list(board.GetDrawings())[:6] + list(board.Zones())[:2] + list(board.Groups())[:1]
+for item in cast_items:
+    for name in CAST_NAMES:
+        call(f"Cast_to_{name}({uuid_of(item)})", lambda: getattr(pcbnew, "Cast_to_" + name)(item))
+for unit in range(0, 13):
+    call(f"IsImperialUnit({unit})", lambda: pcbnew.IsImperialUnit(unit))
+    call(f"IsMetricUnit({unit})", lambda: pcbnew.IsMetricUnit(unit))
+for layer in LAYER_SAMPLE + [4, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 44, 45, 47]:
+    call(f"board.GetLayerType({layer})", lambda: board.GetLayerType(layer))
+    call(f"board.IsFrontLayer({layer})", lambda: board.IsFrontLayer(layer))
+    call(f"board.IsBackLayer({layer})", lambda: board.IsBackLayer(layer))
+call("board.GetCopperLayerStackMaxId()", lambda: board.GetCopperLayerStackMaxId())
+for net_name in sorted(board.GetNetsByName().keys())[:6]:
+    call(f"board.GetNetcodeFromNetname({net_name})", lambda: board.GetNetcodeFromNetname(net_name))
+for value in [0, 1, 12345678, -12345678, 1250000, 3500000.5]:
+    for grid in [0.02, 0.1, 0.5, 1]:
+        call(f"PutOnGridMM({value},{grid})", lambda: pcbnew.PutOnGridMM(value, grid))
+    for grid in [1, 5, 25, 50]:
+        call(f"PutOnGridMils({value},{grid})", lambda: pcbnew.PutOnGridMils(value, grid))
+call("board.GetAllNetClasses()", lambda: board.GetAllNetClasses())
+call("board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()", lambda: board.GetDesignSettings().m_NetSettings.GetDefaultNetclass())
+call("board.GetDesignSettings().m_NetSettings.GetNetclasses()", lambda: board.GetDesignSettings().m_NetSettings.GetNetclasses())
+for net_name in sorted(board.GetNetsByName().keys())[:6]:
+    call(f"board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass({net_name})", lambda: board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(net_name))
+for track in sample(list(board.GetTracks()), uuid_of):
+    call(f"track.GetEffectiveNetClass({uuid_of(track)})", lambda: track.GetEffectiveNetClass())
 call("board.TracksInNet.type", lambda: type(board.TracksInNet(0)).__name__)
 for code in sorted({track.GetNetCode() for track in board.GetTracks()})[:8]:
     call(f"board.TracksInNet({code})", lambda: [uuid_of(track) for track in board.TracksInNet(code)])
 call("board.TracksInNet(none)", lambda: [uuid_of(track) for track in board.TracksInNet(99999)])
+groups = list(board.Groups())
+call("board.Groups().count", lambda: len(groups))
+for group in sample(groups, uuid_of):
+    identity = uuid_of(group)
+    call(f"group[{identity}].GetName", lambda: group.GetName())
+    call(f"group[{identity}].GetItemsDeque", lambda: sorted(uuid_of(member) for member in group.GetItemsDeque()))
+    call(f"group[{identity}].GetBoardItems", lambda: sorted(uuid_of(member) for member in group.GetBoardItems()))
+    call(f"group[{identity}].ContainsItem", lambda: [group.ContainsItem(member) for member in list(group.GetItems())[:3]])
+    call(f"group[{identity}].HasDesignBlockLink", lambda: group.HasDesignBlockLink())
 
 footprints = list(board.GetFootprints())
 for footprint in sample(footprints, uuid_of):

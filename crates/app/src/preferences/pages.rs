@@ -25,6 +25,7 @@ pub type Names = &'static [(&'static str, &'static str)];
 pub enum Row {
     Group(&'static str),
     Check(&'static str, &'static str),
+    Sketch(&'static str, usize),
     Inverted(&'static str, &'static str),
     Flag(&'static str, &'static str, i64),
     Pick(&'static str, &'static str, Options),
@@ -415,10 +416,13 @@ static GERBVIEW_EXCELLON: [Row; 8] = [
     Row::Pick("Format for inches, mantissa digits", "excellon_defaults.inch_mantissa_len", DIGITS),
 ];
 
-static GERBVIEW_DISPLAY: [Row; 5] = [
+static GERBVIEW_DISPLAY: [Row; 8] = [
     Row::Group("Display Options"),
     Row::Check("Show D codes", "appearance.show_dcodes"),
     Row::Check("Show page limits", "appearance.show_page_limit"),
+    Row::Sketch("Sketch flashed items", 0),
+    Row::Sketch("Sketch lines", 1),
+    Row::Sketch("Sketch polygons", 2),
     ranged_real("Forced opacity", "appearance.mode_opacity_value", "", 0.0, 1.0),
     Row::Name("Page size", "appearance.page_type", &[("GERBER", "Full size"), ("A4", "A4"), ("A3", "A3"), ("A2", "A2"), ("A", "A"), ("B", "B"), ("C", "C")]),
 ];
@@ -467,7 +471,7 @@ impl Row {
         match self {
             Row::Group(_) => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
-            Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
+            Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),
         }
     }

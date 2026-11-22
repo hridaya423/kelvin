@@ -465,3 +465,33 @@ fn the_zoom_menu_of_the_viewer_lists_the_zoom_factors_of_kicad_marks_those_near_
     s.zoom_gerber_preset(9);
     assert!((s.gerber_zoom_indicator() - list[9]).abs() < 1e-9);
 }
+
+#[test]
+fn print_in_the_gerber_view_opens_the_print_card_with_every_layer_checked_and_writes_one_pdf_page_for_each_checked_layer() {
+    let (Some(first), Some(second)) = (corpus("clear_polarity_plane.gbr"), corpus("step_and_repeat_block.gbr")) else { return };
+    let directory = scratch("print");
+    let (a, b) = (directory.join("a.gbr"), directory.join("b.gbr"));
+    std::fs::copy(&first, &a).unwrap();
+    std::fs::copy(&second, &b).unwrap();
+    let mut s = viewer();
+    s.open_gerber_list(vec![a, b], Kind::Gerber);
+    finish_loading(&mut s);
+    assert_eq!(s.gerbview.loaded(), 2);
+
+    s.run(Action::Print);
+    assert!(s.palette.form.is_none(), "the schematic and board plot forms are not for this view");
+    let print = s.gerbview.print.as_ref().expect("Print opens the card of the viewer");
+    assert_eq!((print.checked[..3].to_vec(), print.mirror, print.black_white, print.scale), (vec![true, true, false], false, true, 0), "every loaded layer is checked; 1:1, black and white, not mirrored");
+
+    s.run_gerber_print();
+    let pdf = std::fs::read(directory.join("gerber-print.pdf")).expect("Print writes the PDF next to the plot files");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(pdf.starts_with(b"%PDF") && text.contains("/Count 2"), "two pages: {}", &text[..text.len().min(400)]);
+
+    std::fs::remove_file(directory.join("gerber-print.pdf")).unwrap();
+    s.gerbview.print.as_mut().unwrap().checked = vec![false; 32];
+    s.run_gerber_print();
+    assert!(!directory.join("gerber-print.pdf").exists());
+    assert_eq!(toast_detail(&s, "Print"), "Nothing to print");
+    let _ = std::fs::remove_dir_all(directory);
+}

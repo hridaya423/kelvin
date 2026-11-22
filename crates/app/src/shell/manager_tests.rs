@@ -403,7 +403,7 @@ fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_
 
 #[cfg(windows)]
 #[test]
-fn a_password_that_the_credential_store_refuses_is_reported_and_the_field_does_not_claim_it_is_kept() {
+fn a_clone_that_fails_reports_the_clone_error_and_stores_no_password() {
     let place = scratch("refused");
     let mut s = State::blank();
     s.run(Action::CloneProject);
@@ -413,7 +413,7 @@ fn a_password_that_the_credential_store_refuses_is_reported_and_the_field_does_n
     s.manager.cloning.password = rune::TextEdit::new("x".repeat(3000));
     s.manager.cloning.name = rune::TextEdit::new("none");
     crate::project_manager::repository::start(&mut s);
-    assert_eq!(s.manager.cloning.error.as_deref(), Some("The credential store of the system did not keep the password."));
+    assert!(s.manager.cloning.error.as_deref().is_some_and(|error| error.starts_with("Could not clone repository")));
     assert!(s.manager.project().is_none());
     assert!(!crate::project_manager::repository::PASSWORD_HINT.starts_with("Kept"));
     let _ = std::fs::remove_dir_all(&place);

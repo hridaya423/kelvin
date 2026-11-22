@@ -61,7 +61,7 @@ fn labelled(c: &Colors, label: &'static str, control: El) -> El {
     row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().child(text(label).font(ty::LABEL).color(c.ink).wrap())).child(control)
 }
 
-fn option(c: &Colors, (page, index): (usize, usize), value: i64, label: &'static str, on: bool) -> El {
+fn option(c: &Colors, (page, index): (usize, usize), value: i64, label: &str, on: bool) -> El {
     chip(format!("preferences-{page}-{index}-{value}"), label.to_owned(), on, c).on_press(move |s: &mut State| s.preferences_pick(page, index, value))
 }
 
@@ -95,6 +95,11 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::Pick(label, path, options) => {
             let now = p.number_of(file, path);
             labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(options.iter().map(|(value, name)| option(c, at, *value, name, *value == now)))).pb(8.0)
+        }
+        Row::Grid(label, path) => {
+            let now = p.number_of(file, path);
+            let sizes = p.grid_names(file);
+            labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(sizes.iter().enumerate().map(|(value, name)| option(c, at, value as i64, name, value as i64 == now)))).pb(8.0)
         }
         Row::Name(label, path, names) => {
             let now = p.json(file, path).and_then(serde_json::Value::as_str).unwrap_or_default();

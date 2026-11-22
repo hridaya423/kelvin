@@ -73,6 +73,10 @@ pub struct Sheets {
 }
 
 impl Sheets {
+    pub fn set_drawing_sheet(&mut self, drawing_sheet: DrawingSheet) {
+        self.drawing_sheet = drawing_sheet;
+    }
+
     pub fn new(schematic: &Schematic, project: Option<&Project>) -> Sheets {
         let settings = project.map_or_else(SchematicSettings::default, |p| SchematicSettings::from_project(&p.file));
         let drawing_sheet = read_drawing_sheet(project.and_then(|p| p.schematic_drawing_sheet_file.as_deref()))
@@ -262,6 +266,17 @@ impl Sheets {
     pub fn child(&self, sheet: Kiid) -> Option<usize> {
         let path = format!("{}/{sheet}", self.entries[self.current].path);
         self.entries.iter().position(|e| e.path == path)
+    }
+
+    pub fn entry_of(&self, sheet: Kiid) -> Option<usize> {
+        let tail = format!("/{sheet}");
+        self.entries.iter().position(|e| e.path.ends_with(&tail))
+    }
+
+    pub fn holder_of(&self, sheet: Kiid) -> Option<usize> {
+        let path = &self.entries[self.entry_of(sheet)?].path;
+        let parent = &path[..path.rfind('/')?];
+        self.entries.iter().position(|e| e.path == parent)
     }
 
     pub fn parent(&self) -> Option<usize> {

@@ -13,7 +13,7 @@ use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::color4d::Color4d;
-use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_RATSNEST};
+use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
@@ -42,6 +42,7 @@ pub struct Pcb {
     net_colors: HashMap<i32, [f32; 4]>,
     colored: Vec<(LayerId, [f32; 4])>,
     hidden_nets: HashSet<i32>,
+    lit_nets: HashSet<i32>,
     blocked: HashSet<Kiid>,
     edges: Vec<Edge>,
     rules: Rules,
@@ -104,6 +105,7 @@ impl Pcb {
             net_colors: HashMap::new(),
             colored: Vec::new(),
             hidden_nets: HashSet::new(),
+            lit_nets: HashSet::new(),
             blocked: HashSet::new(),
             edges: Vec::new(),
             rules: Rules { global: true, ..Rules::default() },
@@ -266,14 +268,34 @@ impl Pcb {
             &unblocked
         };
         let lines = ratsnest::segments(self.rules, edges, &self.hidden_nets, &self.local, self.visible_copper());
-        let by_net = self.net_color_mode != NetColorMode::Off;
         for (net, [a, b]) in lines {
-            let layer = match self.net_colors.get(&net).filter(|_| by_net) {
-                Some(&color) => self.colored_layer(scene, color),
-                None => self.ratsnest,
-            };
-            self.ratsnest_shapes.push((scene.insert(layer, &Shape::Hairline { a: side(a), b: side(b) }), layer));
+            let layer = self.ratsnest_layer(scene, net);
+            let handle = scene.insert(layer, &Shape::Hairline { a: side(a), b: side(b) });
+            scene.set_emphasis(handle, Emphasis::Keep);
+            self.ratsnest_shapes.push((handle, layer));
         }
+    }
+
+    fn ratsnest_layer(&mut self, scene: &mut Scene, net: i32) -> LayerId {
+        let by_net = self.net_color_mode != NetColorMode::Off;
+        let default = view_layer_style(&self.builder, LAYER_RATSNEST);
+        let default_color = [default.color[0], default.color[1], default.color[2], default.opacity];
+        let mut color = self.net_colors.get(&net).filter(|_| by_net).copied().unwrap_or(default_color);
+        let dim_static = !self.lit_nets.is_empty();
+        if !dim_static {
+            return if color == default_color { self.ratsnest } else { self.colored_layer(scene, color) };
+        }
+        let bright_background = self.builder.settings().layer_color(LAYER_PCB_BACKGROUND).get_brightness() >= 0.5;
+        let adjust = |color: [f32; 4], delta: f64, alpha: f64| {
+            let base = Color4d::new(f64::from(color[0]), f64::from(color[1]), f64::from(color[2]), f64::from(color[3]));
+            let moved = if bright_background { base.darkened(delta) } else { base.brightened(delta) };
+            [moved.r as f32, moved.g as f32, moved.b as f32, alpha.min(1.0) as f32]
+        };
+        color = adjust(color, 0.0, f64::from(color[3]) / 2.0);
+        if self.lit_nets.contains(&net) {
+            color = adjust(color, 0.8, f64::from(color[3]) + 0.4);
+        }
+        self.colored_layer(scene, color)
     }
 
     fn colored_layer(&mut self, scene: &mut Scene, color: [f32; 4]) -> LayerId {
@@ -326,6 +348,14 @@ impl Pcb {
         let mut colors: Vec<[f32; 4]> = self.colored.iter().filter(|(layer, _)| self.ratsnest_shapes.iter().any(|(_, used)| used == layer)).map(|&(_, color)| color).collect();
         colors.dedup();
         colors
+    }
+
+    #[cfg(test)]
+    pub fn ratsnest_default_dimmed(&self) -> (f32, f32) {
+        let default = view_layer_style(&self.builder, LAYER_RATSNEST).opacity;
+        let drawn = self.colored.iter().filter(|(layer, _)| self.ratsnest_shapes.iter().any(|(_, used)| used == layer)).map(|&(_, color)| color);
+        let dimmed = drawn.filter(|color| color[..3] == view_layer_style(&self.builder, LAYER_RATSNEST).color).map(|color| color[3]).next().unwrap_or(f32::NAN);
+        (dimmed, default)
     }
 
     #[cfg(test)]
@@ -570,6 +600,7 @@ impl Pcb {
             lit.extend(on_net.map(|item| (item, if matches!(item, ItemId::Zone(_) | ItemId::FpZone(..)) { Emphasis::Keep } else { Emphasis::Highlight })));
         }
         let any = !lit.is_empty();
+        let lit_nets: HashSet<i32> = nets.iter().copied().collect();
         let dark = std::mem::replace(&mut self.highlighted, lit);
         let still_lit: HashSet<ItemId> = self.highlighted.iter().map(|&(item, _)| item).collect();
         self.with(scene, |b, _| {
@@ -578,6 +609,10 @@ impl Pcb {
             }
         });
         scene.dim_normal = any;
+        if lit_nets != self.lit_nets {
+            self.lit_nets = lit_nets;
+            self.draw_ratsnest(scene);
+        }
     }
 
     pub fn hide(&mut self, scene: &mut Scene, ids: &[Kiid]) {

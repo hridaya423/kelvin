@@ -163,6 +163,31 @@ fn the_pdf_background_colour_shows_for_a_colour_pdf_only_and_goes_to_the_plot() 
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn the_dxf_font_option_plots_single_line_text_as_editable_text_only_with_the_contour_option_off() {
+    let Some((directory, mut s)) = board_copy("dxf-font") else { return };
+    let mut editable_texts = |polygon_mode: bool, kicad_font: bool| -> usize {
+        s.plot_board();
+        let out = directory.join(format!("dxf-{polygon_mode}-{kicad_font}"));
+        let form = s.palette.form.as_mut().unwrap();
+        form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+        form.choose("format", "dxf");
+        form.tick_all("layers", true);
+        form.toggle("polygon_mode", polygon_mode);
+        form.toggle("dxf_stroke_font", kicad_font);
+        let values = serde_json::Value::Object(form.values());
+        assert_eq!(plot_board::shown(&values, "dxf_stroke_font"), !polygon_mode, "the option is off while the contours are plotted, as in KiCad");
+        form::check(&mut s);
+        form::apply(&mut s);
+        assert!(s.palette.form.is_none(), "the plot ran and closed the form");
+        std::fs::read_dir(&out).unwrap().filter_map(Result::ok).filter(|e| e.path().extension().is_some_and(|x| x == "dxf")).map(|e| String::from_utf8_lossy(&std::fs::read(e.path()).unwrap()).matches("AcDbText").count()).sum()
+    };
+    let stroke = editable_texts(false, true);
+    assert_eq!(editable_texts(true, false), stroke, "with the contours on, the option does not apply");
+    assert!(editable_texts(false, false) > stroke, "the DXF font writes the single-line texts as TEXT entities");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 fn pdf_pages(path: &Path) -> usize {
     let bytes = std::fs::read(path).expect("the PDF file is written");
     let text = String::from_utf8_lossy(&bytes);

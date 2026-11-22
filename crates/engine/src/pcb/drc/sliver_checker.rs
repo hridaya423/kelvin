@@ -110,7 +110,21 @@ pub fn run(run: &mut DrcRun) -> bool {
     }
     let pcb = run.board.board;
     let layers = Lset::all_cu_mask(pcb.copper_layer_count).seq();
-    let polys: Vec<ShapePolySet> = layers.iter().map(|&layer| layer_poly(run, layer)).collect();
+    let on_layer = |layer: PcbLayerId| pcb.zones.iter().filter(|zone| !zone.is_rule_area && zone.layers.contains(layer)).count();
+    let zone_layer_count: usize = layers.iter().map(|&layer| on_layer(layer)).sum();
+    let mut done = 1;
+    let mut polys: Vec<ShapePolySet> = Vec::with_capacity(layers.len());
+    for &layer in &layers {
+        if run.cancelled {
+            return false;
+        }
+        polys.push(layer_poly(run, layer));
+        done += on_layer(layer);
+        run.report_progress(zone_layer_count, done);
+    }
+    if run.cancelled {
+        return false;
+    }
     for (&layer, poly) in layers.iter().zip(&polys) {
         if run.is_error_limit_exceeded(DrcCode::CopperSliver) {
             continue;

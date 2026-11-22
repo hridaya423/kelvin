@@ -25,6 +25,7 @@ pub type Names = &'static [(&'static str, &'static str)];
 pub enum Row {
     Group(&'static str),
     Check(&'static str, &'static str),
+    Sketch(&'static str, usize),
     Inverted(&'static str, &'static str),
     Flag(&'static str, &'static str, i64),
     Pick(&'static str, &'static str, Options),
@@ -58,6 +59,15 @@ const fn ranged_real(label: &'static str, path: &'static str, unit: &'static str
 const fn real(label: &'static str, path: &'static str, unit: &'static str, scale: f64) -> Row {
     Row::Number { label, path, unit, scale, whole: false, range: None }
 }
+
+const GAL_GRID_GROUP: Row = Row::Group("Grid Display");
+const GAL_GRID_STYLE: Row = Row::Pick("Style", "window.grid.style", &[(0, "Dots"), (1, "Lines"), (2, "Small crosses")]);
+const GAL_GRID_THICKNESS: Row = ranged_real("Grid thickness", "window.grid.line_width", "pixels", 0.5, 10.0);
+const GAL_GRID_SPACING: Row = ranged_whole("Minimum grid spacing", "window.grid.min_spacing", "pixels", 5.0, 200.0);
+const GAL_GRID_SNAP: Row = Row::Pick("Snap to grid", "window.grid.snap", &[(0, "Always"), (1, "When grid shown"), (2, "Never")]);
+const GAL_CURSOR_GROUP: Row = Row::Group("Cursor");
+const GAL_CURSOR_STYLE: Row = Row::Pick("Crosshair style", "window.cursor.cross_hair_mode", &[(0, "Small crosshairs"), (1, "Full window crosshairs"), (2, "45 degree crosshairs")]);
+const GAL_CURSOR_ALWAYS: Row = Row::Check("Always show crosshairs", "window.cursor.always_show_cursor");
 
 const MODIFIERS: Options = &[(0, "None"), (307, "Alt"), (308, "Ctrl"), (306, "Shift")];
 const ARC_EDIT: Options = &[(0, "Keep center, adjust radius"), (1, "Keep endpoints or direction of starting point"), (2, "Keep center and radius, adjust endpoints")];
@@ -166,7 +176,7 @@ static PCB_EDITING: [Row; 22] = [
     Row::Check("Keep KiCad layer names when importing", "import.keep_kicad_layer_names"),
 ];
 
-static SCH_DISPLAY: [Row; 28] = [
+static SCH_DISPLAY: [Row; 36] = [
     Row::Group("Cross-probing"),
     Row::Check("Select/highlight objects corresponding to PCB selection", "cross_probing.on_selection"),
     Row::Check("Center view on cross-probed items", "cross_probing.center_on_items"),
@@ -195,6 +205,14 @@ static SCH_DISPLAY: [Row; 28] = [
     Row::Check("Highlight netclass colors", "selection.highlight_netclass_colors"),
     whole("Color highlight thickness", "selection.highlight_netclass_colors_thickness", "px"),
     real("Color highlight opacity", "selection.highlight_netclass_colors_alpha", "%", 100.0),
+    GAL_GRID_GROUP,
+    GAL_GRID_STYLE,
+    GAL_GRID_THICKNESS,
+    GAL_GRID_SPACING,
+    GAL_GRID_SNAP,
+    GAL_CURSOR_GROUP,
+    GAL_CURSOR_STYLE,
+    GAL_CURSOR_ALWAYS,
 ];
 
 static SCH_EDITING: [Row; 23] = [
@@ -223,12 +241,20 @@ static SCH_EDITING: [Row; 23] = [
     Row::Check("Never show Rescue Symbols tool", "system.never_show_rescue_dialog"),
 ];
 
-static SYM_DISPLAY: [Row; 5] = [
+static SYM_DISPLAY: [Row; 13] = [
     Row::Group("Appearance"),
     Row::Check("Show hidden pins", "show_hidden_lib_pins"),
     Row::Check("Show hidden fields", "show_hidden_lib_fields"),
     Row::Check("Show pin electrical type", "show_pin_electrical_type"),
     Row::Check("Show pin alternate mode indicator icons", "show_pin_alt_icons"),
+    GAL_GRID_GROUP,
+    GAL_GRID_STYLE,
+    GAL_GRID_THICKNESS,
+    GAL_GRID_SPACING,
+    GAL_GRID_SNAP,
+    GAL_CURSOR_GROUP,
+    GAL_CURSOR_STYLE,
+    GAL_CURSOR_ALWAYS,
 ];
 
 static SYM_EDITING: [Row; 11] = [
@@ -268,14 +294,14 @@ static PCB_DISPLAY: [Row; 26] = [
     Row::Check("Flash cross-probed selection", "cross_probing.flash_selection"),
     Row::Group("3D View"),
     Row::Check("Refresh 3D view automatically", "pcb_display.live_3d_refresh"),
-    Row::Group("Grid Display"),
-    Row::Pick("Style", "window.grid.style", &[(0, "Dots"), (1, "Lines"), (2, "Small crosses")]),
-    ranged_real("Grid thickness", "window.grid.line_width", "pixels", 0.5, 4.0),
-    ranged_whole("Minimum grid spacing", "window.grid.min_spacing", "pixels", 5.0, 200.0),
-    Row::Pick("Snap to grid", "window.grid.snap", &[(0, "Always"), (1, "When grid shown"), (2, "Never")]),
-    Row::Group("Cursor"),
-    Row::Pick("Crosshair style", "window.cursor.cross_hair_mode", &[(0, "Small crosshairs"), (1, "Full window crosshairs"), (2, "45 degree crosshairs")]),
-    Row::Check("Always show crosshairs", "window.cursor.always_show_cursor"),
+    GAL_GRID_GROUP,
+    GAL_GRID_STYLE,
+    GAL_GRID_THICKNESS,
+    GAL_GRID_SPACING,
+    GAL_GRID_SNAP,
+    GAL_CURSOR_GROUP,
+    GAL_CURSOR_STYLE,
+    GAL_CURSOR_ALWAYS,
 ];
 
 static PCB_ORIGIN: [Row; 5] = [
@@ -415,12 +441,23 @@ static GERBVIEW_EXCELLON: [Row; 8] = [
     Row::Pick("Format for inches, mantissa digits", "excellon_defaults.inch_mantissa_len", DIGITS),
 ];
 
-static GERBVIEW_DISPLAY: [Row; 5] = [
+static GERBVIEW_DISPLAY: [Row; 16] = [
     Row::Group("Display Options"),
     Row::Check("Show D codes", "appearance.show_dcodes"),
     Row::Check("Show page limits", "appearance.show_page_limit"),
+    Row::Sketch("Sketch flashed items", 0),
+    Row::Sketch("Sketch lines", 1),
+    Row::Sketch("Sketch polygons", 2),
     ranged_real("Forced opacity", "appearance.mode_opacity_value", "", 0.0, 1.0),
     Row::Name("Page size", "appearance.page_type", &[("GERBER", "Full size"), ("A4", "A4"), ("A3", "A3"), ("A2", "A2"), ("A", "A"), ("B", "B"), ("C", "C")]),
+    GAL_GRID_GROUP,
+    GAL_GRID_STYLE,
+    GAL_GRID_THICKNESS,
+    GAL_GRID_SPACING,
+    GAL_GRID_SNAP,
+    GAL_CURSOR_GROUP,
+    GAL_CURSOR_STYLE,
+    GAL_CURSOR_ALWAYS,
 ];
 
 static PACKAGES: [Row; 6] = [
@@ -467,7 +504,7 @@ impl Row {
         match self {
             Row::Group(_) => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
-            Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
+            Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),
         }
     }

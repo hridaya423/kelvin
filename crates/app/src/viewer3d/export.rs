@@ -90,15 +90,7 @@ impl State {
         };
         match request {
             Request::Dialog => unreachable!("the dialog request returns before the capture"),
-            Request::Clipboard => {
-                match ClipboardImage::from_png(encode_png(&rgba, (size[0], size[1]))) {
-                    Some(image) => {
-                        tx.copy_rich(ClipboardContent::default().with_image(image));
-                        self.toast("3D image", "The image is on the clipboard.", false);
-                    }
-                    None => self.toast("3D image", "Failed to copy image to clipboard", false),
-                }
-            }
+            Request::Clipboard => self.copy_3d_image(tx, &rgba, size),
             Request::File(_) => {
                 let directory = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.path.parent().map(PathBuf::from));
                 let options = FileDialogOptions { title: "3D Image File Name".into(), directory, file_name: Some("board.png".into()), ..Default::default() }
@@ -112,6 +104,16 @@ impl State {
             }
         }
         true
+    }
+
+    fn copy_3d_image(&mut self, tx: &mut Tx, rgba: &[u8], size: [u32; 2]) {
+        match ClipboardImage::from_png(encode_png(rgba, (size[0], size[1]))) {
+            Some(image) => {
+                tx.copy_rich(ClipboardContent::default().with_image(image));
+                self.toast("3D image", "The image is on the clipboard.", false);
+            }
+            None => self.toast("3D image", "Failed to copy image to clipboard", false),
+        }
     }
 
     fn save_3d_image(&mut self, path: PathBuf, rgba: &[u8], size: [u32; 2]) {
@@ -198,6 +200,31 @@ mod tests {
         assert_eq!(picture.1, [320, 240], "the picture has the chosen size, the view is 640 by 480");
         assert_eq!(picture.0.len(), 320 * 240 * 4);
         assert!(picture.0.chunks(4).any(|pixel| pixel[..3] != picture.0[..3]), "the picture shows the board, not one colour");
+    }
+
+    #[test]
+    fn copy_to_the_clipboard_puts_the_picture_as_a_png_of_its_size_on_the_clipboard_and_says_so() {
+        let clipboard = rune::clipboard::memory();
+        let mut rt = rune::Runtime::new(State::blank(), |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
+        rt.use_clipboard(&clipboard);
+        let rgba: Vec<u8> = (0..4 * 3 * 4).map(|i| (i * 11) as u8).collect();
+        rt.update(|s: &mut State, tx| s.copy_3d_image(tx, &rgba, [4, 3]));
+        rt.frame(0.0);
+        let content = clipboard.content().expect("the copy reached the clipboard");
+        let image = content.image().expect("the clipboard holds an image");
+        assert_eq!(image.size(), (4, 3));
+        assert_eq!(image.png(), encode_png(&rgba, (4, 3)), "the image is the PNG that Export Image writes");
+        rt.update(|s: &mut State, _| assert!(toast_detail(s, "3D image").contains("on the clipboard")));
+    }
+
+    #[test]
+    #[ignore = "reads the clipboard of the desktop of the user: open the 3D view, run Copy to clipboard in the app, then run C:/kelvin-build/run-interactive-tests.cmd"]
+    fn interactive_copy_to_the_clipboard_leaves_an_image_on_the_clipboard_of_windows() {
+        let script = "Add-Type -AssemblyName System.Windows.Forms; $i = [System.Windows.Forms.Clipboard]::GetImage(); if ($i -eq $null) { exit 3 } else { Write-Output ('{0}x{1}' -f $i.Width, $i.Height) }";
+        let output = std::process::Command::new("powershell").args(["-NoProfile", "-STA", "-Command", script]).output().expect("PowerShell starts");
+        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        assert!(output.status.success(), "the clipboard holds no image: run Copy to clipboard in the 3D view first");
+        assert!(text.split('x').all(|side| side.parse::<u32>().is_ok_and(|side| side > 0)), "the image has a size: {text}");
     }
 
     #[test]

@@ -4,14 +4,15 @@
 
 use std::collections::BTreeSet;
 
-use kelvin_engine::action::grid_helper::{GridHelper, SNAPPABLE};
-use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, pad_anchors, track_anchors};
+use kelvin_engine::action::grid_helper::{GridHelper, GridHelperGrids, SNAPPABLE};
+use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, get_item_grid, pad_anchors, track_anchors};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::vector2d::V2D;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::expr::item::ItemId;
+use kelvin_engine::pcb::expr::item::{ItemId, find_by_uuid};
+use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
 use rune::{Color, El, LineCap, Mods, Shape, canvas};
@@ -47,16 +48,46 @@ pub struct Snapper {
     pub item: Option<Anchor>,
 }
 
+pub fn grid_size(s: &State, kind: GridHelperGrids) -> i64 {
+    let current = s.grid();
+    let Some(settings) = super::window(s).map(|window| &window.grid) else { return current };
+    if !settings.overrides_enabled {
+        return current;
+    }
+    let (on, index) = match kind {
+        GridHelperGrids::Connectable => (settings.override_connected, settings.override_connected_idx),
+        GridHelperGrids::Wires => (settings.override_wires, settings.override_wires_idx),
+        GridHelperGrids::Vias => (settings.override_vias, settings.override_vias_idx),
+        GridHelperGrids::Text => (settings.override_text, settings.override_text_idx),
+        GridHelperGrids::Graphics => (settings.override_graphics, settings.override_graphics_idx),
+        GridHelperGrids::Current => return current,
+    };
+    let listed = usize::try_from(index).ok().and_then(|index| settings.grids.get(index));
+    listed.filter(|_| on).map_or(current, |grid| super::super::grid_nm(&grid.x))
+}
+
+pub fn selection_grid(s: &State, ids: &[Kiid]) -> GridHelperGrids {
+    let Some(host) = board::host(s) else { return GridHelperGrids::Current };
+    let b = host.board;
+    let mut kinds = ids.iter().filter_map(|id| find_by_uuid(b, id)).map(|item| get_item_grid(Some(&item.view(b))));
+    let Some(first) = kinds.next() else { return GridHelperGrids::Current };
+    std::iter::once(first).chain(kinds).fold(first, |largest, kind| if grid_size(s, kind) > grid_size(s, largest) { kind } else { largest })
+}
+
 pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool) -> (V2, Option<Anchor>) {
+    best_snap_on(s, at, mods, snapper, keep, GridHelperGrids::Current)
+}
+
+pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool, kind: GridHelperGrids) -> (V2, Option<Anchor>) {
     let editor = super::editor(s);
-    let use_grid = !mods.cmd;
+    let use_grid = !mods.cmd && super::grid_snapping(s);
     let pixel = per_point(s);
     let grid = s.grid() as f64 / editor.nm_per_iu();
     let snap_scale = SNAP_SIZE * pixel;
     let snap_range = if use_grid { snap_scale.min(grid) } else { snap_scale }.round();
     let hysteresis = (SNAP_HYSTERESIS * pixel).round();
     let (snap_in, snap_out) = ((snap_range - hysteresis).max(0.0), snap_range + hysteresis);
-    let nearest_grid = if use_grid { align(at, grid, editor.grid_origin(s)) } else { at };
+    let nearest_grid = if use_grid { align(at, grid_size(s, kind) as f64 / editor.nm_per_iu(), editor.grid_origin(s)) } else { at };
     if mods.shift {
         snapper.item = None;
         return (nearest_grid, None);
@@ -87,6 +118,10 @@ pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> 
     let mut items: Vec<ItemId> = scene.query(lo, hi).into_iter().filter_map(|h| pcb.item_of(h).and_then(board::engine_item)).filter(|&i| keep(top(i))).collect();
     items.sort();
     items.dedup();
+    if !s.snap_all_layers() {
+        let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        items.retain(|item| item.is_on_layer(b, active));
+    }
     let footprints: BTreeSet<usize> = items.iter().filter_map(|i| i.parent_footprint()).collect();
     let mut out = Vec::new();
     for f in footprints {
@@ -239,5 +274,88 @@ mod tests {
     fn align_rounds_to_the_grid_about_the_origin() {
         assert_eq!(align(V2::new(1_240_000, -760_000), 500_000.0, V2::ZERO), V2::new(1_000_000, -1_000_000));
         assert_eq!(align(V2::new(1_260_000, 0), 500_000.0, V2::new(10, 0)), V2::new(1_500_010, 0));
+    }
+
+    #[test]
+    fn the_snap_to_grid_setting_of_the_gal_panel_decides_whether_the_tools_snap_to_the_grid() {
+        use crate::shell::tools::grid_snapping;
+        use crate::shell::{State, View};
+        use kelvin_engine::geom::V2;
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let at = V2::new(1_234_567, 7_654_321);
+        let snapped = |s: &State| best_snap(s, at, rune::Mods::default(), &mut Snapper::default(), &|_| true).0;
+        for (snap, shown, snaps) in [(0, true, true), (0, false, true), (1, true, true), (1, false, false), (2, true, false), (2, false, false)] {
+            let grid = &mut s.ui.pcbnew.base.window.inner.grid;
+            (grid.snap, grid.show) = (snap, shown);
+            assert_eq!(grid_snapping(&s), snaps, "snap {snap}, grid shown {shown}");
+            assert_eq!(snapped(&s) != at, snaps, "snap {snap}, grid shown {shown}: the pointer position {}", if snaps { "moves to a grid point" } else { "stays where it is" });
+        }
+        s.set_view(View::Gerber);
+        assert!(grid_snapping(&s), "a view without an editor grid keeps the default");
+    }
+
+    use std::path::Path;
+
+    use kelvin_engine::pcb::expr::item::all_items;
+    use crate::shell::keymap::Action;
+    use crate::shell::{State, open};
+
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+    fn board() -> Option<State> {
+        let path = Path::new(PIC);
+        if !path.is_file() {
+            return None;
+        }
+        let mut s = State::blank();
+        s.install(open::open(path, s.look(), None).unwrap());
+        Some(s)
+    }
+
+    fn uuid_where(s: &State, wanted: GridHelperGrids) -> Kiid {
+        let b = board::host(s).unwrap().board;
+        all_items(b).into_iter().find(|item| get_item_grid(Some(&item.view(b))) == wanted).map(|item| item.uuid(b)).unwrap()
+    }
+
+    #[test]
+    fn item_grids_apply_only_while_the_overrides_are_on_and_the_move_takes_the_largest_grid_of_the_selection() {
+        let Some(mut s) = board() else { return };
+        let current = s.grid();
+        let listed = |s: &State, index: usize| crate::shell::grid_nm(&s.ui.pcbnew.base.window.inner.grid.grids[index].x);
+        let (wide, narrow) = {
+            let sizes: Vec<(usize, i64)> = (0..s.ui.pcbnew.base.window.inner.grid.grids.len()).map(|index| (index, listed(&s, index))).collect();
+            (sizes.iter().filter(|(_, size)| *size > current).map(|(index, _)| *index).next().expect("a grid wider than the current one"), sizes.iter().filter(|(_, size)| *size < current).map(|(index, _)| *index).next().expect("a grid finer than the current one"))
+        };
+        {
+            let grid = &mut s.ui.pcbnew.base.window.inner.grid;
+            grid.overrides_enabled = false;
+            (grid.override_connected, grid.override_connected_idx) = (true, wide as i32);
+            (grid.override_wires, grid.override_wires_idx) = (true, narrow as i32);
+            (grid.override_vias, grid.override_vias_idx) = (false, 0);
+        }
+        assert_eq!(grid_size(&s, GridHelperGrids::Connectable), current, "with the overrides off every item takes the current grid");
+        let schematic = s.ui.eeschema.base.window.inner.grid.overrides_enabled;
+        s.run(Action::ToggleGridOverrides);
+        assert!(s.ui.pcbnew.base.window.inner.grid.overrides_enabled && s.ui.eeschema.base.window.inner.grid.overrides_enabled == schematic, "each editor keeps its own flag");
+        assert_eq!(grid_size(&s, GridHelperGrids::Connectable), listed(&s, wide));
+        assert_eq!(grid_size(&s, GridHelperGrids::Wires), listed(&s, narrow));
+        assert_eq!(grid_size(&s, GridHelperGrids::Vias), current, "an item kind whose override is off takes the current grid");
+        assert_eq!(grid_size(&s, GridHelperGrids::Current), current);
+
+        let (footprint, track) = (uuid_where(&s, GridHelperGrids::Connectable), uuid_where(&s, GridHelperGrids::Wires));
+        assert_eq!(selection_grid(&s, &[track, footprint]), GridHelperGrids::Connectable, "the largest grid of the items wins");
+        assert_eq!(selection_grid(&s, &[track]), GridHelperGrids::Wires);
+
+        let at = V2::new(12_345_678, 23_456_789);
+        let origin = super::super::editor(&s).grid_origin(&s);
+        let size = listed(&s, wide);
+        let placed = best_snap_on(&s, at, Mods::default(), &mut Snapper::default(), &|_| false, GridHelperGrids::Connectable).0;
+        assert_eq!(((placed.x - origin.x) as i64 % size, (placed.y - origin.y) as i64 % size), (0, 0), "the point lands on the override grid");
+        let plain = best_snap(&s, at, Mods::default(), &mut Snapper::default(), &|_| false).0;
+        assert_eq!((plain.x - origin.x) as i64 % current, 0, "the current grid stays for items without an override");
+
+        s.run(Action::ToggleGridOverrides);
+        assert_eq!(grid_size(&s, GridHelperGrids::Connectable), current, "the toggle turns the overrides off again");
     }
 }

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 include/printout.h, common/printout.cpp and common/dialogs/dialog_print_generic.cpp (the scale rules).
 
 pub mod board;
+pub mod gerber;
 pub mod sch;
 
 use crate::settings::app_settings_params::AppSettingsParams;

@@ -20,6 +20,10 @@ pub fn is_versioned_env_var(name: &str, base_name: &str) -> bool {
     !version.is_empty() && version.chars().all(|c| c.is_ascii_digit())
 }
 
+pub fn install_bin_dir() -> Option<PathBuf> {
+    PathBuf::from(std::env::var_os("KICAD_CLI")?).parent().map(PathBuf::from)
+}
+
 pub fn stock_data_dir() -> Option<PathBuf> {
     super::paths::installed_stock_data_path().or_else(stock_data_dir_of_kicad_cli)
 }

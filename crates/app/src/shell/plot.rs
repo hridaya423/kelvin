@@ -212,6 +212,10 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<(Vec<String>, 
 
 impl State {
     pub(super) fn print(&mut self) {
+        if self.ui.view == View::Gerber {
+            self.open_gerber_print();
+            return;
+        }
         if self.ui.view == View::Board {
             self.print_board();
             return;

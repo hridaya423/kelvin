@@ -144,6 +144,53 @@ class Session:
         response = self.client.send(command, board_commands.NetClassForNetsResponse)
         return {name: net_class.name for name, net_class in response.classes.items()}
 
+    def move_items(self, ids, dx, dy):
+        from ._kelvin import KelvinMoveItems, KelvinMoveItemsResponse
+
+        command = KelvinMoveItems()
+        for kiid in ids:
+            command.items.add().value = kiid
+        command.delta.x_nm, command.delta.y_nm = dx, dy
+        return self.send(command, KelvinMoveItemsResponse)
+
+    def rotate_items(self, ids, center, degrees, set_orientation=False):
+        from ._kelvin import KelvinMoveItemsResponse, KelvinRotateItems
+
+        command = KelvinRotateItems()
+        for kiid in ids:
+            command.items.add().value = kiid
+        command.center.x_nm, command.center.y_nm = center
+        command.angle.value_degrees = degrees
+        command.set_orientation = set_orientation
+        return self.send(command, KelvinMoveItemsResponse)
+
+    def merge_primitives(self, pad_id, layer, error_outside):
+        from ._kelvin import KelvinMergePrimitives, KelvinMergePrimitivesResponse
+
+        command = KelvinMergePrimitives()
+        command.pad.value = pad_id
+        command.layer = layer
+        command.error_outside = error_outside
+        return self.send(command, KelvinMergePrimitivesResponse).merged
+
+    def arc_centers(self):
+        from ._kelvin import KelvinArcCentersResponse, KelvinGetArcCenters
+
+        response = self.send(KelvinGetArcCenters(), KelvinArcCentersResponse)
+        return {arc.id.value: (arc.center.x_nm, arc.center.y_nm) for arc in response.arcs}
+
+    def flip_items(self, ids, left_right):
+        from kipy.proto.board import board_commands_pb2
+
+        command = board_commands_pb2.FlipItems()
+        command.items.extend(ids)
+        command.direction = (
+            board_commands_pb2.BoardFlipDirection.BFD_LEFT_RIGHT
+            if left_right
+            else board_commands_pb2.BoardFlipDirection.BFD_TOP_BOTTOM
+        )
+        return self.send(command, board_commands_pb2.FlipItemsResponse)
+
     def update_items(self, messages):
         self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)
 

@@ -553,6 +553,10 @@ fn a_symbol_library_table_is_rejected_by_the_conversion_and_writes_nothing() {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+trait ReadWrite: Read + Write {}
+
+impl<T: Read + Write> ReadWrite for T {}
+
 struct LocalServer {
     port: u16,
     stop: Arc<AtomicBool>,
@@ -561,6 +565,10 @@ struct LocalServer {
 
 impl LocalServer {
     fn start(responses: BTreeMap<String, String>) -> LocalServer {
+        LocalServer::start_with(responses, None)
+    }
+
+    fn start_with(responses: BTreeMap<String, String>, acceptor: Option<native_tls::TlsAcceptor>) -> LocalServer {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port is available");
         let port = listener.local_addr().expect("the listener has an address").port();
         listener.set_nonblocking(true).expect("the listener is non-blocking");
@@ -568,11 +576,18 @@ impl LocalServer {
         let flag = Arc::clone(&stop);
         let thread = std::thread::spawn(move || {
             while !flag.load(Ordering::Relaxed) {
-                let Ok((mut stream, _)) = listener.accept() else {
+                let Ok((stream, _)) = listener.accept() else {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
                 };
                 stream.set_nonblocking(false).expect("the stream is blocking");
+                let mut stream: Box<dyn ReadWrite> = match &acceptor {
+                    Some(acceptor) => match acceptor.accept(stream) {
+                        Ok(secure) => Box::new(secure),
+                        Err(_) => continue,
+                    },
+                    None => Box::new(stream),
+                };
                 let mut request = Vec::new();
                 let mut chunk = [0u8; 1024];
                 while !request.windows(4).any(|window| window == b"\r\n\r\n") {
@@ -665,4 +680,22 @@ fn a_library_loads_over_a_local_server_on_a_free_port() {
     assert_eq!(text(&symbols[0], FieldId::Description), "10 kOhms resistor");
     drop(server);
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_default_transport_reads_a_reply_over_tls_from_a_local_server() {
+    let identity = native_tls::Identity::from_pkcs12(include_bytes!("../../../../xtask/fixtures/http_lib/localhost.p12"), "kelvin").expect("the fixture identity loads");
+    let acceptor = native_tls::TlsAcceptor::new(identity).expect("the acceptor is built");
+    let mut responses = BTreeMap::new();
+    responses.insert("/old".to_string(), "redirect:/new".to_string());
+    responses.insert("/new".to_string(), "chunked:{\"secure\": true}".to_string());
+    responses.insert("/plain".to_string(), "{\"plain\": 2}".to_string());
+    let server = LocalServer::start_with(responses, Some(acceptor));
+
+    let (status, body) = get(&format!("https://127.0.0.1:{}/old", server.port), "secret").expect("the request succeeds over TLS");
+    assert_eq!((status, body.as_str()), (200, "{\"secure\": true}"));
+    let (status, body) = get(&format!("https://localhost:{}/plain", server.port), "secret").expect("the request succeeds over TLS");
+    assert_eq!((status, body.as_str()), (200, "{\"plain\": 2}"));
+    let (status, _) = get(&format!("https://127.0.0.1:{}/plain", server.port), "wrong").expect("the request succeeds over TLS");
+    assert_eq!(status, 401);
 }

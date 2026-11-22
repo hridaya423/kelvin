@@ -1,12 +1,15 @@
 pub mod editor;
 
 use std::collections::HashMap;
+use std::path::Path;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;
 use kelvin_engine::action::hotkeys_basic::*;
 use kelvin_engine::action::{default_bindings, find_action};
 use kelvin_engine::project::user_settings_dir;
 use rune::{KeyEvent, KeyPlatform, Keybind, Tx};
+
+use super::tools::edit_keys::Edit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -37,6 +40,8 @@ pub enum Action {
     RepairBoard,
     RepairFootprint,
     Migrate3DModels,
+    AutoplaceSelected,
+    AutoplaceOffboard,
     ShowNetInRatsnest,
     HideNetInRatsnest,
     ToggleHierarchy,
@@ -84,6 +89,7 @@ pub enum Action {
     GridNext,
     GridPrev,
     ToggleGrid,
+    ToggleGridOverrides,
     GridFast1,
     GridFast2,
     GridFastCycle,
@@ -132,12 +138,17 @@ pub enum Action {
     Hotkeys,
     About,
     Measure,
+    DrawMicrowaveLine,
     SelectionTool,
     SelectRect,
     SelectLasso,
     SelectNet,
     SelectConnection,
     SelectNode,
+    RepeatItem,
+    SelectOnSchematic,
+    SelectOnPcb,
+    BoardEdit(Edit),
     SelectSameSheet,
     DeselectNet,
     SelectUnconnected,
@@ -322,6 +333,7 @@ pub enum Action {
     Plot,
     Print,
     ImportNonKicadSchematic,
+    OpenNonKicadBoard,
     GenerateBom,
     ExportNetlist,
     GenerateBomLegacy,
@@ -343,6 +355,7 @@ pub enum Action {
     ChangeSymbols,
     IncrementAnnotations,
     AssignNetclass,
+    BoardAssignNetclass,
     SchEditTextAndGraphics,
     SymbolPinTable,
     SymbolChecker,
@@ -362,6 +375,7 @@ pub enum Action {
     ManagerCalculator,
     ConvertImage,
     PluginContentManager,
+    OpenPluginDirectory,
     ToggleRemoteSymbols,
     Properties,
     VersionControl,
@@ -472,6 +486,7 @@ pub enum Action {
     SymbolPreviousSymbol,
     SymbolNextSymbol,
     SymbolNewSymbol,
+    SymbolAddToSchematic,
     SymbolSaveLibraryAs,
     Swap,
     AssignFootprints,
@@ -544,6 +559,7 @@ pub enum Action {
     DrawDeleteLastPoint,
     DrawCloseOutline,
     DrawDimensionArrows,
+    Command(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -681,6 +697,8 @@ const ROWS: &[Row] = &[
     Row(Action::RepairBoard, "pcbnew.Control.repairBoard", "", "Inspect", Scope::Board, ""),
     Row(Action::RepairFootprint, "pcbnew.ModuleEditor.repairFootprint", "", "Inspect", Scope::Board, ""),
     Row(Action::Migrate3DModels, "pcbnew.GlobalEdit.migrate3DModels", "", "Edit", Scope::Board, ""),
+    Row(Action::AutoplaceSelected, "pcbnew.Autoplacer.autoplaceSelected", "", "Place", Scope::Board, ""),
+    Row(Action::AutoplaceOffboard, "pcbnew.Autoplacer.autoplaceOffboard", "", "Place", Scope::Board, ""),
     Row(Action::Undo, "common.Interactive.undo", "", "Edit", Scope::Everywhere, "mod+z"),
     Row(Action::Redo, "common.Interactive.redo", "", "Edit", Scope::Everywhere, "mod+shift+z"),
     Row(Action::Save, "common.Control.save", "", "File", Scope::Everywhere, "mod+s"),
@@ -703,6 +721,7 @@ const ROWS: &[Row] = &[
     Row(Action::GridNext, "common.Control.gridNext", "", "View", Scope::Everywhere, "n"),
     Row(Action::GridPrev, "common.Control.gridPrev", "", "View", Scope::Everywhere, "shift+n"),
     Row(Action::ToggleGrid, "common.Control.toggleGrid", "", "View", Scope::Everywhere, ""),
+    Row(Action::ToggleGridOverrides, "common.Control.toggleGridOverrides", "", "View", Scope::Everywhere, "mod+shift+g"),
     Row(Action::GridFast1, "common.Control.gridFast1", "", "View", Scope::Everywhere, "alt+1"),
     Row(Action::GridFast2, "common.Control.gridFast2", "", "View", Scope::Everywhere, "alt+2"),
     Row(Action::GridFastCycle, "common.Control.gridFastCycle", "", "View", Scope::Everywhere, "alt+4"),
@@ -753,8 +772,8 @@ const ROWS: &[Row] = &[
     Row(Action::RouteUndoSegment, "pcbnew.InteractiveRouter.UndoLastSegment", "", "Route", Scope::Board, "backspace"),
     Row(Action::RouteAttemptFinish, "pcbnew.InteractiveRouter.AttemptFinish", "", "Route", Scope::Board, "f"),
     Row(Action::RouteContinueFromEnd, "pcbnew.InteractiveRouter.ContinueFromEnd", "", "Route", Scope::Board, "mod+e"),
-    Row(Action::ExplodePad, "pcbnew.PadTool.explodePad", "", "Edit", Scope::Board, ""),
-    Row(Action::RecombinePad, "pcbnew.PadTool.recombinePad", "", "Edit", Scope::Board, ""),
+    Row(Action::ExplodePad, "pcbnew.PadTool.explodePad", "", "Edit", Scope::Board, "mod+e"),
+    Row(Action::RecombinePad, "pcbnew.PadTool.recombinePad", "", "Edit", Scope::Board, "mod+e"),
     Row(Action::RouteFinish, "common.Interactive.finish", "", "Route", Scope::Board, "end"),
     Row(Action::DragTrack45, "pcbnew.InteractiveRouter.Drag45Degree", "", "Edit", Scope::Board, "d"),
     Row(Action::DragTrackFree, "pcbnew.InteractiveRouter.DragFreeAngle", "", "Edit", Scope::Board, "g"),
@@ -771,7 +790,7 @@ const ROWS: &[Row] = &[
     Row(Action::DrawRectangle, "pcbnew.InteractiveDrawing.rectangle", "", "Place", Scope::Board, ""),
     Row(Action::DrawCircle, "pcbnew.InteractiveDrawing.circle", "", "Place", Scope::Board, "mod+shift+c"),
     Row(Action::DrawPolygon, "pcbnew.InteractiveDrawing.graphicPolygon", "", "Place", Scope::Board, "mod+shift+p"),
-    Row(Action::DrawZone, "pcbnew.InteractiveDrawing.zone", "", "Place", Scope::Board, ""),
+    Row(Action::DrawZone, "pcbnew.InteractiveDrawing.zone", "", "Place", Scope::Board, "mod+shift+z"),
     Row(Action::DrawRuleArea, "pcbnew.InteractiveDrawing.ruleArea", "", "Place", Scope::Board, "mod+shift+k"),
     Row(Action::DrawZoneCutout, "pcbnew.InteractiveDrawing.zoneCutout", "", "Place", Scope::Board, "shift+c"),
     Row(Action::DrawSimilarZone, "pcbnew.InteractiveDrawing.similarZone", "", "Place", Scope::Board, "mod+shift+period"),
@@ -809,8 +828,8 @@ const ROWS: &[Row] = &[
     Row(Action::RoutePairDimensions, "pcbnew.InteractiveRouter.DiffPairDialog", "", "Route", Scope::Board, ""),
     Row(Action::LayerNext, "pcbnew.Control.layerNext", "", "Layers", Scope::Board, "plus"),
     Row(Action::LayerPrev, "pcbnew.Control.layerPrev", "", "Layers", Scope::Board, "minus"),
-    Row(Action::TrackLayerNext, "pcbnew.Control.changeTrackLayerNext", "", "Layers", Scope::Board, ""),
-    Row(Action::TrackLayerPrev, "pcbnew.Control.changeTrackLayerPrev", "", "Layers", Scope::Board, ""),
+    Row(Action::TrackLayerNext, "pcbnew.Control.changeTrackLayerNext", "", "Layers", Scope::Board, "mod+plus"),
+    Row(Action::TrackLayerPrev, "pcbnew.Control.changeTrackLayerPrev", "", "Layers", Scope::Board, "mod+minus"),
     Row(Action::LayerTop, "pcbnew.Control.layerTop", "", "Layers", Scope::Board, "pageup"),
     Row(Action::LayerBottom, "pcbnew.Control.layerBottom", "", "Layers", Scope::Board, "pagedown"),
     Row(Action::LayerInner(1), "pcbnew.Control.layerInner1", "", "Layers", Scope::Board, ""),
@@ -861,10 +880,10 @@ const ROWS: &[Row] = &[
     Row(Action::InspectClearance, "pcbnew.InspectionTool.InspectClearance", "", "Inspect", Scope::Board, ""),
     Row(Action::InspectConstraints, "pcbnew.InspectionTool.InspectConstraints", "", "Inspect", Scope::Board, ""),
     Row(Action::DiffFootprint, "pcbnew.InspectionTool.DiffFootprint", "", "Inspect", Scope::Board, ""),
-    Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Board, ""),
+    Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Board, "f8"),
     Row(Action::UpdateSchematicFromPcb, "common.Control.updateSchematicFromPCB", "", "Tools", Scope::Everywhere, ""),
     Row(Action::ImportNetlist, "pcbnew.EditorControl.importNetlist", "", "File", Scope::Board, ""),
-    Row(Action::OpenPreferences, "common.SuiteControl.openPreferences", "", "Preferences", Scope::Everywhere, ""),
+    Row(Action::OpenPreferences, "common.SuiteControl.openPreferences", "", "Preferences", Scope::Everywhere, "mod+comma"),
     Row(Action::ManageSymbolLibraries, "common.SuiteControl.showSymbolLibTable", "", "Preferences", Scope::Everywhere, ""),
     Row(Action::ManageFootprintLibraries, "common.SuiteControl.showFootprintLibTable", "", "Preferences", Scope::Everywhere, ""),
     Row(Action::ConfigurePaths, "common.SuiteControl.configurePaths", "", "Preferences", Scope::Everywhere, ""),
@@ -874,11 +893,20 @@ const ROWS: &[Row] = &[
     Row(Action::Hotkeys, "common.SuiteControl.listHotKeys", "", "General", Scope::Everywhere, "mod+f1"),
     Row(Action::About, "common.SuiteControl.about", "", "General", Scope::Everywhere, ""),
     Row(Action::Measure, "common.Interactive.measureTool", "", "Inspect", Scope::Board, "mod+shift+m"),
+    Row(Action::DrawMicrowaveLine, "pcbnew.MicrowaveTool.createLine", "", "Place", Scope::Board, ""),
     Row(Action::SelectionTool, "common.InteractiveSelection.selectionTool", "", "Select", Scope::Everywhere, ""),
     Row(Action::SelectRect, "common.Interactive.selectSetRect", "", "Select", Scope::Everywhere, ""),
     Row(Action::SelectLasso, "common.Interactive.selectSetLasso", "", "Select", Scope::Everywhere, ""),
-    Row(Action::SelectConnection, "eeschema.InteractiveSelection.SelectConnection", "", "Select", Scope::Sheet, "mod+4"),
-    Row(Action::SelectNode, "eeschema.InteractiveSelection.SelectNode", "", "Select", Scope::Sheet, "alt+3"),
+    Row(Action::BoardEdit(Edit::AutoplaceFields), "eeschema.InteractiveEdit.autoplaceFields", "", "Edit", Scope::Sheet, "o"),
+    Row(Action::BoardEdit(Edit::EditReference), "eeschema.InteractiveEdit.editReference", "", "Edit", Scope::Sheet, "u"),
+    Row(Action::BoardEdit(Edit::EditValue), "eeschema.InteractiveEdit.editValue", "", "Edit", Scope::Sheet, "v"),
+    Row(Action::BoardEdit(Edit::EditFootprint), "eeschema.InteractiveEdit.editFootprint", "", "Edit", Scope::Sheet, "f"),
+    Row(Action::UpdatePcbFromSchematic, "common.Control.updatePcbFromSchematic", "", "Tools", Scope::Sheet, "f8"),
+    Row(Action::SelectConnection, "eeschema.InteractiveSelection.SelectConnection", "", "Select", Scope::Schematic, "mod+4"),
+    Row(Action::SelectOnSchematic, "pcbnew.InteractiveSelection.SelectOnSchematic", "", "Select", Scope::Board, ""),
+    Row(Action::SelectOnPcb, "eeschema.EditorControl.selectOnPCB", "", "Select", Scope::Sheet, ""),
+    Row(Action::SelectNode, "eeschema.InteractiveSelection.SelectNode", "", "Select", Scope::Schematic, "alt+3"),
+    Row(Action::RepeatItem, "eeschema.InteractiveEdit.repeatDrawItem", "", "Edit", Scope::Sheet, "insert"),
     Row(Action::SelectNet, "pcbnew.InteractiveSelection.SelectNet", "", "Select", Scope::Board, ""),
     Row(Action::SelectSameSheet, "pcbnew.InteractiveSelection.SelectSameSheet", "", "Select", Scope::Board, ""),
     Row(Action::DeselectNet, "pcbnew.InteractiveSelection.DeselectNet", "", "Select", Scope::Board, ""),
@@ -921,7 +949,8 @@ const ROWS: &[Row] = &[
     Row(Action::ManagerCalculator, "kicad.Control.showCalculator", "", "Tools", Scope::Manager, ""),
     Row(Action::ConvertImage, "kicad.Control.convertImage", "", "Tools", Scope::Manager, "mod+b"),
     Row(Action::PluginContentManager, "kicad.Control.pluginContentManager", "", "Tools", Scope::Manager, "mod+m"),
-    Row(Action::PositionRelative, "pcbnew.PositionRelative.positionRelative", "", "Edit", Scope::Board, ""),
+    Row(Action::OpenPluginDirectory, "pcbnew.ScriptingTool.pluginsShowFolder", "", "Tools", Scope::Board, ""),
+    Row(Action::PositionRelative, "pcbnew.PositionRelative.positionRelative", "", "Edit", Scope::Board, "shift+p"),
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::MoveIndividually, "pcbnew.InteractiveMove.moveIndividually", "", "Edit", Scope::Board, "mod+m"),
     Row(Action::MoveWithReference, "pcbnew.InteractiveMove.moveWithReference", "", "Edit", Scope::Board, ""),
@@ -958,12 +987,13 @@ const ROWS: &[Row] = &[
     Row(Action::GroupProperties, "common.Groups.groupProperties", "Group Properties...", "Edit", Scope::Board, ""),
     Row(Action::EditSymbolLibraryLinks, "eeschema.EditorControl.editSymbolLibraryLinks", "", "Tools", Scope::Schematic, ""),
     Row(Action::AssignNetclass, "eeschema.InteractiveEdit.assignNetclass", "", "Edit", Scope::Schematic, ""),
+    Row(Action::BoardAssignNetclass, "pcbnew.EditorControl.assignNetclass", "", "Edit", Scope::Board, ""),
     Row(Action::SchEditTextAndGraphics, "eeschema.InteractiveEdit.editTextAndGraphics", "", "Edit", Scope::Schematic, ""),
     Row(Action::FindAndReplace, "common.Interactive.findAndReplace", "", "Edit", Scope::Schematic, "mod+alt+f"),
     Row(Action::ReplaceAndFindNext, "common.Interactive.replaceAndFindNext", "", "Edit", Scope::Schematic, ""),
     Row(Action::FindNext, "common.Interactive.findNext", "", "Edit", Scope::Everywhere, "f3"),
     Row(Action::FindPrevious, "common.Interactive.findPrevious", "", "Edit", Scope::Everywhere, "shift+f3"),
-    Row(Action::FindNextMarker, "common.Interactive.findNextMarker", "", "Edit", Scope::Schematic, ""),
+    Row(Action::FindNextMarker, "common.Interactive.findNextMarker", "", "Edit", Scope::Schematic, "mod+shift+f3"),
     Row(Action::ViewGerber, "kicad.Control.viewGerbers", "", "View", Scope::Everywhere, "mod+3"),
     Row(Action::GerbOpenAutodetected, "gerbview.Control.openAutodetected", "", "File", Scope::Gerber, "mod+o"),
     Row(Action::GerbOpenGerber, "gerbview.Control.openGerber", "", "File", Scope::Gerber, ""),
@@ -1085,6 +1115,7 @@ const ROWS: &[Row] = &[
     Row(Action::ExportNetlist, "eeschema.EditorControl.exportNetlist", "", "Tools", Scope::Schematic, ""),
     Row(Action::GenerateBomLegacy, "eeschema.EditorControl.generateBOMLegacy", "", "Tools", Scope::Schematic, ""),
     Row(Action::ImportNonKicadSchematic, "eeschema.EditorControl.importNonKicadSchematic", "", "File", Scope::Schematic, ""),
+    Row(Action::OpenNonKicadBoard, "pcbnew.EditorControl.openNonKicadBoard", "", "File", Scope::Board, ""),
     Row(Action::SchShowHiddenPins, "eeschema.EditorControl.showHiddenPins", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowHiddenFields, "eeschema.EditorControl.showHiddenFields", "", "View", Scope::Schematic, ""),
     Row(Action::SchShowDirectiveLabels, "eeschema.EditorControl.showDirectiveLabels", "", "View", Scope::Schematic, ""),
@@ -1118,8 +1149,9 @@ const ROWS: &[Row] = &[
     Row(Action::SymbolChecker, "eeschema.InspectionTool.checkSymbol", "", "Inspect", Scope::Symbol, ""),
     Row(Action::SymbolProperties, "eeschema.InteractiveEdit.symbolProperties", "", "Edit", Scope::Symbol, ""),
     Row(Action::SymbolNewSymbol, "eeschema.SymbolLibraryControl.newSymbol", "", "File", Scope::Symbol, ""),
+    Row(Action::SymbolAddToSchematic, "eeschema.SymbolLibraryControl.addSymbolToSchematic", "", "File", Scope::Symbol, ""),
     Row(Action::SymbolSaveLibraryAs, "eeschema.SymbolLibraryControl.saveLibraryAs", "", "File", Scope::Symbol, ""),
-    Row(Action::Swap, "eeschema.InteractiveEdit.swap", "", "Edit", Scope::Schematic, ""),
+    Row(Action::Swap, "eeschema.InteractiveEdit.swap", "", "Edit", Scope::Schematic, "alt+s"),
     Row(Action::PadTable, "pcbnew.ModuleEditor.padTable", "", "Edit", Scope::Board, ""),
     Row(Action::SymbolLibraryFieldsTable, "eeschema.SymbolLibraryControl.showLibraryFieldsTable", "", "Edit", Scope::Symbol, ""),
     Row(Action::SymbolRelatedLibraryFieldsTable, "eeschema.SymbolLibraryControl.showRelatedLibraryFieldsTable", "", "Edit", Scope::Symbol, ""),
@@ -1195,6 +1227,22 @@ const ROWS: &[Row] = &[
     Row(Action::SheetPosture, "eeschema.InteractiveDrawingLineWireBus.switchPosture", "", "Draw", Scope::Sheet, "slash"),
     Row(Action::GroupEnter, "common.Interactive.groupEnter", "", "Edit", Scope::Schematic, ""),
     Row(Action::GroupLeave, "common.Interactive.groupLeave", "", "Edit", Scope::Schematic, ""),
+    Row(Action::Command("pcbnew.InteractiveEdit.rotateCcw"), "pcbnew.InteractiveEdit.rotateCcw", "", "Edit", Scope::Board, "r"),
+    Row(Action::Command("pcbnew.InteractiveEdit.rotateCw"), "pcbnew.InteractiveEdit.rotateCw", "", "Edit", Scope::Board, "shift+r"),
+    Row(Action::Command("pcbnew.InteractiveEdit.flip"), "pcbnew.InteractiveEdit.flip", "", "Edit", Scope::Board, "f"),
+    Row(Action::Command("pcbnew.EditorControl.toggleLock"), "pcbnew.EditorControl.toggleLock", "", "Edit", Scope::Board, "l"),
+    Row(Action::Command("pcbnew.InteractiveEdit.deleteFull"), "pcbnew.InteractiveEdit.deleteFull", "", "Edit", Scope::Board, "shift+delete"),
+    Row(Action::Command("pcbnew.InteractiveEdit.duplicateIncrementPads"), "pcbnew.InteractiveEdit.duplicateIncrementPads", "", "Edit", Scope::Board, "mod+shift+d"),
+    Row(Action::Command("pcbnew.InteractiveEdit.swap"), "pcbnew.InteractiveEdit.swap", "", "Edit", Scope::Board, "alt+s"),
+    Row(Action::Command("pcbnew.InteractiveEdit.packAndMoveFootprints"), "pcbnew.InteractiveEdit.packAndMoveFootprints", "", "Edit", Scope::Board, "p"),
+    Row(Action::Command("pcbnew.InteractiveSelection.SelectConnection"), "pcbnew.InteractiveSelection.SelectConnection", "", "Select", Scope::Board, "u"),
+    Row(Action::Command("pcbnew.InteractiveSelection.unrouteSegment"), "pcbnew.InteractiveSelection.unrouteSegment", "", "Route", Scope::Board, "backspace"),
+    Row(Action::Command("pcbnew.PointEditor.addCorner"), "pcbnew.PointEditor.addCorner", "", "Edit", Scope::Board, "insert"),
+    Row(Action::Command("pcbnew.ZoneFiller.zoneFillAll"), "pcbnew.ZoneFiller.zoneFillAll", "", "Edit", Scope::Board, "b"),
+    Row(Action::Command("pcbnew.ZoneFiller.zoneUnfillAll"), "pcbnew.ZoneFiller.zoneUnfillAll", "", "Edit", Scope::Board, "mod+b"),
+    Row(Action::Command("pcbnew.ModuleEditor.newFootprint"), "pcbnew.ModuleEditor.newFootprint", "", "File", Scope::Board, "mod+n"),
+    Row(Action::Command("pcbnew.EditorControl.EditFpInFpEditor"), "pcbnew.EditorControl.EditFpInFpEditor", "", "Edit", Scope::Board, "mod+e"),
+    Row(Action::Command("pcbnew.TableEditor.editTable"), "pcbnew.TableEditor.editTable", "", "Edit", Scope::Board, "mod+e"),
 ];
 
 fn command_of(id: &str) -> Option<&'static str> {
@@ -1264,11 +1312,15 @@ pub fn kicad_chord(code: i32) -> Option<String> {
     Some(chord)
 }
 
-fn kicad_hotkeys() -> HashMap<&'static str, (i32, i32)> {
+fn kicad_hotkeys(settings_dir: Option<&Path>) -> HashMap<&'static str, (i32, i32)> {
     let mut bound = default_bindings();
-    if let Some(dir) = user_settings_dir() {
+    if let Some(dir) = settings_dir {
         read_hot_key_config_into_actions(&dir.join("user.hotkeys"), &mut bound);
     }
+    kicad_hotkeys_of(bound)
+}
+
+pub(super) fn kicad_hotkeys_of(bound: Vec<kelvin_engine::action::BoundAction<'static>>) -> HashMap<&'static str, (i32, i32)> {
     let store = HotkeyStore::init(bound, false);
     let mut keys = HashMap::new();
     for hotkey in store.get_sections().iter().flat_map(|section| &section.hot_keys) {
@@ -1292,7 +1344,14 @@ pub struct Keymap {
 
 impl Keymap {
     pub fn new(preset: Preset) -> Keymap {
-        let kicad = (preset == Preset::KiCad).then(kicad_hotkeys);
+        Keymap::in_settings_dir(preset, user_settings_dir().as_deref())
+    }
+
+    pub fn in_settings_dir(preset: Preset, settings_dir: Option<&Path>) -> Keymap {
+        Keymap::with_hotkeys(preset, (preset == Preset::KiCad).then(|| kicad_hotkeys(settings_dir)))
+    }
+
+    pub(super) fn with_hotkeys(preset: Preset, kicad: Option<HashMap<&'static str, (i32, i32)>>) -> Keymap {
         let binds = ROWS
             .iter()
             .map(|&Row(action, id, label, group, scope, spec)| {
@@ -1323,9 +1382,12 @@ impl Keymap {
         self.binding(action).keys.chords_on(platform).first().map(|c| c.keycaps_on(platform)).unwrap_or_default()
     }
 
-    pub fn action(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Option<Action> {
+    pub fn actions(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Vec<Action> {
         let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
-        hits().find(|b| b.scope != Scope::Everywhere).or_else(|| hits().next()).map(|b| b.action)
+        let mut actions: Vec<Action> = hits().filter(|b| b.scope != Scope::Everywhere).map(|b| b.action).collect();
+        actions.extend(hits().filter(|b| b.scope == Scope::Everywhere).map(|b| b.action));
+        actions.dedup();
+        actions
     }
 }
 
@@ -1358,13 +1420,14 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [[&str; 2]; 6] = [
-            ["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
-            ["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
-            ["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
-            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad"],
-            ["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.recombinePad"],
-            ["pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad"],
+        const DOUBLE_BOUND: [&[&str]; 7] = [
+            &["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
+            &["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
+            &["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
+            &["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad", "pcbnew.EditorControl.EditFpInFpEditor", "pcbnew.TableEditor.editTable"],
+            &["pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveRouter.AttemptFinish"],
+            &["pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveRouter.CycleRouterMode"],
+            &["pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.InteractiveRouter.UndoLastSegment", "pcbnew.InteractiveDrawing.deleteLastPoint"],
         ];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);

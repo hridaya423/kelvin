@@ -51,6 +51,7 @@ pub struct FootprintEditor {
     pub pcb: Option<Pcb>,
     pub export_requested: bool,
     pub open_footprint: Option<Kiid>,
+    pub grid_origin: kelvin_engine::geom::V2,
 }
 
 impl State {
@@ -192,6 +193,32 @@ impl State {
         }
     }
 
+    pub(crate) fn footprint_export_directory(&self) -> Option<std::path::PathBuf> {
+        let last = &self.ui.footprint_editor.system_last_import_export_path;
+        if !last.is_empty() {
+            return Some(std::path::PathBuf::from(last));
+        }
+        let mru = &self.ui.footprint_editor.base.window.inner.mru_path;
+        if !mru.is_empty() {
+            return Some(std::path::PathBuf::from(mru));
+        }
+        self.engine.as_ref()?.project.as_ref().and_then(|project| project.path.parent().map(std::path::PathBuf::from))
+    }
+
+    pub(crate) fn remember_footprint_import_directory(&mut self, file: &std::path::Path) {
+        if let Some(directory) = file.parent() {
+            self.ui.footprint_editor.base.window.inner.mru_path = directory.to_string_lossy().into_owned();
+            crate::dialogs::save_app_settings(kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings, &self.ui.footprint_editor);
+        }
+    }
+
+    pub(crate) fn remember_footprint_export_directory(&mut self, file: &std::path::Path) {
+        if let Some(directory) = file.parent() {
+            self.ui.footprint_editor.system_last_import_export_path = directory.to_string_lossy().into_owned();
+            crate::dialogs::save_app_settings(kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings, &self.ui.footprint_editor);
+        }
+    }
+
     pub fn take_footprint_export(&mut self, tx: &mut Tx) -> bool {
         if !std::mem::take(&mut self.footprint_editor.export_requested) {
             return false;
@@ -209,11 +236,12 @@ impl State {
             }
         };
         let text = file["text"].as_str().unwrap_or_default().to_owned();
-        let directory = engine.project.as_ref().and_then(|project| project.path.parent().map(std::path::PathBuf::from));
+        let directory = self.footprint_export_directory();
         let options = FileDialogOptions { title: "Export Footprint".into(), directory, file_name: file["file_name"].as_str().map(str::to_owned), ..Default::default() }.filter("KiCad footprint files", &["kicad_mod"]);
         tx.save_file(options, move |s: &mut State, result, _| {
             if let Ok(Some(path)) = result {
                 let path = if path.extension().is_none_or(|extension| extension != "kicad_mod") { path.with_extension("kicad_mod") } else { path };
+                s.remember_footprint_export_directory(&path);
                 match std::fs::write(&path, &text) {
                     Ok(()) => s.toast("Export Footprint", format!("The footprint is saved as {}.", path.display()), false),
                     Err(error) => s.toast("Export Footprint", format!("Insufficient permissions to write file '{}': {error}", path.display()), false),
@@ -272,7 +300,8 @@ impl State {
         };
         let design = engine.design();
         let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved);
-        let board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
+        let mut board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
+        board.design.grid_origin = self.footprint_editor.grid_origin;
         let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), display: self.footprint_display_options(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, ..ViewOptions::default() };
         let canvas = &mut self.canvases[FOOTPRINT];
         let (pcb, scene) = Pcb::new(&board, view, canvas.viewport(), FIT_MARGIN);

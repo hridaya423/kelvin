@@ -55,6 +55,7 @@ models as KiCad and disables OSDI.
   fail (KiCad's own export fails on them, `Sim.Pins field:1:1`), issue13112 fails.
 - Export checks: 5 passed, 0 failed (RepeatedExportIsDeterministic x3, SharedSubcktModelKeepsItsName,
   FFTCommandNotBareInNetlist).
+- 13:55 2026-11-22: the simulator runs through the ngspice shared library (`ngspice.dll` of KiCad, `libloading`), not the process `ngspice_con.exe`: one instance behind a lock, `bg_run` with `bg_halt` for Stop and the time limit, the vector lists in the order of `ngSpice_AllVecs`. A run that ends with `quit` unloads the library and the next run loads it again, as KiCad does. The run waits until `ngSpice_running` is false after the background thread reports that it finished: without that wait the thread still ran while the next call started, and the gate died with an access violation. The figures of the corpus below are from before the port; after it: 31 equal, 546 vectors identical, 0 different, IBIS 18 equal.
 - Corpus (every `spice_netlists` and `demos/simulation` project; KiCad's netlist from the netlist oracle and Kelvin's
   netlist both run in ngspice, every vector of the current plot compared): 31 projects equal (481 vectors identical,
   49 within 1e-9 relative, 16 within ngspice's `reltol` 1e-3 and `abstol` 1e-12, 6 that two runs of KiCad's own

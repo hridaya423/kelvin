@@ -1,0 +1,53 @@
+// Port of KiCad 10.0.8 common/pgm_base.cpp (PGM_BASE::SetLanguage, SetLanguageIdentifier) and common/eda_base_frame.cpp (EDA_BASE_FRAME::AddMenuLanguageList).
+
+use kelvin_engine::i18n::{LANGUAGES_LIST, Translations, language_by_label, locale_data_path, system_locale};
+use kelvin_engine::project::user_settings_dir;
+use kelvin_engine::settings::common_settings::new_common_settings;
+
+use super::State;
+use crate::dialogs::{app_settings, session_only};
+
+pub fn languages() -> impl Iterator<Item = (usize, &'static str)> {
+    LANGUAGES_LIST.iter().take_while(|language| !language.label.is_empty()).map(|language| language.label).enumerate()
+}
+
+pub fn load() -> Translations {
+    let mut translations = Translations::english();
+    if !session_only() {
+        let label = app_settings(new_common_settings).system_language;
+        let roots: Vec<_> = locale_data_path().into_iter().collect();
+        let _ = translations.set_language(&label, &roots, system_locale().as_deref());
+    }
+    translations
+}
+
+fn save_language(label: &str) {
+    let Some(dir) = user_settings_dir() else { return };
+    let mut common = new_common_settings();
+    let _ = common.load_from_file(Some(&dir));
+    common.values.system_language = label.to_owned();
+    common.values.fill_session_values();
+    common.save_to_file(Some(&dir), false);
+}
+
+impl State {
+    pub fn tr<'a>(&'a self, text: &'a str) -> &'a str {
+        self.translations.gettext(text)
+    }
+
+    pub fn select_language(&mut self, index: usize) {
+        let Some((_, label)) = languages().nth(index) else { return };
+        let roots: Vec<_> = locale_data_path().into_iter().collect();
+        let outcome = self.translations.set_language(label, &roots, system_locale().as_deref());
+        if !session_only() {
+            save_language(label);
+        }
+        if let Err(error) = outcome {
+            self.toast("Language", error.to_string(), false);
+        }
+    }
+
+    pub fn is_selected_language(&self, label: &str) -> bool {
+        language_by_label(label).is_some() && self.translations.language_label() == label
+    }
+}

@@ -9,6 +9,7 @@ use kelvin_engine::pcb::drc::rule_editor::validators::{NumericCtrlState, validat
 use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, IconButton, IconButtonVariant, Select, SelectAppearance, TextArea, TextInput};
 
+use super::bitmaps::{self, Overlay};
 use super::{Draft, Fields, Matches, Prompt, RowDraft, RuleEditor, TITLE, draft_mut, edited, editor, switch_time_domain};
 use crate::shell::chrome::{caps, glide, hovered};
 use crate::shell::icons;
@@ -24,6 +25,8 @@ const INDENT: f32 = 14.0;
 const LABEL_W: f32 = 200.0;
 const INPUT_W: f32 = 120.0;
 const PROMPT_W: f32 = 420.0;
+const OVERLAY_INPUT_H: f32 = 28.0;
+const OVERLAY_UNIT_GAP: f32 = 6.0;
 
 fn units_label(units: EdaUnits) -> &'static str {
     match units {
@@ -199,9 +202,26 @@ const VIA_TYPES: [(&str, ViaStyleType); 5] = [
     ("Buried", ViaStyleType::Buried),
 ];
 
+fn overlay_panel(c: &Colors, e: &RuleEditor, d: &Draft, overlay: &Overlay, input: El, unit: Option<&str>) -> El {
+    let image = e.images.load(overlay.image);
+    if rune::is_headless() {
+        let _ = image.wait();
+    }
+    let [width, height] = overlay.size.map(|side| side as f32);
+    let top = overlay.y_center as f32 - OVERLAY_INPUT_H / 2.0;
+    let unit = unit.map(|unit| text(unit).font(ty::LABEL).color(c.ink_muted).pin(Some(overlay.x_end as f32 + OVERLAY_UNIT_GAP), Some(top + 6.0), None, None));
+    el().key(format!("rule-overlay-{}", d.id))
+        .w(width)
+        .h(height)
+        .pixels(image.pixels())
+        .child(input.pin(Some(overlay.x_start as f32), Some(top), None, None))
+        .children(unit)
+}
+
 fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
     let k = &e.kit;
     let mut body = col().gap(10.0);
+    let overlay = matches!(d.fields, Fields::Numeric { .. }).then(|| bitmaps::overlay(d.panel)).flatten();
     for (index, (label, edit, unit)) in text_fields(&d.fields, d.title.as_str()).into_iter().enumerate() {
         let units = match unit {
             Unit::Length => Some(units_label(e.units)),
@@ -214,7 +234,7 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>)
                 _ => !wx_to_double(&edit.text).1,
             };
         let input = TextInput::new(&edit)
-            .width(Some(INPUT_W))
+            .width(Some(overlay.as_ref().map_or(INPUT_W, |overlay| (overlay.x_end - overlay.x_start) as f32)))
             .label(label.clone())
             .invalid(invalid)
             .disabled(d.read_only)
@@ -223,7 +243,10 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>)
             .on_submit(|s: &mut State, _| s.save_rule())
             .build(k)
             .key(format!("rule-field-{index}"));
-        body = body.child(labelled(c, &label, input, units));
+        body = match &overlay {
+            Some(overlay) => body.child(overlay_panel(c, e, d, overlay, input, units)),
+            None => body.child(labelled(c, &label, input, units)),
+        };
     }
     if let Fields::ViaStyle { via_type, .. } = &d.fields {
         let current = VIA_TYPES.iter().find(|(_, t)| t == via_type).map_or("Any", |(name, _)| name);

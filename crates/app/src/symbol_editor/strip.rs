@@ -9,7 +9,7 @@ use crate::theme::{space, text as ty};
 
 const BUTTON: f32 = 28.0;
 
-pub(crate) const KINDS: [DrawKind; 9] = [DrawKind::Pin, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc, DrawKind::Polyline, DrawKind::Polygon, DrawKind::Text, DrawKind::TextBox, DrawKind::Anchor];
+pub(crate) const KINDS: [DrawKind; 10] = [DrawKind::Pin, DrawKind::Rectangle, DrawKind::Circle, DrawKind::Arc, DrawKind::Bezier, DrawKind::Polyline, DrawKind::Polygon, DrawKind::Text, DrawKind::TextBox, DrawKind::Anchor];
 
 fn glyph(kind: DrawKind) -> &'static Icon {
     match kind {
@@ -17,6 +17,7 @@ fn glyph(kind: DrawKind) -> &'static Icon {
         DrawKind::Rectangle => &icons::RECTANGLE,
         DrawKind::Circle => &icons::CIRCLE,
         DrawKind::Arc => &icons::ARC,
+        DrawKind::Bezier => &icons::BEZIER,
         DrawKind::Polyline => &icons::POLYLINE,
         DrawKind::Polygon => &icons::POLYGON,
         DrawKind::Text => &icons::TEXT,
@@ -47,9 +48,19 @@ pub fn strip(s: &State) -> Option<El> {
             .opacity(if locked.is_some() { 0.45 } else { 1.0 })
             .on_press(move |s: &mut State| s.run(action))
     });
+    let delete = icon_button(c, "sym-tool-delete".into(), &icons::REMOVE, BUTTON, matches!(s.tools.active, Some(tools::Active::Delete)))
+        .label("Delete")
+        .help("Delete")
+        .help_keys(s.keymap.caps(Action::DeleteTool))
+        .on_press(|s: &mut State| s.run(Action::DeleteTool));
+    let more = icon_button(c, "sym-tool-actions".into(), &icons::MORE, BUTTON, s.symbol_editor.actions_open)
+        .label("Actions")
+        .help("Toolbar actions")
+        .on_press(|s: &mut State| s.symbol_editor.actions_open = !s.symbol_editor.actions_open);
+    let flyout = s.symbol_editor.actions_open.then(|| crate::shell::palette::menu::toolbar_panel(s));
     let hint = locked.map(|_| text(format!("Derived from {}. Its drawing is the parent's.", s.symbol_editor.parent)).font(ty::LABEL).color(c.ink_muted));
-    let pill = pill(c).key("sym-tools").px(4.0).gap(2.0).child(select).children(buttons);
-    Some(col().key("sym-strip").gap(6.0).items_center().child(pill).children(hint))
+    let pill = pill(c).key("sym-tools").px(4.0).gap(2.0).child(select).children(buttons).child(delete).child(more);
+    Some(col().key("sym-strip").gap(6.0).items_center().child(pill).children(hint).children(flyout))
 }
 
 pub fn row_of(s: &State) -> Option<El> {

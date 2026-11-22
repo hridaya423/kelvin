@@ -165,9 +165,43 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: the text is a proposal in a dialog. A label that the person accepts is written as any label is.
 - Decided: 2026-11-22, the orchestrator; accepted by the relay at 05:40.
 
+### Ray traced picture of 36 pixels or less: KiCad never ends
+
+- Lane: views
+- Reason class: crashes (the program never ends and the memory grows)
+- KiCad source: `3d-viewer/3d_rendering/raytracing/render_3d_raytrace_base.cpp`, lines 1668 to 1702 (`RENDER_3D_RAYTRACE_BASE::initializeBlockPositions`); `3d-viewer/3d_rendering/raytracing/raypacket.h`, line 32 (`RAYPACKET_DIM` is 8)
+- KiCad does: the loop `while(1)` leaves only when `blockPos.x >= (unsigned int) m_windowSize.x - ( 4 * RAYPACKET_DIM + 4 )` and the same for y. For a window of 36 pixels or less the unsigned subtraction wraps to a number near 4 billion, no block position reaches it, and each pass pushes one more position into `m_blockPositionsFast`. Measured on 2026-11-22 with the wrapper of the command line program on a copy of `qa/data/pcbnew/custom_pads.kicad_pcb` in the scratch folder of the lane: `pcb render --quality basic --width 32 --height 32` was stopped at the time limit of 60 s in two runs (exit code 124 after 78 s and after 75 s, no output file); the same board at 200 by 200 pixels ended with exit code 0 and wrote its picture. The program has no message for this case. The user files of KiCad were unchanged after the runs (`user-files-check`).
+- Kelvin does: `real_buffer` (`crates/render/src/model3d/raytrace_buffer.rs`) returns no value when a side of the window is not above 36 pixels. `job_export_render` (`crates/cli/src/cli/pcb_render.rs`) then reports `Invalid image dimensions` and ends with the code for wrong arguments, as KiCad does for a width or height of 0 or less. The Export Image command of the 3D viewer (`crates/app/src/viewer3d/export.rs`, `capture_3d`) divides the size by 4 for the ray tracer window and refuses a picture under 148 by 148 pixels with the message `The ray traced picture needs at least 148 by 148 pixels.`.
+- Why: the exact port is a program that never ends. A person loses the session to a command that cannot finish.
+- Test: `a_picture_of_36_pixels_or_less_is_refused_where_kicad_never_ends_and_one_of_37_pixels_gets_past_the_size_check` (`crates/cli/src/cli/pcb_render.rs`) and the assertion for a size of 100 by 100 in the test of `capture_3d` (`crates/app/src/viewer3d/export.rs`).
+- Outputs: no file differs. Every size above the limit gives the picture that KiCad gives. For the sizes below, KiCad gives no file at all.
+- Decided: 2026-11-22 16:11, the orchestrator, with the proof read (two timed runs and the source lines).
+
 ## Lane interchange
 
-No entry yet.
+### EasyEDA and JLCEDA footprint libraries: a footprint on the back side is saved on the front side
+
+- Lane: interchange
+- Reason class: crashes
+- KiCad source: `pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr.cpp`, lines 3516 to 3525 (`FootprintSave`: `footprint->Flip(...)` of a footprint that is not on `F_Cu`); `pcbnew/pad.cpp`, lines 1551 and 1557 (`PAD::Flip` calls `GetBoard()->FlipLayer`); `pcbnew/pcb_io/pcb_io_mgr.cpp`, lines 201 to 240 (`ConvertLibrary`, the path of `kicad-cli fp upgrade`)
+- KiCad does: the footprint that the EasyEDA reader returns has no parent board, and a back-side footprint reaches `PAD::Flip`, where `GetBoard()` is null. The program ends with exit code -1073741819 (0xC0000005) on 4 libraries of the corpus: the `BackupProjects` zip of `easyedajlcedapro` and 3 files of `easyedajlcedastd` (`BackupProjects` zip, `PCB_PCB_ESP32-PICO-D4 smart watch_2023-09-02.json.fp`, `PCB_USBMETER-PD QC修改版_2023-09-02.json.fp`). A Python call of `FootprintSave` on the same footprint ends the process too (exit status 139).
+- Kelvin does: `saved_footprint` (`crates/engine/src/import/common/pcbnew_jobs_handler.rs`) flips a back-side footprint about its position with the flip context of an empty board (the layer map of a board with two copper layers), as `FOOTPRINT::Flip` would with a board. `convert_library` writes the result like any other footprint.
+- Why: the exact port is a process that ends without a message and without the library. The person loses the whole conversion, also the footprints of the front side.
+- Test: `a_footprint_on_the_back_side_is_saved_on_the_front_side_where_kicad_crashes_in_the_flip` (`crates/engine/src/import/common/pcbnew_jobs_handler_tests.rs`). The gate `import-compare` names the 4 crashes in the constant `KICAD_CRASHES` (`xtask/src/import_compare.rs`) and fails on a crash outside the list.
+- Outputs: a front-side footprint is equal to KiCad's (Python route of rule 28 (b): 22 of 22, 22 of 22 and 18 of 18 files equal on the three libraries that KiCad's Python can enumerate). A back-side footprint has no KiCad output to differ from: KiCad writes no file for these 4 libraries, so no file can differ. A library that KiCad converts without a crash is equal as before.
+- Decided: 2026-11-22 11:41, the orchestrator.
+
+### Local history: the swap of the trimmed history folder
+
+- Lane: interchange (the history code is the vcs slice of this lane)
+- Reason class: loses or corrupts work
+- KiCad source: `common/local_history.cpp`, lines 2092 to 2094 (`EnforceSizeLimit`: `wxRenameFile( hist, backupOld ); wxRenameFile( trimPath, hist ); wxFileName::Rmdir( backupOld, ... )`)
+- KiCad does: the result of both `wxRenameFile` calls is ignored. When the second call fails after the first succeeded, the project has no `.history` folder and the next call removes `.history_old`, which holds the whole history. When the first call fails (a file of the folder is open, a common case on Windows), the second call and the removal run anyway.
+- Kelvin does: `enforce_size_limit` (`crates/engine/src/vcs/history_limit.rs`) stops with `false` when the first rename fails and removes only the trim folder. When the second rename fails it renames the old folder back, then removes the trim folder. `recover_interrupted_swap` runs at the start of each call: a missing `.history` with a present `.history_old` is restored, and leftovers are removed only when `.history` exists.
+- Why: with the exact port a failed rename in the swap can delete the history that the size limit was meant to keep small. The history is the person's only copy of earlier saves.
+- Test: `a_leftover_old_folder_that_cannot_be_removed_leaves_the_history_whole_and_the_next_call_removes_it` and `an_interrupted_swap_that_lost_the_history_folder_is_restored_from_the_old_one` (`crates/engine/src/vcs/tests_savers.rs`). The rollback after a failed second rename has no test: the trim folder exists only inside `enforce_size_limit`, between `rebuild` and the second `rename`, so a test cannot make only that rename fail without a new abstraction (a hook between the two renames), which the code rules refuse for one test.
+- Outputs: when the swap succeeds, the trimmed history is the one that KiCad writes (`cargo xtask vcs` 21 of 21 against real `git`). No other file differs.
+- Decided: 2026-11-22 11:41, the orchestrator; the `Test:` line says why the rollback has no test.
 
 ## Lane plugins
 

@@ -6,7 +6,8 @@ use std::{env, fs};
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use kelvin_engine::sch::erc::describe::Units;
 
-use crate::{corpus, run_with_timeout};
+use crate::corpus;
+use crate::oracle_run::{child_process_line, json_output, run_child};
 
 pub fn compare(args: &[&str]) -> ExitCode {
     if args.first() != Some(&LEGACY_SCHEMATIC) {
@@ -50,11 +51,48 @@ fn copy_project(root: &Path, work: &Path) -> PathBuf {
     work.join(root.file_name().expect("a file has a name"))
 }
 
-fn kicad_cli(args: &[&str], out: &Path, file: &Path) -> bool {
+const ORACLE_LIMIT: Duration = Duration::from_secs(600);
+const STOPPED: &str = "stopped";
+const CRASHED: i32 = -1_073_741_819;
+
+const KICAD_REJECTS: [(&str, &str, &str); 1] = [("qa/data/eeschema/io/geda/legacy_kicad.sch", "3", "3")];
+
+fn kicad_cli(args: &[&str], out: &Path, file: &Path) -> String {
     let mut command = crate::kicad_cli::command();
     command.args(args).arg(out).arg(file).current_dir(file.parent().expect("a file has a directory"));
     command.stdout(Stdio::null()).stderr(Stdio::null());
-    run_with_timeout(&mut command, Duration::from_secs(600))
+    end_text(run_child(&mut command, ORACLE_LIMIT))
+}
+
+fn end_text(ended: Result<i32, String>) -> String {
+    ended.map_or_else(|_| STOPPED.to_string(), |code| code.to_string())
+}
+
+fn oracle_codes(done: &str) -> Option<(String, String)> {
+    let mut words = done.split_whitespace();
+    let svg = words.next().filter(|w| *w == "svg").and(words.next())?;
+    let erc = words.next().filter(|w| *w == "erc").and(words.next())?;
+    let valid = |code: &str| code == STOPPED || code.parse::<i32>().is_ok();
+    (valid(svg) && valid(erc)).then(|| (svg.to_string(), erc.to_string()))
+}
+
+fn oracle_problem(oracle: &Path, svg: &str, erc: &str) -> Option<String> {
+    for (what, code) in [("svg export", svg), ("erc", erc)] {
+        if code == STOPPED {
+            return Some(format!("the {what} stopped at the time limit of {} s", ORACLE_LIMIT.as_secs()));
+        }
+        if code.parse::<i32>().is_ok_and(|code| code == CRASHED) {
+            return Some(format!("the {what} crashed (exit code {code})"));
+        }
+    }
+    let svgs = fs::read_dir(oracle.join("svg")).map(|entries| entries.flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".svg")).count()).unwrap_or(0);
+    if svg == "0" && svgs == 0 {
+        return Some("the svg export ended with exit code 0 and wrote no svg file".to_string());
+    }
+    if erc == "0" {
+        return json_output(&oracle.join("erc.json")).err().map(|e| format!("the erc ended with exit code 0: {e}"));
+    }
+    None
 }
 
 type Violation = (String, String, String, String, Vec<(String, String, String)>);
@@ -102,12 +140,22 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
         roots += 1;
         let oracle = oracle_root.join(&name);
         let file = copy_project(&root, &work);
-        if !oracle.join(".done").exists() {
-            let _ = fs::remove_dir_all(&oracle);
-            fs::create_dir_all(oracle.join("svg")).expect("create the oracle directory");
-            let svg = kicad_cli(&["sch", "export", "svg", "--output"], &oracle.join("svg"), &file);
-            let erc = kicad_cli(&["sch", "erc", "--format", "json", "--severity-all", "--output"], &oracle.join("erc.json"), &file);
-            fs::write(oracle.join(".done"), format!("svg {svg} erc {erc}")).expect("mark the oracle done");
+        let recorded = fs::read_to_string(oracle.join(".done")).ok().and_then(|done| oracle_codes(&done));
+        let (svg_code, erc_code) = match recorded {
+            Some(codes) => codes,
+            None => {
+                let _ = fs::remove_dir_all(&oracle);
+                fs::create_dir_all(oracle.join("svg")).expect("create the oracle directory");
+                let svg = kicad_cli(&["sch", "export", "svg", "--output"], &oracle.join("svg"), &file);
+                let erc = kicad_cli(&["sch", "erc", "--format", "json", "--severity-all", "--output"], &oracle.join("erc.json"), &file);
+                fs::write(oracle.join(".done"), format!("svg {svg} erc {erc}")).expect("mark the oracle done");
+                (svg, erc)
+            }
+        };
+        if let Some(problem) = oracle_problem(&oracle, &svg_code, &erc_code) {
+            *tally.entry("oracle failed".into()).or_default() += 1;
+            reports.push(format!("ORACLE FAILED {name}: {problem}"));
+            continue;
         }
         let out = work.join("kelvin-svg");
         let argv: Vec<String> = ["kelvin", "sch", "export", "svg", "-o"].iter().map(|s| s.to_string()).chain([out.display().to_string(), file.display().to_string()]).collect();
@@ -122,7 +170,9 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
         let theirs = svgs(&oracle.join("svg"));
         if outcome.code != 0 {
             if theirs.is_empty() && !oracle.join("erc.json").exists() {
-                *tally.entry("both reject".into()).or_default() += 1;
+                let known = KICAD_REJECTS.contains(&(name.as_str(), svg_code.as_str(), erc_code.as_str()));
+                *tally.entry(if known { "both reject" } else { "new both reject" }.into()).or_default() += 1;
+                reports.push(format!("BOTH REJECT {name}: kicad exit code {svg_code} (svg export) and {erc_code} (erc), kelvin exit code {}", outcome.code));
             } else {
                 *tally.entry("kelvin failed".into()).or_default() += 1;
                 reports.push(format!("KELVIN FAILED {name}: {}", outcome.stderr.trim()));
@@ -173,9 +223,39 @@ fn compare_legacy_schematics(filter: Option<&str>) -> ExitCode {
         println!("{report}");
     }
     println!("import-misc {LEGACY_SCHEMATIC}: {roots} roots");
+    println!("{}", child_process_line());
     for (class, count) in &tally {
         println!("  {class}: {count}");
     }
     let clean = tally.keys().all(|class| matches!(class.as_str(), "svg Equal" | "erc equal" | "both reject"));
     if clean { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_named_and_the_recorded_codes_round_trip() {
+        let folder = env::temp_dir().join(format!("import-misc-{}", std::process::id()));
+        fs::create_dir_all(folder.join("svg")).unwrap();
+        let stopped = end_text(run_child(&mut hangs(), Duration::from_millis(600)));
+        let refused = end_text(run_child(&mut exits_with(3), Duration::from_secs(20)));
+        let zero = end_text(run_child(&mut exits_with(0), Duration::from_secs(20)));
+        assert_eq!((stopped.as_str(), refused.as_str(), zero.as_str()), (STOPPED, "3", "0"));
+        assert_eq!(oracle_codes(&format!("svg {refused} erc {zero}")), Some(("3".to_string(), "0".to_string())));
+        assert_eq!(oracle_codes("svg true erc false"), None);
+        assert!(oracle_problem(&folder, &stopped, &zero).unwrap().contains("time limit"));
+        assert!(oracle_problem(&folder, "0", &CRASHED.to_string()).unwrap().contains("crashed"));
+        assert!(oracle_problem(&folder, "0", "3").unwrap().contains("wrote no svg"));
+        fs::write(folder.join("svg").join("a.svg"), "<svg/>").unwrap();
+        assert!(oracle_problem(&folder, "0", "0").unwrap().contains("erc.json"));
+        fs::write(folder.join("erc.json"), "{\"sheets\": [").unwrap();
+        assert!(oracle_problem(&folder, "0", "0").unwrap().contains("cut"));
+        fs::write(folder.join("erc.json"), "{\"sheets\": []}").unwrap();
+        assert_eq!(oracle_problem(&folder, "0", "0"), None);
+        assert_eq!(oracle_problem(&folder, "1", "3"), None);
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

@@ -311,6 +311,12 @@ impl State {
         self.assign_net_colors();
     }
 
+    pub fn net_colors_highlight_scene(&mut self) {
+        self.net_colors_scene();
+        let code = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().flat_map(|footprint| footprint.pads.iter()).map(|pad| pad.net).find(|&net| net > 0));
+        self.set_net(code);
+    }
+
     pub fn net_colors_all_scene(&mut self) {
         self.set_view(View::Board);
         self.appearance.net_color_mode = ratsnest::NetColorMode::All;

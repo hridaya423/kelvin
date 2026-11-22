@@ -563,4 +563,46 @@ mod tests {
         let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None };
         assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
     }
+
+    #[test]
+    fn the_microwave_entries_of_the_board_menu_open_the_form_of_their_command_and_adding_places_a_footprint() {
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let footprints = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints.len();
+        let entries = [
+            ("pcbnew.MicrowaveTool.createGap", "board.add_microwave_gap", "size"),
+            ("pcbnew.MicrowaveTool.createStub", "board.add_microwave_stub", "size"),
+            ("pcbnew.MicrowaveTool.createStubArc", "board.add_microwave_stub_arc", "angle"),
+            ("pcbnew.MicrowaveTool.createFunctionShape", "board.add_microwave_polygon", "file"),
+            ("pcbnew.MicrowaveTool.createLine", "board.add_microwave_inductor", "length"),
+        ];
+        for (action, command, field) in entries {
+            let Some(Target::Engine(name)) = target_of(&s, action) else { panic!("{action} has no command in the board editor") };
+            assert_eq!(name, command);
+            pick(&mut s, &Pick::Run(Target::Engine(name)), &mut rune::Tx::default());
+            let form = s.palette.form.as_ref().unwrap_or_else(|| panic!("{action} opens a form"));
+            assert!(form.fields.iter().any(|f| f.def.name == field), "{command} asks for {field}");
+        }
+        let before = footprints(&s);
+        pick(&mut s, &Pick::Run(Target::Engine("board.add_microwave_gap")), &mut rune::Tx::default());
+        let form = s.palette.form.as_mut().expect("the form of the gap");
+        form.fill("at", "10, 10");
+        form.fill("size", "300000");
+        crate::shell::palette::form::check(&mut s);
+        let outcome = match &s.palette.form.as_ref().unwrap().outcome {
+            crate::shell::palette::form::Outcome::Missing(names) => format!("missing {names:?}"),
+            crate::shell::palette::form::Outcome::Preview(_) => "preview".to_owned(),
+            crate::shell::palette::form::Outcome::Ready(text) => format!("ready {text}"),
+            crate::shell::palette::form::Outcome::Invalid => format!("invalid {:?}", s.palette.form.as_ref().unwrap().fields.iter().map(|f| (f.def.name, f.error.clone())).collect::<Vec<_>>()),
+            crate::shell::palette::form::Outcome::Failed(text) => format!("failed {text}"),
+        };
+        assert_eq!(outcome, "preview");
+        crate::shell::palette::form::apply(&mut s);
+        assert_eq!(footprints(&s), before + 1, "the form adds the gap");
+    }
 }

@@ -30,6 +30,7 @@ mod pcb_select_point;
 mod pcb_select_unconnected;
 mod pcb_append;
 mod pcb_repair;
+mod pcb_microwave;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
@@ -240,6 +241,8 @@ mod pcb_unroute_tests;
 mod pcb_append_tests;
 #[cfg(test)]
 mod pcb_repair_tests;
+#[cfg(test)]
+mod pcb_microwave_tests;
 #[cfg(test)]
 mod pcb_group_members_tests;
 #[cfg(test)]

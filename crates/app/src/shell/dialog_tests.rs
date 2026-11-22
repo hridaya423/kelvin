@@ -3044,3 +3044,45 @@ fn the_edit_footprint_button_loads_the_footprint_of_the_board_into_the_footprint
     let again = s.engine.as_ref().unwrap().design().pcb().footprints.iter().any(|footprint| footprint.uuid.to_string() == id);
     assert!(again, "the footprint stays on the board until the editor saves it back");
 }
+
+#[test]
+fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats_the_layout_of_the_selected_area() {
+    let source = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    if !source.is_dir() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("kelvin-repeat-layout-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["issue21184.kicad_pcb", "issue21184.kicad_pro", "issue21184.kicad_sch", "Test.kicad_sch"] {
+        std::fs::copy(source.join(name), dir.join(name)).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&dir.join("issue21184.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    let zone = |s: &State, name: &str| s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|zone| zone.is_rule_area && zone.name == name).unwrap().clone();
+    let vias = |s: &State, name: &str| {
+        let outline = &zone(s, name).outline[0].points;
+        let (x, y) = (outline.iter().map(|p| p.x).min().unwrap()..=outline.iter().map(|p| p.x).max().unwrap(), outline.iter().map(|p| p.y).min().unwrap()..=outline.iter().map(|p| p.y).max().unwrap());
+        s.engine.as_ref().unwrap().design().pcb().tracks.iter().filter(|track| matches!(track, kelvin_engine::pcb::track::BoardTrack::Via(via) if x.contains(&via.pos.x) && y.contains(&via.pos.y))).count()
+    };
+
+    s.set_selection(Default::default());
+    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_some(), "without a reference area the action says why it cannot run");
+
+    let reference = zone(&s, "Test1");
+    s.set_selection([reference.uuid].into_iter().collect());
+    s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!(form.name, "board.repeat_layout");
+    let row = form.fields.iter().find(|field| field.def.name == "area_0").expect("a row for the target area");
+    assert_eq!(row.source.as_ref().map(|source| source.label.as_str()), Some("Test2: OK"));
+    assert!(matches!(row.input, Input::Toggle(Some(true))), "a compatible area is ticked");
+    let (reference_vias, target_vias) = (vias(&s, "Test1"), vias(&s, "Test2"));
+    assert!(reference_vias > 0);
+
+    form::apply(&mut s);
+    assert_eq!(vias(&s, "Test2"), reference_vias, "the target holds the vias of the reference instead of its own ({target_vias})");
+    assert_eq!(vias(&s, "Test1"), reference_vias, "the reference keeps its vias");
+    let _ = std::fs::remove_dir_all(&dir);
+}

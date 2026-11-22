@@ -848,6 +848,7 @@ const ENTRIES: [&str; 4] = ["down_right", "up_right", "up_left", "down_left"];
 fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
     let annotate = s.ui.eeschema.annotation_automatic;
+    let power_symbols = s.ui.eeschema.drawing_new_power_symbols;
     let placing = draw(s)?.placing.as_ref()?;
     if placing.linked {
         return Some(Call { command: "design_block.place_linked".into(), args: json!({ "group": placing.lib_id, "at": nm(at) }) });
@@ -860,7 +861,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     }
     Some(Call {
         command: "symbol.place".into(),
-        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate }),
+        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "power_symbols": power_symbols }),
     })
 }
 

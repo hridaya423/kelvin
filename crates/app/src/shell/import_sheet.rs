@@ -26,6 +26,9 @@ impl State {
             }
             return;
         }
+        if self.ui.view == View::Footprint && self.dropped_footprint_library(file) {
+            return;
+        }
         match self.ui.view {
             View::Board | View::Footprint => self.run(crate::shell::keymap::Action::ImportGraphics),
             View::Schematic | View::Symbol => self.run(crate::shell::keymap::Action::ImportSheetGraphics),

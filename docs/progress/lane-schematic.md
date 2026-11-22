@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+23:25 Merged `dev` (conflict of 23:12 in `symbol_keys_tests.rs`: both unbound entries are gone, the cycle action is bound now and `dev` has the item clipboard). Point editor also covers text boxes and hierarchical sheets (resize, pins, wires). `cargo check --workspace --all-targets` clean. Note: `shell::simulator_tests::a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused` failed once inside a `symbol_` filter run and passes alone twice and in the full `shell::` runs (796 passed twice); a flake with parallel ngspice tests, not seen in the 22:00 stress runs.
+
 22:45 Merged `dev` (conflict of 22:34 in `shell/tools/point_edit.rs`): one point editor module now serves the board, the sheet (`sch_item.*`) and the symbol editor (`lib_shape.*`); the board's Cycle Arc Editing Mode of `dev` and mine became one action (`ctrl+space`, all views, `tools::cycle_arc_edit_mode`). Head `bae9f6e81`; `cargo check --workspace --all-targets` clean, `point_edit` 6 tests, `reach` 20, `symbol_` 79 pass.
 
 21:50 Answer to the question of 21:22: yes, the lock around the ngspice library was in already (`INSTANCE` in `sim/simulator/ngspice.rs` holds the whole run since the port); the crash had another cause, fixed in `ab0183fd3` (the unload of the library after `controlled_exit`, see the note of 20:15).

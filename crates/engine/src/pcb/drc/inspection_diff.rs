@@ -4,7 +4,7 @@
 use crate::library::footprint::read_footprint;
 
 use super::super::expr::item::ItemId;
-use super::engine::escape_html;
+use crate::font::strings::escape_html;
 use super::footprint_diff::footprint_diff;
 use super::inspection::{InspectError, Inspector, ReportPage};
 use super::library_parity::Lookup;

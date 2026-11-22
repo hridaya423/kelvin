@@ -1546,6 +1546,8 @@ impl State {
             Action::Save => self.save(),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
+            Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
+            Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),

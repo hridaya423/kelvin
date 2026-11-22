@@ -43,3 +43,28 @@ fn a_directive_label_takes_the_netclass_and_the_component_class_of_the_dialog_fi
     let pairs = |netclass: &str, class: &str| vec![("Netclass".to_owned(), netclass.to_owned()), ("Component Class".to_owned(), class.to_owned())];
     assert_eq!(fields, [pairs("Power", "Analog"), pairs("Signal", "")]);
 }
+
+#[test]
+fn a_global_label_shows_its_intersheet_references_as_the_dialog_field_says() {
+    use crate::sch::field::FieldId;
+    use crate::sch::screen::SchItem;
+
+    let (_dir, mut engine) = project("intersheet-field");
+    engine
+        .apply_batch(&[
+            call("label.add", json!({ "document": "p.kicad_sch", "kind": "global_label", "text": "A", "show_intersheet_refs": true, "at": [0, 0] })),
+            call("label.add", json!({ "document": "p.kicad_sch", "kind": "global_label", "text": "B", "show_intersheet_refs": false, "at": [12_700_000, 0] })),
+        ])
+        .unwrap();
+    let design = engine.design();
+    let shown: Vec<(String, bool)> = design
+        .screen(design.documents()[0])
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Label(label) => label.fields.iter().find(|field| field.id == FieldId::IntersheetRefs).map(|field| (label.text.text.clone(), field.text.visible)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, [("A".to_owned(), true), ("B".to_owned(), false)]);
+}

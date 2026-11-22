@@ -405,7 +405,98 @@ class BOARD(items.BOARD_ITEM):
         return LSET._from(layer_from_proto(layer) for layer in self._enabled().layers)
 
     def GetVisibleLayers(self):
-        return LSET._from(range(0, 128))
+        return LSET._from(self._visible_layers if getattr(self, "_visible_layers", None) is not None else range(0, 128))
+
+    def SetVisibleLayers(self, layers):
+        self._visible_layers = {int(layer) for layer in layers.Seq()}
+
+    def IsLayerVisible(self, layer):
+        return self.IsLayerEnabled(layer) and int(layer) in {int(item) for item in self.GetVisibleLayers().Seq()}
+
+    def SetVisibleAlls(self):
+        self._visible_layers = None
+        self._hidden_elements = set()
+
+    def IsElementVisible(self, element):
+        return int(element) not in getattr(self, "_hidden_elements", set())
+
+    def SetElementVisibility(self, element, visible):
+        hidden = getattr(self, "_hidden_elements", None)
+        if hidden is None:
+            hidden = self._hidden_elements = set()
+        if visible:
+            hidden.discard(int(element))
+        else:
+            hidden.add(int(element))
+
+    def IsFootprintLayerVisible(self, layer):
+        if int(layer) == C.F_Cu:
+            return self.IsElementVisible(C.LAYER_FOOTPRINTS_FR)
+        if int(layer) == C.B_Cu:
+            return self.IsElementVisible(C.LAYER_FOOTPRINTS_BK)
+        return True
+
+    def HighLightON(self):
+        self._highlight_on = True
+
+    def HighLightOFF(self):
+        self._highlight_on = False
+
+    def IsHighLightNetON(self):
+        return bool(getattr(self, "_highlight_on", False))
+
+    def SetHighLightNet(self, net_code, multi=False):
+        codes = getattr(self, "_highlight_nets", None)
+        if codes is None or not multi:
+            codes = self._highlight_nets = set()
+        codes.add(int(net_code))
+
+    def GetHighLightNetCodes(self):
+        return set(getattr(self, "_highlight_nets", set()))
+
+    def ResetNetHighLight(self):
+        self._highlight_nets = set()
+        self._highlight_on = False
+
+    def GetUserUnits(self):
+        return getattr(self, "_user_units", C.EDA_UNITS_MM)
+
+    def SetUserUnits(self, units):
+        self._user_units = int(units)
+
+    def GetBoardUse(self):
+        return getattr(self, "_board_use", C.BOARD_USE_NORMAL)
+
+    def SetBoardUse(self, use):
+        self._board_use = int(use)
+
+    def GetCurrentNetClassName(self):
+        return ""
+
+    def GetCurrentVariant(self):
+        return ""
+
+    def IsFootprintHolder(self):
+        return False
+
+    def Markers(self):
+        return ()
+
+    def _file_header(self, name):
+        try:
+            with open(self._session.filename, encoding="utf-8") as handle:
+                head = handle.read(2000)
+        except (OSError, AttributeError):
+            return None
+        found = re.search(r"\(" + name + r"\s+\"?([^\")\s]+)", head)
+        return found.group(1) if found else None
+
+    def GetFileFormatVersionAtLoad(self):
+        version = self._file_header("version")
+        return int(version) if version and version.isdigit() else 0
+
+    def GetGenerator(self):
+        return self._file_header("generator") or ""
 
     def GetLayerName(self, layer):
         if self._session is None:

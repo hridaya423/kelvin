@@ -649,6 +649,27 @@ class PCB_VIA(PCB_TRACK):
 
 
 
+class PADSTACK:
+    MODE_NORMAL = 0
+    MODE_FRONT_INNER_BACK = 1
+    MODE_CUSTOM = 2
+    UNCONNECTED_LAYER_MODE_KEEP_ALL = 0
+    UNCONNECTED_LAYER_MODE_REMOVE_ALL = 2
+    UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END = 3
+
+    def __init__(self, pad):
+        self._pad = pad
+
+    def Mode(self):
+        return {proto.PadStackType.PST_FRONT_INNER_BACK: 1, proto.PadStackType.PST_CUSTOM: 2}.get(self._pad._proto.pad_stack.type, 0)
+
+    def UnconnectedLayerMode(self):
+        return {proto.UnconnectedLayerRemoval.ULR_REMOVE: 2, proto.UnconnectedLayerRemoval.ULR_REMOVE_EXCEPT_START_AND_END: 3}.get(self._pad._proto.pad_stack.unconnected_layer_removal, 0)
+
+    def LayerSet(self):
+        return self._pad.GetLayerSet()
+
+
 class PAD(BOARD_CONNECTED_ITEM):
     _class_name = "PAD"
     _type = C.PCB_PAD_T
@@ -669,6 +690,63 @@ class PAD(BOARD_CONNECTED_ITEM):
         layers = self._proto.pad_stack.copper_layers
         return layers[0] if len(layers) else None
 
+    def _entry(self, layer=None):
+        layers = self._proto.pad_stack.copper_layers
+        if not len(layers):
+            return None
+        if layer is None or self._proto.pad_stack.type != proto.PadStackType.PST_FRONT_INNER_BACK:
+            return layers[0]
+        wanted = C.B_Cu if layer == C.B_Cu else (C.F_Cu if layer == C.F_Cu else None)
+        for entry in layers:
+            from_proto = layer_from_proto(entry.layer)
+            if (wanted is not None and from_proto == wanted) or (wanted is None and from_proto not in (C.F_Cu, C.B_Cu)):
+                return entry
+        return layers[0]
+
+    def Padstack(self):
+        return PADSTACK(self)
+
+    def FlashLayer(self, layer, *_only_check_if_permitted):
+        if not self.GetLayerSet().Contains(layer):
+            return False
+        return True
+
+    def GetRoundRectCornerRadius(self, layer=None):
+        entry = self._entry(layer)
+        if entry is None:
+            return 0
+        return KiROUND(min(entry.size.x_nm, entry.size.y_nm) * entry.corner_rounding_ratio)
+
+    def GetChamferRectRatio(self, layer=None):
+        entry = self._entry(layer)
+        return entry.chamfer_ratio if entry is not None else 0.0
+
+    def GetChamferPositions(self, layer=None):
+        entry = self._entry(layer)
+        if entry is None:
+            return 0
+        corners = entry.chamfered_corners
+        return (1 if corners.top_left else 0) | (2 if corners.top_right else 0) | (4 if corners.bottom_left else 0) | (8 if corners.bottom_right else 0)
+
+    def GetDelta(self, layer=None):
+        entry = self._entry(layer)
+        return vector(entry.trapezoid_delta) if entry is not None else VECTOR2I(0, 0)
+
+    def GetDrillShape(self):
+        return {proto.DrillShape.DS_CIRCLE: C.PAD_DRILL_SHAPE_CIRCLE, proto.DrillShape.DS_OBLONG: C.PAD_DRILL_SHAPE_OBLONG}.get(self._proto.pad_stack.drill.shape, C.PAD_DRILL_SHAPE_UNDEFINED)
+
+    def MergePrimitivesAsPolygon(self, *arguments):
+        from ._shape import SHAPE_POLY_SET
+
+        target = arguments[-1]
+        entry = self._entry(arguments[0] if len(arguments) > 1 else None)
+        if entry is None:
+            return
+        for shape in entry.custom_shapes:
+            if shape.shape.WhichOneof("geometry") == "polygon":
+                merged = SHAPE_POLY_SET._from_message(shape.shape.polygon.polygons)
+                target._outlines.extend(merged._outlines)
+
     def GetNumber(self):
         return self._proto.number
 
@@ -686,9 +764,9 @@ class PAD(BOARD_CONNECTED_ITEM):
     def SetPadName(self, number):
         self.SetNumber(number)
 
-    def GetSize(self, *_layer):
-        layer = self._first_layer()
-        return vector(layer.size) if layer is not None else VECTOR2I(0, 0)
+    def GetSize(self, *layer):
+        entry = self._entry(layer[0] if layer else None)
+        return vector(entry.size) if entry is not None else VECTOR2I(0, 0)
 
     def GetSizeX(self):
         return self.GetSize().x
@@ -705,9 +783,9 @@ class PAD(BOARD_CONNECTED_ITEM):
             set_vector(layer.size, size)
         self._touch()
 
-    def GetShape(self, *_layer):
-        layer = self._first_layer()
-        return PAD_SHAPES.get(layer.shape, C.PAD_SHAPE_CIRCLE) if layer is not None else C.PAD_SHAPE_CIRCLE
+    def GetShape(self, *layer):
+        entry = self._entry(layer[0] if layer else None)
+        return PAD_SHAPES.get(entry.shape, C.PAD_SHAPE_CIRCLE) if entry is not None else C.PAD_SHAPE_CIRCLE
 
     def SetShape(self, *arguments):
         shape = arguments[-1]
@@ -718,9 +796,9 @@ class PAD(BOARD_CONNECTED_ITEM):
             layer.shape = PAD_SHAPES_TO_PROTO[shape]
         self._touch()
 
-    def GetOffset(self, *_layer):
-        layer = self._first_layer()
-        return vector(layer.offset) if layer is not None else VECTOR2I(0, 0)
+    def GetOffset(self, *layer):
+        entry = self._entry(layer[0] if layer else None)
+        return vector(entry.offset) if entry is not None else VECTOR2I(0, 0)
 
     def GetDrillSize(self):
         drill = self._proto.pad_stack.drill
@@ -757,9 +835,9 @@ class PAD(BOARD_CONNECTED_ITEM):
         self._proto.pad_stack.angle.value_degrees = float(degrees)
         self._touch()
 
-    def GetRoundRectRadiusRatio(self, *_layer):
-        layer = self._first_layer()
-        return layer.corner_rounding_ratio if layer is not None else 0.0
+    def GetRoundRectRadiusRatio(self, *layer):
+        entry = self._entry(layer[0] if layer else None)
+        return entry.corner_rounding_ratio if entry is not None else 0.0
 
     def GetPadToDieLength(self):
         return self._proto.pad_to_die_length.value_nm

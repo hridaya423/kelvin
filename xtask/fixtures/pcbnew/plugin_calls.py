@@ -133,7 +133,7 @@ def interactive_html_bom():
         parser = argparse.ArgumentParser()
         parser.add_argument("file")
         Config.add_options(parser, version)
-        args = parser.parse_args([BOARD_PATH, "--no-browser", "--dest-dir", destination, "--name-format", "bom"] + arguments)
+        args = parser.parse_args([BOARD_PATH, "--no-browser", "--dest-dir", destination, "--name-format", "bom", "--no-compression"] + arguments)
         logger = ibom.Logger(cli=True)
         config = Config(version, BOARD_FOLDER)
         config.kicad_variant = args.kicad_variant

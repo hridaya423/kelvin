@@ -188,3 +188,26 @@ fn breaking_a_locked_track_asks_first_and_the_confirmation_breaks_it_in_one_undo
     s.history_apply(false).unwrap();
     assert_eq!(count(&s), before, "one undo step");
 }
+
+#[test]
+fn the_track_drag_setting_chooses_what_the_mouse_drag_of_a_track_does_and_the_keys_keep_their_mode() {
+    let Some(mut s) = board() else { return };
+    let track = first_long_track(&s).expect("the board has a long horizontal track");
+    for (setting, router_drag, free_angle) in [(0, false, false), (1, true, false), (2, true, true)] {
+        s.ui.pcbnew.editing_track_drag_action = setting;
+        s.set_selection(HashSet::from([track]));
+        super::super::edit::start(&mut s, [400.0, 300.0], true);
+        match &s.tools.active {
+            Some(Active::Route(r)) => assert_eq!((r.dragging(), r.free_angle()), (router_drag, free_angle), "setting {setting}"),
+            Some(Active::Move(_)) => assert!(!router_drag, "setting {setting} moves the track"),
+            _ => panic!("setting {setting} starts nothing"),
+        }
+        cancel(&mut s);
+        s.tools.active = None;
+    }
+    s.ui.pcbnew.editing_track_drag_action = 2;
+    s.set_selection(HashSet::from([track]));
+    s.ui.pointer = Some([400.0, 300.0]);
+    s.run(Action::DragTrack45);
+    assert!(route(&mut s).is_some_and(|r| r.dragging() && !r.free_angle()), "the D key drags in 45 degree mode whatever the setting says, as KiCad's action does");
+}

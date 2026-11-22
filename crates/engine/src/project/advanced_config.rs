@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes and PcbSelectionVisibilityRatio; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
+// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes, PcbSelectionVisibilityRatio, EnableLibWithText and EnableLibDir; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
 
 use std::path::Path;
 
@@ -11,11 +11,13 @@ pub struct AdvancedConfig {
     pub draw_bounding_boxes: bool,
     pub extra_zone_display_modes: bool,
     pub pcb_selection_visibility_ratio: f64,
+    pub enable_lib_with_text: bool,
+    pub enable_lib_dir: bool,
 }
 
 impl Default for AdvancedConfig {
     fn default() -> AdvancedConfig {
-        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0 }
+        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0, enable_lib_with_text: false, enable_lib_dir: false }
     }
 }
 
@@ -41,6 +43,8 @@ impl AdvancedConfig {
             draw_bounding_boxes: read_bool("DrawBoundingBoxes", defaults.draw_bounding_boxes),
             extra_zone_display_modes: read_bool("ExtraZoneDisplayModes", defaults.extra_zone_display_modes),
             pcb_selection_visibility_ratio: read_double("PcbSelectionVisibilityRatio", defaults.pcb_selection_visibility_ratio, 0.0, 1.0),
+            enable_lib_with_text: read_bool("EnableLibWithText", defaults.enable_lib_with_text),
+            enable_lib_dir: read_bool("EnableLibDir", defaults.enable_lib_dir),
         }
     }
 
@@ -73,5 +77,8 @@ mod tests {
         assert!(!AdvancedConfig::parse("DrawBoundingBoxes=true").draw_bounding_boxes, "a word is not an integer: the default stays");
         assert_eq!(AdvancedConfig::parse("PcbSelectionVisibilityRatio=1.5").pcb_selection_visibility_ratio, 1.0, "a value out of range gives the default");
         assert_eq!(AdvancedConfig::parse("PcbSelectionVisibilityRatio=-0.1").pcb_selection_visibility_ratio, 1.0);
+        let libraries = AdvancedConfig::parse("EnableLibWithText=1
+EnableLibDir=1");
+        assert!(libraries.enable_lib_with_text && libraries.enable_lib_dir && !AdvancedConfig::default().enable_lib_dir);
     }
 }

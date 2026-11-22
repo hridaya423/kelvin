@@ -381,6 +381,7 @@ pub enum Pick {
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
     ZoomPreset(usize),
     SelectSheetOnBoard(String),
+    LibraryFile(crate::shell::library_open::Open, std::path::PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -681,9 +682,23 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
-pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2]) {
-    let item = |label: &str, action: Action| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(action)), disabled: None, checked: None };
-    let rows = vec![item("Expand All", Action::ExpandAll), item("Collapse All", Action::CollapseAll)];
+pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path::PathBuf>) {
+    use crate::shell::library_open::Open;
+    let item = |label: &str, pick: Pick| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick, disabled: None, checked: None };
+    let mut rows = Vec::new();
+    if let Some(file) = file {
+        if s.ui.advanced.enable_lib_with_text {
+            rows.push(item("Edit in a Text Editor...", Pick::LibraryFile(Open::TextEditor, file.clone())));
+        }
+        if s.ui.advanced.enable_lib_dir {
+            rows.push(item("Open in file explorer...", Pick::LibraryFile(Open::Directory, file)));
+        }
+        if !rows.is_empty() {
+            rows.push(Row::Separator);
+        }
+    }
+    rows.push(item("Expand All", Pick::Run(Target::Command(Action::ExpandAll))));
+    rows.push(item("Collapse All", Pick::Run(Target::Command(Action::CollapseAll))));
     s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
@@ -778,6 +793,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
+        Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
     }
 }
 

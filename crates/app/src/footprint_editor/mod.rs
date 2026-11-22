@@ -132,6 +132,11 @@ impl State {
         fe.rows = rows;
     }
 
+    pub(crate) fn footprint_library_file(&self, nickname: &str, footprint: Option<&str>) -> Option<std::path::PathBuf> {
+        let library = self.engine.as_ref()?.libraries().chooser_rows(LibraryKind::Footprint).find(|library| library.nickname == nickname)?.path.clone();
+        Some(footprint.map_or(library.clone(), |name| library.join(format!("{name}.kicad_mod"))))
+    }
+
     pub fn expand_all_footprint_libraries(&mut self, expand: bool) {
         let Some(engine) = &self.engine else { return };
         let fe = &mut self.footprint_editor;
@@ -358,9 +363,14 @@ fn tree_row(s: &State, i: usize) -> El {
             let open = matches.is_some() || fe.expanded.contains(nickname);
             let toggled = nickname.clone();
             let chevron = icon(&glyphs::CHEVRON_DOWN, 14.0).color(c.ink_muted).rotate(if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).rotate_motion(motion::FAST);
+            let menu_of = nickname.clone();
             base.pl(6.0)
                 .help(if open { "Collapse library" } else { "Expand library" })
                 .on_press(move |s: &mut State| s.toggle_footprint_library(toggled.clone()))
+                .on_secondary_press(move |s: &mut State, at, _| {
+                    let file = s.footprint_library_file(&menu_of, None);
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                })
                 .child(el().size(16.0, 16.0).center().child(chevron))
                 .child(el().grow(1.0).min_w(0.0).child(text(nickname.clone()).font(ty::LABEL).color(c.ink).truncate()))
                 .children(matches.map(|n| text(n.to_string()).font(ty::FIGURE).color(c.ink_muted)))
@@ -368,10 +378,15 @@ fn tree_row(s: &State, i: usize) -> El {
         TreeRow::Footprint { nickname, name } => {
             let lib_id = format!("{nickname}:{name}");
             let active = fe.open.as_deref() == Some(lib_id.as_str());
+            let menu_of = (nickname.clone(), name.clone());
             base.pl(28.0)
                 .fill(if active { c.accent_wash } else { Color::TRANSPARENT })
                 .help(lib_id.clone())
                 .on_press(move |s: &mut State| s.open_library_footprint(lib_id.clone(), false))
+                .on_secondary_press(move |s: &mut State, at, _| {
+                    let file = s.footprint_library_file(&menu_of.0, Some(&menu_of.1));
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                })
                 .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate()))
         }
     }
@@ -422,6 +437,7 @@ pub fn panel(s: &State, room: f32) -> El {
         .px(12.0)
         .items_center()
         .gap(8.0)
+        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None))
         .child(text("Footprint libraries").font(ty::LABEL_STRONG).color(c.ink))
         .child(spacer())
         .child(text(libraries.to_string()).font(ty::FIGURE).color(c.ink_muted));
@@ -438,7 +454,6 @@ pub fn panel(s: &State, room: f32) -> El {
         .w(WIDTH)
         .clip_rounded(radius::PANEL)
         .motion(motion::MODERATE)
-        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y]))
         .child(face(col(), "fp-tree-face").gap(4.0).child(header).child(filter_field(s)).child(body))
 }
 

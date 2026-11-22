@@ -837,8 +837,16 @@ fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
     s.run(crate::shell::keymap::Action::CollapseAll);
     assert_eq!(s.symbol_editor.rows.len(), libraries, "only the library rows stay");
     assert!(s.symbol_editor.expanded.is_empty());
-    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0]);
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], None);
     assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "the right-click menu of the tree offers both");
+    let file = s.symbol_library_file("pic_programmer").expect("the project library has a file");
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file.clone()));
+    assert_eq!(s.palette.menu.as_ref().map(|menu| menu.rows.len()), Some(2), "without the advanced keys the library row adds nothing");
+    s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("EnableLibWithText=1
+EnableLibDir=1");
+    crate::shell::palette::menu::open_tree_menu(&mut s, [4.0, 4.0], Some(file));
+    let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| match row { crate::shell::palette::menu::Row::Item { label, .. } => Some(label.clone()), _ => None }).collect();
+    assert_eq!(labels, ["Edit in a Text Editor...", "Open in file explorer...", "Expand All", "Collapse All"]);
 }
 
 #[test]

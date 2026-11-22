@@ -167,6 +167,7 @@ mod edit_key_tests;
 #[cfg(test)]
 mod kicad_menu_source;
 mod datasheet;
+mod library_open;
 mod web_help;
 mod language;
 mod plugin_directory;

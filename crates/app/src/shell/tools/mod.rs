@@ -16,6 +16,7 @@ mod draw;
 mod drill_origin;
 mod zoom_area;
 mod point_edit;
+mod bounding_boxes;
 mod cursor_view;
 mod grid_view;
 mod inline_drag;
@@ -1127,7 +1128,21 @@ pub fn toggle_grid_overrides(s: &mut State) {
     grid_view::toggle_overrides(s);
 }
 
+pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
+    bounding_boxes::boxes(s)
+}
+
+pub fn toggle_bounding_boxes(s: &mut State) {
+    bounding_boxes::toggle(s);
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
+    let mut out = tool_overlay(s);
+    out.extend(bounding_boxes::overlay(s));
+    out
+}
+
+fn tool_overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
         Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),

@@ -317,3 +317,24 @@ fn the_footprint_and_symbol_editors_keep_their_grid_and_crosshair_settings_in_th
     assert_eq!(window(&saved[2]), (false.into(), 1.into()), "the symbol editor file holds its own flags");
     assert_eq!(window(&saved[3]), (true.into(), 0.into()), "the schematic editor file is unchanged");
 }
+
+#[test]
+fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_items() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.run(Action::ToggleBoundingBoxes);
+    assert!(!s.ui.bounding_boxes && super::tools::bounding_boxes(&s).is_empty(), "without the key DrawBoundingBoxes the action does nothing");
+    s.ui.advanced.draw_bounding_boxes = true;
+    s.run(Action::ToggleBoundingBoxes);
+    assert!(s.ui.bounding_boxes);
+    let shown = super::tools::bounding_boxes(&s);
+    assert!(shown.len() > 100, "the boxes of the visible items and footprints: {}", shown.len());
+    s.run(Action::ToggleBoundingBoxes);
+    assert!(super::tools::bounding_boxes(&s).is_empty(), "a second press hides them");
+}

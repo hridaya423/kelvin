@@ -160,6 +160,8 @@ pub const BOARD: &[Menu] = &[
                 &[
                     A("pcbnew.Control.zoneDisplayEnable"),
                     A("pcbnew.Control.zoneDisplayDisable"),
+                    A("pcbnew.Control.zoneDisplayOutlines"),
+                    A("pcbnew.Control.zoneDisplayTesselation"),
                     Sep,
                     A("pcbnew.Control.padDisplayMode"),
                     A("pcbnew.Control.viaDisplayMode"),
@@ -963,6 +965,8 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
     }
 }
 
+const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
+
 fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
     for item in items {
         if let S(title, sub) = item {
@@ -970,6 +974,9 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
             continue;
         }
         let Some((name, menu_label)) = label_of(item) else { continue };
+        if EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes {
+            continue;
+        }
         let label = format!("{path}{menu_label}");
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
@@ -1010,6 +1017,19 @@ mod tests {
     }
 
     #[test]
+    fn the_extra_zone_display_modes_are_on_the_drawing_mode_menu_only_with_the_advanced_setting() {
+        let mut s = State::blank();
+        s.set_view(View::Board);
+        let drawing_mode = |s: &State| groups(s, "Drawing Mode").into_iter().flat_map(|group| group.hits).map(|hit| hit.label).collect::<Vec<_>>();
+        let plain = drawing_mode(&s);
+        assert!(!plain.is_empty() && !plain.iter().any(|label| label.contains("Fracture") || label.contains("Triangulation")), "{plain:?}");
+        s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("ExtraZoneDisplayModes=1");
+        let extra = drawing_mode(&s);
+        assert_eq!(extra.len(), plain.len() + 2, "the two extra modes follow the filled and outline entries: {extra:?}");
+        assert!(extra.iter().any(|label| label.ends_with("Draw Zone Fill Fracture Borders")) && extra.iter().any(|label| label.ends_with("Draw Zone Fill Triangulation")));
+    }
+
+    #[test]
     fn every_check_item_is_on_a_menu_bar() {
         let mut all = Vec::new();
         for bar in [BOARD, SCHEMATIC, VIEWER3D, GERBVIEW, FOOTPRINT, SYMBOL] {
@@ -1034,7 +1054,7 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (159, 126, 83, 71));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (161, 126, 83, 71));
     }
 }
 

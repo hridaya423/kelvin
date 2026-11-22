@@ -1,0 +1,77 @@
+// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes and PcbSelectionVisibilityRatio; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
+
+use std::path::Path;
+
+use super::user_settings_dir;
+
+const FILE_NAME: &str = "kicad_advanced";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AdvancedConfig {
+    pub draw_bounding_boxes: bool,
+    pub extra_zone_display_modes: bool,
+    pub pcb_selection_visibility_ratio: f64,
+}
+
+impl Default for AdvancedConfig {
+    fn default() -> AdvancedConfig {
+        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0 }
+    }
+}
+
+fn root_entries(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.lines()
+        .map(str::trim)
+        .take_while(|line| !line.starts_with('['))
+        .filter(|line| !line.starts_with('#') && !line.starts_with(';'))
+        .filter_map(|line| line.split_once('='))
+        .map(|(key, value)| (key.trim(), value.trim().trim_matches('"')))
+}
+
+impl AdvancedConfig {
+    pub fn parse(text: &str) -> AdvancedConfig {
+        let defaults = AdvancedConfig::default();
+        let read = |key: &str| root_entries(text).filter(|(name, _)| *name == key).map(|(_, value)| value).last();
+        let read_bool = |key: &str, default: bool| read(key).and_then(|value| value.parse::<i64>().ok()).map_or(default, |value| value != 0);
+        let read_double = |key: &str, default: f64, min: f64, max: f64| {
+            let value = read(key).and_then(|value| value.parse::<f64>().ok()).unwrap_or(default);
+            if value < min || value > max { default } else { value }
+        };
+        AdvancedConfig {
+            draw_bounding_boxes: read_bool("DrawBoundingBoxes", defaults.draw_bounding_boxes),
+            extra_zone_display_modes: read_bool("ExtraZoneDisplayModes", defaults.extra_zone_display_modes),
+            pcb_selection_visibility_ratio: read_double("PcbSelectionVisibilityRatio", defaults.pcb_selection_visibility_ratio, 0.0, 1.0),
+        }
+    }
+
+    pub fn load(settings_dir: Option<&Path>) -> AdvancedConfig {
+        settings_dir.and_then(|dir| std::fs::read_to_string(dir.join(FILE_NAME)).ok()).map_or_else(AdvancedConfig::default, |text| AdvancedConfig::parse(&text))
+    }
+
+    pub fn from_user_settings() -> AdvancedConfig {
+        AdvancedConfig::load(user_settings_dir().as_deref())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_file_and_missing_keys_give_the_defaults() {
+        assert_eq!(AdvancedConfig::load(None), AdvancedConfig::default());
+        assert_eq!(AdvancedConfig::load(Some(Path::new("D:/kelvin/no-such-folder"))), AdvancedConfig::default());
+        assert_eq!(AdvancedConfig::parse("# nothing\nHyperZoom=1\n"), AdvancedConfig::default());
+    }
+
+    #[test]
+    fn keys_are_read_as_a_file_config_reads_them() {
+        let text = "# comment\n; comment\nDrawBoundingBoxes = 1\nExtraZoneDisplayModes=0\nPcbSelectionVisibilityRatio=0.25\n[G_3DV_RayTracing]\nDrawBoundingBoxes=0\n";
+        let config = AdvancedConfig::parse(text);
+        assert_eq!((config.draw_bounding_boxes, config.extra_zone_display_modes, config.pcb_selection_visibility_ratio), (true, false, 0.25), "a key inside a group is not a key of the root");
+        assert!(AdvancedConfig::parse("DrawBoundingBoxes=7").draw_bounding_boxes, "a bool is an integer and any value but 0 is true");
+        assert!(!AdvancedConfig::parse("DrawBoundingBoxes=true").draw_bounding_boxes, "a word is not an integer: the default stays");
+        assert_eq!(AdvancedConfig::parse("PcbSelectionVisibilityRatio=1.5").pcb_selection_visibility_ratio, 1.0, "a value out of range gives the default");
+        assert_eq!(AdvancedConfig::parse("PcbSelectionVisibilityRatio=-0.1").pcb_selection_visibility_ratio, 1.0);
+    }
+}

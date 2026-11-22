@@ -333,6 +333,7 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
+    pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
     pub grids: [Vec<i64>; 3],
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
@@ -458,6 +459,7 @@ pub fn init() -> State {
     let (calculator, path) = crate::calculator::from_args(rune::extra_args());
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
+    s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
@@ -539,6 +541,7 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
+                advanced: Default::default(),
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),

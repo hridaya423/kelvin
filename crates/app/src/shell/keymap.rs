@@ -970,6 +970,8 @@ const ROWS: &[Row] = &[
     Row(Action::UpdateFootprints, "pcbnew.GlobalEdit.updateFootprints", "", "Edit", Scope::Board, ""),
     Row(Action::CleanupTracks, "pcbnew.GlobalEdit.cleanupTracksAndVias", "", "Edit", Scope::Board, ""),
     Row(Action::CleanupGraphics, "pcbnew.GlobalEdit.cleanupGraphics", "", "Edit", Scope::Board, ""),
+    Row(Action::Command("pcbnew.Multichannel.repeatLayout"), "pcbnew.Multichannel.repeatLayout", "", "Edit", Scope::Board, ""),
+    Row(Action::Command("pcbnew.Multichannel.generatePlacementRuleAreas"), "pcbnew.Multichannel.generatePlacementRuleAreas", "", "Edit", Scope::Board, ""),
     Row(Action::GeneratorsManager, "pcbnew.Generator.showManager", "", "Edit", Scope::Board, ""),
     Row(Action::FootprintAssociations, "pcbnew.InspectionTool.ShowFootprintAssociations", "", "Inspect", Scope::Board, ""),
     Row(Action::Reannotate, "pcbnew.ReannotateTool.ShowReannotateDialog", "", "Tools", Scope::Board, ""),

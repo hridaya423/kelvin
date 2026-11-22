@@ -3070,3 +3070,35 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
     assert_eq!(vias(&s, "Test1"), reference_vias, "the reference keeps its vias");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_generate_rule_areas_dialog_lists_the_sheets_and_generates_the_ticked_ones() {
+    let source = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
+    if !source.is_dir() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("kelvin-generate-rule-areas-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["issue21184.kicad_pcb", "issue21184.kicad_pro", "issue21184.kicad_sch", "Test.kicad_sch"] {
+        std::fs::copy(source.join(name), dir.join(name)).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&dir.join("issue21184.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.generatePlacementRuleAreas").is_none());
+    s.run(Action::Command("pcbnew.Multichannel.generatePlacementRuleAreas"));
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    assert_eq!(form.name, "board.generate_rule_areas");
+    let labels: Vec<String> = form.fields.iter().filter_map(|field| field.source.as_ref().map(|source| source.label.clone())).collect();
+    assert!(labels.iter().any(|label| label.starts_with("/Test1/") && label.ends_with("has a rule area")), "{labels:?}");
+    for field in form.fields.iter_mut().filter(|field| field.source.as_ref().is_some_and(|source| source.value == "/Test1/")) {
+        field.input = Input::Toggle(Some(true));
+    }
+    form.fields.iter_mut().find(|field| field.def.name == "replace_existing").unwrap().input = Input::Toggle(Some(true));
+    form::apply(&mut s);
+    let zones = &s.engine.as_ref().unwrap().design().pcb().zones;
+    assert!(zones.iter().any(|zone| zone.name == "auto-placement-area-/Test1/"), "the ticked sheet gets its generated area");
+    assert!(!zones.iter().any(|zone| zone.name == "Test1"), "replace existing removes the old area");
+    let _ = std::fs::remove_dir_all(&dir);
+}

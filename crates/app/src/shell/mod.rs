@@ -2139,6 +2139,14 @@ fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched:
 }
 
 fn repeat_layout_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", true);
+}
+
+fn generate_rule_areas_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.generatePlacementRuleAreas", false);
+}
+
+fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
     let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
     let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -2152,8 +2160,8 @@ fn repeat_layout_scene(s: &mut State) {
     s.install(opened);
     s.set_view(View::Board);
     let reference = s.engine.as_ref().and_then(|engine| engine.design().pcb().zones.iter().find(|zone| zone.is_rule_area && zone.name == "Test1").map(|zone| zone.uuid));
-    s.set_selection(reference.into_iter().collect());
-    s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    s.set_selection(reference.into_iter().filter(|_| select_reference).collect());
+    s.run(Action::Command(action));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -3642,6 +3650,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
     ("repeat-multichannel-layout", repeat_layout_scene),
+    ("generate-multichannel-rule-areas", generate_rule_areas_scene),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
     ("board-footprint-fields-edited", |s| board_fields_scene(s, true)),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),

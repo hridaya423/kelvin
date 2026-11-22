@@ -595,8 +595,8 @@ pub fn start_drag(s: &mut State) {
     }
 }
 
-pub fn unfold_scene(s: &mut State, chain: bool) {
-    sheet_draw::scene_unfold(s, chain);
+pub fn unfold_scene(s: &mut State, chain: bool, label: &str) {
+    sheet_draw::scene_unfold(s, chain, label);
 }
 
 pub fn refresh_sheet_draw(s: &mut State) {

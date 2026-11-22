@@ -868,14 +868,14 @@ fn staged(s: &mut State, command: &str, args: serde_json::Value) {
     s.engine_call(Call { command: command.into(), args });
 }
 
-pub fn scene_unfold(s: &mut State, chain: bool) {
+pub fn scene_unfold(s: &mut State, chain: bool, label: &str) {
     use kelvin_engine::sch::items::LineLayer;
     use kelvin_engine::sch::screen::SchItem;
     s.set_view(View::Schematic);
     let Some(document) = sheet_of(s).0 else { return };
     let (start, end) = (V2::new(1_270_000, 1_016_000), V2::new(2_540_000, 1_016_000));
     staged(s, "bus.add", json!({ "document": document, "points": [nm(start), nm(end)] }));
-    staged(s, "label.add", json!({ "document": document, "text": "D[0..7]", "at": nm(start) }));
+    staged(s, "label.add", json!({ "document": document, "text": label, "at": nm(start) }));
     let bus = {
         let Some(engine) = s.engine.as_ref() else { return };
         let design = engine.design();
@@ -1883,5 +1883,22 @@ mod tests {
         finish_corners(&mut s, &mut rune::Tx::default());
         let args = s.palette.form.as_ref().expect("the next box opens its form").call().args;
         assert_eq!((args["h_justify"].as_str(), args["v_justify"].as_str(), args["filled"].as_bool(), args["italic"].as_bool()), (Some("right"), Some("bottom"), Some(true), Some(true)));
+    }
+
+    #[test]
+    fn the_unfold_menu_of_a_group_bus_names_the_submenu_path_of_each_member() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        s.engine_call(Call { command: "bus.add".into(), args: json!({ "document": document, "points": [nm(v(600_000, 600_000)), nm(v(900_000, 600_000))] }) });
+        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "G{A[0..1] CLK}", "at": nm(v(600_000, 600_000)) }) });
+        let bus = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Line(line) if line.layer == kelvin_engine::sch::items::LineLayer::Bus && line.start == v(600_000, 600_000) => Some(line.uuid),
+            _ => None,
+        }).expect("the bus is placed");
+        s.set_selection([bus].into_iter().collect());
+        s.run(Action::UnfoldBus);
+        let hits: Vec<(String, String)> = s.chooser.as_ref().expect("the member menu opens").hits.iter().map(|hit| (hit.library.clone(), hit.name.clone())).collect();
+        assert_eq!(hits, [("G.A[0..1]".to_owned(), "G.A0".to_owned()), ("G.A[0..1]".to_owned(), "G.A1".to_owned()), (String::new(), "G.CLK".to_owned())]);
     }
 }

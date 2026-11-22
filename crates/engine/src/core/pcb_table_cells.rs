@@ -148,19 +148,19 @@ fn change(commit: &mut Commit, args: &Args, edit: impl FnOnce(&mut Table, &[usiz
     replace_table(commit, edited)
 }
 
-fn replace_table(commit: &mut Commit, table: Table) -> Result<(), CommandError> {
+pub(super) fn replace_table(commit: &mut Commit, table: Table) -> Result<(), CommandError> {
     commit.modify(DocId::Board, table.uuid, |item| *item = Item::Board(BoardItem::Drawing(Drawing::Table(table))))
 }
 
-fn columns(table: &Table) -> usize {
+pub(super) fn columns(table: &Table) -> usize {
     usize::try_from(table.col_count).unwrap_or(0)
 }
 
-fn column_of(table: &Table, at: usize) -> usize {
+pub(super) fn column_of(table: &Table, at: usize) -> usize {
     at % columns(table)
 }
 
-fn row_of(table: &Table, at: usize) -> usize {
+pub(super) fn row_of(table: &Table, at: usize) -> usize {
     at / columns(table)
 }
 
@@ -180,11 +180,11 @@ fn right_column(table: &Table, cells: &[usize]) -> usize {
     cells.iter().map(|&at| column_of(table, at)).max().unwrap_or(0)
 }
 
-fn position(table: &Table) -> V2 {
+pub(super) fn position(table: &Table) -> V2 {
     table.cells.first().and_then(|cell| shape_position(&cell.textbox.shape)).unwrap_or_default()
 }
 
-fn set_position(table: &mut Table, wanted: V2) {
+pub(super) fn set_position(table: &mut Table, wanted: V2) {
     let delta = wanted - position(table);
     for cell in &mut table.cells {
         move_text_box(&mut cell.textbox, delta);
@@ -282,7 +282,7 @@ fn delete_lines(commit: &mut Commit, args: &Args, rows: bool) -> Result<(), Comm
     replace_table(commit, edited)
 }
 
-fn block_bounds(table: &Table, cells: &[usize]) -> (usize, usize, usize, usize, usize) {
+pub(super) fn block_bounds(table: &Table, cells: &[usize]) -> (usize, usize, usize, usize, usize) {
     let (mut column_min, mut column_max, mut row_min, mut row_max, mut area) = (usize::MAX, 0, usize::MAX, 0, 0);
     for &at in cells {
         let (column, row) = (column_of(table, at), row_of(table, at));

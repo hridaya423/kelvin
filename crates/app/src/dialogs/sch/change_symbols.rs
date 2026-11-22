@@ -78,8 +78,8 @@ const FIELDS: [(&str, &str); 5] = [("field_reference", "Reference"), ("field_val
 static BUTTONS: [Button; 2] = [Button { label: "Check all", press: check_all }, Button { label: "Uncheck all", press: uncheck_all }];
 
 pub static UPDATE_SYMBOLS: Dialog = Dialog {
-    report: "",
-    idle: "",
+    report: "Messages:",
+    idle: "Update reports here.",
     title: "Update Symbols from Library",
     command: "symbol.update",
     controls: &UPDATE_CONTROLS,
@@ -92,15 +92,15 @@ pub static UPDATE_SYMBOLS: Dialog = Dialog {
     apply: "Update",
     buttons: &BUTTONS,
     default: None,
-    modeless: false,
+    modeless: true,
     selection: false,
     load: selected_first,
     closed: no_close,
 };
 
 pub static CHANGE_SYMBOLS: Dialog = Dialog {
-    report: "",
-    idle: "",
+    report: "Messages:",
+    idle: "Change reports here.",
     title: "Change Symbols",
     command: "symbol.update",
     controls: &CHANGE_CONTROLS,
@@ -113,7 +113,7 @@ pub static CHANGE_SYMBOLS: Dialog = Dialog {
     apply: "Change",
     buttons: &BUTTONS,
     default: None,
-    modeless: false,
+    modeless: true,
     selection: false,
     load: selected_first,
     closed: no_close,

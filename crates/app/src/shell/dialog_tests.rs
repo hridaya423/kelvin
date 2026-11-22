@@ -1038,19 +1038,19 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     let custom = cursors(&s);
     s.preferences_toggle(0, 14);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
-    s.preferences_page(5);
-    s.preferences_toggle(5, 4);
-    s.preferences_pick(5, 1, 2);
-    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("200");
-    s.preferences_edited(5, 17);
-    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("wide");
-    s.preferences_edited(5, 17);
+    s.preferences_page(6);
+    s.preferences_toggle(6, 4);
+    s.preferences_pick(6, 1, 2);
+    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("200");
+    s.preferences_edited(6, 17);
+    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("wide");
+    s.preferences_edited(6, 17);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[5][17] = rune::TextEdit::new("200");
-    s.preferences_edited(5, 17);
+    s.preferences.as_mut().unwrap().edits[6][17] = rune::TextEdit::new("200");
+    s.preferences_edited(6, 17);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
@@ -1061,7 +1061,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = 14;
+    let page = 15;
     let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
     let before = values(&s);
     assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
@@ -1083,19 +1083,19 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
     s.run(Action::GerbSketchFlashed);
     s.open_preferences();
-    s.preferences_page(15);
+    s.preferences_page(16);
     assert_eq!(s.preferences.as_ref().unwrap().sketch, [false, true, true], "the page starts from the drawing modes of the view");
-    s.preferences_toggle(15, 3);
-    s.preferences_toggle(15, 1);
-    s.preferences_toggle(15, 2);
-    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("1.5");
-    s.preferences_edited(15, 6);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[15][6].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[15][6] = rune::TextEdit::new("0.35");
-    s.preferences_edited(15, 6);
+    s.preferences_toggle(16, 3);
+    s.preferences_toggle(16, 1);
+    s.preferences_toggle(16, 2);
+    s.preferences.as_mut().unwrap().edits[16][6] = rune::TextEdit::new("1.5");
+    s.preferences_edited(16, 6);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[16][6].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[16][6] = rune::TextEdit::new("0.35");
+    s.preferences_edited(16, 6);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(15, 7, "A3");
-    s.preferences_toggle(15, 4);
+    s.preferences_name(16, 7, "A3");
+    s.preferences_toggle(16, 4);
     s.preferences_ok();
     assert!(!s.gerbview.display.lines_fill && s.gerbview.display.flashed_items_fill && s.gerbview.display.polygons_fill, "the row Sketch lines sketches the lines and leaves the two other drawing modes");
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
@@ -1218,19 +1218,19 @@ The list of the shop.
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(6);
+    s.preferences_page(7);
     let actions = |s: &State| {
         let e = &s.ui.eeschema;
         (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
     };
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
-    s.preferences_preset(6, 8);
-    s.preferences_pick(6, 4, 6);
+    s.preferences_preset(7, 8);
+    s.preferences_pick(7, 4, 6);
     s.preferences_ok();
     assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
     s.open_preferences();
-    s.preferences_page(6);
-    s.preferences_preset(6, 7);
+    s.preferences_page(7);
+    s.preferences_preset(7, 7);
     s.preferences_ok();
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
 }
@@ -1239,19 +1239,19 @@ fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(8);
-    s.preferences_pick(8, 4, 4);
-    s.preferences_toggle(8, 2);
-    s.preferences_pick(8, 19, 1);
-    s.preferences_toggle(8, 11);
     s.preferences_page(9);
-    s.preferences_pick(9, 1, 2);
-    s.preferences_toggle(9, 3);
-    s.preferences_page(13);
+    s.preferences_pick(9, 4, 4);
+    s.preferences_toggle(9, 2);
+    s.preferences_pick(9, 19, 1);
+    s.preferences_toggle(9, 11);
+    s.preferences_page(10);
+    s.preferences_pick(10, 1, 2);
+    s.preferences_toggle(10, 3);
+    s.preferences_page(14);
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
-    s.preferences_toggle(13, 1);
-    s.preferences.as_mut().unwrap().edits[13][3] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(13, 3);
+    s.preferences_toggle(14, 1);
+    s.preferences.as_mut().unwrap().edits[14][3] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(14, 3);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -1265,12 +1265,12 @@ fn symbol_editor_preferences_reach_the_session_on_ok() {
     let mut s = State::blank();
     let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
     s.open_preferences();
-    s.preferences_page(2);
-    s.preferences_toggle(2, 1);
-    s.preferences_toggle(2, 3);
     s.preferences_page(3);
-    s.preferences.as_mut().unwrap().edits[3][3] = rune::TextEdit::new("150");
-    s.preferences_edited(3, 3);
+    s.preferences_toggle(3, 1);
+    s.preferences_toggle(3, 3);
+    s.preferences_page(4);
+    s.preferences.as_mut().unwrap().edits[4][3] = rune::TextEdit::new("150");
+    s.preferences_edited(4, 3);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     let settings = &s.ui.symbol_editor;
@@ -1284,17 +1284,17 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(10);
-    s.preferences_toggle(10, 3);
-    s.preferences.as_mut().unwrap().edits[10][9] = rune::TextEdit::new("9");
-    s.preferences_edited(10, 9);
-    s.preferences_page(12);
-    s.preferences.as_mut().unwrap().edits[12][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(12, 8);
-    s.preferences.as_mut().unwrap().edits[12][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(12, 22);
     s.preferences_page(11);
-    s.press_preference_swatch(11, 5);
+    s.preferences_toggle(11, 3);
+    s.preferences.as_mut().unwrap().edits[11][9] = rune::TextEdit::new("9");
+    s.preferences_edited(11, 9);
+    s.preferences_page(13);
+    s.preferences.as_mut().unwrap().edits[13][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(13, 8);
+    s.preferences.as_mut().unwrap().edits[13][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(13, 22);
+    s.preferences_page(12);
+    s.press_preference_swatch(12, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();
@@ -1431,6 +1431,22 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
     assert_eq!(footer(&s), "missing New library identifier");
     fill(&mut s, "new_lib_id", "Device:R_Small");
     assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
+}
+
+#[test]
+fn update_symbols_reports_in_its_panel_and_stays_open_as_kicads_dialog_does() {
+    let Some(mut s) = schematic() else { return };
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    choose(&mut s, "scope", "reference");
+    fill(&mut s, "reference", "NOSUCH*");
+    form::apply(&mut s);
+    let form = s.palette.form.as_ref().expect("the dialog stays open after Update");
+    assert_eq!(form.messages, vec![("error".to_owned(), "*** No symbols matching criteria found ***".to_owned())]);
+    fill(&mut s, "reference", "R1");
+    form::apply(&mut s);
+    let messages = &s.palette.form.as_ref().unwrap().messages;
+    assert!(messages.len() == 1 && messages[0].1.starts_with("Update symbol R1 from") && messages[0].1.ends_with(": OK"), "one message names the symbol: {messages:?}");
 }
 
 #[test]

@@ -15,6 +15,7 @@ mod job_run;
 mod plot;
 mod plot_board;
 mod print_board;
+mod print_sch;
 mod agent;
 mod attach;
 mod checks;
@@ -87,6 +88,8 @@ mod find_board_tests;
 mod import_board_tests;
 #[cfg(test)]
 mod clipboard_tests;
+#[cfg(test)]
+mod footprint_text_table_tests;
 #[cfg(test)]
 mod pad_table_tests;
 #[cfg(test)]
@@ -1535,6 +1538,7 @@ impl State {
                 canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
             }
             Action::CursorStep(dx, dy, fast) if self.ui.view != View::Board3d => {
+                tools::arrow_key(self, dx, dy, fast);
                 let step = self.grid() as f64 * if fast { 10.0 } else { 1.0 };
                 let [width, height] = self.canvases[view].viewport();
                 let point = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
@@ -2624,6 +2628,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         palette::form::check(s);
     }),
+    ("update-symbols-messages", |s| {
+        sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("scope", "reference");
+            form.fill("reference", "R1*");
+        }
+        palette::form::apply(s);
+    }),
     ("change-symbols", |s| sch_dialog_scene(s, Action::ChangeSymbols, &[("reference", "R*"), ("new_lib_id", "Device:R_Small")], &[])),
     ("annotate-messages", |s| {
         sch_dialog_scene(s, Action::Annotate, &[], &[]);
@@ -2768,6 +2780,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("footprint-text-table", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_text".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "at": [0, 2_500_000], "text": "TO-92" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-4_000_000, 4_000_000], "end": [4_000_000, 7_000_000] }) });
+        let table = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid) } else { None })
+        });
+        s.set_selection(table.into_iter().collect());
+    }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
         s.ui.palette_open = true;
@@ -3248,6 +3272,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new(">view");
     }),
     ("gerber-ghost", |s| s.run(Action::GerbNegative)),
+    ("gerber-grid-cursor", |s| {
+        s.ui.pointer = Some([640.0, 360.0]);
+        s.run(Action::CursorFullCrosshairs);
+    }),
     ("gerber-select", gerbview::select_middle_item),
     ("gerber-highlight", gerbview::highlight_middle_net),
     ("gerber-context-menu", gerbview::context_menu_scene),
@@ -3392,6 +3420,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-dimming", crate::preferences::scenes::dimming),
     ("preferences-mouse", crate::preferences::scenes::mouse),
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
+    ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
@@ -3532,6 +3561,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
     ("print-board", print_board::scenes::open),
+    ("print-schematic", print_sch::scenes::open),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),

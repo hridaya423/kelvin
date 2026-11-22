@@ -1207,6 +1207,7 @@ const ROWS: &[Row] = &[
     Row(Action::DrawSheetFromBlock, "eeschema.InteractiveDrawing.drawSheetFromDesignBlock", "", "Draw", Scope::Sheet, ""),
     Row(Action::UnfoldBus, "eeschema.InteractiveDrawingLineWireBus.unfoldBus", "", "Draw", Scope::Sheet, "c"),
     Row(Action::DragKeep, "eeschema.InteractiveMove.drag", "", "Edit", Scope::Sheet, "g"),
+    Row(Action::Move, "eeschema.InteractiveMove.move", "", "Edit", Scope::Schematic, "m"),
     Row(Action::SheetUndoSegment, "eeschema.InteractiveDrawingLineWireBus.undoLastSegment", "", "Draw", Scope::Sheet, "backspace"),
     Row(Action::LineModeFree, "eeschema.EditorControl.lineModeFree", "", "Draw", Scope::Sheet, ""),
     Row(Action::LineMode90, "eeschema.EditorControl.lineModeOrthonal", "", "Draw", Scope::Sheet, ""),

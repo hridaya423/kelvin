@@ -4,13 +4,26 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::settings::app_settings::WindowSettings;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
+use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
 use rune::{El, LineCap, Shape, canvas};
 
 use super::{editor, screen};
 use crate::dialogs::save_app_settings;
-use crate::shell::{State, View};
+use crate::shell::{GERBER, State, View};
+
+const GERBER_NM_PER_IU: f64 = 10.0;
+
+pub fn frame(s: &State) -> (usize, f64, V2) {
+    match s.ui.view {
+        View::Gerber => (GERBER, GERBER_NM_PER_IU, V2::ZERO),
+        _ => {
+            let ed = editor(s);
+            (ed.canvas(), ed.nm_per_iu(), ed.grid_origin(s))
+        }
+    }
+}
 
 const TICK: i64 = 10;
 const MAX_MARKS: i64 = 40_000;
@@ -23,7 +36,8 @@ pub fn window(s: &State) -> Option<&WindowSettings> {
         View::Footprint => Some(&s.ui.footprint_editor.base.window.inner),
         View::Schematic => Some(&s.ui.eeschema.base.window.inner),
         View::Symbol => Some(&s.ui.symbol_editor.base.window.inner),
-        _ => None,
+        View::Gerber => Some(&s.gerbview.settings.base.window.inner),
+        View::Board3d => None,
     }
 }
 
@@ -33,7 +47,8 @@ pub fn window_mut(s: &mut State) -> Option<&mut WindowSettings> {
         View::Footprint => Some(&mut s.ui.footprint_editor.base.window.inner),
         View::Schematic => Some(&mut s.ui.eeschema.base.window.inner),
         View::Symbol => Some(&mut s.ui.symbol_editor.base.window.inner),
-        _ => None,
+        View::Gerber => Some(&mut s.gerbview.settings.base.window.inner),
+        View::Board3d => None,
     }
 }
 
@@ -43,7 +58,8 @@ pub fn save_window(s: &State) {
         View::Footprint => save_app_settings(new_footprint_editor_settings, &s.ui.footprint_editor),
         View::Schematic => save_app_settings(new_eeschema_settings, &s.ui.eeschema),
         View::Symbol => save_app_settings(new_symbol_editor_settings, &s.ui.symbol_editor),
-        _ => {}
+        View::Gerber => save_app_settings(new_gerbview_settings, &s.gerbview.settings),
+        View::Board3d => {}
     }
 }
 
@@ -82,8 +98,8 @@ pub fn view(s: &State) -> Option<El> {
         return None;
     }
     let settings = &window(s)?.grid;
-    let ed = editor(s);
-    let viewport = s.canvases[ed.canvas()].viewport();
+    let (index, nm_per_iu, origin) = frame(s);
+    let viewport = s.canvases[index].viewport();
     if viewport[0] <= 0.0 {
         return None;
     }
@@ -91,7 +107,7 @@ pub fn view(s: &State) -> Option<El> {
     if grid_nm <= 0 {
         return None;
     }
-    let size = grid_nm as f64 / ed.nm_per_iu();
+    let size = grid_nm as f64 / nm_per_iu;
     let (o, ux, uy) = (screen(s, V2::ZERO), screen(s, V2::new(1_000_000, 0)), screen(s, V2::new(0, 1_000_000)));
     let (per_x, per_y) = (f64::from(ux[0] - o[0]) / 1e6, f64::from(uy[1] - o[1]) / 1e6);
     if per_x == 0.0 || per_y == 0.0 {
@@ -102,7 +118,6 @@ pub fn view(s: &State) -> Option<El> {
     while step * per_x.abs().min(per_y.abs()) <= threshold {
         step *= TICK as f64;
     }
-    let origin = ed.grid_origin(s);
     let (ox, oy) = (f64::from(origin.x), f64::from(origin.y));
     let index = |screen_start: f64, screen_end: f64, origin_screen: f32, per: f64, world_origin: f64| {
         let a = ((screen_start - f64::from(origin_screen)) / per - world_origin) / step;

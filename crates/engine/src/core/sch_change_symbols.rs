@@ -4,6 +4,8 @@
 
 use std::collections::BTreeSet;
 
+use serde_json::json;
+
 use crate::kiid::Kiid;
 use crate::libeval::units::wild_compare_string;
 use crate::sch::LibSymbol;
@@ -31,8 +33,11 @@ pub(super) const SYMBOL_UPDATE: CommandDef = CommandDef {
                   reference pattern, a value pattern, or a library identifier; an update without one takes every \
                   symbol. Each matched symbol gets the flattened library symbol, a cache entry of the same name or a \
                   numbered one such as R_1 when other symbols keep the old entry, and the chosen field updates. A \
-                  private field always updates. If a matched symbol's library symbol is missing or has too few \
-                  units, nothing changes and the error names it.",
+                  private field always updates. A matched symbol whose library symbol is missing or has too few \
+                  units stays as it is, and the others change, as in KiCad. Returns the messages of the dialog's \
+                  panel: one error for each symbol that stays or for a match of nothing, one action message \
+                  (`R1: OK` after the description of the update) for each symbol that changes; and changed, the \
+                  number of symbols that changed.",
     args: &[
         ArgDef::new("new_lib_id", ArgKind::Text, "The library symbol to change to, as LIBRARY:NAME. Without it, each symbol updates from its own."),
         ArgDef::new("ids", ArgKind::Ids, "Match these symbols."),
@@ -336,25 +341,42 @@ fn symbol_update(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         reset_alternate_pins: option("reset_alternate_pins"),
         reset_custom_power: args.bool("reset_custom_power"),
     };
-    let matched = matching_symbols(commit.design(), &criterion, new_lib_id.as_ref());
-    if matched.is_empty() {
-        return Err(CommandError::Refused("no symbols match the criteria".to_string()));
+    let all_matched = matching_symbols(commit.design(), &criterion, new_lib_id.as_ref());
+    let mut messages: Vec<serde_json::Value> = Vec::new();
+    if all_matched.is_empty() {
+        messages.push(json!({ "severity": "error", "message": "*** No symbols matching criteria found ***" }));
+        commit.output(json!({ "messages": messages, "changed": 0 }));
+        return Ok(());
     }
+    let description = |commit: &Commit, symbol: &Matched| {
+        let target = symbol_at(commit.design(), symbol.doc, symbol.id);
+        let references: Vec<String> = symbol.instances.iter().map(|instance| symbol_ref(target, instance)).collect();
+        let verb = if change { "Change" } else { "Update" };
+        let noun = if target.instances.len() == 1 { "symbol" } else { "symbols" };
+        format!("{verb} {noun} {} from '{}' to '{}'", references.join(" "), unescape_string(&target.lib_id.format()), unescape_string(&symbol.lib_id.format()))
+    };
+    let mut matched = Vec::new();
     let mut libs = Vec::new();
-    let mut failures = Vec::new();
-    for symbol in &matched {
+    for symbol in all_matched {
         let references: Vec<String> =
             symbol.instances.iter().map(|instance| symbol_ref(symbol_at(commit.design(), symbol.doc, symbol.id), instance)).collect();
-        match cached_lib_symbol(commit, &symbol.lib_id) {
-            Ok(lib) if lib.unit_count < symbol_at(commit.design(), symbol.doc, symbol.id).unit => {
-                failures.push(format!("{}: new symbol has too few units", references.join(", ")));
+        let reason = match cached_lib_symbol(commit, &symbol.lib_id) {
+            Ok(lib) if lib.unit_count < symbol_at(commit.design(), symbol.doc, symbol.id).unit => Some("*** new symbol has too few units ***"),
+            Ok(lib) => {
+                libs.push(lib);
+                None
             }
-            Ok(lib) => libs.push(lib),
-            Err(error) => failures.push(format!("{}: symbol not found: {error}", references.join(", "))),
+            Err(_) => Some("*** symbol not found ***"),
+        };
+        match reason {
+            Some(reason) => messages.push(json!({ "severity": "error", "message": format!("{}: {reason}", references.join(" ")) })),
+            None => matched.push(symbol),
         }
     }
-    if !failures.is_empty() {
-        return Err(CommandError::Refused(failures.join("; ")));
+    let descriptions: Vec<String> = matched.iter().map(|symbol| description(commit, symbol)).collect();
+    if matched.is_empty() {
+        commit.output(json!({ "messages": messages, "changed": 0 }));
+        return Ok(());
     }
     let names: BTreeSet<String> = match args.opt_texts("fields") {
         Some(names) => {
@@ -411,6 +433,8 @@ fn symbol_update(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         clear_alternates(&mut symbol, &entry, &target.instances, options.reset_alternate_pins);
         commit.modify(target.doc, target.id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
     }
+    messages.extend(descriptions.iter().map(|text| json!({ "severity": "action", "message": format!("{text}: OK") })));
+    commit.output(json!({ "messages": messages, "changed": matched.len() }));
     Ok(())
 }
 

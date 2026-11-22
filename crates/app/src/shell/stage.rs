@@ -58,6 +58,7 @@ impl State {
         self.selection_order.extend(added);
         self.emphasize();
         self.doc.selection = self.describe_selection();
+        super::net_navigator::follow(self);
     }
 
     pub fn focus_on_items(&mut self, items: Vec<Kiid>) {
@@ -381,6 +382,8 @@ pub(super) fn scroll(s: &State) -> canvas::Scroll {
     let common = &s.ui.common;
     canvas::Scroll {
         zoom: canvas::ZoomController::from_settings(common.input_zoom_speed_auto, common.input_zoom_acceleration, common.input_zoom_speed),
+        zoom_speed: f64::from(common.input_zoom_speed),
+        middle_drag: canvas::DragAction::from_setting(common.input_mouse_middle),
         zoom_modifier: common.input_scroll_modifier_zoom,
         pan_horizontal_modifier: common.input_scroll_modifier_pan_h,
         reverse_zoom: common.input_reverse_scroll_zoom,

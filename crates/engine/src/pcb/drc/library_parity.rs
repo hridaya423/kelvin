@@ -84,6 +84,9 @@ pub fn run(run: &mut DrcRun) -> bool {
         if run.is_error_limit_exceeded(DrcCode::LibFootprintIssues) && run.is_error_limit_exceeded(DrcCode::LibFootprintMismatch) {
             return true;
         }
+        if !run.report_progress_every(index, board.footprints.len(), 250) {
+            return false;
+        }
         let lib_name = &footprint.fpid.library;
         let fp_name = &footprint.fpid.item;
         if lib_name.is_empty() {

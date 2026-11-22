@@ -181,7 +181,7 @@ fn move_to_trash(path: &Path) -> Result<(), String> {
     if output.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&output.stderr).trim().to_owned()) }
 }
 
-fn text_editor() -> Option<String> {
+pub(crate) fn text_editor() -> Option<String> {
     let mut common = new_common_settings();
     let _ = common.load_from_file(user_settings_dir().as_deref());
     Some(common.values.system_text_editor).filter(|editor| !editor.is_empty()).or_else(|| std::env::var("EDITOR").ok().filter(|editor| !editor.is_empty()))

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::dialogs::save_app_settings;
 use crate::shell::State;
+use crate::shell::model::Place;
 use crate::shell::keymap::Action;
 use crate::shell::palette::form;
 
@@ -242,6 +243,37 @@ pub fn next(s: &mut State, reversed: bool) {
         s.focus_on_selection();
     }
     s.find.after = Some(hit);
+    if wrapped {
+        s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);
+    }
+}
+
+pub fn next_marker(s: &mut State) {
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    let current = sheets.entries[sheets.current].path.as_str();
+    let all_sheets = !s.ui.eeschema.find_replace_search_current_sheet_only;
+    let rank: HashMap<&str, usize> = sheets.page_order().into_iter().enumerate().map(|(rank, k)| (sheets.entries[k].path.as_str(), rank)).collect();
+    let mut markers: Vec<(usize, i32, i32, u32)> = s
+        .doc
+        .violations
+        .iter()
+        .filter_map(|v| match &v.place {
+            Place::Sheet(path) if all_sheets || path == current => rank.get(path.as_str()).map(|&r| (r, v.at.x, v.at.y, v.id)),
+            _ => None,
+        })
+        .collect();
+    markers.sort_unstable();
+    let after = s.ui.selected_violation.and_then(|id| markers.iter().position(|m| m.3 == id));
+    let (index, wrapped) = match after {
+        Some(i) if i + 1 < markers.len() => (i + 1, false),
+        Some(_) => (0, true),
+        None => (0, false),
+    };
+    let Some(&(.., id)) = markers.get(index) else {
+        s.toast("Find", "No matches found.", false);
+        return;
+    };
+    s.travel_to_violation(id);
     if wrapped {
         s.toast("Find", if all_sheets { "Reached end of schematic." } else { "Reached end of sheet." }, false);
     }

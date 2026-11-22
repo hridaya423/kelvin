@@ -27,11 +27,24 @@ fn plot(board: &Path, directory: &Path) -> Vec<PathBuf> {
     files
 }
 
+pub struct ScratchDirectory(pub PathBuf);
+
+impl Drop for ScratchDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 impl State {
     pub fn open_plotted_board_in_gerber_viewer(&mut self, project: &Path) {
         let directory = std::env::temp_dir().join(format!("kelvin-gerber-scene-{}", std::process::id()));
+        self.gerbview.scratch = None;
         let _ = std::fs::remove_dir_all(&directory);
         let files = plot(&project.with_extension("kicad_pcb"), &directory);
+        self.gerbview.scratch = Some(ScratchDirectory(directory));
         self.queue_gerbers(files);
+        if rune::is_headless() {
+            self.gerbview.scratch = None;
+        }
     }
 }

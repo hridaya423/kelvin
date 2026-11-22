@@ -3278,6 +3278,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
+    ("inspect-via-display-origin", |s| {
+        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.ui.pcbnew.pcb_display_origin_mode = 2;
+        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+        inspector::scene(s, "via", false);
+    }),
     ("inspect-track", |s| inspector::scene(s, "track", false)),
     ("inspect-track-edit", |s| inspector::scene(s, "track", true)),
     ("inspect-via", |s| inspector::scene(s, "via", false)),

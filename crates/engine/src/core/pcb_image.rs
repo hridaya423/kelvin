@@ -43,7 +43,7 @@ fn add_reference_image(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     add_drawing(commit, args, Drawing::ReferenceImage(image))
 }
 
-fn as_png(bytes: Vec<u8>) -> Option<Vec<u8>> {
+pub(super) fn as_png(bytes: Vec<u8>) -> Option<Vec<u8>> {
     if PngHeader::read(&bytes).is_some() {
         return Some(bytes);
     }

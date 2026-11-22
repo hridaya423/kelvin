@@ -19,6 +19,7 @@ use kelvin_engine::sch::pin_numbers;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 
+use super::origin::OriginTransforms;
 use super::model::{PropValue, Property, PropertyGroup, ItemAction};
 
 const BASIC_PROPERTIES: &str = "Basic Properties";
@@ -150,7 +151,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         .collect()
 }
 
-pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
+pub fn groups(items: &[Picked], board: Option<&Board>, origin: Option<OriginTransforms>) -> Vec<PropertyGroup> {
     let Some(first) = items.first() else { return Vec::new() };
     if let [Picked { item: ItemRef::SchSheetPin(pin), .. }] = items {
         return vec![PropertyGroup { title: SHEET_PIN.into(), props: sheet_pin_rows(pin) }];
@@ -181,7 +182,7 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
         if shown.iter().any(|(_, p)| p.name == prop.name) {
             continue;
         }
-        if let Some((value, current)) = common_value(items, prop, board, wire_bus_dialog) {
+        if let Some((value, current)) = common_value(items, prop, board, wire_bus_dialog, origin) {
             let edit = edit_of(items, prop, &value, current, wire_bus_dialog);
             shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
         }
@@ -329,7 +330,7 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
         .collect()
 }
 
-fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, skip_missing: bool) -> Option<(PropValue, Option<Value>)> {
+fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, skip_missing: bool, origin: Option<OriginTransforms>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
     let mut carriers = items.iter().filter(|picked| !skip_missing || properties::find_for(&picked.cx(), &picked.item, prop.name).is_some()).peekable();
     let first = carriers.peek()?.cx();
@@ -346,7 +347,7 @@ fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, skip_missi
         }
     }
     let value = common?;
-    Some((shown(prop, value.clone(), &first, board, board.is_none()), Some(value)))
+    Some((shown(prop, value.clone(), &first, board, board.is_none(), origin), Some(value)))
 }
 
 fn choices(prop: &Prop) -> Option<Choices> {
@@ -411,10 +412,11 @@ fn text(value: String) -> PropValue {
     PropValue::Text(value)
 }
 
-fn shown(prop: &Prop, value: Value, cx: &Cx, board: Option<&Board>, schematic: bool) -> PropValue {
+fn shown(prop: &Prop, value: Value, cx: &Cx, board: Option<&Board>, schematic: bool, origin: Option<OriginTransforms>) -> PropValue {
     let Some(n) = number(&value) else { return default(prop.kind, value, cx, board) };
     match prop.display {
-        Display::Size | Display::Coord => PropValue::Distance { iu: n.round() as i64, schematic, area: false },
+        Display::Coord => PropValue::Distance { iu: origin.map_or(n, |origin| origin.to_display(n, prop.coord)).round() as i64, schematic, area: false },
+        Display::Size => PropValue::Distance { iu: n.round() as i64, schematic, area: false },
         Display::Area => PropValue::Distance { iu: n.round() as i64, schematic, area: true },
         Display::Time => PropValue::Time { iu: n.round() as i64 },
         Display::Degree | Display::Decidegree if matches!(value, Value::Angle(_)) => text(format!("{}\u{b0}", format_g(n, 6))),

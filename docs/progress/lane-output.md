@@ -417,6 +417,8 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
+2026-11-22 23:50 merged `dev` (`ab2193110`): `shell/origin.rs` keeps one origin function, `display_origin_transforms` (board; footprint editor with its own axes and the aux or grid origin of its board). My `view_origin_transforms` and `footprint_origin_transforms` are gone; the inspector (`Doc.origin`, `props.rs` `shown`) and the status bar call it. Drop events: `.pretty` folder (dev) and `.kicad_mod`, `.kicad_sch`, image, graphics files (lane output) go through one `dropped_file` match. `cargo check -p kelvin-app --all-targets` passes; origin, board_display, inspector and drop tests pass.
+
 2026-11-22 20:06 blocked: every open row of the scopes waits on another lane, on the user, or on a decision of the polish phase.
 blocked row: Print... (`common.Control.print`; key Ct :: the board print needs an item-class filter in the PDF plotter for `Print according to objects tab of appearance manager` (no oracle, polish phase); the system printer needs the desktop session (rule 31)
 blocked row: Project file `.kicad_pro`: defaults for  :: needs a source port of 156 param registrations (`board_design_settings.cpp` 91, `project_file.cpp` 30, schematic settings 36, with about 20 lambdas that build nested values: severities, zones, pads, meanders, BOM presets, ERC pin map) and no oracle checks it; the demo corpus mixes KiCad 9 and 10 files (28 files, 131 params in 90% of them), so no table can be read from it; polish phase

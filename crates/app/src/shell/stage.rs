@@ -192,16 +192,16 @@ impl State {
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 let picked = props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path);
-                (props::groups(&picked, None), props::item_actions(&picked))
+                (props::groups(&picked, None, None), props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
                 let picked = props::board_items(board, &self.selected);
-                (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
             }
             (View::Footprint, ..) => match self.footprint_editor.board.as_ref() {
                 Some(board) => {
                     let picked = props::board_items(board, &self.selected);
-                    (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                    (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
                 }
                 None => (Vec::new(), Vec::new()),
             },
@@ -490,8 +490,8 @@ pub fn view(s: &State) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0)
-        .accepts_extensions(&["svg", "dxf", "kicad_pcb"])
-        .on_drop_files(|s: &mut State, files, _| s.dropped_file(&files[0]));
+        .accepts_extensions(&["svg", "dxf", "kicad_pcb", "kicad_sch", "png", "jpg", "jpeg", "kicad_mod", "kicad_sym"])
+        .on_drop_files(|s: &mut State, files, _| s.dropped_files(files));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),

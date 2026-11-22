@@ -2572,6 +2572,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("board-page-limits", |s| {
+        s.ui.view = View::Board;
+        let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let mils_to_nm = 25_400.0;
+        let corner = V2::new((board.page.width_mils * mils_to_nm) as i32, (board.page.height_mils * mils_to_nm) as i32);
+        let insets = s.panel_insets(View::Board);
+        s.canvases[BOARD].fit(V2::ZERO, corner, insets);
+    }),
     ("move-courtyard-conflict", tools::courtyard_scene),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),

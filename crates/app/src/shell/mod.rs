@@ -369,6 +369,7 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
+    pub bounding_boxes: bool,
     pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
     pub grids: [Vec<i64>; 3],
     pub grid: [usize; 3],
@@ -587,6 +588,7 @@ impl State {
                 marquee: None,
                 pointer: None,
                 advanced: Default::default(),
+                bounding_boxes: false,
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
@@ -1615,6 +1617,7 @@ impl State {
             Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
             Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),
             Action::ToggleCursor => tools::toggle_cursor(self),
+            Action::ToggleBoundingBoxes => tools::toggle_bounding_boxes(self),
             Action::TogglePolarCoords => match self.ui.view {
                 View::Board => self.ui.pcbnew.editing_polar_coords ^= true,
                 View::Footprint => self.ui.footprint_editor.editing_polar_coords ^= true,
@@ -2603,6 +2606,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("convert-to-zone", convert_zone_scene),
     ("filter-selection", filter_selection_scene),
     ("schematic-selection-filter", sch_selection_filter_scene),
+    ("board-bounding-boxes", |s| {
+        s.set_view(View::Board);
+        s.canvases[BOARD].set_viewport([2000.0, 1250.0]);
+        s.ui.advanced.draw_bounding_boxes = true;
+        s.run(Action::ToggleBoundingBoxes);
+    }),
     ("board-tools-flyout", board_tools_flyout_scene),
     ("schematic-tools-flyout", sheet_tools_flyout_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),

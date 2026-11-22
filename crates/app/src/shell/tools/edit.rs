@@ -191,7 +191,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         hover,
         snapper: Snapper::default(),
         cursor: None,
-        keep_connections: false,
+        keep_connections: from_drag && s.ui.view == View::Schematic && !s.ui.eeschema.input_drag_is_move,
         placing: None,
         drop: None,
         individually: None,
@@ -410,6 +410,14 @@ fn commit_individually(s: &mut State, mut m: Move) {
         }
     }
     next_item(s, m);
+}
+
+#[cfg(test)]
+pub fn keeps_connections(s: &State) -> Option<bool> {
+    match &s.tools.active {
+        Some(Active::Move(m)) => Some(m.keep_connections),
+        _ => None,
+    }
 }
 
 pub fn keep_connections(s: &mut State) {

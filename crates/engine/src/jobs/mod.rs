@@ -8,7 +8,7 @@ pub mod jobset;
 pub mod layers;
 pub mod other;
 mod output_path;
-pub use output_path::{expand_env_substitutions, expand_path_variables, project_path_variables};
+pub use output_path::{expand_env_substitutions, expand_path_variables, project_path_variables, resolve_uri_by_env_vars};
 pub mod params;
 pub mod pcb;
 pub mod project_files;

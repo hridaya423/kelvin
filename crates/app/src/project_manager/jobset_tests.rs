@@ -156,3 +156,28 @@ fn the_options_of_the_drill_and_position_jobs_carry_the_labels_and_the_sections_
     assert!(positions.iter().any(|(key, section)| key == "side" && *section == Some("Other options")));
     assert!(positions.iter().any(|(key, section)| key == "single_file" && *section == Some("")));
 }
+
+#[test]
+fn the_options_of_the_other_pcb_export_jobs_carry_the_labels_and_the_sections_of_their_dialogs() {
+    let mut s = gerber_options();
+    for job_type in ["pcb_export_ipc2581", "pcb_export_odb", "pcb_export_gencad", "pcb_export_3d"] {
+        jobset::add(&mut s, job_type);
+    }
+    let shape = |s: &State, key: &str| jobset::option_shape(s, key).expect("the job has the option");
+    jobset::select(&mut s, 5);
+    let order = jobset::option_order(&s);
+    let section_of = |key: &str| order.iter().find(|(name, _)| name == key).map(|(_, section)| *section).expect("the IPC-2581 job has the option");
+    assert_eq!((section_of("units"), section_of("bom_rev"), section_of("drawing_sheet")), (Some("File Format"), Some("BOM Columns"), Some("Other options")));
+    assert_eq!(shape(&s, "compress").0, "Compress the output");
+    assert_eq!(shape(&s, "field_bom_map.mfg_pn").0, "Manufacturer part number field");
+    jobset::select(&mut s, 6);
+    assert_eq!(shape(&s, "compression").2, ["None", "ZIP", "TGZ"]);
+    assert_eq!(shape(&s, "check_zones").0, "Check zone fills before the export");
+    jobset::select(&mut s, 7);
+    assert_eq!(shape(&s, "use_individual_shapes").0, "Generate a new shape for each footprint instance (do not reuse shapes)");
+    jobset::select(&mut s, 8);
+    let order = jobset::option_order(&s);
+    let section_of = |key: &str| order.iter().find(|(name, _)| name == key).map(|(_, section)| *section).expect("the 3D job has the option");
+    assert_eq!((section_of("export_board_body"), section_of("export_tracks"), section_of("use_drill_origin"), section_of("subst_models")), (Some("Board Options"), Some("Conductor Options"), Some("Coordinates"), Some("Other Options")));
+    assert_eq!(shape(&s, "export_inner_copper").0, "Export inner conductor layers");
+}

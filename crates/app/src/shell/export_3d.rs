@@ -87,7 +87,7 @@ const JOB: JobSpec = JobSpec {
     preview: no_preview,
 };
 
-const SPEC: ExportSpec = ExportSpec {
+pub(super) const SPEC: ExportSpec = ExportSpec {
     shown,
     job: Some(&JOB),
     query: "",

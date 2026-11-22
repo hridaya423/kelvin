@@ -46,7 +46,7 @@ const IPC_JOB: JobSpec = JobSpec {
     extras: None,
 };
 
-const IPC: ExportSpec = ExportSpec {
+pub(super) const IPC: ExportSpec = ExportSpec {
     shown: always,
     job: Some(&IPC_JOB),
     query: "",
@@ -96,7 +96,7 @@ const ODB_JOB: JobSpec = JobSpec {
     extras: None,
 };
 
-const ODB: ExportSpec = ExportSpec {
+pub(super) const ODB: ExportSpec = ExportSpec {
     shown: always,
     job: Some(&ODB_JOB),
     query: "",
@@ -104,7 +104,7 @@ const ODB: ExportSpec = ExportSpec {
     initial: &[],
     about: "Writes the board as an ODB++ data package for a fab that takes ODB++.",
     labels: &[("units", "Units"), ("precision", "Precision"), ("compression", "Output compression"), ("check_zones", "Check zone fills before the export")],
-    choices: &[("units", &["Millimeters", "Inches"]), ("compression", &["Zip", "Tar gzip", "None"])],
+    choices: &[("units", &["Millimeters", "Inches"]), ("compression", &["ZIP", "TGZ", "None"])],
 };
 
 fn board_of(engine: &Engine) -> Option<&Path> {

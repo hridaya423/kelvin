@@ -3,6 +3,7 @@ mod drawing_sheet_editor;
 mod export;
 mod board_files;
 mod board_outputs;
+pub mod job_specs;
 pub mod scene_dir;
 mod netlist;
 mod fab_board;

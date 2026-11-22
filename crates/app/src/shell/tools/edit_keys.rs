@@ -4,7 +4,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use serde_json::{Value, json};
 
-use super::super::{State, View, model::ItemAction, props};
+use super::super::{State, View};
 use super::{Modifiers, select, world};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,7 +19,6 @@ pub enum Edit {
     ZoneUnfillAll,
     Unroute,
     AddCorner,
-    EditInFootprintEditor,
     AutoplaceFields,
     EditReference,
     EditValue,
@@ -70,7 +69,6 @@ pub fn of_id(id: &str) -> Option<Edit> {
         "pcbnew.ZoneFiller.zoneUnfillAll" => Edit::ZoneUnfillAll,
         "pcbnew.InteractiveSelection.unrouteSegment" => Edit::Unroute,
         "pcbnew.PointEditor.addCorner" => Edit::AddCorner,
-        "pcbnew.EditorControl.EditFpInFpEditor" => Edit::EditInFootprintEditor,
         _ => return None,
     })
 }
@@ -118,7 +116,6 @@ pub fn run(s: &mut State, edit: Edit) {
             let at: V2 = world(s, point);
             s.engine_call(call("add_corner", json!({ "id": ids[0], "at": [at.x, at.y] })));
         }
-        Edit::EditInFootprintEditor if !footprint_view => edit_selection(s, &ids),
         _ => {}
     }
 }
@@ -129,24 +126,5 @@ fn unroute(s: &mut State, ids: Vec<String>) {
     if let Some(remainder) = remainder {
         let kept = remainder["ids"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
         s.set_selection(kept);
-    }
-}
-
-fn edit_selection(s: &mut State, ids: &[String]) {
-    let actions = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| props::item_actions(&props::board_items(board, &s.selected))));
-    match actions.as_deref() {
-        Some([ItemAction::TableProperties]) => s.item_action(ItemAction::TableProperties),
-        Some([ItemAction::FootprintProperties]) => {
-            let name = s.engine.as_ref().and_then(|engine| {
-                let id = Kiid::parse(&ids[0])?;
-                let footprint = engine.design().pcb().footprints.iter().find(|footprint| footprint.uuid == id)?;
-                Some(format!("{}:{}", footprint.fpid.library, footprint.fpid.item))
-            });
-            let Some(name) = name else { return };
-            s.engine_call(Call { command: "footprint.load_from_board".into(), args: json!({ "footprint": ids[0] }) });
-            s.show_footprint_editor();
-            s.open_library_footprint(name, true);
-        }
-        _ => {}
     }
 }

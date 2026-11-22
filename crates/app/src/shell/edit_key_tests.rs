@@ -95,8 +95,7 @@ fn the_default_keys_of_the_board_editor_run_the_edit_actions_on_the_selection() 
     select_footprints(&mut s, &["U1"]);
     let chord = press(&mut s, "pcbnew.EditorControl.EditFpInFpEditor");
     assert_eq!(chord, "mod+e");
-    assert_eq!(s.ui.view, View::Footprint, "Ctrl+E opens the selected footprint in the footprint editor");
-    assert!(s.footprint_editor.open.is_some());
+    assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "footprint.load_from_board"), "Ctrl+E runs the action that loads the selected footprint into the footprint editor");
 }
 
 #[test]

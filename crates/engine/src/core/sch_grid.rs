@@ -41,6 +41,11 @@ pub(super) const GRID_SNAP: QueryDef = QueryDef {
             .values(&["connectable", "wires", "text", "graphics"])
             .default("\"connectable\""),
         ArgDef::new("snap_to_grid", ArgKind::Bool, "KiCad's grid snapping setting.").default("true"),
+        ArgDef::new("grid_current", ArgKind::Number, "The size of the current grid in nanometres; by default 50 mils."),
+        ArgDef::new("grid_connectable", ArgKind::Number, "The size of the grid of connectable items in nanometres; by default 50 mils."),
+        ArgDef::new("grid_wires", ArgKind::Number, "The size of the grid of wires in nanometres; by default 50 mils."),
+        ArgDef::new("grid_text", ArgKind::Number, "The size of the grid of text in nanometres; by default 10 mils."),
+        ArgDef::new("grid_graphics", ArgKind::Number, "The size of the grid of graphics in nanometres; by default the current grid."),
         ArgDef::new("skip", ArgKind::Ids, "Items that the cursor moves: their anchors are skipped, and the grid is the largest grid of these items, as for KiCad's selection grid."),
     ],
     run: grid_snap,
@@ -60,6 +65,32 @@ pub(super) fn grid_size(kind: Grid) -> i32 {
         Grid::Connectable | Grid::Wires => mils_to_iu(50.0),
         Grid::Text => mils_to_iu(10.0),
         Grid::Current | Grid::Graphics => grid(),
+    }
+}
+
+struct GridSizes {
+    current: i32,
+    connectable: i32,
+    wires: i32,
+    text: i32,
+    graphics: i32,
+}
+
+impl GridSizes {
+    fn of(args: &Args) -> GridSizes {
+        let size = |name: &str, default: i32| args.opt_number(name).map_or(default, |nanometres| (nanometres / 100.0).round() as i32);
+        let current = size("grid_current", grid());
+        GridSizes { current, connectable: size("grid_connectable", grid_size(Grid::Connectable)), wires: size("grid_wires", grid_size(Grid::Wires)), text: size("grid_text", grid_size(Grid::Text)), graphics: size("grid_graphics", current) }
+    }
+
+    fn of_kind(&self, kind: Grid) -> i32 {
+        match kind {
+            Grid::Current => self.current,
+            Grid::Connectable => self.connectable,
+            Grid::Wires => self.wires,
+            Grid::Text => self.text,
+            Grid::Graphics => self.graphics,
+        }
     }
 }
 
@@ -98,12 +129,13 @@ fn compute_anchors(
     lib_symbols: &BTreeMap<String, LibSymbol>,
     reference: V2,
     use_grid: bool,
+    current_grid: i32,
     anchors: &mut Vec<(V2, Kiid)>,
 ) {
     let anchored = match item {
         SchItem::Group(group) => {
             for member in group.members.iter().filter_map(|&member| work.get(member)) {
-                compute_anchors(&member, work, lib_symbols, reference, use_grid, anchors);
+                compute_anchors(&member, work, lib_symbols, reference, use_grid, current_grid, anchors);
             }
             false
         }
@@ -118,7 +150,7 @@ fn compute_anchors(
         anchors.push((point, item.uuid()));
     }
     if let SchItem::Line(line) = item {
-        let point = align(reference, grid(), use_grid);
+        let point = align(reference, current_grid, use_grid);
         let possible = if line.start.x == line.end.x {
             Some(V2::new(line.start.x, point.y))
         } else if line.start.y == line.end.y {
@@ -144,8 +176,9 @@ fn grid_snap(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         "graphics" => Grid::Graphics,
         _ => Grid::Connectable,
     };
+    let sizes = GridSizes::of(args);
     let skipped: Vec<Grid> = skip.iter().filter_map(|&id| work.get(id)).map(|item| item_grid(&work, &item)).collect();
-    if let Some(&widest) = skipped.iter().max_by_key(|&&grid| grid_size(grid)) {
+    if let Some(&widest) = skipped.iter().max_by_key(|&&grid| sizes.of_kind(grid)) {
         kind = widest;
     }
     let use_grid = args.bool("snap_to_grid");
@@ -156,7 +189,7 @@ fn grid_snap(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let mut anchors = Vec::new();
     for item in screen.items.iter().filter(|item| !skip.contains(&item.uuid())) {
         if work.bbox(item).intersects(&area) {
-            compute_anchors(item, &work, &screen.lib_symbols, origin, use_grid, &mut anchors);
+            compute_anchors(item, &work, &screen.lib_symbols, origin, use_grid, sizes.current, &mut anchors);
         }
     }
     let mut nearest: Option<(f64, V2, Kiid)> = None;
@@ -168,7 +201,7 @@ fn grid_snap(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             }
         }
     }
-    let size = grid_size(kind);
+    let size = sizes.of_kind(kind);
     let nearest_grid = align(origin, size, use_grid);
     let (point, snapped, item) = match nearest {
         Some((dist, point, id)) if dist < snap_distance => {

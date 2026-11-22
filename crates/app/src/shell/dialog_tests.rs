@@ -977,8 +977,8 @@ fn update_schematic_from_pcb_opens_with_kicads_options_reports_a_dry_run_and_the
     assert_eq!(form.name, "schematic.update_from_board");
     let values = form.values();
     assert_eq!(
-        ["relink_footprints", "references", "footprints", "values", "attributes", "other_fields"].map(|name| values[name].clone()),
-        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true)],
+        ["relink_footprints", "references", "footprints", "values", "net_names", "attributes", "other_fields"].map(|name| values[name].clone()),
+        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true)],
         "KiCad's checkboxes: all on except the re-link"
     );
     (crate::dialogs::sch::UPDATE_FROM_PCB.buttons[0].press)(&mut s);

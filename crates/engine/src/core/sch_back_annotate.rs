@@ -7,6 +7,7 @@ use std::rc::Rc;
 use serde_json::{json, Value};
 
 use crate::kiid::Kiid;
+use crate::sch::connectivity::design::Design as Resolver;
 use crate::pcb::board::Board;
 use crate::pcb::drc::engine::{describe_ref, escape_html};
 use crate::pcb::footprint::{FP_BOARD_ONLY, FP_DNP, FP_EXCLUDE_FROM_BOM, FP_EXCLUDE_FROM_POS_FILES};
@@ -22,6 +23,8 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::sch_annotate::update_all_screen_references;
+use super::sch_back_annotate_nets::{Lookup, NetEdit, Nets};
+use super::sch_connection::recalculate;
 use super::CommandError;
 
 pub(super) const UPDATE_FROM_BOARD: CommandDef = CommandDef {
@@ -31,15 +34,16 @@ pub(super) const UPDATE_FROM_BOARD: CommandDef = CommandDef {
                   button: each footprint is matched to its symbol by the unique id of the symbol, or by reference designator with \
                   relink_footprints, and the symbol takes the reference designator, the footprint assignment, the value, the fabrication \
                   attributes (do not populate, exclude from bill of materials, exclude from position files) and the other fields of its \
-                  footprint; fields the footprint does not have are deleted from the symbol. With relink_footprints the reference designators \
+                  footprint; fields the footprint does not have are deleted from the symbol. With net_names the label, hierarchical label, or sheet pin that drives the net of a pin takes the net name of the pad, or a new label is added at the driving pin. With relink_footprints the reference designators \
                   are not updated. The output holds the count of changes and the report rows of the dialog (heads before tails), each with \
-                  its severity (info, action, warning, error). With dry_run the design does not change. Net names, unit swaps and pin swaps \
+                  its severity (action, warning, error). With dry_run the design does not change. Unit swaps and pin swaps \
                   are not ported.",
     args: &[
         ArgDef::new("relink_footprints", ArgKind::Bool, "Match footprints to symbols by reference designator instead of by the unique id of the symbol.").default("false"),
         ArgDef::new("footprints", ArgKind::Bool, "Update footprint assignments.").default("true"),
         ArgDef::new("values", ArgKind::Bool, "Update values.").default("true"),
         ArgDef::new("references", ArgKind::Bool, "Update reference designators; off whenever relink_footprints is on.").default("true"),
+        ArgDef::new("net_names", ArgKind::Bool, "Update the net labels to the net names of the pads.").default("true"),
         ArgDef::new("attributes", ArgKind::Bool, "Update the fabrication attributes.").default("true"),
         ArgDef::new("other_fields", ArgKind::Bool, "Update, add and delete the other fields.").default("true"),
         ArgDef::new("dry_run", ArgKind::Bool, "Report what the update would do and change nothing.").default("false"),
@@ -57,11 +61,11 @@ struct PcbFootprint {
     exclude_from_bom: bool,
     exclude_from_pos_files: bool,
     fields: BTreeMap<String, String>,
+    pin_map: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy)]
-enum Severity {
-    Info,
+pub(super) enum Severity {
     Action,
     Warning,
     Error,
@@ -70,7 +74,6 @@ enum Severity {
 impl Severity {
     fn name(self) -> &'static str {
         match self {
-            Severity::Info => "info",
             Severity::Action => "action",
             Severity::Warning => "warning",
             Severity::Error => "error",
@@ -79,9 +82,9 @@ impl Severity {
 }
 
 #[derive(Default)]
-struct Reporter {
-    head: Vec<(Severity, String)>,
-    tail: Vec<(Severity, String)>,
+pub(super) struct Reporter {
+    pub(super) head: Vec<(Severity, String)>,
+    pub(super) tail: Vec<(Severity, String)>,
 }
 
 impl Reporter {
@@ -95,6 +98,7 @@ struct Options {
     footprints: bool,
     values: bool,
     references: bool,
+    net_names: bool,
     attributes: bool,
     other_fields: bool,
     dry_run: bool,
@@ -131,6 +135,15 @@ fn pcb_footprints(board: &Board, match_by_reference: bool, reporter: &mut Report
             exclude_from_bom: footprint.attributes & FP_EXCLUDE_FROM_BOM != 0,
             exclude_from_pos_files: footprint.attributes & FP_EXCLUDE_FROM_POS_FILES != 0,
             fields,
+            pin_map: footprint
+                .pads
+                .iter()
+                .filter_map(|pad| {
+                    let name = board.net_name(pad.net);
+                    let short = name.rsplit('/').next().unwrap_or(name);
+                    (!short.is_empty()).then(|| (pad.number.clone(), short.to_string()))
+                })
+                .collect(),
         };
         match found.get(&path) {
             Some(existing) => reporter.head.push((
@@ -232,6 +245,7 @@ struct SymbolChanges {
     field_texts: Vec<(String, String)>,
     new_fields: Vec<(String, String)>,
     deleted_fields: Vec<String>,
+    net_edits: Vec<NetEdit>,
 }
 
 fn bool_text(value: bool) -> &'static str {
@@ -242,6 +256,7 @@ fn plan_changes(
     schematic: &Schematic,
     changes: &[(Reference, Rc<PcbFootprint>)],
     options: &Options,
+    nets: Option<&Nets>,
     reporter: &mut Reporter,
 ) -> (Vec<SymbolChanges>, usize) {
     let mut count = 0;
@@ -263,6 +278,7 @@ fn plan_changes(
             field_texts: Vec::new(),
             new_fields: Vec::new(),
             deleted_fields: Vec::new(),
+            net_edits: Vec::new(),
         };
         if options.references && reference.reference != data.reference && !has_text_vars(field_text(symbol, FieldId::Reference)) {
             count += 1;
@@ -295,6 +311,17 @@ fn plan_changes(
                     count += 1;
                     reporter.head.push((Severity::Action, format!("Change {described} '{name}' from '{}' to '{}'.", bool_text(old), bool_text(new))));
                     *slot = Some(new);
+                }
+            }
+        }
+        if let Some(nets) = nets {
+            for (number, short_name) in &data.pin_map {
+                match nets.pin_net(symbol, reference, number) {
+                    Lookup::Missing => reporter.head.push((Severity::Error, format!("Cannot find {described} pin '{}'.", escape_html(number)))),
+                    Lookup::Net(net) if net.name != *short_name => {
+                        count += nets.net_name_change(&mut plan.net_edits, reporter, &described, number, &net, short_name);
+                    }
+                    Lookup::Net(_) | Lookup::Unconnected => {}
                 }
             }
         }
@@ -337,7 +364,31 @@ fn plan_changes(
     (planned, count)
 }
 
+fn apply_net_edit(commit: &mut Commit, edit: NetEdit) -> Result<(), CommandError> {
+    match edit {
+        NetEdit::LabelText { screen, id, text } => commit.modify(DocId::Screen(screen), id, |item| {
+            if let Item::Sch(SchItem::Label(label)) = item {
+                label.text.text = text;
+            }
+        }),
+        NetEdit::SheetPinText { screen, sheet, pin, text } => commit.modify(DocId::Screen(screen), sheet, |item| {
+            if let Item::Sch(SchItem::Sheet(sheet)) = item {
+                sheet.pins[pin].text.text = text;
+            }
+        }),
+        NetEdit::SymbolValue { screen, id, text } => commit.modify(DocId::Screen(screen), id, |item| {
+            if let Item::Sch(SchItem::Symbol(symbol)) = item {
+                symbol.field_mut(FieldId::Value).set_text(&text);
+            }
+        }),
+        NetEdit::AddLabel { screen, label } => commit.add(DocId::Screen(screen), Item::Sch(SchItem::Label(label))),
+    }
+}
+
 fn apply_plan(commit: &mut Commit, plan: SymbolChanges) -> Result<(), CommandError> {
+    for edit in plan.net_edits {
+        apply_net_edit(commit, edit)?;
+    }
     commit.modify(DocId::Screen(plan.screen), plan.id, |item| {
         let Item::Sch(SchItem::Symbol(symbol)) = item else { return };
         if let Some(reference) = &plan.reference {
@@ -391,11 +442,12 @@ fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         footprints: args.bool("footprints"),
         values: args.bool("values"),
         references: args.bool("references") && !match_by_reference,
+        net_names: args.bool("net_names"),
         attributes: args.bool("attributes"),
         other_fields: args.bool("other_fields"),
         dry_run: args.bool("dry_run"),
     };
-    if !(options.match_by_reference || options.values || options.footprints || options.references || options.attributes || options.other_fields) {
+    if !(options.match_by_reference || options.values || options.footprints || options.references || options.net_names || options.attributes || options.other_fields) {
         return Err(CommandError::Refused("Select at least one property to back annotate.".to_string()));
     }
     let mut reporter = Reporter::default();
@@ -414,7 +466,15 @@ fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     };
     check_for_unused_symbols(&schematic, &mut refs, &mut changes, annotated, &mut reporter);
 
-    let (plans, count) = plan_changes(&schematic, &changes, &options, &mut reporter);
+    let resolver = Resolver::new(&schematic, Vec::new(), commit.design().text_vars.clone());
+    let nets = options.net_names.then(|| Nets {
+        graph: recalculate(commit.design(), &resolver),
+        schematic: &schematic,
+        resolver: &resolver,
+        text_size: commit.design().drawing.default_text_size,
+    });
+    let (plans, count) = plan_changes(&schematic, &changes, &options, nets.as_ref(), &mut reporter);
+    drop(nets);
     if !options.dry_run {
         for plan in plans {
             apply_plan(commit, plan)?;

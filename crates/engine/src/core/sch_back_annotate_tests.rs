@@ -150,7 +150,88 @@ fn a_dry_run_reports_and_changes_nothing_and_each_option_limits_the_update() {
 
     let none = engine.apply_batch(&[call(
         "schematic.update_from_board",
-        json!({ "footprints": false, "values": false, "references": false, "attributes": false, "other_fields": false }),
+        json!({ "footprints": false, "values": false, "references": false, "net_names": false, "attributes": false, "other_fields": false }),
     )]);
     assert!(format!("{none:?}").contains("Select at least one property to back annotate."));
+}
+
+fn open_with_nets(name: &str) -> Engine {
+    let dir = std::env::temp_dir().join(format!("kelvin-back-annotate-nets-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+    let lib = format!(
+        "(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"R\" (at 0 0 0) {FONT}) \
+         (property \"Value\" \"R\" (at 0 0 0) {FONT}) (symbol \"R_1_1\" \
+         (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" {FONT}) (number \"1\" {FONT})) \
+         (pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" {FONT}) (number \"2\" {FONT}))))"
+    );
+    let placed = |reference: &str, x: u32, uuid: u32| {
+        format!(
+            "(symbol (lib_id \"Device:R\") (at {x} 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+             (uuid \"aaaaaaaa-0000-4000-8000-0000000000{uuid}\") (property \"Reference\" \"{reference}\" (at {x} 50.8 90) {FONT}) \
+             (property \"Value\" \"10k\" (at {x} 50.8 90) {FONT}) \
+             (pin \"1\" (uuid \"dddddddd-0000-4000-8000-0000000000{uuid}\")) (pin \"2\" (uuid \"eeeeeeee-0000-4000-8000-0000000000{uuid}\")) \
+             (instances (project \"t\" (path \"/{SHEET}\" (reference \"{reference}\") (unit 1)))))"
+        )
+    };
+    std::fs::write(
+        dir.join("t.kicad_sch"),
+        format!(
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{SHEET}\") (paper \"A4\") \
+             (lib_symbols {lib}) {} {} \
+             (wire (pts (xy 50 46.99) (xy 40.64 46.99)) (stroke (width 0) (type default)) (uuid \"ffffffff-0000-4000-8000-000000000001\")) \
+             (label \"A\" (at 40.64 46.99 180) {FONT} (uuid \"ffffffff-0000-4000-8000-000000000002\")) \
+             (embedded_fonts no))\n",
+            placed("R1", 50, 20),
+            placed("R2", 90, 21),
+        ),
+    )
+    .unwrap();
+    let base = crate::pcb::write_board(&Board::default());
+    let pad = |net: &str| format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (net \"{net}\"))");
+    let footprints = [
+        footprint("Resistor_SMD:R_0603", "R1", "10k", "(path \"/aaaaaaaa-0000-4000-8000-000000000020\")", "", &pad("/sheet/B"), 1),
+        footprint("Resistor_SMD:R_0603", "R2", "10k", "(path \"/aaaaaaaa-0000-4000-8000-000000000021\")", "", &pad("C"), 2),
+    ]
+    .join(" ");
+    let board = format!("{} {footprints})\n", base.trim_end().strip_suffix(')').expect("a board file ends with a parenthesis"));
+    std::fs::write(dir.join("t.kicad_pcb"), board).unwrap();
+    Engine::open(&dir.join("t.kicad_pro")).unwrap()
+}
+
+#[test]
+fn net_names_change_the_label_that_drives_the_net_or_add_one_at_the_driving_pin() {
+    let mut engine = open_with_nets("labels");
+    let only_nets = |dry_run: bool| json!({ "footprints": false, "values": false, "references": false, "attributes": false, "other_fields": false, "dry_run": dry_run });
+    let dry = engine.apply_batch(&[call("schematic.update_from_board", only_nets(true))]).unwrap();
+    let rows = messages(&dry.output);
+    assert_eq!(
+        rows,
+        ["action: Change R1 pin 1 net label from 'A' to 'B'.", "action: Add label 'C' to R2 pin 1 net."],
+        "the short name of a pad net is the part after the last slash"
+    );
+    assert_eq!(dry.output[0]["changes"], 2);
+    assert!(!engine.can_undo());
+
+    let done = engine.apply_batch(&[call("schematic.update_from_board", only_nets(false))]).unwrap();
+    assert_eq!(done.output[0]["changes"], 2);
+    let labels: Vec<_> = engine.design().schematic().screens[0]
+        .screen
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Label(label) => Some((label.text.text.clone(), label.text.pos.x, label.text.pos.y)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    assert_eq!(labels[0], ("B".to_string(), 406_400, 469_900), "the label that drove the net takes the pad net name");
+    assert_eq!(labels[1], ("C".to_string(), 900_000, 469_900), "the new label sits at the pin");
+
+    let again = engine.apply_batch(&[call("schematic.update_from_board", only_nets(true))]).unwrap();
+    assert_eq!(again.output[0]["changes"], 0, "after the update the nets agree: {:?}", messages(&again.output));
+    engine.undo().unwrap();
+    let after_undo = engine.apply_batch(&[call("schematic.update_from_board", only_nets(true))]).unwrap();
+    assert_eq!(after_undo.output[0]["changes"], 2, "one undo step takes the label changes back");
 }

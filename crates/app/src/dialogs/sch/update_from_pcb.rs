@@ -7,11 +7,12 @@ use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, no_loa
 use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
-static CONTROLS: [Control; 6] = [
+static CONTROLS: [Control; 7] = [
     Control::new(ArgDef::new("relink_footprints", ArgKind::Bool, "").default("false"), "Re-link footprints to schematic symbols based on their reference designators", "Options"),
     Control::new(ArgDef::new("references", ArgKind::Bool, "").default("true"), "Reference designators", "Update Symbols"),
     Control::new(ArgDef::new("footprints", ArgKind::Bool, "").default("true"), "Footprint assignments", "Update Symbols"),
     Control::new(ArgDef::new("values", ArgKind::Bool, "").default("true"), "Values", "Update Symbols"),
+    Control::new(ArgDef::new("net_names", ArgKind::Bool, "").default("true"), "Net names", "Update Symbols"),
     Control::new(ArgDef::new("attributes", ArgKind::Bool, "").default("true"), "Attributes", "Update Symbols"),
     Control::new(ArgDef::new("other_fields", ArgKind::Bool, "").default("true"), "Other fields", "Update Symbols"),
 ];

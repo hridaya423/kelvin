@@ -705,6 +705,7 @@ impl State {
         self.fit(View::Schematic, false);
         self.vcs_refresh();
         crate::dialogs::sch::bus_migration::open_after_load(self);
+        crate::dialogs::pcb::migrate_3d_models::after_load(self);
     }
 
     pub fn reopen(&mut self) {

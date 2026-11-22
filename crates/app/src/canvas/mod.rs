@@ -7,7 +7,7 @@ use kelvin_render::{Camera, Scene};
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
 pub use compositor::{CanvasCompositor, slot_rect};
-pub use wheel::{Gesture, Scroll, ZoomController};
+pub use wheel::{DragAction, Gesture, Scroll, ZoomController, modifier_held};
 
 pub const CANVAS_MARK: u32 = 0x6B76;
 const MIN_POINTS_PER_NM: f64 = 1e-7;
@@ -47,6 +47,7 @@ pub struct Canvas {
     flight: Option<Flight>,
     fit: Option<(V2, V2, Insets)>,
     wheel: Option<(f64, bool)>,
+    zoom_drag: Option<f64>,
 }
 
 pub type Insets = [f64; 4];
@@ -66,6 +67,7 @@ impl Canvas {
             flight: None,
             fit: None,
             wheel: None,
+            zoom_drag: None,
         }
     }
 
@@ -150,6 +152,22 @@ impl Canvas {
     pub fn pan_by(&mut self, dx: f64, dy: f64) {
         self.flight = None;
         self.center = [self.center[0] - self.mirror_x() * dx / self.points_per_nm, self.center[1] - dy / self.points_per_nm];
+    }
+
+    pub fn zoom_drag(&mut self, drag: &Drag, zoom_speed: f64) {
+        match drag.phase {
+            Phase::Down => {
+                self.flight = None;
+                self.zoom_drag = Some(1.0);
+            }
+            Phase::Move => {
+                let Some(applied) = self.zoom_drag else { return };
+                let wanted = (-f64::from(drag.dy) * zoom_speed * 0.001).exp();
+                self.zoom_about([f64::from(drag.start_x), f64::from(drag.start_y)], wanted / applied);
+                self.zoom_drag = Some(wanted);
+            }
+            Phase::Up => self.zoom_drag = None,
+        }
     }
 
     pub fn drag(&mut self, drag: &Drag, clock: f64) {
@@ -256,7 +274,12 @@ pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canv
         })
         .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
             if tx.button() == PointerButton::Middle {
-                access(s)[index].drag(d, tx.clock());
+                let settings = scroll(s);
+                match settings.middle_drag {
+                    DragAction::Pan => access(s)[index].drag(d, tx.clock()),
+                    DragAction::Zoom => access(s)[index].zoom_drag(d, settings.zoom_speed),
+                    DragAction::Nothing => {}
+                }
                 tx.live_only();
             } else {
                 primary(s, d, tx);

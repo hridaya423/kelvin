@@ -25,6 +25,7 @@ pub struct Tool {
     after: Option<Value>,
     last: String,
     pub selected_only: bool,
+    pub net_names: bool,
     after_marker: Option<(u32, String)>,
     pub pcb: Box<PcbFind>,
 }
@@ -41,9 +42,10 @@ pub fn replace_and_find_next(s: &mut State) {
         return;
     }
     let Some(hit) = s.find.after.clone() else { return };
-    let mut args = query(&s.ui.eeschema);
+    let mut args = query(&s.ui.eeschema, false);
     if let Some(fields) = args.as_object_mut() {
         fields.remove("search_all_pins");
+        fields.remove("search_net_names");
     }
     args["replace"] = json!(s.ui.eeschema.base.params.find_replace_replace_string);
     args["replace_references"] = json!(s.ui.eeschema.find_replace_replace_references);
@@ -67,7 +69,7 @@ pub fn replace_and_find_next(s: &mut State) {
 
 fn matches_now(s: &State) -> Vec<Value> {
     let Some(engine) = s.engine.as_ref() else { return Vec::new() };
-    match engine.query("schematic.find", &query(&s.ui.eeschema)) {
+    match engine.query("schematic.find", &query(&s.ui.eeschema, s.find.net_names)) {
         Ok(mut answer) => answer["matches"].as_array_mut().map(|list| list.drain(..).map(found).collect()).unwrap_or_default(),
         Err(_) => Vec::new(),
     }
@@ -83,6 +85,7 @@ pub struct Bar {
     pub pins: bool,
     pub sheet_only: bool,
     pub selected_only: bool,
+    pub net_names: bool,
     pub references: bool,
 }
 
@@ -98,6 +101,7 @@ pub fn bar_settings(s: &State) -> Bar {
         pins: cfg.find_replace_search_all_pins,
         sheet_only: cfg.find_replace_search_current_sheet_only,
         selected_only: s.find.selected_only,
+        net_names: s.find.net_names,
         references: cfg.find_replace_replace_references,
     }
 }
@@ -119,6 +123,7 @@ pub fn bar_store(s: &mut State, bar: &Bar) {
     cfg.find_replace_search_all_pins = bar.pins;
     cfg.find_replace_search_current_sheet_only = bar.sheet_only;
     s.find.selected_only = bar.selected_only;
+    s.find.net_names = bar.net_names;
     cfg.find_replace_replace_references = bar.references;
 }
 
@@ -144,9 +149,10 @@ pub fn bar_replace(s: &mut State, replace: &str, all: bool) -> Option<usize> {
         }
         return None;
     }
-    let mut args = query(&s.ui.eeschema);
+    let mut args = query(&s.ui.eeschema, false);
     if let Some(fields) = args.as_object_mut() {
         fields.remove("search_all_pins");
+        fields.remove("search_net_names");
     }
     args["replace"] = json!(replace);
     args["replace_references"] = json!(s.ui.eeschema.find_replace_replace_references);
@@ -168,7 +174,7 @@ pub fn bar_closed(s: &State) {
     save_app_settings(new_eeschema_settings, &s.ui.eeschema);
 }
 
-fn query(cfg: &EeschemaSettings) -> Value {
+fn query(cfg: &EeschemaSettings, net_names: bool) -> Value {
     let params = &cfg.base.params;
     let mode = match params.find_replace_match_mode {
         WHOLE_WORD => "whole_word",
@@ -182,6 +188,7 @@ fn query(cfg: &EeschemaSettings) -> Value {
         "match_case": params.find_replace_match_case,
         "search_all_fields": cfg.find_replace_search_all_fields,
         "search_all_pins": cfg.find_replace_search_all_pins,
+        "search_net_names": net_names,
     })
 }
 
@@ -208,7 +215,7 @@ pub fn next(s: &mut State, reversed: bool) {
         s.find.after = None;
         s.find.last = find;
     }
-    let mut matches: Vec<Value> = match engine.query("schematic.find", &query(&s.ui.eeschema)) {
+    let mut matches: Vec<Value> = match engine.query("schematic.find", &query(&s.ui.eeschema, s.find.net_names)) {
         Ok(mut answer) => answer["matches"].as_array_mut().map(|list| list.drain(..).map(found).collect()).unwrap_or_default(),
         Err(error) => {
             s.toast("Find", error.to_string(), false);

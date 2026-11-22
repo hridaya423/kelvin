@@ -55,7 +55,11 @@ pub fn hint(pick: &Pick) -> &'static str {
 
 pub fn pointer_snapped(s: &State) -> Option<V2> {
     let point = s.ui.pointer?;
-    Some(snapped(s, world(s, point), Mods::default()))
+    let at = world(s, point);
+    if s.ui.view == crate::shell::View::Gerber {
+        return Some(gerber_snapped(s, at));
+    }
+    Some(snapped(s, at, Mods::default()))
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
@@ -97,6 +101,15 @@ pub(super) fn mark_overlay(s: &State, mark: Option<Anchor>) -> Vec<El> {
 const RING: f32 = 14.0;
 const GAP: f32 = 5.0;
 const ARM: f32 = 26.0;
+
+fn gerber_snapped(s: &State, at: V2) -> V2 {
+    let step = (s.grid() / 10).max(1) as f64;
+    if !super::grid_snapping(s) {
+        return at;
+    }
+    let to_grid = |v: i32| ((f64::from(v) / step).round() * step) as i32;
+    V2::new(to_grid(at.x), to_grid(at.y))
+}
 
 pub(super) fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
     grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true).0

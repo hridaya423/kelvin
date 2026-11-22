@@ -681,6 +681,12 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
+pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2]) {
+    let item = |label: &str, action: Action| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(action)), disabled: None, checked: None };
+    let rows = vec![item("Expand All", Action::ExpandAll), item("Collapse All", Action::CollapseAll)];
+    s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
+}
+
 fn zoom_rows(s: &State) -> Vec<Row> {
     let zoom = s.gerber_zoom_indicator();
     s.gerber_zoom_factors()

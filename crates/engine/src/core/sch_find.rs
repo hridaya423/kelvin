@@ -3,9 +3,9 @@
 // with wxString::Matches, EDA_TEXT::Replace (common/eda_text.cpp), and the Matches and Replace of SCH_FIELD
 // (eeschema/sch_field.cpp), SCH_LABEL_BASE (eeschema/sch_label.cpp), SCH_PIN (eeschema/sch_pin.cpp), SCH_SYMBOL
 // (eeschema/sch_symbol.cpp), SCH_TEXT, SCH_TEXTBOX, and SCH_SHEET_PIN (eeschema/sch_text.h, sch_textbox.h,
-// sch_sheet_pin.h), without net names, metadata, or a selection.
+// sch_sheet_pin.h), with net names of labels and pins, without metadata or a selection.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
 
@@ -14,10 +14,12 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 use crate::sch::annotate::{Reference, set_ref, sub_reference, symbol_ref};
 use crate::sch::common::{KiidPath, unescape_string};
+use crate::sch::connectivity::design::Design as Resolver;
+use crate::sch::connectivity::graph::ConnectionGraph;
 use crate::sch::connectivity::items::transform_coordinate;
 use crate::sch::field::{Field, FieldId};
 use crate::sch::lib_symbol::LibItem;
-use crate::sch::screen::SchItem;
+use crate::sch::screen::{Screen, SchItem};
 use crate::sch::wires::symbol_pins;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -26,7 +28,9 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::queries::QueryDef;
 use super::sch_annotate::update_all_screen_references;
+use super::sch_connection::{Node, recalculate};
 use super::sch_create::{screen_document, sheet_paths};
+use super::sch_netclass_assign::graph_id;
 use super::{CommandError, Engine, sch_item};
 
 const MODES: &[&str] = &["plain", "whole_word", "wildcard", "regex"];
@@ -55,6 +59,7 @@ pub(super) const SCHEMATIC_FIND: QueryDef = QueryDef {
         MATCH_CASE,
         ArgDef::new("search_all_fields", ArgKind::Bool, "Also search hidden fields.").default("false"),
         ArgDef::new("search_all_pins", ArgKind::Bool, "Also search pin names and numbers.").default("false"),
+        ArgDef::new("search_net_names", ArgKind::Bool, "Also match the net name of each label and pin on its sheet path.").default("false"),
         ArgDef::new("document", ArgKind::Text, "Search only the first sheet path of this schematic document."),
     ],
     run: schematic_find,
@@ -121,6 +126,7 @@ struct Search {
     mode: Mode,
     all_fields: bool,
     all_pins: bool,
+    net_names: bool,
     replace_references: bool,
 }
 
@@ -143,6 +149,7 @@ impl Search {
             mode,
             all_fields: args.bool("search_all_fields"),
             all_pins: !replacing && args.bool("search_all_pins"),
+            net_names: !replacing && args.opt_bool("search_net_names").unwrap_or(false),
             replace_references: replacing && args.bool("replace_references"),
         })
     }
@@ -261,7 +268,7 @@ pub(super) fn text_matches(text: &str, find: &str, match_case: bool, mode: &str)
         "regex" => Mode::Regex,
         _ => Mode::Plain,
     };
-    Search { find: find.to_string(), replace: String::new(), match_case, mode, all_fields: false, all_pins: false, replace_references: false }.matches(text)
+    Search { find: find.to_string(), replace: String::new(), match_case, mode, all_fields: false, all_pins: false, net_names: false, replace_references: false }.matches(text)
 }
 
 pub(super) fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
@@ -426,19 +433,46 @@ fn matches(design: &Design, doc: DocId, items: &[SchItem], candidate: &Candidate
     match_texts(design, doc, items, candidate, path, search).into_iter().find(|text| search.matches(text))
 }
 
+fn net_match(graph: &ConnectionGraph, screen_index: usize, screen: &Screen, candidate: &Candidate, sheet: usize, search: &Search) -> Option<String> {
+    let items = &screen.items;
+    let node = match candidate {
+        Candidate::Item(id) => {
+            let index = items.iter().position(|item| item.uuid() == *id)?;
+            matches!(items[index], SchItem::Label(_)).then_some(Node::Item(index))?
+        }
+        Candidate::Pin { symbol, number } => {
+            let index = items.iter().position(|item| item.uuid() == *symbol)?;
+            let SchItem::Symbol(owner) = &items[index] else { return None };
+            Node::Pin(index, owner.pins.iter().position(|pin| &pin.number == number)?)
+        }
+        _ => return None,
+    };
+    let conn = graph.connection(graph_id(graph, screen, screen_index, node)?, sheet)?;
+    let names: BTreeSet<String> = if graph.conns.is_bus(conn) {
+        graph.conns.members(conn).into_iter().map(|member| graph.conns.name(member, false).to_string()).collect()
+    } else {
+        BTreeSet::from([graph.conns.name(conn, false).to_string()])
+    };
+    names.into_iter().find(|name| search.matches(name))
+}
+
 fn schematic_find(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let design = engine.design();
     let search = Search::from_args(args, false)?;
+    let resolver = search.net_names.then(|| Resolver::new(design.schematic(), Vec::new(), design.text_vars.clone()));
+    let graph = resolver.as_ref().map(|resolver| recalculate(design, resolver));
     let only = args.opt_text("document").map(|name| screen_document(design, name)).transpose()?;
     let mut found = Vec::new();
-    for sheet in &design.schematic().hierarchy {
+    for (sheet_index, sheet) in design.schematic().hierarchy.iter().enumerate() {
         let doc = DocId::Screen(sheet.screen);
         if only.is_some_and(|only| only != doc || sheet_paths(design, only).first() != Some(&sheet.path)) {
             continue;
         }
         let items = &design.screen(doc).items;
         for candidate in candidates(items, design, doc) {
-            let Some(text) = matches(design, doc, items, &candidate, &sheet.path, &search) else { continue };
+            let text = matches(design, doc, items, &candidate, &sheet.path, &search)
+                .or_else(|| graph.as_ref().and_then(|graph| net_match(graph, sheet.screen, design.screen(doc), &candidate, sheet_index, &search)));
+            let Some(text) = text else { continue };
             let (item, kind, name) = match &candidate {
                 Candidate::Field { owner, index } => (*owner, "field", Some(fields_of(owner_item(items, *owner))[*index].display_name())),
                 Candidate::Pin { symbol, number } => (*symbol, "pin", Some(number.clone())),

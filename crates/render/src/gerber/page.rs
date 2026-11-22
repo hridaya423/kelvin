@@ -19,6 +19,8 @@ pub struct SheetVars {
     pub project: ProjectVars,
     pub properties: HashMap<String, String>,
     pub file_name: String,
+    pub variant_name: String,
+    pub variant_description: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,6 +87,8 @@ impl Page {
             }
         };
         context.file_name = look.vars.file_name.clone();
+        context.variant_name = look.vars.variant_name.clone();
+        context.variant_description = look.vars.variant_description.clone();
         context.project = look.vars.project.clone();
         context.properties = look.vars.properties.clone();
         let items = build_draw_items(&sheet, &look.info, &look.vars.title_block, &context);

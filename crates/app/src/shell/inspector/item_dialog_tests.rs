@@ -712,3 +712,58 @@ fn the_fields_grid_of_a_sheet_and_of_a_global_label_edits_each_field_and_adds_a_
     assert_eq!(item_fields(&s, label).len(), 2, "the sheet references stay: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     assert!(s.ui.toasts.last().is_some_and(|t| t.detail.contains("The first field is mandatory.")));
 }
+
+#[test]
+fn move_up_and_move_down_swap_user_fields_of_a_sheet_but_never_cross_the_mandatory_ones_and_a_symbol_has_neither() {
+    let Some(mut s) = opened() else { return };
+    let sheet = sheet(&s);
+    select(&mut s, &[sheet]);
+    s.item_action(super::super::model::ItemAction::FieldProperties);
+    let dialog = s.palette.form.as_ref().unwrap().dialog.unwrap();
+    let press = |s: &mut State, label: &str| (dialog.buttons.iter().find(|button| button.label == label).unwrap().press)(s);
+    press(&mut s, "Add Field");
+    press(&mut s, "Add Field");
+    let names = |s: &State| item_fields(s, sheet).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    assert_eq!(names(&s), ["Sheetname", "Sheetfile", "Field2", "Field3"]);
+    s.palette.form.as_mut().unwrap().choose("field", "Field3");
+    press(&mut s, "Move Up");
+    assert_eq!(names(&s), ["Sheetname", "Sheetfile", "Field3", "Field2"]);
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("field"), Some(&serde_json::json!("Field3")), "the moved row stays chosen");
+    press(&mut s, "Move Up");
+    assert_eq!(names(&s), ["Sheetname", "Sheetfile", "Field3", "Field2"], "the first user row cannot move above the mandatory rows");
+    press(&mut s, "Move Down");
+    assert_eq!(names(&s), ["Sheetname", "Sheetfile", "Field2", "Field3"]);
+    press(&mut s, "Move Down");
+    assert_eq!(names(&s), ["Sheetname", "Sheetfile", "Field2", "Field3"], "the last row cannot move down");
+    s.palette.form.as_mut().unwrap().choose("field", "Sheetfile");
+    press(&mut s, "Move Down");
+    assert_eq!(names(&s), ["Sheetname", "Sheetfile", "Field2", "Field3"], "a mandatory row cannot move");
+    s.palette.form = None;
+    s.engine_call(kelvin_engine::core::Call { command: "symbol.place".into(), args: serde_json::json!({ "document": "items.kicad_sch", "lib_id": "Device:R", "at": [50_800_000, 25_400_000] }) });
+    let symbol = first(&s, |item| matches!(item, SchItem::Symbol(_)));
+    select(&mut s, &[symbol]);
+    s.item_action(super::super::model::ItemAction::FieldProperties);
+    let dialog = s.palette.form.as_ref().unwrap().dialog.unwrap();
+    assert!(dialog.buttons.iter().all(|button| !button.label.starts_with("Move")), "KiCad's symbol dialog has no Move buttons");
+}
+
+#[test]
+fn shape_properties_attribute_checkboxes_belong_to_a_rule_area_and_each_toggles() {
+    let Some(mut s) = opened() else { return };
+    let document = "items.kicad_sch";
+    s.engine_call(kelvin_engine::core::Call {
+        command: "rule_area.add".into(),
+        args: serde_json::json!({ "document": document, "points": [[10_000_000, 10_000_000], [30_000_000, 10_000_000], [30_000_000, 30_000_000], [10_000_000, 30_000_000], [10_000_000, 10_000_000]] }),
+    });
+    let area = first(&s, |item| matches!(item, SchItem::RuleArea(_)));
+    select(&mut s, &[area]);
+    for name in ["Exclude From Simulation", "Exclude From Bill of Materials", "Exclude From Board", "Do not Populate"] {
+        let before = flag(&mut s, name);
+        toggle(&mut s, name);
+        assert_ne!(flag(&mut s, name), before, "{name} toggles");
+    }
+    let rectangle = rectangle(&s);
+    select(&mut s, &[rectangle]);
+    s.ui.inspect.ids = s.shown_selection();
+    assert!(s.front_value("Exclude From Simulation").is_none(), "a plain shape has no attribute rows, as in KiCad");
+}

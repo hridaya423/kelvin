@@ -199,6 +199,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_fields::SYMBOL_REMOVE_FIELD,
     super::sch_symbol_field_rows::SYMBOL_FIELD_ADD,
     super::sch_symbol_field_rows::SYMBOL_FIELD_DELETE,
+    super::sch_symbol_field_rows::SYMBOL_FIELD_MOVE,
     super::sch_pin_alt::SYMBOL_PIN_ALT,
     super::sch_change_symbols::SYMBOL_UPDATE,
     CommandDef {
@@ -479,6 +480,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_zone_priorities::SET_ZONE_PRIORITIES,
     super::pcb_cleanup_graphics::CLEANUP_GRAPHICS,
     super::pcb_multichannel::REPEAT_LAYOUT,
+    super::pcb_multichannel_generate::GENERATE_RULE_AREAS,
     super::pcb_cleanup_tracks::CLEANUP_TRACKS_AND_VIAS,
     super::pcb_associations::FOOTPRINT_ASSOCIATIONS,
     super::pcb_reannotate::REANNOTATE,

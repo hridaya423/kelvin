@@ -156,3 +156,11 @@ fn the_default_language_follows_the_locale_of_the_system_and_every_installed_cat
         assert_eq!(loads, folder_exists || language.canonical_name == "en", "{}", language.label);
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn the_system_locale_on_windows_is_the_user_locale_with_underscores() {
+    let locale = system_locale().expect("the user locale name");
+    assert!(locale.len() >= 2 && !locale.contains('-'), "{locale}");
+    assert!(locale.chars().next().is_some_and(|first| first.is_ascii_lowercase()), "{locale}");
+}

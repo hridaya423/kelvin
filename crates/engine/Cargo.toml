@@ -24,4 +24,4 @@ rusqlite = { version = "0.43", features = ["bundled", "column_decltype"] }
 libloading = "0.8"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Credentials"] }
+windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_Security_Credentials"] }

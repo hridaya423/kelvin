@@ -370,7 +370,9 @@ impl State {
             HighContrastMode::Dimmed => "Dimmed",
             HighContrastMode::Hidden => "Hidden",
         };
-        self.toast("Inactive layers", name, false);
+        if self.ui.common.input_hotkey_feedback {
+            self.toast("Inactive Layer Display", name, false);
+        }
     }
 
     pub fn flip_board(&mut self) {

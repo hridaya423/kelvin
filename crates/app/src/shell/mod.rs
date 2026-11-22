@@ -1563,6 +1563,7 @@ impl State {
                     _ => first,
                 };
                 self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
+                self.grid_feedback();
             }
             Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
                 let step = 10.0 * self.grid() as f64;
@@ -1614,6 +1615,7 @@ impl State {
                 let n = self.ui.grids[view].len();
                 let step = if a == Action::GridNext { 1 } else { n - 1 };
                 self.ui.grid[view] = (self.ui.grid[view] + step) % n;
+                self.grid_feedback();
             }
             Action::LayerInner(n) => {
                 let layer = LayerId(2 + 2 * n);
@@ -1871,6 +1873,24 @@ impl State {
 
     pub fn local_origin(&self) -> V2 {
         self.local_origins[self.ui.view.canvas()]
+    }
+
+    pub fn grid_feedback(&mut self) {
+        if self.ui.view != View::Schematic || !self.ui.common.input_hotkey_feedback {
+            return;
+        }
+        let units = self.doc.cursor.units;
+        let current = self.ui.grid[SHEET];
+        let list: Vec<String> = self.ui.grids[SHEET]
+            .iter()
+            .enumerate()
+            .map(|(index, &nm)| {
+                let (value, unit) = model::length(nm, units);
+                format!("{}{value} {unit}", if index == current { "> " } else { "  " })
+            })
+            .collect();
+        self.toast("Grid", list.join("
+"), false);
     }
 
     pub fn grid(&self) -> i64 {
@@ -2182,6 +2202,14 @@ fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched:
 }
 
 fn repeat_layout_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", true);
+}
+
+fn generate_rule_areas_scene(s: &mut State) {
+    multichannel_scene(s, "pcbnew.Multichannel.generatePlacementRuleAreas", false);
+}
+
+fn multichannel_scene(s: &mut State, action: &'static str, select_reference: bool) {
     let source = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue21184");
     let dir = std::env::temp_dir().join(format!("kelvin-scene-repeat-layout-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -2195,8 +2223,8 @@ fn repeat_layout_scene(s: &mut State) {
     s.install(opened);
     s.set_view(View::Board);
     let reference = s.engine.as_ref().and_then(|engine| engine.design().pcb().zones.iter().find(|zone| zone.is_rule_area && zone.name == "Test1").map(|zone| zone.uuid));
-    s.set_selection(reference.into_iter().collect());
-    s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    s.set_selection(reference.into_iter().filter(|_| select_reference).collect());
+    s.run(Action::Command(action));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -2552,6 +2580,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         find_bar::search(s, true);
     }),
+    ("find-net-names", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("GND");
+            bar.options.net_names = true;
+            bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
     ("find-regex", |s| {
         s.set_view(View::Schematic);
         s.run(Action::Find);
@@ -2760,6 +2798,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
+    ("draw-textbox-form", |s| tools::draw_scene(s, "textbox", "commit")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),
@@ -3007,6 +3046,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("sheet-fields-dialog", |s| {
+        inspector::scene(s, "sheet", false);
+        for _ in 0..2 {
+            s.engine_call(Call { command: "symbol.field_add".into(), args: json!({ "id": s.shown_selection()[0].to_string() }) });
+        }
+        s.item_action(model::ItemAction::FieldProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("field", "Sheetname");
+        }
+    }),
     ("inspect-mixed", |s| inspector::scene(s, "mixed", false)),
     ("inspect-mixed-edit", |s| inspector::scene(s, "mixed", true)),
     ("inspect-error", |s| inspector::scene(s, "error", true)),
@@ -3557,6 +3606,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-tune-multi", crate::simulator::scenes::tune_multi),
     ("simulator-tune-wide", crate::simulator::scenes::tune_wide),
     ("simulator-tran", crate::simulator::scenes::tran),
+    ("simulator-power", crate::simulator::scenes::power),
     ("simulator-ac", crate::simulator::scenes::ac),
     ("simulator-failed", crate::simulator::scenes::failed),
     ("simulator-dark", crate::simulator::scenes::dark),
@@ -3711,6 +3761,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
     ("repeat-multichannel-layout", repeat_layout_scene),
+    ("generate-multichannel-rule-areas", generate_rule_areas_scene),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
     ("board-footprint-fields-edited", |s| board_fields_scene(s, true)),
     ("footprint-fields-edited", crate::fp_fields::scenes::edited),

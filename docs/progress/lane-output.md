@@ -417,7 +417,7 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
-2026-11-22 20:20 blocked: every open row of the scopes waits on another lane, on the user, or on a decision of the polish phase.
+2026-11-22 20:06 blocked: every open row of the scopes waits on another lane, on the user, or on a decision of the polish phase.
 blocked row: Print... (`common.Control.print`; key Ct :: the board print needs an item-class filter in the PDF plotter for `Print according to objects tab of appearance manager` (no oracle, polish phase); the system printer needs the desktop session (rule 31)
 blocked row: Project file `.kicad_pro`: defaults for  :: needs a source port of 156 param registrations (`board_design_settings.cpp` 91, `project_file.cpp` 30, schematic settings 36, with about 20 lambdas that build nested values: severities, zones, pads, meanders, BOM presets, ERC pin map) and no oracle checks it; the demo corpus mixes KiCad 9 and 10 files (28 files, 131 params in 90% of them), so no table can be read from it; polish phase
 blocked row: Jobsets: Job registry and dispatcher :: the 4 different cases are the report order of the DRC and ERC jobs: lane checks

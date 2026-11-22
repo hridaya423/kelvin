@@ -34,6 +34,7 @@ Read `docs/plans/2026-11-16-agent-native-eda.md` for the architecture. Read `pro
 - A port translates the named KiCad source file. It keeps KiCad's behaviour exactly, including rounding and ordering. It keeps KiCad's names for functions and fields where Rust allows, in snake_case, so that a later diff against upstream stays readable.
 - The first line of each ported file names its source: `// Port of KiCad 10.0.8 <path>.`
 - Do not invent behaviour. If KiCad's code is unclear, read more of it.
+- A deviation from KiCad is allowed only where KiCad's behaviour loses or corrupts the user's work, crashes, or cannot exist outside KiCad's own program (the relay's ruling of 2026-11-22). No file that Kelvin writes, and no number or order in an output, may differ because of it. Each deviation has an entry in `docs/deviations.md`, written in the same commit as the code; the orchestrator decides a new one (rule 37 of `docs/briefs/lanes.md`). A place that is not in that file is an exact port, with KiCad's faults.
 - Do not link or call KiCad code. The only runtime contact with KiCad is `kicad-cli` inside `xtask`, as a test oracle.
 
 ## Code rules

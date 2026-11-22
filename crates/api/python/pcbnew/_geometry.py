@@ -47,6 +47,16 @@ def FromMils(value):
     return int(value * IU_PER_MILS)
 
 
+def PutOnGridMM(value, gridSizeMM):
+    thresh = FromMM(gridSizeMM)
+    return round(value / thresh) * thresh
+
+
+def PutOnGridMils(value, gridSizeMils):
+    thresh = FromMils(gridSizeMils)
+    return round(value / thresh) * thresh
+
+
 def ToMils(value):
     if isinstance(value, (VECTOR2I, wxPoint, wxSize)):
         return (ToMils(value.x), ToMils(value.y))

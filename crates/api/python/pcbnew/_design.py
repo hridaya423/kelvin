@@ -56,6 +56,41 @@ def _read(text, key):
     return float(match.group(1)) if match else None
 
 
+class VIA_DIMENSION:
+    m_Diameter = 0
+    m_Drill = 0
+
+    def __init__(self, diameter=0, drill=0):
+        self.m_Diameter = diameter
+        self.m_Drill = drill
+
+    def __eq__(self, other):
+        return isinstance(other, VIA_DIMENSION) and (self.m_Diameter, self.m_Drill) == (other.m_Diameter, other.m_Drill)
+
+
+class DIFF_PAIR_DIMENSION:
+    m_Width = 0
+    m_Gap = 0
+    m_ViaGap = 0
+
+    def __init__(self, width=0, gap=0, via_gap=0):
+        self.m_Width = width
+        self.m_Gap = gap
+        self.m_ViaGap = via_gap
+
+    def __eq__(self, other):
+        return isinstance(other, DIFF_PAIR_DIMENSION) and (self.m_Width, self.m_Gap, self.m_ViaGap) == (other.m_Width, other.m_Gap, other.m_ViaGap)
+
+
+def _entries(items, keys):
+    found = []
+    for entry in items if isinstance(items, list) else []:
+        if not isinstance(entry, dict) or not all(isinstance(entry.get(key), (int, float)) for key in keys):
+            continue
+        found.append(tuple(_kiround(float(entry[key]) * 1e6) for key in keys))
+    return found
+
+
 class BOARD_DESIGN_SETTINGS:
     def __init__(self, path=None):
         object.__setattr__(self, "_original", {})
@@ -81,13 +116,26 @@ class BOARD_DESIGN_SETTINGS:
                 if match:
                     object.__setattr__(self, name, VECTOR2I(_nanometres(match.group(1)), _nanometres(match.group(2))))
         rules = {}
+        settings = {}
         if path:
             project = os.path.splitext(path)[0] + ".kicad_pro"
             try:
                 with open(project, encoding="utf-8") as handle:
-                    rules = json.load(handle).get("board", {}).get("design_settings", {}).get("rules", {})
-            except (OSError, ValueError):
-                pass
+                    settings = json.load(handle).get("board", {}).get("design_settings", {})
+                    rules = settings.get("rules", {})
+            except (OSError, ValueError, AttributeError):
+                settings = {}
+                rules = {}
+        widths = settings.get("track_widths")
+        values["m_TrackWidthList"] = [_kiround(float(width) * 1e6) for width in widths if isinstance(width, (int, float)) and not isinstance(width, bool)] if isinstance(widths, list) else []
+        values["m_ViasDimensionsList"] = [VIA_DIMENSION(*found) for found in _entries(settings.get("via_dimensions"), ("diameter", "drill"))]
+        values["m_DiffPairDimensionsList"] = [DIFF_PAIR_DIMENSION(*found) for found in _entries(settings.get("diff_pair_dimensions"), ("width", "gap", "via_gap"))]
+        values["_track_width_index"] = 0
+        values["_via_size_index"] = 0
+        values["_diff_pair_index"] = 0
+        values["_use_custom_track_via"] = False
+        values["_use_custom_diff_pair"] = False
+        values["_custom"] = None
         for key, (attribute, default, low, high) in SCALED_RULES.items():
             found = rules.get(key)
             millimetres = float(found) if isinstance(found, (int, float)) and not isinstance(found, bool) else default
@@ -105,6 +153,150 @@ class BOARD_DESIGN_SETTINGS:
 
     def GetGridOrigin(self):
         return VECTOR2I(self._grid_origin.x, self._grid_origin.y)
+
+    def GetCopperLayerCount(self):
+        return self._board.GetCopperLayerCount()
+
+    def GetEnabledLayers(self):
+        return self._board.GetEnabledLayers()
+
+    def IsLayerEnabled(self, layer):
+        return self._board.IsLayerEnabled(layer)
+
+    def UseNetClassTrack(self):
+        return self._track_width_index <= 0 and not self._use_custom_track_via
+
+    def UseNetClassVia(self):
+        return self._via_size_index <= 0 and not self._use_custom_track_via
+
+    def UseNetClassDiffPair(self):
+        return self._diff_pair_index == 0 and not self._use_custom_diff_pair
+
+    def GetTrackWidthIndex(self):
+        return self._track_width_index
+
+    def SetTrackWidthIndex(self, index):
+        self._track_width_index = min(index, len(self.m_TrackWidthList) - 1)
+        self._use_custom_track_via = False
+
+    def GetViaSizeIndex(self):
+        return self._via_size_index
+
+    def SetViaSizeIndex(self, index):
+        self._via_size_index = min(index, len(self.m_ViasDimensionsList) - 1)
+        self._use_custom_track_via = False
+
+    def GetDiffPairIndex(self):
+        return self._diff_pair_index
+
+    def SetDiffPairIndex(self, index):
+        if self.m_DiffPairDimensionsList:
+            self._diff_pair_index = min(index, len(self.m_DiffPairDimensionsList) - 1)
+        self._use_custom_diff_pair = False
+
+    def _custom_values(self):
+        if self._custom is None:
+            default = self._default_class()
+            object.__setattr__(
+                self,
+                "_custom",
+                {
+                    "track": default.GetTrackWidth(),
+                    "via": default.GetViaDiameter(),
+                    "drill": default.GetViaDrill(),
+                    "pair": [default.GetDiffPairWidth(), default.GetDiffPairGap(), default.GetDiffPairViaGap()],
+                },
+            )
+        return self._custom
+
+    def SetCustomTrackWidth(self, width):
+        self._custom_values()["track"] = width
+
+    def GetCustomTrackWidth(self):
+        return self._custom_values()["track"]
+
+    def SetCustomViaSize(self, size):
+        self._custom_values()["via"] = size
+
+    def GetCustomViaSize(self):
+        return self._custom_values()["via"]
+
+    def SetCustomViaDrill(self, drill):
+        self._custom_values()["drill"] = drill
+
+    def GetCustomViaDrill(self):
+        return self._custom_values()["drill"]
+
+    def UseCustomTrackViaSize(self, enabled=None):
+        if enabled is None:
+            return self._use_custom_track_via
+        self._use_custom_track_via = enabled
+
+    def UseCustomDiffPairDimensions(self, enabled=None):
+        if enabled is None:
+            return self._use_custom_diff_pair
+        self._use_custom_diff_pair = enabled
+
+    def SetCustomDiffPairWidth(self, width):
+        self._custom_values()["pair"][0] = width
+
+    def GetCustomDiffPairWidth(self):
+        return self._custom_values()["pair"][0]
+
+    def SetCustomDiffPairGap(self, gap):
+        self._custom_values()["pair"][1] = gap
+
+    def GetCustomDiffPairGap(self):
+        return self._custom_values()["pair"][1]
+
+    def SetCustomDiffPairViaGap(self, gap):
+        self._custom_values()["pair"][2] = gap
+
+    def GetCustomDiffPairViaGap(self):
+        pair = self._custom_values()["pair"]
+        return pair[2] if pair[2] > 0 else pair[1]
+
+    def _default_class(self):
+        return self.m_NetSettings.GetDefaultNetclass()
+
+    def GetCurrentTrackWidth(self):
+        if self._use_custom_track_via:
+            return self._custom_values()["track"]
+        if self._track_width_index <= 0 or self._track_width_index >= len(self.m_TrackWidthList):
+            return self._default_class().GetTrackWidth()
+        return self.m_TrackWidthList[self._track_width_index]
+
+    def GetCurrentViaSize(self):
+        if self._use_custom_track_via:
+            return self._custom_values()["via"]
+        if self._via_size_index <= 0 or self._via_size_index >= len(self.m_ViasDimensionsList):
+            return self._default_class().GetViaDiameter()
+        return self.m_ViasDimensionsList[self._via_size_index].m_Diameter
+
+    def GetCurrentViaDrill(self):
+        if self._use_custom_track_via:
+            drill = self._custom_values()["drill"]
+        elif self._via_size_index <= 0 or self._via_size_index >= len(self.m_ViasDimensionsList):
+            drill = self._default_class().GetViaDrill()
+        else:
+            drill = self.m_ViasDimensionsList[self._via_size_index].m_Drill
+        return drill if drill > 0 else -1
+
+    def GetCurrentDiffPairWidth(self):
+        if self._use_custom_diff_pair:
+            return self._custom_values()["pair"][0]
+        if self._diff_pair_index <= 0 or self._diff_pair_index >= len(self.m_DiffPairDimensionsList):
+            default = self._default_class()
+            return default.GetDiffPairWidth() if default.HasDiffPairWidth() else default.GetTrackWidth()
+        return self.m_DiffPairDimensionsList[self._diff_pair_index].m_Width
+
+    def GetCurrentDiffPairGap(self):
+        if self._use_custom_diff_pair:
+            return self._custom_values()["pair"][1]
+        if self._diff_pair_index <= 0 or self._diff_pair_index >= len(self.m_DiffPairDimensionsList):
+            default = self._default_class()
+            return default.GetDiffPairGap() if default.HasDiffPairGap() else default.GetClearance()
+        return self.m_DiffPairDimensionsList[self._diff_pair_index].m_Gap
 
     def _changes(self):
         return {name: getattr(self, name) for name, original in self._original.items() if getattr(self, name) != original}

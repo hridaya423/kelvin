@@ -367,6 +367,14 @@ for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAn
     call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
 for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+call("board.GetDesignSettings().m_TrackWidthList", lambda: [int(width) for width in board.GetDesignSettings().m_TrackWidthList])
+call("board.GetDesignSettings().m_ViasDimensionsList", lambda: [(int(via.m_Diameter), int(via.m_Drill)) for via in board.GetDesignSettings().m_ViasDimensionsList])
+for name in ["GetCopperLayerCount", "UseNetClassTrack", "UseNetClassVia", "UseNetClassDiffPair", "GetTrackWidthIndex", "GetViaSizeIndex", "GetDiffPairIndex", "GetCustomTrackWidth", "GetCustomViaSize", "GetCustomViaDrill", "UseCustomTrackViaSize", "GetCustomDiffPairWidth", "GetCustomDiffPairGap", "GetCustomDiffPairViaGap", "GetCurrentTrackWidth", "GetCurrentViaSize", "GetCurrentViaDrill", "GetCurrentDiffPairWidth", "GetCurrentDiffPairGap"]:
+    call(f"board.GetDesignSettings().{name}()", lambda: getattr(board.GetDesignSettings(), name)())
+call("board.GetDesignSettings().SetViaSizeIndex.GetCurrentViaSize", lambda: (board.GetDesignSettings().SetViaSizeIndex(1), board.GetDesignSettings().GetViaSizeIndex(), board.GetDesignSettings().GetCurrentViaSize(), board.GetDesignSettings().GetCurrentViaDrill(), board.GetDesignSettings().UseNetClassVia())[1:])
+call("board.GetDesignSettings().SetTrackWidthIndex.GetCurrentTrackWidth", lambda: (board.GetDesignSettings().SetTrackWidthIndex(1), board.GetDesignSettings().GetTrackWidthIndex(), board.GetDesignSettings().GetCurrentTrackWidth(), board.GetDesignSettings().UseNetClassTrack())[1:])
+call("board.GetDesignSettings().SetCustomTrackWidth", lambda: (board.GetDesignSettings().SetCustomTrackWidth(300000), board.GetDesignSettings().UseCustomTrackViaSize(True), board.GetDesignSettings().GetCurrentTrackWidth(), board.GetDesignSettings().UseNetClassTrack())[2:])
+call("board.GetDesignSettings().SetDiffPairIndex", lambda: (board.GetDesignSettings().SetDiffPairIndex(1), board.GetDesignSettings().GetDiffPairIndex(), board.GetDesignSettings().GetCurrentDiffPairWidth(), board.GetDesignSettings().GetCurrentDiffPairGap(), board.GetDesignSettings().UseNetClassDiffPair())[1:])
 LAYER_SAMPLE = [0, 1, 2, 3, 4, 5, 6, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 51, 60, 61, 127]
 INT_LAYER_FUNCTIONS = ["IsValidLayer", "IsPcbLayer", "IsCopperLayer", "IsExternalCopperLayer", "IsInnerCopperLayer", "IsNonCopperLayer", "IsViaPadLayer", "IsHoleLayer", "IsSolderMaskLayer", "IsNetnameLayer", "IsZoneFillLayer", "IsPadCopperLayer", "IsViaCopperLayer", "IsClearanceLayer", "IsPointsLayer", "IsDCodeLayer"]
 for name in INT_LAYER_FUNCTIONS:

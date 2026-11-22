@@ -13,7 +13,7 @@ from . import _constants as C
 from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
-from ._design import BOARD_DESIGN_SETTINGS
+from ._design import BOARD_DESIGN_SETTINGS, DIFF_PAIR_DIMENSION, VIA_DIMENSION
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
 from ._lset import LSET
@@ -23,6 +23,9 @@ from ._session import Session
 
 __all__ = [
     "BOARD",
+    "BOARD_DESIGN_SETTINGS",
+    "DIFF_PAIR_DIMENSION",
+    "VIA_DIMENSION",
     "TITLE_BLOCK",
     "NETNAMES_MAP",
     "NETINFO_LIST",
@@ -630,6 +633,7 @@ class BOARD(items.BOARD_ITEM):
         if getattr(self, "_design_settings", None) is None:
             self._design_settings = BOARD_DESIGN_SETTINGS(self._session.filename if self._session is not None else None)
             self._design_settings.m_NetSettings = NET_SETTINGS(self)
+            self._design_settings._board = self
         return self._design_settings
 
     def BuildConnectivity(self, *_arguments):

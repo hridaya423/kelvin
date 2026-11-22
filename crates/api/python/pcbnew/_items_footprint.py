@@ -1,0 +1,371 @@
+from ._items import *
+
+
+ZONE_CONNECTION_FROM_PROTO = {
+    0: C.ZONE_CONNECTION_INHERITED,
+    1: C.ZONE_CONNECTION_INHERITED,
+    2: C.ZONE_CONNECTION_NONE,
+    3: C.ZONE_CONNECTION_THERMAL,
+    4: C.ZONE_CONNECTION_FULL,
+    5: C.ZONE_CONNECTION_THT_THERMAL,
+}
+ZONE_CONNECTION_TO_PROTO = {value: key for key, value in ZONE_CONNECTION_FROM_PROTO.items() if key}
+
+
+class FOOTPRINT(BOARD_ITEM):
+    _class_name = "FOOTPRINT"
+    _type = C.PCB_FOOTPRINT_T
+    _position_field = "position"
+
+    def __init__(self, message=None, board=None):
+        self._source = None
+        if isinstance(message, FOOTPRINT):
+            self._source = message
+            copied = proto.FootprintInstance()
+            copied.CopyFrom(message._proto)
+            message, board = copied, None
+        elif message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+        self._pads = []
+        self._load_children()
+
+    def _load_children(self):
+        board = self._board
+        self._graphics = []
+        self._zones = []
+        self._user_fields = []
+        for packed in self._proto.definition.items:
+            child = Session.unpack(packed)
+            if isinstance(child, proto.Field):
+                self._user_fields.append(child)
+                continue
+            wrapped = wrap(child, board) if child is not None else None
+            if wrapped is None or isinstance(wrapped, PAD):
+                continue
+            wrapped._parent = self
+            (self._zones if isinstance(wrapped, ZONE) else self._graphics).append(wrapped)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.FootprintInstance()
+
+    _include_text = True
+
+    def _bounding_box_mode(self):
+        if self._include_text:
+            return editor_commands.BoundingBoxMode.BBM_ITEM_AND_CHILD_TEXT
+        return editor_commands.BoundingBoxMode.BBM_ITEM_ONLY
+
+    def Pads(self):
+        return PADS(self._pads)
+
+    def GetPads(self):
+        return list(self._pads)
+
+    def GetPadCount(self, *_arguments):
+        return len(self._pads)
+
+    def FindPadByNumber(self, number, *_hint):
+        for pad in self._pads:
+            if pad.GetNumber() == number:
+                return pad
+        return None
+
+    def GraphicalItems(self):
+        return DRAWINGS(self._graphics)
+
+    def _all_fields(self):
+        messages = [self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields]
+        return [PCB_FIELD(message, self, self._board) for message in messages]
+
+    def GetFields(self):
+        return ItemList(self._all_fields())
+
+    def HasField(self, name):
+        return any(field.GetName() == name for field in self._all_fields())
+
+    def GetField(self, key):
+        fields = self._all_fields()
+        if isinstance(key, str):
+            return next((field for field in fields if field.GetName() == key), None)
+        return fields[key] if 0 <= key < len(fields) else None
+
+    def GetFieldText(self, name):
+        field = self.GetField(name)
+        return field.GetText() if field is not None else ""
+
+    def GetFieldsText(self):
+        fields = {
+            "Reference": self.GetReference(),
+            "Value": self.GetValue(),
+            "Datasheet": self._proto.datasheet_field.text.text.text,
+            "Description": self._proto.description_field.text.text.text,
+        }
+        for field in self._user_fields:
+            fields[field.name] = field.text.text.text
+        return fields
+
+    def IsOnLayer(self, layer):
+        if any(pad.IsOnLayer(layer) for pad in self._pads):
+            return True
+        if any(zone.IsOnLayer(layer) for zone in self._zones):
+            return True
+        fields = (self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields)
+        if any(layer_from_proto(field.text.layer) == layer for field in fields):
+            return True
+        return any(item.IsOnLayer(layer) for item in self._graphics)
+
+    def Zones(self):
+        return ItemList(self._zones)
+
+    def Add(self, item, *_mode):
+        item._parent = self
+        if isinstance(item, PAD):
+            self._pads.append(item)
+        elif isinstance(item, ZONE):
+            self._zones.append(item)
+        else:
+            self._graphics.append(item)
+        self._touch()
+
+    def GetReference(self):
+        return self._proto.reference_field.text.text.text
+
+    def SetReference(self, reference):
+        self._proto.reference_field.text.text.text = reference
+        self._touch()
+
+    def GetValue(self):
+        return self._proto.value_field.text.text.text
+
+    def SetValue(self, value):
+        self._proto.value_field.text.text.text = value
+        self._touch()
+
+    def Reference(self):
+        return PCB_FIELD(self._proto.reference_field, self, self._board)
+
+    def Value(self):
+        return PCB_FIELD(self._proto.value_field, self, self._board)
+
+    def GetFPIDAsString(self):
+        identifier = self._proto.definition.id
+        return f"{identifier.library_nickname}:{identifier.entry_name}" if identifier.library_nickname else identifier.entry_name
+
+    def GetFPID(self):
+        return LIB_ID(self._proto.definition.id)
+
+    def GetOrientation(self):
+        return EDA_ANGLE(self._proto.orientation.value_degrees)
+
+    def GetOrientationDegrees(self):
+        return self._proto.orientation.value_degrees
+
+    def _sync_child(self, child):
+        for packed in self._proto.definition.items:
+            message = Session.unpack(packed)
+            if type(message) is type(child._proto) and message.id.value == child._proto.id.value:
+                packed.Pack(child._proto)
+                return
+
+    def _transform_children(self, transform):
+        for packed in self._proto.definition.items:
+            message = Session.unpack(packed)
+            if message is not None:
+                transform(message)
+                packed.Pack(message)
+        for field in (
+            self._proto.reference_field,
+            self._proto.value_field,
+            self._proto.datasheet_field,
+            self._proto.description_field,
+        ):
+            transform(field)
+
+    def SetOrientation(self, angle):
+        self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)
+
+    def SetOrientationDegrees(self, degrees):
+        old = self._proto.orientation.value_degrees
+        requested = float(degrees)
+        new = normalize_degrees_180(requested)
+        change = requested - old
+        x, y = self._proto.position.x_nm, self._proto.position.y_nm
+        self._transform_children(lambda message: rotate_message(message, x, y, change))
+        self._proto.orientation.value_degrees = new
+        self._touch()
+        self._apply()
+
+    def SetPosition(self, position):
+        dx = position.x - self._proto.position.x_nm
+        dy = position.y - self._proto.position.y_nm
+        self._transform_children(lambda message: move_message(message, dx, dy))
+        set_vector(self._proto.position, position)
+        self._touch()
+        self._apply()
+
+    SetPos = SetPosition
+
+    def _apply(self):
+        if self._board is not None:
+            self._board._flush()
+
+    def IsFlipped(self):
+        return self.GetLayer() == C.B_Cu
+
+    def GetLocalClearance(self, *_arguments):
+        overrides = self._proto.overrides
+        if not overrides.HasField("copper_clearance"):
+            return None
+        return overrides.copper_clearance.value_nm
+
+    def SetLocalClearance(self, value):
+        if value is None:
+            self._proto.overrides.ClearField("copper_clearance")
+        else:
+            self._proto.overrides.copper_clearance.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderMaskMargin(self):
+        overrides = self._proto.overrides.solder_mask
+        if not overrides.HasField("solder_mask_margin"):
+            return None
+        return overrides.solder_mask_margin.value_nm
+
+    def SetLocalSolderMaskMargin(self, value):
+        if value is None:
+            self._proto.overrides.solder_mask.ClearField("solder_mask_margin")
+        else:
+            self._proto.overrides.solder_mask.solder_mask_margin.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderPasteMargin(self):
+        overrides = self._proto.overrides.solder_paste
+        if not overrides.HasField("solder_paste_margin"):
+            return None
+        return overrides.solder_paste_margin.value_nm
+
+    def SetLocalSolderPasteMargin(self, value):
+        if value is None:
+            self._proto.overrides.solder_paste.ClearField("solder_paste_margin")
+        else:
+            self._proto.overrides.solder_paste.solder_paste_margin.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderPasteMarginRatio(self):
+        overrides = self._proto.overrides.solder_paste
+        if not overrides.HasField("solder_paste_margin_ratio"):
+            return None
+        return overrides.solder_paste_margin_ratio.value
+
+    def SetLocalSolderPasteMarginRatio(self, value):
+        if value is None:
+            self._proto.overrides.solder_paste.ClearField("solder_paste_margin_ratio")
+        else:
+            self._proto.overrides.solder_paste.solder_paste_margin_ratio.value = float(value)
+        self._touch()
+
+    def GetLocalZoneConnection(self):
+        return ZONE_CONNECTION_FROM_PROTO.get(self._proto.overrides.zone_connection, C.ZONE_CONNECTION_INHERITED)
+
+    def SetLocalZoneConnection(self, value):
+        self._proto.overrides.zone_connection = ZONE_CONNECTION_TO_PROTO[int(value)]
+        self._touch()
+
+    def GetPath(self):
+        return KIID_PATH(kiid.value for kiid in self._proto.symbol_path.path)
+
+    def GetSheetfile(self):
+        return self._proto.symbol_sheet_filename
+
+    def GetSheetname(self):
+        return self._proto.symbol_sheet_name
+
+    def GetLibDescription(self):
+        return self._proto.definition.attributes.description
+
+    GetDesc = GetLibDescription
+
+    def SetLibDescription(self, text):
+        self._proto.definition.attributes.description = text
+        self._touch()
+
+    def GetKeywords(self):
+        return self._proto.definition.attributes.keywords
+
+    def GetAttributes(self):
+        return self._attribute_bits(self._proto.attributes)
+
+    def IsDNP(self):
+        return bool(self._proto.attributes.do_not_populate)
+
+    def IsExcludedFromBOM(self):
+        return bool(self._proto.attributes.exclude_from_bill_of_materials)
+
+    def IsExcludedFromPosFiles(self):
+        return bool(self._proto.attributes.exclude_from_position_files)
+
+    def IsBoardOnly(self):
+        return bool(self._proto.attributes.not_in_schematic)
+
+    @staticmethod
+    def _attribute_bits(attributes):
+        bits = 0
+        if attributes.mounting_style == proto.FootprintMountingStyle.FMS_THROUGH_HOLE:
+            bits |= C.FP_THROUGH_HOLE
+        if attributes.mounting_style == proto.FootprintMountingStyle.FMS_SMD:
+            bits |= C.FP_SMD
+        if attributes.exclude_from_position_files:
+            bits |= C.FP_EXCLUDE_FROM_POS_FILES
+        if attributes.exclude_from_bill_of_materials:
+            bits |= C.FP_EXCLUDE_FROM_BOM
+        if attributes.do_not_populate:
+            bits |= C.FP_DNP
+        if attributes.not_in_schematic:
+            bits |= C.FP_BOARD_ONLY
+        return bits
+
+    def GetBoundingBox(self, include_text=True, include_invisible_text=True):
+        if self._source is not None:
+            return self._copy_bounding_box(include_text, include_invisible_text)
+        self._include_text = bool(include_text)
+        try:
+            return super().GetBoundingBox()
+        finally:
+            self._include_text = True
+
+    def _copy_bounding_box(self, include_text, include_invisible_text):
+        source = self._source
+        box = source.GetBoundingBox(include_text, include_invisible_text)
+        origin = source.GetPosition()
+        turn = math.radians(self.GetOrientationDegrees() - source.GetOrientationDegrees())
+        cosine, sine = math.cos(turn), math.sin(turn)
+        corners = []
+        for x, y in ((box.GetX(), box.GetY()), (box.GetRight(), box.GetY()), (box.GetRight(), box.GetBottom()), (box.GetX(), box.GetBottom())):
+            dx, dy = x - origin.x, y - origin.y
+            corners.append((dx * cosine + dy * sine, -dx * sine + dy * cosine))
+        position = self.GetPosition()
+        low_x = min(corner[0] for corner in corners)
+        low_y = min(corner[1] for corner in corners)
+        high_x = max(corner[0] for corner in corners)
+        high_y = max(corner[1] for corner in corners)
+        return BOX2I(VECTOR2I(KiROUND(position.x + low_x), KiROUND(position.y + low_y)), VECTOR2I(KiROUND(high_x - low_x), KiROUND(high_y - low_y)))
+
+
+class LIB_ID:
+    def __init__(self, message):
+        self._library = message.library_nickname
+        self._name = message.entry_name
+
+    def GetLibNickname(self):
+        return self._library
+
+    def GetLibItemName(self):
+        return self._name
+
+    def Format(self):
+        return f"{self._library}:{self._name}" if self._library else self._name
+
+    def __str__(self):
+        return self.Format()

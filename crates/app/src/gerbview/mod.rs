@@ -652,6 +652,12 @@ impl State {
         self.show_gerbers();
     }
 
+    pub fn apply_gerbview_sketch(&mut self, fill: [bool; 3]) {
+        let display = &mut self.gerbview.display;
+        (display.flashed_items_fill, display.lines_fill, display.polygons_fill) = (fill[0], fill[1], fill[2]);
+        self.show_gerbers();
+    }
+
     pub fn show_gerber_file(&mut self, file: usize, visible: bool) {
         if let Some(f) = self.gerbview.files.get_mut(file) {
             f.visible = visible;

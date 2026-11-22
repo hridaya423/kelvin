@@ -332,6 +332,46 @@ fn reference_position(design: &Design, id: Kiid) -> Option<V2> {
     }
 }
 
+pub(super) fn layout(block: &DesignBlock) -> Result<serde_json::Value, CommandError> {
+    let Some(file) = block.board_file.clone().filter(|file| file.is_file()) else {
+        return Err(CommandError::Refused("Design block has no layout to place.".to_string()));
+    };
+    let text = std::fs::read_to_string(&file).map_err(|_| CommandError::Refused("Error loading board.".to_string()))?;
+    let loaded = crate::pcb::parse_board(&String::from_utf8_lossy(text.as_bytes()))
+        .map_err(|error| CommandError::Refused(format!("Error loading board.\n{error}")))?;
+    let all: Vec<BoardRef> = loaded
+        .footprints
+        .iter()
+        .map(BoardRef::Footprint)
+        .chain(loaded.drawings.iter().map(BoardRef::Drawing))
+        .chain(loaded.tracks.iter().map(BoardRef::Track))
+        .chain(loaded.zones.iter().map(BoardRef::Zone))
+        .chain(loaded.points.iter().map(BoardRef::Point))
+        .chain(loaded.groups.iter().map(BoardRef::Group))
+        .chain(loaded.generators.iter().map(BoardRef::Generator))
+        .collect();
+    let lookup = |member: Kiid| all.iter().copied().find(|item| item.uuid() == member);
+    let grouped: BTreeSet<Kiid> = loaded.groups.iter().flat_map(|group| group.members.iter().copied()).collect();
+    let mut reference: Option<V2> = None;
+    let mut boxes = Vec::new();
+    for item in all.iter().copied().filter(|item| !grouped.contains(&item.uuid())) {
+        let position = match item {
+            BoardRef::Group(group) => pcb_select::group_bbox(&loaded, &lookup, &group.members).map(|bbox| bbox.position()),
+            other => pcb_item::position(other),
+        };
+        if let Some(position) = position
+            && reference.is_none_or(|best| position.x < best.x || (position.x == best.x && position.y < best.y))
+        {
+            reference = Some(position);
+        }
+        if let Some(bbox) = pcb_select::item_bbox(&loaded, &lookup, item) {
+            let origin = bbox.position();
+            boxes.push(serde_json::json!([origin.x, origin.y, bbox.width(), bbox.height()]));
+        }
+    }
+    Ok(serde_json::json!({ "reference": reference.map(|point| [point.x, point.y]), "boxes": boxes }))
+}
+
 pub(super) fn place(commit: &mut Commit, block: &DesignBlock, placement: &Placement) -> Result<(), CommandError> {
     let Some(file) = block.board_file.clone().filter(|file| file.is_file()) else {
         return Err(CommandError::Refused("Design block has no layout to place.".to_string()));

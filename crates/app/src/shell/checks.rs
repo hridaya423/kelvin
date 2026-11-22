@@ -1,4 +1,4 @@
-mod edit;
+pub(in crate::shell) mod edit;
 mod inspect;
 mod run;
 
@@ -143,12 +143,14 @@ fn options(s: &State, k: &Kit) -> El {
     let option = |label: &str, on: bool, flip: fn(&mut State)| {
         Checkbox::new(on).label(label).disabled(busy).on_toggle(move |s: &mut State| flip(s)).build(k)
     };
-    col().px(space::ROW_PAD + 4.0)
-        .pb(4.0)
-        .gap(2.0)
+    let options = col().px(space::ROW_PAD + 4.0).pb(4.0).gap(2.0);
+    if s.checks.shown == Checker::Electrical {
+        return options.child(option("Show all errors", s.ui.eeschema.erc_show_all_errors, State::toggle_show_all_errors));
+    }
+    options
         .child(option("Refill all zones before performing DRC", s.checks.refill_zones, |s| s.checks.refill_zones ^= true))
         .child(option("Test for parity between PCB and schematic", s.checks.test_footprints, |s| s.checks.test_footprints ^= true))
-        .child(option("Report all errors for each track", s.checks.report_all_track_errors, |s| s.checks.report_all_track_errors ^= true))
+        .child(option("Report all errors for each track", s.ui.pcbnew.drc_report_all_track_errors, State::toggle_report_all_track_errors))
 }
 
 fn progress(s: &State, k: &Kit, c: &Colors) -> Option<El> {
@@ -600,7 +602,7 @@ pub fn view(s: &State) -> El {
         col().shrink().min_h(0.0).child(page_tabs(s, c)).children(rows).children(status(s, &k, c))
     };
     let face = face(col(), "checks-face").shrink().min_h(0.0).child(header(s, &k, c)).child(filter(s, &k, c));
-    let face = if shown == Checker::Design && available == Some(true) { face.child(options(s, &k)) } else { face };
+    let face = if available == Some(true) { face.child(options(s, &k)) } else { face };
     let (detail, inspection) = (selected.map(|v| detail(s, v, &k, c)), inspection(s, &k, c));
     let lower = (detail.is_some() || inspection.is_some())
         .then(|| col().key("checks-lower").shrink().min_h(160.0).scroll(ScrollSpec { stick_bottom: false }).children(inspection).children(detail));

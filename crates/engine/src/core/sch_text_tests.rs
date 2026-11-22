@@ -290,6 +290,120 @@ fn autoplaced_sheet_pins_stack_below_the_pins_on_each_edge() {
     assert_eq!(added, Some((V2::new(254_000, 381_000), crate::sch::label::LabelShape::Output)));
 }
 
+#[test]
+fn a_sheet_pin_is_renamed_reshaped_and_resized_and_a_name_that_another_pin_has_is_refused() {
+    let sheet = format!(
+        "(sheet (at 101.6 50.8) (size 25.4 12.7) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
+         (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000)) (uuid \"{A}\") \
+         (property \"Sheetname\" \"S\" (at 101.6 50.0884 0) (effects (font (size 1.27 1.27)) (justify left bottom))) \
+         (property \"Sheetfile\" \"s.kicad_sch\" (at 101.6 64.0846 0) (effects (font (size 1.27 1.27)) (justify left top))) \
+         (pin \"C\" input (at 101.6 53.34 180) (uuid \"{PIN_1}\") (effects (font (size 1.27 1.27)) (justify left))) \
+         (pin \"D\" input (at 101.6 55.88 180) (uuid \"{PIN_2}\") (effects (font (size 1.27 1.27)) (justify left))) \
+         (instances (project \"t\" (path \"/{ROOT}\" (page \"2\")))))"
+    );
+    let mut engine = engine("sheet-pin-set", "", &[sheet]);
+    run(&mut engine, "sheet_pin.set", json!({ "id": PIN_1, "name": "CLK", "shape": "output", "size": 1_000_000 }));
+    let pin = |engine: &Engine, id: &str| {
+        items(engine)
+            .into_iter()
+            .find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.into_iter().find(|pin| pin.uuid.to_string() == id) } else { None })
+            .unwrap()
+    };
+    let first = pin(&engine, PIN_1);
+    assert_eq!((first.text.text.as_str(), first.shape, first.text.size), ("CLK", crate::sch::label::LabelShape::Output, V2::new(10_000, 10_000)));
+    let refused = engine.apply_batch(&[Call { command: "sheet_pin.set".to_string(), args: json!({ "id": PIN_1, "name": "D" }) }]);
+    assert!(refused.is_err(), "another pin has the name");
+    let refused = engine.apply_batch(&[Call { command: "sheet_pin.set".to_string(), args: json!({ "id": PIN_1, "name": "" }) }]);
+    assert!(refused.is_err(), "the name is not empty");
+    assert_eq!(pin(&engine, PIN_1).text.text, "CLK");
+    assert_eq!(pin(&engine, PIN_2).text.text, "D");
+}
+
+#[test]
+fn a_field_takes_the_text_attributes_of_the_field_dialog() {
+    let mut engine = engine("field-text", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]);
+    let value = |engine: &Engine| {
+        items(engine)
+            .into_iter()
+            .find_map(|item| if let SchItem::Symbol(symbol) = item { symbol.fields.into_iter().find(|field| field.name == "Value") } else { None })
+            .unwrap()
+    };
+    run(
+        &mut engine,
+        "field.set",
+        json!({
+            "id": A, "field": "Value", "size": 1_016_000, "bold": true, "italic": true, "orientation": "vertical",
+            "show_name": true, "can_autoplace": false, "private": true, "color": "#ff8000", "font": "Arial"
+        }),
+    );
+    let field = value(&engine);
+    assert_eq!((field.text.size, field.text.bold, field.text.italic, field.text.angle), (V2::new(10_160, 10_160), true, true, 90.0));
+    assert_eq!((field.show_name, field.can_autoplace, field.private, field.text.font.as_str()), (true, false, true, "Arial"));
+    assert_eq!((field.text.color.r, field.text.color.g, field.text.color.b), (1.0, 128.0 / 255.0, 0.0));
+    run(&mut engine, "field.set", json!({ "id": A, "field": "Value", "h_align": "left", "v_align": "top", "font": "Default Font", "orientation": "horizontal" }));
+    let field = value(&engine);
+    assert_eq!((field.text.angle, field.text.font.as_str()), (0.0, ""));
+    assert_eq!((field.text.h_align, field.text.v_align), (crate::sch::common::HAlign::Left, crate::sch::common::VAlign::Top));
+    for args in [json!({ "id": A, "field": "Value", "size": 1_000 }), json!({ "id": A, "field": "Value", "color": "red" }), json!({ "id": A, "field": "Value", "unit": 2 })] {
+        assert!(engine.apply_batch(&[Call { command: "field.set".to_string(), args }]).is_err());
+    }
+}
+
+#[test]
+fn one_symbol_adds_a_hidden_user_field_and_deletes_it_and_refuses_the_mandatory_fields() {
+    let mut engine = engine("field-rows", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[])]);
+    let names = |engine: &Engine| {
+        items(engine).into_iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.fields) } else { None }).unwrap()
+    };
+    let before = names(&engine).len();
+    run(&mut engine, "symbol.field_add", json!({ "id": A }));
+    run(&mut engine, "symbol.field_add", json!({ "id": A, "name": "Supplier" }));
+    let fields = names(&engine);
+    assert_eq!(fields.len(), before + 2);
+    assert_eq!(fields[before].display_name(), format!("Field{before}"));
+    assert_eq!(fields[before + 1].display_name(), "Supplier");
+    assert!(fields[before].text.text.is_empty() && !fields[before].text.visible);
+    assert_eq!(fields[before].text.pos, V2::new(254_000, 254_000), "the new field sits at the symbol position");
+    assert!(engine.apply_batch(&[Call { command: "symbol.field_add".to_string(), args: json!({ "id": A, "name": "Supplier" }) }]).is_err());
+    run(&mut engine, "symbol.field_add", json!({ "id": A }));
+    assert_eq!(names(&engine).last().unwrap().display_name(), format!("Field{}", before + 2), "a taken default name counts up");
+    run(&mut engine, "symbol.field_delete", json!({ "id": A, "field": "Supplier" }));
+    assert!(names(&engine).iter().all(|field| field.display_name() != "Supplier"));
+    let refused = engine.apply_batch(&[Call { command: "symbol.field_delete".to_string(), args: json!({ "id": A, "field": "Value" }) }]).unwrap_err();
+    assert!(refused.to_string().contains("The first 5 fields are mandatory."), "{refused}");
+}
+
+fn bus(from: (f64, f64), to: (f64, f64), id: &str) -> String {
+    format!("(bus (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", from.0, from.1, to.0, to.1)
+}
+
+#[test]
+fn a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label() {
+    let items = [bus((25.4, 25.4), (76.2, 25.4), C), label("label", "DATA[0..7]", (30.48, 25.4), 0, A), label("label", "ADR[11..4]", (60.96, 25.4), 0, B)];
+    let mut engine = engine("bus-migration", "", &items);
+    let listed = engine.query("schematic.bus_migrations", &json!({})).unwrap();
+    let migrations = listed["migrations"].as_array().unwrap();
+    assert_eq!(migrations.len(), 1);
+    let entry = &migrations[0];
+    let texts: Vec<&str> = entry["labels"].as_array().unwrap().iter().map(|label| label["text"].as_str().unwrap()).collect();
+    assert_eq!(texts.len(), 2);
+    assert!(texts.contains(&"DATA[0..7]") && texts.contains(&"ADR[11..4]"));
+    let proposals: Vec<&str> = entry["proposals"].as_array().unwrap().iter().map(|text| text.as_str().unwrap()).collect();
+    let expected: Vec<String> = texts.iter().map(|text| format!("{}[11..0]", text.split('[').next().unwrap())).collect();
+    assert_eq!(
+        proposals, expected,
+        "the proposal takes the lowest start and the highest end of the real vectors, which KiCad 10.0.8 meant to do and does not (it reads fields that stay 0)"
+    );
+    let ids: Vec<String> = entry["labels"].as_array().unwrap().iter().map(|label| label["id"].as_str().unwrap().to_owned()).collect();
+    run(&mut engine, "bus_migration.apply", json!({ "ids": ids, "text": "DATA[0..7]" }));
+    assert!(labels(&engine).iter().all(|(_, text)| text == "DATA[0..7]"));
+    let listed = engine.query("schematic.bus_migrations", &json!({})).unwrap();
+    assert!(listed["migrations"].as_array().unwrap().is_empty(), "labels of one text need no migration");
+    let wire_label = [label("label", "NET", (30.48, 25.4), 0, A), label("label", "OTHER", (60.96, 25.4), 0, B)];
+    let engine = self::engine("bus-migration-nets", "", &[bus((25.4, 25.4), (76.2, 25.4), C), wire_label[0].clone(), wire_label[1].clone()]);
+    assert!(engine.query("schematic.bus_migrations", &json!({})).unwrap()["migrations"].as_array().unwrap().is_empty(), "labels that are not vector bus labels do not count");
+}
+
 fn sync_texts(engine: &Engine) -> (Vec<String>, Vec<String>, Vec<String>) {
     let result = engine.query("sheet.pin_sync", &json!({ "id": A })).unwrap();
     let texts = |key: &str| result[key].as_array().unwrap().iter().map(|entry| entry["text"].as_str().unwrap().to_string()).collect();

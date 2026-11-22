@@ -63,6 +63,8 @@ impl Erc<'_, '_> {
             let mut needs_driver: Option<usize> = None;
             let mut needs_driver_type = PinType::Unspecified;
             let mut has_driver = false;
+            let mut pins_needing_drivers = Vec::new();
+            let mut non_power_pins_needing_drivers = Vec::new();
             let mut power_in_pins_needing_drivers = Vec::new();
             let power_net = pins.iter().any(|p| kind(p) == PinType::PowerIn);
             let mut mismatches: Vec<(usize, usize, PinError)> = Vec::new();
@@ -72,6 +74,10 @@ impl Erc<'_, '_> {
                 let ref_pin = &pins[ref_index];
                 let ref_type = kind(ref_pin);
                 if matches!(ref_type, PinType::Input | PinType::PowerIn) {
+                    pins_needing_drivers.push(ref_index);
+                    if !data(ref_pin).is_power() {
+                        non_power_pins_needing_drivers.push(ref_index);
+                    }
                     if ref_type == PinType::PowerIn {
                         power_in_pins_needing_drivers.push(ref_index);
                     }
@@ -155,13 +161,25 @@ impl Erc<'_, '_> {
             {
                 let code = if power_net { ErcCode::PowerpinNotDriven } else { ErcCode::PinNotDriven };
                 if self.settings.is_test_enabled(code) {
-                    let mark = match power_in_pins_needing_drivers.first() {
-                        Some(&first) if power_net => first,
-                        _ => needs,
+                    let to_mark = if self.show_all_errors {
+                        if power_net && !power_in_pins_needing_drivers.is_empty() {
+                            power_in_pins_needing_drivers.clone()
+                        } else if !non_power_pins_needing_drivers.is_empty() {
+                            non_power_pins_needing_drivers.clone()
+                        } else {
+                            pins_needing_drivers.clone()
+                        }
+                    } else {
+                        match power_in_pins_needing_drivers.first() {
+                            Some(&first) if power_net => vec![first],
+                            _ => vec![needs],
+                        }
                     };
-                    let context = &pins[mark];
-                    let item = ErcItem::new(code).item(graph.item_ref(context.pin)).sheet_specific(context.sheet).sheets(context.sheet, None);
-                    markers.push((item, graph.table.items[context.pin].start, design.sheets[context.sheet].screen));
+                    for mark in to_mark {
+                        let context = &pins[mark];
+                        let item = ErcItem::new(code).item(graph.item_ref(context.pin)).sheet_specific(context.sheet).sheets(context.sheet, None);
+                        markers.push((item, graph.table.items[context.pin].start, design.sheets[context.sheet].screen));
+                    }
                 }
             }
         }

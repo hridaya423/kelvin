@@ -76,7 +76,7 @@ struct Press {
 pub struct Lasso {
     pub points: Vec<V2>,
     pub pointer: Option<V2>,
-    mods: Modifiers,
+    pub mods: Modifiers,
 }
 
 #[derive(Default)]
@@ -300,7 +300,11 @@ pub fn apply(s: &mut State, ids: &[Kiid], mods: Modifiers) {
             selection.insert(id);
         }
     }
+    let changed = s.selected != selection;
     s.set_selection(selection);
+    if changed {
+        s.stage_inspector();
+    }
     s.probe_other = true;
 }
 
@@ -310,7 +314,7 @@ fn select_rect(s: &mut State, rect: [f32; 4], mods: Modifiers) {
     select_multiple(s, &area, mods);
 }
 
-fn select_poly(s: &mut State, points: &[V2], mods: Modifiers) {
+pub fn select_poly(s: &mut State, points: &[V2], mods: Modifiers) {
     if points.len() < 3 {
         return;
     }
@@ -327,7 +331,11 @@ fn select_multiple(s: &mut State, area: &Area, mods: Modifiers) {
             selection.insert(id);
         }
     }
+    let changed = s.selected != selection;
     s.set_selection(selection);
+    if changed {
+        s.stage_inspector();
+    }
     s.probe_other = true;
 }
 

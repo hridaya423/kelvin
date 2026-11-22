@@ -393,3 +393,20 @@ fn a_block_placed_with_kept_annotations_or_without_annotation_still_renumbers_it
     engine.apply_batch(&[place(152_400_000, json!({ "auto_annotate": false }))]).unwrap();
     assert_eq!(shown_references(&engine), ["#PWR01", "#PWR02", "#PWR03", "R1", "R1", "R?"], "without annotation the resistor is not numbered and the power symbol still is");
 }
+
+#[test]
+fn the_layout_query_names_the_reference_point_and_the_box_of_each_item_before_the_block_is_placed() {
+    let (_dir, mut engine) = project("layout-extent");
+    engine
+        .apply_batch(&[
+            call("board.add_text", json!({ "layer": "F.SilkS", "at": [30_000_000, 20_000_000], "text": "B" })),
+            call("board.add_text", json!({ "layer": "F.SilkS", "at": [10_000_000, 40_000_000], "text": "A" })),
+            call("design_block.save_board", json!({ "library": "Blocks", "name": "Corner" })),
+        ])
+        .unwrap();
+    let layout = engine.query("design_block.layout", &json!({ "block": "Blocks:Corner" })).unwrap();
+    assert_eq!(layout["reference"], json!([10_000_000, 40_000_000]), "the item with the smallest x is the reference");
+    assert_eq!(layout["boxes"].as_array().map(Vec::len), Some(2));
+    let refused = engine.query("design_block.layout", &json!({ "block": "Blocks:Missing" })).unwrap_err();
+    assert!(!refused.to_string().is_empty());
+}

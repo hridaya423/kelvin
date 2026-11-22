@@ -5,7 +5,8 @@
 // (eeschema/schematic.cpp), and the path test of ConvertPathToFileUri (common/string_utils.cpp).
 
 use crate::kiid::Kiid;
-use crate::sch::annotate::{Reference, SymbolFilter, set_ref, sheet_symbols, symbol_ref};
+use crate::properties::symbol_view::Owner;
+use crate::sch::annotate::{Reference, SymbolFilter, set_ref, set_unit_selection, sheet_symbols, symbol_ref};
 use crate::sch::bounding_box::{field_drawn_pos, field_text_pos};
 use crate::sch::connectivity::design::Design as TextResolver;
 use crate::sch::field::{Field, FieldId, FieldParent};
@@ -19,6 +20,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
+use super::sch_field_text::FieldText;
 use super::{CommandError, sch_create, sch_edit};
 
 const ATTRIBUTES: &[&str] = &["dnp", "exclude_from_bom", "exclude_from_board", "exclude_from_sim", "exclude_from_pos_files"];
@@ -50,7 +52,7 @@ pub(super) const ITEM_SET_ATTRIBUTE: CommandDef = CommandDef {
 pub(super) const FIELD_SET: CommandDef = CommandDef {
     name: "field.set",
     title: "Edit a field",
-    description: "Changes the text, the position, or the visibility of one field of a symbol, a sheet, or a label, as \
+    description: "Changes the text, the position, the visibility, or the text attributes (name display, justification, italic, bold, size, orientation, font, color, autoplace, private) of one field of a symbol, a sheet, or a label, as \
                   KiCad's field dialog does. A reference changes on the sheet path that the document is edited on. \
                   The value, footprint, and datasheet of an annotated symbol change on its other units as well. A \
                   moved field turns off the item's field autoplace; otherwise autoplaced fields are placed again. A \
@@ -63,6 +65,18 @@ pub(super) const FIELD_SET: CommandDef = CommandDef {
         ArgDef::new("text", ArgKind::Text, "The new text."),
         ArgDef::new("at", ArgKind::Point, "The new position of the field's text as drawn, in nanometres."),
         ArgDef::new("visible", ArgKind::Bool, "Whether the field shows."),
+        ArgDef::new("show_name", ArgKind::Bool, "Whether the field shows its name."),
+        ArgDef::new("can_autoplace", ArgKind::Bool, "Whether the field takes part in the autoplace of the item's fields."),
+        ArgDef::new("private", ArgKind::Bool, "Whether the field is private."),
+        ArgDef::new("h_align", ArgKind::Text, "The horizontal justification as the user sees it.").values(&["left", "center", "right"]),
+        ArgDef::new("v_align", ArgKind::Text, "The vertical justification as the user sees it.").values(&["top", "center", "bottom"]),
+        ArgDef::new("italic", ArgKind::Bool, "Italic text."),
+        ArgDef::new("bold", ArgKind::Bool, "Bold text."),
+        ArgDef::new("size", ArgKind::Integer, "The text height and width in nanometres, a multiple of 100, from 1 mil to 10 inches."),
+        ArgDef::new("orientation", ArgKind::Text, "The text direction.").values(&["horizontal", "vertical"]),
+        ArgDef::new("font", ArgKind::Text, "The font name; empty or Default Font for the default font."),
+        ArgDef::new("color", ArgKind::Text, "The text color as #rrggbb, #rrggbbaa or default."),
+        ArgDef::new("unit", ArgKind::Integer, "The unit of a multi-unit symbol, set with its reference field."),
     ],
     kicad_actions: &["eeschema.InteractiveEdit.editReference", "eeschema.InteractiveEdit.editValue", "eeschema.InteractiveEdit.editFootprint"],
     run: field_set,
@@ -238,6 +252,70 @@ pub(super) fn convert_refs_to_kiids(design: &Design, source: &str) -> String {
     out
 }
 
+pub fn convert_kiids_to_refs(design: &Design, source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    let len = chars.len();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < len {
+        if chars[i] == '\\' && i + 2 < len && chars[i + 2] == '{' && (chars[i + 1] == '$' || chars[i + 1] == '@') {
+            out.extend(&chars[i..i + 3]);
+            i += 3;
+            let mut depth = 1;
+            while i < len && depth > 0 {
+                if chars[i] == '{' {
+                    depth += 1;
+                } else if chars[i] == '}' {
+                    depth -= 1;
+                }
+                out.push(chars[i]);
+                i += 1;
+            }
+            continue;
+        }
+        if chars[i] == '$' && i + 1 < len && chars[i + 1] == '{' {
+            i += 2;
+            let start = i;
+            while i < len && chars[i] != '}' {
+                i += 1;
+            }
+            let mut token: String = chars[start..i].iter().collect();
+            if let Some((path, remainder)) = token.split_once(':') {
+                if let Some(reference) = symbol_reference_of_path(design, path) {
+                    token = format!("{reference}:{remainder}");
+                }
+            }
+            out.push_str("${");
+            out.push_str(&token);
+            out.push('}');
+            i += 1;
+            continue;
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+fn symbol_reference_of_path(design: &Design, text: &str) -> Option<String> {
+    let schematic = design.schematic();
+    let path = crate::sch::common::KiidPath::parse(text);
+    let (&uuid, parent) = path.0.split_last()?;
+    let holds = |sheet: usize| schematic.screens[schematic.hierarchy[sheet].screen].screen.items.iter().any(|item| matches!(item, SchItem::Symbol(symbol) if symbol.uuid == uuid));
+    let sheet = (0..schematic.hierarchy.len())
+        .find(|&sheet| !parent.is_empty() && schematic.hierarchy[sheet].path.0 == parent && holds(sheet))
+        .or_else(|| (0..schematic.hierarchy.len()).find(|&sheet| holds(sheet)))?;
+    let screen = schematic.hierarchy[sheet].screen;
+    let symbol = schematic.screens[screen].screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == uuid => Some(symbol),
+        _ => None,
+    })?;
+    let mut resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
+    resolver.subpart_id_separator = design.annotation.subpart_id_separator;
+    resolver.subpart_first_id = design.annotation.subpart_first_id;
+    Some(resolver.symbol_ref(screen, symbol, sheet, true))
+}
+
 fn symbol_path_of_reference(design: &Design, reference: &str) -> Option<crate::sch::common::KiidPath> {
     let schematic = design.schematic();
     let mut resolver = TextResolver::new(schematic, Vec::new(), design.text_vars.clone());
@@ -345,6 +423,8 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let text = convert_refs_to_kiids(design, args.opt_text("text").unwrap_or(&initial));
     let text = convert_path_to_file_uri(&design.dir, &text)?;
     let at = args.opt_point("at").map(|point| sch_create::point_iu("at", point)).transpose()?;
+    let attributes = FieldText::from_args(args)?;
+    let unit = args.opt_int("unit").map(|unit| i32::try_from(unit).map_err(|_| CommandError::argument("unit", "the value is too large".to_string()))).transpose()?;
     let mut synced_units = Vec::new();
     let mut positioning_modified = false;
     match &mut item {
@@ -358,6 +438,14 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             if let Some(at) = at {
                 positioning_modified = field_drawn_pos(symbol, symbol.fields[index].text.pos) != at;
                 symbol.fields[index].text.pos = field_text_pos(symbol, at);
+            }
+            if let Some(unit) = unit {
+                let count = design.screen(doc).lib_symbols.get(&symbol.sch_symbol_library_name()).map_or(1, |lib| lib.unit_count);
+                if field_id != FieldId::Reference || !(1..=count).contains(&unit) {
+                    return Err(CommandError::argument("unit", format!("the unit is set with the reference field of a symbol with {count} units")));
+                }
+                set_unit_selection(symbol, &sheet.path, unit);
+                symbol.unit = unit;
             }
             if is_annotated(symbol, sheet) && matches!(field_id, FieldId::Value | FieldId::Footprint | FieldId::Datasheet) {
                 synced_units = other_units(design, symbol, sheet);
@@ -375,6 +463,11 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some(visible) = args.opt_bool("visible") {
         fields_mut(&mut item)[index].text.visible = visible;
     }
+    let owner = match &item {
+        SchItem::Symbol(symbol) => Owner { position: symbol.position, transform: symbol.transform },
+        _ => Owner::default(),
+    };
+    positioning_modified |= attributes.apply(&mut fields_mut(&mut item)[index], &owner);
     match &mut item {
         SchItem::Symbol(symbol) => {
             symbol.fields_autoplaced &= !positioning_modified;

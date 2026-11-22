@@ -1,0 +1,145 @@
+# Deviations from KiCad 10.0.8
+
+Kelvin is an exact port. This file lists each place where Kelvin does, on purpose, something other than KiCad 10.0.8. A place that is not in this file must behave as KiCad does.
+
+## The rule
+
+The relay's ruling of 2026-11-22 05:40, under the user's order of 2026-11-21 to decide for the user of Kelvin.
+
+1. A deviation is allowed only where KiCad's behaviour does one of these:
+   - it loses or corrupts the user's work;
+   - it crashes;
+   - it cannot exist outside KiCad's own program.
+2. No file that Kelvin writes may differ because of a deviation. No number and no order in an output may differ because of it.
+3. Everything else stays an exact port, with KiCad's faults.
+4. Each deviation has one entry here, in the form below. The entry is written in the same commit as the code.
+5. The orchestrator decides a new deviation. A lane that finds a case writes it under `## For the orchestrator` in its progress file and keeps the exact port until the answer.
+
+## The form of an entry
+
+```
+### <short name>
+
+- Lane: <owner>
+- Reason class: <loses or corrupts work | crashes | cannot exist outside KiCad>
+- KiCad source: <file and lines>
+- KiCad does: <what>
+- Kelvin does: <what, with the file and the function>
+- Why: <the harm that the exact port would do>
+- Test: <the test that pins Kelvin's behaviour>
+- Outputs: <which files, numbers and orders stay equal to KiCad's>
+- Decided: <date, by whom>
+```
+
+Each lane edits only its own section, so that merges stay clean.
+
+## Lane board
+
+No entry yet.
+
+## Lane schematic
+
+### Symbol Checker: a power symbol without pins
+
+- Lane: schematic
+- Reason class: crashes
+- KiCad source: `eeschema/symbol_checker.cpp`, lines 257 to 285 (`CheckLibSymbol`, the power symbol block; `pinList[0]` at line 271)
+- KiCad does: after the message "A Power Symbol should have only one pin" it reads `pinList[0]` and tests `pin->GetType()` and `pin->IsVisible()`. With no pin in the list the vector access is out of bounds (undefined behaviour, in practice a crash of the program).
+- Kelvin does: `check_lib_symbol` (`crates/engine/src/sch/symbol_editor/checker.rs`) takes `pin_list.first()` and runs the two pin tests only when a pin exists.
+- Why: the exact port would read memory that it does not own, in a checker that a person runs on a symbol that is half drawn.
+- Test: `a_power_symbol_without_pins_reports_the_pin_count_and_does_not_read_a_missing_pin` (`crates/engine/src/sch/symbol_editor/tests.rs`).
+- Outputs: the messages for every symbol that has a pin are the messages of KiCad, in KiCad's order. For a power symbol without pins the output is the messages before the read, which is what KiCad prints before it fails.
+- Decided: proposed 2026-11-22 by lane schematic (the entry stood in `docs/progress/symbol-editor.md` as a note).
+
+### Simulator: Save Plot Data with traces of unequal length
+
+- Lane: schematic
+- Reason class: crashes
+- KiCad source: `eeschema/tools/simulator_control.cpp`, lines 312 to 336 (`SIMULATOR_CONTROL::ExportPlotAsCSV`: `rowCount` from the first trace, then `GetDataY().at( curRow )` for every trace)
+- KiCad does: the row count is the length of the first trace. A trace with fewer values makes `std::vector::at` throw `std::out_of_range`, which nothing catches, so the program ends and the file is half written.
+- Kelvin does: `export_csv` (`crates/engine/src/sim/simulator/plot_tab.rs`) writes `nan` (the output of `%g`) for the missing value.
+- Why: the exact port would end the program and leave a part of the file.
+- Test: `the_csv_export_writes_nan_for_a_trace_with_fewer_rows_than_the_first` (`crates/engine/src/sim/simulator/tests.rs`).
+- Outputs: every plot whose traces have equal length gives the file of KiCad (separator `;`, line end `\r\n`, `%g` numbers). The corpus has no plot with unequal traces.
+- Decided: proposed 2026-11-22 by lane schematic (a decision of `docs/progress/sim.md`).
+
+## Lane checks
+
+### DRC rule editor: an unsaved edit survives a change of the selected rule
+
+- Lane: checks
+- Reason class: loses work (the person loses what they typed when they click another rule)
+- KiCad source: `pcbnew/drc/rule_editor/dialog_drc_rule_editor.cpp`, `RuleTreeItemSelectionChanged`, lines 369 to 420
+- KiCad does: each change of the selected tree item builds a new `PANEL_DRC_RULE_EDITOR` and fills it from the stored rule data (`SetContentPanel`, `TransferDataToWindow`). The values that were typed into the panel before the change and not saved are gone.
+- Kelvin does: `select_rule_target` (`crates/app/src/setup/rule_editor/mod.rs`) keeps one draft per rule in `RuleEditor::drafts` until Save or Close. The tree marks a rule with an unsaved draft with an accent dot. Close asks about the rules with drafts ("Save Changes?"), and Yes applies the drafts.
+- Why: the person who edits three rules in a row and saves at the end would lose the first two edits in the exact port, with no warning.
+- Test: `an_unsaved_edit_of_a_rule_survives_a_change_of_the_selected_rule` (`crates/app/src/setup/rule_editor/tests.rs`).
+- Outputs: the rule file that Save writes holds what the person saved, as in KiCad. No other file, number or order depends on the drafts.
+- Decided: proposed by lane checks on 2026-11-22 (`docs/progress/drc-rule-editor.md`, section "Slice 2 decisions"); the orchestrator decides.
+
+## Lane output
+
+### Render PCB Job Options: the size of an unset job
+
+- Lane: output
+- Reason class: cannot exist outside KiCad (the toolkit of Kelvin has no query for the display size)
+- KiCad source: `pcbnew/dialogs/dialog_render_job.cpp`, lines 212 to 220
+- KiCad does: a job with no width and height shows the size of the display that holds the dialog (`wxDisplay::GetFromWindow`, `GetGeometry`).
+- Kelvin does: the fields start at 1920 by 1080 (`DEFAULT_SIZE` in `crates/app/src/render_job/mod.rs`, with the note `Forced by Rune`).
+- Why: Rune at the pinned revision gives no display size. The value is only the start of two fields that the person can change.
+- Test: `crates/app/src/render_job/tests.rs` (the shown width and height of an unset job are 1920 and 1080).
+- Outputs: a job with a set size is written and rendered as in KiCad. A job that the person saves from the dialog without a change holds 1920 by 1080 where KiCad holds the display size; on a display of that size the two are equal.
+- Decided: 2026-11-21, lane output proposed it (`docs/progress/project-manager.md`), accepted with the row.
+
+## Lane shell
+
+### Import of a PADS Logic schematic with the extension `.asc`
+
+- Lane: shell (the file detection is in the engine; lane interchange owns the importers)
+- Reason class: loses work (the person cannot import the file by its type)
+- KiCad source: `eeschema/sch_io/sch_io_mgr.cpp`, `SCH_IO_MGR::GuessPluginTypeFromSchPath` (line 195); `eeschema/sch_io/ltspice/sch_io_ltspice.h` line 49 and `eeschema/sch_io/pads/sch_io_pads.h` line 49 (both plugins take the extension `asc`)
+- KiCad does: the search asks the LTspice plugin before the PADS plugin, and the LTspice plugin accepts every `.asc` file. A PADS Logic file with that extension goes to the LTspice reader.
+- Kelvin does: `guess_schematic_file_type` (`crates/engine/src/import/schematic_format.rs`) keeps KiCad's order, but a file that the PADS reader's own content check accepts is taken as PADS Logic.
+- Why: with the exact port a PADS Logic schematic named `.asc` does not import.
+- Test: `a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice` (`crates/app/src/shell/dialog_tests.rs`).
+- Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. No written file differs.
+- Decided: 2026-11-19, the orchestrator (`docs/handoff.md`).
+
+## Lane views
+
+### Migrate Buses: the proposed new label
+
+- Lane: views
+- Reason class: loses work (a person who accepts the proposal loses the width of the bus)
+- KiCad source: `eeschema/dialogs/dialog_migrate_buses.cpp`, lines 135 to 171 (`getProposedLabels`); `eeschema/sch_connection.cpp`, lines 140 to 173 (`ConfigureFromLabel`)
+- KiCad does: `getProposedLabels` reads `VectorStart()` and `VectorEnd()` of a connection that `ConfigureFromLabel` configured. `ConfigureFromLabel` never sets the two fields, so both are 0 and the proposal is `<prefix>[0..0]` for every bus.
+- Kelvin does: `proposals` (`crates/engine/src/core/sch_bus_migration.rs`) takes the lowest start and the highest end of the real vectors of the labels and writes `<prefix>[<highest end>..<lowest start>]`, KiCad's own format string. For `DATA[0..7]` and `ADR[0..7]` the proposals are `DATA[7..0]` and `ADR[7..0]`.
+- Why: the range `[0..0]` makes a bus of one member. KiCad's code shows what it means to compute.
+- Test: `a_bus_with_labels_of_different_texts_is_listed_for_migration_with_the_widest_range_and_accepting_a_name_sets_every_label` (`crates/engine/src/core/sch_text_tests.rs`: the labels `DATA[0..7]` and `ADR[11..4]` get the proposals `DATA[11..0]` and `ADR[11..0]`); `migrate_buses_lists_the_buses_with_conflicting_labels_and_accept_name_gives_all_their_labels_the_chosen_name` (`crates/app/src/shell/bus_migration_tests.rs`: `DATA[7..0]` and `ADR[7..0]`).
+- Outputs: the text is a proposal in a dialog. A label that the person accepts is written as any label is.
+- Decided: 2026-11-22, the orchestrator; accepted by the relay at 05:40.
+
+## Lane interchange
+
+No entry yet.
+
+## Lane plugins
+
+No entry yet.
+
+## Results that KiCad itself does not repeat
+
+These are not choices of Kelvin. KiCad orders some results by the heap addresses of its objects, so two runs of KiCad can give different results, and no program outside KiCad can give the same order. Kelvin uses a fixed order. A gate may take such a result as equal apart from order only with the proof of rule 28 (f) of `docs/briefs/lanes.md`: two runs of KiCad that differ on the same input. This part of the file is the one place where an order in an output can differ; each entry names the proof.
+
+| Result | KiCad source | What differs | Proof and gate |
+| --- | --- | --- | --- |
+| ERC markers of the pointer-order types: `different_unit_net`, `no_connect_connected`, `pin_not_connected`, `net_not_bus_member`, `multiple_net_names`, `power_pin_not_driven`, `wire_dangling` (`POINTER_ORDER_TYPES` in `xtask/src/erc.rs`) | `eeschema/connection_graph.h` line 267 (`std::set<SCH_ITEM*> m_drivers`) and line 309 (`std::set<SCH_ITEM*> m_items`) | which item of a net or subgraph a marker names, the count of `net_not_bus_member` and `pin_not_connected` on a few files, and the order of markers. Kelvin walks these sets in the order of the file and, where KiCad walks an R-tree, in R-tree order (`geom/rtree.rs`, `Cursor`). | `cargo xtask erc-proof <file> <runs>` runs the KiCad program several times on a private copy and keeps the runs in `D:/kelvin/oracle/erc-work/pointer-proof/<file>/`. A type is proven by a file whose runs differ among themselves in it: `different_unit_net` (`io_driver_8x`), `no_connect_connected` (`vme-wren`), `pin_not_connected` (`issue6588`, `issue17870` 16 runs, `netlists/video/graphic` 4 runs, `rams` 16 runs), `net_not_bus_member` (`issue25406`, `cm5_minima/USB`), `multiple_net_names` (`issue22694`), `power_pin_not_driven` (`bus_junctions`, `io_driver_8x`), `wire_dangling` (`erc_wire_endpoints`, `issue17870`). Gate `erc-compare` (`equals_a_proof_run`): a file is "equal apart from KiCad's pointer order" when each type equals that type in one kept run; gate 12 of 2026-11-19: equal 360, pointer order 61, different 1, no oracle 2 |
+| ERC markers of the type `multiple_net_names` in `sch erc` of the jobset and of `cli-jobs-compare` (`One-Air-Max`, 2 cases) | `eeschema/connection_graph.h` line 267 | the item that the second `[multiple_net_names]` marker names (`#PWR066` in KiCad, `#PWR091` in Kelvin) | no proof of its own yet: the type is proven on `issue22694`, and the row `kicad-cli sch erc` in `docs/parity/01-cli.md` waits for two runs of KiCad through `C:/kelvin-build/kcli` on a copy of `One-Air-Max.kicad_sch` that name different items |
+| DRC reports of `kicad-cli pcb drc` and of a jobset: the order of the markers of the providers that KiCad runs on its thread pool (copper clearance, hole clearance, solder mask, zone connections) | `pcbnew/drc/drc_test_provider_copper_clearance.cpp` lines 704 to 706, 944 to 998, 1011 and 1237 (`GetKiCadThreadPool`, `submit_loop`); `drc_test_provider_solder_mask.cpp` lines 758 to 760; `drc_test_provider_zone_connections.cpp` lines 346 to 347 | the order of the markers in a report, and which markers fill an error limit when both reports hold the limit. Kelvin runs each provider on one thread and reports in board order. | three runs of the KiCad program on `microwave` (runs 1 and 3 agree, run 2 swaps two markers; `D:/kelvin/tmp/checks-mw`). Gates: `reorderable` (`xtask/src/cli_jobs.rs`, paths of `pcb drc` and of `out/drc/` and `out/erc.rpt`) compares the same violations in another order as "equal apart from the violation order"; `cargo xtask drc-compare` compares markers as multisets; a type that both reports hold at the error limit is compared by count (`xtask/src/drc.rs`) |
+| DRC marker items of `solder_mask_bridge` and `creepage` (`RACE_CHOSEN_ITEMS` in `xtask/src/drc.rs`) | `pcbnew/drc/drc_test_provider_solder_mask.cpp` lines 758 to 760 (thread pool); `drc_test_provider_creepage.cpp` and `drc_creepage_utils.cpp` (graph built on the pool, connections ordered by pointer) | which items a marker names | `solder_mask_bridge`: three runs of the KiCad program on each of seven boards (2026-11-18, `D:/kelvin/tmp/maskrace`) named different items in the same markers, and one-thread runs (`MaximumThreads=1`) equal Kelvin on all seven. `creepage`: no run of KiCad shows the difference yet (listed under `## For the orchestrator` of `docs/progress/lane-checks.md`). The gate compares both types by item count |
+| DRC marker items of the length, skew, via count and uncoupled diff pair checks (`POINTER_ORDERED_ITEMS` in `xtask/src/drc.rs`) | `pcbnew/drc/drc_test_provider_matched_length.cpp` lines 338 and 382 (`std::set<BOARD_CONNECTED_ITEM*>`); `drc_test_provider_diff_pair_coupling.cpp` lines 272 and 584 | which item a marker names first. Kelvin orders these sets by the order of the file. | a second run of the KiCad program on `demos/vme-wren` (2026-11-18, `D:/kelvin/tmp/wrenrun-run2.json`) named different items in four of the six uncoupled diff pair markers. Length, skew and via count have no run of their own (listed under `## For the orchestrator`). The gate compares the four types by item count |
+| The length of a `fromTo()` rule (`# path-chosen: <rule>` in the fixture header of `drc-rules`) | `pcbnew/connectivity/from_to_cache.cpp` lines 76 to 206 (`uniquePathBetweenNodes` takes the first path in `CN_ITEM::m_connected` order); `connectivity_items.h` line 243 (`std::lower_bound` on `CN_ITEM*`) | the path, and so the length in the message of the marker. Kelvin keeps the connected items in the order of creation. | three runs of the KiCad program on `demos/vme-wren` (2026-11-18) gave 16.2388, 16.2388 and 16.2074 mm for `length_DDR_CMD_IC13_To_IC5` and 17.5883, 17.5883 and 17.6196 mm for a second net; the fixture `nets` gave 25.2856 to 25.3813 mm over its runs. The gate masks `actual N mm` of the listed rules in both reports and compares the rule, the items and the count; `pair_run_variance` (`xtask/src/drc.rs`) pairs an extra marker with a missing one through the runs in `D:/kelvin/oracle/drc-runs/` |
+| The crossing marker of `TestBoardOutlinesGraphicItems` (open Edge.Cuts shapes) | `pcbnew/convert_shape_list_to_polygon.cpp` line 1217 (`std::set<PCB_SHAPE*> openShapes`) and line 693 | which shape of the chain a crossing marker names, and the gap in its message. Kelvin takes the shape that comes first in the file. | three runs of the KiCad program on `qa/data/pcbnew/issue24078` (2026-11-18, `D:/kelvin/tmp/outline24078`) named each of the three curves once (`4f2a43e9` with a gap, `78b64bdc` and `95a055db` without); stored in `D:/kelvin/oracle/drc-runs/qa/data/pcbnew/issue24078/issue24078/`; `pair_run_variance` pairs the markers |
+| Netlist `kicadsexpr` of `nested_groups` | `eeschema/netlist_exporters/netlist_exporter_xml.cpp` lines 738 to 752 (`for( EDA_ITEM* member : group->GetItems() )`); the members are `std::unordered_set` of pointers (`eeschema/sch_group.cpp` lines 55 to 65, `GetSchItems`) | the order of the members of a group | lane schematic ran `kicad-cli` six times on one copy and got one output, equal to Kelvin's, where the first oracle file held another order (`docs/progress/lane-schematic.md`, item 3 of the round on `Connection graph`). The saved copy of the first oracle file (`old-oracle.net`) is not on disk any more, so the two-run proof of rule 28 (f) is not repeatable now; `netlist-compare`: 239 equal, 0 different since the oracle was made again. |
+
+The owner lanes complete this table (source lines, the name of each proof) in their ledger slice for this file.

@@ -160,6 +160,10 @@ impl RouterTool {
         self.state.layer_pairs.clone()
     }
 
+    pub fn set_layer_pairs(&mut self, pairs: &[crate::project::layer_pairs::LayerPairInfo]) {
+        self.state.layer_pairs.set_layer_pairs(pairs);
+    }
+
     pub fn set_layer_pair(&mut self, pair: LayerPair) {
         self.state.layer_pairs.set_current_layer_pair(pair);
     }
@@ -501,6 +505,8 @@ impl RouterTool {
             let routing_track = router.get_state() == RouterState::RouteTrack;
             if via {
                 iface.size_choice().step_via_size(forward);
+            } else if router.mode() == RouterMode::RouteDiffPair {
+                iface.size_choice().step_diff_pair(forward);
             } else {
                 iface.size_choice().step_track_width(forward, routing_track);
             }

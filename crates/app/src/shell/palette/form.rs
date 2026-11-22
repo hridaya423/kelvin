@@ -983,13 +983,14 @@ pub fn close(s: &mut State) {
     }
 }
 
-pub(super) fn changed(s: &mut State, name: &'static str) {
+pub(crate) fn changed(s: &mut State, name: &'static str) {
     if let Some(form) = s.palette.form.as_mut()
         && let Some(dialog) = form.dialog
     {
         (dialog.changed)(form, name);
     }
     check(s);
+    crate::dialogs::sch::assign_netclass::sync_highlight(s);
 }
 
 
@@ -1112,6 +1113,9 @@ fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El
 
 fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     let field = &form.fields[index];
+    if let Some(file) = form_import::file_row(form, index, c) {
+        return file;
+    }
     if let (Some(_), Input::Toggle(on)) = (&form.export, &field.input) {
         return row()
             .key(format!("field-{}", field.def.name))
@@ -1292,14 +1296,14 @@ fn footer(form: &Form, c: &Colors) -> El {
             },
             c.ink_muted,
         ),
-        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
+        Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.command == "netclass.assign") && !form.pool.is_empty() => (matching_count(form.messages.len()), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| !d.report.is_empty()) => (counts(&form.messages), c.ink),
         Outcome::Preview(_) | Outcome::Ready(_) if form.dialog.is_some_and(|d| d.apply.is_empty()) => (String::new(), c.ink),
         Outcome::Preview(_) if form.dialog.is_some_and(|d| kelvin_engine::core::find_query(d.command).is_some()) => {
             let count = form.ids.len();
             (format!("Keeps the checked kinds of the {count} selected {}.", if count == 1 { "item" } else { "items" }), c.ink)
         }
-        Outcome::Preview(_) if form.import.is_some() => (form_import::summary(form), c.ink),
+        Outcome::Preview(_) if form.import.as_ref().is_some_and(|draft| draft.imports_graphics()) => (form_import::summary(form), c.ink),
         Outcome::Preview(_) if form.creating.is_some() => (creating_summary(form), c.ink),
         Outcome::Preview(diff) => (summary(diff, form.changed), c.ink),
         Outcome::Ready(words) => (words.clone(), c.ink),
@@ -1361,7 +1365,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         Some(dialog) => dialog_fields(s, form, dialog, room, c),
         None if reported => col().key("arg-fields"),
         None => {
-            let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name))).map(|i| field_view(form, i, c)));
+            let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name)) && !(form.import.is_some() && form.fields[i].def.name == "document")).map(|i| field_view(form, i, c)));
             fields.max_h(room - below_h - if about.is_some() { ABOUT_H } else { 0.0 }).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0)
         }
     };

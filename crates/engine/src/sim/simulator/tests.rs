@@ -315,6 +315,20 @@ fn the_workbook_text_of_tabs_loads_back_as_the_same_tabs_and_traces() {
 }
 
 #[test]
+fn the_trace_colors_of_the_tabs_are_saved_and_load_back() {
+    use super::workbook::Workbook;
+    use crate::core::Engine;
+    let tabs = serde_json::json!([{ "command": ".tran 1u 10m", "signals": ["V(/out)", "I(R1)"], "colors": ["#112233", null] }]);
+    let reply = Engine::empty().query("sim.workbook_text", &serde_json::json!({ "tabs": tabs })).unwrap();
+    let mut workbook = Workbook::default();
+    workbook.load(reply["workbook"].as_str().unwrap()).unwrap();
+    let traces = &workbook.tabs[0].plot.as_ref().unwrap().traces;
+    let colour_of = |name: &str| traces.values().find(|trace| trace.display_name() == name).unwrap().color;
+    assert_eq!(crate::settings::color4d::Color4d::from_colour(colour_of("V(/out)")).to_css_string(), "rgb(17, 34, 51)");
+    assert_ne!(colour_of("I(R1)"), colour_of("V(/out)"), "a null keeps the color that KiCad gives");
+}
+
+#[test]
 fn a_workbook_with_four_cursors_and_formats_loads_back_with_the_same_cursors_and_formats() {
     use super::workbook::Workbook;
     use crate::core::Engine;
@@ -420,4 +434,17 @@ fn sim_run_with_a_multi_run_tuner_gives_one_sweep_for_each_step_with_its_label()
     assert_eq!(trace["run_labels"], json!(["R1=1k", "R1=2.5k", "R1=4k"]));
     let refused = engine.query("sim.run", &args(json!(["R1=1k:4k"])));
     assert!(refused.is_err());
+}
+
+#[test]
+fn the_csv_export_writes_nan_for_a_trace_with_fewer_rows_than_the_first() {
+    use super::plot_tab::{PlotTrace, export_csv};
+    let trace = |name: &str, x: Vec<f64>, y: Vec<f64>| PlotTrace { name: name.to_string(), trace_type: 0, x, y, sweep_count: 1, sweep_size: 0, multi_run_labels: Vec::new() };
+    let mut traces = std::collections::BTreeMap::new();
+    traces.insert("a".to_string(), trace("a", vec![0.0, 1.0], vec![1.0, 2.0]));
+    traces.insert("b".to_string(), trace("b", vec![0.0, 1.0], vec![5.0]));
+    let text = export_csv("time", &traces).unwrap();
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    assert_eq!(lines[1], "0;1;5;");
+    assert_eq!(lines[2], "1;2;nan;", "{text}");
 }

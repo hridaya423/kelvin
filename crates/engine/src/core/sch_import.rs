@@ -451,6 +451,17 @@ pub(super) struct FileSheet<'a> {
     pub fields: &'a [(String, String)],
 }
 
+pub(super) fn load_existing_sheet(commit: &mut Commit, doc: DocId, file: &Path) -> Result<(), CommandError> {
+    let text = read_schematic(file)?;
+    let current = current_path(commit.design(), doc, None)?;
+    let mut loaded = load_sheet_from_file(commit, file, &text, &current, Source::File { continue_load: false }, false)?;
+    let design = commit.design();
+    let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
+    replace_duplicate_ids(&mut loaded.items, &taken);
+    commit.new_screen(file.to_path_buf(), loaded);
+    Ok(())
+}
+
 pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, source: Source) -> Result<(Kiid, KiidPath), CommandError> {
     let doc = sheet.doc;
     let DocId::Screen(parent) = doc else {

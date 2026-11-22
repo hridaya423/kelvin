@@ -52,6 +52,10 @@ impl State {
             }
         }
         self.selected = ids;
+        self.selection_order.retain(|id| self.selected.contains(id));
+        let mut added: Vec<Kiid> = self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect();
+        added.sort();
+        self.selection_order.extend(added);
         self.emphasize();
         self.doc.selection = self.describe_selection();
     }
@@ -60,14 +64,17 @@ impl State {
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
-        if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            pcb.emphasize(&mut self.canvases[BOARD].scene, board, &self.selected, self.net);
+        let mut brightened = self.selected.clone();
+        brightened.extend(super::tools::brightened(self));
+        if let Some(pcb) = self.pcb.as_mut() {
+            let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
+            pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);
         }
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);
         let fe = &mut self.footprint_editor;
-        if let (Some(pcb), Some(board)) = (fe.pcb.as_mut(), fe.board.as_ref()) {
-            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, board, &self.selected, None);
+        if let Some(pcb) = fe.pcb.as_mut() {
+            pcb.emphasize(&mut self.canvases[FOOTPRINT].scene, &self.selected, &[]);
         }
     }
 
@@ -82,6 +89,7 @@ impl State {
     fn apply_net(&mut self, net: Option<i32>) {
         let changed = net != self.net;
         self.net = net;
+        self.also_nets.clear();
         if changed {
             self.cross_probe_net();
         }
@@ -112,9 +120,9 @@ impl State {
         };
         match nets.first() {
             Some(&net) => {
-                if self.net != Some(net) {
-                    self.set_net(Some(net));
-                }
+                self.set_net(Some(net));
+                self.also_nets = nets.iter().copied().skip(1).collect();
+                self.emphasize();
             }
             None => {
                 if let Some(point) = self.ui.pointer {
@@ -148,10 +156,7 @@ impl State {
         }
         self.set_view(View::Board);
         self.set_net(Some(code));
-        let bounds = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            (Some(pcb), Some((_, board))) => pcb.net_bounds(&self.canvases[BOARD].scene, board, code),
-            _ => None,
-        };
+        let bounds = self.pcb.as_ref().and_then(|pcb| pcb.net_bounds(&self.canvases[BOARD].scene, code));
         if let Some((lo, hi)) = bounds {
             self.frame(BOARD, lo, hi, true);
         }
@@ -335,6 +340,22 @@ impl State {
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
+    pub fn objects_extent(&self) -> Option<(V2, V2)> {
+        let sheets = self.sheets.as_ref().filter(|_| self.ui.view == View::Schematic)?;
+        sheets.bounds(&self.canvases[SHEET].scene, &sheets.items.iter().map(|i| i.uuid).collect())
+    }
+
+    pub fn zoom_to_objects(&mut self) {
+        match self.objects_extent() {
+            Some((lo, hi)) => self.frame(SHEET, lo, hi, true),
+            None => self.fit(self.ui.view, true),
+        }
+    }
+
+    pub fn zoom_to_area(&mut self, lo: V2, hi: V2) {
+        self.frame(index_of(self.ui.view), lo, hi, true);
+    }
+
     fn frame(&mut self, index: usize, lo: V2, hi: V2, animate: bool) {
         let insets = self.panel_insets([View::Board, View::Schematic, View::Gerber, View::Footprint, View::Symbol][index]);
         let canvas = &mut self.canvases[index];
@@ -425,7 +446,13 @@ fn file_name(path: &std::path::Path) -> String {
 }
 
 pub fn view(s: &State) -> El {
-    let area = el().key("canvas").pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H)).fill(s.theme.c.ground).clip_rounded(0.0);
+    let area = el()
+        .key("canvas")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
+        .fill(s.theme.c.ground)
+        .clip_rounded(0.0)
+        .accepts_extensions(&["svg", "dxf"])
+        .on_drop_files(|s: &mut State, files, _| s.import_dropped_graphics(&files[0]));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),

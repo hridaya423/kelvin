@@ -145,3 +145,42 @@ fn an_arc_keeps_its_centre_or_moves_whole_in_the_default_mode() {
     assert_eq!(ends, [mm(-19, 1), mm(21, 1)]);
     assert!(engine.apply_batch(&[call("board_item.move_point", json!({ "id": SHAPE, "line": 0, "to": [0, 0] }))]).is_err(), "an indicator side does not move");
 }
+
+const HALF_CIRCLE: &str = "(gr_arc (start 10 0) (mid 0 10) (end -10 0)";
+
+fn near(a: V2, b: V2) -> bool {
+    (a.x - b.x).abs() <= 2 && (a.y - b.y).abs() <= 2
+}
+
+#[test]
+fn the_keep_centre_mode_moves_an_endpoint_to_the_cursor_and_the_other_end_follows_the_radius() {
+    let mut engine = board("arc-keep-center", &graphic(HALF_CIRCLE));
+    move_point(&mut engine, json!({ "point": 0, "to": [0, -30_000_000], "arc_mode": "keep_center_adjust_angle_radius" }));
+    let arc = shape(&engine);
+    assert_eq!(arc.arc_center, mm(0, 0), "the centre stays");
+    assert!(near(arc.start, mm(0, -30)), "the endpoint goes to the cursor: {:?}", arc.start);
+    let radius = |p: V2| f64::from(p.x).hypot(f64::from(p.y));
+    assert!((radius(arc.end) - 30_000_000.0).abs() < 4.0, "the other end takes the new radius: {:?}", arc.end);
+}
+
+#[test]
+fn the_keep_radius_mode_slides_an_endpoint_along_the_circle_towards_the_cursor() {
+    let mut engine = board("arc-keep-radius", &graphic(HALF_CIRCLE));
+    move_point(&mut engine, json!({ "point": 0, "to": [0, -30_000_000], "arc_mode": "keep_center_ends_adjust_angle" }));
+    let arc = shape(&engine);
+    assert_eq!(arc.arc_center, mm(0, 0), "the centre stays");
+    assert!(near(arc.start, mm(0, -10)), "the endpoint stays on the circle in the direction of the cursor: {:?}", arc.start);
+    assert!(near(arc.end, mm(-10, 0)), "the other end stays: {:?}", arc.end);
+}
+
+#[test]
+fn the_keep_endpoints_mode_moves_the_centre_along_the_bisector_and_keeps_both_ends() {
+    let mut engine = board("arc-keep-endpoints", &graphic(HALF_CIRCLE));
+    move_point(&mut engine, json!({ "point": 3, "to": [4_000_000, 5_000_000], "arc_mode": "keep_endpoints_or_start_direction" }));
+    let arc = shape(&engine);
+    let mut ends = [arc.start, arc.end];
+    ends.sort();
+    assert_eq!(ends, [mm(-10, 0), mm(10, 0)], "both ends stay");
+    assert_eq!(arc.arc_center.x, 0, "the centre stays on the bisector of the ends");
+    assert_ne!(arc.arc_center, mm(0, 0), "and follows the cursor along it");
+}

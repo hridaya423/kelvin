@@ -1,0 +1,196 @@
+use std::path::Path;
+
+use super::keymap::Action;
+use super::{State, View};
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn board_state() -> Option<State> {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return None;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    Some(s)
+}
+
+#[test]
+fn select_all_takes_every_footprint_and_every_loose_item_of_the_board_and_unselect_all_clears_the_selection() {
+    let Some(mut s) = board_state() else { return };
+    let (footprints, tracks, zones) = {
+        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+        (board.footprints.iter().map(|f| f.uuid).collect::<Vec<_>>(), board.tracks.iter().map(|t| t.uuid()).collect::<Vec<_>>(), board.zones.iter().map(|z| z.uuid).collect::<Vec<_>>())
+    };
+    assert!(!footprints.is_empty() && !tracks.is_empty(), "the board has footprints and tracks");
+    s.run(Action::SelectAll);
+    assert!(footprints.iter().all(|id| s.selected.contains(id)), "every footprint is selected");
+    assert!(tracks.iter().all(|id| s.selected.contains(id)), "every track is selected");
+    assert!(zones.iter().all(|id| s.selected.contains(id)), "every zone is selected");
+    assert!(s.selected.len() >= footprints.len() + tracks.len() + zones.len());
+    s.run(Action::UnselectAll);
+    assert!(s.selected.is_empty(), "unselect all clears the selection");
+    assert!(s.doc.selection.is_none(), "the inspector has nothing to describe");
+}
+
+#[test]
+fn grid_reset_origin_puts_the_grid_origin_of_the_board_back_to_zero() {
+    let Some(mut s) = board_state() else { return };
+    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin;
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [1_000_000, 2_000_000] }) });
+    assert_eq!((origin(&s).x, origin(&s).y), (1_000_000, 2_000_000));
+    s.run(Action::GridResetOrigin);
+    assert_eq!((origin(&s).x, origin(&s).y), (0, 0));
+}
+
+#[test]
+fn undo_takes_back_an_engine_edit_and_redo_puts_it_again() {
+    let Some(mut s) = board_state() else { return };
+    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [3_000_000, 0] }) });
+    assert_eq!(origin(&s), 3_000_000);
+    s.run(Action::Undo);
+    assert_eq!(origin(&s), 0, "undo takes the origin back");
+    s.run(Action::Redo);
+    assert_eq!(origin(&s), 3_000_000, "redo sets it again");
+}
+
+#[test]
+fn the_view_switch_actions_show_the_schematic_and_the_board() {
+    let Some(mut s) = board_state() else { return };
+    s.run(Action::ViewSchematic);
+    assert_eq!(s.ui.view, View::Schematic);
+    s.run(Action::ViewBoard);
+    assert_eq!(s.ui.view, View::Board);
+}
+
+#[test]
+fn select_all_in_the_schematic_selects_the_items_of_the_sheet() {
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    s.run(Action::SelectAll);
+    let shown = s.sheets.as_ref().unwrap().items.len();
+    assert!(shown > 0 && !s.selected.is_empty(), "the sheet has items and they are selected");
+    s.run(Action::UnselectAll);
+    assert!(s.selected.is_empty());
+}
+
+#[test]
+fn find_in_the_symbol_editor_opens_the_palette_in_the_search_mode() {
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Symbol);
+    s.run(Action::Find);
+    assert!(s.ui.palette_open && s.ui.query.text == "@", "the palette opens with the search scope");
+}
+
+#[test]
+fn the_lasso_mode_selects_the_footprints_inside_a_polygon_of_the_board_and_nothing_outside_it() {
+    use kelvin_engine::geom::V2;
+    let Some(mut s) = board_state() else { return };
+    s.run(Action::SelectLasso);
+    assert_eq!(s.tools.select.mode, super::tools::Mode::Lasso, "the action sets the lasso mode");
+    let (lo, hi) = s.pcb.as_ref().unwrap().extent;
+    let (lo, hi) = (V2::new(lo.x - 50_000_000, lo.y - 50_000_000), V2::new(hi.x + 50_000_000, hi.y + 50_000_000));
+    let footprints: Vec<_> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().map(|f| f.uuid).collect();
+    let around = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)];
+    for points in [around.to_vec(), around.iter().rev().copied().collect()] {
+        s.run(Action::UnselectAll);
+        super::tools::select_poly(&mut s, &points, Default::default());
+        assert!(footprints.iter().all(|id| s.selected.contains(id)), "a polygon around the board takes every footprint: {} of {}", footprints.iter().filter(|id| s.selected.contains(id)).count(), footprints.len());
+    }
+    s.run(Action::UnselectAll);
+    let far = [V2::new(hi.x + 100_000_000, hi.y), V2::new(hi.x + 120_000_000, hi.y), V2::new(hi.x + 120_000_000, hi.y + 10_000_000)];
+    super::tools::select_poly(&mut s, &far, Default::default());
+    assert!(s.selected.is_empty(), "a polygon beside the board takes nothing");
+}
+
+#[test]
+fn the_settings_actions_open_the_preferences_the_path_table_and_the_two_library_tables() {
+    use kelvin_engine::library::LibraryKind;
+    let mut s = State::blank();
+    s.run(Action::OpenPreferences);
+    assert!(s.preferences.is_some());
+    s.preferences = None;
+    s.run(Action::ConfigurePaths);
+    assert!(s.configure_paths.is_some());
+    s.configure_paths = None;
+    s.run(Action::ManageSymbolLibraries);
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Symbol));
+    s.run(Action::ManageFootprintLibraries);
+    assert_eq!(s.library_tables.as_ref().map(|t| t.kind), Some(LibraryKind::Footprint));
+}
+
+#[test]
+fn reset_local_coordinates_keeps_one_origin_for_each_editor_at_the_snapped_pointer() {
+    let Some(mut s) = board_state() else { return };
+    for (view, canvas) in [(View::Board, super::BOARD), (View::Schematic, super::SHEET)] {
+        s.set_view(view);
+        s.canvases[canvas].set_viewport([1200.0, 800.0]);
+        s.ui.pointer = Some([600.0, 400.0]);
+        assert_eq!(s.local_origin(), kelvin_engine::geom::V2::ZERO, "{view:?} starts at zero");
+        s.run(Action::ResetLocalCoordinates);
+        assert_ne!(s.local_origin(), kelvin_engine::geom::V2::ZERO, "{view:?} takes the pointer as its origin");
+    }
+    let sheet = s.local_origin();
+    s.set_view(View::Board);
+    assert_ne!(s.local_origin(), sheet, "the board keeps its own origin");
+    s.set_view(View::Schematic);
+    s.ui.pointer = Some([900.0, 400.0]);
+    s.update_readouts();
+    assert!(s.cursor.get().contains("dx"), "the readout of the sheet shows the offset from the origin: {}", s.cursor.get());
+}
+
+#[test]
+fn escape_cancels_a_lasso_in_progress_first_and_then_the_selection() {
+    let Some(mut s) = board_state() else { return };
+    s.run(Action::SelectAll);
+    assert!(!s.selected.is_empty());
+    s.run(Action::SelectLasso);
+    s.tools.select.lasso = Some(super::tools::Lasso { points: vec![kelvin_engine::geom::V2::ZERO], pointer: None, mods: Default::default() });
+    s.run(Action::ClearSelection);
+    assert!(s.tools.select.lasso.is_none(), "the first Escape ends the lasso");
+    assert!(!s.selected.is_empty(), "and keeps the selection");
+    s.run(Action::ClearSelection);
+    assert!(s.selected.is_empty(), "the next Escape clears the selection");
+}
+
+#[test]
+fn a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in() {
+    let Some(mut s) = board_state() else { return };
+    let file = std::path::Path::new("C:/kelvin-build/tmp-shell/dropped-logo.svg");
+    std::fs::write(file, r##"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" fill="none" stroke="#000000" stroke-width="0.2"/></svg>"##).unwrap();
+    let form_file = |s: &State| s.palette.form.as_ref().map(|form| (form.name, form.values()["file"].as_str().unwrap_or_default().to_owned()));
+    for (view, command) in [(View::Board, "board.import_graphics"), (View::Schematic, "graphics.import")] {
+        s.set_view(view);
+        s.palette.form = None;
+        s.import_dropped_graphics(file);
+        assert_eq!(form_file(&s), Some((command, file.to_string_lossy().into_owned())), "{view:?}");
+    }
+    s.set_view(View::Gerber);
+    s.palette.form = None;
+    s.import_dropped_graphics(file);
+    assert!(s.palette.form.is_none(), "an editor without graphics import ignores the drop");
+    let _ = std::fs::remove_file(file);
+}
+
+#[test]
+fn revert_asks_for_a_second_press_then_reloads_the_saved_project_and_any_other_command_cancels_it() {
+    let Some(mut s) = board_state() else { return };
+    let origin = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin.x;
+    s.run(Action::Revert);
+    assert_eq!(s.ui.toasts.last().map(|t| t.title.as_str()), Some("Nothing to revert"));
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_origin".into(), args: serde_json::json!({ "type": "grid", "point": [4_000_000, 0] }) });
+    assert_eq!(origin(&s), 4_000_000);
+    s.run(Action::Revert);
+    assert!(s.revert_armed && origin(&s) == 4_000_000, "the first press only asks");
+    s.run(Action::ViewSchematic);
+    assert!(!s.revert_armed, "another command cancels the question");
+    s.run(Action::ViewBoard);
+    s.run(Action::Revert);
+    s.run(Action::Revert);
+    assert_eq!(origin(&s), 0, "the second press reloads the file");
+    assert_eq!(s.ui.view, View::Board, "the editor stays");
+    assert!(!s.engine.as_ref().is_some_and(super::plot::unsaved), "nothing is unsaved after the reload");
+    assert_eq!(s.ui.toasts.last().map(|t| t.title.as_str()), Some("Reverted"));
+}

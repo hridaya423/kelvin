@@ -110,3 +110,27 @@ fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_witho
     tools::autoroute_selected(&mut s);
     assert!(tools::autoroute_summary(&s).is_some_and(|(head, _)| head == "Autoroute: 0 routed, 1 failed"), "a new run replaces the old card");
 }
+
+#[test]
+fn the_finish_action_ends_the_route_session_and_keeps_the_tracks_that_it_laid() {
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let (mut s, at) = board_with_one_open_connection();
+    s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
+    let (target, tracks_before) = {
+        let design = s.engine.as_ref().unwrap().design();
+        (design.connectivity().unwrap().unconnected_edges().into_iter().next().unwrap().target_pos, design.pcb().tracks.len())
+    };
+    tools::autoroute_card_report(&mut s, 0, &[json!({ "net": "RX_CE", "at": [at.x, at.y], "reason": "no way" })]);
+    tools::reach_failed_connection(&mut s, 0);
+    assert!(tools::routing_now(&s), "the router has the connection");
+    let point = tools::screen(&s, target);
+    tools::moved(&mut s, point, &mut rune::Tx::default());
+    s.run(super::keymap::Action::RouteFinish);
+    assert!(!tools::routing_now(&s), "Finish ends the route session");
+    let tracks = &s.engine.as_ref().unwrap().design().pcb().tracks;
+    assert!(tracks.len() > tracks_before, "the route leaves its tracks on the board");
+    assert!(tracks[tracks_before..].iter().all(|t| matches!(t, BoardTrack::Track(t) if t.net == 1)), "the new tracks carry the net of the connection");
+    assert!(matches!(&tracks[tracks_before], BoardTrack::Track(t) if t.start == at), "the first track starts at the failed connection");
+}

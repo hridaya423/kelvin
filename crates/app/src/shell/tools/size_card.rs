@@ -56,6 +56,7 @@ pub struct SizeCard {
     drill: TextEdit,
     error: Option<(Field, String)>,
     focus: bool,
+    walk: Option<usize>,
 }
 
 impl SizeCard {
@@ -80,7 +81,7 @@ pub fn open(s: &mut State) {
     width.set_selection(0, width.text.len());
     s.tools.pair_card = false;
     s.tools.via_card = None;
-    s.tools.sizes = Some(SizeCard { width, diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true });
+    s.tools.sizes = Some(SizeCard { width, diameter: shown(sizes.custom_via_size.diameter), drill: shown(sizes.custom_via_size.drill), error: None, focus: true, walk: None });
 }
 
 pub fn close(s: &mut State) {
@@ -93,7 +94,61 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         close(s);
         return true;
     }
-    false
+    walk_key(s, ev, tx)
+}
+
+struct Entry {
+    key: String,
+    label: String,
+    on: bool,
+    args: serde_json::Value,
+}
+
+fn entries(sizes: &SizeChoice, units: Units) -> Vec<Entry> {
+    let rows = Rows { sizes, units };
+    let by_index = rows.by_index();
+    let mut list = vec![
+        Entry { key: "size-auto".into(), label: "Use starting track width".into(), on: sizes.use_connected_track_width && !sizes.use_custom_track_via, args: json!({ "choice": "auto" }) },
+        Entry { key: "size-net-class".into(), label: "Use net class values".into(), on: by_index && sizes.track_width_index == 0 && sizes.via_size_index == 0, args: json!({ "choice": "net_class" }) },
+    ];
+    for (i, &width) in sizes.track_widths.iter().enumerate() {
+        list.push(Entry { key: format!("size-track-{i}"), label: rows.track_label(i, width), on: by_index && sizes.track_width_index == i, args: json!({ "choice": "list", "track_width_index": i }) });
+    }
+    for (i, &via) in sizes.via_dimensions.iter().enumerate() {
+        list.push(Entry { key: format!("size-via-{i}"), label: rows.via_label(i, via), on: by_index && sizes.via_size_index == i, args: json!({ "choice": "list", "via_size_index": i }) });
+    }
+    list
+}
+
+fn walk_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(card) = s.tools.sizes.as_ref() else { return false };
+    let walk = card.walk;
+    let Some(engine) = s.engine.as_ref() else { return false };
+    let list = entries(&engine.route_sizes(), s.doc.cursor.units);
+    match ev.key {
+        Key::Down | Key::Up if !list.is_empty() => {
+            let next = match (walk, ev.key == Key::Down) {
+                (None, true) => 0,
+                (None, false) => list.len() - 1,
+                (Some(at), true) => (at + 1) % list.len(),
+                (Some(at), false) => (at + list.len() - 1) % list.len(),
+            };
+            tx.instant();
+            tx.scroll_into_view(list[next].key.clone());
+            if let Some(card) = s.tools.sizes.as_mut() {
+                card.walk = Some(next);
+            }
+            true
+        }
+        Key::Enter => {
+            let Some(entry) = walk.and_then(|at| list.get(at)) else { return false };
+            let args = entry.args.clone();
+            tx.instant();
+            choose(s, args);
+            true
+        }
+        _ => false,
+    }
 }
 
 fn choose(s: &mut State, args: serde_json::Value) {
@@ -158,10 +213,6 @@ impl Rows<'_> {
     }
 }
 
-fn entry(s: &State, key: String, label: String, on: bool, args: serde_json::Value) -> El {
-    menu_row(s, key, label, on, move |s: &mut State| choose(s, args.clone()))
-}
-
 pub(super) fn menu_row(s: &State, key: String, label: String, on: bool, press: impl Fn(&mut State) + 'static) -> El {
     let c = &s.theme.c;
     row()
@@ -212,6 +263,7 @@ fn field_row(s: &State, card: &SizeCard, field: Field) -> El {
         }
     })
     .on_input_key(|s: &mut State, ev, tx| match ev.key {
+        Key::Enter | Key::Down | Key::Up if walk_key(s, ev, tx) => true,
         Key::Enter => {
             tx.instant();
             apply(s);
@@ -269,24 +321,19 @@ pub fn view(s: &State, card: &SizeCard) -> Option<El> {
     }
     let sizes = s.engine.as_ref()?.route_sizes();
     let c = &s.theme.c;
-    let rows = Rows { sizes: &sizes, units: s.doc.cursor.units };
-    let by_index = rows.by_index();
+    let tracks = sizes.track_widths.len();
     let mut list = col();
-    list = list.child(entry(s, "size-auto".into(), "Use starting track width".into(), sizes.use_connected_track_width && !sizes.use_custom_track_via, json!({ "choice": "auto" })));
-    list = list.child(entry(
-        s,
-        "size-net-class".into(),
-        "Use net class values".into(),
-        by_index && sizes.track_width_index == 0 && sizes.via_size_index == 0,
-        json!({ "choice": "net_class" }),
-    ));
-    list = list.child(heading(s, "Track width"));
-    for (i, &width) in sizes.track_widths.iter().enumerate() {
-        list = list.child(entry(s, format!("size-track-{i}"), rows.track_label(i, width), by_index && sizes.track_width_index == i, json!({ "choice": "list", "track_width_index": i })));
-    }
-    list = list.child(heading(s, "Via size"));
-    for (i, &via) in sizes.via_dimensions.iter().enumerate() {
-        list = list.child(entry(s, format!("size-via-{i}"), rows.via_label(i, via), by_index && sizes.via_size_index == i, json!({ "choice": "list", "via_size_index": i })));
+    for (k, entry) in entries(&sizes, s.doc.cursor.units).into_iter().enumerate() {
+        if k == 2 {
+            list = list.child(heading(s, "Track width"));
+        }
+        if k == 2 + tracks {
+            list = list.child(heading(s, "Via size"));
+        }
+        let walked = card.walk == Some(k);
+        let args = entry.args;
+        let row = menu_row(s, entry.key, entry.label, entry.on, move |s: &mut State| choose(s, args.clone()));
+        list = list.child(if walked { row.fill(c.accent_wash) } else { row });
     }
     let list = list.shrink().min_h(0.0).max_h(space::ROW_H * VISIBLE_ROWS).scroll(rune::ScrollSpec { stick_bottom: false });
     let error = card.error.as_ref().map(|(_, message)| row().px(space::ROW_PAD).child(text(message.clone()).font(ty::MICRO).color(c.error)));
@@ -313,6 +360,11 @@ pub fn view(s: &State, card: &SizeCard) -> Option<El> {
 pub fn scene(s: &mut State, kind: &str) {
     s.ui.view = View::Board;
     open(s);
+    if kind == "walk" {
+        if let Some(card) = s.tools.sizes.as_mut() {
+            card.walk = Some(3);
+        }
+    }
     if kind == "error" {
         if let Some(card) = s.tools.sizes.as_mut() {
             card.drill = TextEdit::new("1.2");

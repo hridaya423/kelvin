@@ -1,10 +1,15 @@
 use super::{Panel, sim};
 use crate::shell::{State, View};
 
+const KNOWN_NGSPICE: &str = "D:/kelvin/tools/ngspice/bin/ngspice_con.exe";
+
 fn opened(s: &mut State) {
     s.set_view(View::Schematic);
     s.open_simulator();
     if s.simulator.is_some() {
+        if sim(s).path.is_empty() && std::path::Path::new(KNOWN_NGSPICE).is_file() {
+            sim(s).path = KNOWN_NGSPICE.to_owned();
+        }
         s.simulator_expand(true);
     }
 }
@@ -180,6 +185,16 @@ pub fn measure(s: &mut State) {
 pub fn user_signal(s: &mut State) {
     tran(s);
     add_user_signal(s);
+}
+
+pub fn user_signal_help(s: &mut State) {
+    user_signal(s);
+    s.simulator_toggle_syntax_help();
+}
+
+pub fn user_signal_edit(s: &mut State) {
+    user_signal(s);
+    s.simulator_edit_user_signal(0);
 }
 
 pub fn add_user_signal(s: &mut State) {

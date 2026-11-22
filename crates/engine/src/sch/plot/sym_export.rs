@@ -195,46 +195,52 @@ impl SymPlot {
     }
 
     fn export_symbol(&self, lib: &SymbolLib, symbol: &LibSymbol, output_dir: &Path, written: &mut Vec<PathBuf>) -> Result<(), SymExportError> {
-        let ctx = self.context();
         let root = lib.root(symbol);
-        let flat = lib.flatten(symbol);
         for unit in 1..=root.unit_count {
             for body_style in 1..=root.body_style_count() {
                 let file = output_dir.join(svg_file_name(symbol, root, unit, body_style));
-                let bbox = lib_unit_bbox(&flat, unit, body_style, !self.include_hidden_fields, &self.pin_font, &ctx);
-                let mut size = V2D { x: 17000.0, y: 11000.0 };
-                let height = iu_to_mils(bbox.height() as f64 * 1.2);
-                if size.y != height {
-                    size.y = height.max(10.0);
-                }
-                let width = iu_to_mils(bbox.width() as f64 * 1.2);
-                if size.x != width {
-                    size.x = width.max(10.0);
-                }
-                let mut plotter = SvgPlotter::new();
-                plotter.set_render_settings(self.render.base.clone());
-                plotter.set_page_settings(PageSettings { size_mils: size, type_name: "User".to_string(), portrait: size.y > size.x });
-                plotter.set_color_mode(!self.black_and_white);
-                plotter.set_viewport(bbox.center(), IU_PER_MILS / 10.0, 1.0, false);
-                plotter.base.creator = "Eeschema-SVG".to_string();
-                plotter.base.filename = file.to_string_lossy().into_owned();
-                let clock = Clock::utc_now();
-                plotter.date = format!("{}T{}", clock.date, clock.time_locale);
-                plotter.start_plot("1");
-                let offset = V2::new((IU_PER_MILS * size.x) as i32 / 2, (IU_PER_MILS * size.y) as i32 / 2);
-                let plot = LibPlot { lib: root, unit, body_style, transform: Transform::IDENTITY, offset, dimmed: false, symbol: None };
-                for background in [true, false] {
-                    plot_lib_symbol(&mut plotter, &plot, background, &ctx);
-                    self.plot_fields(&mut plotter, symbol, root, unit, background, offset, &ctx);
-                }
-                plotter.end_plot();
-                let data = text_mode(std::mem::take(&mut plotter.base.out));
-                std::fs::write(&file, data).map_err(|error| SymExportError::Open { file: file.clone(), error })?;
+                self.export_unit(lib, symbol, unit, body_style, &file)?;
                 written.push(file);
             }
         }
         Ok(())
     }
+
+    fn export_unit(&self, lib: &SymbolLib, symbol: &LibSymbol, unit: i32, body_style: i32, file: &Path) -> Result<(), SymExportError> {
+        let ctx = self.context();
+        let root = lib.root(symbol);
+        let flat = lib.flatten(symbol);
+        let bbox = lib_unit_bbox(&flat, unit, body_style, !self.include_hidden_fields, &self.pin_font, &ctx);
+        let mut size = V2D { x: 17000.0, y: 11000.0 };
+        let height = iu_to_mils(bbox.height() as f64 * 1.2);
+        if size.y != height {
+            size.y = height.max(10.0);
+        }
+        let width = iu_to_mils(bbox.width() as f64 * 1.2);
+        if size.x != width {
+            size.x = width.max(10.0);
+        }
+        let mut plotter = SvgPlotter::new();
+        plotter.set_render_settings(self.render.base.clone());
+        plotter.set_page_settings(PageSettings { size_mils: size, type_name: "User".to_string(), portrait: size.y > size.x });
+        plotter.set_color_mode(!self.black_and_white);
+        plotter.set_viewport(bbox.center(), IU_PER_MILS / 10.0, 1.0, false);
+        plotter.base.creator = "Eeschema-SVG".to_string();
+        plotter.base.filename = file.to_string_lossy().into_owned();
+        let clock = Clock::utc_now();
+        plotter.date = format!("{}T{}", clock.date, clock.time_locale);
+        plotter.start_plot("1");
+        let offset = V2::new((IU_PER_MILS * size.x) as i32 / 2, (IU_PER_MILS * size.y) as i32 / 2);
+        let plot = LibPlot { lib: root, unit, body_style, transform: Transform::IDENTITY, offset, dimmed: false, symbol: None };
+        for background in [true, false] {
+            plot_lib_symbol(&mut plotter, &plot, background, &ctx);
+            self.plot_fields(&mut plotter, symbol, root, unit, background, offset, &ctx);
+        }
+        plotter.end_plot();
+        let data = text_mode(std::mem::take(&mut plotter.base.out));
+        std::fs::write(file, data).map_err(|error| SymExportError::Open { file: file.to_path_buf(), error })
+    }
+
 }
 
 pub fn run_sym_export_svg(job: &SymExportSvg) -> Result<Vec<PathBuf>, SymExportError> {
@@ -262,4 +268,12 @@ pub fn run_sym_export_svg(job: &SymExportSvg) -> Result<Vec<PathBuf>, SymExportE
         }
     }
     Ok(written)
+}
+
+pub fn run_symbol_unit_svg(job: &SymExportSvg, unit: i32, body_style: i32, file: &Path) -> Result<(), SymExportError> {
+    let path = std::path::absolute(&job.library_path).unwrap_or_else(|_| PathBuf::from(&job.library_path));
+    let text = std::fs::read_to_string(&path).map_err(|error| SymExportError::Load(error.to_string()))?;
+    let lib = parse_symbol_lib(&text).map_err(|error| SymExportError::Load(error.to_string()))?;
+    let symbol = lib.symbol(&job.symbol).ok_or(SymExportError::NoSymbol)?;
+    SymPlot::new(job).export_unit(&lib, symbol, unit, body_style, file)
 }

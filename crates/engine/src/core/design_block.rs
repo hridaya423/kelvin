@@ -3,7 +3,7 @@
 // actions of eeschema/tools/sch_design_block_control.cpp and pcbnew/tools/pcb_design_block_control.cpp, and the
 // library listing of common/design_block_info.cpp.
 
-mod pcb;
+pub(in crate::core) mod pcb;
 pub(super) use pcb::appended_items;
 pub(super) mod sch;
 #[cfg(test)]
@@ -189,6 +189,22 @@ pub(super) const INFO: QueryDef = QueryDef {
     args: &[BLOCK],
     run: info_query,
 };
+
+pub(super) const LAYOUT: QueryDef = QueryDef {
+    name: "design_block.layout",
+    title: "Show design block layout extent",
+    description: "Returns where the items of a design block's layout lie before the block is placed: `reference`, the point \
+                  that lands on `at` (the position of the top-left item that no group holds), and `boxes`, one \
+                  [x, y, width, height] in nanometres for each item that no group holds, relative to the saved layout.",
+    args: &[BLOCK],
+    run: layout_query,
+};
+
+fn layout_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let id = parse_block_id(args, "block")?;
+    let block = library::libraries(engine.project.as_ref()).load(&id.lib_nickname, &id.item_name).map_err(refused)?;
+    pcb::layout(&block)
+}
 
 pub(super) fn refused(error: DesignBlockError) -> CommandError {
     CommandError::Refused(error.0)

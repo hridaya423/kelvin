@@ -217,7 +217,7 @@ fn apply_data(design: &Design, symbol: &mut Symbol, name: &str, value: &str, use
     }
 }
 
-fn new_field(design: &Design, symbol: &Symbol, name: &str) -> Field {
+pub(super) fn new_field(design: &Design, symbol: &Symbol, name: &str) -> Field {
     let mut field = Field::new(FieldId::User, name, symbol.next_field_ordinal());
     let size = design.drawing.default_text_size;
     field.text.size.x = size;

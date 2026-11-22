@@ -37,6 +37,7 @@ const PLOTTER_CIRCLE_BUGS: [PlotterCircleBug; 2] = [
     PlotterCircleBug { board: "tinytapeout-demo", layer: "F.SilkS", centre_mm: (100.42, 86.60), radius_mm: 0.78 },
 ];
 
+const SHORT_PICTURE_FLOOR_PX: usize = 10_000;
 const PITCH_UM: f64 = 25.0;
 const ORACLE_SCALE: usize = 2;
 const SMALL_FRAME_PX: usize = 1024;
@@ -121,16 +122,31 @@ fn copy_board(board: &Path, work: &Path) -> PathBuf {
     target
 }
 
-fn kicad_svgs(board: &Path, out: &Path) -> bool {
+fn kicad_svgs(board: &Path, out: &Path) -> Result<(), String> {
     if out.exists() {
-        return true;
+        return Ok(());
     }
     let partial = out.with_extension(format!("partial-{}", std::process::id()));
     let _ = fs::remove_dir_all(&partial);
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "svg", "--mode-multi", "--black-and-white", "--exclude-drawing-sheet"]);
     command.args(["--page-size-mode", "1", "--drill-shape-opt", "0", "--layers", &LAYERS.join(","), "--output"]).arg(&partial).arg(board);
-    super::run_with_timeout(quiet(&mut command), Duration::from_secs(600)) && partial.exists() && fs::rename(&partial, out).is_ok()
+    export_svgs(quiet(&mut command), Duration::from_secs(600), &partial, out)
+}
+
+fn export_svgs(command: &mut Command, limit: Duration, partial: &Path, out: &Path) -> Result<(), String> {
+    let ended = crate::oracle_run::run_oracle(command, limit, &[0]).and_then(|()| whole_svgs(partial));
+    if ended.is_err() {
+        let _ = fs::remove_dir_all(partial);
+    }
+    ended?;
+    fs::rename(partial, out).map_err(|e| format!("cannot publish {}: {e}", out.display()))
+}
+
+fn whole_svgs(folder: &Path) -> Result<(), String> {
+    let svgs = fs::read_dir(folder).map_err(|e| format!("the SVG folder {} is missing: {e}", folder.display()))?;
+    let layers = svgs.flatten().filter(|entry| entry.metadata().is_ok_and(|meta| meta.len() > 0)).count();
+    if layers < LAYERS.len() { Err(format!("{layers} of {} SVG files were written", LAYERS.len())) } else { Ok(()) }
 }
 
 fn snap(board: &Path, layer: &str, out: &Path) -> Option<Frame> {
@@ -309,7 +325,27 @@ fn write_diff(ours: &Raster, theirs: &Raster, out: &Path) {
     encoder.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("write diff png");
 }
 
+fn is_short_picture(score: &Score) -> bool {
+    score.theirs * 2 < score.ours && score.ours > SHORT_PICTURE_FLOOR_PX
+}
+
 fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path) -> Result<Score, String> {
+    let first = compare_layer_once(board, layer, svg_path, work, profile, false)?;
+    if !is_short_picture(&first) {
+        return Ok(first);
+    }
+    let second = compare_layer_once(board, layer, svg_path, work, profile, true)?;
+    let moved = first.theirs.abs_diff(second.theirs) * 100 > first.theirs.max(second.theirs);
+    if is_short_picture(&second) && moved {
+        return Err(format!(
+            "oracle picture short and unstable (the browser raster of a large SVG is cut): KiCad {} px then {} px, ours {} px; not scored",
+            first.theirs, second.theirs, second.ours
+        ));
+    }
+    Ok(second)
+}
+
+fn compare_layer_once(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path, fresh: bool) -> Result<Score, String> {
     let stem = file_stem(layer);
     let ours_path = work.join(format!("{stem}.ours.png"));
     let started = std::time::Instant::now();
@@ -318,7 +354,7 @@ fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profil
     let page = work.join(format!("{stem}.html"));
     let html = svg_page(&svg, &frame).ok_or("svg has no root element")?;
     let theirs_path = work.join(format!("{stem}.kicad.x{}.png", oracle_scale(frame.size)));
-    if !theirs_path.exists() || fs::read_to_string(&page).ok().as_deref() != Some(html.as_str()) {
+    if fresh || !theirs_path.exists() || fs::read_to_string(&page).ok().as_deref() != Some(html.as_str()) {
         fs::write(&page, &html).map_err(|e| e.to_string())?;
         if !screenshot(&page, frame.size, &theirs_path, profile) {
             return Err("edge screenshot failed".into());
@@ -359,8 +395,8 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let work = run.join(&name);
         let board = copy_board(&source, &work);
         let svg_dir = oracle.join(&name).join("svg");
-        if !kicad_svgs(&board, &svg_dir) {
-            println!("FAIL {name}: kicad-cli svg export failed");
+        if let Err(reason) = kicad_svgs(&board, &svg_dir) {
+            println!("FAIL {name}: the SVG export of the oracle failed: {reason}");
             failed.push(name);
             continue;
         }
@@ -404,5 +440,42 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     }
     let _ = fs::remove_dir_all(&profile);
     println!("pcb-scene-compare: {passed} passed, {} failed; images under {}", failed.len(), run.display());
+    if passed + failed.len() == 0 {
+        println!("FAIL no layer was compared: the filter names no board of the gate");
+        return ExitCode::FAILURE;
+    }
     if failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn a_picture_of_the_oracle_with_less_than_half_of_our_ink_on_a_heavy_layer_is_short() {
+        let score = |ours, theirs| Score { matched: 0.0, iou: 0.0, ours, theirs, region_px: 0, region_at_mm: (0.0, 0.0) };
+        assert!(is_short_picture(&score(5_116_176, 1_623_693)), "vme-wren F.Cu of the first run of 2026-11-22");
+        assert!(!is_short_picture(&score(5_116_176, 5_128_488)), "the second run of the same layer");
+        assert!(!is_short_picture(&score(0, 32)), "microwave F.SilkS: KiCad has more ink than we have");
+        assert!(!is_short_picture(&score(800, 100)), "a light layer is not judged by the ratio");
+    }
+
+    #[test]
+    fn an_oracle_export_that_ends_early_or_leaves_too_few_svg_files_publishes_nothing() {
+        let folder = std::env::temp_dir().join(format!("pcb-scene-run-{}", std::process::id()));
+        let (partial, out) = (folder.join("partial"), folder.join("svg"));
+        let limit = Duration::from_secs(20);
+        fs::create_dir_all(&partial).unwrap();
+        assert!(export_svgs(&mut exits_with(2), limit, &partial, &out).unwrap_err().contains("exit code 2"));
+        fs::create_dir_all(&partial).unwrap();
+        assert!(export_svgs(&mut hangs(), Duration::from_millis(800), &partial, &out).unwrap_err().contains("time limit"));
+        fs::create_dir_all(&partial).unwrap();
+        fs::write(partial.join("one.svg"), "<svg/>").unwrap();
+        assert!(export_svgs(&mut exits_with(0), limit, &partial, &out).unwrap_err().contains("1 of 7"));
+        assert!(!out.exists() && !partial.exists(), "nothing is published and the partial folder is removed");
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

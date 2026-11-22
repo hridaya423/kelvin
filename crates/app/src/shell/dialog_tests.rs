@@ -403,7 +403,7 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     };
     s.set_selection(std::collections::HashSet::from([symbol]));
     let selection = s.doc.selection.clone().expect("the symbol is described");
-    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel]);
+    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties]);
     let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
     let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
@@ -2116,7 +2116,7 @@ fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_u
     s.focus_on_selection();
     s.ui.pointer = Some(super::tools::screen(&s, u1));
     s.run(Action::ResetLocalCoordinates);
-    let origin = s.local_origin;
+    let origin = s.local_origin();
     assert!(origin != kelvin_engine::geom::V2::ZERO && (origin.x - u1.x).abs() < 3_000_000, "Space puts the local origin at the pointer");
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &MOVE_EXACT);
@@ -2298,19 +2298,23 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
     let set_pattern = |s: &mut State, pattern: &str| {
         let form = s.palette.form.as_mut().unwrap();
         form.fill("pattern", pattern);
-        let dialog = form.dialog.unwrap();
-        (dialog.changed)(form, "pattern");
-        form::check(s);
+        form::changed(s, "pattern");
     };
+    let lit = |s: &State| s.sheets.as_ref().unwrap().highlighted_items();
     set_pattern(&mut s, "no_such_net_*");
     assert!(s.palette.form.as_ref().unwrap().messages.is_empty());
+    assert_eq!(lit(&s), 0, "no match, nothing is brightened");
     set_pattern(&mut s, "*");
     let form = s.palette.form.as_ref().unwrap();
     assert_eq!(form.messages.len(), form.pool.len());
+    let all = lit(&s);
+    assert!(all > 0, "the matching nets are brightened on the sheet");
     set_pattern(&mut s, &proposed);
+    assert!(lit(&s) > 0 && lit(&s) < all, "a narrower pattern brightens fewer items");
     assert_eq!(args(&s), json!({ "patterns": [proposed.clone()], "netclass": "Power" }));
     form::apply(&mut s);
     assert!(s.palette.form.is_none());
+    assert_eq!(lit(&s), 0, "the dialog takes the brightening away when it closes");
     let patterns = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().netclass_patterns;
     assert!(patterns.iter().any(|entry| entry.pattern == proposed && entry.netclass == "Power"));
 }
@@ -2625,4 +2629,72 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
             kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
         }
     }
+}
+
+#[test]
+fn search_the_current_selection_only_limits_find_next_to_the_selected_items_and_the_bar_keeps_the_option() {
+    let Some(mut s) = schematic() else { return };
+    s.ui.eeschema.base.params.find_replace_find_string = "BAT".into();
+    let total = s.engine.as_ref().unwrap().query("schematic.find", &json!({ "find": "BAT" })).unwrap()["matches"].as_array().unwrap().len();
+    assert!(total > 2);
+    crate::dialogs::sch::find::next(&mut s, false);
+    let first = s.find_after_item().expect("Find Next finds a match");
+    s.find.selected_only = true;
+    s.set_selection(std::collections::HashSet::new());
+    crate::dialogs::sch::find::next(&mut s, false);
+    assert_eq!(s.find_after_item(), None, "nothing is selected: no match");
+    s.set_selection(std::collections::HashSet::from([kelvin_engine::kiid::Kiid::parse(&first).unwrap()]));
+    crate::dialogs::sch::find::next(&mut s, false);
+    assert_eq!(s.find_after_item().as_deref(), Some(first.as_str()), "the selected item is the only match");
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.selected_only, "the bar comes back with the option");
+}
+
+#[test]
+fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::FindNext);
+    assert!(s.find_bar.is_some(), "without text F3 opens the Find bar");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    s.run(Action::FindNext);
+    let first = s.selected.clone();
+    assert!(find_words(&s).starts_with("1 of ") && !first.is_empty(), "{}", find_words(&s));
+    s.run(Action::FindNext);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    s.run(Action::FindPrevious);
+    assert_eq!(s.selected, first, "Shift+F3 goes back");
+    super::find_bar::close(&mut s);
+    s.run(Action::FindNext);
+    assert!(s.find_bar.as_ref().is_some_and(|bar| bar.text() == "R1"), "the bar remembers the text of the last search");
+    assert!(find_words(&s).starts_with("2 of "), "F3 goes on from the hit it left: {}", find_words(&s));
+}
+
+#[test]
+fn edit_page_number_opens_the_form_for_the_selected_sheet_and_sets_its_page_number() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = schematic() else { return };
+    let sheet = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Sheet(sheet) => Some(sheet.uuid),
+            _ => None,
+        })
+        .expect("the schematic has a sheet");
+    s.selected = std::iter::once(sheet).collect();
+    super::palette::open_form(&mut s, "sheet.set_page_number");
+    let form = s.palette.form.as_mut().expect("the command form opens");
+    assert_eq!(form.values().get("id"), Some(&json!(sheet.to_string())), "the selected sheet fills the sheet field");
+    form.fill("page", "9");
+    form::apply(&mut s);
+    let pages: Vec<String> = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.iter().map(|path| path.page_number.clone()).collect();
+    assert!(pages.contains(&"9".to_owned()), "{pages:?}");
 }

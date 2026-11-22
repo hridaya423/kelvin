@@ -205,3 +205,29 @@ fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
     s.ui.common.input_zoom_acceleration = true;
     assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Accelerating(4.0));
 }
+
+fn board_with_sheet(directory: &Path, sheet: &str) -> State {
+    std::fs::create_dir_all(directory).unwrap();
+    let source = Path::new(PIC).parent().unwrap();
+    std::fs::copy(source.join("pic_programmer.kicad_pcb"), directory.join("pic_programmer.kicad_pcb")).unwrap();
+    std::fs::write(directory.join("own.kicad_wks"), sheet).unwrap();
+    let mut project: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(PIC).unwrap()).unwrap();
+    project["pcbnew"]["page_layout_descr_file"] = serde_json::json!("own.kicad_wks");
+    std::fs::write(directory.join("pic_programmer.kicad_pro"), project.to_string()).unwrap();
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s
+}
+
+#[test]
+fn the_board_draws_the_drawing_sheet_that_the_project_names_with_the_file_name_variable() {
+    let Some(default) = board() else { return };
+    let root = std::env::temp_dir().join("board-own-sheet");
+    let sheet = |text: &str| format!("(kicad_wks (version 20240618) (generator \"pl_editor\")\n(tbtext \"{text}\" (name \"\") (pos 20 20 rbcorner)))\n");
+    let variable = primitives(&board_with_sheet(&root.join("variable"), &sheet("${FILENAME}")));
+    let literal = primitives(&board_with_sheet(&root.join("literal"), &sheet("pic_programmer.kicad_pcb")));
+    assert_eq!(variable, literal, "${{FILENAME}} is the file name of the board");
+    assert!(variable + 100 < primitives(&default), "the sheet of the project replaces the default sheet: {variable} against {}", primitives(&default));
+    std::fs::remove_dir_all(&root).unwrap();
+}

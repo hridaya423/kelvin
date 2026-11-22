@@ -13,9 +13,7 @@ use crate::sch::items::base64_encode;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
-use super::pcb_draw::{drawing_layer, point};
-use super::pcb_item::BoardItem;
+use super::pcb_draw::{DOCUMENT, add_drawing, drawing_layer, point};
 use super::CommandError;
 
 pub(super) const ADD_REFERENCE_IMAGE: CommandDef = CommandDef {
@@ -28,6 +26,7 @@ pub(super) const ADD_REFERENCE_IMAGE: CommandDef = CommandDef {
         ArgDef::new("layer", ArgKind::Text, "The layer of the image: the active layer of the editor.").required(),
         ArgDef::new("file", ArgKind::Text, "The PNG file; a relative name is relative to the project folder.").required(),
         ArgDef::new("at", ArgKind::Point, "The centre of the image in nanometres; the origin when it is not given.").default("[0, 0]"),
+        DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.placeReferenceImage"],
     run: add_reference_image,
@@ -40,7 +39,7 @@ fn add_reference_image(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     let refused = || CommandError::argument("file", format!("Could not load image from '{}'.", path.display()));
     let bytes = std::fs::read(&path).map_err(|_| refused())?;
     let image = reference_image(&bytes, point(args, "at")?, layer).ok_or_else(refused)?;
-    commit.add(DocId::Board, Item::Board(BoardItem::Drawing(Drawing::ReferenceImage(image))))
+    add_drawing(commit, args, Drawing::ReferenceImage(image))
 }
 
 pub(super) fn reference_image(bytes: &[u8], pos: V2, layer: PcbLayerId) -> Option<ReferenceImage> {

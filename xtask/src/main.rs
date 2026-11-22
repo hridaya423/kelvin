@@ -83,6 +83,7 @@ mod text_vars;
 mod sync;
 mod zones;
 mod api;
+mod oracle_run;
 
 const DESIGN_EXTENSIONS: [&str; 4] = ["kicad_pcb", "kicad_sch", "kicad_sym", "kicad_mod"];
 

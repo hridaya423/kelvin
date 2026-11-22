@@ -27,6 +27,7 @@ mod edit;
 mod filter;
 mod grid;
 mod highlight_net;
+mod delete_tool;
 mod local_ratsnest;
 mod meander;
 mod footprint_place;
@@ -113,6 +114,7 @@ pub enum Active {
     HighlightNets,
     LocalRatsnest,
     DrillOrigin,
+    DeleteTool,
 }
 
 #[derive(Default)]
@@ -233,6 +235,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::HighlightNets) => highlight_net::primary(s, d),
         Some(Active::DrillOrigin) => drill_origin::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
+        Some(Active::DeleteTool) => delete_tool::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -265,7 +268,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::DeleteTool | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -423,6 +426,21 @@ pub fn start_probe(s: &mut State) {
 
 pub fn start_tune(s: &mut State) {
     probe::start(s, Active::Tune);
+}
+
+#[cfg(test)]
+pub fn delete_click(s: &mut State, at: V2) {
+    let point = screen(s, at);
+    delete_tool::click(s, point);
+}
+
+pub fn start_delete_tool(s: &mut State) {
+    delete_tool::start(s);
+}
+
+#[cfg(test)]
+pub fn delete_tool_active(s: &State) -> bool {
+    matches!(s.tools.active, Some(Active::DeleteTool))
 }
 
 pub fn start_local_ratsnest(s: &mut State) {
@@ -845,7 +863,7 @@ pub fn overlay(s: &State) -> Vec<El> {
         Some(Active::Draw(d)) => draw::overlay(s, d),
         Some(Active::Pick(p)) => pick::overlay(s, p),
         Some(Active::Reference(r)) => reference::overlay(s, r),
-        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Block(_) | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::DeleteTool | Active::PlaceFootprint(_)) => Vec::new(),
         None => select::overlay(s),
     }
 }
@@ -922,6 +940,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         Some(Active::DrillOrigin) => return Some(format!("{} · click to place the origin of the drill and place files · Esc ends", s.keymap.binding(Action::DrillOrigin).name)),
+        Some(Active::DeleteTool) => return Some(format!("{} · click an item to delete it · Esc ends", s.keymap.binding(Action::DeleteTool).name)),
         Some(Active::LocalRatsnest) => return Some(format!("{} · click a pad or a footprint to toggle its ratsnest, click on nothing to restore all · Esc ends", s.keymap.binding(Action::LocalRatsnest).name)),
         None => return s.entered_group_name().map(|name| if name.is_empty() { "Inside an unnamed group · Esc leaves it".to_string() } else { format!("Inside group {name} · Esc leaves it") }),
     };

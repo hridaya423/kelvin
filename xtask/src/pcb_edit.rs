@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs};
 
 use kelvin_engine::core::{Call, DocId, Engine};
@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use crate::connectivity::{differences, differences_either_way, edges_of, expected_edges, ignored};
 use crate::core::{Rng, hash, random_calls};
-use crate::pcb::{Outcome, check, mask_new_uuids, run_with_timeout, uuids};
+use crate::oracle_run::json_output;
+use crate::pcb::{KICAD, Oracle, Outcome, check_with, mask_new_uuids, run_silently, uuids};
 
 const BOARDS: [&str; 30] = [
     "qa/data/pcbnew/teardrop_close_via.kicad_pcb",
@@ -57,6 +58,12 @@ struct Tally {
     unconnected_different: Vec<String>,
     kicad_failed: Vec<String>,
     errors: Vec<String>,
+}
+
+impl Tally {
+    fn clean(&self) -> bool {
+        self.different.is_empty() && self.unconnected_different.is_empty() && self.kicad_failed.is_empty() && self.errors.is_empty()
+    }
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -146,7 +153,7 @@ fn uuidless_zones_apart(text: &str) -> (Vec<String>, Vec<String>) {
     (kept, loose)
 }
 
-fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<String>, usize), String>>, Result<Resaved, String>) {
+fn check_saved(engine: &Engine, board: &Path, drc: bool, oracle: Oracle) -> (Option<Result<(Vec<String>, usize), String>>, Result<Resaved, String>) {
     let text = engine.design().render(DocId::Board);
     if let Err(e) = fs::write(board, &text) {
         return (None, Err(e.to_string()));
@@ -157,9 +164,10 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
     let unconnected = drc.then(|| {
         let json = board.with_extension("drc.json");
         let _ = fs::remove_file(&json);
-        let mut command = crate::kicad_cli::command();
+        let mut command = (oracle.command)();
         command.args(["pcb", "drc", "--format", "json", "--severity-all", "--output"]).arg(&json).arg(board);
-        run_with_timeout(command).map_err(|e| format!("kicad-cli pcb drc: {e}"))?;
+        run_silently(command, oracle.limit, "kicad-cli pcb drc")?;
+        json_output(&json)?;
         let oracle: Value = serde_json::from_str(&read(&json)?).map_err(|e| e.to_string())?;
         if ignored(&oracle) {
             return Ok((Vec::new(), 0));
@@ -176,9 +184,9 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
         let (fresh_ours, fresh_anchors) = edges_of(&board, &fresh);
         Ok((kept, differences(&expected, &fresh_ours, &fresh_anchors).0.len()))
     });
-    let mut command = crate::kicad_cli::command();
+    let mut command = (oracle.command)();
     command.args(["pcb", "upgrade", "--force"]).arg(board);
-    let upgraded = run_with_timeout(command).map_err(|e| format!("kicad-cli pcb upgrade: {e}")).and_then(|()| read(board)).map(|theirs| {
+    let upgraded = rewritten_by(board, || run_silently(command, oracle.limit, "kicad-cli pcb upgrade")).and_then(|()| read(board)).map(|theirs| {
         let known: HashSet<&str> = uuids(&text).collect();
         let theirs = mask_new_uuids(&theirs, &known);
         let Some(difference) = first_line_difference(&theirs, &text) else { return Resaved::Same };
@@ -196,6 +204,17 @@ fn check_saved(engine: &Engine, board: &Path, drc: bool) -> (Option<Result<(Vec<
         Resaved::Different(difference)
     });
     (unconnected, upgraded)
+}
+
+fn rewritten_by(board: &Path, run: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    let stamp = |time: SystemTime| fs::File::options().write(true).open(board).and_then(|file| file.set_modified(time)).map_err(|e| format!("{}: {e}", board.display()));
+    stamp(SystemTime::UNIX_EPOCH)?;
+    run()?;
+    let modified = fs::metadata(board).and_then(|meta| meta.modified()).map_err(|e| format!("{}: {e}", board.display()))?;
+    if modified == SystemTime::UNIX_EPOCH {
+        return Err("kicad-cli pcb upgrade ended with exit code 0 but did not write the board".to_string());
+    }
+    Ok(())
 }
 
 fn selection_calls(engine: &Engine, rng: &mut Rng) -> Option<Vec<Call>> {
@@ -229,13 +248,13 @@ fn random_sequence(engine: &mut Engine, rng: &mut Rng) -> Vec<Vec<Call>> {
     done
 }
 
-fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>]) -> String {
+fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>], oracle: Oracle) -> String {
     while engine.undo().is_some() {}
     for (step, calls) in sequence.iter().enumerate() {
         if engine.apply_batch(calls).is_err() {
             return format!("step {} no longer applies: {calls:?}", step + 1);
         }
-        if let (_, Ok(Resaved::Different(line))) = check_saved(engine, board, false) {
+        if let (_, Ok(Resaved::Different(line))) = check_saved(engine, board, false, oracle) {
             return format!("step {}: {calls:?}: {line}", step + 1);
         }
     }
@@ -243,6 +262,10 @@ fn culprit(engine: &mut Engine, board: &Path, sequence: &[Vec<Call>]) -> String 
 }
 
 pub fn oracle(args: &[&str]) -> ExitCode {
+    run_oracle(args, KICAD)
+}
+
+fn run_oracle(args: &[&str], oracle: Oracle) -> ExitCode {
     let mut numbers = Vec::new();
     let mut drc_every = 1;
     let mut board_part = None;
@@ -266,7 +289,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     let started = Instant::now();
     for (index, relative) in BOARDS.iter().enumerate() {
         let source = ref_root.join(relative);
-        match check(&source, Path::new(relative), &upgrade_root) {
+        match check_with(&source, Path::new(relative), &upgrade_root, oracle) {
             Outcome::Identical | Outcome::Resaved => {}
             Outcome::PointerOrder => {
                 tally.errors.push(format!("{relative}: pcb-roundtrip matches KiCad only up to its pointer order"));
@@ -311,7 +334,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
             let sequence = random_sequence(&mut engine, &mut rng);
             tally.sequences += 1;
             let name = format!("{relative} #{number}");
-            let (unconnected, upgraded) = check_saved(&engine, &board, number % drc_every == 0);
+            let (unconnected, upgraded) = check_saved(&engine, &board, number % drc_every == 0, oracle);
             match unconnected {
                 Some(Ok((lines, _))) if lines.is_empty() => tally.unconnected_equal += 1,
                 Some(Ok((lines, fresh))) => tally.unconnected_different.push(format!(
@@ -328,7 +351,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
                 Ok(Resaved::Reloaded(line)) => tally.reloaded.push(format!("{name}: {line}; {sequence:?}")),
                 Ok(Resaved::MixedPatternLayers) => tally.mixed.push(format!("{name}: {sequence:?}")),
                 Ok(Resaved::Different(_)) => {
-                    let cause = culprit(&mut engine, &board, &sequence);
+                    let cause = culprit(&mut engine, &board, &sequence, oracle);
                     tally.different.push(format!("{name}: {cause}"));
                 }
                 Err(e) => tally.kicad_failed.push(format!("{name}: {e}")),
@@ -372,8 +395,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
     for line in &tally.errors {
         println!("ERROR {line}");
     }
-    let clean = tally.different.is_empty() && tally.unconnected_different.is_empty() && tally.errors.is_empty();
-    if clean { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if tally.clean() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 type Edge = (i32, (i32, i32), (i32, i32));
@@ -576,4 +598,38 @@ fn parity_owners() -> std::collections::BTreeMap<String, String> {
             (name, owner)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, never_ends, scratch};
+
+    fn saved_board(name: &str) -> (PathBuf, PathBuf) {
+        let folder = scratch(name);
+        let board = folder.join("board.kicad_pcb");
+        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/pcb/footprint_text_box.kicad_pcb"), &board).unwrap();
+        (folder, board)
+    }
+
+    #[test]
+    fn an_oracle_that_ends_early_fails_both_checks_of_a_saved_board_and_the_gate() {
+        let (folder, board) = saved_board("pcb-edit");
+        let engine = Engine::open(&board).unwrap();
+        for (command, reason) in [(dies_with_code_7 as fn() -> std::process::Command, "exit code 7"), (never_ends, "time limit")] {
+            let (unconnected, upgraded) = check_saved(&engine, &board, true, early(command));
+            let drc = unconnected.expect("the drc check ran").unwrap_err();
+            assert!(drc.contains(reason), "{drc}");
+            let upgrade = upgraded.err().expect("the upgrade check failed");
+            assert!(upgrade.contains(reason), "{upgrade}");
+        }
+        let (unconnected, upgraded) = check_saved(&engine, &board, true, early(dies_with_code_0));
+        assert!(unconnected.expect("the drc check ran").unwrap_err().contains("missing"), "a drc run without a report is no verdict");
+        assert!(upgraded.err().expect("the upgrade check failed").contains("did not write the board"));
+        let mut tally = Tally::default();
+        assert!(tally.clean());
+        tally.kicad_failed.push("a dead oracle".to_string());
+        assert!(!tally.clean(), "a sequence that KiCad did not judge fails the gate");
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

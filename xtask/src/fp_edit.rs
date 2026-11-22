@@ -8,7 +8,8 @@ use kelvin_engine::core::{Call, Engine};
 use serde_json::{Value, json};
 
 use crate::core::{Rng, hash};
-use crate::pcb::run_with_timeout;
+use crate::oracle_run::non_empty_output;
+use crate::pcb::{KICAD, Oracle, run_silently};
 
 const LIBRARIES: [&str; 10] = [
     "Resistor_SMD",
@@ -111,7 +112,7 @@ struct Tally {
     errors: Vec<String>,
 }
 
-fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<(), String> {
+fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally, oracle: Oracle) -> Result<(), String> {
     let name = source.file_stem().and_then(|stem| stem.to_str()).ok_or("a footprint file name")?.to_string();
     let _ = fs::remove_dir_all(dir);
     let library = dir.join("test.pretty");
@@ -149,10 +150,12 @@ fn check(source: &Path, dir: &Path, rng: &mut Rng, tally: &mut Tally) -> Result<
     let saved = library.join(format!("{name}.kicad_mod"));
     let ours = read(&saved)?;
     let out = dir.join("kicad.pretty");
-    let mut command = crate::kicad_cli::command();
+    let mut command = (oracle.command)();
     command.args(["fp", "upgrade", "--force", "-o"]).arg(&out).arg(&library);
-    run_with_timeout(command).map_err(|e| format!("kicad-cli fp upgrade: {e}"))?;
-    let theirs = read(&out.join(format!("{name}.kicad_mod")))?;
+    run_silently(command, oracle.limit, "kicad-cli fp upgrade")?;
+    let upgraded = out.join(format!("{name}.kicad_mod"));
+    non_empty_output(&upgraded)?;
+    let theirs = read(&upgraded)?;
     if ours == theirs {
         tally.equal += 1;
         return Ok(());
@@ -179,7 +182,7 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         let shown = source.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
         let mut rng = Rng::new(seed ^ hash(&shown));
         tally.footprints += 1;
-        if let Err(error) = check(source, &work.join(format!("{index:04}")), &mut rng, &mut tally) {
+        if let Err(error) = check(source, &work.join(format!("{index:04}")), &mut rng, &mut tally, KICAD) {
             tally.errors.push(format!("{shown}: {error}"));
         }
     }
@@ -205,4 +208,33 @@ pub fn oracle(args: &[&str]) -> ExitCode {
         started.elapsed().as_secs_f64()
     );
     if tally.different.is_empty() && tally.errors.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pcb::tests::{dies_with_code_0, dies_with_code_7, early, never_ends, scratch};
+
+    const FOOTPRINT: &str = "(footprint \"R\" (version 20260206) (generator \"pcbnew\") (generator_version \"10.0\") (layer \"F.Cu\") (attr smd) \
+        (property \"Reference\" \"REF**\" (at 0 -1.5 0) (layer \"F.SilkS\") (uuid \"00000000-0000-4000-8000-000000000001\") (effects (font (size 1 1) (thickness 0.15)))) \
+        (property \"Value\" \"R\" (at 0 1.5 0) (layer \"F.Fab\") (uuid \"00000000-0000-4000-8000-000000000002\") (effects (font (size 1 1) (thickness 0.15)))) \
+        (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\") (uuid \"00000000-0000-4000-8000-000000000003\")) \
+        (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\") (uuid \"00000000-0000-4000-8000-000000000004\")))";
+
+    fn run(folder: &Path, seed: u64, oracle: Oracle) -> Result<(), String> {
+        let source = folder.join("R.kicad_mod");
+        fs::write(&source, FOOTPRINT).unwrap();
+        check(&source, &folder.join(format!("work-{seed}")), &mut Rng::new(seed), &mut Tally::default(), oracle)
+    }
+
+    #[test]
+    fn an_oracle_that_ends_early_is_an_error_of_the_footprint_never_equal_or_skipped() {
+        let folder = scratch("fp-edit");
+        for (command, reason) in [(dies_with_code_7 as fn() -> std::process::Command, "exit code 7"), (never_ends, "time limit"), (dies_with_code_0, "output")] {
+            let reached = (1..40).filter_map(|seed| run(&folder, seed, early(command)).err()).collect::<Vec<_>>();
+            assert!(!reached.is_empty(), "no seed took an edit to the oracle");
+            assert!(reached.iter().all(|error| error.contains(reason)), "{reached:?}");
+        }
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

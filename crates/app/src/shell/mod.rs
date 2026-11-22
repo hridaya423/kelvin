@@ -66,6 +66,7 @@ mod ratsnest;
 mod probe;
 mod props;
 mod chooser;
+mod append_board;
 mod clipboard;
 mod import_sheet;
 #[cfg(test)]
@@ -82,6 +83,10 @@ mod unconnected_tests;
 mod inline_drag_tests;
 #[cfg(test)]
 mod move_variants_tests;
+#[cfg(test)]
+mod delete_tool_tests;
+#[cfg(test)]
+mod append_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
 #[cfg(test)]
@@ -318,6 +323,7 @@ pub struct State {
     pub waker: Option<Waker>,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
+    append_board_requested: bool,
     keep_view: Option<View>,
     first_frame: bool,
     pub palette: palette::Session,
@@ -511,6 +517,7 @@ impl State {
             waker: None,
             pending: None,
             clipboard: None,
+            append_board_requested: false,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -1099,6 +1106,8 @@ impl State {
             Action::RatsnestCurved => self.toggle_curved_ratsnest(),
             Action::NetColorMode => self.cycle_net_color_mode(),
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
+            Action::DeleteTool => tools::start_delete_tool(self),
+            Action::AppendBoard => self.request_append_board(),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
@@ -1596,7 +1605,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_append_board(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx);
     let versioned = s.vcs_take() | s.vcs_tick();
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);

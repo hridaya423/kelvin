@@ -3047,6 +3047,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pcm-repositories", crate::pcm_dialog::scenes::repositories),
     ("destination-folder", crate::destination_dialog::scenes::folder),
     ("destination-archive", crate::destination_dialog::scenes::archive),
+    ("destination-relative", crate::destination_dialog::scenes::relative),
     ("job-copy-files", crate::job_settings::scenes::copy),
     ("job-execute", crate::job_settings::scenes::execute),
     ("check-job-drc", crate::check_job::scenes::drc),

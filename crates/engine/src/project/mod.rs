@@ -2,6 +2,7 @@ pub mod archiver;
 pub mod backup;
 pub mod create;
 pub mod drawing_sheet;
+pub mod env_paths;
 pub mod env_vars;
 pub mod history;
 pub mod json;

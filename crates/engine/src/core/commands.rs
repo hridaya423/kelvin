@@ -371,6 +371,8 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_origin::SET_TITLE_BLOCK,
     pcb_origin::SET_ORIGIN,
     pcb_embedded::SET_EMBEDDED_FILES,
+    pcb_embedded::ADD_EMBEDDED_FILE,
+    pcb_embedded::REMOVE_EMBEDDED_FILE,
     pcb_text::ADD_TEXT,
     pcb_text::ADD_TEXT_BOX,
     super::pcb_global_edit::EDIT_TEXT_AND_GRAPHICS,

@@ -588,6 +588,16 @@ if track is not None:
     call("edit.track.SetLayer", lambda: track.SetLayer(pcbnew.B_Cu))
     for getter in ("GetWidth", "GetStart", "GetEnd", "GetLayer", "GetLength", "GetBoundingBox", "GetNetname"):
         call(f"edit.track.{getter}", lambda: getattr(track, getter)())
+    centre = pcbnew.VECTOR2I(start.x + 2500000, start.y + 700000)
+    call("edit.track.Rotate", lambda: track.Rotate(centre, pcbnew.EDA_ANGLE(37, pcbnew.DEGREES_T)))
+    for getter in ("GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.track.after_rotate.{getter}", lambda: getattr(track, getter)())
+    call("edit.track.Flip.top_bottom", lambda: track.Flip(centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    for getter in ("GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.track.after_flip.{getter}", lambda: getattr(track, getter)())
+    call("edit.track.Flip.left_right", lambda: track.Flip(centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
+    for getter in ("GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
+        call(f"edit.track.after_flip_lr.{getter}", lambda: getattr(track, getter)())
 
 via = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_VIA_T])
 if via is not None:
@@ -597,6 +607,12 @@ if via is not None:
     call("edit.via.GetPosition", lambda: via.GetPosition())
     call("edit.via.GetDrill", lambda: via.GetDrill())
     call("edit.via.GetBoundingBox", lambda: via.GetBoundingBox())
+    via_centre = pcbnew.VECTOR2I(position.x + 1000000, position.y - 500000)
+    call("edit.via.Rotate", lambda: via.Rotate(via_centre, pcbnew.EDA_ANGLE(90, pcbnew.DEGREES_T)))
+    call("edit.via.after_rotate.GetPosition", lambda: via.GetPosition())
+    call("edit.via.Flip", lambda: via.Flip(via_centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
+    call("edit.via.after_flip.GetPosition", lambda: via.GetPosition())
+    call("edit.via.after_flip.GetLayerSet", lambda: sorted(via.GetLayerSet().Seq()))
 
 text = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_TEXT"])
 if text is not None:

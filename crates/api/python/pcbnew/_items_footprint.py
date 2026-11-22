@@ -1,5 +1,4 @@
 from ._items import *
-from kipy.errors import ApiError
 from ._transform import rotate_point
 
 
@@ -201,21 +200,8 @@ class FOOTPRINT(BOARD_ITEM):
         self._touch()
         self._apply()
 
-    def _on_server(self, send):
-        board = self._board
-        kiid = self.m_Uuid.AsString()
-        if board is None or board._session is None or not kiid:
-            return False
-        board._flush()
-        try:
-            packed = send(board._session, kiid)
-        except ApiError:
-            return False
-        board._edited = True
-        self._proto.CopyFrom(Session.unpack(packed))
+    def _adopt_server_state(self):
         self._load_children()
-        board._refresh()
-        return True
 
     def SetPosition(self, position):
         dx = position.x - self._proto.position.x_nm
@@ -239,16 +225,6 @@ class FOOTPRINT(BOARD_ITEM):
         x, y = rotate_point(self._proto.position.x_nm, self._proto.position.y_nm, centre.x, centre.y, degrees)
         self.SetPosition(VECTOR2I(x, y))
         self.SetOrientationDegrees(orientation + degrees)
-
-    def Flip(self, centre, direction):
-        left_right = direction == C.FLIP_DIRECTION_LEFT_RIGHT
-        position = self.GetPosition()
-        if not self._on_server(lambda session, kiid: session.flip_items([base.KIID(value=kiid)], left_right).flipped_items[0].item):
-            raise NotImplementedError("FOOTPRINT.Flip needs a footprint of a board")
-        if left_right:
-            self.SetPosition(VECTOR2I(2 * centre.x - position.x, position.y))
-        else:
-            self.SetPosition(VECTOR2I(position.x, 2 * centre.y - position.y))
 
     def SetLayerAndFlip(self, layer):
         if layer != self.GetLayer():

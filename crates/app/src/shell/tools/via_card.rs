@@ -42,6 +42,13 @@ fn title(via_type: &str) -> &'static str {
     }
 }
 
+pub(super) fn origin(s: &State, rows: usize) -> [f32; 2] {
+    let at = route::head_end(s).map(|end| super::screen(s, end)).unwrap_or([space::EDGE, space::TOOL_STRIP_TOP + 44.0]);
+    let height = (rows as f32 + 1.0) * space::ROW_H + 9.0 + 8.0;
+    let viewport = s.canvases[super::editor(s).canvas()].viewport();
+    [at[0].min(viewport[0] as f32 - CARD_W - space::EDGE).max(space::EDGE), at[1].min(viewport[1] as f32 - height - space::EDGE).max(space::EDGE)]
+}
+
 pub fn view(s: &State) -> Option<El> {
     let via_type = s.tools.via_card?;
     if s.ui.view != View::Board || !route::routing_now(s) {
@@ -49,15 +56,21 @@ pub fn view(s: &State) -> Option<El> {
     }
     let c = &s.theme.c;
     let current = s.doc.layer(s.doc.active_layer).map(|l| l.name.clone()).unwrap_or_default();
-    let rows = names(s).into_iter().filter(|(_, name)| via_type == "through" || *name != current).map(|(layer, name)| {
-        let target = name.clone();
-        menu_row(s, format!("via-layer-{}", layer.0), name.clone(), name == current, move |s: &mut State| {
-            close(s);
-            route::place_via_on(s, via_type, &target);
+    let rows: Vec<El> = names(s)
+        .into_iter()
+        .filter(|(_, name)| via_type == "through" || *name != current)
+        .map(|(layer, name)| {
+            let target = name.clone();
+            menu_row(s, format!("via-layer-{}", layer.0), name.clone(), name == current, move |s: &mut State| {
+                close(s);
+                route::place_via_on(s, via_type, &target);
+            })
         })
-    });
+        .collect();
+    let [x, y] = origin(s, rows.len());
     let panel = surface(c)
         .key("via-card")
+        .pin(Some(x), Some(y), None, None)
         .w(CARD_W)
         .padding(4.0)
         .role("menu")
@@ -65,5 +78,5 @@ pub fn view(s: &State) -> Option<El> {
         .child(row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(title(via_type)).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
         .child(col().children(rows));
-    Some(row().key("via-card-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(panel))
+    Some(panel)
 }

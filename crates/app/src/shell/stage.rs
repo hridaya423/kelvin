@@ -52,6 +52,10 @@ impl State {
             }
         }
         self.selected = ids;
+        self.selection_order.retain(|id| self.selected.contains(id));
+        let mut added: Vec<Kiid> = self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect();
+        added.sort();
+        self.selection_order.extend(added);
         self.emphasize();
         self.doc.selection = self.describe_selection();
     }
@@ -60,9 +64,11 @@ impl State {
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
+        let mut brightened = self.selected.clone();
+        brightened.extend(super::tools::brightened(self));
         if let Some(pcb) = self.pcb.as_mut() {
             let nets: Vec<i32> = self.net.into_iter().chain(self.also_nets.iter().copied()).collect();
-            pcb.emphasize(&mut self.canvases[BOARD].scene, &self.selected, &nets);
+            pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, &nets);
         }
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);

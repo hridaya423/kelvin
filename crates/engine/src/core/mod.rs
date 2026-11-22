@@ -105,6 +105,7 @@ mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
+mod pcb_zone_damage;
 mod pcb_zone_tools;
 mod pcb_autoroute;
 pub mod pcb_item;
@@ -472,6 +473,7 @@ pub struct Engine {
     revision: u64,
     modified: BTreeSet<DocId>,
     project_modified: bool,
+    dirty_zones: BTreeSet<Kiid>,
     load_errors: Vec<String>,
     drc_rules_modified: bool,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
@@ -488,6 +490,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
+            dirty_zones: BTreeSet::new(),
             load_errors: Vec::new(),
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
@@ -562,6 +565,7 @@ impl Engine {
             revision: 0,
             modified: BTreeSet::new(),
             project_modified: false,
+            dirty_zones: BTreeSet::new(),
             load_errors,
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
@@ -617,9 +621,25 @@ impl Engine {
         self.apply_with(tx, typed, false)
     }
 
-    fn apply_with(&mut self, tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
+    pub fn dirty_zones(&self) -> &BTreeSet<Kiid> {
+        &self.dirty_zones
+    }
+
+    fn apply_with(&mut self, mut tx: Transaction, typed: typed_items::Typed, append_undo: bool) -> Result<Applied, BatchError> {
         self.end_route();
+        let fills_dirty = tx.calls.iter().any(|call| call.command == "zone.fill_dirty");
+        if fills_dirty && !self.dirty_zones.is_empty() {
+            let dirty: Vec<String> = self.dirty_zones.iter().map(Kiid::to_string).collect();
+            for call in tx.calls.iter_mut().filter(|call| call.command == "zone.fill_dirty") {
+                if call.args.get("zones").is_none() {
+                    call.args = serde_json::json!({ "zones": dirty });
+                }
+            }
+        }
         let (pickers, output, files) = self.run(&tx.calls, typed)?;
+        if fills_dirty {
+            self.dirty_zones.clear();
+        }
         let refuse = |error: String| {
             let command = tx.calls.last().map_or(String::new(), |call| call.command.clone());
             BatchError { index: tx.calls.len().saturating_sub(1), command, error: CommandError::Refused(error) }
@@ -639,6 +659,9 @@ impl Engine {
         }
         let diff = self.diff(&pickers);
         self.record(&pickers);
+        if !tx.calls.iter().all(|call| pcb_zone_damage::FILL_COMMANDS.contains(&call.command.as_str())) {
+            pcb_zone_damage::mark_dirty(&self.design, &pickers, &mut self.dirty_zones);
+        }
         match self.undo.last_mut() {
             Some(previous) if append_undo => previous.pickers.extend(pickers),
             _ => self.undo.push(Entry { label: tx.label.clone(), author: tx.author, pickers }),
@@ -767,6 +790,12 @@ impl Engine {
         let status = tool.status();
         let nets = tool.highlight();
         let changes = tool.take_changes();
+        if name == "route.set_layer_pairs"
+            && let Some(project) = self.project.as_mut()
+        {
+            project.file.set("board.layer_pairs", tool.layer_pairs().layer_pairs_json());
+            self.project_modified = true;
+        }
         let applied = if changes.is_empty() { None } else { Some(self.commit_route(changes)?) };
         Ok(RouteStep {
             applied,
@@ -1028,6 +1057,7 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         revision: 0,
         modified: BTreeSet::new(),
         project_modified: false,
+        dirty_zones: BTreeSet::new(),
         load_errors: Vec::new(),
         drc_rules_modified: false,
         autoplace_hooks: Default::default(),

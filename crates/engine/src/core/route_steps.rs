@@ -395,6 +395,14 @@ pub static ROUTE_STEPS: &[StepDef] = &[
         kicad_actions: &["pcbnew.Control.layerPairPresetCycle"],
         run: cycle_layer_pair,
     },
+    StepDef {
+        name: "route.set_layer_pairs",
+        title: "Layer pair presets",
+        description: "Replaces the list of layer pair presets of the project, as the presets grid of the Set Layer Pair dialog does when it is accepted: each entry has the two copper layers, whether it is enabled and an optional name. A pair of the same layers in either order is kept once. The list is written to board.layer_pairs of the project file when the project is saved.",
+        args: &[ArgDef::new("pairs", ArgKind::Json, "A list of objects with top and bottom (layer names), enabled (default true) and name.").required()],
+        kicad_actions: &["pcbnew.InteractiveRouter.SelectLayerPair"],
+        run: set_layer_pairs,
+    },
 ];
 
 pub(super) fn settings_json(tool: &mut RouterTool) -> serde_json::Value {
@@ -542,6 +550,26 @@ fn set_layer_pair(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<O
     let pair = LayerPair::new(pair_layer(board, args, "top")?, pair_layer(board, args, "bottom")?);
     tool.set_layer_pair(pair);
     Ok((pair.layer_a == pair.layer_b).then(|| "Warning: top and bottom layers are same.".to_string()))
+}
+
+fn set_layer_pairs(tool: &mut RouterTool, board: &Board, args: &Args) -> Result<Option<String>, CommandError> {
+    let items = args.json("pairs").as_array().ok_or_else(|| CommandError::argument("pairs", "A list of layer pairs is needed.".to_string()))?;
+    let mut infos = Vec::new();
+    for item in items {
+        let layer = |key: &str| {
+            let name = item.get(key).and_then(serde_json::Value::as_str).ok_or_else(|| CommandError::argument("pairs", format!("A layer pair has no {key} layer.")))?;
+            copper_layer(board, name).map_err(|error| match error {
+                CommandError::Argument { reason, .. } => CommandError::argument("pairs", reason),
+                other => other,
+            })
+        };
+        let pair = LayerPair::new(layer("top")?, layer("bottom")?);
+        let enabled = item.get("enabled").and_then(serde_json::Value::as_bool).unwrap_or(true);
+        let name = item.get("name").and_then(serde_json::Value::as_str).filter(|name| !name.is_empty()).map(str::to_owned);
+        infos.push(crate::project::layer_pairs::LayerPairInfo { pair, enabled, name });
+    }
+    tool.set_layer_pairs(&infos);
+    Ok(None)
 }
 
 fn cycle_layer_pair(tool: &mut RouterTool, board: &Board, _: &Args) -> Result<Option<String>, CommandError> {

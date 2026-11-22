@@ -25,6 +25,11 @@ pub fn open(s: &mut State) {
     s.open_rule_editor();
 }
 
+pub fn syntax_help(s: &mut State) {
+    new_rule(s, ConstraintName::MinimumClearance);
+    s.open_syntax_help(crate::syntax_help::Document::DrcRules);
+}
+
 pub fn group(s: &mut State) {
     s.open_rule_editor();
     let Some(node) = s.rule_editor.as_ref().and_then(|e| e.tree.node_of(ConstraintName::MinimumClearance)) else { return };

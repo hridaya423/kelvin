@@ -367,6 +367,9 @@ impl Clearance<'_, '_> {
         let copper_zones = self.run.caches.copper_zones.clone();
         let mut free_pads_usage: HashMap<ItemId, i32> = HashMap::new();
         for index in 0..pcb.tracks.len() as u32 {
+            if !self.run.report_progress(index as usize, pcb.tracks.len()) {
+                return;
+            }
             let track = ItemId::Track(index);
             let track_net = track.net(pcb).unwrap_or(0);
             let track_uuid = track.uuid(pcb);
@@ -549,6 +552,9 @@ impl Clearance<'_, '_> {
     }
 
     fn test_pad_clearances(&mut self) {
+        if self.run.cancelled {
+            return;
+        }
         let board = self.board;
         let pcb = board.board;
         let copper = Lset::all_cu_mask(pcb.copper_layer_count);
@@ -556,6 +562,9 @@ impl Clearance<'_, '_> {
         let max_clearance = self.run.caches.max_clearance;
         let copper_zones = self.run.caches.copper_zones.clone();
         for (f, fp) in pcb.footprints.iter().enumerate() {
+            if !self.run.report_progress(f, pcb.footprints.len()) {
+                return;
+            }
             for p in 0..fp.pads.len() as u32 {
                 let pad = ItemId::Pad { footprint: f as u32, pad: p };
                 let pad_uuid = pad.uuid(pcb);
@@ -644,6 +653,9 @@ impl Clearance<'_, '_> {
     }
 
     fn test_graphic_clearances(&mut self) {
+        if self.run.cancelled {
+            return;
+        }
         let pcb = self.board.board;
         for index in 0..pcb.drawings.len() as u32 {
             self.test_graphic(ItemId::Drawing(index));
@@ -660,6 +672,9 @@ impl Clearance<'_, '_> {
     }
 
     fn test_teardrop_clearances(&mut self) {
+        if self.run.cancelled {
+            return;
+        }
         let pcb = self.board.board;
         let copper = Lset::all_cu_mask(pcb.copper_layer_count);
         let copper_zones = self.run.caches.copper_zones.clone();
@@ -682,6 +697,9 @@ impl Clearance<'_, '_> {
     }
 
     fn test_zones_to_zones(&mut self) {
+        if self.run.cancelled {
+            return;
+        }
         let board = self.board;
         let pcb = board.board;
         let test_clearance = !self.limit_exceeded(DrcCode::Clearance);

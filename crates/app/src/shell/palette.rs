@@ -314,11 +314,11 @@ fn label(hit: &Hit, c: &Colors) -> El {
     if hit.matched.is_empty() && path > 0 {
         spans.push(Span { start: 0, end: path as u32, color: Some(c.ink_muted), ..Span::default() });
     }
+    let ink = if hit.disabled.is_some() { c.ink_muted } else { c.ink };
     for &b in &hit.matched {
         let len = hit.label[b..].chars().next().map_or(1, char::len_utf8);
-        spans.push(Span { start: b as u32, end: (b + len) as u32, color: Some(c.ink), ..Span::default() });
+        spans.push(Span { start: b as u32, end: (b + len) as u32, color: Some(ink), ..Span::default() });
     }
-    let ink = if hit.disabled.is_some() { c.ink_muted } else { c.ink };
     rich(hit.label.clone(), spans).font(ty::BODY).color(if hit.matched.is_empty() { ink } else { c.ink_muted }).max_lines(1).truncate()
 }
 
@@ -330,6 +330,7 @@ fn item(s: &State, hit: &Hit, index: usize, c: &Colors) -> El {
     };
     let off = hit.disabled.is_some();
     row().key(format!("hit{index}"))
+        .opacity(if off { 0.55 } else { 1.0 })
         .h(ITEM_H)
         .px(12.0)
         .gap(12.0)

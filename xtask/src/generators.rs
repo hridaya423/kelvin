@@ -352,15 +352,21 @@ fn private_copy(source: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     Ok(dir.join(format!("{stem}.kicad_pcb")))
 }
 
+const PCBNEW_SCRIPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
+
 fn pcbnew_lengths(board: &Path, script: &Path) -> Result<BTreeMap<String, i64>, String> {
-    let output = board.with_extension("lengths.json");
     let mut command = std::process::Command::new(kicad_python());
-    command.arg("-I").arg(script).arg(board).stdout(fs::File::create(&output).map_err(|error| error.to_string())?);
-    if !super::run_with_timeout(&mut command, std::time::Duration::from_secs(300)) {
-        return Err("the pcbnew script did not finish in 300 s".to_string());
-    }
+    command.arg("-I").arg(script).arg(board);
+    pcbnew_lengths_by(board, command, PCBNEW_SCRIPT_LIMIT)
+}
+
+fn pcbnew_lengths_by(board: &Path, mut command: std::process::Command, limit: std::time::Duration) -> Result<BTreeMap<String, i64>, String> {
+    let output = board.with_extension("lengths.json");
+    command.stdout(fs::File::create(&output).map_err(|error| error.to_string())?);
+    let end = crate::oracle_run::run_oracle(&mut command, limit, &[0]);
     let text = fs::read_to_string(&output).map_err(|error| error.to_string())?;
     let last = text.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    end.map_err(|reason| if last.is_empty() { format!("the pcbnew script {reason}") } else { format!("the pcbnew script {reason}; it wrote {last}") })?;
     let value: serde_json::Value = serde_json::from_str(last).map_err(|error| format!("the pcbnew script wrote no JSON: {error}"))?;
     if let Some(error) = value["error"].as_str() {
         return Err(error.to_string());
@@ -447,4 +453,24 @@ pub fn pcbnew_compare(args: &[&str]) -> ExitCode {
         started.elapsed().as_secs_f64()
     );
     if different_boards == 0 && failed_boards == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn a_pcbnew_script_that_ends_early_is_an_error_of_the_board() {
+        let folder = std::env::temp_dir().join(format!("kelvin-gate-test-generators-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let board = folder.join("board.kicad_pcb");
+        let limit = Duration::from_millis(700);
+        assert!(pcbnew_lengths_by(&board, exits_with(3), limit).unwrap_err().contains("exit code 3"));
+        assert!(pcbnew_lengths_by(&board, hangs(), limit).unwrap_err().contains("time limit"));
+        assert!(pcbnew_lengths_by(&board, exits_with(0), limit).unwrap_err().contains("no JSON"), "an empty output is no measurement");
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

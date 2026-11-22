@@ -2116,7 +2116,7 @@ fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_u
     s.focus_on_selection();
     s.ui.pointer = Some(super::tools::screen(&s, u1));
     s.run(Action::ResetLocalCoordinates);
-    let origin = s.local_origin;
+    let origin = s.local_origin();
     assert!(origin != kelvin_engine::geom::V2::ZERO && (origin.x - u1.x).abs() < 3_000_000, "Space puts the local origin at the pointer");
     select_footprints(&mut s, &["U1"]);
     crate::dialogs::open(&mut s, &MOVE_EXACT);
@@ -2629,6 +2629,25 @@ fn track_and_via_properties_load_the_common_values_and_ok_edits_the_whole_select
             kelvin_engine::pcb::track::BoardTrack::Via(via) => assert!(via.padstack.copper_layer(kelvin_engine::pcb::layer::F_CU).shape.size.x == 1_100_000 && via.locked),
         }
     }
+}
+
+#[test]
+fn f3_on_a_board_opens_the_bar_when_nothing_is_searched_and_steps_through_the_hits_afterwards() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::FindNext);
+    assert!(s.find_bar.is_some(), "without text F3 opens the Find bar");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    s.run(Action::FindNext);
+    let first = s.selected.clone();
+    assert!(find_words(&s).starts_with("1 of ") && !first.is_empty(), "{}", find_words(&s));
+    s.run(Action::FindNext);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    s.run(Action::FindPrevious);
+    assert_eq!(s.selected, first, "Shift+F3 goes back");
+    super::find_bar::close(&mut s);
+    s.run(Action::FindNext);
+    assert!(s.find_bar.as_ref().is_some_and(|bar| bar.text() == "R1"), "the bar remembers the text of the last search");
+    assert!(find_words(&s).starts_with("2 of "), "F3 goes on from the hit it left: {}", find_words(&s));
 }
 
 #[test]

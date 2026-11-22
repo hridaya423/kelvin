@@ -5,7 +5,7 @@ use crate::geom::V2;
 use crate::pcb::layer::B_CU;
 use crate::pcb::track::BoardTrack;
 
-use super::pcb_tests::{board, call};
+use super::pcb_tests::{board, board_with_project, call};
 use super::*;
 
 fn footprint(index: u32, at: (f64, f64), pad: &str) -> String {
@@ -392,6 +392,27 @@ fn the_differential_pair_dimensions_are_chosen_and_stay_after_the_route_ends() {
     assert!(engine.route_sizes().use_net_class_diff_pair());
     step(&mut engine, "route.set_sizes", json!({ "choice": "diff_pair_list", "diff_pair_index": 0 }));
     assert_eq!(engine.route_sizes().diff_pair_index, 0);
+}
+
+#[test]
+fn the_width_key_steps_the_differential_pair_list_while_a_pair_is_routed_and_the_track_list_otherwise() {
+    let pads = [
+        footprint(1, (10.0, 10.0), &pair_pad(1, "CLK_P")),
+        footprint(2, (10.0, 10.8), &pair_pad(2, "CLK_N")),
+        footprint(3, (40.0, 10.0), &pair_pad(3, "CLK_P")),
+        footprint(4, (40.0, 10.8), &pair_pad(4, "CLK_N")),
+    ];
+    let mut engine = board_with_project("route-pair-width-key", &pads.join(" "));
+    engine.apply_batch(&[call("predefined_sizes.set", json!({ "diff_pair_dimensions": [{ "width": 150_000, "gap": 200_000, "via_gap": null }, { "width": 200_000, "gap": 250_000, "via_gap": null }] }))]).unwrap();
+    step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
+    let before = engine.route_sizes();
+    assert!(before.diff_pair_dimensions.len() > 1, "the pair list has more than the net class entry");
+    step(&mut engine, "route.set_sizes", json!({ "choice": "track_width_next" }));
+    let after = engine.route_sizes();
+    assert_eq!((after.diff_pair_index, after.use_custom_diff_pair), ((before.diff_pair_index + 1) % before.diff_pair_dimensions.len(), false));
+    assert_eq!(after.track_width_index, before.track_width_index, "the track list stays");
+    step(&mut engine, "route.set_sizes", json!({ "choice": "track_width_prev" }));
+    assert_eq!(engine.route_sizes().diff_pair_index, before.diff_pair_index);
 }
 
 #[test]

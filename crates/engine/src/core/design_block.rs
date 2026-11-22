@@ -3,7 +3,7 @@
 // actions of eeschema/tools/sch_design_block_control.cpp and pcbnew/tools/pcb_design_block_control.cpp, and the
 // library listing of common/design_block_info.cpp.
 
-mod pcb;
+pub(in crate::core) mod pcb;
 pub(super) use pcb::appended_items;
 pub(super) mod sch;
 #[cfg(test)]

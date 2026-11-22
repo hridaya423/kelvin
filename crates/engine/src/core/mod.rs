@@ -28,6 +28,7 @@ mod pcb_filter_selection;
 mod pcb_select;
 mod pcb_select_point;
 mod pcb_select_unconnected;
+mod pcb_append;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
@@ -153,6 +154,7 @@ pub mod sch_grid;
 pub mod sch_terminal;
 pub mod sch_increment;
 pub mod sch_item;
+pub mod sch_bus_migration;
 pub mod sch_field_text;
 pub mod sch_global_edit;
 pub mod sch_justify;
@@ -236,6 +238,8 @@ mod pcb_import_graphics_tests;
 mod pcb_table_cells_tests;
 #[cfg(test)]
 mod pcb_unroute_tests;
+#[cfg(test)]
+mod pcb_append_tests;
 #[cfg(test)]
 mod pcb_group_members_tests;
 #[cfg(test)]

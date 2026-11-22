@@ -135,8 +135,8 @@ fn changed(form: &mut Form, name: &str) {
 }
 
 fn load(s: &State, form: &mut Form) {
-    form.fill_length("local_x", i64::from(s.local_origin.x));
-    form.fill_length("local_y", i64::from(s.local_origin.y));
+    form.fill_length("local_x", i64::from(s.local_origin().x));
+    form.fill_length("local_y", i64::from(s.local_origin().y));
 }
 
 fn reset(s: &mut State) {
@@ -148,7 +148,7 @@ fn reset(s: &mut State) {
     let reference = match text(&values, "reference") {
         "item" => Kiid::parse(text(&values, "reference_item")).and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id)).map(|footprint| footprint.pos),
         "point" => Some(V2::new(number(&values, "reference_x").round() as i32, number(&values, "reference_y").round() as i32)),
-        "local_origin" => Some(s.local_origin),
+        "local_origin" => Some(s.local_origin()),
         _ => Some(board.design.grid_origin),
     };
     let (Some(reference), Ok(anchor)) = (reference, selection_anchor(design, &ids)) else { return };

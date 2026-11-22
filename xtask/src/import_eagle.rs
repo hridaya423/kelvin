@@ -1,7 +1,7 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 
 use kelvin_engine::import::common::wx_log::WxLog;
@@ -13,6 +13,8 @@ use kelvin_engine::sch::hierarchy::Schematic;
 use kelvin_engine::sch::{parse_schematic, parse_symbol_lib, write_screen, write_symbol_lib, Screen, SymbolLib};
 
 use crate::import_easyeda::first_line_difference;
+
+const RESAVE_LIMIT: Duration = Duration::from_secs(600);
 
 pub(crate) const CORPUS_DIRS: &[&str] = &["kicad/qa/data/eeschema/io/eagle", "kicad/qa/data/pcbnew/plugins/eagle"];
 
@@ -110,14 +112,18 @@ pub(crate) fn kicad_resave(kind: &str, dir: &Path, name: &str, text: &str, expec
     let log = dir.join(format!("{name}.log"));
     let mut command = crate::kicad_cli::command();
     command.args([kind, "upgrade", "--force"]).arg(&copy);
-    command.stdout(Stdio::from(fs::File::create(&log).expect("create the log"))).stderr(Stdio::null());
-    if !crate::run_with_timeout(&mut command, Duration::from_secs(600)) {
-        return Some(format!("kicad-cli {kind} upgrade timed out on {name}"));
+    resave(command, &copy, &log, written, name, expected, RESAVE_LIMIT)
+}
+
+fn resave(mut command: Command, copy: &Path, log: &Path, written: Option<std::time::SystemTime>, name: &str, expected: &str, limit: Duration) -> Option<String> {
+    command.stdout(Stdio::from(fs::File::create(log).expect("create the log"))).stderr(Stdio::null());
+    if let Err(reason) = crate::oracle_run::run_oracle_writing(&mut command, limit, copy) {
+        return Some(format!("kicad-cli upgrade of {name}: {reason}"));
     }
-    if fs::metadata(&copy).and_then(|meta| meta.modified()).ok() == written {
-        return Some(format!("KiCad did not re-save {name}: {}", fs::read_to_string(&log).unwrap_or_default().trim()));
+    if fs::metadata(copy).and_then(|meta| meta.modified()).ok() == written {
+        return Some(format!("KiCad did not re-save {name}: {}", fs::read_to_string(log).unwrap_or_default().trim()));
     }
-    let resaved = fs::read_to_string(&copy).unwrap_or_default();
+    let resaved = fs::read_to_string(copy).unwrap_or_default();
     first_line_difference(expected, &resaved)
         .map(|(line, ours, theirs)| format!("KiCad's re-save of {name} differs at line {line}: ours {ours:?}, KiCad {theirs:?}"))
 }
@@ -215,5 +221,28 @@ fn sch_compare(filter: Option<&str>) -> ExitCode {
         }
     }
     println!("import-eagle sch: {passed} pass, {refused} not an Eagle schematic, {failed} failed");
+    println!("{}", crate::oracle_run::child_process_line());
     if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn a_kicad_resave_that_ends_early_or_leaves_the_file_alone_is_a_named_failure() {
+        let folder = env::temp_dir().join(format!("import-eagle-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (copy, log) = (folder.join("page.kicad_sch"), folder.join("page.log"));
+        fs::write(&copy, "(kicad_sch)\n").unwrap();
+        let written = fs::metadata(&copy).and_then(|meta| meta.modified()).ok();
+        let problem = |command| resave(command, &copy, &log, written, "page", "(kicad_sch)\n", Duration::from_millis(600)).unwrap();
+        assert!(problem(hangs()).contains("time limit"));
+        assert!(problem(exits_with(2)).contains("exit code 2"));
+        assert!(problem(exits_with(0)).contains("did not re-save"));
+        fs::write(&copy, "").unwrap();
+        assert!(problem(exits_with(0)).contains("is empty"));
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

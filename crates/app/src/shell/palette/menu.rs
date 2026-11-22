@@ -23,6 +23,8 @@ const CHAR_W: f32 = 7.4;
 const ROW_H: f32 = space::ROW_H;
 const RULE_H: f32 = 9.0;
 
+mod footprint;
+
 type Condition = fn(&State) -> bool;
 
 #[derive(Clone, Copy)]
@@ -33,6 +35,7 @@ enum Kind {
     CancelTool,
     CornerModes,
     SizeCard,
+    Submenu(&'static str, fn() -> Vec<Entry>),
 }
 
 #[derive(Clone, Copy)]
@@ -398,6 +401,7 @@ pub struct Menu {
     pub open: Option<usize>,
     pub open_sub: Option<usize>,
     pub clear: Option<[f32; 4]>,
+    pub anchor: Option<&'static str>,
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
@@ -406,7 +410,10 @@ pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
         return Some(Target::Command(b.action));
     }
     let in_view = |scope: Scope| scope.applies(s.area());
-    COMMANDS.iter().find(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def))).map(|def| Target::Engine(def.name))
+    let footprint_view = s.ui.view == View::Footprint;
+    let mut found = COMMANDS.iter().filter(|def| def.kicad_actions.contains(&name) && in_view(command_scope(def)));
+    let preferred = found.clone().find(|def| def.name.starts_with("footprint") == footprint_view);
+    preferred.or_else(|| found.next()).map(|def| Target::Engine(def.name))
 }
 
 fn grid_label(s: &State, nm: i64) -> String {
@@ -479,6 +486,13 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                 let keys = s.keymap.caps(Action::RouteCustomSize);
                 rows.push(Row::Item { label: "Track and Via Sizes...".to_owned(), keys, pick: Pick::Run(Target::Command(Action::RouteCustomSize)), disabled: None, checked: None });
                 count += 1;
+            }
+            Kind::Submenu(title, build) => {
+                let sub = evaluate(s, &build());
+                if !sub.is_empty() {
+                    rows.push(Row::Submenu { title, rows: sub });
+                    count += 1;
+                }
             }
             Kind::Grid => {
                 rows.push(Row::Submenu { title: "Grid", rows: grid_rows(s) });
@@ -590,7 +604,8 @@ pub fn rows(s: &State) -> Vec<Row> {
         View::Schematic => schematic_menu(),
         View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
-        View::Board if tools::drawing_tool(s) => draw_menu(),
+        View::Board | View::Footprint if tools::drawing_tool(s) => draw_menu(),
+        View::Footprint => footprint::menu(),
         _ => board_menu(),
     };
     evaluate(s, &entries)
@@ -598,10 +613,29 @@ pub fn rows(s: &State) -> Vec<Row> {
 
 pub fn open(s: &mut State, at: [f32; 2]) {
     let rows = rows(s);
-    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None });
+    s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
-fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
+pub(crate) fn flyout_rows(s: &State, groups: &[(&'static str, &[&'static str])]) -> Vec<Row> {
+    groups
+        .iter()
+        .filter_map(|(title, names)| {
+            let rows: Vec<Row> = names.iter().filter_map(|name| action_item(s, name, None)).collect();
+            (!rows.is_empty()).then_some(Row::Submenu { title, rows })
+        })
+        .collect()
+}
+
+pub fn toggle_flyout(s: &mut State, anchor: &'static str, groups: &[(&'static str, &[&'static str])]) {
+    if s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(anchor)) {
+        s.palette.menu = None;
+        return;
+    }
+    let rows = flyout_rows(s, groups);
+    s.palette.menu = Some(Menu { at: [0.0, 0.0], rows, open: None, open_sub: None, clear: None, anchor: Some(anchor) });
+}
+
+pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.palette.menu = None;
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
@@ -718,11 +752,14 @@ fn placement(menu: &Menu, window: [f32; 2], w: f32, h: f32) -> [f32; 2] {
     [menu.at[0], if below + h <= window[1] - space::EDGE { below } else { top - GAP - h }]
 }
 
-pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
+pub fn view(s: &State, window: [f32; 2], anchor: Option<[f32; 4]>) -> Option<El> {
     let menu = s.palette.menu.as_ref()?;
     let h = height(&menu.rows);
     let menu_width = width(&menu.rows);
-    let at = placement(menu, window, menu_width, h);
+    let at = match anchor.filter(|_| menu.anchor.is_some()) {
+        Some([left, top, w, h_anchor]) => [left + w - menu_width, top + h_anchor + 6.0],
+        None => placement(menu, window, menu_width, h),
+    };
     let x = at[0].min(window[0] - menu_width - space::EDGE).max(space::EDGE);
     let y = at[1].min(window[1] - h - space::EDGE).max(space::EDGE);
     let main = sheet(s, "context-menu".into(), &menu.rows, menu.open, 0).pin(Some(x), Some(y), None, None);
@@ -749,6 +786,7 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
             .fill(Color::TRANSPARENT)
             .modal(true, |s: &mut State| s.palette.menu = None)
+            .on_press(|s: &mut State| s.palette.menu = None)
             .on_secondary_press(|s: &mut State, _, _| s.palette.menu = None)
             .child(main)
             .children(sub),
@@ -834,14 +872,14 @@ mod tests {
 
     #[test]
     fn a_menu_that_acts_on_an_item_opens_beside_it_or_else_above_or_below() {
-        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, open_sub: None, clear: Some(clear) };
+        let menu = |clear: [f32; 4]| Menu { at: [clear[0], clear[3]], rows: Vec::new(), open: None, open_sub: None, clear: Some(clear), anchor: None };
         let row = [1130.0, 170.0, 1426.0, 194.0];
         assert_eq!(placement(&menu(row), [1440.0, 900.0], 240.0, 300.0), [1130.0 - 6.0 - 240.0, 170.0]);
         let left = [20.0, 170.0, 316.0, 194.0];
         assert_eq!(placement(&menu(left), [1440.0, 900.0], 240.0, 300.0), [316.0 + 6.0, 170.0]);
         let narrow = [4.0, 600.0, 300.0, 624.0];
         assert_eq!(placement(&menu(narrow), [320.0, 900.0], 240.0, 300.0), [4.0, 600.0 - 6.0 - 300.0]);
-        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None };
+        let plain = Menu { at: [10.0, 20.0], rows: Vec::new(), open: None, open_sub: None, clear: None, anchor: None };
         assert_eq!(placement(&plain, [1440.0, 900.0], 240.0, 300.0), [10.0, 20.0]);
     }
 

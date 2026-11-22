@@ -222,22 +222,38 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
     }
+    let effort = |run: &DrcRun, key: &(i32, PcbLayerId)| -> usize {
+        dataset[key].iter().map(|&item| if zone_of(pcb, item).is_some() { run.board.zone_fill(item, key.1).full_point_count().max(0) as usize } else { 4 }).sum()
+    };
+    let build_effort: usize = keys.iter().map(|key| effort(run, key)).sum();
+    let total = build_effort + build_effort.max(1) * distinct_min_widths.len();
+    let mut done = 1;
     let mut polys = Vec::with_capacity(keys.len());
     for key in &keys {
+        if run.cancelled {
+            return false;
+        }
         let mut poly = ShapePolySet::new();
         for &item in &dataset[key] {
             run.board.transform_shape_to_polygon(item, &mut poly, key.1, 0, ARC_HIGH_DEF, ErrorLoc::Outside);
         }
         poly.fracture(true);
         polys.push(poly);
+        done += effort(run, key);
+        run.report_progress(done, total);
     }
     for (key, poly) in keys.iter().zip(&polys) {
         for &min_width in &distinct_min_widths {
             if min_width - epsilon <= 0 {
                 continue;
             }
+            if run.cancelled {
+                return false;
+            }
             min_checker(run, poly, key.1, min_width, epsilon);
+            done += effort(run, key);
+            run.report_progress(done, total);
         }
     }
-    true
+    !run.cancelled
 }

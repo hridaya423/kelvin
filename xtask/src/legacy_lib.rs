@@ -1,12 +1,14 @@
 use std::path::{Path, PathBuf};
-use std::process::{ExitCode, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::time::Duration;
 use std::{env, fs};
 
 use kelvin_engine::sch::legacy_lib::LegacyLibCache;
 use kelvin_engine::sch::write_symbol_lib;
 
-use crate::{corpus, run_with_timeout};
+use crate::corpus;
+
+const ORACLE_LIMIT: Duration = Duration::from_secs(900);
 
 pub fn compare(filter: Option<&str>) -> ExitCode {
     let oracle_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml"));
@@ -21,9 +23,11 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         }
         let relative = path.strip_prefix(&ref_root).expect("corpus files are under the reference root");
         let expected_path = oracle_root.join("legacy-lib").join(relative).with_extension("kicad_sym");
-        if !expected_path.exists() && !run_upgrade(&path, &expected_path, &crate::private_work(oracle_root.join("work-legacy-lib"))) {
-            failed.push((path, "kicad-cli did not convert the library".to_string()));
-            continue;
+        if !expected_path.exists() {
+            if let Err(reason) = run_upgrade(&path, &expected_path, &crate::private_work(oracle_root.join("work-legacy-lib"))) {
+                failed.push((path, format!("kicad-cli {reason}")));
+                continue;
+            }
         }
         let ours = match LegacyLibCache::load(&path) {
             Ok(cache) => write_symbol_lib(&cache.convert()),
@@ -42,6 +46,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         }
     }
     println!("legacy-lib: equal {equal}, different {}, failed {}", different.len(), failed.len());
+    println!("{}", crate::oracle_run::child_process_line());
     for (path, ours) in &different {
         println!("DIFF {} (ours: {})", path.display(), ours.display());
     }
@@ -51,7 +56,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
     if different.is_empty() && failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
-fn run_upgrade(library: &Path, out: &Path, work: &Path) -> bool {
+fn run_upgrade(library: &Path, out: &Path, work: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).expect("create work directory");
     let name = library.file_name().expect("a library has a name");
@@ -63,14 +68,44 @@ fn run_upgrade(library: &Path, out: &Path, work: &Path) -> bool {
     let converted = work.join("converted.kicad_sym");
     let mut command = crate::kicad_cli::command();
     command.args(["sym", "upgrade", "--output"]).arg(&converted).arg(work.join(name));
-    command.stdout(Stdio::null()).stderr(Stdio::null());
-    let finished = run_with_timeout(&mut command, Duration::from_secs(900)) && converted.is_file();
-    if finished {
+    let result = convert(command, &converted);
+    if result.is_ok() {
         fs::create_dir_all(out.parent().expect("a file has a parent")).expect("create oracle directory");
         let temporary = out.with_extension(format!("kicad_sym.tmp-{}", std::process::id()));
         fs::copy(&converted, &temporary).expect("store the kicad-cli library");
         crate::publish_file(&temporary, out).expect("publish the kicad-cli library");
     }
     let _ = fs::remove_dir_all(work);
-    finished
+    result
+}
+
+fn convert(mut command: Command, converted: &Path) -> Result<(), String> {
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    crate::oracle_run::run_oracle(&mut command, ORACLE_LIMIT, &[0])?;
+    crate::oracle_run::non_empty_output(converted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_upgrade_that_ends_early_or_writes_nothing_is_a_failure() {
+        let folder = env::temp_dir().join(format!("legacy-lib-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let converted = folder.join("converted.kicad_sym");
+        assert!(convert(exits_with(2), &converted).unwrap_err().contains("exit code 2"));
+        assert!(convert(exits_with(0), &converted).unwrap_err().contains("missing"));
+        fs::write(&converted, "").unwrap();
+        assert!(convert(exits_with(0), &converted).unwrap_err().contains("empty"));
+        fs::write(&converted, "(kicad_symbol_lib)").unwrap();
+        assert_eq!(convert(exits_with(0), &converted), Ok(()));
+        assert!(run_with_limit_stops(hangs()));
+        let _ = fs::remove_dir_all(&folder);
+    }
+
+    fn run_with_limit_stops(mut command: Command) -> bool {
+        crate::oracle_run::run_oracle(&mut command, Duration::from_millis(600), &[0]).unwrap_err().contains("time limit")
+    }
 }

@@ -71,6 +71,16 @@ fn pcbnew_editorcontrol_generateipc2581file_and_generateodbppfile_write_one_file
     s.run(Action::ExportIpc2581);
     write(&mut s, &ipc);
     assert!(std::fs::read_to_string(&ipc).is_ok_and(|text| text.contains("IPC-2581")), "the IPC-2581 file is written");
+    s.run(Action::ExportIpc2581);
+    let path = |s: &State| s.palette.form.as_ref().unwrap().export.as_ref().unwrap().path.text.clone();
+    assert!(path(&s).ends_with("pic_programmer.xml"), "{}", path(&s));
+    s.palette.form.as_mut().unwrap().toggle("compress", true);
+    form::check(&mut s);
+    assert!(path(&s).ends_with("pic_programmer.zip"), "Compress output switches the file to .zip: {}", path(&s));
+    s.palette.form.as_mut().unwrap().toggle("compress", false);
+    form::check(&mut s);
+    assert!(path(&s).ends_with("pic_programmer.xml"), "{}", path(&s));
+    s.palette.form = None;
     let odb = out(&directory, "board-odb.zip");
     s.run(Action::ExportOdb);
     write(&mut s, &odb);

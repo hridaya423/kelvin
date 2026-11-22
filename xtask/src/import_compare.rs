@@ -11,6 +11,14 @@ use serde_json::Value;
 
 const CONSOLE: [&str; 3] = ["stdout.txt", "stderr.txt", "code.txt"];
 const KICAD_CRASH: &str = "-1073741819";
+const KICAD_CRASH_CAUSE: &str = "PAD::Flip on a footprint without a board";
+const KICAD_CRASHES: [(&str, &str); 4] = [
+    ("easyedajlcedapro", "qa/data/pcbnew/plugins/easyeda/BackupProjects_ESP32-PICO-D4_smart_watch.zip.fp"),
+    ("easyedajlcedastd", "qa/data/pcbnew/plugins/easyeda/BackupProjects_ESP32-PICO-D4_smart_watch.zip.fp"),
+    ("easyedajlcedastd", "qa/data/pcbnew/plugins/easyeda/PCB_PCB_ESP32-PICO-D4 smart watch_2023-09-02.json.fp"),
+    ("easyedajlcedastd", "qa/data/pcbnew/plugins/easyeda/PCB_USBMETER-PD QC修改版_2023-09-02.json.fp"),
+];
+const ORACLE_LIMIT: Duration = Duration::from_secs(300);
 const BOARD: &str = "board.kicad_pcb";
 const REPORT: &str = "report.json";
 const LIBRARY: &str = "lib.pretty";
@@ -83,13 +91,21 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let relative = Path::new(&relative);
         let shown = relative.to_string_lossy().replace('\\', "/");
         let oracle = root.join("kicad").join(relative);
-        if !CONSOLE.iter().all(|name| oracle.join(name).exists()) && !run_kicad(&cli_format, *kind, path, &oracle, &root.join(format!("work-{}", std::process::id()))) {
-            failed.push(format!("{shown}: kicad-cli did not finish"));
+        if !CONSOLE.iter().all(|name| oracle.join(name).exists()) {
+            let work = root.join(format!("work-{}", std::process::id()));
+            if let Err(reason) = run_kicad(&cli_format, *kind, path, &oracle, &work, ORACLE_LIMIT) {
+                failed.push(format!("{shown}: kicad-cli {reason}"));
+                continue;
+            }
+        }
+        let code = read_text(&oracle.join("code.txt")).trim().to_string();
+        if let Some(problem) = oracle_problem(*kind, &oracle, &code, format, &shown) {
+            failed.push(format!("{shown}: {problem}"));
             continue;
         }
         let ours = root.join("kelvin").join(relative);
         run_kelvin(&cli_format, *kind, path, &ours, &root.join(format!("work-kelvin-{}", std::process::id())));
-        let crashed = read_text(&oracle.join("code.txt")).trim() == KICAD_CRASH;
+        let crashed = code == KICAD_CRASH;
         let differences = differences(*kind, &oracle, &ours, &root.join("diff").join(relative), crashed);
         if differences.is_empty() && crashed {
             crashed_cases.push(shown);
@@ -107,8 +123,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
         count(Kind::Library),
         count(Kind::SymbolLibrary)
     );
+    println!("{}", crate::oracle_run::child_process_line());
     if !crashed_cases.is_empty() {
-        println!("kicad-cli crashed on {}; Kelvin's output holds everything it wrote before:", crashed_cases.len());
+        println!("kicad-cli crashed on {} (cause: {KICAD_CRASH_CAUSE}); Kelvin's output holds everything it wrote before:", crashed_cases.len());
     }
     for case in &crashed_cases {
         println!("CRASH {case}");
@@ -201,40 +218,43 @@ fn store_outputs(kind: Kind, out: &Path, input: &Path, code: i32, stdout: &str, 
     }
 }
 
-fn run_kicad(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) -> bool {
+fn run_kicad(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path, limit: Duration) -> Result<(), String> {
     let staged = stage_input(kind, input, work);
+    let mut command = crate::kicad_cli::command();
+    command.args(cli_args(format, kind, &staged, out));
+    record_oracle(command, kind, &staged, out, work, limit)
+}
+
+fn record_oracle(mut command: Command, kind: Kind, staged: &Path, out: &Path, work: &Path, limit: Duration) -> Result<(), String> {
     let _ = fs::remove_dir_all(out);
     fs::create_dir_all(out).expect("create oracle directory");
     let (stdout, stderr) = (work.join("stdout.log"), work.join("stderr.log"));
-    let mut command = crate::kicad_cli::command();
-    command.args(cli_args(format, kind, &staged, out));
     command.stdin(Stdio::null());
     command.stdout(fs::File::create(&stdout).expect("create stdout log"));
     command.stderr(fs::File::create(&stderr).expect("create stderr log"));
-    let Some(code) = run_with_timeout(&mut command, Duration::from_secs(300)) else {
-        let _ = fs::remove_dir_all(work);
-        return false;
-    };
+    let ended = crate::oracle_run::run_child(&mut command, limit);
     let read = |p: &Path| String::from_utf8_lossy(&fs::read(p).unwrap_or_default()).into_owned();
-    store_outputs(kind, out, &staged, code, &read(&stdout), &read(&stderr));
+    if let Ok(code) = ended {
+        store_outputs(kind, out, staged, code, &read(&stdout), &read(&stderr));
+    }
     let _ = fs::remove_dir_all(work);
-    true
+    ended.map(|_| ())
 }
 
-fn run_with_timeout(command: &mut Command, limit: Duration) -> Option<i32> {
-    let mut child = command.spawn().ok()?;
-    let started = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Some(status.code().unwrap_or(-1)),
-            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(200)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
+fn oracle_problem(kind: Kind, oracle: &Path, code: &str, format: &str, shown: &str) -> Option<String> {
+    if code == KICAD_CRASH {
+        let known = KICAD_CRASHES.iter().any(|(known_format, file)| *known_format == format && *file == shown);
+        return (!known).then(|| format!("kicad-cli crashed (exit code {code}) on a file that is not in KICAD_CRASHES"));
     }
+    if code != "0" {
+        return None;
+    }
+    let primary = output_path(kind, oracle);
+    let written = match kind {
+        Kind::Library => primary.is_dir(),
+        _ => crate::oracle_run::non_empty_output(&primary).is_ok(),
+    };
+    (!written).then(|| "kicad-cli ended with exit code 0 and wrote no output".to_string())
 }
 
 fn run_kelvin(format: &str, kind: Kind, input: &Path, out: &Path, work: &Path) {
@@ -470,4 +490,36 @@ fn render_cache_differences(theirs: &str, mine: &str) -> Vec<String> {
         return vec![format!("render caches: a point differs by {largest:.4} mm, more than {RENDER_CACHE_TOLERANCE} mm")];
     }
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::oracle_run::dying::{exits_with, hangs};
+
+    #[test]
+    fn an_oracle_run_that_ends_early_is_a_named_failure_and_a_new_crash_is_not_accepted() {
+        let folder = env::temp_dir().join(format!("import-compare-{}", std::process::id()));
+        let (out, work, input) = (folder.join("out"), folder.join("work"), folder.join("input.json"));
+        fs::create_dir_all(&work).unwrap();
+        fs::write(&input, "{}").unwrap();
+
+        let stopped = record_oracle(hangs(), Kind::Board, &input, &out, &work, Duration::from_millis(600));
+        assert!(stopped.unwrap_err().contains("time limit"));
+
+        fs::create_dir_all(&work).unwrap();
+        record_oracle(exits_with(0), Kind::Board, &input, &out, &work, Duration::from_secs(20)).unwrap();
+        let code = read_text(&out.join("code.txt"));
+        assert_eq!(code, "0");
+        assert!(oracle_problem(Kind::Board, &out, &code, "legacy", "a.kicad_pcb").unwrap().contains("wrote no output"));
+        fs::write(out.join(BOARD), "(kicad_pcb)").unwrap();
+        assert_eq!(oracle_problem(Kind::Board, &out, &code, "legacy", "a.kicad_pcb"), None);
+
+        let (known_format, known_file) = KICAD_CRASHES[0];
+        assert_eq!(oracle_problem(Kind::Library, &out, KICAD_CRASH, known_format, known_file), None);
+        assert!(oracle_problem(Kind::Library, &out, KICAD_CRASH, known_format, "other.fp").unwrap().contains("KICAD_CRASHES"));
+        assert!(oracle_problem(Kind::Library, &out, KICAD_CRASH, "legacy", known_file).is_some());
+        assert_eq!(oracle_problem(Kind::Board, &out, "1", "legacy", "a.kicad_pcb"), None);
+        let _ = fs::remove_dir_all(&folder);
+    }
 }

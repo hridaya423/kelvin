@@ -17,6 +17,7 @@ use crate::pcb::export::jobs::{absolute, ensure_path_exists, fill_all_zones, ful
 use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
+use crate::plot::PlotTextMode;
 use crate::pcb::footprint_bbox::BoardVisibility;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::local_settings::LocalSettings;
@@ -31,10 +32,14 @@ use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use super::start::{start_plot_board, PlotPage};
 
 pub fn run(job: &Job) -> Option<JobOutcome> {
+    run_with_text_mode(job, PlotTextMode::Default)
+}
+
+pub fn run_with_text_mode(job: &Job, text_mode: PlotTextMode) -> Option<JobOutcome> {
     let mut reporter = Reporter::default();
     let code = match job {
         Job::ExportPcbSvg(job) => job_export_svg(job, &mut reporter),
-        Job::ExportPcbDxf(job) => job_export_dxf(job, &mut reporter),
+        Job::ExportPcbDxf(job) => job_export_dxf(job, text_mode, &mut reporter),
         Job::ExportPcbPdf(job) => job_export_pdf(job, &mut reporter),
         Job::ExportPcbPs(job) => job_export_ps(job, &mut reporter),
         Job::ExportPcbGerbers(job) => job_export_gerbers(job, &mut reporter),
@@ -275,7 +280,7 @@ fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
     OK
 }
 
-fn job_export_dxf(job: &ExportPcbDxf, reporter: &mut Reporter) -> i32 {
+fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
@@ -291,6 +296,7 @@ fn job_export_dxf(job: &ExportPcbDxf, reporter: &mut Reporter) -> i32 {
     }
     let mut plot_opts = PlotParams::default();
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Dxf(job), &layers, &common_layers, reporter);
+    plot_opts.text_mode = text_mode;
     let names = if single { PlotNames::from_overrides(&job.base) } else { PlotNames::default() };
     if !plot(&mut loaded, &job.plot.variant, &mut plot_opts, &out_path, &layers, &common_layers, single, &names, reporter) {
         return ERR_UNKNOWN;

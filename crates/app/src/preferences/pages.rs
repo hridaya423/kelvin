@@ -9,6 +9,7 @@ pub enum File {
     Viewer3d,
     Gerbview,
     Kicad,
+    FootprintEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,7 @@ pub enum Row {
     Inverted(&'static str, &'static str),
     Flag(&'static str, &'static str, i64),
     Pick(&'static str, &'static str, Options),
+    Grid(&'static str, &'static str),
     Name(&'static str, &'static str, Names),
     Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool, range: Option<(f64, f64)> },
     Swatch(&'static str, &'static str, [f64; 4]),
@@ -317,6 +319,17 @@ static PCB_DISPLAY: [Row; 26] = [
     GAL_CURSOR_ALWAYS,
 ];
 
+static FP_DISPLAY: [Row; 8] = [
+    GAL_GRID_GROUP,
+    GAL_GRID_STYLE,
+    GAL_GRID_THICKNESS,
+    GAL_GRID_SPACING,
+    GAL_GRID_SNAP,
+    GAL_CURSOR_GROUP,
+    GAL_CURSOR_STYLE,
+    GAL_CURSOR_ALWAYS,
+];
+
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
     Row::Pick("Origin", "pcb_display.origin_mode", &[(0, "Page origin"), (1, "Drill/place file origin"), (2, "Grid origin")]),
@@ -355,6 +368,44 @@ static SIMULATOR: [Row; 9] = [
     Row::Pick("Any", "simulator.mouse_wheel_actions.horizontal", SIM_HORIZONTAL),
     Row::Preset("Reset to Mouse Defaults", SIM_MOUSE_DEFAULTS),
     Row::Preset("Reset to Trackpad Defaults", SIM_TRACKPAD_DEFAULTS),
+];
+
+static PCB_GRIDS: [Row; 14] = [
+    Row::Group("Fast Grid Switching"),
+    Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
+    Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
+    Row::Group("Grid Overrides"),
+    Row::Check("Override the grid of footprints and pads", "window.grid.override_connected"),
+    Row::Grid("Footprints and pads", "window.grid.override_connected_idx"),
+    Row::Check("Override the grid of tracks", "window.grid.override_wires"),
+    Row::Grid("Tracks", "window.grid.override_wires_idx"),
+    Row::Check("Override the grid of vias", "window.grid.override_vias"),
+    Row::Grid("Vias", "window.grid.override_vias_idx"),
+    Row::Check("Override the grid of text", "window.grid.override_text"),
+    Row::Grid("Text", "window.grid.override_text_idx"),
+    Row::Check("Override the grid of graphics", "window.grid.override_graphics"),
+    Row::Grid("Graphics", "window.grid.override_graphics_idx"),
+];
+
+static SCH_GRIDS: [Row; 12] = [
+    Row::Group("Fast Grid Switching"),
+    Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
+    Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
+    Row::Group("Grid Overrides"),
+    Row::Check("Override the grid of connected items", "window.grid.override_connected"),
+    Row::Grid("Connected items", "window.grid.override_connected_idx"),
+    Row::Check("Override the grid of wires", "window.grid.override_wires"),
+    Row::Grid("Wires", "window.grid.override_wires_idx"),
+    Row::Check("Override the grid of text", "window.grid.override_text"),
+    Row::Grid("Text", "window.grid.override_text_idx"),
+    Row::Check("Override the grid of graphics", "window.grid.override_graphics"),
+    Row::Grid("Graphics", "window.grid.override_graphics_idx"),
+];
+
+static GERBVIEW_GRIDS: [Row; 3] = [
+    Row::Group("Fast Grid Switching"),
+    Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
+    Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
 static PLUGINS: [Row; 4] = [
@@ -491,24 +542,29 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 19] = [
+pub static PAGES: [Page; 24] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
     Page { group: "Symbol Editor", title: "Editing Options", file: File::SymbolEditor, rows: &SYM_EDITING },
+    Page { group: "Symbol Editor", title: "Grids", file: File::SymbolEditor, rows: &SCH_GRIDS },
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
     Page { group: "Schematic Editor", title: "Editing Options", file: File::Eeschema, rows: &SCH_EDITING },
     Page { group: "Schematic Editor", title: "Simulator", file: File::Eeschema, rows: &SIMULATOR },
+    Page { group: "Schematic Editor", title: "Grids", file: File::Eeschema, rows: &SCH_GRIDS },
     Page { group: "PCB Editor", title: "Editing Options", file: File::Pcbnew, rows: &PCB_EDITING },
     Page { group: "PCB Editor", title: "Display Options", file: File::Pcbnew, rows: &PCB_DISPLAY },
     Page { group: "PCB Editor", title: "Origin & Axes", file: File::Pcbnew, rows: &PCB_ORIGIN },
+    Page { group: "PCB Editor", title: "Grids", file: File::Pcbnew, rows: &PCB_GRIDS },
     Page { group: "3D Viewer", title: "General", file: File::Viewer3d, rows: &VIEWER3D_GENERAL },
     Page { group: "3D Viewer", title: "Realtime Renderer", file: File::Viewer3d, rows: &VIEWER3D_OPENGL },
     Page { group: "3D Viewer", title: "Raytracing Renderer", file: File::Viewer3d, rows: &VIEWER3D_RAYTRACING },
     Page { group: "Plugins", title: "KiCad API", file: File::Common, rows: &PLUGINS },
     Page { group: "Gerber Viewer", title: "Excellon Settings", file: File::Gerbview, rows: &GERBVIEW_EXCELLON },
     Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
+    Page { group: "Gerber Viewer", title: "Grids", file: File::Gerbview, rows: &GERBVIEW_GRIDS },
+    Page { group: "Footprint Editor", title: "Display Options", file: File::FootprintEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
 ];
@@ -518,7 +574,7 @@ impl Row {
         match self {
             Row::Group(_) | Row::Note(_) => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
-            Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
+            Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),
         }
     }

@@ -6,6 +6,7 @@ from ._layer_ids import *
 from ._casts import *
 from ._lset import LSEQ, LSET
 from ._netclass import NET_SETTINGS, NETCLASS
+from ._zone_fill import ZONE_FILLER
 from ._shape import SEG, SHAPE_CIRCLE, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
 from ._swig import SwigPyIterator
 from ._plot import COLOR4D, PCB_PLOT_PARAMS

@@ -290,24 +290,34 @@ impl Pcb {
         }
     }
 
-    fn ratsnest_layer(&mut self, scene: &mut Scene, net: i32) -> LayerId {
+    fn ratsnest_color(&self, net: i32) -> ([f32; 4], [f32; 4]) {
         let by_net = self.net_color_mode != NetColorMode::Off;
         let default = view_layer_style(&self.builder, LAYER_RATSNEST);
         let default_color = [default.color[0], default.color[1], default.color[2], default.opacity];
-        let mut color = self.net_colors.get(&net).filter(|_| by_net).copied().unwrap_or(default_color);
-        let dim_static = !self.lit_nets.is_empty();
+        (self.net_colors.get(&net).filter(|_| by_net).copied().unwrap_or(default_color), default_color)
+    }
+
+    fn adjust_ratsnest_color(&self, color: [f32; 4], delta: f64, alpha: f64) -> [f32; 4] {
+        let bright_background = self.builder.settings().layer_color(LAYER_PCB_BACKGROUND).get_brightness() >= 0.5;
+        let base = Color4d::new(f64::from(color[0]), f64::from(color[1]), f64::from(color[2]), f64::from(color[3]));
+        let moved = if bright_background { base.darkened(delta) } else { base.brightened(delta) };
+        [moved.r as f32, moved.g as f32, moved.b as f32, alpha.min(1.0) as f32]
+    }
+
+    pub fn dynamic_ratsnest_color(&self, net: i32) -> [f32; 4] {
+        let (color, _) = self.ratsnest_color(net);
+        self.adjust_ratsnest_color(color, 0.5, f64::from(color[3]) + 0.3)
+    }
+
+    fn ratsnest_layer(&mut self, scene: &mut Scene, net: i32) -> LayerId {
+        let (mut color, default_color) = self.ratsnest_color(net);
+        let dim_static = !self.lit_nets.is_empty() || !self.blocked.is_empty();
         if !dim_static {
             return if color == default_color { self.ratsnest } else { self.colored_layer(scene, color) };
         }
-        let bright_background = self.builder.settings().layer_color(LAYER_PCB_BACKGROUND).get_brightness() >= 0.5;
-        let adjust = |color: [f32; 4], delta: f64, alpha: f64| {
-            let base = Color4d::new(f64::from(color[0]), f64::from(color[1]), f64::from(color[2]), f64::from(color[3]));
-            let moved = if bright_background { base.darkened(delta) } else { base.brightened(delta) };
-            [moved.r as f32, moved.g as f32, moved.b as f32, alpha.min(1.0) as f32]
-        };
-        color = adjust(color, 0.0, f64::from(color[3]) / 2.0);
+        color = self.adjust_ratsnest_color(color, 0.0, f64::from(color[3]) / 2.0);
         if self.lit_nets.contains(&net) {
-            color = adjust(color, 0.8, f64::from(color[3]) + 0.4);
+            color = self.adjust_ratsnest_color(color, 0.8, f64::from(color[3]) + 0.4);
         }
         self.colored_layer(scene, color)
     }
@@ -499,6 +509,15 @@ impl Pcb {
         });
         self.style_view_layers(scene);
         self.draw_markers(scene);
+    }
+
+    pub fn field_prims(&self, footprint: usize, field: usize) -> usize {
+        self.builder.handle_count(ItemId::FpField(footprint, field))
+    }
+
+    pub fn select_footprints(&mut self, scene: &mut Scene, board: &Board, selected: &HashSet<Kiid>) {
+        self.with(scene, |b, inputs| b.set_selected_footprints(board, inputs, selected.clone()));
+        scene.build_hit_index();
     }
 
     pub fn display(&mut self, scene: &mut Scene, board: &Board, display: DisplayOptions) {

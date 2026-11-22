@@ -313,14 +313,28 @@ impl State {
     }
 
     pub fn pad_table_paste_text(&mut self, text: &str) {
-        let t = table(self);
-        let (row, column) = t.active;
-        if row >= t.rows.len() || (matches!(column, DRILL_X | DRILL_Y) && !t.drill_editable(row)) {
-            return;
-        }
-        let value = text.trim().to_owned();
-        if let Some(raw) = self.pad_table_parse(column, &value).filter(|raw| *raw != table(self).rows[row].cells[column]) {
-            self.pad_table_set(row, column, &raw);
+        let text = text.replace("\r\n", "\n");
+        let (start_row, start_column) = table(self).active;
+        let lines: Vec<&str> = if text.is_empty() { Vec::new() } else { text.strip_suffix('\n').unwrap_or(&text).split('\n').collect() };
+        for (offset, line) in lines.iter().enumerate() {
+            let row = start_row + offset;
+            if row >= table(self).rows.len() {
+                break;
+            }
+            let cells: Vec<&str> = if line.is_empty() { Vec::new() } else { line.strip_suffix('\t').unwrap_or(line).split('\t').collect() };
+            for (shift, cell) in cells.iter().enumerate() {
+                let column = start_column + shift;
+                if column >= COLUMNS.len() {
+                    break;
+                }
+                if matches!(column, DRILL_X | DRILL_Y) && !table(self).drill_editable(row) {
+                    continue;
+                }
+                let value = cell.trim().to_owned();
+                if let Some(raw) = self.pad_table_parse(column, &value).filter(|raw| *raw != table(self).rows[row].cells[column]) {
+                    self.pad_table_set(row, column, &raw);
+                }
+            }
         }
     }
 

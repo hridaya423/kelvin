@@ -47,6 +47,7 @@ mod pcb_fillet_tracks;
 pub mod ar_autoplacer;
 mod ar_matrix;
 mod pcb_autoplace;
+pub use pcb_autoplace::{AutoplaceJob, AutoplaceOutcome};
 #[cfg(test)]
 mod pcb_autoplace_tests;
 #[cfg(test)]
@@ -66,6 +67,7 @@ mod pcb_swap;
 mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
+mod pcb_sync_selection;
 mod pcb_find;
 mod pcb_net_query;
 mod pcb_net_colors;
@@ -110,6 +112,9 @@ mod pcb_table_create;
 mod pcb_table_cells;
 mod pcb_table_paste;
 mod pcb_table_edit;
+mod project_ipc2581;
+#[cfg(test)]
+mod project_ipc2581_tests;
 mod pcb_zone_create;
 mod pcb_zone_derived;
 mod pcb_cleanup_graphics;

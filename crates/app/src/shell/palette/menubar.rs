@@ -969,6 +969,8 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
     }
 }
 
+const PCB_DESIGN_BLOCK_PANEL: &str = "pcbnew.PcbDesignBlockControl.showDesignBlockPanel";
+
 const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
 
 fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
@@ -987,6 +989,9 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         }
         let Some((name, menu_label)) = label_of(item) else { continue };
         if EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes {
+            continue;
+        }
+        if name == PCB_DESIGN_BLOCK_PANEL && !s.ui.advanced.enable_pcb_design_blocks {
             continue;
         }
         let label = format!("{path}{}", s.tr(menu_label));
@@ -1058,6 +1063,10 @@ mod tests {
         let extra = drawing_mode(&s);
         assert_eq!(extra.len(), plain.len() + 2, "the two extra modes follow the filled and outline entries: {extra:?}");
         assert!(extra.iter().any(|label| label.ends_with("Draw Zone Fill Fracture Borders")) && extra.iter().any(|label| label.ends_with("Draw Zone Fill Triangulation")));
+        let panels = |s: &State| groups(s, "Design Blocks").into_iter().flat_map(|group| group.hits).count();
+        assert!(panels(&s) > 0, "the Panels submenu lists Design Blocks by default");
+        s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("EnablePcbDesignBlocks=0");
+        assert_eq!(panels(&s), 0, "EnablePcbDesignBlocks=0 takes the entry off the board menu bar");
     }
 
     #[test]

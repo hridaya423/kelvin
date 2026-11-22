@@ -37,7 +37,7 @@ pub struct Move {
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
-    pub(super) dynamic_ratsnest: Vec<[V2; 2]>,
+    pub(super) dynamic_ratsnest: super::inline_drag::Lines,
     axis: AxisLock,
 }
 
@@ -89,7 +89,7 @@ enum Placing {
     Footprint(String),
     Command(Call),
     Paste(Call),
-    Text(Call),
+    Symbol(Call),
 }
 
 struct Individually {
@@ -236,8 +236,8 @@ pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Paste(call), at);
 }
 
-pub fn carry_text(s: &mut State, call: Call, at: V2) {
-    carry(s, Placing::Text(call), at);
+pub fn carry_symbol_item(s: &mut State, call: Call, at: V2) {
+    carry(s, Placing::Symbol(call), at);
 }
 
 fn carry(s: &mut State, placing: Placing, at: V2) {
@@ -285,7 +285,7 @@ impl Move {
 
     pub fn placed_command(&self) -> Option<&str> {
         match &self.placing {
-            Some(Placing::Command(call) | Placing::Text(call)) => Some(&call.command),
+            Some(Placing::Command(call) | Placing::Symbol(call)) => Some(&call.command),
             _ => None,
         }
     }
@@ -407,6 +407,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = m.snapper;
     let moving = m.moving.clone();
     let kind = grid::selection_grid(s, &m.ids);
+    if s.ui.view != View::Schematic {
+        snapper.lines = Some(grid::SnapLines { origin: m.origin, mode: s.angle_snap_mode(), end: snapper.lines.and_then(|lines| lines.end) });
+    }
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
     let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
     let Some(Active::Move(m)) = &mut s.tools.active else { return false };
@@ -489,7 +492,7 @@ pub fn cancel(s: &mut State) {
         if matches!(placing, Placing::Footprint(_)) {
             super::footprint_place::wait(s);
         }
-        if matches!(placing, Placing::Text(_)) {
+        if matches!(placing, Placing::Symbol(call) if call.command == "lib_text.add") {
             super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
         }
         return;
@@ -548,12 +551,15 @@ pub(super) fn commit(s: &mut State) {
                 s.ui.palette_open = true;
                 super::super::palette::open_form(s, &command);
             }
-            Placing::Text(call) => {
+            Placing::Symbol(call) => {
                 let mut call = call.clone();
                 call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
+                let again = call.command == "lib_text.add";
                 s.symbol_call(&call.command, call.args);
                 s.set_selection(HashSet::new());
-                super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
+                if again {
+                    super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
+                }
             }
             Placing::Paste(call) => {
                 let mut call = call.clone();
@@ -718,5 +724,48 @@ mod tests {
         assert!(s.shown_selection().is_empty());
         s.history_apply(false).unwrap();
         assert!(on_root(&s, wire.uuid));
+    }
+
+    #[test]
+    fn the_move_of_the_board_snaps_to_the_lines_of_the_angle_snap_mode_from_the_origin_of_the_drag() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].clone();
+        let shown = |s: &State| match &s.tools.active {
+            Some(Active::Move(m)) => m.shown,
+            _ => panic!("the move tool runs"),
+        };
+        let measure = |s: &mut State, mode: Action, pointer: [f32; 2], mods: Mods| {
+            s.run(mode);
+            s.set_selection([footprint.uuid].into_iter().collect());
+            let from = screen(s, footprint.pos);
+            s.ui.pointer = Some(from);
+            s.run(Action::Move);
+            moved(s, [from[0] + pointer[0], from[1] + pointer[1]], mods);
+            let by = shown(s);
+            cancel(s);
+            by
+        };
+        let cell = screen(&s, V2::new(s.grid() as i32, 0))[0] - screen(&s, V2::ZERO)[0];
+        let (near, far_off) = (0.9 * cell, 3.0 * cell);
+        let free = measure(&mut s, Action::BoardLineModeFree, [200.0, near], Mods::default());
+        assert_ne!(free.y, 0, "without a mode the footprint follows the pointer: {free:?}");
+        let ninety = measure(&mut s, Action::BoardLineMode90, [200.0, near], Mods::default());
+        assert_eq!(ninety.y, 0, "90 degrees keeps the footprint on the horizontal line through the origin of the drag: {ninety:?}");
+        assert_ne!(ninety.x, 0);
+        let vertical = measure(&mut s, Action::BoardLineMode90, [near, 200.0], Mods::default());
+        assert_eq!(vertical.x, 0, "{vertical:?}");
+        let horizontal = measure(&mut s, Action::BoardLineMode45, [200.0, near], Mods::default());
+        assert_eq!(horizontal.y, 0, "45 degrees keeps the horizontal line too: {horizontal:?}");
+        let off_diagonal = measure(&mut s, Action::BoardLineModeFree, [200.0, 200.0 - near], Mods::default());
+        let diagonal = measure(&mut s, Action::BoardLineMode45, [200.0, 200.0 - near], Mods::default());
+        assert!((diagonal.x - diagonal.y).abs() < (off_diagonal.x - off_diagonal.y).abs(), "45 degrees pulls the footprint onto the diagonal: {off_diagonal:?} to {diagonal:?}");
+        let far = measure(&mut s, Action::BoardLineMode90, [200.0, far_off], Mods::default());
+        assert_ne!(far.y, 0, "far from every line the footprint is free: {far:?}");
     }
 }

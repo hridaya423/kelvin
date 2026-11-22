@@ -198,6 +198,7 @@ mod sheet_sync;
 mod sheet_sync_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
+pub(crate) mod confirm;
 #[cfg(test)]
 pub(crate) mod gap_list;
 #[cfg(test)]
@@ -388,6 +389,7 @@ pub struct State {
     pub chooser: Option<chooser::Chooser>,
     pub design_blocks: Option<Box<design_blocks::Panel>>,
     pub sheet_pin: Option<sheet_pin::Prompt>,
+    pub confirm: confirm::Confirm,
     pub sheet_sync: Option<sheet_sync::Dialog>,
     pub ds: Option<drawing_sheet_editor::Editor>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
@@ -590,6 +592,7 @@ impl State {
             chooser: None,
             design_blocks: None,
             sheet_pin: None,
+            confirm: confirm::Confirm::default(),
             sheet_sync: None,
             ds: None,
             viewer3d: Box::default(),
@@ -1829,6 +1832,9 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if confirm::on_key(s, ev, tx) {
+        return true;
+    }
     if let Some(calculator) = s.calculator.as_mut() {
         if ev.key != rune::Key::Escape {
             return false;
@@ -2090,6 +2096,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(confirm::view(s))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -3441,6 +3448,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("export-3d-model", export_3d::scenes::open),
     ("export-empty", export::scenes::empty),
     ("export-failed", export::scenes::failed),
+    ("confirm-is-ok", |s| confirm::scene(s, "is-ok")),
+    ("confirm-error", |s| confirm::scene(s, "error")),
+    ("confirm-override-lock", |s| confirm::scene(s, "override-lock")),
+    ("confirm-revert", |s| confirm::scene(s, "revert")),
+    ("confirm-unsaved", |s| confirm::scene(s, "unsaved")),
+    ("confirm-select", |s| confirm::scene(s, "select")),
+    ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),

@@ -101,12 +101,12 @@ def classify(oracle, kelvin):
     if oracle["ok"] and not kelvin["ok"]:
         if kelvin["error"] in MISSING_ERRORS:
             return "missing", kelvin["error"]
-        return "different", f"oracle {json.dumps(oracle['value'])[:300]} | kelvin raised {kelvin['error']}"
+        return "different", f"oracle {json.dumps(oracle['value'])[:300]} | kelvin raised {kelvin['error']} {kelvin.get('message', '')[:300]!r}"
     if not oracle["ok"] and not kelvin["ok"]:
         if oracle["error"] == kelvin["error"] and oracle.get("message") == kelvin.get("message"):
             return "equal", ""
         return "different", f"oracle raised {oracle['error']} {oracle.get('message', '')[:200]!r} | kelvin raised {kelvin['error']} {kelvin.get('message', '')[:200]!r}"
-    return "different", f"oracle raised {oracle['error']} | kelvin {json.dumps(kelvin['value'])[:300]}"
+    return "different", f"oracle raised {oracle['error']} {oracle.get('message', '')[:300]!r} | kelvin {json.dumps(kelvin['value'])[:300]}"
 
 
 def analyse(stem, oracle_run, kelvin_run):

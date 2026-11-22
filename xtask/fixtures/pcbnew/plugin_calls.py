@@ -87,6 +87,7 @@ def stub_wx():
         import wx
     except ImportError:
         sys.modules["wx"] = types.ModuleType("wx")
+        sys.modules["wx"].is_stub = True
 
 
 def stub_wx_loose():
@@ -104,6 +105,8 @@ def stub_wx_loose():
 
     try:
         import wx
+        if getattr(wx, "is_stub", False):
+            raise ImportError("replace the plain stub")
     except ImportError:
         loose = Loose("wx")
         loose.__path__ = []

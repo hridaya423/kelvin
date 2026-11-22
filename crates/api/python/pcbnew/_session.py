@@ -8,6 +8,7 @@ from kipy import KiCad
 from kipy.proto.board import board_types_pb2
 from kipy.proto.common.commands import editor_commands_pb2
 from kipy.proto.common.types import KiCadObjectType as KOT
+from kipy.proto.common.types import base_types_pb2
 
 ITEM_MESSAGES = {
     "kiapi.board.types.Track": board_types_pb2.Track,
@@ -141,15 +142,22 @@ class Session:
         command.item_ids.extend(ids)
         self.send(command, editor_commands_pb2.DeleteItemsResponse)
 
+    # BeginCommit.header (field 1) and EndCommit.header (field 4) exist since KiCad 10.0.7; kipy 0.8.0 lacks them.
     def _commit(self, command_type, response_type, messages):
         if not messages:
             return None
-        commit = self.client.send(editor_commands_pb2.BeginCommit(), editor_commands_pb2.BeginCommitResponse)
+        header = base_types_pb2.ItemHeader()
+        header.document.CopyFrom(self.document)
+        header_bytes = header.SerializeToString()
+        begin = editor_commands_pb2.BeginCommit()
+        begin.MergeFromString(bytes([0x0A, len(header_bytes)]) + header_bytes)
+        commit = self.client.send(begin, editor_commands_pb2.BeginCommitResponse)
         command = command_type()
         for message in messages:
             command.items.add().Pack(message)
         end = editor_commands_pb2.EndCommit()
         end.id.CopyFrom(commit.id)
+        end.MergeFromString(bytes([0x22, len(header_bytes)]) + header_bytes)
         try:
             response = self.send(command, response_type)
         except Exception:

@@ -741,6 +741,20 @@ fn children_of_the_open_footprint_are_grouped_and_ungrouped_in_one_step_each() {
 }
 
 #[test]
+fn edit_text_and_graphics_of_a_library_footprint_sets_its_fields_and_resets_them_to_the_defaults() {
+    use crate::pcb::text::FieldId;
+    let (mut engine, _library) = project("edit-text");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let size = |engine: &Engine, id: FieldId| footprint(engine, "Test:R").fields.iter().find(|field| field.id == id).unwrap().text.base.size;
+    apply(&mut engine, "board.edit_text_and_graphics", json!({ "document": "Test:R", "values": false, "text_width": 1_500_000, "text_height": 1_800_000 }));
+    assert_eq!(size(&engine, FieldId::Reference), V2::new(1_500_000, 1_800_000), "the reference takes the size");
+    assert_eq!(size(&engine, FieldId::Value), V2::new(1_000_000, 1_000_000), "the value is out of the scope");
+    apply(&mut engine, "board.edit_text_and_graphics", json!({ "document": "Test:R", "action": "defaults" }));
+    assert_eq!(size(&engine, FieldId::Reference), V2::new(1_000_000, 1_000_000), "the silk default of the board setup");
+    assert!(refused(&mut engine, "board.edit_text_and_graphics", json!({ "document": "nothing" })).contains("nothing"));
+}
+
+#[test]
 fn copy_as_text_in_the_footprint_editor_gives_the_shown_text_of_the_fields_of_the_open_footprint() {
     let (mut engine, _library) = project("copy-as-text");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));

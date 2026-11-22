@@ -1,11 +1,15 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_point_editor.cpp: the points and the update of a schematic shape (RECTANGLE_POINT_EDIT_BEHAVIOR; the arc, circle, polygon and Bezier behaviours of common/tool/point_editor_behavior.cpp run with the schematic unit scale).
+// Port of KiCad 10.0.8 eeschema/tools/sch_point_editor.cpp: the points and the update of a schematic shape, text box and sheet (RECTANGLE_POINT_EDIT_BEHAVIOR, TEXTBOX_POINT_EDIT_BEHAVIOR, SHEET_POINT_EDIT_BEHAVIOR with SCH_SHEET::GetMinWidth, GetMinHeight and Resize; the arc, circle, polygon and Bezier behaviours of common/tool/point_editor_behavior.cpp run with the schematic unit scale).
 
 use crate::geom::V2;
 use crate::pcb::point_editor::{ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, pin_edited_corner, update_shape};
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{ArcMidData, EdaShape, ShapeType};
 
+use super::bounding_box::{DrawingSettings, sheet_pin_bbox};
+use super::sheet::{Sheet, SheetSide};
 use super::shape::{ArcMidCache, Shape, ShapeKind};
+use super::transform::sheet_autoplace_fields;
+use super::text::TextBox;
 
 pub const MIL: i32 = 254;
 const MAX_ERROR: i32 = 200;
@@ -58,23 +62,28 @@ fn chain(points: &[V2]) -> LineChain {
     LineChain { points: points.to_vec(), shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], arcs: Vec::new(), closed: true }
 }
 
+fn normalized_corners(start: V2, end: V2) -> (V2, V2) {
+    (V2::new(start.x.min(end.x), start.y.min(end.y)), V2::new(start.x.max(end.x), start.y.max(end.y)))
+}
+
 fn normalized(shape: &Shape) -> Shape {
     let mut out = shape.clone();
-    let (start, end) = (shape.start, shape.end);
-    out.start = V2::new(start.x.min(end.x), start.y.min(end.y));
-    out.end = V2::new(start.x.max(end.x), start.y.max(end.y));
+    (out.start, out.end) = normalized_corners(shape.start, shape.end);
     out
 }
 
 fn rectangle_points(rect: &Shape) -> EditPoints {
-    let (top_left, bot_right) = (rect.start, rect.end);
+    rectangle_corners(rect.start, rect.end, rect.corner_radius)
+}
+
+fn rectangle_corners(top_left: V2, bot_right: V2, corner_radius: i32) -> EditPoints {
     let mut points = EditPoints::default();
     points.add_point(top_left);
     points.add_point(V2::new(bot_right.x, top_left.y));
     points.add_point(V2::new(top_left.x, bot_right.y));
     points.add_point(bot_right);
     points.add_point(V2::new(top_left.x.wrapping_add(bot_right.x) / 2, top_left.y.wrapping_add(bot_right.y) / 2));
-    points.add_point(V2::new(bot_right.x - rect.corner_radius, top_left.y));
+    points.add_point(V2::new(bot_right.x - corner_radius, top_left.y));
     points.add_line(RECT_TOP_LEFT, RECT_TOP_RIGHT);
     points.add_line(RECT_TOP_RIGHT, RECT_BOT_RIGHT);
     points.add_line(RECT_BOT_RIGHT, RECT_BOT_LEFT);
@@ -83,6 +92,27 @@ fn rectangle_points(rect: &Shape) -> EditPoints {
 }
 
 fn update_rectangle(rect: &mut Shape, edited: Edited, points: &mut EditPoints) {
+    match edited {
+        Edited::Point(RECT_CENTER) => {
+            let old_center = V2::new(rect.start.x + (rect.end.x - rect.start.x) / 2, rect.start.y + (rect.end.y - rect.start.y) / 2);
+            let move_vector = points.points[RECT_CENTER] - old_center;
+            rect.start = rect.start + move_vector;
+            rect.end = rect.end + move_vector;
+        }
+        Edited::Point(RECT_RADIUS) => {
+            let (top_left, bot_right) = (points.points[RECT_TOP_LEFT], points.points[RECT_BOT_RIGHT]);
+            let width = (bot_right.x - top_left.x).abs();
+            let height = (bot_right.y - top_left.y).abs();
+            let max_radius = width.min(height) / 2;
+            let x = points.points[RECT_RADIUS].x.clamp(bot_right.x - max_radius, bot_right.x);
+            points.points[RECT_RADIUS] = V2::new(x, top_left.y);
+            rect.set_corner_radius(bot_right.x - x);
+        }
+        _ => update_edges(&mut rect.start, &mut rect.end, edited, points, V2::ZERO),
+    }
+}
+
+fn pinned_corners(edited: Edited, points: &EditPoints, min_width: i32, min_height: i32) -> [V2; 4] {
     let mut top_left = points.points[RECT_TOP_LEFT];
     let mut top_right = points.points[RECT_TOP_RIGHT];
     let mut bot_left = points.points[RECT_BOT_LEFT];
@@ -92,32 +122,159 @@ fn update_rectangle(rect: &mut Shape, edited: Edited, points: &mut EditPoints) {
         Edited::Point(RECT_BOT_RIGHT) => Edited::Point(2),
         other => other,
     };
-    pin_edited_corner(pinned, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, MIL);
-    let old_center = V2::new(rect.start.x + (rect.end.x - rect.start.x) / 2, rect.start.y + (rect.end.y - rect.start.y) / 2);
+    pin_edited_corner(pinned, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, min_width, min_height);
+    [top_left, top_right, bot_left, bot_right]
+}
+
+fn update_edges(start: &mut V2, end: &mut V2, edited: Edited, points: &EditPoints, min_size: V2) {
+    let [top_left, _, _, bot_right] = pinned_corners(edited, points, MIL.max(min_size.x), MIL.max(min_size.y));
     match edited {
         Edited::Point(RECT_TOP_LEFT | RECT_TOP_RIGHT | RECT_BOT_RIGHT | RECT_BOT_LEFT) => {
-            rect.start = top_left;
-            rect.end = bot_right;
+            *start = top_left;
+            *end = bot_right;
         }
-        Edited::Point(RECT_CENTER) => {
-            let move_vector = points.points[RECT_CENTER] - old_center;
-            rect.start = rect.start + move_vector;
-            rect.end = rect.end + move_vector;
-        }
-        Edited::Point(RECT_RADIUS) => {
-            let width = (bot_right.x - top_left.x).abs();
-            let height = (bot_right.y - top_left.y).abs();
-            let max_radius = width.min(height) / 2;
-            let x = points.points[RECT_RADIUS].x.clamp(bot_right.x - max_radius, bot_right.x);
-            points.points[RECT_RADIUS] = V2::new(x, top_left.y);
-            rect.set_corner_radius(bot_right.x - x);
-        }
-        Edited::Line(RECT_TOP) => rect.start.y = top_left.y,
-        Edited::Line(RECT_LEFT) => rect.start.x = top_left.x,
-        Edited::Line(RECT_BOT) => rect.end.y = bot_right.y,
-        Edited::Line(RECT_RIGHT) => rect.end.x = bot_right.x,
+        Edited::Line(RECT_TOP) => start.y = top_left.y,
+        Edited::Line(RECT_LEFT) => start.x = top_left.x,
+        Edited::Line(RECT_BOT) => end.y = bot_right.y,
+        Edited::Line(RECT_RIGHT) => end.x = bot_right.x,
         _ => {}
     }
+}
+
+const MIN_SHEET_WIDTH: i32 = 500 * MIL;
+const MIN_SHEET_HEIGHT: i32 = 150 * MIL;
+const SHEET_GRID: i32 = 50 * MIL;
+
+fn bump_to_next_grid(value: i32, direction: i32) -> i32 {
+    let base = value / SHEET_GRID;
+    let excess = (value % SHEET_GRID).abs();
+    if direction > 0 {
+        (base + 1) * SHEET_GRID
+    } else if excess > 0 {
+        base * SHEET_GRID
+    } else {
+        (base - 1) * SHEET_GRID
+    }
+}
+
+fn pin_span(sheet: &Sheet, along_top_and_bottom: bool, settings: &DrawingSettings) -> (i32, i32) {
+    let (mut low, mut high) = if along_top_and_bottom { (sheet.position.x + sheet.size.x, sheet.position.x) } else { (sheet.position.y + sheet.size.y, sheet.position.y) };
+    for pin in &sheet.pins {
+        let on_top_or_bottom = matches!(pin.side, SheetSide::Top | SheetSide::Bottom);
+        if on_top_or_bottom == along_top_and_bottom {
+            let bbox = sheet_pin_bbox(pin, settings);
+            let (first, last) = if along_top_and_bottom { (bbox.left(), bbox.right()) } else { (bbox.top(), bbox.bottom()) };
+            low = low.min(first);
+            high = high.max(last);
+        }
+    }
+    (bump_to_next_grid(low, -1), bump_to_next_grid(high, 1))
+}
+
+pub fn sheet_min_width(sheet: &Sheet, from_left: bool, settings: &DrawingSettings) -> i32 {
+    let (pins_left, pins_right) = pin_span(sheet, true, settings);
+    let pin_min_width = if pins_left >= pins_right {
+        0
+    } else if from_left {
+        pins_right - sheet.position.x
+    } else {
+        sheet.position.x + sheet.size.x - pins_left
+    };
+    pin_min_width.max(MIN_SHEET_WIDTH)
+}
+
+pub fn sheet_min_height(sheet: &Sheet, from_top: bool, settings: &DrawingSettings) -> i32 {
+    let (pins_top, pins_bottom) = pin_span(sheet, false, settings);
+    let pin_min_height = if pins_top >= pins_bottom {
+        0
+    } else if from_top {
+        pins_bottom - sheet.position.y
+    } else {
+        sheet.position.y + sheet.size.y - pins_top
+    };
+    pin_min_height.max(MIN_SHEET_HEIGHT)
+}
+
+pub fn sheet_points(sheet: &Sheet) -> EditPoints {
+    let (top_left, bot_right) = (sheet.position, sheet.position + sheet.size);
+    let mut points = EditPoints::default();
+    points.add_point(top_left);
+    points.add_point(V2::new(bot_right.x, top_left.y));
+    points.add_point(V2::new(top_left.x, bot_right.y));
+    points.add_point(bot_right);
+    points.add_line(RECT_TOP_LEFT, RECT_TOP_RIGHT);
+    points.add_line(RECT_TOP_RIGHT, RECT_BOT_RIGHT);
+    points.add_line(RECT_BOT_RIGHT, RECT_BOT_LEFT);
+    points.add_line(RECT_BOT_LEFT, RECT_TOP_LEFT);
+    points
+}
+
+pub fn move_sheet_point(sheet: &mut Sheet, edited: Edited, to: V2, settings: &DrawingSettings) -> bool {
+    let mut points = sheet_points(sheet);
+    if !points.has(edited) {
+        return false;
+    }
+    points.set_position(edited, to);
+    let edited_top_right = edited == Edited::Point(RECT_TOP_RIGHT) || edited == Edited::Line(RECT_RIGHT);
+    let edited_bot_left = edited == Edited::Point(RECT_BOT_LEFT) || edited == Edited::Line(RECT_BOT);
+    let edited_bot_right = edited == Edited::Point(RECT_BOT_RIGHT);
+    let min_width = sheet_min_width(sheet, edited_top_right || edited_bot_right, settings);
+    let min_height = sheet_min_height(sheet, edited_bot_left || edited_bot_right, settings);
+    let [top_left, _, _, bot_right] = pinned_corners(edited, &points, min_width, min_height);
+    let (mut new_position, mut new_size) = (sheet.position, sheet.size);
+    match edited {
+        Edited::Point(RECT_TOP_LEFT | RECT_TOP_RIGHT | RECT_BOT_RIGHT | RECT_BOT_LEFT) => {
+            new_position = top_left;
+            new_size = V2::new(bot_right.x - top_left.x, bot_right.y - top_left.y);
+        }
+        Edited::Line(RECT_TOP) => {
+            new_position = V2::new(sheet.position.x, top_left.y);
+            new_size = V2::new(sheet.size.x, bot_right.y - top_left.y);
+        }
+        Edited::Line(RECT_LEFT) => {
+            new_position = V2::new(top_left.x, sheet.position.y);
+            new_size = V2::new(bot_right.x - top_left.x, sheet.size.y);
+        }
+        Edited::Line(RECT_BOT) => new_size = V2::new(sheet.size.x, bot_right.y - top_left.y),
+        Edited::Line(RECT_RIGHT) => new_size = V2::new(bot_right.x - top_left.x, sheet.size.y),
+        _ => {}
+    }
+    if sheet.position != new_position {
+        let delta = new_position - sheet.position;
+        sheet.position = new_position;
+        for field in &mut sheet.fields {
+            field.text.pos = field.text.pos + delta;
+        }
+    }
+    if sheet.size != new_size {
+        sheet.size = new_size;
+        if sheet.fields_autoplaced {
+            sheet_autoplace_fields(sheet, settings);
+        }
+        let mut pins = std::mem::take(&mut sheet.pins);
+        for pin in &mut pins {
+            let at = pin.text.pos;
+            sheet.constrain_on_edge_keeping_side(pin, at);
+        }
+        sheet.pins = pins;
+    }
+    true
+}
+
+pub fn text_box_points(text_box: &TextBox) -> EditPoints {
+    let (start, end) = normalized_corners(text_box.start, text_box.end);
+    rectangle_corners(start, end, 0)
+}
+
+pub fn move_text_box_point(text_box: &mut TextBox, edited: Edited, to: V2, min_size: V2) -> bool {
+    let mut points = text_box_points(text_box);
+    if !points.has(edited) {
+        return false;
+    }
+    points.set_position(edited, to);
+    (text_box.start, text_box.end) = normalized_corners(text_box.start, text_box.end);
+    update_edges(&mut text_box.start, &mut text_box.end, edited, &points, min_size);
+    true
 }
 
 fn to_eda(shape: &Shape) -> EdaShape {
@@ -230,5 +387,22 @@ mod tests {
         assert_eq!(poly.points[2], v(1200, 1100));
         assert!(move_point(&mut poly, Edited::Line(0), v(500, 100), ArcEditMode::KeepCenterAdjustAngleRadius));
         assert_eq!(poly.points[..2], [v(0, 100), v(1000, 100)], "a side moves both its corners");
+    }
+
+    #[test]
+    fn a_text_box_keeps_the_height_of_its_text_and_has_no_centre_or_radius_effect() {
+        use super::super::text::TextBoxLayer;
+        let mut text_box = TextBox::new(TextBoxLayer::Notes, Kiid::random());
+        text_box.start = v(1000, 500);
+        text_box.end = v(0, 0);
+        let min = v(0, 800);
+        assert_eq!(text_box_points(&text_box).points[RECT_TOP_LEFT], v(0, 0), "the corners are normalized");
+        assert!(move_text_box_point(&mut text_box, Edited::Point(RECT_BOT_RIGHT), v(1200, 300), min));
+        assert_eq!((text_box.start, text_box.end), (v(0, 0), v(1200, 800)), "the box stays as high as its text");
+        assert!(move_text_box_point(&mut text_box, Edited::Point(RECT_CENTER), v(300, 300), min));
+        assert!(move_text_box_point(&mut text_box, Edited::Point(RECT_RADIUS), v(300, 300), min));
+        assert_eq!((text_box.start, text_box.end), (v(0, 0), v(1200, 800)), "the centre and the radius move nothing");
+        assert!(move_text_box_point(&mut text_box, Edited::Line(RECT_LEFT), v(300, 100), min));
+        assert_eq!(text_box.start, v(300, 0));
     }
 }

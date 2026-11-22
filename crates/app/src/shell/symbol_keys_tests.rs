@@ -56,7 +56,6 @@ pub(in crate::shell) const SYMBOL_EDITOR_HOTKEYS: &[&str] = &[
 const UNBOUND: &[(&str, &str)] = &[
     ("common.Control.cursorClick", "Kelvin has no keyboard cursor that clicks"),
     ("common.Control.cursorDblClick", "Kelvin has no keyboard cursor that double-clicks"),
-    ("common.Interactive.cycleArcEditMode", "the arc point editor of the symbol editor has no mode cycle"),
 ];
 
 fn event_of(code: i32) -> KeyEvent {

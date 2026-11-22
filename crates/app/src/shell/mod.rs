@@ -1123,8 +1123,20 @@ impl State {
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
+        let auto_fill = self.ui.pcbnew.editing_auto_fill_zones;
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        let applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        let mut applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        if auto_fill
+            && !engine.dirty_zones().is_empty()
+            && applied.as_ref().is_ok_and(|applied| !applied.diff.is_empty())
+            && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill")
+            && let Ok(fill) = engine.apply_appending(&[Call { command: "zone.fill_dirty".into(), args: json!({}) }])
+            && let Ok(applied) = &mut applied
+        {
+            applied.diff.modified.extend(fill.diff.modified);
+            applied.diff.added.extend(fill.diff.added);
+            applied.diff.removed.extend(fill.diff.removed);
+        }
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
@@ -1419,10 +1431,20 @@ impl State {
             Action::LibraryTreeToggle | Action::LibraryTreeHide => self.ui.library_tree_open = !self.ui.library_tree_open,
             Action::LibraryTreeSearch => {
                 self.ui.library_tree_open = true;
-                self.symbol_editor.focus = true;
+                if self.ui.view == View::Footprint {
+                    self.footprint_editor.focus = true;
+                } else {
+                    self.symbol_editor.focus = true;
+                }
             }
-            Action::LibraryPin => self.symbol_pin_library(true),
-            Action::LibraryUnpin => self.symbol_pin_library(false),
+            Action::LibraryPin | Action::LibraryUnpin => {
+                let pinned = a == Action::LibraryPin;
+                if self.ui.view == View::Footprint {
+                    self.footprint_pin_library(pinned);
+                } else {
+                    self.symbol_pin_library(pinned);
+                }
+            }
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -1510,7 +1532,7 @@ impl State {
             Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
-            Action::CycleArcEditMode => self.cycle_arc_edit_mode(),
+            Action::CycleArcEditMode => tools::cycle_arc_edit_mode(self),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
@@ -1857,6 +1879,7 @@ impl State {
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::PositionRelative => crate::dialogs::open(self, &crate::dialogs::pcb::POSITION_RELATIVE),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
+            Action::EditTextAndGraphics if self.ui.view == View::Footprint => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS_FOOTPRINT),
             Action::EditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS),
             Action::DeleteItems => crate::dialogs::open(self, &crate::dialogs::pcb::DELETE_ITEMS),
             Action::SwapLayers => crate::dialogs::open(self, &crate::dialogs::pcb::SWAP_LAYERS),
@@ -2573,6 +2596,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("symbol-point-editor", tools::symbol_point_edit_scene),
+    ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
     ("plugins-menu", |s| {
         s.refresh_plugins();
         s.ui.palette_open = true;
@@ -2776,6 +2802,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
+    ("footprint-pinned-library", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::LibraryPin);
+        palette::menu::open_tree_menu(s, [330.0, 150.0], None, Some((kelvin_engine::library::LibraryKind::Footprint, "footprints".into())));
+    }),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -4010,6 +4042,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-pad-table-duplicate", crate::pad_table::scenes::duplicate),
     ("footprint-fields", crate::fp_fields::scenes::open),
     ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
+    ("footprint-edit-text-graphics", crate::fp_fields::scenes::edit_text_graphics),
     ("repeat-multichannel-layout", repeat_layout_scene),
     ("paste-special", paste_special_scene),
     ("generate-multichannel-rule-areas", generate_rule_areas_scene),

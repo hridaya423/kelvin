@@ -745,3 +745,15 @@ fn the_layer_pair_presets_are_replaced_by_a_step_and_saved_to_the_project_file()
     assert_eq!((infos[0].enabled, infos[0].name.as_deref()), (true, Some("Outer")));
     assert_eq!((infos[1].enabled, infos[1].name.clone()), (false, Some("Same".to_string())));
 }
+
+#[test]
+fn the_step_reports_that_a_via_is_being_placed_so_that_the_grid_of_vias_applies() {
+    let mut engine = board("route-via-grid", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
+    let started = step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+    assert!(!started.placing_via);
+    let moved = step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+    assert!(!moved.placing_via, "a plain route places no via");
+    step(&mut engine, "route.place_via", json!({}));
+    let after = step(&mut engine, "route.move", json!({ "at": mm(21.0, 10.0) }));
+    assert!(after.placing_via, "after the key for a via the router places one");
+}

@@ -697,3 +697,30 @@ fn the_layer_pair_cycle_goes_through_the_enabled_presets_of_the_project_and_skip
     step(&mut engine, "route.set_layer_pair", json!({ "top": "B.Cu", "bottom": "F.Cu" }));
     assert_eq!(pair(&engine), (2, 0), "a pair is set as given, also when a preset has its layers the other way round");
 }
+
+#[test]
+fn the_layer_pair_presets_are_replaced_by_a_step_and_saved_to_the_project_file() {
+    use crate::project::layer_pairs::layer_pair_infos;
+    use crate::project::project_file::ProjectFile;
+
+    let mut engine = super::pcb_tests::board_with_project("route-layer-pair-save", &footprint(1, (10.0, 10.0), SMD_FRONT));
+    assert!(!engine.project_modified());
+    let presets = json!([
+        { "top": "F.Cu", "bottom": "B.Cu", "enabled": true, "name": "Outer" },
+        { "top": "B.Cu", "bottom": "F.Cu", "enabled": true },
+        { "top": "F.Cu", "bottom": "F.Cu", "enabled": false, "name": "Same" }
+    ]);
+    step(&mut engine, "route.set_layer_pairs", json!({ "pairs": presets }));
+    let kept = engine.route_layer_pairs();
+    assert_eq!(kept.layer_pairs().len(), 2, "the pair of the same layers in the other order is a duplicate");
+    assert!(engine.project_modified());
+    assert!(engine.route_step("route.set_layer_pairs", &json!({ "pairs": [{ "top": "In1.Cu", "bottom": "B.Cu" }] })).is_err(), "a layer that the board does not have is refused");
+    assert!(engine.route_step("route.set_layer_pairs", &json!({ "pairs": 3 })).is_err());
+    std::fs::create_dir_all(engine.project.as_ref().unwrap().path.parent().unwrap()).unwrap();
+    let written = engine.save_project().unwrap().expect("the changed project is saved");
+    let reread = ProjectFile::parse(&std::fs::read_to_string(written).unwrap()).unwrap();
+    let infos = layer_pair_infos(&reread);
+    assert_eq!(infos.len(), 2);
+    assert_eq!((infos[0].enabled, infos[0].name.as_deref()), (true, Some("Outer")));
+    assert_eq!((infos[1].enabled, infos[1].name.clone()), (false, Some("Same".to_string())));
+}

@@ -2306,6 +2306,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-pick-clearance", tools::inspect_pick_scene),
     ("layer-pair", |s| tools::pair_scene(s, "open")),
     ("layer-pair-inner", |s| tools::pair_scene(s, "inner")),
+    ("layer-pair-presets", |s| tools::pair_scene(s, "presets")),
     ("route-drag", |s| tools::route_scene(s, "drag")),
     ("route-drag-free", |s| tools::route_scene(s, "drag-free")),
     ("route-drag-footprint", |s| tools::route_scene(s, "drag-footprint")),

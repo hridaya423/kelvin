@@ -758,6 +758,12 @@ impl Engine {
         let status = tool.status();
         let nets = tool.highlight();
         let changes = tool.take_changes();
+        if name == "route.set_layer_pairs"
+            && let Some(project) = self.project.as_mut()
+        {
+            project.file.set("board.layer_pairs", tool.layer_pairs().layer_pairs_json());
+            self.project_modified = true;
+        }
         let applied = if changes.is_empty() { None } else { Some(self.commit_route(changes)?) };
         Ok(RouteStep {
             applied,

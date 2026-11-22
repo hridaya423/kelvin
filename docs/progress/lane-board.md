@@ -101,6 +101,14 @@ Written 2026-11-21 for the order of 11:16 (item 4). I do not close these rows my
 
 ## Reports
 
+Report, 2026-11-22 05:10 (order of 04:45, items 1 to 4; inert menu entries of lane `board`), in work; tag follows the gates.
+
+- Inert entries done: `pcbnew.Control.repairBoard` and `pcbnew.ModuleEditor.repairFootprint` (done; `core/pcb_repair.rs`, `shell/repair_board.rs`, tests named in the rows), the five MicrowaveTool rows (partial; `core/pcb_microwave.rs`, 6 tests; the entries open the form of the command). Remainders in the row notes: the placement tool with repeat, the router track width, the two-click inductor preview.
+- Order 1 (Move Individually look): the scene `move-individually` walked big DIPs over other footprints, so the courtyard shades drew red masses. The scene now walks three 2-pad footprints to free spots right of the board. Judged by eye: `D:/kelvin/snaps/board/move-individually.png` shows the walked items as the footprints themselves, no filled masses, status line `item 2 of 3`. Tests `move_individually_*` (2) pass.
+- Order 2: `dev` merged before the edits; `Active::Block`, `Active::Reference`, `Active::Origin`, `Active::ZoomArea` arms are in place.
+- Order 4: `generators-compare` and `generators-pcbnew` write `[n/total] board` to stderr before each board, and the result line per board stays on stdout, so a stopped run shows the board that ran last.
+- Known lists of `pcb-edit-oracle` and the report of 04:05 stay as written below.
+
 Report, 2026-11-22 04:05 (orders of 01:22 gate slice, 01:32 `oracle_run`, 02:34 look-back; rows of the `InteractiveMove`, `PointEditor.arc*`, `deleteTool` and `appendBoard` groups), tagged `ok/board` at the merge of `dev` `61c99a7f`.
 
 - Gates (my run, debug build, 03:45 to 04:02): `cargo te` 2,348 passed, 0 failed, 4 ignored; `cargo test -p kelvin-app` 686 passed, 0 failed, 1 ignored; `cargo test -p xtask` 31 passed; `cargo xtask comments` 0 forbidden; `cargo xtask kicad-cli-check` 0 places; `cargo xtask network-check` 0 attempts, guard active; `cargo xtask parity 2026-11-22` runs (`docs/parity.md` restored).

@@ -378,6 +378,7 @@ impl State {
 pub(super) fn scroll(s: &State) -> canvas::Scroll {
     let common = &s.ui.common;
     canvas::Scroll {
+        zoom: canvas::ZoomController::from_settings(common.input_zoom_speed_auto, common.input_zoom_acceleration, common.input_zoom_speed),
         zoom_modifier: common.input_scroll_modifier_zoom,
         pan_horizontal_modifier: common.input_scroll_modifier_pan_h,
         reverse_zoom: common.input_reverse_scroll_zoom,

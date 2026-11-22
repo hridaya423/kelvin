@@ -190,12 +190,18 @@ fn the_wheel_gestures_of_the_canvas_follow_the_mouse_page_of_the_preferences() {
     let mut s = State::blank();
     let wheel = rune::WheelEvent::new(0.0, 12.0);
     let ctrl = rune::WheelEvent::new(0.0, 12.0).mods(rune::Mods { ctrl: true, ..rune::Mods::default() });
-    assert_eq!(super::stage::scroll(&s).gestures(&wheel), [Gesture::Zoom(12.0)], "the defaults are those of a mouse");
+    assert_eq!(super::stage::scroll(&s).gestures(&wheel), [Gesture::Zoom(36)], "the defaults are those of a mouse");
     s.open_preferences();
     s.preferences_page(1);
     s.preferences_preset(1, 20);
     s.preferences_ok();
     let trackpad: Scroll = super::stage::scroll(&s);
     assert_eq!(trackpad.gestures(&wheel), [Gesture::Pan(0.0, 12.0)], "a trackpad scrolls the view");
-    assert_eq!(trackpad.gestures(&ctrl), [Gesture::Zoom(12.0)], "and Ctrl zooms it");
+    assert_eq!(trackpad.gestures(&ctrl), [Gesture::Zoom(36)], "and Ctrl zooms it");
+    s.ui.common.input_zoom_speed_auto = false;
+    s.ui.common.input_zoom_acceleration = false;
+    s.ui.common.input_zoom_speed = 4;
+    assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Constant(0.004), "the zoom speed of the page picks the step of the wheel");
+    s.ui.common.input_zoom_acceleration = true;
+    assert_eq!(super::stage::scroll(&s).zoom, kelvin_app::canvas::ZoomController::Accelerating(4.0));
 }

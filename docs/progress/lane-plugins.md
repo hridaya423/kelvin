@@ -17,6 +17,12 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 9 (2026-11-22 21:40 by `date`): app-events rows
+- Done with tests: point editor of the board (`tools/point_edit.rs`, rectangle, circle, line, arc, polygon, zone; snapshot judged), `board.sync_selection` and `State::sync_board_selection` / `sync_schematic_selection` (SyncSelection, SyncSelectionWithNets), `shell/kiway.rs` (`express_mail`: cross-probe, selection, update, refresh, reload plugins, navigate to sheet), Click and Double-click actions (no running tool).
+- Gates: `pcbnew-compare --cache` on four boards `15786 calls, 15786 equal, 0 different, 0 missing` (compare13, 21:36), with the calls for zone fill, Duplicate, Clone and the BOARD_ITEM members. The five-plugin gate (plugins-final3, 3502 s) differs as before: IBOM, `extended_edge`, 35 arcs (ledger rows).
+- Package: `BOARD.m_Uuid` is a random id per loaded board (the API does not give it; KiCad makes one for old files too); `PCB_SHAPE.GetPosition` of arcs and polygons. `PCB_DIMENSION*` classes have no members yet (calls use `PCB_SHAPE` only).
+- Open in this stream: Edit Grids (needs the Grids page of the preferences), Search, Select Columns, Undo/Redo Last Zoom (simulator plot only), zoom, grid and find events of `app-events`.
+
 ### Report 8 (2026-11-22 19:05 by `date`): prototype mode
 - Plugin runner (`shell/plugin_runner.rs`, `pcbnew/_runner.py`): the scene `plugins-run` listed and ran a plugin on a copy of `pic_programmer` from the app (backup made, one line changed, board loaded again); the row has no `unverified:` note. Open Plugin Directory is `done` (`confirm::is_ok`, tests for Yes and No).
 - Set Language: Windows `Default` follows the user locale (test). Remainder: tooltips, dialog strings.

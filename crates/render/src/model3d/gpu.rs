@@ -12,8 +12,13 @@ use super::spheres_gizmo::sphere_vertices;
 pub const DEPTH_STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 pub const SAMPLE_COUNT: u32 = 4;
 
+pub const SAMPLE_COUNTS: [u32; 4] = [1, 2, SAMPLE_COUNT, 8];
+
 pub fn sample_count(cfg: &Eda3dViewerSettings, is_moving: bool) -> u32 {
-    if cfg.render_opengl_aa_mode == 0 || (is_moving && cfg.render_opengl_aa_disable_on_move) { 1 } else { SAMPLE_COUNT }
+    if is_moving && cfg.render_opengl_aa_disable_on_move {
+        return 1;
+    }
+    SAMPLE_COUNTS[usize::try_from(cfg.render_opengl_aa_mode).unwrap_or(0).min(SAMPLE_COUNTS.len() - 1)]
 }
 
 pub struct Renderer3d {
@@ -631,4 +636,24 @@ fn model_pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_anti_aliasing_mode_asks_for_its_own_sample_count_and_a_move_can_switch_it_off() {
+        let mut cfg = Eda3dViewerSettings::default();
+        let counts = |cfg: &mut Eda3dViewerSettings, moving| (0..=3).map(|mode| {
+            cfg.render_opengl_aa_mode = mode;
+            sample_count(cfg, moving)
+        }).collect::<Vec<_>>();
+        cfg.render_opengl_aa_disable_on_move = false;
+        assert_eq!(counts(&mut cfg, false), [1, 2, 4, 8]);
+        assert_eq!(counts(&mut cfg, true), [1, 2, 4, 8]);
+        cfg.render_opengl_aa_disable_on_move = true;
+        assert_eq!(counts(&mut cfg, true), [1, 1, 1, 1]);
+        assert_eq!(counts(&mut cfg, false), [1, 2, 4, 8]);
+    }
 }

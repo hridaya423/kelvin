@@ -52,7 +52,16 @@ fn copy_as_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             }
             joined(texts.into_iter())
         }
-        (None, None) => joined(schematic_texts(engine, ids)?.into_iter()),
+        (None, None) => {
+            let mut texts = Vec::new();
+            for &id in ids {
+                match super::pcb_copy_text::board_text(engine.design(), id) {
+                    Some(text) => texts.push(text),
+                    None => texts.extend(schematic_texts(engine, &[id])?),
+                }
+            }
+            joined(texts.into_iter())
+        }
         _ => return Err(CommandError::argument("symbol", "library and symbol go together".to_string())),
     };
     Ok(json!({ "text": text }))

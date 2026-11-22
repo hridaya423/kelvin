@@ -72,3 +72,29 @@ fn a_symbol_text_box_takes_its_corners_from_two_clicks_and_its_text_from_the_for
     s.history_apply(false).unwrap();
     assert_eq!(count(&s), before, "one undo takes it back");
 }
+
+#[test]
+fn imported_graphics_of_the_symbol_editor_follow_the_pointer_and_the_click_places_them_in_one_step() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let dir = std::env::temp_dir().join(format!("kelvin-import-symbol-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let svg = dir.join("box.svg");
+    std::fs::write(&svg, r#"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="10mm" viewBox="0 0 20 10"><rect x="0" y="0" width="20" height="10" fill="none" stroke="black" stroke-width="0.1"/><circle cx="10" cy="5" r="3" fill="none" stroke="black" stroke-width="0.1"/></svg>"#).unwrap();
+    let count = |s: &State| s.engine.as_ref().unwrap().query("lib_symbol.items", &json!({ "library": "Device", "symbol": "R" })).unwrap()["items"].as_array().unwrap().len();
+    let before = count(&s);
+    s.ui.pointer = Some([700.0, 400.0]);
+    crate::dialogs::open(&mut s, &crate::dialogs::sch::LIB_IMPORT_GRAPHICS);
+    assert!(s.palette.form.as_mut().unwrap().fill("file", &svg.to_string_lossy()));
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(count(&s) > before, "the items exist while they follow the pointer");
+    assert!(matches!(&s.tools.active, Some(Active::Move(m)) if m.placed_command() == Some("lib_graphics.import")), "the imported items follow the pointer");
+    let target = [820.0, 470.0];
+    edit::moved(&mut s, target, Mods::default());
+    edit::commit(&mut s);
+    assert!(count(&s) > before, "the click keeps the items");
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before, "one undo takes the whole import back");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

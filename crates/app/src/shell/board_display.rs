@@ -217,6 +217,18 @@ impl State {
         super::tools::set_angle_snap_mode(self, mode);
     }
 
+    pub fn cycle_arc_edit_mode(&mut self) {
+        if self.ui.view != View::Board {
+            return;
+        }
+        self.ui.pcbnew.editing_arc_edit_mode = match self.ui.pcbnew.editing_arc_edit_mode {
+            0 => 2,
+            2 => 1,
+            _ => 0,
+        };
+        save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
+    }
+
     pub fn snap_all_layers(&self) -> bool {
         if self.ui.view == View::Footprint { self.ui.footprint_editor.editing_magnetic_all_layers } else { self.ui.pcbnew.editing_magnetic_all_layers }
     }
@@ -321,6 +333,24 @@ impl State {
 
     pub fn net_colors_all_scene(&mut self) {
         self.set_view(View::Board);
+        self.appearance.net_color_mode = ratsnest::NetColorMode::All;
+        self.assign_net_colors();
+    }
+
+    pub fn net_colors_shape_scene(&mut self) {
+        self.set_view(View::Board);
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };
+        let Some((net, at)) = board.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| pad.net > 0).map(|pad| (pad.net, pad.pos)) else { return };
+        let Some(name) = self.doc.nets.iter().find(|row| row.code == net).map(|row| row.name.clone()) else { return };
+        let layer = self.doc.layer(self.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
+        let to = [i64::from(at.x) + 6_000_000, i64::from(at.y)];
+        self.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": layer, "start": [at.x, at.y], "end": to, "width": 800_000 }) });
+        if let Some(line) = std::mem::take(&mut self.last_added).into_iter().next() {
+            self.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: serde_json::json!({ "id": line.to_string(), "property": "Net", "value": name }) });
+            self.set_selection([line].into_iter().collect());
+            self.zoom_to_selection(false);
+            self.set_selection(Default::default());
+        }
         self.appearance.net_color_mode = ratsnest::NetColorMode::All;
         self.assign_net_colors();
     }

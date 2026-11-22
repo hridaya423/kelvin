@@ -238,7 +238,7 @@ pub(super) fn track_at(s: &State, at: V2) -> Option<Kiid> {
 fn snap(s: &mut State, point: [f32; 2], mods: Mods) -> V2 {
     let at = world(s, point);
     let Some(m) = state_of(s) else { return at };
-    let mut snapper = m.snapper;
+    let mut snapper = m.snapper.clone();
     let (pos, _) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
     if let Some(m) = state_of(s) {
         m.snapper = snapper;

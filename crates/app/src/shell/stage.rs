@@ -344,24 +344,19 @@ impl State {
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
 
+    pub fn view_extent(&self, view: View) -> Option<(V2, V2)> {
+        match (view, &self.sheets, &self.pcb) {
+            (View::Schematic, Some(sheets), _) => Some((V2::ZERO, sheets.page_size)),
+            (View::Board, _, Some(pcb)) => Some(pcb.extent),
+            (View::Gerber, _, _) => self.gerber_bounds(),
+            (View::Footprint, _, _) => self.footprint_editor.pcb.as_ref().map(|pcb| pcb.extent),
+            (View::Symbol, _, _) => self.symbol_editor.extent,
+            _ => None,
+        }
+    }
+
     pub fn fit(&mut self, view: View, animate: bool) {
-        let extent = match (view, &self.sheets, &self.pcb) {
-            (View::Schematic, Some(sheets), _) => (V2::ZERO, sheets.page_size),
-            (View::Board, _, Some(pcb)) => pcb.extent,
-            (View::Gerber, _, _) => match self.gerber_bounds() {
-                Some(bounds) => bounds,
-                None => return,
-            },
-            (View::Footprint, _, _) => match &self.footprint_editor.pcb {
-                Some(pcb) => pcb.extent,
-                None => return,
-            },
-            (View::Symbol, _, _) => match self.symbol_editor.extent {
-                Some(extent) => extent,
-                None => return,
-            },
-            _ => return,
-        };
+        let Some(extent) = self.view_extent(view) else { return };
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
@@ -512,5 +507,5 @@ pub fn view(s: &State) -> El {
     };
     let centered = !matches!((&s.opening, s.ui.view), (_, View::Gerber) | (Opening::Ready, View::Board3d | View::Footprint | View::Symbol)) && (!matches!(&s.opening, Opening::Ready) || !matches!((s.ui.view, s.sheets.is_some(), s.board_drawn()), (View::Schematic, true, _) | (View::Board, _, true)));
     let area = if centered { area.center().child(content) } else { area.child(content) };
-    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s))
+    area.children(tools::grid(s)).children(tools::cursor(s)).children(s.ui.marquee.map(|m| marquee(s, m))).children(tools::overlay(s)).children(super::autoplace::overlay(s))
 }

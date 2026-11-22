@@ -185,3 +185,25 @@ fn the_autoplacer_leaves_the_footprints_of_a_corpus_board_on_the_board_without_n
     let after = conflicts(&engine, &ids);
     assert!(after.is_subset(&before), "new courtyard conflicts: {:?}", after.difference(&before).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_job_runs_on_another_thread_and_place_footprints_moves_the_footprints_in_one_undo_step() {
+    use super::pcb_autoplace::AutoplaceOutcome;
+    use crate::kiid::Kiid;
+    let text = format!("{}\n{}\n{}", outline(), part(MOVING, 1, (-20, -20), false), part(FIXED, 2, (45, 10), false));
+    let mut engine = board("autoplace-job", &text);
+    let before = (position(&engine, MOVING), position(&engine, FIXED));
+    let ids = [Kiid::parse(MOVING).unwrap(), Kiid::parse(FIXED).unwrap()];
+    let job = engine.autoplace_job(Some(&ids), false).unwrap();
+    let outcome = std::thread::spawn(move || job.run(AutoplaceHooks::default())).join().unwrap().unwrap();
+    let AutoplaceOutcome::Placed(placements) = outcome else { panic!("the job was not cancelled") };
+    assert_eq!(placements.len(), 2);
+    assert_eq!((position(&engine, MOVING), position(&engine, FIXED)), before, "the board is untouched while the job runs");
+    let list: Vec<_> = placements.iter().map(|placement| json!({ "id": placement.footprint.to_string(), "at": [placement.position.x, placement.position.y] })).collect();
+    engine.apply_batch(&[call("board.place_footprints", json!({ "placements": list }))]).unwrap();
+    for placement in &placements {
+        assert_eq!(position(&engine, &placement.footprint.to_string()), placement.position);
+    }
+    engine.undo().unwrap();
+    assert_eq!((position(&engine, MOVING), position(&engine, FIXED)), before, "one undo takes both back");
+}

@@ -10,7 +10,7 @@ use kelvin_render::Handle;
 use rune::{Drag, El, Key, KeyEvent, LineCap, Mods, Phase, Shape, canvas};
 
 use super::super::{State, View};
-use super::{board, clarify, edit, editor, filter, per_point, point_edit, screen, world};
+use super::{board, clarify, edit, editor, filter, per_point, screen, world};
 
 pub(super) const DRAG_SLOP: f32 = 4.0;
 const DISAMBIGUATION_DELAY: f64 = 0.5;
@@ -96,7 +96,6 @@ pub struct Select {
     pub clarify: Option<clarify::Menu>,
     pub filter: filter::Filters,
     pub filter_open: bool,
-    pub(super) point_edit: Option<point_edit::PointEdit>,
 }
 
 impl Select {
@@ -135,10 +134,6 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
         lasso_drag(s, d, mods);
         return;
     }
-    if s.tools.select.point_edit.is_some() {
-        point_edit::drag(s, d, tx);
-        return;
-    }
     match d.phase {
         Phase::Down => {
             s.ui.marquee = None;
@@ -154,8 +149,8 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
         Phase::Move if s.ui.marquee.is_some() => s.ui.marquee = Some([d.start_x, d.start_y, d.x, d.y]),
         Phase::Move if d.dx.hypot(d.dy) > DRAG_SLOP && s.tools.select.press.take().is_some() => {
             let start = [d.start_x, d.start_y];
-            if !mods.any() && point_edit::begin(s, start) {
-                point_edit::drag(s, d, tx);
+            if !mods.any() && super::point_edit::begin(s, start) {
+                super::moved(s, [d.x, d.y], tx);
             } else if begin_cells(s, start, mods) {
                 update_cells(s, world(s, [d.x, d.y]));
             } else if !mods.any() && drag_moves(s, start) {
@@ -342,6 +337,14 @@ pub fn poll(s: &mut State, now: f64) -> bool {
 pub fn secondary(s: &mut State, point: [f32; 2]) {
     s.tools.select.press = None;
     if s.shown_selection().is_empty() {
+        select_point(s, point, Modifiers::default());
+    }
+}
+
+pub fn click(s: &mut State, point: [f32; 2], double: bool) {
+    if double {
+        double_click(s, point, Modifiers::default());
+    } else {
         select_point(s, point, Modifiers::default());
     }
 }
@@ -641,7 +644,7 @@ fn cells_overlay(s: &State) -> Vec<El> {
 pub fn overlay(s: &State) -> Vec<El> {
     let Some(lasso) = &s.tools.select.lasso else {
         let mut out = cells_overlay(s);
-        out.extend(point_edit::overlay(s));
+        out.extend(super::point_edit::overlay(s));
         return out;
     };
     let c = &s.theme.c;
@@ -701,6 +704,29 @@ mod tests {
             s.tools.select.clarify.take().is_some()
         });
         assert!(opened, "a pad that a track ends on offers the clarify menu");
+    }
+
+    #[test]
+    fn the_selection_tool_replaces_a_drawing_tool_and_a_point_selects_the_item_under_the_cursor() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        s.run(Action::DrawLine);
+        assert!(s.tools.active.is_some(), "a drawing tool is active");
+        s.run(Action::SelectionTool);
+        assert!(s.tools.active.is_none(), "the selection tool takes the place of the drawing tool");
+        let centres: Vec<V2> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().map(|f| f.pos).collect();
+        let picked = centres.into_iter().any(|at| {
+            let point = screen(&s, at);
+            select_point(&mut s, point, Modifiers::default());
+            s.selected.len() == 1
+        });
+        assert!(picked, "a point over one item selects that item and nothing else");
     }
 
     #[test]

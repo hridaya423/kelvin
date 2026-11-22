@@ -9,6 +9,7 @@ pub enum File {
     Viewer3d,
     Gerbview,
     Kicad,
+    FootprintEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,6 +319,17 @@ static PCB_DISPLAY: [Row; 26] = [
     GAL_CURSOR_ALWAYS,
 ];
 
+static FP_DISPLAY: [Row; 8] = [
+    GAL_GRID_GROUP,
+    GAL_GRID_STYLE,
+    GAL_GRID_THICKNESS,
+    GAL_GRID_SPACING,
+    GAL_GRID_SNAP,
+    GAL_CURSOR_GROUP,
+    GAL_CURSOR_STYLE,
+    GAL_CURSOR_ALWAYS,
+];
+
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
     Row::Pick("Origin", "pcb_display.origin_mode", &[(0, "Page origin"), (1, "Drill/place file origin"), (2, "Grid origin")]),
@@ -530,7 +542,7 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 23] = [
+pub static PAGES: [Page; 24] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -552,6 +564,7 @@ pub static PAGES: [Page; 23] = [
     Page { group: "Gerber Viewer", title: "Excellon Settings", file: File::Gerbview, rows: &GERBVIEW_EXCELLON },
     Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
     Page { group: "Gerber Viewer", title: "Grids", file: File::Gerbview, rows: &GERBVIEW_GRIDS },
+    Page { group: "Footprint Editor", title: "Display Options", file: File::FootprintEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
 ];

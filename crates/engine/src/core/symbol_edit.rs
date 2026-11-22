@@ -14,6 +14,7 @@ mod items;
 mod libraries;
 mod links;
 mod pin_table;
+mod point_editor;
 mod props;
 mod save_as;
 mod stacked;
@@ -57,6 +58,7 @@ pub(super) use files::{LIB_SYMBOL_EXPORT, LIB_SYMBOL_EXPORT_SVG, LIB_SYMBOL_IMPO
 pub(super) use props::{LIB_FIELD_MOVE, LIB_FIELD_REMOVE, LIB_FIELD_SET, LIB_SYMBOL_SET_PROPERTIES, LIB_SYMBOL_UPDATE_FIELDS};
 pub(super) use edit::{LIB_ITEM_DELETE, LIB_ITEM_MIRROR, LIB_ITEM_MOVE, LIB_ITEM_ROTATE, LIB_ITEM_SWAP, LIB_PIN_PUSH, LIB_SYMBOL_MOVE_ANCHOR};
 pub(super) use pin_table::{LIB_PIN_IMPORT_TABLE, LIB_PIN_PARSE_TABLE, LIB_SYMBOL_PIN_TABLE, LIB_SYMBOL_PIN_TABLE_TEXT};
+pub(super) use point_editor::{LIB_SHAPE_EDIT_POINTS, LIB_SHAPE_MOVE_POINT};
 pub(super) use save_as::LIB_SYMBOL_SAVE_AS;
 pub(super) use stacked::{LIB_PIN_CONVERT_STACKED, LIB_PIN_EXPLODE_STACKED};
 
@@ -71,6 +73,7 @@ pub(super) const SYMBOL_LIBRARY_CREATE: CommandDef = CommandDef {
                   writes the file and the table row; undo before the save takes the library back.",
     args: &[
         ArgDef::new("path", ArgKind::Text, "The new .kicad_sym file, absolute or relative to the project directory.").required(),
+        ArgDef::new("table", ArgKind::Text, "The table that gets the row.").default("\"project\"").values(&["project", "global"]),
     ],
     kicad_actions: &["common.Control.newLibrary"],
     run: symbol_library_create,
@@ -242,16 +245,23 @@ fn symbol_library_create(commit: &mut Commit, args: &Args) -> Result<(), Command
     if design.library(&nickname).is_some() || design.library_manager.row(LibraryKind::Symbol, &nickname).is_ok() {
         return Err(CommandError::Refused(format!("Library '{nickname}' already exists.")));
     }
-    let Some(project) = commit.project() else {
-        return Err(CommandError::Refused("a new library goes into the project's library table; open a project".to_string()));
+    let table = if args.text("table") == "global" {
+        design
+            .library_manager
+            .global_table_file(LibraryKind::Symbol)
+            .ok_or_else(|| CommandError::argument("table", "the global table needs the user's settings directory".to_string()))?
+    } else {
+        let Some(project) = commit.project() else {
+            return Err(CommandError::Refused("a new library goes into the project's library table; open a project".to_string()));
+        };
+        project.path.with_file_name("sym-lib-table")
     };
-    let table = project.path.with_file_name("sym-lib-table");
     let lib = SymbolLib { version: SEXPR_SYMBOL_LIB_FILE_VERSION, generator_version: crate::sch::GENERATOR_VERSION.to_string(), symbols: Vec::new() };
     commit.new_library(&nickname, file, lib, Some(table));
     Ok(())
 }
 
-fn normalize_path(file: &Path, project_dir: &Path) -> String {
+pub(in crate::core) fn normalize_path(file: &Path, project_dir: &Path) -> String {
     match file.parent().and_then(|dir| dir.strip_prefix(project_dir).ok()) {
         Some(relative) => {
             let mut path = "${KIPRJMOD}/".to_string();

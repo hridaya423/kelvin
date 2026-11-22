@@ -6,7 +6,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
-use rune::{El, LineCap, Shape, canvas};
+use rune::{Color, El, LineCap, Shape, canvas, color};
 
 use super::select::Candidate;
 use super::{Active, editor, screen};
@@ -65,14 +65,16 @@ pub fn dragged_pads(s: &State, footprints: &[Kiid]) -> HashSet<Kiid> {
     board.footprints.iter().filter(|f| footprints.contains(&f.uuid)).flat_map(|f| f.pads.iter().map(|pad| pad.uuid)).collect()
 }
 
-pub fn lines(s: &mut State) -> Vec<[V2; 2]> {
+pub type Lines = Vec<(i32, [V2; 2])>;
+
+pub fn lines(s: &mut State) -> Lines {
     if !s.ui.pcbnew.pcb_display_ratsnest_footprint {
         return Vec::new();
     }
-    s.engine.as_mut().map(|engine| engine.route_dynamic_ratsnest().into_iter().map(|line| [line.a, line.b]).collect()).unwrap_or_default()
+    s.engine.as_mut().map(|engine| engine.route_dynamic_ratsnest().into_iter().map(|line| (line.net_code, [line.a, line.b])).collect()).unwrap_or_default()
 }
 
-pub fn move_lines(s: &mut State, ids: &[Kiid], offset: V2) -> Vec<[V2; 2]> {
+pub fn move_lines(s: &mut State, ids: &[Kiid], offset: V2) -> Lines {
     let footprints: Vec<Kiid> = match s.engine.as_ref() {
         Some(engine) if s.ui.view == View::Board && s.ui.pcbnew.pcb_display_ratsnest_footprint => engine.design().pcb().footprints.iter().map(|f| f.uuid).filter(|id| ids.contains(id)).collect(),
         _ => Vec::new(),
@@ -82,7 +84,7 @@ pub fn move_lines(s: &mut State, ids: &[Kiid], offset: V2) -> Vec<[V2; 2]> {
         engine.clear_dynamic_ratsnest();
         return Vec::new();
     }
-    engine.dynamic_ratsnest(&footprints, offset).into_iter().map(|line| [line.a, line.b]).collect()
+    engine.dynamic_ratsnest(&footprints, offset).into_iter().map(|line| (line.net_code, [line.a, line.b])).collect()
 }
 
 pub fn sync_block(s: &mut State) {
@@ -101,10 +103,12 @@ pub fn sync_block(s: &mut State) {
     }
 }
 
-pub fn overlay(s: &State, lines: &[[V2; 2]]) -> Vec<El> {
-    let Some(color) = s.element_color(LAYER_RATSNEST).filter(|_| !lines.is_empty()) else { return Vec::new() };
+pub fn overlay(s: &State, lines: &[(i32, [V2; 2])]) -> Vec<El> {
+    let (Some(pcb), true) = (s.pcb.as_ref().filter(|pcb| pcb.element_visible(LAYER_RATSNEST)), !lines.is_empty()) else { return Vec::new() };
     let mut shape = Shape::new();
-    for &[a, b] in lines {
+    for &(net, [a, b]) in lines {
+        let [r, g, bl, alpha] = pcb.dynamic_ratsnest_color(net);
+        let color = Color { r: color::srgb_decode(r), g: color::srgb_decode(g), b: color::srgb_decode(bl), a: alpha };
         let (a, b) = (screen(s, editor(s).mirror(s, a)), screen(s, editor(s).mirror(s, b)));
         shape = shape.stroke_with(vec![a, b], false, 1.0, LineCap::Round, color);
     }

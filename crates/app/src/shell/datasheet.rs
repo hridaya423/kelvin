@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_inspection_tool.cpp (SCH_INSPECTION_TOOL::ShowDatasheet), pcbnew/tools/footprint_editor_control.cpp (FOOTPRINT_EDITOR_CONTROL::ShowDatasheet) and pcbnew/generate_footprint_info.cpp (GetFootprintDocumentationURL): the datasheet of the selected symbol, of the symbol in the symbol editor or of the footprint in the footprint editor opens in the system program; an empty text or ~ reports that no datasheet is defined.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use kelvin_engine::jobs::resolve_uri_by_env_vars;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::connectivity::design::Design as TextResolver;
@@ -55,16 +57,18 @@ fn description_url(description: &str) -> Option<String> {
     Some(url)
 }
 
-fn document(text: &str, project: &Path, none: &str) -> Result<Document, String> {
+fn document(text: &str, project: &Path, variables: &BTreeMap<String, String>, none: &str) -> Result<Document, String> {
     if text.is_empty() || text == "~" {
         return Err(none.to_owned());
     }
-    if is_url(text) {
-        return Ok(Document::Url(text.to_owned()));
+    let resolved = resolve_uri_by_env_vars(text, variables);
+    if is_url(&resolved) {
+        return Ok(Document::Url(resolved));
     }
-    let named = Path::new(text);
-    let file = if named.is_absolute() { named.to_path_buf() } else { project.join(named) };
-    if file.is_file() { Ok(Document::File(file)) } else { Err(format!("Document not found: {text}")) }
+    let separated = if cfg!(windows) { resolved.replace('/', "\\") } else { resolved.replace('\\', "/") };
+    let named = PathBuf::from(&separated);
+    let file = if named.is_absolute() || named.is_file() { named.clone() } else { project.join(&named) };
+    if file.is_file() { Ok(Document::File(file)) } else { Err(format!("Documentation file '{separated}' not found.")) }
 }
 
 impl State {
@@ -98,9 +102,12 @@ impl State {
 
     pub fn datasheet(&self) -> Option<Result<Document, String>> {
         let text = self.datasheet_text()?;
-        let project = self.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+        let design = self.engine.as_ref().map(|engine| engine.design());
+        let project = design.map(|design| design.dir.clone()).unwrap_or_default();
+        let mut variables = design.map(|design| design.text_vars.clone()).unwrap_or_default();
+        variables.insert("KIPRJMOD".to_owned(), project.to_string_lossy().into_owned());
         let none = if self.ui.view == View::Footprint { NO_FOOTPRINT_DATASHEET } else { NO_DATASHEET };
-        Some(document(text.trim(), &project, none))
+        Some(document(text.trim(), &project, &variables, none))
     }
 
     pub fn show_datasheet(&mut self) {
@@ -148,7 +155,14 @@ mod tests {
     }
 
     #[test]
+    fn a_datasheet_address_expands_project_variables_and_names_the_expanded_file_when_it_is_missing() {
+        let variables = BTreeMap::from([("DOCS".to_owned(), "https://example.org/docs".to_owned()), ("KIPRJMOD".to_owned(), "C:/no/such/project".to_owned())]);
+        assert!(matches!(document("${DOCS}/part.pdf", Path::new("."), &variables, "none"), Ok(Document::Url(url)) if url == "https://example.org/docs/part.pdf"));
+        assert_eq!(document("${KIPRJMOD}/part.pdf", Path::new("."), &variables, "none").err().as_deref(), Some(format!("Documentation file '{}' not found.", if cfg!(windows) { r"C:\no\such\project\part.pdf" } else { "C:/no/such/project/part.pdf" }).as_str()));
+    }
+
+    #[test]
     fn a_footprint_without_a_datasheet_reports_the_footprint_message() {
-        assert_eq!(document("", Path::new("."), NO_FOOTPRINT_DATASHEET).err().as_deref(), Some("No datasheet found in the footprint."));
+        assert_eq!(document("", Path::new("."), &BTreeMap::new(), NO_FOOTPRINT_DATASHEET).err().as_deref(), Some("No datasheet found in the footprint."));
     }
 }

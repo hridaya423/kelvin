@@ -37,7 +37,7 @@ pub struct Move {
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
-    pub(super) dynamic_ratsnest: Vec<[V2; 2]>,
+    pub(super) dynamic_ratsnest: super::inline_drag::Lines,
     axis: AxisLock,
 }
 
@@ -89,7 +89,8 @@ enum Placing {
     Footprint(String),
     Command(Call),
     Paste(Call),
-    Text(Call),
+    Duplicate(Call, Vec<Kiid>),
+    Symbol(Call),
 }
 
 struct Individually {
@@ -190,7 +191,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         hover,
         snapper: Snapper::default(),
         cursor: None,
-        keep_connections: false,
+        keep_connections: from_drag && s.ui.view == View::Schematic && !s.ui.eeschema.input_drag_is_move,
         placing: None,
         drop: None,
         individually: None,
@@ -244,8 +245,33 @@ pub fn carry_pasted(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Paste(call), at);
 }
 
-pub fn carry_text(s: &mut State, call: Call, at: V2) {
-    carry(s, Placing::Text(call), at);
+pub fn duplicate(s: &mut State) {
+    if s.tools.active.is_some() || !matches!(s.ui.view, View::Board | View::Footprint | View::Schematic) {
+        return;
+    }
+    let originals = s.shown_selection();
+    if originals.is_empty() {
+        return;
+    }
+    let command = match s.ui.view {
+        View::Footprint => "footprint_item.duplicate",
+        View::Schematic => "item.duplicate",
+        _ => "board_item.duplicate",
+    };
+    let call = Call { command: command.into(), args: json!({ "ids": originals.iter().map(Kiid::to_string).collect::<Vec<_>>() }) };
+    s.engine_call(call.clone());
+    let added: HashSet<Kiid> = std::mem::take(&mut s.last_added).into_iter().collect();
+    if added.is_empty() {
+        return;
+    }
+    s.set_selection(added);
+    if let Some(at) = super::pointer_snapped(s) {
+        carry(s, if s.ui.view == View::Schematic { Placing::Paste(call) } else { Placing::Duplicate(call, originals) }, at);
+    }
+}
+
+pub fn carry_symbol_item(s: &mut State, call: Call, at: V2) {
+    carry(s, Placing::Symbol(call), at);
 }
 
 fn carry(s: &mut State, placing: Placing, at: V2) {
@@ -293,13 +319,17 @@ impl Move {
 
     pub fn placed_command(&self) -> Option<&str> {
         match &self.placing {
-            Some(Placing::Command(call) | Placing::Text(call)) => Some(&call.command),
+            Some(Placing::Command(call) | Placing::Symbol(call)) => Some(&call.command),
             _ => None,
         }
     }
 
     pub fn pasting(&self) -> bool {
         matches!(self.placing, Some(Placing::Paste(_)))
+    }
+
+    pub fn duplicating(&self) -> bool {
+        matches!(self.placing, Some(Placing::Duplicate(..)))
     }
 
     pub fn keeps_connections(&self) -> bool {
@@ -382,6 +412,14 @@ fn commit_individually(s: &mut State, mut m: Move) {
     next_item(s, m);
 }
 
+#[cfg(test)]
+pub fn keeps_connections(s: &State) -> Option<bool> {
+    match &s.tools.active {
+        Some(Active::Move(m)) => Some(m.keep_connections),
+        _ => None,
+    }
+}
+
 pub fn keep_connections(s: &mut State) {
     if let Some(Active::Move(m)) = &mut s.tools.active {
         m.keep_connections = true;
@@ -412,11 +450,14 @@ fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2)
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::Move(m)) = &s.tools.active else { return false };
     let at = world(s, point) + m.grip;
-    let mut snapper = m.snapper;
+    let mut snapper = m.snapper.clone();
     let moving = m.moving.clone();
     let kind = grid::selection_grid(s, &m.ids);
     if s.ui.view != View::Schematic {
-        snapper.lines = Some(grid::SnapLines { origin: m.origin, mode: s.angle_snap_mode(), end: snapper.lines.and_then(|lines| lines.end) });
+        snapper.lines.set_directions(grid::snap_line_directions(s.angle_snap_mode()));
+        if snapper.lines.get_snap_line_origin().is_none() {
+            snapper.lines.set_snap_line_origin(m.origin);
+        }
     }
     let sheet = if s.ui.view == View::Schematic { sheet_snap(s, at, mods, &moving) } else { None };
     let (cursor, anchor) = sheet.unwrap_or_else(|| grid::best_snap_on(s, at, mods, &mut snapper, &|id| !moving.contains(&id), kind));
@@ -497,10 +538,13 @@ pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     if let Some(placing) = &m.placing {
         put_back(s);
+        if let Placing::Duplicate(_, originals) = placing {
+            s.set_selection(originals.iter().copied().collect());
+        }
         if matches!(placing, Placing::Footprint(_)) {
             super::footprint_place::wait(s);
         }
-        if matches!(placing, Placing::Text(_)) {
+        if matches!(placing, Placing::Symbol(call) if call.command == "lib_text.add") {
             super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
         }
         return;
@@ -559,12 +603,24 @@ pub(super) fn commit(s: &mut State) {
                 s.ui.palette_open = true;
                 super::super::palette::open_form(s, &command);
             }
-            Placing::Text(call) => {
+            Placing::Symbol(call) => {
                 let mut call = call.clone();
                 call.args["at"] = json!([i64::from(at.x) * 100, i64::from(at.y) * 100]);
+                let again = call.command == "lib_text.add";
                 s.symbol_call(&call.command, call.args);
                 s.set_selection(HashSet::new());
-                super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
+                if again {
+                    super::symbol_draw::start(s, super::symbol_draw::Kind::Text);
+                }
+            }
+            Placing::Duplicate(call, _) => {
+                let (dx, dy) = offset(s, &m);
+                let mut call = call.clone();
+                call.args["dx"] = json!(dx);
+                call.args["dy"] = json!(dy);
+                s.engine_call(call);
+                let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
             }
             Placing::Paste(call) => {
                 let mut call = call.clone();
@@ -612,6 +668,7 @@ pub(super) fn commit(s: &mut State) {
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     let mut out = super::courtyard::overlay(s, &m.shades);
     out.extend(super::inline_drag::overlay(s, &m.dynamic_ratsnest));
+    out.extend(grid::guides(s, &m.snapper));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));
     }

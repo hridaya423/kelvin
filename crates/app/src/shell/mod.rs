@@ -2700,6 +2700,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-arc-commit", |s| tools::draw_scene(s, "arc", "commit")),
     ("draw-textbox-idle", |s| tools::draw_scene(s, "textbox", "idle")),
     ("draw-textbox", |s| tools::draw_scene(s, "textbox", "started")),
+    ("draw-textbox-form", |s| tools::draw_scene(s, "textbox", "commit")),
     ("draw-point", |s| tools::draw_scene(s, "point", "started")),
     ("draw-image-idle", |s| tools::draw_scene(s, "image", "idle")),
     ("draw-barcode-idle", |s| tools::draw_scene(s, "barcode", "idle")),

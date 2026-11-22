@@ -1109,6 +1109,8 @@ pub fn scene(s: &mut State, kind: Kind, state: &str) {
             form.fill("text", "KELVIN");
         }
         crate::shell::palette::form::apply(s);
+    } else if state == "commit" && kind == Kind::TextBox {
+        place_text_box(s, &mut Tx::default());
     } else if state == "commit" {
         if kind.outline() {
             finish_outline(s);

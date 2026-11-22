@@ -191,4 +191,8 @@ fn the_sheet_scopes_change_the_fields_the_pins_and_the_border_of_a_sheet() {
     edit(&mut engine, serde_json::Value::Object(border));
     assert_eq!(sheet_of(&engine).border_width, 5_000, "the border follows the borders scope");
     assert_eq!(sheet_of(&engine).pins[0].text.size.x, 20_000, "the pin keeps the size of the earlier step");
+    let mut turned = only("sheet_pins");
+    turned.insert("orientation".into(), json!("up"));
+    edit(&mut engine, serde_json::Value::Object(turned));
+    assert_eq!(spin_style(&sheet_of(&engine).pins[0].text), SpinStyle::Up, "a sheet pin is a label and takes the orientation list");
 }

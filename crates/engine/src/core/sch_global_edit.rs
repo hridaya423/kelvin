@@ -391,7 +391,12 @@ fn process(item: &mut SchItem, part: Part, set: &Settings) {
             set.text(&mut field.text, None);
             set_field(field, set);
         }
-        (SchItem::Sheet(sheet), Part::Pin(at)) => set.text(&mut sheet.pins[at].text, None),
+        (SchItem::Sheet(sheet), Part::Pin(at)) => {
+            set.text(&mut sheet.pins[at].text, None);
+            if let Some(spin) = set.spin {
+                set_spin_style(&mut sheet.pins[at].text, spin, true);
+            }
+        }
         (SchItem::Sheet(sheet), Part::Border) => {
             if let Some(width) = set.line_width {
                 sheet.border_width = width;

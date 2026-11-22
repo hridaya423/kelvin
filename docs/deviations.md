@@ -35,7 +35,29 @@ Each lane edits only its own section, so that merges stay clean.
 
 ## Lane board
 
-No entry yet.
+### `pcb upgrade` of a board that does not load
+
+- Lane: board (streams pcb-io and pcb-edit; the job handler is `crates/engine/src/jobs/upgrade.rs`)
+- Reason class: crashes
+- KiCad source: `pcbnew/pcbnew_jobs_handler.cpp`, `JobUpgrade` lines 2684 and 2685 (`BOARD* brd = getBoard( job->m_filename ); if( brd->GetFileFormatVersionAtLoad() < ... )`); `getBoard` lines 419 to 463 (it reports `Failed to load board` and returns `nullptr`)
+- KiCad does: `JobUpgrade` calls a member of the null board and the process ends with the exit code 0xC0000005 (-1073741819). The check of `job == nullptr` on line 2676 is for the job, not for the board. Measured with `kicad-cli` 10.0.8 on the three boards of the corpus that Kelvin's parser refuses (`pcb-roundtrip`, `rejected by both 3`).
+- Kelvin does: `pcb_upgrade` (`crates/engine/src/jobs/upgrade.rs`) takes the `None` of `get_board`, which has reported `Failed to load board: <reason>`, and returns `ERR_INVALID_INPUT_FILE` (3), the code that every other job of KiCad returns for the same report. The file is not touched.
+- Why: a crash of the program loses the report and leaves a caller with no exit code that it can read.
+- Test: `upgrading_a_board_that_does_not_load_reports_the_failure_and_ends_with_the_invalid_input_code` (`crates/engine/src/jobs/upgrade.rs`). The gate side is `crashes_like_kicad_on_a_board_that_does_not_load` (`xtask/src/pcb.rs`): `pcb-roundtrip` counts a board as refused by both only when KiCad ends with 0xC0000005 and Kelvin's parser refuses it, and names every other end as a failure.
+- Outputs: a board that loads is upgraded as in KiCad, byte for byte. No file that Kelvin writes differs. Only the exit code and the report of a board that does not load differ.
+- Decided: 2026-11-22 06:15, the orchestrator.
+
+### `kicad-cli pcb drc` ends with 0xC0000005 on `issue24853` after some edits
+
+- Lane: board (stream pcb-edit; the gate is `cargo xtask pcb-edit-oracle`, the list is `KNOWN_DRC_CRASHES` in `xtask/src/pcb_edit.rs`)
+- Reason class: crashes
+- KiCad source: cause not found; `kicad-cli pcb drc` ends with 0xC0000005 in 3 of 3 runs after the edits of sequence 272 of seed 1
+- KiCad does: after those edits, `kicad-cli pcb drc` on the saved board of `qa/data/pcbnew/issue24853` crashes. The unedited board does not crash. The crash is not tied to one command and repeats at each run.
+- Kelvin does: the DRC of the engine runs on the same board and ends with a report. The gate does not compare it with KiCad's, because KiCad gives none. `known_crash` (`xtask/src/pcb_edit.rs`) names the case only when the board is `issue24853`, the failing command is `kicad-cli pcb drc`, and the exit code is 0xC0000005; every other failure of KiCad fails the gate.
+- Why: a crash of the program loses the report. A port that copied the crash would give the user no DRC result for a board that has one.
+- Test: `a_known_case_needs_its_board_and_its_edit_and_a_crash_needs_the_exit_code_of_the_crash` (`xtask/src/pcb_edit.rs`).
+- Outputs: every board that KiCad checks gives the same DRC report as in KiCad. No file that Kelvin writes differs. Only the case of this board after those edits has no KiCad report to equal.
+- Decided: 2026-11-22 06:15, the orchestrator (cause not searched for, by order).
 
 ## Lane schematic
 
@@ -107,15 +129,27 @@ No entry yet.
 
 ### Import of a PADS Logic schematic with the extension `.asc`
 
-- Lane: shell (the file detection is in the engine; lane interchange owns the importers)
+- Lane: shell (the detection is in `crates/engine/src/import/schematic_format.rs`; the routing is in the app; lane interchange owns the importers)
 - Reason class: loses work (the person cannot import the file by its type)
-- KiCad source: `eeschema/sch_io/sch_io_mgr.cpp`, `SCH_IO_MGR::GuessPluginTypeFromSchPath` (line 195); `eeschema/sch_io/ltspice/sch_io_ltspice.h` line 49 and `eeschema/sch_io/pads/sch_io_pads.h` line 49 (both plugins take the extension `asc`)
-- KiCad does: the search asks the LTspice plugin before the PADS plugin, and the LTspice plugin accepts every `.asc` file. A PADS Logic file with that extension goes to the LTspice reader.
-- Kelvin does: `guess_schematic_file_type` (`crates/engine/src/import/schematic_format.rs`) keeps KiCad's order, but a file that the PADS reader's own content check accepts is taken as PADS Logic.
-- Why: with the exact port a PADS Logic schematic named `.asc` does not import.
-- Test: `a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice` (`crates/app/src/shell/dialog_tests.rs`).
-- Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. No written file differs.
+- KiCad source: `eeschema/sch_io/sch_io_mgr.cpp`, `SCH_IO_MGR::GuessPluginTypeFromSchPath` (lines 194 to 218); `eeschema/sch_io/sch_io.cpp` line 45 (`SCH_IO::CanReadSchematicFile` checks the extension only); `eeschema/sch_io/ltspice/sch_io_ltspice.h` line 48 and `eeschema/sch_io/pads/sch_io_pads.h` line 49 (both plugins take the extension `asc`)
+- KiCad does: the search asks the LTspice plugin before the PADS plugin, and the LTspice plugin accepts every `.asc` file by its extension. A PADS Logic file with that extension goes to the LTspice reader.
+- Kelvin does: `guess_schematic_file_type` keeps KiCad's order and answers LTspice for such a file. `import_file` (`crates/app/src/shell/import.rs`, the line that sets `kind`) then asks the PADS reader's own content check (`pads_can_read`) and, when it accepts the file, imports it as PADS Logic.
+- Why: with the exact port a PADS Logic schematic named `.asc` does not import, and the person has no other way to name its type.
+- Test: `a_pads_logic_file_with_the_asc_extension_imports_as_pads_logic_and_not_as_ltspice` (`crates/app/src/shell/dialog_tests.rs`): the guess stays LTspice, the import of the PADS file succeeds, the import of an LTspice file takes the LTspice route.
+- Outputs: an LTspice file and a PADS file with another extension take the same reader as in KiCad. The project that the import writes is what the PADS reader writes for the file. No settings file differs.
 - Decided: 2026-11-19, the orchestrator (`docs/handoff.md`).
+
+### Help and Getting Started: the page opens online with no local file search
+
+- Lane: shell
+- Reason class: cannot exist outside KiCad (the help files are part of KiCad's installation; Kelvin has none, and Rune at the pinned revision gives no locale name)
+- KiCad source: `common/tool/common_control.cpp`, `COMMON_CONTROL::ShowHelp` (lines 294 to 364)
+- KiCad does: it searches the installation for the local help file (`SearchHelpFileFullPath`) and opens it; when it finds none, it asks in a dialog whether to open `https://go.kicad.org/docs/<version>/<language>/<name>/`, with the language from the locale of the program.
+- Kelvin does: `address` and `open_help` (`crates/app/src/shell/web_help.rs`) open the online page of the open editor at once, with the language `en`. The version is `10.0`.
+- Why: a local file search finds nothing, because Kelvin ships no documentation, and a question whose only useful answer is yes only delays the page. The language `en` is the one language that every page of the site has.
+- Test: `help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_the_help_menu_runs_them` (`crates/app/src/shell/view_action_tests.rs`).
+- Outputs: no file, number or order. The page is the one that KiCad opens for an installation without local help and the English locale.
+- Decided: not yet. The orchestrator named the case on 2026-11-22 05:39; lane shell writes it for the check.
 
 ## Lane views
 

@@ -14,6 +14,8 @@ pub use courtyard::conflicting_pair;
 mod draw;
 mod drill_origin;
 mod zoom_area;
+mod cursor_view;
+mod grid_view;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -285,7 +287,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
-    if !changed {
+    if !changed && !cursor_view::visible(s) {
         tx.live_only();
     }
 }
@@ -917,6 +919,38 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let moved = camera.is_some() && camera != s.tools.camera;
     s.tools.camera = camera;
     expired || moved || flash_ended
+}
+
+pub fn grid(s: &State) -> Option<El> {
+    grid_view::view(s)
+}
+
+pub fn cursor(s: &State) -> Option<El> {
+    cursor_view::view(s)
+}
+
+pub fn cursor_mode(s: &State) -> Option<i32> {
+    cursor_view::mode(s)
+}
+
+pub fn cursor_always_shown(s: &State) -> bool {
+    cursor_view::always_shown(s)
+}
+
+pub fn set_cursor_mode(s: &mut State, mode: i32) {
+    cursor_view::set_mode(s, mode);
+}
+
+pub fn toggle_cursor(s: &mut State) {
+    cursor_view::toggle_always(s);
+}
+
+pub fn grid_shown(s: &State) -> bool {
+    grid_view::shown(s)
+}
+
+pub fn toggle_grid(s: &mut State) {
+    grid_view::toggle(s);
 }
 
 pub fn overlay(s: &State) -> Vec<El> {

@@ -67,6 +67,8 @@ mod probe;
 mod props;
 mod chooser;
 mod append_board;
+mod migrate_3d_models;
+mod repair_board;
 mod clipboard;
 mod sheet_image;
 mod import_sheet;
@@ -89,6 +91,10 @@ mod delete_tool_tests;
 #[cfg(test)]
 mod append_board_tests;
 #[cfg(test)]
+mod migrate_3d_models_tests;
+#[cfg(test)]
+mod repair_board_tests;
+#[cfg(test)]
 mod route_sizes_tests;
 #[cfg(test)]
 mod track_layer_tests;
@@ -106,6 +112,8 @@ mod fields_table_tests;
 mod field_properties_tests;
 #[cfg(test)]
 mod bus_migration_tests;
+#[cfg(test)]
+mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
@@ -132,6 +140,7 @@ mod sheet_zoom_tests;
 mod view_action_tests;
 #[cfg(test)]
 mod select_actions_tests;
+mod datasheet;
 mod web_help;
 #[cfg(test)]
 mod board_display_tests;
@@ -390,6 +399,7 @@ pub struct State {
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
+    pub imperial_unit: Units,
 }
 
 fn grid_nm(size: &str) -> i64 {
@@ -589,6 +599,7 @@ impl State {
             find_bar: None,
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
+            imperial_unit: Units::Inch,
         }
     }
 }
@@ -1146,6 +1157,9 @@ impl State {
             Action::LocalRatsnest => tools::start_local_ratsnest(self),
             Action::DeleteTool => tools::start_delete_tool(self),
             Action::AppendBoard => self.request_append_board(),
+            Action::RepairBoard => self.repair_board(),
+            Action::RepairFootprint => self.repair_footprint(),
+            Action::Migrate3DModels => self.migrate_3d_models(),
             Action::ShowNetInRatsnest => self.net_in_ratsnest(false),
             Action::HideNetInRatsnest => self.net_in_ratsnest(true),
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
@@ -1361,16 +1375,92 @@ impl State {
                 canvas.fly_to((canvas.center, canvas.points_per_nm * factor), motion::MODERATE);
             }
             Action::ToggleUnits => {
-                self.doc.cursor.units = match self.doc.cursor.units {
-                    Units::Mm => Units::Mil,
-                    Units::Mil => Units::Mm,
-                }
+                self.doc.cursor.units = if self.doc.cursor.units == Units::Mm { self.imperial_unit } else { Units::Mm };
             }
+            Action::InchUnits | Action::MilUnits | Action::MetricUnits => {
+                let unit = match a {
+                    Action::InchUnits => Units::Inch,
+                    Action::MilUnits => Units::Mil,
+                    _ => Units::Mm,
+                };
+                if unit != Units::Mm {
+                    self.imperial_unit = unit;
+                }
+                self.doc.cursor.units = unit;
+            }
+            Action::ShowDatasheet => self.show_datasheet(),
+            Action::CursorSmallCrosshairs => tools::set_cursor_mode(self, 0),
+            Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
+            Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),
+            Action::ToggleCursor => tools::toggle_cursor(self),
+            Action::TogglePolarCoords => match self.ui.view {
+                View::Board => self.ui.pcbnew.editing_polar_coords ^= true,
+                View::Footprint => self.ui.footprint_editor.editing_polar_coords ^= true,
+                _ => {}
+            },
             Action::ResetLocalCoordinates => {
                 if self.ui.view != View::Board3d
                     && let Some(at) = tools::pointer_snapped(self)
                 {
                     self.local_origins[self.ui.view.canvas()] = at;
+                }
+            }
+            Action::ToggleGrid => tools::toggle_grid(self),
+            Action::GridFast1 | Action::GridFast2 | Action::GridFastCycle => {
+                let index = if matches!(self.ui.view, View::Board | View::Footprint) { BOARD } else { SHEET };
+                let grid = if index == BOARD { &self.ui.pcbnew.base.window.inner.grid } else { &self.ui.eeschema.base.window.inner.grid };
+                let (first, second) = (grid.fast_grid_1.max(0) as usize, grid.fast_grid_2.max(0) as usize);
+                let target = match a {
+                    Action::GridFast1 => first,
+                    Action::GridFast2 => second,
+                    _ if self.ui.grid[index] == first => second,
+                    _ => first,
+                };
+                self.ui.grid[index] = target.min(self.ui.grids[index].len() - 1);
+            }
+            Action::PanUp | Action::PanDown | Action::PanLeft | Action::PanRight if self.ui.view != View::Board3d => {
+                let step = 10.0 * self.grid() as f64;
+                let canvas = &mut self.canvases[view];
+                let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
+                let (dx, dy) = match a {
+                    Action::PanUp => (0.0, -step),
+                    Action::PanDown => (0.0, step),
+                    Action::PanLeft => (-mirror * step, 0.0),
+                    _ => (mirror * step, 0.0),
+                };
+                canvas.jump_to(([canvas.center[0] + dx, canvas.center[1] + dy], canvas.points_per_nm));
+            }
+            Action::CursorStep(dx, dy, fast) if self.ui.view != View::Board3d => {
+                let step = self.grid() as f64 * if fast { 10.0 } else { 1.0 };
+                let [width, height] = self.canvases[view].viewport();
+                let point = self.ui.pointer.unwrap_or([width as f32 / 2.0, height as f32 / 2.0]);
+                let mirror = if self.canvases[view].scene.mirror { -1.0 } else { 1.0 };
+                let from = self.canvases[view].world_at([f64::from(point[0]), f64::from(point[1])]);
+                let moved = V2::new((from[0] + mirror * f64::from(dx) * step).round() as i32, (from[1] + f64::from(dy) * step).round() as i32);
+                self.ui.pointer = Some(tools::screen(self, moved));
+                let to = tools::pointer_snapped(self).unwrap_or(moved);
+                let mut at = tools::screen(self, to);
+                if at[0] < 0.0 || at[1] < 0.0 || f64::from(at[0]) > width || f64::from(at[1]) > height {
+                    let canvas = &mut self.canvases[view];
+                    canvas.jump_to(([canvas.center[0] + mirror * f64::from(dx) * step, canvas.center[1] + f64::from(dy) * step], canvas.points_per_nm));
+                    at = tools::screen(self, to);
+                }
+                self.ui.pointer = Some(at);
+                tools::moved(self, at, &mut Tx::default());
+            }
+            Action::CenterOnCursor if self.ui.view != View::Board3d => {
+                if let Some(at) = tools::pointer_snapped(self) {
+                    let canvas = &mut self.canvases[view];
+                    canvas.jump_to(([f64::from(at.x), f64::from(at.y)], canvas.points_per_nm));
+                }
+            }
+            Action::CenterSelection if self.ui.view != View::Board3d => {
+                if let Some((lo, hi)) = self.selection_bounds() {
+                    let canvas = &mut self.canvases[view];
+                    canvas.jump_to((
+                        [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0],
+                        canvas.points_per_nm,
+                    ));
                 }
             }
             Action::GridNext | Action::GridPrev => {
@@ -1494,6 +1584,7 @@ impl State {
             Action::ConfigurePaths => self.open_configure_paths(),
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
+            Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::About => palette::about::open(self),
@@ -1512,6 +1603,7 @@ impl State {
             | Action::ZoneTriangulated
             | Action::ZoneToggle => self.display_mode(a),
             Action::BoardSetup => self.open_setup(crate::setup::Kind::Board),
+            Action::GridOrigin => crate::dialogs::open(self, &crate::dialogs::pcb::GRID_ORIGIN),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::PositionRelative => crate::dialogs::open(self, &crate::dialogs::pcb::POSITION_RELATIVE),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
@@ -1601,7 +1693,16 @@ impl State {
                 let (x, unit) = length((w[0] * unit_nm * mirror).round() as i64, units);
                 let y = length((w[1] * unit_nm).round() as i64, units).0;
                 let origin = self.local_origins[index];
-                if origin != V2::ZERO {
+                let polar = match self.ui.view {
+                    View::Board => self.ui.pcbnew.editing_polar_coords,
+                    View::Footprint => self.ui.footprint_editor.editing_polar_coords,
+                    _ => false,
+                };
+                if polar {
+                    let (dx, dy) = ((w[0] - f64::from(origin.x)) * unit_nm * mirror, (w[1] - f64::from(origin.y)) * unit_nm);
+                    let theta = (-dy).atan2(dx).to_degrees();
+                    format!("X {x}  Y {y}  {unit}  r {}  theta {theta:.3}", length(dx.hypot(dy).round() as i64, units).0)
+                } else if origin != V2::ZERO {
                     let (dx, dy) = ((w[0] * unit_nm - f64::from(origin.x) * unit_nm).round() as i64, (w[1] * unit_nm - f64::from(origin.y) * unit_nm).round() as i64);
                     format!("X {x}  Y {y}  {unit}  dx {}  dy {}", length(dx * mirror as i64, units).0, length(dy, units).0)
                 } else {
@@ -2109,6 +2210,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_index = 1;
     }),
     ("selection", select_first_component),
+    ("grid-origin", |s| dialog_scene(s, Action::GridOrigin, &[("x", "12.5"), ("y", "-3")], &[])),
     ("move-exact", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54"), ("rotate", "90")], &[])),
     ("move-exact-polar", |s| dialog_scene(s, Action::MoveExact, &[("x", "1"), ("y", "2")], &["polar"])),
     ("position-relative", |s| {
@@ -2345,6 +2447,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("assign-netclass-wide", crate::dialogs::sch::assign_netclass::scene_wide),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
+    ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
     ("sheet-import-graphics", |s| import_sheet::scene(s, false)),
     ("sheet-import-graphics-placed", |s| import_sheet::scene(s, true)),

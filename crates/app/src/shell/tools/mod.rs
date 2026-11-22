@@ -692,6 +692,14 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn click_at_cursor(s: &mut State, double: bool) {
+    let Some(point) = s.ui.pointer else { return };
+    if s.tools.active.is_some() {
+        return;
+    }
+    select::click(s, point, double);
+}
+
 pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
     edit::arrow(s, dx, dy, fast);
 }

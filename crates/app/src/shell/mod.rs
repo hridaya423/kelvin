@@ -76,6 +76,8 @@ mod probe;
 mod sync_selection;
 mod kiway;
 #[cfg(test)]
+mod click_tests;
+#[cfg(test)]
 mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
@@ -1641,6 +1643,7 @@ impl State {
                 self.ui.pointer = Some(at);
                 tools::moved(self, at, &mut Tx::default());
             }
+            Action::CursorClick | Action::CursorDblClick if self.ui.view != View::Board3d => tools::click_at_cursor(self, a == Action::CursorDblClick),
             Action::CenterOnCursor if self.ui.view != View::Board3d => {
                 if let Some(at) = tools::pointer_snapped(self) {
                     let canvas = &mut self.canvases[view];

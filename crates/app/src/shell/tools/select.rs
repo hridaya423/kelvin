@@ -325,6 +325,14 @@ pub fn secondary(s: &mut State, point: [f32; 2]) {
     }
 }
 
+pub fn click(s: &mut State, point: [f32; 2], double: bool) {
+    if double {
+        double_click(s, point, Modifiers::default());
+    } else {
+        select_point(s, point, Modifiers::default());
+    }
+}
+
 fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
     if s.shown_selection().is_empty() {
         select_point(s, point, mods);

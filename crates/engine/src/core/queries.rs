@@ -120,6 +120,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_autoroute::ROUTE_SELECTED_ANCHORS,
     super::pcb_courtyard_conflicts::COURTYARD_CONFLICTS,
     super::pcb_multichannel::MULTICHANNEL_AREAS,
+    super::pcb_multichannel_generate::RULE_AREA_SOURCES,
     super::checks::DRC_REPORT,
     super::checks::ERC_MARKERS,
     super::checks::ERC_REPORT,

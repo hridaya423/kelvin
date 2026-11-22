@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use super::palette::form::{ExportSpec, Form, JobSpec, always, no_preview, Runner};
 use super::{State, View};
 
-const ARGS: [ArgDef; 1] = [ArgDef::new("show_import_issues", ArgKind::Bool, "Shows the messages of the loader when the import is done.").default("true")];
+const ARGS: [ArgDef; 2] = [
+    ArgDef::new("show_import_issues", ArgKind::Bool, "Shows the messages of the loader when the import is done.").default("true"),
+    ArgDef::new("sch_id", ArgKind::Text, "EasyEDA Pro project with several PCB and schematic pairs: the id of the schematic to import. Left empty, the import names the ids."),
+];
 
 const JOB: JobSpec = JobSpec {
     title: "Import Non-KiCad Schematic",
@@ -40,7 +43,7 @@ const SPEC: ExportSpec = ExportSpec {
     files: &[],
     initial: &[],
     about: "Reads an Altium, CADSTAR, Eagle, EasyEDA, EasyEDA Pro, gEDA, LTspice or PADS Logic schematic into the open project. The format comes from the file.",
-    labels: &[("show_import_issues", "Show import issues")],
+    labels: &[("show_import_issues", "Show import issues"), ("sch_id", "Schematic id")],
     choices: &[],
 };
 
@@ -48,6 +51,13 @@ fn notice(engine: &Engine) -> Option<String> {
     let schematic = engine.design().schematic.as_ref()?;
     let root = schematic.screens.first()?;
     (!root.screen.items.is_empty()).then(|| "This operation replaces the contents of the current schematic, which will be permanently lost.".to_owned())
+}
+
+fn choose_words(words: String) -> String {
+    match words.split_once("set sch_id to one of: ") {
+        Some((_, choices)) => format!("This project file contains multiple PCB and schematic combinations. Enter the id of the one to import in Schematic id: {choices}"),
+        None => words,
+    }
 }
 
 fn run(engine: &Engine, args: &Value, source: &Path) -> Result<(Vec<String>, Vec<String>), String> {
@@ -64,7 +74,11 @@ fn run(engine: &Engine, args: &Value, source: &Path) -> Result<(Vec<String>, Vec
     if matches!(kind, SchematicFileType::Kicad | SchematicFileType::Legacy) {
         return Err("This is a KiCad schematic. Open it from the project tree; the import reads the schematics of other tools.".to_owned());
     }
-    let result = project_op("project.import_schematic", &json!({ "project": project, "format": kind.name(), "input": source })).map_err(|error| error.to_string())?;
+    let mut call = json!({ "project": project, "format": kind.name(), "input": source });
+    if let Some(id) = args["sch_id"].as_str().map(str::trim).filter(|id| !id.is_empty()) {
+        call["sch_id"] = json!(id);
+    }
+    let result = project_op("project.import_schematic", &call).map_err(|error| choose_words(error.to_string()))?;
     let shown = args["show_import_issues"].as_bool().unwrap_or(true);
     let log = if shown { result["log"].as_array().into_iter().flatten().filter_map(|line| line.as_str().map(str::to_owned)).collect() } else { Vec::new() };
     Ok((vec![project.to_string_lossy().into_owned()], log))
@@ -116,5 +130,19 @@ pub mod scenes {
     pub fn done(s: &mut State) {
         report(s);
         form::close(s);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::choose_words;
+
+    #[test]
+    fn the_refusal_of_a_project_with_several_schematics_names_the_field_that_takes_the_id() {
+        let engine = "The project holds several schematics; set sch_id to one of: a1 (Main), b2 (Power)".to_owned();
+        let words = choose_words(engine);
+        assert!(words.starts_with("This project file contains multiple PCB and schematic combinations."), "{words}");
+        assert!(words.ends_with("Schematic id: a1 (Main), b2 (Power)"), "{words}");
+        assert_eq!(choose_words("No loader".to_owned()), "No loader");
     }
 }

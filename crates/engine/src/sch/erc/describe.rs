@@ -175,7 +175,7 @@ impl<'g, 'a> Describer<'g, 'a> {
                     Some(a) => (a.name.clone(), a.kind, a.shape),
                     None => (lib_pin.name.clone(), lib_pin.kind, lib_pin.shape),
                 };
-                let name = unescape_string(if name == "~" { "" } else { &name });
+                let name = unescape_string(&name);
                 let hidden = if lib_pin.visible { "Pin" } else { "Hidden pin" };
                 let pin_text = if name.is_empty() {
                     format!("{hidden} {} [{}, {}]", lib_pin.number, pin_type_text(kind), pin_shape_text(shape))

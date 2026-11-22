@@ -64,8 +64,10 @@ impl State {
         if let Some(sheets) = &self.sheets {
             sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
         }
+        let mut brightened = self.selected.clone();
+        brightened.extend(super::tools::brightened(self));
         if let Some(pcb) = self.pcb.as_mut() {
-            pcb.emphasize(&mut self.canvases[BOARD].scene, &self.selected, self.net);
+            pcb.emphasize(&mut self.canvases[BOARD].scene, &brightened, self.net);
         }
         let symbol = &self.symbol_editor;
         super::symbol_editor::emphasize(&symbol.parts, &symbol.backgrounds, &mut self.canvases[SYMBOL].scene, &self.selected);

@@ -273,7 +273,8 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Draw(_)) => draw::moved(s, point, tx.mods()),
         Some(Active::Pick(_)) => pick::moved(s, point, tx.mods()),
         Some(Active::Block(_)) => block::moved(s, point, tx.mods()),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
+        Some(Active::InspectPick(_)) => inspect_pick::moved(s, point),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::DrillOrigin | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed {
@@ -448,6 +449,10 @@ pub fn inspect_pick_scene(s: &mut State) {
 
 pub fn start_inspect_pick(s: &mut State, clearance: bool, first: Option<Kiid>) {
     inspect_pick::start(s, clearance, first);
+}
+
+pub fn brightened(s: &State) -> Option<Kiid> {
+    inspect_pick::brightened(s)
 }
 
 pub fn start_drill_origin(s: &mut State) {

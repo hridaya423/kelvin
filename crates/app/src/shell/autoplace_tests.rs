@@ -65,3 +65,15 @@ fn the_autoplacer_runs_off_the_ui_thread_with_a_progress_panel_and_cancel_leaves
     }
 }
 
+
+#[test]
+fn the_refresh_overlay_outlines_each_footprint_the_placer_has_moved_and_ends_with_the_run() {
+    let Some(mut s) = board() else { return };
+    assert!(super::autoplace::overlay(&s).is_empty(), "nothing is drawn without a run");
+    super::autoplace::progress_scene(&mut s);
+    let moved = s.autoplace_run.as_ref().map(|running| running.moved_count()).unwrap_or(0);
+    assert!(moved > 0, "the scene has moved footprints");
+    assert_eq!(super::autoplace::overlay(&s).len(), 1, "one canvas draws the outlines");
+    s.autoplace_run = None;
+    assert!(super::autoplace::overlay(&s).is_empty(), "the outlines end with the run");
+}

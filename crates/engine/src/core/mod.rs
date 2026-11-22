@@ -66,6 +66,7 @@ mod pcb_swap;
 mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
+mod pcb_sync_selection;
 mod pcb_find;
 mod pcb_net_query;
 mod pcb_net_colors;

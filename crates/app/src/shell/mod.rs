@@ -73,6 +73,9 @@ pub(crate) mod palette;
 mod pcb;
 mod ratsnest;
 mod probe;
+mod sync_selection;
+#[cfg(test)]
+mod sync_selection_tests;
 mod props;
 mod chooser;
 mod append_board;
@@ -116,6 +119,10 @@ mod autoplace_tests;
 mod kicad_action_tests;
 #[cfg(test)]
 mod footprint_menu_tests;
+#[cfg(test)]
+mod board_toolbar_tests;
+#[cfg(test)]
+mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
 mod repair_board_tests;
@@ -857,7 +864,7 @@ impl State {
         if board_changed {
             self.rebuild_board();
             self.viewer3d.board_changed();
-            if self.ui.view == View::Board3d {
+            if self.ui.view == View::Board3d && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
             }
         }
@@ -2192,7 +2199,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(chooser::view(s, window_h))
         .children(sheet_pin::view(s, window_h))
         .children(sheet_sync::view(s, window_h))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), cx.layout("board-tool-more")).filter(|_| !simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| !simulator_over))
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
@@ -2208,7 +2215,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.lib_links.as_ref().map(|t| crate::lib_links::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
-        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), cx.layout("board-tool-more")).filter(|_| simulator_over))
+        .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2312,6 +2319,22 @@ fn zone_scene(s: &mut State, hatched: bool) {
             (dialog.changed)(form, "fill_mode");
         }
         palette::form::check(s);
+    }
+}
+
+fn board_tools_flyout_scene(s: &mut State) {
+    s.set_view(View::Board);
+    palette::menu::toggle_flyout(s, "board-tool-more", &board_strip::BOARD_FLYOUT[..]);
+    if let Some(menu) = s.palette.menu.as_mut() {
+        menu.open = Some(6);
+    }
+}
+
+fn sheet_tools_flyout_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    palette::menu::toggle_flyout(s, "sch-tool-more", &sheet_strip::SHEET_FLYOUT[..]);
+    if let Some(menu) = s.palette.menu.as_mut() {
+        menu.open = Some(8);
     }
 }
 
@@ -2554,6 +2577,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("convert-to-zone", convert_zone_scene),
     ("filter-selection", filter_selection_scene),
     ("schematic-selection-filter", sch_selection_filter_scene),
+    ("board-tools-flyout", board_tools_flyout_scene),
+    ("schematic-tools-flyout", sheet_tools_flyout_scene),
     ("rule-area-properties", |s| rule_area_scene(s, false)),
     ("rule-area-properties-placement", |s| rule_area_scene(s, true)),
     ("board-footprint-properties", |s| {
@@ -3632,6 +3657,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
+    ("preferences-footprint-display", crate::preferences::scenes::footprint_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),

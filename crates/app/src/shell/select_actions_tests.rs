@@ -231,7 +231,7 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     };
     assert!(s.datasheet().is_none(), "no selection, nothing to show");
     s.set_selection([symbol].into_iter().collect());
-    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined." || reason.starts_with("Document not found")), "a symbol with no datasheet reports it");
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined." || reason.starts_with("Documentation file ")), "a symbol with no datasheet reports it");
     s.run(Action::ShowDatasheet);
     assert!(s.ui.toasts.iter().any(|t| t.title == "Show Datasheet"), "the report shows as a toast");
     let reference = {
@@ -255,7 +255,7 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     s.symbol_editor.fields[0].text = "~".into();
     assert!(matches!(s.datasheet(), Some(Err(reason)) if reason == "No datasheet defined."));
     s.symbol_editor.fields[0].text = "missing/none.pdf".into();
-    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason.starts_with("Document not found")));
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason.starts_with("Documentation file ")));
 
     s.show_footprint_editor();
     s.open_library_footprint("footprints:TO-92".into(), true);

@@ -767,13 +767,15 @@ fn select_sheet(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
 fn select_connections(scope: &Scope, selection: &mut Selection, footprints: &[usize]) -> Result<(), CommandError> {
     let board = scope.board;
     let mut pads: Vec<ItemRef> = Vec::new();
-    let mut nets: Vec<i32> = Vec::new();
     for &index in footprints {
-        for (pad, item) in board.footprints[index].pads.iter().enumerate() {
-            pads.push(ItemRef::Pad { footprint: index as u32, pad: pad as u32 });
-            nets.push(item.net);
-        }
+        pads.extend((0..board.footprints[index].pads.len()).map(|pad| ItemRef::Pad { footprint: index as u32, pad: pad as u32 }));
     }
+    select_pad_connections(scope, selection, pads)
+}
+
+pub(super) fn select_pad_connections(scope: &Scope, selection: &mut Selection, mut pads: Vec<ItemRef>) -> Result<(), CommandError> {
+    let board = scope.board;
+    let mut nets: Vec<i32> = pads.iter().map(|&pad| board.item_net(pad)).collect();
     pads.sort();
     nets.sort();
     nets.dedup();

@@ -504,6 +504,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::design_block::LIBRARIES,
     super::design_block::LIST,
     super::design_block::INFO,
+    super::design_block::LAYOUT,
 ];
 
 pub fn find_query(name: &str) -> Option<&'static QueryDef> {

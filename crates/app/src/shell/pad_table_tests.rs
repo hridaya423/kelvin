@@ -70,3 +70,18 @@ fn a_drill_cell_of_a_surface_mount_pad_does_not_open() {
     s.pad_table_begin(0, 7, Some("1"), &mut tx);
     assert!(s.pad_table.as_ref().unwrap().cell.is_none());
 }
+
+#[test]
+fn a_length_typed_with_its_own_unit_is_that_length_whatever_unit_the_table_shows() {
+    let Some(mut s) = footprint_editor() else { return };
+    s.run(Action::PadTable);
+    let mut tx = Tx::default();
+    for (typed, nm) in [("0.9mm", "900000"), ("40 mil", "1016000"), ("0.04 in", "1016000"), ("0.5+0.4", "900000")] {
+        s.pad_table_begin(1, 7, Some(typed), &mut tx);
+        s.pad_table_commit(0, 0, &mut tx);
+        assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[7], nm, "{typed}");
+    }
+    s.pad_table_begin(1, 7, Some("nine"), &mut tx);
+    s.pad_table_commit(0, 0, &mut tx);
+    assert!(s.pad_table.as_ref().unwrap().status.as_ref().is_some_and(|(text, error)| *error && text.contains("not a length")), "text that is no length is refused");
+}

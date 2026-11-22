@@ -103,6 +103,14 @@ fn stage(options: &Options) -> Result<(), String> {
     if !missing.is_empty() {
         println!("stock folders not in the source: {}", missing.join(", "));
     }
+    let plugin_source = options.stock_source.parent().and_then(Path::parent).map(|root| root.join("bin").join("scripting")).filter(|path| path.is_dir());
+    match plugin_source {
+        Some(source) if cfg!(windows) => {
+            let bytes = copy_tree(&source, &bin.join("scripting")).map_err(io("scripting plugins"))?;
+            println!("plugins beside the programs: {} MB", bytes / 1_000_000);
+        }
+        _ => println!("plugins beside the programs: none"),
+    }
     match &options.ngspice {
         Some(executable) => {
             let destination = options.folder.join("ngspice").join("bin");

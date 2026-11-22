@@ -28,6 +28,11 @@ fn selected_table(s: &State) -> bool {
     s.engine.as_ref().is_some_and(|engine| engine.design().pcb().drawings.iter().any(|drawing| matches!(drawing, Drawing::Table(table) if selected.contains(&table.uuid) || table.cells.iter().any(|cell| selected.contains(&cell.textbox.uuid)))))
 }
 
+fn has_vertices(s: &State) -> bool {
+    let selected = s.shown_selection();
+    selected.len() == 1 && s.engine.as_ref().is_some_and(|engine| engine.query("board_item.vertices", &json!({ "id": selected[0].to_string() })).is_ok())
+}
+
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
     if !matches!(s.ui.view, View::Board | View::Footprint) {
@@ -40,6 +45,8 @@ pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
         "pcbnew.InteractiveEdit.duplicateIncrementPads" if !footprint_view => Some("The footprint editor numbers duplicated pads."),
         "pcbnew.EditorControl.EditFpInFpEditor" if footprint_view => Some("The open footprint is in the footprint editor."),
         "pcbnew.EditorControl.EditFpInFpEditor" if s.selected_footprint().is_none() => Some("Select a footprint first."),
+        "pcbnew.InteractiveEdit.editVertices" if footprint_view => Some("The board editor does this."),
+        "pcbnew.InteractiveEdit.editVertices" if !has_vertices(s) => Some("Select one zone or polygon first."),
         "pcbnew.TableEditor.editTable" if footprint_view || !selected_table(s) => Some("Select a table first."),
         "pcbnew.InteractiveEdit.swap" if s.shown_selection().len() < 2 => Some("Select two or more items first."),
         _ if NEEDS_SELECTION.contains(&id) && s.shown_selection().is_empty() => Some("Select something first."),

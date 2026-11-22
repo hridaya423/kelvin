@@ -375,6 +375,21 @@ fn apply_editing_options(s: &State, command: &str, fields: &mut [Field]) {
                 *edit = TextEdit::new(&trim_zeros(&format!("{:.1}", f64::from(decidegrees) / 10.0)));
             }
         }
+        "board_item.set_vertices" => {
+            let units = s.doc.cursor.units;
+            let id = s.shown_selection().iter().next().map(ToString::to_string);
+            let listed = id.and_then(|id| s.engine.as_ref()?.query("board_item.vertices", &serde_json::json!({ "id": id })).ok());
+            let text = listed.and_then(|listed| {
+                let vertices = listed["vertices"].as_array()?;
+                let at = |value: &Value| trim_zeros(&length(value.as_i64().unwrap_or(0), units).0);
+                Some(vertices.iter().filter_map(|vertex| Some(format!("{}, {}", at(&vertex[0]), at(&vertex[1])))).collect::<Vec<_>>().join("; "))
+            });
+            if let (Some(text), Some(at)) = (text, field("vertices", fields))
+                && let Input::Text(edit) = &mut fields[at].input
+            {
+                *edit = TextEdit::new(&text);
+            }
+        }
         "board_item.flip" => {
             let direction = if s.ui.pcbnew.editing_flip_left_right { "left_right" } else { "top_bottom" };
             if let Some(at) = field("direction", fields) {

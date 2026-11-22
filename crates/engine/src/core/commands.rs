@@ -339,6 +339,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_corner::REMOVE_CORNER,
     pcb_corner::CHAMFER_CORNER,
     pcb_corner::MOVE_POINT,
+    pcb_corner::SET_VERTICES,
     pcb_modify_lines::FILLET_LINES,
     pcb_modify_lines::CHAMFER_LINES,
     pcb_modify_lines::DOGBONE_CORNERS,

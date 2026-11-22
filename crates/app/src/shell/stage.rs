@@ -52,6 +52,10 @@ impl State {
             }
         }
         self.selected = ids;
+        self.selection_order.retain(|id| self.selected.contains(id));
+        let mut added: Vec<Kiid> = self.selected.iter().filter(|id| !self.selection_order.contains(id)).copied().collect();
+        added.sort();
+        self.selection_order.extend(added);
         self.emphasize();
         self.doc.selection = self.describe_selection();
     }

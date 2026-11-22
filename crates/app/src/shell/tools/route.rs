@@ -156,7 +156,9 @@ pub fn route_selected(s: &mut State, from_end: bool) {
     if !matches!(s.ui.view, super::super::View::Board) || s.engine.is_none() || s.tools.active.is_some() {
         return;
     }
-    let items: Vec<String> = s.shown_selection().iter().map(Kiid::to_string).collect();
+    let mut shown = s.shown_selection();
+    shown.sort_by_key(|id| s.selection_order.iter().position(|other| other == id).unwrap_or(usize::MAX));
+    let items: Vec<String> = shown.iter().map(Kiid::to_string).collect();
     if items.is_empty() {
         return;
     }

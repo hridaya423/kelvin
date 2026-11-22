@@ -110,3 +110,51 @@ fn route_selected_and_from_end_start_a_looping_route_and_skip_goes_on_to_the_nex
         assert!(s.tools.active.is_none(), "Escape ends the loop");
     }
 }
+
+fn two_unrouted_pads(s: &mut State) -> (Kiid, Kiid) {
+    let (first, _) = unrouted_pad(s);
+    let tracks: Vec<Kiid> = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| b.tracks.iter().filter_map(|t| matches!(t, BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000).then(|| t.uuid())).collect()).unwrap();
+    s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [tracks[0].to_string()] }) }).unwrap();
+    let design = s.engine.as_ref().unwrap().design();
+    let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+    let pads: Vec<Kiid> = design.connectivity().unwrap().unconnected_edges().into_iter().map(|edge| board.item_uuid(edge.source)).filter(|id| *id != first).collect();
+    (first, pads[0])
+}
+
+#[test]
+fn route_selected_visits_the_anchors_in_the_order_that_the_items_were_selected() {
+    let Some(mut s) = board() else { return };
+    let (a, b) = two_unrouted_pads(&mut s);
+    let anchor = |s: &State, id: Kiid| {
+        let answer = s.engine.as_ref().unwrap().query("board.route_selected_anchors", &json!({ "items": [id.to_string()] })).unwrap();
+        V2::new(answer["anchors"][0]["at"][0].as_i64().unwrap() as i32, answer["anchors"][0]["at"][1].as_i64().unwrap() as i32)
+    };
+    for (clicked_first, clicked_second) in [(a, b), (b, a)] {
+        s.set_selection(HashSet::from([clicked_first]));
+        s.set_selection(HashSet::from([clicked_first, clicked_second]));
+        s.run(Action::RouteSelected);
+        let queue: Vec<V2> = route(&mut s).expect("the loop runs").queue.iter().copied().collect();
+        assert_eq!(queue.first().copied(), Some(anchor(&s, clicked_second)), "the item that was clicked second waits behind the first");
+        cancel(&mut s);
+        s.tools.active = None;
+    }
+}
+
+#[test]
+fn a_route_of_route_selected_is_one_undo_step() {
+    let Some(mut s) = board() else { return };
+    let (id, _) = unrouted_pad(&mut s);
+    let other = s.engine.as_ref().unwrap().query("board.route_selected_anchors", &json!({ "items": [id.to_string()] })).unwrap()["anchors"][0]["other"].clone();
+    let target = V2::new(other[0].as_i64().unwrap() as i32, other[1].as_i64().unwrap() as i32);
+    let count = |s: &State| s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, b)| b.tracks.len()).unwrap();
+    let before = count(&s);
+    s.set_selection(HashSet::from([id]));
+    s.run(Action::RouteSelected);
+    assert!(route(&mut s).is_some_and(|r| r.routing));
+    let point = screen(&s, target);
+    moved(&mut s, point, Mods::default());
+    s.run(Action::RouteFinish);
+    assert!(count(&s) > before, "finishing the route places the tracks");
+    s.history_apply(false).unwrap();
+    assert_eq!(count(&s), before, "one undo step takes the whole route back");
+}

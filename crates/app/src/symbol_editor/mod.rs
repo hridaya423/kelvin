@@ -516,6 +516,34 @@ impl State {
         }
     }
 
+    pub fn library_file_chosen(&mut self, create: bool, path: std::path::PathBuf, tx: &mut Tx) {
+        if create {
+            let path = if path.extension().is_none() { path.with_extension("kicad_sym") } else { path };
+            self.engine_call(Call { command: "symbol_library.create".into(), args: json!({ "path": path.to_string_lossy() }) });
+        } else {
+            self.open_symbol_form("symbol_library.add", tx);
+            if let Some(form) = self.palette.form.as_mut() {
+                form.fill("path", &path.to_string_lossy());
+            }
+        }
+    }
+
+    pub fn choose_library_file(&mut self, create: bool, tx: &mut Tx) {
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let title = if create { "New Symbol Library" } else { "Add Symbol Library" };
+        let options = rune::FileDialogOptions { title: title.into(), directory, ..Default::default() }.filter("KiCad symbol libraries", &["kicad_sym"]);
+        let answer = move |s: &mut State, result: rune::FileDialogResult, tx: &mut Tx| match result {
+            Ok(Some(path)) => s.library_file_chosen(create, path, tx),
+            Ok(None) => {}
+            Err(error) => s.toast("No file dialog", error.to_string(), false),
+        };
+        if create {
+            tx.save_file(options, answer);
+        } else {
+            tx.open_file(options, answer);
+        }
+    }
+
     pub fn open_symbol_form(&mut self, command: &str, tx: &mut Tx) {
         super::palette::open_form(self, command);
         self.ui.palette_open = true;

@@ -17,6 +17,15 @@ impl State {
             self.append_board_file(file);
             return;
         }
+        if self.ui.view == View::Symbol && file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_sym")) {
+            super::palette::open_form(self, "symbol_library.add");
+            self.ui.palette_open = true;
+            if let Some(form) = self.palette.form.as_mut() {
+                form.fill("path", &file.to_string_lossy());
+                super::palette::form::check(self);
+            }
+            return;
+        }
         match self.ui.view {
             View::Board | View::Footprint => self.run(crate::shell::keymap::Action::ImportGraphics),
             View::Schematic | View::Symbol => self.run(crate::shell::keymap::Action::ImportSheetGraphics),

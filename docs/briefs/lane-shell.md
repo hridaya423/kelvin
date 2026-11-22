@@ -36,3 +36,7 @@ All seven edit the shared files `shell/mod.rs`, `model.rs`, `chrome.rs`, `keymap
 ## Scope move of 2026-11-21 08:30
 
 The orchestrator moved three scopes away from this lane, because it held about 770 of the 1,969 open ledger weight: `project-manager` goes to lane `output`; `dialogs-sch` and `ui-layers` go to lane `views`. Finish and tag the slice that you have in flight in one of them, name it in your report, and start no further row of those scopes. Your scopes are now `app-wire`, `ui-palette`, `app-tools`, `ui-inspector`, `setup-panels` and `dialogs-pcb`. A shared part of the shell that a moved scope needs (the form system, the palette, the inspector) stays yours: the other lane writes the need in its report.
+
+## Scope move of 2026-11-22 16:21
+
+The orchestrator moved the scope `setup-panels` to lane `checks`: this lane held 276 of the 1,138 open ledger weight and lane `checks` held 59. Start no row of `setup-panels`. No commit of this lane after the tag `3398aab1` touches the scope. Your scopes are now `app-wire`, `ui-palette` and `app-tools`. A shared part of the shell that the moved scope needs stays yours: lane `checks` asks for it in its progress file.

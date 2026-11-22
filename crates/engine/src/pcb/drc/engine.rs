@@ -17,7 +17,7 @@ use crate::kiid::Kiid;
 use crate::libeval::layers::LayerSet;
 
 use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
-use crate::font::strings::{expand_text_vars, ExpandFlags};
+use crate::font::strings::{escape_html, expand_text_vars, ExpandFlags};
 use super::super::board::Board;
 use super::super::design_settings::BoardDesignSettings;
 use super::super::text_vars::board_resolve;
@@ -387,21 +387,6 @@ pub fn composite_net_classes(board: &ExprBoard) -> BTreeMap<String, Arc<NetClass
 
 pub fn describe_ref(reference: &str) -> String {
     if reference.is_empty() { "<i>unannotated footprint </i>".to_string() } else { escape_html(reference) }
-}
-
-pub fn escape_html(text: &str) -> String {
-    let mut converted = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '"' => converted.push_str("&quot;"),
-            '\'' => converted.push_str("&apos;"),
-            '&' => converted.push_str("&amp;"),
-            '<' => converted.push_str("&lt;"),
-            '>' => converted.push_str("&gt;"),
-            _ => converted.push(c),
-        }
-    }
-    converted
 }
 
 fn keepout_rule(zone: &Zone, reference: Option<String>) -> DrcRule<PcbExpr> {

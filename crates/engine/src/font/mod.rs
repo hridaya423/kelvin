@@ -8,6 +8,8 @@ pub mod layout;
 pub mod markup;
 pub mod outline;
 pub mod strings;
+#[cfg(test)]
+mod strings_tests;
 pub mod stroke;
 pub mod text;
 

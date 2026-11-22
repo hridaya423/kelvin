@@ -112,3 +112,22 @@ fn save_copy_writes_the_document_under_a_kicad_sch_name() {
     }
     assert!(!std::fs::read_to_string(dir.join("t.kicad_sch")).unwrap().contains("rule_area"));
 }
+
+#[test]
+fn a_new_power_symbol_follows_the_preference_for_global_or_local_power_and_other_symbols_do_not() {
+    use crate::sch::lib_symbol::PowerKind;
+    let placed = |name: &str, lib_id: &str, setting: i64| {
+        let mut engine = engine(&dir(name));
+        run(&mut engine, "symbol.place", json!({ "lib_id": lib_id, "at": [nm(10 * G), nm(10 * G)], "power_symbols": setting })).unwrap();
+        let design = engine.design();
+        let doc = design.documents()[0];
+        let lib = design.lib_symbol(doc, lib_id).unwrap().clone();
+        (lib.power, lib.keywords.clone())
+    };
+    assert_eq!(placed("power-default", "power:+5V", 0).0, PowerKind::Global, "the library's own kind");
+    assert_eq!(placed("power-global", "power:+5V", 1).0, PowerKind::Global);
+    let (kind, keywords) = placed("power-local", "power:+5V", 2);
+    assert_eq!(kind, PowerKind::Local, "a global power symbol becomes local");
+    assert!(!keywords.contains("global power"), "the keywords follow: {keywords}");
+    assert_eq!(placed("plain-local", "Device:R", 2).0, PowerKind::Normal, "a symbol that is no power symbol never becomes one");
+}

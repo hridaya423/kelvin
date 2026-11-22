@@ -15,6 +15,7 @@ use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::pcb_edit::reset_uuids;
 use super::pcb_item::{BoardItem, move_item};
+use super::pcb_style::{apply_default_settings, style_flags};
 use super::pcb_transform::{FlipContext, flip_item, set_footprint_orientation};
 use super::CommandError;
 
@@ -83,6 +84,7 @@ fn place_footprint(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     for pad in &mut footprint.pads {
         pad.net = 0;
     }
+    apply_default_settings(footprint, design.pcb(), commit.project(), style_flags(commit.project()));
     if footprint.is_flipped() {
         let position = footprint.pos;
         flip_item(&mut item, position, FlipDirection::LeftRight, &context);

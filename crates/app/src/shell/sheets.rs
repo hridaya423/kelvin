@@ -268,6 +268,17 @@ impl Sheets {
         self.entries.iter().position(|e| e.path == path)
     }
 
+    pub fn entry_of(&self, sheet: Kiid) -> Option<usize> {
+        let tail = format!("/{sheet}");
+        self.entries.iter().position(|e| e.path.ends_with(&tail))
+    }
+
+    pub fn holder_of(&self, sheet: Kiid) -> Option<usize> {
+        let path = &self.entries[self.entry_of(sheet)?].path;
+        let parent = &path[..path.rfind('/')?];
+        self.entries.iter().position(|e| e.path == parent)
+    }
+
     pub fn parent(&self) -> Option<usize> {
         let path = &self.entries[self.current].path;
         let parent = &path[..path.rfind('/')?];

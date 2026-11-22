@@ -400,3 +400,51 @@ fn cloning_a_local_repository_opens_its_first_project_and_a_failed_clone_leaves_
     let _ = std::fs::remove_dir_all(&source);
     let _ = std::fs::remove_dir_all(&place);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_password_that_the_credential_store_refuses_is_reported_and_the_field_does_not_claim_it_is_kept() {
+    let place = scratch("refused");
+    let mut s = State::blank();
+    s.run(Action::CloneProject);
+    s.manager.folder = rune::TextEdit::new(place.display().to_string());
+    s.manager.cloning.url = rune::TextEdit::new("https://localhost:1/none.git");
+    s.manager.cloning.user = rune::TextEdit::new("jlee");
+    s.manager.cloning.password = rune::TextEdit::new("x".repeat(3000));
+    s.manager.cloning.name = rune::TextEdit::new("none");
+    crate::project_manager::repository::start(&mut s);
+    assert_eq!(s.manager.cloning.error.as_deref(), Some("The credential store of the system did not keep the password."));
+    assert!(s.manager.project().is_none());
+    assert!(!crate::project_manager::repository::PASSWORD_HINT.starts_with("Kept"));
+    let _ = std::fs::remove_dir_all(&place);
+}
+
+#[test]
+fn a_run_keeps_the_result_and_the_messages_of_each_job_for_the_log_of_its_destination() {
+    let directory = std::env::temp_dir().join(format!("kelvin-run-log-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("demo.kicad_pro"), "{}").unwrap();
+    let write = |command: &str| {
+        let job = serde_json::json!({ "id": "say", "type": "special_execute", "description": "", "settings": { "command": command, "ignore_exit_code": false, "record_output": true } });
+        let jobset = serde_json::json!({ "jobs": [job], "meta": { "version": 1 }, "outputs": [{ "id": "dest", "type": "folder", "description": "", "only": [], "settings": { "output_path": "out/" } }] });
+        std::fs::write(directory.join("run.kicad_jobset"), jobset.to_string()).unwrap();
+    };
+    let mut s = State::blank();
+    s.manager.files = Some(Files::load(&directory.join("demo.kicad_pro")));
+    let path = directory.join("run.kicad_jobset");
+    write("echo hello jobset");
+    pick(&mut s, &TreePick::RunJobs(path.clone()));
+    let [(logged, destination)] = s.manager.run_logs.as_slice() else { panic!("one destination ran") };
+    assert_eq!((logged, destination.id.as_str(), destination.jobs.len()), (&path, "dest", 1));
+    assert!(destination.jobs[0].success && destination.jobs[0].id == "say");
+    write("exit 3");
+    pick(&mut s, &TreePick::RunJobs(path.clone()));
+    let [(_, destination)] = s.manager.run_logs.as_slice() else { panic!("the run replaces the log of its destination") };
+    assert!(!destination.jobs[0].success, "the failed job is marked");
+    crate::project_manager::jobset::open(&mut s, &path);
+    crate::project_manager::jobset::toggle_log(&mut s, "dest");
+    let editor = s.manager.editor.as_ref().expect("the jobset is open");
+    assert!(editor.log.is_some());
+    let _ = std::fs::remove_dir_all(&directory);
+}

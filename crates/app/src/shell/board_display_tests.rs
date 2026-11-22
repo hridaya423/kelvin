@@ -1,9 +1,12 @@
 use std::path::Path;
 
+use kelvin_engine::core::Call;
+use kelvin_engine::geom::V2;
+use kelvin_engine::settings::layer_ids::LAYER_DRAWINGSHEET;
 use kelvin_render::pcb::ZoneDisplayMode;
 
 use super::keymap::Action;
-use super::{State, View, open};
+use super::{BOARD, State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -71,4 +74,30 @@ fn the_footprint_editor_keeps_its_own_pad_text_and_graphic_modes_and_has_no_trac
     assert_eq!(s.board_display_options().zone_display, ZoneDisplayMode::ShowFilled, "zones have no mode in the footprint editor");
     s.set_view(View::Board);
     assert_eq!(s.board_display_checked(Action::SketchPads), Some(false));
+}
+
+fn page_frame_handles(s: &State) -> usize {
+    s.canvases[BOARD].scene.query(V2::new(-1, -1), V2::new(1, 1)).len()
+}
+
+#[test]
+fn the_board_draws_the_drawing_sheet_and_the_page_limits_only_when_the_settings_ask_for_them() {
+    let Some(mut s) = board() else { return };
+    assert!(s.ui.pcbnew.pcb_display_show_page_borders);
+    assert!(s.appearance.visible(LAYER_DRAWINGSHEET));
+    let sheet_and_limits = s.canvases[BOARD].scene.primitive_count();
+    assert!(page_frame_handles(&s) >= 2, "the page limits meet at the page corner");
+
+    s.ui.pcbnew.pcb_display_show_page_borders = false;
+    s.apply_board_display();
+    assert_eq!(page_frame_handles(&s), 0, "the sheet frame lies inside the page limits");
+    let sheet_only = s.canvases[BOARD].scene.primitive_count();
+    assert_eq!(sheet_and_limits - sheet_only, 4, "the limits are four lines");
+
+    s.engine_call(Call { command: "board.set_title_block".into(), args: serde_json::json!({ "title": "Edited title", "comment1": "A new comment line" }) });
+    assert!(s.canvases[BOARD].scene.primitive_count() > sheet_only, "the title block of the board reaches the sheet");
+
+    s.appearance.set_visible(LAYER_DRAWINGSHEET, false);
+    s.show_appearance();
+    assert!(s.canvases[BOARD].scene.primitive_count() + 20 < sheet_only, "the hidden drawing sheet draws nothing");
 }

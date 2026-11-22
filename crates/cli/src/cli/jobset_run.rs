@@ -33,7 +33,21 @@ fn normalize(path: &Path) -> PathBuf {
     result
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobRunLog {
+    pub id: String,
+    pub success: bool,
+    pub messages: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DestinationRunLog {
+    pub id: String,
+    pub jobs: Vec<JobRunLog>,
+}
+
 struct Runner<'a> {
+    log: Vec<DestinationRunLog>,
     project: PathBuf,
     variables: BTreeMap<String, String>,
     bail: bool,
@@ -57,7 +71,7 @@ pub fn run(job: &JobsetRun, out: &mut Outcome) -> i32 {
     }
     let jobset = fs::read_to_string(&job.jobset_file).ok().and_then(|text| Jobset::parse(&text).ok()).unwrap_or_else(|| Jobset::new(Vec::new(), Vec::new()));
     let variables = project_path_variables(&project, &Default::default());
-    let mut runner = Runner { project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
+    let mut runner = Runner { log: Vec::new(), project, variables, bail: job.stop_on_error, out, schematic_plots: Vec::new() };
     let mut code = EXIT_OK;
     if job.output_key.is_empty() {
         let mut success = true;
@@ -73,6 +87,7 @@ pub fn run(job: &JobsetRun, out: &mut Outcome) -> i32 {
             _ => code = ERR_JOBS_RUN_FAILED,
         }
     }
+    runner.out.jobset_log = std::mem::take(&mut runner.log);
     code
 }
 
@@ -104,6 +119,7 @@ impl Runner<'_> {
         let mut paths_with_overwrite_disallowed: Vec<PathBuf> = Vec::new();
         let mut generate_outputs = true;
         let mut success = true;
+        let mut jobs_log = Vec::new();
         let (mut fail_count, mut success_count) = (0, 0);
         self.variables.insert(OUTPUT_TMP_PATH_VAR_NAME.to_string(), temp_path.clone());
         for (index, job) in jobs.iter().enumerate() {
@@ -112,7 +128,10 @@ impl Runner<'_> {
                 index + 1,
                 description(job)
             ));
+            let (stdout_from, stderr_from) = (self.out.stdout.len(), self.out.stderr.len());
             let result = self.run_job(job, &temp_path, &mut paths_with_overwrite_disallowed);
+            let messages = format!("{}{}", &self.out.stdout[stdout_from..], &self.out.stderr[stderr_from..]);
+            jobs_log.push(JobRunLog { id: job.id.clone(), success: result == EXIT_OK, messages: messages.trim().to_owned() });
             let banner = if result == EXIT_OK {
                 success_count += 1;
                 "\x1b[32;1mJob successful\x1b[0m\n"
@@ -139,6 +158,7 @@ impl Runner<'_> {
             success &= self.handle_outputs(destination, &temp_directory, &paths_with_overwrite_disallowed);
         }
         let _ = fs::remove_dir_all(&temp_directory);
+        self.log.push(DestinationRunLog { id: destination.id.clone(), jobs: jobs_log });
         self.out.out(&format!("\n\n\x1b[33;1m{success_count} jobs succeeded, {fail_count} job failed\x1b[0m\n"));
         success
     }

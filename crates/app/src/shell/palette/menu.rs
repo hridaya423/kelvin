@@ -231,7 +231,7 @@ fn symbol_selected(s: &State) -> Vec<&crate::shell::symbol_editor::Part> {
     s.symbol_editor.parts.iter().filter(|p| ids.contains(&p.id)).collect()
 }
 
-fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
+pub(in crate::shell) fn symbol_kind(part: &crate::shell::symbol_editor::Part) -> &'static str {
     if part.field.is_some() {
         "field"
     } else if part.label.starts_with("Pin ") {
@@ -257,8 +257,8 @@ fn symbol_can_edit(s: &State) -> bool {
     have_symbol(s) && (s.symbol_editor.parent.is_empty() || symbol_only(s, &["field"]))
 }
 
-fn symbol_has_pin(s: &State) -> bool {
-    symbol_selected(s).iter().any(|p| symbol_kind(p) == "pin")
+fn symbol_has_expandable(s: &State) -> bool {
+    symbol_selected(s).iter().any(|p| matches!(symbol_kind(p), "pin" | "shape"))
 }
 
 fn symbol_only_pins(s: &State) -> bool {
@@ -311,7 +311,7 @@ fn symbol_explodable_pin(s: &State) -> bool {
 fn symbol_menu() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
-    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_pin, 2);
+    add(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), symbol_has_expandable, 2);
     add(&mut e, Separator, always, 100);
     add(&mut e, Separator, always, 100);
     add(&mut e, Separator, always, 200);
@@ -399,6 +399,9 @@ pub struct Menu {
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+    if s.ui.view == View::Symbol && matches!(name, "eeschema.InteractiveEdit.assignNetclass" | "eeschema.InteractiveEdit.findNetInInspector") {
+        return Some(Target::Net(-1));
+    }
     let name = if name == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { name };
     let in_view = |scope: Scope| scope.applies(s.area());
     let mut binds = s.keymap.binds.iter().filter(|b| b.id == name);
@@ -441,7 +444,60 @@ fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
         Target::Command(a) => s.keymap.caps(a),
         _ => Vec::new(),
     };
-    Some(Row::Item { label: action.get_menu_label().to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
+    Some(Row::Item { label: s.tr(action.get_menu_label()).to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
+}
+
+fn symbol_toggle(s: &State, name: &str) -> Option<bool> {
+    if s.ui.view != View::Symbol {
+        return None;
+    }
+    let settings = &s.ui.symbol_editor;
+    match name {
+        "eeschema.SymbolLibraryControl.showElectricalTypes" => Some(!s.symbol_editor.hide_electrical_types),
+        "eeschema.SymbolLibraryControl.showHiddenPins" => Some(settings.show_hidden_lib_pins),
+        "eeschema.SymbolLibraryControl.showHiddenFields" => Some(settings.show_hidden_lib_fields),
+        "eeschema.SymbolLibraryControl.toggleSyncedPinsMode" => Some(s.synced_pins_on()),
+        _ => None,
+    }
+}
+
+fn symbol_toolbar_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    let groups: [&[&'static str]; 12] = [
+        &["eeschema.SymbolLibraryControl.newSymbol", "common.Control.saveAll", "common.Control.save"],
+        &["common.Interactive.undo", "common.Interactive.redo"],
+        &["common.Interactive.find", "common.Interactive.findAndReplace"],
+        &["common.Control.zoomRedraw", "common.Control.zoomInCenter", "common.Control.zoomOutCenter", "common.Control.zoomFitScreen", "common.Control.zoomTool"],
+        &["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH"],
+        &["eeschema.InteractiveEdit.symbolProperties", "eeschema.InteractiveEdit.pinTable"],
+        &["common.Control.showDatasheet", "eeschema.InspectionTool.checkSymbol"],
+        &["eeschema.SymbolLibraryControl.toggleSyncedPinsMode"],
+        &["eeschema.SymbolLibraryControl.addSymbolToSchematic"],
+        &["common.Control.toggleGrid", "common.Control.toggleGridOverrides", "common.Control.metricUnits", "common.Control.imperialUnits", "common.Control.mils", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        &["eeschema.SymbolLibraryControl.showElectricalTypes", "eeschema.SymbolLibraryControl.showHiddenPins", "eeschema.SymbolLibraryControl.showHiddenFields"],
+        &["common.Control.showLibraryTree", "common.Control.showProperties"],
+    ];
+    for group in groups {
+        for &name in group {
+            add(&mut e, Action(name), always, -1);
+        }
+        add(&mut e, Separator, always, -1);
+    }
+    e
+}
+
+pub fn toolbar_rows(s: &State) -> Vec<Row> {
+    evaluate(s, &symbol_toolbar_menu())
+}
+
+pub fn toolbar_panel(s: &State) -> El {
+    let rows = toolbar_rows(s);
+    let half = height(&rows) / 2.0;
+    let split = (1..rows.len()).find(|&i| rows[i] == Row::Separator && height(&rows[..i]) >= half).unwrap_or(rows.len());
+    let (left, right) = rows.split_at(split);
+    let right = right.strip_prefix(&[Row::Separator]).unwrap_or(right);
+    row().gap(6.0).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0)).child(sheet(s, "sym-actions-right".into(), right, None, 0))
 }
 
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
@@ -453,7 +509,7 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
         }
         match entry.kind {
             Kind::Action(name) => {
-                let Some(item) = action_item(s, name, None) else { continue };
+                let Some(item) = action_item(s, name, symbol_toggle(s, name)) else { continue };
                 rows.push(item);
                 count += 1;
             }
@@ -692,6 +748,7 @@ pub fn toggle_flyout(s: &mut State, anchor: &'static str, groups: &[(&'static st
 
 pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.palette.menu = None;
+    s.symbol_editor.actions_open = false;
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
         Pick::Run(Target::Engine(name)) => {
@@ -1126,8 +1183,8 @@ mod tests {
             ("pcbnew.MicrowaveTool.createStub", "board.add_microwave_stub", "size"),
             ("pcbnew.MicrowaveTool.createStubArc", "board.add_microwave_stub_arc", "angle"),
             ("pcbnew.MicrowaveTool.createFunctionShape", "board.add_microwave_polygon", "file"),
-            ("pcbnew.MicrowaveTool.createLine", "board.add_microwave_inductor", "length"),
         ];
+        assert!(matches!(target_of(&s, "pcbnew.MicrowaveTool.createLine"), Some(Target::Command(Action::DrawMicrowaveLine))), "Draw Microwave Lines starts the two-click tool");
         for (action, command, field) in entries {
             let Some(Target::Engine(name)) = target_of(&s, action) else { panic!("{action} has no command in the board editor") };
             assert_eq!(name, command);

@@ -265,13 +265,50 @@ fn common_control_print_opens_the_plot_dialog_on_the_pdf_format_in_the_board_and
 }
 
 #[test]
-fn print_is_dimmed_in_the_gerber_viewer_until_the_layers_print() {
+fn print_is_an_enabled_entry_of_the_file_menu_in_the_gerber_viewer_and_in_the_board_editor() {
     let mut s = State::blank();
     s.set_view(super::View::Gerber);
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Print").into_iter().flat_map(|group| group.hits).collect();
     let print = hits.iter().find(|hit| matches!(hit.target, super::palette::Target::Command(Action::Print))).expect("the File menu lists Print");
-    assert_eq!(print.disabled, Some("Printing the Gerber layers is not ported yet."));
+    assert_eq!(print.disabled, None);
     s.set_view(super::View::Board);
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Print").into_iter().flat_map(|group| group.hits).collect();
     assert!(hits.iter().any(|hit| matches!(hit.target, super::palette::Target::Command(Action::Print)) && hit.disabled.is_none()));
+}
+
+#[test]
+fn the_bom_fields_of_the_ipc2581_form_list_the_field_names_of_the_board_and_guess_as_kicad_does() {
+    use kelvin_engine::core::Call;
+    use serde_json::{Value, json};
+    let Some((directory, mut s)) = board_copy("ipc-fields") else { return };
+    let id = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.footprints[0].uuid.to_string()).unwrap();
+    let mut rows = s.engine.as_ref().unwrap().query("board.footprint_field_table", &json!({ "footprint": id })).unwrap()["fields"].as_array().unwrap().clone();
+    for (name, text) in [("Manufacturer", "Acme"), ("DigiKey PN", "296-1234-ND")] {
+        rows.push(json!({ "name": name, "text": text, "shown": false, "width": 1_000_000, "height": 1_000_000, "thickness": 150_000, "italic": false, "layer": "F.Fab", "orientation": 0.0, "upright": false, "x": 0, "y": 0, "knockout": false, "mirrored": false }));
+    }
+    s.engine_call(Call { command: "board.edit_footprint_fields".into(), args: json!({ "footprint": id, "rows": rows }) });
+    s.run(Action::ExportIpc2581);
+    let choices = |s: &State, name: &str| -> Vec<String> { s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == name).unwrap().choices().iter().filter_map(Value::as_str).map(str::to_owned).collect() };
+    let listed = choices(&s, "field_bom_map.mfg_pn");
+    assert_eq!(listed[0], "<none>", "the first choice is none");
+    assert!(listed.windows(2).skip(1).all(|pair| pair[0] < pair[1]), "the names are sorted without duplicates: {listed:?}");
+    assert!(["Reference", "Value", "Manufacturer", "DigiKey PN"].iter().all(|name| listed.iter().any(|held| held == name)), "{listed:?}");
+    let value = |s: &State, name: &str| s.palette.form.as_ref().unwrap().values().get(name).cloned().unwrap_or(Value::Null);
+    assert_eq!(value(&s, "field_bom_map.dist"), json!("N/A"), "no distributor part number: N/A");
+
+    s.palette.form.as_mut().unwrap().choose("field_bom_map.mfg_pn", "Value");
+    form::changed(&mut s, "field_bom_map.mfg_pn");
+    assert_eq!(value(&s, "field_bom_map.mfg"), json!("Manufacturer"), "the manufacturer is guessed from the field names");
+    s.palette.form.as_mut().unwrap().choose("field_bom_map.dist_pn", "DigiKey PN");
+    form::changed(&mut s, "field_bom_map.dist_pn");
+    assert_eq!(value(&s, "field_bom_map.dist"), json!("Digi-Key"), "the distributor is guessed from the part number field");
+    s.palette.form.as_mut().unwrap().choose("field_bom_map.dist_pn", "<none>");
+    form::changed(&mut s, "field_bom_map.dist_pn");
+    assert_eq!(value(&s, "field_bom_map.dist"), json!("N/A"));
+
+    let file = out(&directory, "fields.xml");
+    write(&mut s, &file);
+    let text = std::fs::read_to_string(&file).expect("the file is written with the chosen fields");
+    assert!(text.contains("IPC-2581") && text.contains("name=\"Manufacturer\""), "the chosen manufacturer field reaches the file");
+    let _ = std::fs::remove_dir_all(&directory);
 }

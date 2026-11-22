@@ -31,7 +31,7 @@ mod swap_layers;
 mod table_properties;
 mod teardrops;
 mod tuning_settings;
-mod migrate_3d_models;
+pub mod migrate_3d_models;
 mod unused_pads;
 mod update_pcb;
 pub mod zone_manager;

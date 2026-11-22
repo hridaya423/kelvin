@@ -1,9 +1,11 @@
 // Port of KiCad 10.0.8 pcbnew/menubar_pcb_editor.cpp, pcbnew/menubar_footprint_editor.cpp, eeschema/menubar.cpp and eeschema/symbol_editor/menubar_symbol_editor.cpp, with EDA_BASE_FRAME::AddStandardHelpMenu.
 
 use kelvin_engine::action::find_action;
+use kelvin_engine::i18n::DEFAULT_LABEL;
 use kelvin_render::pcb::HighContrastMode;
 
 use super::super::keymap::Action;
+use super::super::language;
 use super::super::model::Units;
 use super::super::{State, View};
 use super::menu::target_of;
@@ -970,14 +972,18 @@ const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines
 fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
     for item in items {
         if let S(title, sub) = item {
-            walk(s, q, &format!("{path}{title}{STEP}"), sub, hits);
+            walk(s, q, &format!("{path}{}{STEP}", s.tr(title)), sub, hits);
+            continue;
+        }
+        if matches!(item, Language) {
+            language_hits(s, q, path, hits);
             continue;
         }
         let Some((name, menu_label)) = label_of(item) else { continue };
         if EXTRA_ZONE_DISPLAY_MODES.contains(&name) && !s.ui.advanced.extra_zone_display_modes {
             continue;
         }
-        let label = format!("{path}{menu_label}");
+        let label = format!("{path}{}", s.tr(menu_label));
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
@@ -990,13 +996,24 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
     }
 }
 
+fn language_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
+    let title = s.tr("Set Language");
+    for (index, language) in language::languages() {
+        let shown = if language == DEFAULT_LABEL { s.tr(language) } else { language };
+        let label = format!("{path}{title}{STEP}{shown}");
+        let Some((score, matched)) = fuzzy(q, &label) else { continue };
+        let meta = if s.is_selected_language(language) { "On" } else { "Off" }.to_owned();
+        hits.push(Hit { target: Target::Language(index), label, matched, meta, score, disabled: None });
+    }
+}
+
 pub fn groups(s: &State, q: &str) -> Vec<Group> {
     bar(s)
         .iter()
         .map(|menu| {
             let mut hits = Vec::new();
             walk(s, q, "", menu.1, &mut hits);
-            Group { title: menu.0, hits }
+            Group { title: s.tr(menu.0).to_owned(), hits }
         })
         .filter(|g| !g.hits.is_empty())
         .collect()

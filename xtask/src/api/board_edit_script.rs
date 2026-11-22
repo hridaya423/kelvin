@@ -194,6 +194,31 @@ fn flip_items(
             checks.push(("FlipItems (restored track)", same_but_net(&BoardTrack::Track(before.clone()), &restored), format!("stored {restored:?}, expected {before:?}")));
         }
     }
+    if let Some(original) = segments.first() {
+        let board = live();
+        let Some(BoardTrack::Track(before)) = board.tracks.iter().find(|track| track.uuid() == original.uuid).cloned() else { return checks };
+        let ctx = BoardCtx::new(&board, board_uuid);
+        let (dx, dy) = (1_234_567, -765_431);
+        let mut moved = before.clone();
+        moved.start = V2 { x: before.start.x + dx, y: before.start.y + dy };
+        moved.end = V2 { x: before.end.x + dx, y: before.end.y + dy };
+        let shift = bc::KelvinMoveItems {
+            header: header.clone(),
+            items: vec![ct::Kiid { value: before.uuid.to_string() }],
+            delta: Some(ct::Vector2 { x_nm: i64::from(dx), y_nm: i64::from(dy) }),
+        };
+        let expected = bc::KelvinMoveItemsResponse {
+            header: header.clone(),
+            status: ct::ItemRequestStatus::IrsOk as i32,
+            moved_items: vec![bc::KelvinItemMoveResult {
+                status: Some(cmd::ItemStatus { code: cmd::ItemStatusCode::IscOk as i32, error_message: String::new() }),
+                item: Some(ItemRef::Track(&BoardTrack::Track(moved.clone())).pack(&ctx)),
+            }],
+        };
+        send("KelvinMoveItems (track)", request(token, &shift), ok(token, &expected));
+        let stored = live().tracks.iter().find(|track| track.uuid() == before.uuid).cloned().expect("the moved track stays");
+        checks.push(("KelvinMoveItems (stored track)", same_but_net(&BoardTrack::Track(moved.clone()), &stored), format!("stored {stored:?}, expected {moved:?}")));
+    }
     let missing = bc::FlipItems { header: header.clone(), items: vec![ct::Kiid { value: Kiid::random().to_string() }], direction: 0 };
     let nonexistent = |id: &str| bc::FlipItemsResponse {
         header: header.clone(),

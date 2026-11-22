@@ -162,3 +162,15 @@ fn the_board_with_every_microwave_footprint_saves_and_loads_back_to_the_same_tex
     assert_eq!(crate::pcb::write_board(&loaded), text, "saving the loaded board writes the same text");
     let _ = std::fs::remove_file(file);
 }
+
+#[test]
+fn the_pads_and_the_default_gap_take_the_current_track_width_of_the_router() {
+    let mut engine = board("microwave-current-width", "");
+    engine.route_step("route.set_sizes", &json!({ "choice": "custom", "width": 400_000, "via_diameter": 900_000, "via_drill": 500_000 })).unwrap();
+    let gap = added(&mut engine, "board.add_microwave_gap", json!({ "at": AT }));
+    assert_eq!(size(&gap.pads[0]), V2::new(400_000, 400_000));
+    let (left, right) = (gap.pads[0].pos.x + 200_000, gap.pads[1].pos.x - 200_000);
+    assert_eq!(right - left, 400_000, "the size of the gap is the current track width too");
+    let explicit = added(&mut engine, "board.add_microwave_gap", json!({ "at": AT, "track_width": 250_000 }));
+    assert_eq!(size(&explicit.pads[0]), V2::new(250_000, 250_000), "a width in the call wins");
+}

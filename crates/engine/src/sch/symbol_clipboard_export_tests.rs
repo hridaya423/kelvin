@@ -81,7 +81,7 @@ fn svg(name: &str, items: &[String]) -> String {
     job.output_directory = directory.to_string_lossy().into_owned();
     let written = run_sym_export_svg(&job).unwrap();
     let content = std::fs::read_to_string(&written[0]).unwrap();
-    std::fs::remove_dir_all(&directory).unwrap();
+    let _ = std::fs::remove_dir_all(&directory);
     content
 }
 

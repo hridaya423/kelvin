@@ -86,7 +86,8 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
     def GetCenter(self):
         which = self._proto.shape.WhichOneof("geometry")
         if which == "arc":
-            return VECTOR2I(*calc_arc_center(*self._arc_points()))
+            stored = self._board._stored_arc_center(self) if self._board is not None else None
+            return VECTOR2I(*(stored or calc_arc_center(*self._arc_points())))
         if which == "circle":
             return vector(self._proto.shape.circle.center)
         return self.GetStart()
@@ -94,7 +95,8 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
     def GetRadius(self):
         which = self._proto.shape.WhichOneof("geometry")
         if which == "arc":
-            return arc_radius(*self._arc_points())
+            center, start = self.GetCenter(), self.GetStart()
+            return euclidean_norm(start.x - center.x, start.y - center.y, True)
         if which == "circle":
             center, point = self.GetStart(), self.GetEnd()
             return euclidean_norm(point.x - center.x, point.y - center.y, True)

@@ -326,6 +326,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_picture_of_36_pixels_or_less_is_refused_where_kicad_never_ends_and_one_of_37_pixels_gets_past_the_size_check() {
+        let mut job = PcbRender::default();
+        job.filename = std::env::temp_dir().join("kelvin-no-such-board.kicad_pcb").to_string_lossy().into_owned();
+        for size in [1, 32, 36] {
+            (job.width, job.height) = (size, 900);
+            let mut reporter = Reporter::default();
+            assert_eq!(job_export_render(&job, &mut reporter), ERR_ARGS, "width {size}");
+            (job.width, job.height) = (1600, size);
+            assert_eq!(job_export_render(&job, &mut Reporter::default()), ERR_ARGS, "height {size}");
+        }
+        (job.width, job.height) = (37, 37);
+        assert_eq!(job_export_render(&job, &mut Reporter::default()), ERR_INVALID_INPUT_FILE, "the size check passes and the missing board is what fails");
+    }
+
+    #[test]
     fn the_ray_tracer_draws_a_demo_board_with_copper_and_models() {
         let mut job = PcbRender::default();
         job.width = 256;

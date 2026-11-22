@@ -153,6 +153,7 @@ pub struct Commit<'a> {
     skip_teardrops: bool,
     records_changes_only: bool,
     autoplace_hooks: super::ar_autoplacer::AutoplaceHooks,
+    current_track_width: Option<i32>,
 }
 
 pub(super) struct Finished {
@@ -164,12 +165,21 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, records_changes_only: false, autoplace_hooks: Default::default() }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None }
     }
 
     pub(super) fn with_autoplace_hooks(mut self, hooks: super::ar_autoplacer::AutoplaceHooks) -> Commit<'a> {
         self.autoplace_hooks = hooks;
         self
+    }
+
+    pub(super) fn with_current_track_width(mut self, width: Option<i32>) -> Commit<'a> {
+        self.current_track_width = width;
+        self
+    }
+
+    pub(super) fn current_track_width(&self) -> Option<i32> {
+        self.current_track_width
     }
 
     pub(super) fn autoplace_hooks(&self) -> &super::ar_autoplacer::AutoplaceHooks {

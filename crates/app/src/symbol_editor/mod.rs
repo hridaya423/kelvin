@@ -79,6 +79,7 @@ pub struct SymbolEditor {
     pub synced_pins: Option<bool>,
     pub units_locked: bool,
     pub pinned: Vec<String>,
+    pub actions_open: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

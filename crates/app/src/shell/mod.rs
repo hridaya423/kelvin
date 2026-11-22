@@ -1189,6 +1189,14 @@ impl State {
                 self.ui.palette_open = true;
                 palette::form::check(self);
             }
+            Action::SymbolAddToSchematic => {
+                if let Some(lib_id) = self.symbol_editor.open.clone()
+                    && self.sheets.is_some()
+                {
+                    self.set_view(View::Schematic);
+                    tools::start_symbol_place(self, lib_id, false);
+                }
+            }
             Action::SymbolNewSymbol | Action::SymbolSaveLibraryAs => {
                 palette::open_form(self, if a == Action::SymbolNewSymbol { "lib_symbol.create" } else { "symbol_library.save_as" });
                 self.ui.palette_open = true;
@@ -1273,6 +1281,7 @@ impl State {
             Action::UnfoldBus => chooser::open_unfold(self),
             Action::PlaceDesignBlock => chooser::open_blocks(self, false),
             Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
+            Action::DrawBezier if self.ui.view == View::Symbol => tools::start_symbol_draw(self, tools::SymbolDrawKind::Bezier),
             Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),
             Action::DrawTextBox => tools::start_sheet_draw(self, tools::SheetDrawKind::TextBox),
             Action::DrawTable => tools::start_sheet_draw(self, tools::SheetDrawKind::Table),
@@ -2650,6 +2659,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
+    ("symbol-actions-flyout", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        s.symbol_editor.actions_open = true;
+    }),
     ("draw-menu", palette::scenes::draw_menu),
     ("draw-zone-cutout", |s| tools::draw_scene(s, "zone-cutout", "started")),
     ("draw-zone-cutout-commit", |s| tools::draw_scene(s, "zone-cutout", "commit")),

@@ -71,3 +71,4 @@ glyph!(ANCHOR, "kelvin-anchor", r#"<circle cx="8" cy="8" r="2.5"/><path d="M8 2V
 glyph!(TEXT_BOX, "kelvin-text-box", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M5.5 6.5H10.5M8 6.5V10.5"/>"#);
 glyph!(TABLE, "kelvin-table", r#"<rect x="2.5" y="3.5" width="11" height="9" rx="0.75"/><path d="M2.5 7H13.5M2.5 10H13.5M7 3.5V12.5"/>"#);
 glyph!(CLASS_LABEL, "kelvin-class-label", r#"<path d="M3 5.5H11L13 8L11 10.5H3Z"/><path d="M5.5 8H9"/>"#);
+glyph!(MORE, "kelvin-more", r#"<circle cx="3.5" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1" fill="currentColor" stroke="none"/>"#);

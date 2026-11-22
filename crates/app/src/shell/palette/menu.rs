@@ -398,6 +398,9 @@ pub struct Menu {
 }
 
 pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+    if s.ui.view == View::Symbol && matches!(name, "eeschema.InteractiveEdit.assignNetclass" | "eeschema.InteractiveEdit.findNetInInspector") {
+        return Some(Target::Net(-1));
+    }
     let name = if name == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { name };
     if let Some(b) = s.keymap.binds.iter().find(|b| b.id == name) {
         return Some(Target::Command(b.action));
@@ -439,6 +442,59 @@ fn action_item(s: &State, name: &str, checked: Option<bool>) -> Option<Row> {
     Some(Row::Item { label: action.get_menu_label().to_owned(), keys, disabled: disabled(s, &target), pick: Pick::Run(target), checked })
 }
 
+fn symbol_toggle(s: &State, name: &str) -> Option<bool> {
+    if s.ui.view != View::Symbol {
+        return None;
+    }
+    let settings = &s.ui.symbol_editor;
+    match name {
+        "eeschema.SymbolLibraryControl.showElectricalTypes" => Some(!s.symbol_editor.hide_electrical_types),
+        "eeschema.SymbolLibraryControl.showHiddenPins" => Some(settings.show_hidden_lib_pins),
+        "eeschema.SymbolLibraryControl.showHiddenFields" => Some(settings.show_hidden_lib_fields),
+        "eeschema.SymbolLibraryControl.toggleSyncedPinsMode" => Some(s.synced_pins_on()),
+        _ => None,
+    }
+}
+
+fn symbol_toolbar_menu() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    let groups: [&[&'static str]; 12] = [
+        &["eeschema.SymbolLibraryControl.newSymbol", "common.Control.saveAll", "common.Control.save"],
+        &["common.Interactive.undo", "common.Interactive.redo"],
+        &["common.Interactive.find", "common.Interactive.findAndReplace"],
+        &["common.Control.zoomRedraw", "common.Control.zoomInCenter", "common.Control.zoomOutCenter", "common.Control.zoomFitScreen", "common.Control.zoomTool"],
+        &["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW", "eeschema.InteractiveEdit.mirrorV", "eeschema.InteractiveEdit.mirrorH"],
+        &["eeschema.InteractiveEdit.symbolProperties", "eeschema.InteractiveEdit.pinTable"],
+        &["common.Control.showDatasheet", "eeschema.InspectionTool.checkSymbol"],
+        &["eeschema.SymbolLibraryControl.toggleSyncedPinsMode"],
+        &["eeschema.SymbolLibraryControl.addSymbolToSchematic"],
+        &["common.Control.toggleGrid", "common.Control.toggleGridOverrides", "common.Control.metricUnits", "common.Control.imperialUnits", "common.Control.mils", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        &["eeschema.SymbolLibraryControl.showElectricalTypes", "eeschema.SymbolLibraryControl.showHiddenPins", "eeschema.SymbolLibraryControl.showHiddenFields"],
+        &["common.Control.showLibraryTree", "common.Control.showProperties"],
+    ];
+    for group in groups {
+        for &name in group {
+            add(&mut e, Action(name), always, -1);
+        }
+        add(&mut e, Separator, always, -1);
+    }
+    e
+}
+
+pub fn toolbar_rows(s: &State) -> Vec<Row> {
+    evaluate(s, &symbol_toolbar_menu())
+}
+
+pub fn toolbar_panel(s: &State) -> El {
+    let rows = toolbar_rows(s);
+    let half = height(&rows) / 2.0;
+    let split = (1..rows.len()).find(|&i| rows[i] == Row::Separator && height(&rows[..i]) >= half).unwrap_or(rows.len());
+    let (left, right) = rows.split_at(split);
+    let right = right.strip_prefix(&[Row::Separator]).unwrap_or(right);
+    row().gap(6.0).items_start().child(sheet(s, "sym-actions-left".into(), left, None, 0)).child(sheet(s, "sym-actions-right".into(), right, None, 0))
+}
+
 fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut count = 0;
@@ -448,7 +504,7 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
         }
         match entry.kind {
             Kind::Action(name) => {
-                let Some(item) = action_item(s, name, None) else { continue };
+                let Some(item) = action_item(s, name, symbol_toggle(s, name)) else { continue };
                 rows.push(item);
                 count += 1;
             }
@@ -517,8 +573,9 @@ pub fn open(s: &mut State, at: [f32; 2]) {
     s.palette.menu = (!rows.is_empty()).then_some(Menu { at, rows, open: None, open_sub: None, clear: None });
 }
 
-fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
+pub(in crate::shell) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     s.palette.menu = None;
+    s.symbol_editor.actions_open = false;
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
         Pick::Run(Target::Engine(name)) => {

@@ -748,6 +748,26 @@ def reloaded_items(getter):
         return []
 
 
+def duplicate_state(item):
+    copy = item.Duplicate(False)
+    state = [type(copy).__name__, copy.m_Uuid.AsString() != item.m_Uuid.AsString(), copy.GetLayer(), normalize(copy.GetPosition())]
+    if hasattr(item, "Pads"):
+        pads, copy_pads = list(item.Pads()), list(copy.Pads())
+        state += [len(copy_pads), all(pad.m_Uuid.AsString() != other.m_Uuid.AsString() for pad, other in zip(copy_pads, pads)), copy.GetReference()]
+    return state
+
+
+def clone_state(item):
+    copy = item.Clone()
+    return [type(copy).__name__, copy.m_Uuid.AsString() == item.m_Uuid.AsString(), normalize(copy.GetPosition())]
+
+
+for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("footprint", list(board.GetFootprints()))):
+    picked = pick(pool)
+    if picked is not None:
+        call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
+        call(f"edit.{label}.Clone", lambda: clone_state(picked))
+
 ZONE_FILL_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_fill.kicad_pcb")
 ZONE_FILL_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_filled.kicad_pcb")
 zone_count = len(board.Zones())

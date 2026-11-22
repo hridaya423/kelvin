@@ -32,7 +32,7 @@ pub(super) const ADD_GAP: CommandDef = CommandDef {
     description: "Adds the footprint `muwave_gap` that Draw Microwave Gaps places: two square pads with the gap between them, \
                   centred on `at`. The `size` of the gap is the width of the default net class when it is not given.",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("size", ArgKind::Integer, "The size of the gap in nm."),
         TRACK_WIDTH,
     ],
@@ -46,7 +46,7 @@ pub(super) const ADD_STUB: CommandDef = CommandDef {
     description: "Adds the footprint `muwave_stub` that Draw Microwave Stubs places: a square pad and a pad of the stub `size` \
                   beside it, on `at`.",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("size", ArgKind::Integer, "The size of the stub in nm."),
         TRACK_WIDTH,
     ],
@@ -60,7 +60,7 @@ pub(super) const ADD_STUB_ARC: CommandDef = CommandDef {
     description: "Adds the footprint `muwave_arcstub` that Draw Microwave Arc Stubs places: one custom pad with a fan of the given \
                   `radius` and `angle` in degrees (a negative angle counts as its absolute value, an angle over 180 as 180).",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("radius", ArgKind::Integer, "The radius of the arc stub in nm."),
         ArgDef::new("angle", ArgKind::Number, "The angle of the fan in degrees.").default("0"),
         TRACK_WIDTH,
@@ -76,7 +76,7 @@ pub(super) const ADD_POLYGON: CommandDef = CommandDef {
                   (`Unit=`, `XScale=`, `YScale=` and the normalised points between `$COORD` and `$ENDCOORD`). The size of the \
                   shape comes from the scales of the file, as in KiCad, whose size fields do not take part.",
     args: &[
-        ArgDef::new("at", ArgKind::Point, "The position of the footprint.").required(),
+        ArgDef::new("at", ArgKind::Point, "The position of the footprint; the origin when it is not given.").default("[0, 0]"),
         ArgDef::new("file", ArgKind::Text, "The path of the shape description file.").required(),
         ArgDef::new("shape", ArgKind::Text, "Normal, symmetrical or mirrored.").default("\"normal\"").values(&["normal", "symmetrical", "mirrored"]),
         TRACK_WIDTH,

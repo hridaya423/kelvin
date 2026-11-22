@@ -36,6 +36,8 @@ mod highlight_net;
 mod local_ratsnest;
 mod meander;
 mod footprint_place;
+#[cfg(test)]
+mod microwave_tests;
 pub mod pad_tool;
 mod pair_fixture;
 mod pick;
@@ -493,6 +495,10 @@ pub fn start_zoom_area(s: &mut State) {
 #[cfg(test)]
 pub fn finish_zoom_area(s: &mut State, from: [f32; 2], to: [f32; 2]) {
     zoom_area::finish(s, from, to);
+}
+
+pub fn carry_placed(s: &mut State, call: kelvin_engine::core::Call) {
+    edit::carry_placed(s, call);
 }
 
 pub fn start_grid_origin(s: &mut State) {

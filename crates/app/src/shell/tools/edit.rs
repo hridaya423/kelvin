@@ -33,10 +33,15 @@ pub struct Move {
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     keep_connections: bool,
-    placing: Option<String>,
+    placing: Option<Placing>,
     drop: Option<(Kiid, [V2; 2])>,
     individually: Option<Individually>,
     pub(super) shades: Vec<Vec<V2>>,
+}
+
+enum Placing {
+    Footprint(String),
+    Command(Call),
 }
 
 struct Individually {
@@ -162,12 +167,38 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         snapper: Snapper::default(),
         cursor: None,
         keep_connections: false,
-        placing: Some(lib_id),
+        placing: Some(Placing::Footprint(lib_id)),
         drop: None,
         individually: None,
         shades: Vec::new(),
     }));
     true
+}
+
+pub fn carry_placed(s: &mut State, call: Call) {
+    let moving = editor(s).moving(s);
+    if moving.ids.is_empty() {
+        return;
+    }
+    let at = call.args["at"].as_array().and_then(|point| Some(V2::new(i32::try_from(point.first()?.as_i64()?).ok()?, i32::try_from(point.get(1)?.as_i64()?).ok()?))).unwrap_or(V2::ZERO);
+    let set: HashSet<Kiid> = moving.ids.iter().copied().collect();
+    s.tools.active = Some(Active::Move(Move {
+        ids: moving.ids,
+        moving: set,
+        handles: moving.handles,
+        origin: at,
+        grip: V2::ZERO,
+        shown: V2::ZERO,
+        eat_first_up: false,
+        hover: false,
+        snapper: Snapper::default(),
+        cursor: None,
+        keep_connections: false,
+        placing: Some(Placing::Command(call)),
+        drop: None,
+        individually: None,
+        shades: Vec::new(),
+    }));
 }
 
 fn put_back(s: &mut State) {
@@ -364,9 +395,11 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 
 pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
-    if m.placing.is_some() {
+    if let Some(placing) = &m.placing {
         put_back(s);
-        super::footprint_place::wait(s);
+        if matches!(placing, Placing::Footprint(_)) {
+            super::footprint_place::wait(s);
+        }
         return;
     }
     restore(s, &m);
@@ -405,11 +438,25 @@ fn restore(s: &mut State, m: &Move) {
 
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
-    if let Some(lib_id) = &m.placing {
+    if let Some(placing) = &m.placing {
         put_back(s);
         let at = m.origin + m.shown;
-        s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });
-        super::footprint_place::wait(s);
+        match placing {
+            Placing::Footprint(lib_id) => {
+                s.engine_call(Call { command: "board.place_footprint".into(), args: json!({ "footprint": lib_id, "at": [at.x, at.y] }) });
+                super::footprint_place::wait(s);
+            }
+            Placing::Command(call) => {
+                let mut call = call.clone();
+                call.args["at"] = json!([at.x, at.y]);
+                let command = call.command.clone();
+                s.engine_call(call);
+                let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
+                s.ui.palette_open = true;
+                super::super::palette::open_form(s, &command);
+            }
+        }
         return;
     }
     if !m.keep_connections {

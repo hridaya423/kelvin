@@ -13,6 +13,9 @@ pub type Row = BTreeMap<String, String>;
 #[cfg(windows)]
 pub use windows::OdbcBackend;
 
+#[cfg(all(test, windows))]
+pub use windows::create_database_file;
+
 #[cfg(not(windows))]
 pub use other::OdbcBackend;
 
@@ -98,6 +101,7 @@ mod windows {
         fn SQLExecDirectW(statement: Handle, text: *const u16, length: i32) -> i16;
         fn SQLPrepareW(statement: Handle, text: *const u16, length: i32) -> i16;
         fn SQLExecute(statement: Handle) -> i16;
+        fn SQLDescribeParam(statement: Handle, number: u16, data_type: *mut i16, size: *mut usize, decimals: *mut i16, nullable: *mut i16) -> i16;
         fn SQLBindParameter(statement: Handle, number: u16, io_type: i16, c_type: i16, sql_type: i16, column_size: usize, decimals: i16, value: *mut c_void, buffer_length: isize, indicator: *mut isize) -> i16;
         fn SQLFetch(statement: Handle) -> i16;
         fn SQLNumResultCols(statement: Handle, count: *mut i16) -> i16;
@@ -107,6 +111,19 @@ mod windows {
         fn SQLColumnsW(statement: Handle, catalog: *const u16, catalog_length: i16, schema: *const u16, schema_length: i16, table: *const u16, table_length: i16, column: *const u16, column_length: i16) -> i16;
         fn SQLGetInfoW(dbc: Handle, info_type: u16, value: *mut c_void, buffer_length: i16, length: *mut i16) -> i16;
         fn SQLGetDiagRecW(handle_type: i16, handle: Handle, record: i16, state: *mut u16, native: *mut i32, message: *mut u16, message_max: i16, message_length: *mut i16) -> i16;
+    }
+
+    #[cfg(test)]
+    #[link(name = "odbccp32", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn SQLConfigDataSourceW(window: *mut c_void, request: u16, driver: *const u16, attributes: *const u16) -> i32;
+    }
+
+    #[cfg(test)]
+    pub fn create_database_file(driver: &str, attribute: &str) -> bool {
+        let _lock = locked();
+        let attributes: Vec<u16> = attribute.encode_utf16().chain([0, 0]).collect();
+        unsafe { SQLConfigDataSourceW(null_mut(), 1, wide(driver).as_ptr(), attributes.as_ptr()) != 0 }
     }
 
     fn wide(text: &str) -> Vec<u16> {
@@ -326,6 +343,14 @@ mod windows {
             Ok(columns)
         }
 
+        #[cfg(test)]
+        pub fn execute(&self, query: &str) -> Result<(), String> {
+            let _lock = locked();
+            let statement = Statement::new(self.dbc)?;
+            let text = wide(query);
+            statement.checked(unsafe { SQLExecDirectW(statement.handle, text.as_ptr(), SQL_NTSL) })
+        }
+
         pub fn quote_char(&self) -> Option<char> {
             let mut buffer = [0u16; 16];
             let mut length = 0i16;
@@ -347,9 +372,14 @@ mod windows {
                     let ascii = value.is_ascii();
                     let mut bytes: Vec<u8> = if ascii { value.as_bytes().to_vec() } else { wide(value)[..value.encode_utf16().count()].iter().flat_map(|unit| unit.to_le_bytes()).collect() };
                     let mut indicator = bytes.len() as isize;
-                    let (c_type, sql_type) = if ascii { (SQL_C_CHAR, SQL_VARCHAR) } else { (SQL_C_WCHAR, SQL_WVARCHAR) };
-                    let size = if ascii { 255 } else { 255 * 2 };
-                    statement.checked(unsafe { SQLBindParameter(statement.handle, 1, SQL_PARAM_INPUT, c_type, sql_type, size, 0, bytes.as_mut_ptr().cast(), bytes.len() as isize, &mut indicator) })?;
+                    let (mut described_type, mut described_size, mut described_scale, mut nullable) = (0i16, 0usize, 0i16, 0i16);
+                    let described = succeeded(unsafe { SQLDescribeParam(statement.handle, 1, &mut described_type, &mut described_size, &mut described_scale, &mut nullable) });
+                    let (c_type, sql_type, size, scale) = match (ascii, described) {
+                        (true, true) => (SQL_C_CHAR, described_type, described_size, described_scale),
+                        (true, false) => (SQL_C_CHAR, SQL_VARCHAR, bytes.len().max(1), 0),
+                        (false, _) => (SQL_C_WCHAR, SQL_WVARCHAR, 255 * 2, 0),
+                    };
+                    statement.checked(unsafe { SQLBindParameter(statement.handle, 1, SQL_PARAM_INPUT, c_type, sql_type, size, scale, bytes.as_mut_ptr().cast(), bytes.len() as isize, &mut indicator) })?;
                     statement.checked(unsafe { SQLExecute(statement.handle) })?;
                 }
             }

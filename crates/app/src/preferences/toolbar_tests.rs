@@ -103,3 +103,24 @@ fn reset_to_defaults_drops_the_stored_toolbar_and_the_filter_lists_the_actions_o
     assert!(!hits.iter().any(|(id, _)| id.starts_with("pcbnew.")), "an action of the PCB editor is not offered for the schematic");
     let _ = page;
 }
+
+#[test]
+fn the_symbol_editor_toolbar_page_stores_its_strip_in_the_toolbars_file_and_the_strip_follows() {
+    let (mut s, page) = opened(ToolbarEditor::Symbol);
+    let before = actions(&s, ToolbarEditor::Symbol);
+    assert_eq!((before.len(), before.last()), (11, Some(&Action::DeleteTool)), "the ten drawing tools and Delete lead the default strip");
+    s.preferences_toolbar_select(1);
+    s.preferences_toolbar_delete(ToolbarEditor::Symbol);
+    s.preferences_toolbar_add(ToolbarEditor::Symbol, "common.Control.save");
+    customize(&mut s, page);
+    s.preferences_ok();
+    let save = s.keymap.binds.iter().find(|bind| bind.id == "common.Control.save").map(|bind| bind.action).unwrap();
+    let after = actions(&s, ToolbarEditor::Symbol);
+    assert_eq!(after.len(), 11);
+    assert!(after.contains(&save) && !after.contains(&before[0]), "the removed tool is gone and the added action shows");
+    let directory = std::env::temp_dir().join(format!("kelvin-symbol-toolbars-{}", std::process::id()));
+    s.ui.toolbars.save_to(&directory, ToolbarEditor::Symbol);
+    let file = std::fs::read_to_string(directory.join("symbol_editor-toolbars.json")).unwrap();
+    assert!(file.contains("common.Control.save"), "{file}");
+    let _ = std::fs::remove_dir_all(&directory);
+}

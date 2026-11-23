@@ -8,6 +8,7 @@ use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
+use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
 use kelvin_engine::settings::toolbar_settings::{ToolbarConfiguration, ToolbarItem, ToolbarLoc, ToolbarSettings, toolbar_config};
 
 use super::keymap::{Action, Area};
@@ -21,9 +22,11 @@ pub enum ToolbarEditor {
     Schematic,
     Gerber,
     Viewer3d,
+    Symbol,
 }
 
-pub const EDITORS: [ToolbarEditor; 5] = [ToolbarEditor::Board, ToolbarEditor::Footprint, ToolbarEditor::Schematic, ToolbarEditor::Gerber, ToolbarEditor::Viewer3d];
+pub const EDITOR_COUNT: usize = 6;
+pub const EDITORS: [ToolbarEditor; EDITOR_COUNT] = [ToolbarEditor::Board, ToolbarEditor::Footprint, ToolbarEditor::Schematic, ToolbarEditor::Gerber, ToolbarEditor::Viewer3d, ToolbarEditor::Symbol];
 
 impl ToolbarEditor {
     pub fn file(self) -> &'static str {
@@ -33,12 +36,13 @@ impl ToolbarEditor {
             ToolbarEditor::Schematic => "eeschema-toolbars",
             ToolbarEditor::Gerber => "gerbview-toolbars",
             ToolbarEditor::Viewer3d => "3d_viewer-toolbars",
+            ToolbarEditor::Symbol => "symbol_editor-toolbars",
         }
     }
 
     pub fn loc(self) -> ToolbarLoc {
         match self {
-            ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic => ToolbarLoc::Right,
+            ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic | ToolbarEditor::Symbol => ToolbarLoc::Right,
             ToolbarEditor::Gerber | ToolbarEditor::Viewer3d => ToolbarLoc::TopMain,
         }
     }
@@ -49,14 +53,15 @@ impl ToolbarEditor {
             ToolbarEditor::Schematic => Area::Schematic,
             ToolbarEditor::Gerber => Area::Gerber,
             ToolbarEditor::Viewer3d => Area::Viewer3d,
+            ToolbarEditor::Symbol => Area::Symbol,
         }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Toolbars {
-    custom: [bool; 5],
-    stored: [Option<ToolbarConfiguration>; 5],
+    custom: [bool; EDITOR_COUNT],
+    stored: [Option<ToolbarConfiguration>; EDITOR_COUNT],
 }
 
 fn directory() -> Option<PathBuf> {
@@ -75,6 +80,7 @@ impl Toolbars {
             app_settings(new_eeschema_settings).base.params.appearance_custom_toolbars,
             app_settings(new_gerbview_settings).base.params.appearance_custom_toolbars,
             app_settings(new_eda_3d_viewer_settings).base.params.appearance_custom_toolbars,
+            app_settings(new_symbol_editor_settings).base.params.appearance_custom_toolbars,
         ];
         if let Some(dir) = directory() {
             toolbars.load_stored(&dir);
@@ -100,7 +106,7 @@ impl Toolbars {
         }
     }
 
-    pub(super) fn save_to(&self, dir: &Path, editor: ToolbarEditor) {
+    pub(crate) fn save_to(&self, dir: &Path, editor: ToolbarEditor) {
         let _ = std::fs::create_dir_all(dir);
         let mut file = ToolbarSettings::new(editor.file());
         let _ = file.load(dir);
@@ -145,8 +151,9 @@ pub fn default_config(s: &State, editor: ToolbarEditor) -> ToolbarConfiguration 
         ToolbarEditor::Schematic => sheet_strip::GROUPS.iter().map(|group| group.iter().map(|kind| kind.action()).collect()).collect(),
         ToolbarEditor::Gerber => super::gerbview::strip::GROUPS.iter().map(|group| group.to_vec()).collect(),
         ToolbarEditor::Viewer3d => super::viewer3d::strip::GROUPS.iter().map(|group| group.to_vec()).collect(),
+        ToolbarEditor::Symbol => vec![super::symbol_editor::strip::default_actions()],
     };
-    let leading_gap = matches!(editor, ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic);
+    let leading_gap = matches!(editor, ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic | ToolbarEditor::Symbol);
     let mut config = ToolbarConfiguration::default();
     for (index, group) in groups.iter().enumerate() {
         if index > 0 || leading_gap {

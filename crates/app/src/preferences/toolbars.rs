@@ -6,7 +6,7 @@ use rune::TextEdit;
 use super::{Preferences, panel};
 use crate::shell::State;
 use crate::shell::keymap::Scope;
-use crate::shell::toolbar_config::{EDITORS, ToolbarEditor, Toolbars, default_config};
+use crate::shell::toolbar_config::{EDITOR_COUNT, EDITORS, ToolbarEditor, Toolbars, default_config};
 
 pub const SPACER_SIZE: i32 = 12;
 pub const HITS: usize = 8;
@@ -15,7 +15,7 @@ pub struct Toolbar {
     pub draft: Toolbars,
     pub defaults: Vec<ToolbarConfiguration>,
     pub catalog: Vec<(&'static str, String, Scope)>,
-    pub changed: [bool; 5],
+    pub changed: [bool; EDITOR_COUNT],
     pub selected: Option<usize>,
     pub filter: TextEdit,
 }
@@ -30,7 +30,7 @@ impl Toolbar {
                 catalog.push((bind.id, s.action_name(bind.action), bind.scope));
             }
         }
-        Toolbar { draft: (*s.ui.toolbars).clone(), defaults: EDITORS.iter().map(|&editor| default_config(s, editor)).collect(), catalog, changed: [false; 5], selected: None, filter: TextEdit::new("") }
+        Toolbar { draft: (*s.ui.toolbars).clone(), defaults: EDITORS.iter().map(|&editor| default_config(s, editor)).collect(), catalog, changed: [false; EDITOR_COUNT], selected: None, filter: TextEdit::new("") }
     }
 
     pub fn working(&self, editor: ToolbarEditor) -> ToolbarConfiguration {

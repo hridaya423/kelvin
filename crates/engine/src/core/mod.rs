@@ -731,6 +731,13 @@ impl Engine {
         self.design.footprint_editor.settings = crate::pcb::footprint_editor::EditorDesignSettings::from_settings(settings);
     }
 
+    pub fn set_global_field_templates(&mut self, serialized: &str) {
+        let globals: Vec<(String, bool)> = crate::sch::field::parse_global_templates(serialized).into_iter().map(|field| (field.name, field.visible)).collect();
+        let project = self.project.as_ref().map(|project| crate::sch::field::template_field_names(project.file.get("schematic.drawing.field_names"))).unwrap_or_default();
+        self.design.drawing.template_field_names = crate::sch::field::resolve_templates(project, &globals);
+        self.design.drawing.global_template_fields = globals;
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -1250,9 +1257,11 @@ fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {
 
 fn read_project_settings(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
     design.annotation = sch::annotate::AnnotationSettings::from_project(|key| file.get(key).and_then(|value| value.as_i64()));
+    let globals = std::mem::take(&mut design.drawing.global_template_fields);
     design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| file.get(key).and_then(|value| value.as_f64()));
     design.drawing.intersheets_ref_show = file.get("schematic.drawing.intersheets_ref_show").and_then(|value| value.as_bool()).unwrap_or(false);
-    design.drawing.template_field_names = crate::sch::field::template_field_names(file.get("schematic.drawing.field_names"));
+    design.drawing.template_field_names = crate::sch::field::resolve_templates(crate::sch::field::template_field_names(file.get("schematic.drawing.field_names")), &globals);
+    design.drawing.global_template_fields = globals;
     design.text_vars = file.text_variables();
     design.bus_aliases = file.bus_aliases();
     design.refdes_tracker.reuse_ref_des = file.get("schematic.reuse_designators").and_then(|value| value.as_bool()).unwrap_or(true);

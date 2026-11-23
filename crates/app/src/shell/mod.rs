@@ -843,6 +843,7 @@ impl State {
         self.doc = opened.doc;
         self.repeat_items.clear();
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
+        opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         self.engine = Some(opened.engine);
         self.viewer3d = Box::default();
         self.sheets = opened.sheets;
@@ -4503,6 +4504,9 @@ Produce PCB")),
     ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
     ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
     ("preferences-toolbars", crate::preferences::scenes::toolbars),
+    ("preferences-symbol-toolbars", crate::preferences::scenes::symbol_toolbars),
+    ("preferences-field-names", crate::preferences::scenes::field_names),
+    ("preferences-data-sources", crate::preferences::scenes::data_sources),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),

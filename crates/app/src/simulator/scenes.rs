@@ -219,6 +219,14 @@ pub fn user_signal_help(s: &mut State) {
     s.simulator_toggle_syntax_help();
 }
 
+pub fn user_signal_complete(s: &mut State) {
+    tran(s);
+    if s.simulator.is_some() {
+        s.simulator_bottom(super::Bottom::UserSignals);
+        sim(s).signal_input = rune::TextEdit::new("V(/c");
+    }
+}
+
 pub fn user_signal_edit(s: &mut State) {
     user_signal(s);
     s.simulator_edit_user_signal(0);

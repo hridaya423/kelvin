@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/sim/simulator_frame.cpp: the simulator window with its command, Run Simulation, the signals that the run offers, the plot of the chosen signals, the console and the netlist.
 
 mod analysis;
+mod complete;
 mod analysis_view;
 mod export;
 pub mod format;
@@ -497,6 +498,12 @@ impl State {
             simulator.fourier.remove(at);
             self.simulator_run();
         }
+    }
+
+    pub fn simulator_complete_signal(&mut self, start: usize, insert: &str) {
+        let simulator = sim(self);
+        let Some(head) = simulator.signal_input.text.get(..start).map(str::to_owned) else { return };
+        simulator.signal_input = TextEdit::new(&format!("{head}{insert}"));
     }
 
     pub fn simulator_suggest_measurement(&mut self, function: &str) {

@@ -330,6 +330,7 @@ pub fn overlay(s: &State, tool: &PadTool) -> Vec<El> {
         }
     }
     let mut out = vec![canvas(shape).key("pad-tool").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    out.extend(grid::guides(s, &tool.snapper));
     out.extend(labels);
     out
 }
@@ -423,6 +424,23 @@ mod tests {
         assert_eq!(pads(&s).len(), before, "the placement is one undo step");
         cancel(&mut s);
         assert!(s.tools.active.is_none());
+    }
+
+    #[test]
+    fn the_placing_cursor_on_a_pad_anchor_shows_the_snap_guides() {
+        let Some(mut s) = footprint_editor_state() else { return };
+        s.ui.pcbnew.editing_magnetic_pads = 2;
+        start_place(&mut s);
+        let key = |s: &mut State| match state_of(s) {
+            Some(tool) => tool.snapper.lines.get_snap_line_origin(),
+            None => None,
+        };
+        let pad = footprint_pads(&s)[0].pos;
+        let point = screen(&mut s, pad);
+        moved(&mut s, point, Mods::default());
+        assert_eq!(key(&mut s), Some(pad), "the snapped pad is the origin of the guides");
+        let tool = state_of(&mut s).map(|tool| tool.snapper.clone()).unwrap();
+        assert!(grid::guides(&s, &tool).is_some(), "and the overlay draws them");
     }
 
     #[test]

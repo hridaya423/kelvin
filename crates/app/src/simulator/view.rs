@@ -389,6 +389,12 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         .key(if measuring { "sim-measure-add" } else { "sim-signal-add" });
     let help = (!measuring).then(|| pill(c, "signal-help", "Syntax help", simulator.syntax_help, |s: &mut State| s.simulator_toggle_syntax_help()));
     let chips = measuring.then(|| row().px(12.0).gap(2.0).children(FUNCTIONS.map(|function| pill(c, &format!("function-{function}"), function, false, move |s: &mut State| s.simulator_suggest_measurement(function)))));
+    let completions = if measuring { Vec::new() } else { super::complete::completions(&simulator.signal_input.text, simulator.run.as_ref().map_or(&[][..], |run| run.signals.as_slice())) };
+    let completion_row = (!completions.is_empty()).then(|| {
+        row().px(12.0).gap(2.0).children(completions.into_iter().enumerate().map(|(at, completion)| {
+            pill(c, &format!("signal-complete-{at}"), &completion.label, false, move |s: &mut State| s.simulator_complete_signal(completion.start, &completion.insert))
+        }))
+    });
     let mut lines: Vec<El> = Vec::new();
     if measuring {
         for (at, measurement) in simulator.measurements.iter().enumerate() {
@@ -411,12 +417,13 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         lines.extend(SPICE_FUNCTIONS.iter().map(|function| row().key(format!("sim-help-{function}")).h(ROW_H - 6.0).px(24.0).items_center().child(text((*function).to_owned()).font(ty::FIGURE).color(c.ink))));
     }
     let empty = lines.is_empty().then(|| row().h(ROW_H).px(12.0).items_center().child(text(if measuring { "A measurement shows its value here after each run." } else { "A user-defined signal is plotted with the other signals." }).font(ty::LABEL).color(c.ink_muted)));
-    let used = 36.0 + if measuring { 26.0 } else { 0.0 };
+    let used = 36.0 + if measuring || completion_row.is_some() { 26.0 } else { 0.0 };
     col().grow(1.0)
         .min_h(0.0)
         .gap(4.0)
         .child(row().h(32.0).px(12.0).pt(4.0).gap(8.0).items_center().child(input).child(add).children(help))
         .children(chips)
+        .children(completion_row)
         .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).children(empty).children(lines))
 }
 

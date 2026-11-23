@@ -215,7 +215,7 @@ mod library_open;
 mod web_help;
 mod language;
 mod plugin_directory;
-mod plugin_runner;
+pub(crate) mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -425,7 +425,7 @@ pub struct State {
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
     pub search_pane: Option<Box<search_pane::SearchPane>>,
-    pub pcb: Option<Pcb>,
+    pub pcb: Option<Box<Pcb>>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
@@ -790,7 +790,7 @@ impl State {
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
-            self.pcb = Some(pcb);
+            self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
@@ -994,7 +994,7 @@ impl State {
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
-        self.pcb = Some(pcb);
+        self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         self.read_layer_alphas();
         self.mark_board();
@@ -3502,6 +3502,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
+    ("context-symbol-units", palette::scenes::context_symbol_units),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();
@@ -4142,6 +4143,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4256,6 +4258,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("simulator-user-signal-help", crate::simulator::scenes::user_signal_help),
     ("simulator-user-signal-edit", crate::simulator::scenes::user_signal_edit),
+    ("simulator-user-signal-complete", crate::simulator::scenes::user_signal_complete),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),

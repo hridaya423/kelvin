@@ -61,3 +61,7 @@ The row "Python scripting: pcbnew package, plot and export classes" (`PLOT_CONTR
 ## Scope move of 2026-11-23 07:30
 
 To lane schematic (`sch-extra`): the context menu of the schematic editor and Eeschema editing options. To lane views (`views-extra`): Toolbar customization.
+
+## Scope move of 2026-11-23 16:58
+
+Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon as its 100"; "i want to make sure 100% means like fully 100% is done"). 100 % means: every row is `done`; no row has an `unverified: ` note (its full gate ran on the whole corpus and passed, or its interactive test ran); the row list is complete against KiCad's own lists. Order of work in a lane: feature rows, then the set-aside rows (speed rows, database drivers, the 5 zone fills as an exact port, the Board painter layer), then the `unverified: ` list. The one exception: a Space mouse row closes with `unverified: no 3Dconnexion device`. No route round the session boundary (rule 31). Yours: Report Bug (the prefilled new-issue page of GitHub with the version text; the repository address in one constant), the Board painter layer, then the list check of the `kicad-cli` subcommands and options. Space mouse 2D went to lane views.

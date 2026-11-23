@@ -34,6 +34,7 @@ pub enum Mail {
     SchGetItem,
     LibEdit,
     FpEdit,
+    ReloadLib,
     ReloadPlugins,
     SchNavigateToSheet,
 }
@@ -83,6 +84,16 @@ impl State {
             (Frame::Schematic, Mail::AssignFootprints) => self.assign_footprints_mail(payload),
             (Frame::SymbolEditor, Mail::LibEdit) => self.select_library_by_uri(LibraryKind::Symbol, payload),
             (Frame::FootprintEditor, Mail::FpEdit) => self.select_library_by_uri(LibraryKind::Footprint, payload),
+            (Frame::SymbolEditor, Mail::ReloadLib) => {
+                let listed: Vec<String> = self.engine.as_ref().map(|engine| engine.libraries().chooser_rows(LibraryKind::Symbol).map(|row| row.nickname.clone()).collect()).unwrap_or_default();
+                self.symbol_editor.expanded.retain(|nickname| listed.contains(nickname));
+                self.symbol_rows();
+            }
+            (Frame::FootprintEditor, Mail::ReloadLib) => {
+                let listed: Vec<String> = self.engine.as_ref().map(|engine| engine.libraries().chooser_rows(LibraryKind::Footprint).map(|row| row.nickname.clone()).collect()).unwrap_or_default();
+                self.footprint_editor.expanded.retain(|nickname| listed.contains(nickname));
+                self.footprint_rows();
+            }
             (Frame::Board, Mail::ReloadPlugins) => self.run(Action::RefreshPlugins),
             (Frame::Schematic, Mail::SchNavigateToSheet) => self.navigate_to_sheet_file(payload),
             _ => {}

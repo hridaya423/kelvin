@@ -5,14 +5,16 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use kelvin_engine::core::pcb_item;
+use kelvin_engine::core::{Coverage, Design, coverage, pcb_item, text_hits};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::drc::describe::item_description;
-use kelvin_engine::pcb::footprint_hull::hit_test_accurate;
+use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
+use kelvin_engine::geom::shape_poly_set::ShapePolySet;
+use kelvin_engine::pcb::footprint_hull::{bounding_hull, hit_test_accurate, polygon_area};
 use kelvin_engine::pcb::footprint_layers::{hit_test_on_layer, layer_bounding_box};
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
@@ -255,6 +257,31 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             add(&mut hits, ItemId::Footprint(f as u32), distance, &[]);
         }
     }
+    if !host.footprint_editor {
+        let shown = visible_layers(&s.doc.layers);
+        for (item, distance) in text_hits(board, at, reach, reach) {
+            if !selects_alone(&host, item) || item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) || !shown.contains(item.layer(board)) {
+                continue;
+            }
+            let distance = f64::from(distance);
+            if let Some(hit) = hits.iter_mut().find(|hit| hit.item == item) {
+                hit.distance = distance;
+                continue;
+            }
+            let painted = match item {
+                ItemId::Drawing(i) => Painted::Drawing(i as usize),
+                ItemId::Field { footprint, field } => Painted::FpField(footprint as usize, field as usize),
+                ItemId::FpDrawing { footprint, drawing } => Painted::FpDrawing(footprint as usize, drawing as usize),
+                _ => continue,
+            };
+            add(&mut hits, item, distance, pcb.handles(painted));
+            if let Some(f) = item.parent_footprint()
+                && hit_test_accurate(board, &board.footprints[f], at, reach).unwrap_or(true)
+            {
+                add(&mut hits, ItemId::Footprint(f as u32), distance, &[]);
+            }
+        }
+    }
     let grow = |(lo, hi): (V2, V2)| (V2::new(lo.x - reach, lo.y - reach), V2::new(hi.x + reach, hi.y + reach));
     if !host.footprint_editor {
         for f in 0..board.footprints.len() {
@@ -264,6 +291,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
                 add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
             }
         }
+    }
+    if !host.footprint_editor && s.appearance.high_contrast != HighContrastMode::Normal {
+        let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        hits.retain(|h| h.item.is_on_layer(board, active));
     }
     if !host.footprint_editor {
         let layers = if s.appearance.high_contrast == HighContrastMode::Normal { visible_layers(&s.doc.layers) } else { Lset::of(&[PcbLayerId(i32::from(s.doc.active_layer.0))]) };
@@ -312,7 +343,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     if hits.len() > 1 && !mods.skip_heuristics {
         for hit in &mut hits {
             if let ItemId::Footprint(f) = hit.item {
-                hit.cover = footprint_cover(pcb, board, scene, f as usize);
+                hit.cover = footprint_cover(pcb, board, scene, f as usize, reach);
             }
         }
         let viewport = s.canvases[host.canvas].viewport();
@@ -323,7 +354,8 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         if ratio != 1.0 {
             prune_obscured(s, &host, &mut hits, active, ratio);
         }
-        more = guess(board, &mut hits, at, per_point, screen, active);
+        let design = if host.footprint_editor { None } else { s.engine.as_ref().map(|engine| engine.design()) };
+        more = guess(board, design, &mut hits, at, per_point, screen, active);
     }
     for hit in hits.iter_mut().chain(&mut more) {
         if let ItemId::Footprint(f) = hit.item {
@@ -389,12 +421,14 @@ fn footprint_handles(pcb: &Pcb, board: &Board, f: usize) -> Vec<Handle> {
     footprint_parts(board, f).chain(fields).flat_map(|part| pcb.handles(part).iter().copied()).collect()
 }
 
-fn footprint_cover(pcb: &Pcb, board: &Board, scene: &Scene, f: usize) -> Vec<(V2, V2)> {
+fn footprint_cover(pcb: &Pcb, board: &Board, scene: &Scene, f: usize, text_margin: i32) -> Vec<(V2, V2)> {
     let fp = &board.footprints[f];
     let fields = (0..fp.fields.len()).map(|k| Painted::FpField(f, k));
     let texts = (0..fp.drawings.len()).filter(|&d| ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }.kicad_type(board) == PCB_TEXT_T).map(|d| Painted::FpDrawing(f, d));
     let pads = (0..fp.pads.len()).map(|p| Painted::FpPad(f, p));
-    pads.chain(fields).chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).collect()
+    let pads: Vec<(V2, V2)> = pads.filter_map(|part| box_of(scene, pcb.handles(part))).collect();
+    let margin = |(lo, hi): (V2, V2)| (V2::new(lo.x - text_margin, lo.y - text_margin), V2::new(hi.x + text_margin, hi.y + text_margin));
+    pads.into_iter().chain(fields.chain(texts).filter_map(|part| box_of(scene, pcb.handles(part))).map(margin)).collect()
 }
 
 fn hit_distance(board: &Board, hit: &Hit, at: V2, max_slop: f64, screen: [f64; 2]) -> f64 {
@@ -445,10 +479,8 @@ fn box_area((lo, hi): (V2, V2)) -> f64 {
     f64::from(hi.x - lo.x) * f64::from(hi.y - lo.y)
 }
 
-fn coverage_area(board: &Board, hit: &Hit, at: V2, pixel: f64, max_slop: f64) -> f64 {
-    match hit.item.view(board) {
-        ItemRef::Zone(zone) if zone_edge_distance(&zone.outline, at) <= max_slop / 2.0 => pixel.round().powi(2) * MAX_SLOP,
-        ItemRef::Via(via) => f64::from(via.padstack.drill.size.x / 2).powi(2),
+fn coverage_area(board: &Board, hit: &Hit, at: V2, pixel: f64, max_slop: f64, exact: Option<f64>) -> f64 {
+    let approximate = || match hit.item.view(board) {
         ItemRef::Track(track) => f64::from(track.width).powi(2),
         ItemRef::PcbShape(shape) => match shape.base.shape {
             ShapeType::Segment | ShapeType::Arc | ShapeType::Bezier => f64::from(shape.base.stroke.width).powi(2),
@@ -456,30 +488,35 @@ fn coverage_area(board: &Board, hit: &Hit, at: V2, pixel: f64, max_slop: f64) ->
             _ => box_area(hit.bounds),
         },
         _ => box_area(hit.bounds),
+    };
+    match hit.item.view(board) {
+        ItemRef::Zone(zone) if zone_edge_distance(&zone.outline, at) <= max_slop / 2.0 => pixel.round().powi(2) * MAX_SLOP,
+        ItemRef::Via(via) => f64::from(via.padstack.drill.size.x / 2).powi(2),
+        _ => exact.unwrap_or_else(approximate),
     }
 }
 
 fn coverage_ratio(board: &Board, hits: &[Hit], footprint: &Hit, f: u32) -> f64 {
-    let own = footprint.bounds;
-    let area = box_area(own);
+    let Some(mut region) = bounding_hull(board, &board.footprints[f as usize]) else { return 1.0 };
+    let area = polygon_area(&mut region);
     if area == 0.0 {
         return 1.0;
     }
-    let clip = |(lo, hi): (V2, V2)| {
-        let (lo, hi) = (V2::new(lo.x.max(own.0.x), lo.y.max(own.0.y)), V2::new(hi.x.min(own.1.x), hi.y.min(own.1.y)));
-        if hi.x > lo.x && hi.y > lo.y { box_area((lo, hi)) } else { 0.0 }
-    };
     let covers = |h: &Hit| match h.item {
         ItemId::Footprint(g) => g != f,
         item if item.parent_footprint() == Some(f as usize) => false,
         item => matches!(item.kicad_type(board), PCB_FIELD_T | PCB_TEXT_T | PCB_TEXTBOX_T | PCB_SHAPE_T | PCB_BARCODE_T | PCB_TRACE_T | PCB_ARC_T | PCB_VIA_T),
     };
     let others = hits.iter().filter(|h| covers(h)).map(|h| h.bounds);
-    let covered: f64 = footprint.cover.iter().copied().chain(others).map(clip).sum();
-    (covered / area).min(1.0)
+    let mut covered = ShapePolySet::new();
+    for (lo, hi) in footprint.cover.iter().copied().chain(others) {
+        covered.add_outline(&ShapeLineChain::from_points(&[lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)], true));
+    }
+    covered.boolean_intersection(&region);
+    (polygon_area(&mut covered) / area).min(1.0)
 }
 
-fn guess(board: &Board, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2], active: PcbLayerId) -> Vec<Hit> {
+fn guess(board: &Board, design: Option<&Design>, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2], active: PcbLayerId) -> Vec<Hit> {
     let mut set_aside = Vec::new();
     if active == F_SILKS || active == B_SILKS {
         let silk_types = [PCB_FIELD_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_SHAPE_T, PCB_BARCODE_T];
@@ -497,12 +534,18 @@ fn guess(board: &Board, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2
     }
     let single_pixel = pixel.round();
     let max_slop = (MAX_SLOP * pixel).round();
-    let slop: Vec<f64> = hits.iter().map(|h| hit_distance(board, h, at, max_slop, screen)).collect();
+    let view = Box2I::by_corners(V2::new(0, 0), V2::new(screen[0] as i32, screen[1] as i32));
+    let measure = |hits: &[Hit]| {
+        let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
+        design.map_or_else(|| items.iter().map(|_| Coverage { distance: None, area: None, ratio: None }).collect(), |design| coverage(design, &items, at, pixel, Some(view)))
+    };
+    let slop: Vec<f64> = measure(hits).iter().zip(hits.iter()).map(|(exact, h)| exact.distance.map_or_else(|| hit_distance(board, h, at, max_slop, screen), f64::from)).collect();
     let min_slop = slop.iter().copied().fold(f64::INFINITY, f64::min);
     if min_slop.is_finite() {
         transfer(hits, &mut set_aside, |k, _| slop[k] > min_slop + single_pixel);
     }
-    let mut by_area: Vec<(usize, f64)> = hits.iter().enumerate().map(|(k, h)| (k, coverage_area(board, h, at, pixel, max_slop))).collect();
+    let exact = measure(hits);
+    let mut by_area: Vec<(usize, f64)> = hits.iter().enumerate().map(|(k, h)| (k, coverage_area(board, h, at, pixel, max_slop, exact[k].area))).collect();
     by_area.sort_by(|a, b| a.1.total_cmp(&b.1));
     let mut rejected: HashSet<usize> = HashSet::new();
     let mut rejecting = false;
@@ -514,7 +557,7 @@ fn guess(board: &Board, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2
     }
     for (k, h) in hits.iter().enumerate() {
         if let ItemId::Footprint(f) = h.item
-            && coverage_ratio(board, hits, h, f) > MAX_COVER_RATIO
+            && exact[k].ratio.unwrap_or_else(|| coverage_ratio(board, hits, h, f)) > MAX_COVER_RATIO
         {
             rejected.remove(&k);
         }

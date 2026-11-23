@@ -45,6 +45,8 @@ mod meander;
 mod microwave_line;
 mod footprint_place;
 #[cfg(test)]
+mod board_pick_tests;
+#[cfg(test)]
 mod microwave_tests;
 #[cfg(test)]
 mod offset_tests;

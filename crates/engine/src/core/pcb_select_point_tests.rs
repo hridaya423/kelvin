@@ -72,3 +72,27 @@ fn filter_selection_keeps_what_the_options_name_and_drops_pads_and_unnamed_kinds
     assert_eq!(kept(json!({ "tech_layer_items": false })), json!([id(1), id(9), id(7)]), "the outline layer is its own option");
     assert_eq!(kept(json!({ "tracks": false, "vias": false, "tech_layer_items": false, "board_outline": false })), json!([]));
 }
+
+#[test]
+fn a_hidden_layer_takes_its_items_out_of_the_click() {
+    let engine = board("point-hidden", &[segment(1, 0.0, "F.Cu"), segment(2, 0.1, "B.Cu"), segment(3, 4.0, "F.Cu")].concat());
+    let both = select(&engine, json!({ "point": [5_000_000, 50_000], "pixel": 10_000.0, "layer": "B.Cu" }));
+    assert_eq!(both["ids"], json!([id(2)]), "the active layer comes first and wins");
+    let hidden = select(&engine, json!({ "point": [5_000_000, 50_000], "pixel": 10_000.0, "layer": "B.Cu", "hidden_layers": ["B.Cu"] }));
+    assert_eq!(hidden["ids"], json!([id(1)]), "with B.Cu hidden the click falls to F.Cu");
+    let nothing = select(&engine, json!({ "point": [5_000_000, 4_000_000], "pixel": 10_000.0, "hidden_layers": ["F.Cu"] }));
+    assert_eq!(nothing["ids"], json!([]));
+    let refused = engine.query("board.select_point", &json!({ "point": [0, 0], "pixel": 10_000.0, "hidden_layers": ["Nope"] }));
+    assert!(refused.is_err(), "a name that is no layer is refused");
+}
+
+#[test]
+fn high_contrast_leaves_only_the_active_layer_to_the_click() {
+    let engine = board("point-contrast", &[segment(1, 0.0, "F.Cu"), segment(2, 2.0, "B.Cu")].concat());
+    let click = json!({ "point": [5_000_000, 2_000_000], "pixel": 10_000.0 });
+    assert_eq!(select(&engine, click.clone())["ids"], json!([id(2)]), "the other layer is still selectable in normal mode");
+    let contrast = select(&engine, json!({ "point": [5_000_000, 2_000_000], "pixel": 10_000.0, "high_contrast": true }));
+    assert_eq!(contrast["ids"], json!([]), "F.Cu is active, the B.Cu track is in the background");
+    let active = select(&engine, json!({ "point": [5_000_000, 2_000_000], "pixel": 10_000.0, "high_contrast": true, "layer": "B.Cu" }));
+    assert_eq!(active["ids"], json!([id(2)]));
+}

@@ -203,4 +203,67 @@ mod tests {
         let big = coverage_of_a_disc(4.0, (32, 32));
         assert!((big - area(4.0)).abs() <= area(4.0) * 0.03, "a disc of 4 px: the light {big} against the area {}", area(4.0));
     }
+
+    fn tint_colour(k: u32) -> [u8; 3] {
+        [(k * 53 % 251) as u8, (k * 97 % 241) as u8, (k * 193 % 239) as u8]
+    }
+
+    fn tinted_layer(scene: &mut Scene, colours: u32) -> crate::scene::LayerId {
+        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+        let mut palette = vec![[0.0; 4]];
+        palette.extend((1..=colours).map(|k| {
+            let [r, g, b] = tint_colour(k);
+            [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0]
+        }));
+        scene.set_layer_palette(layer, palette);
+        layer
+    }
+
+    fn pixel(rgba: &[u8], size: (u32, u32), x: u32, y: u32) -> [u8; 3] {
+        let at = ((y * size.0 + x) * 4) as usize;
+        [rgba[at], rgba[at + 1], rgba[at + 2]]
+    }
+
+    fn near(found: [u8; 3], wanted: [u8; 3]) -> bool {
+        found.iter().zip(wanted).all(|(f, w)| f.abs_diff(w) <= 2)
+    }
+
+    #[test]
+    fn four_hundred_tints_on_one_layer_each_draw_their_own_colour() {
+        let size = (200, 200);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 1.0 / 1000.0 };
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = tinted_layer(&mut scene, 400);
+        for j in 0..20_i32 {
+            for i in 0..20_i32 {
+                let center = V2::new((i * 10 + 5 - 100) * 1000, (j * 10 + 5 - 100) * 1000);
+                let handle = scene.insert(layer, &Shape::Circle { center, radius: 3_000 });
+                scene.set_tint(handle, (j * 20 + i + 1) as u32);
+            }
+        }
+        let rgba = render_rgba(&scene, &camera, size);
+        for j in 0..20_u32 {
+            for i in 0..20_u32 {
+                let found = pixel(&rgba, size, i * 10 + 5, j * 10 + 5);
+                let wanted = tint_colour(j * 20 + i + 1);
+                assert!(near(found, wanted), "disc {i},{j}: {found:?} against {wanted:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hidden_tinted_shape_leaves_the_colour_of_the_shape_under_it() {
+        let size = (64, 64);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 64.0 / 1_000_000.0 };
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = tinted_layer(&mut scene, 2);
+        let under = scene.insert(layer, &Shape::Rect { center: V2::new(0, 0), size: V2::new(500_000, 500_000), rotation: 0.0 });
+        let over = scene.insert(layer, &Shape::Rect { center: V2::new(0, 0), size: V2::new(300_000, 300_000), rotation: 0.0 });
+        scene.set_tint(under, 1);
+        scene.set_tint(over, 2);
+        assert!(near(pixel(&render_rgba(&scene, &camera, size), size, 32, 32), tint_colour(2)));
+        scene.set_emphasis(over, crate::scene::Emphasis::Hidden);
+        let found = pixel(&render_rgba(&scene, &camera, size), size, 32, 32);
+        assert!(near(found, tint_colour(1)), "{found:?} against {:?}", tint_colour(1));
+    }
 }

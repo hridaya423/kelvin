@@ -105,6 +105,7 @@ pub struct Scene {
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
     pub(crate) lods: Pool<[f32; 2]>,
+    pub(crate) tints: Pool<u32>,
     scratch_prims: Vec<GpuPrim>,
     scratch_tris: Vec<GpuTri>,
     index: OnceLock<HitIndex>,
@@ -118,6 +119,8 @@ pub(crate) struct Layer {
     pub(crate) images_dirty: bool,
     pub(crate) knockout: Option<Knockout>,
     pub(crate) diff: bool,
+    pub(crate) palette: Vec<[f32; 4]>,
+    pub(crate) palette_dirty: bool,
 }
 
 #[derive(Clone)]
@@ -143,6 +146,7 @@ impl Scene {
             free_slots: Vec::new(),
             emphasis: Pool::default(),
             lods: Pool::default(),
+            tints: Pool::default(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             index: OnceLock::new(),
@@ -150,12 +154,26 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false, palette: Vec::new(), palette_dirty: false });
         LayerId(self.layers.len() as u32 - 1)
     }
 
     pub fn set_layer_knockout(&mut self, layer: LayerId, knockout: Option<Knockout>) {
         self.layers[layer.0 as usize].knockout = knockout;
+    }
+
+    pub fn set_layer_palette(&mut self, layer: LayerId, palette: Vec<[f32; 4]>) {
+        let target = &mut self.layers[layer.0 as usize];
+        if target.palette != palette {
+            target.palette = palette;
+            target.palette_dirty = true;
+        }
+    }
+
+    pub fn set_tint(&mut self, handle: Handle, tint: u32) {
+        if self.tints.items[handle.0 as usize] != tint {
+            self.tints.write(handle.0, tint);
+        }
     }
 
     pub fn set_layer_diff(&mut self, layer: LayerId, diff: bool) {
@@ -205,6 +223,7 @@ impl Scene {
                     self.emphasis.alloc(&[0]);
                 }
                 self.lods.alloc(&[[0.0; 2]]);
+                self.tints.alloc(&[0]);
                 id
             }
         };
@@ -216,6 +235,7 @@ impl Scene {
         self.place_image(layer.0, id, Some(shape));
         self.write_emphasis(id, Emphasis::Normal);
         self.lods.write(id, [0.0; 2]);
+        self.tints.write(id, 0);
         self.place_box(id);
         Handle(id)
     }
@@ -296,6 +316,7 @@ impl Scene {
         self.place_image(slot.layer, handle.0, None);
         self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
         self.write_emphasis(handle.0, Emphasis::Normal);
+        self.tints.write(handle.0, 0);
         self.free_slots.push(handle.0);
     }
 

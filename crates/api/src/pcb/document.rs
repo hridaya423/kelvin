@@ -44,6 +44,7 @@ fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std
         file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
         fs::write(&project_file, file.write())?;
         let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
+        local.apply_defaults();
         local.set("meta.filename", serde_json::json!(format!("{name}.kicad_prl")));
         fs::write(destination.with_extension("kicad_prl"), local.write())?;
     }

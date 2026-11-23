@@ -33,6 +33,29 @@ pub fn load_user_theme() -> Option<Theme> {
     Some(Arc::new(manager.get_color_settings(USER).values.colors.clone()))
 }
 
+fn user_theme_file_is_read() -> bool {
+    !rune::is_headless() && !cfg!(test)
+}
+
+pub fn load_override_item_colors() -> bool {
+    if !user_theme_file_is_read() {
+        return false;
+    }
+    let Some(mut manager) = manager() else { return false };
+    manager.color_settings_path().join(format!("{USER}.json")).exists() && manager.get_color_settings(USER).values.override_sch_item_colors
+}
+
+fn store_override_item_colors(on: bool) {
+    if !user_theme_file_is_read() {
+        return;
+    }
+    let Some(mut manager) = manager() else { return };
+    if manager.color_settings_path().join(format!("{USER}.json")).exists() {
+        manager.get_color_settings(USER).values.override_sch_item_colors = on;
+        let _ = manager.save_color_settings(USER, "board");
+    }
+}
+
 pub(crate) fn valid_layers() -> impl Iterator<Item = i32> {
     let excluded = [
         LAYER_VIAS,
@@ -184,6 +207,15 @@ impl State {
             }
             None => self.toast("Layer colours", "The colour theme could not be written.", false),
         }
+    }
+
+    pub fn toggle_override_item_colors(&mut self) {
+        let Some(sheets) = self.sheets.as_mut() else { return };
+        sheets.override_item_colors = !sheets.override_item_colors;
+        let on = sheets.override_item_colors;
+        store_override_item_colors(on);
+        self.rebuild_sheet();
+        self.toast("Override individual item colors", if on { "On. The colours of the theme replace the colours of single items." } else { "Off. Items keep their own colours." }, false);
     }
 
     pub fn open_theme_folder(&mut self) {

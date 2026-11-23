@@ -362,6 +362,7 @@ use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::{ConnectivityData, RnDynamicLine};
+use crate::project::local_settings::LocalSettings;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::pcb::lexer::PcbError;
 use crate::library::LibraryManager;
@@ -630,6 +631,14 @@ impl Engine {
         } else {
             return Err(OpenError::Io { path, error: std::io::Error::from(std::io::ErrorKind::NotFound) });
         };
+        let (mut project, mut board) = (project, board);
+        if let (Some(project), Some((_, board))) = (project.as_mut(), board.as_mut()) {
+            let (layers, items) = (board.legacy.visible_layers.take(), board.legacy.visible_items.take());
+            if layers.is_some() || items.is_some() {
+                let name = format!("{}.kicad_prl", project.name);
+                project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&name)).set_legacy_view(layers, items.as_ref());
+            }
+        }
         let library_manager = match &project {
             Some(project) => LibraryManager::for_project(project),
             None => LibraryManager::for_directory(Some(&dir)),

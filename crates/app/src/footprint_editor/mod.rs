@@ -149,13 +149,18 @@ impl State {
     }
 
     pub fn expand_all_footprint_libraries(&mut self, expand: bool) {
-        let Some(engine) = &self.engine else { return };
-        let fe = &mut self.footprint_editor;
-        fe.expanded.clear();
         if expand {
-            let libraries = engine.libraries();
-            fe.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
+            crate::shell::library_load::start(self, crate::shell::library_load::Then::FootprintEditor);
+            return;
         }
+        self.footprint_editor.expanded.clear();
+        self.footprint_rows();
+    }
+
+    pub(crate) fn expanded_all_footprint_libraries(&mut self) {
+        let Some(engine) = &self.engine else { return };
+        let libraries = engine.libraries();
+        self.footprint_editor.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
         self.footprint_rows();
     }
 

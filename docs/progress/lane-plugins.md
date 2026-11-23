@@ -17,6 +17,8 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, small headless functions (split from "other SWIG functions"): done, `pcbnew-compare` 213675 of 213675 calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, units, field name and alignment functions and classes `EDA_IU_SCALE`, `UNITS_PROVIDER` (split from "other SWIG functions"): done, `pcbnew-compare` 213547 of 213547 calls equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, classes `COLOR4D` and `VECTOR3D` (split from "other SWIG classes"): done, `pcbnew-compare` 40115 of 40115 calls equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, class `SEG` (split from "other SWIG classes"): done, `pcbnew-compare` 37063 of 37063 calls equal, unverified: four boards only.
 - 2026-11-23 Embedded kiface / kiway plugin architecture: done, ten tests in `shell::kiway_tests`; `Mail::ReloadLib` added; the mails without a sender in Kelvin are named in the ledger row.

@@ -96,6 +96,7 @@ fn run_tests_and_exclusions(mut erc: Erc, progress: Option<&ProgressReporter>) -
     for marker in report::unmatched_exclusion_markers(erc.netlist, &erc.screens.markers, settings) {
         erc.screens.add(marker);
     }
+    erc.netlist.item_orders = (0..erc.netlist.loaded.schematic.screens.len()).map(|screen| erc.screens.items(screen)).collect();
     let mut markers = erc.screens.into_markers();
     report::resolve_exclusions(erc.netlist, &mut markers, settings);
     markers

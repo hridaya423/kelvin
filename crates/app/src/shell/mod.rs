@@ -3389,6 +3389,15 @@ Produce PCB")),
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("reference-image-point-editor", |s| {
+        s.set_view(View::Board);
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        let image = s.last_added.first().copied();
+        if let Some(id) = image {
+            s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
+        }
+        s.set_selection(image.into_iter().collect());
+    }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;
         let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };

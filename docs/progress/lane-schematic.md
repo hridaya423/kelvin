@@ -621,6 +621,10 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+05:10 Swap Pins row done (engine `pin.swap_pins`, test, `unverified:` note: no pin selection in the app).
+
+04:50 Image Converter rows done (action Ctrl+B, Bitmap to symbol, drawing sheet, PCB layer image): the open points (2) to (4) were closed on 2026-11-21 in the footprint row; the same criterion (rule 28) closes them; `cargo te bitmap2component` 7 passed and `cargo test -p kelvin-app image_converter` 6 passed.
+
 04:32 Update Schematic from PCB (action and dialog) done: the unit swap and pin swap options ported (`core/sch_back_annotate_swaps.rs`, plan tests from KiCad's QA case, end-to-end engine tests, two checkboxes, preference read); 04:03 relay done: the repeat test expects the group copy, the deviation is marked accepted.
 
 Open: none.

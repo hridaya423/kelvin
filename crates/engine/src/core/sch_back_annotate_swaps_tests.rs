@@ -79,7 +79,7 @@ const RESISTOR: &str = "(symbol \"Device:R\" (exclude_from_sim no) (in_bom yes) 
     (pin passive line (at 0 -3.81 90) (length 1.27) (name \"~\" {FONT}) (number \"2\" {FONT}))))";
 
 fn placed(lib: &str, reference: &str, unit: u32, x: u32, uuid: u32, pins: &[&str]) -> String {
-    let pins: String = pins.iter().map(|pin| format!("(pin \"{pin}\" (uuid \"dddddddd-0000-4000-8000-0000000000{uuid}{pin}\"))")).collect();
+    let pins: String = pins.iter().map(|pin| format!("(pin \"{pin}\" (uuid \"dddddddd-0000-4000-8000-00000000{uuid}0{pin}\"))")).collect();
     format!(
         "(symbol (lib_id \"{lib}\") (at {x} 50.8 0) (unit {unit}) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) \
          (uuid \"aaaaaaaa-0000-4000-8000-0000000000{uuid}\") (property \"Reference\" \"{reference}\" (at {x} 50.8 90) {FONT}) \
@@ -233,4 +233,27 @@ fn a_pin_swap_of_one_symbol_leaves_the_other_symbols_of_the_library_symbol_alone
     assert!(all[1].lib_name.is_empty());
     let own = pin_positions(&engine, "R_1");
     assert_eq!((own[0].1, own[0].2), (before[1].1, before[1].2));
+}
+
+fn pin_ids(engine: &Engine) -> Vec<String> {
+    symbols(engine)[0].pins.iter().map(|pin| pin.uuid.to_string()).collect()
+}
+
+#[test]
+fn the_pin_swap_command_swaps_the_pins_of_a_symbol_only_when_the_preference_is_on() {
+    let mut engine = resistor_engine("swap-pins", false);
+    let before = pin_positions(&engine, "Device:R");
+    let ids = pin_ids(&engine);
+    let refused = engine.apply_batch(&[call("pin.swap_pins", json!({ "pins": ids }))]).unwrap_err();
+    assert!(refused.error.to_string().contains("Unconstrained pin swaps are disabled"), "{}", refused.error);
+    assert_eq!(pin_positions(&engine, "Device:R"), before);
+
+    engine.apply_batch(&[call("pin.swap_pins", json!({ "pins": ids, "allow_unconstrained_pin_swaps": true }))]).unwrap();
+    let after = pin_positions(&engine, "Device:R");
+    assert_eq!((after[0].1, after[0].2, after[1].1, after[1].2), (before[1].1, before[1].2, before[0].1, before[0].2));
+    engine.undo().unwrap();
+    assert_eq!(pin_positions(&engine, "Device:R"), before, "one undo step takes the swap back");
+
+    let one = engine.apply_batch(&[call("pin.swap_pins", json!({ "pins": [ids[0]], "allow_unconstrained_pin_swaps": true }))]).unwrap_err();
+    assert!(one.error.to_string().contains("at least two pins"), "{}", one.error);
 }

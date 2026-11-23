@@ -29,7 +29,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     if !run.is_error_limit_exceeded(DrcCode::Creepage) {
         test_creepage(run);
     }
-    true
+    !run.cancelled
 }
 
 fn placeholder_constraint(run: &DrcRun, layer: PcbLayerId) -> Constraint {
@@ -243,9 +243,13 @@ fn test_creepage(run: &mut DrcRun) {
         reported_pairs: &mut reported_pairs,
     };
     let mut prev_test_changed_graph = false;
+    let mut current = 0;
+    let total = net_codes.len() * net_codes.len().saturating_sub(1) / 2 * layers.len();
     for i in 0..net_codes.len() {
         for j in i + 1..net_codes.len() {
             for &layer in &layers {
+                run.report_progress_every(current, total, 1);
+                current += 1;
                 if prev_test_changed_graph {
                     test.graph.truncate(be_node_size, be_connections_size, be_shape_size);
                 }

@@ -103,8 +103,21 @@ class EDA_SHAPE:
             return euclidean_norm(point.x - center.x, point.y - center.y, True)
         return 0
 
+    def _angle_center(self):
+        which = self._proto.shape.WhichOneof("geometry")
+        start, end = self.GetStart(), self.GetEnd()
+        if which == "segment":
+            return VECTOR2I(int((start.x + end.x) / 2), int((start.y + end.y) / 2))
+        if which == "rectangle":
+            low_x, low_y = min(start.x, end.x), min(start.y, end.y)
+            return VECTOR2I(low_x + abs(end.x - start.x) // 2, low_y + abs(end.y - start.y) // 2)
+        if which in ("polygon", "bezier"):
+            box = self.GetBoundingBox()
+            return VECTOR2I(box.GetX() + box.GetWidth() // 2, box.GetY() + box.GetHeight() // 2)
+        return self.GetCenter()
+
     def _calc_arc_angles(self):
-        center = self.GetCenter()
+        center = self._angle_center()
         start = self.GetStart()
         end = self.GetEnd()
         start_angle = vector_angle_degrees(start.x - center.x, start.y - center.y)

@@ -7,10 +7,28 @@ exec(compile("".join(open(os.path.join(HERE, "calls.py"), encoding="utf-8").read
 
 surface = json.load(open(os.path.join(HERE, "surface.json")))
 READ_PREFIXES = ("Get", "Is", "Has", "Can", "Allow", "Show", "Needs", "Count")
-SKIP = {"GetPropertyType"}
+SWIG_OBJECTS = {
+    "GetEffectiveShape", "GetWidthConstraint", "GetDrillConstraint", "GetFrontPostMachining", "GetBackPostMachining",
+    "GetPrimaryDrillCapped", "GetPrimaryDrillFilled", "GetHatchLines", "GetTeardropAreaType", "GetPropertyType",
+    "GetComponentClass", "GetEmbeddedFiles", "GetFonts", "GetSearchTerms", "GetStaticComponentClass", "GetTransientComponentClassNames", "GetUnitInfo", "GetVariants",
+}
+SKIP = set(SWIG_OBJECTS)
+TAKES_ARGUMENTS = {
+    "PCB_VIA": {"GetMinAnnulus", "GetOutermostConnectedLayers", "GetPostMachiningKnockout", "GetZoneLayerOverride", "HasValidLayerPair", "IsBackdrilledOrPostMachined"},
+    "ZONE": {"GetFill", "GetFillFlag", "GetHashValue", "GetInteractingZones", "IsIsland"},
+    "PCB_TRACK": {"GetEndPoint"},
+    "FOOTPRINT": {"GetCachedCourtyard", "GetClearanceOverrides", "GetContextualTextVars", "GetCourtyard", "GetCoverageArea", "GetDNPForVariant", "GetExcludedFromBOMForVariant", "GetExcludedFromPosFilesForVariant", "GetFieldShownText", "GetFieldValueForVariant", "GetJumperPadGroup", "GetLayerBoundingBox", "GetNetTieCache", "GetNetTiePads", "GetNextPadNumber", "GetPad", "GetPads", "GetVariant", "GetZoneConnectionOverrides", "HasVariant", "IsLibNameValid"},
+    "PAD": {"CanFlashLayer", "GetAnchorPadShape", "GetEffectivePolygon", "GetOwnClearance", "GetPostMachiningKnockout", "GetPrimitives", "GetSolderMaskExpansion", "GetSolderPasteMargin", "GetZoneLayerOverride", "HasExplicitDefinitionForLayer", "IsBackdrilledOrPostMachined", "ShowLegacyPadShape", "ShowPadShape"},
+    "PCB_TEXT": {"GetShownText", "GetKnockoutCache", "ShowSyntaxHelp"},
+}
 SKIP_BY_CLASS = {
-    "PCB_VIA": {"GetWidth"},
-    "ZONE": {"GetEffectiveShape", "GetHatchLines", "GetTeardropAreaType", "GetFill", "GetFillFlag", "GetHashValue", "GetInteractingZones", "IsIsland"},
+    "PCB_VIA": {"GetWidth"} | TAKES_ARGUMENTS["PCB_VIA"],
+    "PCB_SHAPE": {"GetCorners"},
+    "ZONE": TAKES_ARGUMENTS["ZONE"],
+    "PCB_TRACK": TAKES_ARGUMENTS["PCB_TRACK"],
+    "FOOTPRINT": TAKES_ARGUMENTS["FOOTPRINT"] | {"GetBoundingHull", "GetFpPadsLocalBbox", "GetNextFieldOrdinal", "GetNetTiePadGroups"},
+    "PAD": TAKES_ARGUMENTS["PAD"] | {"GetBoundingRadius", "GetCustomShapeAsPolygon", "GetCustomShapeInZoneOpt"},
+    "PCB_TEXT": TAKES_ARGUMENTS["PCB_TEXT"],
 }
 EXTRA = [x for x in os.environ.get("KELVIN_READ_CLASSES", "").split(",") if x]
 

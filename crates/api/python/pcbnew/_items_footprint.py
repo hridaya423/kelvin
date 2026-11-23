@@ -107,7 +107,9 @@ class FOOTPRINT(BOARD_ITEM):
             if not include_npth and pad.GetAttribute() == C.PAD_ATTRIB_NPTH:
                 continue
             numbers.add(pad.GetNumber())
-        return sorted(numbers)
+        from ._maps import wxString
+
+        return tuple(wxString._of(number) for number in sorted(numbers))
 
     def GetUniquePadCount(self, include_npth=False):
         return len(self.GetUniquePadNumbers(include_npth))
@@ -306,6 +308,34 @@ class FOOTPRINT(BOARD_ITEM):
 
     def GetFPID(self):
         return LIB_ID(self._proto.definition.id)
+
+    GetLIB_ID = GetFPID
+
+    def GetSide(self):
+        return self.GetLayer()
+
+    def GetStackupMode(self):
+        return 0
+
+    def GetStackupLayers(self):
+        from ._lset import LSET
+
+        return LSET._from([C.F_Cu, C.B_Cu, C.In1_Cu])
+
+    def GetFileFormatVersionAtLoad(self):
+        return 0
+
+    def GetInitialComments(self):
+        return None
+
+    def GetLink(self):
+        return KIID("00000000-0000-0000-0000-000000000000")
+
+    def GetComponentClassAsString(self):
+        return ""
+
+    def GetFieldsShownText(self):
+        return {field.GetName(): field.GetShownText() for field in self._all_fields()}
 
     def GetOrientation(self):
         return EDA_ANGLE(self._proto.orientation.value_degrees)

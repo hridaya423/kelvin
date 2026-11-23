@@ -26,6 +26,7 @@ const PAPER_LABELS: [&str; 15] = [
     "USLedger (17 x 11 in)",
     "User (Custom)",
 ];
+const LENGTH: &str = "A length in nanometres.";
 const COMMENTS: [&str; 9] = ["comment1", "comment2", "comment3", "comment4", "comment5", "comment6", "comment7", "comment8", "comment9"];
 const COMMENT_LABELS: [&str; 9] = ["Comment1", "Comment2", "Comment3", "Comment4", "Comment5", "Comment6", "Comment7", "Comment8", "Comment9"];
 const EXPORTS: [(&str, &str); 14] = [
@@ -53,8 +54,8 @@ const fn base() -> [Control; 17] {
     let mut controls = [text_field("title", "Title"); 17];
     controls[0] = Control::new(ArgDef::new("paper", ArgKind::Text, "").values(&PAPERS).default("\"A4\""), "Paper", "Paper").choices(&PAPER_LABELS);
     controls[1] = Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&["landscape", "portrait"]).default("\"landscape\""), "Orientation", "Paper").choices(&["Landscape", "Portrait"]);
-    controls[2] = Control::new(ArgDef::new("width", ArgKind::Number, "").default("0"), "Width (mm)", "Custom paper size");
-    controls[3] = Control::new(ArgDef::new("height", ArgKind::Number, "").default("0"), "Height (mm)", "Custom paper size");
+    controls[2] = Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH).default("0"), "Width", "Custom paper size");
+    controls[3] = Control::new(ArgDef::new("height", ArgKind::Integer, LENGTH).default("0"), "Height", "Custom paper size");
     controls[4] = text_field("title", "Title");
     controls[5] = text_field("date", "Issue Date");
     controls[6] = text_field("revision", "Revision");
@@ -130,8 +131,8 @@ fn args(values: &Values, form: &Form) -> Values {
     args.insert("paper".into(), json!(paper));
     if paper == "User" {
         for name in ["width", "height"] {
-            if let Some(size) = values.get(name).and_then(Value::as_f64) {
-                args.insert(name.into(), json!(size));
+            if let Some(nm) = values.get(name).and_then(Value::as_i64) {
+                args.insert(name.into(), json!(nm as f64 / 1e6));
             }
         }
     } else {
@@ -162,8 +163,8 @@ fn fill_title_block(form: &mut Form, title: &str, date: &str, revision: &str, co
 fn fill_page(form: &mut Form, paper: &str, portrait: bool, width_mils: f64, height_mils: f64) {
     form.choose("paper", paper);
     form.choose("orientation", if portrait { "portrait" } else { "landscape" });
-    form.fill_number("width", width_mils * 0.0254);
-    form.fill_number("height", height_mils * 0.0254);
+    form.fill_length("width", (width_mils * 25_400.0).round() as i64);
+    form.fill_length("height", (height_mils * 25_400.0).round() as i64);
 }
 
 fn load_schematic(s: &State, form: &mut Form) {

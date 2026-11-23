@@ -324,6 +324,15 @@ def highlight_round_trip():
 
 
 call("board.highlight.round_trip", highlight_round_trip)
+call("board.GetUserDefinedLayerCount", lambda: board.GetUserDefinedLayerCount())
+call("board.GetNodesCount", lambda: [board.GetNodesCount(), board.GetNodesCount(-1), board.GetNodesCount(0), board.GetNodesCount(1), board.GetNodesCount(5)])
+call("board.GetPadWithPressFitAttrCount", lambda: board.GetPadWithPressFitAttrCount())
+call("board.GetPadWithCastellatedAttrCount", lambda: board.GetPadWithCastellatedAttrCount())
+call("board.GetTrackWidthList", lambda: list(board.GetTrackWidthList()))
+call("board.GetViasDimensionsList", lambda: [[via.m_Diameter, via.m_Drill] for via in board.GetViasDimensionsList()])
+call("board.GetOutlinesChainingEpsilon", lambda: board.GetOutlinesChainingEpsilon())
+call("board.GetUniqueZoneName", lambda: [board.GetUniqueZoneName(name) for name in ("", "x", "GND", "zone_1", "a_b_3")] + [board.GetUniqueZoneName(zone.GetZoneName()) for zone in board.Zones()][:6])
+call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
 call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), board.Markers()])
 
 

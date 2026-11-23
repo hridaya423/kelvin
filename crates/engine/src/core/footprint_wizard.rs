@@ -13,6 +13,7 @@ mod params;
 mod qfn;
 mod qfp;
 mod rowed;
+mod touch;
 mod zip;
 #[cfg(test)]
 mod tests;
@@ -30,7 +31,7 @@ pub struct WizardDef {
     pub build: fn(&Params, &mut Draw),
 }
 
-pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &zip::ZIP, &zip::ZOIC];
+pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &touch::MUTUALCAP, &touch::SLIDER, &zip::ZIP, &zip::ZOIC];
 
 pub fn wizard(name: &str) -> Option<&'static WizardDef> {
     WIZARDS.iter().copied().find(|wizard| wizard.name == name)

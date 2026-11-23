@@ -24,3 +24,6 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - schematic | Image converter: Bitmap to PCB layer image | snapshot verdict open
 - schematic | Image Converter action | snapshot verdict open
 - schematic | Context menu of the schematic editor: Body Style submenu | snapshot verdict open (no test project holds a symbol with two body styles)
+- checks | DRC engine: Interactive courtyard clearance (live during move) | result correct; time open: the query is not cached over the moves, about 0.5 s a move in the debug build on boards of 1,100 to 1,500 footprints
+- checks | DRC engine: cache the courtyard conflicts over the moves of the move tool | result equal to a fresh engine on 3 corpus boards (test `the_cached_conflicts_equal_those_of_a_fresh_engine_on_the_boards_of_the_corpus`); time not measured in the release profile
+- checks | **Electrical Rules Checker** (`dialog_erc`) | snapshot verdict open; the Show all errors choice has no KiCad oracle

@@ -220,8 +220,7 @@ save_log() {
 import sys
 sx, ox, sy, oy = [float(v) for v in open(sys.argv[1]).read().split()]
 left, top, right, bottom = 340, 132, 1641, 1022
-open(sys.argv[2], "w").write("%d %d %d %d
-" % (round((left - ox) / sx * 1e6), round((top - oy) / sy * 1e6), round((right - ox) / sx * 1e6), round((bottom - oy) / sy * 1e6)))
+open(sys.argv[2], "w").write("%d %d %d %d\n" % (round((left - ox) / sx * 1e6), round((top - oy) / sy * 1e6), round((right - ox) / sx * 1e6), round((bottom - oy) / sy * 1e6)))
 PY
     xdotool key 0
     sleep 2

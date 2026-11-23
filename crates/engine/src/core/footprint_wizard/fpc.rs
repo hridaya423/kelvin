@@ -11,6 +11,7 @@ use super::{Param, Params, TEXT_SIZE, TEXT_THICKNESS, Units, WizardDef, from_mm,
 
 pub(super) const FPC: WizardDef = WizardDef {
     name: "FPC (SMT connector)",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "FPC (SMT connector) Footprint Wizard",
     parameters,
     check: |_| {},

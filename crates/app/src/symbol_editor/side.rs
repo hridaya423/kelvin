@@ -36,6 +36,15 @@ fn stepper(s: &State, key: &'static str, label: String, count: i32, shown: i32, 
         .child(arrow(format!("{key}-next"), -std::f32::consts::FRAC_PI_2, 1, keys[1]))
 }
 
+fn title_text(s: &State, name: &str) -> String {
+    let editor = &s.symbol_editor;
+    if editor.schematic_symbol.is_none() {
+        return name.to_owned();
+    }
+    let reference = s.schematic_copy_reference().unwrap_or_else(|| name.to_owned());
+    format!("{}{reference} [from schematic]", if editor.edited { "*" } else { "" })
+}
+
 fn head(s: &State) -> El {
     let c = &s.theme.c;
     let editor = &s.symbol_editor;
@@ -45,8 +54,8 @@ fn head(s: &State) -> El {
     let title = row()
         .gap(8.0)
         .items_center()
-        .child(el().grow(1.0).min_w(0.0).child(text(name.to_owned()).font(ty::BODY_STRONG).color(c.ink).truncate()));
-    let place = [Some(library.to_owned()), (!kind.is_empty()).then_some(kind)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+        .child(el().grow(1.0).min_w(0.0).child(text(title_text(s, name)).font(ty::BODY_STRONG).color(c.ink).truncate()));
+    let place = [(editor.schematic_symbol.is_none()).then(|| library.to_owned()), (!kind.is_empty()).then_some(kind)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let view = &editor.view;
     let unit = match view.unit_display_names.get(&editor.unit) {
         Some(name) => name.clone(),
@@ -83,7 +92,7 @@ fn save(s: &State) -> Option<El> {
                     s.run(Action::Save);
                 }
             })
-            .child(el().grow(1.0).min_w(0.0).child(text(format!("Save library {library}")).font(ty::LABEL_STRONG).color(c.accent_ink).truncate()))
+            .child(el().grow(1.0).min_w(0.0).child(text(if editor.schematic_symbol.is_some() { "Save to schematic".to_owned() } else { format!("Save library {library}") }).font(ty::LABEL_STRONG).color(c.accent_ink).truncate()))
             .child(keycaps(c, &s.keymap.caps(Action::Save), c.accent_ink, c.accent_ink.alpha(0.12)))
     })
 }

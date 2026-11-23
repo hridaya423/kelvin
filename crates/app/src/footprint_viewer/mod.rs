@@ -107,8 +107,10 @@ impl State {
     }
 
     pub fn fpv_recreate_libraries(&mut self) {
+        let session_pinned = self.ui.common.session_pinned_fp_libs.clone();
         let Some(engine) = self.engine.as_ref() else { return };
-        let pinned = engine.project.as_ref().map(|project| project.file.pinned_footprint_libs()).unwrap_or_default();
+        let mut pinned = engine.project.as_ref().map(|project| project.file.pinned_footprint_libs()).unwrap_or_default();
+        pinned.extend(session_pinned);
         let mut nicknames: Vec<String> = engine.libraries().chooser_rows(kelvin_engine::library::LibraryKind::Footprint).map(|row| row.nickname.clone()).collect();
         nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
         let filter = tool(self).library_filter.text.clone();

@@ -10,6 +10,7 @@ use super::{Num, Param, Params, TEXT_SIZE, Units, WizardDef, from_mm, put_on_gri
 
 pub(super) const QFN: WizardDef = WizardDef {
     name: "QFN",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "Quad Flat No-lead (QFN) footprint wizard",
     parameters,
     check: |_| {},

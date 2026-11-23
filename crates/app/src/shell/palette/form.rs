@@ -52,6 +52,7 @@ pub struct Field {
     pub by_label: bool,
     pub movable: bool,
     pub swatch: bool,
+    pub browse: bool,
     pub three_state: bool,
     pub read_only: bool,
     pub(crate) coordinate: Option<(OriginTransforms, CoordType)>,
@@ -197,7 +198,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name.to_owned(), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false, read_only: false, coordinate: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name.to_owned(), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -631,6 +632,7 @@ impl Form {
                     }
                     Picker::DrawingSheets(none) => {
                         field.pick_empty = none;
+                        field.browse = true;
                         let mut names: Vec<String> = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".kicad_wks")).collect();
                         names.sort();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
@@ -1361,9 +1363,24 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
                 form.picker = if form.picker == Some(index) { None } else { Some(index) };
             }
         });
+    let browse = field.browse.then(|| {
+        row().key(format!("pick-browse-{name}"))
+            .h(FIELD_H)
+            .px(10.0)
+            .center()
+            .radius(radius::ROW)
+            .border(0.5, c.rule)
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("button")
+            .label("Browse for a file")
+            .child(text("Browse...").font(ty::LABEL).color(c.ink))
+            .on_press_tx(|s: &mut State, tx| crate::dialogs::page_settings::browse(&*s, tx))
+    });
     let chips = open.then(|| row().flex_wrap().gap(6.0).items_center().children(empty).children(chips).children(tail));
     let preview = field.swatch.then(|| swatch_preview(name, index, &edit.text, c));
-    col().gap(6.0).grow(1.0).min_w(0.0).child(row().gap(6.0).items_center().children(preview).child(input.grow(1.0).min_w(0.0)).child(toggle)).children(chips)
+    col().gap(6.0).grow(1.0).min_w(0.0).child(row().gap(6.0).items_center().children(preview).child(input.grow(1.0).min_w(0.0)).child(toggle).children(browse)).children(chips)
 }
 
 pub(in crate::shell) fn swatch_color(text: &str) -> Option<Color> {
@@ -1563,7 +1580,7 @@ fn footer(form: &Form, c: &Colors) -> El {
     });
     let primary = dialog.default.is_none();
     let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
-    if dialog.buttons.len() > 4 {
+    if dialog.buttons.len() > 3 {
         let mut others: Vec<El> = others.collect();
         let rest = others.split_off(others.len().div_ceil(2));
         let strip = |items: Vec<El>| row().gap(8.0).items_center().children(items);

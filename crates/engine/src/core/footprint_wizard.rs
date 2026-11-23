@@ -4,10 +4,12 @@
 use crate::pcb::footprint::{FP_SMD, FP_THROUGH_HOLE, Footprint, LibId};
 use crate::pcb::text::FieldId;
 
+mod barcode;
 mod bga;
 mod circular;
 mod draw;
 mod fpc;
+mod micromatch;
 mod pads;
 mod params;
 mod qfn;
@@ -25,13 +27,14 @@ use draw::Draw;
 pub struct WizardDef {
     pub name: &'static str,
     pub description: &'static str,
+    pub reference_prefix: &'static str,
     pub parameters: fn() -> Vec<Param>,
     pub check: fn(&mut Params),
     pub value: fn(&Params) -> String,
     pub build: fn(&Params, &mut Draw),
 }
 
-pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &touch::MUTUALCAP, &touch::SLIDER, &zip::ZIP, &zip::ZOIC];
+pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &micromatch::MICROMATCH, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &touch::MUTUALCAP, &touch::SLIDER, &zip::ZIP, &zip::ZOIC, &barcode::USS39];
 
 pub const WIZARD_COUNT: usize = WIZARDS.len();
 
@@ -124,7 +127,7 @@ impl WizardDef {
         let value = (self.value)(params);
         let mut footprint = Footprint::new();
         set_field(&mut footprint, FieldId::Value, &value);
-        set_field(&mut footprint, FieldId::Reference, &format!("{REFERENCE_PREFIX}**"));
+        set_field(&mut footprint, FieldId::Reference, &format!("{}**", self.reference_prefix));
         footprint.fpid = LibId { library: String::new(), item: value };
         for field in footprint.fields.iter_mut().filter(|field| matches!(field.id, FieldId::Reference | FieldId::Value)) {
             field.text.base.stroke_width = TEXT_THICKNESS as i32;

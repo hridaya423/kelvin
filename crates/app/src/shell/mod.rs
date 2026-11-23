@@ -165,6 +165,8 @@ mod field_properties_tests;
 #[cfg(test)]
 mod bus_migration_tests;
 #[cfg(test)]
+mod bus_migration_view_tests;
+#[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;

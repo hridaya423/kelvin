@@ -796,7 +796,7 @@ const ROWS: &[Row] = &[
     Row(Action::MilUnits, "common.Control.mils", "", "View", Scope::Everywhere, ""),
     Row(Action::MetricUnits, "common.Control.metricUnits", "", "View", Scope::Everywhere, ""),
     Row(Action::ShowDatasheet, "common.Control.showDatasheet", "", "Inspect", Scope::Everywhere, "d"),
-    Row(Action::ShowContextMenu, "common.Control.showContextMenu", "", "General", Scope::Everywhere, ""),
+    Row(Action::ShowContextMenu, "common.Control.showContextMenu", "", "General", Scope::Everywhere, "menu"),
     Row(Action::CursorSmallCrosshairs, "common.Control.cursorSmallCrosshairs", "", "View", Scope::Everywhere, ""),
     Row(Action::CursorFullCrosshairs, "common.Control.cursorFullCrosshairs", "", "View", Scope::Everywhere, ""),
     Row(Action::Cursor45Crosshairs, "common.Control.cursor45Crosshairs", "", "View", Scope::Everywhere, ""),
@@ -1469,6 +1469,10 @@ pub(super) fn kicad_hotkeys_of(bound: Vec<BoundAction<'static>>) -> UserHotkeys 
         }
     }
     UserHotkeys { keys, bound }
+}
+
+pub(super) fn action_named(id: &str) -> Option<Action> {
+    ROWS.iter().find(|row| !id.is_empty() && row.1 == id).map(|row| row.0)
 }
 
 pub fn pcb_action_named(id: &str) -> Option<Action> {

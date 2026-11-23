@@ -216,6 +216,7 @@ impl<S: 'static> Runtime<S> {
         if tx.minimize_order.take().is_some() { self.minimize_step(crate::window::MinimizeEvent::Asked); }
         self.titlebar.toggle_maximized |= std::mem::take(&mut tx.toggle_maximized);
         self.titlebar.toggle_full_screen |= std::mem::take(&mut tx.toggle_full_screen);
+        if let Some(point) = tx.warp_pointer.take() { self.titlebar.warp_pointer = Some(point); }
         for ev in std::mem::take(&mut tx.keys) { self.key(ev); }
         self.latch_playground(tx);
         for prefix in std::mem::take(&mut tx.evict_memos) { self.invalidate_memos_by_prefix(&prefix); }

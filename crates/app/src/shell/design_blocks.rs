@@ -191,6 +191,10 @@ fn update(s: &mut State, command: &str) {
     open_command(s, command, &presets);
 }
 
+pub(crate) fn selected_block(s: &State) -> Option<String> {
+    s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone())
+}
+
 fn properties(s: &mut State) {
     let Some(id) = s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone()) else { return };
     crate::dialogs::pcb::design_block_properties::open(s, &id);
@@ -499,6 +503,11 @@ mod tests {
         let values = form.values();
         assert_eq!((values["name"].as_str(), values["keywords"].as_str(), values["rows"].as_str(), values["field_name_0"].as_str(), values["field_value_0"].as_str()), (Some("Amp"), Some("gain"), Some("1"), Some("Gain"), Some("10")));
         assert_eq!((values["edit_name"].as_str(), values["edit_value"].as_str()), (Some("Gain"), Some("10")), "the first field is chosen and its cells are edited");
+        s.palette.form = None;
+        crate::shell::palette::open_form(&mut s, "design_block.set_properties");
+        let from_palette = s.palette.form.as_ref().expect("the palette opens the same dialog");
+        assert_eq!((from_palette.dialog.map(|dialog| dialog.title), from_palette.values()["name"].as_str()), (Some("Design Block Properties"), Some("Amp")), "the palette command takes the chosen block of the panel");
+        super::properties(&mut s);
         let press = |s: &mut State, label: &str| {
             let press = s.palette.form.as_ref().and_then(|form| form.dialog).and_then(|dialog| dialog.buttons.iter().find(|button| button.label == label)).expect("the button exists").press;
             press(s);

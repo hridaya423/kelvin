@@ -1028,10 +1028,15 @@ fn update_schematic_from_pcb_opens_with_kicads_options_reports_a_dry_run_and_the
     assert_eq!(form.name, "schematic.update_from_board");
     let values = form.values();
     assert_eq!(
-        ["relink_footprints", "references", "footprints", "values", "net_names", "attributes", "other_fields"].map(|name| values[name].clone()),
-        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true)],
+        ["relink_footprints", "references", "footprints", "values", "net_names", "attributes", "other_fields", "prefer_unit_swaps", "prefer_pin_swaps"].map(|name| values[name].clone()),
+        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true)],
         "KiCad's checkboxes: all on except the re-link"
     );
+    assert_eq!(values["allow_unconstrained_pin_swaps"], json!(false), "the preference of the schematic editor starts off");
+    s.palette.form = None;
+    s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;
+    s.run(Action::UpdateSchematicFromPcb);
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["allow_unconstrained_pin_swaps"], json!(true), "the dialog hands the preference to the update");
     (crate::dialogs::sch::UPDATE_FROM_PCB.buttons[0].press)(&mut s);
     assert!(!s.engine.as_ref().unwrap().can_undo(), "the dry run changes nothing");
     assert_eq!(s.last_output["changes"], 0, "a demo whose board follows its schematic has nothing to back-annotate: {:?}", s.last_output);

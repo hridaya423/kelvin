@@ -10,8 +10,8 @@ use super::design::DocId;
 use super::pcb_tests::call;
 use super::Engine;
 
-const FONT: &str = "(effects (font (size 1.27 1.27)))";
-const SHEET: &str = "aaaaaaaa-0000-4000-8000-0000000000ff";
+pub(super) const FONT: &str = "(effects (font (size 1.27 1.27)))";
+pub(super) const SHEET: &str = "aaaaaaaa-0000-4000-8000-0000000000ff";
 
 fn symbol(reference: &str, value: &str, uuid: u32) -> String {
     format!(
@@ -23,7 +23,7 @@ fn symbol(reference: &str, value: &str, uuid: u32) -> String {
     )
 }
 
-fn footprint(fpid: &str, reference: &str, value: &str, path: &str, attributes: &str, extra: &str, uuid: u32) -> String {
+pub(super) fn footprint(fpid: &str, reference: &str, value: &str, path: &str, attributes: &str, extra: &str, uuid: u32) -> String {
     let text = |name: &str, text: &str, n: u32| {
         format!("(property \"{name}\" \"{text}\" (at 0 0 0) (layer \"F.SilkS\") (uuid \"cccccccc-0000-4000-8000-0000000{uuid:02}{n:02}\") (effects (font (size 1 1) (thickness 0.15))))")
     };
@@ -97,7 +97,7 @@ fn text(symbol: &Symbol, id: FieldId) -> String {
     symbol.fields.iter().find(|field| field.id == id).map(|field| field.text.text.clone()).unwrap_or_default()
 }
 
-fn messages(outputs: &[Value]) -> Vec<String> {
+pub(super) fn messages(outputs: &[Value]) -> Vec<String> {
     outputs[0]["messages"].as_array().unwrap().iter().map(|row| format!("{}: {}", row["severity"].as_str().unwrap(), row["message"].as_str().unwrap())).collect()
 }
 

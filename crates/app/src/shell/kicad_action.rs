@@ -209,6 +209,7 @@ impl State {
             "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable" => return self.select_table_cells(id),
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.editVertices" => return self.toggle_vertex_pane(),
+            "pcbnew.InteractiveEdit.moveCorner" | "pcbnew.InteractiveEdit.moveMidpoint" => return crate::dialogs::pcb::move_point::open(self, id.ends_with("Midpoint")),
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
             "common.Interactive.duplicate" if matches!(self.ui.view, View::Board | View::Footprint | View::Schematic) => return tools::duplicate(self),
             "pcbnew.GlobalEdit.updateFootprint" => return self.run(Action::UpdateFootprints),

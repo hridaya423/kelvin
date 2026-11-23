@@ -2432,6 +2432,19 @@ fn the_rule_area_dialog_loads_the_keepouts_and_ok_sets_keepouts_placement_and_la
 }
 
 #[test]
+fn the_rule_area_dialog_offers_the_component_classes_of_the_board_as_the_placement_source() {
+    let Some(mut s) = board() else { return };
+    s.engine_call(kelvin_engine::core::Call {
+        command: "component_classes.set".into(),
+        args: json!({ "assignments": [{ "component_class": "Power", "conditions": [{ "type": "REFERENCE", "primary": "U1" }] }] }),
+    });
+    super::rule_area_scene(&mut s, false);
+    let form = s.palette.form.as_ref().expect("the rule area dialog is open");
+    let field = form.fields.iter().find(|field| field.def.name == "component_class").expect("the class field exists");
+    assert_eq!(field.picks.iter().map(|pick| pick.value.as_str()).collect::<Vec<_>>(), ["Power"], "the class names of the board are the choices");
+}
+
+#[test]
 fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope_and_flags() {
     let Some(mut s) = board() else { return };
     s.run(Action::UpdateFootprints);

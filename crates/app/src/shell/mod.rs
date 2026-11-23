@@ -25,6 +25,7 @@ pub(crate) mod chrome;
 pub(crate) mod gerbview;
 mod api_host;
 mod groups;
+mod console;
 mod find_bar;
 mod reorderable;
 mod repeat;
@@ -95,7 +96,7 @@ mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
 mod props;
-mod chooser;
+pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
@@ -530,6 +531,7 @@ pub struct State {
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
+    pub console: Option<Box<console::Console>>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
@@ -767,6 +769,7 @@ impl State {
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
+            console: None,
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
             imperial_unit: Units::Inch,
@@ -2016,6 +2019,7 @@ impl State {
             Action::PluginContentManager => self.open_pcm(),
             Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::RefreshPlugins => self.refresh_plugins(),
+            Action::ShowPythonConsole => self.toggle_python_console(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::EditGrids => self.edit_grids(),
@@ -2267,7 +2271,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
@@ -2446,6 +2450,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
         .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
+        .children(console::view(s))
         .children(vertex_pane::overlay(s))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
@@ -3214,6 +3219,7 @@ Produce PCB")),
     ("assign-netclass-board", crate::dialogs::sch::assign_netclass::scene_board),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("text-item-properties-unit", crate::dialogs::sch::field_properties::scene_unit),
+    ("text-item-properties-footprint", crate::dialogs::sch::field_properties::scene_footprint_chooser),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
@@ -3224,6 +3230,7 @@ Produce PCB")),
     ("symbol-import-graphics-follow", |s| import_sheet::symbol_scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
+    ("python-console", console::scene),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
     ("find-replace-found", |s| find_replace_scene(s, "BAT43", "found")),
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
@@ -3666,6 +3673,7 @@ Produce PCB")),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-pins", palette::scenes::context_pins),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {

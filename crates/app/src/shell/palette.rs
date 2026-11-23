@@ -756,6 +756,32 @@ pub mod scenes {
         }
     }
 
+    pub fn context_pins(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;
+        let count = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).map_or(0, |schematic| schematic.hierarchy.len());
+        for index in 0..count {
+            s.go_to_sheet(index);
+            let pins = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
+                let screen = sheets.screen(schematic);
+                screen.items.iter().find_map(|item| match item {
+                    kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.pins.len() >= 2 && screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power == kelvin_engine::sch::lib_symbol::PowerKind::Normal) => {
+                        Some(symbol.pins.iter().take(2).map(|pin| pin.uuid).collect::<std::collections::HashSet<_>>())
+                    }
+                    _ => None,
+                })
+            });
+            if let Some(pins) = pins {
+                s.set_selection(pins);
+                break;
+            }
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Pin Helpers", .. }));
+        }
+    }
+
     pub fn wire_tool_menu(s: &mut State) {
         s.set_view(super::super::View::Schematic);
         super::super::tools::sheet_draw_scene(s, super::super::tools::SheetDrawKind::Wire, &[(100_000_000, 60_000_000)], (115_000_000, 60_000_000), true);

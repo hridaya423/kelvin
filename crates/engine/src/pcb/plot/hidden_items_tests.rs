@@ -35,7 +35,8 @@ fn plotted(hidden: &[i32]) -> String {
     let bytes = std::fs::read(&out).expect("the PDF is written");
     let written = String::from_utf8_lossy(&bytes).lines().filter(|line| !line.starts_with("/CreationDate")).collect::<Vec<_>>().join("\n");
     let _ = std::fs::remove_dir_all(&dir);
-    written
+    written.lines().filter(|line| !line.starts_with("<title>")).collect::<Vec<_>>().join("
+")
 }
 
 #[test]

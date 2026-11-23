@@ -107,3 +107,43 @@ fn the_available_paths_list_the_project_folder_first_and_choosing_one_sets_the_f
     s.open_configure_paths();
     assert!(s.configure_paths.is_some(), "Configure Paths opens above the panel");
 }
+
+#[test]
+fn the_select_3d_model_dialog_lists_the_model_files_of_a_folder_tree_filters_them_and_returns_the_shortened_name() {
+    use crate::shell::viewer3d::models_panel::Browse;
+    let Some(mut s) = board() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-select-model-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::fs::create_dir_all(dir.join(".hidden")).unwrap();
+    for name in ["b.wrl", "A.STEP", "notes.txt", "sub/d.igs", ".hidden/e.wrl"] {
+        std::fs::write(dir.join(name), "x").unwrap();
+    }
+    super::inspector::scene(&mut s, "footprint", false);
+    s.item_action(super::model::ItemAction::FootprintProperties);
+    let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
+    s.open_footprint_models(&ids);
+    let rows = |s: &State| s.viewer3d.models_panel.as_ref().unwrap().select.as_ref().unwrap().rows.iter().map(|row| (row.name.clone(), row.depth)).collect::<Vec<_>>();
+    let before = s.viewer3d.models_panel.as_ref().unwrap().rows.len();
+    s.viewer3d.models_panel.as_mut().unwrap().set_directory(&dir.to_string_lossy());
+    s.viewer3d.models_panel.as_mut().unwrap().request_browse(Browse::Add);
+    let mut tx = rune::Tx::default();
+    assert!(s.take_models_browse(&mut tx), "Add 3D model opens the dialog and not the native chooser");
+    assert_eq!(rows(&s), [("sub".to_owned(), 0), ("A.STEP".to_owned(), 0), ("b.wrl".to_owned(), 0)], "folders come first, then the supported files by name; hidden entries and other types stay out");
+    s.select_model_press(&dir.join("sub"));
+    assert_eq!(rows(&s).last().map(|row| row.1), Some(0));
+    assert!(rows(&s).contains(&("d.igs".to_owned(), 1)), "a folder opens in place");
+    s.select_model_filter("VRML 1.0/2.0 (*.wrl;*.wrz)");
+    assert_eq!(rows(&s), [("sub".to_owned(), 0), ("b.wrl".to_owned(), 0)]);
+    s.select_model_filter("All Files (*.*)");
+    assert!(rows(&s).iter().any(|(name, _)| name == "notes.txt"));
+    s.select_model_press(&dir.join("A.STEP"));
+    s.select_model_step(true);
+    assert_eq!(s.viewer3d.models_panel.as_ref().unwrap().select.as_ref().unwrap().selected, Some(dir.join("b.wrl")), "Down moves to the next file");
+    s.select_model_ok();
+    let panel = s.viewer3d.models_panel.as_ref().unwrap();
+    assert!(panel.select.is_none() && panel.rows.len() == before + 1);
+    assert_eq!(panel.directory(), dir.to_string_lossy(), "the folder of the file is the start folder of the next dialog");
+    assert!(panel.rows.last().unwrap().filename.text.ends_with("b.wrl"));
+    let _ = std::fs::remove_dir_all(dir);
+}

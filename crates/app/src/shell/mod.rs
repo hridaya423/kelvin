@@ -1455,8 +1455,9 @@ impl State {
                     tools::start_symbol_place(self, lib_id, false);
                 }
             }
-            Action::SymbolNewSymbol | Action::SymbolSaveLibraryAs => {
-                palette::open_form(self, if a == Action::SymbolNewSymbol { "lib_symbol.create" } else { "symbol_library.save_as" });
+            Action::SymbolNewSymbol => crate::dialogs::sch::new_symbol::open(self),
+            Action::SymbolSaveLibraryAs => {
+                palette::open_form(self, "symbol_library.save_as");
                 self.ui.palette_open = true;
                 palette::form::check(self);
             }
@@ -3458,6 +3459,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.rebuild_symbol(true);
     }),
     ("preferences-symbol-colors", crate::preferences::scenes::symbol_colors),
+    ("new-symbol", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.run(Action::SymbolNewSymbol);
+    }),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);

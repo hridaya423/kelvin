@@ -5,6 +5,8 @@ use crate::geom::seg::Seg;
 use crate::geom::vector2d::{V2D, ECOORD_MAX};
 use crate::geom::V2;
 
+use super::barcode::Barcode;
+use super::edit_constraints::EditConstraint;
 use super::layer::PcbLayerId;
 use super::pad::Pad;
 use super::padstack::PadShape;
@@ -371,6 +373,49 @@ pub fn update_pad(pad: &mut Pad, layer: PcbLayerId, edited: Edited, points: &Edi
         pad.padstack.set_size(pad_size, layer);
         pad.pos = V2::new((left + right) / 2, (top + bottom) / 2);
     }
+}
+
+fn barcode_rectangle(barcode: &Barcode, max_error: i32) -> EdaShape {
+    let mut dummy = EdaShape::new(ShapeType::Rectangle);
+    dummy.start = barcode.pos - V2::new(barcode.width / 2, barcode.height / 2);
+    dummy.end = dummy.start + V2::new(barcode.width, barcode.height);
+    dummy.rotate(barcode.pos, barcode.angle, max_error);
+    dummy
+}
+
+pub fn make_barcode_points(barcode: &Barcode, max_error: i32) -> Option<EditPoints> {
+    if !barcode.angle.is_cardinal() {
+        return None;
+    }
+    let dummy = barcode_rectangle(barcode, max_error);
+    Some(make_rectangle_points(dummy.start, dummy.end, &dummy, max_error))
+}
+
+pub fn barcode_constraint(barcode: &Barcode, points: &EditPoints, edited: Edited) -> Option<EditConstraint> {
+    if !barcode.keep_square() {
+        return None;
+    }
+    let opposite = match edited {
+        Edited::Point(RECT_TOP_LEFT) => RECT_BOT_RIGHT,
+        Edited::Point(RECT_TOP_RIGHT) => RECT_BOT_LEFT,
+        Edited::Point(RECT_BOT_RIGHT) => RECT_TOP_LEFT,
+        Edited::Point(RECT_BOT_LEFT) => RECT_TOP_RIGHT,
+        _ => return None,
+    };
+    Some(EditConstraint::Deg45 { constrainer: points.points[opposite] })
+}
+
+pub fn update_barcode(barcode: &mut Barcode, edited: Edited, points: &mut EditPoints, max_error: i32, mil: i32) {
+    if !barcode.angle.is_cardinal() {
+        return;
+    }
+    let mut dummy = barcode_rectangle(barcode, max_error);
+    update_rectangle(&mut dummy, edited, points, max_error, V2::new(mil, mil), (false, false));
+    let center = dummy.shape_center(max_error);
+    dummy.rotate(center, -barcode.angle, max_error);
+    barcode.pos = dummy.shape_center(max_error);
+    barcode.width = dummy.end.x - dummy.start.x;
+    barcode.height = dummy.end.y - dummy.start.y;
 }
 
 pub fn textbox_corners(textbox: &TextBox) -> (V2, V2) {

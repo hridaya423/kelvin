@@ -60,3 +60,7 @@ Rune change (the relay's decision of 2026-11-23 08:05; lane shell does it when i
 ## Scope move of 2026-11-23 12:56
 
 The stream `setup-panels` is yours again (from lane checks, which works on the `pcbnew` board read calls): its rows whose note starts `unverified: ` (the Plugin settings rows, the colour settings, the common settings and the others), largest first. The Spacemouse row of the stream waits for a device.
+
+## Scope move of 2026-11-23 16:58
+
+Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon as its 100"; "i want to make sure 100% means like fully 100% is done"). 100 % means: every row is `done`; no row has an `unverified: ` note (its full gate ran on the whole corpus and passed, or its interactive test ran); the row list is complete against KiCad's own lists. Order of work in a lane: feature rows, then the set-aside rows (speed rows, database drivers, the 5 zone fills as an exact port, the Board painter layer), then the `unverified: ` list. The one exception: a Space mouse row closes with `unverified: no 3Dconnexion device`. No route round the session boundary (rule 31). Yours: the speed rows (Select item(s) click frame time, Board painter scene build time, GPU culling, per-layer primitive limit, level of detail, and the measured part of Window resize, present mode, adapter choice). For the measurement only, you may build the release profile in `C:/kelvin-build/target-shell-release` when drive C has 30 GB free; delete that folder when the rows are closed.

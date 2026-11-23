@@ -48,3 +48,7 @@ The row "Python scripting: pcbnew package, board read calls" (`LoadBoard`, `GetB
 ## Scope move of 2026-11-23 12:56
 
 The stream `setup-panels` goes back to lane shell (its `unverified: ` rows). You keep `drc`, `erc`, `ui-checks`, `router`, `zones`, `checks-extra`.
+
+## Scope move of 2026-11-23 16:58
+
+Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon as its 100"; "i want to make sure 100% means like fully 100% is done"). 100 % means: every row is `done`; no row has an `unverified: ` note (its full gate ran on the whole corpus and passed, or its interactive test ran); the row list is complete against KiCad's own lists. Order of work in a lane: feature rows, then the set-aside rows (speed rows, database drivers, the 5 zone fills as an exact port, the Board painter layer), then the `unverified: ` list. The one exception: a Space mouse row closes with `unverified: no 3Dconnexion device`. No route round the session boundary (rule 31). Yours: the `pcbnew` board read calls; the preparation of the PNS regression logs (the list of boards and router operations, the script for a `kicad/kicad:10.0.8` container with Xvfb and `xdotool`; start nothing). The zone fill row went to lane board.

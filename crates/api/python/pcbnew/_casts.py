@@ -1,4 +1,4 @@
-from . import _board, _items, _shape
+from . import _board, _items, _shape, _shape_simple
 
 CAST_TARGETS = (
     "BOARD_ITEM", "FOOTPRINT", "PAD", "PCB_ARC", "PCB_BARCODE", "PCB_DIM_ALIGNED", "PCB_DIM_CENTER", "PCB_DIM_LEADER",
@@ -19,4 +19,4 @@ for _name in CAST_TARGETS:
     globals()["Cast_to_" + _name] = _caster(getattr(_items, _name, None))
 globals()["Cast_to_BOARD"] = _caster(getattr(_board, "BOARD", None))
 for _name in SHAPE_TARGETS:
-    globals()["Cast_to_" + _name] = _caster(getattr(_shape, _name, None))
+    globals()["Cast_to_" + _name] = _caster(getattr(_shape, _name, None) or getattr(_shape_simple, _name, None))

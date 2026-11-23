@@ -278,7 +278,7 @@ impl Preferences {
     }
 
     pub fn grid_names(&self, file: File) -> Vec<String> {
-        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, self.grid_units)).collect()
+        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, file, self.grid_units)).collect()
     }
 
     fn grid_list(&self, file: File) -> Vec<kelvin_engine::settings::grid_settings::Grid> {

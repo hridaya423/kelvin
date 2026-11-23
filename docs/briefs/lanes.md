@@ -15,6 +15,8 @@ The user set a cap of seven child agents on 2026-11-18 and raised it to eight on
 | `pyapi` | `lane-pyapi.md` | the Python package `pcbnew`: the large classes of the list check (stream `py-extra`), since 2026-11-23 |
 | `pyapi2` | `lane-pyapi2.md` | the Python package `pcbnew`: the missing members of `FOOTPRINT`, `PAD`, `PADSTACK`, `ZONE` (stream `py2-extra`), since 2026-11-23 20:03 |
 | `pyapi3` | `lane-pyapi3.md` | the Python package `pcbnew`: the missing members of `BOARD`, `EDA_SHAPE`, `EDA_TEXT`, `PCB_SHAPE` (stream `py3-extra`), since 2026-11-23 20:03 |
+| `pcbdlg` | `lane-pcbdlg.md` | ten rows of board dialogs with a real difference from KiCad (stream `pd-extra`), since 2026-11-23 20:16 |
+| `symedit` | `lane-symedit.md` | the streams `symbol-editor` and `sch-edit`: 15 rows with a real difference from KiCad, since 2026-11-23 20:16 |
 | `mac` | the relay's brief | on the user's MacBook Pro, branch `mac/lane`: the macOS build, the iODBC binding, the macOS package, since 2026-11-23 19:57 |
 | `dialogs` | `lane-dialogs.md` | the dialogs and preference pages of the list check (stream `dialogs-extra`), since 2026-11-23 |
 

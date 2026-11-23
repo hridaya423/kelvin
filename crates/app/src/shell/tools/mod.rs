@@ -624,6 +624,10 @@ pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
     point_edit::set_arc_edit_mode(s, mode);
 }
 
+pub fn handle_under_pointer(s: &State, midpoint: bool) -> Option<(kelvin_engine::kiid::Kiid, usize, V2)> {
+    point_edit::handle_under_pointer(s, midpoint)
+}
+
 pub fn corner_under_pointer(s: &State) -> Option<V2> {
     point_edit::corner_under_pointer(s)
 }
@@ -660,12 +664,20 @@ pub fn point_edit_snap_lines_scene(s: &mut State) {
     point_edit::snap_lines_scene(s);
 }
 
+pub fn point_edit_anchors_debug_scene(s: &mut State) {
+    point_edit::anchors_debug_scene(s);
+}
+
 pub fn point_edit_extension_snap_scene(s: &mut State) {
     point_edit::extension_snap_scene(s);
 }
 
 pub fn point_edit_arc_scene(s: &mut State, mode: i32) {
     point_edit::arc_scene(s, mode);
+}
+
+pub fn move_corner_scene(s: &mut State) {
+    point_edit::move_corner_scene(s);
 }
 
 pub fn point_edit_scene(s: &mut State) {
@@ -1352,6 +1364,10 @@ pub fn toggle_grid_overrides(s: &mut State) {
 
 pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
     bounding_boxes::boxes(s)
+}
+
+pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
+    bounding_boxes::hulls(s)
 }
 
 pub fn toggle_bounding_boxes(s: &mut State) {

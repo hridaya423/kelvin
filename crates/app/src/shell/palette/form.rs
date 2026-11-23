@@ -105,6 +105,7 @@ pub struct Form {
     pub details: Option<Box<Details>>,
     pub targets: Vec<(String, [i64; 2], Vec<String>)>,
     pub checker: Option<Box<Checker>>,
+    pub undo_depth: usize,
 }
 
 #[derive(Default)]
@@ -504,6 +505,7 @@ impl Form {
             details: None,
             targets: Vec::new(),
             checker: None,
+            undo_depth: 0,
         }
     }
 
@@ -584,6 +586,12 @@ impl Form {
                         let names: std::collections::BTreeSet<_> = board.into_iter().flat_map(|board| board.footprints.iter().map(|footprint| footprint.sheetname.clone())).filter(|name| !name.is_empty()).collect();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
                     }
+                    Picker::ComponentClasses(none) => {
+                        field.pick_empty = none;
+                        let listed = s.engine.as_ref().and_then(|engine| engine.query("board.rule_area_sources", &serde_json::json!({})).ok());
+                        let names: std::collections::BTreeSet<String> = listed.iter().flat_map(|listed| listed["sources"].as_array().into_iter().flatten()).filter(|source| source["kind"] == "component_class").filter_map(|source| source["key"].as_str().map(str::to_owned)).collect();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+                    }
                     Picker::Groups(none) => {
                         field.pick_empty = none;
                         let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
@@ -645,7 +653,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None, undo_depth: 0 })
     }
 
     pub fn values(&self) -> Values {
@@ -1125,6 +1133,7 @@ pub fn enter(s: &mut State) {
 
 pub fn close(s: &mut State) {
     crate::dialogs::remember(s);
+    crate::dialogs::pcb::zone_manager::cancelled(s);
     let creating = s.palette.form.as_ref().is_some_and(|f| f.creating.is_some());
     if s.palette.form.take().is_some_and(|f| f.dialog.is_some() || f.export.as_ref().is_some_and(|export| export.log.is_some())) {
         s.ui.palette_open = false;

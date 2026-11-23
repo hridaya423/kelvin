@@ -17,6 +17,8 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, SHAPE_BASE, SHAPE, SHAPE_RECT, SHAPE_CIRCLE and SHAPE_SEGMENT (split from "other SWIG classes"): done, `pcbnew-compare` 246643 calls, all equal, unverified: four boards only; rounded rectangles and the polygon forms of `SHAPE_SEGMENT` raise `NotImplementedError`.
+- 2026-11-23 Python scripting: pcbnew package, SafeReadFile, BOX2ISafe, UpdateUserInterface and the SWIG helper functions (split from "other SWIG classes"): done, `pcbnew-compare` 226659 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, cache keys, HOLE_INFO, FOOTPRINT_GEOMETRY_CACHE_DATA, TEMPLATES, GAL_SET and PLOT_PARAMS (split from "other SWIG classes"): done, `pcbnew-compare` 226499 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, line readers, FILE_OUTPUTFORMATTER and the plain classes (split from "other SWIG classes"): done, `pcbnew-compare` 222459 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, BOX2I distance, intersection and rotation members (split from "other SWIG classes"): done, `pcbnew-compare` 222071 calls, all equal, unverified: four boards only.

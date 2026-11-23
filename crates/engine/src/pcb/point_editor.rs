@@ -211,6 +211,15 @@ const RECT_RIGHT: usize = 1;
 const RECT_BOT: usize = 2;
 const RECT_LEFT: usize = 3;
 
+pub fn shape_45_degree_constrainer(shape: &EdaShape, points: &EditPoints, edited: usize) -> Option<V2> {
+    match shape.shape {
+        ShapeType::Segment => points.points.get((edited + 1) % points.points.len()).copied(),
+        ShapeType::Circle => points.points.get(CIRC_CENTER).copied(),
+        ShapeType::Arc => points.points.get(ARC_CENTER).copied(),
+        _ => None,
+    }
+}
+
 pub fn make_shape_points(shape: &EdaShape, max_error: i32) -> EditPoints {
     let mut points = EditPoints::default();
     match shape.shape {

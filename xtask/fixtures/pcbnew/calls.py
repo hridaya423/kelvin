@@ -3522,4 +3522,280 @@ call("swig.nondyn_instance_new_attr", lambda: pcbnew._swig_setattr_nondynamic_in
 call("swig.nondyn_instance_property", lambda: (lambda obj: (pcbnew._swig_setattr_nondynamic_instance_variable(object.__setattr__)(obj, "x", 5), obj._x)[1])(type("Sample", (), {"x": property(lambda self: self._x, lambda self, value: setattr(self, "_x", value)), "_x": 0})()))
 call("swig.meta_mro", lambda: [base.__name__ for base in pcbnew._SwigNonDynamicMeta.__mro__])
 
+SHV = pcbnew.VECTOR2I
+SHA = pcbnew.EDA_ANGLE
+SHR = pcbnew.SHAPE_RECT
+SHC = pcbnew.SHAPE_CIRCLE
+SHS = pcbnew.SHAPE_SEGMENT
+SH_RECTS = [lambda: SHR(), lambda: SHR(1, 2, 3, 4), lambda: SHR(-50, -20, 100, 40), lambda: SHR(0, 0, 100, 50), lambda: SHR(10, 10, 0, 0), lambda: SHR(5, 5, -3, -3), lambda: SHR(1000000, 2000000, 3000000, 1500000)]
+SH_CIRCLES = [lambda: SHC(), lambda: SHC(SHV(10, 20), 5), lambda: SHC(SHV(150, 25), 30), lambda: SHC(SHV(0, 0), 100), lambda: SHC(SHV(-5, -5), 0), lambda: SHC(SHV(50, 25), 5)]
+SH_SEGS = [lambda: SHS(), lambda: SHS(SHV(0, 0), SHV(100, 0), 10), lambda: SHS(SHV(0, 100), SHV(100, 100), 20), lambda: SHS(SHV(10, 10), SHV(20, 20), 4), lambda: SHS(SHV(0, 0), SHV(0, 0), 8), lambda: SHS(SHV(0, 0), SHV(30, 40), 0), lambda: SHS(SHV(100, 100), SHV(0, 0), 6)]
+SH_POINTS = [SHV(0, 0), SHV(5, 5), SHV(50, 25), SHV(200, 200), SHV(-10, -10), SHV(100, 50), SHV(101, 50), SHV(1, 1), SHV(150, 25), SHV(180, 25), SHV(50, 100), SHV(50, 111)]
+SH_ANGLES = [0, 90, 180, 270, -90, 45, 33.3, 450, 720.5, 1]
+SH_CENTERS = [SHV(0, 0), SHV(10, 10), SHV(-30, 70)]
+
+def sh_state(s):
+    box = s.BBox()
+    box10 = s.BBox(10)
+    return [type(s).__name__, s.Type(), s.TypeName(), s.Format(), s.Format(False), s.GetStart().x, s.GetStart().y, s.GetEnd().x, s.GetEnd().y, s.GetWidth(), s.IsNull(), s.IsSolid(), s.Centre().x, s.Centre().y, s.HasIndexableSubshapes(), s.GetIndexableSubshapeCount(), [box.GetX(), box.GetY(), box.GetWidth(), box.GetHeight()], [box10.GetX(), box10.GetY(), box10.GetWidth(), box10.GetHeight()]]
+
+def sh_pool():
+    return [("R%d" % i, make) for i, make in enumerate(SH_RECTS)] + [("C%d" % i, make) for i, make in enumerate(SH_CIRCLES)] + [("S%d" % i, make) for i, make in enumerate(SH_SEGS)]
+
+def sh_loc(a, b, clearance):
+    loc = SHV()
+    res = a.Collide(b, clearance, None, loc)
+    return [res, loc.x, loc.y]
+
+def sh_mtv(a, b, clearance):
+    mtv = SHV(-999, -999)
+    res = a.Collide(b, clearance, mtv)
+    return [res, mtv.x, mtv.y]
+
+def sh_nearest(a, b):
+    p, q = SHV(-7, -7), SHV(-8, -8)
+    res = a.NearestPoints(b, p, q)
+    return [res, p.x, p.y, q.x, q.y]
+
+for name, make in sh_pool():
+    call("shape.state." + name, lambda: sh_state(make()))
+    for deg in SH_ANGLES:
+        for ci, center in enumerate(SH_CENTERS):
+            call("shape.rotate.%s.%s.%d" % (name, deg, ci), lambda: (lambda s: (s.Rotate(SHA(deg), center), sh_state(s))[1])(make()))
+        call("shape.rotate_origin.%s.%s" % (name, deg), lambda: (lambda s: (s.Rotate(SHA(deg)), sh_state(s))[1])(make()))
+    call("shape.move." + name, lambda: (lambda s: (s.Move(SHV(7, -9)), sh_state(s))[1])(make()))
+    call("shape.clone." + name, lambda: (lambda c: [type(c).__name__, c.Format(), c.Type(), hasattr(c, "GetRadius"), hasattr(c, "Move")])(make().Clone()))
+    call("shape.cast." + name, lambda: type(make().Cast()).__name__)
+    call("shape.setwidth." + name, lambda: (lambda s: (s.SetWidth(9), s.GetWidth(), s.Format())[1:])(make()))
+    call("shape.setwidth_bad." + name, lambda: make().SetWidth("a"))
+    for clearance in (-3, 0, 3, 100):
+        call("shape.bbox.%s.%d" % (name, clearance), lambda: (lambda b: [b.GetX(), b.GetY(), b.GetWidth(), b.GetHeight()])(make().BBox(clearance)))
+    call("shape.bbox_bad." + name, lambda: make().BBox("a"))
+    if name.startswith("S"):
+        continue
+    call("shape.distance." + name, lambda: [[make().Distance(p), make().SquaredDistance(p), make().SquaredDistance(p, True), make().PointInside(p), make().PointInside(p, 3), make().PointInside(p, 0, True)] for p in SH_POINTS])
+    for err in (1, 10, 1000):
+        for loc in (pcbnew.ERROR_INSIDE, pcbnew.ERROR_OUTSIDE):
+            call("shape.polygon.%s.%d.%d" % (name, err, loc), lambda: (lambda p: (make().TransformToPolygon(p, err, loc), p.OutlineCount(), [(p.Outline(i).PointCount(), [(p.Outline(i).CPoint(j).x, p.Outline(i).CPoint(j).y) for j in range(p.Outline(i).PointCount())]) for i in range(p.OutlineCount())])[1:])(pcbnew.SHAPE_POLY_SET()))
+
+for name, make in sh_pool():
+    call("shape.collide_point." + name, lambda: [[make().Collide(p, c) for c in (0, 2)] for p in SH_POINTS] if name.startswith("S") else None)
+
+SH_SEG_ARGS = [pcbnew.SEG(-10, 25, 10, 25), pcbnew.SEG(-10, 25, -5, 25), pcbnew.SEG(-10, 60, 150, 60), pcbnew.SEG(10, 10, 20, 20), pcbnew.SEG(0, 25, 100, 25), pcbnew.SEG(0, 25, 200, 25), pcbnew.SEG(0, 0, 100, 0), pcbnew.SEG(5, 5, 5, 5), pcbnew.SEG(0, 140, 100, 140)]
+for name, make in sh_pool():
+    for si, seg in enumerate(SH_SEG_ARGS):
+        for clearance in (0, 6, 30):
+            call("shape.collide_seg2.%s.%d.%d" % (name, si, clearance), lambda: [make().Collide(seg, clearance), sh_loc(make(), seg, clearance)])
+    for pi, point in enumerate(SH_POINTS):
+        for clearance in (0, 2, 30):
+            call("shape.collide_pt2.%s.%d.%d" % (name, pi, clearance), lambda: [make().Collide(point, clearance), sh_loc(make(), point, clearance)] if name.startswith("S") else make().Collide(point, clearance))
+
+for name_a, make_a in sh_pool():
+    for name_b, make_b in sh_pool():
+        if name_a.startswith("C"):
+            call("shape.collide_cx.%s.%s" % (name_a, name_b), lambda: make_a().Collide(make_b(), 0))
+            continue
+        for clearance in (0, 5, 40):
+            call("shape.collide.%s.%s.%d" % (name_a, name_b, clearance), lambda: [make_a().Collide(make_b(), clearance), sh_loc(make_a(), make_b(), clearance)])
+        call("shape.clearance.%s.%s" % (name_a, name_b), lambda: make_a().GetClearance(make_b()))
+        call("shape.nearest.%s.%s" % (name_a, name_b), lambda: sh_nearest(make_a(), make_b()))
+        if (name_a.startswith("R") or name_a.startswith("S")) and name_b.startswith("C") and not name_a.startswith("RR"):
+            for clearance in (0, 5, 40):
+                call("shape.mtv.%s.%s.%d" % (name_a, name_b, clearance), lambda: sh_mtv(make_a(), make_b(), clearance))
+
+for name, make in [(n, m) for n, m in sh_pool() if n.startswith("C")]:
+    for name_b, make_b in sh_pool():
+        call("shape.nearest_c.%s.%s" % (name, name_b), lambda: sh_nearest(make(), make_b()))
+        call("shape.clearance_c.%s.%s" % (name, name_b), lambda: make().GetClearance(make_b()))
+
+SH_CHAINS = {}
+def sh_chain(points, closed):
+    chain = pcbnew.SHAPE_LINE_CHAIN()
+    for x, y in points:
+        chain.Append(x, y)
+    chain.SetClosed(closed)
+    return chain
+SH_CHAIN_SPECS = [("tri", [(0, 0), (100, 0), (50, 80)], True), ("open", [(0, 0), (100, 0), (100, 100)], False), ("quad", [(20, 20), (60, 20), (60, 60), (20, 60)], True), ("far", [(500, 500), (600, 500), (600, 600)], True), ("dup", [(0, 0), (0, 0), (10, 10)], False)]
+for name, make in sh_pool():
+    for cname, points, closed in SH_CHAIN_SPECS:
+        for clearance in (0, 5, 40):
+            call("shape.chain_collide.%s.%s.%d" % (name, cname, clearance), lambda: [make().Collide(sh_chain(points, closed), clearance), sh_loc(make(), sh_chain(points, closed), clearance)])
+        call("shape.chain_nearest.%s.%s" % (name, cname), lambda: sh_nearest(make(), sh_chain(points, closed)))
+        call("shape.chain_clearance.%s.%s" % (name, cname), lambda: make().GetClearance(sh_chain(points, closed)))
+for cname, points, closed in SH_CHAIN_SPECS:
+    call("shape.chain_state." + cname, lambda: [sh_chain(points, closed).PointCount(), sh_chain(points, closed).IsClosed(), [sh_chain(points, closed).CPoint(i).x for i in range(sh_chain(points, closed).PointCount())]])
+
+call("shape.rect_ctor", lambda: [sh_state(SHR(pcbnew.BOX2I(SHV(1, 2), SHV(3, 4)))), sh_state(SHR(SHV(1, 2), 3, 4)), sh_state(SHR(SHV(1, 2), SHV(5, 7))), sh_state(SHR(SHR(1, 2, 3, 4)))])
+for label, factory in (("float", lambda: SHR(1.5, 2, 3, 4)), ("big", lambda: SHR(1, 2, 2 ** 31, 4)), ("none", lambda: SHR(None)), ("two", lambda: SHR(1, 2)), ("three", lambda: SHR(1, 2, 3)), ("str", lambda: SHR("a")), ("five", lambda: SHR(1, 2, 3, 4, 5)), ("neg_big", lambda: SHR(-2 ** 31 - 1, 2, 3, 4)), ("bool", lambda: sh_state(SHR(True, False, True, True)))):
+    call("shape.rect_ctor_" + label, factory)
+call("shape.circle_ctor", lambda: [sh_state(SHC(SHV(10, 20), 5)), sh_state(SHC(SHC(SHV(10, 20), 5))), sh_state(SHC(SHV(10, 20), -5))])
+for label, factory in (("one", lambda: SHC(SHV(1, 2))), ("float", lambda: SHC(SHV(1, 2), 1.5)), ("tuple", lambda: SHC((1, 2), 3)), ("three", lambda: SHC(SHV(1, 2), 3, 4)), ("none", lambda: SHC(None)), ("big", lambda: SHC(SHV(1, 2), 2 ** 31))):
+    call("shape.circle_ctor_" + label, factory)
+call("shape.segment_ctor", lambda: [sh_state(SHS(SHV(1, 2), SHV(10, 20), 4)), sh_state(SHS(SHV(1, 2), SHV(10, 20))), sh_state(SHS(pcbnew.SEG(1, 2, 10, 20), 4)), sh_state(SHS(pcbnew.SEG(1, 2, 10, 20)))])
+for label, factory in (("one", lambda: SHS(SHV(1, 2))), ("float", lambda: SHS(SHV(1, 2), SHV(3, 4), 1.5)), ("four", lambda: SHS(SHV(1, 2), SHV(3, 4), 5, 6)), ("none", lambda: SHS(None)), ("seg_three", lambda: SHS(pcbnew.SEG(1, 2, 3, 4), 5, 6))):
+    call("shape.segment_ctor_" + label, factory)
+
+call("shape.rect_members", lambda: [[(lambda r: [r.GetPosition().x, r.GetPosition().y, r.GetSize().x, r.GetSize().y, r.GetWidth(), r.GetHeight(), r.GetRadius(), r.Diagonal(), r.MajorDimension(), r.MinorDimension()])(make()) for make in SH_RECTS]])
+for off in (-60, -5, 0, 5, 1000):
+    call("shape.rect_inflated.%d" % off, lambda: [[(lambda r: [r.Format(), type(r).__name__])(make().GetInflated(off)) for make in SH_RECTS]])
+call("shape.rect_inflated_radius", lambda: (lambda r: (r.SetRadius(3), r.GetInflated(5).GetRadius(), r.GetInflated(5).Format())[1:])(SHR(1, 2, 30, 40)))
+call("shape.rect_inflated_bad", lambda: SHR().GetInflated("a"))
+call("shape.rect_setradius", lambda: [(lambda r: (r.SetRadius(v), r.GetRadius(), r.Format())[1:])(SHR(1, 2, 30, 40)) for v in (0, 7, -3)])
+call("shape.rect_setradius_bad", lambda: SHR().SetRadius(1.5))
+call("shape.rect_normalize", lambda: [(lambda r: (r.Normalize(), r.Format())[1])(SHR(x, y, w, h)) for x, y, w, h in ((10, 20, -3, -4), (10, 20, 3, -4), (10, 20, -3, 4), (10, 20, 3, 4))])
+call("shape.rect_outline", lambda: [(lambda o: [type(o).__name__, o.PointCount(), [(o.CPoint(i).x, o.CPoint(i).y) for i in range(o.PointCount())], o.IsClosed()])(make().Outline()) for make in SH_RECTS])
+call("shape.rect_radius_ops", lambda: (lambda r: (r.SetRadius(5), r.Move(SHV(1, 1)), r.Rotate(SHA(90)), r.Format())[3])(SHR(1, 2, 30, 40)))
+
+call("shape.circle_members", lambda: [[(lambda c: [c.GetCenter().x, c.GetCenter().y, c.GetRadius(), type(c.GetCircle()).__name__])(make()) for make in SH_CIRCLES]])
+call("shape.circle_set", lambda: (lambda c: (c.SetRadius(9), c.SetCenter(SHV(1, 1)), sh_state(c))[2])(SHC(SHV(10, 20), 5)))
+call("shape.circle_set_bad", lambda: SHC().SetCenter(5))
+call("shape.circle_set_bad2", lambda: SHC().SetRadius("a"))
+
+call("shape.segment_members", lambda: [[(lambda s: [s.GetSeg().A.x, s.GetSeg().B.y, s.GetTotalLength(), s.GetCenter().x, s.GetCenter().y, s.GetAngle().AsDegrees(), s.Is45Degree(), s.Is45Degree(SHA(2)), s.Is45Degree(SHA(0)), s.Is45Degree(SHA(30)), s.Is45Degree(SHA(-1))])(make()) for make in SH_SEGS]])
+call("shape.segment_is45", lambda: [SHS(SHV(0, 0), SHV(x, y), 1).Is45Degree() for x, y in ((10, 0), (0, 10), (10, 10), (10, -10), (-10, 10), (-10, -10), (10, 3), (10, 5), (10, 9), (10, 11), (3, 10), (100, 99), (100, 101), (-10, 0), (0, -10))])
+call("shape.segment_setseg", lambda: (lambda s: (s.SetSeg(pcbnew.SEG(5, 5, 6, 6)), sh_state(s))[1])(SHS(SHV(0, 0), SHV(1, 1), 4)))
+call("shape.segment_setseg_bad", lambda: SHS().SetSeg(5))
+call("shape.segment_alias", lambda: (lambda s: (s.GetSeg().A.__setattr__("x", 77), s.Format())[1])(SHS(SHV(0, 0), SHV(1, 1), 4)))
+call("shape.segment_alias2", lambda: (lambda s: (lambda g: (s.Move(SHV(5, 5)), g.A.x, g.B.y)[1:])(s.GetSeg()))(SHS(SHV(0, 0), SHV(1, 1), 4)))
+for size, center, deg in (((100, 40), (50, 50), 30), ((40, 100), (50, 50), 0), ((40, 40), (50, 50), 45), ((100, 40), (0, 0), 90), ((0, 0), (0, 0), 0), ((101, 40), (3, 3), 12.5), ((40, 100), (50, 50), 270)):
+    call("shape.segment_bysize.%s.%s.%s" % (size, center, deg), lambda: sh_state(SHS.BySizeAndCenter(SHV(*size), SHV(*center), SHA(deg))))
+call("shape.segment_bysize_inst", lambda: sh_state(SHS().BySizeAndCenter(SHV(100, 40), SHV(50, 50), SHA(30))))
+call("shape.segment_bysize_bad", lambda: SHS.BySizeAndCenter(1, 2, 3))
+
+call("shape.base_new", lambda: pcbnew.SHAPE())
+call("shape.base_types", lambda: [sh_state(pcbnew.SHAPE_BASE(k)) if False else (pcbnew.SHAPE_BASE(k).Type(), pcbnew.SHAPE_BASE(k).TypeName(), pcbnew.SHAPE_BASE(k).HasIndexableSubshapes(), pcbnew.SHAPE_BASE(k).GetIndexableSubshapeCount()) for k in range(-1, 11)])
+call("shape.base_new0", lambda: pcbnew.SHAPE_BASE())
+call("shape.base_new_bad", lambda: pcbnew.SHAPE_BASE("a"))
+call("shape.min_precision", lambda: [pcbnew.SHAPE.MIN_PRECISION_IU, SHR.MIN_PRECISION_IU, SHR().MIN_PRECISION_IU])
+call("shape.thisown", lambda: [SHR().thisown, SHC().thisown, SHS().thisown])
+call("shape.collide_bad", lambda: [SHR().Collide(5, 0), SHR().Collide("a")])
+call("shape.collide_noargs", lambda: SHR().Collide())
+call("shape.collide_rect_point", lambda: SHR().Collide(SHV(1, 1)))
+call("shape.collide_circle_point", lambda: SHC().Collide(SHV(1, 1)))
+call("shape.collide_circle_shape", lambda: SHC().Collide(SHC(), 0))
+call("shape.collide_actual_int", lambda: SHR().Collide(SHC(), 0, 5))
+call("shape.collide_loc_bad", lambda: SHR().Collide(SHC(), 0, None, 5))
+call("shape.collide_clear_bad", lambda: SHR().Collide(SHC(), "a"))
+call("shape.collide_clear_float", lambda: SHR().Collide(SHC(), 1.5))
+call("shape.collide_toomany", lambda: SHR().Collide(SHC(), 0, None, SHV(), 5))
+call("shape.nearest_bad", lambda: SHR().NearestPoints(5, SHV(), SHV()))
+call("shape.nearest_bad2", lambda: SHR().NearestPoints(SHC(), 5, SHV()))
+call("shape.nearest_bad3", lambda: SHR().NearestPoints(SHC(), SHV(), 5))
+call("shape.distance_bad", lambda: SHR().Distance(5))
+call("shape.inside_bad", lambda: SHR().PointInside(5))
+call("shape.parse", lambda: SHR().Parse(None))
+call("shape.getindexable", lambda: SHR().GetIndexableSubshapes([]))
+call("shape.format_bad", lambda: SHR().Format("a"))
+call("shape.format_false", lambda: [SHR().Format(False), SHR().Format(0), SHC().Format(0), SHS().Format(0)])
+call("shape.rotate_bad", lambda: [SHR().Rotate(90)])
+call("shape.rotate_noargs", lambda: SHR().Rotate())
+call("shape.rotate_badcenter", lambda: SHR().Rotate(SHA(90), 5))
+call("shape.move_bad", lambda: SHR().Move(5))
+call("shape.move_noargs", lambda: SHR().Move())
+call("shape.dir", lambda: [sorted(n for n in dir(cls) if not n.startswith("_")) for cls in (pcbnew.SHAPE_BASE, pcbnew.SHAPE, SHR, SHC, SHS)])
+call("shape.casts", lambda: [[type(getattr(pcbnew, "Cast_to_" + n)(make())).__name__ for n in ("SHAPE_RECT", "SHAPE_CIRCLE", "SHAPE_SEGMENT")] for make in (lambda: SHR(), lambda: SHC(), lambda: SHS())])
+call("shape.eq", lambda: [SHR() == SHR(), SHC() == SHC(), (lambda r: r == r)(SHR())])
+
+LSL = pcbnew.LSET
+LSL_MKBITS = [pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu, pcbnew.F_SilkS, pcbnew.B_SilkS, pcbnew.F_Mask, pcbnew.Edge_Cuts, pcbnew.User_1, pcbnew.User_2, pcbnew.F_Fab, pcbnew.B_CrtYd]
+
+def lsl_from(bits):
+    s = LSL()
+    s.ParseHex(format(sum(1 << b for b in bits), "x"))
+    return s
+
+def lsl_st(s):
+    return [s.FmtHex(), list(s.Seq())]
+
+def lsl_mk():
+    return lsl_from(LSL_MKBITS)
+
+for name in ("AllBoardTechMask", "AllNonCuMask", "AllTechMask", "BackAssembly", "BackBoardTechMask", "BackMask", "BackTechMask", "FrontAssembly", "FrontBoardTechMask", "FrontMask", "FrontTechMask", "PhysicalLayersMask", "SideSpecificMask", "UserMask", "AllCuMask", "AllLayersMask", "ExternalCuMask", "InternalCuMask"):
+    call("lset.static." + name, lambda: [lsl_st(getattr(LSL, name)()), type(getattr(LSL, name)()).__name__, getattr(LSL, name)() is getattr(LSL, name)()])
+    call("lset.static_inst." + name, lambda: lsl_st(getattr(lsl_mk(), name)()))
+    call("lset.static_args." + name, lambda: getattr(LSL, name)(1))
+for count in (0, 1, 2, 3, 4, 5, 6, 30, 31, 32, 33, -1):
+    call("lset.allcu.%d" % count, lambda: lsl_st(LSL.AllCuMask(count)))
+for count in (0, 1, 5, 45, 46, 60, 100, -1):
+    call("lset.userdefined.%d" % count, lambda: lsl_st(LSL.UserDefinedLayersMask(count)))
+call("lset.userdefined.default", lambda: lsl_st(LSL.UserDefinedLayersMask()))
+call("lset.userdefined.float", lambda: LSL.UserDefinedLayersMask(1.5))
+call("lset.mk", lambda: lsl_st(lsl_mk()))
+call("lset.clear_copper", lambda: (lambda s: (s.ClearCopperLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.clear_copper_ret", lambda: (lambda s: (type(s.ClearCopperLayers()).__name__, s.ClearCopperLayers() is s))(lsl_mk()))
+call("lset.clear_noncopper", lambda: (lambda s: (s.ClearNonCopperLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.clear_user", lambda: (lambda s: (s.ClearUserDefinedLayers(), lsl_st(s))[1])(lsl_mk()))
+for count in (0, 2, 4, 6, 8, 32, -1, 60):
+    call("lset.flip.%d" % count, lambda: (lambda s: (s.FlipStandardLayers(count), lsl_st(s))[1])(lsl_mk()))
+call("lset.flip.default", lambda: (lambda s: (s.FlipStandardLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.flip.ret", lambda: (lambda s: s.FlipStandardLayers() is s)(lsl_mk()))
+call("lset.flip.all", lambda: (lambda s: (s.FlipStandardLayers(32), lsl_st(s))[1])(LSL.AllLayersMask()))
+call("lset.flip.inner", lambda: (lambda s: (s.FlipStandardLayers(6), lsl_st(s))[1])(lsl_from([pcbnew.In1_Cu, pcbnew.In3_Cu, pcbnew.F_Cu, pcbnew.User_1])))
+call("lset.extract", lambda: [LSL().ExtractLayer(), lsl_from([pcbnew.F_Cu]).ExtractLayer(), lsl_from([pcbnew.User_5]).ExtractLayer(), lsl_from([pcbnew.F_Cu, pcbnew.B_Cu]).ExtractLayer(), type(lsl_from([pcbnew.F_Cu]).ExtractLayer()).__name__])
+for a, b, c in ((0, 2, 0), (0, 2, 4), (2, 0, 1), (4, 8, 6), (4, 8, 10), (4, 8, 7), (4, 2, 6), (0, 2, 5), (5, 8, 6), (-1, 2, 1), (2, 2, 2), (8, 4, 6), (4, 2, 62), (0, 2, 63), (4, 2, 100), (4, 2, 1000000)):
+    call("lset.isbetween.%d.%d.%d" % (a, b, c), lambda: LSL.IsBetween(a, b, c))
+call("lset.isbetween.inst", lambda: lsl_mk().IsBetween(0, 2, 4))
+call("lset.isbetween.str", lambda: LSL.IsBetween("a", 2, 4))
+call("lset.isbetween.few", lambda: LSL.IsBetween(0, 2))
+for a, b, c in ((0, 2, 4), (0, 4, 4), (4, 0, 4), (4, 8, 4), (4, 8, 6), (2, 4, 4), (2, 4, 6), (2, 2, 2), (4, 4, 6), (0, 0, 2)):
+    call("lset.layercount.%d.%d.%d" % (a, b, c), lambda: LSL.LayerCount(a, b, c))
+call("lset.fmtbin", lambda: [lsl_mk().FmtBin(), LSL().FmtBin(), LSL.AllLayersMask().FmtBin()])
+call("lset.fmt_types", lambda: [type(lsl_mk().FmtBin()).__name__, type(lsl_mk().FmtHex()).__name__])
+for text in ("0", "1", "ff", "FF", "xyz", "", " 1", "1 ", "0x1", "1_2", "1_00000000", "00000000_00000000_00000000_00000000", "000000000000000000000000000000000", "1f", "fffffffff", "_", "1__2", "g", "00000001_0000000f", "0000000f_00000000_00000000_ffffffff"):
+    call("lset.parsehex." + text.replace(" ", "SP"), lambda: (lambda s: [s.ParseHex(text), lsl_st(s)])(LSL()))
+call("lset.parsehex.nonempty", lambda: (lambda s: [s.ParseHex("1"), lsl_st(s)])(lsl_mk()))
+call("lset.parsehex.type", lambda: type(LSL().ParseHex("1")).__name__)
+call("lset.parsehex.bad", lambda: LSL().ParseHex(5))
+call("lset.parsehex.none", lambda: LSL().ParseHex(None))
+call("lset.parsehex.noargs", lambda: LSL().ParseHex())
+call("lset.runonlayers.py", lambda: lsl_mk().RunOnLayers(lambda layer: None))
+call("lset.runonlayers.none", lambda: lsl_mk().RunOnLayers(None))
+call("lset.runonlayers.noargs", lambda: lsl_mk().RunOnLayers())
+call("lset.runonlayers.int", lambda: lsl_mk().RunOnLayers(5))
+for method in ("addLayer", "removeLayer"):
+    for layer in (0, 2, 4, 5, 127, 128, 1000, "a", None):
+        call("lset.%s.%s" % (method, layer), lambda: (lambda s: (type(getattr(s, method)(layer)).__name__, getattr(s, method)(layer) is s, lsl_st(s)))(lsl_mk()))
+for method in ("addLayerSet", "removeLayerSet"):
+    call("lset.%s.all" % method, lambda: (lambda s: (getattr(s, method)(LSL.AllCuMask()) is s, lsl_st(s)))(lsl_mk()))
+    call("lset.%s.none" % method, lambda: getattr(lsl_mk(), method)(None))
+    call("lset.%s.int" % method, lambda: getattr(lsl_mk(), method)(5))
+    call("lset.%s.self" % method, lambda: (lambda s: (getattr(s, method)(s), lsl_st(s)))(lsl_mk()))
+for method in ("AddLayer", "RemoveLayer"):
+    for layer in (0, 4, 127, 128, "a"):
+        call("lset.%s.%s" % (method, layer), lambda: (lambda s: (type(getattr(s, method)(layer)).__name__, lsl_st(s)))(lsl_mk()))
+for method in ("AddLayerSet", "RemoveLayerSet"):
+    call("lset.%s.all" % method, lambda: (lambda s: (type(getattr(s, method)(LSL.AllCuMask())).__name__, lsl_st(s)))(lsl_mk()))
+call("lset.ctor.empty", lambda: lsl_st(LSL()))
+call("lset.ctor.base_set", lambda: LSL(pcbnew.BASE_SET()))
+call("lset.ctor.list_str", lambda: LSL(["a"]))
+call("lset.ctor.lset", lambda: lsl_st(LSL(LSL.AllCuMask())))
+call("lset.ctor.lseq", lambda: lsl_st(LSL(pcbnew.LSEQ())))
+call("lset.ctor.vec", lambda: (lambda v: (v.push_back(3), v.push_back(5), lsl_st(LSL(v)))[2])(pcbnew.base_seqVect()))
+call("lset.ctor.int", lambda: LSL(5))
+call("lset.ctor.none", lambda: LSL(None))
+call("lset.ctor.str", lambda: LSL("a"))
+call("lset.ctor.two", lambda: LSL(1, 2))
+call("lset.hash", lambda: [type(hash(LSL())).__name__, hash(LSL()) == hash(LSL())])
+call("lset.eq", lambda: [LSL() == LSL(), LSL() == lsl_mk(), lsl_mk() == lsl_mk(), LSL() != LSL(), LSL() == 5, LSL() == None])
+call("lset.lt", lambda: [LSL() < LSL(), LSL() < lsl_mk(), lsl_mk() < LSL()])
+call("lset.le", lambda: LSL() <= LSL())
+call("lset.and", lambda: LSL() & LSL())
+call("lset.or", lambda: LSL() | LSL())
+call("lset.len", lambda: len(LSL()))
+call("lset.iter", lambda: list(LSL()))
+call("lset.bool", lambda: bool(LSL()))
+call("lset.count", lambda: LSL().count())
+call("lset.thisown", lambda: LSL().thisown)
+call("lset.seq_arg", lambda: list(lsl_mk().Seq(pcbnew.LSEQ())))
+call("lset.seq_arg_list", lambda: list(lsl_mk().Seq([pcbnew.F_Cu])))
+call("lset.seq_arg_none", lambda: lsl_mk().Seq(None))
+for sel in (None, -1, 0, 2, 4, 5, 6, 40, 63, 127, 128, "a"):
+    call("lset.top2bottom.%s" % sel, lambda: list(lsl_mk().SeqStackupTop2Bottom(sel)) if sel is not None else list(lsl_mk().SeqStackupTop2Bottom()))
+call("lset.forplotting", lambda: [list(lsl_mk().SeqStackupForPlotting()), list(LSL().SeqStackupForPlotting()), list(LSL.AllLayersMask().SeqStackupForPlotting())])
+call("lset.top2bottom.all", lambda: list(LSL.AllLayersMask().SeqStackupTop2Bottom()))
+call("lset.top2bottom.empty", lambda: [list(LSL().SeqStackupTop2Bottom()), list(LSL().SeqStackupTop2Bottom(0))])
+call("lset.orders.all", lambda: [list(LSL.AllLayersMask().UIOrder()), list(LSL.AllLayersMask().CuStack()), list(LSL.AllLayersMask().TechAndUserUIOrder())])
+call("lset.static_alias", lambda: (lambda a: (a.AddLayer(5), lsl_st(LSL.UserMask()))[1])(LSL.UserMask()))
+call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()))[1])(LSL.AllCuMask()))
+
 print("DONE", len(results), flush=True)

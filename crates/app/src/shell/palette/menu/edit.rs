@@ -224,6 +224,14 @@ fn can_add_corner(s: &State) -> bool {
     count(s, 1) && parts(s).first().is_some_and(|part| part.kind == PCB_ZONE_T || matches!(part.shape, Some(ShapeType::Segment | ShapeType::Poly | ShapeType::Arc)))
 }
 
+pub(super) fn corner_under_pointer(s: &State) -> bool {
+    crate::shell::tools::handle_under_pointer(s, false).is_some()
+}
+
+pub(super) fn midpoint_under_pointer(s: &State) -> bool {
+    crate::shell::tools::handle_under_pointer(s, true).is_some()
+}
+
 fn can_chamfer_corner(s: &State) -> bool {
     count(s, 1) && parts(s).first().is_some_and(|part| part.kind == PCB_ZONE_T || part.shape == Some(ShapeType::Poly))
 }
@@ -266,8 +274,8 @@ fn shape_modification_entries() -> Vec<Entry> {
     push(&mut e, Kind::Action("pcbnew.InteractiveEdit.dogboneCorners"), only_fillet_chamfer, -1);
     push(&mut e, Kind::Action("pcbnew.InteractiveEdit.extendLines"), extend_lines, -1);
     push(&mut e, Kind::Separator, one_selected, -1);
-    push(&mut e, Kind::Action("pcbnew.InteractiveEdit.moveCorner"), never, -1);
-    push(&mut e, Kind::Action("pcbnew.InteractiveEdit.moveMidpoint"), never, -1);
+    push(&mut e, Kind::Action("pcbnew.InteractiveEdit.moveCorner"), corner_under_pointer, -1);
+    push(&mut e, Kind::Action("pcbnew.InteractiveEdit.moveMidpoint"), midpoint_under_pointer, -1);
     push(&mut e, Kind::Action("pcbnew.PointEditor.addCorner"), can_add_corner, -1);
     push(&mut e, Kind::Action("pcbnew.PointEditor.removeCorner"), never, -1);
     push(&mut e, Kind::Action("pcbnew.PointEditor.chamferCorner"), can_chamfer_corner, -1);

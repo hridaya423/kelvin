@@ -63,6 +63,17 @@ pub fn class_by_name(name: &str) -> Option<&'static Class> {
     all_classes().iter().copied().find(|class| class.name == name)
 }
 
+pub fn rules_editor_names() -> std::collections::BTreeSet<String> {
+    all_classes()
+        .iter()
+        .copied()
+        .filter(|class| !class.name.starts_with("SCH_") && !matches!(class.name, "LIB_SYMBOL" | "SYMBOL"))
+        .flat_map(core::listed_properties)
+        .filter(|listed| !listed.prop.is_hidden_from(core::HIDE_RULES_EDITOR))
+        .map(|listed| listed.prop.name.replace(' ', "_"))
+        .collect()
+}
+
 
 fn class_name(kind: Kind) -> &'static str {
     match kind {

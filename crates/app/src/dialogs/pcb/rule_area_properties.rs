@@ -34,7 +34,7 @@ const fn controls() -> [Control; COUNT] {
     controls[7] = Control::new(ArgDef::new("placement", ArgKind::Text, "").values(&["none", "sheet", "component_class", "group"]), "Placement area", PLACEMENT)
         .choices(&["Disabled", "Schematic sheet", "Component class", "Group"]);
     controls[8] = Control::new(ArgDef::new("sheet", ArgKind::Text, ""), "Sheet name", PLACEMENT).picker(Picker::Sheets("None"));
-    controls[9] = Control::new(ArgDef::new("component_class", ArgKind::Text, ""), "Component class", PLACEMENT);
+    controls[9] = Control::new(ArgDef::new("component_class", ArgKind::Text, ""), "Component class", PLACEMENT).picker(Picker::ComponentClasses("None"));
     controls[10] = Control::new(ArgDef::new("group", ArgKind::Text, ""), "Group name", PLACEMENT).picker(Picker::Groups("None"));
     controls[11] = Control::new(ArgDef::new("outline_style", ArgKind::Text, "").values(&["none", "edge", "full"]), "Outline display", "Outline").choices(&["None", "Hatched edge", "Fully hatched"]);
     controls[12] = Control::new(ArgDef::new("outline_hatch_pitch", ArgKind::Integer, LENGTH), "Outline hatch pitch", "Outline");

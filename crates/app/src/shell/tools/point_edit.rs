@@ -64,7 +64,7 @@ pub struct PointEdit {
     target: Target,
     steps: usize,
     snapper: Snapper,
-    original: V2,
+    constrainer: V2,
     polygon: Option<Box<polygon::PolygonLine>>,
 }
 
@@ -112,6 +112,12 @@ fn handles_of(s: &State, id: Kiid, source: &Source) -> Vec<(Target, V2)> {
     points.chain(lines).collect()
 }
 
+fn get_45_degree_constrainer(s: &State, id: Kiid, source: &Source, target: Target) -> Option<V2> {
+    let Target::Point(index) = target else { return None };
+    let found = s.engine.as_ref()?.query(source.edit_points(), &source.args(id)).ok()?;
+    position(found["constrainers"].as_array()?.get(index)?, nm_per_iu(s))
+}
+
 fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
     let (id, source) = editable_item(s)?;
     let margin = HANDLE_MARGIN;
@@ -131,9 +137,24 @@ pub fn corner_under_pointer(s: &State) -> Option<V2> {
     handles_of(s, id, &source).into_iter().find_map(|(found, at)| (found == target && matches!(target, Target::Point(_))).then_some(at))
 }
 
+pub fn handle_under_pointer(s: &State, midpoint: bool) -> Option<(Kiid, usize, V2)> {
+    let (id, source, target) = hit(s, s.ui.pointer?)?;
+    if source != Source::Board {
+        return None;
+    }
+    let at = handles_of(s, id, &source).into_iter().find_map(|(found, at)| (found == target).then_some(at))?;
+    let nm = nm_per_iu(s);
+    let at = V2::new((f64::from(at.x) * nm).round() as i32, (f64::from(at.y) * nm).round() as i32);
+    match (target, midpoint) {
+        (Target::Point(index), false) | (Target::Line(index), true) => Some((id, index, at)),
+        _ => None,
+    }
+}
+
 pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     let Some((id, source, target)) = hit(s, press) else { return false };
     let original = handles_of(s, id, &source).into_iter().find(|(handle, _)| *handle == target).map_or(V2::ZERO, |(_, at)| at);
+    let constrainer = get_45_degree_constrainer(s, id, &source, target).unwrap_or(original);
     let mut snapper = Snapper::default();
     if source == Source::Board {
         super::construction::propose_clone(s, id, &mut snapper);
@@ -142,7 +163,7 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
         Target::Line(line) if source == Source::Board => polygon::start(s, id, line),
         _ => None,
     };
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, original, polygon }));
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, constrainer, polygon }));
     true
 }
 
@@ -151,14 +172,14 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     if edit.polygon.is_some() {
         return polygon::moved(s, point, mods);
     }
-    let (id, source, target, steps, original) = (edit.id, edit.source.clone(), edit.target, edit.steps, edit.original);
+    let (id, source, target, steps, constrainer) = (edit.id, edit.source.clone(), edit.target, edit.steps, edit.constrainer);
     let mut snapper = edit.snapper.clone();
     let kind = if source == Source::Board { grid::selection_grid(s, &[id]) } else { GridHelperGrids::Graphics };
-    let constraint = angle_constraint(s, &source, original, mods);
+    let constraint = angle_constraint(s, &source, constrainer, mods);
     match constraint {
         Some(constraint) => {
             snapper.lines.set_directions(&constraint.directions());
-            snapper.lines.set_snap_line_origin(original);
+            snapper.lines.set_snap_line_origin(constrainer);
         }
         None => {
             snapper.lines.set_directions(&[]);
@@ -199,13 +220,13 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     }
 }
 
-fn angle_constraint(s: &State, source: &Source, original: V2, mods: Mods) -> Option<EditConstraint> {
+fn angle_constraint(s: &State, source: &Source, constrainer: V2, mods: Mods) -> Option<EditConstraint> {
     if *source != Source::Board || mods.cmd {
         return None;
     }
     match s.angle_snap_mode() {
-        1 => Some(EditConstraint::Deg45 { constrainer: original }),
-        2 => Some(EditConstraint::Deg90 { constrainer: original }),
+        1 => Some(EditConstraint::Deg45 { constrainer }),
+        2 => Some(EditConstraint::Deg90 { constrainer }),
         _ => None,
     }
 }
@@ -333,20 +354,54 @@ pub fn overlay(s: &State) -> Vec<El> {
     out
 }
 
+pub fn move_corner_scene(s: &mut State) {
+    let Some(corner) = rectangle_scene(s) else { return };
+    s.ui.pointer = Some(screen(s, corner));
+    s.run_kicad_action("pcbnew.InteractiveEdit.moveCorner");
+}
+
 pub fn scene(s: &mut State) {
+    let Some(corner) = rectangle_scene(s) else { return };
+    if begin(s, screen(s, corner)) {
+        moved(s, screen(s, V2::new(corner.x + 6_000_000, corner.y + 4_000_000)), Mods::default());
+    }
+}
+
+fn rectangle_scene(s: &mut State) -> Option<V2> {
     s.set_view(View::Board);
-    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
+    let middle = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos))?;
     let viewport = s.canvases[crate::shell::BOARD].viewport();
     let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
     s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
     let call = Call { command: "board.add_rectangle".into(), args: json!({ "layer": "F.SilkS", "start": [middle.x - 8_000_000, middle.y - 5_000_000], "end": [middle.x + 8_000_000, middle.y + 5_000_000] }) };
     if s.engine_apply(call).is_err() {
+        return None;
+    }
+    s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
+    Some(V2::new(middle.x + 8_000_000, middle.y + 5_000_000))
+}
+
+pub fn anchors_debug_scene(s: &mut State) {
+    s.set_view(View::Board);
+    s.ui.advanced.enable_snap_anchors_debug = true;
+    let Some(track) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.tracks.iter().find_map(|item| match item {
+        kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.start),
+        _ => None,
+    })) else { return };
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
+    let viewport = s.canvases[crate::shell::BOARD].viewport();
+    let zoom = if viewport[0] > 0.0 { viewport[0] / 30_000_000.0 } else { 2e-5 };
+    s.canvases[crate::shell::BOARD].jump_to(([f64::from(track.x), f64::from(track.y)], zoom));
+    let at = |x: i32, y: i32| json!([track.x + x, track.y + y]);
+    let rectangle = Call { command: "board.add_rectangle".into(), args: json!({ "layer": layer, "start": [track.x, track.y], "end": [track.x + 6_000_000, track.y + 5_000_000] }) };
+    let polygon = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-8_000_000, -6_000_000), at(-2_000_000, -6_000_000), at(-2_000_000, -1_000_000), at(-8_000_000, -1_000_000)] }) };
+    if s.engine_apply(rectangle).is_err() || s.engine_apply(polygon).is_err() {
         return;
     }
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
-    let corner = V2::new(middle.x + 8_000_000, middle.y + 5_000_000);
+    let Some((_, corner)) = handles(s).into_iter().find(|(target, _)| *target == Target::Point(2)) else { return };
     if begin(s, screen(s, corner)) {
-        moved(s, screen(s, V2::new(corner.x + 6_000_000, corner.y + 4_000_000)), Mods::default());
+        moved(s, screen(s, V2::new(track.x - 150_000, track.y - 100_000)), Mods { cmd: true, ..Mods::default() });
     }
 }
 
@@ -608,6 +663,32 @@ mod tests {
         }
     }
 
+    #[test]
+    fn move_corner_and_move_midpoint_to_ask_for_the_exact_position_of_the_handle_under_the_pointer() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let id = drawn(&mut s, "board.add_polygon", json!({ "points": [[origin.x, origin.y], [origin.x + 8_000_000, origin.y], [origin.x + 8_000_000, origin.y + 8_000_000], [origin.x, origin.y + 8_000_000]] }));
+        let corner = points(&s, id)[2];
+        s.ui.pointer = Some(screen(&s, V2::new(origin.x + 20_000_000, origin.y + 20_000_000)));
+        assert!(handle_under_pointer(&s, false).is_none(), "no handle under the pointer: the menu entry is off");
+        s.ui.pointer = Some(screen(&s, corner));
+        assert!(handle_under_pointer(&s, false).is_some());
+        s.run_kicad_action("pcbnew.InteractiveEdit.moveCorner");
+        let title = |s: &State| s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title));
+        assert_eq!(title(&s), Some("Move Corner to Location"));
+        let form = s.palette.form.as_mut().expect("the dialog is open");
+        assert_eq!(form.values().get("x").and_then(Value::as_i64), Some(i64::from(corner.x)), "the fields start with the position of the corner");
+        form.fill_length("x", i64::from(corner.x) + 3_000_000);
+        form.fill_length("y", i64::from(corner.y) + 2_000_000);
+        crate::shell::palette::form::apply(&mut s);
+        assert_eq!(points(&s, id)[2], V2::new(corner.x + 3_000_000, corner.y + 2_000_000), "OK moves the corner there");
+        let middle = line_center(&s, id, 0);
+        s.ui.pointer = Some(screen(&s, middle));
+        s.run_kicad_action("pcbnew.InteractiveEdit.moveMidpoint");
+        assert_eq!(title(&s), Some("Move Midpoint to Location"));
+    }
+
     fn line_center(s: &State, id: Kiid, line: usize) -> V2 {
         handles_of(s, id, &Source::Board).into_iter().find_map(|(target, at)| (target == Target::Line(line)).then_some(at)).expect("the line has a handle")
     }
@@ -756,6 +837,26 @@ mod tests {
         assert!(dx > 0 && dy > 0, "the pointer near the diagonal gives the diagonal: {moved_to:?}");
         cancel(&mut s);
         assert_eq!(points(&s, id)[2], start, "cancel restores the point");
+    }
+
+    #[test]
+    fn the_end_of_a_line_keeps_its_45_degree_line_to_the_other_end_and_the_snap_lines_start_there() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let grid = i32::try_from(s.grid()).expect("the grid fits");
+        let id = drawn(&mut s, "board.add_line", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 32, origin.y + grid * 6] }));
+        let [start, end] = [points(&s, id)[0], points(&s, id)[1]];
+        s.ui.pcbnew.editing_pcb_angle_snap_mode = 1;
+        let moved_to = drag_point_by(&mut s, id, 1, V2::new(grid * 4, grid * 30));
+        let (dx, dy) = ((moved_to.x - start.x).abs(), (moved_to.y - start.y).abs());
+        assert!(dx == dy || dx == 0 || dy == 0, "the end keeps an axis or a diagonal to the other end: {moved_to:?} from {start:?}");
+        assert!(moved_to != end, "the end moved");
+        let origin_of_lines = match &s.tools.active {
+            Some(Active::PointEdit(edit)) => edit.snapper.lines.get_snap_line_origin(),
+            _ => None,
+        };
+        assert_eq!(origin_of_lines, Some(start), "the snap lines start at the other end of the line");
     }
 
     #[test]

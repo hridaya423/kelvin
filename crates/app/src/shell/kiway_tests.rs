@@ -357,3 +357,22 @@ fn a_select_mail_in_mode_one_moves_the_view_to_the_first_item_and_a_lone_pin_cen
     s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
     assert!(in_view(&s, at), "a selection that holds only a pin centres on the pin");
 }
+
+#[test]
+fn a_cross_probe_in_mode_one_brightens_the_focus_item_until_the_next_focus_and_does_not_dim_the_sheet() {
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
+    let (pin, _) = s.pin_of(&component.reference, "1").unwrap();
+    s.ui.eeschema.base.params.cross_probing_center_on_items = true;
+    let mut selection = format!("$SELECT: 1,P{}/1", component.reference);
+    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
+    assert_eq!(s.focus_items, vec![pin], "the pin is the focus item");
+    let mut selection = format!("$SELECT: 1,F{}", component.reference);
+    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
+    assert_eq!(s.focus_items, vec![component.symbols[0].id], "the next focus item replaces the pin");
+    s.set_selection(std::collections::HashSet::new());
+    assert!(!s.canvases[super::SHEET].scene.dim_normal, "a brightened item alone dims nothing");
+    let mut selection = format!("$SELECT: 0,F{}", component.reference);
+    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
+    assert!(s.focus_items.is_empty(), "a mail without a focus item takes the brightening away");
+}

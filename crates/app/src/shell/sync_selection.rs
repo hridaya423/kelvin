@@ -124,6 +124,9 @@ impl State {
             return;
         }
         let (center, zoom) = self.probe_settings();
+        if center && view == View::Schematic {
+            self.focus_on_items(focus.into_iter().collect());
+        }
         let focus_at = focus.and_then(|id| self.focus_position(id));
         let pin_at = if self.selection_bounds().is_none() { self.selected.iter().find_map(|id| self.focus_position(*id)) } else { None };
         if center && zoom {

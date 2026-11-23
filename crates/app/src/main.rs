@@ -1,4 +1,5 @@
 mod autosave;
+mod navlib;
 mod report_dialog;
 mod board_statistics;
 mod embedded_files;

@@ -1361,6 +1361,8 @@ const ROWS: &[Row] = &[
     Row(Action::Command("pcbnew.InteractiveEdit.swap"), "pcbnew.InteractiveEdit.swap", "", "Edit", Scope::Board, "alt+s"),
     Row(Action::Command("eeschema.InteractiveEdit.swapPins"), "eeschema.InteractiveEdit.swapPins", "", "Edit", Scope::Schematic, ""),
     Row(Action::Command("eeschema.InteractiveEdit.swapPinLabels"), "eeschema.InteractiveEdit.swapPinLabels", "", "Edit", Scope::Schematic, ""),
+    Row(Action::Command("eeschema.PointEditor.addCorner"), "eeschema.PointEditor.addCorner", "", "Edit", Scope::Schematic, ""),
+    Row(Action::Command("eeschema.PointEditor.removeCorner"), "eeschema.PointEditor.removeCorner", "", "Edit", Scope::Schematic, ""),
     Row(Action::Command("pcbnew.InteractiveEdit.packAndMoveFootprints"), "pcbnew.InteractiveEdit.packAndMoveFootprints", "", "Edit", Scope::Board, "p"),
     Row(Action::Command("pcbnew.InteractiveSelection.SelectConnection"), "pcbnew.InteractiveSelection.SelectConnection", "", "Select", Scope::Board, "u"),
     Row(Action::Command("pcbnew.InteractiveSelection.unrouteSegment"), "pcbnew.InteractiveSelection.unrouteSegment", "", "Route", Scope::Board, "backspace"),

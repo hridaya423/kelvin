@@ -286,6 +286,39 @@ impl EdaShape {
         }
     }
 
+    pub fn scale(&mut self, factor: f64) {
+        let scale_point = |point: &mut V2| {
+            point.x = ki_round(f64::from(point.x) * factor);
+            point.y = ki_round(f64::from(point.y) * factor);
+        };
+        match self.shape {
+            ShapeType::Arc => {
+                scale_point(&mut self.arc_center);
+                scale_point(&mut self.start);
+                scale_point(&mut self.end);
+            }
+            ShapeType::Segment | ShapeType::Rectangle | ShapeType::Circle => {
+                scale_point(&mut self.start);
+                scale_point(&mut self.end);
+            }
+            ShapeType::Poly => {
+                let mut outline = LineChain { closed: true, ..LineChain::default() };
+                for point in self.poly.iter().flatten().flat_map(|chain| chain.points.iter().copied()) {
+                    let mut scaled = point;
+                    scale_point(&mut scaled);
+                    outline.append(scaled);
+                }
+                self.poly = vec![vec![outline]];
+            }
+            ShapeType::Bezier => {
+                scale_point(&mut self.start);
+                scale_point(&mut self.end);
+                scale_point(&mut self.bezier_c1);
+                scale_point(&mut self.bezier_c2);
+            }
+        }
+    }
+
     pub fn move_by(&mut self, offset: V2) {
         match self.shape {
             ShapeType::Arc => {

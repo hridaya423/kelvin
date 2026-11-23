@@ -3424,6 +3424,17 @@ Produce PCB")),
     }),
     ("table-cells-selected", tools::table_cells_scene),
     ("table-cell-point-editor", tools::table_cell_point_editor_scene),
+    ("group-point-editor", |s| {
+        s.set_view(View::Board);
+        let mut ids = Vec::new();
+        for (start, end) in [([100_000_000, 60_000_000], [125_000_000, 60_000_000]), ([100_000_000, 75_000_000], [125_000_000, 75_000_000]), ([100_000_000, 60_000_000], [112_000_000, 78_000_000])] {
+            s.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": start, "end": end, "width": 400_000 }) });
+            ids.extend(s.last_added.first().map(|id| id.to_string()));
+        }
+        s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: serde_json::json!({ "ids": ids }) });
+        let group = s.last_added.first().copied();
+        s.set_selection(group.into_iter().collect());
+    }),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };

@@ -44,6 +44,8 @@ pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod page_settings_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod stack_tests;
@@ -1396,7 +1398,7 @@ impl State {
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),
             Action::PageSettings => {
-                palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_title_block" });
+                palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_page_settings" });
                 self.ui.palette_open = true;
                 palette::form::check(self);
             }
@@ -3135,6 +3137,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             engine.design().footprint(doc).drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid) } else { None })
         });
         s.set_selection(table.into_iter().collect());
+    }),
+    ("page-settings-schematic", |s| {
+        s.set_view(View::Schematic);
+        crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
+    }),
+    ("page-settings-board", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::page_settings::BOARD);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("paper", "User");
+        }
+        palette::form::check(s);
     }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;

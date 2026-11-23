@@ -28,7 +28,7 @@ impl Default for AdvancedConfig {
     }
 }
 
-fn root_entries(text: &str) -> impl Iterator<Item = (&str, &str)> {
+pub(super) fn root_entries(text: &str) -> impl Iterator<Item = (&str, &str)> {
     text.lines()
         .map(str::trim)
         .take_while(|line| !line.starts_with('['))

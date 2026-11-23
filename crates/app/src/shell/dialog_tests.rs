@@ -2440,10 +2440,10 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
 fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
     let Some(mut s) = board() else { return };
     s.run(Action::ChangeFootprints);
-    let buttons = crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons;
-    let browse = |label: &str| buttons.iter().find(|button| button.label == label).expect("the dialog has the button").press;
-    for (label, field) in [("Library id...", "library_id"), ("New footprint...", "footprint")] {
-        browse(label)(&mut s);
+    let controls = crate::dialogs::pcb::CHANGE_FOOTPRINTS.controls;
+    let browse = |name: &str| controls.iter().find(|control| control.def.name == name).and_then(|control| control.browse).expect("the field has a browse button");
+    for field in ["library_id", "footprint"] {
+        browse(field)(&mut s);
         let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
         assert_eq!(chooser.for_field, Some(field));
         chooser.filter = rune::TextEdit::new("R_0603");
@@ -2453,9 +2453,9 @@ fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fiel
         assert!(s.chooser.is_none(), "the choice closes the chooser");
         assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
     }
-    s.run(Action::UpdateFootprints);
-    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().any(|button| button.label == "Library id..."));
-    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().all(|button| button.label != "New footprint..."), "Update has no new footprint field");
+    let update = crate::dialogs::pcb::UPDATE_FOOTPRINTS.controls;
+    assert!(update.iter().any(|control| control.def.name == "library_id" && control.browse.is_some()));
+    assert!(update.iter().all(|control| control.def.name != "footprint"), "Update has no new footprint field");
 }
 
 #[test]
@@ -3112,6 +3112,46 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
     assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "a search changes nothing");
     super::find_bar::close(&mut s);
     assert!(s.find_bar.is_none());
+}
+
+#[test]
+fn the_board_find_bar_keeps_ten_search_texts_recalls_them_and_restarts_from_the_first_hit() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    for text in ["R1", "R2", "C1", "R1"] {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history, ["R1", "C1", "R2"], "a text that is searched again moves to the top");
+    for at in 0..12 {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(format!("text {at}"));
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history.len(), 10, "the list keeps ten texts");
+    assert_eq!(s.find.pcb.history[0], "text 11");
+    assert!(super::find_bar::recall(&mut s, false, true));
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Up recalls the newest text");
+    super::find_bar::recall(&mut s, false, true);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 10");
+    super::find_bar::recall(&mut s, false, false);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Down goes back to the newer text");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    super::find_bar::search(&mut s, true);
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    super::find_bar::restart(&mut s);
+    assert!(find_words(&s).starts_with("1 of "), "Restart Search starts again at the first hit: {}", find_words(&s));
+}
+
+#[test]
+fn the_board_find_bar_has_a_switch_for_the_drc_markers() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.markers, "the dialog starts with the marker box ticked");
+    let bar = s.find_bar.as_mut().unwrap();
+    bar.options.markers = false;
+    let args = bar.args();
+    assert_eq!(args["markers"], false);
 }
 
 #[test]

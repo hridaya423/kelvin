@@ -1,5 +1,8 @@
+from ._misc_functions import _swig_setattr_nondynamic_class_variable
+
+
 class _SwigNonDynamicMeta(type):
-    pass
+    __setattr__ = _swig_setattr_nondynamic_class_variable(type.__setattr__)
 
 
 class _Plain:

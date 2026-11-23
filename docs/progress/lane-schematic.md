@@ -621,6 +621,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+05:45 Rescue Symbols and Remap Legacy Library Symbols rows done (engine `project.rescue_symbols`, query `project.rescue_candidates`, `project.remap_symbols`; Project Rescue Helper and Remap Symbols dialogs; scenes `rescue-symbols`, `remap-symbols` judged; `cargo te` 2,585 passed, dialog tests 159, menu_reach green). `unverified:` notes in the ledger rows (no legacy schematic reader, so the legacy rescuer is not ported). Orchestrator order of 05:17 done: keymap row for `eeschema.InteractiveEdit.swapPins`, both menu_reach tests pass (commit `b1f1d5f39`). Flaky under load, green alone: `import::geda::picture_tests::a_picture_of_gif_or_jpeg_comes_in_as_png_...` (the temp folder name is the same for one angle, mirror and format in two tests).
+
 05:10 Swap Pins row done (engine `pin.swap_pins`, test, `unverified:` note: no pin selection in the app).
 
 04:50 Image Converter rows done (action Ctrl+B, Bitmap to symbol, drawing sheet, PCB layer image): the open points (2) to (4) were closed on 2026-11-21 in the footprint row; the same criterion (rule 28) closes them; `cargo te bitmap2component` 7 passed and `cargo test -p kelvin-app image_converter` 6 passed.

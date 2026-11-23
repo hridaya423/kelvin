@@ -12,6 +12,7 @@ mod table_properties;
 mod increment;
 pub mod new_symbol;
 pub mod pin_properties;
+mod rescue;
 mod update_from_pcb;
 pub mod update_symbol_fields;
 
@@ -33,6 +34,7 @@ pub use lib_shape_properties::LIB_SHAPE_PROPERTIES;
 pub use table_properties::TABLE_PROPERTIES;
 pub use new_symbol::NEW_SYMBOL;
 pub use pin_properties::PIN_PROPERTIES;
+pub use rescue::{REMAP_SYMBOLS, RESCUE_SYMBOLS, open_rescue};
 pub use update_from_pcb::UPDATE_FROM_PCB;
 pub use update_symbol_fields::UPDATE_SYMBOL_FIELDS;
 
@@ -51,6 +53,8 @@ pub static DIALOGS: &[&Dialog] = &[
     &LIB_SHAPE_PROPERTIES,
     &PIN_ALTERNATES,
     &UPDATE_FROM_PCB,
+    &RESCUE_SYMBOLS,
+    &REMAP_SYMBOLS,
     &NEW_SYMBOL,
     &PIN_PROPERTIES,
     &UPDATE_SYMBOL_FIELDS,

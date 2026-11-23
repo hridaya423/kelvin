@@ -2153,9 +2153,29 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
     assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
     assert!(form.details.is_some(), "the dialog lists the missing models");
     assert_eq!(args(&s), json!({}));
-    fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
+    use crate::dialogs::pcb::migrate_3d_models::{Missing, show_rows};
+    let rows = [
+        Missing { name: "a.wrl".into(), candidates: vec![("a.step".into(), "C:/m/a.step".into()), ("a2.step".into(), "C:/m/a2.step".into())] },
+        Missing { name: "b.wrl".into(), candidates: vec![("b.step".into(), "C:/m/b.step".into())] },
+        Missing { name: "c.wrl".into(), candidates: Vec::new() },
+    ];
+    show_rows(s.palette.form.as_mut().unwrap(), &rows);
+    let line = |s: &State, at: usize| s.palette.form.as_ref().unwrap().details.as_ref().map(|details| details.lines()[at].clone()).unwrap();
+    assert_eq!(args(&s), json!({}), "no choice sends the first candidates");
+    assert!(line(&s, 2).ends_with("no candidate"));
     fill(&mut s, "search_directory", "C:/m");
-    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a.step" } }));
+    fill(&mut s, "choice", "a.wrl\tC:/m/a2.step");
+    form::changed(&mut s, "choice");
+    assert!(line(&s, 0).ends_with("a2.step"), "{}", line(&s, 0));
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(1);
+    form::changed(&mut s, "details");
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == "choice").unwrap().picks.iter().all(|pick| pick.value.starts_with("b.wrl\t")), "the candidates of the chosen row are offered");
+    s.migrate_3d_external_file("D:/x/own.step");
+    assert!(line(&s, 1).contains("own.step") && line(&s, 1).contains("user-selected"), "{}", line(&s, 1));
+    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a2.step", "b.wrl": "D:/x/own.step" } }), "one choice for each row");
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(0);
+    form::changed(&mut s, "details");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("choice").and_then(|value| value.as_str()), Some("a.wrl\tC:/m/a2.step"), "going back to a row shows its choice");
 }
 
 #[test]

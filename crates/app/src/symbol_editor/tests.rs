@@ -1135,6 +1135,36 @@ fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_s
 }
 
 #[test]
+fn save_all_leaves_the_schematic_copy_alone_because_only_save_to_schematic_writes_it() {
+    use crate::shell::keymap::Action;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = editor() else { return };
+    s.set_view(View::Schematic);
+    let id = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some(symbol.uuid),
+            _ => None,
+        })
+        .unwrap();
+    s.selected.insert(id);
+    s.run(Action::EditWithSymbolEditor);
+    assert!(s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" })));
+    s.run(Action::SaveAll);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Nothing to save"));
+    assert!(s.symbol_editor.edited, "Save All does not take the edited mark off the schematic copy");
+}
+
+#[test]
 fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks_to_save_it_first() {
     use crate::shell::confirm::{self, Reply};
     use crate::shell::keymap::Action;

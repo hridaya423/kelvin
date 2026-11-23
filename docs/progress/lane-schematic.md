@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).
+
 09:50 Properties row done: the inspector edits in place already (stale row); read-only properties with unported setters are `unverified:`.
 
 09:40 Copy as Text and Cycle Arc Editing Mode rows closed (all remainders closed; the footprint editor has no point editor: `unverified:`).

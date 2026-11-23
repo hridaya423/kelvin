@@ -102,3 +102,21 @@ fn a_cell_that_another_cell_covers_is_saved_empty_whatever_text_it_held_or_is_gi
     assert!(!saved.contains("stale") && !saved.contains("new second"), "{saved}");
     assert_eq!(texts(&tables(&engine).pop().unwrap()), ["new first", ""]);
 }
+
+#[test]
+fn a_point_hits_a_table_cell_inside_its_box_and_within_the_accuracy_only() {
+    use crate::geom::V2;
+    use crate::pcb::item_hit::table_cell_hit_point;
+    let mut engine = board("hit-table-cell", &footprint(""));
+    add(&mut engine, "F.SilkS");
+    let pcb = engine.design().pcb();
+    let at = pcb.drawings.iter().position(|drawing| matches!(drawing, Drawing::Table(_))).unwrap();
+    let Drawing::Table(table) = &pcb.drawings[at] else { unreachable!() };
+    let bounds = table.cells[0].textbox.shape.bounding_box(pcb.design.max_error);
+    let inside = bounds.centre();
+    let outside = V2::new(bounds.right() as i32 + 1_000_000, inside.y);
+    assert_eq!(table_cell_hit_point(pcb, &pcb.drawings, at, 0, inside, 0), Some(true));
+    assert_eq!(table_cell_hit_point(pcb, &pcb.drawings, at, 0, outside, 0), Some(false));
+    assert_eq!(table_cell_hit_point(pcb, &pcb.drawings, at, 0, outside, 2_000_000), Some(true));
+    assert_eq!(table_cell_hit_point(pcb, &pcb.drawings, at, 99, inside, 0), None);
+}

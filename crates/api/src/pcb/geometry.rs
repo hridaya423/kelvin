@@ -10,7 +10,7 @@ use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::expr::ExprBoard;
 use kelvin_engine::properties::ItemRef as ExprItem;
-use kelvin_engine::pcb::item_hit::{drawing_hit_point, footprint_hit_point, pad_hit_point, point_hit_point, text_hit_point, track_hit_point, zone_hit_point};
+use kelvin_engine::pcb::item_hit::{drawing_hit_point, footprint_hit_point, pad_hit_point, point_hit_point, table_cell_hit_point, text_hit_point, track_hit_point, zone_hit_point};
 use kelvin_engine::pcb::layer::Lset;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::polyline::file_poly;
@@ -97,7 +97,9 @@ impl PcbHandler {
                 ItemId::Point(index) => Some(point_hit_point(&board.points[index as usize], position, accuracy)),
                 ItemId::FpPoint { footprint, point } => Some(point_hit_point(&board.footprints[footprint as usize].points[point as usize], position, accuracy)),
                 ItemId::Group(_) | ItemId::FpGroup { .. } => Some(false),
-                ItemId::TableCell { .. } | ItemId::FpTableCell { .. } | ItemId::Generator(_) => None,
+                ItemId::TableCell { table, cell } => table_cell_hit_point(board, &board.drawings, table as usize, cell as usize, position, accuracy),
+                ItemId::FpTableCell { footprint, table, cell } => table_cell_hit_point(board, &board.footprints[footprint as usize].drawings, table as usize, cell as usize, position, accuracy),
+                ItemId::Generator(_) => None,
             };
             Ok(hit)
         })??;

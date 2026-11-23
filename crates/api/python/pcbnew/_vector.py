@@ -149,9 +149,7 @@ class _SwigSequence(list):
         return _Allocator()
 
     def _iterator(self, items, position):
-        iterator = SwigPyIterator(items)
-        iterator._position = position
-        return iterator
+        return SwigPyIterator(items, position)
 
     def iterator(self):
         return self._iterator(list(self), 0)
@@ -160,25 +158,25 @@ class _SwigSequence(list):
         return self._iterator(list(self), 0)
 
     def end(self):
-        return self._iterator([], len(self))
+        return self._iterator(list(self), len(self))
 
     def rbegin(self):
         return self._iterator(list(reversed(self)), 0)
 
     def rend(self):
-        return self._iterator([], len(self))
+        return self._iterator(list(reversed(self)), len(self))
 
     def insert(self, iterator, value):
         self._check(value)
         position = iterator._position
         list.insert(self, position, value)
-        return self._iterator(list(self[position:]), position)
+        return self._iterator(list(self), position)
 
     def erase(self, iterator, last=None):
         first = iterator._position
         stop = last._position if last is not None else first + 1
         del self[first:stop]
-        return self._iterator(list(self[first:]), first)
+        return self._iterator(list(self), first)
 
 
 class _SwigVector(_SwigSequence):

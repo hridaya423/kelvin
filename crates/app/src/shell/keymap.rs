@@ -1118,7 +1118,7 @@ const ROWS: &[Row] = &[
     Row(Action::V3dCopyToClipboard, "3DViewer.Control.copyToClipboard", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dZoomInCenter, "common.Control.zoomInCenter", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dZoomOutCenter, "common.Control.zoomOutCenter", "", "3D", Scope::Viewer3d, ""),
-    Row(Action::V3dZoomRedraw, "common.Control.zoomRedraw", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dZoomRedraw, "common.Control.zoomRedraw", "", "View", Scope::Everywhere, "f5"),
     Row(Action::V3dNoGrid, "3DViewer.Control.noGrid", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dGrid10mm, "3DViewer.Control.show10mmGrid", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dGrid5mm, "3DViewer.Control.show5mmGrid", "", "3D", Scope::Viewer3d, ""),

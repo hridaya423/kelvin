@@ -65,7 +65,7 @@ fn run(engine: &Engine, values: &Value, source: &Path) -> Result<(Vec<String>, V
 
 pub(super) fn wants_layer_dialog(s: &mut State) -> bool {
     let Some(export) = s.palette.form.as_ref().and_then(|form| form.export.as_ref()) else { return false };
-    if export.spec.job.map(|job| job.name) != Some(JOB.name) {
+    if export.spec.job.map(|job| job.name) != Some(JOB.name) || s.ui.advanced.import_skip_layer_mapping {
         return false;
     }
     let file = PathBuf::from(export.path.text.trim());
@@ -84,7 +84,8 @@ pub(super) fn wants_layer_dialog(s: &mut State) -> bool {
     true
 }
 
-pub(super) fn add_layer_mapping(pending: &mut Option<ImportLayers>, file: &Path, args: &mut Value) {
+pub(super) fn add_layer_mapping(pending: &mut Option<ImportLayers>, file: &Path, args: &mut Value, saved_keep: bool) {
+    args["keep_kicad_layer_names"] = Value::Bool(saved_keep);
     if !pending.as_ref().is_some_and(|pending| pending.file == file) {
         return;
     }
@@ -95,8 +96,11 @@ pub(super) fn add_layer_mapping(pending: &mut Option<ImportLayers>, file: &Path,
 
 pub(super) fn layers_settled(s: &mut State, args: &Value) {
     let Some(pending) = s.palette.import_layers.as_mut() else { return };
-    pending.chosen = Some((args["layers"].clone(), args["keep_kicad_layer_names"].as_bool().unwrap_or(false)));
+    let keep = args["keep_kicad_layer_names"].as_bool().unwrap_or(false);
+    pending.chosen = Some((args["layers"].clone(), keep));
     let file = pending.file.clone();
+    s.ui.pcbnew.import_keep_kicad_layer_names = keep;
+    crate::dialogs::save_app_settings(kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings, &s.ui.pcbnew);
     s.palette.form = None;
     s.open_non_kicad_board();
     if let Some(export) = s.palette.form.as_mut().and_then(|form| form.export.as_mut()) {

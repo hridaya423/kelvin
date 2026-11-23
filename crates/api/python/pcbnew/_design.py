@@ -82,6 +82,99 @@ class DIFF_PAIR_DIMENSION:
         return isinstance(other, DIFF_PAIR_DIMENSION) and (self.m_Width, self.m_Gap, self.m_ViaGap) == (other.m_Width, other.m_Gap, other.m_ViaGap)
 
 
+LAYER_CLASSES = {
+    "silk": (0.1, 1.0, 0.1),
+    "copper": (0.2, 1.5, 0.3),
+    "fab": (0.1, 1.0, 0.15),
+    "other": (0.1, 1.0, 0.15),
+}
+STROKE = (1e-6, 100.0)
+TEXT = (0.001, 250.0)
+
+
+def _class_values(defaults):
+    classes = {}
+
+    def number(key, default, limits):
+        found = defaults.get(key)
+        millimetres = float(found) if isinstance(found, (int, float)) and not isinstance(found, bool) else default
+        return _scaled(millimetres, default, limits[0], limits[1])
+
+    def flag(key, default):
+        found = defaults.get(key)
+        return found if isinstance(found, bool) else default
+
+    for name, (line, size, thickness) in LAYER_CLASSES.items():
+        classes[name] = {
+            "line": number(name + "_line_width", line, STROKE),
+            "size": (number(name + "_text_size_h", size, TEXT), number(name + "_text_size_v", size, TEXT)),
+            "thickness": number(name + "_text_thickness", thickness, STROKE),
+            "italic": flag(name + "_text_italic", False),
+            "upright": flag(name + "_text_upright", True),
+        }
+    for name, key, line in (("edges", "board_outline_line_width", 0.05), ("courtyard", "courtyard_line_width", 0.05)):
+        classes[name] = {"line": number(key, line, STROKE), "size": (1000000, 1000000), "thickness": 150000, "italic": False, "upright": False}
+    return classes
+
+
+DEFAULT_FLAGS = (
+    ("m_DimensionSuppressZeroes", ("dimensions", "suppress_zeroes"), True),
+    ("m_DimensionKeepTextAligned", ("dimensions", "keep_text_aligned"), True),
+    ("m_StyleFPFields", ("apply_defaults_to_fp_fields",), False),
+    ("m_StyleFPText", ("apply_defaults_to_fp_text",), False),
+    ("m_StyleFPShapes", ("apply_defaults_to_fp_shapes",), False),
+    ("m_StyleFPDimensions", ("apply_defaults_to_fp_dimensions",), False),
+    ("m_StyleFPBarcodes", ("apply_defaults_to_fp_barcodes",), False),
+)
+DEFAULT_INTEGERS = (
+    ("m_DimensionUnitsMode", ("dimension_units",), 3),
+    ("m_DimensionPrecision", ("dimension_precision",), 4),
+    ("m_DimensionUnitsFormat", ("dimensions", "units_format"), 1),
+    ("m_DimensionTextPosition", ("dimensions", "text_position"), 0),
+    ("m_DimensionArrowLength", ("dimensions", "arrow_length"), 1270000),
+    ("m_DimensionExtensionOffset", ("dimensions", "extension_offset"), 500000),
+)
+
+
+def _block(text, name):
+    start = text.find("(" + name)
+    if start < 0:
+        return None
+    end = start + 1
+    depth = 1
+    while end < len(text) and depth:
+        depth += {"(": 1, ")": -1}.get(text[end], 0)
+        end += 1
+    return text[start:end]
+
+
+def _front_back(setup, name, default):
+    block = _block(setup, name)
+    if block is None:
+        return default, default
+    result = []
+    for side in ("front", "back"):
+        found = re.search(r"\(" + side + r"\s+(yes|no|true|false)\)", block)
+        if found:
+            result.append(found.group(1) in ("yes", "true"))
+        else:
+            result.append(re.search(r"\b" + side + r"\b", block) is not None)
+    return result[0], result[1]
+
+
+def _boolean(setup, name, default):
+    found = re.search(r"\(" + name + r"\s+(yes|no|true|false)\)", setup)
+    return default if found is None else found.group(1) in ("yes", "true")
+
+
+def _path(document, keys):
+    for key in keys:
+        if not isinstance(document, dict) or key not in document:
+            return None
+        document = document[key]
+    return document
+
+
 def _entries(items, keys):
     found = []
     for entry in items if isinstance(items, list) else []:
@@ -96,7 +189,7 @@ class BOARD_DESIGN_SETTINGS:
         object.__setattr__(self, "_original", {})
         object.__setattr__(self, "_aux_origin", VECTOR2I(0, 0))
         object.__setattr__(self, "_grid_origin", VECTOR2I(0, 0))
-        values = {"m_SolderMaskExpansion": 0, "m_SolderMaskMinWidth": 0, "m_SolderMaskToCopperClearance": 0, "m_SolderPasteMargin": 0, "m_SolderPasteMarginRatio": 0.0}
+        values = {"m_TentViasFront": True, "m_TentViasBack": True, "m_CoverViasFront": False, "m_CoverViasBack": False, "m_PlugViasFront": False, "m_PlugViasBack": False, "m_CapVias": False, "m_FillVias": False, "m_AllowSoldermaskBridgesInFPs": False, "m_HasStackup": False, "m_UseConnectedTrackWidth": False, "m_CurrentViaType": 4, "m_TempOverrideTrackWidth": False, "m_SolderMaskExpansion": 0, "m_SolderMaskMinWidth": 0, "m_SolderMaskToCopperClearance": 0, "m_SolderPasteMargin": 0, "m_SolderPasteMarginRatio": 0.0}
         if path:
             try:
                 with open(path, encoding="utf-8") as handle:
@@ -108,6 +201,13 @@ class BOARD_DESIGN_SETTINGS:
                 found = _read(setup, key)
                 if found is not None:
                     values[attribute] = _nanometres(found)
+            values["m_TentViasFront"], values["m_TentViasBack"] = _front_back(setup, "tenting", True)
+            values["m_CoverViasFront"], values["m_CoverViasBack"] = _front_back(setup, "covering", False)
+            values["m_PlugViasFront"], values["m_PlugViasBack"] = _front_back(setup, "plugging", False)
+            values["m_CapVias"] = _boolean(setup, "capping", False)
+            values["m_FillVias"] = _boolean(setup, "filling", False)
+            values["m_AllowSoldermaskBridgesInFPs"] = _boolean(setup, "allow_soldermask_bridges_in_footprints", False)
+            values["m_HasStackup"] = "(stackup" in setup
             ratio = _read(setup, RATIO_KEY)
             if ratio is not None:
                 values["m_SolderPasteMarginRatio"] = ratio
@@ -130,6 +230,14 @@ class BOARD_DESIGN_SETTINGS:
         values["m_TrackWidthList"] = [_kiround(float(width) * 1e6) for width in widths if isinstance(width, (int, float)) and not isinstance(width, bool)] if isinstance(widths, list) else []
         values["m_ViasDimensionsList"] = [VIA_DIMENSION(*found) for found in _entries(settings.get("via_dimensions"), ("diameter", "drill"))]
         values["m_DiffPairDimensionsList"] = [DIFF_PAIR_DIMENSION(*found) for found in _entries(settings.get("diff_pair_dimensions"), ("width", "gap", "via_gap"))]
+        defaults = settings.get("defaults")
+        for attribute, keys, default in DEFAULT_FLAGS:
+            found = _path(defaults if isinstance(defaults, dict) else {}, keys)
+            values[attribute] = found if isinstance(found, bool) else default
+        for attribute, keys, default in DEFAULT_INTEGERS:
+            found = _path(defaults if isinstance(defaults, dict) else {}, keys)
+            values[attribute] = found if isinstance(found, int) and not isinstance(found, bool) else default
+        values["_classes"] = _class_values(defaults if isinstance(defaults, dict) else {})
         values["_track_width_index"] = 0
         values["_via_size_index"] = 0
         values["_diff_pair_index"] = 0
@@ -162,6 +270,45 @@ class BOARD_DESIGN_SETTINGS:
 
     def IsLayerEnabled(self, layer):
         return self._board.IsLayerEnabled(layer)
+
+    def GetDRCEpsilon(self):
+        return 500
+
+    def GetLayerClass(self, layer):
+        from ._layer_ids import IsCopperLayer
+        from ._constants import B_CrtYd, B_Fab, B_SilkS, Edge_Cuts, F_CrtYd, F_Fab, F_SilkS
+
+        layer = int(layer)
+        if layer in (F_SilkS, B_SilkS):
+            return 0
+        if IsCopperLayer(layer):
+            return 1
+        if layer == Edge_Cuts:
+            return 2
+        if layer in (F_CrtYd, B_CrtYd):
+            return 3
+        if layer in (F_Fab, B_Fab):
+            return 4
+        return 5
+
+    def _class_of(self, layer):
+        return self._classes[("silk", "copper", "edges", "courtyard", "fab", "other")[self.GetLayerClass(layer)]]
+
+    def GetLineThickness(self, layer):
+        return self._class_of(layer)["line"]
+
+    def GetTextSize(self, layer):
+        width, height = self._class_of(layer)["size"]
+        return VECTOR2I(width, height)
+
+    def GetTextThickness(self, layer):
+        return self._class_of(layer)["thickness"]
+
+    def GetTextItalic(self, layer):
+        return self._class_of(layer)["italic"]
+
+    def GetTextUpright(self, layer):
+        return self._class_of(layer)["upright"]
 
     def UseNetClassTrack(self):
         return self._track_width_index <= 0 and not self._use_custom_track_via
@@ -323,3 +470,32 @@ class BOARD_DESIGN_SETTINGS:
         rules = document.setdefault("board", {}).setdefault("design_settings", {}).setdefault("rules", {})
         rules["solder_mask_to_copper_clearance"] = changes["m_SolderMaskToCopperClearance"] / 1e6
         return json.dumps(document, indent=2)
+
+
+for _name in (
+    *(attribute for attribute, *_rest in SCALED_RULES.values()),
+    *FILE_KEYS,
+    "m_SolderPasteMarginRatio",
+    "m_MinResolvedSpokes",
+    "m_UseHeightForLengthCalcs",
+    "m_TrackWidthList",
+    "m_ViasDimensionsList",
+    "m_DiffPairDimensionsList",
+    "m_TentViasFront",
+    "m_TentViasBack",
+    "m_CoverViasFront",
+    "m_CoverViasBack",
+    "m_PlugViasFront",
+    "m_PlugViasBack",
+    "m_CapVias",
+    "m_FillVias",
+    "m_AllowSoldermaskBridgesInFPs",
+    "m_HasStackup",
+    "m_UseConnectedTrackWidth",
+    "m_TempOverrideTrackWidth",
+    "m_CurrentViaType",
+    "m_NetSettings",
+    *(item[0] for item in DEFAULT_FLAGS),
+    *(item[0] for item in DEFAULT_INTEGERS),
+):
+    setattr(BOARD_DESIGN_SETTINGS, _name, None)

@@ -17,6 +17,10 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 11 (2026-11-23 00:30 by `date`): `BOARD_DESIGN_SETTINGS`
+
+- The class `BOARD_DESIGN_SETTINGS` is in `pcbnew` now (`_design.py`), with 93 of 131 members, `VIA_DIMENSION` and `DIFF_PAIR_DIMENSION`. Values come from the project file (`board.design_settings`: the lists, `defaults`) and the `setup` block of the board (via flags). `pcbnew-compare` on pic_programmer, interf_u, StickHub and One-Air-Max: 16,290 of 16,290 calls equal. Open in the class: the arrays `m_LineThickness`, `m_TextSize` (SWIG arrays), DRC severities, `m_DrcExclusions`, `GetStackupDescriptor`, `GetDefaultZoneSettings`, teardrop lists, meander settings, `LoadFromFile`, `CloneFrom`.
+
 ### Report 10 (2026-11-22 23:35 by `date`): merge fix and the search pane
 
 - Merge fix (order of 22:46): `State::zoom_factors` and `State::zoom_preset` exist once, in `gerbview/zoom.rs`, for all views (`zoom_preset(index)` takes the index of the list). The zoom preset event of KiCad (entry 0 fits, entry n is factor n-1) is `State::zoom_to_preset` in `shell/view_events.rs` and calls it. `cargo check --workspace --all-targets` passes; the 14 zoom tests of `kelvin-app` pass.

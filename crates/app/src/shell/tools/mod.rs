@@ -1327,6 +1327,10 @@ pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
     bounding_boxes::boxes(s)
 }
 
+pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
+    bounding_boxes::hulls(s)
+}
+
 pub fn toggle_bounding_boxes(s: &mut State) {
     bounding_boxes::toggle(s);
 }

@@ -1,11 +1,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::jobs::{ExportPcbSvg, Job};
+use crate::jobs::ExportPcbPdf;
 use crate::pcb::board::Board;
 use crate::pcb::write_board;
 use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_PADS, LAYER_TRACKS, LAYER_VIAS, LAYER_ZONES};
 
-use super::jobs::run;
+use super::jobs::run_print_pdf;
 
 const PARTS: &str = r#"
   (net 1 "N1")
@@ -25,16 +25,18 @@ fn plotted(hidden: &[i32]) -> String {
     let end = text.rfind(')').unwrap();
     let board = dir.join("made.kicad_pcb");
     std::fs::write(&board, format!("{}{PARTS}{}", &text[..end], &text[end..])).unwrap();
-    let out = dir.join("made.svg");
-    let mut job = ExportPcbSvg::default();
+    let out = dir.join("made.pdf");
+    let mut job = ExportPcbPdf::default();
     job.plot.filename = board.to_string_lossy().into_owned();
     job.plot.arg_layers = Some("F.Cu,F.SilkS".into());
-    job.plot.hidden_items = hidden.to_vec();
+    job.pdf_single = true;
     job.base.output_path = out.to_string_lossy().into_owned();
-    run(&Job::ExportPcbSvg(job)).expect("the job ran");
-    let written = std::fs::read_to_string(&out).expect("the SVG is written");
+    assert_eq!(run_print_pdf(&job, hidden).code, 0);
+    let bytes = std::fs::read(&out).expect("the PDF is written");
+    let written = String::from_utf8_lossy(&bytes).lines().filter(|line| !line.starts_with("/CreationDate")).collect::<Vec<_>>().join("\n");
     let _ = std::fs::remove_dir_all(&dir);
-    written
+    written.lines().filter(|line| !line.starts_with("<title>")).collect::<Vec<_>>().join("
+")
 }
 
 #[test]

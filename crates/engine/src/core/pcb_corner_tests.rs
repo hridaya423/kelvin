@@ -4,7 +4,7 @@ use crate::geom::V2;
 use crate::pcb::item::Drawing;
 
 use super::Engine;
-use super::pcb_tests::{board, call, line, line_id};
+use super::pcb_tests::{board, call, footprint, line, line_id};
 
 const ZONE: &str = "eeeeeeee-0000-4000-8000-000000000020";
 
@@ -315,4 +315,61 @@ fn the_handles_of_a_radial_a_leader_and_a_center_dimension_keep_their_text_and_d
     assert_eq!(handles(&engine).len(), 2);
     drag(&mut engine, 1, [5_000_000, 1_000_000]);
     assert_eq!(dimension(&engine).end, mm(5, 0), "the end stays on a 45 degree line from the center");
+}
+
+fn last_barcode(engine: &Engine) -> crate::pcb::barcode::Barcode {
+    match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Barcode(barcode) => barcode.clone(),
+        other => panic!("not a barcode: {other:?}"),
+    }
+}
+
+#[test]
+fn the_corners_of_a_barcode_resize_it_and_a_square_code_stays_square_while_a_turned_one_keeps_its_axes() {
+    let mut engine = board("point-barcode", "");
+    engine.apply_batch(&[call("board.add_barcode", json!({ "layer": "F.SilkS", "at": [0, 0], "text": "AB" }))]).unwrap();
+    assert_eq!(handles(&engine), vec![mm(-20, -20), mm(20, -20), mm(20, 20), mm(-20, 20), mm(0, 0), V2::new(20_000_000, -20_000_000)]);
+    drag(&mut engine, 2, [30_000_000, 25_000_000]);
+    let square = last_barcode(&engine);
+    assert_eq!(square.width, square.height, "a QR code stays square");
+    assert_eq!(square.pos - mm(-20, -20), V2::new(square.width / 2, square.height / 2), "the top left corner stays");
+
+    engine.apply_batch(&[call("board.add_barcode", json!({ "layer": "F.SilkS", "at": [0, 0], "text": "ABC", "kind": "code_39", "width": 40_000_000, "height": 20_000_000 }))]).unwrap();
+    let id = last_barcode(&engine).uuid.to_string();
+    engine.apply_batch(&[call("board.edit_barcode", json!({ "id": id, "orientation": 90 }))]).unwrap();
+    assert_eq!(handles(&engine)[..4], [mm(-10, -20), mm(10, -20), mm(10, 20), mm(-10, 20)], "a turned barcode shows the box it is drawn in");
+    drag(&mut engine, 2, [15_000_000, 25_000_000]);
+    let turned = last_barcode(&engine);
+    assert_eq!((turned.width, turned.height, turned.pos), (45_000_000, 25_000_000, V2::new(2_500_000, 2_500_000)));
+    engine.apply_batch(&[call("board.edit_barcode", json!({ "id": id, "orientation": 30 }))]).unwrap();
+    let listed = engine.query("board_item.edit_points", &json!({ "id": id }));
+    assert!(listed.is_err(), "a barcode that is not turned by a multiple of 90 degrees has no handles");
+}
+
+#[test]
+fn the_corners_of_a_reference_image_scale_it_about_its_origin_and_the_origin_handle_moves_it() {
+    let mut engine = board("point-reference-image", &footprint(""));
+    let dir = engine.design().dir.clone();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ref.png"), super::pcb_image_tests::png_header(40, 20)).unwrap();
+    engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "at": [0, 0], "file": "ref.png" }))]).unwrap();
+    let image = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::ReferenceImage(image) => image.clone(),
+        other => panic!("not a reference image: {other:?}"),
+    };
+    let listed = handles(&engine);
+    assert_eq!((listed.len(), listed[4]), (5, V2::ZERO));
+    let corner = listed[2];
+    drag(&mut engine, 2, [corner.x as i64 * 2, corner.y as i64 * 2]);
+    let doubled = image(&engine);
+    assert!((doubled.scale - 2.0).abs() < 1e-3, "{}", doubled.scale);
+    assert_eq!(doubled.pos, V2::ZERO);
+    drag(&mut engine, 4, [1_000_000, 500_000]);
+    let moved = image(&engine);
+    assert_eq!((moved.transform_origin_offset, moved.pos), (V2::new(1_000_000, 500_000), V2::ZERO));
+    let top_left = handles(&engine)[0];
+    drag(&mut engine, 0, [top_left.x as i64 * -9, top_left.y as i64 * -9]);
+    let clamped = image(&engine);
+    assert!(clamped.scale < doubled.scale, "a corner dragged across the origin shrinks the image to its minimum: {}", clamped.scale);
+    let _ = std::fs::remove_dir_all(&dir);
 }

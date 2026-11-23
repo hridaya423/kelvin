@@ -121,13 +121,12 @@ const KICAD_TOOLBAR: [&str; 104] = [
     "pcbnew.Control.showPythonConsole",
 ];
 
-const NOT_IN_KELVIN: [&str; 6] = [
+const NOT_IN_KELVIN: [&str; 5] = [
     "pcbnew.Control.zoneDisplayOutlines",
     "pcbnew.Control.zoneDisplayTesselation",
     "common.Control.toggleBoundingBoxes",
     "common.Control.new",
     "common.Control.open",
-    "pcbnew.Control.showPythonConsole",
 ];
 
 fn loaded() -> Option<State> {

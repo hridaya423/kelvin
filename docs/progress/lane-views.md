@@ -526,7 +526,7 @@ Each remainder below is a row of its own in `docs/parity/*.md` since the remaind
 
 ## For the orchestrator
 
-2026-11-23 07:01 blocked: every open row of `next-rows.py views` waits on the Rune host, another lane, a missing fixture or a vendor library; the rows and reasons follow. Done since the order of 05:56: the four DRC rule editor panels (selectors and the bitmaps of the nine non-numeric panels), Net Color Mode (per-primitive tint), Common settings effect (hotkey priming, toolbar icon size, decisions for the rest).
+2026-11-23 07:29 blocked: every open row of `next-rows.py views` waits on the Rune host, another lane, a missing fixture or a vendor library; the rows and reasons follow. Done since the order of 05:56: the four DRC rule editor panels (selectors and the bitmaps of the nine non-numeric panels), Net Color Mode (per-primitive tint), Common settings effect (hotkey priming, toolbar icon size, decisions for the rest).
 
 blocked row: **Symbol Properties** (`dialog_symbol_pr :: item 4 needs the symbol editor to open a symbol from the schematic cache and write it back (lane symbol editor)
 blocked row: Mouse settings: the right button drag ac :: the Rune host has no secondary button drag path (secondary_down and secondary_up only; on_secondary_press fires on release)

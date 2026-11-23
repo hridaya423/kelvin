@@ -499,6 +499,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::setup::CHECK_RULES,
     super::setup::TUNING_CALCULATE,
     super::footprint_edit::CHECK,
+    super::footprint_edit::WIZARDS_LIST,
     super::footprint_edit::COPY,
     super::footprint_edit::PAD_TABLE,
     super::footprint_edit::FIELD_TABLE,

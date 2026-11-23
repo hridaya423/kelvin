@@ -979,7 +979,14 @@ pub fn apply(s: &mut State) {
     {
         s.remember_footprint_import_directory(std::path::Path::new(file));
     }
+    let wizard = carried.command == "footprint.wizard";
+    if wizard {
+        s.last_output = Default::default();
+    }
     s.engine_call(call);
+    if wizard && let Some(lib_id) = s.last_output["footprint"].as_str().map(str::to_owned) {
+        s.open_library_footprint(lib_id, true);
+    }
     if let Some((shows_layer, layer)) = placed {
         select_placed(s, shows_layer.then_some(layer).flatten());
     }

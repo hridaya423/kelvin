@@ -74,9 +74,8 @@ const NOT_DRAWN_YET: [&str; 1] = [
     "pcbnew.InteractiveDrawing.ruleArea",
 ];
 
-const NOT_IN_KELVIN: [&str; 2] = [
+const NOT_IN_KELVIN: [&str; 1] = [
     "common.Control.toggleBoundingBoxes",
-    "pcbnew.ModuleEditor.createFootprint",
 ];
 
 fn loaded() -> Option<State> {

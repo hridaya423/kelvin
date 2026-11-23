@@ -41,7 +41,7 @@ pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
         return Some("The board and footprint editors do this.");
     }
     match id {
-        "pcbnew.ModuleEditor.newFootprint" if !footprint_view => Some("The footprint editor makes new footprints."),
+        "pcbnew.ModuleEditor.newFootprint" | "pcbnew.ModuleEditor.createFootprint" if !footprint_view => Some("The footprint editor makes new footprints."),
         "pcbnew.ZoneFiller.zoneFillAll" | "pcbnew.ZoneFiller.zoneUnfillAll" if footprint_view => Some("The board editor fills zones."),
         "pcbnew.InteractiveEdit.packAndMoveFootprints" | "pcbnew.InteractiveSelection.unrouteSegment" | "pcbnew.InteractiveEdit.swap" if footprint_view => Some("The board editor does this."),
         "pcbnew.InteractiveEdit.duplicateIncrementPads" if !footprint_view => Some("The footprint editor numbers duplicated pads."),

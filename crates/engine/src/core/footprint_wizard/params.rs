@@ -9,7 +9,7 @@ pub enum Num {
 }
 
 impl Num {
-    pub(super) fn value(self) -> f64 {
+    pub fn value(self) -> f64 {
         match self {
             Num::Int(value) => value as f64,
             Num::Float(value) => value,

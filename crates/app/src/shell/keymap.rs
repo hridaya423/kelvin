@@ -1290,6 +1290,7 @@ const ROWS: &[Row] = &[
     Row(Action::Command("pcbnew.Multichannel.repeatLayout"), "pcbnew.Multichannel.repeatLayout", "", "Tools", Scope::Board, ""),
     Row(Action::Command("pcbnew.ZoneFiller.zoneUnfillAll"), "pcbnew.ZoneFiller.zoneUnfillAll", "", "Edit", Scope::Board, "mod+b"),
     Row(Action::Command("pcbnew.ModuleEditor.newFootprint"), "pcbnew.ModuleEditor.newFootprint", "", "File", Scope::Board, "mod+n"),
+    Row(Action::Command("pcbnew.ModuleEditor.createFootprint"), "pcbnew.ModuleEditor.createFootprint", "", "File", Scope::Board, ""),
     Row(Action::Command("pcbnew.EditorControl.EditFpInFpEditor"), "pcbnew.EditorControl.EditFpInFpEditor", "", "Edit", Scope::Board, "mod+e"),
     Row(Action::Command("pcbnew.TableEditor.editTable"), "pcbnew.TableEditor.editTable", "", "Edit", Scope::Board, "mod+e"),
 ];

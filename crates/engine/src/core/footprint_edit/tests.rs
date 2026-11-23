@@ -777,3 +777,32 @@ fn a_footprint_library_folder_is_added_to_the_project_table_and_a_new_one_is_cre
     assert!(exists.to_string().contains("already exists"), "{exists}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_footprint_wizard_builds_a_footprint_of_the_library_that_a_save_writes() {
+    let (mut engine, library) = project("wizard");
+    let listed = engine.query("footprint.wizards", &json!({})).unwrap();
+    let wizards = listed["wizards"].as_array().unwrap();
+    let soic = wizards.iter().find(|wizard| wizard["name"] == "SOIC").unwrap();
+    assert!(soic["parameters"].as_array().unwrap().iter().any(|parameter| parameter["key"] == "Pads/pad count"));
+    let applied = engine.apply_batch(&[call("footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/pad count": "10" } }))]).unwrap();
+    let report = applied.output[0]["report"].as_array().unwrap();
+    assert!(report.iter().any(|row| row["message"].as_str().unwrap().contains("pad count: 10")), "{report:?}");
+    let built = footprint(&engine, "Test:SOIC-10");
+    assert_eq!(built.pads.len(), 10);
+    assert!(!library.join("SOIC-10.kicad_mod").exists());
+    engine.save().unwrap();
+    assert_eq!(read(&library.join("SOIC-10.kicad_mod")).pads.len(), 10);
+    let again = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/pad count": "10" } }));
+    assert!(again.contains("Footprint 'SOIC-10' already exists in library 'Test'."), "{again}");
+    apply(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/pad count": "10" }, "overwrite": true }));
+}
+
+#[test]
+fn a_footprint_wizard_with_a_parameter_in_error_builds_nothing_and_lists_the_errors() {
+    let (mut engine, _) = project("wizard_errors");
+    let error = refused(&mut engine, "footprint.wizard", json!({ "wizard": "Circular Pad Array", "library": "Test", "values": { "Pads/count": "0" } }));
+    assert!(error.contains("Cannot build footprint: Parameters have errors:") && error.contains("['Pads']['count']:"), "{error}");
+    let unknown = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/nothing": "1" } }));
+    assert!(unknown.contains("has no parameter"), "{unknown}");
+}

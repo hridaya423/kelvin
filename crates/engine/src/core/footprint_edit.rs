@@ -20,6 +20,7 @@ mod pad_table;
 mod pads;
 mod properties;
 mod to_board;
+mod wizard;
 #[cfg(test)]
 mod tests;
 
@@ -56,6 +57,7 @@ pub(super) use pad_table::{EDIT_PADS, PAD_TABLE};
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS, SET_PAD_PROPERTIES};
 pub(super) use properties::SET_PROPERTIES;
 pub(super) use to_board::SAVE_TO_BOARD;
+pub(super) use wizard::{WIZARDS_LIST, WIZARD_BUILD};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Child<'a> {

@@ -129,3 +129,27 @@ fn the_footprint_editor_page_lists_the_copper_labels_and_the_objects_that_kicad_
     assert!(listed.iter().skip(3).all(|(layer, _)| (GAL_LAYER_ID_START..GAL_LAYER_ID_END).contains(layer) && ![LAYER_VIAS, LAYER_VIA_HOLES, LAYER_PAD_PLATEDHOLES].contains(layer)), "{names:?}");
     assert!(names.len() > 10, "{names:?}");
 }
+
+#[test]
+fn the_footprint_editor_reads_its_own_theme_file_once_the_page_chooses_it() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let footprint = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Footprint Editor").expect("a Footprint Editor colour page");
+    s.preferences_page(footprint);
+    let before = s.preferences.as_ref().unwrap().colors.footprint_layers()[0].2.clone();
+    s.press_footprint_swatch(F_CU);
+    assert!(s.ui.layer_picker.is_none(), "a built-in theme is read-only");
+    let green = Color4d::new(0.1, 0.8, 0.2, 1.0);
+    let mut own = HashMap::new();
+    own.insert(F_CU, green.clone());
+    s.ui.footprint_theme = Some(Arc::new(own));
+    assert!(s.footprint_theme_chosen().is_none(), "the file is not read until the page names it");
+    s.choose_footprint_theme();
+    assert_eq!(s.footprint_theme_chosen().map(|theme| theme[&F_CU].clone()), Some(green.clone()));
+    let colors = &s.preferences.as_ref().unwrap().colors;
+    assert!(colors.footprint_editable);
+    assert_ne!(before, green);
+    assert_eq!(colors.footprint_layers()[0].2, &green);
+    s.press_footprint_swatch(F_CU);
+    assert!(s.ui.layer_picker.is_some(), "the user theme opens the picker");
+}

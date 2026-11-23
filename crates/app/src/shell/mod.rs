@@ -403,6 +403,7 @@ pub struct Ui {
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
     pub user_theme: Option<layers_panel::colors::Theme>,
+    pub footprint_theme: Option<layers_panel::colors::Theme>,
     pub layer_picker: Option<Box<inspector::color::Picker>>,
     pub selected_violation: Option<u32>,
     pub toasts: Vec<Toast>,
@@ -451,7 +452,7 @@ pub struct State {
     pub zoom: LiveText,
     pub agents: attach::Agents,
     pub checks: checks::Checks,
-    pub api: Option<api_host::ApiHost>,
+    pub api: Option<Box<api_host::ApiHost>>,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
@@ -644,6 +645,7 @@ impl State {
                 hover: None,
                 layer_colors: LayerPalette::Kelvin,
                 user_theme: layers_panel::colors::load_user_theme(),
+                footprint_theme: layers_panel::colors::load_footprint_theme(),
                 layer_picker: None,
                 selected_violation: None,
                 toasts: Vec::new(),
@@ -3393,6 +3395,15 @@ Produce PCB")),
         palette::form::check(s);
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
+    }),
+    ("reference-image-point-editor", |s| {
+        s.set_view(View::Board);
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        let image = s.last_added.first().copied();
+        if let Some(id) = image {
+            s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
+        }
+        s.set_selection(image.into_iter().collect());
     }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;

@@ -829,6 +829,10 @@ impl Design {
         (std::mem::replace(&mut board.variants, variants), std::mem::replace(&mut board.current_variant, current))
     }
 
+    pub(super) fn swap_board_markers(&mut self, markers: Vec<crate::pcb::marker::PcbMarker>) -> Vec<crate::pcb::marker::PcbMarker> {
+        std::mem::replace(&mut self.pcb_mut().markers, markers)
+    }
+
     pub(super) fn swap_board_embedded_files(&mut self, (files, embedded_fonts): (EmbeddedFiles, bool)) -> (EmbeddedFiles, bool) {
         let board = self.pcb_mut();
         (std::mem::replace(&mut board.embedded_files, files), std::mem::replace(&mut board.embedded_fonts, embedded_fonts))

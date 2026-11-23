@@ -36,7 +36,6 @@ pub use items::{drawing_type, resolve_item, ItemRef};
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
     "kiapi.board.commands.InteractiveMoveItems",
-    "kiapi.board.commands.InjectDrcError",
 ];
 
 pub struct PcbHandler {
@@ -77,6 +76,7 @@ impl PcbHandler {
             "kiapi.common.commands.SaveCopyOfDocument" => run(request, |_, request| self.handle_save_copy_of_document(engine, &request)),
             "kiapi.common.commands.RevertDocument" => run(request, |_, request| self.handle_revert_document(engine, &request)),
             "kiapi.board.commands.RefillZones" => run(request, |_, request: bc::RefillZones| self.handle_refill_zones(engine, &request)),
+            "kiapi.board.commands.InjectDrcError" => run(request, |_, request: bc::InjectDrcError| self.handle_inject_drc_error(engine, &request)),
             "kiapi.common.commands.SaveDocumentToString" => run(request, |_, request| self.handle_save_document_to_string(engine, &request)),
             "kiapi.common.commands.ParseAndCreateItemsFromString" => {
                 run(request, |_, request| self.handle_parse_and_create_items_from_string(engine, &request))

@@ -48,3 +48,11 @@ By the relay's order of 20:14: 15 open rows of `app-wire` go to lane output as t
 ## Scope move of 2026-11-23 03:14
 
 12 open rows go to lane output as the stream `app-menus` (weight 27): the context menu of the schematic editor, the default hotkeys of the board editor, the Eeschema editing options, Toolbar customization, Collapse All, Expand All, Show Context Menu, Show Datasheet, Draw Bounding Boxes, the space mouse of the 2D editors, the 3D viewer preset colours, the board painter layers that differ. Lane shell keeps the selection tool, the tool framework, the grid helper, the rendering abstraction and the drawing overlays; the rows named "Kelvin speed target" wait for the polish phase.
+
+## Scope move of 2026-11-23 08:00
+
+Two rows of lane plugins are yours, in the stream `ui-palette`: the Scripting Console (`pcbnew.Control.showPythonConsole`) and Frame menu: Set Language (lane plugins made the translation engine `kelvin_engine::i18n`; the open part is in the row).
+
+## Scope move of 2026-11-23 08:02
+
+Rune change (the relay's decision of 2026-11-23 08:05; lane shell does it when its other rows are closed). Rune is MIT (file `LICENSE` of the pinned revision `eb5ae6c9`, read by the orchestrator). Put a copy of the Rune crates that must change, at the pinned revision, inside the repository under `vendor/rune` with its `LICENSE` file (source: `D:/kelvin/ref/rune`, read only), and point Cargo at it with a `[patch]` entry in the root `Cargo.toml`. Make the smallest change for each of four items: the repeat flag of a key event (row Tool framework: drop key auto-repeat), a drag with the secondary button (row Mouse settings: the right button drag action), styled spans in the text input (row Setup rules: syntax colouring and line numbers), the present mode of the window (row Rendering: present mode). The display size for Render PCB may use the same route if it is a few lines. Nothing goes to the Rune project: no issue, no pull request. List each changed Rune file and the reason in `vendor/rune/KELVIN-CHANGES.md`. The two rows Mouse settings: the right button drag action and Setup rules: syntax colouring come to you from lane views (stream `app-tools`).

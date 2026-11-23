@@ -361,10 +361,24 @@ fn schematic_colors(p: &Preferences, c: &Colors) -> El {
     col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
+fn footprint_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {
+    let swatch = color::swatch(color, 24.0, c)
+        .key(format!("footprint-swatch{layer}"))
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(name.to_owned())
+        .help("Change colour")
+        .on_press(move |s: &mut State| s.press_footprint_swatch(layer));
+    labelled(c, name, swatch)
+}
+
 fn footprint_colors(p: &Preferences, c: &Colors) -> El {
-    let note = (!p.colors.editable).then(|| text("Colours can be edited when the PCB editor uses a user theme (New Theme on the PCB Editor page).").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
-    let swatches = p.colors.footprint_layers().into_iter().map(|(layer, name, color)| layer_swatch(layer, name, color, c));
-    col().gap(2.0).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+    let editable = p.colors.footprint_editable;
+    let note = (!editable).then(|| text("This theme is read-only. New Theme makes a copy that you can edit.").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
+    let new_theme = row().px(space::ROW_PAD).py(4.0).child(chip("preferences-new-footprint-theme".to_owned(), "New Theme".to_owned(), false, c).on_press(|s: &mut State| s.new_footprint_theme()));
+    let swatches = p.colors.footprint_layers().into_iter().map(|(layer, name, color)| footprint_swatch(layer, name, color, c));
+    col().gap(2.0).child(new_theme).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn gerber_colors(p: &Preferences, c: &Colors) -> El {
@@ -386,7 +400,7 @@ fn swatch_key((page, index): (usize, usize)) -> String {
 
 pub fn picker_overlay(s: &State, window: [f32; 2]) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
-    if !matches!(picker.host, Host::Preference(..) | Host::Layer(_)) {
+    if !matches!(picker.host, Host::Preference(..) | Host::Layer(_) | Host::FootprintLayer(_)) {
         return None;
     }
     s.preferences.as_ref()?;

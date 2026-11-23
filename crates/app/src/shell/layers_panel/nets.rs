@@ -273,7 +273,7 @@ pub fn body(s: &State, room: f32) -> El {
     } else {
         col().key("nets-list").w(WIDTH - 8.0).h(list_h).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
-    col().child(toolbar).child(group_label(c, "Net Classes")).child(class_list).child(group_label(c, "Nets")).child(list).child(net_display(s))
+    col().child(toolbar).child(group_label(c, s.tr("Net Classes"))).child(class_list).child(group_label(c, s.tr("Nets"))).child(list).child(net_display(s))
 }
 
 impl State {

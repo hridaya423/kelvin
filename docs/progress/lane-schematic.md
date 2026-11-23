@@ -621,6 +621,12 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+2026-11-23 11:56 blocked: the four open rows hold only a decision of the orchestrator, work of other lanes, or a window cursor that no headless run can judge; every part that a test or a gate can close is closed (state in the lines below).
+blocked row: Eeschema editing options: effect on the :: what is left is the hover cursors of the wire, bus and line tools (a window cursor on the canvas: no headless run shows it, so no judged snapshot), `sourceSegment` of a line, and the cache kind of a power symbol placed before (KiCad keeps the cached entry; no case shows a difference); every setting that a test can reach is done.
+blocked row: Violation `bus_to_net_conflict`: the ite :: waits for the orchestrator: KiCad names the item by the heap-address order of a std::map; the case under `## For the orchestrator` in `docs/progress/lane-checks.md` asks whether that order is a deviation of rule 37.
+blocked row: IPC API command `HitTest` :: the open part is `PCB_TUNING_PATTERN::HitTest`, a generator whose outline the router recovers from the board; the IPC API commands belong to lane interchange since 07:30 (order of 10:15) and the router to lane board.
+blocked row: Context menu of the schematic editor: ea :: the remainders are the symbol editor entries and the design block panel menu (other lanes), the menus of tools that Kelvin starts outside `SheetDraw`, and the baseline lines of `reach-context-open.txt` that name entries whose conditions KiCad does not satisfy for the item kind of the line; the entries that a selection of each item kind can show are closed with tests.
+
 06:55 Override individual item colors row done (painter reads `Sheets::override_item_colors`; palette action `kelvin.Colors.overrideItemColors`; scenes `item-colors-own` and `item-colors-theme` judged; no Preferences colour page, noted `unverified:`). menu_reach (whole file), reach, keymap, reachability tests pass.
 
 06:20 Orders of 05:57 and 06:15 done. `electric.sch` ERC equal (the item map of the report walks the R-tree order after the markers; `import-misc kicad_legacy_sch`: erc equal 14, different 0). Click and Double-click: keys Enter and End bound, keyboard click reaches a running tool (after one canvas press); menu_reach (whole file) and `cargo test -p kelvin-app reach` pass. Flaky under load, green alone: `core::pcb_tests::place_footprint_applies_the_default_styles_...`.

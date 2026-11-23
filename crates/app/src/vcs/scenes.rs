@@ -45,6 +45,19 @@ pub fn branches(s: &mut State) {
     open(s, Section::Branches);
 }
 
+pub fn branches_chosen(s: &mut State) {
+    open(s, Section::Branches);
+    let other = s.vcs.info.iter().flat_map(|info| &info.all_branches).find(|branch| branch.name != s.vcs.new_branch.text).map(|branch| branch.name.clone());
+    if let Some(name) = other {
+        s.vcs.new_branch = TextEdit::new(name);
+    }
+}
+
+pub fn history_selected(s: &mut State) {
+    open(s, Section::Changes);
+    s.vcs.selected_snapshot = s.vcs.info.iter().flat_map(|info| &info.snapshots).next().map(|snapshot| snapshot.hash.clone());
+}
+
 pub fn remote(s: &mut State) {
     open(s, Section::Remote);
 }

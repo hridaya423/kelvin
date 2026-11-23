@@ -75,14 +75,35 @@ def Mils2IU(_scale, value):
     return KiROUND(value * IU_PER_MILS)
 
 
+def _coordinate(owner, axis, c_type, bits):
+    field = "_" + axis
+    low, high = -(1 << (bits - 1)), (1 << (bits - 1)) - 1
+    name = f"{owner}_{axis}_set"
+
+    def fget(self):
+        return getattr(self, field)
+
+    def fset(self, value):
+        if isinstance(value, bool):
+            value = int(value)
+        if not isinstance(value, int):
+            raise TypeError(f"in method '{name}', argument 2 of type '{c_type}'")
+        if not low <= value <= high:
+            raise OverflowError(f"in method '{name}', argument 2 of type '{c_type}'")
+        setattr(self, field, value)
+
+    return property(fget, fset)
+
+
+
 class VECTOR2I:
     def __init__(self, x=0, y=0):
         if isinstance(x, (VECTOR2I, wxPoint, wxSize)):
             x, y = x.x, x.y
         elif isinstance(x, (tuple, list)):
             x, y = x
-        self.x = int(x)
-        self.y = int(y)
+        self._x = int(x)
+        self._y = int(y)
 
     def _make(self, x, y):
         return type(self)(x, y)
@@ -118,9 +139,9 @@ class VECTOR2I:
 
     def __setitem__(self, index, value):
         if (0, 1)[index] == 0:
-            self.x = int(value)
+            self._x = int(value)
         else:
-            self.y = int(value)
+            self._y = int(value)
 
     def __iter__(self):
         return iter((self.x, self.y))
@@ -143,13 +164,13 @@ class VECTOR2I:
     __floordiv__ = __truediv__
 
     def __iadd__(self, other):
-        self.x += other.x
-        self.y += other.y
+        self._x += other.x
+        self._y += other.y
         return self
 
     def __isub__(self, other):
-        self.x -= other.x
-        self.y -= other.y
+        self._x -= other.x
+        self._y -= other.y
         return self
 
     def __repr__(self):
@@ -159,7 +180,7 @@ class VECTOR2I:
         return (self.x, self.y)
 
     def Set(self, x, y):
-        self.x, self.y = int(x), int(y)
+        self._x, self._y = int(x), int(y)
 
     def Cross(self, other):
         return self.x * other.y - self.y * other.x
@@ -214,10 +235,10 @@ class VECTOR2I:
         return self.y
 
     def SetX(self, value):
-        self.x = int(value)
+        self._x = int(value)
 
     def SetY(self, value):
-        self.y = int(value)
+        self._y = int(value)
 
 
 class VECTOR2L(VECTOR2I):
@@ -236,14 +257,25 @@ class wxSize(VECTOR2I):
     def GetHeight(self):
         return self.y
 
-    def SetWidth(self, value):
-        self.x = int(value)
+    def SetWidth(self, w):
+        self.x = w
 
-    def SetHeight(self, value):
-        self.y = int(value)
+    def SetHeight(self, h):
+        self.y = h
+
+    def Scale(self, xscale, yscale):
+        for position, value in ((2, xscale), (3, yscale)):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                raise TypeError(f"in method 'wxSize_Scale', argument {position} of type 'double'")
+        return wxSize(int(self.x * xscale), int(self.y * yscale))
 
     def __repr__(self):
         return f"wxSize({self.x}, {self.y})"
+
+
+for _owner, _class, _type, _bits in (("VECTOR2I", VECTOR2I, "int", 32), ("VECTOR2L", VECTOR2L, "long long", 64), ("wxPoint", wxPoint, "int", 32), ("wxSize", wxSize, "int", 32)):
+    for _axis in "xy":
+        setattr(_class, _axis, _coordinate(_owner, _axis, _type, _bits))
 
 
 def VECTOR2I_MM(x, y):
@@ -295,11 +327,11 @@ class BOX2I:
 
     def Normalize(self):
         if self._size.x < 0:
-            self._origin.x += self._size.x
-            self._size.x = -self._size.x
+            self._origin._x += self._size.x
+            self._size._x = -self._size.x
         if self._size.y < 0:
-            self._origin.y += self._size.y
-            self._size.y = -self._size.y
+            self._origin._y += self._size.y
+            self._size._y = -self._size.y
         return self
 
     def IsValid(self):
@@ -360,16 +392,16 @@ class BOX2I:
         self._size = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
 
     def SetX(self, value):
-        self._origin.x = int(value)
+        self._origin._x = int(value)
 
     def SetY(self, value):
-        self._origin.y = int(value)
+        self._origin._y = int(value)
 
     def SetWidth(self, value):
-        self._size.x = int(value)
+        self._size._x = int(value)
 
     def SetHeight(self, value):
-        self._size.y = int(value)
+        self._size._y = int(value)
 
     def SetEnd(self, *args):
         end = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
@@ -404,17 +436,17 @@ class BOX2I:
         dy = dx if dy is None else dy
         self.Normalize()
         if self._size.x < -2 * dx:
-            self._origin.x += self._size.x // 2
-            self._size.x = 0
+            self._origin._x += self._size.x // 2
+            self._size._x = 0
         else:
-            self._origin.x -= dx
-            self._size.x += 2 * dx
+            self._origin._x -= dx
+            self._size._x += 2 * dx
         if self._size.y < -2 * dy:
-            self._origin.y += self._size.y // 2
-            self._size.y = 0
+            self._origin._y += self._size.y // 2
+            self._size._y = 0
         else:
-            self._origin.y -= dy
-            self._size.y += 2 * dy
+            self._origin._y -= dy
+            self._size._y += 2 * dy
         return self
 
     def GetInflated(self, dx, dy=None):
@@ -598,8 +630,21 @@ class BOX2I:
 
 
 class wxRect:
-    def __init__(self, x=0, y=0, width=0, height=0):
-        self.x, self.y, self.width, self.height = x, y, width, height
+    def __init__(self, *arguments):
+        if not arguments:
+            values = (0, 0, 0, 0)
+        elif len(arguments) == 4:
+            values = tuple(_rect_int(value, "x") for value in arguments)
+        elif len(arguments) == 1 and isinstance(arguments[0], wxSize):
+            values = (0, 0, arguments[0].x, arguments[0].y)
+        elif len(arguments) == 2 and isinstance(arguments[0], wxPoint) and isinstance(arguments[1], wxSize):
+            values = (arguments[0].x, arguments[0].y, arguments[1].x, arguments[1].y)
+        elif len(arguments) == 2 and isinstance(arguments[0], wxPoint) and isinstance(arguments[1], wxPoint):
+            first, second = arguments
+            values = (min(first.x, second.x), min(first.y, second.y), abs(second.x - first.x) + 1, abs(second.y - first.y) + 1)
+        else:
+            raise TypeError("Wrong number or type of arguments for overloaded function 'new_wxRect'.")
+        self._x, self._y, self._width, self._height = values
 
     def GetX(self):
         return self.x
@@ -613,17 +658,42 @@ class wxRect:
     def GetHeight(self):
         return self.height
 
-    def GetLeft(self):
-        return self.x
+    def Get(self):
+        return (self.x, self.y, self.width, self.height)
 
-    def GetTop(self):
-        return self.y
+    def GetPosition(self):
+        return wxPoint(self.x, self.y)
 
-    def GetRight(self):
-        return self.x + self.width - 1
+    def SetPosition(self, p):
+        if not isinstance(p, wxPoint):
+            raise TypeError("in method 'wxRect_SetPosition', argument 2 of type 'wxPoint const &'")
+        self._x, self._y = p.x, p.y
 
-    def GetBottom(self):
-        return self.y + self.height - 1
+    def SetX(self, xx):
+        self.x = xx
+
+    def SetY(self, yy):
+        self.y = yy
+
+    def SetWidth(self, w):
+        self.width = w
+
+    def SetHeight(self, h):
+        self.height = h
+
+
+def _rect_int(value, field):
+    if isinstance(value, bool):
+        return int(value)
+    if not isinstance(value, int):
+        raise TypeError("in method 'new_wxRect', argument 1 of type 'int'")
+    if not -(1 << 31) <= value < (1 << 31):
+        raise OverflowError("in method 'new_wxRect', argument 1 of type 'int'")
+    return value
+
+
+for _field in ("x", "y", "width", "height"):
+    setattr(wxRect, _field, _coordinate("wxRect", _field, "int", 32))
 
 
 def wxRectMM(x, y, width, height):

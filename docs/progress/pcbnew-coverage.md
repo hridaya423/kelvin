@@ -3,7 +3,7 @@
 | ARC_MID | 4 | 4 |  |
 | ActionPlugin | 8 | 8 |  |
 | BASE_SET | 0 | 0 |  |
-| BOARD | 89 | 214 | AddArea, AddListener, AddNative, AddVariant, AllConnectedItems, BoardOutline, BuildListOfNets, BulkRemoveStaleTeardrops, CacheAndReturnItemById, CacheChildrenById, CacheItemById, CacheItemSubtreeById, CacheTriangulation, ClearItemByIdCache, ClearProject, ConvertBrdLayerToPolygonalContours, ConvertCrossReferencesToKIIDs, ConvertKIIDsToCrossReferences, CopyVariant, DeleteAllFootprints, DeleteMARKERs, DeleteVariant, DetachAllFootprints, DpCoupledNet, EmbedFonts, FillItemMap, FinalizeBulkAdd, FinalizeBulkRemove, FixupEmbeddedData, FlipLayer, Generators, GetBoardPolygonOutlines, GetCachedItemById, GetComponentClassManager, GetConnectivity, GetContextualTextVars, GetEmbeddedFiles, GetFonts, GetHistoryLifetimeToken, GetItemByIdCache, GetItemSet, GetLengthCalculation, GetMaxClearanceValue, GetNetClassAssignmentCandidates, GetNetClasses, GetPageSettings, GetProject, GetSortedPadListByXthenYCoord, GetStackupOrDefault, GetTimeStamp, GetTrackLength, GetVariantNames, GetVisibleElements, GroupsSanityCheck, GroupsSanityCheckInternal, IncrementTimeStamp, InitializeClearanceCache, InvalidateClearanceCache, IsItemIndexedById, LegacyTeardrops, MapNets, MatchDpSuffix, OnItemChanged, OnItemsChanged, OnItemsCompositeUpdate, OnRatsnestChanged, Points, ProjectElementType, RebindItemUuid, RecordDRCExclusions, RemoveAll, RemoveAllItemsOnLayer, RemoveAllListeners, RemoveListener, RemoveNative, RemoveUnusedNets, RenameVariant, RepairDuplicateItemUuids, ResolveDRCExclusions, ResolveItem, ResolveTextVar, RunOnNestedEmbeddedFiles, SanitizeNetcodes, Save, SaveToHistory, SetAreasNetCodesFromNetNames, SetCurrentVariant, SetDesignSettings, SetEmbeddedFilesDelegate, SetFileFormatVersionAtLoad, SetGenerator, SetLayerDescr, SetLayerName, SetLayerType, SetLegacyTeardrops, SetPageSettings, SetProject, SetProperties, SetTitleBlock, SetVariantDescription, SetVariantNames, SetVisibleElements, SynchronizeComponentClasses, SynchronizeNetsAndNetClasses, SynchronizeProperties, SynchronizeTuningProfileProperties, TestZoneIntersection, UncacheChildrenById, UncacheItemById, UncacheItemByPtr, UncacheItemSubtreeById, UpdateBoardOutline, UpdateRatsnestExclusions, UpdateUserUnits, m_DeflatedZoneOutlineCache, m_LegacyCopperEdgeClearanceLoaded, m_LegacyDesignSettingsLoaded, m_LegacyNetclassesLoaded, m_LegacyVisibleItems, m_LegacyVisibleLayers, m_SolderMaskBridges, m_ZoneBBoxCache, m_ZoneIsolatedIslandsMap, m_ZonesByNameCache, m_maxClearanceValue |
+| BOARD | 91 | 214 | AddArea, AddListener, AddNative, AddVariant, AllConnectedItems, BoardOutline, BuildListOfNets, BulkRemoveStaleTeardrops, CacheAndReturnItemById, CacheChildrenById, CacheItemById, CacheItemSubtreeById, CacheTriangulation, ClearItemByIdCache, ClearProject, ConvertBrdLayerToPolygonalContours, ConvertCrossReferencesToKIIDs, ConvertKIIDsToCrossReferences, CopyVariant, DeleteAllFootprints, DeleteMARKERs, DeleteVariant, DetachAllFootprints, EmbedFonts, FillItemMap, FinalizeBulkAdd, FinalizeBulkRemove, FixupEmbeddedData, FlipLayer, Generators, GetBoardPolygonOutlines, GetCachedItemById, GetComponentClassManager, GetConnectivity, GetContextualTextVars, GetEmbeddedFiles, GetFonts, GetHistoryLifetimeToken, GetItemByIdCache, GetItemSet, GetLengthCalculation, GetMaxClearanceValue, GetNetClassAssignmentCandidates, GetNetClasses, GetPageSettings, GetProject, GetSortedPadListByXthenYCoord, GetStackupOrDefault, GetTimeStamp, GetTrackLength, GetVariantNames, GetVisibleElements, GroupsSanityCheck, GroupsSanityCheckInternal, IncrementTimeStamp, InitializeClearanceCache, InvalidateClearanceCache, IsItemIndexedById, LegacyTeardrops, MapNets, OnItemChanged, OnItemsChanged, OnItemsCompositeUpdate, OnRatsnestChanged, Points, ProjectElementType, RebindItemUuid, RecordDRCExclusions, RemoveAll, RemoveAllItemsOnLayer, RemoveAllListeners, RemoveListener, RemoveNative, RemoveUnusedNets, RenameVariant, RepairDuplicateItemUuids, ResolveDRCExclusions, ResolveItem, ResolveTextVar, RunOnNestedEmbeddedFiles, SanitizeNetcodes, Save, SaveToHistory, SetAreasNetCodesFromNetNames, SetCurrentVariant, SetDesignSettings, SetEmbeddedFilesDelegate, SetFileFormatVersionAtLoad, SetGenerator, SetLayerDescr, SetLayerName, SetLayerType, SetLegacyTeardrops, SetPageSettings, SetProject, SetProperties, SetTitleBlock, SetVariantDescription, SetVariantNames, SetVisibleElements, SynchronizeComponentClasses, SynchronizeNetsAndNetClasses, SynchronizeProperties, SynchronizeTuningProfileProperties, TestZoneIntersection, UncacheChildrenById, UncacheItemById, UncacheItemByPtr, UncacheItemSubtreeById, UpdateBoardOutline, UpdateRatsnestExclusions, UpdateUserUnits, m_DeflatedZoneOutlineCache, m_LegacyCopperEdgeClearanceLoaded, m_LegacyDesignSettingsLoaded, m_LegacyNetclassesLoaded, m_LegacyVisibleItems, m_LegacyVisibleLayers, m_SolderMaskBridges, m_ZoneBBoxCache, m_ZoneIsolatedIslandsMap, m_ZonesByNameCache, m_maxClearanceValue |
 | BOARD_CONNECTED_ITEM | 22 | 37 | GetClearanceOverrides, GetOwnClearance, GetTeardropParams, PackNet, SetLocalRatsnestVisible, SetTeardropAllowSpanTwoTracks, SetTeardropBestLengthRatio, SetTeardropBestWidthRatio, SetTeardropCurved, SetTeardropMaxLength, SetTeardropMaxTrackWidth, SetTeardropMaxWidth, SetTeardropPreferZoneConnections, SetTeardropsEnabled, UnpackNet |
 | BOARD_DESIGN_SETTINGS | 93 | 131 | CloneFrom, GetBiggestClearanceValue, GetBoardThickness, GetCurrentDiffPairViaGap, GetCurrentNetClassName, GetDefaultZoneSettings, GetHolePlatingThickness, GetSeverity, GetSmallestClearanceValue, GetStackupDescriptor, GetTeadropParamsList, GetUserDefinedLayerCount, Ignore, LoadFromFile, SetAuxOrigin, SetBoardThickness, SetCopperLayerCount, SetDefaultMasterPad, SetDefaultZoneSettings, SetEnabledLayers, SetGridOrigin, SetUserDefinedLayerCount, m_DRCSeverities, m_DefaultFPTextItems, m_DiffPairMeanderSettings, m_DrcExclusionComments, m_DrcExclusions, m_LineThickness, m_SingleTrackMeanderSettings, m_SkewMeanderSettings, m_TeardropParamsList, m_TextItalic, m_TextSize, m_TextThickness, m_TextUpright, m_UserLayerNames, m_ZoneKeepExternalFillets, m_ZoneLayerProperties |
 | BOARD_ITEM | 35 | 62 | Cast, CopyFrom, DRC, DeleteStructure, GetEffectiveShape, GetFontMetrics, GetStroke, INSTANCE_TO_INSTANCE, IsTented, LayerMaskDescribe, Mirror, Normalize, NormalizeForCompare, ResetUuid, ResetUuidDirect, RunOnChildren, SetFPRelativePosition, SetIsKnockout, SetLayerSet, SetStartEnd, SetStroke, SetUuid, SetUuidDirect, Similarity, StyleFromSettings, TransformShapeToPolySet, TransformShapeToPolygon |
@@ -55,7 +55,7 @@
 | HOLE_INFO | 31 | 31 |  |
 | INPUTSTREAM_LINE_READER | 0 | 0 |  |
 | IO_ERROR | 5 | 5 |  |
-| IPC356D_WRITER | 1 | 2 | SetDoNotExportUnconnectedPads |
+| IPC356D_WRITER | 2 | 2 |  |
 | ISOLATED_ISLANDS | 2 | 2 |  |
 | ITEM_FIELD_CACHE_KEY | 2 | 2 |  |
 | ITEM_SELECTOR_LAYER_CACHE_KEY | 4 | 4 |  |
@@ -78,7 +78,7 @@
 | NETCLASS | 33 | 105 | ContainsNetclassWithName, Default, Deserialize, GetBusWidthParent, GetClass, GetClearanceParent, GetConstituentOwners, GetDescription, GetDiffPairGapParent, GetDiffPairViaGapParent, GetDiffPairWidthParent, GetHumanReadableName, GetLineStyle, GetLineStyleOpt, GetLineStyleParent, GetPcbColor, GetPcbColorParent, GetSchematicColor, GetSchematicColorParent, GetTrackWidthParent, GetTuningProfileParent, GetViaDiameterParent, GetViaDrillParent, GetWireWidthParent, GetuViaDiameter, GetuViaDiameterOpt, GetuViaDiameterParent, GetuViaDrill, GetuViaDrillOpt, GetuViaDrillParent, HasLineStyle, HasPcbColor, HasuViaDiameter, HasuViaDrill, ResetParameters, ResetParents, Serialize, SetBusWidth, SetBusWidthParent, SetClearance, SetClearanceParent, SetConstituentNetclasses, SetConstituentOwners, SetDescription, SetDiffPairGap, SetDiffPairGapParent, SetDiffPairViaGap, SetDiffPairViaGapParent, SetDiffPairWidth, SetDiffPairWidthParent, SetLineStyle, SetLineStyleParent, SetName, SetPcbColor, SetPcbColorParent, SetPriority, SetSchematicColor, SetSchematicColorParent, SetTrackWidth, SetTrackWidthParent, SetTuningProfile, SetTuningProfileParent, SetViaDiameter, SetViaDiameterParent, SetViaDrill, SetViaDrillParent, SetWireWidth, SetWireWidthParent, SetuViaDiameter, SetuViaDiameterParent, SetuViaDrill, SetuViaDrillParent |
 | NETCODES_MAP | 25 | 25 |  |
 | NETINFO_ITEM | 11 | 18 | Clear, GetNetClass, GetNetClassSlow, IsCurrent, SetIsCurrent, SetNetClass, SetParent |
-| NETINFO_LIST | 4 | 10 | GetParent, ORPHANED, OrphanedItem, RebuildDisplayNetnames, UNCONNECTED, m_DisplayNetnamesDirty |
+| NETINFO_LIST | 10 | 10 |  |
 | NETNAMES_MAP | 25 | 25 |  |
 | NET_SETTINGS | 5 | 32 | AppendNetclassLabelAssignment, ClearAllCaches, ClearCacheForNet, ClearNetColorAssignments, ClearNetclassLabelAssignment, ClearNetclassLabelAssignments, ClearNetclassPatternAssignments, ClearNetclasses, ForEachBusMember, GetCachedEffectiveNetClass, GetCompositeNetclasses, GetNetColorAssignments, GetNetclassLabelAssignments, GetNetclassPatternAssignments, HasEffectiveNetClass, HasNetclassLabelAssignment, ParseBusGroup, ParseBusVector, RecomputeEffectiveNetclasses, RenameNetPathPrefix, SetDefaultNetclass, SetNetColorAssignment, SetNetclass, SetNetclassLabelAssignment, SetNetclassPatternAssignment, SetNetclassPatternAssignments, SetNetclasses |
 | OUTPUTFORMATTER | 5 | 5 |  |
@@ -102,7 +102,7 @@
 | PCB_IO_KICAD_SEXPR | 0 | 20 | class absent |
 | PCB_IO_MGR | 0 | 28 | class absent |
 | PCB_MARKER | 0 | 11 | class absent |
-| PCB_PLOT_PARAMS | 95 | 104 | ColorSettings, Format, Parse, SetColorSettings, m_PDFBackFPPropertyPopups, m_PDFBackgroundColor, m_PDFFrontFPPropertyPopups, m_PDFMetadata, m_PDFSingle |
+| PCB_PLOT_PARAMS | 104 | 104 |  |
 | PCB_POINTS | 22 | 22 |  |
 | PCB_REFERENCE_IMAGE | 2 | 8 | Deserialize, GetEffectiveShape, GetReferenceImage, HitTest, Serialize, ViewGetLOD |
 | PCB_SHAPE | 8 | 20 | Deserialize, GetCorners, GetEffectiveShape, HitTest, Scale, Serialize, SetHasSolderMask, SetIsProxyItem, SetLocalSolderMaskMargin, TransformShapeToPolySet, TransformShapeToPolygon, ViewGetLOD |
@@ -123,13 +123,13 @@
 | PYTHON_ACTION_PLUGINS | 2 | 2 |  |
 | PYTHON_FOOTPRINT_WIZARD_LIST | 2 | 2 |  |
 | RN_DYNAMIC_LINE | 3 | 3 |  |
-| SEG | 29 | 33 | A, B, CanonicalCoefs, NearestPoints |
+| SEG | 33 | 33 |  |
 | SETTINGS_MANAGER | 1 | 41 | AddNewColorSettings, BackupProject, ClearFileHistory, FlushAndRelease, GetAutosaveRootForProject, GetBackupRootForProject, GetColorSettings, GetColorSettingsList, GetColorSettingsPath, GetCommonSettings, GetLocalHistoryDirForPath, GetLocalHistoryDirForProject, GetMigratedColorSettings, GetOpenProjects, GetPathForSettingsFile, GetPreviousVersionPaths, GetProject, GetProjectBackupsPath, GetProjectForPath, GetSettingsVersion, GetToolbarSettingsPath, IsOK, IsProjectOpen, IsProjectOpenNotDummy, IsSettingsPathValid, Load, LoadProject, MigrateFromPreviousVersion, Prj, ReloadColorSettings, ResetToDefaults, Save, SaveColorSettings, SaveProject, SaveProjectAs, SaveProjectCopy, SetKiway, SettingsDirectoryValid, TriggerBackupIfNeeded, UnloadProject |
 | SHAPE | 22 | 22 |  |
 | SHAPE_ARC | 0 | 26 | class absent |
 | SHAPE_BASE | 5 | 5 |  |
 | SHAPE_CIRCLE | 9 | 9 |  |
-| SHAPE_COMPOUND | 8 | 12 | AddShape, Empty, Shapes, UniqueSubshape |
+| SHAPE_COMPOUND | 12 | 12 |  |
 | SHAPE_LINE_CHAIN | 10 | 61 | Arc, ArcCount, ArcIndex, Area, CArcs, CLastPoint, CPoints, CSegment, CShapes, CheckClearance, ClearArcs, ClosestPoints, ClosestSegments, ClosestSegmentsFast, CompareGeometry, Find, FindSegment, GenerateBBoxCache, Insert, Intersect, Intersects, IsArcEnd, IsArcSegment, IsArcStart, IsPtOnArc, IsSharedPt, Length, Mirror, NearestPoint, NearestSegment, NextShape, OffsetLine, PathLength, PointAlong, Remove, RemoveDuplicatePoints, RemoveShape, Replace, ReservePoints, Reverse, Segment, SegmentCount, SelfIntersecting, SelfIntersectingWithArcs, SetPoint, ShapeCount, Simplify, Simplify2, Slice, Split, Width |
 | SHAPE_LINE_CHAIN_BASE | 0 | 11 | class absent |
 | SHAPE_POLY_SET | 14 | 95 | AddHole, AddOutline, AddPolygon, ArcCount, Area, BBoxFromCaches, BooleanAdd, BooleanIntersection, BooleanSubtract, BooleanXor, BuildBBoxCaches, BuildPolysetFromOrientedPaths, CHole, CIterate, CIterateSegments, CIterateSegmentsWithHoles, CIterateWithHoles, COutline, CPolygon, CPolygons, CVertex, CacheTriangulation, Chamfer, ChamferPolygon, ClearArcs, CloneDropTriangulation, CollideEdge, CollideVertex, Contains, Deflate, DeletePolygon, DeletePolygonAndTriangulationData, Fillet, FilletPolygon, Fracture, FullPointCount, GenerateHatchLines, GetArcs, GetGlobalIndex, GetHash, GetNeighbourIndexes, GetRelativeIndices, HasTouchingHoles, Inflate, InflateWithLinkedHoles, InsertVertex, IsPolygonSelfIntersecting, IsSelfIntersecting, IsTriangulationUpToDate, IsVertexInHole, Iterate, IterateFromVertexWithHoles, IterateSegments, IterateSegmentsWithHoles, IterateWithHoles, Mirror, NewHole, NormalizeAreaOutlines, OffsetLineChain, PointOnEdge, Polygon, RebuildHolesFromContours, RemoveAllContours, RemoveContour, RemoveNullSegments, RemoveOutline, RemoveVertex, Scale, SetVertex, Simplify, SimplifyOutlines, SquaredDistanceToPolygon, SquaredDistanceToSeg, Subset, TotalVertices, TriangulatedPolyCount, TriangulatedPolygon, Unfracture, UnitSet, UpdateTriangulationDataHash, VertexCount |
@@ -142,20 +142,20 @@
 | StructColors | 6 | 6 |  |
 | SwigPyIterator | 9 | 9 |  |
 | TEMPLATES | 6 | 6 |  |
-| TEMPLATE_FIELDNAME | 3 | 5 | Format, Parse |
+| TEMPLATE_FIELDNAME | 5 | 5 |  |
 | TEXT_ATTRIBUTES | 11 | 17 | Compare, m_Color, m_Font, m_Hover, m_LineSpacing, m_StoredStrokeWidth |
 | TEXT_ITEM_INFO | 3 | 3 |  |
-| TITLE_BLOCK | 11 | 17 | Format, GetContextualTextVars, GetCurrentDate, GetCurrentTimeHHMMSS, GetCurrentTimeLocale, TextVarResolver |
+| TITLE_BLOCK | 17 | 17 |  |
 | TRACKS | 9 | 22 | assign, begin, end, erase, get_allocator, iterator, pop_back, pop_front, push_front, rbegin, rend, resize, swap |
 | TRACKS_VEC | 22 | 22 |  |
-| UNITS_PROVIDER | 11 | 16 | GetOriginTransforms, GetUnitPair, MessageTextFromMinOptMax, OptionalValueFromString, StringFromOptionalValue |
+| UNITS_PROVIDER | 16 | 16 |  |
 | UTF8 | 17 | 17 |  |
 | UTILS_BOX3D | 4 | 4 |  |
 | UTILS_STEP_MODEL | 0 | 5 | class absent |
-| VECTOR2I | 11 | 13 | x, y |
+| VECTOR2I | 13 | 13 |  |
 | VECTOR2I_EXTENDED_TYPE | 0 | 0 |  |
-| VECTOR2L | 11 | 15 | ECOORD_MAX, ECOORD_MIN, x, y |
-| VECTOR3D | 7 | 12 | ECOORD_MAX, ECOORD_MIN, x, y, z |
+| VECTOR2L | 15 | 15 |  |
+| VECTOR3D | 12 | 12 |  |
 | VECTOR_FP_3DMODEL | 22 | 22 |  |
 | VECTOR_SHAPEPTR | 22 | 22 |  |
 | VECTOR_VECTOR2I | 22 | 22 |  |
@@ -163,7 +163,7 @@
 | VIA_DIMENSION_Vector | 22 | 22 |  |
 | ZONE | 49 | 131 | AddPolygon, AppendCorner, BuildHashValue, BuildSmoothedPoly, CIterateWithHoles, CacheBoundingBox, CacheTriangulation, CalculateFilledArea, CalculateOutlineArea, Deserialize, GetEffectiveShape, GetFill, GetFillFlag, GetHashValue, GetHatchLines, GetInteractingZones, GetTeardropAreaType, HatchBorder, HigherPriority, HitTest, HitTestCutout, HitTestFilledArea, HitTestForCorner, HitTestForEdge, InitDataFromSrcInCopyCtor, IsIsland, Iterate, IterateWithHoles, LayerProperties, MoveEdge, NeedRefill, NewHole, Outline, RemoveAllContours, RemoveCutout, SameNet, Serialize, SetBorderDisplayStyle, SetBorderHatchPitch, SetCornerRadius, SetCornerSmoothingType, SetDoNotAllowFootprints, SetDoNotAllowPads, SetDoNotAllowTracks, SetDoNotAllowVias, SetDoNotAllowZoneFills, SetFillFlag, SetFillMode, SetFilledPolysList, SetHatchBorderAlgorithm, SetHatchGap, SetHatchHoleMinArea, SetHatchOrientation, SetHatchSmoothingLevel, SetHatchSmoothingValue, SetHatchStyle, SetHatchThickness, SetIsFilled, SetIsIsland, SetIsRuleArea, SetIslandRemovalMode, SetLayerProperties, SetLayerSetAndRemoveUnusedFills, SetLocalClearance, SetLocalFlags, SetMinIslandArea, SetMinThickness, SetNeedRefill, SetOutline, SetPadConnection, SetPlacementAreaEnabled, SetPlacementAreaSource, SetPlacementAreaSourceType, SetTeardropAreaType, SetThermalReliefGap, SetThermalReliefSpokeWidth, TransformShapeToPolygon, TransformSmoothedOutlineToPolygon, TransformSolidAreasShapesToPolygon, UnFill, UnHatchBorder, ViewGetLOD |
 | ZONES | 22 | 22 |  |
-| ZONE_FILLER | 3 | 4 | IsDebug |
+| ZONE_FILLER | 4 | 4 |  |
 | ZONE_LAYER_PROPERTIES | 1 | 1 |  |
 | ZONE_SETTINGS | 34 | 57 | ExportSetting, SetupLayersList, m_BorderHatchPitch, m_FillMode, m_HatchBorderAlgorithm, m_HatchGap, m_HatchHoleMinArea, m_HatchOrientation, m_HatchSmoothingLevel, m_HatchSmoothingValue, m_HatchThickness, m_LayerProperties, m_Layers, m_Locked, m_Name, m_Netcode, m_TeardropType, m_ThermalReliefGap, m_ThermalReliefSpokeWidth, m_ZoneBorderDisplayStyle, m_ZoneClearance, m_ZoneMinThickness, m_ZonePriority |
 | _SwigNonDynamicMeta | 0 | 0 |  |
@@ -175,10 +175,10 @@
 | netclasses_map | 25 | 25 |  |
 | str_utf8_Map | 25 | 25 |  |
 | string | 29 | 29 |  |
-| wxPoint | 2 | 4 | x, y |
+| wxPoint | 4 | 4 |  |
 | wxPoint_Vector | 22 | 22 |  |
-| wxRect | 4 | 15 | Get, GetPosition, SetHeight, SetPosition, SetWidth, SetX, SetY, height, width, x, y |
-| wxSize | 5 | 8 | Scale, x, y |
+| wxRect | 15 | 15 |  |
+| wxSize | 8 | 8 |  |
 | wxString | 0 | 0 |  |
 
 Names of KiCad's `dir(pcbnew)` that the package lacks:
@@ -187,7 +187,7 @@ Names of KiCad's `dir(pcbnew)` that the package lacks:
 - constants other than integers (0): 
 - base classes that a present class lacks (7): BOARD lacks the base BOARD_ITEM_CONTAINER; FOOTPRINT lacks the base BOARD_ITEM_CONTAINER; LSEQ lacks the base base_seqVect; LSET lacks the base BASE_SET; PCB_GROUP lacks the base EDA_GROUP; PCB_TEXTBOX lacks the base PCB_SHAPE; SHAPE_LINE_CHAIN lacks the base SHAPE_LINE_CHAIN_BASE
 
-coverage: classes 159 of 180, class members 2346 of 4077, functions 164 of 193, integers 870 of 870
+coverage: classes 159 of 180, class members 2413 of 4077, functions 164 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

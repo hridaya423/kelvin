@@ -195,3 +195,34 @@ fn the_fields_table_edit_of_a_group_row_reaches_every_symbol_of_the_group_in_the
     assert_eq!(written(&directory).matches("\"grouped edit\"").count(), size);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn pin_properties_adds_alternate_functions_refuses_one_without_a_name_and_writes_the_rest_into_the_library_file() {
+    use crate::shell::palette::form_alternates::{add, delete};
+    use kelvin_engine::sch::lib_symbol::LibItem;
+    let Some((mut s, directory)) = copied_editor("pin-alternates") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    let pin = s.symbol_view("pic_programmer", "24C16").unwrap().items.iter().find_map(|item| match item { LibItem::Pin(pin) => Some(pin.clone()), _ => None }).unwrap();
+    s.set_selection([pin.uuid].into_iter().collect());
+    s.run(Action::Properties);
+    assert!(!shown(&s, "alt_name") && !shown(&s, "all_units") && !shown(&s, "all_body_styles"), "no row is selected and the symbol has one unit and one body style");
+    add(&mut s);
+    assert!(shown(&s, "alt_name") && shown(&s, "alt_type") && shown(&s, "alt_shape"));
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("alt_name", "SDA_ALT"));
+    open.choose("alt_type", "output");
+    form::changed(&mut s, "alt_name");
+    add(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "a row without a name keeps the dialog open");
+    delete(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    s.run(Action::SaveAll);
+    assert!(written(&directory).contains("(alternate \"SDA_ALT\" output line)"));
+    s.set_selection([pin.uuid].into_iter().collect());
+    s.run(Action::Properties);
+    let draft = s.palette.form.as_ref().unwrap().alternates.as_ref().unwrap();
+    assert_eq!(draft.rows.len(), 1, "the dialog lists the alternate that the pin has");
+    let _ = std::fs::remove_dir_all(&directory);
+}

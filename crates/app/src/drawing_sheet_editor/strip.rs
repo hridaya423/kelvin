@@ -7,6 +7,8 @@ use super::tools::{self, Kind};
 use super::{Action, SHEET, State};
 use crate::shell::chrome::{icon_button, pill, surface};
 use crate::shell::icons;
+use crate::shell::toolbar_config::ToolbarEditor;
+use crate::shell::view_strip;
 use crate::theme::{motion, radius, space, text as ty};
 
 const BUTTON: f32 = 28.0;
@@ -31,14 +33,8 @@ pub fn view(s: &State) -> El {
         .help("Select")
         .help_keys(s.keymap.caps(Action::ClearSelection))
         .on_press(|s: &mut State| tools::stop(s));
-    let buttons = Kind::ALL.map(|kind| {
-        let action = kind.action();
-        icon_button(c, format!("ds-tool-{}", s.keymap.binding(action).name), glyph(kind), BUTTON, running == Some(kind))
-            .label(s.action_name(action))
-            .help(s.action_name(action))
-            .help_keys(s.keymap.caps(action))
-            .on_press(move |s: &mut State| s.run(action))
-    });
+    let glyph_of = |action: Action| Some(Kind::of(action).map_or(&icons::LAYERS, glyph));
+    let buttons = view_strip::buttons(s, "ds-tool", ToolbarEditor::DrawingSheetEditor, &glyph_of, &|action| running.is_some_and(|kind| kind.action() == action));
     let tools_pill = pill(c).key("ds-tools").px(4.0).gap(2.0).child(select).children(buttons);
     let hint = tools::hint(s).map(|hint| text(hint).font(ty::LABEL).color(c.ink_muted));
     let mut strip = col().key("ds-strip").gap(6.0).items_center().child(tools_pill).children(hint);

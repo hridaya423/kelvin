@@ -404,7 +404,11 @@ fn inherit(flat: &mut LibSymbol, derived: &LibSymbol) {
 }
 
 pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
-    let library = commit.symbol_library(&lib_id.lib_nickname)?;
+    library_symbol(commit.design(), lib_id)
+}
+
+pub(super) fn library_symbol(design: &Design, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
+    let library = design.symbol_library(&lib_id.lib_nickname)?;
     let symbol = library
         .lib
         .symbol(&lib_id.item_name)

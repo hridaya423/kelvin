@@ -1,5 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_interactive_courtyard_clearance.cpp (Init, Run and UpdateConflicts as one query: the conflicts of footprints that move by an offset).
 
+use std::sync::Mutex;
+use std::time::SystemTime;
+
 use serde_json::{json, Value};
 
 use crate::geom::V2;
@@ -8,6 +11,7 @@ use crate::pcb::component_class::{combined_component_classes, ComponentClassSett
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::engine::DrcEngine;
+use crate::pcb::drc::geometry::Courtyard;
 use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::expr::ExprBoard;
@@ -38,6 +42,40 @@ pub(super) const COURTYARD_CONFLICTS: QueryDef = QueryDef {
     run: courtyard_conflicts,
 };
 
+pub(super) struct Cached {
+    pub(super) revision: u64,
+    rules_stamp: Option<SystemTime>,
+    courtyards: Vec<Courtyard>,
+    drc: DrcEngine,
+    pub(super) last: Option<(Vec<Kiid>, V2, bool, Value)>,
+}
+
+#[derive(Default)]
+pub(super) struct CourtyardCache(pub(super) Mutex<Option<Cached>>);
+
+impl std::fmt::Debug for CourtyardCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("CourtyardCache")
+    }
+}
+
+fn rules_stamp(path: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
+}
+
+fn fresh(engine: &Engine, rules_path: &std::path::Path) -> Cached {
+    let source = engine.design().pcb();
+    let file = engine.project.as_ref().map(|project| &project.file);
+    let design = BoardDesignSettings::load(file, source);
+    let net_settings = NetSettings::load(file, &source.legacy);
+    let connectivity = ConnectivityData::default();
+    let mut expr = ExprBoard::new(source, &design, &net_settings, &connectivity);
+    let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
+    expr.set_component_classes(classes);
+    let (drc, _) = DrcEngine::new(&expr, rules_path.is_file().then_some(rules_path));
+    Cached { revision: engine.revision(), rules_stamp: rules_stamp(rules_path), courtyards: expr.courtyards.clone(), drc, last: None }
+}
+
 fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let source = engine.design().pcb();
     let offset = args.opt_point("offset").map_or(V2::ZERO, |[x, y]| V2::new(x as i32, y as i32));
@@ -48,6 +86,21 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
         };
         moving.push(index);
     }
+    let highlight_moved = args.bool("highlight_moved");
+    let rules_path = engine.design().file(DocId::Board).with_extension("kicad_dru");
+    let mut guard = engine.courtyard_cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let stamp = rules_stamp(&rules_path);
+    if !guard.as_ref().is_some_and(|cached| cached.revision == engine.revision() && cached.rules_stamp == stamp) {
+        *guard = Some(fresh(engine, &rules_path));
+    }
+    let cached = guard.as_mut().expect("the cache was just filled");
+    let key = (args.ids("items").to_vec(), offset, highlight_moved);
+    if let Some((items, at, highlight, value)) = &cached.last
+        && (items, *at, *highlight) == (&key.0, key.1, key.2)
+    {
+        return Ok(value.clone());
+    }
+    cached.drc.own_clearance_cache.borrow_mut().clear();
     let mut board = source.clone();
     for &index in &moving {
         move_footprint(&mut board.footprints[index], offset);
@@ -56,14 +109,15 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     let design = BoardDesignSettings::load(file, &board);
     let net_settings = NetSettings::load(file, &board.legacy);
     let connectivity = ConnectivityData::default();
-    let mut expr = ExprBoard::new(&board, &design, &net_settings, &connectivity);
+    let mut courtyards = cached.courtyards.clone();
+    for &index in &moving {
+        courtyards[index] = Courtyard::build(&board.footprints[index], design.max_error);
+    }
+    let mut expr = ExprBoard::with_courtyards(&board, &design, &net_settings, &connectivity, courtyards);
     let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
     expr.set_component_classes(classes);
-    let rules_path = engine.design().file(DocId::Board).with_extension("kicad_dru");
-    let (drc, _) = DrcEngine::new(&expr, rules_path.is_file().then_some(rules_path.as_path()));
-    let highlight_moved = args.bool("highlight_moved");
     let mut conflicts = Vec::new();
-    for item in interactive_courtyard_conflicts(&drc, &expr, &moving) {
+    for item in interactive_courtyard_conflicts(&cached.drc, &expr, &moving) {
         match item {
             ItemId::Footprint(index) if highlight_moved || !moving.contains(&(index as usize)) => {
                 let outlines: Vec<Vec<[i32; 2]>> = [F_CRTYD, B_CRTYD]
@@ -83,7 +137,9 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
             _ => {}
         }
     }
-    Ok(json!({ "conflicts": conflicts }))
+    let value = json!({ "conflicts": conflicts });
+    cached.last = Some((key.0, key.1, key.2, value.clone()));
+    Ok(value)
 }
 
 fn points(chain: &[V2]) -> Vec<[i32; 2]> {

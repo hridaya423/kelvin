@@ -187,6 +187,13 @@ fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
     s.fp_equ_remove(0);
     assert_eq!(project_files(&s), ["a.equ"]);
     assert_eq!(s.assign.as_ref().unwrap().equ.as_ref().unwrap().files, ["a.equ"]);
+    let names: Vec<String> = s.assign.as_ref().unwrap().equ.as_ref().unwrap().substitutions.iter().map(|(name, _)| name.clone()).collect();
+    assert_eq!(names, ["KIPRJMOD", "KICAD10_FOOTPRINT_DIR"], "the table lists the two path substitutions");
+    s.fp_equ_add_path(&s.engine.as_ref().unwrap().design().dir.join("parts").join("my.equ"));
+    assert_eq!(project_files(&s), ["a.equ", "${KIPRJMOD}/parts/my.equ"], "a browsed file under the project is named through the variable");
+    s.fp_equ_add_path(&s.engine.as_ref().unwrap().design().dir.join("parts").join("my.equ"));
+    assert_eq!(s.assign.as_ref().unwrap().message.as_deref(), Some("File '${KIPRJMOD}/parts/my.equ' already exists in list."));
+    assert_eq!(project_files(&s).len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

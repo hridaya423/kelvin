@@ -1338,6 +1338,9 @@ impl State {
     }
 
     fn expand_all_libraries(&mut self, expand: bool) {
+        if chooser::expand_all(self, expand) {
+            return;
+        }
         match self.ui.view {
             View::Symbol => self.expand_all_symbol_libraries(expand),
             View::Footprint => self.expand_all_footprint_libraries(expand),

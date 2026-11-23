@@ -188,6 +188,7 @@ mod sch_bom_tests;
 #[cfg(test)]
 mod sch_fields_table_tests;
 pub mod sch_find;
+mod sch_search;
 pub mod sch_import;
 pub mod sch_grid;
 pub mod sch_terminal;

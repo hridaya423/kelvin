@@ -646,6 +646,10 @@ pub fn point_edit_extension_snap_scene(s: &mut State) {
     point_edit::extension_snap_scene(s);
 }
 
+pub fn point_edit_arc_scene(s: &mut State, mode: i32) {
+    point_edit::arc_scene(s, mode);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }

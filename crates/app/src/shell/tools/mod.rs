@@ -274,14 +274,24 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
+    let window = e.window();
+    secondary_at(s, [e.x, e.y], [window.x, window.y], tx);
+}
+
+pub fn show_context_menu(s: &mut State) {
+    if let Some((local, window)) = s.ui.pointer.zip(s.ui.pointer_window) {
+        secondary_at(s, local, window, &mut Tx::default());
+    }
+}
+
+fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
     if s.agents.pending.is_some() {
         return;
     }
     if s.ui.view == View::Gerber && s.gerbview.measure.is_none() {
         tx.instant();
-        s.select_gerber_at([e.x, e.y]);
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
+        s.select_gerber_at(local);
+        super::palette::menu::open(s, window);
         return;
     }
     if !editing(s) {
@@ -289,12 +299,10 @@ fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     }
     tx.instant();
     if s.tools.active.is_none() {
-        select::secondary(s, [e.x, e.y]);
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
+        select::secondary(s, local);
+        super::palette::menu::open(s, window);
     } else if routing_tool(s) || drawing_tool(s) {
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
+        super::palette::menu::open(s, window);
     }
 }
 

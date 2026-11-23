@@ -402,6 +402,7 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
+    pub pointer_window: Option<[f32; 2]>,
     pub bounding_boxes: bool,
     pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
     pub grids: [Vec<i64>; 3],
@@ -629,6 +630,7 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
+                pointer_window: None,
                 advanced: Default::default(),
                 bounding_boxes: false,
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
@@ -1771,6 +1773,7 @@ impl State {
                 self.doc.cursor.units = unit;
             }
             Action::ShowDatasheet => self.show_datasheet(),
+            Action::ShowContextMenu => tools::show_context_menu(self),
             Action::CursorSmallCrosshairs => tools::set_cursor_mode(self, 0),
             Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
             Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),

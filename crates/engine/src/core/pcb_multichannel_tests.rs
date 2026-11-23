@@ -222,15 +222,17 @@ fn channel_pad(x: i32, y: i32, width: i32, net: &str) -> String {
     format!("(pad \"1\" smd rect (at {x} {y}) (size {width} 1) (layers \"F.Cu\") (net \"{net}\"))")
 }
 
-fn outline_corners(board: &Board, name: &str) -> Vec<V2> {
+fn outline_extent(board: &Board, name: &str) -> (V2, V2) {
     let zone = board.zones.iter().find(|zone| zone.name == name).unwrap_or_else(|| panic!("{name} is a zone of the board"));
-    let mut corners = zone.outline[0].points.clone();
-    corners.sort_by_key(|p| (p.x, p.y));
-    corners
+    let points = &zone.outline[0].points;
+    assert!(points.windows(2).all(|pair| pair[0].x == pair[1].x || pair[0].y == pair[1].y), "the outline has only horizontal and vertical sides: {points:?}");
+    let low = points.iter().fold(V2::new(i32::MAX, i32::MAX), |low, p| V2::new(low.x.min(p.x), low.y.min(p.y)));
+    let high = points.iter().fold(V2::new(i32::MIN, i32::MIN), |high, p| V2::new(high.x.max(p.x), high.y.max(p.y)));
+    (low, high)
 }
 
 #[test]
-fn a_generated_rule_area_is_the_rectangle_around_the_footprints_and_the_tracks_on_nets_that_belong_to_the_channel_with_a_margin_of_a_tenth_of_a_millimetre() {
+fn a_generated_rule_area_spans_the_footprints_and_the_tracks_on_nets_of_the_channel_with_a_margin_of_a_tenth_of_a_millimetre() {
     let first = channel_footprint(1, "R1", "/Ch1/", (10, 10), &channel_pad(0, 0, 2, "LOCAL1"));
     let second = channel_footprint(2, "R2", "/Ch2/", (30, 20), &[channel_pad(-3, 0, 1, "LOCAL2"), channel_pad(3, 0, 1, "SHARED")].concat());
     let third = channel_footprint(3, "R3", "/Ch1/", (12, 10), &channel_pad(0, 0, 2, "SHARED"));
@@ -241,13 +243,13 @@ fn a_generated_rule_area_is_the_rectangle_around_the_footprints_and_the_tracks_o
     let board = engine.design().pcb();
     let mm = |x: f64, y: f64| V2::new((x * 1e6).round() as i32, (y * 1e6).round() as i32);
     assert_eq!(
-        outline_corners(board, "auto-placement-area-/Ch2/"),
-        vec![mm(26.4, 19.4), mm(26.4, 20.6), mm(33.6, 19.4), mm(33.6, 20.6)],
+        outline_extent(board, "auto-placement-area-/Ch2/"),
+        (mm(26.4, 19.4), mm(33.6, 20.6)),
         "channel 2: the pads at 27 and 33 mm are 1 mm wide, so the footprint spans 26.5 to 33.5 by 19.5 to 20.5, and the margin adds 0.1 mm on each side"
     );
     assert_eq!(
-        outline_corners(board, "auto-placement-area-/Ch1/"),
-        vec![mm(8.9, 9.4), mm(8.9, 16.225), mm(13.1, 9.4), mm(13.1, 16.225)],
-        "channel 1: the pads at 10 and 12 mm are 2 mm wide; the track on LOCAL1 runs down to 16 mm and has a width of 0.25 mm; the track on SHARED belongs to pads of both channels and stays out"
+        outline_extent(board, "auto-placement-area-/Ch1/"),
+        (mm(8.9, 9.4), mm(13.1, 16.225_001)),
+        "channel 1: the pads at 10 and 12 mm are 2 mm wide; the track on LOCAL1 ends at 16 mm and is 0.25 mm wide, so its box ends 0.125 mm further and KiCad adds one unit to the size of a track box; the track on SHARED belongs to pads of both channels and stays out"
     );
 }

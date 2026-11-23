@@ -52,9 +52,10 @@ fn clicks(s: &State) -> Vec<V2> {
 
 fn engine_pick(s: &State, at: V2, extra: serde_json::Value) -> Vec<String> {
     let layer = if s.doc.active_layer == LayerId::F_CU { "F.Cu" } else { "B.Cu" };
-    let [width, height] = s.canvases[BOARD].viewport();
-    let view = [(f64::from(width) * per_point(s)).round() as i64, (f64::from(height) * per_point(s)).round() as i64];
-    let mut args = json!({ "point": [at.x, at.y], "pixel": per_point(s), "layer": layer, "viewport": [0, 0, view[0], view[1]] });
+    let canvas = &s.canvases[BOARD];
+    let half = [canvas.viewport()[0] * per_point(s) / 2.0, canvas.viewport()[1] * per_point(s) / 2.0];
+    let view = [canvas.center[0] - half[0], canvas.center[1] - half[1], canvas.center[0] + half[0], canvas.center[1] + half[1]].map(|v| v as i64);
+    let mut args = json!({ "point": [at.x, at.y], "pixel": per_point(s), "layer": layer, "viewport": view });
     args.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     let found = s.engine.as_ref().unwrap().query("board.select_point", &args).unwrap();
     found["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string()).collect()

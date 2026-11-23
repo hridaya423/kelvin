@@ -14,6 +14,7 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::symbol_view::SymbolView;
 use kelvin_engine::core::Call;
+use kelvin_engine::core::design::SCHEMATIC_COPY;
 use kelvin_engine::library::symbol::pin_type_name;
 use kelvin_engine::library::LibraryKind;
 use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind, str_num_cmp_ignore_case};
@@ -51,6 +52,7 @@ pub struct SymbolEditor {
     pub expanded: Vec<String>,
     pub rows: Vec<TreeRow>,
     pub open: Option<String>,
+    pub schematic_symbol: Option<Kiid>,
     pub reveal: bool,
     pub unit: i32,
     pub body_style: i32,
@@ -125,12 +127,61 @@ impl State {
     }
 
     pub fn edit_library_symbol(&mut self) {
+        if self.ui.view == View::Symbol && self.symbol_editor.schematic_symbol.is_some() {
+            let lib_id = self.engine.as_ref().and_then(|engine| {
+                let design = engine.design();
+                let doc = design.library(SCHEMATIC_COPY)?;
+                design.lib(doc).symbols.first().map(|symbol| symbol.lib_id.format())
+            });
+            let (unit, body_style) = (self.symbol_editor.unit, self.symbol_editor.body_style);
+            if let Some(lib_id) = lib_id {
+                self.open_library_symbol_at(lib_id, unit, body_style, true);
+            }
+            return;
+        }
         if self.ui.view != View::Schematic {
             return;
         }
         let Some((lib_id, unit, body_style)) = self.selected_library_symbol() else { return };
         self.show_symbol_editor();
         self.open_library_symbol_at(lib_id, unit, body_style, true);
+    }
+
+    pub fn edit_schematic_symbol(&mut self) {
+        if self.ui.view != View::Schematic {
+            return;
+        }
+        let Some((id, unit, body_style)) = self.selected_schematic_symbol() else { return };
+        let name = match self.engine.as_mut().map(|engine| engine.open_schematic_symbol(id)) {
+            Some(Ok(name)) => name,
+            Some(Err(error)) => {
+                self.toast("Edit Symbol", error.to_string(), false);
+                return;
+            }
+            None => return,
+        };
+        self.show_symbol_editor();
+        self.open_library_symbol_at(format!("{SCHEMATIC_COPY}:{name}"), unit, body_style, true);
+        if self.symbol_editor.open.is_some() {
+            self.symbol_editor.schematic_symbol = Some(id);
+        }
+    }
+
+    fn save_symbol_to_schematic(&mut self, id: Kiid) {
+        let call = Call { command: "symbol.update_from_editor".to_owned(), args: json!({ "symbol": id.to_string() }) };
+        match self.engine_apply(call) {
+            Ok(applied) => {
+                if let Some(engine) = self.engine.as_mut()
+                    && let Some(doc) = engine.design().library(SCHEMATIC_COPY)
+                {
+                    let _ = engine.save_library(doc);
+                }
+                let detail = if applied.is_some() { "The symbol is saved to the schematic." } else { "The schematic equals the symbol." };
+                self.toast("Saved", detail, false);
+                self.rebuild_symbol(false);
+            }
+            Err(error) => self.toast("Not saved", error, false),
+        }
     }
 
     pub fn take_symbol_view_png(&mut self, tx: &mut Tx) -> bool {
@@ -194,6 +245,14 @@ impl State {
             Ok(()) => self.toast("Export View as PNG", format!("The view is saved as {}.", path.display()), false),
             Err(error) => self.toast("Export View as PNG", format!("Can't save file '{}': {error}", path.display()), false),
         }
+    }
+
+    pub fn selected_schematic_symbol(&self) -> Option<(Kiid, i32, i32)> {
+        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
+            SchItem::Symbol(symbol) if self.selected.contains(&symbol.uuid) => Some((symbol.uuid, symbol.unit, symbol.body_style)),
+            _ => None,
+        })
     }
 
     pub fn selected_library_symbol(&self) -> Option<(String, i32, i32)> {
@@ -277,6 +336,7 @@ impl State {
         if !self.commit_symbol_field() {
             return;
         }
+        self.symbol_editor.schematic_symbol = None;
         let loaded = match lib_id.split_once(':') {
             Some((nickname, name)) => self.symbol_view(nickname, name).map(|_| nickname.to_owned()),
             None => Err("Its link names no library.".to_owned()),
@@ -321,6 +381,10 @@ impl State {
 
     pub fn save_open_symbol(&mut self) {
         if !self.commit_symbol_field() {
+            return;
+        }
+        if let Some(id) = self.symbol_editor.schematic_symbol {
+            self.save_symbol_to_schematic(id);
             return;
         }
         let nickname = self.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')).map(|(nickname, _)| nickname.to_owned());

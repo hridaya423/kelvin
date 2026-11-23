@@ -538,6 +538,7 @@ pub struct State {
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
     pub configure_paths: Option<Box<crate::configure_paths::ConfigurePaths>>,
+    pub edit_advanced_config: Option<Box<crate::advanced_config_dialog::EditAdvancedConfig>>,
     pub bom_dialog: Option<Box<crate::bom_dialog::BomDialog>>,
     pub sim_model_dialog: Option<Box<crate::sim_model_dialog::SimModelDialog>>,
     pub statistics_options: crate::board_statistics::Options,
@@ -783,6 +784,7 @@ impl State {
             preferences: None,
             library_tables: None,
             configure_paths: None,
+            edit_advanced_config: None,
             bom_dialog: None,
             sim_model_dialog: None,
             statistics_options: crate::board_statistics::Options::default(),
@@ -2066,6 +2068,7 @@ impl State {
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ManageDesignBlockLibraries => self.open_library_tables(crate::library_tables::TableKind::DesignBlock),
             Action::ConfigurePaths => self.open_configure_paths(),
+            Action::EditAdvancedConfig => self.open_edit_advanced_config(),
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
@@ -2548,6 +2551,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.footprint_viewer.as_ref().map(|_| crate::footprint_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.symbol_viewer.as_ref().map(|_| crate::symbol_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.edit_advanced_config.as_ref().map(|p| crate::advanced_config_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -4529,6 +4533,8 @@ Produce PCB")),
     ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
     ("preferences-footprint-colors", crate::preferences::scenes::footprint_colors),
     ("preferences-gerber-colors", crate::preferences::scenes::gerber_colors),
+    ("preferences-sheet-colors", crate::preferences::scenes::sheet_colors),
+    ("preferences-sheet-grids", crate::preferences::scenes::sheet_grids),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4551,6 +4557,8 @@ Produce PCB")),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
+    ("edit-advanced-config", crate::advanced_config_dialog::scenes::open),
+    ("edit-advanced-config-filtered", crate::advanced_config_dialog::scenes::changed),
     ("bom-dialog", crate::bom_dialog::scenes::open),
     ("bom-dialog-run", crate::bom_dialog::scenes::run),
     ("bom-dialog-missing", crate::bom_dialog::scenes::missing),
@@ -4896,7 +4904,7 @@ Produce PCB")),
 ];
 
 pub(crate) fn modal_open(s: &State) -> bool {
-    s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some()
+    s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.edit_advanced_config.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some()
 }
 
 fn setup_page(s: &mut State, action: Action, title: &str) {

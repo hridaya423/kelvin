@@ -707,3 +707,60 @@ mod tests {
         assert!(known_crash(&KNOWN_DRC_CRASHES, "qa/data/pcbnew/other.kicad_pcb", &moved, &crash).is_none());
     }
 }
+
+pub fn tables(args: &[&str]) -> ExitCode {
+    let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let work_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("pcb-tables");
+    let count = args.first().and_then(|value| value.parse::<usize>().ok()).unwrap_or(8);
+    let at = [10_000_000, 20_000_000];
+    let variants = [
+        ("board.add_board_characteristics", json!({ "layer": "Cmts.User", "at": at })),
+        ("board.add_board_characteristics", json!({ "layer": "F.Silkscreen", "at": at, "units": "inch" })),
+        ("board.add_stackup_table", json!({ "layer": "Cmts.User", "at": at })),
+        ("board.add_stackup_table", json!({ "layer": "Eco1.User", "at": at, "units": "inch" })),
+        ("board.add_stackup_table", json!({ "layer": "Dwgs.User", "at": at, "units": "mils" })),
+    ];
+    let (mut same, mut skipped, mut failures) = (0, 0, Vec::new());
+    for (index, relative) in BOARDS.iter().take(count).enumerate() {
+        let source = ref_root.join(relative);
+        let dir = work_root.join(format!("{index:02}"));
+        let _ = fs::remove_dir_all(&dir);
+        if fs::create_dir_all(&dir).is_err() {
+            failures.push(format!("{relative}: no scratch directory"));
+            continue;
+        }
+        let files = std::iter::once(source.clone()).chain(["kicad_pro", "kicad_prl", "kicad_dru"].map(|e| source.with_extension(e)));
+        for file in files.filter(|file| file.exists()) {
+            let _ = fs::copy(&file, dir.join(file.file_name().expect("a file name")));
+        }
+        let board = dir.join(source.file_name().expect("a file name"));
+        let Ok(mut engine) = Engine::open(&board) else {
+            failures.push(format!("{relative}: does not open"));
+            continue;
+        };
+        for (command, args) in &variants {
+            let call = Call { command: (*command).to_string(), args: args.clone() };
+            if let Err(error) = engine.apply_batch(&[call]) {
+                let disabled = format!("{error:?}").contains("is not an enabled layer of the board");
+                if disabled {
+                    skipped += 1;
+                } else {
+                    failures.push(format!("{relative}: {command} {args}: {error:?}"));
+                }
+                continue;
+            }
+            match check_saved(&engine, &board, false, KICAD).1 {
+                Ok(Resaved::Same | Resaved::ReloadOrder) => same += 1,
+                Ok(Resaved::Reloaded(line) | Resaved::Different(line)) => failures.push(format!("{relative}: {command} {args}: {line}")),
+                Ok(Resaved::MixedPatternLayers) => {}
+                Err(error) => failures.push(format!("{relative}: kicad-cli: {error}")),
+            }
+            engine.undo();
+        }
+    }
+    println!("pcb-tables-oracle: boards {count}, variants {}, files equal after kicad-cli pcb upgrade {same}, skipped for a layer that the board lacks {skipped}, failures {}", variants.len(), failures.len());
+    for failure in &failures {
+        println!("  {failure}");
+    }
+    if failures.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

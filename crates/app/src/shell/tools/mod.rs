@@ -18,6 +18,7 @@ mod zoom_area;
 mod point_edit;
 mod autostart;
 mod angle_item;
+mod board_prune;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;

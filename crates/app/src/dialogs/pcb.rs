@@ -95,6 +95,7 @@ pub use zone_properties::properties_of;
 
 pub static DIALOGS: &[&Dialog] = &[
     &GRID_ORIGIN,
+    &DESIGN_BLOCK_PROPERTIES,
     &MIGRATE_3D_MODELS,
     &TRACK_VIA_PROPERTIES,
     &MOVE_EXACT,

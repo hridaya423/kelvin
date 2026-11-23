@@ -67,6 +67,7 @@ pub enum Action {
     GettingStarted,
     GetInvolved,
     Donate,
+    ReportBug,
     ZoomFitObjects,
     GridResetOrigin,
     GridOrigin,
@@ -500,6 +501,7 @@ pub enum Action {
     UnfoldBus,
     PlaceDesignBlock,
     PlaceLinkedDesignBlock,
+    EditDesignBlockProperties,
     ToggleDesignBlocks,
     SymbolPreviousUnit,
     SymbolNextUnit,
@@ -749,6 +751,7 @@ const ROWS: &[Row] = &[
     Row(Action::GettingStarted, "common.SuiteControl.gettingStarted", "", "General", Scope::Everywhere, ""),
     Row(Action::GetInvolved, "common.SuiteControl.getInvolved", "", "General", Scope::Everywhere, ""),
     Row(Action::Donate, "common.SuiteControl.donate", "", "General", Scope::Everywhere, ""),
+    Row(Action::ReportBug, "common.SuiteControl.reportBug", "", "General", Scope::Everywhere, ""),
     Row(Action::Copy, "common.Interactive.copy", "", "Edit", Scope::Everywhere, "mod+c"),
     Row(Action::DrawSheetOnClipboard, "eeschema.EditorControl.drawSheetOnClipboard", "", "File", Scope::Sheet, ""),
     Row(Action::DeleteTool, "common.Interactive.deleteTool", "", "Edit", Scope::Schematic, ""),
@@ -796,7 +799,7 @@ const ROWS: &[Row] = &[
     Row(Action::MilUnits, "common.Control.mils", "", "View", Scope::Everywhere, ""),
     Row(Action::MetricUnits, "common.Control.metricUnits", "", "View", Scope::Everywhere, ""),
     Row(Action::ShowDatasheet, "common.Control.showDatasheet", "", "Inspect", Scope::Everywhere, "d"),
-    Row(Action::ShowContextMenu, "common.Control.showContextMenu", "", "General", Scope::Everywhere, ""),
+    Row(Action::ShowContextMenu, "common.Control.showContextMenu", "", "General", Scope::Everywhere, "menu"),
     Row(Action::CursorSmallCrosshairs, "common.Control.cursorSmallCrosshairs", "", "View", Scope::Everywhere, ""),
     Row(Action::CursorFullCrosshairs, "common.Control.cursorFullCrosshairs", "", "View", Scope::Everywhere, ""),
     Row(Action::Cursor45Crosshairs, "common.Control.cursor45Crosshairs", "", "View", Scope::Everywhere, ""),
@@ -1312,6 +1315,8 @@ const ROWS: &[Row] = &[
     Row(Action::PlaceDesignBlock, "pcbnew.InteractiveDrawing.placeDesignBlock", "", "Place", Scope::Board, "shift+b"),
     Row(Action::PlaceLinkedDesignBlock, "eeschema.InteractiveDrawing.placeLinkedDesignBlock", "", "Place", Scope::Sheet, ""),
     Row(Action::PlaceLinkedDesignBlock, "pcbnew.InteractiveDrawing.placeLinkedDesignBlock", "", "Place", Scope::Board, ""),
+    Row(Action::EditDesignBlockProperties, "eeschema.SchDesignBlockControl.editDesignBlockProperties", "", "View", Scope::Schematic, ""),
+    Row(Action::EditDesignBlockProperties, "pcbnew.PcbDesignBlockControl.editDesignBlockProperties", "", "View", Scope::Board, ""),
     Row(Action::DrawSheetFromBlock, "eeschema.InteractiveDrawing.drawSheetFromDesignBlock", "", "Draw", Scope::Sheet, ""),
     Row(Action::UnfoldBus, "eeschema.InteractiveDrawingLineWireBus.unfoldBus", "", "Draw", Scope::Sheet, "c"),
     Row(Action::DragKeep, "eeschema.InteractiveMove.drag", "", "Edit", Scope::Sheet, "g"),
@@ -1469,6 +1474,10 @@ pub(super) fn kicad_hotkeys_of(bound: Vec<BoundAction<'static>>) -> UserHotkeys 
         }
     }
     UserHotkeys { keys, bound }
+}
+
+pub(super) fn action_named(id: &str) -> Option<Action> {
+    ROWS.iter().find(|row| !id.is_empty() && row.1 == id).map(|row| row.0)
 }
 
 pub fn pcb_action_named(id: &str) -> Option<Action> {

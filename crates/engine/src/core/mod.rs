@@ -759,6 +759,10 @@ impl Engine {
         !self.undo.is_empty()
     }
 
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }

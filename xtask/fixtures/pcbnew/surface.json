@@ -9653,6 +9653,368 @@
 "members": []
 }
 },
+"constants": {
+"ANGLE_0": [
+"EDA_ANGLE",
+"0.0"
+],
+"ANGLE_135": [
+"EDA_ANGLE",
+"135.0"
+],
+"ANGLE_180": [
+"EDA_ANGLE",
+"180.0"
+],
+"ANGLE_270": [
+"EDA_ANGLE",
+"270.0"
+],
+"ANGLE_360": [
+"EDA_ANGLE",
+"360.0"
+],
+"ANGLE_45": [
+"EDA_ANGLE",
+"45.0"
+],
+"ANGLE_90": [
+"EDA_ANGLE",
+"90.0"
+],
+"ANGLE_HORIZONTAL": [
+"EDA_ANGLE",
+"0.0"
+],
+"ANGLE_VERTICAL": [
+"EDA_ANGLE",
+"90.0"
+],
+"APPEND_PRESERVE_DESTINATION_STACKUP": [
+"str",
+"'append_preserve_destination_stackup'"
+],
+"ARC_HIGH_DEF_MM": [
+"float",
+"0.005"
+],
+"ARC_LOW_DEF_MM": [
+"float",
+"0.02"
+],
+"DEFAULT_BOARD_THICKNESS_MM": [
+"float",
+"1.6"
+],
+"DEFAULT_CHAINING_EPSILON_MM": [
+"float",
+"0.01"
+],
+"DEFAULT_COPPEREDGECLEARANCE": [
+"float",
+"0.5"
+],
+"DEFAULT_COPPER_LINE_WIDTH": [
+"float",
+"0.2"
+],
+"DEFAULT_COPPER_TEXT_SIZE": [
+"float",
+"1.5"
+],
+"DEFAULT_COPPER_TEXT_WIDTH": [
+"float",
+"0.3"
+],
+"DEFAULT_COURTYARD_WIDTH": [
+"float",
+"0.05"
+],
+"DEFAULT_CUSTOMDPAIRGAP": [
+"float",
+"0.18"
+],
+"DEFAULT_CUSTOMDPAIRVIAGAP": [
+"float",
+"0.18"
+],
+"DEFAULT_CUSTOMDPAIRWIDTH": [
+"float",
+"0.125"
+],
+"DEFAULT_CUSTOMTRACKWIDTH": [
+"float",
+"0.2"
+],
+"DEFAULT_DIMENSION_EXTENSION_OFFSET": [
+"float",
+"0.5"
+],
+"DEFAULT_DP_MEANDER_SPACING": [
+"float",
+"1.0"
+],
+"DEFAULT_EDGE_WIDTH": [
+"float",
+"0.05"
+],
+"DEFAULT_HOLECLEARANCE": [
+"float",
+"0.25"
+],
+"DEFAULT_HOLETOHOLEMIN": [
+"float",
+"0.25"
+],
+"DEFAULT_LINE_WIDTH": [
+"float",
+"0.1"
+],
+"DEFAULT_MEANDER_SPACING": [
+"float",
+"0.6"
+],
+"DEFAULT_MICROVIASMINDRILL": [
+"float",
+"0.1"
+],
+"DEFAULT_MICROVIASMINSIZE": [
+"float",
+"0.2"
+],
+"DEFAULT_MINCLEARANCE": [
+"float",
+"0.0"
+],
+"DEFAULT_MINCONNECTION": [
+"float",
+"0.0"
+],
+"DEFAULT_MINGROOVEWIDTH": [
+"float",
+"0.0"
+],
+"DEFAULT_MINTHROUGHDRILL": [
+"float",
+"0.3"
+],
+"DEFAULT_PAD_DRILL_DIAMETER_MM": [
+"float",
+"0.8"
+],
+"DEFAULT_PAD_HEIGTH_MM": [
+"float",
+"1.27"
+],
+"DEFAULT_PAD_RR_RADIUS_RATIO": [
+"float",
+"0.15"
+],
+"DEFAULT_PAD_WIDTH_MM": [
+"float",
+"2.54"
+],
+"DEFAULT_PCB_EDGE_THICKNESS": [
+"float",
+"0.15"
+],
+"DEFAULT_SILKCLEARANCE": [
+"float",
+"0.0"
+],
+"DEFAULT_SILK_LINE_WIDTH": [
+"float",
+"0.1"
+],
+"DEFAULT_SILK_TEXT_SIZE": [
+"float",
+"1.0"
+],
+"DEFAULT_SILK_TEXT_WIDTH": [
+"float",
+"0.1"
+],
+"DEFAULT_SOLDERMASK_EXPANSION": [
+"float",
+"0.0"
+],
+"DEFAULT_SOLDERMASK_MIN_WIDTH": [
+"float",
+"0.0"
+],
+"DEFAULT_SOLDERMASK_TO_COPPER_CLEARANCE": [
+"float",
+"0.0"
+],
+"DEFAULT_SOLDERPASTE_CLEARANCE": [
+"float",
+"0.0"
+],
+"DEFAULT_SOLDERPASTE_RATIO": [
+"float",
+"0.0"
+],
+"DEFAULT_TEXT_SIZE": [
+"float",
+"1.0"
+],
+"DEFAULT_TEXT_WIDTH": [
+"float",
+"0.15"
+],
+"DEFAULT_TRACKMINWIDTH": [
+"float",
+"0.2"
+],
+"DEFAULT_VIASMINSIZE": [
+"float",
+"0.5"
+],
+"DO_NOT_INCLUDE_NPTH": [
+"bool",
+"False"
+],
+"DO_TRANSLATE": [
+"bool",
+"True"
+],
+"FULL_BACK_TRACE": [
+"str",
+"''"
+],
+"FULL_CIRCLE": [
+"EDA_ANGLE",
+"360.0"
+],
+"GERB_IU_PER_MM": [
+"float",
+"100000.0"
+],
+"IGNORE_PARENT_GROUP": [
+"bool",
+"False"
+],
+"INCLUDE_NPTH": [
+"bool",
+"True"
+],
+"LEGACY_COPPEREDGECLEARANCE": [
+"float",
+"-0.01"
+],
+"MAXIMUM_ERROR_SIZE_MM": [
+"float",
+"0.1"
+],
+"MAXIMUM_LINE_WIDTH_MM": [
+"float",
+"100.0"
+],
+"MINIMUM_ERROR_SIZE_MM": [
+"float",
+"0.001"
+],
+"MINIMUM_LINE_WIDTH_MM": [
+"float",
+"0.005"
+],
+"NOT_LOADED_WIZARDS": [
+"str",
+"''"
+],
+"PCB_IU_PER_MM": [
+"float",
+"1000000.0"
+],
+"PLUGIN_DIRECTORIES_SEARCH": [
+"str",
+"''"
+],
+"PL_IU_PER_MM": [
+"float",
+"1000.0"
+],
+"SCH_IU_PER_MM": [
+"float",
+"10000.0"
+],
+"TEXT_MAX_SIZE_MM": [
+"float",
+"250.0"
+],
+"TEXT_MIN_SIZE_MM": [
+"float",
+"0.001"
+],
+"ZONE_BORDER_HATCH_DIST_MM": [
+"float",
+"0.5"
+],
+"ZONE_BORDER_HATCH_MAXDIST_MM": [
+"float",
+"2.0"
+],
+"ZONE_BORDER_HATCH_MINDIST_MM": [
+"float",
+"0.1"
+],
+"ZONE_CLEARANCE_MM": [
+"float",
+"0.5"
+],
+"ZONE_THERMAL_RELIEF_COPPER_WIDTH_MM": [
+"float",
+"0.5"
+],
+"ZONE_THERMAL_RELIEF_GAP_MM": [
+"float",
+"0.5"
+],
+"ZONE_THICKNESS_MIN_VALUE_MM": [
+"float",
+"0.025"
+],
+"ZONE_THICKNESS_MM": [
+"float",
+"0.25"
+],
+"uBool": [
+"str",
+"'bool'"
+],
+"uDegrees": [
+"str",
+"'degrees'"
+],
+"uFloat": [
+"str",
+"'float'"
+],
+"uInteger": [
+"str",
+"'integer'"
+],
+"uMM": [
+"str",
+"'mm'"
+],
+"uMils": [
+"str",
+"'mils'"
+],
+"uPercent": [
+"str",
+"'%'"
+],
+"uRadians": [
+"str",
+"'radians'"
+],
+"uString": [
+"str",
+"'string'"
+]
+},
 "functions": [
 "BOX2ISafe",
 "BaseType",

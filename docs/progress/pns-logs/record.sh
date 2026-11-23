@@ -7,6 +7,11 @@
 #   - one mounted folder: C:/kelvin-build/tmp-checks/pns-logs, mounted at /work;
 #   - no file of the user in that folder: the board sources are copied in from
 #     D:/kelvin/ref/kicad/qa/data/pcbnew by the relay, nothing else;
+#   - Docker starts only after the orchestrator writes "the slot is yours" (ruling of 2026-11-23 17:02):
+#     one container at a time over all lanes, and the orchestrator gives out the slot. Until then no
+#     Docker command and no pull. The PNS logs get the first slot;
+#   - one pull per image, then remove the image when the row is verified (docker image rm);
+#   - nothing touches the MacBook Pro;
 #   - the image is pinned by digest: kicad/kicad:10.0.8@sha256:<DIGEST>. The relay reads the digest
 #     once with the pull and writes it into KELVIN_IMAGE_DIGEST. The script stops without it.
 #

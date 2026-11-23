@@ -124,7 +124,9 @@ impl Nets<'_> {
             let pin_unit = item.pin.as_ref().map_or(0, |pin| pin.unit);
             symbol.pins[sub].number == number && !(unit != 0 && pin_unit != 0 && pin_unit != unit)
         });
-        let Some(sub) = sub else { return Lookup::Missing };
+        let Some(sub) = sub else {
+            return if symbol.pins.iter().any(|pin| pin.number == number) { Lookup::Unconnected } else { Lookup::Missing };
+        };
         let id = first + sub;
         match self.graph.connection(id, sheet) {
             Some(connection) => Lookup::Net(PinNet { name: self.graph.conns.name(connection, true).to_string(), id, sheet }),

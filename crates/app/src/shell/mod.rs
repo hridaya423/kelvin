@@ -3564,6 +3564,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
     }),
+    ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);

@@ -1648,6 +1648,7 @@ impl State {
             Action::SaveAll => self.save_all(),
             Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
             Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
+            Action::ZoomRedraw => self.refresh(true),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),

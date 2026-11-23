@@ -20,6 +20,7 @@ mod autostart;
 mod angle_item;
 mod board_prune;
 mod construction;
+pub use construction::now_ms;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -1075,6 +1076,10 @@ pub fn cell_of(board: &kelvin_engine::pcb::board::Board, id: kelvin_engine::kiid
 
 pub fn table_cells_scene(s: &mut State) {
     select::table_cells_scene(s);
+}
+
+pub fn table_cell_point_editor_scene(s: &mut State) {
+    select::table_cell_point_editor_scene(s);
 }
 
 pub fn draw_action(s: &mut State, a: Action) -> bool {

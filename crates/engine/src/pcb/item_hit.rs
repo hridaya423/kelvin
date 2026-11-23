@@ -233,7 +233,7 @@ pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: 
         }
         Drawing::Barcode(barcode) => barcode.hit_test_point(board, footprint, position, accuracy),
         Drawing::Dimension(dimension) => dimension_hit_point(board, footprint, dimension, position, accuracy),
-        Drawing::ReferenceImage(_) => return None,
+        Drawing::ReferenceImage(image) => super::footprint_bbox::reference_image_bbox(image).inflated_by(accuracy).contains(position),
     })
 }
 

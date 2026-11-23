@@ -10,7 +10,7 @@ use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::expr::ExprBoard;
 use kelvin_engine::properties::ItemRef as ExprItem;
-use kelvin_engine::pcb::item_hit::{drawing_hit_point, footprint_hit_point, pad_hit_point, point_hit_point, table_cell_hit_point, text_hit_point, track_hit_point, zone_hit_point};
+use kelvin_engine::pcb::item_hit::{drawing_hit_point, footprint_hit_point, pad_hit_point, point_hit_point, text_hit_point, track_hit_point, zone_hit_point};
 use kelvin_engine::pcb::layer::Lset;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::polyline::file_poly;
@@ -24,7 +24,7 @@ use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, status, unhandled};
 use crate::utils::{pack_box2, pack_poly_line, unpack_vector2};
 
-fn with_expr_board<R>(engine: &Engine, look: impl FnOnce(&ExprBoard, &BoardDesignSettings) -> R) -> Result<R, ApiResponseStatus> {
+pub(super) fn with_expr_board<R>(engine: &Engine, look: impl FnOnce(&ExprBoard, &BoardDesignSettings) -> R) -> Result<R, ApiResponseStatus> {
     let (_, board) = board(engine);
     let file = engine.project.as_ref().map(|project| &project.file);
     let settings = BoardDesignSettings::load(file, board);
@@ -97,8 +97,7 @@ impl PcbHandler {
                 ItemId::Point(index) => Some(point_hit_point(&board.points[index as usize], position, accuracy)),
                 ItemId::FpPoint { footprint, point } => Some(point_hit_point(&board.footprints[footprint as usize].points[point as usize], position, accuracy)),
                 ItemId::Group(_) | ItemId::FpGroup { .. } => Some(false),
-                ItemId::TableCell { table, cell } => table_cell_hit_point(board, &board.drawings, table as usize, cell as usize, position, accuracy),
-                ItemId::FpTableCell { footprint, table, cell } => table_cell_hit_point(board, &board.footprints[footprint as usize].drawings, table as usize, cell as usize, position, accuracy),
+                ItemId::TableCell { .. } | ItemId::FpTableCell { .. } => Some(expr.bounding_box(item).inflated_by(accuracy).contains(position)),
                 ItemId::Generator(_) => None,
             };
             Ok(hit)

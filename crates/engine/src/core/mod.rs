@@ -568,6 +568,14 @@ pub struct Engine {
     free_pads: bool,
     pending_fill: Option<Board>,
     courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
+    app_host: Option<fn(&str) -> bool>,
+    app_requests: Vec<AppRequest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppRequest {
+    MoveItems(Vec<Kiid>),
+    RunAction(String),
 }
 
 impl Engine {
@@ -589,6 +597,8 @@ impl Engine {
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            app_host: None,
+            app_requests: Vec::new(),
         }
     }
 
@@ -676,6 +686,8 @@ impl Engine {
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            app_host: None,
+            app_requests: Vec::new(),
         })
     }
 
@@ -714,6 +726,26 @@ impl Engine {
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn host_app(&mut self, knows_action: fn(&str) -> bool) {
+        self.app_host = Some(knows_action);
+    }
+
+    pub fn app_hosted(&self) -> bool {
+        self.app_host.is_some()
+    }
+
+    pub fn app_knows_action(&self, name: &str) -> bool {
+        self.app_host.is_some_and(|knows| knows(name))
+    }
+
+    pub fn post_app_request(&mut self, request: AppRequest) {
+        self.app_requests.push(request);
+    }
+
+    pub fn take_app_requests(&mut self) -> Vec<AppRequest> {
+        std::mem::take(&mut self.app_requests)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -1241,6 +1273,8 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            app_host: None,
+            app_requests: Vec::new(),
     }
 }
 

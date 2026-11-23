@@ -1,0 +1,29 @@
+# Changes to Rune in this copy
+
+This folder holds the crate `rune` of the Rune project at revision `eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90`
+(`crates/rune` of `https://github.com/anomalyco/rune`), with the file `LICENSE` of that revision (MIT).
+The root `Cargo.toml` of Kelvin points Cargo at it with `[patch."https://github.com/anomalyco/rune"]`.
+Every other Rune crate still comes from the pinned revision. Nothing goes to the Rune project.
+
+## Changes to the copy itself
+
+- `Cargo.toml`: `edition` and `license` are written out instead of inherited from the Rune workspace. The `[lints]`,
+  `[dev-dependencies]`, `[[example]]` and `[[test]]` sections are removed. The path dependencies on `rune-motion`,
+  `rune-staging`, `rune-taffy`, `procwatch` and `tiny-skia-path` are git dependencies at the pinned revision, so that
+  Cargo uses one copy of each crate.
+- The folders `tests`, `examples` and `artifacts` and the file `README.md` are not copied. The tests of this crate do not
+  build here, because the dev dependencies are removed.
+- Text files have LF line endings (`.gitattributes` of Kelvin).
+
+## Changes to the source
+
+| File | Change | Reason |
+| --- | --- | --- |
+| `src/input/canvas_input.rs` | `PointerButton::Secondary` has a bit (16) in `El::pointer_buttons`. | A canvas takes a drag with the secondary button (Mouse settings: right button drag). |
+| `src/runtime/input/gesture.rs` | `Runtime::hold_button`: the second half of `button_down`, as a method. | `secondary_down` starts the same held press. |
+| `src/runtime/input/secondary.rs` | `secondary_down` holds a press for an element that opted in to `Secondary` and has `on_drag`; `secondary_up` releases it, and `on_secondary_press` fires only when the press did not move. | KiCad opens the context menu on the release of a right click that did not drag, and pans or zooms when it did. |
+| `src/el/text.rs` | `El::no_wrap`: a multi-line text field keeps its lines whole. | The line number gutter of the Setup rules editor lines up with the lines. |
+| `src/window.rs` | `present_mode`: the environment variable `RUNE_PRESENT_MODE` (`fifo`, `mailbox`, `immediate`, `auto-vsync`, `auto-no-vsync`) picks the present mode of the surface when the surface supports it. | A 60 Hz display cannot show more than 60 frames per second with `AutoVsync` (row Rendering: present mode). |
+
+Not changed, because Rune has it already: the repeat flag of a key event is `Tx::key_repeat()`, and styled spans in the text
+input are `El::spans` on `text_input`.

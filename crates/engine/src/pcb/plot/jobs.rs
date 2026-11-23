@@ -30,7 +30,7 @@ use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotB
 use super::params::PlotParams;
 use super::pcb_plotter::{plot, plot_job_to_plot_opts, PlotJob, PlotNames};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
-use super::start::{start_plot_board, PlotPage};
+use super::start::{start_plot_board, PlotPage, KICAD_VERSION};
 
 pub fn run(job: &Job) -> Option<JobOutcome> {
     run_with_text_mode(job, PlotTextMode::Default)
@@ -74,6 +74,7 @@ impl LoadedBoard {
             variant,
             fab_line_width: self.fab_line_width,
             hidden_items: &self.hidden_items,
+            kicad_version: Some(KICAD_VERSION),
         }
     }
 

@@ -1,4 +1,4 @@
-use rune::{Color, Cursor, El, col, row, spacer, text};
+use rune::{Color, Cursor, El, col, el, row, spacer, text};
 
 use kelvin_engine::core::Diff;
 
@@ -11,6 +11,12 @@ pub struct Details {
     groups: Vec<Group>,
     selectable: bool,
     pub selected: Option<usize>,
+    table: Option<Table>,
+}
+
+struct Table {
+    headers: [&'static str; 4],
+    rows: Vec<[String; 4]>,
 }
 
 struct Group {
@@ -31,7 +37,12 @@ impl Details {
             groups: vec![Group { name, rows: lines.into_iter().map(|line| [String::new(), line, String::new()]).collect(), missing: None }],
             selectable: false,
             selected: None,
+            table: None,
         })
+    }
+
+    pub fn table(title: &str, headers: [&'static str; 4], rows: Vec<[String; 4]>) -> Box<Details> {
+        Box::new(Details { title: title.to_owned(), groups: Vec::new(), selectable: false, selected: None, table: Some(Table { headers, rows }) })
     }
 
     pub fn choosable_list(title: &str, name: String, lines: Vec<String>, selected: Option<usize>) -> Box<Details> {
@@ -52,7 +63,7 @@ impl Details {
                 missing: group["missing"].as_str().map(str::to_owned),
             })
             .collect();
-        Some(Box::new(Details { title: text(value, "title"), groups, selectable: false, selected: None }))
+        Some(Box::new(Details { title: text(value, "title"), groups, selectable: false, selected: None, table: None }))
     }
 }
 
@@ -98,7 +109,23 @@ fn details_panel(details: &Details, c: &Colors) -> El {
         .min_h(0.0)
         .scroll(rune::ScrollSpec { stick_bottom: false })
         .child(text(details.title.clone()).font(ty::BODY_STRONG).color(c.ink))
+        .children(details.table.as_ref().map(|table| table_panel(table, c)))
         .children(details.groups.iter().map(group))
+}
+
+fn table_panel(table: &Table, c: &Colors) -> El {
+    let cells = |cells: [&str; 4], strong: bool| {
+        row().gap(12.0).w_full().children(cells.into_iter().map(|cell| {
+            let words = text(cell.to_owned()).font(if strong { ty::LABEL_STRONG } else { ty::LABEL }).color(if strong { c.ink_muted } else { c.ink }).wrap().w_full();
+            el().grow(1.0).w(0.0).min_w(0.0).child(words)
+        }))
+    };
+    col()
+        .key("details-table")
+        .gap(6.0)
+        .w_full()
+        .child(cells(table.headers, true).pb(4.0).border_sides([0.0, 0.0, 0.5, 0.0], c.rule))
+        .children(table.rows.iter().enumerate().map(|(at, row)| cells([&row[0], &row[1], &row[2], &row[3]], false).key(format!("details-table-row-{at}"))))
 }
 
 pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {

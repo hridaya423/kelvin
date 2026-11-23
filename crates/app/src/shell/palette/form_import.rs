@@ -354,10 +354,10 @@ pub fn file_row(form: &Form, index: usize, c: &Colors) -> Option<El> {
         let head = row()
             .gap(6.0)
             .items_center()
-            .child(text(field.label).font(ty::LABEL_STRONG).color(c.ink))
+            .child(text(field.label.clone()).font(ty::LABEL_STRONG).color(c.ink))
             .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
         return Some(col().key("field-file").gap(6.0).w_full().child(head).child(body));
     }
-    let label = row().w(DIALOG_LABEL_W).h(FIELD_H).items_center().help(field.def.description).child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap());
+    let label = row().w(DIALOG_LABEL_W).h(FIELD_H).items_center().help(field.def.description).child(text(field.label.clone()).font(ty::LABEL).color(c.ink).w_full().wrap());
     Some(col().key("field-file").w_full().child(row().gap(12.0).items_start().child(label).child(body)))
 }

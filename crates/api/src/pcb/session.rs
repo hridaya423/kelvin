@@ -79,6 +79,13 @@ fn kicad_layer_name(layer: PcbLayerId) -> String {
     "UNDEFINED_LAYER".to_string()
 }
 
+fn selected_id(item: ItemRef, id: Kiid) -> Kiid {
+    match item {
+        ItemRef::Drawing(drawing, _) => drawing.uuid(),
+        _ => id,
+    }
+}
+
 fn footprint_of(item: ItemRef) -> Option<Kiid> {
     match item {
         ItemRef::Pad(_, footprint)
@@ -138,6 +145,7 @@ impl PcbHandler {
         for id in &request.items {
             let Some(uuid) = Kiid::parse(&id.value) else { continue };
             let Some(item) = resolve_item(board, self.board_uuid, uuid) else { continue };
+            let uuid = selected_id(item, uuid);
             if matches!(item, ItemRef::Board) || self.session.selection.contains(&uuid) {
                 continue;
             }
@@ -151,7 +159,9 @@ impl PcbHandler {
 
     pub(super) fn handle_remove_from_selection(&mut self, engine: &Engine, request: &cmd::RemoveFromSelection) -> Result<cmd::SelectionResponse, ApiResponseStatus> {
         self.selection_document(engine, request.header.as_ref())?;
-        let removed: BTreeSet<Kiid> = request.items.iter().filter_map(|id| Kiid::parse(&id.value)).collect();
+        let (_, board) = board(engine);
+        let removed: BTreeSet<Kiid> =
+            request.items.iter().filter_map(|id| Kiid::parse(&id.value)).map(|id| resolve_item(board, self.board_uuid, id).map_or(id, |item| selected_id(item, id))).collect();
         self.session.selection.retain(|id| !removed.contains(id));
         Ok(cmd::SelectionResponse { items: self.selected_items(engine, &BTreeSet::new()) })
     }

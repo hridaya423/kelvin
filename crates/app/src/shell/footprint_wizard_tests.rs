@@ -16,12 +16,12 @@ fn editor() -> Option<State> {
 }
 
 fn slot(form: &Form, label: &str) -> &'static str {
-    form.fields.iter().find(|field| field.label == label).unwrap_or_else(|| panic!("{label} is a parameter: {:?}", form.fields.iter().map(|field| field.label).collect::<Vec<_>>())).def.name
+    form.fields.iter().find(|field| field.label == label).unwrap_or_else(|| panic!("{label} is a parameter: {:?}", form.fields.iter().map(|field| field.label.clone()).collect::<Vec<_>>())).def.name
 }
 
-fn shown(form: &Form) -> Vec<&'static str> {
+fn shown(form: &Form) -> Vec<String> {
     let values = form.values();
-    form.fields.iter().filter(|field| field.def.name.starts_with('p') && !field.label.is_empty() && (form.dialog.unwrap().shown)(&values, field.def.name)).map(|field| field.label).collect()
+    form.fields.iter().filter(|field| field.def.name.starts_with('p') && !field.label.is_empty() && (form.dialog.unwrap().shown)(&values, field.def.name)).map(|field| field.label.clone()).collect()
 }
 
 fn page(s: &mut State, press: &str) {

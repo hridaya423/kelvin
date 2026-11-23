@@ -17,6 +17,9 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, net maps and `LSEQ` (split from "other SWIG classes"): done, `pcbnew-compare` 219335 calls, all new calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, map, set, string and small struct classes (12 classes, split from "other SWIG classes"): done, `pcbnew-compare` 219080 calls, all new calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, the `std::vector` and `std::deque` wrapper classes (split from "other SWIG classes"): done, `pcbnew-compare` 218316 calls, all new calls equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, `colorRefs`, `StructColors` and `new_clone` (split from "other SWIG functions"): done, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, other SWIG functions: done (the 36 that remain are written in the row with the reason), unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, path and text variable functions (split from "other SWIG functions"): done, `pcbnew-compare` 217552 calls, all new calls equal, unverified: four boards only.

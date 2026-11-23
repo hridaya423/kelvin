@@ -69,6 +69,8 @@ pub mod point;
 pub mod edit_constraints;
 pub mod point_editor;
 pub mod point_editor_dimension;
+pub mod point_editor_group;
+pub mod point_editor_table;
 pub mod polyline;
 pub mod render_cache;
 pub mod roundrect;

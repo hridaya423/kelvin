@@ -1013,7 +1013,7 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         }
         let label = format!("{path}{}", s.tr(menu_label));
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
-        let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
+        let target = if matches!(item, ViewAsPng) { Target::Command(Action::FootprintExportView) } else if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
         let meta = match (&target, disabled) {
             (_, Some(reason)) => reason.to_owned(),

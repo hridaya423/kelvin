@@ -57,6 +57,7 @@ pub struct FootprintEditor {
     pub board: Option<Board>,
     pub pcb: Option<Pcb>,
     pub export_requested: bool,
+    pub view_png_requested: bool,
     pub open_footprint: Option<Kiid>,
     pub grid_origin: kelvin_engine::geom::V2,
     pub arc_edit_mode: i32,
@@ -273,6 +274,41 @@ impl State {
         if let Some(directory) = file.parent() {
             self.ui.footprint_editor.system_last_import_export_path = directory.to_string_lossy().into_owned();
             crate::dialogs::save_app_settings(kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings, &self.ui.footprint_editor);
+        }
+    }
+
+    pub fn take_footprint_view_png(&mut self, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut self.footprint_editor.view_png_requested) {
+            return false;
+        }
+        let Some(open) = self.footprint_editor.open.clone() else {
+            self.toast("Export View as PNG", "No footprint is open.", false);
+            return true;
+        };
+        let name = open.split_once(':').map_or(open.as_str(), |(_, name)| name).replace(['/', '\\'], "_");
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = FileDialogOptions { title: "Export View as PNG".into(), directory, file_name: Some(format!("{name}.png")), ..Default::default() }.filter("PNG files", &["png"]);
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                let path = if path.extension().is_none() { path.with_extension("png") } else { path };
+                s.export_footprint_view_to(&path);
+            }
+        });
+        true
+    }
+
+    pub fn export_footprint_view_to(&mut self, path: &std::path::Path) {
+        let canvas = &self.canvases[FOOTPRINT];
+        let viewport = canvas.viewport();
+        let size = (viewport[0].round() as u32, viewport[1].round() as u32);
+        if size.0 == 0 || size.1 == 0 {
+            self.toast("Export View as PNG", "The view has no size yet.", false);
+            return;
+        }
+        let png = kelvin_render::render_png(&canvas.scene, &canvas.camera(1.0), size);
+        match std::fs::write(path, png) {
+            Ok(()) => self.toast("Export View as PNG", format!("The view is saved as {}.", path.display()), false),
+            Err(error) => self.toast("Export View as PNG", format!("Can't save file '{}': {error}", path.display()), false),
         }
     }
 

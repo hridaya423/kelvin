@@ -65,3 +65,19 @@ fn the_actions_outside_the_footprint_editor_say_what_to_open() {
     s.run(Action::NextFootprint);
     assert!(s.ui.toasts.last().is_some_and(|toast| toast.detail.contains("footprint editor")));
 }
+
+#[test]
+fn view_as_png_of_the_footprint_editor_asks_for_a_file_and_writes_the_view_of_the_canvas() {
+    let Some(mut s) = editor() else { return };
+    let hits = super::palette::menubar::groups(&s, "View as PNG");
+    let target = hits.iter().flat_map(|group| &group.hits).map(|hit| &hit.target).next().expect("the Export menu lists View as PNG");
+    assert!(matches!(target, super::palette::Target::Command(Action::FootprintExportView)), "the entry runs a command");
+    s.run(Action::FootprintExportView);
+    assert!(s.take_footprint_view_png(&mut rune::Tx::default()), "the file dialog is requested");
+    assert!(!s.take_footprint_view_png(&mut rune::Tx::default()), "once");
+    let file = std::env::temp_dir().join(format!("kelvin-fp-view-{}.png", std::process::id()));
+    s.export_footprint_view_to(&file);
+    let bytes = std::fs::read(&file).expect("the view is written");
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+}

@@ -870,7 +870,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
         Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
         Pick::PinLibrary(kind, nickname, pinned) => s.set_library_pinned(*kind, nickname, *pinned),
-        Pick::SymbolUnit(id, unit) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_unit".into(), args: serde_json::json!({ "id": id.to_string(), "unit": unit }) }),
+        Pick::SymbolUnit(id, unit) => sch_tools::select_unit(s, *id, *unit),
         Pick::SymbolBodyStyle(id, body_style) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_body_style".into(), args: serde_json::json!({ "id": id.to_string(), "body_style": body_style }) }),
         Pick::PlaceUnit(id, unit) => tools::start_unit_of(s, *id, *unit),
         Pick::PinAlt(id, number, alt) => s.engine_call(kelvin_engine::core::Call { command: "symbol.pin_alt".into(), args: serde_json::json!({ "id": id.to_string(), "number": number, "alt": alt }) }),

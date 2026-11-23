@@ -165,7 +165,7 @@ impl<'a> Work<'a> {
         Work::at(design, screen_index, sheet)
     }
 
-    fn on_sheet(design: &'a Design, sheet: usize) -> Work<'a> {
+    pub(super) fn on_sheet(design: &'a Design, sheet: usize) -> Work<'a> {
         let screen_index = design.schematic().hierarchy[sheet].screen;
         Work::at(design, screen_index, Some(sheet))
     }

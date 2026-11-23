@@ -2174,14 +2174,14 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
             Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
-            None if s.search_pane.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
+            None if search_pane::shown(s, View::Board) => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
             None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
         }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
-            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)).children(s.remote_panel.as_ref().and_then(|p| crate::remote_panel::view(s, p))))
+            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(search_pane::view(s)).children(design_blocks::view(s)).children(s.remote_panel.as_ref().and_then(|p| crate::remote_panel::view(s, p))))
         }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
@@ -2691,8 +2691,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
-    ("search-pane", |s| search_pane::scene(s, 0)),
-    ("search-pane-zones", |s| search_pane::scene(s, 1)),
+    ("search-pane", |s| search_pane::scene(s, View::Board, 0)),
+    ("search-pane-zones", |s| search_pane::scene(s, View::Board, 1)),
+    ("search-pane-symbols", |s| search_pane::scene(s, View::Schematic, 0)),
+    ("search-pane-labels", |s| search_pane::scene(s, View::Schematic, 3)),
     ("footprint-3d-models", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);

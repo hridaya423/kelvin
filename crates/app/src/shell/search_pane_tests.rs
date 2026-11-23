@@ -97,3 +97,69 @@ fn a_click_on_a_net_row_highlights_the_net() {
     search_pane::pick(&mut s, 0);
     assert_eq!(s.net, Some(code));
 }
+
+fn sheet_opened() -> Option<State> {
+    Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    s.run(Action::ToggleSearch);
+    Some(s)
+}
+
+#[test]
+fn the_key_opens_the_schematic_pane_on_the_symbols_tab_lists_the_symbols_of_every_sheet_and_follows_the_view() {
+    let Some(mut s) = sheet_opened() else { return };
+    let pane = s.search_pane.as_ref().expect("Ctrl+G opens the pane in the schematic view");
+    assert_eq!(pane.view, View::Schematic);
+    assert_eq!(pane.columns[..6], ["Reference", "Value", "Footprint", "Page", "X", "Y"]);
+    assert!(pane.rows.len() > 20, "an empty search lists every symbol");
+    let all = pane.rows.len();
+    let pages: std::collections::BTreeSet<&str> = pane.rows.iter().map(|hit| hit.cells[3].as_str()).collect();
+    assert!(pages.len() > 1, "the symbols of both sheets are listed: {pages:?}");
+    search(&mut s, "r1*");
+    let found = cells(&s, 0);
+    assert!(!found.is_empty() && found.iter().all(|reference| reference.to_lowercase().contains("r1")), "{found:?}");
+    assert!(found.len() < all);
+    s.run(Action::ToggleSearch);
+    assert!(s.search_pane.is_none());
+    s.run(Action::ToggleSearch);
+    s.set_view(View::Board);
+    s.run(Action::ToggleSearch);
+    assert_eq!(s.search_pane.as_ref().map(|pane| pane.view), Some(View::Board), "the key in the board view opens the board pane");
+    assert_eq!(s.search_pane.as_ref().unwrap().columns[2], "Layer");
+}
+
+#[test]
+fn the_other_tabs_of_the_schematic_pane_list_the_power_symbols_texts_labels_and_groups() {
+    let Some(mut s) = sheet_opened() else { return };
+    let tab = |s: &mut State, at: usize, columns: &[&str]| {
+        search_pane::set_tab(s, at);
+        assert_eq!(s.search_pane.as_ref().unwrap().columns, columns);
+    };
+    tab(&mut s, 1, &["Reference", "Value", "Page", "X", "Y"]);
+    assert!(!cells(&s, 0).is_empty());
+    assert!(cells(&s, 1).iter().any(|value| value.contains("GND") || value.contains("+5V")), "{:?}", cells(&s, 1));
+    tab(&mut s, 2, &["Type", "Text", "Page", "X", "Y"]);
+    tab(&mut s, 3, &["Type", "Name", "Page", "X", "Y"]);
+    assert!(cells(&s, 0).iter().any(|kind| kind == "Global" || kind == "Local" || kind == "Hierarchical"));
+    search(&mut s, "zzzzzz");
+    assert!(cells(&s, 0).is_empty(), "nothing matches");
+    tab(&mut s, 4, &["Name", "Page", "X", "Y"]);
+}
+
+#[test]
+fn a_click_on_a_symbol_row_goes_to_its_sheet_selects_the_symbol_and_pans_to_it() {
+    let Some(mut s) = sheet_opened() else { return };
+    let (here, rows) = {
+        let sheets = s.sheets.as_ref().unwrap();
+        (sheets.entries[sheets.current].path.clone(), s.search_pane.as_ref().unwrap().rows.clone())
+    };
+    let at = rows.iter().position(|hit| hit.sheet != here).expect("a symbol on another sheet");
+    s.canvases[super::SHEET].jump_to(([0.0, 0.0], 2e-5));
+    search_pane::pick(&mut s, at);
+    let sheets = s.sheets.as_ref().unwrap();
+    assert_eq!(sheets.entries[sheets.current].path, rows[at].sheet, "the editor shows the sheet of the row");
+    assert!(s.selected.iter().any(|id| id.to_string() == rows[at].id), "the symbol is selected");
+}

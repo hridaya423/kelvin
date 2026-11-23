@@ -659,6 +659,7 @@ const ROWS: &[Row] = &[
     Row(Action::ToggleLayers, "pcbnew.Control.showLayersManager", "", "View", Scope::Board, "alt+l"),
     Row(Action::ToggleNetInspector, "pcbnew.Control.showNetInspector", "", "View", Scope::Board, ""),
     Row(Action::ToggleSearch, "common.Interactive.search", "", "View", Scope::Board, "mod+g"),
+    Row(Action::ToggleSearch, "common.Interactive.search", "", "View", Scope::Sheet, "mod+g"),
     Row(Action::LayerPresetSwitcher, "kelvin.Shell.layerPresetSwitcher", "Switch layer preset", "View", Scope::Board, "ctrl+tab"),
     Row(Action::ToggleInspector, "common.Control.showProperties", "", "View", Scope::Everywhere, "alt+i"),
     Row(Action::Properties, "eeschema.InteractiveEdit.properties", "", "Edit", Scope::Schematic, "e"),

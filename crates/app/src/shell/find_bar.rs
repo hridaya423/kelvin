@@ -446,6 +446,20 @@ pub fn view(s: &State) -> Option<El> {
                         }
                     })
             }))
+            .child(
+                row().key("find-search-panel")
+                    .h(24.0)
+                    .px(8.0)
+                    .items_center()
+                    .radius(radius::ROW)
+                    .hover(c.hover)
+                    .cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .role("button")
+                    .label("Show search panel")
+                    .child(text("Show search panel").font(ty::LABEL).color(c.ink_muted))
+                    .on_press(|s: &mut State| s.run(super::keymap::Action::ToggleSearch)),
+            )
             .child(el().grow(1.0))
             .child(
                 row().key("find-key-hint")

@@ -3057,6 +3057,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Command("common.Interactive.duplicate"));
         tools::moved(s, [980.0, 560.0], &mut Tx::default());
     }),
+    ("draw-via-track", |s| {
+        s.ui.view = View::Board;
+        tools::via_track_scene(s);
+    }),
     ("offset-tool", |s| {
         s.ui.view = View::Board;
         select_footprints(s, &["U1"]);

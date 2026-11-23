@@ -1,12 +1,16 @@
 // Port of KiCad 10.0.8 pcbnew/tools/drawing_tool.cpp (DrawVia: VIA_PLACER::CreateItem, findTrack, findPad,
-// findGraphic, findStitchedZoneNet, PlaceItem), pcbnew/board_design_settings.cpp (GetCurrentViaSize,
+// findGraphic, findStitchedZoneNet, PlaceItem, SnapItem), pcbnew/board_design_settings.cpp (GetCurrentViaSize,
 // GetCurrentViaDrill) and pcbnew/pcb_track.cpp (ValidateViaParameters for a diameter and a drill). The DRC check of
 // the new via is in pcb_via_drc.rs.
 
 use std::collections::BTreeSet;
 
+use crate::action::grid_helper::GridHelper;
+use crate::action::pcb_grid_helper::align_to_segment;
 use crate::geom::V2;
 use crate::geom::seg::Seg;
+use crate::geom::shape::{ARC_LOW_DEF, ErrorLoc};
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::test_segment_hit;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
@@ -14,7 +18,7 @@ use crate::pcb::item::Drawing;
 use crate::pcb::item_hit::shape_hit_point;
 use crate::pcb::layer::{F_CU, Lset};
 use crate::pcb::pad::Pad;
-use crate::pcb::shape::Shape;
+use crate::pcb::shape::{Shape, ShapeType};
 use crate::pcb::track::{BoardTrack, Track, Via};
 use crate::pcb::units::mm_to_iu;
 use crate::project::Project;
@@ -22,7 +26,7 @@ use crate::project::Project;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item};
+use super::design::{Design, DocId, Item};
 use super::pcb_create::coordinate;
 use super::pcb_item::{BoardItem, shape_position};
 use super::pcb_via_drc::violates_drc;
@@ -146,6 +150,67 @@ fn find_graphic<'b>(board: &'b Board, via: &Via, lset: Lset) -> Option<&'b Shape
         }
     }
     found
+}
+
+#[derive(Clone, Copy)]
+pub struct ViaMagnetic {
+    pub tracks: bool,
+    pub pads: bool,
+    pub graphics: bool,
+}
+
+pub fn via_snap(design: &Design, project: Option<&Project>, size: Option<(i32, i32)>, mouse: V2, helper: &GridHelper, magnetic: ViaMagnetic) -> Option<V2> {
+    if !helper.enable_snap {
+        return None;
+    }
+    let board = design.pcb();
+    let via = create_via(size.unwrap_or_else(|| current_via_size(project)), mouse);
+    let lset = via.board_layer_set(board);
+    if magnetic.tracks && let Some(track) = find_track(board, &via, lset) {
+        return Some(align_to_segment(helper, mouse, &Seg::new(track.start, track.end)));
+    }
+    if magnetic.pads && let Some(pad) = find_pad(board, &via, lset) {
+        return Some(pad.pos);
+    }
+    if magnetic.graphics && let Some(shape) = find_graphic(board, &via, lset) {
+        return graphic_snap(helper, &via, shape, mouse);
+    }
+    None
+}
+
+fn graphic_snap(helper: &GridHelper, via: &Via, item: &Shape, mouse: V2) -> Option<V2> {
+    let shape = &item.base;
+    let position = shape_position(shape).unwrap_or_default();
+    if shape.is_any_fill() {
+        let mut poly = ShapePolySet::new();
+        shape.transform_shape_to_polygon(&mut poly, 0, ARC_LOW_DEF, ErrorLoc::Inside, false);
+        let radius = f64::from(via.width(item.layer) / 2);
+        let via_area = std::f64::consts::PI * radius * radius;
+        return (via_area * 4.0 > poly.area()).then_some(position);
+    }
+    match shape.shape {
+        ShapeType::Segment => Some(align_to_segment(helper, mouse, &Seg::new(shape.start, shape.end))),
+        ShapeType::Arc => Some(if (shape.end - mouse).squared_euclidean_norm() < (shape.start - mouse).squared_euclidean_norm() { shape.end } else { shape.start }),
+        ShapeType::Poly => {
+            if !shape.is_poly_shape_valid() {
+                return Some(position);
+            }
+            let mut nearest: Option<(i32, Seg)> = None;
+            for polygon in &shape.poly {
+                let Some(outline) = polygon.first() else { continue };
+                let count = outline.points.len();
+                for index in 0..count {
+                    let segment = Seg::new(outline.points[index], outline.points[(index + 1) % count]);
+                    let distance = segment.distance(mouse);
+                    if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
+                        nearest = Some((distance, segment));
+                    }
+                }
+            }
+            nearest.map(|(_, segment)| align_to_segment(helper, mouse, &segment))
+        }
+        _ => Some(position),
+    }
 }
 
 fn stitched_zone_nets(board: &Board, via: &Via, lset: Lset) -> BTreeSet<i32> {

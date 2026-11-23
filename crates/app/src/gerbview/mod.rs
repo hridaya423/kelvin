@@ -167,10 +167,18 @@ fn rgba(c: &Color4d) -> [f64; 4] {
     [c.r, c.g, c.b, c.a]
 }
 
-fn background(palette: LayerPalette) -> Rgb {
-    match palette {
-        LayerPalette::Kelvin => to_rgb(&ground()),
-        _ => to_rgb(&theme()[&LAYER_GERBVIEW_BACKGROUND]),
+fn classic_theme_chosen(settings: &GerbviewSettings) -> bool {
+    settings.base.params.appearance_color_theme == "_builtin_classic"
+}
+
+fn chosen_theme(classic: bool) -> HashMap<i32, Color4d> {
+    if classic { kelvin_engine::settings::builtin_color_themes::classic_theme().into_iter().collect() } else { theme() }
+}
+
+pub(crate) fn background(palette: LayerPalette, classic: bool) -> Rgb {
+    match (palette, classic) {
+        (LayerPalette::Kelvin, false) => to_rgb(&ground()),
+        _ => to_rgb(&chosen_theme(classic)[&LAYER_GERBVIEW_BACKGROUND]),
     }
 }
 
@@ -478,7 +486,7 @@ impl State {
 
     pub fn rebuild_gerbers(&mut self) {
         let images: Vec<&GerberImage> = self.gerbview.files.iter().map(|f| &f.image).collect();
-        let (mut scene, drawn) = kelvin_render::gerber::build(&images, background(self.ui.layer_colors), &self.gerbview.display);
+        let (mut scene, drawn) = kelvin_render::gerber::build(&images, background(self.ui.layer_colors, classic_theme_chosen(&self.gerbview.settings)), &self.gerbview.display);
         scene.mirror = self.gerbview.flip;
         self.canvases[GERBER].scene = scene;
         self.gerbview.drawn = Some(drawn);
@@ -494,9 +502,13 @@ impl State {
     fn page_look(&self) -> Option<PageLook> {
         let g = &self.gerbview;
         g.page_sheet.then(|| {
-            let (line, limits_color) = match self.ui.layer_colors {
-                LayerPalette::Kelvin => (rgba(&to_color4d(self.theme.c.ink)), rgba(&to_color4d(self.theme.c.ink_muted.alpha(0.6)))),
-                _ => (rgba(&theme()[&LAYER_GERBVIEW_DRAWINGSHEET]), rgba(&theme()[&LAYER_GERBVIEW_PAGE_LIMITS])),
+            let classic = classic_theme_chosen(&self.gerbview.settings);
+            let (line, limits_color) = match (self.ui.layer_colors, classic) {
+                (LayerPalette::Kelvin, false) => (rgba(&to_color4d(self.theme.c.ink)), rgba(&to_color4d(self.theme.c.ink_muted.alpha(0.6)))),
+                _ => {
+                    let chosen = chosen_theme(classic);
+                    (rgba(&chosen[&LAYER_GERBVIEW_DRAWINGSHEET]), rgba(&chosen[&LAYER_GERBVIEW_PAGE_LIMITS]))
+                }
             };
             PageLook { sheet: None, info: PageInfo::standard(g.page_size, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits: g.page_limits, mirrored: g.flip, line, limits_color }
         })
@@ -522,7 +534,7 @@ impl State {
         let ghost = g.ghost.then(|| to_rgb(&theme()[&LAYER_NEGATIVE_OBJECTS]));
         let dcodes = g.show_dcodes.then(display::dcode_color);
         let scene: &mut Scene = &mut self.canvases[GERBER].scene;
-        scene.background = background(self.ui.layer_colors);
+        scene.background = background(self.ui.layer_colors, classic_theme_chosen(&self.gerbview.settings));
         let diff = g.diff_layers();
         let opacity = if g.force_opacity { g.opacity } else { 1.0 };
         drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost, dcodes, page: &page });

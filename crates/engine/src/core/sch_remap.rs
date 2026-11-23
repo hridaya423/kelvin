@@ -85,7 +85,7 @@ fn backup_project(commit: &mut Commit, project_dir: &Path, project_name: &str, p
     if !backup.is_dir() {
         ops.push(FileOp::CreateDir(backup.clone()));
     }
-    let mut copy = |ops: &mut Vec<FileOp>, messages: &mut Vec<Value>, source: &Path, destination: PathBuf| {
+    let copy = |ops: &mut Vec<FileOp>, messages: &mut Vec<Value>, source: &Path, destination: PathBuf| {
         message(messages, "info", format!("Backing up file '{}' to '{}'.", source.display(), destination.display()));
         if let (true, Ok(text)) = (source.is_file(), std::fs::read_to_string(source)) {
             if let Some(directory) = destination.parent() {

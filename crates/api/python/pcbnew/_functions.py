@@ -325,3 +325,61 @@ def DescribeRef(ref):
 
 def NilUuid():
     return KIID("00000000-0000-0000-0000-000000000000")
+
+
+_CANONICAL_FIELD_NAMES = {
+    C.FIELD_T_REFERENCE: "Reference",
+    C.FIELD_T_VALUE: "Value",
+    C.FIELD_T_FOOTPRINT: "Footprint",
+    C.FIELD_T_DATASHEET: "Datasheet",
+    C.FIELD_T_DESCRIPTION: "Description",
+    C.FIELD_T_SHEET_NAME: "Sheetname",
+    C.FIELD_T_SHEET_FILENAME: "Sheetfile",
+    C.FIELD_T_INTERSHEET_REFS: "Intersheetrefs",
+}
+
+_MANDATORY_FIELDS = (C.FIELD_T_REFERENCE, C.FIELD_T_VALUE, C.FIELD_T_FOOTPRINT, C.FIELD_T_DATASHEET, C.FIELD_T_DESCRIPTION)
+
+
+def GetUserFieldName(aFieldNdx, aTranslateForHI):
+    return "Field%d" % aFieldNdx
+
+
+def GetDefaultFieldName(aFieldId, aTranslateForHI):
+    return _CANONICAL_FIELD_NAMES.get(aFieldId) or GetUserFieldName(42, aTranslateForHI)
+
+
+def GetCanonicalFieldName(aFieldType):
+    return GetDefaultFieldName(aFieldType, False)
+
+
+def FieldNamesAreDuplicates(aLhs, aRhs):
+    if aLhs == aRhs:
+        return True
+    if aLhs.lower() != aRhs.lower():
+        return False
+    return any(aLhs.lower() == GetCanonicalFieldName(field).lower() for field in _MANDATORY_FIELDS)
+
+
+def ToHAlignment(x):
+    if x < 0:
+        return C.GR_TEXT_H_ALIGN_LEFT
+    if x > 0:
+        return C.GR_TEXT_H_ALIGN_RIGHT
+    return C.GR_TEXT_H_ALIGN_CENTER
+
+
+def GetFlippedAlignment(aAlign):
+    if aAlign == C.GR_TEXT_H_ALIGN_LEFT:
+        return C.GR_TEXT_H_ALIGN_RIGHT
+    if aAlign == C.GR_TEXT_H_ALIGN_RIGHT:
+        return C.GR_TEXT_H_ALIGN_LEFT
+    return aAlign
+
+
+def JoinExtensions(aExts):
+    raise TypeError("in method 'JoinExtensions', argument 1 of type 'std::vector< std::string,std::allocator< std::string > > const &'")
+
+
+def GetLanguage():
+    return ""

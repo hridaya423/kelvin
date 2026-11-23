@@ -1437,4 +1437,90 @@ for index, values in enumerate(VECTOR3_CASES):
         call(f"{label}x{other_index}.eq", lambda: V3(*values) == V3(*other_values))
         call(f"{label}x{other_index}.ne", lambda: V3(*values) != V3(*other_values))
 
+UNIT_SCALES = ["pcbIUScale", "schIUScale", "unityScale", "drawSheetIUScale", "gerbIUScale"]
+UNIT_VALUES = [0, 1, -1, 25400, 1234567, 0.5, 3.14159265, 1e-7, 7]
+UNIT_TEXTS = ["", "0", "1.5", "-1.5", "+2", "1,5", "1.2.3", ".5", "5.", "-", "10mm", "10 MM", "2.54cm", "5um", "5µm", "100mil", "10thou", "1in", "1oz", "90deg", "3.14rad", "10ps", "10fs", "5ps/in", "5ps/cm", "5ps/mm", "  7 mm  ", "abc", "1e5", "5 psx"]
+UNIT_SMALL_TEXTS = ["", "0", "1", "1.5", "-1.5", ".5", "10mm", "5um", "100mil", "abc", "1.2.3"]
+for scale_name in UNIT_SCALES:
+    scale = getattr(pcbnew, scale_name)
+    for attribute in ("IU_PER_MM", "IU_PER_MILS", "IU_PER_PS", "IU_PER_PS_PER_MM", "MM_PER_IU"):
+        call(f"{scale_name}.{attribute}", lambda: getattr(scale, attribute))
+    for value in (0, 1, -1, 7, 1234, -1234, 100000, 2147483):
+        for method in ("IUTomm", "IUToMils", "MilsToIU"):
+            call(f"{scale_name}.{method}({value})", lambda: getattr(scale, method)(value))
+    for value in (0.0, 0.5, -0.5, 1.5, 0.0254, -2.54, 123.456):
+        call(f"{scale_name}.mmToIU({value})", lambda: scale.mmToIU(value))
+    for data_type in range(6):
+        call(f"GetScaleForInternalUnitType({scale_name},{data_type})", lambda: pcbnew.GetScaleForInternalUnitType(scale, data_type))
+        for value in (0, 1, -1, 1234567, 25400, 3):
+            call(f"FormatInternalUnits({scale_name},{value},{data_type})", lambda: pcbnew.FormatInternalUnits(scale, value, data_type))
+    call(f"FormatInternalUnits({scale_name},vec)", lambda: pcbnew.FormatInternalUnits(scale, pcbnew.VECTOR2I(1500000, -2540)))
+    for unit in range(13):
+        for value in UNIT_VALUES:
+            call(f"ToUserUnit({scale_name},{unit},{value})", lambda: pcbnew.ToUserUnit(scale, unit, value))
+            call(f"FromUserUnit({scale_name},{unit},{value})", lambda: pcbnew.FromUserUnit(scale, unit, value))
+            for data_type in range(6):
+                for add in ((False,) if data_type == 3 else (False, True)):
+                    call(f"StringFromValue({scale_name},{unit},{value},{add},{data_type})", lambda: pcbnew.StringFromValue(scale, unit, value, add, data_type))
+                    call(f"MessageTextFromValue({scale_name},{unit},{value},{add},{data_type})", lambda: pcbnew.MessageTextFromValue(scale, unit, value, add, data_type))
+        for text in UNIT_TEXTS:
+            for data_type in (0, 3, 4):
+                call(f"DoubleValueFromString({scale_name},{unit},{text!r},{data_type})", lambda: pcbnew.DoubleValueFromString(scale, unit, text, data_type))
+                call(f"ValueFromString({scale_name},{unit},{text!r},{data_type})", lambda: pcbnew.ValueFromString(scale, unit, text, data_type))
+        provider = pcbnew.UNITS_PROVIDER(scale, unit)
+        label = f"UNITS_PROVIDER({scale_name},{unit})"
+        call(f"{label}.GetUserUnits", lambda: provider.GetUserUnits())
+        call(f"{label}.GetIuScale", lambda: provider.GetIuScale().IU_PER_MM)
+        call(f"{label}.GetTypeFromUnits", lambda: provider.GetTypeFromUnits(unit))
+        for data_type in range(6):
+            call(f"{label}.GetUnitsFromType({data_type})", lambda: provider.GetUnitsFromType(data_type))
+            for value in (0, 1, -1, 25400, 0.5, 3.14159):
+                call(f"{label}.StringFromValue({value},{data_type})", lambda: provider.StringFromValue(value, False, data_type))
+                if data_type != 3:
+                    call(f"{label}.StringFromValue.label({value},{data_type})", lambda: provider.StringFromValue(value, True, data_type))
+                    call(f"{label}.MessageTextFromValue({value},{data_type})", lambda: provider.MessageTextFromValue(value, True, data_type))
+                    call(f"{label}.MessageTextFromUnscaledValue({value},{data_type})", lambda: provider.MessageTextFromUnscaledValue(value, True, data_type))
+                call(f"{label}.MessageTextFromValue.bare({value},{data_type})", lambda: provider.MessageTextFromValue(value, False, data_type))
+            if data_type in (0, 3, 4, 5):
+                for text in UNIT_SMALL_TEXTS:
+                    call(f"{label}.ValueFromString({text!r},{data_type})", lambda: provider.ValueFromString(text, data_type))
+        for text in UNIT_TEXTS:
+            call(f"{label}.AngleValueFromString({text!r})", lambda: provider.AngleValueFromString(text))
+        for degrees in (0, 90, 45.5, -10, 123.456):
+            call(f"{label}.StringFromValue.angle({degrees})", lambda: provider.StringFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), True))
+            call(f"{label}.MessageTextFromValue.angle({degrees})", lambda: provider.MessageTextFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), False))
+        provider.SetUserUnits(1)
+        call(f"{label}.SetUserUnits", lambda: provider.GetUserUnits())
+for unit in range(13):
+    for data_type in (0, 1, 2, 4, 5):
+        call(f"GetText({unit},{data_type})", lambda: pcbnew.GetText(unit, data_type))
+        call(f"GetLabel({unit},{data_type})", lambda: pcbnew.GetLabel(unit, data_type))
+    call(f"GetText({unit})", lambda: pcbnew.GetText(unit))
+    call(f"GetLabel({unit})", lambda: pcbnew.GetLabel(unit))
+for text in UNIT_TEXTS:
+    call(f"DoubleValueFromString({text!r})", lambda: pcbnew.DoubleValueFromString(text))
+    call(f"ValueFromString({text!r})", lambda: pcbnew.ValueFromString(text))
+    call(f"FetchUnitsFromString({text!r})", lambda: pcbnew.FetchUnitsFromString(text))
+for degrees in (0, 90, 45.5, 1234, -10, 1e-7, 123456789.123456789, 0.1):
+    call(f"FormatAngle({degrees})", lambda: pcbnew.FormatAngle(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T)))
+for degrees in (0, 90, 45.5, -10, 0.04, 123.456):
+    for add in (False, True):
+        call(f"MessageTextFromValue.angle({degrees},{add})", lambda: pcbnew.MessageTextFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), add))
+call("GetUserUnits", lambda: pcbnew.GetUserUnits())
+call("GetLanguage", lambda: pcbnew.GetLanguage())
+for field in range(-1, 12):
+    for translate in (False, True):
+        call(f"GetDefaultFieldName({field},{translate})", lambda: pcbnew.GetDefaultFieldName(field, translate))
+    call(f"GetCanonicalFieldName({field})", lambda: pcbnew.GetCanonicalFieldName(field))
+for index in (0, 1, 42, -3, 1000):
+    call(f"GetUserFieldName({index})", lambda: pcbnew.GetUserFieldName(index, False))
+FIELD_NAMES = ["Reference", "reference", "REFERENCE", "Value", "value", "Manufacturer", "MANUFACTURER", "manufacturer", "", "Sheetname", "sheetname", "Description", "DESCRIPTION", "Datasheet", "Footprint", "Intersheetrefs"]
+for first in FIELD_NAMES:
+    for second in FIELD_NAMES:
+        call(f"FieldNamesAreDuplicates({first!r},{second!r})", lambda: pcbnew.FieldNamesAreDuplicates(first, second))
+for number in (-5, -1, 0, 1, 5, 2, 3):
+    call(f"ToHAlignment({number})", lambda: pcbnew.ToHAlignment(number))
+    call(f"GetFlippedAlignment({number})", lambda: pcbnew.GetFlippedAlignment(number))
+call("JoinExtensions", lambda: pcbnew.JoinExtensions(["a", "b"]))
+
 print("DONE", len(results), flush=True)

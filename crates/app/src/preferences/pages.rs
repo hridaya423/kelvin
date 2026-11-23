@@ -378,6 +378,10 @@ static FP_GRIDS: [Row; 13] = [
 
 static PCB_COLORS: [Row; 1] = [Row::LayerColors];
 static SCH_COLORS: [Row; 1] = [Row::SchematicColors];
+static EDITOR_THEME: [Row; 2] = [
+    Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
+    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here."),
+];
 
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
@@ -689,7 +693,7 @@ static FP_DEFAULTS: &[Row] = &[
     Row::TextItems,
 ];
 
-pub static PAGES: [Page; 34] = [
+pub static PAGES: [Page; 36] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -724,6 +728,8 @@ pub static PAGES: [Page; 34] = [
     Page { group: "Colors", title: "Symbol Editor", file: File::SymbolEditor, rows: &SYM_COLORS },
     Page { group: "PCB Editor", title: "Action Plugins", file: File::Pcbnew, rows: &PCB_PLUGINS },
     Page { group: "Colors", title: "Schematic Editor", file: File::Eeschema, rows: &SCH_COLORS },
+    Page { group: "Colors", title: "Footprint Editor", file: File::FootprintEditor, rows: &EDITOR_THEME },
+    Page { group: "Colors", title: "Gerber Viewer", file: File::Gerbview, rows: &EDITOR_THEME },
 ];
 
 impl Row {

@@ -217,6 +217,21 @@ fn browse(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
     rows
 }
 
+pub fn expand_all(s: &mut State, expand: bool) -> bool {
+    let (Some(chooser), Some(engine)) = (s.chooser.as_mut().filter(|chooser| chooser.browsing()), s.engine.as_ref()) else { return false };
+    let libraries = engine.libraries();
+    chooser.expanded.clear();
+    if expand {
+        libraries.load_all(LibraryKind::Footprint);
+        chooser.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
+    }
+    chooser.hits = browse(libraries, &chooser.expanded);
+    chooser.total = chooser.hits.len();
+    chooser.cursor = 0;
+    refresh_preview(s);
+    true
+}
+
 fn toggle_library(s: &mut State, nickname: &str) {
     let Some(chooser) = s.chooser.as_mut() else { return };
     match chooser.expanded.iter().position(|open| open == nickname) {
@@ -372,6 +387,7 @@ fn rows(s: &State, chooser: &Chooser) -> El {
             .cursor(Cursor::Pointer)
             .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
             .on_press(move |s: &mut State| pick(s, Some(i)));
+        let base = if chooser.browsing() { base.on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_tree_menu(s, [at.x, at.y], None, None)) } else { base };
         if library {
             let chevron = icon(if hit.pins == 1 { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted);
             return base.child(chevron).child(el().grow(1.0).min_w(0.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()));

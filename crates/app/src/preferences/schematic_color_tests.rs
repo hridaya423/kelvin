@@ -75,3 +75,22 @@ fn a_colour_of_the_user_theme_reaches_the_wire_layer_of_the_painted_sheet() {
     assert_eq!(before.len(), after.len());
     assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), 1, "one layer of the scene (the wires) takes the new colour");
 }
+
+#[test]
+fn the_footprint_editor_and_gerber_viewer_pages_choose_kicad_classic_for_their_program_only() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let theme_row = |page: usize| PAGES[page].rows.iter().position(|row| matches!(row, super::pages::Row::Name("Colour theme", "appearance.color_theme", _))).expect("the page has the theme choice");
+    let footprint = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Footprint Editor").expect("a Footprint Editor colour page");
+    let gerber = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Gerber Viewer").expect("a Gerber Viewer colour page");
+    let classic = crate::shell::gerbview::background(LayerPalette::Kelvin, true);
+    assert_ne!(classic, crate::shell::gerbview::background(LayerPalette::Kelvin, false), "the classic theme has its own gerber background");
+    s.preferences_page(footprint);
+    s.preferences_name(footprint, theme_row(footprint), "_builtin_classic");
+    s.preferences_page(gerber);
+    s.preferences_name(gerber, theme_row(gerber), "_builtin_classic");
+    s.preferences_ok();
+    assert_eq!(s.ui.footprint_editor.base.params.appearance_color_theme, "_builtin_classic");
+    assert_eq!(s.gerbview.settings.base.params.appearance_color_theme, "_builtin_classic");
+    assert_eq!(s.ui.layer_colors, LayerPalette::Kelvin, "the PCB editor keeps its theme");
+}

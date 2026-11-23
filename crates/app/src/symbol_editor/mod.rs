@@ -227,6 +227,7 @@ impl State {
         if expand {
             editor.failed.clear();
             let libraries = engine.libraries();
+            libraries.load_all(LibraryKind::Symbol);
             for nickname in libraries.chooser_rows(LibraryKind::Symbol).map(|library| library.nickname.clone()).collect::<Vec<_>>() {
                 match libraries.symbol_library(&nickname) {
                     Ok(_) => editor.expanded.push(nickname),

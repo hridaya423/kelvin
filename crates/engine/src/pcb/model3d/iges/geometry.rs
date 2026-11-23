@@ -2,9 +2,9 @@
 // with truck in place of OpenCASCADE.
 
 use truck_meshalgo::prelude::*;
-use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve, Processor, RevolutedCurve, Sphere as TruckSphere, Torus};
+use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve, Processor, ExtrudedCurve, RevolutedCurve, Sphere as TruckSphere, Torus};
 use truck_stepio::r#in::alias::Sphere;
-use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
+use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface, SweptCurve};
 
 use super::records::{Entry, Iges};
 
@@ -202,6 +202,9 @@ impl Builder<'_> {
             194 => self.cone(entry),
             196 => self.sphere(entry),
             198 => self.torus(entry),
+            118 => self.ruled(entry),
+            120 => self.revolution(entry),
+            122 => self.tabulated(entry),
             _ => None,
         }
     }
@@ -256,6 +259,41 @@ impl Builder<'_> {
         Some(Surface::ElementarySurface(Box::new(ElementarySurface::ToroidalSurface(surface))))
     }
 
+    fn single_curve(&self, de: usize) -> Option<Curve3D> {
+        let mut curves = self.curve(de)?;
+        (curves.len() == 1).then(|| curves.remove(0))
+    }
+
+    fn revolution(&self, entry: &Entry) -> Option<Surface> {
+        let axis = self.single_curve(entry.pointer(0))?;
+        let (origin, axis) = (axis.front(), axis.back() - axis.front());
+        if axis.magnitude() < 1e-12 {
+            return None;
+        }
+        let generatrix = self.single_curve(entry.pointer(1))?;
+        let surface = Processor::new(RevolutedCurve::by_revolution(generatrix, origin, axis.normalize()));
+        Some(Surface::SweptCurve(Box::new(SweptCurve::RevolutedCurve(surface))))
+    }
+
+    fn tabulated(&self, entry: &Entry) -> Option<Surface> {
+        let directrix = self.single_curve(entry.pointer(0))?;
+        let end = to_point(point(entry, 1)?);
+        let generatrix = end - directrix.front();
+        if generatrix.magnitude() < 1e-12 {
+            return None;
+        }
+        Some(Surface::SweptCurve(Box::new(SweptCurve::ExtrudedCurve(ExtrudedCurve::by_extrusion(directrix, generatrix)))))
+    }
+
+    fn ruled(&self, entry: &Entry) -> Option<Surface> {
+        let first = homogeneous(&self.single_curve(entry.pointer(0))?)?;
+        let mut second = homogeneous(&self.single_curve(entry.pointer(1))?)?;
+        if entry.count(2)? == 1 {
+            second.invert();
+        }
+        Some(Surface::NurbsSurface(Box::new(NurbsSurface::new(BSplineSurface::homotopy(first, second)))))
+    }
+
     fn bspline_surface(&self, entry: &Entry) -> Option<Surface> {
         let place = self.mover(entry);
         let (last_u, last_v, degree_u, degree_v) = (entry.count(0)?, entry.count(1)?, entry.count(2)?, entry.count(3)?);
@@ -285,6 +323,16 @@ impl Builder<'_> {
         let Surface::NurbsSurface(clamped) = clamped else { return None };
         Some(clamped.non_rationalized().splitted_boundary().into_iter().map(|curve| Curve3D::NurbsCurve(NurbsCurve::new(curve))).collect())
     }
+}
+
+fn homogeneous(curve: &Curve3D) -> Option<BSplineCurve<Vector4>> {
+    let mut curve = match curve {
+        Curve3D::Line(line) => BSplineCurve::new(KnotVec::bezier_knot(1), vec![Vector4::new(line.0.x, line.0.y, line.0.z, 1.0), Vector4::new(line.1.x, line.1.y, line.1.z, 1.0)]),
+        Curve3D::NurbsCurve(curve) => curve.non_rationalized().clone(),
+        _ => return None,
+    };
+    curve.knot_normalize();
+    Some(curve)
 }
 
 fn nurbs_curve(degree: usize, knots: Vec<f64>, points: &[[f64; 3]], weights: &[f64]) -> Option<Curve3D> {

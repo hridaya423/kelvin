@@ -756,6 +756,13 @@ pub mod scenes {
         }
     }
 
+    pub fn probe_pin(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let reference = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).map(|component| component.reference.clone()).unwrap_or_default();
+        let mut mail = format!(r#"$PART: "{reference}" $PAD: "1""#);
+        s.express_mail(crate::shell::kiway::Frame::Schematic, crate::shell::kiway::Mail::CrossProbe, &mut mail);
+    }
+
     pub fn context_pins(s: &mut State) {
         s.set_view(super::super::View::Schematic);
         s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;

@@ -3650,6 +3650,7 @@ Produce PCB")),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
     ("context-pins", palette::scenes::context_pins),
+    ("probe-pin", palette::scenes::probe_pin),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {

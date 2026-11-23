@@ -3,6 +3,7 @@
 // actions of eeschema/tools/sch_design_block_control.cpp and pcbnew/tools/pcb_design_block_control.cpp, and the
 // library listing of common/design_block_info.cpp.
 
+mod apply;
 pub(in crate::core) mod pcb;
 pub(super) use pcb::appended_items;
 pub(super) mod sch;
@@ -81,6 +82,7 @@ pub(super) const SET_PROPERTIES: CommandDef = CommandDef {
 pub(super) const SAVE_SHEET: CommandDef = sch::SAVE_SHEET;
 pub(super) const UPDATE_FROM_SHEET: CommandDef = sch::UPDATE_FROM_SHEET;
 pub(super) const PLACE_AS_SHEET: CommandDef = sch::PLACE_AS_SHEET;
+pub(super) const APPLY_LAYOUT: CommandDef = apply::APPLY_LAYOUT;
 pub(super) const SAVE_BOARD: CommandDef = pcb::SAVE_BOARD;
 pub(super) const UPDATE_FROM_BOARD: CommandDef = pcb::UPDATE_FROM_BOARD;
 

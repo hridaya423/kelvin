@@ -25,6 +25,8 @@ pub(super) struct RuleArea {
     pub center: V2,
     pub group: Option<usize>,
     pub components: BTreeSet<usize>,
+    pub design_block: Option<BTreeSet<Kiid>>,
+    pub scratch: bool,
 }
 
 pub(super) struct Compat {
@@ -105,6 +107,8 @@ pub(super) fn find_existing_rule_areas(expr: &ExprBoard) -> Vec<RuleArea> {
             center: zone.outline.first().map_or(V2::default(), |chain| outline_centre(&chain.points)),
             group,
             components: find_components(expr, at),
+            design_block: None,
+            scratch: false,
         });
     }
     areas
@@ -180,8 +184,16 @@ fn global_nets(board: &Board, areas: &[RuleArea]) -> HashSet<i32> {
 }
 
 pub(super) fn resolve_connection_topology(board: &Board, areas: &[RuleArea], reference: usize, target: usize) -> Compat {
-    let (ref_area, target_area) = (&areas[reference], &areas[target]);
+    resolve_between(board, &areas[reference], &areas[target], &global_nets(board, areas))
+}
+
+pub(super) fn resolve_between(board: &Board, ref_area: &RuleArea, target_area: &RuleArea, globals: &HashSet<i32>) -> Compat {
     let mut compat = Compat { ok: false, error: String::new(), matching: ComponentMatches::new(), reasons: Vec::new() };
+    if ref_area.design_block.is_some() && ref_area.components.is_empty() && target_area.components.is_empty() {
+        compat.ok = true;
+        compat.error = "OK".to_string();
+        return compat;
+    }
     if !ref_area.components.is_empty() {
         let shared: BTreeSet<usize> = ref_area.components.intersection(&target_area.components).copied().collect();
         if !shared.is_empty() {
@@ -194,11 +206,10 @@ pub(super) fn resolve_connection_topology(board: &Board, areas: &[RuleArea], ref
             return compat;
         }
     }
-    let globals = global_nets(board, areas);
     let ref_components: Vec<usize> = ref_area.components.iter().copied().collect();
     let target_components: Vec<usize> = target_area.components.iter().copied().collect();
-    let graph_ref = ConnectionGraph::build_from_footprint_set(board, &ref_components, &target_components, &globals);
-    let graph_target = ConnectionGraph::build_from_footprint_set(board, &target_components, &ref_components, &globals);
+    let graph_ref = ConnectionGraph::build_from_footprint_set(board, &ref_components, &target_components, globals);
+    let graph_target = ConnectionGraph::build_from_footprint_set(board, &target_components, &ref_components, globals);
     let (mut status, reasons) = match graph_ref.find_isomorphism(&graph_target) {
         Ok(matches) => {
             compat.matching = matches;

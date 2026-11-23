@@ -85,3 +85,81 @@ fn escape_closes_the_switcher_without_a_change() {
     assert!(s.appearance.switcher.is_none());
     assert_eq!(presets::current(&s), before);
 }
+
+#[test]
+fn save_preset_stores_the_layers_the_flip_and_the_objects_in_the_project_and_applying_it_restores_them() {
+    use kelvin_engine::settings::layer_ids::{LAYER_TRACKS, LAYER_VIAS};
+    let Some(mut s) = opened() else { return };
+    presets::apply(&mut s, "Front Layers");
+    s.appearance.set_visible(LAYER_TRACKS, false);
+    s.appearance.preset_name = rune::TextEdit::new("All Layers");
+    presets::save_current(&mut s);
+    assert!(s.ui.toasts.last().is_some_and(|toast| toast.detail.starts_with("Default presets cannot be modified.")), "a name of a built-in preset is refused");
+    assert!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets().is_empty());
+
+    s.appearance.preset_name = rune::TextEdit::new("  Front no tracks  ");
+    presets::save_current(&mut s);
+    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].name, "Front no tracks");
+    assert_eq!(stored[0].active_layer, -2);
+    assert!(!stored[0].flip_board && !stored[0].render_layers.iter().any(|name| name == "tracks") && stored[0].render_layers.iter().any(|name| name == "vias"));
+    assert_eq!(presets::mru(&s)[0], "Front no tracks");
+    assert_eq!(presets::current(&s).as_deref(), Some("Front no tracks"));
+    assert!(s.appearance.preset_name.text.is_empty(), "the name is cleared after the save");
+
+    presets::apply(&mut s, "Back Layers");
+    s.appearance.set_visible(LAYER_TRACKS, true);
+    s.appearance.set_visible(LAYER_VIAS, false);
+    assert_eq!(presets::current(&s).as_deref(), Some("Back Layers"), "the built-in presets do not look at the objects");
+    presets::apply(&mut s, "Front no tracks");
+    assert!(!s.appearance.flipped && !s.appearance.visible(LAYER_TRACKS) && s.appearance.visible(LAYER_VIAS), "the preset restores the object visibility");
+    assert!(visible(&s, "top_layer") && !visible(&s, "bottom_layer"));
+
+    s.appearance.set_visible(LAYER_VIAS, false);
+    s.appearance.preset_name = rune::TextEdit::new("Front no tracks");
+    presets::save_current(&mut s);
+    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets();
+    assert_eq!(stored.len(), 1, "the same name overwrites");
+    assert!(!stored[0].render_layers.iter().any(|name| name == "vias"));
+
+    presets::delete(&mut s, "Front no tracks");
+    assert!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets().is_empty());
+    assert!(!presets::mru(&s).iter().any(|name| name == "Front no tracks"));
+}
+
+#[test]
+fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_the_order_of_use() {
+    use super::BOARD;
+    use super::layers_panel::viewports;
+    let Some(mut s) = opened() else { return };
+    s.canvases[BOARD].set_viewport([1000.0, 600.0]);
+    s.canvases[BOARD].jump_to(([50_000_000.0, 40_000_000.0], 1e-5));
+    s.appearance.viewports.name = rune::TextEdit::new("Left half");
+    viewports::save_current(&mut s);
+    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d();
+    assert_eq!(stored.len(), 1);
+    for (got, want) in [stored[0].x, stored[0].y, stored[0].w, stored[0].h].into_iter().zip([0.0, 10_000_000.0, 100_000_000.0, 60_000_000.0]) {
+        assert!((got - want).abs() < 1.0, "the rectangle is the world area of the canvas: {got} against {want}");
+    }
+
+    s.canvases[BOARD].jump_to(([90_000_000.0, 70_000_000.0], 2e-5));
+    s.appearance.viewports.name = rune::TextEdit::new("Pad");
+    viewports::save_current(&mut s);
+    viewports::apply(&mut s, "Left half");
+    assert!((s.canvases[BOARD].center[0] - 50_000_000.0).abs() < 1.0 && (s.canvases[BOARD].center[1] - 40_000_000.0).abs() < 1.0);
+    assert!((s.canvases[BOARD].points_per_nm - 1e-5).abs() < 1e-12, "the zoom shows the whole rectangle");
+    assert_eq!(viewports::mru(&s), ["Left half", "Pad"]);
+
+    assert!(key(&mut s, Key::Tab, true, false), "shift+tab is the key of the viewport switcher");
+    let switcher = s.appearance.switcher.as_ref().expect("the key opens the switcher");
+    assert!(switcher.viewports);
+    assert_eq!(switcher.items[switcher.selected], "Pad", "the first press selects the viewport used before the present one");
+    assert!(key(&mut s, Key::Enter, false, false));
+    assert!((s.canvases[BOARD].center[0] - 90_000_000.0).abs() < 1.0 && (s.canvases[BOARD].center[1] - 70_000_000.0).abs() < 1.0);
+    assert_eq!(viewports::mru(&s)[0], "Pad");
+
+    viewports::delete(&mut s, "Pad");
+    assert_eq!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d().len(), 1);
+    assert_eq!(viewports::mru(&s), ["Left half"]);
+}

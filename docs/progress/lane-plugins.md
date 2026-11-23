@@ -17,6 +17,11 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Kiway mails: save, netlist and update links (new row, split from the kiway row): done, tests `kiway_tests::the_save_mails_write_the_changed_documents_and_answer_success`, `the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic` and `the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_changes_nothing_else`.
+- 2026-11-23 Cross-probing between schematic and board: done, test `cross_flash_tests::a_selection_mail_flashes_the_selection_with_the_setting_of_the_editor_that_gets_it_even_when_the_view_does_not_move`; the pin and pad target is the new open row.
+- 2026-11-23 `common.Control.cursorClick`, `common.Control.cursorDblClick`: done for no running tool, test `click_tests`; the running-tool click is the new open row (blocked on a rune `Drag` constructor); the default keys stay unassigned by decision.
+- 2026-11-23 03:15 `common.Control.selectColumns`: done, tests `chooser_columns_tests`, snapshots `chooser-header.png`, `chooser-columns.png` judged.
+- 2026-11-23 02:35 `common.Control.editGrids`: done, test `edit_grids_opens_the_grids_page_of_the_editor_of_the_view`, snapshot `edit-grids.png` judged.
 - 2026-11-23 02:10 `common.Control.refreshPreview`: done, test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`.
 - 2026-11-23 02:10 pcbnew package, classes with equal calls (new row, split from "other SWIG classes"): done, unverified: 19,047 of 19,047 calls equal on four boards.
 

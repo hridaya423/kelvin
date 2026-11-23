@@ -38,7 +38,7 @@ use pages::{File, PAGES, Row};
 pub use view::{picker_overlay, view};
 
 use crate::dialogs::session_only;
-use crate::shell::{PREVIEW, State};
+use crate::shell::{PREVIEW, State, View};
 use crate::shell::inspector::color::{Host, Picker};
 use crate::theme::{LayerPalette, kit};
 
@@ -58,6 +58,7 @@ pub struct Preferences {
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
+    pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
     pub touched: [bool; 9],
@@ -313,6 +314,7 @@ impl State {
             footprint_editor: loaded(new_footprint_editor_settings),
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
+            colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
             grid_form: None,
             touched: [false; 9],
@@ -332,8 +334,30 @@ impl State {
         self.ui.palette_open = false;
     }
 
+    pub fn edit_grids(&mut self) {
+        let group = match self.ui.view {
+            View::Schematic => "Schematic Editor",
+            View::Symbol => "Symbol Editor",
+            View::Board => "PCB Editor",
+            View::Footprint => "Footprint Editor",
+            View::Gerber => "Gerber Viewer",
+            View::Board3d => return,
+        };
+        self.open_preferences();
+        if let Some(page) = pages::PAGES.iter().position(|page| page.group == group && page.title == "Grids") {
+            self.preferences_page(page);
+        }
+    }
+
     pub fn close_preferences(&mut self) {
-        self.preferences = None;
+        let Some(preferences) = self.preferences.take() else { return };
+        let (palette, theme) = preferences.colors_before;
+        if self.ui.layer_colors != palette || self.ui.user_theme != theme {
+            crate::shell::layers_panel::colors::restore_user_theme(theme.as_ref());
+            self.ui.layer_colors = palette;
+            self.ui.user_theme = theme;
+            self.show_layers();
+        }
     }
 
     pub fn preferences_page(&mut self, page: usize) {

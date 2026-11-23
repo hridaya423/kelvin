@@ -1014,6 +1014,23 @@ fn align_moves_the_footprint_of_a_pad() {
 }
 
 #[test]
+fn free_pads_let_the_position_of_a_pad_and_the_align_tool_move_the_pad_alone() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("free-pads", &format!("{}{}", footprint(&pad), line(1, 0.0, 2.0, 0.0)));
+    engine.set_free_pads(true);
+    engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Position X", "value": 12_000_000 }))]).unwrap();
+    assert_eq!((the_footprint(&engine).pos, the_footprint(&engine).pads[0].pos), (V2::new(10_000_000, 10_000_000), V2::new(12_000_000, 10_000_000)));
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": [PAD, line_id(1)], "edge": "left" }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, V2::new(10_000_000, 10_000_000), "the footprint stays");
+    assert_eq!(the_footprint(&engine).pads[0].pos.x, 400_000, "the left edge of the pad lines up with the left edge of the line, which its stroke puts at -0.1 mm");
+    engine.set_free_pads(false);
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Position X", "value": 12_000_000 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, V2::new(13_000_000, 10_000_000), "with the setting off the footprint moves");
+}
+
+#[test]
 fn distribute_spaces_gaps_or_centres_and_refuses_locked_items() {
     let lines = [line(1, 0.0, 2.0, 0.0), line(2, 1.0, 5.0, 3.0), line(3, 10.0, 16.0, 6.0)].concat();
     let mut engine = board("distribute", &lines);

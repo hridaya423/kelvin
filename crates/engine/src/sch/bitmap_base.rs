@@ -1,0 +1,88 @@
+// Port of KiCad 10.0.8 common/bitmap_base.cpp (ReadImageFile, Mirror, Rotate) and common/reference_image.cpp (Flip, Rotate) over the PNG bytes that an image item keeps: the pixels change, the resolution stays.
+
+use std::io::Cursor;
+
+use image::{DynamicImage, ImageFormat};
+
+use crate::drawing_sheet::PngHeader;
+use crate::geom::V2;
+use crate::geom::shape::FlipDirection;
+
+use super::items::Bitmap;
+use super::transform as tf;
+
+const SIGNATURE_LENGTH: usize = 8;
+const HEADER_CHUNK_LENGTH: usize = 25;
+const CHUNK_OVERHEAD: usize = 12;
+
+pub fn as_png(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    if PngHeader::read(&bytes).is_some() {
+        return Some(bytes);
+    }
+    let decoded = image::load_from_memory(&bytes).ok()?;
+    let mut png = Cursor::new(Vec::new());
+    decoded.write_to(&mut png, ImageFormat::Png).ok()?;
+    Some(png.into_inner())
+}
+
+fn physical_dimensions_chunk(data: &[u8]) -> Option<&[u8]> {
+    let mut at = SIGNATURE_LENGTH;
+    while at + 8 <= data.len() {
+        let length = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize;
+        let kind = &data[at + 4..at + 8];
+        let end = at + CHUNK_OVERHEAD + length;
+        if kind == b"pHYs" {
+            return data.get(at..end);
+        }
+        if kind == b"IDAT" || kind == b"IEND" {
+            return None;
+        }
+        at = end;
+    }
+    None
+}
+
+fn changed(data: &[u8], change: impl FnOnce(DynamicImage) -> DynamicImage) -> Option<Vec<u8>> {
+    let decoded = image::load_from_memory_with_format(data, ImageFormat::Png).ok()?;
+    let mut png = Cursor::new(Vec::new());
+    change(decoded).write_to(&mut png, ImageFormat::Png).ok()?;
+    let mut bytes = png.into_inner();
+    let resolution = physical_dimensions_chunk(data);
+    let header_end = SIGNATURE_LENGTH + HEADER_CHUNK_LENGTH;
+    if let Some(chunk) = resolution.filter(|_| physical_dimensions_chunk(&bytes).is_none() && bytes.len() >= header_end) {
+        bytes.splice(header_end..header_end, chunk.iter().copied());
+    }
+    Some(bytes)
+}
+
+pub fn rotate_png(data: &[u8], ccw: bool) -> Option<Vec<u8>> {
+    changed(data, |image| if ccw { image.rotate270() } else { image.rotate90() })
+}
+
+pub fn mirror_png(data: &[u8], direction: FlipDirection) -> Option<Vec<u8>> {
+    changed(data, |image| match direction {
+        FlipDirection::LeftRight => image.fliph(),
+        FlipDirection::TopBottom => image.flipv(),
+    })
+}
+
+impl Bitmap {
+    pub fn rotate(&mut self, centre: V2, ccw: bool) -> bool {
+        let Some(data) = rotate_png(&self.data, ccw) else { return false };
+        tf::point_rotate(&mut self.position, centre, ccw);
+        self.data = data;
+        let rotations = if ccw { 1 } else { 3 };
+        for _ in 0..rotations {
+            tf::point_rotate(&mut self.transform_origin_offset, V2::ZERO, true);
+        }
+        true
+    }
+
+    pub fn mirror(&mut self, centre: i32, direction: FlipDirection) -> bool {
+        let Some(data) = mirror_png(&self.data, direction) else { return false };
+        tf::point_mirror(&mut self.position, centre, direction);
+        self.data = data;
+        tf::point_mirror(&mut self.transform_origin_offset, 0, direction);
+        true
+    }
+}

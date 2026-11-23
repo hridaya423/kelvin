@@ -98,7 +98,7 @@ const KICAD_TOOLBAR: [&str; 82] = [
     "eeschema.EditorControl.showPcbNew",
 ];
 
-const NOT_IN_KELVIN: [&str; 4] = ["common.Control.editGrids", "common.Control.toggleBoundingBoxes", "common.Control.new", "common.Control.open"];
+const NOT_IN_KELVIN: [&str; 3] = ["common.Control.toggleBoundingBoxes", "common.Control.new", "common.Control.open"];
 
 fn loaded() -> Option<State> {
     let path = Path::new(PIC);

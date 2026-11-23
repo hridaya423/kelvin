@@ -17,6 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
+mod angle_item;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -507,6 +508,10 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
     pick::start(s, item, x, y, then);
 }
 
+pub fn start_pick_member(s: &mut State) {
+    pick::start_member(s);
+}
+
 #[cfg(test)]
 pub fn dynamic_ratsnest_lines(s: &State) -> usize {
     match &s.tools.active {
@@ -604,6 +609,10 @@ pub fn symbol_point_edit_scene(s: &mut State) {
     point_edit::symbol_scene(s);
 }
 
+pub fn polygon_point_edit_scene(s: &mut State) {
+    point_edit::polygon_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }
@@ -661,7 +670,16 @@ pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }
 
+fn restart_move(s: &mut State, keep_connections: bool) {
+    if s.ui.view == View::Schematic
+        && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections))
+    {
+        edit::cancel(s);
+    }
+}
+
 pub fn start_move(s: &mut State) {
+    restart_move(s, false);
     if s.tools.active.is_none()
         && editing(s)
         && let Some(point) = s.ui.pointer
@@ -743,6 +761,7 @@ pub fn move_keeps_connections(s: &State) -> Option<bool> {
 
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
+        restart_move(s, true);
         start_move(s);
         edit::keep_connections(s);
     }
@@ -1399,4 +1418,7 @@ pub fn group_properties_scene(s: &mut State) {
     let member = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups[0].members.first().copied());
     s.set_selection(member.into_iter().collect());
     s.run(crate::shell::keymap::Action::GroupProperties);
+    if let Some(details) = s.palette.form.as_mut().and_then(|form| form.details.as_deref_mut()) {
+        details.selected = Some(1);
+    }
 }

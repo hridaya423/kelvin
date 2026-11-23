@@ -26,7 +26,7 @@ pub fn footprint_spec(reference: &str) -> String {
 
 impl State {
     pub fn probe_settings(&self) -> (bool, bool) {
-        let params = &self.ui.pcbnew.base.params;
+        let params = self.cross_probing();
         (params.cross_probing_center_on_items, params.cross_probing_zoom_to_fit)
     }
 
@@ -64,12 +64,12 @@ impl State {
             return;
         }
         let (center, zoom) = self.probe_settings();
-        if !center {
+        if center && zoom {
+            self.cross_probe(false);
             return;
         }
-        if zoom {
-            self.cross_probe(false);
-        } else {
+        self.start_cross_flash();
+        if center {
             self.focus_on_selection();
         }
     }

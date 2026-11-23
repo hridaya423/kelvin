@@ -71,6 +71,13 @@ fn the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_fil
     assert_eq!(s.sheets.as_ref().unwrap().current, component.symbols[0].sheet);
     assert!(s.selected.contains(&component.symbols[0].id));
 
+    for complement in ["$REF:", "$VAL:", "$PAD:"] {
+        s.set_selection(std::collections::HashSet::new());
+        let mut field = format!("$PART: \"{}\" {complement} \"1\"", component.reference.to_lowercase());
+        s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut field);
+        assert!(s.selected.contains(&component.symbols[0].id), "{complement} with the reference in lower case picks the symbol");
+    }
+
     let file = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let last = schematic.hierarchy.len() - 1;
@@ -110,4 +117,72 @@ fn the_command_mails_open_the_library_tables_the_rules_page_and_start_the_checks
     let mut erc = "$ERC".to_owned();
     s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut erc);
     assert!(s.checks.running.is_some(), "the electrical rules check runs");
+}
+
+#[test]
+fn the_save_mails_write_the_changed_documents_and_answer_success() {
+    let Some((directory, mut s)) = super::dialog_tests::project_copy("save-mail") else { return };
+    let (board_file, sheet_file) = (directory.join("pic_programmer.kicad_pcb"), directory.join("pic_programmer.kicad_sch"));
+    let (board_before, sheet_before) = (std::fs::read(&board_file).unwrap(), std::fs::read(&sheet_file).unwrap());
+    let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    let symbol = s.doc.components.iter().flat_map(|component| component.symbols.iter()).next().expect("a symbol").id;
+    let move_item = |s: &mut State, id: kelvin_engine::kiid::Kiid| {
+        let call = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": 2_540_000, "dy": 0 }) };
+        s.engine.as_mut().unwrap().apply_batch(&[call]).unwrap();
+    };
+
+    move_item(&mut s, footprint);
+    let mut payload = String::new();
+    s.express_mail(Frame::Board, Mail::PcbSave, &mut payload);
+    assert_eq!(payload, "success");
+    assert_ne!(std::fs::read(&board_file).unwrap(), board_before, "the board file is written");
+
+    move_item(&mut s, symbol);
+    let mut payload = String::new();
+    s.express_mail(Frame::Schematic, Mail::SchSave, &mut payload);
+    assert_eq!(payload, "success");
+    assert_ne!(std::fs::read(&sheet_file).unwrap(), sheet_before, "the schematic file is written");
+
+    let mut again = String::new();
+    s.express_mail(Frame::Board, Mail::PcbSave, &mut again);
+    assert_eq!(again, "success", "a save with nothing changed still answers success, as SavePcbFile does");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic() {
+    let Some(mut s) = opened(PIC, View::Schematic) else { return };
+    let mut payload = String::new();
+    s.express_mail(Frame::Schematic, Mail::SchGetNetlist, &mut payload);
+    assert!(payload.starts_with("(export
+	(version \"E\")"), "the answer is the netlist: {}", &payload[..payload.len().min(60)]);
+    assert!(payload.contains("(components") && payload.contains("(nets"));
+    let mut checked = "annotation message".to_owned();
+    s.express_mail(Frame::Schematic, Mail::SchGetNetlist, &mut checked);
+    let without_date = |netlist: &str| netlist.lines().filter(|line| !line.trim_start().starts_with("(date ")).collect::<Vec<_>>().join("
+");
+    assert_eq!(without_date(&checked), without_date(&payload), "a fully annotated schematic passes the annotation check of a non-empty payload");
+}
+
+#[test]
+fn the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_changes_nothing_else() {
+    let Some((directory, mut s)) = super::dialog_tests::project_copy("update-links") else { return };
+    let board_file = directory.join("pic_programmer.kicad_pcb");
+    let text = std::fs::read_to_string(&board_file).unwrap();
+    let start = text.find("(path \"").expect("a footprint with a path") + "(path \"".len();
+    let end = start + text[start..].find('"').unwrap();
+    let wanted = text[start..end].to_owned();
+    std::fs::write(&board_file, format!("{}/11111111-1111-1111-1111-111111111111{}", &text[..start], &text[end..])).unwrap();
+    s.install(super::open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    let paths = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| (footprint.reference().to_owned(), footprint.value().to_owned(), footprint.path.clone())).collect::<Vec<_>>();
+    let before = paths(&s);
+    assert!(before.iter().any(|(_, _, path)| path == "/11111111-1111-1111-1111-111111111111"));
+
+    let mut payload = String::new();
+    s.express_mail(Frame::Board, Mail::PcbUpdateLinks, &mut payload);
+    let after = paths(&s);
+    assert!(after.iter().all(|(_, _, path)| path != "/11111111-1111-1111-1111-111111111111"), "the wrong link is replaced");
+    assert!(after.iter().any(|(_, _, path)| *path == wanted), "the footprint has the path of its symbol again");
+    assert_eq!(before.iter().map(|(reference, value, _)| (reference, value)).collect::<Vec<_>>(), after.iter().map(|(reference, value, _)| (reference, value)).collect::<Vec<_>>(), "references and values stay");
+    let _ = std::fs::remove_dir_all(&directory);
 }

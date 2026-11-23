@@ -107,6 +107,15 @@ impl State {
         }
     }
 
+    pub fn symbol_created(&mut self, args: Value) {
+        let (library, name) = (args["library"].as_str().unwrap_or_default().to_owned(), args["name"].as_str().unwrap_or_default().replace(' ', "_"));
+        if let Err(reason) = self.apply_symbol_call("lib_symbol.create", args) {
+            return self.toast("New Symbol", reason, false);
+        }
+        self.symbol_rows();
+        self.open_library_symbol(format!("{library}:{name}"), true);
+    }
+
     pub fn symbol_repeat_pin(&mut self) {
         let Some(source) = self.symbol_editor.last_pin else {
             self.toast("Repeat Last Item", "Place a pin first.", false);

@@ -39,7 +39,7 @@ pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
                   about its anchor, one text or label turns in place, one sheet pin moves around its sheet, and any \
                   other single item, or several items, turn about the half-grid point nearest their centre. Symbols \
                   with autoplaced fields get them placed again, no-connect flags follow their sheet pins, wires that \
-                  an item now shorts are trimmed, junctions are added, and the wires are cleaned up. Images are refused.",
+                  an item now shorts are trimmed, junctions are added, and the wires are cleaned up. An image turns its pixels with it; KiCad's Rotate action hands the image the direction as its counterclockwise flag, so a clockwise turn of one image is counterclockwise.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The items or sheet pins to rotate, all on one sheet.").required(),
         ArgDef::new("clockwise", ArgKind::Bool, "Turn clockwise; false turns counterclockwise.").default("false"),
@@ -57,7 +57,7 @@ pub(super) const ITEM_MIRROR: CommandDef = CommandDef {
                   sheet flips about the half-grid point nearest its centre, and any other single item flips about its \
                   own position; several items flip about the half-grid point nearest their centre. A table does not \
                   change. When a connectable item moved, wires are trimmed, junctions added, and wires cleaned up. \
-                  Images are refused.",
+                  An image mirrors its pixels.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The items or sheet pins to mirror, all on one sheet.").required(),
         ArgDef::new("flip", ArgKind::Text, "left_right mirrors the X coordinates; top_bottom mirrors the Y coordinates.")
@@ -303,7 +303,7 @@ fn insert_no_connect(found: &mut Vec<(Kiid, Kiid, Kiid)>, entry: (Kiid, Kiid, Ki
 }
 
 fn bitmap_refused() -> CommandError {
-    CommandError::Refused("rotating or mirroring an image changes its pixels, which Kelvin does not port".to_string())
+    CommandError::Refused("the pixels of the image cannot be read".to_string())
 }
 
 fn rotate(work: &mut Work, id: Kiid, centre: V2, ccw: bool) -> Result<(), CommandError> {
@@ -311,7 +311,11 @@ fn rotate(work: &mut Work, id: Kiid, centre: V2, ccw: bool) -> Result<(), Comman
     let settings = work.settings();
     match &mut item {
         SchItem::Symbol(symbol) => tf::symbol_rotate(symbol, centre, ccw),
-        SchItem::Bitmap(_) => return Err(bitmap_refused()),
+        SchItem::Bitmap(bitmap) => {
+            if !bitmap.rotate(centre, ccw) {
+                return Err(bitmap_refused());
+            }
+        }
         SchItem::Sheet(sheet) => tf::sheet_rotate(sheet, centre, ccw, settings),
         SchItem::Junction(junction) => tf::point_rotate(&mut junction.position, centre, ccw),
         SchItem::NoConnect(no_connect) => tf::point_rotate(&mut no_connect.position, centre, ccw),
@@ -341,7 +345,11 @@ fn mirror(work: &mut Work, id: Kiid, centre: i32, direction: FlipDirection) -> R
     let Some(mut item) = work.get(id) else { return Ok(()) };
     match &mut item {
         SchItem::Symbol(symbol) => tf::symbol_mirror(symbol, centre, direction),
-        SchItem::Bitmap(_) => return Err(bitmap_refused()),
+        SchItem::Bitmap(bitmap) => {
+            if !bitmap.mirror(centre, direction) {
+                return Err(bitmap_refused());
+            }
+        }
         SchItem::Sheet(sheet) => tf::sheet_mirror(sheet, centre, direction),
         SchItem::Junction(junction) => tf::point_mirror(&mut junction.position, centre, direction),
         SchItem::NoConnect(no_connect) => tf::point_mirror(&mut no_connect.position, centre, direction),
@@ -708,7 +716,7 @@ fn rotate_single(work: &mut Work, target: Target, clockwise: bool, no_connects: 
             let after = nearest_half_grid(table_center(&current_table(work, id)));
             move_by(work, id, rot_point - after);
         }
-        SchItem::Bitmap(_) => return Err(bitmap_refused()),
+        SchItem::Bitmap(_) => rotate(work, id, rot_point, clockwise)?,
         SchItem::Sheet(sheet) => {
             *no_connects = work.sheet_no_connects(&sheet);
             let body = Box2I::new(sheet.position, V2L::new(i64::from(sheet.size.x), i64::from(sheet.size.y)));
@@ -757,7 +765,6 @@ fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                         tf::label_mirror_spin_style(&mut label, !vertical);
                         work.put(SchItem::Label(label));
                     }
-                    SchItem::Bitmap(_) => return Err(bitmap_refused()),
                     sheet @ SchItem::Sheet(_) => {
                         if let SchItem::Sheet(sheet) = &sheet {
                             no_connects = work.sheet_no_connects(sheet);
@@ -776,6 +783,7 @@ fn item_mirror(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                     | SchItem::Shape(_)
                     | SchItem::RuleArea(_)
                     | SchItem::TextBox(_)
+                    | SchItem::Bitmap(_)
                     | SchItem::Table(_)) => {
                         let position = sch_item::position(&other).unwrap_or(V2::ZERO);
                         mirror(&mut work, id, axis(position), direction)?;

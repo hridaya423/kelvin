@@ -4187,6 +4187,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("syntax-help-bus", crate::syntax_help::scenes::bus),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("embedded-files", crate::embedded_files::scenes::open),
+    ("footprint-embedded-files", crate::embedded_files::scenes::footprint),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("image-converter", crate::image_converter::scenes::open),
     ("image-converter-loaded", crate::image_converter::scenes::loaded),

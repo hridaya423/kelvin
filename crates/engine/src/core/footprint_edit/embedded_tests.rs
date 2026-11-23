@@ -42,5 +42,11 @@ fn a_file_is_embedded_in_a_library_footprint_extracted_and_removed_and_undo_brin
     assert!(names(&engine).is_empty());
     engine.undo().unwrap();
     assert_eq!(names(&engine), ["model.step"]);
+    let fonts = |engine: &Engine| engine.design().footprint(engine.design().document(&document).unwrap()).embedded_fonts;
+    assert!(!fonts(&engine));
+    run(&mut engine, "footprint.set_embedded_fonts", json!({ "document": document, "embed": true })).unwrap();
+    assert!(fonts(&engine), "the fonts are embedded");
+    engine.undo().unwrap();
+    assert!(!fonts(&engine), "undo turns it off");
     let _ = std::fs::remove_dir_all(&dir);
 }

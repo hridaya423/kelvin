@@ -17,7 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
-mod group_frame;
+pub(super) mod group_frame;
 mod angle_item;
 mod board_prune;
 mod construction;

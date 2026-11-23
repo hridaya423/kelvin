@@ -165,7 +165,7 @@
 | ZONES | 22 | 22 | none |
 | ZONE_FILLER | 3 | 4 | 1 methods |
 | ZONE_LAYER_PROPERTIES | 1 | 1 | none |
-| ZONE_SETTINGS | 0 | 57 | 57 methods |
+| ZONE_SETTINGS | 34 | 57 | 23 methods |
 | _SwigNonDynamicMeta | 0 | 0 | none |
 | base_seqVect | 22 | 22 | none |
 | cmp_drawings | 0 | 0 | none |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 132 of 180, class members 2079 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 133 of 180, class members 2113 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

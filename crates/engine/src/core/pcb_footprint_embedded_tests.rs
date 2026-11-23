@@ -19,5 +19,9 @@ fn a_file_is_embedded_in_a_footprint_of_the_board_extracted_and_removed_and_undo
     assert!(engine.design().pcb().footprints[0].embedded_files.is_empty());
     engine.undo().unwrap();
     assert!(engine.design().pcb().footprints[0].embedded_files.contains_key("fp-note.PDF"));
+    engine.apply_batch(&[call("board.set_footprint_embedded_fonts", json!({ "selection": [id.to_string()], "embed": true }))]).unwrap();
+    assert!(engine.design().pcb().footprints[0].embedded_fonts, "the fonts are embedded");
+    engine.undo().unwrap();
+    assert!(!engine.design().pcb().footprints[0].embedded_fonts, "undo turns it off");
     let _ = std::fs::remove_dir_all(&dir);
 }

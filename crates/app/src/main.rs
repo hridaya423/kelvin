@@ -1,8 +1,10 @@
 mod autosave;
+mod report_dialog;
 mod board_statistics;
 mod embedded_files;
 mod syntax_help;
 mod bom_dialog;
+mod database_settings;
 mod image_converter;
 mod pcm_dialog;
 mod check_job;

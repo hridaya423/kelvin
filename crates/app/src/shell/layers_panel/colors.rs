@@ -86,6 +86,19 @@ fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     Some(Arc::new(settings.values.colors.clone()))
 }
 
+pub fn restore_user_theme(before: Option<&Theme>) {
+    let Some(mut manager) = manager() else { return };
+    match before {
+        Some(theme) => {
+            manager.get_color_settings(USER).values.colors = (**theme).clone();
+            let _ = manager.save_color_settings(USER, "board");
+        }
+        None => {
+            let _ = std::fs::remove_file(manager.color_settings_path().join(format!("{USER}.json")));
+        }
+    }
+}
+
 fn store_color(layer: i32, color: Color4d) -> Option<Theme> {
     let mut manager = manager()?;
     manager.get_color_settings(USER).values.set_color(layer, color);
@@ -103,13 +116,17 @@ pub fn swatch_key(layer: i32) -> String {
 
 pub fn overlay(s: &State) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
-    let Host::Layer(layer) = picker.host else { return None };
     if s.preferences.is_some() || !s.ui.panels || !s.ui.layers_open || s.ui.view != View::Board {
         return None;
     }
-    let row = match s.appearance.tab {
-        Tab::Layers => format!("layer{layer}"),
-        Tab::Objects | Tab::Nets => format!("object{layer}"),
+    let row = match picker.host {
+        Host::Layer(layer) => match s.appearance.tab {
+            Tab::Layers => format!("layer{layer}"),
+            Tab::Objects | Tab::Nets => format!("object{layer}"),
+        },
+        Host::Net(code) => format!("net-row-{code}"),
+        Host::Class(at) => format!("netclass-row-{}", super::nets::class_names(s).get(at)?),
+        _ => return None,
     };
     Some(color::view(picker, &s.theme.c).anchored_fit(row, Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }

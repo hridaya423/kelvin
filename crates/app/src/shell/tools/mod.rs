@@ -162,6 +162,7 @@ pub struct Tools {
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     sheet_file_requested: Option<bool>,
+    pub press: Option<Drag>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -219,6 +220,9 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    if matches!(d.phase, Phase::Down) {
+        s.tools.press = Some(*d);
+    }
     dispatch(s, ToolEvent::Primary(*d), tx);
 }
 
@@ -276,14 +280,24 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
+    let window = e.window();
+    secondary_at(s, [e.x, e.y], [window.x, window.y], tx);
+}
+
+pub fn show_context_menu(s: &mut State) {
+    if let Some((local, window)) = s.ui.pointer.zip(s.ui.pointer_window) {
+        secondary_at(s, local, window, &mut Tx::default());
+    }
+}
+
+fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
     if s.agents.pending.is_some() {
         return;
     }
     if s.ui.view == View::Gerber && s.gerbview.measure.is_none() {
         tx.instant();
-        s.select_gerber_at([e.x, e.y]);
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
+        s.select_gerber_at(local);
+        super::palette::menu::open(s, window);
         return;
     }
     if !editing(s) {
@@ -291,12 +305,10 @@ fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     }
     tx.instant();
     if s.tools.active.is_none() {
-        select::secondary(s, [e.x, e.y]);
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
-    } else if routing_tool(s) || drawing_tool(s) {
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
+        select::secondary(s, local);
+        super::palette::menu::open(s, window);
+    } else if routing_tool(s) || drawing_tool(s) || super::palette::menu::is_sheet_tool(s) {
+        super::palette::menu::open(s, window);
     }
 }
 
@@ -603,6 +615,14 @@ pub fn sheet_point_edit_scene(s: &mut State) {
     point_edit::sheet_scene(s);
 }
 
+pub fn sheet_image_point_edit_scene(s: &mut State) {
+    point_edit::sheet_image_scene(s);
+}
+
+pub fn sheet_line_point_edit_scene(s: &mut State) {
+    point_edit::sheet_line_scene(s);
+}
+
 pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
     point_edit::hierarchical_sheet_scene(s);
 }
@@ -680,7 +700,16 @@ pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }
 
+fn restart_move(s: &mut State, keep_connections: bool) {
+    if s.ui.view == View::Schematic
+        && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections))
+    {
+        edit::cancel(s);
+    }
+}
+
 pub fn start_move(s: &mut State) {
+    restart_move(s, false);
     if s.tools.active.is_none()
         && editing(s)
         && let Some(point) = s.ui.pointer
@@ -762,6 +791,7 @@ pub fn move_keeps_connections(s: &State) -> Option<bool> {
 
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
+        restart_move(s, true);
         start_move(s);
         edit::keep_connections(s);
     }
@@ -802,9 +832,20 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
 pub fn click_at_cursor(s: &mut State, double: bool) {
     let Some(point) = s.ui.pointer else { return };
     if s.tools.active.is_some() {
-        return;
+        return click_running_tool(s, point, double);
     }
     select::click(s, point, double);
+}
+
+fn click_running_tool(s: &mut State, point: [f32; 2], double: bool) {
+    let Some(template) = s.tools.press else { return };
+    for clicks in 1..=if double { 2 } else { 1 } {
+        for phase in [Phase::Down, Phase::Up] {
+            let mut d = template;
+            (d.phase, d.x, d.y, d.start_x, d.start_y, d.dx, d.dy, d.clicks) = (phase, point[0], point[1], point[0], point[1], 0.0, 0.0, clicks);
+            dispatch(s, ToolEvent::Primary(d), &mut Tx::default());
+        }
+    }
 }
 
 pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
@@ -821,6 +862,14 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
 
 pub fn start_next_unit(s: &mut State) {
     sheet_draw::start_next_unit(s);
+}
+
+pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
+    sheet_draw::start_unit_of(s, id, unit);
+}
+
+pub fn selected_symbol(s: &State) -> Option<(Kiid, String)> {
+    sheet_draw::selected_symbol(s)
 }
 
 pub fn selected_sheet_symbol(s: &State) -> bool {
@@ -1421,4 +1470,22 @@ pub fn group_properties_scene(s: &mut State) {
     if let Some(details) = s.palette.form.as_mut().and_then(|form| form.details.as_deref_mut()) {
         details.selected = Some(1);
     }
+}
+
+pub fn image_properties_scene(s: &mut State) {
+    let directory = std::env::temp_dir().join("kelvin-image-properties-scene");
+    let _ = std::fs::create_dir_all(&directory);
+    let file = directory.join("picture.png");
+    let picture = image::RgbImage::from_fn(240, 140, |x, y| image::Rgb([(x * 255 / 239) as u8, (y * 255 / 139) as u8, 90]));
+    if picture.save(&file).is_err() {
+        return;
+    }
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.SilkS", "file": file.to_string_lossy(), "at": [150_000_000, 100_000_000] }) });
+    let image = std::mem::take(&mut s.last_added);
+    s.set_selection(image.into_iter().collect());
+    s.run(crate::shell::keymap::Action::Properties);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("scale", "0.5");
+    }
+    (crate::dialogs::sch::IMAGE_PROPERTIES.buttons[0].press)(s);
 }

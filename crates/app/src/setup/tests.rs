@@ -20,7 +20,7 @@ fn pages(engine: &Engine, kind: Kind, units: EdaUnits) -> Vec<Page> {
     layout(kind)
         .into_iter()
         .map(|page| {
-            let value = engine.query("setup", &json!({ "page": page.2 })).unwrap();
+            let value = super::page_value(engine, kind, page.2);
             Page::new(kind, page, &value, units)
         })
         .collect()
@@ -170,4 +170,21 @@ fn the_custom_rules_page_opens_the_syntax_help_window_of_the_drc_rules() {
     let help = s.syntax_help.as_ref().expect("the window opens");
     assert_eq!(help.document.title(), "Syntax Help");
     assert!(matches!(help.document, crate::syntax_help::Document::DrcRules));
+}
+
+#[test]
+fn the_embedded_files_page_sends_the_embed_fonts_flag_of_the_file_kind_only_when_it_changed() {
+    let Some(path) = project("complex_hierarchy") else { return };
+    let mut engine = Engine::open(&path).unwrap();
+    for (kind, command) in [(Kind::Schematic, "sch.set_embedded_fonts"), (Kind::Board, "board.set_embedded_fonts")] {
+        let mut pages = pages(&engine, kind, EdaUnits::Mm);
+        let at = index(&pages, "Embedded Files");
+        assert_eq!(pages[at].group, "Embedded Files");
+        assert!(pages[at].call(EdaUnits::Mm).unwrap().is_none());
+        pages[at].body = Body::Embedded(super::embedded::Draft::load(&json!({ "embed": true })));
+        let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
+        assert_eq!((call.command.as_str(), call.args.clone()), (command, json!({ "embed": true })));
+        engine.apply_batch(&[call]).unwrap();
+        assert_eq!(super::embedded::value(&engine, kind), json!({ "embed": true }));
+    }
 }

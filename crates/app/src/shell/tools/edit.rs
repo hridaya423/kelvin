@@ -336,6 +336,10 @@ impl Move {
         self.keep_connections
     }
 
+    pub fn restarts_as(&self, keep_connections: bool) -> bool {
+        self.keep_connections != keep_connections && self.placing.is_none()
+    }
+
     pub fn individually(&self) -> bool {
         self.individually.is_some()
     }
@@ -875,6 +879,37 @@ mod tests {
         let after = first(&s);
         assert_eq!(after.pos, before.pos, "the footprint stays when free pads are on");
         assert_ne!(after.pads[0].pos, before.pads[0].pos, "the pad moved");
+        assert_eq!(after.pads[1].pos, before.pads[1].pos, "the other pads stay");
+    }
+
+    #[test]
+    fn allow_free_pads_lets_position_x_of_a_pad_in_the_properties_move_the_pad_alone() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let first = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints[0].clone();
+        let before = first(&s);
+        let pad = before.pads[0].clone();
+        let type_x = |s: &mut State| {
+            s.set_selection([pad.uuid].into_iter().collect());
+            let mut tx = rune::Tx::default();
+            s.begin_edit("Position X", &mut tx);
+            s.ui.inspect.field = rune::TextEdit::new(format!("{}", f64::from(pad.pos.x) / 1e6 + 1.0));
+            s.ui.inspect.field.focused = true;
+            assert!(s.commit_edit(&mut tx), "{:?}", s.ui.inspect.error);
+        };
+        type_x(&mut s);
+        assert_eq!(first(&s).pos.x, before.pos.x + 1_000_000, "the footprint moves when free pads are off");
+        s.run(Action::Undo);
+        s.ui.pcbnew.editing_allow_free_pads = true;
+        type_x(&mut s);
+        let after = first(&s);
+        assert_eq!(after.pos, before.pos, "the footprint stays when free pads are on");
+        assert_eq!(after.pads[0].pos.x, before.pads[0].pos.x + 1_000_000, "the pad moved");
         assert_eq!(after.pads[1].pos, before.pads[1].pos, "the other pads stay");
     }
 }

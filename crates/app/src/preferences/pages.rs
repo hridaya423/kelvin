@@ -38,11 +38,14 @@ pub enum Row {
     Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool, range: Option<(f64, f64)> },
     Swatch(&'static str, &'static str, [f64; 4]),
     Text(&'static str, &'static str),
+    TextItems,
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
     LayerColors,
     GridList,
+    LayerNames,
     PythonStatus,
+    ActionPlugins,
 }
 
 pub struct Page {
@@ -168,6 +171,8 @@ static MOUSE: [Row; 21] = [
     Row::Preset("Reset to Mouse Defaults", MOUSE_DEFAULTS),
     Row::Preset("Reset to Trackpad Defaults", TRACKPAD_DEFAULTS),
 ];
+
+static PCB_PLUGINS: [Row; 2] = [Row::Note("A plugin with the check mark shows a button in the toolbar. The order of the list is the order of the External Plugins menu."), Row::ActionPlugins];
 
 static PCB_EDITING: [Row; 23] = [
     Row::Group("Editing Options"),
@@ -595,7 +600,7 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-const FP_LAYERS: Names = &[
+pub(super) const FP_LAYERS: Names = &[
     ("F.SilkS", "F.Silkscreen"),
     ("B.SilkS", "B.Silkscreen"),
     ("F.Fab", "F.Fab"),
@@ -627,6 +632,10 @@ const fn fp_size(label: &'static str, path: &'static str) -> Row {
 const fn fp_thickness(label: &'static str, path: &'static str) -> Row {
     ranged_real(label, path, "mm", 0.000001, 250.0)
 }
+
+const USER_LAYER_COUNTS: Options = &[(0, "0"), (1, "1"), (2, "2"), (3, "3"), (4, "4"), (5, "5"), (6, "6"), (7, "7"), (8, "8"), (9, "9")];
+
+static FP_LAYER_NAMES: [Row; 2] = [Row::Pick("User layers", "design_settings.user_layer_count", USER_LAYER_COUNTS), Row::LayerNames];
 
 static FP_DEFAULTS: &[Row] = &[
     Row::Group("Default Properties for New Graphic Items"),
@@ -675,12 +684,10 @@ static FP_DEFAULTS: &[Row] = &[
     Row::Check("Show value", "design_settings.default_footprint_text_items.1.1"),
     Row::Name("Value layer", "design_settings.default_footprint_text_items.1.2", FP_LAYERS),
     Row::Group("Default Text Items for New Footprints"),
-    Row::Text("Text item", "design_settings.default_footprint_text_items.2.0"),
-    Row::Check("Show text item", "design_settings.default_footprint_text_items.2.1"),
-    Row::Name("Text item layer", "design_settings.default_footprint_text_items.2.2", FP_LAYERS),
+    Row::TextItems,
 ];
 
-pub static PAGES: [Page; 31] = [
+pub static PAGES: [Page; 33] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -707,17 +714,20 @@ pub static PAGES: [Page; 31] = [
     Page { group: "Footprint Editor", title: "Origin & Axes", file: File::FootprintEditor, rows: &FP_ORIGIN },
     Page { group: "Footprint Editor", title: "Grids", file: File::FootprintEditor, rows: &FP_GRIDS },
     Page { group: "Footprint Editor", title: "Default Values", file: File::FootprintEditor, rows: FP_DEFAULTS },
+    Page { group: "Footprint Editor", title: "User Layer Names", file: File::FootprintEditor, rows: &FP_LAYER_NAMES },
     Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
     Page { group: "Colors", title: "PCB Editor", file: File::Pcbnew, rows: &PCB_COLORS },
     Page { group: "Colors", title: "Symbol Editor", file: File::SymbolEditor, rows: &SYM_COLORS },
+    Page { group: "PCB Editor", title: "Action Plugins", file: File::Pcbnew, rows: &PCB_PLUGINS },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::PythonStatus => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ActionPlugins => None,
+            Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

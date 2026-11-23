@@ -127,6 +127,27 @@ fn a_point_of_a_shape_in_an_open_library_footprint_moves_and_undoes() {
 }
 
 #[test]
+fn the_corners_of_a_polygon_in_an_open_library_footprint_are_listed_added_moved_and_removed() {
+    const POLY: &str = "dddddddd-0000-4000-8000-0000000000a2";
+    let text = format!(
+        "{} (fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 4) (xy 0 4)) (stroke (width 0.1) (type solid)) (fill none) (layer \"F.SilkS\") (uuid \"{POLY}\")))",
+        &R[..R.len() - 1]
+    );
+    let (mut engine, _) = project_with("corner-edit", &text);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let listed = |engine: &Engine| engine.query("board_item.vertices", &json!({ "id": POLY })).unwrap()["vertices"].clone();
+    assert_eq!(listed(&engine), json!([[0, 0], [4_000_000, 0], [4_000_000, 4_000_000], [0, 4_000_000]]));
+    apply(&mut engine, "board_item.add_corner", json!({ "id": POLY, "at": [2_000_000, 100_000] }));
+    assert_eq!(listed(&engine).as_array().unwrap().len(), 5);
+    apply(&mut engine, "board_item.remove_corner", json!({ "id": POLY, "corner": [0, 4_000_000] }));
+    assert_eq!(listed(&engine).as_array().unwrap().len(), 4);
+    apply(&mut engine, "board_item.set_vertices", json!({ "id": POLY, "vertices": [[0, 0], [2_000_000, 0], [4_000_000, 0], [4_000_000, 5_000_000]] }));
+    assert_eq!(listed(&engine)[3], json!([4_000_000, 5_000_000]));
+    engine.undo().unwrap();
+    assert_eq!(listed(&engine)[3], json!([4_000_000, 4_000_000]));
+}
+
+#[test]
 fn default_values_of_the_footprint_editor_reach_a_new_footprint() {
     let (mut engine, _) = project("defaults");
     let mut settings = crate::settings::footprint_editor_settings::new_footprint_editor_settings().values;
@@ -285,7 +306,7 @@ fn the_field_table_lists_the_fields_and_edit_fields_adds_changes_and_removes_the
 }
 
 #[test]
-fn an_edited_reference_value_or_datasheet_cell_is_checked_as_field_validator_does_and_an_untouched_one_is_not() {
+fn an_edited_field_cell_is_checked_as_field_validator_does_and_an_untouched_one_is_not() {
     let (mut engine, _) = project("field_validator");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
     let table = engine.query("footprint.field_table", &json!({ "document": "Test:R" })).unwrap();
@@ -301,7 +322,8 @@ fn an_edited_reference_value_or_datasheet_cell_is_checked_as_field_validator_doe
     assert!(refused(&mut engine, "footprint.edit_fields", with(0, "${X}1")).contains("The reference designator cannot contain text variable references"));
     assert!(refused(&mut engine, "footprint.edit_fields", with(0, "12")).contains("References must start with a letter."));
     assert!(refused(&mut engine, "footprint.edit_fields", with(1, "1\n2")).contains("The value field cannot contain line feed character(s)."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(2, "a\tb")).contains("The field cannot contain tab character(s)."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(2, "a\tb")).contains("The datasheet field cannot contain tab character(s)."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(3, "a\r\nb")).contains("The field cannot contain carriage return or line feed character(s)."));
     apply(&mut engine, "footprint.edit_fields", with(0, "R1"));
     assert_eq!(footprint(&engine, "Test:R").reference(), "R1");
 }
@@ -851,4 +873,19 @@ fn a_footprint_wizard_with_a_parameter_in_error_builds_nothing_and_lists_the_err
     assert!(error.contains("Cannot build footprint: Parameters have errors:") && error.contains("['Pads']['count']:"), "{error}");
     let unknown = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/nothing": "1" } }));
     assert!(unknown.contains("has no parameter"), "{unknown}");
+}
+
+#[test]
+fn a_named_user_layer_of_the_footprint_editor_settings_is_enabled_and_carries_its_name_in_the_holder_board() {
+    use crate::pcb::footprint_editor::{EditorDesignSettings, holder_board};
+    use crate::pcb::layer::PcbLayerId;
+    let seventh = PcbLayerId::name_to_layer("User.7").unwrap();
+    let mut settings = EditorDesignSettings::defaults();
+    settings.user_layer_count = 0;
+    let plain = holder_board(&Footprint::new(), None, &settings);
+    assert!(!plain.enabled_layers.contains(seventh), "no count and no name leave User.7 off");
+    settings.user_layer_names.insert("User.7".to_string(), "Notes".to_string());
+    let named = holder_board(&Footprint::new(), None, &settings);
+    assert!(named.enabled_layers.contains(seventh), "a named layer is enabled beyond the count");
+    assert_eq!(named.layers[seventh.0 as usize].user_name, "Notes");
 }

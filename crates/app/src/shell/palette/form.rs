@@ -53,6 +53,7 @@ pub struct Field {
     pub movable: bool,
     pub swatch: bool,
     pub three_state: bool,
+    pub read_only: bool,
     pub(crate) coordinate: Option<(OriginTransforms, CoordType)>,
 }
 
@@ -196,7 +197,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false, coordinate: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false, read_only: false, coordinate: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -325,6 +326,15 @@ pub(crate) fn exact_length(nm: i64, units: Units) -> String {
 
 fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
+}
+
+pub(crate) fn delay_ps(raw: &str) -> Option<i64> {
+    let mut evaluator = NumericEvaluator::new(EdaUnits::Ps);
+    if !evaluator.process(raw) {
+        return None;
+    }
+    let value: f64 = evaluator.result().parse().ok()?;
+    value.is_finite().then(|| value.round() as i64)
 }
 
 pub(crate) fn length_nm(raw: &str, units: Units) -> Option<i64> {
@@ -508,6 +518,7 @@ impl Form {
                 field.label = control.label;
                 field.choice_labels = control.choices;
                 field.three_state = control.three_state;
+                field.read_only = control.read_only;
                 field.coordinate = (control.coord != CoordType::NotACoord).then(|| (s.display_origin_transforms(), control.coord));
                 field.source = control.source.and_then(|slot| {
                     let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
@@ -1125,6 +1136,7 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);
     crate::dialogs::sch::change_symbols::sync_user_fields(s, name);
+    crate::dialogs::sch::bus_migration::sync_sheet(s, name);
 }
 
 
@@ -1423,6 +1435,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         return file;
     }
     let control = match &field.input {
+        Input::Text(edit) if field.read_only => text(edit.text.clone()).font(ty::LABEL).color(c.ink_muted).grow(1.0).min_w(0.0),
         Input::Text(edit) if field.has_picker() => picker_field(field, index, edit, text_field(field, index, edit, form.units, c), form.picker == Some(index), c),
         Input::Text(edit) if field.def.kind == kelvin_engine::core::ArgKind::Text => text_field(field, index, edit, form.units, c).grow(1.0).min_w(0.0),
         Input::Text(edit) => text_field(field, index, edit, form.units, c).w(DIALOG_INPUT_W),

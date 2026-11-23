@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 pub use view::view;
 
 use crate::shell::model::Units;
-use crate::shell::palette::form::{exact_length, length_nm};
+use crate::shell::palette::form::{delay_ps, exact_length, length_nm};
 use crate::shell::{State, View};
 use crate::theme::kit;
 
@@ -134,7 +134,8 @@ impl PadTable {
         match COLUMNS[column].kind {
             Kind::Text => raw.to_owned(),
             Kind::Length => raw.parse::<i64>().map_or_else(|_| if raw.is_empty() { String::new() } else { INDETERMINATE.to_owned() }, |nm| exact_length(nm, self.display)),
-            Kind::Delay => raw.to_owned(),
+            Kind::Delay if raw.is_empty() => String::new(),
+            Kind::Delay => raw.parse::<i64>().map_or_else(|_| INDETERMINATE.to_owned(), |ps| format!("{ps} ps")),
             Kind::Choice(labels) => labels.iter().find(|(token, _)| *token == raw).map_or_else(|| raw.to_owned(), |(_, label)| (*label).to_owned()),
         }
     }
@@ -268,10 +269,10 @@ impl State {
                 }
             },
             Kind::Delay if value.is_empty() => Some(String::new()),
-            Kind::Delay => match value.trim_end_matches("ps").trim().parse::<i32>() {
-                Ok(delay) => Some(delay.to_string()),
-                Err(_) => {
-                    t.status = Some(("The text is not a delay in picoseconds.".to_owned(), true));
+            Kind::Delay => match delay_ps(value).and_then(|delay| i32::try_from(delay).ok()) {
+                Some(delay) => Some(delay.to_string()),
+                None => {
+                    t.status = Some(("The text is not a delay.".to_owned(), true));
                     None
                 }
             },

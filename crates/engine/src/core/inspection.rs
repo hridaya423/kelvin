@@ -119,6 +119,31 @@ pub(super) const DIFF_FOOTPRINT: QueryDef = QueryDef {
     run: diff_footprint,
 };
 
+impl Engine {
+    pub fn footprint_diff_pair(&self, id: Kiid) -> Option<(crate::pcb::footprint::Footprint, crate::pcb::footprint::Footprint)> {
+        use super::pcb_item::{move_item, BoardItem};
+        use super::pcb_transform::{flip_item, set_footprint_orientation, FlipContext};
+        use crate::geom::shape::FlipDirection;
+        use crate::geom::V2;
+        use crate::pcb::layer::F_CU;
+        use crate::pcb::trigo::ANGLE_0;
+
+        let board = self.design.board.as_ref().map(|(_, board)| board)?;
+        let source = board.footprints.iter().find(|footprint| footprint.uuid == id)?;
+        let library = self.design.library_manager.footprint(&format!("{}:{}", source.fpid.library, source.fpid.item)).ok()?;
+        let context = FlipContext::new(board);
+        let mut item = BoardItem::Footprint(source.clone());
+        let delta = -source.pos;
+        move_item(&mut item, delta);
+        if source.layer != F_CU {
+            flip_item(&mut item, V2::ZERO, FlipDirection::TopBottom, &context);
+        }
+        let BoardItem::Footprint(mut copy) = item else { unreachable!("the item is a footprint") };
+        set_footprint_orientation(&mut copy, ANGLE_0, context.max_error);
+        Some((copy, library))
+    }
+}
+
 fn diff_footprint(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     DrcInput::new(engine)?.inspect(units_arg(args), "F.Cu", |inspector| {
         let item = item_of(inspector, args.text("item"), "item")?;

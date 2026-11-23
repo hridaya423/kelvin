@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
-use rune::{Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
+use rune::{Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, spacer, text};
 use kelvin_engine::settings::app_settings_params::AppSettingsParams;
 use rune_kit::TextInput;
 use serde_json::{Value, json};
@@ -26,7 +26,7 @@ const ZOOM_NONE: i32 = 0;
 const ZOOM_PAN: i32 = 1;
 const ZOOM_ZOOM: i32 = 2;
 
-const BOARD_TABS: [(&str, &str); 4] = [("Footprints", "footprints"), ("Zones", "zones"), ("Nets", "nets"), ("Text", "text")];
+const BOARD_TABS: [(&str, &str); 7] = [("Footprints", "footprints"), ("Zones", "zones"), ("Nets", "nets"), ("Ratsnest", "ratsnest"), ("Text", "text"), ("Groups", "groups"), ("Drills", "drills")];
 const SHEET_TABS: [(&str, &str); 5] = [("Symbols", "symbols"), ("Power", "power"), ("Text", "text"), ("Labels", "labels"), ("Groups", "groups")];
 
 pub fn tabs_of(view: View) -> &'static [(&'static str, &'static str)] {
@@ -53,7 +53,15 @@ pub fn shown(s: &State, view: View) -> bool {
 pub struct Hit {
     pub id: String,
     pub sheet: String,
+    pub members: Vec<String>,
     pub cells: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    Replace,
+    Toggle,
+    Range,
 }
 
 pub struct SearchPane {
@@ -64,12 +72,13 @@ pub struct SearchPane {
     pub rows: Vec<Hit>,
     pub sort: Option<usize>,
     pub ascending: bool,
-    pub selected: Option<usize>,
+    pub selected: Vec<usize>,
+    pub anchor: Option<usize>,
 }
 
 impl Default for SearchPane {
     fn default() -> SearchPane {
-        SearchPane { view: View::Board, tab: 0, query: TextEdit::default(), columns: Vec::new(), rows: Vec::new(), sort: None, ascending: true, selected: None }
+        SearchPane { view: View::Board, tab: 0, query: TextEdit::default(), columns: Vec::new(), rows: Vec::new(), sort: None, ascending: true, selected: Vec::new(), anchor: None }
     }
 }
 
@@ -82,7 +91,9 @@ fn width(view: View, tab: usize, column: usize) -> Option<f32> {
         (View::Schematic, _) => &[None, Some(40.0), Some(76.0), Some(76.0)],
         (_, 0) => &[Some(84.0), None, Some(84.0), Some(96.0), Some(96.0), None, None],
         (_, 1) => &[None, None, Some(84.0), Some(56.0), Some(96.0), Some(96.0), Some(112.0)],
-        (_, 2) => &[None, None],
+        (_, 2 | 3) => &[None, None],
+        (_, 5) => &[Some(72.0), None, Some(96.0), Some(96.0)],
+        (_, 6) => &[Some(48.0), Some(52.0), Some(80.0), Some(80.0), Some(52.0), Some(56.0), Some(80.0), Some(80.0)],
         _ => &[Some(72.0), None, Some(84.0), Some(96.0), Some(96.0)],
     };
     widths.get(column).copied().flatten()
@@ -122,6 +133,7 @@ fn read(reply: &Value) -> (Vec<String>, Vec<Hit>) {
         .map(|hit| Hit {
             id: hit["id"].as_str().unwrap_or_default().to_owned(),
             sheet: hit["sheet"].as_str().unwrap_or_default().to_owned(),
+            members: hit["members"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect(),
             cells: hit["cells"].as_array().into_iter().flatten().map(|cell| cell.as_str().unwrap_or_default().to_owned()).collect(),
         })
         .collect();
@@ -132,19 +144,26 @@ pub fn refresh(s: &mut State) {
     let Some(pane) = s.search_pane.as_ref().filter(|pane| pane.view == s.ui.view) else { return };
     let Some(engine) = s.engine.as_ref() else { return };
     let params = params(s);
-    let args = json!({
+    let mut args = json!({
         "tab": tabs_of(pane.view)[pane.tab].1,
         "query": pane.query.text.trim(),
         "units": unit_name(s.doc.cursor.units),
         "search_hidden_fields": params.search_pane_search_hidden_fields,
         "search_metadata": params.search_pane_search_metadata,
     });
+    if pane.view == View::Board {
+        let shown = s.display_origin_transforms();
+        args["origin"] = json!([shown.origin.x, shown.origin.y]);
+        args["invert_x"] = json!(shown.invert_x);
+        args["invert_y"] = json!(shown.invert_y);
+    }
     let Ok(reply) = engine.query(if pane.view == View::Schematic { "schematic.search" } else { "board.search" }, &args) else { return };
     let (columns, rows) = read(&reply);
     if let Some(pane) = s.search_pane.as_mut() {
         pane.columns = columns;
         pane.rows = rows;
-        pane.selected = None;
+        pane.selected.clear();
+        pane.anchor = None;
         sort_rows(pane);
     }
 }
@@ -184,28 +203,124 @@ pub fn sort_by(s: &mut State, column: usize) {
         pane.sort = Some(column);
         pane.ascending = true;
     }
-    let kept = pane.selected.and_then(|at| pane.rows.get(at)).map(|hit| hit.id.clone());
+    let kept: Vec<String> = pane.selected.iter().filter_map(|at| pane.rows.get(*at)).map(|hit| hit.id.clone()).collect();
     sort_rows(pane);
-    pane.selected = kept.and_then(|id| pane.rows.iter().position(|hit| hit.id == id));
+    pane.selected = pane.rows.iter().enumerate().filter(|(_, hit)| kept.contains(&hit.id)).map(|(at, _)| at).collect();
+    pane.anchor = pane.selected.first().copied();
 }
 
 pub fn pick(s: &mut State, at: usize) {
+    click(s, at, Click::Replace);
+}
+
+pub fn click(s: &mut State, at: usize, how: Click) {
     let Some(pane) = s.search_pane.as_mut() else { return };
-    let Some(hit) = pane.rows.get(at).cloned() else { return };
-    pane.selected = Some(at);
-    let (view, tab) = (pane.view, tabs_of(pane.view)[pane.tab].1);
-    if view == View::Board && tab == "nets" {
-        s.set_net(hit.id.parse().ok());
+    if at >= pane.rows.len() {
         return;
     }
-    let Some(id) = Kiid::parse(&hit.id) else { return };
+    match how {
+        Click::Replace => {
+            pane.selected = vec![at];
+            pane.anchor = Some(at);
+        }
+        Click::Toggle => {
+            match pane.selected.iter().position(|row| *row == at) {
+                Some(index) => {
+                    pane.selected.remove(index);
+                }
+                None => pane.selected.push(at),
+            }
+            pane.anchor = Some(at);
+        }
+        Click::Range => {
+            let from = pane.anchor.unwrap_or(at);
+            pane.selected = (from.min(at)..=from.max(at)).collect();
+        }
+    }
+    pane.selected.sort_unstable();
+    select_rows(s);
+}
+
+pub fn select_all(s: &mut State) {
+    let Some(pane) = s.search_pane.as_mut() else { return };
+    pane.selected = (0..pane.rows.len()).collect();
+    select_rows(s);
+}
+
+fn step(s: &mut State, down: bool, extend: bool) {
+    let Some(pane) = s.search_pane.as_ref().filter(|pane| !pane.rows.is_empty()) else { return };
+    let focused = pane.selected.last().copied().unwrap_or(0);
+    let to = if down { (focused + 1).min(pane.rows.len() - 1) } else { focused.saturating_sub(1) };
+    click(s, to, if extend { Click::Range } else { Click::Replace });
+}
+
+pub fn activate(s: &mut State, at: usize) {
+    click(s, at, Click::Replace);
+    let Some(pane) = s.search_pane.as_ref() else { return };
+    if pane.view == View::Board && matches!(tabs_of(pane.view)[pane.tab].1, "nets" | "ratsnest") {
+        s.open_setup(crate::setup::Kind::Board);
+        if let Some(dialog) = s.setup.as_mut() {
+            dialog.current = dialog.pages.iter().position(|page| matches!(page.body, crate::setup::Body::NetClasses(_))).unwrap_or(dialog.current);
+        }
+        return;
+    }
+    s.run(Action::Properties);
+}
+
+pub fn copied_rows(s: &State) -> String {
+    let Some(pane) = s.search_pane.as_ref() else { return String::new() };
+    pane.selected.iter().filter_map(|at| pane.rows.get(*at)).map(|hit| format!("{}\n", hit.cells.join("\t"))).collect()
+}
+
+fn copy_rows(s: &State, tx: &mut Tx) {
+    let rows = copied_rows(s);
+    if !rows.is_empty() {
+        tx.copy(rows);
+    }
+}
+
+fn list_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    match &ev.key {
+        Key::Command('a') => select_all(s),
+        Key::Command('c') => copy_rows(s, tx),
+        Key::Up => step(s, false, ev.mods.shift),
+        Key::Down => step(s, true, ev.mods.shift),
+        _ => return false,
+    }
+    true
+}
+
+fn select_rows(s: &mut State) {
+    let Some(pane) = s.search_pane.as_ref() else { return };
+    let (view, tab) = (pane.view, tabs_of(pane.view)[pane.tab].1);
+    let hits: Vec<Hit> = pane.selected.iter().filter_map(|at| pane.rows.get(*at).cloned()).collect();
+    if view == View::Board && matches!(tab, "nets" | "ratsnest") {
+        let nets: Vec<i32> = hits.iter().filter_map(|hit| hit.id.parse().ok()).collect();
+        s.set_net(nets.first().copied());
+        s.also_nets = nets.iter().copied().skip(1).collect();
+        if nets.len() > 1 {
+            s.emphasize();
+        }
+        return;
+    }
+    let sheet = hits.first().map(|hit| hit.sheet.clone());
+    let ids: HashSet<Kiid> = hits
+        .iter()
+        .filter(|hit| Some(&hit.sheet) == sheet.as_ref())
+        .flat_map(|hit| if hit.members.is_empty() { vec![hit.id.clone()] } else { hit.members.clone() })
+        .filter_map(|id| Kiid::parse(&id))
+        .collect();
     if view == View::Schematic {
-        let sheet = s.sheets.as_ref().and_then(|sheets| sheets.entries.iter().position(|entry| entry.path == hit.sheet));
-        if let Some(index) = sheet {
+        let at = s.sheets.as_ref().and_then(|sheets| sheets.entries.iter().position(|entry| Some(&entry.path) == sheet.as_ref()));
+        if let Some(index) = at {
             s.go_to_sheet(index);
         }
     }
-    s.set_selection(HashSet::from([id]));
+    if ids.is_empty() {
+        s.set_selection(HashSet::new());
+        return;
+    }
+    s.set_selection(ids);
     let Some((lo, hi)) = s.selection_bounds() else { return };
     match params(s).search_pane_selection_zoom {
         ZOOM_ZOOM => s.zoom_to_area(lo, hi),
@@ -235,7 +350,7 @@ fn line(s: &State, position: usize) -> El {
     let c = &s.theme.c;
     let Some(pane) = s.search_pane.as_ref() else { return el() };
     let Some(hit) = pane.rows.get(position) else { return el() };
-    let selected = pane.selected == Some(position);
+    let selected = pane.selected.contains(&position);
     let mut line = row()
         .key(format!("search-pane-row-{position}"))
         .h(ROW_H)
@@ -246,7 +361,11 @@ fn line(s: &State, position: usize) -> El {
         .fill(if selected { c.accent_wash } else { rune::Color::TRANSPARENT })
         .hover(c.hover)
         .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut State| pick(s, position));
+        .on_press_tx(move |s: &mut State, tx| {
+            let mods = tx.mods();
+            click(s, position, if mods.shift { Click::Range } else if mods.ctrl || mods.cmd { Click::Toggle } else { Click::Replace });
+        })
+        .on_double_press(move |s: &mut State| activate(s, position));
     for column in 0..pane.columns.len() {
         line = line.child(cell(s, pane, hit, column, selected));
     }
@@ -355,7 +474,7 @@ pub fn view(s: &State) -> Option<El> {
     let list = if pane.rows.is_empty() {
         row().h(ROW_H * 2.0).px(12.0).items_center().child(text("Nothing matches.").font(ty::LABEL).color(c.ink_muted))
     } else {
-        col().key("search-pane-list").w(width - 8.0).h(LIST_H.min(ROW_H * pane.rows.len() as f32)).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+        col().key("search-pane-list").w(width - 8.0).h(LIST_H.min(ROW_H * pane.rows.len() as f32)).focusable(true).on_key(list_keys).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
     Some(
         surface(c)

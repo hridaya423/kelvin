@@ -281,7 +281,7 @@ pub fn selected_zone(s: &State) -> Option<Kiid> {
 }
 
 fn footprint_kind(kind: Kind) -> bool {
-    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::Text | Kind::TextBox | Kind::Table | Kind::ReferenceImage | Kind::Point | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader)
+    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::RuleArea | Kind::Text | Kind::TextBox | Kind::Table | Kind::ReferenceImage | Kind::Point | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader)
 }
 
 fn active_layer_name(s: &State) -> Option<String> {
@@ -519,7 +519,8 @@ fn click(s: &mut State, double: bool) {
         if via_net_card::ask(s, end) {
             return;
         }
-        s.engine_call(Call { command: kind.command().into(), args: via_args(s, end) });
+        let args = via_args(s, end);
+        s.engine_call(Call { command: kind.command().into(), args });
         return;
     }
     if kind == Kind::Point {
@@ -675,8 +676,11 @@ fn at_json(p: V2) -> Value {
     json!([p.x, p.y])
 }
 
-pub(super) fn via_args(s: &State, at: V2) -> Value {
+pub(super) fn via_args(s: &mut State, at: V2) -> Value {
     let mut args = json!({ "at": at_json(at) });
+    if let Some(engine) = s.engine.as_mut() {
+        args["allow_drc_violations"] = json!(engine.route_allows_drc_violations());
+    }
     if let Some((diameter, drill)) = s.engine.as_ref().and_then(|e| e.chosen_via_size()) {
         args["diameter"] = json!(diameter);
         args["drill"] = json!(drill);
@@ -1328,6 +1332,31 @@ mod tests {
     }
 
     #[test]
+    fn the_footprint_editor_draws_a_rule_area_into_the_open_footprint_without_asking_for_properties() {
+        let Some(mut s) = board_state() else { return };
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);
+        let document = s.footprint_editor.open.clone().expect("a footprint is open");
+        let zones = |s: &State| {
+            let engine = s.engine.as_ref().unwrap();
+            let doc = engine.design().document(&document).unwrap();
+            engine.design().footprint(doc).zones.iter().filter(|zone| zone.is_rule_area).count()
+        };
+        let before = zones(&s);
+        s.run(Action::DrawRuleArea);
+        assert!(matches!(s.tools.active, Some(Active::Draw(_))), "the tool starts in the footprint editor");
+        for (x, y) in [(-4, -4), (4, -4), (4, 4)] {
+            draw(&mut s).unwrap().end = V2::new(x * 1_000_000, y * 1_000_000);
+            click(&mut s, false);
+        }
+        assert!(s.palette.form.is_none(), "no properties dialog opens in the footprint editor");
+        draw(&mut s).unwrap().end = V2::new(4_000_000, 4_000_000);
+        click(&mut s, true);
+        assert_eq!(zones(&s), before + 1, "the rule area is in the footprint");
+    }
+
+    #[test]
     fn an_arc_keeps_its_posture_until_it_is_ninety_degrees_wide() {
         let mut d = Draw::new(Kind::Arc);
         d.points = vec![V2::new(0, 0), V2::new(1000, 0)];
@@ -1388,6 +1417,31 @@ mod tests {
         assert_eq!(vias(&s), before + 2);
         s.engine.as_mut().unwrap().undo().unwrap();
         assert_eq!(vias(&s), before + 1, "one undo step per via");
+    }
+
+    #[test]
+    fn the_via_tool_takes_allow_drc_violations_from_the_router_settings() {
+        let Some(mut s) = board_state() else { return };
+        assert_eq!(via_args(&mut s, V2::ZERO)["allow_drc_violations"], json!(false), "the router starts without it");
+        s.engine.as_mut().unwrap().route_step("route.set_settings", &json!({ "mode": "mark_obstacles", "allow_drc_violations": true })).expect("the settings are set");
+        assert_eq!(via_args(&mut s, V2::ZERO)["allow_drc_violations"], json!(true));
+        s.engine.as_mut().unwrap().route_step("route.set_settings", &json!({ "mode": "shove" })).expect("the mode changes");
+        assert_eq!(via_args(&mut s, V2::ZERO)["allow_drc_violations"], json!(false), "the switch counts in mark obstacles mode only");
+    }
+
+    #[test]
+    fn a_via_on_a_filled_copper_polygon_snaps_to_its_position_only_when_the_polygon_is_small_against_the_via() {
+        let Some(mut s) = board_state() else { return };
+        let mm = |value: i32| value * 1_000_000;
+        let small = json!({ "layer": "F.Cu", "points": [[mm(60), mm(60)], [mm(61), mm(60)], [mm(60), mm(61)]], "width": 0 });
+        let large = json!({ "layer": "F.Cu", "points": [[mm(80), mm(60)], [mm(90), mm(60)], [mm(85), mm(70)]], "width": 0 });
+        for polygon in [small, large] {
+            s.engine_apply(Call { command: "board.add_polygon".into(), args: polygon }).expect("the polygon is added");
+        }
+        s.ui.pcbnew.editing_magnetic_graphics = true;
+        assert!(grid::via_snap(&s, V2::new(mm(60) + 200_000, mm(60) + 200_000), Mods::default()).is_some(), "a polygon smaller than four vias takes the via");
+        assert_eq!(grid::via_snap(&s, V2::new(mm(85), mm(63)), Mods::default()), None, "a large filled polygon does not");
+        assert_eq!(grid::via_snap(&s, V2::new(mm(60) + 200_000, mm(60) + 200_000), Mods { shift: true, ..Mods::default() }), None, "Shift lifts the snap");
     }
 
     #[test]

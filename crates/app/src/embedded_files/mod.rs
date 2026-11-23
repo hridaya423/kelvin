@@ -71,7 +71,30 @@ fn type_label(name: &str) -> &'static str {
     }
 }
 
+pub fn files_of(engine: &kelvin_engine::core::Engine, target: &Target) -> Vec<(String, &'static str)> {
+    match target {
+        Target::Footprint(document) => engine
+            .design()
+            .document(document)
+            .ok()
+            .map(|doc| engine.design().footprint(doc).embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
+        Target::Symbol(lib_id) => {
+            let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
+            let held = engine.design().library(library).and_then(|doc| engine.design().lib(doc).symbol(symbol));
+            held.map(|held| held.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect())
+        }
+        Target::BoardFootprint(id) => engine.design().board.as_ref().and_then(|_| engine.design().pcb().footprints.iter().find(|footprint| footprint.uuid == *id)).map(|footprint| footprint.embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
+        Target::Board => engine.design().board.as_ref().map(|_| engine.design().pcb().embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
+        Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect()),
+    }
+    .unwrap_or_default()
+}
+
 impl State {
+    pub fn open_embedded_files_of(&mut self, target: Target) {
+        self.embedded_files = Some(Box::new(EmbeddedFilesDialog { target, selected: None, status: None, kit: kit(&self.theme.c) }));
+    }
+
     pub fn open_embedded_files(&mut self) {
         let target = match (self.ui.view, self.engine.as_ref().map(|engine| (engine.design().board.is_some(), engine.design().schematic.is_some()))) {
             (View::Board, Some((true, _))) => Target::Board,
@@ -94,46 +117,43 @@ impl State {
         self.ui.palette_open = false;
     }
 
+    pub fn open_document_embedded_files(&mut self) {
+        let Some(document) = self.footprint_editor.open.clone() else { return };
+        self.embedded_files = Some(Box::new(EmbeddedFilesDialog { target: Target::Footprint(document), selected: None, status: None, kit: kit(&self.theme.c) }));
+        self.kept_form = self.palette.form.take().map(Box::new);
+        self.ui.palette_open = false;
+    }
+
     pub fn close_embedded_files(&mut self) {
         self.embedded_files = None;
+        self.restore_kept_form();
     }
 
     pub fn embedded_file_list(&self) -> Vec<(String, &'static str)> {
         let (Some(dialog), Some(engine)) = (self.embedded_files.as_ref(), self.engine.as_ref()) else { return Vec::new() };
-        match &dialog.target {
-            Target::Footprint(document) => engine
-                .design()
-                .document(document)
-                .ok()
-                .map(|doc| engine.design().footprint(doc).embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
-            Target::Symbol(lib_id) => {
-                let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
-                let held = engine.design().library(library).and_then(|doc| engine.design().lib(doc).symbol(symbol));
-                held.map(|held| held.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect())
-            }
-            Target::BoardFootprint(id) => engine.design().board.as_ref().and_then(|_| engine.design().pcb().footprints.iter().find(|footprint| footprint.uuid == *id)).map(|footprint| footprint.embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
-            Target::Board => engine.design().board.as_ref().map(|_| engine.design().pcb().embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
-            Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect()),
-        }
-        .unwrap_or_default()
+        files_of(engine, &dialog.target)
     }
 
     pub fn embedded_fonts(&self) -> Option<bool> {
         let (dialog, engine) = (self.embedded_files.as_ref()?, self.engine.as_ref()?);
-        match dialog.target {
+        match &dialog.target {
             Target::Board => engine.design().board.as_ref().map(|_| engine.design().pcb().embedded_fonts),
             Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_fonts),
-            Target::Footprint(_) | Target::Symbol(_) | Target::BoardFootprint(_) => None,
+            Target::Footprint(document) => engine.design().document(document).ok().map(|doc| engine.design().footprint(doc).embedded_fonts),
+            Target::BoardFootprint(id) => engine.design().board.as_ref().and_then(|_| engine.design().pcb().footprints.iter().find(|footprint| footprint.uuid == *id)).map(|footprint| footprint.embedded_fonts),
+            Target::Symbol(_) => None,
         }
     }
 
     pub fn embedded_files_set_fonts(&mut self, embed: bool) {
-        let command = match dialog(self).target {
-            Target::Board => "board.set_embedded_fonts",
-            Target::Schematic => "sch.set_embedded_fonts",
-            _ => return,
+        let (command, args) = match &dialog(self).target {
+            Target::Board => ("board.set_embedded_fonts", json!({ "embed": embed })),
+            Target::Schematic => ("sch.set_embedded_fonts", json!({ "embed": embed })),
+            Target::Footprint(document) => ("footprint.set_embedded_fonts", json!({ "document": document, "embed": embed })),
+            Target::BoardFootprint(id) => ("board.set_footprint_embedded_fonts", json!({ "selection": [id.to_string()], "embed": embed })),
+            Target::Symbol(_) => return,
         };
-        self.engine_call(Call { command: command.to_owned(), args: json!({ "embed": embed }) });
+        self.engine_call(Call { command: command.to_owned(), args });
     }
 
     pub fn embedded_files_select(&mut self, name: &str) {

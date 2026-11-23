@@ -54,11 +54,12 @@ pub struct Control {
     pub zone: Option<usize>,
     pub three_state: bool,
     pub coord: CoordType,
+    pub read_only: bool,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false, coord: CoordType::NotACoord }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false, coord: CoordType::NotACoord, read_only: false }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -75,6 +76,10 @@ impl Control {
 
     pub const fn picker(self, picker: Picker) -> Control {
         Control { picker, ..self }
+    }
+
+    pub const fn read_only(self) -> Control {
+        Control { read_only: true, ..self }
     }
 
     pub const fn three_state(self) -> Control {

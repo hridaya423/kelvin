@@ -103,7 +103,7 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
 pub(super) const SET_VERTICES: CommandDef = CommandDef {
     name: "board_item.set_vertices",
     title: "Edit the vertices",
-    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item, an item of a footprint and an outline that holds arcs are not edited.",
+    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item, an item of a footprint on the board and an outline that holds arcs are not edited; a polygon or a zone of an open library footprint is edited by the id of the child.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required(),
         ArgDef::new("vertices", ArgKind::Points, "One point [x, y] in nanometres for each corner, in the order of board_item.vertices.").required(),
@@ -141,19 +141,27 @@ fn point_of(name: &str, [x, y]: [i64; 2]) -> Result<V2, CommandError> {
     Ok(V2::new(coordinate(x)?, coordinate(y)?))
 }
 
-fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
-    let design = commit.design();
+fn read_item(design: &super::design::Design, id: Kiid) -> Result<BoardItem, CommandError> {
+    if let Ok(doc) = super::footprint_edit::child_document(design, id) {
+        return super::footprint_edit::child_item(design, doc, id).ok_or_else(|| CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
+    }
     let (doc, slot) = design.find_one(id)?;
+    let Item::Board(item) = design.get(doc, slot) else {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    };
     if doc != DocId::Board {
         return Err(CommandError::Refused(format!("{id} is not a board item")));
     }
-    if is_locked(design, id)? {
+    Ok(item)
+}
+
+fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
+    let design = commit.design();
+    let item = read_item(design, id)?;
+    if super::footprint_edit::child_document(design, id).is_err() && is_locked(design, id)? {
         return Err(CommandError::Refused(format!("{id} is locked. Unlock it to edit its points.")));
     }
-    match design.get(doc, slot) {
-        super::design::Item::Board(item) => Ok(item),
-        super::design::Item::Sch(_) => unreachable!("a board slot holds a board item"),
-    }
+    Ok(item)
 }
 
 fn outline_mut(item: &mut BoardItem) -> Option<OutlineMut<'_>> {
@@ -248,7 +256,10 @@ impl OutlineMut<'_> {
 }
 
 fn store(commit: &mut Commit, id: Kiid, item: BoardItem) -> Result<(), CommandError> {
-    modify_board(commit, id, |slot| *slot = item)
+    match super::footprint_edit::child_document(commit.design(), id) {
+        Ok(doc) => super::footprint_edit::store_child(commit, doc, id, item),
+        Err(_) => modify_board(commit, id, |slot| *slot = item),
+    }
 }
 
 fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -286,6 +297,9 @@ fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let BoardItem::Drawing(Drawing::Shape(shape)) = &mut item else {
         return Err(CommandError::Refused(format!("{id} is not a zone, a polygon, a line or an arc")));
     };
+    if super::footprint_edit::child_document(commit.design(), id).is_ok() {
+        return Err(CommandError::Refused(format!("{id} is a line or an arc of an open library footprint, which does not split here yet")));
+    }
     let mut second = shape.clone();
     let base = &mut shape.base;
     match base.shape {
@@ -406,14 +420,7 @@ fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn vertices(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
-    let design = engine.design();
-    let (doc, slot) = design.find_one(id)?;
-    let Item::Board(mut item) = design.get(doc, slot) else {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    };
-    if doc != DocId::Board {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    }
+    let mut item = read_item(engine.design(), id)?;
     let Some(mut outline) = outline_mut(&mut item) else {
         return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
     };
@@ -456,18 +463,14 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let to = point(args, "to")?;
     let edited = edited_handle(args)?;
-    let in_footprint = super::footprint_edit::child_document(commit.design(), id).ok();
-    let mut item = match in_footprint {
-        Some(doc) => super::footprint_edit::child_item(commit.design(), doc, id).ok_or_else(|| CommandError::Refused(format!("{id} is an item whose point editing is not ported")))?,
-        None => edited_item(commit, id)?,
-    };
+    let mut item = edited_item(commit, id)?;
     if let BoardItem::Generator(_) = item {
         return match edited {
             Edited::Point(index) if index < 4 => super::pcb_generators::move_point(commit, id, index, to),
             _ => Err(CommandError::argument("point", format!("{id} is a tuning pattern, whose edit points are 0 to 3"))),
         };
     }
-    let max_error = max_error_of(commit.design(), in_footprint);
+    let max_error = max_error_of(commit.design(), super::footprint_edit::child_document(commit.design(), id).ok());
     let Some(mut points) = make_points(&item, max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
@@ -483,28 +486,13 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         _ => unreachable!("make_points has a behaviour for the item"),
     }
-    match in_footprint {
-        Some(doc) => super::footprint_edit::store_child(commit, doc, id, item),
-        None => store(commit, id, item),
-    }
+    store(commit, id, item)
 }
 
 fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
-    let item = match super::footprint_edit::child_document(design, id) {
-        Ok(doc) => super::footprint_edit::child_item(design, doc, id).ok_or_else(|| CommandError::Refused(format!("{id} is an item whose point editing is not ported")))?,
-        Err(_) => {
-            let (doc, slot) = design.find_one(id)?;
-            let Item::Board(item) = design.get(doc, slot) else {
-                return Err(CommandError::Refused(format!("{id} is not a board item")));
-            };
-            if doc != DocId::Board {
-                return Err(CommandError::Refused(format!("{id} is not a board item")));
-            }
-            item
-        }
-    };
+    let item = read_item(design, id)?;
     if let BoardItem::Generator(generator) = &item {
         let points = pcb_tuning_pattern::edit_points(generator);
         return Ok(json!({ "points": points.map(|p| [p.x, p.y]), "lines": [] }));

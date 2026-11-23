@@ -1054,3 +1054,33 @@ fn the_pin_properties_dialog_edits_the_selected_pin_and_one_undo_takes_it_back()
     let back = pin(&s, "1");
     assert_eq!((back.name, back.shape, back.visible, back.length), (before.name, before.shape, before.visible, before.length));
 }
+
+#[test]
+fn edit_with_symbol_editor_runs_on_ctrl_e_and_opens_the_selected_symbol_in_the_symbol_editor() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.set_view(View::Schematic);
+    assert_eq!(s.keymap.caps(Action::EditWithSymbolEditor), ["Ctrl", "E"]);
+    let symbol = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some((symbol.uuid, symbol.lib_id.format())),
+            _ => None,
+        })
+        .unwrap();
+    s.run(Action::EditWithSymbolEditor);
+    assert_eq!(s.ui.view, View::Schematic, "nothing is selected");
+    s.selected.insert(symbol.0);
+    s.run(Action::EditWithSymbolEditor);
+    assert_eq!(s.ui.view, View::Symbol);
+    assert_eq!(s.symbol_editor.open.as_deref(), Some(symbol.1.as_str()));
+}

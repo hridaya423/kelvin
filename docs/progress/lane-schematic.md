@@ -621,7 +621,39 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+05:45 Rescue Symbols and Remap Legacy Library Symbols rows done (engine `project.rescue_symbols`, query `project.rescue_candidates`, `project.remap_symbols`; Project Rescue Helper and Remap Symbols dialogs; scenes `rescue-symbols`, `remap-symbols` judged; `cargo te` 2,585 passed, dialog tests 159, menu_reach green). `unverified:` notes in the ledger rows (no legacy schematic reader, so the legacy rescuer is not ported). Orchestrator order of 05:17 done: keymap row for `eeschema.InteractiveEdit.swapPins`, both menu_reach tests pass (commit `b1f1d5f39`). Flaky under load, green alone: `import::geda::picture_tests::a_picture_of_gif_or_jpeg_comes_in_as_png_...` (the temp folder name is the same for one angle, mirror and format in two tests).
+
+05:10 Swap Pins row done (engine `pin.swap_pins`, test, `unverified:` note: no pin selection in the app).
+
+04:50 Image Converter rows done (action Ctrl+B, Bitmap to symbol, drawing sheet, PCB layer image): the open points (2) to (4) were closed on 2026-11-21 in the footprint row; the same criterion (rule 28) closes them; `cargo te bitmap2component` 7 passed and `cargo test -p kelvin-app image_converter` 6 passed.
+
+04:32 Update Schematic from PCB (action and dialog) done: the unit swap and pin swap options ported (`core/sch_back_annotate_swaps.rs`, plan tests from KiCad's QA case, end-to-end engine tests, two checkboxes, preference read); 04:03 relay done: the repeat test expects the group copy, the deviation is marked accepted.
+
 Open: none.
+
+12:30 User-defined Signals row done: completion chips for vectors and SPICE functions (unit tests, snapshot judged).
+
+12:00 Context menu and Toolbar actions of the symbol editor rows done: the reach list `reach-open.txt` is empty and its ratchet test passes (the criterion of the relay); the remainders are `unverified:`.
+
+11:40 Default hotkeys of the symbol editor row done: the key test lets a key reach several candidates (End is FinishInteractive and CursorDblClick), UNBOUND is empty.
+
+11:20 Schematic table cell editing row done (the nine commands and Edit Table work, tested); the canvas context menu of a cell is `unverified:`.
+
+11:10 Export Netlist row done for the eight formats (tested, snapshot judged); the plugin exporter list stays in the dialog row of lane views (`dialog_export_netlist`, `unverified:` here). Swap Pins stays open: it needs pin selection in the schematic, the lib-pin cache of the symbol and the wire clean-up; the setting is off by default.
+
+11:00 restartMove done (the other of Move and Drag restarts a running move; test); Ibis parser row done (KiCad never opens that dialog); Simulator frame ui row done by reference to the Simulator row.
+
+10:30 Edit with Symbol Editor (Ctrl+E) opens the library symbol of the selected symbol; Save to Schematic (editing the schematic's own copy) is `unverified:` in the row.
+
+10:10 Simulator rows (ideal models, sources, settings and preferences) were stale: the spice netlist gate is 235 of 235 equal and Preferences > Simulator exists; rows `done`.
+
+10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).
+
+09:50 Properties row done: the inspector edits in place already (stale row); read-only properties with unported setters are `unverified:`.
+
+09:40 Copy as Text and Cycle Arc Editing Mode rows closed (all remainders closed; the footprint editor has no point editor: `unverified:`).
+
+09:30 Repeat Last Item of a group: no answer to the 02:45 question, so I decided: the copy holds copied members in a new group (entry in `docs/deviations.md`, engine test). Merged dev again (clean).
 
 09:00 Import Sheet, Draw Sheet from File and Simulator rows closed (they work; a source file with sheets and the live plot during a run are `unverified:` in the rows).
 

@@ -183,7 +183,7 @@ pub fn groups(items: &[Picked], board: Option<&Board>, origin: Option<OriginTran
             continue;
         }
         if let Some((value, current)) = common_value(items, prop, board, wire_bus_dialog, origin) {
-            let edit = edit_of(items, prop, &value, current, wire_bus_dialog);
+            let edit = edit_of(items, prop, &value, current, wire_bus_dialog, board.is_some());
             shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
         }
     }
@@ -293,6 +293,7 @@ pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
         [one] if matches!(one.item, ItemRef::Footprint(_)) => vec![ItemAction::FootprintProperties],
         [one] if matches!(one.item, ItemRef::Pad(_)) => vec![ItemAction::PadProperties],
         [one] if matches!(one.item, ItemRef::PcbTable(_)) => vec![ItemAction::TableProperties],
+        [one] if matches!(one.item, ItemRef::SchBitmap(_) | ItemRef::ReferenceImage(_)) => vec![ItemAction::ImageProperties],
         [one] if matches!(one.item, ItemRef::SchTextBox(_)) && one.cx().cell_column_width > 0 => vec![ItemAction::TableProperties],
         [one] if matches!(one.item, ItemRef::SchTextBox(_)) => vec![ItemAction::SyntaxHelp],
         [..] if !items.is_empty() && items.iter().all(|item| matches!(item.item, ItemRef::Track(_) | ItemRef::Via(_))) => vec![ItemAction::TrackViaProperties],
@@ -395,7 +396,7 @@ fn choices(prop: &Prop) -> Option<Choices> {
     }
 }
 
-fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>, skip_missing: bool) -> Edit {
+fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>, skip_missing: bool, on_board: bool) -> Edit {
     if *value == PropValue::Unavailable {
         return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
     }
@@ -416,7 +417,7 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
         if listed.prop.read_only || !is_writable(class, &listed, &cx, &picked.item) {
             return Edit::ReadOnly(None);
         }
-        if let Some(a) = accessor.filter(|a| !a.incomplete.is_empty()) {
+        if let Some(a) = accessor.filter(|a| !a.incomplete.is_empty() && !(on_board && kelvin_engine::core::board_property_completed(picked.item.kind(), prop.name))) {
             return Edit::ReadOnly(Some(format!("Kelvin cannot set this property yet: the setter needs {}.", a.incomplete)));
         }
     }

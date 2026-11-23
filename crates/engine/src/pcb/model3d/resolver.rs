@@ -96,6 +96,17 @@ impl FilenameResolver {
         self.paths.iter().map(|path| path.path_exp.clone()).collect()
     }
 
+    pub fn available_directories(&self) -> Vec<String> {
+        let project = &self.paths[0].path_exp;
+        let others: std::collections::BTreeSet<&String> = self.paths.iter().skip(1).map(|path| &path.path_exp).filter(|path| !path.is_empty() && *path != project).collect();
+        let mut found: Vec<String> = Vec::new();
+        if !project.is_empty() {
+            found.push(project.clone());
+        }
+        found.extend(others.into_iter().cloned());
+        found
+    }
+
     pub fn project_path(&self) -> &str {
         &self.paths[0].path_exp
     }

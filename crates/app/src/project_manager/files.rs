@@ -167,8 +167,11 @@ pub fn launch(path: &Path) {
     open_in_system(path.as_os_str());
 }
 
-pub fn drawing_sheet_editor_command(path: &Path) -> Option<(PathBuf, Vec<std::ffi::OsString>)> {
-    Some((std::env::current_exe().ok()?, vec![path.as_os_str().to_owned()]))
+pub const NEW_DRAWING_SHEET_FLAG: &str = "--new-drawing-sheet";
+
+pub fn drawing_sheet_editor_command(path: Option<&Path>) -> Option<(PathBuf, Vec<std::ffi::OsString>)> {
+    let argument = path.map_or_else(|| NEW_DRAWING_SHEET_FLAG.into(), |path| path.as_os_str().to_owned());
+    Some((std::env::current_exe().ok()?, vec![argument]))
 }
 
 pub fn drawing_sheet_to_edit(s: &State) -> Option<PathBuf> {
@@ -178,15 +181,11 @@ pub fn drawing_sheet_to_edit(s: &State) -> Option<PathBuf> {
 }
 
 pub fn edit_drawing_sheet(s: &mut State) {
-    let Some(path) = drawing_sheet_to_edit(s) else {
-        let title = s.action_name(Action::EditDrawingSheet);
-        s.toast(title, "Select a drawing sheet file (.kicad_wks) in the project tree, or set one in the project.", false);
-        return;
-    };
-    start_drawing_sheet_editor(&path);
+    let path = drawing_sheet_to_edit(s);
+    start_drawing_sheet_editor(path.as_deref());
 }
 
-fn start_drawing_sheet_editor(path: &Path) {
+fn start_drawing_sheet_editor(path: Option<&Path>) {
     if rune::is_headless() || cfg!(test) {
         return;
     }
@@ -220,7 +219,7 @@ pub fn activate(s: &mut State, path: &Path) {
         FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
         FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
         FileKind::JobsetFile => super::jobset::open(s, &path),
-        FileKind::DrawingSheet => start_drawing_sheet_editor(&path),
+        FileKind::DrawingSheet => start_drawing_sheet_editor(Some(&path)),
         _ => launch(&path),
     }
 }

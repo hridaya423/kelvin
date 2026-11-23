@@ -422,9 +422,36 @@ fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets
     assert!(super::tools::bounding_boxes(&s).is_empty());
     s.run(Action::ToggleBoundingBoxes);
     let shown = super::tools::bounding_boxes(&s);
-    assert!(shown.len() > 20, "one box for each item of the sheet: {}", shown.len());
+    let items = s.sheets.as_ref().unwrap().items.len();
+    assert!(shown.len() > items, "a symbol adds the boxes of its pins and fields to the box of its body: {} boxes for {items} items", shown.len());
     assert!(shown.iter().all(|(_, color)| color.r == 0.2 && color.g == 0.2), "unselected items take the grey of KiCad");
     let id = s.sheets.as_ref().unwrap().items[0].uuid;
     s.selected.insert(id);
-    assert_eq!(super::tools::bounding_boxes(&s).iter().filter(|(_, color)| color.r == 1.0).count(), 1);
+    let red = super::tools::bounding_boxes(&s).iter().filter(|(_, color)| color.r == 1.0).count();
+    assert!(red >= 1, "the selected item takes the red of KiCad, with the pins and fields of a symbol");
+}
+
+#[test]
+fn show_context_menu_opens_the_menu_of_the_item_under_the_pointer_at_its_window_point() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    s.run(Action::ShowContextMenu);
+    assert!(s.palette.menu.is_none(), "without a pointer over the canvas nothing opens");
+    let (lo, hi) = {
+        let sheets = s.sheets.as_ref().unwrap();
+        sheets.bounds_of(&s.canvases[super::SHEET].scene, 0).unwrap()
+    };
+    let local = super::tools::screen(&s, kelvin_engine::geom::V2::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2));
+    s.ui.pointer = Some(local);
+    s.ui.pointer_window = Some([local[0] + 300.0, local[1] + 80.0]);
+    s.run(Action::ShowContextMenu);
+    let menu = s.palette.menu.as_ref().expect("the menu opens");
+    assert_eq!(menu.at, [local[0] + 300.0, local[1] + 80.0], "the menu stands at the window point of the pointer");
+    assert!(!s.shown_selection().is_empty(), "the right-mouse-button action selects the item under the pointer first");
 }

@@ -11,6 +11,9 @@ use serde_json::{Map, Value, json};
 use super::json;
 use crate::kiid::Kiid;
 
+mod defaults;
+#[cfg(test)]
+mod defaults_tests;
 mod migration;
 #[cfg(test)]
 mod migration_tests;

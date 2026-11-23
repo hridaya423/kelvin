@@ -31,3 +31,11 @@ Design bar: `docs/design-bar.md` applies to the symbol editor UI, footprint-assi
 ## Scope move of 2026-11-23 02:03
 
 The scope `design-blocks` (7 open rows, weight 20) goes to lane interchange and the scope `text-vars` (1 row, weight 8) to lane output: their queues were at 17 and 9 rows.
+
+## Scope move of 2026-11-23 03:55
+
+The stream `sch-extra` is yours (18 open rows, weight 26): the four image converter rows (from lane board), Update Schematic from PCB (the action row of lane board and the dialog row of lane views: the two swap options are a port of the back-annotation code of KiCad), Click and Double-click for a running tool, Cross-probing with the pin and the pad as the target, `eeschema.InteractiveSelection.SyncSelection` (from lane plugins), the violation `bus_to_net_conflict` and Color settings: Override individual item colors (from lane checks), and seven IPC API commands (`InjectDrcError`, `InteractiveMoveItems`, `RunAction`, `FlipItems`, `HitTest`, `SaveCopyOfDocument`, `SaveSelectionToString`, from lane plugins).
+
+## Scope move of 2026-11-23 05:55
+
+The row "Legacy schematic import: the ERC of `electric.sch` equals `kicad-cli sch erc`" is yours, in the stream `sch-extra` (from lane interchange).

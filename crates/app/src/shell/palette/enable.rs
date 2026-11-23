@@ -75,7 +75,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::RouteAutoroute if s.shown_selection().is_empty() => Some("Select pads, footprints, tracks or vias first."),
         Action::RouteSettings | Action::RoutePairDimensions if s.ui.view != View::Board => Some("The board editor sets up the router."),
         Action::DrawArcPosture | Action::DrawWidthUp | Action::DrawWidthDown | Action::DrawDeleteLastPoint | Action::DrawCloseOutline | Action::DrawDimensionArrows if !super::super::tools::drawing_tool(s) => Some("Start a drawing tool first."),
-        Action::DrawRuleArea if s.ui.view == View::Footprint => Some("The footprint editor does not draw this yet."),
+        Action::DrawRuleArea if s.ui.view == View::Footprint && s.footprint_editor.open.is_none() => Some("Open a footprint first."),
         Action::DrawTextBox | Action::DrawTable if !matches!(s.ui.view, View::Schematic | View::Board | View::Footprint) => Some("The schematic, board and footprint editors draw this."),
         Action::DrawReferenceImage if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors place this."),
         Action::DrawPoint if !matches!(s.ui.view, View::Board | View::Footprint) => Some("The board and footprint editors draw this."),
@@ -111,6 +111,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SymbolShowHiddenPins | Action::SymbolShowHiddenFields | Action::SymbolShowElectricalTypes | Action::SymbolShowPinNumbers | Action::SymbolSyncedPins | Action::SymbolPreviousSymbol | Action::SymbolNextSymbol if s.ui.view != View::Symbol => Some("The symbol editor changes this view."),
         Action::SymbolPreviousUnit | Action::SymbolNextUnit if s.ui.view != View::Symbol => Some("The symbol editor changes the unit."),
         Action::SymbolImportSymbol if s.ui.view != View::Symbol => Some("The symbol editor imports symbols."),
+        Action::EditWithSymbolEditor if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
         Action::SymbolUpdateFields if s.ui.view != View::Symbol => Some("The symbol editor updates the fields of a derived symbol."),
         Action::SymbolUpdateFields if s.symbol_editor.parent.is_empty() => Some("The open symbol has no parent symbol."),
         Action::LibraryTreeToggle | Action::LibraryTreeHide if !matches!(s.ui.view, View::Symbol | View::Footprint) => Some("The symbol and footprint editors have a library tree."),
@@ -123,6 +124,13 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::AssignFootprints if s.ui.view != View::Schematic => Some("The schematic editor assigns footprints."),
         Action::ToggleDesignBlocks if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and the board editors show this panel."),
         Action::SimProbe | Action::SimTune if s.ui.view != View::Schematic => Some("The schematic editor probes and tunes."),
+        Action::ZoomInHorizontally | Action::ZoomOutHorizontally | Action::ZoomInVertically | Action::ZoomOutVertically | Action::ZoomUndo | Action::ZoomRedo
+            if s.simulator.as_ref().is_none_or(|simulator| simulator.run.is_none()) =>
+        {
+            Some("Plot a simulation first.")
+        }
+        Action::ZoomUndo if s.simulator.as_ref().is_some_and(|simulator| simulator.zoom_undo.is_empty()) => Some("No zoom to undo."),
+        Action::ZoomRedo if s.simulator.as_ref().is_some_and(|simulator| simulator.zoom_redo.is_empty()) => Some("No zoom to redo."),
         Action::SimProbe | Action::SimTune | Action::SimNewTab | Action::SimEditAnalysis | Action::SimSaveWorkbook | Action::SimSaveWorkbookAs if s.simulator.is_none() => Some("Open the simulator first."),
         Action::UnfoldBus if super::super::tools::find_bus(s).is_none() => Some("Select a bus, or point at one."),
         Action::PlaceNextUnit if !super::super::tools::selected_sheet_symbol(s) => Some("Select one symbol first."),

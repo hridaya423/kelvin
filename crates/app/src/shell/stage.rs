@@ -436,12 +436,15 @@ pub(super) fn slot(index: usize) -> El {
                 canvases(s)[index].pan_by(f64::from(e.x - last[0]), f64::from(e.y - last[1]));
             }
             auto_pan(s, index, [e.x, e.y]);
+            let window = e.window();
+            s.ui.pointer_window = Some([window.x, window.y]);
             tools::moved(s, [e.x, e.y], tx)
         })
         .on_secondary_press_local(tools::secondary)
         .on_hover_change(move |s: &mut State, inside, tx| {
             if !inside {
                 s.ui.pointer = None;
+                s.ui.pointer_window = None;
                 s.canvases[index].set_auto_pan([0.0; 2], 0);
             }
             tx.live_only();

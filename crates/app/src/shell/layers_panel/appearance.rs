@@ -24,6 +24,7 @@ pub enum Tab {
 pub struct Appearance {
     pub tab: Tab,
     pub options_open: bool,
+    pub net_display_open: bool,
     pub hidden: HashSet<i32>,
     pub hidden_nets: BTreeSet<String>,
     pub hidden_netclasses: BTreeSet<String>,
@@ -36,10 +37,21 @@ pub struct Appearance {
     pub presets_open: bool,
     pub mru: Vec<String>,
     pub preset_name: rune::TextEdit,
-    pub viewports_open: bool,
-    pub viewport_name: rune::TextEdit,
-    pub viewport_mru: Vec<String>,
+    pub viewports: Box<Viewports>,
     pub switcher: Option<super::presets::Switcher>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Viewports {
+    pub open: bool,
+    pub name: rune::TextEdit,
+    pub mru: Vec<String>,
+}
+
+impl Default for Viewports {
+    fn default() -> Self {
+        Self { open: false, name: rune::TextEdit::new(""), mru: Vec::new() }
+    }
 }
 
 impl Default for Appearance {
@@ -47,6 +59,7 @@ impl Default for Appearance {
         Appearance {
             tab: Tab::Layers,
             options_open: false,
+            net_display_open: false,
             hidden: HashSet::from([LAYER_DRC_EXCLUSION]),
             hidden_nets: BTreeSet::new(),
             hidden_netclasses: BTreeSet::new(),
@@ -59,9 +72,7 @@ impl Default for Appearance {
             presets_open: false,
             mru: Vec::new(),
             preset_name: rune::TextEdit::new(""),
-            viewports_open: false,
-            viewport_name: rune::TextEdit::new(""),
-            viewport_mru: Vec::new(),
+            viewports: Box::default(),
             switcher: None,
         }
     }
@@ -154,6 +165,19 @@ fn opacity_field(o: &mut Opacity, layer: i32) -> Option<&mut f64> {
         LAYER_FILLED_SHAPES => Some(&mut o.shapes),
         _ => None,
     }
+}
+
+pub fn sync_visible_items(engine: &mut Engine, appearance: &Appearance) {
+    let Some(project) = engine.project.as_mut() else { return };
+    let visible: BTreeSet<i32> = VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|&layer| appearance.visible(layer)).collect();
+    if project.local_settings.is_none() && visible.len() == VISIBILITY_LAYERS.len() {
+        return;
+    }
+    let file_name = format!("{}.kicad_prl", project.name);
+    let local = project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&file_name));
+    let mut board = local.board();
+    board.visible_items = visible_items_names(&visible);
+    local.set_board(&board);
 }
 
 pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<PathBuf>, String> {

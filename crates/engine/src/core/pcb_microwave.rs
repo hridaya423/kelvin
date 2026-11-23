@@ -288,6 +288,7 @@ fn board_settings(project: Option<&Project>) -> EditorDesignSettings {
             DefaultTextItem { text: "${REFERENCE}".to_string(), visible: true, layer: F_FAB },
         ],
         user_layer_count: 4,
+        user_layer_names: Default::default(),
     }
 }
 

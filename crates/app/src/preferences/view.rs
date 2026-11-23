@@ -4,7 +4,8 @@ use kelvin_engine::settings::color4d::Color4d;
 use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
-use super::pages::{Maintenance, PAGES, Row};
+use super::pages::{FP_LAYERS, Maintenance, PAGES, Row};
+use super::text_items::text_item_of;
 use super::{COLOR_PREVIEW_SIZE, Preferences, TITLE, edit_of, filter_of};
 use kelvin_app::canvas::CANVAS_MARK;
 use crate::shell::{PREVIEW, State};
@@ -27,8 +28,15 @@ const ROW_H: f32 = 30.0;
 fn tree(p: &Preferences, c: &Colors) -> El {
     let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder(" Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
     let mut pages = col().key("preferences-pages").grow(1.0).min_h(0.0).gap(2.0).scroll(ScrollSpec { stick_bottom: false });
+    let mut groups: Vec<&str> = Vec::new();
+    for page in &PAGES {
+        if !groups.contains(&page.group) {
+            groups.push(page.group);
+        }
+    }
+    let listed = groups.iter().flat_map(|&group| PAGES.iter().enumerate().filter(move |(_, page)| page.group == group));
     let mut group = "";
-    for (index, page) in PAGES.iter().enumerate() {
+    for (index, page) in listed {
         if page.group != group {
             group = page.group;
             pages = pages.child(group_label(c, group));
@@ -129,6 +137,9 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::LayerColors => layer_colors(p, c),
         Row::GridList => grid_list(p, c),
+        Row::LayerNames => layer_names(p, c),
+        Row::TextItems => text_items(p, c),
+        Row::ActionPlugins => super::action_plugins::view(p, c),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
@@ -143,6 +154,29 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             labelled(c, label, swatch)
         }
     }
+}
+
+fn text_items(p: &Preferences, c: &Colors) -> El {
+    let items = p.text_items.iter().enumerate().map(|(item, edit)| {
+        let input = TextInput::new(edit)
+            .width(Some(TEXT_W))
+            .label("Text item")
+            .text_style(ty::LABEL)
+            .height(28.0)
+            .on_edit(move |s: &mut State| text_item_of(s, item))
+            .on_change(move |s: &mut State, _| s.preferences_text_item_edited(item))
+            .build(&p.kit)
+            .key(format!("preferences-text-item-{item}"));
+        let layer = p.text_item_layer(item);
+        let chips = FP_LAYERS.iter().map(|(value, name)| {
+            let value: &'static str = value;
+            chip(format!("preferences-text-item-{item}-{value}"), (*name).to_owned(), value == layer, c).on_press(move |s: &mut State| s.preferences_text_item_layer(item, value))
+        });
+        let delete = chip(format!("preferences-text-item-{item}-delete"), "Delete".to_owned(), false, c).on_press(move |s: &mut State| s.preferences_text_item_delete(item));
+        col().gap(4.0).pb(8.0).child(row().gap(8.0).items_center().px(space::ROW_PAD).child(input).child(delete)).child(row().role("radiogroup").label("Layer").flex_wrap().gap(6.0).px(space::ROW_PAD).children(chips))
+    });
+    let add = chip("preferences-text-item-add".to_owned(), "Add text item".to_owned(), false, c).on_press(|s: &mut State| s.preferences_text_item_add());
+    col().gap(4.0).children(items).child(row().px(space::ROW_PAD).child(add))
 }
 
 fn grid_list(p: &Preferences, c: &Colors) -> El {
@@ -178,6 +212,56 @@ fn grid_list(p: &Preferences, c: &Colors) -> El {
         .child(button("down", "Move down", |s| s.grid_list_move(false)));
     let form = p.grid_form.as_ref().map(|form| grid_form(p, form, c));
     col().gap(4.0).child(col().key("preferences-grid-list").gap(1.0).px(space::ROW_PAD).max_h(170.0).scroll(ScrollSpec { stick_bottom: false }).children(items)).child(actions).children(form)
+}
+
+fn layer_names(p: &Preferences, c: &Colors) -> El {
+    let names = p.layer_name_list();
+    let selected = p.layer_name_selected.min(names.len().saturating_sub(1));
+    let items = names.into_iter().enumerate().map(|(index, (layer, name))| {
+        let on = index == selected;
+        let shown = format!("{layer}: {name}");
+        row()
+            .key(format!("preferences-layer-name-{index}"))
+            .h(ROW_H)
+            .px(12.0)
+            .items_center()
+            .radius(radius::ROW)
+            .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("option")
+            .checked(on)
+            .label(shown.clone())
+            .child(text(shown).font(ty::LABEL).color(c.ink))
+            .on_press(move |s: &mut State| s.layer_name_select(index))
+    });
+    let button = |key: &str, label: &str, on_press: fn(&mut State)| chip(format!("preferences-layer-name-{key}"), label.to_owned(), false, c).on_press(on_press);
+    let actions = row()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .flex_wrap()
+        .child(button("add", "Add", State::layer_name_add))
+        .child(button("edit", "Edit", State::layer_name_edit))
+        .child(button("remove", "Remove", State::layer_name_remove));
+    let form = p.layer_name_form.as_ref().map(|form| layer_name_form(p, form, c));
+    let empty = p.layer_name_list().is_empty().then(|| text("No user layer has a name.").font(ty::LABEL).color(c.ink_muted).px(12.0));
+    col().gap(4.0).child(col().key("preferences-layer-names").gap(1.0).px(space::ROW_PAD).max_h(220.0).scroll(ScrollSpec { stick_bottom: false }).children(items).children(empty)).child(actions).children(form)
+}
+
+fn layer_name_form(p: &Preferences, form: &super::layer_names::LayerNameForm, c: &Colors) -> El {
+    let input = |edit: &rune::TextEdit, label: &'static str, key: &'static str, on_edit: fn(&mut State) -> &mut rune::TextEdit| {
+        TextInput::new(edit).width(Some(FIELD_W)).label(label).text_style(ty::LABEL).height(28.0).on_edit(on_edit).build(&p.kit).key(key)
+    };
+    col()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .py(8.0)
+        .child(group_label(c, if form.editing.is_some() { "Edit layer name" } else { "Add layer name" }))
+        .child(labelled(c, "Layer (1 to 45)", input(&form.layer, "Layer", "preferences-layer-name-layer", super::layer_names::layer_of_form)))
+        .child(labelled(c, "Name", input(&form.name, "Name", "preferences-layer-name-name", super::layer_names::name_of_form)))
+        .children(form.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
+        .child(row().gap(6.0).child(chip("preferences-layer-name-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_ok())).child(chip("preferences-layer-name-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_cancel())))
 }
 
 fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> El {

@@ -11,7 +11,7 @@ use super::tuner::{ESeries, TunerField};
 use super::plot::{self, plot, trace_color};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
-use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Trace, Tuner, default_cursor_format, format, format_slot, sim};
+use super::{Bottom, NOT_FOUND, Panel, Run, Simulator, TITLE, Trace, Tuner, default_cursor_format, format, format_slot, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -389,6 +389,12 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         .key(if measuring { "sim-measure-add" } else { "sim-signal-add" });
     let help = (!measuring).then(|| pill(c, "signal-help", "Syntax help", simulator.syntax_help, |s: &mut State| s.simulator_toggle_syntax_help()));
     let chips = measuring.then(|| row().px(12.0).gap(2.0).children(FUNCTIONS.map(|function| pill(c, &format!("function-{function}"), function, false, move |s: &mut State| s.simulator_suggest_measurement(function)))));
+    let completions = if measuring { Vec::new() } else { super::complete::completions(&simulator.signal_input.text, simulator.run.as_ref().map_or(&[][..], |run| run.signals.as_slice())) };
+    let completion_row = (!completions.is_empty()).then(|| {
+        row().px(12.0).gap(2.0).children(completions.into_iter().enumerate().map(|(at, completion)| {
+            pill(c, &format!("signal-complete-{at}"), &completion.label, false, move |s: &mut State| s.simulator_complete_signal(completion.start, &completion.insert))
+        }))
+    });
     let mut lines: Vec<El> = Vec::new();
     if measuring {
         for (at, measurement) in simulator.measurements.iter().enumerate() {
@@ -411,12 +417,13 @@ fn expression_panel(s: &State, c: &Colors, h: f32) -> El {
         lines.extend(SPICE_FUNCTIONS.iter().map(|function| row().key(format!("sim-help-{function}")).h(ROW_H - 6.0).px(24.0).items_center().child(text((*function).to_owned()).font(ty::FIGURE).color(c.ink))));
     }
     let empty = lines.is_empty().then(|| row().h(ROW_H).px(12.0).items_center().child(text(if measuring { "A measurement shows its value here after each run." } else { "A user-defined signal is plotted with the other signals." }).font(ty::LABEL).color(c.ink_muted)));
-    let used = 36.0 + if measuring { 26.0 } else { 0.0 };
+    let used = 36.0 + if measuring || completion_row.is_some() { 26.0 } else { 0.0 };
     col().grow(1.0)
         .min_h(0.0)
         .gap(4.0)
         .child(row().h(32.0).px(12.0).pt(4.0).gap(8.0).items_center().child(input).child(add).children(help))
         .children(chips)
+        .children(completion_row)
         .child(col().h((h - used).max(ROW_H)).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).children(empty).children(lines))
 }
 
@@ -451,6 +458,18 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     }
     let rows = col().key("sim-lines").growth(GrowthSpec::default()).virtual_rows(lines.len(), ROW_H - 8.0, line_key, line_row);
     col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+}
+
+fn zoom_pills(c: &Colors, simulator: &Simulator) -> El {
+    let zoom = |key: &str, label: &str, action: Action| pill(c, key, label, false, move |s: &mut State| s.run(action));
+    row().gap(4.0)
+        .items_center()
+        .child(zoom("zoom-x-in", "X +", Action::ZoomInHorizontally))
+        .child(zoom("zoom-x-out", "X −", Action::ZoomOutHorizontally))
+        .child(zoom("zoom-y-in", "Y +", Action::ZoomInVertically))
+        .child(zoom("zoom-y-out", "Y −", Action::ZoomOutVertically))
+        .children((!simulator.zoom_undo.is_empty()).then(|| zoom("zoom-undo", "Undo zoom", Action::ZoomUndo)))
+        .children((!simulator.zoom_redo.is_empty()).then(|| zoom("zoom-redo", "Redo zoom", Action::ZoomRedo)))
 }
 
 pub(super) fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
@@ -510,7 +529,8 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .children(plotted.then(|| pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend))))
         .children(plotted.then(|| pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted))))
         .children(plotted.then(|| pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark))))
-        .child(spacer());
+        .child(spacer())
+        .children((plotted && !compact).then(|| zoom_pills(c, simulator)));
     let export = row().h(EXPORT_H).px(12.0).gap(4.0).items_center().children(images).children(save_csv).children(copy).child(spacer()).child(cursors);
     col().child(view).child(export)
 }

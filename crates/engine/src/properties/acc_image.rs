@@ -120,6 +120,10 @@ fn edit(item: &mut ItemMut, change: impl FnOnce(&mut Image)) {
     }
 }
 
+pub(crate) fn set_image_scale(item: &mut ItemMut, scale: f64) {
+    edit(item, |image| image.set_image_scale(scale));
+}
+
 pub fn image(name: &str) -> Option<Accessor> {
     match name {
         "Scale" => read_write(|_, i| Ok(Value::Double(image_of(i).scale)), |_, i, v| {

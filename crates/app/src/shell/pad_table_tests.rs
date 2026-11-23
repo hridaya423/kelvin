@@ -164,3 +164,21 @@ fn a_tab_separated_block_fills_the_cells_from_the_active_cell_and_rows_beyond_th
     s.pad_table_paste_text("");
     assert_eq!(cells(&s, 0), held, "an empty clipboard changes nothing");
 }
+
+#[test]
+fn a_delay_typed_with_its_unit_is_picoseconds_and_the_cell_shows_the_unit() {
+    let Some(mut s) = footprint_editor() else { return };
+    s.run(Action::PadTable);
+    let mut tx = Tx::default();
+    for (typed, ps) in [("12", "12"), ("12 ps", "12"), ("3000 fs", "3"), ("1.5+1.5 ps", "3")] {
+        s.pad_table_begin(1, 10, Some(typed), &mut tx);
+        s.pad_table_commit(0, 0, &mut tx);
+        assert_eq!(s.pad_table.as_ref().unwrap().rows[1].cells[10], ps, "{typed}");
+    }
+    let table = s.pad_table.as_ref().unwrap();
+    assert_eq!(table.shown_text(10, "3"), "3 ps");
+    assert_eq!(table.shown_text(10, ""), "");
+    s.pad_table_begin(1, 10, Some("slow"), &mut tx);
+    s.pad_table_commit(0, 0, &mut tx);
+    assert!(s.pad_table.as_ref().unwrap().status.as_ref().is_some_and(|(text, error)| *error && text.contains("not a delay")));
+}

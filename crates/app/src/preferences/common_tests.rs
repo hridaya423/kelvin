@@ -232,3 +232,23 @@ fn the_color_preview_draws_the_sample_board_and_follows_the_colour_theme() {
     s.preferences_theme(LayerPalette::KiCadClassic);
     assert_ne!(s.canvases[PREVIEW].scene.background, kelvin, "the clear colour comes from the theme");
 }
+
+#[test]
+fn cancel_drops_the_colour_changes_of_the_page_and_ok_keeps_them() {
+    use crate::theme::LayerPalette;
+    let mut s = State::blank();
+    let theme = std::sync::Arc::new(std::collections::HashMap::new());
+    s.ui.layer_colors = LayerPalette::Kelvin;
+    s.ui.user_theme = None;
+    s.open_preferences();
+    s.preferences_theme(LayerPalette::KiCadClassic);
+    s.ui.user_theme = Some(theme.clone());
+    assert_eq!(s.ui.layer_colors, LayerPalette::KiCadClassic);
+    s.close_preferences();
+    assert_eq!((s.ui.layer_colors, s.ui.user_theme.is_some()), (LayerPalette::Kelvin, false), "Cancel restores the palette and the user theme of the opening");
+    s.open_preferences();
+    s.preferences_theme(LayerPalette::KiCadClassic);
+    s.ui.user_theme = Some(theme);
+    s.preferences_ok();
+    assert_eq!((s.ui.layer_colors, s.ui.user_theme.is_some()), (LayerPalette::KiCadClassic, true), "OK keeps them");
+}

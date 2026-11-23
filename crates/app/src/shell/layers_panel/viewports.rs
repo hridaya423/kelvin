@@ -45,13 +45,13 @@ fn same_view(viewport: &Viewport2d, rect: [f64; 4]) -> bool {
 }
 
 fn use_viewport(s: &mut State, name: &str) {
-    s.appearance.viewport_mru.retain(|used| used != name);
-    s.appearance.viewport_mru.insert(0, name.to_owned());
+    s.appearance.viewports.mru.retain(|used| used != name);
+    s.appearance.viewports.mru.insert(0, name.to_owned());
 }
 
 pub fn mru(s: &State) -> Vec<String> {
     let known = stored(s);
-    s.appearance.viewport_mru.iter().filter(|name| known.iter().any(|viewport| &viewport.name == *name)).cloned().collect()
+    s.appearance.viewports.mru.iter().filter(|name| known.iter().any(|viewport| &viewport.name == *name)).cloned().collect()
 }
 
 pub fn apply(s: &mut State, name: &str) {
@@ -65,7 +65,7 @@ pub fn apply(s: &mut State, name: &str) {
 }
 
 pub fn save_current(s: &mut State) {
-    let name = s.appearance.viewport_name.text.trim().to_owned();
+    let name = s.appearance.viewports.name.text.trim().to_owned();
     let Some([x, y, w, h]) = view_rect(s) else { return };
     if name.is_empty() {
         return;
@@ -77,7 +77,7 @@ pub fn save_current(s: &mut State) {
         None => viewports.push(saved),
     }
     if write(s, &viewports) {
-        s.appearance.viewport_name = rune::TextEdit::new("");
+        s.appearance.viewports.name = rune::TextEdit::new("");
         use_viewport(s, &name);
     }
 }
@@ -86,7 +86,7 @@ pub fn delete(s: &mut State, name: &str) {
     let mut viewports = stored(s);
     viewports.retain(|viewport| viewport.name != name);
     if write(s, &viewports) {
-        s.appearance.viewport_mru.retain(|used| used != name);
+        s.appearance.viewports.mru.retain(|used| used != name);
     }
 }
 
@@ -132,35 +132,35 @@ fn viewport_row(s: &State, viewport: &Viewport2d, current: bool) -> El {
 }
 
 pub fn height(s: &State) -> f32 {
-    if s.appearance.viewports_open { (stored(s).len() + 2) as f32 * space::ROW_H } else { space::ROW_H }
+    if s.appearance.viewports.open { (stored(s).len() + 2) as f32 * space::ROW_H } else { space::ROW_H }
 }
 
 pub fn section(s: &State) -> El {
     let viewports = stored(s);
     let rect = view_rect(s);
-    let open = s.appearance.viewports_open;
-    let header = disclosure(s, "viewports", "Viewports", Some(viewports.len()), open, |s| s.appearance.viewports_open = !s.appearance.viewports_open);
-    let exists = viewports.iter().any(|viewport| viewport.name == s.appearance.viewport_name.text.trim());
+    let open = s.appearance.viewports.open;
+    let header = disclosure(s, "viewports", "Viewports", Some(viewports.len()), open, |s| s.appearance.viewports.open = !s.appearance.viewports.open);
+    let exists = viewports.iter().any(|viewport| viewport.name == s.appearance.viewports.name.text.trim());
     col().child(header).children(open.then(|| {
         col().key("viewports-body")
             .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
             .children(viewports.iter().map(|viewport| viewport_row(s, viewport, rect.is_some_and(|rect| same_view(viewport, rect)))))
-            .child(name_row(s, "viewport", "Viewport name", "Save viewport", &s.appearance.viewport_name, |s| &mut s.appearance.viewport_name, exists, save_current))
+            .child(name_row(s, "viewport", "Viewport name", "Save viewport", &s.appearance.viewports.name, |s| &mut s.appearance.viewports.name, exists, save_current))
     }))
 }
 
 pub fn scene(s: &mut State, switcher: bool) {
     s.set_view(View::Board);
     s.ui.layers_open = true;
-    s.appearance.viewports_open = true;
+    s.appearance.viewports.open = true;
     for (name, zoom) in [("Whole board", 1.0), ("Power section", 2.5), ("Connector", 5.0)] {
         let center = s.canvases[BOARD].center;
         let scale = s.canvases[BOARD].points_per_nm * zoom;
         s.canvases[BOARD].jump_to((center, scale));
-        s.appearance.viewport_name = rune::TextEdit::new(name);
+        s.appearance.viewports.name = rune::TextEdit::new(name);
         save_current(s);
     }
-    s.appearance.viewport_name = rune::TextEdit::new("Back side");
+    s.appearance.viewports.name = rune::TextEdit::new("Back side");
     if switcher {
         open_switcher(s);
     }

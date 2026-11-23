@@ -2028,6 +2028,33 @@ mod tests {
     }
 
     #[test]
+    fn the_other_of_move_and_drag_restarts_a_running_move_in_its_mode_and_drops_the_preview() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some((line.start, line.end)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let wires_before = wires(&s);
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::DragKeep);
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"));
+        s.run(Action::Move);
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Move"), "the move key restarts the drag as a move");
+        assert_eq!(wires(&s), wires_before, "the restart drops what the drag changed");
+        s.run(Action::DragKeep);
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"), "the drag key restarts the move as a drag");
+        crate::shell::tools::edit::cancel(&mut s);
+    }
+
+    #[test]
     fn an_arrow_key_in_a_move_locks_the_axis_until_the_opposite_arrow_key_frees_it() {
         use kelvin_engine::sch::screen::SchItem;
         let Some(mut s) = schematic() else { return };

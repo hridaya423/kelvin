@@ -58,6 +58,7 @@ pub struct Preferences {
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
+    pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
     pub touched: [bool; 9],
@@ -313,6 +314,7 @@ impl State {
             footprint_editor: loaded(new_footprint_editor_settings),
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
+            colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
             grid_form: None,
             touched: [false; 9],
@@ -348,7 +350,14 @@ impl State {
     }
 
     pub fn close_preferences(&mut self) {
-        self.preferences = None;
+        let Some(preferences) = self.preferences.take() else { return };
+        let (palette, theme) = preferences.colors_before;
+        if self.ui.layer_colors != palette || self.ui.user_theme != theme {
+            crate::shell::layers_panel::colors::restore_user_theme(theme.as_ref());
+            self.ui.layer_colors = palette;
+            self.ui.user_theme = theme;
+            self.show_layers();
+        }
     }
 
     pub fn preferences_page(&mut self, page: usize) {

@@ -623,6 +623,40 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+12:00 Context menu and Toolbar actions of the symbol editor rows done: the reach list `reach-open.txt` is empty and its ratchet test passes (the criterion of the relay); the remainders are `unverified:`.
+
+11:40 Default hotkeys of the symbol editor row done: the key test lets a key reach several candidates (End is FinishInteractive and CursorDblClick), UNBOUND is empty.
+
+11:20 Schematic table cell editing row done (the nine commands and Edit Table work, tested); the canvas context menu of a cell is `unverified:`.
+
+11:10 Export Netlist row done for the eight formats (tested, snapshot judged); the plugin exporter list stays in the dialog row of lane views (`dialog_export_netlist`, `unverified:` here). Swap Pins stays open: it needs pin selection in the schematic, the lib-pin cache of the symbol and the wire clean-up; the setting is off by default.
+
+11:00 restartMove done (the other of Move and Drag restarts a running move; test); Ibis parser row done (KiCad never opens that dialog); Simulator frame ui row done by reference to the Simulator row.
+
+10:30 Edit with Symbol Editor (Ctrl+E) opens the library symbol of the selected symbol; Save to Schematic (editing the schematic's own copy) is `unverified:` in the row.
+
+10:10 Simulator rows (ideal models, sources, settings and preferences) were stale: the spice netlist gate is 235 of 235 equal and Preferences > Simulator exists; rows `done`.
+
+10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).
+
+09:50 Properties row done: the inspector edits in place already (stale row); read-only properties with unported setters are `unverified:`.
+
+09:40 Copy as Text and Cycle Arc Editing Mode rows closed (all remainders closed; the footprint editor has no point editor: `unverified:`).
+
+09:30 Repeat Last Item of a group: no answer to the 02:45 question, so I decided: the copy holds copied members in a new group (entry in `docs/deviations.md`, engine test). Merged dev again (clean).
+
+09:00 Import Sheet, Draw Sheet from File and Simulator rows closed (they work; a source file with sheets and the live plot during a run are `unverified:` in the rows).
+
+08:40 Symbol Fields Table row done (its own control works, tested); grouping, BOM Name and column drag are `unverified:`.
+
+08:30 Pin layout cache row done: the port is in `render/src/sch/pins.rs` and the SVG gates compare it; the QA unit cases are `unverified:`.
+
+08:20 Draw Text Boxes (sheet) row done: the form edits the text; in-place canvas editing is `unverified:`.
+
+08:10 Probe Schematic row done; only the bitmap cursor is missing (`unverified:`, the toolkit has system cursors).
+
+08:00 Page Settings row done: another lane added the Drawing sheet file field in the meantime (dev 4cc0a1e51); my own copy of it was dropped in the merge of dev at 03:15. The date button and the export flags already existed.
+
 07:20 Tuner slider row was stale: field commit on blur and the Steps arrows exist and are tested; row `done`, scene `simulator-tune-multi` judged.
 
 07:05 Symbol viewer row closed: the Symbol view serves as the browser (tree, filter, preview, units, Add Symbol to Schematic); the second frame of KiCad is not built (`unverified:` in the row).

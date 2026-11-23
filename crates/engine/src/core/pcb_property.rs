@@ -39,7 +39,7 @@ pub(super) const LOCK: CommandDef = CommandDef {
 
 const ACCEPTED: &[&str] = &["Net", "Diameter", "Layer Top", "Layer Bottom", "Locked", "Knockout"];
 
-pub(super) fn completed(kind: Kind, name: &str) -> bool {
+pub fn completed(kind: Kind, name: &str) -> bool {
     match name {
         "Position X" | "Position Y" => true,
         "Orientation" => kind == Kind::Footprint,
@@ -260,7 +260,7 @@ fn move_drawing(drawing: &mut Drawing, delta: impl Fn(V2) -> V2) -> bool {
     true
 }
 
-fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context: &FlipContext) -> bool {
+fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context: &FlipContext, free_pads: bool) -> bool {
     let is_footprint = matches!(owner, BoardItem::Footprint(footprint) if footprint.uuid == id);
     match name {
         "Position X" | "Position Y" => {
@@ -270,7 +270,10 @@ fn complete(owner: &mut BoardItem, id: Kiid, name: &str, value: &Value, context:
                 BoardItem::Footprint(footprint) => {
                     let pad = footprint.pads.iter().find(|pad| pad.uuid == id).map(|pad| pad.pos);
                     if let Some(old) = pad.or(is_footprint.then_some(footprint.pos)) {
-                        pcb_item::move_item(owner, delta(old));
+                        match pad {
+                            Some(_) if free_pads => pcb_item::move_pad(footprint, id, delta(old)),
+                            _ => pcb_item::move_item(owner, delta(old)),
+                        }
                         return true;
                     }
                     footprint.drawings.iter_mut().find(|drawing| drawing.uuid() == id).is_some_and(|drawing| move_drawing(drawing, delta))
@@ -327,7 +330,7 @@ pub(super) fn set_property(commit: &mut Commit, flip_context: &FlipContext, id: 
         return lock_item(commit, id, *lock);
     }
     properties::set(&cx, &mut item, listed.prop.name, value.clone()).map_err(|error| CommandError::argument("value", error.to_string()))?;
-    let new = if complete(&mut owner, id, listed.prop.name, &value, flip_context) { owner } else { changed };
+    let new = if complete(&mut owner, id, listed.prop.name, &value, flip_context, commit.free_pads()) { owner } else { changed };
     let members = match (&new, listed.prop.name, &value) {
         (BoardItem::Generator(generator), "Layer", Value::Enum(layer)) => Some((generator.members.clone(), PcbLayerId(*layer))),
         _ => None,

@@ -169,6 +169,8 @@ mod field_properties_tests;
 #[cfg(test)]
 mod bus_migration_tests;
 #[cfg(test)]
+mod bus_migration_view_tests;
+#[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
@@ -1187,6 +1189,7 @@ impl State {
             })
             .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
+        engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()
@@ -1292,7 +1295,8 @@ impl State {
 
     fn save_all(&mut self) {
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            return self.save();
+            self.save();
+            return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {
             return;
@@ -1355,12 +1359,15 @@ impl State {
         );
     }
 
-    fn save(&mut self) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    pub(super) fn save(&mut self) -> bool {
+        let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save().map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         match saved.and_then(|files| Ok(files.into_iter().chain(local?).collect::<Vec<_>>())) {
-            Ok(files) if files.is_empty() => self.toast("Nothing to save", "No document changed since the last save.", false),
+            Ok(files) if files.is_empty() => {
+                self.toast("Nothing to save", "No document changed since the last save.", false);
+                true
+            }
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
@@ -1368,8 +1375,12 @@ impl State {
                 self.autosave_saved();
                 self.vcs_refresh();
                 crate::project_manager::saved(self);
+                true
             }
-            Err(error) => self.toast("Not saved", error.to_string(), false),
+            Err(error) => {
+                self.toast("Not saved", error.to_string(), false);
+                false
+            }
         }
     }
 
@@ -1719,7 +1730,9 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => self.save(),
+            Action::Save => {
+                self.save();
+            }
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
@@ -2031,6 +2044,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
+            Action::EditWithSymbolEditor => self.edit_library_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -2749,6 +2763,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("point-editor-angles", tools::polygon_point_edit_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
@@ -3428,6 +3443,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         drawing_sheet_editor::scene(s, "Line");
     }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
+    ("ds-user-theme", |s| drawing_sheet_editor::scene(s, "user-theme")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
     ("ds-polygon", |s| drawing_sheet_editor::scene(s, "Imported Shape")),
@@ -3654,6 +3670,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("schematic-setup", |s| s.run(Action::SchematicSetup)),
     ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, "Net Classes")),
     ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, "Text Variables")),
+    ("schematic-setup-embedded", |s| {
+        let file = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().join("pic_programmer.kicad_pro"));
+        if let Some(file) = file {
+            let _ = s.engine_apply(Call { command: "sch.add_embedded_file".into(), args: serde_json::json!({ "file": file.to_string_lossy() }) });
+        }
+        setup_page(s, Action::SchematicSetup, "Embedded Files")
+    }),
     ("board-setup-maskpaste", |s| setup_page(s, Action::BoardSetup, "Solder Mask/Paste")),
     ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
     ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),

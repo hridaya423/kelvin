@@ -33,7 +33,10 @@ pub fn context(s: &State) -> SheetContext {
 
 pub fn look(s: &State) -> DsLook {
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
-    let color = |layer: i32| colors.iter().find(|(l, _)| *l == layer).map(|(_, c)| c.clone()).expect("the theme colours every layer");
+    let theme = s.board_theme();
+    let color = |layer: i32| {
+        theme.as_ref().and_then(|theme| theme.get(&layer).cloned()).or_else(|| colors.iter().find(|(l, _)| *l == layer).map(|(_, c)| c.clone())).expect("the theme colours every layer")
+    };
     DsLook {
         background: color(LAYER_SCHEMATIC_BACKGROUND),
         line: if s.ui.layer_colors == LayerPalette::Kelvin { to_color4d(s.theme.c.ink) } else { color(LAYER_SCHEMATIC_DRAWINGSHEET) },

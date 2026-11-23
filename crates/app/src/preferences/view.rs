@@ -27,8 +27,15 @@ const ROW_H: f32 = 30.0;
 fn tree(p: &Preferences, c: &Colors) -> El {
     let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder(" Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
     let mut pages = col().key("preferences-pages").grow(1.0).min_h(0.0).gap(2.0).scroll(ScrollSpec { stick_bottom: false });
+    let mut groups: Vec<&str> = Vec::new();
+    for page in &PAGES {
+        if !groups.contains(&page.group) {
+            groups.push(page.group);
+        }
+    }
+    let listed = groups.iter().flat_map(|&group| PAGES.iter().enumerate().filter(move |(_, page)| page.group == group));
     let mut group = "";
-    for (index, page) in PAGES.iter().enumerate() {
+    for (index, page) in listed {
         if page.group != group {
             group = page.group;
             pages = pages.child(group_label(c, group));
@@ -129,6 +136,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::LayerColors => layer_colors(p, c),
         Row::GridList => grid_list(p, c),
+        Row::ActionPlugins => super::action_plugins::view(p, c),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);

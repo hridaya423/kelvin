@@ -127,6 +127,27 @@ fn a_point_of_a_shape_in_an_open_library_footprint_moves_and_undoes() {
 }
 
 #[test]
+fn the_corners_of_a_polygon_in_an_open_library_footprint_are_listed_added_moved_and_removed() {
+    const POLY: &str = "dddddddd-0000-4000-8000-0000000000a2";
+    let text = format!(
+        "{} (fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 4) (xy 0 4)) (stroke (width 0.1) (type solid)) (fill none) (layer \"F.SilkS\") (uuid \"{POLY}\")))",
+        &R[..R.len() - 1]
+    );
+    let (mut engine, _) = project_with("corner-edit", &text);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let listed = |engine: &Engine| engine.query("board_item.vertices", &json!({ "id": POLY })).unwrap()["vertices"].clone();
+    assert_eq!(listed(&engine), json!([[0, 0], [4_000_000, 0], [4_000_000, 4_000_000], [0, 4_000_000]]));
+    apply(&mut engine, "board_item.add_corner", json!({ "id": POLY, "at": [2_000_000, 100_000] }));
+    assert_eq!(listed(&engine).as_array().unwrap().len(), 5);
+    apply(&mut engine, "board_item.remove_corner", json!({ "id": POLY, "corner": [0, 4_000_000] }));
+    assert_eq!(listed(&engine).as_array().unwrap().len(), 4);
+    apply(&mut engine, "board_item.set_vertices", json!({ "id": POLY, "vertices": [[0, 0], [2_000_000, 0], [4_000_000, 0], [4_000_000, 5_000_000]] }));
+    assert_eq!(listed(&engine)[3], json!([4_000_000, 5_000_000]));
+    engine.undo().unwrap();
+    assert_eq!(listed(&engine)[3], json!([4_000_000, 4_000_000]));
+}
+
+#[test]
 fn default_values_of_the_footprint_editor_reach_a_new_footprint() {
     let (mut engine, _) = project("defaults");
     let mut settings = crate::settings::footprint_editor_settings::new_footprint_editor_settings().values;

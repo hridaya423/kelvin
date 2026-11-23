@@ -113,10 +113,10 @@ pub fn run(s: &mut State, edit: Edit) {
         Edit::Swap if !footprint_view => s.engine_call(call("swap", json!({ "ids": ids }))),
         Edit::ToggleLock if !footprint_view => s.engine_call(call("lock", json!({ "ids": ids, "mode": "toggle" }))),
         Edit::Unroute if !footprint_view => unroute(s, ids),
-        Edit::AddCorner if !footprint_view && ids.len() == 1 => {
+        Edit::AddCorner if ids.len() == 1 => {
             let Some(point) = s.ui.pointer else { return };
             let at: V2 = world(s, point);
-            s.engine_call(call("add_corner", json!({ "id": ids[0], "at": [at.x, at.y] })));
+            s.engine_call(Call { command: "board_item.add_corner".into(), args: json!({ "id": ids[0], "at": [at.x, at.y] }) });
         }
         Edit::EditInFootprintEditor if !footprint_view => edit_selection(s, &ids),
         _ => {}

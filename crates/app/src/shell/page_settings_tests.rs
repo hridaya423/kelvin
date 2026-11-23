@@ -70,6 +70,28 @@ fn the_schematic_page_settings_open_with_the_sheet_and_ok_sets_the_paper_the_tit
 }
 
 #[test]
+fn the_schematic_page_settings_show_the_number_of_sheets_and_the_number_of_the_shown_sheet() {
+    const HIERARCHY: &str = "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro";
+    let path = Path::new(HIERARCHY);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    let sheets = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
+    assert!(sheets > 1);
+    s.go_to_sheet(1);
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    let values = s.palette.form.as_ref().unwrap().values();
+    assert_eq!(values["sheet_count"], json!(sheets.to_string()));
+    let virtual_page = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy[1].virtual_page_number;
+    assert_eq!(values["sheet_number"], json!(virtual_page.to_string()));
+    let sent = (SCHEMATIC.args)(&values, s.palette.form.as_ref().unwrap());
+    assert!(!sent.contains_key("sheet_count") && !sent.contains_key("sheet_number"), "the read-only values are not sent");
+}
+
+#[test]
 fn the_board_page_settings_take_a_custom_size_and_the_date_button_writes_today() {
     let Some(mut s) = project(View::Board) else { return };
     crate::dialogs::open(&mut s, &BOARD);

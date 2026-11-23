@@ -733,6 +733,29 @@ pub mod scenes {
         }
     }
 
+    pub fn context_symbol_units(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let count = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).map_or(0, |schematic| schematic.hierarchy.len());
+        for index in 0..count {
+            s.go_to_sheet(index);
+            let symbol = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
+                let screen = sheets.screen(schematic);
+                screen.items.iter().find_map(|item| match item {
+                    kelvin_engine::sch::screen::SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.unit_count >= 2) => Some(symbol.uuid),
+                    _ => None,
+                })
+            });
+            if let Some(symbol) = symbol {
+                s.set_selection([symbol].into_iter().collect());
+                break;
+            }
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Symbol Unit", .. }));
+        }
+    }
+
     pub fn symbol_context_menu(s: &mut State) {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);

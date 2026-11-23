@@ -169,6 +169,8 @@ mod field_properties_tests;
 #[cfg(test)]
 mod bus_migration_tests;
 #[cfg(test)]
+mod bus_migration_view_tests;
+#[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
@@ -213,7 +215,7 @@ mod library_open;
 mod web_help;
 mod language;
 mod plugin_directory;
-mod plugin_runner;
+pub(crate) mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -423,7 +425,7 @@ pub struct State {
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
     pub search_pane: Option<Box<search_pane::SearchPane>>,
-    pub pcb: Option<Pcb>,
+    pub pcb: Option<Box<Pcb>>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
@@ -450,6 +452,7 @@ pub struct State {
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
+    datasheet_choice: Option<std::path::PathBuf>,
     save_board_requested: Option<bool>,
     keep_view: Option<View>,
     first_frame: bool,
@@ -669,6 +672,7 @@ impl State {
             clipboard: None,
             paste_special: None,
             append_board_requested: false,
+            datasheet_choice: None,
             save_board_requested: None,
             background_jobs: Default::default(),
             background_list: false,
@@ -786,7 +790,7 @@ impl State {
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
-            self.pcb = Some(pcb);
+            self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
@@ -990,7 +994,7 @@ impl State {
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
-        self.pcb = Some(pcb);
+        self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         self.read_layer_alphas();
         self.mark_board();
@@ -1185,6 +1189,7 @@ impl State {
             })
             .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
+        engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()
@@ -2039,6 +2044,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
+            Action::EditWithSymbolEditor => self.edit_library_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -2200,7 +2206,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2757,6 +2763,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("point-editor-angles", tools::polygon_point_edit_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
     ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
@@ -3497,6 +3504,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
+    ("context-symbol-units", palette::scenes::context_symbol_units),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();
@@ -3664,6 +3672,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("schematic-setup", |s| s.run(Action::SchematicSetup)),
     ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, "Net Classes")),
     ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, "Text Variables")),
+    ("schematic-setup-embedded", |s| {
+        let file = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().join("pic_programmer.kicad_pro"));
+        if let Some(file) = file {
+            let _ = s.engine_apply(Call { command: "sch.add_embedded_file".into(), args: serde_json::json!({ "file": file.to_string_lossy() }) });
+        }
+        setup_page(s, Action::SchematicSetup, "Embedded Files")
+    }),
     ("board-setup-maskpaste", |s| setup_page(s, Action::BoardSetup, "Solder Mask/Paste")),
     ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
     ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),
@@ -4130,6 +4145,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4244,6 +4260,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("simulator-user-signal-help", crate::simulator::scenes::user_signal_help),
     ("simulator-user-signal-edit", crate::simulator::scenes::user_signal_edit),
+    ("simulator-user-signal-complete", crate::simulator::scenes::user_signal_complete),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),

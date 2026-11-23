@@ -232,3 +232,46 @@ fn the_color_preview_draws_the_sample_board_and_follows_the_colour_theme() {
     s.preferences_theme(LayerPalette::KiCadClassic);
     assert_ne!(s.canvases[PREVIEW].scene.background, kelvin, "the clear colour comes from the theme");
 }
+
+#[test]
+fn cancel_drops_the_colour_changes_of_the_page_and_ok_keeps_them() {
+    use crate::theme::LayerPalette;
+    let mut s = State::blank();
+    let theme = std::sync::Arc::new(std::collections::HashMap::new());
+    s.ui.layer_colors = LayerPalette::Kelvin;
+    s.ui.user_theme = None;
+    s.open_preferences();
+    s.preferences_theme(LayerPalette::KiCadClassic);
+    s.ui.user_theme = Some(theme.clone());
+    assert_eq!(s.ui.layer_colors, LayerPalette::KiCadClassic);
+    s.close_preferences();
+    assert_eq!((s.ui.layer_colors, s.ui.user_theme.is_some()), (LayerPalette::Kelvin, false), "Cancel restores the palette and the user theme of the opening");
+    s.open_preferences();
+    s.preferences_theme(LayerPalette::KiCadClassic);
+    s.ui.user_theme = Some(theme);
+    s.preferences_ok();
+    assert_eq!((s.ui.layer_colors, s.ui.user_theme.is_some()), (LayerPalette::KiCadClassic, true), "OK keeps them");
+}
+
+#[test]
+fn the_action_plugins_page_orders_and_shows_the_plugins_and_ok_gives_the_order_to_the_menu() {
+    use crate::shell::plugin_runner::Entry;
+    let entry = |index: usize, name: &str, show: bool| Entry { index, name: name.into(), category: String::new(), description: String::new(), path: format!("/plugins/{name}.py"), show_toolbar_button: show };
+    let mut s = State::blank();
+    s.plugins.entries = vec![entry(0, "Alpha", false), entry(1, "Beta", true), entry(2, "Gamma", false)];
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.title == "Action Plugins").expect("an Action Plugins page");
+    s.preferences_page(page);
+    let names = |s: &State| s.preferences.as_ref().unwrap().plugin_rows().into_iter().map(|(entry, visible)| (entry.name, visible)).collect::<Vec<_>>();
+    assert_eq!(names(&s), [("Alpha".to_owned(), false), ("Beta".to_owned(), true), ("Gamma".to_owned(), false)], "without a saved order the plugins keep their order and their own toolbar flag");
+    s.plugin_select(2);
+    s.plugin_move(true);
+    s.plugin_move(true);
+    s.plugin_toggle(0);
+    assert_eq!(names(&s), [("Gamma".to_owned(), true), ("Alpha".to_owned(), false), ("Beta".to_owned(), true)]);
+    s.preferences_ok();
+    let saved = s.ui.pcbnew.action_plugins.clone();
+    assert_eq!(saved[0], serde_json::json!({ "/plugins/Gamma.py": true }), "the setting is KiCad's list of one-key objects in menu order");
+    let menu: Vec<String> = crate::shell::plugin_runner::ordered(&s.plugins.entries, &saved).into_iter().map(|(entry, _)| entry.name).collect();
+    assert_eq!(menu, ["Gamma", "Alpha", "Beta"]);
+}

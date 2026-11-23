@@ -247,6 +247,33 @@ fn edit_vertices_opens_the_corners_of_the_selected_zone_and_applying_moves_them_
 }
 
 #[test]
+fn edit_vertices_in_the_footprint_editor_moves_a_corner_of_a_polygon_of_the_open_footprint() {
+    let Some(mut s) = loaded() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let document = s.footprint_editor.open.clone().expect("a footprint is open");
+    let poly = "dddddddd-0000-4000-8000-0000000000c1";
+    let text = format!("(fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 4) (xy 0 4)) (stroke (width 0.1) (type solid)) (fill none) (layer \"F.SilkS\") (uuid \"{poly}\"))");
+    s.engine_apply(kelvin_engine::core::Call { command: "footprint_item.add".into(), args: serde_json::json!({ "document": document, "text": text }) }).expect("the polygon is added");
+    let id = kelvin_engine::kiid::Kiid::parse(poly).unwrap();
+    s.set_selection([id].into_iter().collect());
+    s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    let form = s.palette.form.as_mut().expect("the form of the vertices opens in the footprint editor");
+    assert_eq!(form.name, "board_item.set_vertices");
+    assert!(form.fill("vertices", "0, 0; 4, 0; 4, 5; 0, 4"));
+    super::palette::form::check(&mut s);
+    super::palette::form::apply(&mut s);
+    let vertices = s.engine.as_ref().unwrap().query("board_item.vertices", &serde_json::json!({ "id": poly })).unwrap();
+    assert_eq!(vertices["vertices"][2], serde_json::json!([4_000_000, 5_000_000]));
+    s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);
+    s.canvases[crate::shell::FOOTPRINT].jump_to(([2_000_000.0, 2_000_000.0], 2e-5));
+    s.ui.pointer = Some(super::tools::screen(&s, kelvin_engine::geom::V2::new(2_000_000, 100_000)));
+    s.run_kicad_action("pcbnew.PointEditor.addCorner");
+    let after = s.engine.as_ref().unwrap().query("board_item.vertices", &serde_json::json!({ "id": poly })).unwrap();
+    assert_eq!(after["vertices"].as_array().unwrap().len(), 5, "Insert adds a corner on the side under the pointer");
+}
+
+#[test]
 fn select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns_and_the_table() {
     use kelvin_engine::pcb::item::Drawing;
     let Some(mut s) = loaded() else { return };

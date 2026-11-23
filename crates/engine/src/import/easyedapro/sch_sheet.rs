@@ -7,11 +7,10 @@ use serde_json::Value;
 use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
 use crate::geom::shape_line_chain::ShapeLineChain;
-use crate::geom::trigo::rotate_point_around;
-use crate::geom::eda_angle::ANGLE_270;
 use crate::geom::util::ki_round;
 use crate::geom::vector2d::V2D;
 use crate::geom::V2;
+use crate::import_gfx::gfx_import_utils::{convert_image_to_lib_shapes, Pixels};
 use crate::import::common::sch_screen::{append_symbol, new_symbol, set_page_size};
 use crate::import::common::wx_log::WxLog;
 use crate::import::easyeda::common::unescape_html;
@@ -20,6 +19,7 @@ use crate::import::easyeda::svg_picture;
 use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::sch::annotate::set_ref;
+use crate::sch::bitmap_base::as_png;
 use crate::sch::bounding_box::{
     bitmap_bbox, label_bbox, line_bbox, no_connect_bbox, png_size, shape_bbox, symbol_body_bbox, text_bbox, DrawingSettings,
 };
@@ -329,6 +329,7 @@ impl SchParser {
             }
             return Ok(());
         }
+        let Some(data) = as_png(data) else { return Ok(()) };
         let Some(pixels) = png_size(&data) else { return Ok(()) };
         let ppi = png_ppi(&data);
         let kcenter = V2::new((kstart.x + ksize.x / 2.0) as i32, (kstart.y + ksize.y / 2.0) as i32);
@@ -339,11 +340,11 @@ impl SchParser {
         let origin = to_v2(kstart);
         let mut left = angle;
         while left > 0.0 {
-            rotate_point_around(&mut bitmap.position, origin, ANGLE_270);
+            bitmap.rotate(origin, false);
             left -= 90.0;
         }
         if flipped != 0 {
-            bitmap.position.x = 2 * origin.x - bitmap.position.x;
+            bitmap.mirror(origin.x, FlipDirection::LeftRight);
         }
         created.push(Created::Item(SchItem::Bitmap(bitmap)));
         Ok(())
@@ -606,6 +607,9 @@ pub(super) fn symbol_picture(line: &Value, symbol: &mut LibSymbol) -> Result<(),
     let Some(bytes) = base64_decode(&data) else { return Ok(()) };
     if mime_type == "image/svg+xml" {
         symbol.items.extend(svg_picture::symbol_items(&bytes, size, scale_pos(start.x, start.y), upside_down != 0));
+    } else if let Some(image) = Pixels::decode(&bytes).map(Pixels::within_pixel_budget) {
+        let pixel_scale = V2D::new(scale_size(size.x) / f64::from(image.width), scale_size(size.y) / f64::from(image.height));
+        convert_image_to_lib_shapes(symbol, 0, &image, pixel_scale, to_v2(scale_pos(start.x, start.y)));
     }
     Ok(())
 }

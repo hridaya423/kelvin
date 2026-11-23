@@ -17,6 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
+mod angle_item;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -616,6 +617,10 @@ pub fn symbol_point_edit_scene(s: &mut State) {
     point_edit::symbol_scene(s);
 }
 
+pub fn polygon_point_edit_scene(s: &mut State) {
+    point_edit::polygon_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }
@@ -673,7 +678,16 @@ pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }
 
+fn restart_move(s: &mut State, keep_connections: bool) {
+    if s.ui.view == View::Schematic
+        && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections))
+    {
+        edit::cancel(s);
+    }
+}
+
 pub fn start_move(s: &mut State) {
+    restart_move(s, false);
     if s.tools.active.is_none()
         && editing(s)
         && let Some(point) = s.ui.pointer
@@ -755,6 +769,7 @@ pub fn move_keeps_connections(s: &State) -> Option<bool> {
 
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
+        restart_move(s, true);
         start_move(s);
         edit::keep_connections(s);
     }
@@ -814,6 +829,14 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
 
 pub fn start_next_unit(s: &mut State) {
     sheet_draw::start_next_unit(s);
+}
+
+pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
+    sheet_draw::start_unit_of(s, id, unit);
+}
+
+pub fn selected_symbol(s: &State) -> Option<(Kiid, String)> {
+    sheet_draw::selected_symbol(s)
 }
 
 pub fn selected_sheet_symbol(s: &State) -> bool {

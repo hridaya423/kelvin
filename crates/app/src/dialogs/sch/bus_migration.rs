@@ -81,6 +81,22 @@ fn selected(form: &Form) -> Option<Value> {
     form.pool.iter().filter_map(|entry| serde_json::from_str::<Value>(entry).ok()).find(|entry| entry_label(entry) == wanted)
 }
 
+pub fn sync_sheet(s: &mut State, name: &str) {
+    if name != "entry" {
+        return;
+    }
+    let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(|dialog| dialog.command == MIGRATE_BUSES.command)) else { return };
+    let Some(entry) = selected(form) else { return };
+    let sheet = entry["sheet"].as_u64();
+    let driver = entry["driver_at"].as_array().and_then(|at| Some([at.first()?.as_f64()?, at.get(1)?.as_f64()?]));
+    if let Some(sheet) = sheet {
+        s.go_to_sheet(sheet as usize);
+    }
+    if let Some(at) = driver {
+        s.focus_on_location(at);
+    }
+}
+
 fn changed(form: &mut Form, name: &str) {
     if name != "entry" {
         return;

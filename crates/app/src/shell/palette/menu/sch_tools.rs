@@ -8,8 +8,9 @@ use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::lib_symbol::PowerKind;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::shape::ShapeKind;
+use kelvin_engine::sch::symbol_editor::pin_table::{get_body_style_description, get_unit_display_name};
 
-use super::{Condition, Entry, Kind, always, below_root_sheet, more_than_one, not_empty, tool_active};
+use super::{Condition, Entry, Kind, Pick, Row, always, below_root_sheet, more_than_one, not_empty, tool_active};
 use crate::shell::{State, View};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -498,11 +499,57 @@ fn change_to_entries() -> Vec<Entry> {
     e
 }
 
+fn selected_placed_symbol(s: &State) -> Option<(Kiid, &kelvin_engine::sch::symbol::Symbol, &kelvin_engine::sch::lib_symbol::LibSymbol)> {
+    let (id, _) = crate::shell::tools::selected_symbol(s)?;
+    let design = s.engine.as_ref()?.design();
+    let schematic = design.schematic.as_ref()?;
+    let screen = s.sheets.as_ref()?.screen(schematic);
+    screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == id => Some((id, symbol, screen.lib_symbols.get(&symbol.sch_symbol_library_name())?)),
+        _ => None,
+    })
+}
+
+fn choice(label: String, pick: Pick, checked: Option<bool>) -> Row {
+    Row::Item { label, keys: Vec::new(), pick, disabled: None, checked }
+}
+
+fn unit_rows(s: &State) -> Vec<Row> {
+    let Some((id, symbol, lib)) = selected_placed_symbol(s) else { return Vec::new() };
+    let missing = s.engine.as_ref().and_then(|engine| kelvin_engine::core::sch_symbol::unplaced_units_of_symbol(engine.design(), id)).unwrap_or_default();
+    let mut rows: Vec<Row> = (1..=lib.unit_count)
+        .map(|unit| {
+            let mut label = get_unit_display_name(lib, unit, false);
+            if !missing.contains(&unit) {
+                label.push_str(" (already placed)");
+            }
+            choice(label, Pick::SymbolUnit(id, unit), Some(symbol.unit == unit))
+        })
+        .collect();
+    if !missing.is_empty() {
+        rows.push(Row::Separator);
+        rows.extend(missing.iter().map(|&unit| choice(format!("Place unit {}", get_unit_display_name(lib, unit, false)), Pick::PlaceUnit(id, unit), None)));
+    }
+    rows
+}
+
+fn body_style_rows(s: &State) -> Vec<Row> {
+    let Some((id, symbol, lib)) = selected_placed_symbol(s) else { return Vec::new() };
+    let styles: Vec<(i32, bool)> = if lib.demorgan {
+        vec![(1, symbol.body_style == 1), (2, symbol.body_style != 1)]
+    } else if lib.is_multi_body_style() {
+        (1..=lib.body_style_count()).map(|style| (style, symbol.body_style == style)).collect()
+    } else {
+        Vec::new()
+    };
+    styles.into_iter().map(|(style, on)| choice(get_body_style_description(lib, style), Pick::SymbolBodyStyle(id, style), Some(on))).collect()
+}
+
 pub(super) fn edit_entries() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
-    push(&mut e, Submenu("Symbol Unit", Vec::new), single_multi_unit, 1);
-    push(&mut e, Submenu("Body Style", Vec::new), single_multi_body, 1);
+    push(&mut e, Listed("Symbol Unit", unit_rows), single_multi_unit, 1);
+    push(&mut e, Listed("Body Style", body_style_rows), single_multi_body, 1);
     push(&mut e, Submenu("Pin Function", Vec::new), never, 1);
     push(&mut e, Submenu("Pin Helpers", Vec::new), never, 1);
     push(&mut e, Submenu("Transform Selection", transform_entries), orient, 200);
@@ -655,6 +702,32 @@ mod tests {
     fn whole(middle: &str, copy_as_text: bool) -> String {
         let text = if copy_as_text { " copyAsText" } else { "" };
         format!("{middle} - cut copy{text} paste pasteSpecial delete duplicate - selectAll unselectAll - Zoom Grid")
+    }
+
+    #[test]
+    fn the_symbol_unit_submenu_lists_the_units_of_the_selected_symbol_and_a_pick_changes_the_unit() {
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = State::blank();
+            s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+            s.set_view(View::Schematic);
+            let Some(id) = pick(&mut s, &|screen| symbol(screen, false, true)) else { continue };
+            s.set_selection([id].into_iter().collect());
+            let rows = unit_rows(&s);
+            let (_, symbol, lib) = selected_placed_symbol(&s).unwrap();
+            let unit = symbol.unit;
+            let Some(Row::Item { label, .. }) = rows.iter().find(|row| matches!(row, Row::Item { checked: Some(true), .. })) else { panic!("the current unit is checked in {project}: {rows:?}") };
+            assert_eq!(label.chars().next(), Some(char::from(b'A' + (unit - 1) as u8)), "units are named by their letter: {label}");
+            assert!(label.ends_with("(already placed)"), "the symbol holds its own unit, as in KiCad");
+            assert_eq!(rows.iter().filter(|row| matches!(row, Row::Item { pick: Pick::SymbolUnit(..), .. })).count() as i32, lib.unit_count);
+            let target = (1..=lib.unit_count).find(|candidate| *candidate != unit).unwrap();
+            super::super::pick(&mut s, &Pick::SymbolUnit(id, target), &mut rune::Tx::default());
+            let (_, symbol, _) = selected_placed_symbol(&s).unwrap();
+            assert_eq!(symbol.unit, target, "the pick changes the unit of the symbol in {project}");
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
     }
 
     #[test]

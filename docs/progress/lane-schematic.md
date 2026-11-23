@@ -623,6 +623,30 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+12:30 User-defined Signals row done: completion chips for vectors and SPICE functions (unit tests, snapshot judged).
+
+12:00 Context menu and Toolbar actions of the symbol editor rows done: the reach list `reach-open.txt` is empty and its ratchet test passes (the criterion of the relay); the remainders are `unverified:`.
+
+11:40 Default hotkeys of the symbol editor row done: the key test lets a key reach several candidates (End is FinishInteractive and CursorDblClick), UNBOUND is empty.
+
+11:20 Schematic table cell editing row done (the nine commands and Edit Table work, tested); the canvas context menu of a cell is `unverified:`.
+
+11:10 Export Netlist row done for the eight formats (tested, snapshot judged); the plugin exporter list stays in the dialog row of lane views (`dialog_export_netlist`, `unverified:` here). Swap Pins stays open: it needs pin selection in the schematic, the lib-pin cache of the symbol and the wire clean-up; the setting is off by default.
+
+11:00 restartMove done (the other of Move and Drag restarts a running move; test); Ibis parser row done (KiCad never opens that dialog); Simulator frame ui row done by reference to the Simulator row.
+
+10:30 Edit with Symbol Editor (Ctrl+E) opens the library symbol of the selected symbol; Save to Schematic (editing the schematic's own copy) is `unverified:` in the row.
+
+10:10 Simulator rows (ideal models, sources, settings and preferences) were stale: the spice netlist gate is 235 of 235 equal and Preferences > Simulator exists; rows `done`.
+
+10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).
+
+09:50 Properties row done: the inspector edits in place already (stale row); read-only properties with unported setters are `unverified:`.
+
+09:40 Copy as Text and Cycle Arc Editing Mode rows closed (all remainders closed; the footprint editor has no point editor: `unverified:`).
+
+09:30 Repeat Last Item of a group: no answer to the 02:45 question, so I decided: the copy holds copied members in a new group (entry in `docs/deviations.md`, engine test). Merged dev again (clean).
+
 09:00 Import Sheet, Draw Sheet from File and Simulator rows closed (they work; a source file with sheets and the live plot during a run are `unverified:` in the rows).
 
 08:40 Symbol Fields Table row done (its own control works, tested); grouping, BOM Name and column drag are `unverified:`.

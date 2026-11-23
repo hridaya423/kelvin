@@ -417,6 +417,8 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
+2026-11-23 02:00 the embedded file rows (Embedded Files, Remove File, Extract File) are `done`: one dialog edits the files of the board, the schematic, a library footprint, a library symbol and a footprint on the board (button `Embedded Files` of Footprint Properties), with the `Embed fonts` check box for board and schematic. I set the key of `pcbnew.EditorControl.EditLibFpInFpEditor` (`mod+shift+e`, Board scope, `keymap.rs`) in this head, so the reach test passes in full; the row belongs to another lane, and the change is one string. Open rows now: Print (system print dialog, plotter filter), `.kicad_pro` defaults (no oracle), Donate, Get Involved and Report Bug (the user names the project page), `pcb_drc` and `sch_erc` jobs and Jobsets (lane checks), remote symbol panel (web view).
+
 2026-11-23 01:20 head merged with `dev` (`1afd5c1f`); the reach test lists only `board|hotkey|pcbnew.EditorControl.EditLibFpInFpEditor` and `footprint|hotkey|...` now: that row (Ctrl+Shift+E, `02-actions-pcb.md:69`) is not mine and lacks its key. New, Open and Save As rows are `done` with their keys (Ctrl+N, Ctrl+O, Ctrl+Shift+S) and File menu entries in the board and schematic editors; `DOUBLE_BOUND` lists the simulator and footprint editor actions that share Ctrl+N and Ctrl+Shift+S in KiCad's other frames.
 
 2026-11-23 00:30 merged `dev` (`f55b4471`) into head `110e47769`; `cargo check --workspace --all-targets` passes. `DOUBLE_BOUND` in `keymap.rs` is a slice now. New this slice: Save As in the schematic editor, background jobs monitor, upgrade rows and New/Open closed (decisions in the rows).

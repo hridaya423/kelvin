@@ -15,7 +15,7 @@ use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION};
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
-use super::design::{DocId, Item, SCHEMATIC_COPY};
+use super::design::{DocId, Item};
 use super::sch_change_symbols::append_lib_symbol;
 use super::sch_create::{read_back, sheet_paths};
 use super::{CommandError, Engine};

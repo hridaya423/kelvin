@@ -520,13 +520,21 @@ fn move_group_point(commit: &mut Commit, id: Kiid, shapes: Vec<(Kiid, Drawing)>,
     }
     points.set_position(edited, to);
     let edit: GroupEdit = update_group(&old_box, edited, &points);
+    let mut widths = std::mem::take(commit.group_widths());
     for (member, _) in shapes {
         modify_board(commit, member, |slot| {
             if let BoardItem::Drawing(drawing) = slot {
-                apply_group_edit(drawing, &edit);
+                let current = shape_of(drawing).map_or(0, |shape| shape.stroke.width);
+                let original = match widths.get(&member) {
+                    Some(&(kept, rounded)) if rounded == current => kept,
+                    _ => f64::from(current),
+                };
+                let kept = apply_group_edit(drawing, &edit, original);
+                widths.insert(member, (kept, shape_of(drawing).map_or(0, |shape| shape.stroke.width)));
             }
         })?;
     }
+    *commit.group_widths() = widths;
     Ok(())
 }
 

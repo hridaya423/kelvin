@@ -16,6 +16,7 @@ const ANSWER_TIME: Duration = Duration::from_secs(5);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Profile {
     Viewer3d,
+    FootprintProperties,
     Pcbnew,
     Schematic,
 }
@@ -24,6 +25,7 @@ impl Profile {
     pub fn hint(self) -> &'static str {
         match self {
             Profile::Viewer3d => "KiCAD 3D",
+            Profile::FootprintProperties => "KiCAD Footprint Properties",
             Profile::Pcbnew => "KiCAD PCB",
             Profile::Schematic => "KiCAD Eeschema",
         }
@@ -31,7 +33,7 @@ impl Profile {
 
     pub fn command_set(self) -> (&'static str, &'static str) {
         match self {
-            Profile::Viewer3d => ("EDA_3D_CANVAS", "3D Viewer"),
+            Profile::Viewer3d | Profile::FootprintProperties => ("EDA_3D_CANVAS", "3D Viewer"),
             Profile::Pcbnew => ("PCB_DRAW_PANEL_GAL", "PCB Viewer"),
             Profile::Schematic => ("SCH_DRAW_PANEL", "Schematic Editor"),
         }

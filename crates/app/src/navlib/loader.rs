@@ -12,14 +12,11 @@ const SYSTEM_LIBRARY: Option<&str> = Some("/Library/Frameworks/3DconnexionNavlib
 const SYSTEM_LIBRARY: Option<&str> = None;
 
 pub struct Library {
-    module: *mut c_void,
+    module: Module,
     pub create: Create,
     pub close: Close,
     pub write: Write,
 }
-
-unsafe impl Send for Library {}
-unsafe impl Sync for Library {}
 
 #[cfg(windows)]
 mod os {
@@ -73,6 +70,31 @@ mod os {
     }
 }
 
+pub struct Module(*mut c_void);
+
+unsafe impl Send for Module {}
+unsafe impl Sync for Module {}
+
+impl Module {
+    pub fn open(path: &str) -> Result<Module, String> {
+        let module = os::open(path);
+        if module.is_null() { Err(format!("{path} is not installed")) } else { Ok(Module(module)) }
+    }
+
+    pub fn symbol<T: Copy>(&self, name: &str) -> Option<T> {
+        assert_eq!(std::mem::size_of::<T>(), std::mem::size_of::<*mut c_void>());
+        let name = CString::new(name).ok()?;
+        let found = os::symbol(self.0, &name);
+        (!found.is_null()).then(|| unsafe { std::mem::transmute_copy::<*mut c_void, T>(&found) })
+    }
+}
+
+impl Drop for Module {
+    fn drop(&mut self) {
+        os::close(self.0);
+    }
+}
+
 impl Library {
     pub fn system() -> Result<Library, String> {
         let path = SYSTEM_LIBRARY.ok_or_else(|| "this system has no 3Dconnexion navigation library".to_owned())?;
@@ -80,39 +102,15 @@ impl Library {
     }
 
     pub fn open(path: &str) -> Result<Library, String> {
-        let module = os::open(path);
-        if module.is_null() {
-            return Err(format!("{path} is not installed"));
-        }
-        let loaded = (|| unsafe {
-            Some(Library {
-                module,
-                create: std::mem::transmute::<*mut c_void, Create>(symbol_in(module, "NlCreate")?),
-                close: std::mem::transmute::<*mut c_void, Close>(symbol_in(module, "NlClose")?),
-                write: std::mem::transmute::<*mut c_void, Write>(symbol_in(module, "NlWriteValue")?),
-            })
-        })();
-        loaded.ok_or_else(|| {
-            os::close(module);
-            format!("{path} lacks an entry point of the navlib interface")
-        })
+        let module = Module::open(path)?;
+        let entries = (|| Some((module.symbol::<Create>("NlCreate")?, module.symbol::<Close>("NlClose")?, module.symbol::<Write>("NlWriteValue")?)))();
+        let (create, close, write) = entries.ok_or_else(|| format!("{path} lacks an entry point of the navlib interface"))?;
+        Ok(Library { module, create, close, write })
     }
 
     #[cfg(test)]
-    pub fn symbol(&self, name: &str) -> Option<*mut c_void> {
-        symbol_in(self.module, name)
-    }
-}
-
-fn symbol_in(module: *mut c_void, name: &str) -> Option<*mut c_void> {
-    let name = CString::new(name).ok()?;
-    let found = os::symbol(module, &name);
-    (!found.is_null()).then_some(found)
-}
-
-impl Drop for Library {
-    fn drop(&mut self) {
-        os::close(self.module);
+    pub fn symbol<T: Copy>(&self, name: &str) -> Option<T> {
+        self.module.symbol(name)
     }
 }
 

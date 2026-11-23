@@ -1,6 +1,7 @@
-// Port of KiCad 10.0.8 pcbnew/navlib/nl_pcbnew_plugin_impl.cpp and eeschema/navlib/nl_schematic_plugin_impl.cpp (the properties that the 3Dconnexion library reads and writes for a 2D editor: camera matrix, pointer position, view extents, model extents, and the fixed matrices).
+// Port of KiCad 10.0.8 common/spacenav/spnav_2d_plugin.cpp (OnPan: the pan and the zoom of a 2D editor from the cap of a libspnav device; OnRotate and OnButton are ignored), pcbnew/navlib/nl_pcbnew_plugin_impl.cpp and eeschema/navlib/nl_schematic_plugin_impl.cpp (the properties that the 3Dconnexion library reads and writes for a 2D editor: camera matrix, pointer position, view extents, model extents, and the fixed matrices).
 
 use kelvin_app::canvas::Canvas;
+use kelvin_engine::settings::common_settings::CommonSettings;
 
 pub type Matrix = [f64; 16];
 pub type Point = [f64; 3];
@@ -87,6 +88,31 @@ impl Plane {
         let half_depth = if max[0] == min[0] && max[1] == min[1] { 0.0 } else { 0.1 / canvas.points_per_nm };
         Some([min[0], min[1], -half_depth, max[0], max[1], half_depth])
     }
+}
+
+pub fn on_pan(canvas: &mut Canvas, common: &CommonSettings, x: f64, y: f64, z: f64) {
+    if [x, y, z].iter().all(|value| value.abs() <= f64::EPSILON) {
+        return;
+    }
+    let pan_factor = f64::from(common.spacemouse_pan_speed) / 5.0;
+    let mut tx = x * pan_factor;
+    let mut tz = z * pan_factor;
+    if common.spacemouse_reverse_pan_x {
+        tx = -tx;
+    }
+    if common.spacemouse_reverse_pan_y {
+        tz = -tz;
+    }
+    let mirror = if canvas.scene.mirror { -1.0 } else { 1.0 };
+    let center = [canvas.center[0] + mirror * tx / canvas.points_per_nm / 40.0, canvas.center[1] - tz / canvas.points_per_nm / 40.0];
+    let mut zoom = y * pan_factor;
+    if common.spacemouse_reverse_zoom {
+        zoom = -zoom;
+    }
+    let current_pixels = canvas.viewport()[0];
+    let desired_pixels = (current_pixels + zoom / 10.0).max(1.0);
+    let scale = canvas.points_per_nm * (current_pixels / desired_pixels);
+    canvas.jump_to((center, if scale.is_finite() && scale > 0.0 { scale } else { canvas.points_per_nm }));
 }
 
 #[cfg(test)]

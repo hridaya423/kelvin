@@ -190,7 +190,7 @@ class BOARD_DESIGN_SETTINGS:
         object.__setattr__(self, "_original", {})
         object.__setattr__(self, "_aux_origin", VECTOR2I(0, 0))
         object.__setattr__(self, "_grid_origin", VECTOR2I(0, 0))
-        values = {"m_TentViasFront": True, "m_TentViasBack": True, "m_CoverViasFront": False, "m_CoverViasBack": False, "m_PlugViasFront": False, "m_PlugViasBack": False, "m_CapVias": False, "m_FillVias": False, "m_AllowSoldermaskBridgesInFPs": False, "m_HasStackup": False, "m_UseConnectedTrackWidth": False, "m_CurrentViaType": 4, "m_TempOverrideTrackWidth": False, "m_SolderMaskExpansion": 0, "m_SolderMaskMinWidth": 0, "m_SolderMaskToCopperClearance": 0, "m_SolderPasteMargin": 0, "m_SolderPasteMarginRatio": 0.0}
+        values = {"m_BoardThickness": 1600000, "m_ZoneKeepExternalFillets": False, "m_TentViasFront": True, "m_TentViasBack": True, "m_CoverViasFront": False, "m_CoverViasBack": False, "m_PlugViasFront": False, "m_PlugViasBack": False, "m_CapVias": False, "m_FillVias": False, "m_AllowSoldermaskBridgesInFPs": False, "m_HasStackup": False, "m_UseConnectedTrackWidth": False, "m_CurrentViaType": 4, "m_TempOverrideTrackWidth": False, "m_SolderMaskExpansion": 0, "m_SolderMaskMinWidth": 0, "m_SolderMaskToCopperClearance": 0, "m_SolderPasteMargin": 0, "m_SolderPasteMarginRatio": 0.0}
         if path:
             try:
                 with open(path, encoding="utf-8") as handle:
@@ -198,6 +198,9 @@ class BOARD_DESIGN_SETTINGS:
             except OSError:
                 text = ""
             setup = text[text.find("(setup") :] if "(setup" in text else ""
+            general = re.search(r"\(general\s+\(thickness\s+(-?[0-9.]+)\)", text)
+            if general:
+                values["m_BoardThickness"] = _nanometres(general.group(1))
             for attribute, key in FILE_KEYS.items():
                 found = _read(setup, key)
                 if found is not None:
@@ -278,6 +281,33 @@ class BOARD_DESIGN_SETTINGS:
 
     def IsLayerEnabled(self, layer):
         return self._board.IsLayerEnabled(layer)
+
+    def GetBoardThickness(self):
+        return self.m_BoardThickness
+
+    def GetHolePlatingThickness(self):
+        return 20000
+
+    def GetUserDefinedLayerCount(self):
+        return self._board.GetUserDefinedLayerCount()
+
+    def GetCurrentNetClassName(self):
+        return ""
+
+    def GetSmallestClearanceValue(self):
+        settings = self.m_NetSettings
+        clearance = settings.GetDefaultNetclass().GetClearance()
+        for net_class in settings.GetNetclasses().values():
+            clearance = min(clearance, net_class.GetClearance())
+        return clearance
+
+    def GetCurrentDiffPairViaGap(self):
+        if self._use_custom_diff_pair:
+            return self._custom_values()["pair"][2]
+        if self._diff_pair_index <= 0 or self._diff_pair_index >= len(self.m_DiffPairDimensionsList):
+            default = self._default_class()
+            return default.GetDiffPairViaGap() if default.HasDiffPairViaGap() else self.GetCurrentDiffPairGap()
+        return self.m_DiffPairDimensionsList[self._diff_pair_index].m_ViaGap
 
     def GetDRCEpsilon(self):
         return 500

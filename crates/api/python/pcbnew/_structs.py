@@ -120,6 +120,21 @@ class TEMPLATE_FIELDNAME(_Struct):
             else:
                 raise TypeError("in method 'new_TEMPLATE_FIELDNAME', argument 1 of type 'TEMPLATE_FIELDNAME const &'\n" + self._prototypes)
 
+    def Format(self, out):
+        from ._formatter import OUTPUTFORMATTER
+
+        if not isinstance(out, OUTPUTFORMATTER):
+            raise TypeError("in method 'TEMPLATE_FIELDNAME_Format', argument 2 of type 'OUTPUTFORMATTER *'")
+        text = f"(field (name {out.Quotew(self.m_Name)})"
+        if self.m_Visible:
+            text += " visible"
+        if self.m_URL:
+            text += " url"
+        out.Print((text + ")").replace("%", "%%"))
+
+    def Parse(self, aSpec):
+        raise TypeError("in method 'TEMPLATE_FIELDNAME_Parse', argument 2 of type 'TEMPLATE_FIELDNAMES_LEXER *'")
+
     def __repr__(self):
         return f"<pcbnew.TEMPLATE_FIELDNAME; proxy of <Swig Object of type 'TEMPLATE_FIELDNAME *' at 0x{id(self):x}> >"
 
@@ -441,3 +456,15 @@ class DRILL_TOOL(_Struct):
 
     def __repr__(self):
         return f"<pcbnew.DRILL_TOOL; proxy of <Swig Object of type 'DRILL_TOOL *' at 0x{id(self):x}> >"
+
+
+def _attach_extended_coordinates():
+    from ._geometry import VECTOR2L
+
+    VECTOR2L.ECOORD_MAX = SwigPyObject("VECTOR2_TRAITS< long long >::extended_type *")
+    VECTOR2L.ECOORD_MIN = SwigPyObject("VECTOR2_TRAITS< long long >::extended_type *")
+    VECTOR3D.ECOORD_MAX = SwigPyObject("VECTOR3_TRAITS< double >::extended_type *")
+    VECTOR3D.ECOORD_MIN = SwigPyObject("VECTOR3_TRAITS< double >::extended_type *")
+
+
+_attach_extended_coordinates()

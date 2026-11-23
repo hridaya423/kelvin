@@ -4,6 +4,8 @@ use super::super::tools::{self, SymbolDrawKind as DrawKind};
 use crate::shell::chrome::{icon_button, pill};
 use crate::shell::icons;
 use crate::shell::keymap::Action;
+use crate::shell::toolbar_config::ToolbarEditor;
+use crate::shell::view_strip;
 use crate::shell::{State, View};
 use crate::theme::{space, text as ty};
 
@@ -38,17 +40,9 @@ pub fn strip(s: &State) -> Option<El> {
         .help("Select")
         .help_keys(s.keymap.caps(Action::ClearSelection))
         .on_press(|s: &mut State| tools::selection_tool(s));
-    let buttons = KINDS.map(|kind| {
-        let action = kind.action();
-        let name = s.keymap.binding(action).name.clone();
-        let shown = s.action_name(action);
-        icon_button(c, format!("sym-tool-{name}"), glyph(kind), BUTTON, running == Some(kind))
-            .label(shown.clone())
-            .help(shown)
-            .help_keys(s.keymap.caps(action))
-            .opacity(if locked.is_some() { 0.45 } else { 1.0 })
-            .on_press(move |s: &mut State| s.run(action))
-    });
+    let opacity = if locked.is_some() { 0.45 } else { 1.0 };
+    let glyph_of = |action: Action| Some(KINDS.iter().find(|kind| kind.action() == action).map_or(&icons::LAYERS, |&kind| glyph(kind)));
+    let buttons: Vec<El> = view_strip::buttons(s, "sym-tool", ToolbarEditor::SymbolEditor, &glyph_of, &|action| running.is_some_and(|kind| kind.action() == action)).into_iter().map(|button| button.opacity(opacity)).collect();
     let delete = icon_button(c, "sym-tool-delete".into(), &icons::REMOVE, BUTTON, matches!(s.tools.active, Some(tools::Active::Delete)))
         .label("Delete")
         .help("Delete")

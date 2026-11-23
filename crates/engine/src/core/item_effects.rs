@@ -11,11 +11,17 @@ use super::pcb_item::BoardItem;
 use super::{CommandError, DocId, Item};
 
 pub(super) fn apply(commit: &mut Commit, doc: DocId, holder: Kiid, effects: Vec<Effect>) -> Result<(), CommandError> {
-    for effect in &effects {
-        let Some(name) = effects::part_name(effect) else { continue };
-        let Some(mut part) = commit.design().lib_symbol(doc, name).cloned() else { continue };
-        effects::apply_to_lib_symbol(&mut part, effect);
-        commit.replace_lib_symbol(doc, name, part);
+    let pin_display = |wanted: fn(&Effect) -> Option<bool>| effects.iter().filter_map(wanted).last();
+    let numbers = pin_display(|effect| match effect {
+        Effect::PartShowPinNumbers { show, .. } => Some(*show),
+        _ => None,
+    });
+    let names = pin_display(|effect| match effect {
+        Effect::PartShowPinNames { show, .. } => Some(*show),
+        _ => None,
+    });
+    if numbers.is_some() || names.is_some() {
+        super::sch_pin_display::set_pin_display(commit, holder, numbers, names)?;
     }
     apply_label_shapes(commit, doc, &effects)?;
     apply_members(commit, holder, &effects)

@@ -21,7 +21,7 @@ pub use page::BoardPage;
 pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
-use crate::scene::{Corners, Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
+use crate::scene::{Corners, Emphasis, Encoded, Handle, LayerId, LayerStyle, Scene, Shape};
 use paint::gal::Prim;
 use paint::{deps, view_scale, PaintState, Painter};
 
@@ -66,6 +66,21 @@ impl Default for ViewOptions {
 
 struct Entry {
     handles: Vec<Handle>,
+    deps: u8,
+}
+
+struct PaintedPrim {
+    layer: i32,
+    paint: Paint,
+    lod: f64,
+    fade: f64,
+    shape: Shape,
+    bounds: Option<(V2, V2)>,
+}
+
+struct Painted {
+    prims: Vec<PaintedPrim>,
+    encoded: Encoded,
     deps: u8,
 }
 
@@ -183,8 +198,10 @@ impl BoardScene {
         };
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
-        for item in board_items(board) {
-            bs.paint(board, inputs, item);
+        let items = board_items(board);
+        let painted = crate::parallel::map(&items, |&item| bs.painted(board, inputs, item));
+        for (item, painted) in items.into_iter().zip(painted) {
+            bs.commit(item, painted);
         }
         bs.restyle();
         bs
@@ -285,35 +302,50 @@ impl BoardScene {
     }
 
     pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
+        self.release(item);
+        self.paint(board, inputs, item);
+    }
+
+    fn release(&mut self, item: ItemId) {
         if let Some(old) = self.items.remove(&item) {
             for h in old.handles {
                 self.scene.remove(h);
                 self.owners[h.0 as usize] = None;
             }
         }
-        self.paint(board, inputs, item);
     }
 
-    fn paint(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
-        let view = self.view.clone();
-        let st = self.state(board, inputs, &view);
+    fn painted(&self, board: &Board, inputs: &Inputs, item: ItemId) -> Painted {
+        let st = self.state(board, inputs, &self.view);
         let mut painter = Painter::new(&st);
-        let (prims, item_deps) = paint::paint_item(&mut painter, item);
+        let (prims, deps) = paint::paint_item(&mut painter, item);
         let scale = view_scale(self.pixels_per_nm);
-        let mut handles = Vec::with_capacity(prims.len());
-        for Prim { layer, paint, lod, fade, shape } in prims {
+        let mut encoded = Encoded::default();
+        let prims = prims
+            .into_iter()
+            .map(|Prim { layer, paint, lod, fade, shape }| {
+                let shape = if self.view.flipped { mirror(&shape) } else { shape };
+                let bounds = (lod < scale).then(|| shape_bounds(&shape));
+                encoded.push(&shape);
+                PaintedPrim { layer, paint, lod, fade, shape, bounds }
+            })
+            .collect();
+        Painted { prims, encoded, deps }
+    }
+
+    fn commit(&mut self, item: ItemId, painted: Painted) {
+        let mut handles = Vec::with_capacity(painted.prims.len());
+        for (k, PaintedPrim { layer, paint, lod, fade, shape, bounds }) in painted.prims.into_iter().enumerate() {
             let tint = u32::from(paint.net_color);
             let paint = Paint { net_color: u16::from(tint != 0), ..paint };
-            let shape = if view.flipped { mirror(&shape) } else { shape };
-            if lod < scale {
-                let b = shape_bounds(&shape);
+            if let Some(b) = bounds {
                 self.bounds = Some(match self.bounds {
                     None => b,
                     Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
                 });
             }
             let id = self.layer_for(layer, paint);
-            let handle = self.scene.insert_lod(id, &shape, lod, fade);
+            let handle = self.scene.insert_lod_encoded(id, &shape, &painted.encoded, k, lod, fade);
             if tint != 0 {
                 self.scene.set_tint(handle, tint);
             }
@@ -323,13 +355,20 @@ impl BoardScene {
             self.owners[handle.0 as usize] = Some(item);
             handles.push(handle);
         }
-        self.items.insert(item, Entry { handles, deps: item_deps });
+        self.items.insert(item, Entry { handles, deps: painted.deps });
+    }
+
+    fn paint(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
+        let painted = self.painted(board, inputs, item);
+        self.commit(item, painted);
     }
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
         let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(&i, _)| i).collect();
-        for item in items {
-            self.update_item(board, inputs, item);
+        let painted = crate::parallel::map(&items, |&item| self.painted(board, inputs, item));
+        for (item, painted) in items.into_iter().zip(painted) {
+            self.release(item);
+            self.commit(item, painted);
         }
     }
 

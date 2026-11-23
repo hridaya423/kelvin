@@ -9,7 +9,7 @@ use crate::theme::space;
 
 pub type Group = &'static [Action];
 
-pub fn strip(s: &State, key: &'static str, editor: ToolbarEditor, glyph: fn(Action) -> Option<&'static Icon>) -> El {
+pub fn buttons(s: &State, key: &'static str, editor: ToolbarEditor, glyph: &dyn Fn(Action) -> Option<&'static Icon>, running: &dyn Fn(Action) -> bool) -> Vec<El> {
     let c = &s.theme.c;
     let size = toolbar_button(s);
     let mut items = Vec::new();
@@ -21,8 +21,7 @@ pub fn strip(s: &State, key: &'static str, editor: ToolbarEditor, glyph: fn(Acti
                 let binding = s.keymap.binding(action);
                 let name = binding.name.clone();
                 let off = disabled(s, &Target::Command(action));
-                let on = menubar::checked(s, action) == Some(true);
-                let mut button = action_button(c, format!("{key}-{}", binding.id), glyph(action), &name, size, on).label(name.clone());
+                let mut button = action_button(c, format!("{key}-{}", binding.id), glyph(action), &name, size, running(action)).label(name.clone());
                 button = match off {
                     Some(reason) => button.disabled(true).help(reason).opacity(0.4),
                     None => button.help(name).help_keys(s.keymap.caps(action)).on_press(move |s: &mut State| s.run(action)),
@@ -31,7 +30,12 @@ pub fn strip(s: &State, key: &'static str, editor: ToolbarEditor, glyph: fn(Acti
             }
         }
     }
-    pill(c).key(key).px(4.0).gap(2.0).children(items)
+    items
+}
+
+pub fn strip(s: &State, key: &'static str, editor: ToolbarEditor, glyph: fn(Action) -> Option<&'static Icon>) -> El {
+    let items = buttons(s, key, editor, &glyph, &|action| menubar::checked(s, action) == Some(true));
+    pill(&s.theme.c).key(key).px(4.0).gap(2.0).children(items)
 }
 
 pub fn row_of(s: &State, key: &'static str, editor: ToolbarEditor, glyph: fn(Action) -> Option<&'static Icon>) -> El {

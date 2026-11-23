@@ -2,6 +2,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 
 from kipy.errors import ApiError
@@ -65,55 +66,134 @@ DRAWING_KINDS = [
 ]
 
 
+_TITLE_IDX, _DATE_IDX, _REVISION_IDX, _COMPANY_IDX, _COMMENT1_IDX = 0, 1, 2, 3, 4
+
+
+def _wx_text(value, method, position):
+    if isinstance(value, bytes):
+        return value.decode("utf-8")
+    return str(value)
+
+
 class TITLE_BLOCK:
+    thisown = True
+
     def __init__(self, info=None, board=None):
-        self._values = {"title": "", "date": "", "revision": "", "company": ""}
-        self._comments = [""] * 9
+        self._texts = []
         self._board = board
         if info is not None:
-            self._values.update(title=info.title, date=info.date, revision=info.revision, company=info.company)
-            self._comments = [getattr(info, f"comment{index}") for index in range(1, 10)]
+            for index, value in ((_TITLE_IDX, info.title), (_DATE_IDX, info.date), (_REVISION_IDX, info.revision), (_COMPANY_IDX, info.company)):
+                if value:
+                    self._set_text(index, value)
+            for number in range(1, 10):
+                value = getattr(info, f"comment{number}")
+                if value:
+                    self._set_text(_COMMENT1_IDX + number - 1, value)
+
+    def _set_text(self, index, text):
+        if index < -4:
+            raise IndexError("a title block index below -4 is undefined behaviour in KiCad")
+        if index < 0:
+            index += 4
+        while len(self._texts) <= index:
+            self._texts.append("")
+        self._texts[index] = text
+
+    def _get_text(self, index):
+        if index < -4:
+            raise IndexError("a title block index below -4 is undefined behaviour in KiCad")
+        if index < 0:
+            index += 4
+        return self._texts[index] if len(self._texts) > index else ""
 
     def GetTitle(self):
-        return self._values["title"]
+        return self._get_text(_TITLE_IDX)
 
     def GetDate(self):
-        return self._values["date"]
+        return self._get_text(_DATE_IDX)
 
     def GetRevision(self):
-        return self._values["revision"]
+        return self._get_text(_REVISION_IDX)
 
     def GetCompany(self):
-        return self._values["company"]
+        return self._get_text(_COMPANY_IDX)
 
-    def GetComment(self, index):
-        return self._comments[index] if 0 <= index < 9 else ""
+    def GetComment(self, aIdx):
+        if isinstance(aIdx, bool) or not isinstance(aIdx, int):
+            raise TypeError("in method 'TITLE_BLOCK_GetComment', argument 2 of type 'int'")
+        return self._get_text(aIdx + _COMMENT1_IDX)
 
-    def SetTitle(self, value):
-        self._values["title"] = value
+    def SetTitle(self, aTitle):
+        self._set_text(_TITLE_IDX, _wx_text(aTitle, "SetTitle", 2))
         self._push()
 
-    def SetDate(self, value):
-        self._values["date"] = value
+    def SetDate(self, aDate):
+        self._set_text(_DATE_IDX, _wx_text(aDate, "SetDate", 2))
         self._push()
 
-    def SetRevision(self, value):
-        self._values["revision"] = value
+    def SetRevision(self, aRevision):
+        self._set_text(_REVISION_IDX, _wx_text(aRevision, "SetRevision", 2))
         self._push()
 
-    def SetCompany(self, value):
-        self._values["company"] = value
+    def SetCompany(self, aCompany):
+        self._set_text(_COMPANY_IDX, _wx_text(aCompany, "SetCompany", 2))
         self._push()
 
-    def SetComment(self, index, value):
-        if 0 <= index < 9:
-            self._comments[index] = value
-            self._push()
+    def SetComment(self, aIdx, aComment):
+        if isinstance(aIdx, bool) or not isinstance(aIdx, int):
+            raise TypeError("in method 'TITLE_BLOCK_SetComment', argument 2 of type 'int'")
+        self._set_text(aIdx + _COMMENT1_IDX, _wx_text(aComment, "SetComment", 3))
+        self._push()
 
     def Clear(self):
-        self._values = {"title": "", "date": "", "revision": "", "company": ""}
-        self._comments = [""] * 9
+        self._texts = []
         self._push()
+
+    @staticmethod
+    def GetCurrentDate():
+        return time.strftime("%Y-%m-%d")
+
+    @staticmethod
+    def GetCurrentTimeHHMMSS():
+        return time.strftime("%Hh%Mm%Ss")
+
+    @staticmethod
+    def GetCurrentTimeLocale():
+        return time.strftime("%X")
+
+    @staticmethod
+    def GetContextualTextVars(aVars):
+        raise TypeError("in method 'TITLE_BLOCK_GetContextualTextVars', argument 1 of type 'wxArrayString *'")
+
+    def TextVarResolver(self, aToken, aProject, aFlags=0):
+        token = _wx_text(aToken, "TextVarResolver", 2)
+        if aProject is not None:
+            raise NotImplementedError("TITLE_BLOCK.TextVarResolver with a project: the text variables of a project are not available")
+        if isinstance(aFlags, bool) or not isinstance(aFlags, int):
+            raise TypeError("in method 'TITLE_BLOCK_TextVarResolver', argument 4 of type 'int'")
+        if token in ("ISSUE_DATE", "CURRENT_DATE", "CURRENT_TIME_HH_MM_SS", "CURRENT_TIME_LOCALE", "REVISION", "TITLE", "COMPANY"):
+            return True
+        return len(token) > 1 and token[:-1] == "COMMENT" and token[-1] in "123456789"
+
+    def Format(self, aFormatter):
+        if all(text == "" for text in self._texts):
+            return
+        from ._formatter import OUTPUTFORMATTER
+
+        if not isinstance(aFormatter, OUTPUTFORMATTER):
+            raise TypeError("in method 'TITLE_BLOCK_Format', argument 2 of type 'OUTPUTFORMATTER *'")
+
+        def emit(text):
+            aFormatter.Print(text.replace("%", "%%"))
+
+        emit("(title_block")
+        for name, text in (("title", self.GetTitle()), ("date", self.GetDate()), ("rev", self.GetRevision()), ("company", self.GetCompany())):
+            if text:
+                emit(f"({name} {aFormatter.Quotew(text)})")
+        for index in range(9):
+            if self.GetComment(index):
+                emit(f"(comment {index + 1} {aFormatter.Quotew(self.GetComment(index))})")
+        emit(")")
 
     def _push(self):
         if self._board is not None:
@@ -338,12 +418,14 @@ class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     GetGroups = Groups
 
     def GetNetInfo(self):
-        return NETINFO_LIST(self)
+        if getattr(self, "_net_info", None) is None:
+            self._net_info = NETINFO_LIST(self)
+        return self._net_info
 
     def GetPlotOptions(self):
         if getattr(self, "_plot_params", None) is None:
             filename = getattr(self._session, "filename", None) if self._session is not None else None
-            self._plot_params = PCB_PLOT_PARAMS.from_board_file(filename) if filename else PCB_PLOT_PARAMS()
+            self._plot_params = PCB_PLOT_PARAMS._from_board_file(filename) if filename else PCB_PLOT_PARAMS()
         return self._plot_params
 
     def SetPlotOptions(self, options):
@@ -847,8 +929,33 @@ class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
 
 
 class NETINFO_LIST:
+    thisown = True
+    UNCONNECTED = 0
+    ORPHANED = -1
+
     def __init__(self, board):
         self._board = board
+        self._display_dirty = True
+
+    @property
+    def m_DisplayNetnamesDirty(self):
+        return self._display_dirty
+
+    @m_DisplayNetnamesDirty.setter
+    def m_DisplayNetnamesDirty(self, value):
+        if not isinstance(value, bool):
+            raise TypeError("in method 'NETINFO_LIST_m_DisplayNetnamesDirty_set', argument 2 of type 'bool'")
+        self._display_dirty = value
+
+    def GetParent(self):
+        return self._board
+
+    @staticmethod
+    def OrphanedItem():
+        return items.NETINFO_ITEM("", 0)
+
+    def RebuildDisplayNetnames(self):
+        self._display_dirty = False
 
     def GetNetCount(self):
         return self._board.GetNetCount()
@@ -860,9 +967,6 @@ class NETINFO_LIST:
         return self._board.GetNetsByNetcode()
 
     def GetNetItem(self, key):
-        return self._board.FindNet(key)
-
-    def FindNet(self, key):
         return self._board.FindNet(key)
 
 

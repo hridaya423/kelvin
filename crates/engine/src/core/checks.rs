@@ -264,7 +264,7 @@ fn ignored_json<C: Copy>(title: &str, tests: &[(C, String)], key: impl Fn(C) -> 
 
 pub struct DrcInput {
     path: PathBuf,
-    board: Board,
+    pub(super) board: Board,
     project: Option<ProjectFile>,
     rules: Option<String>,
     rules_file: String,
@@ -285,9 +285,15 @@ impl DrcInput {
         })
     }
 
-    pub fn refill_zones(&mut self) -> Board {
-        crate::pcb::zone_fill::fill_board_zones(&mut self.board, &self.path);
-        self.board.clone()
+    pub fn refill_zones(&mut self, progress: &ProgressReporter) -> Option<Board> {
+        progress.advance_phase("Refilling all zones...");
+        let unfilled = self.board.clone();
+        crate::pcb::zone_fill::fill_board_zones_with_progress(&mut self.board, &self.path, progress);
+        if progress.is_cancelled() {
+            self.board = unfilled;
+            return None;
+        }
+        Some(self.board.clone())
     }
 
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {

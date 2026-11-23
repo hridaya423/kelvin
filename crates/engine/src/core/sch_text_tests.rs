@@ -450,6 +450,41 @@ fn the_alternate_of_a_pin_is_set_cleared_refused_and_copied_to_the_other_unit() 
     }
 }
 
+#[test]
+fn the_pin_numbers_and_names_of_a_symbol_are_part_of_its_library_symbol_and_a_shared_entry_is_split() {
+    let open_engine = engine;
+    let mut engine = open_engine("pin-display", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[("1", PIN_1), ("2", PIN_2)]), symbol("R", B, "R2", 1, (50.8, 25.4), &[("1", C), ("2", D)])]);
+    let state = |engine: &Engine, id: &str| {
+        let design = engine.design();
+        let screen = design.screen(design.documents()[0]);
+        let symbol = screen.items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid.to_string() == id => Some(symbol),
+            _ => None,
+        })?;
+        let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
+        Some((symbol.sch_symbol_library_name(), lib.show_pin_numbers, lib.show_pin_names))
+    };
+    assert_eq!(state(&engine, A), Some(("Lib:R".to_owned(), true, true)));
+    run(&mut engine, "symbol.pin_display", json!({ "id": A, "numbers": false }));
+    let (name_a, numbers_a, names_a) = state(&engine, A).expect("the symbol has its entry");
+    assert_eq!((numbers_a, names_a), (false, true), "only the named setting changes");
+    assert_ne!(name_a, "Lib:R", "the other symbol keeps the entry: this one takes a numbered entry of its own");
+    assert_eq!(state(&engine, B), Some(("Lib:R".to_owned(), true, true)));
+    run(&mut engine, "symbol.pin_display", json!({ "id": A, "names": false }));
+    assert_eq!(state(&engine, A), Some((name_a.clone(), false, false)), "a symbol that holds its own entry changes it in place");
+    let before = engine.design().screen(engine.design().documents()[0]).lib_symbols.len();
+    run(&mut engine, "symbol.pin_display", json!({ "id": B, "numbers": false, "names": false }));
+    assert_eq!(state(&engine, B), Some(("Lib:R".to_owned(), false, false)), "the symbol that is alone on its entry changes it in place");
+    assert_eq!(engine.design().screen(engine.design().documents()[0]).lib_symbols.len(), before);
+    engine.undo().unwrap();
+    assert_eq!(state(&engine, B), Some(("Lib:R".to_owned(), true, true)), "one undo step");
+    assert!(engine.apply_batch(&[Call { command: "symbol.pin_display".to_string(), args: json!({ "id": C }) }]).is_err());
+    let mut fresh = open_engine("pin-display-property", &resistor_lib(), &[symbol("R", A, "R1", 1, (25.4, 25.4), &[("1", PIN_1), ("2", PIN_2)]), symbol("R", B, "R2", 1, (50.8, 25.4), &[("1", C), ("2", D)])]);
+    run(&mut fresh, "item.set", json!({ "id": A, "property": "Pin numbers", "value": false }));
+    assert_eq!(state(&fresh, B), Some(("Lib:R".to_owned(), true, true)), "the property of one symbol leaves the other symbol of the entry alone");
+    assert_eq!(state(&fresh, A).map(|(_, numbers, names)| (numbers, names)), Some((false, true)));
+}
+
 fn bus(from: (f64, f64), to: (f64, f64), id: &str) -> String {
     format!("(bus (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", from.0, from.1, to.0, to.1)
 }

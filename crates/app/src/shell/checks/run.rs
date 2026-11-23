@@ -17,6 +17,7 @@ use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::drc::marker_list::{DrcMarkers, DrcPage};
 use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::pcb::drc::run::phase_count;
+use kelvin_engine::pcb::zone_fill::REFILL_PHASES;
 use kelvin_engine::progress_reporter::ProgressReporter;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
@@ -422,11 +423,11 @@ impl State {
             report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors,
             test_footprints: self.checks.test_footprints,
         };
-        let progress = Arc::new(ProgressReporter::new(phase_count()));
+        let progress = Arc::new(ProgressReporter::new(phase_count() + if refill { REFILL_PHASES } else { 0 }));
         let reporter = progress.clone();
         let result = spawn("kelvin-drc", self.waker.clone(), move || {
             let started = Instant::now();
-            let filled = refill.then(|| input.refill_zones());
+            let filled = if refill { input.refill_zones(&reporter) } else { None };
             let markers = input.run(options, Some(&reporter), |context, engine, violations, parity| DrcMarkers::new(context, engine, violations, parity));
             let seconds = started.elapsed().as_secs_f64();
             Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }, filled, revision))
@@ -466,6 +467,16 @@ impl State {
 
     pub(in crate::shell) fn toggle_show_all_errors(&mut self) {
         self.ui.eeschema.erc_show_all_errors ^= true;
+        save_app_settings(new_eeschema_settings, &self.ui.eeschema);
+    }
+
+    pub(in crate::shell) fn toggle_erc_crossprobe(&mut self) {
+        self.ui.eeschema.erc_crossprobe ^= true;
+        save_app_settings(new_eeschema_settings, &self.ui.eeschema);
+    }
+
+    pub(in crate::shell) fn toggle_erc_scroll_on_crossprobe(&mut self) {
+        self.ui.eeschema.erc_scroll_on_crossprobe ^= true;
         save_app_settings(new_eeschema_settings, &self.ui.eeschema);
     }
 
@@ -627,6 +638,20 @@ impl State {
     }
 
     pub fn travel_to_violation(&mut self, id: u32) {
+        self.travel_to_violation_scrolling(id, true);
+    }
+
+    pub(in crate::shell) fn click_violation(&mut self, id: u32) {
+        let electrical = self.checks.shown == Checker::Electrical;
+        if electrical && !self.ui.eeschema.erc_crossprobe {
+            self.ui.selected_violation = Some(id);
+            return;
+        }
+        let scroll = !electrical || self.ui.eeschema.erc_scroll_on_crossprobe;
+        self.travel_to_violation_scrolling(id, scroll);
+    }
+
+    fn travel_to_violation_scrolling(&mut self, id: u32, scroll: bool) {
         self.ui.selected_violation = Some(id);
         self.ui.checks_open = true;
         let Some(v) = self.doc.violations.iter().find(|v| v.id == id).cloned() else { return };
@@ -647,6 +672,9 @@ impl State {
             }
         };
         self.set_selection(v.ids.iter().copied().collect());
+        if !scroll {
+            return;
+        }
         match self.selection_bounds() {
             Some((lo, hi)) => self.probe_to(lo, hi, true),
             None => {

@@ -31,7 +31,7 @@ fn stand_in_path() -> &'static PathBuf {
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/navlib_stand_in/lib.rs");
         let directory = std::env::temp_dir().join(format!("kelvin-navlib-stand-in-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
-        let name = if cfg!(windows) { "TDxNavLib.dll" } else { "libTDxNavLib.so" };
+        let name = if cfg!(windows) { "kelvin_navlib_stand_in.dll" } else { "libkelvin_navlib_stand_in.so" };
         let library = directory.join(name);
         let output = Command::new("rustc").args(["--edition", "2021", "--crate-type", "cdylib", "-C", "opt-level=0", "--crate-name", "navlib_stand_in", "-o"]).arg(&library).arg(&source).output().expect("rustc starts");
         assert!(output.status.success(), "the stand-in did not compile: {}", String::from_utf8_lossy(&output.stderr));
@@ -78,6 +78,7 @@ impl StandIn {
 fn opened_3d() -> Option<State> {
     Path::new(PIC).parent().filter(|directory| directory.is_dir())?;
     let mut s = State::blank();
+    s.navlib = Navlib::without_library();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
     s.run(crate::shell::keymap::Action::View3d);
     assert_eq!(s.ui.view, View::Board3d);
@@ -204,7 +205,7 @@ fn the_command_set_has_one_category_for_each_tool_name_nested_by_the_dots_of_the
 #[test]
 fn a_system_without_the_3dconnexion_library_runs_without_a_session_and_the_setting_turns_the_plugin_off() {
     let mut s = State::blank();
-    s.navlib = Navlib::default();
+    s.navlib = Navlib::without_library();
     s.ui.view = View::Board;
     s.ui.advanced.use_3d_connexion_driver = false;
     poll(&mut s);

@@ -36,6 +36,11 @@ impl Navlib {
     }
 
     #[cfg(test)]
+    pub fn without_library() -> Navlib {
+        Navlib { library: Some(None), spnav: Some(None), ..Navlib::default() }
+    }
+
+    #[cfg(test)]
     pub fn with_spnav(spnav: Spnav) -> Navlib {
         Navlib { spnav: Some(Some(spnav)), ..Navlib::default() }
     }

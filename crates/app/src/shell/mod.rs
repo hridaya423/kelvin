@@ -1637,7 +1637,7 @@ impl State {
                 self.set_selection(ids);
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
-            Action::HelpOnline | Action::GettingStarted => self.open_help(a),
+            Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),

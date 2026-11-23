@@ -136,6 +136,37 @@ DEFAULT_INTEGERS = (
 )
 
 
+def _block(text, name):
+    start = text.find("(" + name)
+    if start < 0:
+        return None
+    end = start + 1
+    depth = 1
+    while end < len(text) and depth:
+        depth += {"(": 1, ")": -1}.get(text[end], 0)
+        end += 1
+    return text[start:end]
+
+
+def _front_back(setup, name, default):
+    block = _block(setup, name)
+    if block is None:
+        return default, default
+    result = []
+    for side in ("front", "back"):
+        found = re.search(r"\(" + side + r"\s+(yes|no|true|false)\)", block)
+        if found:
+            result.append(found.group(1) in ("yes", "true"))
+        else:
+            result.append(re.search(r"\b" + side + r"\b", block) is not None)
+    return result[0], result[1]
+
+
+def _boolean(setup, name, default):
+    found = re.search(r"\(" + name + r"\s+(yes|no|true|false)\)", setup)
+    return default if found is None else found.group(1) in ("yes", "true")
+
+
 def _path(document, keys):
     for key in keys:
         if not isinstance(document, dict) or key not in document:
@@ -158,7 +189,7 @@ class BOARD_DESIGN_SETTINGS:
         object.__setattr__(self, "_original", {})
         object.__setattr__(self, "_aux_origin", VECTOR2I(0, 0))
         object.__setattr__(self, "_grid_origin", VECTOR2I(0, 0))
-        values = {"m_SolderMaskExpansion": 0, "m_SolderMaskMinWidth": 0, "m_SolderMaskToCopperClearance": 0, "m_SolderPasteMargin": 0, "m_SolderPasteMarginRatio": 0.0}
+        values = {"m_TentViasFront": True, "m_TentViasBack": True, "m_CoverViasFront": False, "m_CoverViasBack": False, "m_PlugViasFront": False, "m_PlugViasBack": False, "m_CapVias": False, "m_FillVias": False, "m_AllowSoldermaskBridgesInFPs": False, "m_HasStackup": False, "m_UseConnectedTrackWidth": False, "m_CurrentViaType": 4, "m_TempOverrideTrackWidth": False, "m_SolderMaskExpansion": 0, "m_SolderMaskMinWidth": 0, "m_SolderMaskToCopperClearance": 0, "m_SolderPasteMargin": 0, "m_SolderPasteMarginRatio": 0.0}
         if path:
             try:
                 with open(path, encoding="utf-8") as handle:
@@ -170,6 +201,13 @@ class BOARD_DESIGN_SETTINGS:
                 found = _read(setup, key)
                 if found is not None:
                     values[attribute] = _nanometres(found)
+            values["m_TentViasFront"], values["m_TentViasBack"] = _front_back(setup, "tenting", True)
+            values["m_CoverViasFront"], values["m_CoverViasBack"] = _front_back(setup, "covering", False)
+            values["m_PlugViasFront"], values["m_PlugViasBack"] = _front_back(setup, "plugging", False)
+            values["m_CapVias"] = _boolean(setup, "capping", False)
+            values["m_FillVias"] = _boolean(setup, "filling", False)
+            values["m_AllowSoldermaskBridgesInFPs"] = _boolean(setup, "allow_soldermask_bridges_in_footprints", False)
+            values["m_HasStackup"] = "(stackup" in setup
             ratio = _read(setup, RATIO_KEY)
             if ratio is not None:
                 values["m_SolderPasteMarginRatio"] = ratio

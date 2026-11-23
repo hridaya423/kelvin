@@ -373,6 +373,8 @@ for layer in [0, 2, 5, 7, 25, 29, 31, 33, 35, 36, 44]:
 for attribute in ["m_DimensionUnitsMode", "m_DimensionPrecision", "m_DimensionUnitsFormat", "m_DimensionTextPosition", "m_DimensionArrowLength", "m_DimensionExtensionOffset", "m_DimensionSuppressZeroes", "m_DimensionKeepTextAligned", "m_StyleFPFields", "m_StyleFPText", "m_StyleFPShapes", "m_StyleFPDimensions", "m_StyleFPBarcodes"]:
     call(f"board.GetDesignSettings().{attribute}", lambda: int(getattr(board.GetDesignSettings(), attribute)))
 call("board.GetDesignSettings().GetDRCEpsilon()", lambda: board.GetDesignSettings().GetDRCEpsilon())
+for attribute in ["m_TentViasFront", "m_TentViasBack", "m_CoverViasFront", "m_CoverViasBack", "m_PlugViasFront", "m_PlugViasBack", "m_CapVias", "m_FillVias", "m_AllowSoldermaskBridgesInFPs", "m_HasStackup", "m_UseConnectedTrackWidth", "m_TempOverrideTrackWidth", "m_CurrentViaType"]:
+    call(f"board.GetDesignSettings().{attribute}", lambda: int(getattr(board.GetDesignSettings(), attribute)))
 call("board.GetDesignSettings().m_TrackWidthList", lambda: [int(width) for width in board.GetDesignSettings().m_TrackWidthList])
 call("board.GetDesignSettings().m_ViasDimensionsList", lambda: [(int(via.m_Diameter), int(via.m_Drill)) for via in board.GetDesignSettings().m_ViasDimensionsList])
 for name in ["GetCopperLayerCount", "UseNetClassTrack", "UseNetClassVia", "UseNetClassDiffPair", "GetTrackWidthIndex", "GetViaSizeIndex", "GetDiffPairIndex", "GetCustomTrackWidth", "GetCustomViaSize", "GetCustomViaDrill", "UseCustomTrackViaSize", "GetCustomDiffPairWidth", "GetCustomDiffPairGap", "GetCustomDiffPairViaGap", "GetCurrentTrackWidth", "GetCurrentViaSize", "GetCurrentViaDrill", "GetCurrentDiffPairWidth", "GetCurrentDiffPairGap"]:

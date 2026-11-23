@@ -197,6 +197,7 @@ fn run() -> ExitCode {
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
+        ["pcb-tables-oracle", rest @ ..] if rest.len() <= 1 => pcb_edit::tables(rest),
         ["pcb-edit-parity"] => pcb_edit::parity(),
         ["action-audit"] => action_audit::run(),
         ["parity", date] => parity::report(date),

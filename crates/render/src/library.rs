@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/widgets/symbol_preview_widget.cpp and pcbnew/widgets/footprint_preview_widget.cpp: the
+// Port of KiCad 10.0.8 eeschema/widgets/symbol_preview_widget.cpp and pcbnew/widgets/footprint_preview_widget.cpp and pcbnew/dialogs/panel_pcbnew_color_settings.cpp (g_previewBoard, zoomFitPreview): the
 // scene of one library symbol and of one library footprint, with the camera that frames it.
 
 use std::collections::HashSet;
@@ -129,6 +129,19 @@ pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Prev
     let bbox = footprint_bbox(&board, &board.footprints[0], true)?;
     let camera = fit(&bbox, size)?;
     let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    Some(Preview { scene, camera })
+}
+
+const COLOR_PREVIEW_BOARD: &str = include_str!("color_preview_board.kicad_pcb");
+
+pub fn color_preview(view: ViewOptions, size: (u32, u32)) -> Option<Preview> {
+    let mut board = kelvin_engine::pcb::parse_board(COLOR_PREVIEW_BOARD).ok()?;
+    let connectivity = build_connectivity(&mut board);
+    let inputs = Inputs::from_connectivity(&board, &connectivity);
+    let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&board, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);
+    let mut camera = fit(&bbox, size)?;
+    camera.pixels_per_nm /= 0.7 * 1.1;
+    let scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }
 

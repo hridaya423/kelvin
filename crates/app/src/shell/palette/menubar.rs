@@ -47,6 +47,8 @@ pub const BOARD: &[Menu] = &[
     Menu(
         "File",
         &[
+            A("common.Control.new"),
+            A("common.Control.open"),
             A("pcbnew.EditorControl.appendBoard"),
             Sep,
             A("common.Control.save"),
@@ -314,6 +316,9 @@ pub const SCHEMATIC: &[Menu] = &[
     Menu(
         "File",
         &[
+            A("common.Control.new"),
+            A("common.Control.open"),
+            Sep,
             A("common.Control.save"),
             A("common.Control.saveAs"),
             A("eeschema.EditorControl.saveCurrSheetCopyAs"),
@@ -1101,7 +1106,7 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (162, 127, 83, 71));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (164, 129, 83, 71));
     }
 }
 

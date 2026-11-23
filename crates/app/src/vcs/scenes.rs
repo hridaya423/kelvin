@@ -112,6 +112,10 @@ pub fn remote_local(s: &mut State) {
 
 pub fn preferences(s: &mut State) {
     open(s, Section::Preferences);
+    s.vcs.repositories = vec![
+        kelvin_engine::vcs::Repository { name: "git@git.example.com:team/programmer-board.git".into(), path: "git@git.example.com:team/programmer-board.git".into(), auth_type: "ssh".into(), username: "git".into(), ssh_path: "C:/Users/ada/.ssh/id_ecdsa".into(), active: true },
+        kelvin_engine::vcs::Repository { name: "https://example.com/team/shared-parts.git".into(), path: "https://example.com/team/shared-parts.git".into(), auth_type: "password".into(), username: "ada".into(), ssh_path: String::new(), active: true },
+    ];
 }
 
 pub fn preferences_own_author(s: &mut State) {

@@ -210,6 +210,9 @@ mod plugin_runner;
 mod board_display_tests;
 #[cfg(test)]
 mod cross_probing_tests;
+mod cross_flash;
+#[cfg(test)]
+mod cross_flash_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
@@ -417,6 +420,7 @@ pub struct State {
     pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
     probe_other: bool,
+    cross_flash: Option<cross_flash::CrossFlash>,
     pub cursor: LiveText,
     pub zoom: LiveText,
     pub agents: attach::Agents,
@@ -636,6 +640,7 @@ impl State {
             current_net: None,
             net_filter: TextEdit::new(""),
             probe_other: false,
+            cross_flash: None,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
@@ -1142,8 +1147,19 @@ impl State {
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
         let auto_fill = self.ui.pcbnew.editing_auto_fill_zones;
+        let sent: Vec<Call> = calls
+            .iter()
+            .map(|call| match call.command.as_str() {
+                "item.rotate" | "field.set" if !self.ui.eeschema.autoplace_fields_enable => {
+                    let mut args = call.args.clone();
+                    args["autoplace_fields"] = false.into();
+                    Call { command: call.command.clone(), args }
+                }
+                _ => call.clone(),
+            })
+            .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        let mut applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()
             && applied.as_ref().is_ok_and(|applied| !applied.diff.is_empty())
@@ -1643,6 +1659,8 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::New => self.run(Action::NewProject),
+            Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
             Action::SaveCopy => self.request_save_board(true),
             Action::QuitEditor => self.quit_editor(),
@@ -2116,6 +2134,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
+    let flashed = s.tick_cross_flash(now);
     let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
@@ -2135,7 +2154,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
+    opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {
@@ -2911,6 +2930,22 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("annotate", |s| sch_dialog_scene(s, Action::Annotate, &[], &[])),
     ("sch-edit-text-graphics", |s| sch_dialog_scene(s, Action::SchEditTextAndGraphics, &[("filter_reference", "R*"), ("text_size", "1.5")], &[])),
     ("update-symbols", |s| sch_dialog_scene(s, Action::UpdateSymbols, &[], &[])),
+    ("update-symbols-fields", |s| {
+        s.set_view(View::Schematic);
+        let symbol = s.engine.as_ref().and_then(|engine| {
+            engine.design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| match item {
+                kelvin_engine::sch::screen::SchItem::Symbol(symbol) if !symbol.prefix.starts_with('#') => Some(symbol.uuid),
+                _ => None,
+            })
+        });
+        for name in ["MPN", "Supplier", "Tolerance"] {
+            s.engine_call(kelvin_engine::core::Call { command: "symbol.field_add".into(), args: json!({ "id": symbol.map(|id| id.to_string()), "name": name }) });
+        }
+        sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.tick("user_field_names", "Supplier", false);
+        }
+    }),
     ("update-symbols-match", |s| {
         sch_dialog_scene(s, Action::UpdateSymbols, &[], &[]);
         if let Some(form) = s.palette.form.as_mut() {
@@ -4084,6 +4119,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-revert", |s| confirm::scene(s, "revert")),
     ("confirm-unsaved", |s| confirm::scene(s, "unsaved")),
     ("confirm-select", |s| confirm::scene(s, "select")),
+    ("confirm-text-entry", |s| confirm::scene(s, "text-entry")),
+    ("confirm-list", |s| confirm::scene(s, "list")),
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),

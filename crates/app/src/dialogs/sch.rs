@@ -1,7 +1,7 @@
 mod annotate;
 pub mod bus_migration;
 pub mod assign_netclass;
-mod change_symbols;
+pub mod change_symbols;
 mod edit_text_and_graphics;
 pub mod field_properties;
 pub mod pin_alternates;

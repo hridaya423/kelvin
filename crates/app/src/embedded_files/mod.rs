@@ -16,10 +16,12 @@ use crate::theme::kit;
 
 pub const TITLE: &str = "Embedded Files";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Target {
     Board,
     Schematic,
+    Footprint(String),
+    Symbol(String),
 }
 
 pub struct EmbeddedFilesDialog {
@@ -34,8 +36,22 @@ fn dialog(s: &mut State) -> &mut EmbeddedFilesDialog {
 }
 
 impl Target {
-    fn command(self, verb: &str) -> String {
-        format!("{}.{verb}_embedded_file", if self == Target::Board { "board" } else { "sch" })
+    fn call(&self, verb: &str, mut args: serde_json::Value) -> Call {
+        let prefix = match self {
+            Target::Board => "board",
+            Target::Schematic => "sch",
+            Target::Footprint(document) => {
+                args["document"] = json!(document);
+                "footprint"
+            }
+            Target::Symbol(lib_id) => {
+                let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
+                args["library"] = json!(library);
+                args["symbol"] = json!(symbol);
+                "lib_symbol"
+            }
+        };
+        Call { command: format!("{prefix}.{verb}_embedded_file"), args }
     }
 }
 
@@ -54,6 +70,8 @@ impl State {
         let target = match (self.ui.view, self.engine.as_ref().map(|engine| (engine.design().board.is_some(), engine.design().schematic.is_some()))) {
             (View::Board, Some((true, _))) => Target::Board,
             (View::Schematic, Some((_, true))) => Target::Schematic,
+            (View::Symbol, Some(_)) if self.symbol_editor.open.is_some() => Target::Symbol(self.symbol_editor.open.clone().unwrap_or_default()),
+            (View::Footprint, Some(_)) if self.footprint_editor.open.is_some() => Target::Footprint(self.footprint_editor.open.clone().unwrap_or_default()),
             _ => {
                 self.toast(TITLE, "Open a board or a schematic first.", false);
                 return;
@@ -69,7 +87,17 @@ impl State {
 
     pub fn embedded_file_list(&self) -> Vec<(String, &'static str)> {
         let (Some(dialog), Some(engine)) = (self.embedded_files.as_ref(), self.engine.as_ref()) else { return Vec::new() };
-        match dialog.target {
+        match &dialog.target {
+            Target::Footprint(document) => engine
+                .design()
+                .document(document)
+                .ok()
+                .map(|doc| engine.design().footprint(doc).embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
+            Target::Symbol(lib_id) => {
+                let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
+                let held = engine.design().library(library).and_then(|doc| engine.design().lib(doc).symbol(symbol));
+                held.map(|held| held.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect())
+            }
             Target::Board => engine.design().board.as_ref().map(|_| engine.design().pcb().embedded_files.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.file_type)))).collect()),
             Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_files.0.values().map(|file| (file.name.clone(), type_label(&format!("{:?}", file.kind)))).collect()),
         }
@@ -81,25 +109,30 @@ impl State {
     }
 
     pub fn embedded_files_add(&mut self, path: &Path) {
-        let command = dialog(self).target.command("add");
-        self.engine_call(Call { command, args: json!({ "file": path.to_string_lossy() }) });
+        let call = dialog(self).target.call("add", json!({ "file": path.to_string_lossy() }));
+        self.engine_call(call);
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
         dialog(self).selected = name;
     }
 
     pub fn embedded_files_remove(&mut self) {
         let Some(name) = dialog(self).selected.take() else { return };
-        let command = dialog(self).target.command("remove");
-        self.engine_call(Call { command, args: json!({ "name": name }) });
+        let call = dialog(self).target.call("remove", json!({ "name": name }));
+        self.engine_call(call);
     }
 
     pub fn embedded_files_extract(&mut self, path: &Path) {
         let Some(name) = dialog(self).selected.clone() else { return };
-        let target = dialog(self).target;
+        let target = dialog(self).target.clone();
         let Some(engine) = self.engine.as_ref() else { return };
         let result = match target {
             Target::Board => engine.extract_board_embedded_file(&name, path),
             Target::Schematic => engine.extract_schematic_embedded_file(&name, path),
+            Target::Footprint(document) => engine.extract_footprint_embedded_file(&document, &name, path),
+            Target::Symbol(lib_id) => {
+                let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
+                engine.extract_symbol_embedded_file(library, symbol, &name, path)
+            }
         };
         dialog(self).status = Some(match result {
             Ok(()) => (format!("Extracted '{name}' to '{}'", path.display()), false),

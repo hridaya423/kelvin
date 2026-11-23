@@ -15,6 +15,7 @@ mod libraries;
 mod links;
 mod pin_table;
 mod point_editor;
+mod embedded;
 mod props;
 mod save_as;
 mod stacked;
@@ -55,6 +56,7 @@ pub(super) use fields_table::{SYMBOL_LIBRARY_APPLY_FIELDS_TABLE, SYMBOL_LIBRARY_
 pub(super) use libraries::{LIBRARY_SET_PINNED, SYMBOL_LIBRARY_ADD};
 pub(super) use links::{SYMBOL_LIBRARY_LINKS, SYMBOL_SET_LIBRARY_LINKS};
 pub(super) use files::{LIB_SYMBOL_EXPORT, LIB_SYMBOL_EXPORT_SVG, LIB_SYMBOL_IMPORT, SYMBOL_LIBRARY_SAVE_AS};
+pub(super) use embedded::{LIB_SYMBOL_ADD_EMBEDDED_FILE, LIB_SYMBOL_REMOVE_EMBEDDED_FILE};
 pub(super) use props::{LIB_FIELD_MOVE, LIB_FIELD_REMOVE, LIB_FIELD_SET, LIB_SYMBOL_SET_PROPERTIES, LIB_SYMBOL_UPDATE_FIELDS};
 pub(super) use edit::{LIB_ITEM_DELETE, LIB_ITEM_MIRROR, LIB_ITEM_MOVE, LIB_ITEM_ROTATE, LIB_ITEM_SWAP, LIB_PIN_PUSH, LIB_SYMBOL_MOVE_ANCHOR};
 pub(super) use pin_table::{LIB_PIN_IMPORT_TABLE, LIB_PIN_PARSE_TABLE, LIB_SYMBOL_PIN_TABLE, LIB_SYMBOL_PIN_TABLE_TEXT};

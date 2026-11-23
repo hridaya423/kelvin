@@ -75,6 +75,33 @@ pub fn repository_ssh_key_in(dir: Option<&Path>, address: &str) -> Option<String
     common.values.git_repositories.as_array()?.iter().find(|entry| entry["path"] == address).and_then(|entry| entry["ssh_path"].as_str()).filter(|path| !path.is_empty()).map(str::to_owned)
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Repository {
+    pub name: String,
+    pub path: String,
+    pub auth_type: String,
+    pub username: String,
+    pub ssh_path: String,
+    pub active: bool,
+}
+
+pub fn repositories() -> Vec<Repository> {
+    repositories_in(user_settings_dir().as_deref())
+}
+
+pub fn repositories_in(dir: Option<&Path>) -> Vec<Repository> {
+    let common = load(dir);
+    let text = |entry: &Value, key: &str| entry[key].as_str().unwrap_or_default().to_owned();
+    common
+        .values
+        .git_repositories
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| Repository { name: text(entry, "name"), path: text(entry, "path"), auth_type: text(entry, "authType"), username: text(entry, "username"), ssh_path: text(entry, "ssh_path"), active: entry["active"].as_bool().unwrap_or(false) })
+        .collect()
+}
+
 pub fn set_repository_login(address: &str, auth_type: &str, username: &str, ssh_path: &str) -> Result<(), String> {
     set_repository_login_in(&settings_dir()?, address, auth_type, username, ssh_path)
 }
@@ -129,6 +156,9 @@ mod tests {
         assert_eq!(repository_ssh_key_in(Some(&dir), "https://example.com/x.git"), None);
         let common = load(Some(&dir));
         assert_eq!(common.values.git_repositories.as_array().map(Vec::len), Some(2));
+        let listed = repositories_in(Some(&dir));
+        assert_eq!(listed.iter().map(|entry| (entry.path.as_str(), entry.auth_type.as_str(), entry.username.as_str(), entry.ssh_path.as_str())).collect::<Vec<_>>(), [(address, "ssh", "git", "C:/Users/ada/.ssh/id_ecdsa"), ("https://example.com/x.git", "password", "ada", "")]);
+        assert!(listed.iter().all(|entry| entry.active));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -9,6 +9,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::stl_sort;
 use crate::geom::box2::Box2I;
+use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::board_outline::board_polygon_outlines;
 use crate::pcb::dimension_geom::dimension_to_polygon;
@@ -60,15 +61,15 @@ struct InfoEntry<T> {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-struct DrillLineItem {
-    x_size: i32,
-    y_size: i32,
-    shape: DrillShape,
-    is_plated: bool,
-    is_pad: bool,
-    start_layer: PcbLayerId,
-    stop_layer: PcbLayerId,
-    qty: i32,
+pub(crate) struct DrillLineItem {
+    pub(crate) x_size: i32,
+    pub(crate) y_size: i32,
+    pub(crate) shape: DrillShape,
+    pub(crate) is_plated: bool,
+    pub(crate) is_pad: bool,
+    pub(crate) start_layer: PcbLayerId,
+    pub(crate) stop_layer: PcbLayerId,
+    pub(crate) qty: i32,
 }
 
 pub(crate) struct BoardStatisticsData {
@@ -150,12 +151,17 @@ fn pad_hole_to_polygon(pad: &Pad, buffer: &mut ShapePolySet, clearance: i32, err
 }
 
 fn collect_drill_line_items(board: &Board) -> Vec<DrillLineItem> {
-    let mut out: Vec<DrillLineItem> = Vec::new();
-    let mut add_or_increment = |item: DrillLineItem| {
-        if let Some(entry) = out.iter_mut().find(|entry| DrillLineItem { qty: entry.qty, ..item.clone() } == **entry) {
+    collect_drill_rows(board).into_iter().map(|(item, _)| item).collect()
+}
+
+pub(crate) fn collect_drill_rows(board: &Board) -> Vec<(DrillLineItem, Vec<Kiid>)> {
+    let mut out: Vec<(DrillLineItem, Vec<Kiid>)> = Vec::new();
+    let mut add_or_increment = |item: DrillLineItem, member: Kiid| {
+        if let Some((entry, members)) = out.iter_mut().find(|(entry, _)| DrillLineItem { qty: entry.qty, ..item.clone() } == *entry) {
             entry.qty += 1;
+            members.push(member);
         } else {
-            out.push(DrillLineItem { qty: 1, ..item });
+            out.push((DrillLineItem { qty: 1, ..item }, vec![member]));
         }
     };
     for footprint in &board.footprints {
@@ -178,7 +184,7 @@ fn collect_drill_line_items(board: &Board) -> Vec<DrillLineItem> {
                 start_layer: top,
                 stop_layer: bottom,
                 qty: 0,
-            });
+            }, pad.uuid);
         }
     }
     for track in &board.tracks {
@@ -197,7 +203,7 @@ fn collect_drill_line_items(board: &Board) -> Vec<DrillLineItem> {
             start_layer: top,
             stop_layer: bottom,
             qty: 0,
-        });
+        }, via.uuid);
     }
     out
 }

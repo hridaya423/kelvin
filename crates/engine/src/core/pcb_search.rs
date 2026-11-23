@@ -1,4 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/widgets/search_handlers.cpp (FOOTPRINT_SEARCH_HANDLER, ZONE_SEARCH_HANDLER, NETS_SEARCH_HANDLER, TEXT_SEARCH_HANDLER: Search and getResultCell) as the query board.search.
+// Port of KiCad 10.0.8 pcbnew/widgets/search_handlers.cpp (FOOTPRINT_SEARCH_HANDLER, ZONE_SEARCH_HANDLER, NETS_SEARCH_HANDLER, TEXT_SEARCH_HANDLER, GROUP_SEARCH_HANDLER, RATSNEST_SEARCH_HANDLER, DRILL_SEARCH_HANDLER: Search and getResultCell) as the query board.search.
+
+use std::collections::BTreeSet;
 
 use serde_json::{Value as Json, json};
 
@@ -14,6 +16,11 @@ use crate::properties::units::message_text_from_value;
 use crate::geom::V2;
 
 use super::args::{ArgDef, ArgKind, Args};
+use super::pcb_select;
+use crate::pcb::export::board_statistics_report::{DrillLineItem, collect_drill_rows};
+use crate::pcb::layer::{PcbLayerId, UNDEFINED_LAYER};
+use crate::pcb::padstack::DrillShape;
+use crate::kiid::Kiid;
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
@@ -21,16 +28,19 @@ pub(super) const SEARCH: QueryDef = QueryDef {
     name: "board.search",
     title: "Search pane",
     description: "Returns one tab of the search pane of the board editor: the column names and one row for each hit. The \
-                  tab is footprints, zones, nets or text. The query matches as the pane does (a substring, a wildcard \
+                  tab is footprints, zones, nets, text, groups, ratsnest (the nets with unrouted connections) or drills (one row for each kind of hole, with its count). The query matches as the pane does (a substring, a wildcard \
                   pattern with * and ?, a regular expression between slashes, or a relation such as w>1mm), ignoring \
                   case; an empty query lists every item. A footprint matches by the text of any of its fields; hidden \
                   fields only with search_hidden_fields; with search_metadata also by its library link, description and \
                   keywords. A row has the id of the item (net: the net code) and its cells, written in the units \
                   (mm, mil or in).",
     args: &[
-        ArgDef::new("tab", ArgKind::Text, "The tab of the pane.").values(&["footprints", "zones", "nets", "text"]).default("\"footprints\""),
+        ArgDef::new("tab", ArgKind::Text, "The tab of the pane.").values(&["footprints", "zones", "nets", "text", "groups", "ratsnest", "drills"]).default("\"footprints\""),
         ArgDef::new("query", ArgKind::Text, "The text to search."),
         ArgDef::new("units", ArgKind::Text, "The units of the coordinates and areas.").values(&["mm", "mil", "in"]).default("\"mm\""),
+        ArgDef::new("origin", ArgKind::Point, "The display origin of the editor, in nanometres; the X and Y columns are relative to it."),
+        ArgDef::new("invert_x", ArgKind::Bool, "Count X to the left."),
+        ArgDef::new("invert_y", ArgKind::Bool, "Count Y upwards."),
         ArgDef::new("search_hidden_fields", ArgKind::Bool, "Also search the hidden fields of the footprints."),
         ArgDef::new("search_metadata", ArgKind::Bool, "Also search the library link, the description and the keywords of the footprints."),
     ],
@@ -39,6 +49,9 @@ pub(super) const SEARCH: QueryDef = QueryDef {
 
 struct Pane<'a> {
     matcher: Option<CombinedMatcher>,
+    query: String,
+    origin: V2,
+    invert: (bool, bool),
     units: EdaUnits,
     board: &'a Board,
 }
@@ -56,7 +69,11 @@ impl Pane<'_> {
     }
 
     fn at(&self, at: V2) -> [String; 2] {
-        [self.coordinate(at.x), self.coordinate(at.y)]
+        let shown = |value: i32, origin: i32, invert: bool| {
+            let shifted = value - origin;
+            self.coordinate(if invert { -shifted } else { shifted })
+        };
+        [shown(at.x, self.origin.x, self.invert.0), shown(at.y, self.origin.y, self.invert.1)]
     }
 
     fn field_matches(&self, field: &Field, all_fields: bool) -> bool {
@@ -122,11 +139,12 @@ fn zones(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
     (vec!["Name", "Net", "Layer", "Priority", "X", "Y", "Area"], rows)
 }
 
-fn nets(pane: &Pane, engine: &Engine) -> (Vec<&'static str>, Vec<Json>) {
+fn nets(pane: &Pane, engine: &Engine, only: Option<&BTreeSet<i32>>) -> (Vec<&'static str>, Vec<Json>) {
     let project = engine.project.as_ref().map(|project| &project.file);
     let settings = NetSettings::load(project, &pane.board.legacy);
     let rows = (0..pane.board.net_count() as i32)
         .filter(|code| pane.matcher.is_none() || pane.matches(pane.board.net_name(*code)))
+        .filter(|code| only.is_none_or(|only| only.contains(code)))
         .map(|code| {
             let name = pane.board.net_name(code);
             let cells = if code == 0 { vec!["No Net".to_string(), String::new()] } else { vec![unescape_string(name), settings.effective_net_class(name).name().to_string()] };
@@ -134,6 +152,54 @@ fn nets(pane: &Pane, engine: &Engine) -> (Vec<&'static str>, Vec<Json>) {
         })
         .collect();
     (vec!["Name", "Class"], rows)
+}
+
+fn ratsnest(pane: &Pane, engine: &Engine) -> (Vec<&'static str>, Vec<Json>) {
+    let with_edges: BTreeSet<i32> = engine.design().connectivity().map(|data| data.unconnected_edges().iter().map(|edge| edge.net).collect()).unwrap_or_default();
+    nets(pane, engine, Some(&with_edges))
+}
+
+fn groups(pane: &Pane, engine: &Engine) -> (Vec<&'static str>, Vec<Json>) {
+    let design = engine.design();
+    let lookup = |member: Kiid| design.board_items().find(|(_, item)| item.uuid() == member).map(|(_, item)| item);
+    let rows = pane
+        .board
+        .groups
+        .iter()
+        .filter(|group| pane.matches(&unescape_string(&group.name)))
+        .map(|group| {
+            let centre = pcb_select::group_bbox(pane.board, &lookup, &group.members).map(|bbox| bbox.centre()).unwrap_or_default();
+            let [x, y] = pane.at(centre);
+            row(group.uuid.to_string(), vec!["Group".to_string(), unescape_string(&group.name), x, y])
+        })
+        .collect();
+    (vec!["Type", "Name", "X", "Y"], rows)
+}
+
+fn drill_cells(pane: &Pane, item: &DrillLineItem) -> Vec<String> {
+    let layer = |layer: PcbLayerId| if layer == UNDEFINED_LAYER { "N/A".to_string() } else { pane.board.layer_name(layer) };
+    vec![
+        item.qty.to_string(),
+        if item.shape == DrillShape::Circle { "Round" } else { "Slot" }.to_string(),
+        pane.coordinate(item.x_size),
+        pane.coordinate(item.y_size),
+        if item.is_plated { "PTH" } else { "NPTH" }.to_string(),
+        if item.is_pad { "Pad" } else { "Via" }.to_string(),
+        layer(item.start_layer),
+        layer(item.stop_layer),
+    ]
+}
+
+fn drills(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
+    let mut collected = collect_drill_rows(pane.board);
+    collected.sort_by(|(a, _), (b, _)| b.qty.cmp(&a.qty));
+    let query = pane.query.to_lowercase();
+    let rows = collected
+        .iter()
+        .filter(|(item, _)| query.is_empty() || drill_cells(pane, item).iter().any(|cell| cell.to_lowercase().contains(&query)))
+        .map(|(item, members)| json!({ "id": members[0].to_string(), "members": members.iter().map(ToString::to_string).collect::<Vec<_>>(), "cells": drill_cells(pane, item) }))
+        .collect();
+    (vec!["Count", "Shape", "X Size", "Y Size", "Plated", "Via/Pad", "Start Layer", "Stop Layer"], rows)
 }
 
 fn texts(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
@@ -169,11 +235,15 @@ fn search(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         "in" => EdaUnits::Inch,
         _ => EdaUnits::Mm,
     };
-    let pane = Pane { matcher: (!query.is_empty()).then(|| CombinedMatcher::new(&query.to_uppercase())), units, board: design.pcb() };
+    let origin = args.opt_point("origin").map_or(V2::ZERO, |[x, y]| V2::new(x as i32, y as i32));
+    let pane = Pane { query: query.to_string(), origin, invert: (args.opt_bool("invert_x").unwrap_or(false), args.opt_bool("invert_y").unwrap_or(false)), matcher: (!query.is_empty()).then(|| CombinedMatcher::new(&query.to_uppercase())), units, board: design.pcb() };
     let (hidden, metadata) = (args.opt_bool("search_hidden_fields").unwrap_or(false), args.opt_bool("search_metadata").unwrap_or(false));
     let (columns, rows) = match args.opt_text("tab").unwrap_or("footprints") {
         "zones" => zones(&pane),
-        "nets" => nets(&pane, engine),
+        "nets" => nets(&pane, engine, None),
+        "ratsnest" => ratsnest(&pane, engine),
+        "groups" => groups(&pane, engine),
+        "drills" => drills(&pane),
         "text" => texts(&pane),
         _ => footprints(&pane, hidden, metadata),
     };

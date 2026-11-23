@@ -75,6 +75,13 @@ fn help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_t
     assert_eq!(address(Action::GetInvolved, View::Board).as_deref(), Some("https://go.kicad.org/contribute/"));
     assert_eq!(address(Action::Donate, View::Gerber).as_deref(), Some("https://go.kicad.org/app-donate"));
     assert_eq!(address(Action::Copy, View::Board), None);
+    assert_eq!(super::web_help::bug_report_address("https://github.com/o/r", "Version: 1
+A&B~c"), Some("https://github.com/o/r/issues/new?title=Bug%20report&body=%60%60%60%0AVersion%3A%201%0AA%26B~c%0A%60%60%60".to_owned()));
+    assert_eq!(super::web_help::bug_report_address("", "Version: 1"), None);
+    let mut opened = State::blank();
+    opened.run(Action::ReportBug);
+    assert!(opened.ui.toasts.is_empty(), "the action opens the page and shows no message");
+    assert_eq!(super::web_help::bug_report_address(super::web_help::TRACKER, "v").as_deref(), Some("https://github.com/hridaya423/kelvin/issues/new?title=Bug%20report&body=%60%60%60%0Av%0A%60%60%60"));
     let mut s = State::blank();
     s.run(Action::HelpOnline);
     s.run(Action::GettingStarted);
@@ -104,13 +111,12 @@ fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
 }
 
 #[test]
-fn a_menu_entry_without_a_command_is_listed_disabled_with_its_reason() {
+fn a_menu_entry_without_a_command_is_disabled_with_its_reason_and_report_bug_has_its_command() {
     use super::palette::Target;
     let s = State::blank();
+    assert_eq!(super::palette::enable::disabled(&s, &Target::Menu("common.SuiteControl.noSuchCommand")), Some("Kelvin does not have this command yet."));
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Report").into_iter().flat_map(|group| group.hits).collect();
-    let report = hits.iter().find(|hit| matches!(hit.target, Target::Menu("common.SuiteControl.reportBug"))).expect("the Help menu lists Report Bug");
-    assert_eq!(report.disabled, Some("Kelvin does not have this command yet."));
-    assert_eq!(report.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
+    assert!(hits.iter().any(|hit| hit.target == Target::Command(Action::ReportBug) && hit.disabled.is_none()), "the Help menu entry runs the command: {hits:?}");
 }
 
 #[test]

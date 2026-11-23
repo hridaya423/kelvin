@@ -1769,6 +1769,7 @@ impl State {
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
+            Action::ReportBug => self.report_bug(),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),

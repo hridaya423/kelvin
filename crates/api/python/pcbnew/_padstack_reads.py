@@ -289,7 +289,7 @@ class PAD_READS:
     def IsAperturePad(self):
         from ._lset import LSET
 
-        return (self.GetLayerSet() & LSET.AllCuMask()).count() == 0
+        return not (self.GetLayerSet()._layers & LSET.AllCuMask()._layers)
 
     def CanHaveNumber(self):
         return not self.IsAperturePad() and self.GetAttribute() != C.PAD_ATTRIB_NPTH

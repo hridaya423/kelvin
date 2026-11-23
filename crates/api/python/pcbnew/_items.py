@@ -1306,7 +1306,7 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def GetFirstLayer(self):
         layers = self.GetLayerSet()
-        if not layers.count():
+        if not layers._layers:
             return C.UNDEFINED_LAYER
         ordered = layers.UIOrder()
         return ordered[0] if len(ordered) else layers.Seq()[0]
@@ -1321,7 +1321,9 @@ class ZONE(BOARD_CONNECTED_ITEM):
         return self._proto.type == proto.ZoneType.ZT_RULE_AREA
 
     def GetNumCorners(self):
-        return sum(len(chain.nodes) for polygon in self._proto.outline.polygons for chain in [polygon.outline, *polygon.holes])
+        from ._shape import _chain
+
+        return sum(_chain(chain).PointCount() for polygon in self._proto.outline.polygons for chain in [polygon.outline, *polygon.holes])
 
     def GetPosition(self):
         outline = self._proto.outline.polygons

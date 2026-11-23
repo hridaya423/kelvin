@@ -123,6 +123,7 @@ fn load(s: &State, form: &mut Form) {
     for (at, zone) in zones.iter().enumerate() {
         form.fill(NAMES[at], &zone.priority.to_string());
     }
+    form.pool = zones.iter().map(|zone| format!("{}={}", zone.uuid, zone.priority)).collect();
     form.rows = sorted_rows(form);
     form.cursor = form.rows.first().copied();
 }
@@ -132,6 +133,9 @@ fn args(values: &Values, form: &Form) -> Values {
     for name in NAMES.iter().filter(|name| shown(values, name)) {
         let id = form.fields.iter().find(|field| field.def.name == *name).and_then(|field| field.source.as_ref()).map(|source| source.value.clone());
         if let (Some(id), Some(priority)) = (id, values.get(*name).filter(|value| value.is_u64())) {
+            if form.pool.contains(&format!("{id}={priority}")) {
+                continue;
+            }
             priorities.insert(id, priority.clone());
         }
     }
@@ -241,6 +245,12 @@ pub fn move_selected(s: &mut State, movement: Move) {
         _ => return,
     }
     crate::shell::palette::form::check(s);
+}
+
+pub fn cancelled(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(|dialog| std::ptr::eq(dialog, &ZONE_MANAGER))) else { return };
+    let depth = form.undo_depth;
+    while s.engine.as_ref().is_some_and(|engine| engine.undo_depth() > depth) && s.history_apply(false).is_ok() {}
 }
 
 fn properties(s: &mut State) {

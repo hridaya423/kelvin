@@ -40,6 +40,7 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
         ArgDef::new("comment7", ArgKind::Text, "Comment 7."),
         ArgDef::new("comment8", ArgKind::Text, "Comment 8."),
         ArgDef::new("comment9", ArgKind::Text, "Comment 9."),
+        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder; empty text selects the default drawing sheet."),
         ArgDef::new("export", ArgKind::Texts, "The settings to copy to every other schematic document.").values(&EXPORTS),
     ],
     kicad_actions: &[],
@@ -47,6 +48,9 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
 };
 
 fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if let Some(name) = args.opt_text("drawing_sheet") {
+        super::pcb_page::set_drawing_sheet_file(commit, "schematic.page_layout_descr_file", name)?;
+    }
     let doc = match args.opt_text("document") {
         Some(name) => screen_document(commit.design(), name)?,
         None => DocId::Screen(0),

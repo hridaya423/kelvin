@@ -15,6 +15,11 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 - The integer constants of `pcbnew` are not typed by hand: `xtask/fixtures/pcbnew/dump_surface.py` runs in KiCad's Python and writes the whole surface (classes with their members and overload docstrings, functions, 870 integer constants) to `xtask/fixtures/pcbnew/surface.json`; `make_constants.py` writes `crates/api/python/pcbnew/_constants.py` from it. The same file is the base of the coverage table by class.
 - `xtask/fixtures/pcbnew/calls.py` is the one call list. It runs unchanged in KiCad's Python (the oracle) and in the Python of `C:/kelvin-build/kipy-venv` with the package. `compare.py` copies the board twice into its scratch folder, runs both, and compares each call value by value.
 
+## Closed rows
+
+- 2026-11-23 02:10 `common.Control.refreshPreview`: done, test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`.
+- 2026-11-23 02:10 pcbnew package, classes with equal calls (new row, split from "other SWIG classes"): done, unverified: 19,047 of 19,047 calls equal on four boards.
+
 ## Reports
 
 ### Report 12 (2026-11-23 02:00 by `date`): more `pcbnew` members, kiway commands, refreshPreview

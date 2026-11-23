@@ -3,8 +3,10 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::drc::code::DrcCode;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::shape::ShapeType;
+use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_WARNING};
 use prost::Message;
 
 use crate::kiapi::board::commands as bc;
@@ -174,50 +176,6 @@ fn kelvin_get_arc_centers_answers_the_stored_centre_of_each_arc_shape() {
     let _ = fs::remove_dir_all(&directory);
 }
 
-fn inject(server: &mut ApiServer, document: &str, severity: bc::DrcSeverity, message: &str, items: Vec<ct::Kiid>) -> ApiResponse {
-    let request = bc::InjectDrcError { board: Some(board_document(document)), severity: severity as i32, message: message.to_string(), position: Some(ct::Vector2 { x_nm: 12_500_000, y_nm: -4_000_000 }), items };
-    send(server, &request)
-}
-
-#[test]
-fn inject_drc_error_stores_a_generic_error_or_warning_marker_and_answers_its_uuid() {
-    use kelvin_engine::pcb::drc::code::DrcCode;
-    use kelvin_engine::pcb::drc::report::MarkerLayer;
-    use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_WARNING};
-    let directory = pic_programmer_copy("inject-drc");
-    let board_file = directory.join("pic_programmer.kicad_pcb");
-    let mut server = ApiServer::new(Engine::open(&board_file).expect("the board opens"));
-    let footprint = server.engine.design().board.as_ref().expect("a board").1.footprints[0].uuid;
-    let before = fs::read_to_string(&board_file).expect("the board file is read");
-    let items = vec![ct::Kiid { value: footprint.to_string() }];
-    let error = inject(&mut server, "pic_programmer.kicad_pcb", bc::DrcSeverity::DrsError, "Component is on the wrong side", items.clone());
-    assert_eq!(status_of(&error), ApiStatusCode::AsOk as i32);
-    let first = unpack_any::<bc::InjectDrcErrorResponse>(&error.message.expect("a message")).expect("an inject response").marker.expect("a marker uuid").value;
-    let warning = inject(&mut server, "pic_programmer.kicad_pcb", bc::DrcSeverity::DrsWarning, "Check the footprint", Vec::new());
-    let second = unpack_any::<bc::InjectDrcErrorResponse>(&warning.message.expect("a message")).expect("an inject response").marker.expect("a marker uuid").value;
-    assert_ne!(first, second);
-    let markers = server.engine.injected_drc_markers();
-    assert_eq!(markers.len(), 2);
-    assert_eq!(markers[0].0.to_string(), first);
-    let (a, b) = (&markers[0].1, &markers[1].1);
-    assert_eq!((a.code, a.message.as_str(), a.items.clone(), a.position), (DrcCode::GenericError, "Component is on the wrong side", vec![footprint], V2::new(12_500_000, -4_000_000)));
-    assert_eq!((b.code, b.message.as_str(), b.items.len()), (DrcCode::GenericWarning, "Check the footprint", 0));
-    assert_eq!(a.layer, MarkerLayer::Board(kelvin_engine::pcb::layer::PcbLayerId(LAYER_DRC_ERROR)));
-    assert_eq!(b.layer, MarkerLayer::Board(kelvin_engine::pcb::layer::PcbLayerId(LAYER_DRC_WARNING)));
-    assert_eq!(fs::read_to_string(&board_file).expect("the board file is read"), before, "a marker is not part of the board file");
-    let _ = fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn inject_drc_error_for_a_board_that_is_not_open_is_a_bad_request_and_stores_nothing() {
-    let directory = pic_programmer_copy("inject-drc-other");
-    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
-    let response = inject(&mut server, "other.kicad_pcb", bc::DrcSeverity::DrsError, "x", Vec::new());
-    assert_eq!(status_of(&response), ApiStatusCode::AsBadRequest as i32);
-    assert!(server.engine.injected_drc_markers().is_empty());
-    let _ = fs::remove_dir_all(&directory);
-}
-
 #[test]
 fn run_action_answers_ok_for_a_name_that_the_editor_knows_invalid_for_another_and_posts_only_the_known() {
     use kelvin_engine::core::AppRequest;
@@ -252,5 +210,36 @@ fn interactive_move_items_posts_the_items_that_exist_and_refuses_when_none_exist
     assert_eq!(response.status.expect("a status").error_message, "None of the given items exist on the board");
     assert_eq!(status_of(&ask(&mut server, vec![footprint.to_string(), "00000000-0000-4000-8000-000000000001".to_string()])), ApiStatusCode::AsOk as i32);
     assert_eq!(server.engine.take_app_requests(), vec![AppRequest::MoveItems(vec![footprint])]);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn inject_drc_error_puts_a_generic_marker_on_the_board_and_answers_its_id() {
+    let directory = pic_programmer_copy("inject-drc");
+    let board_file = directory.join("pic_programmer.kicad_pcb");
+    let mut server = ApiServer::new(Engine::open(&board_file).expect("the board opens"));
+    let item = ct::Kiid { value: "00000000-0000-0000-0000-0000000000aa".to_string() };
+    let inject = |severity: bc::DrcSeverity, message: &str, items: Vec<ct::Kiid>| bc::InjectDrcError {
+        board: Some(board_document("pic_programmer.kicad_pcb")),
+        severity: severity as i32,
+        message: message.to_string(),
+        position: Some(ct::Vector2 { x_nm: 1_500_000, y_nm: -2_500_000 }),
+        items,
+    };
+    let response = send(&mut server, &inject(bc::DrcSeverity::DrsWarning, "a warning", vec![item.clone()]));
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    let warning_id = unpack_any::<bc::InjectDrcErrorResponse>(response.message.as_ref().expect("a message")).expect("the response unpacks").marker.expect("a marker id").value;
+    let response = send(&mut server, &inject(bc::DrcSeverity::DrsUnknown, "an error", Vec::new()));
+    let error_id = unpack_any::<bc::InjectDrcErrorResponse>(response.message.as_ref().expect("a message")).expect("the response unpacks").marker.expect("a marker id").value;
+    let markers = server.engine.design().board.as_ref().expect("a board").1.markers.clone();
+    assert_eq!(markers.len(), 2);
+    assert_eq!((markers[0].uuid.to_string(), markers[0].code, markers[0].message.as_str()), (warning_id, DrcCode::GenericWarning, "a warning"));
+    assert_eq!((markers[0].layer, markers[0].position, markers[0].items.len()), (LAYER_DRC_WARNING, V2::new(1_500_000, -2_500_000), 1));
+    assert_eq!((markers[1].uuid.to_string(), markers[1].code, markers[1].layer), (error_id, DrcCode::GenericError, LAYER_DRC_ERROR));
+    assert!(markers[1].items.is_empty());
+    server.engine.undo().expect("the marker is undone");
+    assert_eq!(server.engine.design().board.as_ref().expect("a board").1.markers.len(), 1);
+    let refused = send(&mut server, &bc::InjectDrcError { board: Some(board_document("other.kicad_pcb")), ..inject(bc::DrcSeverity::DrsError, "x", Vec::new()) });
+    assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
     let _ = fs::remove_dir_all(&directory);
 }

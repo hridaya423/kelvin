@@ -5,7 +5,6 @@ mod document;
 mod embedded;
 mod flip;
 mod geometry;
-mod inject_drc;
 mod info;
 mod items;
 mod move_items;
@@ -73,6 +72,7 @@ impl PcbHandler {
             "kiapi.common.commands.SaveCopyOfDocument" => run(request, |_, request| self.handle_save_copy_of_document(engine, &request)),
             "kiapi.common.commands.RevertDocument" => run(request, |_, request| self.handle_revert_document(engine, &request)),
             "kiapi.board.commands.RefillZones" => run(request, |_, request: bc::RefillZones| self.handle_refill_zones(engine, &request)),
+            "kiapi.board.commands.InjectDrcError" => run(request, |_, request: bc::InjectDrcError| self.handle_inject_drc_error(engine, &request)),
             "kiapi.common.commands.SaveDocumentToString" => run(request, |_, request| self.handle_save_document_to_string(engine, &request)),
             "kiapi.common.commands.ParseAndCreateItemsFromString" => {
                 run(request, |_, request| self.handle_parse_and_create_items_from_string(engine, &request))
@@ -103,7 +103,6 @@ impl PcbHandler {
             "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
             "kiapi.common.commands.RunAction" => run(request, |_, request| self.handle_run_action(engine, &request)),
             "kiapi.board.commands.InteractiveMoveItems" => run(request, |_, request| self.handle_interactive_move_items(engine, &request)),
-            "kiapi.board.commands.InjectDrcError" => run(request, |_, request| self.handle_inject_drc_error(engine, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
             "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),

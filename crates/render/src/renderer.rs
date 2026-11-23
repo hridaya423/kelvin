@@ -12,6 +12,18 @@ const PLACEMENT_STRIDE: u64 = 256;
 const PLACEMENTS: u32 = 16;
 const HIGHLIGHT_LIFT: f32 = 0.55;
 const TARGET_STEP: u32 = 256;
+const SHRINK_SLACK: u32 = 3 * TARGET_STEP;
+
+fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> (u32, u32) {
+    let axis = |have: Option<u32>, need: u32| {
+        let fit = need.div_ceil(TARGET_STEP) * TARGET_STEP;
+        match have {
+            Some(have) if have >= fit && have <= fit + SHRINK_SLACK => have,
+            _ => fit + TARGET_STEP,
+        }
+    };
+    (axis(current.map(|c| c.0), size.0), axis(current.map(|c| c.1), size.1))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CompositeTarget {
@@ -404,7 +416,7 @@ impl Renderer {
             })
             .collect();
         let slices = visible.len().div_ceil(2).max(1) as u32;
-        let capacity = (size.0.div_ceil(TARGET_STEP) * TARGET_STEP, size.1.div_ceil(TARGET_STEP) * TARGET_STEP);
+        let capacity = target_capacity(self.coverage.as_ref().map(|c| c.size), size);
         self.used = size;
         if self.coverage.as_ref().is_none_or(|c| c.size != capacity || (c.slices.len() as u32) < slices) {
             self.coverage = Some(Coverage::new(device, capacity, slices, COVERAGE_FORMAT, "kelvin coverage"));
@@ -704,4 +716,33 @@ fn buffer_type(ty: wgpu::BufferBindingType, has_dynamic_offset: bool) -> wgpu::B
 
 fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT, ty, count: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reallocations(path: impl Iterator<Item = (u32, u32)>) -> usize {
+        let mut current = None;
+        let mut count = 0;
+        for size in path {
+            let capacity = target_capacity(current, size);
+            assert!(capacity.0 >= size.0 && capacity.1 >= size.1, "the texture holds the used size: {capacity:?} for {size:?}");
+            if current != Some(capacity) {
+                count += 1;
+                current = Some(capacity);
+            }
+        }
+        count
+    }
+
+    #[test]
+    fn a_resize_drag_makes_the_textures_once_in_two_steps_and_a_shrink_keeps_them() {
+        let grow = reallocations((1000..=1700).map(|w| (w, 800)));
+        assert_eq!(grow, 2, "growing by 700 points makes the textures twice, once for 512 points");
+        let shrink = reallocations((1000..=1700).rev().map(|w| (w, 800)));
+        assert_eq!(shrink, 2, "the same drag backwards makes them as often");
+        let wiggle = reallocations((0..400).map(|k| (1400 + (k * 37) % 300, 900 + (k * 11) % 200)));
+        assert!(wiggle <= 3, "a size that moves inside 300 points keeps one texture: {wiggle}");
+    }
 }

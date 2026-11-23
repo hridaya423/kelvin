@@ -61,6 +61,7 @@ fn normalize_to_int(value: f64, scale: f64) -> i32 {
 pub enum Host {
     Inspector,
     Layer(i32),
+    FootprintLayer(i32),
     Viewer3d(i32),
     Preference(usize, usize),
     Stackup(usize, usize),
@@ -184,7 +185,7 @@ fn picker_mut(s: &mut State, host: Host) -> Option<&mut Picker> {
             Some(Popup::Color(picker)) => Some(picker),
             _ => None,
         },
-        Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) | Host::NetClass(..) | Host::Net(_) | Host::Class(_) => s.ui.layer_picker.as_deref_mut(),
+        Host::Layer(_) | Host::FootprintLayer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) | Host::NetClass(..) | Host::Net(_) | Host::Class(_) => s.ui.layer_picker.as_deref_mut(),
     }
 }
 
@@ -192,6 +193,7 @@ fn ok(s: &mut State, host: Host, tx: &mut Tx) {
     match host {
         Host::Inspector => s.apply_color(tx),
         Host::Layer(_) => s.apply_layer_color(),
+        Host::FootprintLayer(_) => s.apply_footprint_color(),
         Host::Viewer3d(_) => s.apply_viewer3d_color(),
         Host::Preference(..) => s.apply_preference_color(),
         Host::Stackup(..) => s.apply_stackup_color(),
@@ -204,7 +206,7 @@ fn ok(s: &mut State, host: Host, tx: &mut Tx) {
 fn cancel(s: &mut State, host: Host, tx: &mut Tx) {
     match host {
         Host::Inspector => s.cancel_edit(tx),
-        Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) | Host::NetClass(..) | Host::Net(_) | Host::Class(_) => s.ui.layer_picker = None,
+        Host::Layer(_) | Host::FootprintLayer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) | Host::NetClass(..) | Host::Net(_) | Host::Class(_) => s.ui.layer_picker = None,
     }
 }
 
@@ -234,7 +236,7 @@ fn field(picker: &Picker, channel: Channel, c: &Colors) -> El {
                     Some(Popup::Color(picker)) => Some(picker),
                     _ => None,
                 },
-                Host::Layer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) | Host::NetClass(..) | Host::Net(_) | Host::Class(_) => s.ui.layer_picker.as_deref_mut(),
+                Host::Layer(_) | Host::FootprintLayer(_) | Host::Viewer3d(_) | Host::Preference(..) | Host::Stackup(..) | Host::NetClass(..) | Host::Net(_) | Host::Class(_) => s.ui.layer_picker.as_deref_mut(),
             };
             match open {
                 Some(picker) => picker.field(channel),

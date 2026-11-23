@@ -434,12 +434,21 @@ impl State {
         self.start_check(Checker::Design, progress, result);
     }
 
-    pub(in crate::shell) fn list_injected_markers(&mut self, injected: Vec<(kelvin_engine::kiid::Kiid, kelvin_engine::pcb::drc::report::Violation)>) {
+    pub(in crate::shell) fn list_injected_markers(&mut self, injected: Vec<kelvin_engine::pcb::marker::PcbMarker>) {
+        use kelvin_engine::pcb::drc::report::{MarkerLayer, Violation as DrcViolation};
         let units = self.report_units().0;
         let Some(engine) = self.engine.as_ref() else { return };
-        let texts: Vec<Vec<String>> = injected.iter().map(|(_, violation)| DrcInput::new(engine).map(|input| input.item_texts(units, &violation.items)).unwrap_or_default()).collect();
+        let violations: Vec<DrcViolation> = injected
+            .into_iter()
+            .map(|marker| {
+                let mut violation = DrcViolation::new(marker.code, marker.items, marker.position, MarkerLayer::Board(kelvin_engine::pcb::layer::PcbLayerId(marker.layer)));
+                violation.message = marker.message;
+                violation
+            })
+            .collect();
+        let texts: Vec<Vec<String>> = violations.iter().map(|violation| DrcInput::new(engine).map(|input| input.item_texts(units, &violation.items)).unwrap_or_default()).collect();
         let finished = self.checks.drc.get_or_insert_with(|| Finished { markers: DrcMarkers::empty(), seconds: 0.0, cancelled: false });
-        for ((_, violation), texts) in injected.iter().zip(&texts) {
+        for (violation, texts) in violations.iter().zip(&texts) {
             finished.markers.inject(violation, texts);
         }
         self.sync_checks();

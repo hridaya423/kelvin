@@ -26,6 +26,7 @@ pub mod pl_editor_settings;
 pub mod session_values;
 pub mod settings_manager;
 pub mod symbol_editor_settings;
+pub mod toolbar_settings;
 
 #[cfg(test)]
 mod tests;

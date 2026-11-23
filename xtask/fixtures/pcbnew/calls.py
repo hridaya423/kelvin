@@ -1600,5 +1600,17 @@ call("SetOpenGLBackendInfo", lambda: pcbnew.SetOpenGLBackendInfo("backend"))
 call("wxGetDefaultPyEncoding", lambda: pcbnew.wxGetDefaultPyEncoding())
 call("wxSetDefaultPyEncoding", lambda: (pcbnew.wxSetDefaultPyEncoding("utf-8"), pcbnew.wxGetDefaultPyEncoding()))
 call("GetCurrentSelection", lambda: len(list(pcbnew.GetCurrentSelection())))
+os.environ["KELVIN_PCBNEW_VAR"] = "abc"
+os.environ["KELVIN_PCBNEW_PATHVAR"] = "C:/x/y"
+PATH_TEXTS = ["", "plain", "a${KELVIN_PCBNEW_VAR}b", "$KELVIN_PCBNEW_VAR", "a${KELVIN_PCBNEW_VAR", "a$(KELVIN_PCBNEW_VAR)b", "${KELVIN_PCBNEW_PATHVAR}/z", "x\${KELVIN_PCBNEW_VAR}y", "${NO_SUCH_KELVIN_VAR}", "$NO_SUCH_KELVIN_VAR", "a$", "$", "${", "$(", "${}", "${KELVIN_PCBNEW_VAR}${KELVIN_PCBNEW_VAR}", "~", "~/q", "~\q", "~x", "%KELVIN_PCBNEW_VAR%", "100%", "a b ${KELVIN_PCBNEW_VAR} c", "${KICAD_SYMBOL_DIR}", "${KICAD9_SYMBOL_DIR}", "${KICAD9_3RD_PARTY}/a", "${KISYS3DMOD}", "${KICAD9_FOOTPRINT_DIR}", "\$KELVIN_PCBNEW_VAR", "${A:B}", "${KELVIN_PCBNEW_VAR:x}"]
+for text in PATH_TEXTS:
+    call(f"ExpandEnvVarSubstitutions({text!r})", lambda: pcbnew.ExpandEnvVarSubstitutions(text, None))
+    call(f"ExpandEnvVarSubstitutions.noescape({text!r})", lambda: pcbnew.ExpandEnvVarSubstitutions(text, None, False))
+    call(f"ExpandPathVariables({text!r})", lambda: pcbnew.ExpandPathVariables(text, None))
+    call(f"ResolveProjectPath({text!r})", lambda: pcbnew.ResolveProjectPath(text, None))
+FIELD_TEXTS = ["", "plain", "${A}", "${A}-${B}", "${A:x}", "${}", "${A", "\${A}", "x${A${B}}y", "@{1+2}", "${A}@{B}", "$A", "${ERC_WARNING A}"]
+for text in FIELD_TEXTS:
+    call(f"GetGeneratedFieldDisplayName({text!r})", lambda: pcbnew.GetGeneratedFieldDisplayName(text))
+    call(f"ExpandTextVars({text!r})", lambda: pcbnew.ExpandTextVars(text, None))
 
 print("DONE", len(results), flush=True)

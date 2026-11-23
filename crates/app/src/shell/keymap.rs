@@ -5,7 +5,8 @@ use std::path::Path;
 
 use kelvin_engine::action::hotkey_store::HotkeyStore;
 use kelvin_engine::action::hotkeys_basic::*;
-use kelvin_engine::action::{default_bindings, find_action};
+use kelvin_engine::action::action_manager::{FrameType, promote_user_bound_frame_action};
+use kelvin_engine::action::{BoundAction, default_bindings, find_action};
 use kelvin_engine::project::user_settings_dir;
 use rune::{KeyEvent, KeyPlatform, Keybind, Tx};
 
@@ -1438,7 +1439,12 @@ pub fn kicad_chord(code: i32) -> Option<String> {
     Some(chord)
 }
 
-fn kicad_hotkeys(settings_dir: Option<&Path>) -> HashMap<&'static str, (i32, i32)> {
+pub(super) struct UserHotkeys {
+    keys: HashMap<&'static str, (i32, i32)>,
+    bound: Vec<BoundAction<'static>>,
+}
+
+fn kicad_hotkeys(settings_dir: Option<&Path>) -> UserHotkeys {
     let mut bound = default_bindings();
     if let Some(dir) = settings_dir {
         read_hot_key_config_into_actions(&dir.join("user.hotkeys"), &mut bound);
@@ -1446,15 +1452,15 @@ fn kicad_hotkeys(settings_dir: Option<&Path>) -> HashMap<&'static str, (i32, i32
     kicad_hotkeys_of(bound)
 }
 
-pub(super) fn kicad_hotkeys_of(bound: Vec<kelvin_engine::action::BoundAction<'static>>) -> HashMap<&'static str, (i32, i32)> {
-    let store = HotkeyStore::init(bound, false);
+pub(super) fn kicad_hotkeys_of(bound: Vec<BoundAction<'static>>) -> UserHotkeys {
+    let store = HotkeyStore::init(bound.clone(), false);
     let mut keys = HashMap::new();
     for hotkey in store.get_sections().iter().flat_map(|section| &section.hot_keys) {
         if let Some(&index) = hotkey.actions.first() {
             keys.insert(store.actions[index].action.name, (hotkey.edit_keycode, hotkey.edit_keycode_alt));
         }
     }
-    keys
+    UserHotkeys { keys, bound }
 }
 
 pub fn pcb_action_named(id: &str) -> Option<Action> {
@@ -1471,6 +1477,18 @@ pub fn kicad_caps(name: &str) -> Vec<String> {
 pub struct Keymap {
     pub preset: Preset,
     pub binds: Vec<Binding>,
+    user: Vec<BoundAction<'static>>,
+}
+
+fn frame_of(area: Area) -> Option<FrameType> {
+    match area {
+        Area::Board => Some(FrameType::PcbEditor),
+        Area::Schematic => Some(FrameType::Sch),
+        Area::Symbol => Some(FrameType::SchSymbolEditor),
+        Area::Gerber => Some(FrameType::Gerber),
+        Area::DrawingSheet => Some(FrameType::PlEditor),
+        Area::Manager | Area::Viewer3d => None,
+    }
 }
 
 impl Keymap {
@@ -1482,7 +1500,11 @@ impl Keymap {
         Keymap::with_hotkeys(preset, (preset == Preset::KiCad).then(|| kicad_hotkeys(settings_dir)))
     }
 
-    pub(super) fn with_hotkeys(preset: Preset, kicad: Option<HashMap<&'static str, (i32, i32)>>) -> Keymap {
+    pub(super) fn with_hotkeys(preset: Preset, user: Option<UserHotkeys>) -> Keymap {
+        let (kicad, user) = match user {
+            Some(user) => (Some(user.keys), user.bound),
+            None => (None, Vec::new()),
+        };
         let binds = ROWS
             .iter()
             .map(|&Row(action, id, label, group, scope, spec)| {
@@ -1501,7 +1523,7 @@ impl Keymap {
                 Binding { action, id, command: command_of(id), name, group, scope, keys }
             })
             .collect();
-        Keymap { preset, binds }
+        Keymap { preset, binds, user }
     }
 
     pub fn binding(&self, action: Action) -> &Binding {
@@ -1515,10 +1537,27 @@ impl Keymap {
 
     pub fn actions(&self, ev: &KeyEvent, tx: &Tx, area: Area) -> Vec<Action> {
         let hits = || self.binds.iter().filter(|b| b.scope.applies(area) && b.keys.matches_tx(ev, tx));
-        let mut actions: Vec<Action> = hits().filter(|b| b.scope != Scope::Everywhere).map(|b| b.action).collect();
-        actions.extend(hits().filter(|b| b.scope == Scope::Everywhere).map(|b| b.action));
+        let mut ordered: Vec<&Binding> = hits().filter(|b| b.scope != Scope::Everywhere).collect();
+        ordered.extend(hits().filter(|b| b.scope == Scope::Everywhere));
+        self.promote_user_bound(&mut ordered, ev, tx, area);
+        let mut actions: Vec<Action> = ordered.into_iter().map(|b| b.action).collect();
         actions.dedup();
         actions
+    }
+
+    fn promote_user_bound<'a>(&self, ordered: &mut [&'a Binding], ev: &KeyEvent, tx: &Tx, area: Area) {
+        let Some(frame) = frame_of(area) else { return };
+        let slots: Vec<(usize, BoundAction<'static>)> = ordered.iter().enumerate().filter_map(|(slot, b)| Some((slot, *self.user.iter().find(|bound| bound.action.name == b.id)?))).collect();
+        let matched = slots.iter().flat_map(|(_, bound)| [bound.hot_key, bound.hot_key_alt]).find(|&code| code != 0 && kicad_chord(code).is_some_and(|chord| Keybind::new(&chord).matches_tx(ev, tx)));
+        let Some(code) = matched else { return };
+        let mut list: Vec<BoundAction<'static>> = slots.iter().map(|(_, bound)| *bound).collect();
+        promote_user_bound_frame_action(&mut list, frame, code);
+        let originals: Vec<&'a Binding> = slots.iter().map(|&(slot, _)| ordered[slot]).collect();
+        for ((slot, _), bound) in slots.iter().zip(&list) {
+            if let Some(original) = originals.iter().find(|b| b.id == bound.action.name) {
+                ordered[*slot] = original;
+            }
+        }
     }
 }
 
@@ -1534,6 +1573,37 @@ mod tests {
         assert_eq!(kicad_chord('}' as i32).as_deref(), Some("shift+bracketright"));
         assert_eq!(kicad_chord('`' as i32).as_deref(), Some("backquote"));
         assert_eq!(kicad_chord(0), None);
+    }
+
+    fn key_event(chord: &str) -> KeyEvent {
+        let mut mods = rune::Mods::default();
+        let mut key = None;
+        for part in chord.split('+') {
+            match part {
+                "mod" => (mods.cmd, mods.ctrl) = (true, true),
+                "alt" => mods.alt = true,
+                "shift" => mods.shift = true,
+                text => key = Some(rune::Key::Text(text.to_owned())),
+            }
+        }
+        KeyEvent { key: key.expect("the chord names a key"), mods }
+    }
+
+    #[test]
+    fn a_frame_action_that_the_user_bound_to_a_key_goes_before_a_common_action_on_that_key() {
+        let common = ROWS.iter().position(|row| row.1.starts_with("common.") && row.4 == Scope::Everywhere && find_action(row.1).is_some_and(|action| kicad_chord(action.get_default_hot_key()).is_some_and(|chord| chord.len() == 1 || chord.starts_with("mod+") && chord.len() == 5))).expect("a common action with a key");
+        let frame = ROWS.iter().rposition(|row| row.1.starts_with("pcbnew.") && row.4 == Scope::Everywhere && row.5.is_empty()).expect("a board action without a key");
+        assert!(common < frame);
+        let (common_id, frame_id) = (ROWS[common].1, ROWS[frame].1);
+        let key = find_action(common_id).unwrap().get_default_hot_key();
+        let chord = kicad_chord(key).expect("the key of the common action has a chord");
+        let mut bound = default_bindings();
+        bound.iter_mut().find(|bound| bound.action.name == frame_id).unwrap().set_hot_key(key, 0);
+        let keymap = Keymap::with_hotkeys(Preset::KiCad, Some(kicad_hotkeys_of(bound)));
+        let ids = |keymap: &Keymap| -> Vec<&'static str> { keymap.actions(&key_event(&chord), &Tx::default(), Area::Board).into_iter().map(|action| keymap.binding(action).id).collect() };
+        assert_eq!(ids(&keymap).first(), Some(&frame_id), "the user bound board action comes first: {:?}", ids(&keymap));
+        let stock = Keymap::with_hotkeys(Preset::KiCad, Some(kicad_hotkeys_of(default_bindings())));
+        assert_eq!(ids(&stock).first(), Some(&common_id), "without the user binding the common action keeps its place");
     }
 
     #[test]

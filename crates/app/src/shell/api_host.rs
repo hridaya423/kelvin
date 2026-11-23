@@ -83,7 +83,7 @@ impl State {
         let want = self.ui.common.api_enable_server;
         match (&self.api, want, self.waker.clone()) {
             (Some(host), _, _) => host.enabled.store(want, Ordering::Relaxed),
-            (None, true, Some(waker)) => self.api = ApiHost::start(waker),
+            (None, true, Some(waker)) => self.api = ApiHost::start(waker).map(Box::new),
             _ => {}
         }
     }
@@ -107,12 +107,13 @@ impl State {
             host.session = session;
         }
         let before = engine.revision();
+        let known_markers: std::collections::HashSet<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().map(|marker| marker.uuid).collect()).unwrap_or_default();
         let server = host.server.as_mut().expect("the server was made above");
         for (bytes, reply) in requests {
             let _ = reply.send(server.handle_with(engine, &bytes));
         }
         let changed = engine.revision() != before;
-        let injected = engine.take_injected_drc_markers();
+        let injected: Vec<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().filter(|marker| !known_markers.contains(&marker.uuid)).cloned().collect()).unwrap_or_default();
         let requests = engine.take_app_requests();
         if changed {
             self.show_layers();

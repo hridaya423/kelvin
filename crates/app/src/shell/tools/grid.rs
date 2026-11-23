@@ -146,7 +146,7 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     let half = (snap_range / 2.0) as i32;
     let anchors = editor.anchors(s, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half), keep);
     let mut nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
-    let extensions = s.ui.advanced.enable_extension_snaps && s.ui.view == View::Board;
+    let extensions = s.ui.advanced.enable_extension_snaps && matches!(s.ui.view, View::Board | View::Footprint);
     let mut built = None;
     if extensions {
         snapper.construction.set_timeout_ms(u64::from(s.ui.advanced.extension_snap_timeout_ms));
@@ -238,6 +238,14 @@ fn snap_args(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> 
     Some(args)
 }
 
+fn snap_query(s: &State, args: &serde_json::Value) -> Option<serde_json::Value> {
+    let host = board::host(s)?;
+    if host.footprint_editor {
+        return kelvin_engine::core::snap_board(host.board, args).ok();
+    }
+    s.engine.as_ref()?.query("board.snap", args).ok()
+}
+
 fn engine_anchor(s: &State, at: V2, items: &[ConstructionItem], clones: &[(Kiid, serde_json::Value)], use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<Built> {
     let mut args = snap_args(s, at, use_grid, keep)?;
     args["construction"] = items
@@ -250,7 +258,7 @@ fn engine_anchor(s: &State, at: V2, items: &[ConstructionItem], clones: &[(Kiid,
             item
         })
         .collect();
-    let answer = s.engine.as_ref()?.query("board.snap", &args).ok()?;
+    let answer = snap_query(s, &args)?;
     if answer["snapped"] != "anchor" {
         return None;
     }
@@ -265,11 +273,11 @@ fn engine_anchor(s: &State, at: V2, items: &[ConstructionItem], clones: &[(Kiid,
 }
 
 fn on_element(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<V2> {
-    if use_grid || s.ui.view != View::Board {
+    if use_grid || !matches!(s.ui.view, View::Board | View::Footprint) {
         return None;
     }
     let args = snap_args(s, at, false, keep)?;
-    let answer = s.engine.as_ref()?.query("board.snap", &args).ok()?;
+    let answer = snap_query(s, &args)?;
     if answer["snapped"] != "element" {
         return None;
     }

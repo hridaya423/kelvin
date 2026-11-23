@@ -13,6 +13,8 @@ mod eeschema_tests;
 mod program_tests;
 #[cfg(test)]
 mod plugin_tests;
+#[cfg(test)]
+mod schematic_color_tests;
 pub mod scenes;
 mod view;
 
@@ -41,6 +43,7 @@ pub use view::{picker_overlay, view};
 use crate::dialogs::session_only;
 use crate::shell::{PREVIEW, State, View};
 use crate::shell::inspector::color::{Host, Picker};
+use crate::theme::schematic::sheet_colors;
 use crate::theme::{LayerPalette, kit};
 
 pub const TITLE: &str = "Preferences";
@@ -84,6 +87,7 @@ pub struct BoardColors {
     pub current: LayerPalette,
     pub editable: bool,
     pub layers: Vec<(i32, &'static str, Color4d)>,
+    pub schematic: Vec<(i32, String, Color4d)>,
 }
 
 pub(crate) fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
@@ -106,7 +110,11 @@ impl State {
         let layers = crate::shell::layers_panel::colors::valid_layers()
             .map(|layer| (layer, board_layer_name(layer), theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
-        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers }
+        let sheet: std::collections::HashMap<i32, Color4d> = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()).into_iter().collect();
+        let schematic = crate::shell::layers_panel::colors::valid_schematic_layers()
+            .map(|layer| (layer, kelvin_engine::settings::layer_id::layer_name(layer), sheet.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
+            .collect();
+        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic }
     }
 
     pub(crate) fn refresh_preference_colors(&mut self) {
@@ -128,6 +136,7 @@ impl State {
     pub fn preferences_theme(&mut self, palette: LayerPalette) {
         self.ui.layer_colors = palette;
         self.show_layers();
+        self.rebuild_sheet();
         self.refresh_preference_colors();
     }
 }

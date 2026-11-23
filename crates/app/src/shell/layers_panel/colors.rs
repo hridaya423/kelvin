@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 common/dialogs/panel_color_settings.cpp (New Theme), pcbnew/dialogs/panel_pcbnew_color_settings.cpp
-// (m_validLayers), common/widgets/color_swatch.cpp (GetNewSwatchColor) and pcbnew/widgets/appearance_controls.cpp
+// (m_validLayers), eeschema/dialogs/panel_eeschema_color_settings.cpp (g_excludedLayers, m_validLayers), common/widgets/color_swatch.cpp (GetNewSwatchColor) and pcbnew/widgets/appearance_controls.cpp
 // (OnColorSwatchChanged, onReadOnlySwatch).
 
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ use super::super::inspector::color::{self, Host, Picker};
 use super::super::{State, View};
 use super::appearance::Tab;
 use crate::theme::LayerPalette;
+use crate::theme::schematic::sheet_colors;
 
 pub type Theme = Arc<HashMap<i32, Color4d>>;
 
@@ -70,13 +71,22 @@ pub(crate) fn valid_layers() -> impl Iterator<Item = i32> {
     (0..PCB_LAYER_ID_COUNT).chain((GAL_LAYER_ID_START..GAL_LAYER_ID_BITMASK_END).filter(move |id| !excluded.contains(id))).chain(past_bitmask)
 }
 
+pub(crate) fn valid_schematic_layers() -> impl Iterator<Item = i32> {
+    let excluded = [LAYER_NOTES_BACKGROUND, LAYER_DANGLING, LAYER_NET_COLOR_HIGHLIGHT, LAYER_GROUP];
+    (SCH_LAYER_ID_START..SCH_LAYER_ID_END).filter(move |layer| !excluded.contains(layer))
+}
+
+fn namespace_of(layer: i32) -> &'static str {
+    if (SCH_LAYER_ID_START..SCH_LAYER_ID_END).contains(&layer) { "schematic" } else { "board" }
+}
+
 fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     let mut manager = manager()?;
     let directory = manager.color_settings_path();
     let settings = manager.add_new_color_settings(USER);
     settings.values.set_name("User");
     settings.values.read_only = false;
-    for layer in valid_layers() {
+    for layer in valid_layers().chain(valid_schematic_layers()) {
         if let Some(color) = current.get(&layer) {
             settings.values.set_color(layer, color.clone());
         }
@@ -92,6 +102,7 @@ pub fn restore_user_theme(before: Option<&Theme>) {
         Some(theme) => {
             manager.get_color_settings(USER).values.colors = (**theme).clone();
             let _ = manager.save_color_settings(USER, "board");
+            let _ = manager.save_color_settings(USER, "schematic");
         }
         None => {
             let _ = std::fs::remove_file(manager.color_settings_path().join(format!("{USER}.json")));
@@ -102,7 +113,7 @@ pub fn restore_user_theme(before: Option<&Theme>) {
 fn store_color(layer: i32, color: Color4d) -> Option<Theme> {
     let mut manager = manager()?;
     manager.get_color_settings(USER).values.set_color(layer, color);
-    manager.save_color_settings(USER, "board").ok()?;
+    manager.save_color_settings(USER, namespace_of(layer)).ok()?;
     Some(Arc::new(manager.get_color_settings(USER).values.colors.clone()))
 }
 
@@ -152,6 +163,7 @@ impl State {
             Some(theme) => {
                 self.ui.user_theme = Some(theme);
                 self.show_layers();
+                self.rebuild_sheet();
                 self.refresh_preference_colors();
             }
             None => self.toast("Layer colours", "The colour theme could not be written.", false),
@@ -169,15 +181,17 @@ impl State {
     }
 
     pub fn new_color_theme(&mut self) {
-        let current = match self.board_theme() {
+        let mut current = match self.board_theme() {
             Some(theme) => (*theme).clone(),
             None => self.ui.layer_colors.board().theme(),
         };
+        current.extend(sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()));
         match create_user_theme(&current) {
             Some(theme) => {
                 self.ui.user_theme = Some(theme);
                 self.ui.layer_colors = LayerPalette::User;
                 self.show_layers();
+                self.rebuild_sheet();
                 self.refresh_preference_colors();
                 self.toast("Layer colours", "User. Double click a layer's swatch to change its colour.", false);
             }

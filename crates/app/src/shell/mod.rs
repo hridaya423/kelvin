@@ -2778,6 +2778,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         for (code, css) in nets.iter().zip(["rgb(230, 60, 60)", "rgb(60, 120, 240)", "rgb(60, 200, 120)", "rgb(240, 180, 40)"]) {
             s.set_net_color(*code, css);
         }
+        if let Some(power) = layers_panel::nets::class_names(s).iter().position(|name| name == "POWER") {
+            s.ui.layer_picker = Some(Box::new(inspector::color::Picker::new(kelvin_engine::settings::color4d::Color4d::from_string("rgb(190, 90, 220)"), kelvin_engine::settings::color4d::Color4d::UNSPECIFIED, inspector::color::Host::Class(power))));
+            s.apply_class_color();
+        }
         s.appearance.net_color_mode = ratsnest::NetColorMode::All;
         s.refresh_net_colors();
         if let Some(&code) = nets.get(2) {

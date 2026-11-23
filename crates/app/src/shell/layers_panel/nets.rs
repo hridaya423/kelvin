@@ -64,7 +64,7 @@ fn assigned_color(s: &State, name: &str) -> Option<Color4d> {
 
 fn net_swatch(s: &State, name: &str, code: i32) -> El {
     let c = &s.theme.c;
-    let fill = assigned_color(s, name).map_or(Color::TRANSPARENT, |k| Color { r: srgb_decode(k.r as f32), g: srgb_decode(k.g as f32), b: srgb_decode(k.b as f32), a: k.a as f32 });
+    let fill = swatch_fill(assigned_color(s, name));
     el().key(format!("net-swatch-{code}"))
         .size(14.0, 14.0)
         .radius(radius::INSET)
@@ -147,6 +147,22 @@ fn filter_of(s: &mut State) -> &mut TextEdit {
     &mut s.net_filter
 }
 
+pub fn class_names(s: &State) -> Vec<String> {
+    classes(s).into_iter().map(|(name, _)| name).collect()
+}
+
+fn class_color(s: &State, name: &str) -> Option<Color4d> {
+    let file = &s.engine.as_ref()?.project.as_ref()?.file;
+    let classes = file.net_settings().classes;
+    let css = classes.iter().find(|class| class.name == name)?.pcb_color.clone()?;
+    let color = Color4d::from_string(&css);
+    (color != Color4d::UNSPECIFIED && color.a > 0.0).then_some(color)
+}
+
+fn swatch_fill(color: Option<Color4d>) -> Color {
+    color.map_or(Color::TRANSPARENT, |k| Color { r: srgb_decode(k.r as f32), g: srgb_decode(k.g as f32), b: srgb_decode(k.b as f32), a: k.a as f32 })
+}
+
 fn classes(s: &State) -> Vec<(String, usize)> {
     let mut counts = std::collections::BTreeMap::new();
     for net in s.doc.nets.iter().filter(|net| !net.name.is_empty()) {
@@ -157,6 +173,15 @@ fn classes(s: &State) -> Vec<(String, usize)> {
 
 fn class_row(s: &State, name: &str, count: usize) -> El {
     let c = &s.theme.c;
+    let at = class_names(s).iter().position(|known| known == name).unwrap_or(0);
+    let swatch = el().key(format!("netclass-swatch-{name}"))
+        .size(14.0, 14.0)
+        .radius(radius::INSET)
+        .border(0.5, c.edge)
+        .fill(swatch_fill(class_color(s, name)))
+        .cursor(Cursor::Pointer)
+        .help("Set the net class colour")
+        .on_press(move |s: &mut State| s.press_class_color(at));
     let visible = !s.appearance.hidden_netclasses.contains(name);
     let toggle = name.to_owned();
     row().key(format!("netclass-row-{name}"))
@@ -167,6 +192,7 @@ fn class_row(s: &State, name: &str, count: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .help(format!("{count} nets in {name}"))
+        .child(swatch)
         .child(weighted(name, ty::LABEL, ty::LABEL_STRONG, false, if visible { c.ink } else { c.ink_muted }).truncate().min_w(0.0).grow(1.0))
         .child(text(count.to_string()).font(ty::MICRO).color(c.ink_muted))
         .child(
@@ -289,6 +315,24 @@ impl State {
         let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
         let current = assigned_color(self, &name).unwrap_or(Color4d::UNSPECIFIED);
         self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::Net(code))));
+    }
+
+    pub fn press_class_color(&mut self, at: usize) {
+        let Some(name) = class_names(self).get(at).cloned() else { return };
+        let current = class_color(self, &name).unwrap_or(Color4d::UNSPECIFIED);
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::Class(at))));
+    }
+
+    pub fn apply_class_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::Class(at) = picker.host else { return };
+        let Some(name) = class_names(self).get(at).cloned() else { return };
+        let css = picker.color().to_css_string();
+        let call = Call { command: "net_classes.merge".into(), args: serde_json::json!({ "classes": [{ "name": name, "pcb_color": css }] }) };
+        match self.engine_apply(call) {
+            Ok(_) => self.refresh_net_colors(),
+            Err(message) => self.toast("Net class colour", &message, false),
+        }
     }
 
     pub fn apply_net_color(&mut self) {

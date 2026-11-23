@@ -1214,7 +1214,7 @@ impl State {
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
-        let auto_fill = self.ui.pcbnew.editing_auto_fill_zones;
+        let auto_fill = self.ui.pcbnew.editing_auto_fill_zones && self.ui.view != View::Footprint;
         let sent: Vec<Call> = calls
             .iter()
             .map(|call| match call.command.as_str() {

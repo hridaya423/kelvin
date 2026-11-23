@@ -2130,4 +2130,181 @@ call("str_utf8_Map.alias", lambda: (lambda m: [m["a"] is m["a"], m["a"] == m["a"
 call("str_utf8_Map.swap", lambda: (lambda a, b: (a.swap(b), a.size(), b.size())[1:])(utf_map(), UM()))
 call("str_utf8_Map.has", lambda: [hasattr(UM(), name) for name in ("asdict", "begin", "clear", "count", "empty", "end", "erase", "find", "get_allocator", "has_key", "items", "iterator", "iteritems", "iterkeys", "itervalues", "key_iterator", "keys", "lower_bound", "rbegin", "rend", "size", "swap", "thisown", "upper_bound", "value_iterator", "values", "get", "update")])
 
+def field_state(owner, names):
+    def describe(value):
+        if value is None or isinstance(value, (bool, int, str)):
+            return [type(value).__name__, value]
+        if hasattr(value, "x") and hasattr(value, "y"):
+            return [type(value).__name__, value.x, value.y]
+        return [type(value).__name__]
+
+    return [[name] + describe(getattr(owner, name)) for name in names]
+
+
+DATA_FIELDS = {
+    "ARC_MID": ("center", "end", "mid", "start"),
+    "CLIPPER_Z_VALUE": ("m_FirstArcIdx", "m_SecondArcIdx"),
+    "ISOLATED_ISLANDS": ("m_IsolatedOutlines", "m_SingleConnectionOutlines"),
+    "ZONE_LAYER_PROPERTIES": ("hatching_offset",),
+    "LAYERS_CHECKED": ("has_error", "layers"),
+    "FP_UNIT_INFO": ("m_pins", "m_unitName"),
+    "EDA_SHAPE_HATCH_CACHE_DATA": ("hatchLines", "hatching"),
+    "JOBFILE_PARAMS": ("m_GerberFileList", "m_LayerId"),
+    "RN_DYNAMIC_LINE": ("a", "b", "netCode"),
+    "FOOTPRINT_COURTYARD_CACHE_DATA": ("back", "back_hash", "front", "front_hash"),
+    "D356_RECORD": ("access", "drill", "end_layer", "hole", "mechanical", "midpoint", "netname", "pin", "refdes", "rotation", "smd", "soldermask", "start_layer", "x_location", "x_size", "y_location", "y_size"),
+}
+for data_class, data_names in DATA_FIELDS.items():
+    call(f"{data_class}.new", lambda: field_state(getattr(pcbnew, data_class)(), data_names))
+    call(f"{data_class}.eq", lambda: [getattr(pcbnew, data_class)() == getattr(pcbnew, data_class)(), getattr(pcbnew, data_class)() != getattr(pcbnew, data_class)()])
+    call(f"{data_class}.has", lambda: [hasattr(getattr(pcbnew, data_class)(), name) for name in data_names + ("thisown", "foo")])
+    call(f"{data_class}.new_arg", lambda: getattr(pcbnew, data_class)(1, 2, 3))
+call("ARC_MID.set", lambda: (lambda o: (setattr(o, "center", pcbnew.VECTOR2I(1, 2)), setattr(o, "mid", pcbnew.VECTOR2I(3, 4)), field_state(o, DATA_FIELDS["ARC_MID"]))[2])(pcbnew.ARC_MID()))
+call("ARC_MID.set_wxpoint", lambda: setattr(pcbnew.ARC_MID(), "center", pcbnew.wxPoint(1, 2)))
+call("ARC_MID.set_tuple", lambda: setattr(pcbnew.ARC_MID(), "center", (1, 2)))
+call("ARC_MID.set_int", lambda: setattr(pcbnew.ARC_MID(), "center", 1))
+call("ARC_MID.alias", lambda: (lambda o: (o.center.__setattr__("x", 5), o.center.x)[1])(pcbnew.ARC_MID()))
+call("ARC_MID.set_copy", lambda: (lambda o, v: (setattr(o, "mid", v), v.__setattr__("x", 9), o.mid.x)[2])(pcbnew.ARC_MID(), pcbnew.VECTOR2I(1, 2)))
+call("ISOLATED_ISLANDS.set", lambda: (lambda o: (setattr(o, "m_IsolatedOutlines", pcbnew.intVector([1, 2])), list(o.m_IsolatedOutlines))[1])(pcbnew.ISOLATED_ISLANDS()))
+call("ISOLATED_ISLANDS.set_list", lambda: setattr(pcbnew.ISOLATED_ISLANDS(), "m_IsolatedOutlines", [1, 2]))
+call("ISOLATED_ISLANDS.alias", lambda: (lambda o: (o.m_IsolatedOutlines.append(3), list(o.m_IsolatedOutlines))[1])(pcbnew.ISOLATED_ISLANDS()))
+call("LAYERS_CHECKED.set", lambda: (lambda o: (setattr(o, "has_error", True), setattr(o, "layers", pcbnew.LSET.AllCuMask()), [o.has_error, len(o.layers.Seq())])[2])(pcbnew.LAYERS_CHECKED()))
+call("LAYERS_CHECKED.set_error_int", lambda: setattr(pcbnew.LAYERS_CHECKED(), "has_error", 1))
+call("LAYERS_CHECKED.set_layers_int", lambda: setattr(pcbnew.LAYERS_CHECKED(), "layers", 1))
+call("LAYERS_CHECKED.new_layer", lambda: (lambda o: [o.has_error, [int(x) for x in o.layers.Seq()]])(pcbnew.LAYERS_CHECKED(pcbnew.F_Cu)))
+call("LAYERS_CHECKED.new_lset", lambda: pcbnew.LAYERS_CHECKED(pcbnew.LSET.AllCuMask()))
+call("FP_UNIT_INFO.set", lambda: (lambda o: (setattr(o, "m_unitName", "u"), o.m_unitName)[1])(pcbnew.FP_UNIT_INFO()))
+call("FP_UNIT_INFO.set_int", lambda: (lambda o: (setattr(o, "m_unitName", 1), o.m_unitName)[1])(pcbnew.FP_UNIT_INFO()))
+call("JOBFILE_PARAMS.set_list", lambda: setattr(pcbnew.JOBFILE_PARAMS(), "m_GerberFileList", ["a", "b"]))
+call("JOBFILE_PARAMS.alias", lambda: (lambda o: (o.m_LayerId.append(3), list(o.m_LayerId))[1])(pcbnew.JOBFILE_PARAMS()))
+call("JOBFILE_PARAMS.list_type", lambda: type(pcbnew.JOBFILE_PARAMS().m_GerberFileList).__name__)
+call("RN_DYNAMIC_LINE.set", lambda: (lambda o: (setattr(o, "netCode", 5), setattr(o, "a", pcbnew.VECTOR2I(1, 2)), field_state(o, DATA_FIELDS["RN_DYNAMIC_LINE"]))[2])(pcbnew.RN_DYNAMIC_LINE()))
+call("RN_DYNAMIC_LINE.set_str", lambda: setattr(pcbnew.RN_DYNAMIC_LINE(), "netCode", "a"))
+call("D356_RECORD.set", lambda: (lambda o: (setattr(o, "refdes", "R1"), setattr(o, "x_location", 5), setattr(o, "hole", True), setattr(o, "netname", 1), field_state(o, DATA_FIELDS["D356_RECORD"]))[4])(pcbnew.D356_RECORD()))
+call("D356_RECORD.set_bool_int", lambda: setattr(pcbnew.D356_RECORD(), "hole", 1))
+call("D356_RECORD.set_big", lambda: setattr(pcbnew.D356_RECORD(), "x_location", 2**40))
+call("D356_RECORD.set_float", lambda: setattr(pcbnew.D356_RECORD(), "x_location", 1.5))
+call("EDA_SHAPE_HATCH_CACHE_DATA.alias", lambda: (lambda o: (o.hatching.NewOutline(), o.hatching.OutlineCount())[1])(pcbnew.EDA_SHAPE_HATCH_CACHE_DATA()))
+call("EDA_SHAPE_HATCH_CACHE_DATA.hatching_type", lambda: (lambda o: (type(o.hatching).__name__, o.hatching.OutlineCount()))(pcbnew.EDA_SHAPE_HATCH_CACHE_DATA()))
+
+def variant_state(owner):
+    return [owner.GetName(), owner.GetDNP(), owner.GetExcludedFromBOM(), owner.GetExcludedFromPosFiles(), sorted((str(k), str(v)) for k, v in owner.GetFields().items())]
+
+
+call("FOOTPRINT_VARIANT.new", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.new_name", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT("v")))
+call("FOOTPRINT_VARIANT.new_int", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT(5)))
+call("FOOTPRINT_VARIANT.new_two", lambda: pcbnew.FOOTPRINT_VARIANT("a", "b"))
+call("FOOTPRINT_VARIANT.new_none", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT(None)))
+call("FOOTPRINT_VARIANT.new_copy", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT(pcbnew.FOOTPRINT_VARIANT("x"))) [0][:4] == "<pcb")
+call("FOOTPRINT_VARIANT.name", lambda: (lambda o: (o.SetName("n"), o.GetName(), o.SetName(7), o.GetName(), o.SetName(None), o.GetName()))(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.flags", lambda: (lambda o: (o.SetDNP(True), o.SetExcludedFromBOM(True), o.SetExcludedFromPosFiles(True), variant_state(o))[3])(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.dnp_int", lambda: pcbnew.FOOTPRINT_VARIANT().SetDNP(1))
+call("FOOTPRINT_VARIANT.bom_int", lambda: pcbnew.FOOTPRINT_VARIANT().SetExcludedFromBOM(1))
+call("FOOTPRINT_VARIANT.pos_str", lambda: pcbnew.FOOTPRINT_VARIANT().SetExcludedFromPosFiles("a"))
+call("FOOTPRINT_VARIANT.dnp_none", lambda: pcbnew.FOOTPRINT_VARIANT().SetDNP(None))
+call("FOOTPRINT_VARIANT.fields", lambda: (lambda o: (o.SetFieldValue("a", "1"), o.SetFieldValue("b", 2), o.SetFieldValue("a", "3"), variant_state(o), o.GetFieldValue("a"), o.GetFieldValue("zz"), o.GetFieldValue(5), o.HasFieldValue("a"), o.HasFieldValue("zz"))[3:])(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.fields_copy", lambda: (lambda o: (o.SetFieldValue("a", "1"), o.GetFields().__setitem__("b", "2"), variant_state(o))[2])(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.fields_type", lambda: type(pcbnew.FOOTPRINT_VARIANT().GetFields()).__name__)
+call("FOOTPRINT_VARIANT.set_field_none", lambda: pcbnew.FOOTPRINT_VARIANT().SetFieldValue("a", None))
+call("FOOTPRINT_VARIANT.get_field_wx", lambda: pcbnew.FOOTPRINT_VARIANT().GetFieldValue(pcbnew.wxString()))
+call("FOOTPRINT_VARIANT.eq", lambda: [pcbnew.FOOTPRINT_VARIANT() == pcbnew.FOOTPRINT_VARIANT(), pcbnew.FOOTPRINT_VARIANT("a") == pcbnew.FOOTPRINT_VARIANT("b"), pcbnew.FOOTPRINT_VARIANT("a") != pcbnew.FOOTPRINT_VARIANT("a")])
+call("FOOTPRINT_VARIANT.eq_flags", lambda: (lambda a, b: (a.SetDNP(True), a == b, b.SetDNP(True), a == b)[1::2])(pcbnew.FOOTPRINT_VARIANT(), pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.eq_fields", lambda: (lambda a, b: (a.SetFieldValue("k", "v"), a == b, b.SetFieldValue("k", "v"), a == b)[1::2])(pcbnew.FOOTPRINT_VARIANT(), pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.eq_other", lambda: pcbnew.FOOTPRINT_VARIANT() == 1)
+call("FOOTPRINT_VARIANT.hash", lambda: hash(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.has", lambda: [hasattr(pcbnew.FOOTPRINT_VARIANT(), name) for name in ("GetName", "SetName", "GetDNP", "SetDNP", "GetExcludedFromBOM", "SetExcludedFromBOM", "GetExcludedFromPosFiles", "SetExcludedFromPosFiles", "GetFieldValue", "SetFieldValue", "HasFieldValue", "GetFields", "thisown", "foo")])
+
+call("KI_PARAM_ERROR.new", lambda: str(pcbnew.KI_PARAM_ERROR().What()))
+call("KI_PARAM_ERROR.new_wx", lambda: (lambda w: str(pcbnew.KI_PARAM_ERROR(w).What()))(pcbnew.wxString()))
+call("KI_PARAM_ERROR.new_str", lambda: pcbnew.KI_PARAM_ERROR("a"))
+call("KI_PARAM_ERROR.new_two", lambda: pcbnew.KI_PARAM_ERROR(pcbnew.wxString(), pcbnew.wxString()))
+call("KI_PARAM_ERROR.what_type", lambda: type(pcbnew.KI_PARAM_ERROR().What()).__name__)
+call("KI_PARAM_ERROR.eq", lambda: pcbnew.KI_PARAM_ERROR() == pcbnew.KI_PARAM_ERROR())
+call("KI_PARAM_ERROR.has", lambda: [hasattr(pcbnew.KI_PARAM_ERROR(), name) for name in ("What", "thisown", "what", "foo")])
+call("KI_PARAM_ERROR.is_exception", lambda: isinstance(pcbnew.KI_PARAM_ERROR(), BaseException))
+
+call("IO_ERROR.new", lambda: [str(pcbnew.IO_ERROR().What()), str(pcbnew.IO_ERROR().Problem()), str(pcbnew.IO_ERROR().Where()), pcbnew.IO_ERROR().what()])
+call("IO_ERROR.new_four", lambda: (lambda e: [str(e.What()), str(e.Problem()), str(e.Where()), e.what()])(pcbnew.IO_ERROR(pcbnew.wxString(), "a/b/c.cpp", "fn", 3)))
+call("IO_ERROR.init", lambda: (lambda e: (e.init(pcbnew.wxString(), "dir/file.cpp", "func", 12), [str(e.What()), str(e.Problem()), str(e.Where()), e.what()])[1])(pcbnew.IO_ERROR()))
+call("IO_ERROR.init_nodir", lambda: (lambda e: (e.init(pcbnew.wxString(), "file.cpp", "func", 12), str(e.Where()))[1])(pcbnew.IO_ERROR()))
+call("IO_ERROR.init_trailing", lambda: (lambda e: (e.init(pcbnew.wxString(), "dir/", "", -1), str(e.Where()))[1])(pcbnew.IO_ERROR()))
+call("IO_ERROR.init_str", lambda: pcbnew.IO_ERROR().init("p", "f", "g", 1))
+call("IO_ERROR.init_bad_line", lambda: pcbnew.IO_ERROR().init(pcbnew.wxString(), "f", "g", "1"))
+call("IO_ERROR.init_bad_file", lambda: pcbnew.IO_ERROR().init(pcbnew.wxString(), 1, "g", 1))
+call("IO_ERROR.new_str", lambda: pcbnew.IO_ERROR("p"))
+call("IO_ERROR.new_three", lambda: pcbnew.IO_ERROR(pcbnew.wxString(), "a", "b"))
+call("IO_ERROR.is_exception", lambda: isinstance(pcbnew.IO_ERROR(), BaseException))
+call("IO_ERROR.has", lambda: [hasattr(pcbnew.IO_ERROR(), name) for name in ("What", "Problem", "Where", "what", "init", "thisown", "foo")])
+
+call("OUTPUTFORMATTER.new", lambda: pcbnew.OUTPUTFORMATTER())
+call("OUTPUTFORMATTER.has", lambda: [hasattr(pcbnew.OUTPUTFORMATTER, name) for name in ("Print", "Finish", "GetQuoteChar", "Quotes", "Quotew", "thisown", "foo")])
+
+call("STRING_FORMATTER.new", lambda: (lambda f: [f.GetString(), f.GetQuoteChar("")])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.new_reserve", lambda: pcbnew.STRING_FORMATTER(10).GetString())
+call("STRING_FORMATTER.new_quote", lambda: pcbnew.STRING_FORMATTER(10, "'").GetQuoteChar("a b"))
+call("STRING_FORMATTER.new_quote_int", lambda: pcbnew.STRING_FORMATTER(10, 39).GetQuoteChar("a b"))
+call("STRING_FORMATTER.new_quote_long", lambda: pcbnew.STRING_FORMATTER(10, "ab"))
+call("STRING_FORMATTER.new_str", lambda: pcbnew.STRING_FORMATTER("a"))
+call("STRING_FORMATTER.new_three", lambda: pcbnew.STRING_FORMATTER(1, "a", 3))
+call("STRING_FORMATTER.new_float", lambda: pcbnew.STRING_FORMATTER(1.5))
+call("STRING_FORMATTER.new_bool", lambda: pcbnew.STRING_FORMATTER(True).GetString())
+call("STRING_FORMATTER.print", lambda: (lambda f: (f.Print("(a b)"), f.GetString())[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.print_count", lambda: pcbnew.STRING_FORMATTER().Print("abc"))
+call("STRING_FORMATTER.print_nest", lambda: (lambda f: (f.Print(2, "x"), f.Print(0, "y"), f.Print(-1, "z"), f.GetString())[3])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.print_nest_count", lambda: pcbnew.STRING_FORMATTER().Print(3, "x"))
+call("STRING_FORMATTER.print_percent", lambda: (lambda f: (f.Print("100%%"), f.GetString())[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.print_percent_count", lambda: pcbnew.STRING_FORMATTER().Print("100%%"))
+call("STRING_FORMATTER.print_utf8", lambda: pcbnew.STRING_FORMATTER().Print("é"))
+call("STRING_FORMATTER.print_int", lambda: pcbnew.STRING_FORMATTER().Print(1))
+call("STRING_FORMATTER.print_none", lambda: pcbnew.STRING_FORMATTER().Print())
+call("STRING_FORMATTER.print_three", lambda: pcbnew.STRING_FORMATTER().Print(1, "a", "b"))
+call("STRING_FORMATTER.print_bad_nest", lambda: pcbnew.STRING_FORMATTER().Print("a", "b"))
+call("STRING_FORMATTER.print_float_nest", lambda: pcbnew.STRING_FORMATTER().Print(1.5, "b"))
+call("STRING_FORMATTER.print_wx", lambda: pcbnew.STRING_FORMATTER().Print(pcbnew.wxString()))
+call("STRING_FORMATTER.print_empty", lambda: pcbnew.STRING_FORMATTER().Print(""))
+call("STRING_FORMATTER.clear", lambda: (lambda f: (f.Print("abc"), f.Clear(), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.clear_ret", lambda: pcbnew.STRING_FORMATTER().Clear())
+call("STRING_FORMATTER.finish", lambda: pcbnew.STRING_FORMATTER().Finish())
+call("STRING_FORMATTER.strip", lambda: (lambda f: (f.Print("( a\tb\n\"c\" )"), f.StripUseless(), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.strip_ret", lambda: pcbnew.STRING_FORMATTER().StripUseless())
+call("STRING_FORMATTER.mutable", lambda: (lambda f: (f.Print("abc"), str(f.MutableString()))[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.mutable_type", lambda: type(pcbnew.STRING_FORMATTER().MutableString()).__name__)
+call("STRING_FORMATTER.mutable_alias", lambda: (lambda f: (f.Print("abc"), f.MutableString().clear(), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.mutable_append", lambda: (lambda f: (f.MutableString().append("zz"), f.GetString())[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.get_string_type", lambda: type(pcbnew.STRING_FORMATTER().GetString()).__name__)
+call("STRING_FORMATTER.quotes", lambda: [pcbnew.STRING_FORMATTER().Quotes(text) for text in ("", "abc", "a b", "a\nb", "a\rb", "a\\b", "a\"b", "\t", "é", "a\x01b")])
+call("STRING_FORMATTER.quotes_wx", lambda: pcbnew.STRING_FORMATTER().Quotes(pcbnew.wxString()))
+call("STRING_FORMATTER.quotes_int", lambda: pcbnew.STRING_FORMATTER().Quotes(1))
+call("STRING_FORMATTER.quotes_none", lambda: pcbnew.STRING_FORMATTER().Quotes(None))
+call("STRING_FORMATTER.quotew", lambda: [pcbnew.STRING_FORMATTER().Quotew(pcbnew.wxString())])
+call("STRING_FORMATTER.quotew_str", lambda: pcbnew.STRING_FORMATTER().Quotew("a\"b"))
+call("STRING_FORMATTER.quotew_int", lambda: pcbnew.STRING_FORMATTER().Quotew(1))
+call("STRING_FORMATTER.quotew_utf8", lambda: pcbnew.STRING_FORMATTER().Quotew("é\n"))
+call("STRING_FORMATTER.quote_char", lambda: [pcbnew.STRING_FORMATTER().GetQuoteChar(text) for text in ("", "abc", "a b", "#a", "a#", "-a", "a-b", "a(b", "a)b", "a%b", "a{b", "a}b", "a\tb", "a\nb", "a\"b", "é", "a'b")])
+call("STRING_FORMATTER.quote_char_custom", lambda: [pcbnew.STRING_FORMATTER(5, "'").GetQuoteChar(text) for text in ("", "abc", "a b", "#a")])
+call("STRING_FORMATTER.quote_char_int", lambda: pcbnew.STRING_FORMATTER().GetQuoteChar(1))
+call("STRING_FORMATTER.quote_char_wx", lambda: pcbnew.STRING_FORMATTER().GetQuoteChar(pcbnew.wxString()))
+call("STRING_FORMATTER.has", lambda: [hasattr(pcbnew.STRING_FORMATTER(), name) for name in ("Print", "Finish", "GetQuoteChar", "Quotes", "Quotew", "GetString", "Clear", "StripUseless", "MutableString", "thisown", "foo")])
+call("STRING_FORMATTER.isinstance", lambda: isinstance(pcbnew.STRING_FORMATTER(), pcbnew.OUTPUTFORMATTER))
+call("STRING_FORMATTER.eq", lambda: pcbnew.STRING_FORMATTER() == pcbnew.STRING_FORMATTER())
+
+call("StructColors.new", lambda: field_state(pcbnew.StructColors(), ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red")))
+call("StructColors.new_arg", lambda: pcbnew.StructColors(1))
+call("StructColors.colorRefs", lambda: field_state(pcbnew.colorRefs(), ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red")))
+call("StructColors.eq", lambda: pcbnew.StructColors() == pcbnew.StructColors())
+call("StructColors.has", lambda: [hasattr(pcbnew.StructColors, name) for name in ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red", "thisown", "foo")])
+call("StructColors.set", lambda: (lambda o: (setattr(o, "m_Blue", 5), setattr(o, "m_Green", True), setattr(o, "m_Red", 255), setattr(o, "m_Numcolor", -1), setattr(o, "m_LightColor", 300), setattr(o, "m_ColorName", "x"), field_state(o, ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red")))[6])(pcbnew.StructColors()))
+call("StructColors.set_big", lambda: setattr(pcbnew.StructColors(), "m_Blue", 256))
+call("StructColors.set_neg", lambda: setattr(pcbnew.StructColors(), "m_Red", -1))
+call("StructColors.set_float", lambda: setattr(pcbnew.StructColors(), "m_Green", 1.5))
+call("StructColors.set_str", lambda: setattr(pcbnew.StructColors(), "m_Green", "a"))
+call("StructColors.set_none", lambda: setattr(pcbnew.StructColors(), "m_Blue", None))
+call("StructColors.set_num_float", lambda: setattr(pcbnew.StructColors(), "m_Numcolor", 1.5))
+call("StructColors.set_num_big", lambda: setattr(pcbnew.StructColors(), "m_Numcolor", 2**33))
+call("StructColors.set_light_none", lambda: setattr(pcbnew.StructColors(), "m_LightColor", None))
+call("StructColors.set_name_int", lambda: setattr(pcbnew.StructColors(), "m_ColorName", 1))
+call("StructColors.set_name_none", lambda: setattr(pcbnew.StructColors(), "m_ColorName", None))
+call("StructColors.set_name_bytes", lambda: setattr(pcbnew.StructColors(), "m_ColorName", b"b"))
+
 print("DONE", len(results), flush=True)

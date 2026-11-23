@@ -32,7 +32,7 @@ use crate::pcb::text::{FieldId, HAlign, Text, VAlign};
 use crate::pcb::track::{BoardTrack, Track, Via};
 use crate::pcb::trigo::{EdaAngle, ANGLE_0};
 use crate::pcb::units::{mils_to_iu, mm_to_iu};
-use crate::pcb::zone::Zone;
+use crate::pcb::zone::{TeardropType, Zone};
 use crate::geom::shape::FlipDirection;
 use crate::kiid::Kiid;
 
@@ -321,7 +321,24 @@ pub fn parse_board(
                     }
                 }
             }
-            "TEARDROP" => return Err(IoError("EasyEDA Pro teardrops are not ported".into())),
+            "TEARDROP" => {
+                string_at(line, 1)?;
+                let netname = string_at(line, 2)?;
+                let klayer = layer_to_ki(int_at(line, 3)?);
+                let mut contour = parse_contour_default(at(line, 4)?, false)?;
+                contour.set_closed(true);
+                let mut zone = new_zone();
+                zone.net = get_net(board, &netname);
+                set_zone_layer(&mut zone, klayer);
+                zone.outline.push(crate::import::easyeda::common::line_chain(&contour));
+                set_filled_polys(&mut zone, klayer, &ShapePolySet::from_outline(&contour));
+                zone.is_filled = true;
+                zone.priority = 600;
+                zone.clearance = 0;
+                zone.min_thickness = 0;
+                zone.teardrop_type = TeardropType::Unspecified;
+                board.zones.push(zone);
+            }
             "REGION" => {
                 string_at(line, 1)?;
                 let klayer = layer_to_ki(int_at(line, 3)?);

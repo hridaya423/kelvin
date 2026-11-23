@@ -526,7 +526,7 @@ Each remainder below is a row of its own in `docs/parity/*.md` since the remaind
 
 ## For the orchestrator
 
-2026-11-23 03:12 blocked: every open row of `next-rows.py views` is a desktop-session test, a renderer redesign, another lane's work or a polish item; the rows and reasons are below.
+2026-11-23 03:23 blocked: every open row of `next-rows.py views` is a desktop-session test, a renderer redesign, another lane's work or a polish item; the rows and reasons follow.
 
 blocked row: Net Color Mode (3-state) (`pcbnew.Contro :: the scene holds one layer per net colour and the GPU coverage texture has 256 layers; a fix is a renderer redesign
 blocked row: Copy 3D image to clipboard (`3DViewer.Co :: needs the desktop clipboard of the user session (interactive test only)

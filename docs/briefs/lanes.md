@@ -13,6 +13,9 @@ The user set a cap of seven child agents on 2026-11-18 and raised it to eight on
 | `interchange` | `lane-interchange.md` | importers, version control; the Rust side of the IPC API (`crates/api/src`, the `kipy` gate, `api-compare`) while lane `plugins` has no build directory, and the requests of `docs/progress/ipc-api-requests.md` before its other `ipc-api` rows |
 | `plugins` | `lane-plugins.md` | since 2026-11-21 (the relay's rulings of 22:50 and 22:58): the scope `ipc-api` (the API server, the plugin manager, the `kipy` gate and the plugin rows), moved from lane interchange, and the Python package `pcbnew` that gives the old module's classes and functions through Kelvin's IPC API |
 | `pyapi` | `lane-pyapi.md` | the Python package `pcbnew`: the large classes of the list check (stream `py-extra`), since 2026-11-23 |
+| `pyapi2` | `lane-pyapi2.md` | the Python package `pcbnew`: the missing members of `FOOTPRINT`, `PAD`, `PADSTACK`, `ZONE` (stream `py2-extra`), since 2026-11-23 20:03 |
+| `pyapi3` | `lane-pyapi3.md` | the Python package `pcbnew`: the missing members of `BOARD`, `EDA_SHAPE`, `EDA_TEXT`, `PCB_SHAPE` (stream `py3-extra`), since 2026-11-23 20:03 |
+| `mac` | the relay's brief | on the user's MacBook Pro, branch `mac/lane`: the macOS build, the iODBC binding, the macOS package, since 2026-11-23 19:57 |
 | `dialogs` | `lane-dialogs.md` | the dialogs and preference pages of the list check (stream `dialogs-extra`), since 2026-11-23 |
 
 ## Rules for every lane

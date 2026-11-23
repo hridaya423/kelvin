@@ -147,16 +147,35 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
         shown
             .into_iter()
             .map(|(severity, message)| {
+                let excluded = form.checker.as_ref().is_some_and(|checker| checker.excluded.contains(message));
                 let color = match severity.as_str() {
+                    _ if excluded => c.ink_muted,
                     "error" => c.error,
                     "warning" => c.warning,
                     _ => c.ink,
                 };
                 let line = text(message.clone()).font(ty::LABEL).color(color).wrap().w_full();
+                let descriptions = form.checker.as_ref().and_then(|checker| checker.descriptions.iter().find(|(shown, _)| shown == message)).map(|(_, lines)| lines.as_slice()).unwrap_or_default();
+                let chosen = form.checker.as_ref().is_some_and(|checker| checker.selected.as_ref() == Some(message));
+                let line = col().w_full().child(line).children(descriptions.iter().map(|description| text(description.clone()).font(ty::LABEL).color(c.ink_muted).wrap().w_full().pl(16.0)));
                 match form.targets.iter().find(|(shown, _, _)| shown == message) {
                     Some((_, at, items)) => {
-                        let (at, items) = (*at, items.clone());
-                        row().key(format!("marker-{message}")).w_full().hover(c.hover).cursor(Cursor::Pointer).focusable(true).role("button").label(message.clone()).child(line).on_press(move |s: &mut State| s.go_to_marker(at, &items))
+                        let (at, items, chosen_message) = (*at, items.clone(), message.clone());
+                        row().key(format!("marker-{message}"))
+                            .w_full()
+                            .fill(if chosen { c.accent_wash } else { Color::TRANSPARENT })
+                            .hover(c.hover)
+                            .cursor(Cursor::Pointer)
+                            .focusable(true)
+                            .role("button")
+                            .label(message.clone())
+                            .child(line)
+                            .on_press(move |s: &mut State| {
+                                if let Some(checker) = s.palette.form.as_mut().and_then(|form| form.checker.as_deref_mut()) {
+                                    checker.selected = Some(chosen_message.clone());
+                                }
+                                s.go_to_marker(at, &items);
+                            })
                     }
                     None => line,
                 }
@@ -165,7 +184,7 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
     };
     let well = col().key("arg-messages").w_full().px(10.0).py(WELL_PAD).gap(WELL_GAP).fill(c.well).radius(radius::ROW).border(0.5, c.edge).scroll(rune::ScrollSpec { stick_bottom: false }).role("log").label(title).children(lines);
     let well = well.h(well_height(shown_count, room));
-    let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
+    let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(filters(form).iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
     Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).child(well))
 }
 
@@ -176,21 +195,40 @@ fn well_height(count: usize, room: f32) -> f32 {
 }
 
 const FILTERS: [(&str, &str); 5] = [("All", ""), ("Errors", "error"), ("Warnings", "warning"), ("Actions", "action"), ("Infos", "info")];
+const CHECKER_FILTERS: [(&str, &str); 4] = [("All", ""), ("Errors", "error"), ("Warnings", "warning"), ("Exclusions", "exclusion")];
+
+fn filters(form: &Form) -> &'static [(&'static str, &'static str)] {
+    if form.checker.is_some() { &CHECKER_FILTERS } else { &FILTERS }
+}
 
 fn severity_rank(severity: &str) -> usize {
     FILTERS.iter().position(|(_, kind)| *kind == severity).unwrap_or(FILTERS.len())
 }
 
-fn shown_messages(form: &Form) -> Vec<&(String, String)> {
-    let kind = FILTERS[form.filter].1;
-    let mut shown: Vec<&(String, String)> = form.messages.iter().filter(|(severity, _)| kind.is_empty() || severity == kind).collect();
+fn in_filter(form: &Form, kind: &str, severity: &str, message: &str) -> bool {
+    match &form.checker {
+        Some(checker) => {
+            let excluded = checker.excluded.iter().any(|shown| shown == message);
+            match kind {
+                "" => true,
+                "exclusion" => excluded,
+                _ => !excluded && severity == kind,
+            }
+        }
+        None => kind.is_empty() || severity == kind,
+    }
+}
+
+pub(in crate::shell) fn shown_messages(form: &Form) -> Vec<&(String, String)> {
+    let kind = filters(form)[form.filter].1;
+    let mut shown: Vec<&(String, String)> = form.messages.iter().filter(|(severity, message)| in_filter(form, kind, severity, message)).collect();
     shown.sort_by_key(|(severity, _)| severity_rank(severity));
     shown
 }
 
 fn filter_chip(form: &Form, index: usize, name: &'static str, c: &Colors) -> El {
-    let kind = FILTERS[index].1;
-    let count = form.messages.iter().filter(|(severity, _)| kind.is_empty() || severity == kind).count();
+    let kind = filters(form)[index].1;
+    let count = form.messages.iter().filter(|(severity, message)| in_filter(form, kind, severity, message)).count();
     let on = form.filter == index;
     let label = format!("{name} {count}");
     row().key(format!("report-filter-{index}"))

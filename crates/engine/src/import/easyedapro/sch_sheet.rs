@@ -27,7 +27,7 @@ use crate::sch::common::{HAlign, KiidPath, LineStyle, Stroke, VAlign};
 use crate::sch::connectivity::items::transform_coordinate;
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::mils_to_iu;
-use crate::sch::items::{base64_decode, png_ppi, Bitmap, Line, LineLayer, NoConnect};
+use crate::sch::items::{base64_decode, Bitmap, Line, LineLayer, NoConnect};
 use crate::sch::label::{set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, PinType};
 use crate::sch::screen::{SchItem, Screen};

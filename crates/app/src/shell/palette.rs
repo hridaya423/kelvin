@@ -756,6 +756,12 @@ pub mod scenes {
         }
     }
 
+    pub fn wire_tool_menu(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        super::super::tools::sheet_draw_scene(s, super::super::tools::SheetDrawKind::Wire, &[(100_000_000, 60_000_000)], (115_000_000, 60_000_000), true);
+        super::menu::open(s, [720.0, 300.0]);
+    }
+
     pub fn symbol_context_menu(s: &mut State) {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);

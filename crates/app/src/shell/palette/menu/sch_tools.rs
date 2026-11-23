@@ -11,6 +11,7 @@ use kelvin_engine::sch::shape::ShapeKind;
 use kelvin_engine::sch::symbol_editor::pin_table::{get_body_style_description, get_unit_display_name};
 
 use super::{Condition, Entry, Kind, Pick, Row, always, below_root_sheet, more_than_one, not_empty, tool_active};
+use crate::shell::tools::{self, SheetDrawKind};
 use crate::shell::{State, View};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -427,6 +428,87 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     e
 }
 
+fn wire_tool_kind(s: &State) -> Option<SheetDrawKind> {
+    tools::sheet_drawing_kind(s).filter(|kind| matches!(kind, SheetDrawKind::Wire | SheetDrawKind::Bus | SheetDrawKind::Line))
+}
+
+fn wire_tool_idle(s: &State) -> bool {
+    !tools::sheet_drawing(s)
+}
+
+fn wire_or_bus_tool_idle(s: &State) -> bool {
+    matches!(wire_tool_kind(s), Some(SheetDrawKind::Wire | SheetDrawKind::Bus)) && wire_tool_idle(s)
+}
+
+fn line_tool_idle(s: &State) -> bool {
+    wire_tool_kind(s) == Some(SheetDrawKind::Line) && wire_tool_idle(s)
+}
+
+fn wire_or_line_tool_idle(s: &State) -> bool {
+    wire_tool_kind(s).is_some() && wire_tool_idle(s)
+}
+
+fn drawing_line_wire_or_bus(s: &State) -> bool {
+    wire_tool_kind(s).is_some() && tools::sheet_drawing(s)
+}
+
+fn wire_tool_highlight(s: &State) -> bool {
+    s.sheets.as_ref().is_some_and(|sheets| !sheets.highlighted.is_empty()) && wire_tool_idle(s)
+}
+
+pub(in crate::shell) fn is_wire_tool(s: &State) -> bool {
+    wire_tool_kind(s).is_some()
+}
+
+pub(in crate::shell) fn is_sheet_tool(s: &State) -> bool {
+    tools::sheet_drawing_kind(s).is_some()
+}
+
+fn rule_area_tool(s: &State) -> bool {
+    tools::sheet_drawing_kind(s) == Some(SheetDrawKind::RuleArea)
+}
+
+pub(super) fn drawing_tool_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Action("eeschema.NavigateTool.leaveSheet"), below_root_sheet, 150);
+    push(&mut e, Action("eeschema.InteractiveDrawing.closeOutline"), rule_area_tool, 200);
+    push(&mut e, Action("eeschema.InteractiveDrawing.deleteLastPoint"), rule_area_tool, 200);
+    e
+}
+
+pub(super) fn wire_tool_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Action("eeschema.EditorControl.clearHighlight"), wire_tool_highlight, 1);
+    push(&mut e, Separator, wire_tool_highlight, 1);
+    push(&mut e, Separator, always, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawWires"), wire_or_bus_tool_idle, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawBuses"), wire_or_bus_tool_idle, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawLines"), line_tool_idle, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.undoLastSegment"), always, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.switchPosture"), always, 10);
+    push(&mut e, Action("common.Interactive.finish"), drawing_line_wire_or_bus, 10);
+    push(&mut e, Listed("Unfold from Bus", |_| Vec::new()), wire_tool_idle, 10);
+    push(&mut e, Separator, always, 100);
+    for name in [
+        "eeschema.InteractiveDrawing.placeJunction",
+        "eeschema.InteractiveDrawing.placeLabel",
+        "eeschema.InteractiveDrawing.placeClassLabel",
+        "eeschema.InteractiveDrawing.placeGlobalLabel",
+        "eeschema.InteractiveDrawing.placeHierarchicalLabel",
+        "eeschema.InteractiveEdit.breakWire",
+    ] {
+        push(&mut e, Action(name), wire_or_bus_tool_idle, 100);
+    }
+    push(&mut e, Action("eeschema.InteractiveEdit.slice"), wire_or_line_tool_idle, 100);
+    push(&mut e, Action("eeschema.NavigateTool.leaveSheet"), below_root_sheet, 150);
+    push(&mut e, Separator, always, 200);
+    push(&mut e, Action("eeschema.InteractiveSelection.SelectNode"), wire_or_bus_tool_idle, 200);
+    push(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), wire_or_bus_tool_idle, 200);
+    e
+}
+
 pub(super) fn bus_unfold_entries() -> Vec<Entry> {
     vec![Entry { kind: Kind::Submenu("Unfold from Bus", Vec::new), condition: bus_selection_idle, order: 100 }]
 }
@@ -702,6 +784,38 @@ mod tests {
     fn whole(middle: &str, copy_as_text: bool) -> String {
         let text = if copy_as_text { " copyAsText" } else { "" };
         format!("{middle} - cut copy{text} paste pasteSpecial delete duplicate - selectAll unselectAll - Zoom Grid")
+    }
+
+    #[test]
+    fn the_menu_of_the_wire_tool_lists_the_entries_of_its_init_for_the_idle_tool_and_while_a_segment_is_drawn() {
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        tools::start_sheet_draw(&mut s, SheetDrawKind::Wire);
+        assert!(is_wire_tool(&s));
+        let names = |s: &State| declared(s, &super::super::wire_tool_menu()).join(" ");
+        assert_eq!(names(&s), "drawWires drawBuses undoLastSegment switchPosture - Unfold from Bus[] - placeJunction placeLabel placeClassLabel placeGlobalLabel placeHierarchicalLabel breakWire slice - SelectNode SelectConnection".replace(" Unfold from Bus[] -", ""), "the idle wire tool");
+        tools::sheet_draw_scene(&mut s, SheetDrawKind::Wire, &[(0, 0)], (1_000_000, 0), true);
+        assert_eq!(names(&s), "undoLastSegment switchPosture finish", "while a segment is drawn only the always entries and Finish stay");
+        let rows = super::super::rows(&s);
+        assert_eq!(rows.len(), 3, "the menu that a right click opens has the same three rows");
+    }
+
+    #[test]
+    fn the_menu_of_the_other_drawing_tools_holds_leave_sheet_and_the_outline_entries_of_the_rule_area_tool() {
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let names = |s: &State| declared(s, &super::super::drawing_tool_menu()).join(" ");
+        tools::start_sheet_draw(&mut s, SheetDrawKind::Label);
+        assert!(is_sheet_tool(&s) && !is_wire_tool(&s));
+        assert_eq!(names(&s), "", "on the root sheet a label tool has no entry");
+        tools::start_sheet_draw(&mut s, SheetDrawKind::RuleArea);
+        assert_eq!(names(&s), "closeOutline deleteLastPoint");
+        s.go_to_sheet(1);
+        assert_eq!(names(&s), "leaveSheet closeOutline deleteLastPoint", "below the root sheet Leave Sheet comes first");
     }
 
     #[test]

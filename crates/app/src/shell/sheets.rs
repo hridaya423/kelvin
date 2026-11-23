@@ -65,6 +65,7 @@ pub struct Sheets {
     nets: Vec<SheetNets>,
     pub markers: Vec<ScreenMarker>,
     pub highlighted: String,
+    pub status_text: Option<String>,
     pub bus_members: bool,
     highlights: Vec<NetHighlight>,
     pub op_values: HashMap<String, f64>,
@@ -114,6 +115,7 @@ impl Sheets {
             nets,
             markers: Vec::new(),
             highlighted: String::new(),
+            status_text: None,
             bus_members: false,
             highlights: Vec::new(),
             op_values: HashMap::new(),
@@ -323,6 +325,11 @@ impl Sheets {
 }
 
 fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
+    let pins = screen.items.iter().filter_map(|item| match item {
+        SchItem::Symbol(symbol) => Some(symbol.pins.iter().map(|pin| SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles: Vec::new(), cell: None })),
+        _ => None,
+    });
+    let pins: Vec<SubItem> = pins.flatten().collect();
     parts
         .into_iter()
         .filter_map(|part| {
@@ -340,6 +347,7 @@ fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
             };
             Some(SubItem { id, kind, label, handles: part.handles, cell })
         })
+        .chain(pins)
         .collect()
 }
 

@@ -5,6 +5,9 @@ use crate::geom::seg::Seg;
 use crate::geom::vector2d::{V2D, ECOORD_MAX};
 use crate::geom::V2;
 
+use super::barcode::Barcode;
+use super::edit_constraints::EditConstraint;
+use super::image::ReferenceImage;
 use super::layer::PcbLayerId;
 use super::pad::Pad;
 use super::padstack::PadShape;
@@ -13,6 +16,9 @@ use super::shape::{EdaShape, ShapeType};
 use super::textbox::TextBox;
 use super::trigo::{ANGLE_180, ANGLE_270, ANGLE_90, rotate_point};
 use super::units::{ki_round, mils_to_iu};
+use crate::geom::util::sign;
+use crate::properties::acc_image::{reference_image_size, set_image_scale};
+use crate::properties::item::ItemMut;
 
 const DRAW_ARC_CENTER_MAX_ANGLE: f64 = 50.0;
 
@@ -371,6 +377,117 @@ pub fn update_pad(pad: &mut Pad, layer: PcbLayerId, edited: Edited, points: &Edi
         pad.padstack.set_size(pad_size, layer);
         pad.pos = V2::new((left + right) / 2, (top + bottom) / 2);
     }
+}
+
+const REFIMG_ORIGIN: usize = RECT_CENTER;
+
+fn reference_image_corners(image: &ReferenceImage) -> (V2, V2) {
+    let size = reference_image_size(image);
+    let half = V2::new(size.x / 2, size.y / 2);
+    (image.pos - half, image.pos + half)
+}
+
+pub fn make_reference_image_points(image: &ReferenceImage) -> EditPoints {
+    let (top_left, bot_right) = reference_image_corners(image);
+    let mut points = EditPoints::default();
+    points.add_point(top_left);
+    points.add_point(V2::new(bot_right.x, top_left.y));
+    points.add_point(bot_right);
+    points.add_point(V2::new(top_left.x, bot_right.y));
+    points.add_point(image.pos + image.transform_origin_offset);
+    points
+}
+
+pub fn update_reference_image(image: &mut ReferenceImage, edited: Edited, points: &EditPoints) {
+    let corner = |index: usize| points.points[index];
+    let (top_left, top_right, bot_left, bot_right) = (corner(RECT_TOP_LEFT), corner(RECT_TOP_RIGHT), corner(RECT_BOT_LEFT), corner(RECT_BOT_RIGHT));
+    let transform_origin = corner(REFIMG_ORIGIN);
+    if edited == Edited::Point(REFIMG_ORIGIN) {
+        let middle = top_left + bot_right;
+        image.transform_origin_offset = transform_origin - V2::new(middle.x / 2, middle.y / 2);
+        return;
+    }
+    let old_origin = image.pos + image.transform_origin_offset;
+    let old_size = reference_image_size(image);
+    let half = |v: V2| V2::new(v.x / 2, v.y / 2);
+    let mut old_corner = image.pos;
+    let new_corner = match edited {
+        Edited::Point(RECT_TOP_LEFT) => {
+            old_corner = old_corner - half(old_size);
+            Some(top_left)
+        }
+        Edited::Point(RECT_TOP_RIGHT) => {
+            old_corner = old_corner - half(V2::new(-old_size.x, old_size.y));
+            Some(top_right)
+        }
+        Edited::Point(RECT_BOT_LEFT) => {
+            old_corner = old_corner - half(V2::new(old_size.x, -old_size.y));
+            Some(bot_left)
+        }
+        Edited::Point(RECT_BOT_RIGHT) => {
+            old_corner = old_corner + half(old_size);
+            Some(bot_right)
+        }
+        _ => None,
+    };
+    let Some(mut new_corner) = new_corner else { return };
+    new_corner = new_corner - transform_origin;
+    old_corner = old_corner - old_origin;
+    if sign(new_corner.x) != sign(old_corner.x) || sign(new_corner.y) != sign(old_corner.y) {
+        new_corner = V2::ZERO;
+    }
+    let new_length = f64::from(new_corner.euclidean_norm());
+    let old_length = f64::from(old_corner.euclidean_norm());
+    let mut ratio = if old_length > 0.0 { new_length / old_length } else { 1.0 };
+    let min = f64::from(mils_to_iu(50.0));
+    let new_width = (f64::from(old_size.x) * ratio).max(min);
+    let new_height = (f64::from(old_size.y) * ratio).max(min);
+    ratio = (new_width / f64::from(old_size.x)).min(new_height / f64::from(old_size.y));
+    let scale = image.scale * ratio;
+    set_image_scale(&mut ItemMut::ReferenceImage(image), scale);
+}
+
+fn barcode_rectangle(barcode: &Barcode, max_error: i32) -> EdaShape {
+    let mut dummy = EdaShape::new(ShapeType::Rectangle);
+    dummy.start = barcode.pos - V2::new(barcode.width / 2, barcode.height / 2);
+    dummy.end = dummy.start + V2::new(barcode.width, barcode.height);
+    dummy.rotate(barcode.pos, barcode.angle, max_error);
+    dummy
+}
+
+pub fn make_barcode_points(barcode: &Barcode, max_error: i32) -> Option<EditPoints> {
+    if !barcode.angle.is_cardinal() {
+        return None;
+    }
+    let dummy = barcode_rectangle(barcode, max_error);
+    Some(make_rectangle_points(dummy.start, dummy.end, &dummy, max_error))
+}
+
+pub fn barcode_constraint(barcode: &Barcode, points: &EditPoints, edited: Edited) -> Option<EditConstraint> {
+    if !barcode.keep_square() {
+        return None;
+    }
+    let opposite = match edited {
+        Edited::Point(RECT_TOP_LEFT) => RECT_BOT_RIGHT,
+        Edited::Point(RECT_TOP_RIGHT) => RECT_BOT_LEFT,
+        Edited::Point(RECT_BOT_RIGHT) => RECT_TOP_LEFT,
+        Edited::Point(RECT_BOT_LEFT) => RECT_TOP_RIGHT,
+        _ => return None,
+    };
+    Some(EditConstraint::Deg45 { constrainer: points.points[opposite] })
+}
+
+pub fn update_barcode(barcode: &mut Barcode, edited: Edited, points: &mut EditPoints, max_error: i32, mil: i32) {
+    if !barcode.angle.is_cardinal() {
+        return;
+    }
+    let mut dummy = barcode_rectangle(barcode, max_error);
+    update_rectangle(&mut dummy, edited, points, max_error, V2::new(mil, mil), (false, false));
+    let center = dummy.shape_center(max_error);
+    dummy.rotate(center, -barcode.angle, max_error);
+    barcode.pos = dummy.shape_center(max_error);
+    barcode.width = dummy.end.x - dummy.start.x;
+    barcode.height = dummy.end.y - dummy.start.y;
 }
 
 pub fn textbox_corners(textbox: &TextBox) -> (V2, V2) {

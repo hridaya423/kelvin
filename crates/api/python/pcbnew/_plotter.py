@@ -62,6 +62,7 @@ class PLOT_CONTROLLER:
         self._open = False
         self._color_mode = False
         self._plotted = False
+        self._sheet = ("", "")
 
     def GetPlotOptions(self):
         return self._options
@@ -107,14 +108,19 @@ class PLOT_CONTROLLER:
         if plot_format == C.PLOT_FORMAT_GERBER and self._options.GetUseGerberProtelExtensions():
             extension = GetGerberProtelExtension(self._layer)
         self._plot_file = BuildPlotFileName(board_file, output_directory, suffix, extension)
+        self._sheet = (sheet_name, sheet_path)
         self._open = True
+        self._color_mode = not self._options.GetBlackAndWhite()
         self._plotted = False
         return True
 
     def PlotLayer(self):
-        return self.PlotLayers([self._layer])
+        return self._plot([self._layer], True)
 
     def PlotLayers(self, layers):
+        return self._plot(layers, False)
+
+    def _plot(self, layers, single_layer):
         if not self._open:
             return False
         layers = list(layers)
@@ -124,7 +130,7 @@ class PLOT_CONTROLLER:
         if plot_format == C.PLOT_FORMAT_GERBER:
             _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file, layers[1:])
         elif plot_format in VECTOR_FORMATS:
-            _plot_vector_layers(self._board, self._options, layers, self._plot_file, self._color_mode)
+            _plot_vector_layers(self._board, self._options, layers, self._plot_file, self._color_mode, single_layer, *self._sheet)
         else:
             raise NotImplementedError("PLOT_CONTROLLER plots Gerber, SVG, PDF, PostScript and DXF in the Kelvin package")
         self._plotted = True
@@ -184,72 +190,44 @@ def _plot_gerber_layer(board, options, layer, target, common=()):
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def _plot_vector_layers(board, options, layers, target, color_mode):
-    kind = VECTOR_FORMATS[options.GetFormat()]
+VECTOR_FLAGS = (
+    "a4_output", "auto_scale", "black_and_white", "crossout_dnp_fps_on_fab_layers", "dxf_polygon_mode", "hide_dnp_fps_on_fab_layers",
+    "mirror", "negative", "plot_drawing_sheet", "plot_fp_text", "plot_pad_numbers", "plot_reference", "plot_value", "sketch_dnp_fps_on_fab_layers",
+    "sketch_pads_on_fab_layers", "subtract_mask_from_silk", "svg_fit_page_to_board", "use_aux_origin",
+)
+VECTOR_NUMBERS = ("scale", "fine_scale_adjust_x", "fine_scale_adjust_y")
+
+
+def _plot_vector_layers(board, options, layers, target, color_mode, single_layer, sheet_name, sheet_path):
     names = []
-    for layer in dict.fromkeys(layers):
+    for layer in layers:
         name = canonical_layer_name(layer)
         if not name:
             raise ValueError(f"no plot layer {layer}")
         names.append(name)
-    arguments = [_program(), "pcb", "export", kind, "--mode-single", "--layers", ",".join(names)]
-    arguments += ["--drill-shape-opt", str(options.GetDrillMarksType())]
-    if kind == "svg" and not (options.GetPlotReference() and options.GetPlotValue()):
-        raise NotImplementedError("SVG plots of the Kelvin package keep the reference and value texts: the SVG export command has no option to leave them out")
-    if not options.GetPlotReference():
-        arguments.append("--exclude-refdes")
-    if not options.GetPlotValue():
-        arguments.append("--exclude-value")
-    if options.GetSketchPadsOnFabLayers():
-        arguments.append("--sketch-pads-on-fab-layers")
-    if options.GetHideDNPFPsOnFabLayers():
-        arguments.append("--hide-DNP-footprints-on-fab-layers")
-    if options.GetSketchDNPFPsOnFabLayers():
-        arguments.append("--sketch-DNP-footprints-on-fab-layers")
-    if options.GetCrossoutDNPFPsOnFabLayers():
-        arguments.append("--crossout-DNP-footprints-on-fab-layers")
-    if options.GetSubtractMaskFromSilk():
-        arguments.append("--subtract-soldermask")
-    scale = 0.0 if options.GetAutoScale() else options.GetScale()
-    if scale != 1.0:
-        arguments += ["--scale", str(scale)]
-    if kind == "svg":
-        if not options.GetPlotFrameRef():
-            arguments.append("--exclude-drawing-sheet")
-        if options.GetSvgFitPagetoBoard():
-            arguments.append("--fit-page-to-board")
-    elif options.GetPlotFrameRef():
-        arguments.append("--include-border-title")
-    if kind == "dxf":
-        arguments += ["--output-units", "in" if options.GetDXFPlotUnits() == C.DXF_UNITS_INCH else "mm"]
-        if options.GetDXFPlotPolygonMode():
-            arguments.append("--use-contours")
-        if options.GetUseAuxOrigin():
-            arguments.append("--use-drill-origin")
-    else:
-        if options.GetMirror():
-            arguments.append("--mirror")
-        if options.GetNegative():
-            arguments.append("--negative")
-        if not color_mode:
-            arguments.append("--black-and-white")
-    if kind == "ps":
-        arguments += ["-D", "LAYER=1"]
-        if options.GetA4Output():
-            arguments.append("--force-a4")
-        if options.GetWidthAdjust():
-            arguments += ["--track-width-correction", str(options.GetWidthAdjust() / 1e6)]
-        if options.GetFineScaleAdjustX() != 1.0:
-            arguments += ["--x-scale-factor", str(options.GetFineScaleAdjustX())]
-        if options.GetFineScaleAdjustY() != 1.0:
-            arguments += ["--y-scale-factor", str(options.GetFineScaleAdjustY())]
+    settings = [("format", VECTOR_FORMATS[options.GetFormat()])]
+    settings += [(name, str(bool(getattr(options, "_" + name))).lower()) for name in VECTOR_FLAGS]
+    settings += [(name, repr(getattr(options, "_" + name))) for name in VECTOR_NUMBERS]
+    settings += [
+        ("drill_marks", str(options.GetDrillMarksType())),
+        ("width_adjust", str(options.GetWidthAdjust())),
+        ("svg_precision", str(options.GetSvgPrecision())),
+        ("dxf_units_inch", str(options.GetDXFPlotUnits() == C.DXF_UNITS_INCH).lower()),
+        ("dxf_sketch", str(options.GetDXFPlotMode() == C.SKETCH).lower()),
+    ]
+    arguments = [_program(), "pcb", "plot", "--layers", ",".join(names), "--sheet-name", sheet_name, "--sheet-path", sheet_path]
+    arguments += ["--color-mode", "on" if color_mode else "off", "--no-kicad-version"]
+    if single_layer:
+        arguments.append("--single-layer")
+    for name, value in settings:
+        arguments += ["--set", f"{name}={value}"]
     folder = tempfile.mkdtemp(prefix="pcbnew-plot-")
     try:
         produced = os.path.join(folder, os.path.basename(target))
         arguments += ["--output", produced, board._export_path()]
         result = subprocess.run(arguments, capture_output=True, text=True)
         if result.returncode != 0 or not os.path.isfile(produced):
-            raise RuntimeError(f"{kind} export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+            raise RuntimeError(f"plot failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
         shutil.move(produced, target)
     finally:
         shutil.rmtree(folder, ignore_errors=True)

@@ -567,7 +567,14 @@ fn type_names(types: i32) -> Vec<&'static str> {
 }
 
 fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
-    let board = engine.design().pcb();
+    snap_on(engine.design().pcb(), args)
+}
+
+pub fn snap_board(board: &Board, args: &Json) -> Result<Json, CommandError> {
+    snap_on(board, &Args::parse(SNAP.args, args)?)
+}
+
+fn snap_on(board: &Board, args: &Args) -> Result<Json, CommandError> {
     let cursor = to_v2(args.point("point"), "point")?;
     let grid = to_v2(args.point("grid"), "grid")?;
     if grid.x <= 0 || grid.y <= 0 {

@@ -66,3 +66,11 @@ To lane schematic (`sch-extra`): Click and Double-click for a running tool, Cros
 ## Scope move of 2026-11-23 05:55
 
 To lane board (`board-extra`): `common.Control.activatePointEditor` and the `pcbnew` package edit calls. To lane output (`board-plot`): the `pcbnew` package plot and export classes.
+
+## Scope move of 2026-11-23 07:30
+
+To lane interchange (`ix-extra`): the IPC API route of Python scripting, the plugin runner of the IPC route and Refresh Plugins. You keep the `pcbnew` package rows, the Scripting Console and Set Language.
+
+## Scope move of 2026-11-23 08:00
+
+To lane shell (`ui-palette`): the Scripting Console and Set Language. You keep the `pcbnew` package rows.

@@ -574,11 +574,11 @@ pub fn view(s: &State, window_h: f32) -> El {
         (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
         (None, Some(form)) if form.dialog.is_some() || form.export.is_some() => {
             let top = window_h * DIALOG_TOP;
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.dialog.map_or(form.title, |d| d.title), WIDTH, top)
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.dialog.map_or(form.title, |d| d.title)), WIDTH, top)
         }
         (None, Some(form)) => {
             let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.title, WIDTH, top)
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.title), WIDTH, top)
         }
         (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
     };
@@ -753,6 +753,39 @@ pub mod scenes {
         super::menu::open(s, [720.0, 60.0]);
         if let Some(menu) = s.palette.menu.as_mut() {
             menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Symbol Unit", .. }));
+        }
+    }
+
+    pub fn probe_pin(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let reference = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).map(|component| component.reference.clone()).unwrap_or_default();
+        let mut mail = format!(r#"$PART: "{reference}" $PAD: "1""#);
+        s.express_mail(crate::shell::kiway::Frame::Schematic, crate::shell::kiway::Mail::CrossProbe, &mut mail);
+    }
+
+    pub fn context_pins(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;
+        let count = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).map_or(0, |schematic| schematic.hierarchy.len());
+        for index in 0..count {
+            s.go_to_sheet(index);
+            let pins = s.sheets.as_ref().zip(s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())).and_then(|(sheets, schematic)| {
+                let screen = sheets.screen(schematic);
+                screen.items.iter().find_map(|item| match item {
+                    kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.pins.len() >= 2 && screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.power == kelvin_engine::sch::lib_symbol::PowerKind::Normal) => {
+                        Some(symbol.pins.iter().take(2).map(|pin| pin.uuid).collect::<std::collections::HashSet<_>>())
+                    }
+                    _ => None,
+                })
+            });
+            if let Some(pins) = pins {
+                s.set_selection(pins);
+                break;
+            }
+        }
+        super::menu::open(s, [720.0, 60.0]);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Pin Helpers", .. }));
         }
     }
 

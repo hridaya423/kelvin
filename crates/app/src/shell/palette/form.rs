@@ -41,8 +41,8 @@ pub struct Field {
     schema: Value,
     pub input: Input,
     pub error: Option<String>,
-    pub label: &'static str,
-    pub(in crate::shell) choice_labels: &'static [&'static str],
+    pub label: String,
+    pub(in crate::shell) choice_labels: Vec<String>,
     pub(super) follows: Vec<(&'static str, Vec<String>)>,
     pub hint: Option<String>,
     pub picks: Vec<Pick>,
@@ -64,7 +64,7 @@ pub struct Pick {
 }
 
 pub enum Outcome {
-    Missing(Vec<&'static str>),
+    Missing(Vec<String>),
     Preview(Diff),
     Ready(String),
     Invalid,
@@ -197,7 +197,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false, read_only: false, coordinate: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name.to_owned(), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false, read_only: false, coordinate: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -515,8 +515,8 @@ impl Form {
             .map(|control| {
                 let schema = schema(std::slice::from_ref(&control.def))["properties"][control.def.name].clone();
                 let mut field = Field::new(&control.def, schema);
-                field.label = control.label;
-                field.choice_labels = control.choices;
+                field.label = s.tr(control.label).to_owned();
+                field.choice_labels = control.choices.iter().map(|choice| s.tr(choice).to_owned()).collect();
                 field.three_state = control.three_state;
                 field.read_only = control.read_only;
                 field.coordinate = (control.coord != CoordType::NotACoord).then(|| (s.display_origin_transforms(), control.coord));
@@ -821,8 +821,8 @@ impl Form {
         }
     }
 
-    pub(super) fn missing(&self) -> Vec<&'static str> {
-        self.fields.iter().filter(|f| f.def.required && (f.value(self.units).is_none() || matches!(&f.input, Input::Many(ticked) if !ticked.contains(&true)))).map(|f| f.label).collect()
+    pub(super) fn missing(&self) -> Vec<String> {
+        self.fields.iter().filter(|f| f.def.required && (f.value(self.units).is_none() || matches!(&f.input, Input::Many(ticked) if !ticked.contains(&true)))).map(|f| f.label.clone()).collect()
     }
 }
 
@@ -1144,7 +1144,7 @@ pub(super) fn text_field(field: &Field, index: usize, edit: &TextEdit, units: Un
     let name = field.def.name;
     let input = text_input(edit, ty::BODY)
         .key(format!("arg-{}", field.def.name))
-        .label(field.label)
+        .label(field.label.clone())
         .description(field.def.description)
         .invalid(field.error.is_some())
         .single_line()
@@ -1213,7 +1213,7 @@ fn choice_field(field: &Field, index: usize, chosen: Option<usize>, inline: Opti
     let required = field.def.required || !field.choice_labels.is_empty();
     let name = field.def.name;
     let chips = field.choices().iter().enumerate().map(|(i, value)| {
-        let label = field.choice_labels.get(i).map_or_else(|| value.as_str().map_or_else(|| value.to_string(), str::to_owned), |l| (*l).to_owned());
+        let label = field.choice_labels.get(i).map_or_else(|| value.as_str().map_or_else(|| value.to_string(), str::to_owned), |l| l.clone());
         let chip = chip(format!("arg-{name}-{i}"), label, chosen == Some(i), c).on_press(move |s: &mut State| {
             if let Some(Input::Choice(chosen)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
                 *chosen = if *chosen == Some(i) && !required { None } else { Some(i) };
@@ -1225,7 +1225,7 @@ fn choice_field(field: &Field, index: usize, chosen: Option<usize>, inline: Opti
             _ => chip,
         }
     });
-    row().role("radiogroup").label(field.label).flex_wrap().gap(6.0).children(chips)
+    row().role("radiogroup").label(field.label.clone()).flex_wrap().gap(6.0).children(chips)
 }
 
 fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El {
@@ -1245,7 +1245,7 @@ fn toggle_field(field: &Field, index: usize, on: Option<bool>, c: &Colors) -> El
         .cursor(Cursor::Pointer)
         .focusable(true)
         .role("switch")
-        .label(field.label)
+        .label(field.label.clone())
         .checked(lit)
         .on_press(move |s: &mut State| {
             if let Some(Input::Toggle(on)) = s.palette.form.as_mut().map(|f| &mut f.fields[index].input) {
@@ -1270,7 +1270,7 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
             .w_full()
             .help(field.def.description)
             .child(toggle_field(field, index, *on, c))
-            .child(text(field.label).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap());
+            .child(text(field.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap());
     }
     let control = match &field.input {
         Input::Text(edit) => text_field(field, index, edit, form.units, c),
@@ -1281,7 +1281,7 @@ fn field_view(form: &Form, index: usize, c: &Colors) -> El {
     let head = row()
         .gap(6.0)
         .items_center()
-        .child(text(field.label).font(ty::LABEL_STRONG).color(c.ink))
+        .child(text(field.label.clone()).font(ty::LABEL_STRONG).color(c.ink))
         .children(field.def.required.then(|| text("required").font(ty::LABEL).color(c.ink_muted)));
     let note = match &field.error {
         Some(error) => Some(text(error.clone()).font(ty::LABEL).color(c.error).wrap()),
@@ -1406,7 +1406,7 @@ pub(in crate::shell) fn three_state_next(chosen: Option<usize>) -> usize {
 fn three_state_field(field: &Field, index: usize, chosen: Option<usize>, c: &Colors) -> El {
     let name = field.def.name;
     let state = chosen.unwrap_or(0);
-    let words = field.choice_labels.get(state).copied().unwrap_or_default();
+    let words = field.choice_labels.get(state).cloned().unwrap_or_default();
     let mark = (state == 1).then(|| icon(&glyphs::CHECK_SMALL, 16.0).color(c.accent_ink));
     let dash = (state == 0).then(|| el().size(8.0, 2.0).radius(1.0).fill(c.ink_muted));
     let boxed = el().size(16.0, 16.0).radius(radius::KEYCAP).border(0.5, if state == 1 { c.accent } else { c.edge }).fill(if state == 1 { c.accent } else { c.well }).center().children(mark).children(dash);
@@ -1448,7 +1448,7 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
     label = match &field.source {
         Some(source) => label.children(source.color.map(|color| el().size(10.0, 10.0).radius(2.0).fill(color).border(0.5, c.rule))).child(text(source.label.clone()).font(ty::LABEL).color(c.ink).grow(1.0).min_w(0.0).wrap()),
-        None => label.child(text(field.label).font(ty::LABEL).color(c.ink).w_full().wrap()),
+        None => label.child(text(field.label.clone()).font(ty::LABEL).color(c.ink).w_full().wrap()),
     };
     if let Some(height) = first_line {
         label = label.h(height);
@@ -1586,7 +1586,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .px(12.0)
         .gap(12.0)
         .items_center()
-        .child(text(form.dialog.map_or(form.title, |d| d.title)).font(ty::BODY_STRONG).color(c.ink))
+        .child(text(s.tr(form.dialog.map_or(form.title, |d| d.title)).to_owned()).font(ty::BODY_STRONG).color(c.ink))
         .child(text(form.name).font(ty::MONO).color(c.ink_muted))
         .child(spacer())
         .child(caps(c, &["Esc".into()]));

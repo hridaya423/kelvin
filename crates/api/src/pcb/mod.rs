@@ -8,6 +8,7 @@ mod geometry;
 mod info;
 mod items;
 mod move_items;
+mod app_actions;
 mod arc_centers;
 mod merge_primitives;
 mod session;
@@ -27,17 +28,11 @@ use crate::enums::{kicad_t_from_proto, KicadT};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
-use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
-use crate::server::{bad_request, run, status, unhandled, ApiResult};
+use crate::kiapi::common::{ApiRequest, ApiResponseStatus};
+use crate::server::{bad_request, run, unhandled, ApiResult};
 
 pub use commit::type_name_from_any;
 pub use items::{drawing_type, resolve_item, ItemRef};
-
-const NOT_PORTED: &[&str] = &[
-    "kiapi.common.commands.RunAction",
-    "kiapi.board.commands.InteractiveMoveItems",
-    "kiapi.board.commands.InjectDrcError",
-];
 
 pub struct PcbHandler {
     pub board_uuid: Kiid,
@@ -77,6 +72,7 @@ impl PcbHandler {
             "kiapi.common.commands.SaveCopyOfDocument" => run(request, |_, request| self.handle_save_copy_of_document(engine, &request)),
             "kiapi.common.commands.RevertDocument" => run(request, |_, request| self.handle_revert_document(engine, &request)),
             "kiapi.board.commands.RefillZones" => run(request, |_, request: bc::RefillZones| self.handle_refill_zones(engine, &request)),
+            "kiapi.board.commands.InjectDrcError" => run(request, |_, request: bc::InjectDrcError| self.handle_inject_drc_error(engine, &request)),
             "kiapi.common.commands.SaveDocumentToString" => run(request, |_, request| self.handle_save_document_to_string(engine, &request)),
             "kiapi.common.commands.ParseAndCreateItemsFromString" => {
                 run(request, |_, request| self.handle_parse_and_create_items_from_string(engine, &request))
@@ -105,8 +101,11 @@ impl PcbHandler {
             "kiapi.common.commands.CopyVariant" => run(request, |_, request| self.handle_copy_variant(engine, &request)),
             "kiapi.common.commands.SetVariantDescription" => run(request, |_, request| self.handle_set_variant_description(engine, &request)),
             "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
+            "kiapi.common.commands.RunAction" => run(request, |_, request| self.handle_run_action(engine, &request)),
+            "kiapi.board.commands.InteractiveMoveItems" => run(request, |_, request| self.handle_interactive_move_items(engine, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
+            "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),
             "kiapi.board.commands.KelvinMergePrimitives" => run(request, |_, request: bc::KelvinMergePrimitives| self.handle_merge_primitives(engine, &request)),
             "kiapi.board.commands.KelvinGetArcCenters" => run(request, |_, request: bc::KelvinGetArcCenters| self.handle_get_arc_centers(engine, &request)),
             "kiapi.board.commands.KelvinRotateItems" => run(request, |client, request| self.handle_rotate_items(engine, client, &request)),
@@ -140,7 +139,6 @@ impl PcbHandler {
             "kiapi.common.commands.CreateItems" => run(request, |client, request| self.handle_create_items(engine, client, &request)),
             "kiapi.common.commands.UpdateItems" => run(request, |client, request| self.handle_update_items(engine, client, &request)),
             "kiapi.common.commands.DeleteItems" => run(request, |client, request| self.handle_delete_items(engine, client, &request)),
-            name if NOT_PORTED.contains(&name) => Err(status(ApiStatusCode::AsUnimplemented, format!("Kelvin does not answer {name} yet"))),
             _ => return None,
         })
     }

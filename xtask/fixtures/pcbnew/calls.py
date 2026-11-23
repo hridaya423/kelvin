@@ -567,23 +567,6 @@ def relative(path):
     return os.path.relpath(path, BOARD_FOLDER).replace("\\", "/") if path else path
 
 
-def dxf_without_layer_names(lines):
-    out = []
-    index = 0
-    while index + 1 < len(lines):
-        code, value = lines[index].strip(), lines[index + 1]
-        index += 2
-        if code == "420":
-            continue
-        if code == "62":
-            value = "62"
-        if code == "8" or (code == "2" and out and out[-1] == "AcDbLayerTableRecord"):
-            value = "layer"
-        out.append(code)
-        out.append(value)
-    return out
-
-
 def plot_file_state(path):
     if not os.path.isfile(path):
         return None
@@ -596,14 +579,15 @@ def plot_file_state(path):
         streams = []
         for found in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
             try:
-                streams.append(zlib.decompress(found.group(1)))
+                streams.append(zlib.decompressobj().decompress(found.group(1)))
             except zlib.error:
                 streams.append(found.group(1))
-        return [len(streams), hashlib.sha256(b"\n".join(streams)).hexdigest()]
+        objects = re.sub(rb"stream\r?\n.*?\r?\nendstream", b"", data, flags=re.S)
+        objects = re.sub(rb"/CreationDate \([^)]*\)|/ModDate \([^)]*\)|/ID \[[^]]*\]", b"", objects)
+        objects = re.sub(rb"(?m)^(\d+|\d{10} \d{5} [nf] )\r?$", b"", objects)
+        return [len(streams), hashlib.sha256(b"\n".join(streams)).hexdigest(), hashlib.sha256(objects).hexdigest()]
     with open(path, "rb") as handle:
         lines = handle.read().decode("utf-8").replace("\r\n", "\n").split("\n")
-    if path.endswith(".dxf"):
-        lines = dxf_without_layer_names(lines)
     kept = [line for line in lines if not line.startswith(VOLATILE_PREFIXES)]
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
 
@@ -675,8 +659,11 @@ for kind, plot_format in VECTOR_FORMATS:
     for layer, suffix in PLOT_LAYERS[:4]:
         call(f"plotctl.{kind}.{suffix}", lambda: plot_one(layer, suffix, None, kind, plot_format))
     call(f"plotctl.{kind}.common", lambda: plot_one(pcbnew.F_SilkS, "common", None, kind, plot_format, None, seq([pcbnew.F_SilkS, pcbnew.Edge_Cuts])))
-    if kind != "svg":
-        call(f"plotctl.{kind}.no_refs_values", lambda: plot_one(pcbnew.F_SilkS, "norefs", lambda options: (options.SetPlotReference(False), options.SetPlotValue(False)), kind, plot_format))
+    call(f"plotctl.{kind}.no_refs_values", lambda: plot_one(pcbnew.F_SilkS, "norefs", lambda options: (options.SetPlotReference(False), options.SetPlotValue(False)), kind, plot_format))
+    call(f"plotctl.{kind}.frame", lambda: plot_one(pcbnew.F_Cu, "frame", lambda options: options.SetPlotFrameRef(True), kind, plot_format))
+    call(f"plotctl.{kind}.color", lambda: plot_one(pcbnew.F_Cu, "color", None, kind, plot_format, True))
+    call(f"plotctl.{kind}.color_options", lambda: plot_one(pcbnew.F_Cu, "coloropt", lambda options: options.SetBlackAndWhite(False), kind, plot_format))
+    call(f"plotctl.{kind}.aux_origin", lambda: plot_one(pcbnew.F_Cu, "aux", lambda options: options.SetUseAuxOrigin(True), kind, plot_format))
     call(f"plotctl.{kind}.drill_none", lambda: plot_one(pcbnew.F_Cu, "drill", lambda options: options.SetDrillMarksType(pcbnew.DRILL_MARKS_NO_DRILL_SHAPE), kind, plot_format))
     call(f"plotctl.{kind}.drill_full", lambda: plot_one(pcbnew.F_Cu, "drillfull", lambda options: options.SetDrillMarksType(pcbnew.DRILL_MARKS_FULL_DRILL_SHAPE), kind, plot_format))
     call(f"plotctl.{kind}.subtract_mask", lambda: plot_one(pcbnew.F_SilkS, "submask", lambda options: options.SetSubtractMaskFromSilk(True), kind, plot_format))
@@ -749,7 +736,10 @@ call("drill.excellon.map_gerber", lambda: drill_run("map_gerber", excellon(map_f
 call("drill.excellon.map_only", lambda: drill_run("map_only", excellon(map_format=pcbnew.PLOT_FORMAT_GERBER), False, True))
 call("drill.excellon.nothing", lambda: drill_run("nothing", excellon(), False, False))
 call("drill.gerber.precision6", lambda: drill_run("gerber_p6", lambda: (lambda writer: (writer.SetFormat(6), writer)[1])(pcbnew.GERBER_WRITER(board))))
-call("drill.gerber.precision5", lambda: drill_run("gerber_p5", lambda: (lambda writer: (writer.SetFormat(5), writer)[1])(pcbnew.GERBER_WRITER(board))))
+call("drill.excellon.offset", lambda: drill_run("offset", lambda: (lambda writer: (writer.SetOptions(False, False, pcbnew.VECTOR2I(1000000, 2500000), False), writer.SetFormat(True, pcbnew.EXCELLON_WRITER.DECIMAL_FORMAT, 3, 3), writer)[2])(pcbnew.EXCELLON_WRITER(board))))
+call("drill.gerber.offset", lambda: drill_run("gerber_offset", lambda: (lambda writer: (writer.SetOptions(pcbnew.VECTOR2I(1000000, 2500000)), writer.SetFormat(6), writer)[2])(pcbnew.GERBER_WRITER(board))))
+call("drill.gerber.no_format", lambda: drill_run("gerber_unset", lambda: pcbnew.GERBER_WRITER(board)))
+call("drill.gerber.precision5",lambda: drill_run("gerber_p5", lambda: (lambda writer: (writer.SetFormat(5), writer)[1])(pcbnew.GERBER_WRITER(board))))
 call("drill.gerber.tenting_missing_argument", lambda: pcbnew.GERBER_WRITER(board).CreateDrillandMapFilesSet(BOARD_FOLDER, True, False))
 call("drill.gerber.map", lambda: drill_run("gerber_map", lambda: (lambda writer: (writer.SetMapFileFormat(pcbnew.PLOT_FORMAT_GERBER), writer.SetFormat(6), writer)[2])(pcbnew.GERBER_WRITER(board)), True, True))
 
@@ -1016,6 +1006,19 @@ for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for ent
         call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
         call(f"edit.{label}.Clone", lambda: clone_state(picked))
 
+def swap_state(first, second):
+    uuids = [first.m_Uuid.AsString(), second.m_Uuid.AsString()]
+    first.SwapItemData(second)
+    swapped = [normalize(first.GetPosition()), normalize(second.GetPosition()), first.m_Uuid.AsString() == uuids[1], second.m_Uuid.AsString() == uuids[0], first.GetClass()]
+    first.SwapItemData(second)
+    return swapped + [first.m_Uuid.AsString() == uuids[0], second.m_Uuid.AsString() == uuids[1]]
+
+
+for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for entry in board.GetDrawings() if entry.GetClass() == "PCB_SHAPE"]), ("footprint", list(board.GetFootprints()))):
+    same_class = [entry for entry in pool if pool and entry.GetClass() == pool[0].GetClass()]
+    if len(same_class) >= 2:
+        call(f"edit.{label}.SwapItemData", lambda: swap_state(same_class[0], same_class[1]))
+
 for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("pad", list(board.GetPads())), ("footprint", list(board.GetFootprints()))):
     for item in sample([entry for entry in pool if label != "shape" or entry.GetClass() == "PCB_SHAPE"], uuid_of):
         for method in ("GetMaxError", "BoardLayerCount", "BoardCopperLayerCount", "BoardLayerSet", "GetFPRelativePosition", "GetParentAsString"):
@@ -1037,6 +1040,22 @@ if 1 <= zone_count <= 6:
     call("edit.zone_fill.Fill", fill_zones)
     call("edit.zone_fill.save", lambda: pcbnew.SaveBoard(ZONE_FILL_PATH, zone_fill["board"]))
     call("edit.zone_fill.digest", lambda: text_digest(ZONE_FILL_PATH))
+
+ZONE_SUBSET_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_subset.kicad_pcb")
+ZONE_SUBSET_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_subset_filled.kicad_pcb")
+if 2 <= zone_count <= 6:
+    zone_subset = {}
+
+    def fill_first_zone():
+        import shutil as _shutil
+
+        _shutil.copyfile(BOARD_PATH, ZONE_SUBSET_SOURCE)
+        zone_subset["board"] = pcbnew.LoadBoard(ZONE_SUBSET_SOURCE)
+        return pcbnew.ZONE_FILLER(zone_subset["board"]).Fill(list(zone_subset["board"].Zones())[:1])
+
+    call("edit.zone_subset.Fill", fill_first_zone)
+    call("edit.zone_subset.save", lambda: pcbnew.SaveBoard(ZONE_SUBSET_PATH, zone_subset["board"]))
+    call("edit.zone_subset.digest", lambda: text_digest(ZONE_SUBSET_PATH))
 
 call("edit.LoadBoard", load_reloaded)
 call("edit.reloaded.footprints", lambda: len(reloaded.GetFootprints()))

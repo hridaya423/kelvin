@@ -25,6 +25,7 @@ pub(crate) mod chrome;
 pub(crate) mod gerbview;
 mod api_host;
 mod groups;
+mod console;
 mod find_bar;
 mod reorderable;
 mod repeat;
@@ -95,7 +96,7 @@ mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
 mod props;
-mod chooser;
+pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
@@ -146,6 +147,8 @@ mod kicad_action_tests;
 mod footprint_menu_tests;
 #[cfg(test)]
 mod board_toolbar_tests;
+#[cfg(test)]
+mod toolbar_strip_tests;
 #[cfg(test)]
 mod sheet_toolbar_tests;
 #[cfg(test)]
@@ -258,6 +261,7 @@ mod chooser_columns_tests;
 mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
+pub(crate) mod toolbar_config;
 mod board_display;
 pub mod origin;
 mod sheet_pin;
@@ -400,6 +404,7 @@ pub struct Ui {
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
     pub user_theme: Option<layers_panel::colors::Theme>,
+    pub footprint_theme: Option<layers_panel::colors::Theme>,
     pub layer_picker: Option<Box<inspector::color::Picker>>,
     pub selected_violation: Option<u32>,
     pub toasts: Vec<Toast>,
@@ -414,6 +419,7 @@ pub struct Ui {
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
+    pub toolbars: toolbar_config::Toolbars,
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
@@ -447,7 +453,7 @@ pub struct State {
     pub zoom: LiveText,
     pub agents: attach::Agents,
     pub checks: checks::Checks,
-    pub api: Option<api_host::ApiHost>,
+    pub api: Option<Box<api_host::ApiHost>>,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
@@ -525,6 +531,7 @@ pub struct State {
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
+    pub console: Option<Box<console::Console>>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
@@ -560,6 +567,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
+    s.ui.toolbars = toolbar_config::Toolbars::load();
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
@@ -639,6 +647,7 @@ impl State {
                 hover: None,
                 layer_colors: LayerPalette::Kelvin,
                 user_theme: layers_panel::colors::load_user_theme(),
+                footprint_theme: layers_panel::colors::load_footprint_theme(),
                 layer_picker: None,
                 selected_violation: None,
                 toasts: Vec::new(),
@@ -653,6 +662,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
+                toolbars: toolbar_config::Toolbars::default(),
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
@@ -759,6 +769,7 @@ impl State {
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
+            console: None,
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
             imperial_unit: Units::Inch,
@@ -2008,6 +2019,7 @@ impl State {
             Action::PluginContentManager => self.open_pcm(),
             Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::RefreshPlugins => self.refresh_plugins(),
+            Action::ShowPythonConsole => self.toggle_python_console(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::EditGrids => self.edit_grids(),
@@ -2259,7 +2271,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
@@ -2438,6 +2450,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
         .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
+        .children(console::view(s))
         .children(vertex_pane::overlay(s))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
@@ -2988,6 +3001,10 @@ Produce PCB")),
         (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
     }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
+    ("hotkey-feedback", |s| {
+        s.ui.common.input_hotkey_feedback = true;
+        s.run(Action::MagneticSnapAllLayers);
+    }),
     ("zone-manager", |s| {
         overlapping_zones(s);
         s.run(Action::ZoneManager);
@@ -3206,6 +3223,7 @@ Produce PCB")),
     ("assign-netclass-board", crate::dialogs::sch::assign_netclass::scene_board),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("text-item-properties-unit", crate::dialogs::sch::field_properties::scene_unit),
+    ("text-item-properties-footprint", crate::dialogs::sch::field_properties::scene_footprint_chooser),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
@@ -3216,6 +3234,7 @@ Produce PCB")),
     ("symbol-import-graphics-follow", |s| import_sheet::symbol_scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
+    ("python-console", console::scene),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
     ("find-replace-found", |s| find_replace_scene(s, "BAT43", "found")),
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
@@ -3387,6 +3406,15 @@ Produce PCB")),
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("reference-image-point-editor", |s| {
+        s.set_view(View::Board);
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        let image = s.last_added.first().copied();
+        if let Some(id) = image {
+            s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
+        }
+        s.set_selection(image.into_iter().collect());
+    }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;
         let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
@@ -3395,6 +3423,7 @@ Produce PCB")),
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("table-cell-point-editor", tools::table_cell_point_editor_scene),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
@@ -3649,6 +3678,8 @@ Produce PCB")),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-pins", palette::scenes::context_pins),
+    ("probe-pin", palette::scenes::probe_pin),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
@@ -4282,6 +4313,7 @@ Produce PCB")),
     ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
     ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
     ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
+    ("preferences-toolbars", crate::preferences::scenes::toolbars),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),

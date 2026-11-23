@@ -37,6 +37,7 @@ pub struct Chooser {
     pub footprint: String,
     pub drawn: bool,
     pub footprints: bool,
+    pub for_field: bool,
     pub tab3d: bool,
     pub expanded: Vec<String>,
     pub columns: Option<super::chooser_columns::ColumnsForm>,
@@ -56,7 +57,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, tab3d: false, expanded: Vec::new(), columns: None }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: false, tab3d: false, expanded: Vec::new(), columns: None }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -83,6 +84,17 @@ pub fn open_footprints(s: &mut State) {
     }
     let mut chooser = Chooser::new(false);
     chooser.footprints = true;
+    s.chooser = Some(chooser);
+    search_again(s);
+}
+
+pub fn open_for_field(s: &mut State) {
+    if s.engine.is_none() {
+        return;
+    }
+    let mut chooser = Chooser::new(false);
+    chooser.footprints = true;
+    chooser.for_field = true;
     s.chooser = Some(chooser);
     search_again(s);
 }
@@ -364,6 +376,13 @@ pub fn pick(s: &mut State, index: Option<usize>) {
         toggle_library(s, &nickname);
         return;
     }
+    if chooser.for_field {
+        s.chooser = None;
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("text", &lib_id);
+        }
+        return;
+    }
     if chooser.footprints {
         s.chooser = None;
         tools::footprint_chosen(s, lib_id);
@@ -545,7 +564,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         (Some(_), _, _) => "Unfold from bus",
         (_, Some(blocks), _) if blocks.sheet => "Draw sheet from design block",
         (_, Some(_), _) => "Place design block",
-        (None, None, _) if chooser.footprints => "Place footprint",
+        (None, None, _) if chooser.footprints => if chooser.for_field { "Choose footprint" } else { "Place footprint" },
         (None, None, true) => "Place power symbol",
         (None, None, false) => "Place symbol",
     };

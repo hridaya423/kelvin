@@ -2,10 +2,12 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::drawing_sheet::Clock;
+use kelvin_engine::sch::screen::{PageInfo, PageType, TitleBlock};
+use kelvin_render::library::page_preview;
 use serde_json::{Value, json};
 
 use super::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
-use crate::shell::State;
+use crate::shell::{PREVIEW, State};
 use crate::shell::palette::form::{self, Form};
 
 const PAPERS: [&str; 15] = ["A5", "A4", "A3", "A2", "A1", "A0", "A", "B", "C", "D", "E", "USLetter", "USLegal", "USLedger", "User"];
@@ -26,6 +28,8 @@ const PAPER_LABELS: [&str; 15] = [
     "USLedger (17 x 11 in)",
     "User (Custom)",
 ];
+const MIN_USER_SIZE_MM: f64 = 25.4;
+const MAX_USER_SIZE_MM: f64 = 3048.0;
 const LENGTH: &str = "A length in nanometres.";
 const COMMENTS: [&str; 9] = ["comment1", "comment2", "comment3", "comment4", "comment5", "comment6", "comment7", "comment8", "comment9"];
 const COMMENT_LABELS: [&str; 9] = ["Comment1", "Comment2", "Comment3", "Comment4", "Comment5", "Comment6", "Comment7", "Comment8", "Comment9"];
@@ -181,6 +185,30 @@ fn load_board(s: &State, form: &mut Form) {
     let (page, block) = (&board.page, &board.title_block);
     fill_page(form, page.type_name(), page.portrait, page.width_mils, page.height_mils);
     fill_title_block(form, &block.title, &block.date, &block.revision, &block.company, &block.comments);
+}
+
+pub const PREVIEW_SIZE: (u32, u32) = (420, 260);
+
+pub fn is_page_settings(dialog: &Dialog) -> bool {
+    std::ptr::eq(dialog, &SCHEMATIC) || std::ptr::eq(dialog, &BOARD)
+}
+
+pub fn draw_preview(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(is_page_settings)) else { return };
+    let values = form.values();
+    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let kind = PageType::parse(&text("paper")).unwrap_or(PageType::A4);
+    let mut page = PageInfo::new(kind);
+    if kind == PageType::User {
+        let millimetres = |name: &str| (values.get(name).and_then(Value::as_i64).unwrap_or_default() as f64 / 1e6).clamp(MIN_USER_SIZE_MM, MAX_USER_SIZE_MM);
+        page.set_user_size_mm(millimetres("width"), millimetres("height"));
+    }
+    page.set_portrait(text("orientation") == "portrait");
+    let block = TitleBlock { title: text("title"), date: text("date"), revision: text("revision"), company: text("company"), comments: COMMENTS.map(text) };
+    let Some(shown) = page_preview(&page, &block, PREVIEW_SIZE) else { return };
+    let canvas = &mut s.canvases[PREVIEW];
+    canvas.scene = shown.scene;
+    canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
 }
 
 fn date_today(s: &mut State) {

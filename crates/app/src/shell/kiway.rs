@@ -69,6 +69,14 @@ impl State {
         let Some((id, text)) = command(line) else { return };
         let auto_highlight = self.ui.pcbnew.base.params.cross_probing_auto_highlight;
         match id {
+            "$CONFIG" => self.run(Action::ManageFootprintLibraries),
+            "$CUSTOM_RULES" => {
+                self.run(Action::BoardSetup);
+                if let Some(setup) = self.setup.as_mut() {
+                    setup.current = setup.page_index("Custom Rules");
+                }
+            }
+            "$DRC" => self.run(Action::RunDrc),
             "$CLEAR" => {
                 if self.net.is_some() || !self.also_nets.is_empty() {
                     self.clear_highlight();
@@ -117,6 +125,8 @@ impl State {
         let Some((id, text)) = command(line) else { return };
         let params = &self.ui.pcbnew.base.params;
         match id {
+            "$CONFIG" => self.run(Action::ManageSymbolLibraries),
+            "$ERC" => self.run(Action::RunErc),
             "$NET:" if params.cross_probing_auto_highlight => self.highlight_schematic_net(text.unwrap_or("")),
             "$PART:" if params.cross_probing_on_selection => {
                 if let Some(reference) = text {

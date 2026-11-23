@@ -5,11 +5,15 @@ use crate::pcb::footprint::{FP_SMD, FP_THROUGH_HOLE, Footprint, LibId};
 use crate::pcb::text::FieldId;
 
 mod bga;
+mod circular;
 mod draw;
+mod fpc;
 mod pads;
 mod params;
+mod qfn;
 mod qfp;
 mod rowed;
+mod zip;
 #[cfg(test)]
 mod tests;
 
@@ -26,7 +30,7 @@ pub struct WizardDef {
     pub build: fn(&Params, &mut Draw),
 }
 
-pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &qfp::QFP, &rowed::SDIP, &rowed::SOIC];
+pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &zip::ZIP, &zip::ZOIC];
 
 pub fn wizard(name: &str) -> Option<&'static WizardDef> {
     WIZARDS.iter().copied().find(|wizard| wizard.name == name)

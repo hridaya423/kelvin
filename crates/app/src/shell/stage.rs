@@ -303,6 +303,7 @@ impl State {
     }
 
     pub fn cross_probe(&mut self, animate: bool) {
+        self.start_cross_flash();
         let (center, zoom) = (self.cross_probing().cross_probing_center_on_items, self.cross_probing().cross_probing_zoom_to_fit);
         if !center {
             return;

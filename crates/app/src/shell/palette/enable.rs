@@ -70,6 +70,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         {
             Some("Start the routing tool first.")
         }
+        Action::FinishInteractive if !super::super::tools::finishing_tool(s) => Some("Start a tool that draws several points first."),
         Action::RouteAutoroute if s.ui.view != View::Board => Some("The board editor routes."),
         Action::RouteAutoroute if s.shown_selection().is_empty() => Some("Select pads, footprints, tracks or vias first."),
         Action::RouteSettings | Action::RoutePairDimensions if s.ui.view != View::Board => Some("The board editor sets up the router."),

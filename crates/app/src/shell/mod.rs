@@ -1667,11 +1667,12 @@ impl State {
             Action::SaveAll => self.save_all(),
             Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
             Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
+            Action::FinishInteractive => tools::finish_interactive(self),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
-            Action::V3dZoomRedraw => self.refresh(self.ui.view == View::Board),
+            Action::ZoomRedraw => self.refresh(self.ui.view == View::Board),
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {

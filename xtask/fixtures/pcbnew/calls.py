@@ -353,6 +353,9 @@ call("board.GetViasDimensionsList", lambda: [[via.m_Diameter, via.m_Drill] for v
 call("board.GetOutlinesChainingEpsilon", lambda: board.GetOutlinesChainingEpsilon())
 call("board.GetUniqueZoneName", lambda: [board.GetUniqueZoneName(name) for name in ("", "x", "GND", "zone_1", "a_b_3")] + [board.GetUniqueZoneName(zone.GetZoneName()) for zone in board.Zones()][:6])
 call("board.LayerDepth", lambda: [board.LayerDepth(a, b) for a in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.B_Cu) for b in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.B_Cu)])
+DP_NAMES = ["D+", "D-", "USB_P", "USB_N", "CLK_P", "X+", "A", "", "DP", "DM", "a_n", "foo_P1", "N", "P", "+", "-", "D_P", "D_N", "TX1+", "TX1-", "net_N_x", "P_1", "N12", "12", "__"]
+call("board.MatchDpSuffix", lambda: [board.MatchDpSuffix(name, "") for name in DP_NAMES + sorted(str(net) for net in board.GetNetsByName().keys())])
+call("board.DpCoupledNet", lambda: sorted([str(net.GetNetname()), (str(board.DpCoupledNet(net).GetNetname()) if board.DpCoupledNet(net) else None)] for net in board.GetNetsByName().values()))
 call("board.variants", lambda: [list(board.GetVariantNamesForUI()), board.HasVariant("x"), board.GetVariantDescription("x"), dict(board.GetProperties())])
 def footprint_at_points():
     result = []

@@ -294,6 +294,9 @@ impl<S: 'static> Host<S> {
         if self.rt.take_toggle_maximized() && let Some(w) = self.shown_win() {
             chrome::toggle_maximized(&w.window);
         }
+        if let Some([x, y]) = self.rt.take_warp_pointer() && let Some(w) = self.shown_win() {
+            let _ = w.window.set_cursor_position(winit::dpi::LogicalPosition::new(f64::from(x), f64::from(y)));
+        }
         if self.rt.take_toggle_full_screen() && let Some(w) = self.shown_win() {
             chrome::toggle_full_screen(&w.window);
         }

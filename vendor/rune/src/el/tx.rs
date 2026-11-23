@@ -76,6 +76,8 @@ pub struct Tx {
     pub(crate) toggle_maximized: bool,
     /// `Tx::toggle_full_screen`.
     pub(crate) toggle_full_screen: bool,
+    /// `Tx::warp_pointer`.
+    pub(crate) warp_pointer: Option<[f32; 2]>,
     /// `Tx::send_key`, in order.
     pub(crate) keys: Vec<crate::KeyEvent>,
     /// `Tx::drop_point`.
@@ -409,6 +411,12 @@ impl Tx {
     /// maximize button would (macOS zooms). Does nothing for overlays and headless runs.
     pub fn toggle_maximized(&mut self) {
         self.toggle_maximized = true;
+    }
+
+    /// Move the OS pointer to `point` (window points from the top left) after this handler, as a
+    /// host's pointer warp does. Does nothing for overlays and headless runs.
+    pub fn warp_pointer(&mut self, point: [f32; 2]) {
+        self.warp_pointer = Some(point);
     }
 
     /// Take this window full screen after this handler, or bring it back, as macOS's green

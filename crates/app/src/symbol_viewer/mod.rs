@@ -291,6 +291,7 @@ impl State {
         let viewer = self.symbol_viewer.as_ref().expect("the symbol viewer is open");
         let (lib_id, unit, body_style) = (viewer.lib_id(), viewer.unit, viewer.body_style);
         let loaded = lib_id.zip(self.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().symbol(&lib_id).ok());
+        let overriding = self.override_item_colors();
         let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
         let appearance = &self.ui.eeschema;
         let electrical_types = appearance.lib_view_show_pin_electrical_type;
@@ -300,6 +301,7 @@ impl State {
                 render.apply_appearance(appearance);
                 render.show_pins_electrical_type = electrical_types;
                 render.layer_colors = colors.into_iter().collect();
+                render.override_item_colors = overriding;
             })
         });
         let drawn = shown.is_some();

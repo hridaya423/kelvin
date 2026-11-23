@@ -150,6 +150,8 @@ mod autoplace_tests;
 #[cfg(test)]
 mod kicad_action_tests;
 #[cfg(test)]
+mod navlib_command_tests;
+#[cfg(test)]
 mod footprint_menu_tests;
 #[cfg(test)]
 mod board_toolbar_tests;
@@ -186,6 +188,8 @@ mod bus_migration_view_tests;
 mod footprint_iterate_tests;
 #[cfg(test)]
 mod pin_alternates_tests;
+#[cfg(test)]
+mod update_from_pcb_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
@@ -265,7 +269,7 @@ mod footprint_chooser_tests;
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
-mod design_blocks;
+pub(crate) mod design_blocks;
 mod board_strip;
 pub(crate) mod toolbar_config;
 mod board_display;
@@ -287,7 +291,7 @@ mod stage;
 mod toasts;
 pub(crate) mod tools;
 #[path = "../viewer3d/mod.rs"]
-mod viewer3d;
+pub(crate) mod viewer3d;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -469,10 +473,12 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
+    pub navlib: crate::navlib::Navlib,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
+    pub pointer_warp: Option<[f32; 2]>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
     pub(crate) migrate_3d_file_requested: bool,
@@ -712,8 +718,10 @@ impl State {
             connecting: None,
             library_load: None,
             waker: None,
+            navlib: crate::navlib::Navlib::default(),
             pending: None,
             clipboard: None,
+            pointer_warp: None,
             paste_special: None,
             append_board_requested: false,
             migrate_3d_file_requested: false,
@@ -1668,6 +1676,7 @@ impl State {
             Action::UnfoldBus => chooser::open_unfold(self),
             Action::PlaceDesignBlock => chooser::open_blocks(self, false),
             Action::PlaceLinkedDesignBlock => design_blocks::place_linked(self),
+            Action::EditDesignBlockProperties => palette::open_form(self, "design_block.set_properties"),
             Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
             Action::DrawBezier if self.ui.view == View::Symbol => tools::start_symbol_draw(self, tools::SymbolDrawKind::Bezier),
             Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),
@@ -1769,6 +1778,7 @@ impl State {
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
+            Action::ReportBug => self.report_bug(),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
@@ -1823,6 +1833,10 @@ impl State {
                 let canvas = &mut self.canvases[view];
                 let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
                 canvas.fly_to(canvas.zoom_target(inside, factor, self.ui.common.input_center_on_zoom), motion::MODERATE);
+                if self.ui.common.input_center_on_zoom {
+                    let [width, height] = self.canvases[view].viewport();
+                    self.warp_pointer([width as f32 / 2.0, height as f32 / 2.0]);
+                }
             }
             Action::ToggleUnits => {
                 self.doc.cursor.units = if self.doc.cursor.units == Units::Mm { self.imperial_unit } else { Units::Mm };
@@ -1899,7 +1913,7 @@ impl State {
                     canvas.jump_to(([canvas.center[0] + mirror * f64::from(dx) * step, canvas.center[1] + f64::from(dy) * step], canvas.points_per_nm));
                     at = tools::screen(self, to);
                 }
-                self.ui.pointer = Some(at);
+                self.warp_pointer(at);
                 tools::moved(self, at, &mut Tx::default());
             }
             Action::CursorClick | Action::CursorDblClick if self.ui.view != View::Board3d => tools::click_at_cursor(self, a == Action::CursorDblClick),
@@ -2254,7 +2268,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = modal_open(s);
     s.auto_repeat.released();
     if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
         return true;
@@ -2287,12 +2301,18 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
+    if let Some(point) = s.pointer_warp.take() {
+        tx.warp_pointer(point);
+    }
+    if let Some(clipped) = s.canvases.iter_mut().find_map(|c| c.timing.clipped.take()) {
+        s.toast("Layer too large to draw", format!("Layer {} holds {} primitives; the GPU draws the first {}.", clipped.layer, clipped.primitives, clipped.room), false);
+    }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
-    let gerbers = s.take_gerbers(tx) | s.track_measure();
+    let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
@@ -3827,6 +3847,15 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
     }),
+    ("new-symbol-derived", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.run(Action::SymbolNewSymbol);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("parent", "LM358");
+        }
+        crate::shell::palette::form::changed(s, "parent");
+    }),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),
@@ -3858,8 +3887,7 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolUpdateFields);
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("fields", "Description, Datasheet");
-            form.toggle("reset_positions", false);
+            form.tick("fields", "Reference", false);
         }
     }),
     ("draw-menu", palette::scenes::draw_menu),
@@ -4756,6 +4784,7 @@ Produce PCB")),
     ("symbol-library-fields-related", crate::lib_fields::scenes::related),
     ("symbol-library-fields-edited", crate::lib_fields::scenes::edited),
     ("symbol-library-fields-field", crate::lib_fields::scenes::field),
+    ("symbol-library-fields-grouped", crate::lib_fields::scenes::grouped),
     ("symbol-library-references", crate::lib_links::scenes::open),
     ("symbol-library-references-orphans", crate::lib_links::scenes::orphans),
     ("symbol-library-references-edited", crate::lib_links::scenes::edited),
@@ -4843,6 +4872,10 @@ Produce PCB")),
         s.item_action(model::ItemAction::PadProperties);
     }),
 ];
+
+pub(crate) fn modal_open(s: &State) -> bool {
+    s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some()
+}
 
 fn setup_page(s: &mut State, action: Action, title: &str) {
     if action == Action::SchematicSetup {

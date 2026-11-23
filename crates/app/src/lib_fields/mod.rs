@@ -3,7 +3,7 @@
 pub mod scenes;
 mod view;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::core::Call;
 use kelvin_engine::libeval::units::wild_compare_string;
@@ -21,6 +21,7 @@ const SYMBOL_NAME: &str = "Symbol Name";
 const KEYWORDS: &str = "Keywords";
 const MANDATORY: [&str; 5] = ["Reference", "Value", "Footprint", "Datasheet", "Description"];
 const PAGE: isize = 10;
+pub const MIXED: &str = "-- mixed values --";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -52,6 +53,7 @@ pub struct Column {
     pub name: String,
     pub label: String,
     pub show: bool,
+    pub group: bool,
     pub check: bool,
     pub origin: Option<String>,
 }
@@ -77,10 +79,20 @@ pub struct Row {
     pub original: HashMap<String, String>,
 }
 
+struct Pending {
+    edits: Vec<(String, String, String)>,
+    added: Vec<(Column, Vec<(String, String)>)>,
+    renames: Vec<(String, String, String)>,
+}
+
 pub struct LibFields {
     pub library: String,
     pub symbol: Option<String>,
     pub scope: Scope,
+    pub grouping: bool,
+    pub expanded: HashSet<String>,
+    pub members: HashMap<usize, Vec<usize>>,
+    pub child_row: Vec<bool>,
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
     pub shown_rows: Vec<usize>,
@@ -96,6 +108,7 @@ pub struct LibFields {
     pub new_error: Option<String>,
     pub status: Option<(String, bool)>,
     pub menu: bool,
+    pub side_open: bool,
     pub kit: Kit,
 }
 
@@ -115,6 +128,51 @@ pub fn cell_key(row: usize, column: usize) -> String {
 }
 
 impl LibFields {
+    fn pending(&self) -> Pending {
+        let mut pending = Pending { edits: Vec::new(), added: Vec::new(), renames: Vec::new() };
+        for (at, column) in self.columns.iter().enumerate() {
+            match &column.origin {
+                Some(origin) => {
+                    if *origin != column.name {
+                        pending.renames.push((origin.clone(), column.name.clone(), column.label.clone()));
+                    }
+                    for row in &self.rows {
+                        if row.original.get(origin).map(String::as_str) != Some(row.cells[at].as_str()) {
+                            pending.edits.push((row.symbol.clone(), origin.clone(), row.cells[at].clone()));
+                        }
+                    }
+                }
+                None => pending.added.push((column.clone(), self.rows.iter().map(|row| (row.symbol.clone(), row.cells[at].clone())).collect())),
+            }
+        }
+        pending
+    }
+
+    fn restore(&mut self, pending: Pending) -> usize {
+        for (origin, name, label) in pending.renames {
+            if let Some(column) = self.columns.iter_mut().find(|column| column.origin.as_deref() == Some(origin.as_str())) {
+                column.name = name;
+                column.label = label;
+            }
+        }
+        let mut lost = 0;
+        for (symbol, origin, value) in pending.edits {
+            let at = self.columns.iter().position(|column| column.origin.as_deref() == Some(origin.as_str()));
+            match (at, self.rows.iter_mut().find(|row| row.symbol == symbol)) {
+                (Some(at), Some(row)) => row.cells[at] = value,
+                _ => lost += 1,
+            }
+        }
+        for (column, values) in pending.added {
+            self.columns.push(column);
+            for row in &mut self.rows {
+                row.cells.push(values.iter().find(|(symbol, _)| *symbol == row.symbol).map(|(_, value)| value.clone()).unwrap_or_default());
+            }
+        }
+        self.refresh();
+        lost
+    }
+
     pub fn shown(&self) -> Vec<(usize, &Column)> {
         self.columns.iter().enumerate().filter(|(_, column)| column.show).collect()
     }
@@ -129,16 +187,81 @@ impl LibFields {
         self.rows.first().into_iter().flat_map(|row| row.original.keys()).filter(|origin| !self.columns.iter().any(|column| column.origin.as_ref() == Some(*origin)))
     }
 
+    fn sorted(&self, rows: &mut [usize]) {
+        if let Some((column, ascending)) = self.sort {
+            rows.sort_by_cached_key(|at| self.rows[*at].cells.get(column).map(|cell| cell.to_lowercase()).unwrap_or_default());
+            if !ascending {
+                rows.reverse();
+            }
+        }
+    }
+
+    pub fn is_group(&self, shown_row: usize) -> bool {
+        self.shown_rows.get(shown_row).is_some_and(|at| self.members.contains_key(at)) && !self.child_row[shown_row]
+    }
+
+    pub fn targets(&self, shown_row: usize) -> Vec<usize> {
+        let at = self.shown_rows[shown_row];
+        if self.is_group(shown_row) { self.members[&at].clone() } else { vec![at] }
+    }
+
+    pub fn shown_cell(&self, shown_row: usize, column_at: usize) -> String {
+        let members = self.targets(shown_row);
+        let values: Vec<&str> = members.iter().filter_map(|member| self.rows[*member].cells.get(column_at).map(String::as_str)).collect();
+        if members.len() < 2 {
+            return values.first().copied().unwrap_or_default().to_owned();
+        }
+        if self.columns.get(column_at).is_some_and(Column::symbol_name) {
+            let mut names: Vec<&str> = values.into_iter().filter(|value| !value.is_empty()).collect();
+            names.sort_unstable();
+            names.dedup();
+            return names.join(",");
+        }
+        match values.split_first() {
+            Some((first, rest)) if rest.iter().all(|value| value == first) => (*first).to_owned(),
+            _ => MIXED.to_owned(),
+        }
+    }
+
     fn refresh(&mut self) {
         let pattern = self.filter.text.clone();
-        let mut shown: Vec<usize> = (0..self.rows.len()).filter(|at| pattern.is_empty() || self.rows[*at].cells.iter().any(|cell| wild_compare_string(&pattern, cell, false))).collect();
-        if let Some((column, ascending)) = self.sort {
-            shown.sort_by_cached_key(|at| self.rows[*at].cells.get(column).map(|cell| cell.to_lowercase()).unwrap_or_default());
-            if !ascending {
-                shown.reverse();
+        let filtered: Vec<usize> = (0..self.rows.len()).filter(|at| pattern.is_empty() || self.rows[*at].cells.iter().any(|cell| wild_compare_string(&pattern, cell, false))).collect();
+        let by: Vec<usize> = if self.grouping { self.columns.iter().enumerate().filter(|(_, column)| column.group).map(|(at, _)| at).collect() } else { Vec::new() };
+        let mut leaders: Vec<usize> = Vec::new();
+        let mut members: HashMap<usize, Vec<usize>> = HashMap::new();
+        if by.is_empty() {
+            leaders = filtered;
+        } else {
+            let mut seen: HashMap<Vec<&str>, usize> = HashMap::new();
+            for at in filtered {
+                let key: Vec<&str> = by.iter().map(|column| self.rows[at].cells[*column].as_str()).collect();
+                match seen.get(&key) {
+                    Some(leader) => members.entry(*leader).or_insert_with(|| vec![*leader]).push(at),
+                    None => {
+                        seen.insert(key, at);
+                        leaders.push(at);
+                    }
+                }
+            }
+        }
+        self.members = members;
+        self.sorted(&mut leaders);
+        let mut shown = Vec::with_capacity(leaders.len());
+        let mut child_row = Vec::with_capacity(leaders.len());
+        for leader in leaders {
+            shown.push(leader);
+            child_row.push(false);
+            if self.expanded.contains(&self.rows[leader].symbol)
+                && let Some(group) = self.members.get(&leader)
+            {
+                let mut rest: Vec<usize> = group.clone();
+                self.sorted(&mut rest);
+                child_row.extend(rest.iter().map(|_| true));
+                shown.extend(rest);
             }
         }
         self.shown_rows = shown;
+        self.child_row = child_row;
         self.cell = None;
         let (last_row, last_column) = (self.shown_rows.len().saturating_sub(1), self.columns.len().saturating_sub(1));
         self.active = (self.active.0.min(last_row), self.active.1.min(last_column));
@@ -205,6 +328,10 @@ impl State {
             library,
             symbol,
             scope,
+            grouping: false,
+            expanded: HashSet::new(),
+            members: HashMap::new(),
+            child_row: Vec::new(),
             columns: Vec::new(),
             rows: Vec::new(),
             shown_rows: Vec::new(),
@@ -220,6 +347,7 @@ impl State {
             new_error: None,
             status: None,
             menu: false,
+            side_open: true,
             kit: kit(&self.theme.c),
         }));
         self.ui.palette_open = false;
@@ -250,6 +378,7 @@ impl State {
         let text = |value: &Value, key: &str| value[key].as_str().unwrap_or_default().to_owned();
         let t = table(self);
         let shown_before: HashMap<String, bool> = t.columns.iter().map(|column| (column.name.clone(), column.show)).collect();
+        let grouped_before: HashSet<String> = t.columns.iter().filter(|column| column.group).map(|column| column.name.clone()).collect();
         t.columns = answer["columns"]
             .as_array()
             .into_iter()
@@ -258,6 +387,7 @@ impl State {
                 let name = text(column, "name");
                 Column {
                     show: shown_before.get(&name).copied().unwrap_or_else(|| column["show"].as_bool().unwrap_or(true)),
+                    group: grouped_before.contains(&name),
                     label: text(column, "label"),
                     check: column["check"].as_bool().unwrap_or(false),
                     origin: Some(name.clone()),
@@ -294,8 +424,13 @@ impl State {
             return;
         }
         t.scope = scope;
+        let pending = t.pending();
         self.lib_fields_load();
-        table(self).say("The table was loaded again; edits that were not applied are gone.");
+        let t = table(self);
+        let lost = t.restore(pending);
+        if lost > 0 {
+            t.say(format!("{lost} edited {} outside the new scope {} dropped.", if lost == 1 { "cell" } else { "cells" }, if lost == 1 { "was" } else { "were" }));
+        }
     }
 
     pub fn lib_fields_sort(&mut self, column: usize) {
@@ -312,6 +447,41 @@ impl State {
         if let Some(column) = t.columns.get_mut(column) {
             column.show = !column.show;
         }
+    }
+
+    pub fn lib_fields_group_by(&mut self, column: usize) {
+        let t = table(self);
+        if let Some(column) = t.columns.get_mut(column) {
+            column.group = !column.group;
+        }
+        t.refresh();
+    }
+
+    pub fn lib_fields_grouping(&mut self) {
+        let t = table(self);
+        t.grouping = !t.grouping;
+        t.refresh();
+    }
+
+    pub fn lib_fields_sidebar(&mut self) {
+        let t = table(self);
+        t.side_open = !t.side_open;
+    }
+
+    pub fn lib_fields_regroup(&mut self) {
+        table(self).refresh();
+    }
+
+    pub fn lib_fields_expand(&mut self, shown_row: usize) {
+        let t = table(self);
+        if !t.is_group(shown_row) {
+            return;
+        }
+        let symbol = t.rows[t.shown_rows[shown_row]].symbol.clone();
+        if !t.expanded.remove(&symbol) {
+            t.expanded.insert(symbol);
+        }
+        t.refresh();
     }
 
     pub fn lib_fields_select(&mut self, column: usize) {
@@ -373,7 +543,7 @@ impl State {
             t.new_error = Some(format!("Field name '{name}' already in use."));
             return;
         }
-        t.columns.push(Column { name: name.clone(), label: name, show: true, check: false, origin: None });
+        t.columns.push(Column { name: name.clone(), label: name, show: true, group: false, check: false, origin: None });
         for row in &mut t.rows {
             row.cells.push(String::new());
         }
@@ -417,7 +587,9 @@ impl State {
 
     pub fn lib_fields_begin(&mut self, shown_row: usize, column: usize, typed: Option<&str>, tx: &mut Tx) {
         let t = table(self);
-        let Some(at) = t.shown_rows.get(shown_row).copied() else { return };
+        if shown_row >= t.shown_rows.len() {
+            return;
+        }
         let Some(spec) = t.columns.get(column).cloned() else { return };
         t.active = (shown_row, column);
         if spec.read_only() {
@@ -430,12 +602,15 @@ impl State {
             return;
         }
         if spec.check {
-            let flipped = if t.rows[at].cells[column] == "1" { "0" } else { "1" };
-            t.rows[at].cells[column] = flipped.to_owned();
+            let flipped = if t.shown_cell(shown_row, column) == "1" { "0" } else { "1" };
+            for member in t.targets(shown_row) {
+                t.rows[member].cells[column] = flipped.to_owned();
+            }
             t.status = None;
+            t.refresh();
             return;
         }
-        let shown = t.rows[at].cells[column].clone();
+        let shown = t.shown_cell(shown_row, column);
         let mut edit = TextEdit::new(typed.unwrap_or(&shown));
         if typed.is_none() {
             edit.set_selection(0, edit.text.len());
@@ -450,17 +625,25 @@ impl State {
     pub fn lib_fields_clear(&mut self) {
         let t = table(self);
         let (shown_row, column) = t.active;
-        let Some(at) = t.shown_rows.get(shown_row).copied() else { return };
+        if shown_row >= t.shown_rows.len() {
+            return;
+        }
         if t.columns.get(column).is_some_and(|spec| !spec.read_only() && !spec.check) {
-            t.rows[at].cells[column].clear();
+            for member in t.targets(shown_row) {
+                t.rows[member].cells[column].clear();
+            }
+            t.refresh();
         }
     }
 
     pub fn lib_fields_commit(&mut self, step: Step, tx: &mut Tx) {
         let t = table(self);
         let Some((shown_row, column)) = t.cell.take() else { return };
-        if let Some(at) = t.shown_rows.get(shown_row).copied() {
-            t.rows[at].cells[column] = t.edit.text.clone();
+        if shown_row < t.shown_rows.len() && t.shown_cell(shown_row, column) != t.edit.text {
+            for member in t.targets(shown_row) {
+                t.rows[member].cells[column] = t.edit.text.clone();
+            }
+            t.refresh();
         }
         let shown: Vec<usize> = t.shown().into_iter().map(|(at, _)| at).collect();
         if shown.is_empty() {

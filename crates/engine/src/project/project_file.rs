@@ -261,6 +261,19 @@ pub struct LayerPreset {
     pub render_layers: Vec<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Viewport2d {
+    pub name: String,
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default)]
+    pub w: f64,
+    #[serde(default)]
+    pub h: f64,
+}
+
 fn legacy_group(text: &str, group: &str) -> BTreeMap<String, String> {
     let mut in_group = false;
     let mut entries = BTreeMap::new();
@@ -535,6 +548,10 @@ impl ProjectFile {
 
     pub fn layer_presets(&self) -> Vec<LayerPreset> {
         self.list("board.layer_presets")
+    }
+
+    pub fn viewports_2d(&self) -> Vec<Viewport2d> {
+        self.list("board.viewports")
     }
 }
 

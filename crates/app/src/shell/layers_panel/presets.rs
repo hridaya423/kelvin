@@ -33,6 +33,7 @@ pub struct Preset {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Switcher {
+    pub viewports: bool,
     pub items: Vec<String>,
     pub selected: usize,
 }
@@ -204,7 +205,7 @@ pub fn open_switcher(s: &mut State) {
         return;
     }
     let selected = 1 % items.len();
-    s.appearance.switcher = Some(Switcher { items, selected });
+    s.appearance.switcher = Some(Switcher { viewports: false, items, selected });
 }
 
 fn advance(s: &mut State, forward: bool) {
@@ -218,7 +219,11 @@ fn accept(s: &mut State) {
     if let Some(switcher) = s.appearance.switcher.take()
         && let Some(name) = switcher.items.get(switcher.selected)
     {
-        apply(s, name);
+        if switcher.viewports {
+            super::viewports::apply(s, name);
+        } else {
+            apply(s, name);
+        }
     }
 }
 
@@ -269,25 +274,29 @@ pub fn view(s: &State) -> Option<El> {
         .padding(4.0)
         .role("menu")
         .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
-        .child(row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text("Layer presets").font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
+        .child(row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(if switcher.viewports { "Viewports" } else { "Layer presets" }).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
         .child(el().h(1.0).mx(space::ROW_PAD).my(4.0).fill(c.rule))
         .children(rows);
     Some(row().key("preset-switcher-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(panel))
 }
 
 fn save_row(s: &State) -> El {
+    let exists = all(s).iter().any(|preset| preset.name == s.appearance.preset_name.text.trim());
+    name_row(s, "preset", "Layer preset name", "Save preset", &s.appearance.preset_name, |s| &mut s.appearance.preset_name, exists, save_current)
+}
+
+pub(super) fn name_row(s: &State, key: &str, placeholder: &str, idle: &str, value: &rune::TextEdit, edit: fn(&mut State) -> &mut rune::TextEdit, exists: bool, save: fn(&mut State)) -> El {
     let c = &s.theme.c;
-    let name = s.appearance.preset_name.text.trim().to_owned();
-    let exists = all(s).iter().any(|preset| preset.name == name);
-    let label = match (name.is_empty(), exists) {
-        (true, _) => "Save preset".to_owned(),
+    let empty = value.text.trim().is_empty();
+    let label = match (empty, exists) {
+        (true, _) => idle.to_owned(),
         (false, true) => "Overwrite".to_owned(),
         (false, false) => "Save".to_owned(),
     };
-    let input = text_input(&s.appearance.preset_name, ty::LABEL)
-        .key("preset-name")
-        .label("Layer preset name")
-        .placeholder("Layer preset name", c.ink_muted.alpha(0.7))
+    let field = text_input(value, ty::LABEL)
+        .key(format!("{key}-name"))
+        .label(placeholder.to_owned())
+        .placeholder(placeholder, c.ink_muted.alpha(0.7))
         .single_line()
         .grow(1.0)
         .min_w(0.0)
@@ -297,22 +306,22 @@ fn save_row(s: &State) -> El {
         .fill(c.well)
         .border(0.5, c.edge)
         .caret(c.accent, c.accent_wash)
-        .on_edit(|s: &mut State| &mut s.appearance.preset_name)
-        .on_input_key(|s: &mut State, ev, _| match ev.key {
+        .on_edit(edit)
+        .on_input_key(move |s: &mut State, ev, _| match ev.key {
             Key::Enter => {
-                save_current(s);
+                save(s);
                 true
             }
             _ => false,
         });
-    row().key("preset-save-row")
+    row().key(format!("{key}-save-row"))
         .h(space::ROW_H)
         .px(8.0)
         .gap(4.0)
         .items_center()
-        .child(input)
+        .child(field)
         .child(
-            el().key("preset-save")
+            el().key(format!("{key}-save"))
                 .h(24.0)
                 .px(10.0)
                 .center()
@@ -324,8 +333,8 @@ fn save_row(s: &State) -> El {
                 .cursor(Cursor::Pointer)
                 .role("button")
                 .label(label.clone())
-                .on_press(|s: &mut State| save_current(s))
-                .child(text(label).font(ty::LABEL_STRONG).color(if name.is_empty() { c.ink_muted } else { c.ink })),
+                .on_press(move |s: &mut State| save(s))
+                .child(text(label).font(ty::LABEL_STRONG).color(if empty { c.ink_muted } else { c.ink })),
         )
 }
 

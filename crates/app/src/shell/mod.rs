@@ -2008,6 +2008,7 @@ impl State {
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
             Action::RescueSymbols => crate::dialogs::sch::open_rescue(self),
+            Action::ToggleOverrideItemColors => self.toggle_override_item_colors(),
             Action::RemapSymbols => crate::dialogs::open(self, &crate::dialogs::sch::REMAP_SYMBOLS),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -3625,6 +3626,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),
+    ("item-colors-own", |s| s.set_view(View::Schematic)),
+    ("item-colors-theme", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::ToggleOverrideItemColors);
+    }),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);

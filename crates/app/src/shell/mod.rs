@@ -1172,14 +1172,33 @@ impl State {
 
     pub(crate) fn engine_call(&mut self, call: Call) {
         let blocks = call.command.starts_with("design_block.");
+        let is_apply_layout = call.command == "design_block.apply_layout";
         let applied = self.engine_apply(call);
         if blocks {
             design_blocks::reload(self);
+        }
+        if is_apply_layout {
+            return self.apply_layout_summary(applied);
         }
         match applied {
             Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
             Ok(None) => {}
             Err(error) => self.toast("Not done", error, false),
+        }
+    }
+
+    fn apply_layout_summary(&mut self, applied: Result<Option<(String, usize)>, String>) {
+        let output = std::mem::take(&mut self.last_output);
+        let message = match &applied {
+            Err(error) => error.clone(),
+            Ok(_) if output["failures"].as_array().is_some_and(|failures| !failures.is_empty()) || output["skipped"].as_u64().unwrap_or(0) > 0 || output["groups"].as_u64().unwrap_or(0) > 1 => output["message"].as_str().unwrap_or_default().to_owned(),
+            Ok(_) => String::new(),
+        };
+        if let Ok(Some((description, count))) = &applied {
+            self.toast(description.clone(), format!("{count} {} changed.", if *count == 1 { "item" } else { "items" }), true);
+        }
+        if !message.is_empty() {
+            confirm::html_message_box(self, "Apply Design Block Layout", &message);
         }
     }
 
@@ -4025,6 +4044,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-text-entry", |s| confirm::scene(s, "text-entry")),
     ("confirm-list", |s| confirm::scene(s, "list")),
     ("confirm-reorder", |s| confirm::scene(s, "reorder")),
+    ("confirm-html-message", |s| confirm::scene(s, "html-message")),
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),

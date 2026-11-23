@@ -238,3 +238,17 @@ fn the_more_button_of_the_board_strip_opens_the_flyout_under_it_and_a_second_pre
     rt.update(|s: &mut State, _| open = s.palette.menu.is_some());
     assert!(!open, "a second press on the button closes the flyout");
 }
+
+#[test]
+fn the_extra_zone_display_modes_are_in_the_board_flyout_only_with_the_advanced_setting() {
+    let labels = |s: &State| {
+        let rows = flyout_rows(s, &BOARD_FLYOUT);
+        items(&rows).into_iter().map(|(label, _, _)| label.to_owned()).collect::<Vec<_>>()
+    };
+    let extra = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"].map(|id| find_action(id).unwrap().get_menu_label());
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    assert!(labels(&s).iter().all(|label| !extra.contains(&label.as_str())));
+    s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("ExtraZoneDisplayModes=1");
+    assert!(extra.iter().all(|wanted| labels(&s).iter().any(|label| label == wanted)));
+}

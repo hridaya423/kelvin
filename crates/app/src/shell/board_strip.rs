@@ -157,6 +157,8 @@ pub(super) const BOARD_FLYOUT: [(&str, &[&str]); 10] = [
             "pcbnew.EditorControl.toggleNetHighlight",
             "pcbnew.Control.zoneDisplayEnable",
             "pcbnew.Control.zoneDisplayDisable",
+            "pcbnew.Control.zoneDisplayOutlines",
+            "pcbnew.Control.zoneDisplayTesselation",
             "pcbnew.Control.padDisplayMode",
             "pcbnew.Control.viaDisplayMode",
             "pcbnew.Control.trackDisplayMode",

@@ -171,3 +171,27 @@ fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
     assert_eq!(field_text(&written(&directory), "DERIVED", "Description").as_deref(), Some("Own description"));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_fields_table_edit_of_a_group_row_reaches_every_symbol_of_the_group_in_the_saved_library_file() {
+    use crate::lib_fields::{Step, table};
+    let Some((mut s, directory)) = copied_editor("fields-group") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolLibraryFieldsTable);
+    let t = table(&mut s);
+    let column = |t: &crate::lib_fields::LibFields, name: &str| t.columns.iter().position(|column| column.name == name).unwrap();
+    let (reference, keywords) = (column(t, "Reference"), column(t, "Keywords"));
+    s.lib_fields_group_by(reference);
+    s.lib_fields_grouping();
+    let t = table(&mut s);
+    let (row, size) = (0..t.shown_rows.len()).map(|row| (row, t.targets(row).len())).max_by_key(|(_, size)| *size).unwrap();
+    assert!(size > 1 && t.is_group(row), "some reference is shared by several symbols, {size}");
+    let mut tx = rune::Tx::default();
+    s.lib_fields_begin(row, keywords, Some("grouped edit"), &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    s.lib_fields_ok();
+    assert!(s.lib_fields.is_none());
+    s.run(Action::SaveAll);
+    assert_eq!(written(&directory).matches("\"grouped edit\"").count(), size);
+    let _ = std::fs::remove_dir_all(&directory);
+}

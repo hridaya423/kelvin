@@ -146,3 +146,28 @@ fn the_net_colour_picker_stores_the_colour_of_the_net_in_the_project_and_the_men
     assert!(!s.selected.is_empty(), "Select Net Items selects the tracks of the net");
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn the_net_display_options_set_the_net_colour_mode_and_the_ratsnest_display_as_kicads_radio_buttons_do() {
+    use super::layers_panel::nets::{pick_net_colors, pick_ratsnest};
+    use super::ratsnest::Mode;
+    let Some((directory, mut s)) = project_copy("net-display-options") else { return };
+    s.set_view(super::View::Board);
+    pick_net_colors(&mut s, 0);
+    assert_eq!(s.appearance.net_color_mode, NetColorMode::All);
+    pick_net_colors(&mut s, 2);
+    assert_eq!(s.appearance.net_color_mode, NetColorMode::Off);
+    pick_net_colors(&mut s, 1);
+    assert_eq!(s.appearance.net_color_mode, NetColorMode::Ratsnest);
+
+    pick_ratsnest(&mut s, 1);
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert_eq!(s.appearance.ratsnest_mode, Mode::Visible);
+    pick_ratsnest(&mut s, 2);
+    assert!(!s.ui.pcbnew.pcb_display_ratsnest_global, "None hides the ratsnest and keeps the mode");
+    assert_eq!(s.appearance.ratsnest_mode, Mode::Visible);
+    pick_ratsnest(&mut s, 0);
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert_eq!(s.appearance.ratsnest_mode, Mode::All);
+    let _ = std::fs::remove_dir_all(directory);
+}

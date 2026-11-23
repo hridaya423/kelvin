@@ -14,12 +14,18 @@ use super::super::chrome::{group_label, swap, weighted};
 use super::super::inspector::color::{Host, Picker};
 use super::super::palette::menu::{Menu, Pick, Row};
 use rune::color::srgb_decode;
-use super::WIDTH;
+use super::{WIDTH, choice, disclosure};
+use crate::shell::ratsnest::{Mode, NetColorMode};
 use crate::theme::{radius, space, text as ty};
 
 const ROW_H: f32 = space::ROW_H;
 const TOOLBAR_H: f32 = 68.0;
 const GROUP_H: f32 = space::ROW_H;
+const CHOICE_ROW_H: f32 = space::ROW_H + 4.0;
+
+fn net_display_h(s: &State) -> f32 {
+    if s.appearance.net_display_open { space::ROW_H + 2.0 * (space::ROW_H + CHOICE_ROW_H) } else { space::ROW_H }
+}
 
 pub fn shown(s: &State) -> Vec<usize> {
     let needle = s.net_filter.text.trim().to_lowercase();
@@ -176,6 +182,54 @@ fn class_row(s: &State, name: &str, count: usize) -> El {
         )
 }
 
+pub fn pick_net_colors(s: &mut State, index: usize) {
+    s.appearance.net_color_mode = NetColorMode::from_index(index as i64);
+    s.refresh_net_colors();
+}
+
+pub fn pick_ratsnest(s: &mut State, index: usize) {
+    if index < 2 {
+        s.appearance.ratsnest_mode = if index == 0 { Mode::All } else { Mode::Visible };
+    }
+    s.set_global_ratsnest(index < 2);
+}
+
+fn net_display(s: &State) -> El {
+    let c = &s.theme.c;
+    let open = s.appearance.net_display_open;
+    let header = disclosure(s, "net-display", "Net Display Options", None, open, |s| s.appearance.net_display_open = !s.appearance.net_display_open);
+    let label = |key: &'static str, title: &'static str| row().key(key).h(space::ROW_H).px(8.0).items_center().child(text(title).font(ty::LABEL).color(c.ink_muted));
+    let colors = match s.appearance.net_color_mode {
+        NetColorMode::All => 0,
+        NetColorMode::Ratsnest => 1,
+        NetColorMode::Off => 2,
+    };
+    let ratsnest = match (s.ui.pcbnew.pcb_display_ratsnest_global, s.appearance.ratsnest_mode) {
+        (false, _) => 2,
+        (true, Mode::All) => 0,
+        (true, Mode::Visible) => 1,
+    };
+    col().child(header).children(open.then(|| {
+        col().key("net-display-body")
+            .child(label("net-colors-label", "Net colors"))
+            .child(row().h(CHOICE_ROW_H).px(8.0).child(choice(
+                s,
+                "net-colors",
+                [("All", "Net and netclass colors are shown on all copper items"), ("Ratsnest", "Net and netclass colors are shown on the ratsnest only"), ("None", "Net and netclass colors are not shown")],
+                colors,
+                pick_net_colors,
+            )))
+            .child(label("ratsnest-display-label", "Ratsnest display"))
+            .child(row().h(CHOICE_ROW_H).px(8.0).child(choice(
+                s,
+                "ratsnest-display",
+                [("All", "Show ratsnest lines to items on all layers"), ("Visible", "Show ratsnest lines to items on visible layers"), ("None", "Hide all ratsnest lines")],
+                ratsnest,
+                pick_ratsnest,
+            )))
+    }))
+}
+
 pub fn body(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let k = panel_kit(c);
@@ -186,14 +240,14 @@ pub fn body(s: &State, room: f32) -> El {
     let classes = classes(s);
     let class_h = classes.len().min(3) as f32 * ROW_H;
     let class_list = col().key("netclasses-list").w(WIDTH - 8.0).h(class_h).scroll(ScrollSpec { stick_bottom: false }).children(classes.iter().map(|(name, count)| class_row(s, name, *count)));
-    let list_h = (room - TOOLBAR_H - class_h - 2.0 * GROUP_H - 8.0).max(ROW_H * 3.0).min(listed as f32 * ROW_H);
+    let list_h = (room - TOOLBAR_H - class_h - 2.0 * GROUP_H - net_display_h(s) - 8.0).max(ROW_H * 3.0).min(listed as f32 * ROW_H);
     let rows = col().key("nets-rows").growth(GrowthSpec::default()).virtual_rows(listed, ROW_H, row_key, net_row);
     let list = if listed == 0 {
         row().h(ROW_H * 2.0).px(8.0).items_center().child(text(if s.doc.nets.is_empty() { "The board has no nets." } else { "No net matches." }).font(ty::LABEL).color(c.ink_muted)).child(spacer())
     } else {
         col().key("nets-list").w(WIDTH - 8.0).h(list_h).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
-    col().child(toolbar).child(group_label(c, "Net Classes")).child(class_list).child(group_label(c, "Nets")).child(list)
+    col().child(toolbar).child(group_label(c, "Net Classes")).child(class_list).child(group_label(c, "Nets")).child(list).child(net_display(s))
 }
 
 impl State {

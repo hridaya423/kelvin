@@ -333,6 +333,20 @@ call("board.GetViasDimensionsList", lambda: [[via.m_Diameter, via.m_Drill] for v
 call("board.GetOutlinesChainingEpsilon", lambda: board.GetOutlinesChainingEpsilon())
 call("board.GetUniqueZoneName", lambda: [board.GetUniqueZoneName(name) for name in ("", "x", "GND", "zone_1", "a_b_3")] + [board.GetUniqueZoneName(zone.GetZoneName()) for zone in board.Zones()][:6])
 call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
+def class_of_matrix():
+    samples = [board, board.GetNetInfo().GetNetItem(0) if hasattr(board.GetNetInfo(), "GetNetItem") else None]
+    for getter in (board.GetFootprints, board.GetPads, board.GetTracks, board.Zones, board.GetDrawings):
+        seen = set()
+        for item in getter():
+            if item.GetClass() not in seen:
+                seen.add(item.GetClass())
+                samples.append(item)
+    samples.append(None)
+    names = ["BOARD", "BOARD_CONNECTED_ITEM", "FOOTPRINT", "NETINFO_ITEM", "PAD", "PCB_ARC", "PCB_DIM_ALIGNED", "PCB_DIM_ORTHOGONAL", "PCB_DIM_RADIAL", "PCB_DIM_LEADER", "PCB_DIM_CENTER", "PCB_FIELD", "PCB_GROUP", "PCB_SHAPE", "PCB_TEXT", "PCB_TEXTBOX", "PCB_TRACK", "PCB_VIA", "ZONE"]
+    return [[name, sample.GetClass() if sample is not None else None] for name in names for sample in samples if getattr(pcbnew, name).ClassOf(sample)]
+
+
+call("ClassOf.matrix", class_of_matrix)
 call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), board.Markers()])
 
 

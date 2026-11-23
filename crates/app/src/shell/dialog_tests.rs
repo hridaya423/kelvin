@@ -2150,6 +2150,38 @@ fn the_pad_dialog_edits_the_inner_layers_of_a_front_inner_back_padstack_and_keep
 }
 
 #[test]
+fn the_pad_dialog_sets_the_backdrill_and_the_post_machining_of_a_round_hole() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::padstack::PostMachiningMode;
+    use kelvin_engine::pcb::padstack_backdrill::BackdrillMode;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let visible = |s: &State, name: &str| {
+        let form = s.palette.form.as_ref().unwrap();
+        (form.dialog.unwrap().shown)(&form.values(), name)
+    };
+    assert!(visible(&s, "backdrill") && !visible(&s, "bottom_backdrill_size"), "the sizes show after a backdrill is chosen");
+    choose(&mut s, "backdrill", "bottom");
+    assert!(visible(&s, "bottom_backdrill_size") && !visible(&s, "top_backdrill_size"));
+    fill(&mut s, "bottom_backdrill_size", "0.9");
+    choose(&mut s, "top_post_machining", "counterbore");
+    fill(&mut s, "top_post_machining_size", "1.6");
+    fill(&mut s, "top_post_machining_depth", "0.3");
+    assert!(visible(&s, "top_post_machining_depth") && !visible(&s, "top_post_machining_angle"));
+    choose(&mut s, "hole_shape", "oblong");
+    assert!(!visible(&s, "backdrill"), "an oblong hole has no backdrill");
+    choose(&mut s, "hole_shape", "round");
+    let sent = args(&s);
+    let id = sent["selection"][0].as_str().unwrap().to_owned();
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let stack = &board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).unwrap().padstack;
+    assert_eq!((stack.backdrill_mode(), stack.backdrill_size(false)), (BackdrillMode::BackdrillBottom, Some(900_000)));
+    assert_eq!((stack.front_post_machining.mode, stack.front_post_machining.size, stack.front_post_machining.depth), (Some(PostMachiningMode::Counterbore), 1_600_000, 300_000));
+}
+
+#[test]
 fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_step() {
     use super::model::ItemAction;
     for (kind, action, command) in [("footprint", ItemAction::FootprintProperties, "board.set_footprint_properties"), ("zone", ItemAction::ZoneProperties, "board.edit_zone")] {

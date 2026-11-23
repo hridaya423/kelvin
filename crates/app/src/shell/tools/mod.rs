@@ -17,6 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
+mod group_frame;
 mod angle_item;
 mod board_prune;
 mod construction;
@@ -1331,6 +1332,7 @@ pub fn toggle_bounding_boxes(s: &mut State) {
 pub fn overlay(s: &State) -> Vec<El> {
     let mut out = tool_overlay(s);
     out.extend(bounding_boxes::overlay(s));
+    out.extend(group_frame::overlay(s));
     out
 }
 

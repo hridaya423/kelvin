@@ -1586,5 +1586,68 @@ for text in FIELD_TEXTS:
 call("colorRefs", lambda: (lambda c: [type(c).__name__, c.m_Blue, c.m_Green, c.m_Red, c.m_Numcolor, c.m_ColorName, c.m_LightColor])(pcbnew.colorRefs()))
 for item in sample(list(board.GetDrawings()), uuid_of):
     call(f"new_clone[{uuid_of(item)}]", lambda: (lambda clone: [clone.GetClass(), clone.m_Uuid.AsString() == item.m_Uuid.AsString()])(pcbnew.new_clone(item)))
+VALUE_CLASSES = {
+    "intVector": lambda i: i,
+    "VECTOR_VECTOR2I": lambda i: pcbnew.VECTOR2I(i, i + 1),
+    "wxPoint_Vector": lambda i: pcbnew.wxPoint(i, i + 2),
+    "KIID_VECT_LIST": lambda i: pcbnew.KIID("00000000-0000-0000-0000-00000000000%d" % i),
+}
+POINTER_CLASSES = ["base_seqVect", "VIA_DIMENSION_Vector", "VECTOR_SHAPEPTR", "VECTOR_FP_3DMODEL", "PADS_VEC", "TRACKS_VEC", "ZONES", "MARKERS", "PCB_FIELD_VEC", "GROUPS", "GENERATORS", "FOOTPRINTS", "PCB_FIELDS", "PCB_POINTS"]
+DEQUE_CLASSES = ["GROUPS", "GENERATORS", "FOOTPRINTS", "PCB_FIELDS", "PCB_POINTS"]
+for class_name, make in VALUE_CLASSES.items():
+    container = getattr(pcbnew, class_name)
+    label = f"{class_name}"
+    call(f"{label}.new", lambda: (lambda v: [v.size(), v.empty(), len(v), list(v)])(container()))
+    call(f"{label}.new3", lambda: (lambda v: [v.size(), len(list(v)), [len(item.AsString()) for item in v] if class_name == "KIID_VECT_LIST" else list(v)])(container(3)))
+    call(f"{label}.new_fill", lambda: (lambda v: [v.size(), list(v)])(container(3, make(5))))
+    call(f"{label}.new_list", lambda: list(container([make(1), make(2), make(3)])))
+    call(f"{label}.new_copy", lambda: list(container(container([make(1), make(2)]))))
+    call(f"{label}.new_bad", lambda: container(["a"]))
+    def sequence():
+        v = container()
+        v.append(make(3)); v.push_back(make(4)); v.append(make(5))
+        return [v.size(), list(v), v.front(), v.back(), v[0], v[-1], list(v[1:3]), make(4) in v, bool(v), v.capacity() >= 3]
+    call(f"{label}.sequence", sequence)
+    call(f"{label}.pop", lambda: (lambda v: [v.pop(), v.size(), list(v)])(container([make(1), make(2), make(3)])))
+    call(f"{label}.pop_back", lambda: (lambda v: (v.pop_back(), list(v))[1])(container([make(1), make(2)])))
+    call(f"{label}.pop_empty", lambda: container().pop())
+    call(f"{label}.oob", lambda: container([make(1)])[3])
+    def edits():
+        v = container([make(1), make(2), make(3), make(4)])
+        v.assign(2, make(9)); first = list(v)
+        v.resize(4); second = list(v)
+        v.resize(5, make(6)); third = list(v)
+        v.reserve(10); capacity = v.capacity() >= 5
+        v.clear()
+        if class_name == "KIID_VECT_LIST":
+            return [first, len(second), len(third), capacity, list(v), v.empty()]
+        return [first, second, third, capacity, list(v), v.empty()]
+    call(f"{label}.edits", edits)
+    def swapped():
+        a = container([make(1), make(2)]); b = container([make(3)])
+        a.swap(b)
+        return [list(a), list(b)]
+    call(f"{label}.swap", swapped)
+    def indexed():
+        v = container([make(1), make(2), make(3)])
+        v[1] = make(8); del v[0]
+        return [list(v), v[0]]
+    call(f"{label}.index", indexed)
+    call(f"{label}.insert", lambda: (lambda v: (v.insert(v.begin(), make(7)), list(v))[1])(container([make(1), make(2)])))
+    call(f"{label}.erase", lambda: (lambda v: (v.erase(v.begin()), list(v))[1])(container([make(1), make(2)])))
+    call(f"{label}.iterator", lambda: [type(container([make(1)]).iterator()).__name__, type(container([make(1)]).begin()).__name__, type(container([make(1)]).rbegin()).__name__])
+    call(f"{label}.eq", lambda: [container([make(1)]) == container([make(1)]), container([make(1)]) != container([make(2)])])
+    call(f"{label}.add", lambda: container([make(1)]) + container([make(2)]))
+    call(f"{label}.sort", lambda: container([make(1)]).sort())
+for class_name in POINTER_CLASSES:
+    container = getattr(pcbnew, class_name)
+    deque = class_name in DEQUE_CLASSES
+    call(f"{class_name}.new", lambda: (lambda v: [v.size(), v.empty(), len(v), list(v)])(container()))
+    call(f"{class_name}.new2", lambda: container(2).size())
+    call(f"{class_name}.resize", lambda: (lambda v: (v.resize(3), v.size(), v.empty(), v.clear(), v.size(), v.empty())[1:])(container()))
+    call(f"{class_name}.swap", lambda: (lambda a, b: (a.swap(b), [a.size(), b.size()])[1])(container(2), container(1)))
+    call(f"{class_name}.pop_empty", lambda: container().pop())
+    call(f"{class_name}.iterator", lambda: [type(container(1).iterator()).__name__, type(container(1).begin()).__name__])
+    call(f"{class_name}.has", lambda: [hasattr(container(), name) for name in ("capacity", "reserve", "push_front", "pop_front", "push_back", "pop_back", "append", "assign", "insert", "erase", "front", "back", "rbegin", "rend", "get_allocator")])
 
 print("DONE", len(results), flush=True)

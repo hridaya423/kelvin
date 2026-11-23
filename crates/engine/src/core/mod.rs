@@ -16,6 +16,7 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod sch_embedded;
 mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
@@ -243,6 +244,8 @@ mod pcb_generators_tests;
 mod pcb_array_tests;
 #[cfg(test)]
 mod pcb_embedded_tests;
+#[cfg(test)]
+mod sch_embedded_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]

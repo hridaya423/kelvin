@@ -16,6 +16,7 @@ use super::super::{SHEET, State, View};
 use super::{board, screen, world};
 
 const SELECTED: Color = Color { r: 1.0, g: 0.2, b: 0.2, a: 1.0 };
+const CYAN: Color = Color { r: 0.0, g: 1.0, b: 1.0, a: 1.0 };
 const FOOTPRINT: Color = Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 };
 const SCHEMATIC_ITEM: Color = Color { r: 0.2, g: 0.2, b: 0.2, a: 1.0 };
 const SCHEMATIC_LINE_NM: f64 = 76_200.0;
@@ -74,13 +75,31 @@ fn symbol_boxes(schematic: &Schematic, screen: &Screen, resolver: &TextResolver,
     boxes
 }
 
-fn board_boxes(s: &State) -> Vec<((V2, V2), Color)> {
-    let Some(host) = board::host(s).filter(|_| s.ui.bounding_boxes) else { return Vec::new() };
+fn painted_items(s: &State, host: &board::Host<'_>) -> Vec<kelvin_render::pcb::ItemId> {
     let scene = &s.canvases[host.canvas].scene;
     let viewport = s.canvases[host.canvas].viewport();
     let (lo, hi) = (world(s, [0.0, 0.0]), world(s, [viewport[0] as f32, viewport[1] as f32]));
     let (lo, hi) = (V2::new(lo.x.min(hi.x), lo.y.min(hi.y)), V2::new(lo.x.max(hi.x), lo.y.max(hi.y)));
-    let painted: Vec<_> = scene.query(lo, hi).into_iter().filter_map(|h| host.pcb.item_of(h)).collect::<BTreeSet<_>>().into_iter().collect();
+    scene.query(lo, hi).into_iter().filter_map(|h| host.pcb.item_of(h)).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+pub fn hulls(s: &State) -> Vec<(Vec<V2>, Color)> {
+    let Some(host) = board::host(s).filter(|_| s.ui.bounding_boxes) else { return Vec::new() };
+    let footprints: BTreeSet<usize> = painted_items(s, &host).iter().filter_map(|&p| board::engine_item(p)).filter_map(|item| item.parent_footprint()).collect();
+    footprints
+        .into_iter()
+        .filter_map(|f| {
+            let fp = &host.board.footprints[f];
+            let hull = kelvin_engine::pcb::footprint_hull::bounding_hull(host.board, fp)?;
+            Some((hull.coutline(0).cpoints().to_vec(), if s.selected.contains(&fp.uuid) { SELECTED } else { CYAN }))
+        })
+        .collect()
+}
+
+fn board_boxes(s: &State) -> Vec<((V2, V2), Color)> {
+    let Some(host) = board::host(s).filter(|_| s.ui.bounding_boxes) else { return Vec::new() };
+    let scene = &s.canvases[host.canvas].scene;
+    let painted = painted_items(s, &host);
     let footprints: BTreeSet<usize> = painted.iter().filter_map(|&p| board::engine_item(p)).filter_map(|item| item.parent_footprint()).collect();
     let mut out: Vec<((V2, V2), Color)> = painted
         .iter()
@@ -114,5 +133,6 @@ pub fn overlay(s: &State) -> Vec<El> {
         let corners: Vec<[f32; 2]> = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].into_iter().map(|p| screen(s, p)).collect();
         shape.stroke_with(corners, true, width, LineCap::Butt, color)
     });
+    let shape = hulls(s).into_iter().fold(shape, |shape, (points, color)| shape.stroke_with(points.into_iter().map(|p| screen(s, p)).collect::<Vec<_>>(), true, width, LineCap::Butt, color));
     vec![canvas(shape).key("bounding-boxes").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
 }

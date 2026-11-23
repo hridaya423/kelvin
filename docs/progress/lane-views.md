@@ -529,6 +529,8 @@ Each remainder below is a row of its own in `docs/parity/*.md` since the remaind
 
 ## For the orchestrator
 
+2026-11-23 17:40 interactive tests ready: `show_source_starts_the_editor_with_the_file_of_the_active_layer_as_its_last_argument` (no desktop, no window, no `#[ignore]`, passes) and `interactive_copy_to_the_clipboard_leaves_an_image_on_the_clipboard_of_windows` (`#[ignore]`, no person: headless 3D picture, `copy_3d_image`, clipboard of Windows read back at 320x240, passes); `interactive_the_dialog_of_the_viewer_answers_with_every_file_that_the_user_chooses` stays as it is.
+
 2026-11-23 16:45 working: order of 14:58 carried out. Done, each with a test and, for screens, a judged snapshot: Symbol Viewer state, Select 3D Model dialog, IGES 143 bounded surfaces and the swept-surface trim (fixtures equal to KiCad on six pictures), View Preset Switcher layer bits, Common settings file manager reader, Net navigator bus parent order (heap address order in KiCad, left, one line in the ledger), DRC rule editor panels re-checked (condition row keeps one value for each kind), Setup rules completion list and Ctrl+/ (`D:/kelvin/snaps/views/board-setup-rules-complete.png`). `cargo test -p kelvin-app --bin kelvin-app` 1,357 passed, 0 failed, 15 ignored (one earlier run died with STATUS_ACCESS_VIOLATION in a test that I could not name; the rerun passed); `cargo xtask comments` 0 forbidden. `next-rows.py views` lists only the two waiting rows (Symbol Properties item 4, Space mouse); no blocked note.
 
 2026-11-23 14:46 blocked: the two rows that `next-rows.py views` lists cannot close in this lane; the order of 11:58 is carried out and the `unverified:` rows that remain need a design change that no test of mine can reach (see the report of 14:46).

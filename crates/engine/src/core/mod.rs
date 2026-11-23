@@ -63,6 +63,7 @@ mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
 mod pcb_array;
+mod pcb_array_numbering;
 mod pcb_pack;
 mod pcb_swap;
 mod pcb_specctra;
@@ -238,6 +239,8 @@ mod pcb_delete_tests;
 mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
+#[cfg(test)]
+mod pcb_array_numbering_tests;
 #[cfg(test)]
 mod pcb_embedded_tests;
 #[cfg(test)]

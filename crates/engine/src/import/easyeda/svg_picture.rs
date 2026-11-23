@@ -10,7 +10,11 @@ use crate::geom::V2;
 use crate::import_gfx::nanosvg;
 use crate::import_gfx::sch::{SchGraphic, SchImporter};
 use crate::import_gfx::svg;
+use crate::kiid::Kiid;
+use crate::sch::bitmap_base::as_png;
+use crate::sch::bounding_box::png_size;
 use crate::sch::format::IU_PER_MM;
+use crate::sch::items::{png_ppi, Bitmap};
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
 use crate::sch::transform::{line_mirror, line_rotate, shape_mirror, shape_move, shape_rotate};
@@ -56,8 +60,22 @@ pub fn sheet_items(data: &[u8], size: V2D, offset: V2D) -> Vec<SchItem> {
         .collect()
 }
 
+pub fn sheet_bitmap(data: &[u8], size: V2D, start: V2D, scaled_size: V2D) -> Option<SchItem> {
+    let data = as_png(data.to_vec())?;
+    let pixels = png_size(&data)?;
+    let ppi = png_ppi(&data);
+    let image_width = f64::from(pixels.x) * 254_000.0 / f64::from(ppi);
+    let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data, ppi, transform_origin_offset: V2::ZERO };
+    bitmap.set_image_scale(scale_size(size.x) / image_width);
+    bitmap.position = V2::new((start.x + scaled_size.x / 2.0) as i32, (start.y + scaled_size.y / 2.0) as i32);
+    Some(SchItem::Bitmap(bitmap))
+}
+
 pub fn rotate_clockwise(item: &mut SchItem, centre: V2) {
     match item {
+        SchItem::Bitmap(bitmap) => {
+            bitmap.rotate(centre, false);
+        }
         SchItem::Line(line) => line_rotate(line, centre, false, true, true),
         SchItem::Shape(shape) => shape_rotate(shape, centre, false),
         _ => {}
@@ -66,6 +84,9 @@ pub fn rotate_clockwise(item: &mut SchItem, centre: V2) {
 
 pub fn mirror_horizontally(item: &mut SchItem, centre: i32) {
     match item {
+        SchItem::Bitmap(bitmap) => {
+            bitmap.mirror(centre, FlipDirection::LeftRight);
+        }
         SchItem::Line(line) => line_mirror(line, centre, FlipDirection::LeftRight, true, true),
         SchItem::Shape(shape) => shape_mirror(shape, centre, FlipDirection::LeftRight),
         _ => {}
@@ -97,6 +118,7 @@ pub fn parse_image_transform(data: &str) -> Vec<(String, Vec<f64>)> {
 
 pub fn move_by(item: &mut SchItem, delta: V2) {
     match item {
+        SchItem::Bitmap(bitmap) => bitmap.position += delta,
         SchItem::Line(line) => {
             line.start += delta;
             line.end += delta;
@@ -108,6 +130,9 @@ pub fn move_by(item: &mut SchItem, delta: V2) {
 
 pub fn mirror_vertically(item: &mut SchItem, centre: i32) {
     match item {
+        SchItem::Bitmap(bitmap) => {
+            bitmap.mirror(centre, FlipDirection::TopBottom);
+        }
         SchItem::Line(line) => line_mirror(line, centre, FlipDirection::TopBottom, true, true),
         SchItem::Shape(shape) => shape_mirror(shape, centre, FlipDirection::TopBottom),
         _ => {}

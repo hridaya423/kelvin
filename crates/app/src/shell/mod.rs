@@ -1385,6 +1385,9 @@ impl State {
     }
 
     fn quit_editor(&mut self) {
+        if self.schematic_copy_changed() {
+            return self.can_close_symbol_from_schematic(State::quit_editor);
+        }
         if self.ui.view == View::Board3d {
             self.set_view(View::Board);
             return;
@@ -3748,6 +3751,7 @@ Produce PCB")),
     ("context-pins", palette::scenes::context_pins),
     ("probe-pin", palette::scenes::probe_pin),
     ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
+    ("edit-symbol-copy-changed", palette::scenes::edit_symbol_copy_changed),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-context-zoom", palette::scenes::symbol_context_zoom),

@@ -53,6 +53,7 @@ pub struct SymbolEditor {
     pub rows: Vec<TreeRow>,
     pub open: Option<String>,
     pub schematic_symbol: Option<Kiid>,
+    pub reference: String,
     pub reveal: bool,
     pub unit: i32,
     pub body_style: i32,
@@ -115,6 +116,9 @@ pub struct FieldEdit {
 impl State {
     pub fn show_symbol_editor(&mut self) {
         if self.ui.view == View::Symbol {
+            if self.schematic_copy_changed() {
+                return self.can_close_symbol_from_schematic(State::show_symbol_editor);
+            }
             let back = self.symbol_editor.back.take().unwrap_or(View::Schematic);
             self.set_view(back);
             return;
@@ -164,7 +168,51 @@ impl State {
         self.open_library_symbol_at(format!("{SCHEMATIC_COPY}:{name}"), unit, body_style, true);
         if self.symbol_editor.open.is_some() {
             self.symbol_editor.schematic_symbol = Some(id);
+            self.symbol_editor.reference = self.schematic_symbol_reference(id);
         }
+    }
+
+    fn schematic_symbol_reference(&self, id: Kiid) -> String {
+        let Some(schematic) = self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()) else { return String::new() };
+        schematic
+            .screens
+            .iter()
+            .flat_map(|loaded| &loaded.screen.items)
+            .find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Reference).map(|field| field.text.text.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn schematic_copy_changed(&self) -> bool {
+        self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited
+    }
+
+    pub fn close_schematic_copy(&mut self) {
+        let editor = &mut self.symbol_editor;
+        editor.schematic_symbol = None;
+        editor.reference.clear();
+        editor.open = None;
+        editor.edited = false;
+        editor.drawn = false;
+    }
+
+    pub fn can_close_symbol_from_schematic(&mut self, proceed: impl FnOnce(&mut State) + 'static) {
+        let Some(id) = self.symbol_editor.schematic_symbol.filter(|_| self.symbol_editor.edited) else { return proceed(self) };
+        let message = format!("Save changes to '{}' before closing?", self.symbol_editor.reference);
+        crate::shell::confirm::handle_unsaved_changes(
+            self,
+            &message,
+            move |s| {
+                s.save_symbol_to_schematic(id);
+                !s.symbol_editor.edited
+            },
+            move |s| {
+                s.close_schematic_copy();
+                proceed(s);
+            },
+        );
     }
 
     fn save_symbol_to_schematic(&mut self, id: Kiid) {

@@ -793,6 +793,12 @@ pub mod scenes {
         }
     }
 
+    pub fn edit_symbol_copy_changed(s: &mut State) {
+        edit_symbol_copy(s);
+        s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" }));
+        s.show_symbol_editor();
+    }
+
     pub fn probe_pin(s: &mut State) {
         s.set_view(super::super::View::Schematic);
         let reference = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).map(|component| component.reference.clone()).unwrap_or_default();

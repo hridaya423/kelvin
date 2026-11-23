@@ -219,3 +219,17 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     s.run(Action::QuitEditor);
     assert_eq!(s.ui.view, View::Board, "the 3D viewer closes back to the board");
 }
+
+#[test]
+fn the_text_entry_answers_the_typed_text_on_ok_and_nothing_on_cancel() {
+    for (reply, expected) in [(Reply::Ok, Some("MS7")), (Reply::Cancel, None)] {
+        let mut s = State::blank();
+        let got = Rc::new(RefCell::new(None));
+        let sink = got.clone();
+        ask_text(&mut s, "Footprint name:", "Create Microwave Footprint", "MS", false, move |_, text| *sink.borrow_mut() = Some(text));
+        assert_eq!(s.confirm.open.as_ref().unwrap().entry.as_ref().unwrap().edit.text, "MS", "the default value fills the field");
+        s.confirm.open.as_mut().unwrap().entry.as_mut().unwrap().edit.text.push('7');
+        answer(&mut s, reply);
+        assert_eq!(got.borrow().clone(), Some(expected.map(str::to_owned)));
+    }
+}

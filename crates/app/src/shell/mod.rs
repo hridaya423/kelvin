@@ -4019,6 +4019,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-revert", |s| confirm::scene(s, "revert")),
     ("confirm-unsaved", |s| confirm::scene(s, "unsaved")),
     ("confirm-select", |s| confirm::scene(s, "select")),
+    ("confirm-text-entry", |s| confirm::scene(s, "text-entry")),
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),

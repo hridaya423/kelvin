@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use rune::{Key, KeyEvent, Tx, col, el, row, spacer, text};
+use rune::{Key, KeyEvent, TextEdit, Tx, col, edit_access, el, row, spacer, text, text_input};
 use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem};
 
 use super::State;
@@ -11,6 +11,8 @@ use crate::theme::{Colors, kit, radius, space, text as ty};
 const CARD_W: f32 = 440.0;
 const CARD_W_MANY_BUTTONS: f32 = 600.0;
 const ICON_SIZE: f32 = 32.0;
+const ENTRY_W: f32 = 300.0;
+const ENTRY_W_WIDE: f32 = 700.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply {
@@ -33,6 +35,13 @@ pub struct Answer {
     pub reply: Reply,
     pub checked: bool,
     pub choice: Option<usize>,
+    pub text: Option<String>,
+}
+
+struct Entry {
+    label: String,
+    edit: TextEdit,
+    wide: bool,
 }
 
 struct Check {
@@ -51,6 +60,7 @@ pub struct Dialog {
     check: Option<Check>,
     options: Vec<String>,
     selected: usize,
+    entry: Option<Entry>,
     cancel_means_cancel: bool,
     then: Box<dyn FnOnce(&mut State, Answer)>,
 }
@@ -89,6 +99,7 @@ impl Dialog {
             check: None,
             options: Vec::new(),
             selected: 0,
+            entry: None,
             cancel_means_cancel: true,
             then: Box::new(then),
         }
@@ -150,7 +161,7 @@ pub fn show(s: &mut State, dialog: Dialog) {
     if let Some(Check { remember: Some(key), .. }) = &dialog.check
         && let Some(&reply) = s.confirm.do_not_show_again.get(key)
     {
-        (dialog.then)(s, Answer { reply, checked: false, choice: None });
+        (dialog.then)(s, Answer { reply, checked: false, choice: None, text: None });
         return;
     }
     s.confirm.open = Some(Box::new(dialog));
@@ -166,7 +177,8 @@ pub(crate) fn answer(s: &mut State, reply: Reply) {
         s.confirm.do_not_show_again.insert(key.clone(), reply);
     }
     let choice = (!dialog.options.is_empty() && reply == Reply::Ok).then_some(dialog.selected);
-    (dialog.then)(s, Answer { reply, checked, choice });
+    let text = dialog.entry.map(|entry| entry.edit.text.clone()).filter(|_| reply == Reply::Ok);
+    (dialog.then)(s, Answer { reply, checked, choice, text });
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -276,6 +288,12 @@ pub fn ok_or_cancel(
     show(s, dialog);
 }
 
+pub fn ask_text(s: &mut State, field_label: &str, caption: &str, default_value: &str, extra_width: bool, then: impl FnOnce(&mut State, Option<String>) + 'static) {
+    let mut dialog = Dialog::new(caption, "", move |s, a| then(s, a.text)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
+    dialog.entry = Some(Entry { label: field_label.to_string(), edit: TextEdit::new(default_value), wide: extra_width });
+    show(s, dialog);
+}
+
 pub fn select_single_option(s: &mut State, title: &str, message: &str, options: &[&str], then: impl FnOnce(&mut State, Option<usize>) + 'static) {
     let mut dialog =
         Dialog::new(title, message, move |s, a| then(s, a.choice)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
@@ -316,7 +334,40 @@ pub fn view(s: &State) -> Option<rune::El> {
     let c = &s.theme.c;
     let k = &kit(c);
     let shown = shown_texts(s)?;
-    let mut body = col().grow(1.0).gap(6.0).child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
+    let mut body = col().grow(1.0).gap(6.0);
+    if dialog.entry.is_none() {
+        body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
+    }
+    if let Some(entry) = &dialog.entry {
+        if !entry.label.is_empty() {
+            body = body.child(text(s.tr(&entry.label).to_owned()).font(ty::LABEL).color(c.ink_muted));
+        }
+        let width = if entry.wide { ENTRY_W_WIDE } else { ENTRY_W };
+        body = body.child(row().w(width).h(space::CONTROL).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(
+            text_input(&entry.edit, ty::BODY)
+                .key("confirm-entry")
+                .label(entry.label.clone())
+                .single_line()
+                .autofocus()
+                .grow(1.0)
+                .min_w(0.0)
+                .caret(c.accent, c.accent_wash)
+                .on_edit(edit_access(|s: &mut State| &mut s.confirm.open.as_mut().and_then(|dialog| dialog.entry.as_mut()).expect("the entry is open while its input shows").edit))
+                .on_input_key(|s: &mut State, ev, tx| match ev.key {
+                    Key::Enter => {
+                        tx.instant();
+                        answer(s, Reply::Ok);
+                        true
+                    }
+                    Key::Escape => {
+                        tx.instant();
+                        answer(s, Reply::Cancel);
+                        true
+                    }
+                    _ => false,
+                }),
+        ));
+    }
     if let Some(extra) = shown.extra {
         body = body.child(text(extra).font(ty::LABEL).color(c.ink_muted).wrap());
     }
@@ -352,7 +403,7 @@ pub fn view(s: &State) -> Option<rune::El> {
     let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()
         .key("confirm-card")
-        .w(if dialog.buttons.len() > 3 { CARD_W_MANY_BUTTONS } else { CARD_W })
+        .w(if dialog.entry.as_ref().is_some_and(|entry| entry.wide) { ENTRY_W_WIDE + 40.0 } else if dialog.buttons.len() > 3 { CARD_W_MANY_BUTTONS } else { CARD_W })
         .padding(20.0)
         .gap(16.0)
         .fill(c.overlay)
@@ -388,6 +439,7 @@ pub fn scene(s: &mut State, kind: &str) {
         "override-lock" => ask_override_lock(s, "The board file is open in another instance (user 'pcb' on 'workshop').", ignore),
         "revert" => confirm_revert(s, "Revert \"pic_programmer.kicad_pcb\" to the last saved state?", ignore),
         "unsaved" => unsaved_changes(s, "Save changes to \"pic_programmer.kicad_pcb\" before closing?", true, |_, _, _| {}),
+        "text-entry" => ask_text(s, "Footprint name:", "Create Microwave Footprint", "MS", false, |_, _| {}),
         "select" => select_single_option(s, "Choose a layer", "Move the selection to:", &["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"], |_, _| {}),
         "do-not-show" => show(
             s,

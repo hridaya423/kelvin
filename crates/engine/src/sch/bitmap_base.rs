@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/bitmap_base.cpp (ReadImageFile, Mirror, Rotate) and common/reference_image.cpp (Flip, Rotate) over the PNG bytes that an image item keeps: the pixels change, the resolution stays.
+// Port of KiCad 10.0.8 common/bitmap_base.cpp (ReadImageFile, Mirror, Rotate, ConvertToGreyscale) and common/reference_image.cpp (Flip, Rotate) over the PNG bytes that an image item keeps: the pixels change, the resolution stays.
 
 use std::io::Cursor;
 
@@ -57,6 +57,30 @@ fn changed(data: &[u8], change: impl FnOnce(DynamicImage) -> DynamicImage) -> Op
 
 pub fn rotate_png(data: &[u8], ccw: bool) -> Option<Vec<u8>> {
     changed(data, |image| if ccw { image.rotate270() } else { image.rotate90() })
+}
+
+fn grey(red: u8, green: u8, blue: u8) -> u8 {
+    (0.299 * f64::from(red) + 0.587 * f64::from(green) + 0.114 * f64::from(blue) + 0.5) as u8
+}
+
+pub fn greyscale_png(data: &[u8]) -> Option<Vec<u8>> {
+    changed(data, |image| {
+        if image.color().has_alpha() {
+            let mut pixels = image.to_rgba8();
+            for pixel in pixels.pixels_mut() {
+                let value = grey(pixel[0], pixel[1], pixel[2]);
+                pixel.0 = [value, value, value, pixel[3]];
+            }
+            DynamicImage::ImageRgba8(pixels)
+        } else {
+            let mut pixels = image.to_rgb8();
+            for pixel in pixels.pixels_mut() {
+                let value = grey(pixel[0], pixel[1], pixel[2]);
+                pixel.0 = [value, value, value];
+            }
+            DynamicImage::ImageRgb8(pixels)
+        }
+    })
 }
 
 pub fn mirror_png(data: &[u8], direction: FlipDirection) -> Option<Vec<u8>> {

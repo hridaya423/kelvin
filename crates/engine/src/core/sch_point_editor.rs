@@ -8,7 +8,7 @@ use crate::pcb::point_editor::{EditPoints, Edited};
 use crate::sch::point_editor;
 use crate::sch::screen::SchItem;
 use crate::geom::V2;
-use crate::sch::items::LineLayer;
+use crate::sch::items::{Bitmap, Line, LineLayer};
 use crate::sch::sheet::Sheet;
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::TextBox;
@@ -60,6 +60,8 @@ pub(super) fn edit_points_value(points: &EditPoints) -> Value {
 }
 
 enum Target {
+    Line(Line),
+    Bitmap(Bitmap),
     Shape(Shape),
     TextBox(TextBox),
     Sheet(Sheet),
@@ -72,17 +74,21 @@ fn sheet_target(design: &super::design::Design, id: Kiid) -> Result<(DocId, Targ
         DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
     };
     match found {
+        Some(SchItem::Line(line)) if line.layer == LineLayer::Notes => Ok((doc, Target::Line(line.clone()))),
+        Some(SchItem::Bitmap(bitmap)) => Ok((doc, Target::Bitmap(bitmap.clone()))),
         Some(SchItem::Shape(shape)) => Ok((doc, Target::Shape(shape.clone()))),
         Some(SchItem::RuleArea(area)) => Ok((doc, Target::Shape(area.polyline.clone()))),
         Some(SchItem::TextBox(text_box)) => Ok((doc, Target::TextBox(text_box.clone()))),
         Some(SchItem::Sheet(sheet)) => Ok((doc, Target::Sheet(sheet.clone()))),
-        _ => Err(CommandError::Refused(format!("{id} is not a graphic shape, a rule area, a text box or a sheet"))),
+        _ => Err(CommandError::Refused(format!("{id} is not a graphic shape, a graphic line, an image, a rule area, a text box or a sheet"))),
     }
 }
 
 fn item_edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let (_, target) = sheet_target(engine.design(), args.id("id"))?;
     Ok(edit_points_value(&match target {
+        Target::Line(line) => point_editor::line_points(&line),
+        Target::Bitmap(bitmap) => point_editor::bitmap_points(&bitmap),
         Target::Shape(shape) => point_editor::edit_points(&shape),
         Target::TextBox(text_box) => point_editor::text_box_points(&text_box),
         Target::Sheet(sheet) => point_editor::sheet_points(&sheet),
@@ -102,6 +108,11 @@ fn item_move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
             followers = pin_followers(commit, doc, &old, &sheet);
             moved.then_some(Target::Sheet(sheet))
         }
+        Target::Line(mut line) => {
+            followers = line_followers(commit, doc, &line, edited, to);
+            point_editor::move_line_point(&mut line, edited, to).then_some(Target::Line(line))
+        }
+        Target::Bitmap(mut bitmap) => point_editor::move_bitmap_point(&mut bitmap, edited, to).then_some(Target::Bitmap(bitmap)),
         Target::Shape(mut shape) => point_editor::move_point(&mut shape, edited, to, arc_mode(args.text("arc_mode"))).then_some(Target::Shape(shape)),
         Target::TextBox(mut text_box) => {
             let min_size = sch_draw::text_box_min_size(commit.design(), doc, &text_box);
@@ -110,6 +121,8 @@ fn item_move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     };
     let Some(moved) = moved else { return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}"))) };
     commit.modify(doc, id, |item| match (item, moved) {
+        (Item::Sch(SchItem::Line(old)), Target::Line(line)) => *old = line,
+        (Item::Sch(SchItem::Bitmap(old)), Target::Bitmap(bitmap)) => *old = bitmap,
         (Item::Sch(SchItem::Shape(old)), Target::Shape(shape)) => *old = shape,
         (Item::Sch(SchItem::RuleArea(area)), Target::Shape(shape)) => area.polyline = shape,
         (Item::Sch(SchItem::TextBox(old)), Target::TextBox(text_box)) => *old = text_box,
@@ -130,6 +143,30 @@ fn item_move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
 }
 
 type Follower = (Kiid, Option<V2>, Option<V2>, Option<V2>);
+
+fn line_followers(commit: &Commit, doc: DocId, line: &Line, edited: Edited, to: V2) -> Vec<Follower> {
+    let (mut at_start, mut at_end): (Option<(Kiid, bool)>, Option<(Kiid, bool)>) = (None, None);
+    for item in &commit.design().screen(doc).items {
+        let SchItem::Line(test) = item else { continue };
+        if test.layer != LineLayer::Notes || test.uuid == line.uuid {
+            continue;
+        }
+        if test.start == line.start {
+            at_start = Some((test.uuid, true));
+        } else if test.end == line.start {
+            at_start = Some((test.uuid, false));
+        } else if test.start == line.end {
+            at_end = Some((test.uuid, true));
+        } else if test.end == line.end {
+            at_end = Some((test.uuid, false));
+        }
+    }
+    let new = |old: V2, point: usize| if edited == Edited::Point(point) { to } else { old };
+    [(at_start, new(line.start, 0)), (at_end, new(line.end, 1))]
+        .into_iter()
+        .filter_map(|(connected, position)| connected.map(|(id, start)| if start { (id, Some(position), None, None) } else { (id, None, Some(position), None) }))
+        .collect()
+}
 
 fn pin_followers(commit: &Commit, doc: DocId, old: &[V2], sheet: &Sheet) -> Vec<Follower> {
     let mut followers = Vec::new();
@@ -403,5 +440,101 @@ three", "start": [nm(20), nm(20)], "end": [nm(60), nm(40)], "size": 1_270_000 })
         let (_, small, _) = pin(&engine).unwrap();
         assert_eq!(small, V2::new(127_000, 38_100), "no smaller than 500 mil by 150 mil, with only a pin on the right");
         while engine.undo().is_some() {}
+    }
+
+    const L1: &str = "dddddddd-0000-4000-8000-000000000011";
+    const L2: &str = "dddddddd-0000-4000-8000-000000000012";
+    const IMAGE: &str = "dddddddd-0000-4000-8000-000000000013";
+    const PNG_200_BY_100: &str = "iVBORw0KGgoAAAANSUhEUgAAAMgAAABkCAAAAADm7SDXAAAAAElFTkSuQmCC";
+
+    fn engine_with(name: &str, items: &str) -> Engine {
+        let dir = std::env::temp_dir().join(format!("kelvin-sch-points-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.kicad_sch");
+        std::fs::write(
+            &file,
+            format!(
+                "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
+                 (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) {items} (embedded_fonts no))\n"
+            ),
+        )
+        .unwrap();
+        Engine::open(&file).unwrap()
+    }
+
+    fn move_point(engine: &mut Engine, id: &str, point: usize, to: [i64; 2]) {
+        engine.apply_batch(&[Call { command: "sch_item.move_point".to_string(), args: json!({ "id": id, "point": point, "to": to }) }]).unwrap();
+    }
+
+    fn notes_line(engine: &Engine, id: &str) -> (V2, V2) {
+        let design = engine.design();
+        design
+            .screen(design.documents()[0])
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Line(line) if line.uuid.to_string() == id => Some((line.start, line.end)),
+                _ => None,
+            })
+            .expect("the line is on the sheet")
+    }
+
+    fn image(engine: &Engine) -> crate::sch::items::Bitmap {
+        let design = engine.design();
+        design
+            .screen(design.documents()[0])
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Bitmap(bitmap) => Some(bitmap.clone()),
+                _ => None,
+            })
+            .expect("the image is on the sheet")
+    }
+
+    #[test]
+    fn the_point_editor_drags_an_end_of_a_graphic_line_and_the_graphic_line_that_ends_there() {
+        let line = |id: &str, a: (i32, i32), b: (i32, i32)| format!("(polyline (pts (xy {} {}) (xy {} {})) (stroke (width 0) (type default)) (uuid \"{id}\"))", a.0, a.1, b.0, b.1);
+        let mut engine = engine_with("line", &format!("{} {}", line(L1, (10, 10), (20, 10)), line(L2, (20, 10), (30, 20))));
+        let handles = engine.query("sch_item.edit_points", &json!({ "id": L1 })).unwrap();
+        assert_eq!(handles["points"], json!([[10_000_000, 10_000_000], [20_000_000, 10_000_000]]));
+        move_point(&mut engine, L1, 1, [25_000_000, 12_000_000]);
+        assert_eq!(notes_line(&engine, L1), (V2::new(100_000, 100_000), V2::new(250_000, 120_000)));
+        assert_eq!(notes_line(&engine, L2), (V2::new(250_000, 120_000), V2::new(300_000, 200_000)), "the line that ends at the point follows");
+        move_point(&mut engine, L1, 0, [5_000_000, 5_000_000]);
+        assert_eq!(notes_line(&engine, L1).0, V2::new(50_000, 50_000));
+        assert_eq!(notes_line(&engine, L2).0, V2::new(250_000, 120_000), "a line at the other end stays");
+        engine.undo().unwrap();
+        engine.undo().unwrap();
+        assert_eq!(notes_line(&engine, L1), (V2::new(100_000, 100_000), V2::new(200_000, 100_000)));
+        assert_eq!(notes_line(&engine, L2).0, V2::new(200_000, 100_000));
+    }
+
+    #[test]
+    fn the_point_editor_scales_an_image_from_its_origin_stops_at_the_origin_and_moves_the_origin() {
+        let mut engine = engine_with("image", &format!("(image (at 100 100) (uuid \"{IMAGE}\") (data \"{PNG_200_BY_100}\"))"));
+        let first = image(&engine);
+        let size = crate::sch::bounding_box::bitmap_size(&first);
+        assert_eq!((size.x, size.y), (169_333, 84_667));
+        let handles = engine.query("sch_item.edit_points", &json!({ "id": IMAGE })).unwrap();
+        assert_eq!(handles["points"].as_array().unwrap().len(), 5);
+        assert_eq!(handles["points"][3], json!([(1_000_000 + 84_666) * 100, (1_000_000 + 42_333) * 100]));
+        assert_eq!(handles["points"][4], json!([100_000_000, 100_000_000]), "the origin is the centre");
+
+        move_point(&mut engine, IMAGE, 3, [(1_000_000 + 2 * 84_666) * 100, (1_000_000 + 2 * 42_333) * 100]);
+        let doubled = image(&engine);
+        assert!((doubled.scale - 2.0).abs() < 1e-9 && doubled.position == first.position, "{doubled:?}");
+
+        move_point(&mut engine, IMAGE, 4, [(1_000_000 + 10_000) * 100, 1_000_000 * 100]);
+        let offset = image(&engine);
+        assert_eq!(offset.transform_origin_offset, V2::new(10_000, 0));
+        assert_eq!(offset.position, first.position);
+
+        move_point(&mut engine, IMAGE, 3, [0, 0]);
+        let stopped = image(&engine);
+        let stopped_size = crate::sch::bounding_box::bitmap_size(&stopped);
+        assert!((stopped_size.x - 12_700).abs() <= 1, "a corner pulled across the origin scales the width down to 50 mil: {stopped_size:?}");
+        while engine.undo().is_some() {}
+        assert_eq!(image(&engine), first);
     }
 }

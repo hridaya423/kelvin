@@ -101,6 +101,7 @@ mod board_save;
 #[cfg(test)]
 mod board_save_tests;
 mod autoplace;
+mod vertex_pane;
 mod kicad_action;
 mod repair_board;
 mod clipboard;
@@ -217,7 +218,7 @@ mod library_open;
 mod web_help;
 mod language;
 mod plugin_directory;
-mod plugin_runner;
+pub(crate) mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -404,6 +405,7 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
+    pub pointer_window: Option<[f32; 2]>,
     pub bounding_boxes: bool,
     pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
     pub grids: [Vec<i64>; 3],
@@ -427,7 +429,7 @@ pub struct State {
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
     pub search_pane: Option<Box<search_pane::SearchPane>>,
-    pub pcb: Option<Pcb>,
+    pub pcb: Option<Box<Pcb>>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
@@ -444,6 +446,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub checks: checks::Checks,
     pub autoplace_run: Option<autoplace::Running>,
+    pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     connecting: Option<Receiver<Connected>>,
@@ -638,6 +641,7 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
+                pointer_window: None,
                 advanced: Default::default(),
                 bounding_boxes: false,
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
@@ -673,6 +677,7 @@ impl State {
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
             autoplace_run: None,
+            vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
             connecting: None,
@@ -800,7 +805,7 @@ impl State {
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
-            self.pcb = Some(pcb);
+            self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
@@ -1004,7 +1009,7 @@ impl State {
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
-        self.pcb = Some(pcb);
+        self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         self.read_layer_alphas();
         self.mark_board();
@@ -1787,6 +1792,7 @@ impl State {
                 self.doc.cursor.units = unit;
             }
             Action::ShowDatasheet => self.show_datasheet(),
+            Action::ShowContextMenu => tools::show_context_menu(self),
             Action::CursorSmallCrosshairs => tools::set_cursor_mode(self, 0),
             Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
             Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),
@@ -1960,6 +1966,12 @@ impl State {
             Action::SimProbe => tools::start_probe(self),
             Action::SimTune => tools::start_tune(self),
             Action::SimNewTab => self.simulator_analysis_open(true),
+            Action::ZoomInHorizontally => self.simulator_plot_zoom(true, false, true),
+            Action::ZoomOutHorizontally => self.simulator_plot_zoom(true, false, false),
+            Action::ZoomInVertically => self.simulator_plot_zoom(false, true, true),
+            Action::ZoomOutVertically => self.simulator_plot_zoom(false, true, false),
+            Action::ZoomUndo => self.simulator_zoom_undo(),
+            Action::ZoomRedo => self.simulator_zoom_redo(),
             Action::SimEditAnalysis => self.simulator_analysis_open(false),
             Action::SimSaveWorkbook => self.simulator_save_workbook(),
             Action::SimSaveWorkbookAs => {
@@ -2234,7 +2246,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
     let flashed = s.tick_cross_flash(now);
-    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
+    let detailed = s.sync_vertex_pane() | s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
@@ -2407,6 +2419,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
         .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
+        .children(vertex_pane::overlay(s))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))
@@ -2782,6 +2795,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
+    ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
     ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
     ("plugins-menu", |s| {
@@ -3333,6 +3348,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let arc = s.last_added.first().copied();
         s.set_selection(arc.into_iter().collect());
     }),
+    ("footprint-rule-area", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_rule_area".into(), args: serde_json::json!({ "document": document, "layer": "F.Cu", "points": [[-4_000_000, -4_000_000], [4_000_000, -4_000_000], [4_000_000, 4_000_000], [-4_000_000, 4_000_000]] }) });
+    }),
     ("footprint-text-table", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -3376,6 +3397,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
+    ("image-properties", tools::image_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("footprint-context-menu", |s| {
         s.show_footprint_editor();
@@ -3443,6 +3465,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Schematic);
         s.selected = s.doc.components.iter().flat_map(|c| c.symbols.iter()).map(|symbol| symbol.id).take(1).collect();
         s.diff_selected_symbol();
+        if let Some(report) = s.checks.inspection.as_mut() {
+            report.page = report.pages.len().saturating_sub(1);
+        }
+    }),
+    ("compare-footprint", |s| {
+        s.set_view(View::Board);
+        let Some(engine) = s.engine.as_ref() else { return };
+        let Some(id) = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some()) else { return };
+        s.selected = std::iter::once(id).collect();
+        s.diff_selected_footprint();
         if let Some(report) = s.checks.inspection.as_mut() {
             report.page = report.pages.len().saturating_sub(1);
         }
@@ -3519,6 +3551,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
+    ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();
@@ -3550,6 +3584,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
     }),
+    ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
@@ -4160,6 +4195,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4272,11 +4308,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-analysis-new", crate::simulator::scenes::analysis_new),
     ("simulator-fixed-scale", crate::simulator::scenes::fixed_scale),
     ("simulator-wheel", crate::simulator::scenes::wheel),
+    ("simulator-zoom", crate::simulator::scenes::zoom),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("simulator-user-signal-help", crate::simulator::scenes::user_signal_help),
     ("simulator-user-signal-edit", crate::simulator::scenes::user_signal_edit),
+    ("simulator-user-signal-complete", crate::simulator::scenes::user_signal_complete),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),

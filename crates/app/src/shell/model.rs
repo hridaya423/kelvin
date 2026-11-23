@@ -68,6 +68,7 @@ pub enum ItemAction {
     RuleAreaProperties,
     PadProperties,
     TableProperties,
+    ImageProperties,
     TrackViaProperties,
 }
 
@@ -80,6 +81,7 @@ impl ItemAction {
                 | ItemAction::RuleAreaProperties
                 | ItemAction::PadProperties
                 | ItemAction::TableProperties
+                | ItemAction::ImageProperties
                 | ItemAction::TrackViaProperties
         )
     }
@@ -99,6 +101,7 @@ impl ItemAction {
             ItemAction::FootprintProperties => "Footprint properties\u{2026}",
             ItemAction::PadProperties => "Pad properties\u{2026}",
             ItemAction::TableProperties => "Table properties\u{2026}",
+            ItemAction::ImageProperties => "Image properties\u{2026}",
             ItemAction::TrackViaProperties => "Track & via properties\u{2026}",
         }
     }
@@ -117,6 +120,7 @@ impl ItemAction {
             ItemAction::RuleAreaProperties => format!("Edit the layers, keepouts, placement and outline of {reference} in one form."),
             ItemAction::FootprintProperties => format!("Edit the position, side, attributes, clearances and zone connection of {reference} in one form."),
             ItemAction::TableProperties => format!("Edit the cell texts, layer, border and separators of {reference} in one form."),
+            ItemAction::ImageProperties => format!("Set the scale of {reference} and turn its pixels grey, as the image editor does."),
             ItemAction::TrackViaProperties => format!("Edit the position, size, layers, net and teardrops of {reference} in one form."),
             ItemAction::PadProperties => format!("Edit the type, shape, hole, layers, clearances, zone connection and teardrops of {reference} in one form."),
         }

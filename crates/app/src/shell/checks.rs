@@ -392,7 +392,7 @@ fn visual_diff(report: &inspect::Inspection, c: &Colors) -> Option<El> {
         .fill(c.well)
         .clip_rounded(radius::ROW)
         .children(visual.drawn.then(|| rune::effect(kelvin_app::canvas::CANVAS_MARK + super::PREVIEW as u32).w_full().h_full()));
-    let chips = [(Shown::Schematic, "Schematic"), (Shown::Both, "Both"), (Shown::Library, "Library")].map(|(shown, label)| {
+    let chips = [(Shown::Schematic, visual.first_label()), (Shown::Both, "Both"), (Shown::Library, "Library")].map(|(shown, label)| {
         report_chip(format!("checks-visual-{label}"), label, visual.shown == shown, c, move |s: &mut State| s.set_visual_shown(shown))
     });
     Some(col().gap(6.0).child(canvas).child(row().gap(2.0).role("tablist").label("Show").children(chips)))

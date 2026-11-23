@@ -93,6 +93,7 @@ mod pcb_via;
 mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
+mod image_properties;
 mod pcb_image;
 pub mod pcb_import_graphics;
 mod pcb_global_delete;
@@ -112,6 +113,7 @@ mod pcb_migrate_3d;
 mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
+mod sch_back_annotate_swaps;
 mod pcb_footprint_embedded;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
@@ -212,6 +214,7 @@ mod sch_wire_label;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
+pub mod sch_swap_pins;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
@@ -285,6 +288,8 @@ mod pcb_collect_models_tests;
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
 mod sch_back_annotate_tests;
+#[cfg(test)]
+mod sch_back_annotate_swaps_tests;
 #[cfg(test)]
 mod pcb_footprint_embedded_tests;
 #[cfg(test)]
@@ -548,6 +553,7 @@ pub struct Engine {
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
+    courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
 }
 
 impl Engine {
@@ -567,6 +573,7 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
         }
     }
 
@@ -644,6 +651,7 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
         })
     }
 
@@ -1198,6 +1206,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
     }
 }
 

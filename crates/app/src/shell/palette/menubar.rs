@@ -1025,7 +1025,8 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
 }
 
 fn plugin_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
-    for entry in &s.plugins.entries {
+    let rows = crate::shell::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins);
+    for (entry, _) in &rows {
         let label = format!("{path}{}", entry.name);
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         hits.push(Hit { target: Target::Plugin(entry.index), label, matched, meta: entry.description.clone(), score, disabled: None });

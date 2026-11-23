@@ -16,7 +16,7 @@ use super::{
     pcb_embedded, sch_embedded, pcb_modify_lines, pcb_origin, pcb_outset, pcb_page, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_append, pcb_microwave, pcb_repair, pcb_point, pcb_table_cells, pcb_table_create, pcb_table_edit, pcb_track, pcb_unroute, pcb_via, pcb_zone_create, pcb_zone_derived, project_ipc2581, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_import_graphics, sch_move_to_sheet,
     sch_edit, sch_fields, sch_find, sch_global_edit, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
-    sch_swap, sch_swap_labels, sch_symbol, symbol_edit, sync, variants,
+    sch_swap, sch_swap_labels, sch_swap_pins, sch_symbol, symbol_edit, sync, variants,
 };
 
 pub struct CommandDef {
@@ -112,6 +112,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_table_edit::EDIT_TABLE,
     super::sch_place::RULE_AREA_ADD,
     super::sch_place::IMAGE_ADD,
+    super::image_properties::IMAGE_EDIT,
     sch_annotate::ANNOTATE,
     sch_annotate::ANNOTATION_CLEAR,
     sch_edit::ITEM_ROTATE,
@@ -138,6 +139,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_swap::ITEM_SWAP,
     sch_swap_labels::PIN_SWAP_LABELS,
     sch_swap_labels::SYMBOL_SWAP_UNIT_LABELS,
+    sch_swap_pins::PIN_SWAP_PINS,
     sch_repeat::ITEM_REPEAT,
     sch_symbol::SYMBOL_SET_UNIT,
     sch_symbol::SYMBOL_SET_BODY_STYLE,

@@ -44,6 +44,7 @@ pub enum Row {
     LayerColors,
     GridList,
     PythonStatus,
+    ActionPlugins,
 }
 
 pub struct Page {
@@ -169,6 +170,8 @@ static MOUSE: [Row; 21] = [
     Row::Preset("Reset to Mouse Defaults", MOUSE_DEFAULTS),
     Row::Preset("Reset to Trackpad Defaults", TRACKPAD_DEFAULTS),
 ];
+
+static PCB_PLUGINS: [Row; 2] = [Row::Note("A plugin with the check mark shows a button in the toolbar. The order of the list is the order of the External Plugins menu."), Row::ActionPlugins];
 
 static PCB_EDITING: [Row; 23] = [
     Row::Group("Editing Options"),
@@ -679,7 +682,7 @@ static FP_DEFAULTS: &[Row] = &[
     Row::TextItems,
 ];
 
-pub static PAGES: [Page; 31] = [
+pub static PAGES: [Page; 32] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -711,12 +714,13 @@ pub static PAGES: [Page; 31] = [
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
     Page { group: "Colors", title: "PCB Editor", file: File::Pcbnew, rows: &PCB_COLORS },
     Page { group: "Colors", title: "Symbol Editor", file: File::SymbolEditor, rows: &SYM_COLORS },
+    Page { group: "PCB Editor", title: "Action Plugins", file: File::Pcbnew, rows: &PCB_PLUGINS },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::PythonStatus => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::PythonStatus | Row::ActionPlugins => None,
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

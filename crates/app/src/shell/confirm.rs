@@ -264,6 +264,10 @@ pub fn display_error_message(s: &mut State, text: &str, extra_info: &str) {
     show(s, Dialog::new("Error", text, |_, _| {}).icon(Icon::Error).extra(extra_info));
 }
 
+pub fn html_message_box(s: &mut State, title: &str, text: &str) {
+    show(s, Dialog::new(title, text, |_, _| {}));
+}
+
 pub fn display_info_message(s: &mut State, message: &str, extra_info: &str) {
     show(s, Dialog::new("Information", message, |_, _| {}).icon(Icon::Information).extra(extra_info));
 }
@@ -711,6 +715,11 @@ pub fn scene(s: &mut State, kind: &str) {
             let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
             ask_reorderable(s, "Select Columns", &names(&["Name", "Description", "Value", "Footprint", "Datasheet"]), &names(&["Name", "Description"]), |_, _| {});
         }
+        "html-message" => html_message_box(
+            s,
+            "Apply Design Block Layout",
+            "Applied design block layout to 1 of 2 group(s).\nSkipped 1 selected item(s) that are not groups linked to a design block.\nThe following groups could not be processed:\nLeft channel: design block has no saved PCB layout",
+        ),
         "select" => select_single_option(s, "Choose a layer", "Move the selection to:", &["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"], |_, _| {}),
         "do-not-show" => show(
             s,

@@ -289,6 +289,6 @@ fn apply_layout(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         lines.push("Copied copper has no net assigned. Assign nets to connect it.".to_string());
     }
     let failed: Vec<_> = failures.iter().map(|(name, reason)| json!({ "group": name, "reason": reason })).collect();
-    commit.output(json!({ "applied": applied, "skipped": skipped, "failures": failed, "message": lines.join("\n") }));
+    commit.output(json!({ "applied": applied, "groups": groups.len(), "skipped": skipped, "failures": failed, "message": lines.join("\n") }));
     Ok(())
 }

@@ -399,7 +399,11 @@ def GetUserUnits():
     return -1
 
 
+from ._structs import SwigPyObject
+
+
 class UNITS_PROVIDER:
+    thisown = True
     NullUiString = ""
 
     def __init__(self, aIuScale, aUnits):
@@ -451,6 +455,28 @@ class UNITS_PROVIDER:
 
     def ValueFromString(self, text, type=C.EDA_DATA_TYPE_DISTANCE):
         return _ki_round_int(_double_value_from_string_units(self._iu_scale, self.GetUnitsFromType(type), text, type))
+
+    def OptionalValueFromString(self, aTextValue, aType=C.EDA_DATA_TYPE_DISTANCE):
+        text = aTextValue.decode("utf-8") if isinstance(aTextValue, bytes) else str(aTextValue)
+        if text == "":
+            return None
+        return self.ValueFromString(text, aType)
+
+    def StringFromOptionalValue(self, aValue, aAddUnitLabel=False, aType=C.EDA_DATA_TYPE_DISTANCE):
+        if aValue is None:
+            return self.NullUiString
+        if isinstance(aValue, bool) or not isinstance(aValue, int):
+            raise TypeError("in method 'UNITS_PROVIDER_StringFromOptionalValue', argument 2 of type 'std::optional< int >'")
+        return self.StringFromValue(aValue, aAddUnitLabel, aType)
+
+    def GetOriginTransforms(self):
+        return SwigPyObject("ORIGIN_TRANSFORMS *")
+
+    def GetUnitPair(self, aPrimaryUnit, aSecondaryUnits):
+        raise TypeError("in method 'UNITS_PROVIDER_GetUnitPair', argument 2 of type 'EDA_UNITS &'")
+
+    def MessageTextFromMinOptMax(self, aValue, aType=C.EDA_DATA_TYPE_DISTANCE):
+        raise TypeError("in method 'UNITS_PROVIDER_MessageTextFromMinOptMax', argument 2 of type 'MINOPTMAX< int > const &'")
 
     def AngleValueFromString(self, text):
         return EDA_ANGLE(_double_value_from_string_units(self._iu_scale, C.EDA_UNITS_DEGREES, text, C.EDA_DATA_TYPE_DISTANCE), C.DEGREES_T)

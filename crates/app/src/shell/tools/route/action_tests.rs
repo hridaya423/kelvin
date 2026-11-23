@@ -243,3 +243,79 @@ fn the_arrow_keys_walk_the_rows_of_the_size_card_and_enter_chooses_the_row() {
     let sizes = s.engine.as_ref().unwrap().route_sizes();
     assert_eq!(sizes.via_size_index, sizes.via_dimensions.len() - 1, "the last row is the last via size");
 }
+
+fn head_shape(s: &mut State) -> Vec<String> {
+    route(s).expect("the route goes on").preview.items.iter().map(|item| format!("{:?}", item.shape)).collect()
+}
+
+#[test]
+fn the_corner_mode_actions_set_the_corner_of_the_head_and_the_switch_walks_the_four_modes() {
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    for (action, mode) in [
+        (Action::RouteCornerArc90, "rounded_90"),
+        (Action::RouteCorner90, "mitered_90"),
+        (Action::RouteCornerArc45, "rounded_45"),
+        (Action::RouteCorner45, "mitered_45"),
+    ] {
+        s.run(action);
+        assert_eq!(corner_mode(&s).as_deref(), Some(mode), "{action:?}");
+    }
+    let start = corner_mode(&s).unwrap();
+    let mut walked = Vec::new();
+    for _ in 0..4 {
+        s.run(Action::RouteCornerNext);
+        walked.push(corner_mode(&s).unwrap());
+    }
+    assert_eq!(walked.last(), Some(&start), "four switches come back to the first mode");
+    walked.sort();
+    walked.dedup();
+    assert_eq!(walked.len(), 4, "the switch visits each of the four modes");
+}
+
+#[test]
+fn the_switch_posture_action_swaps_the_straight_and_the_diagonal_part_of_the_head() {
+    let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+    let end = head_end(&s).expect("the route has a head end");
+    let point = screen(&s, V2::new(end.x - 6_000_000, end.y + 2_500_000));
+    moved(&mut s, point, Mods::default());
+    let first = head_shape(&mut s);
+    s.run(Action::RouteSwitchPosture);
+    let flipped = head_shape(&mut s);
+    assert_ne!(first, flipped, "the head changes shape");
+    s.run(Action::RouteSwitchPosture);
+    assert_eq!(head_shape(&mut s), first, "a second switch brings the first posture back");
+}
+
+#[test]
+fn the_via_actions_end_the_head_in_a_via_and_a_second_press_takes_the_via_back() {
+    for action in [Action::RoutePlaceVia, Action::RoutePlaceBlindVia, Action::RoutePlaceMicroVia] {
+        let Some(mut s) = routing_from_an_unrouted_pad() else { return };
+        let end = head_end(&s).expect("the route has a head end");
+        let point = screen(&s, V2::new(end.x + 6_000_000, end.y + 2_500_000));
+        moved(&mut s, point, Mods::default());
+        let placing = |s: &mut State| route(s).map(|r| r.placing_via);
+        assert_eq!(placing(&mut s), Some(false));
+        s.run(action);
+        assert_eq!(placing(&mut s), Some(true), "{action:?} ends the head in a via");
+        s.run(action);
+        assert_eq!(placing(&mut s), Some(false), "{action:?} a second time takes the via back");
+    }
+}
+
+#[test]
+fn the_nine_router_actions_have_the_keys_of_kicad() {
+    let s = State::blank();
+    for (action, key) in [
+        (Action::RoutePlaceVia, "V"),
+        (Action::RoutePlaceBlindVia, "Alt+Shift+V"),
+        (Action::RoutePlaceMicroVia, "Ctrl+V"),
+        (Action::RouteSwitchPosture, "/"),
+        (Action::RouteCornerNext, "Ctrl+/"),
+        (Action::RouteCorner45, "Ctrl+W"),
+        (Action::RouteCorner90, "Ctrl+Alt+W"),
+        (Action::RouteCornerArc45, "Ctrl+Shift+W"),
+        (Action::RouteCornerArc90, "Alt+W"),
+    ] {
+        assert_eq!(s.keymap.caps(action).join("+"), key, "{action:?}");
+    }
+}

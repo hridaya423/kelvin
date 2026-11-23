@@ -6,11 +6,13 @@ use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::settings::layer_ids::*;
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, Palette, ViewOptions, ZoneDisplayMode};
-use kelvin_render::{render_png, Camera, LayerStyle};
+use kelvin_render::{render_png, render_rgba, Camera, LayerStyle};
+
+const TILE_FINE_PX: u32 = 4096;
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM]";
+[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -32,6 +34,7 @@ fn main() {
     let mut mono = false;
     let mut holes = false;
     let mut pitch_um: Option<f64> = None;
+    let mut supersample = 1u32;
     let mut i = 2;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -72,6 +75,7 @@ fn main() {
             }
             "--margin" => margin = value.parse().expect("--margin PX"),
             "--pitch" => pitch_um = Some(value.parse().expect("--pitch UM")),
+            "--supersample" => supersample = value.parse().expect("--supersample N"),
             "--flip" => {
                 view.flipped = true;
                 i -= 1;
@@ -129,11 +133,13 @@ fn main() {
             }
         }
     };
+    let mut coarsened = false;
     let (lo, hi, size, margin) = match pitch_um {
         None => (lo, hi, size, margin * f64::from(scale)),
         Some(um) => {
             let span = f64::from((hi.x - lo.x).max(hi.y - lo.y));
             let pitch = (um * 1e3).max((span / 6000.0).ceil());
+            coarsened = pitch > um * 1e3;
             let pad = (margin * pitch).round() as i32;
             let cells = |d: i32| (f64::from(d + 2 * pad) / pitch).ceil();
             let (w, h) = (cells(hi.x - lo.x), cells(hi.y - lo.y));
@@ -143,8 +149,9 @@ fn main() {
         }
     };
     let camera = Camera::fit(lo, hi, size, margin);
+    let factor = if coarsened { supersample.max(1) } else { 1 };
     let t1 = Instant::now();
-    let mut scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm);
+    let mut scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm * f64::from(factor));
     if mono {
         for (_, _, id) in scene.layers().collect::<Vec<_>>() {
             let visible = scene.scene.layer_style(id).visible;
@@ -157,7 +164,7 @@ fn main() {
     }
     let t_build = t1.elapsed();
     let t2 = Instant::now();
-    let png = render_png(&scene.scene, &camera, size);
+    let png = if factor > 1 { supersampled_png(&scene.scene, &camera, size, factor) } else { render_png(&scene.scene, &camera, size) };
     let t_render = t2.elapsed();
     std::fs::write(output, png).expect("write png");
     eprintln!(
@@ -174,6 +181,40 @@ fn main() {
         scene.scene.layer_count(),
         scene.scene.primitive_count()
     );
+}
+
+fn supersampled_png(scene: &kelvin_render::Scene, camera: &Camera, size: (u32, u32), factor: u32) -> Vec<u8> {
+    let (width, height) = (size.0 as usize, size.1 as usize);
+    let fine = Camera { center: camera.center, pixels_per_nm: camera.pixels_per_nm * f64::from(factor) };
+    let tile = (TILE_FINE_PX / factor) as usize;
+    let mut sum = vec![0u32; width * height * 4];
+    let f = factor as usize;
+    for y0 in (0..height).step_by(tile) {
+        for x0 in (0..width).step_by(tile) {
+            let (tw, th) = (tile.min(width - x0), tile.min(height - y0));
+            let at = |origin: usize, extent: usize, whole: usize, centre: f64| centre + ((origin * f + extent * f / 2) as f64 - (whole * f / 2) as f64) / fine.pixels_per_nm;
+            let tile_camera = Camera { center: [at(x0, tw, width, fine.center[0]), at(y0, th, height, fine.center[1])], pixels_per_nm: fine.pixels_per_nm };
+            let rgba = render_rgba(scene, &tile_camera, ((tw * f) as u32, (th * f) as u32));
+            for fy in 0..th * f {
+                for fx in 0..tw * f {
+                    let (x, y) = (x0 + fx / f, y0 + fy / f);
+                    for c in 0..4 {
+                        sum[(y * width + x) * 4 + c] += u32::from(rgba[(fy * tw * f + fx) * 4 + c]);
+                    }
+                }
+            }
+        }
+    }
+    let divisor = factor * factor;
+    let pixels: Vec<u8> = sum.iter().map(|v| ((v + divisor / 2) / divisor) as u8).collect();
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, size.0, size.1);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("PNG header into memory");
+    writer.write_image_data(&pixels).expect("PNG data into memory");
+    writer.finish().expect("PNG end into memory");
+    png
 }
 
 fn plot_hidden_elements() -> HashSet<i32> {

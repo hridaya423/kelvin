@@ -769,3 +769,23 @@ fn a_differential_pair_to_the_exact_diagonal_of_the_start_pad_gets_no_head_and_a
         assert_eq!(!pair_segments(&engine, p).is_empty(), routed, "{end:?}");
     }
 }
+
+#[test]
+fn the_via_type_of_the_place_via_step_is_the_type_of_the_via_that_the_route_leaves() {
+    for via_type in ["through", "blind", "micro"] {
+        let mut engine = board("route-via-type", &format!("{} {}", footprint(1, (10.0, 10.0), SMD_FRONT), footprint(2, (30.0, 20.0), SMD_BACK)));
+        step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0) }));
+        step(&mut engine, "route.move", json!({ "at": mm(20.0, 10.0) }));
+        step(&mut engine, "route.place_via", json!({ "type": via_type }));
+        step(&mut engine, "route.fix", json!({ "at": mm(20.0, 10.0) }));
+        step(&mut engine, "route.move", json!({ "at": mm(30.0, 20.0) }));
+        step(&mut engine, "route.fix", json!({ "at": mm(30.0, 20.0) }));
+        let types: Vec<String> = engine.design().pcb().tracks.iter().filter_map(|track| if let BoardTrack::Via(via) = track { Some(format!("{:?}", via.via_type)) } else { None }).collect();
+        let expected = match via_type {
+            "through" => "Through",
+            "blind" => "Blind",
+            _ => "Micro",
+        };
+        assert_eq!(types, [expected], "{via_type}");
+    }
+}

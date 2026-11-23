@@ -3777,6 +3777,7 @@ Produce PCB")),
     }),
     ("drc-path", |s| checks::scene(s, "drc-path")),
     ("checks-not-run", |s| checks::scene(s, "not-run")),
+    ("checks-refill", |s| checks::scene(s, "refill")),
     ("checks-filtered", |s| checks::scene(s, "filtered")),
     ("checks-parity", |s| checks::scene(s, "parity")),
     ("checks-ignored", |s| checks::scene(s, "ignored")),
@@ -3878,6 +3879,28 @@ Produce PCB")),
         if let Some(pin) = pin {
             s.set_selection([pin].into_iter().collect());
             s.run(Action::Properties);
+        }
+    }),
+    ("pin-properties-alternates", |s| {
+        use crate::shell::palette::form_alternates::{add, select};
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        let pin = s.symbol_view("Device", "R").ok().and_then(|view| view.items.iter().find_map(|item| match item {
+            kelvin_engine::sch::lib_symbol::LibItem::Pin(pin) if pin.unit == 1 => Some(pin.uuid),
+            _ => None,
+        }));
+        if let Some(pin) = pin {
+            s.set_selection([pin].into_iter().collect());
+            s.run(Action::Properties);
+            for (name, kind) in [("SDA", "bidirectional"), ("MOSI", "output")] {
+                add(s);
+                if let Some(form) = s.palette.form.as_mut() {
+                    form.fill("alt_name", name);
+                    form.choose("alt_type", kind);
+                }
+                crate::shell::palette::form::changed(s, "alt_name");
+            }
+            select(s, 0);
         }
     }),
     ("import-symbols", |s| {
@@ -4758,6 +4781,8 @@ Produce PCB")),
     ("vcs-clean", crate::vcs::scenes::clean),
     ("vcs-amend", crate::vcs::scenes::amend),
     ("vcs-branches", crate::vcs::scenes::branches),
+    ("vcs-branches-chosen", crate::vcs::scenes::branches_chosen),
+    ("vcs-history-selected", crate::vcs::scenes::history_selected),
     ("vcs-remote", crate::vcs::scenes::remote),
     ("vcs-remote-https", crate::vcs::scenes::remote_https),
     ("vcs-remote-https-user-missing", crate::vcs::scenes::remote_https_user_missing),

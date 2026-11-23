@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::iter::Peekable;
 use std::path::Path;
 
 use kelvin_engine::geom::seg::Seg;
@@ -200,7 +201,7 @@ impl CommitState<'_> {
     }
 }
 
-fn format_item(item: ItemRef<'_>) -> String {
+pub fn format_item(item: ItemRef<'_>) -> String {
     let head = format!("net {} layers {} {}", net_code(item.net()), item.layers().start(), item.layers().end());
     if let Some(seg) = item.as_segment() {
         let s = seg.seg();
@@ -217,10 +218,21 @@ impl PnsLogFile {
         if usize::try_from(code).is_ok_and(|c| c < self.board.nets.len()) { net_handle(code) } else { NetHandle::NULL }
     }
 
-    fn parse_common_pns_props<'t>(&self, item: &mut Item, cmd: &str, tokens: &mut impl Iterator<Item = &'t str>) -> bool {
+    fn net_of_token(&self, text: &str) -> NetHandle {
+        match self.board.nets.iter().position(|name| name == text) {
+            Some(code) => net_handle(code as i32),
+            None => self.find_net(wx_atoi(Some(text))),
+        }
+    }
+
+    fn parse_common_pns_props<'t>(&self, item: &mut Item, cmd: &str, tokens: &mut Peekable<impl Iterator<Item = &'t str>>) -> bool {
         match cmd {
             "net" => {
-                item.base_mut().net = self.find_net(wx_atoi(tokens.next()));
+                let mut name = Vec::new();
+                while let Some(token) = tokens.next_if(|t| *t != "layers") {
+                    name.push(token);
+                }
+                item.base_mut().net = self.net_of_token(&name.join(" "));
                 true
             }
             "layers" => {
@@ -233,7 +245,7 @@ impl PnsLogFile {
         }
     }
 
-    fn parse_item_from_string<'t>(&self, tokens: &mut impl Iterator<Item = &'t str>) -> Option<Item> {
+    fn parse_item_from_string<'t>(&self, tokens: &mut Peekable<impl Iterator<Item = &'t str>>) -> Option<Item> {
         let mut item = match tokens.next() {
             Some("segment") => Item::Segment(Segment::default()),
             Some("via") => Item::Via(Via::default()),
@@ -295,7 +307,7 @@ impl PnsLogFile {
         };
 
         for line in read(&with_ext("log"))?.lines() {
-            let mut tokens = line.split_whitespace();
+            let mut tokens = line.split_whitespace().peekable();
 
             match tokens.next() {
                 Some("mode") => log.mode = router_mode(wx_atoi(tokens.next())),

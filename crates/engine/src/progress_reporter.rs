@@ -29,6 +29,14 @@ impl ProgressReporter {
         *self.message.lock().expect("the message lock is not poisoned") = message.to_string();
     }
 
+    pub fn set_max_progress(&self, max_progress: i32) {
+        self.max_progress.store(max_progress, Ordering::Relaxed);
+    }
+
+    pub fn advance_progress(&self) {
+        self.progress.fetch_add(1, Ordering::Relaxed);
+    }
+
     pub fn set_current_progress(&self, progress: f64) {
         self.max_progress.store(1000, Ordering::Relaxed);
         self.progress.store((progress * 1000.0) as i32, Ordering::Relaxed);

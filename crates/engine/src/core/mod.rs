@@ -42,6 +42,7 @@ mod pcb_embedded;
 mod pcb_origin;
 mod pcb_page;
 mod pcb_snap;
+pub use pcb_snap::snap_board;
 mod pcb_inspect;
 mod pcb_shape_edit;
 mod pcb_modify_lines;

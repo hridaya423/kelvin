@@ -1007,3 +1007,20 @@ fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_th
     assert_eq!(moved, 200 * 25_400, "the pin moves by the pitch of the settings");
     assert_eq!(s.symbol_editor.last_pin, kelvin_engine::kiid::Kiid::parse(copy["id"].as_str().unwrap()), "the copy is the next source");
 }
+
+#[test]
+fn new_symbol_opens_kicads_dialog_for_the_library_of_the_tree_and_ok_creates_and_opens_the_symbol() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.run(Action::SymbolNewSymbol);
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("New Symbol"));
+    assert!(form.fill("name", "MY NEW OPAMP"));
+    assert!(form.fill("reference", "IC"));
+    crate::shell::palette::form::check(&mut s);
+    crate::shell::palette::form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    assert_eq!(s.symbol_editor.open.as_deref(), Some("Amplifier_Operational:MY_NEW_OPAMP"), "the new symbol is open");
+    assert_eq!(lib_symbol(&s, "MY_NEW_OPAMP").field_by_name("Reference").map(|field| field.text.text.as_str()), Some("IC"));
+}

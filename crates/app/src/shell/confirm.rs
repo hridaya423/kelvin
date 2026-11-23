@@ -92,6 +92,7 @@ pub struct Dialog {
     list: Option<List>,
     reorder: Option<Reorderable>,
     cancel_means_cancel: bool,
+    mark_required: bool,
     then: Box<dyn FnOnce(&mut State, Answer)>,
 }
 
@@ -133,6 +134,7 @@ impl Dialog {
             list: None,
             reorder: None,
             cancel_means_cancel: true,
+            mark_required: false,
             then: Box::new(then),
         }
     }
@@ -191,12 +193,17 @@ impl Dialog {
     pub fn checklist(mut self, items: Vec<String>) -> Dialog {
         let marks = vec![true; items.len()];
         self.list = Some(List { headers: Vec::new(), items: items.into_iter().map(|item| vec![item]).collect(), filter: TextEdit::new(""), cursor: None, sort: false, marks: Some(marks), filter_shown: false });
+        self.mark_required = true;
         self
     }
 
     pub fn cancel_means_cancel(mut self, cancel_means_cancel: bool) -> Dialog {
         self.cancel_means_cancel = cancel_means_cancel;
         self
+    }
+
+    fn nothing_marked(&self) -> bool {
+        self.mark_required && matches!(&self.list, Some(List { marks: Some(marks), .. }) if !marks.iter().any(|marked| *marked))
     }
 
     fn escape_reply(&self) -> Option<Reply> {
@@ -218,6 +225,9 @@ pub fn show(s: &mut State, dialog: Dialog) {
 }
 
 pub(crate) fn answer(s: &mut State, reply: Reply) {
+    if reply != Reply::Cancel && s.confirm.open.as_ref().is_some_and(|dialog| dialog.nothing_marked()) {
+        return;
+    }
     let Some(dialog) = s.confirm.open.take() else { return };
     let dialog = *dialog;
     let checked = dialog.check.as_ref().is_some_and(|check| check.checked);
@@ -666,7 +676,7 @@ pub fn view(s: &State) -> Option<rune::El> {
     let buttons = dialog.buttons.iter().zip(shown.buttons).map(|((reply, _), label)| {
         let reply = *reply;
         let variant = if dialog.default == Some(reply) { ButtonVariant::Submit } else { ButtonVariant::Ghost };
-        Button::new(label).variant(variant).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
+        Button::new(label).variant(variant).disabled(reply != Reply::Cancel && dialog.nothing_marked()).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
     });
     let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()

@@ -291,6 +291,23 @@
 			)
 		)
 	)
+	(footprint "fixture:spline"
+		(layer "F.Cu")
+		(uuid "edb401ac-57bf-5eea-b4fa-c287dfd9ada8")
+		(at 22 34)
+		(attr through_hole)
+		(model "${KIPRJMOD}/spline.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

@@ -614,6 +614,10 @@ pub fn polygon_point_edit_scene(s: &mut State) {
     point_edit::polygon_scene(s);
 }
 
+pub fn point_edit_snap_lines_scene(s: &mut State) {
+    point_edit::snap_lines_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }

@@ -742,6 +742,80 @@ call("drill.gerber.tenting_missing_argument", lambda: pcbnew.GERBER_WRITER(board
 call("drill.gerber.map", lambda: drill_run("gerber_map", lambda: (lambda writer: (writer.SetMapFileFormat(pcbnew.PLOT_FORMAT_GERBER), writer.SetFormat(6), writer)[2])(pcbnew.GERBER_WRITER(board)), True, True))
 
 
+def text_state(text):
+    lines = text.replace("\r\n", "\n").split("\n")
+    kept = [line for line in lines if not VOLATILE_PATTERN.search(line)]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
+
+
+def place_run(*options, report=False, variant=None):
+    exporter = pcbnew.PLACE_FILE_EXPORTER(board, *options)
+    if variant is not None:
+        exporter.SetVariant(variant)
+    text = exporter.GenReportData() if report else exporter.GenPositionData()
+    return ["T", text_state(text), exporter.GetFootprintCount()]
+
+
+PLACE_DEFAULT = (True, False, False, False, False, True, True, False, False, False)
+call("place.GetFrontSideName", lambda: pcbnew.PLACE_FILE_EXPORTER.GetFrontSideName())
+call("place.GetBackSideName", lambda: pcbnew.PLACE_FILE_EXPORTER.GetBackSideName())
+call("place.DecorateFilename", lambda: [pcbnew.PLACE_FILE_EXPORTER.DecorateFilename("base", front, back) for front in (False, True) for back in (False, True)])
+call("place.ascii.mm", lambda: place_run(*PLACE_DEFAULT))
+call("place.ascii.inch", lambda: place_run(False, *PLACE_DEFAULT[1:]))
+call("place.csv", lambda: place_run(True, False, False, False, False, True, True, True, False, False))
+call("place.top", lambda: place_run(True, False, False, False, False, True, False, False, False, False))
+call("place.bottom", lambda: place_run(True, False, False, False, False, False, True, False, False, False))
+call("place.no_side", lambda: place_run(True, False, False, False, False, False, False, False, False, False))
+call("place.smd_only", lambda: place_run(True, True, False, False, False, True, True, False, False, False))
+call("place.exclude_th", lambda: place_run(True, False, True, False, False, True, True, False, False, False))
+call("place.exclude_dnp", lambda: place_run(True, False, False, True, False, True, True, False, False, False))
+call("place.exclude_bom", lambda: place_run(True, False, False, False, True, True, True, False, False, False))
+call("place.aux_origin", lambda: place_run(True, False, False, False, False, True, True, False, True, False))
+call("place.negate_bottom_x", lambda: place_run(True, False, False, False, False, True, True, False, False, True))
+call("place.report", lambda: place_run(*PLACE_DEFAULT, report=True))
+call("place.report.inch", lambda: place_run(False, *PLACE_DEFAULT[1:], report=True))
+
+
+def jobfile_run(name, files, method="CreateJobFile"):
+    writer = pcbnew.GERBER_JOBFILE_WRITER(board)
+    for layer, file_name in files:
+        writer.AddGbrFile(layer, file_name)
+    path = os.path.join(BOARD_FOLDER, f"{name}.gbrjob")
+    result = getattr(writer, method)(path)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+JOBFILE_LAYERS = ((pcbnew.F_Cu, "board-F_Cu.gbr"), (pcbnew.B_Cu, "board-B_Cu.gbr"), (pcbnew.F_SilkS, "board-F_SilkS.gbr"), (pcbnew.Edge_Cuts, "board-Edge_Cuts.gbr"))
+call("jobfile.empty", lambda: jobfile_run("job_empty", ()))
+call("jobfile.layers", lambda: jobfile_run("job_layers", JOBFILE_LAYERS))
+call("jobfile.json", lambda: jobfile_run("job_json", JOBFILE_LAYERS, "WriteJSONJobFile"))
+
+
+def ipc_run():
+    path = os.path.join(BOARD_FOLDER, "ipc.d356")
+    result = pcbnew.IPC356D_WRITER(board).Write(path)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+call("ipc356d.Write", ipc_run)
+
+
+def vrml_run(name, scale=1.0, unspecified=True, dnp=True, export_3d=False, relative=False, x=10.0, y=-20.0):
+    path = os.path.join(BOARD_FOLDER, f"{name}.wrl")
+    result = pcbnew.EXPORTER_VRML(board).ExportVRML_File(None, None, path, scale, unspecified, dnp, export_3d, relative, "models_" + name, x, y)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+call("vrml.mm", lambda: vrml_run("vrml_mm"))
+call("vrml.meters", lambda: vrml_run("vrml_m", 0.001))
+call("vrml.inch_origin", lambda: vrml_run("vrml_in", 1 / 25.4, x=0.0, y=0.0))
+call("vrml.no_unspecified", lambda: vrml_run("vrml_nounspec", unspecified=False))
+call("vrml.no_dnp", lambda: vrml_run("vrml_nodnp", dnp=False))
+call("vrml.export_3d_files", lambda: vrml_run("vrml_files", export_3d=True))
+call("vrml.export_3d_files_relative", lambda: vrml_run("vrml_rel", export_3d=True, relative=True))
+
+
+
 def report_state():
     path = os.path.join(BOARD_FOLDER, "drill", "report.rpt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -1668,79 +1742,5 @@ for class_name in POINTER_CLASSES:
     call(f"{class_name}.pop_empty", lambda: container().pop())
     call(f"{class_name}.iterator", lambda: [type(container(1).iterator()).__name__, type(container(1).begin()).__name__])
     call(f"{class_name}.has", lambda: [hasattr(container(), name) for name in ("capacity", "reserve", "push_front", "pop_front", "push_back", "pop_back", "append", "assign", "insert", "erase", "front", "back", "rbegin", "rend", "get_allocator")])
-
-
-
-def text_state(text):
-    lines = text.replace("\r\n", "\n").split("\n")
-    kept = [line for line in lines if not VOLATILE_PATTERN.search(line)]
-    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
-
-
-def place_run(*options, report=False, variant=None):
-    exporter = pcbnew.PLACE_FILE_EXPORTER(board, *options)
-    if variant is not None:
-        exporter.SetVariant(variant)
-    text = exporter.GenReportData() if report else exporter.GenPositionData()
-    return ["T", text_state(text), exporter.GetFootprintCount()]
-
-
-PLACE_DEFAULT = (True, False, False, False, False, True, True, False, False, False)
-call("place.GetFrontSideName", lambda: pcbnew.PLACE_FILE_EXPORTER.GetFrontSideName())
-call("place.GetBackSideName", lambda: pcbnew.PLACE_FILE_EXPORTER.GetBackSideName())
-call("place.DecorateFilename", lambda: [pcbnew.PLACE_FILE_EXPORTER.DecorateFilename("base", front, back) for front in (False, True) for back in (False, True)])
-call("place.ascii.mm", lambda: place_run(*PLACE_DEFAULT))
-call("place.ascii.inch", lambda: place_run(False, *PLACE_DEFAULT[1:]))
-call("place.csv", lambda: place_run(True, False, False, False, False, True, True, True, False, False))
-call("place.top", lambda: place_run(True, False, False, False, False, True, False, False, False, False))
-call("place.bottom", lambda: place_run(True, False, False, False, False, False, True, False, False, False))
-call("place.no_side", lambda: place_run(True, False, False, False, False, False, False, False, False, False))
-call("place.smd_only", lambda: place_run(True, True, False, False, False, True, True, False, False, False))
-call("place.exclude_th", lambda: place_run(True, False, True, False, False, True, True, False, False, False))
-call("place.exclude_dnp", lambda: place_run(True, False, False, True, False, True, True, False, False, False))
-call("place.exclude_bom", lambda: place_run(True, False, False, False, True, True, True, False, False, False))
-call("place.aux_origin", lambda: place_run(True, False, False, False, False, True, True, False, True, False))
-call("place.negate_bottom_x", lambda: place_run(True, False, False, False, False, True, True, False, False, True))
-call("place.report", lambda: place_run(*PLACE_DEFAULT, report=True))
-call("place.report.inch", lambda: place_run(False, *PLACE_DEFAULT[1:], report=True))
-
-
-def jobfile_run(name, files, method="CreateJobFile"):
-    writer = pcbnew.GERBER_JOBFILE_WRITER(board)
-    for layer, file_name in files:
-        writer.AddGbrFile(layer, file_name)
-    path = os.path.join(BOARD_FOLDER, f"{name}.gbrjob")
-    result = getattr(writer, method)(path)
-    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
-
-
-JOBFILE_LAYERS = ((pcbnew.F_Cu, "board-F_Cu.gbr"), (pcbnew.B_Cu, "board-B_Cu.gbr"), (pcbnew.F_SilkS, "board-F_SilkS.gbr"), (pcbnew.Edge_Cuts, "board-Edge_Cuts.gbr"))
-call("jobfile.empty", lambda: jobfile_run("job_empty", ()))
-call("jobfile.layers", lambda: jobfile_run("job_layers", JOBFILE_LAYERS))
-call("jobfile.json", lambda: jobfile_run("job_json", JOBFILE_LAYERS, "WriteJSONJobFile"))
-
-
-def ipc_run():
-    path = os.path.join(BOARD_FOLDER, "ipc.d356")
-    result = pcbnew.IPC356D_WRITER(board).Write(path)
-    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
-
-
-call("ipc356d.Write", ipc_run)
-
-
-def vrml_run(name, scale=1.0, unspecified=True, dnp=True, export_3d=False, relative=False, x=10.0, y=-20.0):
-    path = os.path.join(BOARD_FOLDER, f"{name}.wrl")
-    result = pcbnew.EXPORTER_VRML(board).ExportVRML_File(None, None, path, scale, unspecified, dnp, export_3d, relative, "models_" + name, x, y)
-    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
-
-
-call("vrml.mm", lambda: vrml_run("vrml_mm"))
-call("vrml.meters", lambda: vrml_run("vrml_m", 0.001))
-call("vrml.inch_origin", lambda: vrml_run("vrml_in", 1 / 25.4, x=0.0, y=0.0))
-call("vrml.no_unspecified", lambda: vrml_run("vrml_nounspec", unspecified=False))
-call("vrml.no_dnp", lambda: vrml_run("vrml_nodnp", dnp=False))
-call("vrml.export_3d_files", lambda: vrml_run("vrml_files", export_3d=True))
-call("vrml.export_3d_files_relative", lambda: vrml_run("vrml_rel", export_3d=True, relative=True))
 
 print("DONE", len(results), flush=True)

@@ -275,6 +275,65 @@ def _unpack_outer(message, mask):
     mask.solder_paste_margin_ratio = paste.solder_paste_margin_ratio.value if has_paste and paste.HasField("solder_paste_margin_ratio") else None
 
 
+CUSTOM_ZONE_FIELD = 14
+CUSTOM_NAME_FIELD = 15
+
+
+def _read_varint(data, position):
+    value = shift = 0
+    while True:
+        byte = data[position]
+        position += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, position
+
+
+def unknown_values(message):
+    data = message.SerializeToString()
+    position = 0
+    values = []
+    while position < len(data):
+        tag, position = _read_varint(data, position)
+        kind = tag & 7
+        if kind == 0:
+            value, position = _read_varint(data, position)
+        elif kind == 2:
+            size, position = _read_varint(data, position)
+            value = data[position : position + size]
+            position += size
+        elif kind == 1:
+            value = data[position : position + 8]
+            position += 8
+        elif kind == 5:
+            value = data[position : position + 4]
+            position += 4
+        else:
+            break
+        values.append((tag >> 3, kind, value))
+    return values
+
+
+def append_unknown(message, number, value):
+    out = bytearray()
+
+    def varint(item):
+        while item > 0x7F:
+            out.append((item & 0x7F) | 0x80)
+            item >>= 7
+        out.append(item)
+
+    if isinstance(value, int):
+        varint(number << 3)
+        varint(value)
+    else:
+        varint((number << 3) | 2)
+        varint(len(value))
+        out.extend(value)
+    message.MergeFromString(bytes(out))
+
+
 def unpack(message):
     from ._lset import LSET
 
@@ -282,6 +341,11 @@ def unpack(message):
     model.mode = MODE_FROM_PROTO.get(message.type, 0)
     model.layer_set = LSET._from([layer_from_proto(layer) for layer in message.layers])
     model.orientation = EDA_ANGLE(message.angle.value_degrees)
+    for number, _kind, value in unknown_values(message):
+        if number == CUSTOM_ZONE_FIELD:
+            model.custom_shape_in_zone = value
+        elif number == CUSTOM_NAME_FIELD:
+            model.custom_name = value.decode("utf-8") or None
     drill = message.drill
     _unpack_drill(drill, model.drill)
     if message.HasField("front_post_machining"):
@@ -395,6 +459,10 @@ def pack(model, message=None):
     message.unconnected_layer_removal = UNCONNECTED_TO_PROTO[model.unconnected]
     _pack_outer(model.front, message.front_outer_layers)
     _pack_outer(model.back, message.back_outer_layers)
+    if model.custom_shape_in_zone:
+        append_unknown(message, CUSTOM_ZONE_FIELD, int(model.custom_shape_in_zone))
+    if model.custom_name:
+        append_unknown(message, CUSTOM_NAME_FIELD, model.custom_name.encode("utf-8"))
     return message
 
 
@@ -470,9 +538,6 @@ class PADSTACK:
     MODE_NORMAL = 0
     MODE_FRONT_INNER_BACK = 1
     MODE_CUSTOM = 2
-    UNCONNECTED_LAYER_MODE_KEEP_ALL = 0
-    UNCONNECTED_LAYER_MODE_REMOVE_ALL = 2
-    UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END = 3
 
     def __init__(self, owner):
         self._owner = None
@@ -503,7 +568,12 @@ class PADSTACK:
         if self._owner is None:
             self._stored = model
             return
-        pack(model, self._owner._proto.pad_stack)
+        message = self._owner._proto.pad_stack
+        layers = list(message.layers) if getattr(self._owner, "_class_name", "") == "PCB_VIA" else None
+        pack(model, message)
+        if layers is not None:
+            del message.layers[:]
+            message.layers.extend(layers)
         self._owner._touch()
 
     def __eq__(self, other):
@@ -909,7 +979,8 @@ class PADSTACK:
 
     @_read
     def GetBackdrillSize(self, model, top):
-        return SwigPyObject("std::optional< int > *")
+        drill = model.find_backdrill(bool(top))
+        return drill.size.x if drill is not None else None
 
     @_write
     def SetBackdrillSize(self, model, top, size):

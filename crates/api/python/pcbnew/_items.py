@@ -16,6 +16,7 @@ from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_d
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
 from ._item_reads import EDA_ITEM_READS, TEARDROP_READS
 from ._padstack import PADSTACK
+from ._pad_extra import PAD_EXTRA
 from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
@@ -242,7 +243,7 @@ class EDA_ITEM(EDA_ITEM_READS):
         return None
 
     def _touch(self):
-        if self._board is not None:
+        if self._board is not None and not getattr(self, "_detached", False):
             self._board._mark_changed(self)
             if isinstance(self._parent, FOOTPRINT):
                 self._parent._sync_child(self)
@@ -926,7 +927,7 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
 
 
 
-class PAD(PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
+class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
     _teardrop_field = 14
 
     _class_name = "PAD"

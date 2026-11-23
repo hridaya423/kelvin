@@ -17,6 +17,7 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 03:15 `common.Control.selectColumns`: done, tests `chooser_columns_tests`, snapshots `chooser-header.png`, `chooser-columns.png` judged.
 - 2026-11-23 02:35 `common.Control.editGrids`: done, test `edit_grids_opens_the_grids_page_of_the_editor_of_the_view`, snapshot `edit-grids.png` judged.
 - 2026-11-23 02:10 `common.Control.refreshPreview`: done, test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`.
 - 2026-11-23 02:10 pcbnew package, classes with equal calls (new row, split from "other SWIG classes"): done, unverified: 19,047 of 19,047 calls equal on four boards.

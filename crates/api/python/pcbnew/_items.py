@@ -13,6 +13,7 @@ from . import _constants as C
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
+from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
 PAD_SHAPES = {
@@ -51,7 +52,6 @@ ZONE_CONNECTIONS = {1: C.ZONE_CONNECTION_INHERITED, 2: C.ZONE_CONNECTION_NONE, 3
 ZONE_CONNECTIONS_TO_PROTO = {value: key for key, value in ZONE_CONNECTIONS.items()}
 UNCONNECTED_MODES = {1: C.UNCONNECTED_LAYER_MODE_KEEP_ALL, 2: C.UNCONNECTED_LAYER_MODE_REMOVE_ALL, 3: C.UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END, 4: C.UNCONNECTED_LAYER_MODE_START_END_ONLY}
 UNCONNECTED_MODES_TO_PROTO = {value: key for key, value in UNCONNECTED_MODES.items()}
-DRILL_SHAPES_TO_PROTO = {C.PAD_DRILL_SHAPE_CIRCLE: 1, C.PAD_DRILL_SHAPE_OBLONG: 2, C.PAD_DRILL_SHAPE_UNDEFINED: 3}
 
 
 def _varint(data, position):
@@ -637,9 +637,13 @@ class NETINFO_ITEM(BOARD_ITEM):
         return KIID("")
 
 
-class PCB_TRACK(BOARD_CONNECTED_ITEM):
+class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_TRACK"
     _type = C.PCB_TRACE_T
+    _mask_field = 9
+
+    def GetDelay(self):
+        return 0.0
 
     def __init__(self, message=None, board=None):
         if message is not None and not hasattr(message, "DESCRIPTOR"):
@@ -739,6 +743,7 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM):
 class PCB_ARC(PCB_TRACK):
     _class_name = "PCB_ARC"
     _type = C.PCB_ARC_T
+    _mask_field = 10
 
     @classmethod
     def _new_message(cls):
@@ -784,9 +789,10 @@ class PCB_ARC(PCB_TRACK):
         return EDA_ANGLE(normalize_degrees(vector_angle_degrees(end.x - center.x, end.y - center.y)))
 
 
-class PCB_VIA(PCB_TRACK):
+class PCB_VIA(PADSTACK_READS, PCB_TRACK):
     _class_name = "PCB_VIA"
     _type = C.PCB_VIA_T
+    _mask_field = 0
     _position_field = "position"
 
     @classmethod
@@ -847,6 +853,21 @@ class PCB_VIA(PCB_TRACK):
             return LSET()
         return LSET._from(stack[stack.index(top) : stack.index(bottom) + 1])
 
+    def GetSecondaryDrillSize(self):
+        return self._drill_size(1) if self._drill(1).diameter.x_nm > 0 else None
+
+    def GetTertiaryDrillSize(self):
+        return self._drill_size(2) if self._drill(2).diameter.x_nm > 0 else None
+
+    def GetSolderMaskExpansion(self):
+        return self._outer(True).solder_mask_settings.solder_mask_margin.value_nm
+
+    def GetIsFree(self):
+        return bool(_unknown_varint(self._proto, 10))
+
+    def GetIsNotFree(self):
+        return not self.GetIsFree()
+
     def GetViaType(self):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
 
@@ -901,7 +922,7 @@ class PADSTACK:
         return self._pad.GetLayerSet()
 
 
-class PAD(BOARD_CONNECTED_ITEM):
+class PAD(BOARD_CONNECTED_ITEM, PAD_READS, PADSTACK_READS):
     _class_name = "PAD"
     _type = C.PCB_PAD_T
     _position_field = "position"
@@ -945,8 +966,9 @@ class PAD(BOARD_CONNECTED_ITEM):
     def GetRoundRectCornerRadius(self, layer=None):
         entry = self._entry(layer)
         if entry is None:
-            return 0
-        return KiROUND(min(entry.size.x_nm, entry.size.y_nm) * entry.corner_rounding_ratio)
+            return 0 if layer is not None else 0.0
+        radius = KiROUND(min(entry.size.x_nm, entry.size.y_nm) * entry.corner_rounding_ratio)
+        return radius if layer is not None else float(radius)
 
     def GetChamferRectRatio(self, layer=None):
         entry = self._entry(layer)
@@ -1042,122 +1064,6 @@ class PAD(BOARD_CONNECTED_ITEM):
     def SetDrillSize(self, size):
         set_vector(self._proto.pad_stack.drill.diameter, size)
         self._touch()
-
-    def _drill(self, rank):
-        stack = self._proto.pad_stack
-        return {0: stack.drill, 1: stack.secondary_drill, 2: stack.tertiary_drill}[rank]
-
-    def _drill_size(self, rank):
-        drill = self._drill(rank)
-        return VECTOR2I(drill.diameter.x_nm, drill.diameter.y_nm)
-
-    def _set_drill_size(self, rank, size):
-        set_vector(self._drill(rank).diameter, size)
-        self._touch()
-
-    def _drill_shape(self, rank):
-        return {proto.DrillShape.DS_CIRCLE: C.PAD_DRILL_SHAPE_CIRCLE, proto.DrillShape.DS_OBLONG: C.PAD_DRILL_SHAPE_OBLONG}.get(self._drill(rank).shape, C.PAD_DRILL_SHAPE_UNDEFINED)
-
-    def _set_drill_shape(self, rank, shape):
-        self._drill(rank).shape = DRILL_SHAPES_TO_PROTO[int(shape)]
-        self._touch()
-
-    def _drill_layer(self, rank, name):
-        stack = self._proto.pad_stack
-        field = ("drill", "secondary_drill", "tertiary_drill")[rank]
-        if rank and not stack.HasField(field):
-            return C.UNDEFINED_LAYER
-        return layer_from_proto(getattr(self._drill(rank), name))
-
-    def _set_drill_layer(self, rank, name, layer):
-        setattr(self._drill(rank), name, layer_to_proto(int(layer)))
-        self._touch()
-
-    def GetPrimaryDrillSize(self):
-        return self._drill_size(0)
-
-    def SetPrimaryDrillSize(self, size):
-        self._set_drill_size(0, size)
-
-    def GetPrimaryDrillSizeX(self):
-        return self._drill(0).diameter.x_nm
-
-    def GetPrimaryDrillSizeY(self):
-        return self._drill(0).diameter.y_nm
-
-    def SetPrimaryDrillSizeX(self, value):
-        self._drill(0).diameter.x_nm = int(value)
-        self._touch()
-
-    def SetPrimaryDrillSizeY(self, value):
-        self._drill(0).diameter.y_nm = int(value)
-        self._touch()
-
-    def GetPrimaryDrillShape(self):
-        return self._drill_shape(0)
-
-    def SetPrimaryDrillShape(self, shape):
-        self._set_drill_shape(0, shape)
-
-    def GetPrimaryDrillStartLayer(self):
-        return self._drill_layer(0, "start_layer")
-
-    def GetPrimaryDrillEndLayer(self):
-        return self._drill_layer(0, "end_layer")
-
-    def SetPrimaryDrillStartLayer(self, layer):
-        self._set_drill_layer(0, "start_layer", layer)
-
-    def SetPrimaryDrillEndLayer(self, layer):
-        self._set_drill_layer(0, "end_layer", layer)
-
-    def GetSecondaryDrillSize(self):
-        return self._drill_size(1)
-
-    def SetSecondaryDrillSize(self, size):
-        self._set_drill_size(1, size)
-
-    def GetSecondaryDrillSizeX(self):
-        return self._drill(1).diameter.x_nm
-
-    def GetSecondaryDrillSizeY(self):
-        return self._drill(1).diameter.y_nm
-
-    def GetSecondaryDrillShape(self):
-        return self._drill_shape(1)
-
-    def SetSecondaryDrillShape(self, shape):
-        self._set_drill_shape(1, shape)
-
-    def GetSecondaryDrillStartLayer(self):
-        return self._drill_layer(1, "start_layer")
-
-    def GetSecondaryDrillEndLayer(self):
-        return self._drill_layer(1, "end_layer")
-
-    def GetTertiaryDrillSize(self):
-        return self._drill_size(2)
-
-    def SetTertiaryDrillSize(self, size):
-        self._set_drill_size(2, size)
-
-    def GetTertiaryDrillSizeX(self):
-        return self._drill(2).diameter.x_nm
-
-    def GetTertiaryDrillSizeY(self):
-        return self._drill(2).diameter.y_nm
-
-    def GetTertiaryDrillShape(self):
-        return self._drill_shape(2)
-
-    def SetTertiaryDrillShape(self, shape):
-        self._set_drill_shape(2, shape)
-
-    def GetTertiaryDrillStartLayer(self):
-        return self._drill_layer(2, "start_layer")
-
-    def GetTertiaryDrillEndLayer(self):
-        return self._drill_layer(2, "end_layer")
 
     def GetLocalClearance(self, *_source):
         return self._proto.copper_clearance_override.value_nm if self._proto.HasField("copper_clearance_override") else None

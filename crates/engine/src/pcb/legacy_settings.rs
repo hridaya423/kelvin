@@ -2,10 +2,31 @@
 // parseSetup and parseNETCLASS read from a board file of KiCad 5 and older: m_LegacyDesignSettingsLoaded and
 // m_LegacyNetclassesLoaded).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::layer::Lset;
+use crate::settings::layer_ids::*;
+use crate::settings::layer_settings_utils::VISIBILITY_LAYERS;
 use super::netclass::NetClass;
 use super::track::{DEFAULT_UVIA_DRILL, DEFAULT_VIA_DRILL};
+
+pub const MIN_VISIBILITY_MASK: i32 = (1 << (LAYER_PAD_PLATEDHOLES - GAL_LAYER_ID_START))
+    + (1 << (LAYER_VIA_HOLES - GAL_LAYER_ID_START))
+    + (1 << (LAYER_SELECT_OVERLAY - GAL_LAYER_ID_START))
+    + (1 << (LAYER_GP_OVERLAY - GAL_LAYER_ID_START))
+    + (1 << (LAYER_RATSNEST - GAL_LAYER_ID_START));
+
+pub fn legacy_visible_items(visible: i32) -> BTreeSet<i32> {
+    let hidden_by_default = [LAYER_DRC_EXCLUSION, LAYER_BOARD_OUTLINE_AREA];
+    VISIBILITY_LAYERS
+        .iter()
+        .map(|&(_, layer)| layer)
+        .filter(|&layer| {
+            let index = layer - GAL_LAYER_ID_START;
+            if (0..32).contains(&index) { visible & (1 << index) != 0 } else { !hidden_by_default.contains(&layer) }
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LegacySettings {
@@ -24,6 +45,8 @@ pub struct LegacySettings {
     pub net_classes: Vec<LegacyNetClass>,
     pub project_via_drills: HashMap<String, (i32, i32)>,
     pub loaded_net_settings: Option<LoadedNetSettings>,
+    pub visible_layers: Option<Lset>,
+    pub visible_items: Option<BTreeSet<i32>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

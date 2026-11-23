@@ -18,6 +18,7 @@ use super::{board, screen, world};
 const SELECTED: Color = Color { r: 1.0, g: 0.2, b: 0.2, a: 1.0 };
 const FOOTPRINT: Color = Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 };
 const SCHEMATIC_ITEM: Color = Color { r: 0.2, g: 0.2, b: 0.2, a: 1.0 };
+const SCHEMATIC_LINE_NM: f64 = 76_200.0;
 const ITEM: Color = Color { r: 0.4, g: 0.4, b: 0.4, a: 1.0 };
 
 pub fn toggle(s: &mut State) {
@@ -69,7 +70,7 @@ fn symbol_boxes(schematic: &Schematic, screen: &Screen, resolver: &TextResolver,
             _ => None,
         }));
     }
-    boxes.extend(symbol.fields.iter().filter(|field| field.text.visible).map(|field| ends(symbol_field_bbox(symbol, field, &resolver.symbol_field_text(sheet_screen, symbol, field, sheet)))));
+    boxes.extend(symbol.fields.iter().filter(|field| field.text.visible && !field.private).map(|field| ends(symbol_field_bbox(symbol, field, &resolver.symbol_field_text(sheet_screen, symbol, field, sheet)))));
     boxes
 }
 
@@ -99,14 +100,19 @@ fn board_boxes(s: &State) -> Vec<((V2, V2), Color)> {
     out
 }
 
+pub fn line_width(s: &State) -> f32 {
+    if s.ui.view == View::Schematic { ((SCHEMATIC_LINE_NM * super::canvas(s).points_per_nm) as f32).max(1.0) } else { 1.0 }
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
     let boxes = boxes(s);
     if boxes.is_empty() {
         return Vec::new();
     }
+    let width = line_width(s);
     let shape = boxes.into_iter().fold(Shape::new(), |shape, ((lo, hi), color)| {
         let corners: Vec<[f32; 2]> = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].into_iter().map(|p| screen(s, p)).collect();
-        shape.stroke_with(corners, true, 1.0, LineCap::Butt, color)
+        shape.stroke_with(corners, true, width, LineCap::Butt, color)
     });
     vec![canvas(shape).key("bounding-boxes").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
 }

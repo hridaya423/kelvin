@@ -140,6 +140,10 @@ fn linked_group(s: &State) -> Option<Kiid> {
     board.groups.iter().find(|group| group.uuid == only && group.lib_id.is_some()).map(|group| group.uuid)
 }
 
+pub(super) fn has_linked_group(s: &State) -> bool {
+    linked_group(s).is_some()
+}
+
 fn linked_sheet_group(s: &State) -> Option<Kiid> {
     use kelvin_engine::sch::screen::SchItem;
     let group = s.selected_group()?;
@@ -580,6 +584,9 @@ mod tests {
         assert!(s.tools.active.is_none(), "one click ends the tool");
         assert_eq!(texts(&s), before + 1, "the copy has the block's text");
         assert_eq!(s.selected.len(), 1, "the placed items are selected");
+        assert!(!super::has_linked_group(&s), "the copy is not a linked group");
+        s.run(Action::PlaceLinkedDesignBlock);
+        assert!(s.tools.active.is_none(), "the keymap action does nothing without a linked group");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

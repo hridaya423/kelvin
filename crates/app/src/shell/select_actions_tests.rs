@@ -248,6 +248,25 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     };
     s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Datasheet", "value": "https://example.com/${REFERENCE}.pdf" }] }) });
     assert!(matches!(s.datasheet(), Some(Ok(Document::Url(url))) if url == format!("https://example.com/{reference}.pdf")), "a text variable of the field resolves with the symbol of the field");
+    s.run(Action::EmbeddedFiles);
+    let dir = std::env::temp_dir().join(format!("kelvin-datasheet-embedded-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("part.pdf"), b"embedded datasheet bytes").unwrap();
+    s.embedded_files_add(&dir.join("part.pdf"));
+    s.embedded_files = None;
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Datasheet", "value": "kicad-embed://part.pdf" }] }) });
+    let Some(Ok(Document::File(opened))) = s.datasheet() else { panic!("the embedded datasheet of the schematic opens as a file") };
+    assert_eq!(std::fs::read(&opened).unwrap(), b"embedded datasheet bytes");
+    s.ui.toasts.clear();
+    s.run(Action::ShowDatasheet);
+    assert!(s.ui.toasts.is_empty(), "the key opens the embedded datasheet without a message");
+    s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Datasheet", "value": "kicad-embed://other.pdf" }] }) });
+    assert!(matches!(s.datasheet(), Some(Err(reason)) if reason.is_empty()), "a name that no embedded file holds opens nothing");
+    s.ui.toasts.clear();
+    s.run(Action::ShowDatasheet);
+    assert!(s.ui.toasts.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 
     s.set_view(View::Symbol);
     s.symbol_editor.fields = vec![super::symbol_editor::FieldRow { name: "Datasheet".into(), text: "https://example.com/r.pdf".into(), visible: false }];

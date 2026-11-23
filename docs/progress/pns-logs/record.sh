@@ -59,6 +59,9 @@ shove_p04|SHOVE|1|route|x|simple_shove1
 shove_p07|SHOVE|1|route|x|simple_shove1
 shove_p10|SHOVE|1|route|x|simple_shove1
 shove_p14|SHOVE|1|route|x|simple_shove1
+shove_p16|SHOVE|1|route|x|simple_shove1
+shove_p17|SHOVE|1|route|x|simple_shove1
+shove_p18|SHOVE|1|route|x|simple_shove1
 diffpair_shove1|SKEW|1|diffpair|6|-
 diffpair_walkaround1|SKEW|2|diffpair|6|-
 multidrag1|DRAG|1|multidrag|d|simple_drag_shove1

@@ -34,7 +34,8 @@ fn plotted(hidden: &[i32]) -> String {
     run(&Job::ExportPcbSvg(job)).expect("the job ran");
     let written = std::fs::read_to_string(&out).expect("the SVG is written");
     let _ = std::fs::remove_dir_all(&dir);
-    written
+    written.lines().filter(|line| !line.starts_with("<title>")).collect::<Vec<_>>().join("
+")
 }
 
 #[test]

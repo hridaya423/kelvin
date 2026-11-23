@@ -438,6 +438,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::pcb_netclass_assign::NETCLASS_ASSIGNMENT,
     super::sch_net_navigator::NET_NAVIGATOR,
     super::sch_bus_migration::BUS_MIGRATIONS,
+    super::sch_change_symbols::UPDATE_SYMBOL_FIELDS,
     super::sch_net_navigator::CONNECTION_AT,
     super::sch_sheet::SHEET_PIN_SYNC,
     super::sch_move_to_sheet::SHEET_DROP_TARGET,

@@ -208,6 +208,14 @@ impl SchRenderSettings {
         self.show_erc_exclusions = cfg.appearance_show_erc_exclusions;
         self.show_pin_alt_icons = cfg.appearance_show_pin_alt_icons;
         self.mark_sim_exclusions = cfg.appearance_mark_sim_exclusions;
+        self.show_page_limits = cfg.appearance_show_page_limits;
+        self.draw_selected_children = cfg.selection_draw_selected_children;
+        self.selection_fill_shapes = cfg.selection_fill_shapes;
+        self.selection_thickness_mils = cfg.selection_thickness;
+        self.highlight_thickness_mils = cfg.selection_highlight_thickness;
+        self.highlight_netclass_colors = cfg.selection_highlight_netclass_colors;
+        self.highlight_netclass_colors_thickness_mils = cfg.selection_highlight_netclass_colors_thickness;
+        self.highlight_netclass_colors_alpha = cfg.selection_highlight_netclass_colors_alpha;
     }
 
     pub fn black_and_white_plot(schematic: &SchematicSettings) -> SchRenderSettings {

@@ -50,6 +50,20 @@ mod tests {
         s.embedded_files_add(&dir.join("a.pdf"));
         assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
         assert!(s.engine.as_ref().unwrap().design().pcb().embedded_files.is_empty(), "the schematic list is separate");
+
+        s.close_embedded_files();
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        if s.footprint_editor.board.is_some() {
+            s.run(Action::EmbeddedFiles);
+            assert!(s.embedded_files.as_ref().is_some_and(|dialog| matches!(dialog.target, crate::embedded_files::Target::Footprint(_))));
+            s.embedded_files_add(&dir.join("a.pdf"));
+            assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
+            s.embedded_files_extract(&dir.join("fp.pdf"));
+            assert_eq!(std::fs::read(dir.join("fp.pdf")).unwrap(), b"datasheet bytes");
+            s.embedded_files_remove();
+            assert!(s.embedded_file_list().is_empty());
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

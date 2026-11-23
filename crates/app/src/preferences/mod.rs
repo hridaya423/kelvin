@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod grid_list;
+mod plugin_status;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -9,6 +10,8 @@ mod common_tests;
 mod eeschema_tests;
 #[cfg(test)]
 mod program_tests;
+#[cfg(test)]
+mod plugin_tests;
 pub mod scenes;
 mod view;
 
@@ -60,6 +63,7 @@ pub struct Preferences {
     pub sketch_changed: bool,
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
+    pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
@@ -303,6 +307,7 @@ impl State {
             sketch_changed: false,
             notice: None,
             confirm_reset: false,
+            python_checked: std::cell::RefCell::new(None),
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),

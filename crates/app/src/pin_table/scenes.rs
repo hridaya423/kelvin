@@ -13,6 +13,11 @@ pub fn open(s: &mut State) {
     open_on_symbol(s);
 }
 
+pub fn striped(s: &mut State) {
+    s.ui.common.appearance_grid_striping = true;
+    open_on_symbol(s);
+}
+
 pub fn unit_only(s: &mut State) {
     open_on_symbol(s);
     if s.pin_table.is_some() {

@@ -143,7 +143,7 @@ fn line(s: &State, position: usize) -> El {
     let Some(entry) = p.side().and_then(|side| side.entries.get(index)) else { return el() };
     let on = p.selected == Some(index);
     let marker = row().key(format!("library-select-{index}")).w(SELECT_W).shrink().h(ROW_H).items_center().justify_center().cursor(Cursor::Pointer).focusable(true).role("row").checked(on).label("Select row").on_press(move |s: &mut State| s.library_tables_select(index)).child(text((index + 1).to_string()).font(ty::MONO).color(if on { c.ink } else { c.ink_muted }));
-    let mut line = row().h(ROW_H).px(12.0).items_center().fill(if on { c.accent_wash } else { Color::TRANSPARENT }).child(marker).child(flag(p, index, false, entry.enabled)).child(flag(p, index, true, entry.visible)).child(cell(p, p.tab, index, NICKNAME, Some(COLUMNS[0].2))).child(cell(p, p.tab, index, URI, None));
+    let mut line = row().h(ROW_H).px(12.0).items_center().fill(crate::shell::chrome::stripe(s, position, if on { c.accent_wash } else { Color::TRANSPARENT })).child(marker).child(flag(p, index, false, entry.enabled)).child(flag(p, index, true, entry.visible)).child(cell(p, p.tab, index, NICKNAME, Some(COLUMNS[0].2))).child(cell(p, p.tab, index, URI, None));
     for (column, _, width) in &COLUMNS[1..] {
         line = line.child(cell(p, p.tab, index, *column, Some(*width)));
     }

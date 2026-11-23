@@ -1,5 +1,3 @@
-board|menu bar|pcbnew.Control.zoneDisplayOutlines	pcbnew/menubar_pcb_editor.cpp:253
-board|menu bar|pcbnew.Control.zoneDisplayTesselation	pcbnew/menubar_pcb_editor.cpp:254
 schematic|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 symbol|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 symbol|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189

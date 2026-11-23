@@ -401,6 +401,18 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
 
+pub fn finishing_tool(s: &State) -> bool {
+    match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => d.finishable(),
+        Some(Active::SheetDraw(d)) => d.drawing(),
+        _ => false,
+    }
+}
+
+pub fn finish_interactive(s: &mut State) {
+    let _ = symbol_draw::on_key(s, &rune::Key::End, &mut Tx::default()) || sheet_draw::on_key(s, &rune::Key::End);
+}
+
 pub fn start_measure(s: &mut State) {
     if matches!(s.ui.view, View::Board | View::Footprint) && !matches!(s.tools.active, Some(Active::Measure(_))) {
         s.tools.select.cancel();

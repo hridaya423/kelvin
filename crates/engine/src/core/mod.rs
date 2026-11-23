@@ -866,6 +866,7 @@ impl Engine {
             if let Some(schematic) = &self.design.schematic {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
+            project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written = Some(project.path.clone());
         }

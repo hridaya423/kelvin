@@ -2,7 +2,7 @@ pub mod appearance;
 pub mod colors;
 pub mod layer_menu;
 pub mod nets;
-mod objects;
+pub mod objects;
 pub mod presets;
 
 use kelvin_render::pcb::HighContrastMode;

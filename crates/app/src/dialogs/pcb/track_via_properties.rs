@@ -47,7 +47,7 @@ const RINGS: [&str; 4] = ["keep_all", "remove_unused_except_start_and_end", "rem
 
 const TRACK: [&str; 8] = ["start_x", "start_y", "end_x", "end_y", "width", "layer", "solder_mask", "solder_mask_margin"];
 
-const PADSTACK_MODES: [&str; 3] = ["normal", "front_inner_back", "custom"];
+pub(super) const PADSTACK_MODES: [&str; 3] = ["normal", "front_inner_back", "custom"];
 
 const INNER_LABEL: &str = "Inner Layers";
 
@@ -391,7 +391,7 @@ fn sizes_of(stack: &Padstack) -> String {
     stack.copper_props.iter().map(|(layer, props)| format!("{}={}", layer.0, props.shape.size.x)).collect::<Vec<_>>().join(",")
 }
 
-fn mode_of(key: &str) -> PadstackMode {
+pub(super) fn mode_of(key: &str) -> PadstackMode {
     match key {
         "front_inner_back" => PadstackMode::FrontInnerBack,
         "custom" => PadstackMode::Custom,
@@ -415,7 +415,7 @@ fn edit_labels(mode: PadstackMode, copper: &[&str]) -> Vec<String> {
     }
 }
 
-fn layer_of_label(mode: PadstackMode, label: &str, copper: &[&str]) -> PcbLayerId {
+pub(super) fn layer_of_label(mode: PadstackMode, label: &str, copper: &[&str]) -> PcbLayerId {
     match mode {
         PadstackMode::Normal => F_CU,
         PadstackMode::FrontInnerBack => match label {
@@ -430,7 +430,7 @@ fn layer_of_label(mode: PadstackMode, label: &str, copper: &[&str]) -> PcbLayerI
     }
 }
 
-fn set_edit_layers(form: &mut Form, mode: PadstackMode, editing: PcbLayerId) {
+pub(super) fn set_edit_layers(form: &mut Form, mode: PadstackMode, editing: PcbLayerId) {
     let values = form.values();
     let copper: Vec<&str> = text(&values, "copper").split(',').collect();
     let labels = edit_labels(mode, &copper);

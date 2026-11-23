@@ -32,7 +32,7 @@ pub fn load_user_theme() -> Option<Theme> {
     Some(Arc::new(manager.get_color_settings(USER).values.colors.clone()))
 }
 
-fn valid_layers() -> impl Iterator<Item = i32> {
+pub(crate) fn valid_layers() -> impl Iterator<Item = i32> {
     let excluded = [
         LAYER_VIAS,
         LAYER_VIA_THROUGH,
@@ -104,7 +104,7 @@ pub fn swatch_key(layer: i32) -> String {
 pub fn overlay(s: &State) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
     let Host::Layer(layer) = picker.host else { return None };
-    if !s.ui.panels || !s.ui.layers_open || s.ui.view != View::Board {
+    if s.preferences.is_some() || !s.ui.panels || !s.ui.layers_open || s.ui.view != View::Board {
         return None;
     }
     let row = match s.appearance.tab {
@@ -139,6 +139,7 @@ impl State {
             Some(theme) => {
                 self.ui.user_theme = Some(theme);
                 self.show_layers();
+                self.refresh_preference_colors();
             }
             None => self.toast("Layer colours", "The colour theme could not be written.", false),
         }
@@ -164,6 +165,7 @@ impl State {
                 self.ui.user_theme = Some(theme);
                 self.ui.layer_colors = LayerPalette::User;
                 self.show_layers();
+                self.refresh_preference_colors();
                 self.toast("Layer colours", "User. Double click a layer's swatch to change its colour.", false);
             }
             None => self.toast("Layer colours", "The colour theme could not be written.", false),

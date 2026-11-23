@@ -29,6 +29,7 @@ impl State {
             Maintenance::ClearDialogState => self.reset_dont_show_again("All dialogs reset to defaults."),
             Maintenance::ResetAll => panel(self).confirm_reset = true,
             Maintenance::DetectPython => self.preferences_detect_python(),
+            Maintenance::BrowsePython => {}
         }
     }
 

@@ -153,6 +153,7 @@ impl State {
         fe.expanded.clear();
         if expand {
             let libraries = engine.libraries();
+            libraries.load_all(LibraryKind::Footprint);
             fe.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
         }
         self.footprint_rows();

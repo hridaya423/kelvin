@@ -21,11 +21,11 @@ use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::padstack::{PadShape, Primitive};
 use crate::pcb::polyline::LineChain;
 use crate::pcb::shape::{FillType, LineStyle, Shape, ShapeType, Stroke};
-use crate::pcb::track::BoardTrack;
+use crate::pcb::track::{BoardTrack, ViaType};
 use crate::plot::gerber_metadata::{GbrApertureAttrib, GbrMetadata, GBR_NETINFO_NET, GBR_NETINFO_UNSPECIFIED};
 use crate::plot::PlotFormat;
 use crate::settings::color4d::Color4d;
-use crate::settings::layer_ids::{LAYER_DNP_MARKER, LAYER_PADS, LAYER_TRACKS, LAYER_VIAS, LAYER_ZONES};
+use crate::settings::layer_ids::{LAYER_DNP_MARKER, LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR, LAYER_PADS, LAYER_TRACKS, LAYER_VIA_BLIND, LAYER_VIA_BURIED, LAYER_VIA_MICROVIA, LAYER_VIA_THROUGH, LAYER_VIAS, LAYER_ZONES};
 use crate::geom::shape::ErrorLoc;
 
 use crate::pcb::footprint_bbox::footprint_bbox;
@@ -68,6 +68,27 @@ pub struct PlotBoard<'a> {
     pub connectivity: &'a ConnectivityData,
     pub variant: &'a str,
     pub fab_line_width: i32,
+    pub hidden_items: &'a [i32],
+}
+
+impl PlotBoard<'_> {
+    pub fn is_item_hidden(&self, item: i32) -> bool {
+        self.hidden_items.contains(&item)
+    }
+
+    pub fn is_footprint_hidden(&self, footprint: &Footprint) -> bool {
+        self.is_item_hidden(if footprint.layer == B_CU { LAYER_FOOTPRINTS_BK } else { LAYER_FOOTPRINTS_FR })
+    }
+
+    pub fn is_via_hidden(&self, via_type: ViaType) -> bool {
+        self.is_item_hidden(LAYER_VIAS)
+            || self.is_item_hidden(match via_type {
+                ViaType::Micro => LAYER_VIA_MICROVIA,
+                ViaType::Blind => LAYER_VIA_BLIND,
+                ViaType::Buried => LAYER_VIA_BURIED,
+                ViaType::Through => LAYER_VIA_THROUGH,
+            })
+    }
 }
 
 pub fn seq_stackup_for_plotting(set: Lset) -> Vec<PcbLayerId> {
@@ -345,18 +366,18 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     for item in &board.drawings {
         itemplotter.plot_board_graphic_item(item);
     }
-    let shown_footprints = || (0..board.footprints.len()).filter(|&index| !plot_opt.is_footprint_hidden(&board.footprints[index]));
+    let shown_footprints = || (0..board.footprints.len()).filter(|&index| !ctx.is_footprint_hidden(&board.footprints[index]));
     for footprint in shown_footprints() {
         itemplotter.plot_footprint_text_items(footprint);
     }
     for footprint in shown_footprints() {
         itemplotter.plot_footprint_graphic_items(footprint);
     }
-    for (fp_index, footprint) in board.footprints.iter().enumerate().filter(|(_, footprint)| !plot_opt.is_footprint_hidden(footprint)) {
+    for (fp_index, footprint) in board.footprints.iter().enumerate().filter(|(_, footprint)| !ctx.is_footprint_hidden(footprint)) {
         let dnp = footprint.dnp_for_variant(ctx.variant);
         itemplotter.out.p().start_block(None);
         for (pad_index, pad) in footprint.pads.iter().enumerate() {
-            if plot_opt.is_item_hidden(LAYER_PADS) {
+            if ctx.is_item_hidden(LAYER_PADS) {
                 continue;
             }
             let mut do_sketch_pads = false;
@@ -457,7 +478,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     itemplotter.out.p().start_block(None);
     for (index, track) in board.tracks.iter().enumerate() {
         let BoardTrack::Via(via) = track else { continue };
-        if plot_opt.is_via_hidden(via.via_type) {
+        if ctx.is_via_hidden(via.via_type) {
             continue;
         }
         let via_mask_layer = via.board_layer_set(board);
@@ -515,7 +536,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     }
     for track in &board.tracks {
         let BoardTrack::Track(track) = track else { continue };
-        if plot_opt.is_item_hidden(LAYER_TRACKS) || !layer_mask.and(track.layer_set()).any() {
+        if ctx.is_item_hidden(LAYER_TRACKS) || !layer_mask.and(track.layer_set()).any() {
             continue;
         }
         let net_name = board.net_name(track.net);
@@ -544,7 +565,7 @@ pub fn plot_standard_layer(out: &mut BoardPlotter, ctx: &PlotBoard, layer_mask: 
     itemplotter.out.p().end_block(None);
     itemplotter.out.p().start_block(None);
     for zone in &board.zones {
-        if zone.is_rule_area || plot_opt.is_item_hidden(LAYER_ZONES) {
+        if zone.is_rule_area || ctx.is_item_hidden(LAYER_ZONES) {
             continue;
         }
         for layer in zone.layers.seq() {

@@ -37,6 +37,7 @@ pub struct Appearance {
     pub presets_open: bool,
     pub mru: Vec<String>,
     pub last_builtin_objects: Option<Vec<i32>>,
+    pub layer_bits: Option<u128>,
     pub preset_name: rune::TextEdit,
     pub viewports: Box<Viewports>,
     pub switcher: Option<super::presets::Switcher>,
@@ -73,6 +74,7 @@ impl Default for Appearance {
             presets_open: false,
             mru: Vec::new(),
             last_builtin_objects: None,
+            layer_bits: None,
             preset_name: rune::TextEdit::new(""),
             viewports: Box::default(),
             switcher: None,
@@ -182,13 +184,18 @@ pub fn sync_visible_items(engine: &mut Engine, appearance: &Appearance) {
     local.set_board(&board);
 }
 
+pub fn project_layer_bits(engine: &Engine) -> u128 {
+    let text = engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board().visible_layers);
+    text.and_then(|text| parse_hex_bits(&text, PCB_LAYER_ID_COUNT as u32)).unwrap_or(u128::MAX)
+}
+
 pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<PathBuf>, String> {
     let Some(project) = engine.project.as_mut() else { return Ok(None) };
     let existed = project.local_settings.is_some();
     let file_name = format!("{}.kicad_prl", project.name);
     let local = project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&file_name));
     let board = local.board();
-    let mut bits = parse_hex_bits(&board.visible_layers, PCB_LAYER_ID_COUNT as u32).unwrap_or(u128::MAX);
+    let mut bits = appearance.layer_bits.unwrap_or_else(|| parse_hex_bits(&board.visible_layers, PCB_LAYER_ID_COUNT as u32).unwrap_or(u128::MAX));
     for row in layers {
         let bit = 1u128 << row.id.0;
         if row.visible { bits |= bit } else { bits &= !bit }

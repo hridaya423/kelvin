@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (the built-in layer presets, loadDefaultLayerPresets, SetUserLayerPresets, syncLayerPresetSelection, onLayerPresetChanged, doApplyLayerPreset, the MRU of the presets) and of common/dialogs/eda_view_switcher.cpp (the popup of the presets in the order of use, advanced by Tab) as used by pcbnew/pcb_base_edit_frame.cpp (PCB_BASE_EDIT_FRAME::TryBefore).
 
 use kelvin_engine::core::Call;
-use kelvin_engine::pcb::layer::{B_CRTYD, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_MASK, F_SILKS, Lset, PcbLayerId};
+use kelvin_engine::pcb::layer::{PCB_LAYER_ID_COUNT, B_CRTYD, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_MASK, F_SILKS, Lset, PcbLayerId};
 use kelvin_engine::project::project_file::LayerPreset;
 use kelvin_engine::settings::layer_ids::{LAYER_BOARD_OUTLINE_AREA, LAYER_DRC_EXCLUSION};
 use kelvin_engine::settings::layer_settings_utils::{VISIBILITY_LAYERS, render_layer_from_visibility_string};
@@ -90,6 +90,26 @@ fn layer_of(id: LayerId) -> PcbLayerId {
     PcbLayerId(i32::from(id.0))
 }
 
+fn layer_mask() -> u128 {
+    u128::MAX
+}
+
+fn visible_bits(s: &State) -> u128 {
+    let mut bits = s.appearance.layer_bits.or_else(|| s.engine.as_ref().map(super::appearance::project_layer_bits)).unwrap_or(u128::MAX);
+    for row in &s.doc.layers {
+        let bit = 1u128 << row.id.0;
+        if row.visible { bits |= bit } else { bits &= !bit }
+    }
+    bits & layer_mask()
+}
+
+fn preset_bits(preset: &Preset) -> u128 {
+    match &preset.visible {
+        Visible::Every => layer_mask(),
+        Visible::Only(set) => (0..PCB_LAYER_ID_COUNT).filter(|&id| set.contains(PcbLayerId(id))).fold(0u128, |bits, id| bits | 1u128 << id),
+    }
+}
+
 fn visible_objects(s: &State) -> Vec<i32> {
     VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|&layer| s.appearance.visible(layer)).collect()
 }
@@ -102,7 +122,7 @@ pub fn current(s: &State) -> Option<String> {
     let shown = visible_objects(s);
     let mut presets = all(s);
     presets.sort_by(|a, b| a.name.cmp(&b.name));
-    let matches = |preset: &&Preset| preset.flip == s.appearance.flipped && same_objects(preset, &shown) && s.doc.layers.iter().all(|row| row.visible == shows(preset, layer_of(row.id)));
+    let matches = |preset: &&Preset| preset.flip == s.appearance.flipped && same_objects(preset, &shown) && visible_bits(s) == preset_bits(preset);
     presets.iter().find(matches).map(|preset| preset.name.clone())
 }
 
@@ -134,6 +154,7 @@ pub fn apply(s: &mut State, name: &str) {
     } else if !current_visible && let Some(id) = first_visible {
         s.doc.active_layer = id;
     }
+    s.appearance.layer_bits = Some(preset_bits(&preset));
     s.show_layers();
     if let Some(objects) = &objects {
         for &(_, layer) in &VISIBILITY_LAYERS {
@@ -179,7 +200,7 @@ Please use a different name.", false);
         name: name.clone(),
         active_layer: -2,
         flip_board: s.appearance.flipped,
-        layers: s.doc.layers.iter().filter(|row| row.visible).map(|row| i64::from(row.id.0)).collect(),
+        layers: (0..PCB_LAYER_ID_COUNT).filter(|&id| visible_bits(s) >> id & 1 == 1).map(i64::from).collect(),
         render_layers: VISIBILITY_LAYERS.iter().filter(|&&(_, layer)| s.appearance.visible(layer)).map(|&(visibility, _)| visibility.to_owned()).collect(),
     };
     let mut user = stored(s);

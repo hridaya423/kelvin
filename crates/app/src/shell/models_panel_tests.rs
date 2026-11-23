@@ -77,3 +77,12 @@ fn the_3d_models_panel_previews_the_footprint_with_the_models_of_its_rows_and_fo
     assert_eq!(s.viewer3d.preview.generation, generation, "a value that is not a number builds nothing");
     s.close_footprint_models();
 }
+
+#[test]
+fn a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as_the_dialog_does() {
+    let Some(s) = board() else { return };
+    let project_dir = Path::new(PIC).parent().unwrap();
+    assert_eq!(s.shorten_model_path(&project_dir.join("shapes").join("r.step").to_string_lossy()), "${KIPRJMOD}/shapes/r.step", "a file below the project folder takes the project variable");
+    assert_eq!(s.shorten_model_path(r"Z:\elsewhere\part.wrl"), "Z:/elsewhere/part.wrl", "a file outside every search path stays as it is, with forward slashes");
+    assert_eq!(s.shorten_model_path("${KICAD10_3DMODEL_DIR}/a.wrl"), "${KICAD10_3DMODEL_DIR}/a.wrl");
+}

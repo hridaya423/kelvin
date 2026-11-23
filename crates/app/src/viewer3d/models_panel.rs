@@ -2,6 +2,8 @@
 
 use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::model3d::resolver::FilenameResolver;
+use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::pcb::footprint::Model3d;
 use rune::{El, FileDialogOptions, Key, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, TextInput};
@@ -204,11 +206,22 @@ impl State {
         let Some(browse) = self.viewer3d.models_panel.as_mut().and_then(|panel| panel.browse.take()) else { return false };
         let options = FileDialogOptions { title: "Select 3D Model".into(), ..FileDialogOptions::default() }.filter("3D models", &["wrl", "wrz", "stp", "step", "stpz", "igs", "iges"]);
         tx.open_file(options, move |s: &mut State, result, _| match result {
-            Ok(Some(path)) => s.footprint_models_chosen(browse, &path.to_string_lossy().replace('\\', "/")),
+            Ok(Some(path)) => {
+                let shortened = s.shorten_model_path(&path.to_string_lossy());
+                s.footprint_models_chosen(browse, &shortened);
+            }
             Ok(None) => {}
             Err(error) => s.toast("No file dialog", error.to_string(), false),
         });
         true
+    }
+
+    pub(crate) fn shorten_model_path(&self, full_path: &str) -> String {
+        let Some(engine) = self.engine.as_ref() else { return full_path.replace('\\', "/") };
+        let environment = engine.project.as_ref().map_or_else(Environment::from_process, |project| project.environment.clone());
+        let project_dir = engine.project.as_ref().and_then(|project| project.path.parent().map(std::path::Path::to_path_buf));
+        let native = if cfg!(windows) { full_path.replace('/', "\\") } else { full_path.to_owned() };
+        FilenameResolver::new(environment, project_dir.as_deref()).shorten_path(&native)
     }
 
     pub(crate) fn footprint_models_chosen(&mut self, browse: Browse, filename: &str) {

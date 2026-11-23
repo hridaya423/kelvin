@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+10:30 Edit with Symbol Editor (Ctrl+E) opens the library symbol of the selected symbol; Save to Schematic (editing the schematic's own copy) is `unverified:` in the row.
+
 10:10 Simulator rows (ideal models, sources, settings and preferences) were stale: the spice netlist gate is 235 of 235 equal and Preferences > Simulator exists; rows `done`.
 
 10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).

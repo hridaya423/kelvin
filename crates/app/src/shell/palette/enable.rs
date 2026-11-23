@@ -111,6 +111,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::SymbolShowHiddenPins | Action::SymbolShowHiddenFields | Action::SymbolShowElectricalTypes | Action::SymbolShowPinNumbers | Action::SymbolSyncedPins | Action::SymbolPreviousSymbol | Action::SymbolNextSymbol if s.ui.view != View::Symbol => Some("The symbol editor changes this view."),
         Action::SymbolPreviousUnit | Action::SymbolNextUnit if s.ui.view != View::Symbol => Some("The symbol editor changes the unit."),
         Action::SymbolImportSymbol if s.ui.view != View::Symbol => Some("The symbol editor imports symbols."),
+        Action::EditWithSymbolEditor if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
         Action::SymbolUpdateFields if s.ui.view != View::Symbol => Some("The symbol editor updates the fields of a derived symbol."),
         Action::SymbolUpdateFields if s.symbol_editor.parent.is_empty() => Some("The open symbol has no parent symbol."),
         Action::LibraryTreeToggle | Action::LibraryTreeHide if !matches!(s.ui.view, View::Symbol | View::Footprint) => Some("The symbol and footprint editors have a library tree."),

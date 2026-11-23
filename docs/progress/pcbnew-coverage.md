@@ -30,10 +30,10 @@
 | EDA_SHAPE_HATCH_CACHE_DATA | 2 | 2 | none |
 | EDA_TEXT | 61 | 95 | 34 methods |
 | EXCELLON_WRITER | 5 | 5 | none |
-| EXPORTER_VRML | 0 | 1 | 1 methods |
+| EXPORTER_VRML | 1 | 1 | none |
 | FILE_LINE_READER | 0 | 3 | 3 methods |
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
-| FOOTPRINT | 85 | 195 | 110 methods |
+| FOOTPRINT | 94 | 195 | 101 methods |
 | FOOTPRINTS | 22 | 22 | none |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 4 | 4 | none |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
@@ -48,7 +48,7 @@
 | GAL_SET | 0 | 4 | 4 methods |
 | GENDRILL_WRITER_BASE | 14 | 14 | none |
 | GENERATORS | 22 | 22 | none |
-| GERBER_JOBFILE_WRITER | 0 | 3 | 3 methods |
+| GERBER_JOBFILE_WRITER | 3 | 3 | none |
 | GERBER_WRITER | 3 | 3 | none |
 | GROUPS | 22 | 22 | none |
 | HIGH_LIGHT_INFO | 0 | 0 | none |
@@ -82,7 +82,7 @@
 | NETNAMES_MAP | 25 | 25 | none |
 | NET_SETTINGS | 5 | 32 | 27 methods |
 | OUTPUTFORMATTER | 5 | 5 | none |
-| PAD | 91 | 234 | 143 methods |
+| PAD | 125 | 234 | 109 methods |
 | PADS | 9 | 22 | 13 methods |
 | PADSTACK | 6 | 85 | 79 methods |
 | PADS_VEC | 22 | 22 | none |
@@ -105,14 +105,14 @@
 | PCB_PLOT_PARAMS | 95 | 104 | 9 methods |
 | PCB_POINTS | 22 | 22 | none |
 | PCB_REFERENCE_IMAGE | 2 | 8 | 6 methods |
-| PCB_SHAPE | 3 | 20 | 17 methods |
+| PCB_SHAPE | 8 | 20 | 12 methods |
 | PCB_TABLE | 0 | 57 | 57 methods |
 | PCB_TARGET | 0 | 11 | 11 methods |
-| PCB_TEXT | 3 | 15 | 12 methods |
+| PCB_TEXT | 4 | 15 | 11 methods |
 | PCB_TEXTBOX | 4 | 25 | 21 methods |
-| PCB_TRACK | 20 | 34 | 14 methods |
-| PCB_VIA | 16 | 132 | 116 methods |
-| PLACE_FILE_EXPORTER | 0 | 7 | 7 methods |
+| PCB_TRACK | 24 | 34 | 10 methods |
+| PCB_VIA | 65 | 132 | 67 methods |
+| PLACE_FILE_EXPORTER | 7 | 7 | none |
 | PLOTTER | 0 | 74 | 74 methods |
 | PLOT_CONTROLLER | 13 | 13 | none |
 | PLOT_PARAMS | 0 | 2 | 2 methods |
@@ -161,7 +161,7 @@
 | VECTOR_VECTOR2I | 22 | 22 | none |
 | VIA_DIMENSION | 2 | 2 | none |
 | VIA_DIMENSION_Vector | 22 | 22 | none |
-| ZONE | 14 | 131 | 117 methods |
+| ZONE | 49 | 131 | 82 methods |
 | ZONES | 22 | 22 | none |
 | ZONE_FILLER | 3 | 4 | 1 methods |
 | ZONE_LAYER_PROPERTIES | 1 | 1 | none |
@@ -180,11 +180,12 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 129 of 180, class members 1883 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 132 of 180, class members 2031 of 4077, functions 157 of 193, integers 870 of 870
 
-Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
+Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list
 - `PCB_VIA.GetWidth()`: called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`
+- `PCB_SHAPE.GetCorners() on a segment`: `pcb_shape.cpp:491` asserts `PCB_SHAPE::GetCorners: unimplemented for S_SEGMENT`; `read_calls.py` skips the member
 
 Calls that the package does not provide, with the reason (each raises `NotImplementedError`):
 - PLOT_CONTROLLER with a format other than Gerber: raises `NotImplementedError`: the package plots a Gerber layer through `kelvin pcb export gerbers`; PDF, SVG, DXF and PostScript need the other `pcb export` commands

@@ -25,6 +25,7 @@ pub(crate) mod chrome;
 pub(crate) mod gerbview;
 mod api_host;
 mod groups;
+mod auto_repeat;
 mod console;
 mod find_bar;
 mod reorderable;
@@ -91,6 +92,8 @@ mod settings_events_tests;
 mod view_events_tests;
 #[cfg(test)]
 mod click_tests;
+#[cfg(test)]
+mod right_drag_tests;
 #[cfg(test)]
 mod kiway_tests;
 #[cfg(test)]
@@ -419,7 +422,7 @@ pub struct Ui {
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
-    pub toolbars: toolbar_config::Toolbars,
+    pub toolbars: Box<toolbar_config::Toolbars>,
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
@@ -487,7 +490,7 @@ pub struct State {
     pub confirm: confirm::Confirm,
     pub focus_items: Vec<Kiid>,
     pub sheet_sync: Option<sheet_sync::Dialog>,
-    pub ds: Option<drawing_sheet_editor::Editor>,
+    pub ds: Option<Box<drawing_sheet_editor::Editor>>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
@@ -532,6 +535,7 @@ pub struct State {
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub console: Option<Box<console::Console>>,
+    pub auto_repeat: Box<auto_repeat::AutoRepeat>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
@@ -567,7 +571,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
-    s.ui.toolbars = toolbar_config::Toolbars::load();
+    s.ui.toolbars = Box::new(toolbar_config::Toolbars::load());
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
@@ -662,7 +666,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
-                toolbars: toolbar_config::Toolbars::default(),
+                toolbars: Box::default(),
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
@@ -770,6 +774,7 @@ impl State {
             autosave: Default::default(),
             find_bar: None,
             console: None,
+            auto_repeat: Default::default(),
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
             imperial_unit: Units::Inch,
@@ -990,6 +995,7 @@ impl State {
                 fresh.forward = std::mem::take(&mut old.forward);
             }
             fresh.markers = std::mem::take(&mut old.markers);
+            fresh.status_text = old.status_text.take();
             fresh.bus_members = old.bus_members;
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
@@ -2099,7 +2105,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
-            Action::EditWithSymbolEditor => self.edit_library_symbol(),
+            Action::EditWithSymbolEditor => self.edit_schematic_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -2237,6 +2243,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    s.auto_repeat.released();
+    if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
+        return true;
+    }
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -3691,6 +3701,7 @@ Produce PCB")),
     ("context-symbol-units", palette::scenes::context_symbol_units),
     ("context-pins", palette::scenes::context_pins),
     ("probe-pin", palette::scenes::probe_pin),
+    ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
@@ -4019,6 +4030,10 @@ Produce PCB")),
     ("sheet-sync", sheet_sync::scene),
     ("sheet-sync-placing", tools::sheet_pin_template_scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
+    ("sheet-pin-font-list", |s| {
+        sheets::scene_inside(s, false);
+        s.begin_edit("Font", &mut rune::Tx::default());
+    }),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sch-table-properties", |s| {
         sheets::scene_inside(s, true);

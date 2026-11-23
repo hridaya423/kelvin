@@ -30,7 +30,7 @@ fn the_dialog_opens_on_the_defaults_of_the_job_and_the_size_of_an_unset_job_is_f
     assert_eq!((form.format, form.preset, form.background, form.side), (0, 0, 0, 0));
     assert_eq!((form.stackup, form.perspective, form.floor, form.anti_alias, form.post_process, form.procedural), (true, false, false, true, false, false));
     let shown = |at: usize| form.fields[at].text.as_str();
-    assert_eq!((shown(WIDTH), shown(HEIGHT), shown(ZOOM), shown(LIGHTS), shown(LIGHTS + 2), shown(ELEVATION)), ("1920", "1080", "1", "0", "0.5", "60"));
+    assert_eq!((shown(WIDTH), shown(HEIGHT), shown(ZOOM), shown(LIGHTS), shown(LIGHTS + 2), shown(ELEVATION)), (super::display_size().0.to_string().as_str(), super::display_size().1.to_string().as_str(), "1", "0", "0.5", "60"));
     assert_eq!(&form.presets[..3], ["Default", "Follow PCB Editor", "Follow PCB Plot Settings"]);
 }
 

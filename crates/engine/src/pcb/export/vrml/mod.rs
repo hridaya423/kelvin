@@ -50,12 +50,12 @@ pub fn board_vrml_text(
     substitute_missing_wrl: bool,
     reporter: &mut Reporter,
 ) -> Result<Option<String>, ExportError> {
-    let scale = match job.vrml_units {
+    let scale = job.vrml_scale.unwrap_or(match job.vrml_units {
         VrmlUnits::Mm => 1.0,
         VrmlUnits::Meters => 0.001,
         VrmlUnits::Tenths => 10.0 / 25.4,
         VrmlUnits::Inch => 1.0 / 25.4,
-    };
+    });
     let (board, connectivity) = loaded_board(board, project.map(|project| &project.file));
     let (x_ref, y_ref) = if job.has_user_origin { (job.origin_x.0 / 1e6, job.origin_y.0 / 1e6) } else { board_centre_mm(&board) };
     let options = VrmlOptions { mm_to_wrml_unit: scale, x_ref, y_ref };

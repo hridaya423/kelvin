@@ -480,7 +480,8 @@ fn max_error_of(design: &super::design::Design, library: Option<DocId>) -> i32 {
 }
 
 fn table_cell_of(design: &super::design::Design, id: Kiid) -> Option<(Table, usize)> {
-    design.pcb().drawings.iter().find_map(|drawing| match drawing {
+    let (_, board) = design.board.as_ref()?;
+    board.drawings.iter().find_map(|drawing| match drawing {
         Drawing::Table(table) => table.cells.iter().position(|cell| cell.textbox.uuid == id).map(|at| (table.clone(), at)),
         _ => None,
     })

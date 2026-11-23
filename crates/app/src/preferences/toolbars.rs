@@ -30,7 +30,7 @@ impl Toolbar {
                 catalog.push((bind.id, s.action_name(bind.action), bind.scope));
             }
         }
-        Toolbar { draft: s.ui.toolbars.clone(), defaults: EDITORS.iter().map(|&editor| default_config(s, editor)).collect(), catalog, changed: [false; 5], selected: None, filter: TextEdit::new("") }
+        Toolbar { draft: (*s.ui.toolbars).clone(), defaults: EDITORS.iter().map(|&editor| default_config(s, editor)).collect(), catalog, changed: [false; 5], selected: None, filter: TextEdit::new("") }
     }
 
     pub fn working(&self, editor: ToolbarEditor) -> ToolbarConfiguration {

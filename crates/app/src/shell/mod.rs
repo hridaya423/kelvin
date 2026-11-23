@@ -22,7 +22,7 @@ mod attach;
 pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
-mod gerbview;
+pub(crate) mod gerbview;
 mod groups;
 mod find_bar;
 mod reorderable;

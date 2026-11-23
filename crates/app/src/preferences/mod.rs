@@ -75,6 +75,7 @@ pub struct Preferences {
     pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
+    pub grid_units: crate::shell::model::Units,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
     pub plugin_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
@@ -276,7 +277,7 @@ impl Preferences {
     }
 
     pub fn grid_names(&self, file: File) -> Vec<String> {
-        self.grid_list(file).iter().map(grid_list::label_of).collect()
+        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, file, self.grid_units)).collect()
     }
 
     fn grid_list(&self, file: File) -> Vec<kelvin_engine::settings::grid_settings::Grid> {
@@ -392,6 +393,7 @@ impl State {
             adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
+            grid_units: self.doc.cursor.units,
             plugin_entries: self.plugins.entries.clone(),
             plugin_selected: 0,
             grid_form: None,

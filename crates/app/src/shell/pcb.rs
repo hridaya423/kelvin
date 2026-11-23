@@ -759,6 +759,13 @@ fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
             add(id, Some(item));
         }
     }
+    let groups = super::groups::Groups::of_board(board);
+    let group_ids: Vec<Kiid> = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).map(|group| group.uuid).collect();
+    for &group in &group_ids {
+        let next = picks.len();
+        let held: Vec<ItemId> = groups.descendants(group).into_iter().filter_map(|member| picks.get(&member)).flat_map(|(_, items)| items.iter().copied()).collect();
+        picks.entry(group).or_insert_with(|| (next, Vec::new())).1.extend(held);
+    }
     picks
 }
 

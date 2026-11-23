@@ -328,6 +328,7 @@ fn on_cancel(s: &mut State) {
         return;
     }
     let clears_net_highlight = esc_clears_net_highlight(s);
+    let in_group = s.entered_group().is_some();
     match &mut s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
         Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
@@ -348,7 +349,7 @@ fn on_cancel(s: &mut State) {
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
-        None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
+        None if in_group => s.leave_group(false),
         None if clears_net_highlight && s.sheets.as_ref().is_some_and(|x| !x.highlighted.is_empty()) => super::sch_highlight::clear(s),
         None if clears_net_highlight => s.set_net(None),
         None => {}

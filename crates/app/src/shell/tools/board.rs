@@ -25,6 +25,7 @@ use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_F
 use kelvin_render::pcb::{ItemId as Painted, board_items};
 use kelvin_render::{Handle, Scene};
 
+use super::super::groups::{Groups, board_group_item};
 use super::super::model::Units;
 use super::super::pcb::Pcb;
 use super::super::sheets::box_of;
@@ -276,6 +277,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     if hits.is_empty() {
         return Picked { rejected, ..Picked::default() };
     }
+    hits = filter_for_hierarchy(&host, scene, s.tools.select.entered, hits);
+    if hits.is_empty() {
+        return Picked::default();
+    }
     if mods.subtractive {
         hits.retain(|h| s.selected.contains(&h.item.uuid(board)));
     }
@@ -454,6 +459,74 @@ fn transfer(hits: &mut Vec<Hit>, set_aside: &mut Vec<Hit>, out: impl Fn(usize, &
 }
 
 pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
+    let Some(host) = host(s) else { return Vec::new() };
+    let taken = area_items(s, area);
+    let groups = Groups::of_board(host.board);
+    let entered = s.tools.select.entered;
+    let mut kept: Vec<Kiid> = Vec::new();
+    for id in taken {
+        let start = if host.footprint_editor { id } else { host.board.footprints.iter().find(|fp| fp.pads.iter().any(|pad| pad.uuid == id)).map_or(id, |fp| fp.uuid) };
+        if entered.is_some_and(|scope| !groups.within_scope(start, scope)) {
+            continue;
+        }
+        let promoted = match groups.top_level(start, entered) {
+            Some(top) if top != id => top,
+            _ => id,
+        };
+        if !kept.contains(&promoted) {
+            kept.push(promoted);
+        }
+    }
+    kept
+}
+
+fn filter_for_hierarchy(host: &Host, scene: &Scene, entered: Option<Kiid>, hits: Vec<Hit>) -> Vec<Hit> {
+    let board = host.board;
+    let groups = Groups::of_board(board);
+    let mut kept: Vec<Hit> = Vec::new();
+    for hit in hits {
+        let start = host.top(hit.item).uuid(board);
+        if entered.is_some_and(|scope| !groups.within_scope(start, scope)) {
+            continue;
+        }
+        let Some(top) = groups.top_level(start, entered).filter(|&top| top != hit.item.uuid(board)) else {
+            kept.push(hit);
+            continue;
+        };
+        let Some(item) = board_group_item(board, top) else {
+            kept.push(hit);
+            continue;
+        };
+        match kept.iter_mut().find(|other| other.item == item) {
+            Some(other) => other.distance = other.distance.min(hit.distance),
+            None => {
+                let handles = host.pcb.painted(&top).iter().flat_map(|&painted| host.pcb.handles(painted).iter().copied()).collect();
+                kept.push(Hit { item, distance: hit.distance, handles, bounds: hit.bounds, cover: Vec::new() });
+            }
+        }
+    }
+    for hit in &mut kept {
+        if matches!(hit.item, ItemId::Group(_) | ItemId::FpGroup { .. }) {
+            let boxes: Vec<(V2, V2)> = host.pcb.painted(&hit.item.uuid(board)).iter().filter_map(|&painted| box_of(scene, host.pcb.handles(painted))).collect();
+            if let Some(joined) = boxes.into_iter().reduce(|(alo, ahi), (blo, bhi)| (V2::new(alo.x.min(blo.x), alo.y.min(blo.y)), V2::new(ahi.x.max(bhi.x), ahi.y.max(bhi.y)))) {
+                hit.bounds = joined;
+            }
+        }
+    }
+    kept
+}
+
+pub fn leave_group_outside(s: &mut State, at: V2) {
+    let Some(entered) = s.entered_group() else { return };
+    let Some(host) = host(s) else { return };
+    let scene = &s.canvases[host.canvas].scene;
+    let held = host.pcb.bounds(scene, &HashSet::from([entered]));
+    if held.is_some_and(|(lo, hi)| at.x < lo.x || at.x > hi.x || at.y < lo.y || at.y > hi.y) {
+        s.leave_group(false);
+    }
+}
+
+fn area_items(s: &State, area: &Area) -> Vec<Kiid> {
     let Some(host) = host(s) else { return Vec::new() };
     let (pcb, board) = (host.pcb, host.board);
     let scene = &s.canvases[host.canvas].scene;

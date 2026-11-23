@@ -621,6 +621,10 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+06:55 Override individual item colors row done (painter reads `Sheets::override_item_colors`; palette action `kelvin.Colors.overrideItemColors`; scenes `item-colors-own` and `item-colors-theme` judged; no Preferences colour page, noted `unverified:`). menu_reach (whole file), reach, keymap, reachability tests pass.
+
+06:20 Orders of 05:57 and 06:15 done. `electric.sch` ERC equal (the item map of the report walks the R-tree order after the markers; `import-misc kicad_legacy_sch`: erc equal 14, different 0). Click and Double-click: keys Enter and End bound, keyboard click reaches a running tool (after one canvas press); menu_reach (whole file) and `cargo test -p kelvin-app reach` pass. Flaky under load, green alone: `core::pcb_tests::place_footprint_applies_the_default_styles_...`.
+
 05:45 Rescue Symbols and Remap Legacy Library Symbols rows done (engine `project.rescue_symbols`, query `project.rescue_candidates`, `project.remap_symbols`; Project Rescue Helper and Remap Symbols dialogs; scenes `rescue-symbols`, `remap-symbols` judged; `cargo te` 2,585 passed, dialog tests 159, menu_reach green). `unverified:` notes in the ledger rows (no legacy schematic reader, so the legacy rescuer is not ported). Orchestrator order of 05:17 done: keymap row for `eeschema.InteractiveEdit.swapPins`, both menu_reach tests pass (commit `b1f1d5f39`). Flaky under load, green alone: `import::geda::picture_tests::a_picture_of_gif_or_jpeg_comes_in_as_png_...` (the temp folder name is the same for one angle, mirror and format in two tests).
 
 05:10 Swap Pins row done (engine `pin.swap_pins`, test, `unverified:` note: no pin selection in the app).

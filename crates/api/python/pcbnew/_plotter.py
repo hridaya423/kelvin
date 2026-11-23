@@ -16,6 +16,7 @@ DEFAULT_EXTENSIONS = {
     C.PLOT_FORMAT_PDF: "pdf",
     C.PLOT_FORMAT_DXF: "dxf",
 }
+VECTOR_FORMATS = {C.PLOT_FORMAT_SVG: "svg", C.PLOT_FORMAT_POST: "ps", C.PLOT_FORMAT_PDF: "pdf", C.PLOT_FORMAT_DXF: "dxf"}
 PROTEL_EXTENSIONS = {
     C.B_Adhes: "gba",
     C.F_Adhes: "gta",
@@ -117,11 +118,15 @@ class PLOT_CONTROLLER:
         if not self._open:
             return False
         layers = list(layers)
-        if self._options.GetFormat() != C.PLOT_FORMAT_GERBER:
-            raise NotImplementedError("PLOT_CONTROLLER plots only Gerber in the Kelvin package")
         if not layers:
             return False
-        _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file, layers[1:])
+        plot_format = self._options.GetFormat()
+        if plot_format == C.PLOT_FORMAT_GERBER:
+            _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file, layers[1:])
+        elif plot_format in VECTOR_FORMATS:
+            _plot_vector_layers(self._board, self._options, layers, self._plot_file, self._color_mode)
+        else:
+            raise NotImplementedError("PLOT_CONTROLLER plots Gerber, SVG, PDF, PostScript and DXF in the Kelvin package")
         self._plotted = True
         return True
 
@@ -175,5 +180,76 @@ def _plot_gerber_layer(board, options, layer, target, common=()):
         if result.returncode != 0 or len(produced) != 1:
             raise RuntimeError(f"gerber export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
         shutil.move(os.path.join(folder, produced[0]), target)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def _plot_vector_layers(board, options, layers, target, color_mode):
+    kind = VECTOR_FORMATS[options.GetFormat()]
+    names = []
+    for layer in dict.fromkeys(layers):
+        name = canonical_layer_name(layer)
+        if not name:
+            raise ValueError(f"no plot layer {layer}")
+        names.append(name)
+    arguments = [_program(), "pcb", "export", kind, "--mode-single", "--layers", ",".join(names)]
+    arguments += ["--drill-shape-opt", str(options.GetDrillMarksType())]
+    if kind == "svg" and not (options.GetPlotReference() and options.GetPlotValue()):
+        raise NotImplementedError("SVG plots of the Kelvin package keep the reference and value texts: the SVG export command has no option to leave them out")
+    if not options.GetPlotReference():
+        arguments.append("--exclude-refdes")
+    if not options.GetPlotValue():
+        arguments.append("--exclude-value")
+    if options.GetSketchPadsOnFabLayers():
+        arguments.append("--sketch-pads-on-fab-layers")
+    if options.GetHideDNPFPsOnFabLayers():
+        arguments.append("--hide-DNP-footprints-on-fab-layers")
+    if options.GetSketchDNPFPsOnFabLayers():
+        arguments.append("--sketch-DNP-footprints-on-fab-layers")
+    if options.GetCrossoutDNPFPsOnFabLayers():
+        arguments.append("--crossout-DNP-footprints-on-fab-layers")
+    if options.GetSubtractMaskFromSilk():
+        arguments.append("--subtract-soldermask")
+    scale = 0.0 if options.GetAutoScale() else options.GetScale()
+    if scale != 1.0:
+        arguments += ["--scale", str(scale)]
+    if kind == "svg":
+        if not options.GetPlotFrameRef():
+            arguments.append("--exclude-drawing-sheet")
+        if options.GetSvgFitPagetoBoard():
+            arguments.append("--fit-page-to-board")
+    elif options.GetPlotFrameRef():
+        arguments.append("--include-border-title")
+    if kind == "dxf":
+        arguments += ["--output-units", "in" if options.GetDXFPlotUnits() == C.DXF_UNITS_INCH else "mm"]
+        if options.GetDXFPlotPolygonMode():
+            arguments.append("--use-contours")
+        if options.GetUseAuxOrigin():
+            arguments.append("--use-drill-origin")
+    else:
+        if options.GetMirror():
+            arguments.append("--mirror")
+        if options.GetNegative():
+            arguments.append("--negative")
+        if not color_mode:
+            arguments.append("--black-and-white")
+    if kind == "ps":
+        arguments += ["-D", "LAYER=1"]
+        if options.GetA4Output():
+            arguments.append("--force-a4")
+        if options.GetWidthAdjust():
+            arguments += ["--track-width-correction", str(options.GetWidthAdjust() / 1e6)]
+        if options.GetFineScaleAdjustX() != 1.0:
+            arguments += ["--x-scale-factor", str(options.GetFineScaleAdjustX())]
+        if options.GetFineScaleAdjustY() != 1.0:
+            arguments += ["--y-scale-factor", str(options.GetFineScaleAdjustY())]
+    folder = tempfile.mkdtemp(prefix="pcbnew-plot-")
+    try:
+        produced = os.path.join(folder, os.path.basename(target))
+        arguments += ["--output", produced, board._export_path()]
+        result = subprocess.run(arguments, capture_output=True, text=True)
+        if result.returncode != 0 or not os.path.isfile(produced):
+            raise RuntimeError(f"{kind} export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+        shutil.move(produced, target)
     finally:
         shutil.rmtree(folder, ignore_errors=True)

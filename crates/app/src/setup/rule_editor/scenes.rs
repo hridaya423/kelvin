@@ -121,6 +121,15 @@ pub fn new_numeric(s: &mut State, name: &str) {
         "SoldermaskExpansion" => ConstraintName::SoldermaskExpansion,
         "SolderpasteExpansion" => ConstraintName::SolderpasteExpansion,
         "MaximumViaCount" => ConstraintName::MaximumViaCount,
+        "ViaStyle" => ConstraintName::ViaStyle,
+        "MinimumTextHeightAndThickness" => ConstraintName::MinimumTextHeightAndThickness,
+        "MatchedLengthDiffPair" => ConstraintName::MatchedLengthDiffPair,
+        "RoutingDiffPair" => ConstraintName::RoutingDiffPair,
+        "RoutingWidth" => ConstraintName::RoutingWidth,
+        "AbsoluteLength" => ConstraintName::AbsoluteLength,
+        "PermittedLayers" => ConstraintName::PermittedLayers,
+        "AllowedOrientation" => ConstraintName::AllowedOrientation,
+        "ViasUnderSmd" => ConstraintName::ViasUnderSmd,
         _ => return,
     };
     new_rule(s, panel);

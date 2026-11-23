@@ -13,8 +13,14 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::point_editor::{
-    ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, update_outline_from_points, update_shape,
+    ArcEditMode, EditPoints, Edited, barcode_constraint, build_for_poly_outline, make_barcode_points, make_pad_points, make_shape_points, make_textbox_points, update_barcode, update_pad, update_outline_from_points, update_shape, update_textbox,
 };
+use crate::pcb::board::Board;
+use crate::pcb::item_bbox::textbox_min_size;
+use crate::pcb::layer::F_CU;
+use crate::pcb::pad::Pad;
+use crate::pcb::point_editor_dimension::{constrain_dimension_point, make_dimension_points, update_dimension};
+use crate::pcb::textbox::TextBox;
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{PolySet, ShapeType};
 use crate::pcb::units::{mils_to_iu, mm_to_iu};
@@ -431,7 +437,17 @@ fn make_points(item: &BoardItem, max_error: i32) -> Option<EditPoints> {
     match item {
         BoardItem::Drawing(Drawing::Shape(shape)) => Some(make_shape_points(&shape.base, max_error)),
         BoardItem::Zone(zone) => Some(build_for_poly_outline(zone.outline.iter())),
+        BoardItem::Drawing(Drawing::TextBox(textbox)) => make_textbox_points(textbox, max_error),
+        BoardItem::Drawing(Drawing::Dimension(dimension)) => Some(make_dimension_points(dimension)),
+        BoardItem::Drawing(Drawing::Barcode(barcode)) => make_barcode_points(barcode, max_error),
         _ => None,
+    }
+}
+
+fn textbox_min_size_of(design: &super::design::Design, library: Option<DocId>, textbox: &TextBox) -> V2 {
+    match library {
+        Some(doc) => textbox_min_size(&Board::default(), Some(design.footprint(doc)), textbox),
+        None => textbox_min_size(design.pcb(), None, textbox),
     }
 }
 
@@ -463,6 +479,9 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let to = point(args, "to")?;
     let edited = edited_handle(args)?;
+    if let Some((doc, pad)) = library_pad(commit.design(), id) {
+        return move_pad_point(commit, doc, pad, edited, to);
+    }
     let mut item = edited_item(commit, id)?;
     if let BoardItem::Generator(_) = item {
         return match edited {
@@ -470,13 +489,19 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             _ => Err(CommandError::argument("point", format!("{id} is a tuning pattern, whose edit points are 0 to 3"))),
         };
     }
-    let max_error = max_error_of(commit.design(), super::footprint_edit::child_document(commit.design(), id).ok());
+    let library = super::footprint_edit::child_document(commit.design(), id).ok();
+    let max_error = max_error_of(commit.design(), library);
     let Some(mut points) = make_points(&item, max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
     if !points.has(edited) {
         return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
     }
+    let to = match &item {
+        BoardItem::Drawing(Drawing::Dimension(dimension)) => constrain_dimension_point(dimension, edited, to),
+        BoardItem::Drawing(Drawing::Barcode(barcode)) => barcode_constraint(barcode, &points, edited).map_or(to, |constraint| constraint.apply(to, false, &|point| point)),
+        _ => to,
+    };
     points.set_position(edited, to);
     match &mut item {
         BoardItem::Drawing(Drawing::Shape(shape)) => update_shape(&mut shape.base, edited, &mut points, to, arc_mode(args.text("arc_mode")), max_error, mils_to_iu(1.0)),
@@ -484,14 +509,45 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             zone.un_fill();
             update_outline_from_points(zone.outline.iter_mut(), &points);
         }
+        BoardItem::Drawing(Drawing::Dimension(dimension)) => update_dimension(dimension, edited, to),
+        BoardItem::Drawing(Drawing::Barcode(barcode)) => update_barcode(barcode, edited, &mut points, max_error, mils_to_iu(1.0)),
+        BoardItem::Drawing(Drawing::TextBox(textbox)) => {
+            let min_size = textbox_min_size_of(commit.design(), library, textbox);
+            update_textbox(textbox, edited, &mut points, max_error, min_size, mils_to_iu(1.0));
+        }
         _ => unreachable!("make_points has a behaviour for the item"),
     }
     store(commit, id, item)
 }
 
+fn library_pad(design: &super::design::Design, id: Kiid) -> Option<(DocId, Pad)> {
+    let doc = super::footprint_edit::child_document(design, id).ok()?;
+    design.footprint(doc).pads.iter().find(|pad| pad.uuid == id).map(|pad| (doc, pad.clone()))
+}
+
+fn move_pad_point(commit: &mut Commit, doc: DocId, mut pad: Pad, edited: Edited, to: V2) -> Result<(), CommandError> {
+    let id = pad.uuid;
+    let locked = commit.design().footprint(doc).locked;
+    let mut points = make_pad_points(&pad, F_CU, locked);
+    if !points.has(edited) {
+        return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
+    }
+    points.set_position(edited, to);
+    update_pad(&mut pad, F_CU, edited, &points);
+    super::footprint_edit::modify_footprint(commit, doc, |footprint| {
+        let slot = footprint.pads.iter_mut().find(|slot| slot.uuid == id).ok_or(CommandError::UnknownItem(id))?;
+        *slot = pad;
+        Ok(())
+    })
+}
+
 fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
+    if let Some((doc, pad)) = library_pad(design, id) {
+        let points = make_pad_points(&pad, F_CU, design.footprint(doc).locked);
+        return Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": [] }));
+    }
     let item = read_item(design, id)?;
     if let BoardItem::Generator(generator) = &item {
         let points = pcb_tuning_pattern::edit_points(generator);

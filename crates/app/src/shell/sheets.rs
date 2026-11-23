@@ -47,6 +47,7 @@ pub struct SubItem {
 }
 
 pub struct Sheets {
+    pub override_item_colors: bool,
     pub settings: SchematicSettings,
     pub drawing_sheet: DrawingSheet,
     pub drawing_sheet_file: Option<std::path::PathBuf>,
@@ -95,6 +96,7 @@ impl Sheets {
             .collect();
         let nets = sheet_nets(schematic, project.map(|p| &p.file), &settings);
         Sheets {
+            override_item_colors: super::layers_panel::colors::load_override_item_colors(),
             settings,
             drawing_sheet,
             drawing_sheet_file: project.and_then(|p| p.schematic_drawing_sheet_file.clone()),
@@ -147,11 +149,17 @@ impl Sheets {
         self.scene_with(schematic, colors, cfg, HashMap::new())
     }
 
+    pub fn render_settings(&self, cfg: &EeschemaSettings) -> SchRenderSettings {
+        let mut render = SchRenderSettings::editor(&self.settings);
+        render.apply_appearance(cfg);
+        render.override_item_colors = self.override_item_colors;
+        render
+    }
+
     fn scene_with(&self, schematic: &Schematic, colors: Vec<(i32, Color4d)>, cfg: &EeschemaSettings, boxes: HashMap<Kiid, Box2I>) -> SheetScene {
         let mut context = SheetContext::new(schematic, self.current, &self.settings.text_vars);
         context.drawing_sheet = self.drawing_sheet.clone();
-        let mut render = SchRenderSettings::editor(&self.settings);
-        render.apply_appearance(cfg);
+        let mut render = self.render_settings(cfg);
         render.layer_colors = colors.into_iter().collect();
         render.world_per_pixel = if self.zoom > 0.0 { 1.0 / (self.zoom * NM_PER_IU) } else { f64::from(context.page_size().x) / FIT_PIXELS };
         let mut connectivity = Connectivity::defaults(&self.settings);

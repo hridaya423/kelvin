@@ -158,8 +158,15 @@ impl LibraryManager {
     }
 
     pub fn load_all_counting(&self, kind: LibraryKind, done: &AtomicUsize) {
+        self.load_all_reporting(kind, &|_| {
+            done.fetch_add(1, Ordering::Relaxed);
+        });
+    }
+
+    pub fn load_all_reporting(&self, kind: LibraryKind, loaded: &(dyn Fn(usize) + Sync)) {
         let rows: Vec<&LibraryRow> = self.chooser_rows(kind).collect();
         let next = AtomicUsize::new(0);
+        let finished = AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for _ in 0..LOAD_THREADS.min(rows.len()) {
                 scope.spawn(|| {
@@ -168,11 +175,24 @@ impl LibraryManager {
                             LibraryKind::Symbol => self.symbol_library(&row.nickname).map(drop),
                             LibraryKind::Footprint => self.footprint_library(&row.nickname).map(drop),
                         };
-                        done.fetch_add(1, Ordering::Relaxed);
+                        loaded(finished.fetch_add(1, Ordering::Relaxed) + 1);
                     }
                 });
             }
         });
+    }
+
+    pub fn adopt(&self, loaded: LibraryManager) {
+        let symbols = loaded.symbols.into_inner().expect("a library load does not panic");
+        let footprints = loaded.footprints.into_inner().expect("a library load does not panic");
+        let mut kept = self.symbols.lock().expect("a library load does not panic");
+        for (nickname, library) in symbols {
+            kept.entry(nickname).or_insert(library);
+        }
+        let mut kept = self.footprints.lock().expect("a library load does not panic");
+        for (nickname, library) in footprints {
+            kept.entry(nickname).or_insert(library);
+        }
     }
 
     pub fn symbol(&self, lib_id: &str) -> Result<LibSymbol, LibraryError> {

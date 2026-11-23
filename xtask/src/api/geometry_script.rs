@@ -16,6 +16,7 @@ use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::geometry::flash_layer;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::expr::ExprBoard;
+use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::{B_CU, F_CU, F_MASK, IN1_CU};
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::polyline::file_poly;
@@ -148,6 +149,14 @@ pub fn expectations(engine: &Engine, snapshot: &Snapshot, token: &str) -> Vec<(S
     }
     for zone in board.zones.iter().filter(|zone| !shared.contains(&zone.uuid)).take(5) {
         out.push(("HitTest (far from a zone)".to_string(), request(token, &hit(zone.uuid, far, 0)), ok(token, &verdict(false))));
+    }
+    for drawing in board.drawings.iter().filter(|drawing| !shared.contains(&drawing.uuid())).take(20) {
+        let Drawing::Dimension(dimension) = drawing else { continue };
+        out.push(("HitTest (the text of a dimension)".to_string(), request(token, &hit(drawing.uuid(), dimension.text.base.pos, 0)), ok(token, &verdict(true))));
+        out.push(("HitTest (far from a dimension)".to_string(), request(token, &hit(drawing.uuid(), far, 0)), ok(token, &verdict(false))));
+    }
+    for group in board.groups.iter().filter(|group| !shared.contains(&group.uuid)).take(5) {
+        out.push(("HitTest (a group is never hit)".to_string(), request(token, &hit(group.uuid, V2::new(0, 0), 1_000_000_000)), ok(token, &verdict(false))));
     }
     out.push((
         "HitTest (unknown id)".to_string(),

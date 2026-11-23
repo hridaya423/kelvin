@@ -1,11 +1,6 @@
 from . import _constants as C
 from ._geometry import VECTOR2I
-
-
-class SEG:
-    def __init__(self, a=None, b=None):
-        self.A = a if a is not None else VECTOR2I(0, 0)
-        self.B = b if b is not None else VECTOR2I(0, 0)
+from ._seg import SEG
 
 
 class SHAPE:

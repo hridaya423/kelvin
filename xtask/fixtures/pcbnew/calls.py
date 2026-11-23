@@ -3693,4 +3693,106 @@ call("shape.dir", lambda: [sorted(n for n in dir(cls) if not n.startswith("_")) 
 call("shape.casts", lambda: [[type(getattr(pcbnew, "Cast_to_" + n)(make())).__name__ for n in ("SHAPE_RECT", "SHAPE_CIRCLE", "SHAPE_SEGMENT")] for make in (lambda: SHR(), lambda: SHC(), lambda: SHS())])
 call("shape.eq", lambda: [SHR() == SHR(), SHC() == SHC(), (lambda r: r == r)(SHR())])
 
+LSL = pcbnew.LSET
+LSL_MKBITS = [pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu, pcbnew.F_SilkS, pcbnew.B_SilkS, pcbnew.F_Mask, pcbnew.Edge_Cuts, pcbnew.User_1, pcbnew.User_2, pcbnew.F_Fab, pcbnew.B_CrtYd]
+
+def lsl_from(bits):
+    s = LSL()
+    s.ParseHex(format(sum(1 << b for b in bits), "x"))
+    return s
+
+def lsl_st(s):
+    return [s.FmtHex(), list(s.Seq())]
+
+def lsl_mk():
+    return lsl_from(LSL_MKBITS)
+
+for name in ("AllBoardTechMask", "AllNonCuMask", "AllTechMask", "BackAssembly", "BackBoardTechMask", "BackMask", "BackTechMask", "FrontAssembly", "FrontBoardTechMask", "FrontMask", "FrontTechMask", "PhysicalLayersMask", "SideSpecificMask", "UserMask", "AllCuMask", "AllLayersMask", "ExternalCuMask", "InternalCuMask"):
+    call("lset.static." + name, lambda: [lsl_st(getattr(LSL, name)()), type(getattr(LSL, name)()).__name__, getattr(LSL, name)() is getattr(LSL, name)()])
+    call("lset.static_inst." + name, lambda: lsl_st(getattr(lsl_mk(), name)()))
+    call("lset.static_args." + name, lambda: getattr(LSL, name)(1))
+for count in (0, 1, 2, 3, 4, 5, 6, 30, 31, 32, 33, -1):
+    call("lset.allcu.%d" % count, lambda: lsl_st(LSL.AllCuMask(count)))
+for count in (0, 1, 5, 45, 46, 60, 100, -1):
+    call("lset.userdefined.%d" % count, lambda: lsl_st(LSL.UserDefinedLayersMask(count)))
+call("lset.userdefined.default", lambda: lsl_st(LSL.UserDefinedLayersMask()))
+call("lset.userdefined.float", lambda: LSL.UserDefinedLayersMask(1.5))
+call("lset.mk", lambda: lsl_st(lsl_mk()))
+call("lset.clear_copper", lambda: (lambda s: (s.ClearCopperLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.clear_copper_ret", lambda: (lambda s: (type(s.ClearCopperLayers()).__name__, s.ClearCopperLayers() is s))(lsl_mk()))
+call("lset.clear_noncopper", lambda: (lambda s: (s.ClearNonCopperLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.clear_user", lambda: (lambda s: (s.ClearUserDefinedLayers(), lsl_st(s))[1])(lsl_mk()))
+for count in (0, 2, 4, 6, 8, 32, -1, 60):
+    call("lset.flip.%d" % count, lambda: (lambda s: (s.FlipStandardLayers(count), lsl_st(s))[1])(lsl_mk()))
+call("lset.flip.default", lambda: (lambda s: (s.FlipStandardLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.flip.ret", lambda: (lambda s: s.FlipStandardLayers() is s)(lsl_mk()))
+call("lset.flip.all", lambda: (lambda s: (s.FlipStandardLayers(32), lsl_st(s))[1])(LSL.AllLayersMask()))
+call("lset.flip.inner", lambda: (lambda s: (s.FlipStandardLayers(6), lsl_st(s))[1])(lsl_from([pcbnew.In1_Cu, pcbnew.In3_Cu, pcbnew.F_Cu, pcbnew.User_1])))
+call("lset.extract", lambda: [LSL().ExtractLayer(), lsl_from([pcbnew.F_Cu]).ExtractLayer(), lsl_from([pcbnew.User_5]).ExtractLayer(), lsl_from([pcbnew.F_Cu, pcbnew.B_Cu]).ExtractLayer(), type(lsl_from([pcbnew.F_Cu]).ExtractLayer()).__name__])
+for a, b, c in ((0, 2, 0), (0, 2, 4), (2, 0, 1), (4, 8, 6), (4, 8, 10), (4, 8, 7), (4, 2, 6), (0, 2, 5), (5, 8, 6), (-1, 2, 1), (2, 2, 2), (8, 4, 6), (4, 2, 62), (0, 2, 63), (4, 2, 100), (4, 2, 1000000)):
+    call("lset.isbetween.%d.%d.%d" % (a, b, c), lambda: LSL.IsBetween(a, b, c))
+call("lset.isbetween.inst", lambda: lsl_mk().IsBetween(0, 2, 4))
+call("lset.isbetween.str", lambda: LSL.IsBetween("a", 2, 4))
+call("lset.isbetween.few", lambda: LSL.IsBetween(0, 2))
+for a, b, c in ((0, 2, 4), (0, 4, 4), (4, 0, 4), (4, 8, 4), (4, 8, 6), (2, 4, 4), (2, 4, 6), (2, 2, 2), (4, 4, 6), (0, 0, 2)):
+    call("lset.layercount.%d.%d.%d" % (a, b, c), lambda: LSL.LayerCount(a, b, c))
+call("lset.fmtbin", lambda: [lsl_mk().FmtBin(), LSL().FmtBin(), LSL.AllLayersMask().FmtBin()])
+call("lset.fmt_types", lambda: [type(lsl_mk().FmtBin()).__name__, type(lsl_mk().FmtHex()).__name__])
+for text in ("0", "1", "ff", "FF", "xyz", "", " 1", "1 ", "0x1", "1_2", "1_00000000", "00000000_00000000_00000000_00000000", "000000000000000000000000000000000", "1f", "fffffffff", "_", "1__2", "g", "00000001_0000000f", "0000000f_00000000_00000000_ffffffff"):
+    call("lset.parsehex." + text.replace(" ", "SP"), lambda: (lambda s: [s.ParseHex(text), lsl_st(s)])(LSL()))
+call("lset.parsehex.nonempty", lambda: (lambda s: [s.ParseHex("1"), lsl_st(s)])(lsl_mk()))
+call("lset.parsehex.type", lambda: type(LSL().ParseHex("1")).__name__)
+call("lset.parsehex.bad", lambda: LSL().ParseHex(5))
+call("lset.parsehex.none", lambda: LSL().ParseHex(None))
+call("lset.parsehex.noargs", lambda: LSL().ParseHex())
+call("lset.runonlayers.py", lambda: lsl_mk().RunOnLayers(lambda layer: None))
+call("lset.runonlayers.none", lambda: lsl_mk().RunOnLayers(None))
+call("lset.runonlayers.noargs", lambda: lsl_mk().RunOnLayers())
+call("lset.runonlayers.int", lambda: lsl_mk().RunOnLayers(5))
+for method in ("addLayer", "removeLayer"):
+    for layer in (0, 2, 4, 5, 127, 128, 1000, "a", None):
+        call("lset.%s.%s" % (method, layer), lambda: (lambda s: (type(getattr(s, method)(layer)).__name__, getattr(s, method)(layer) is s, lsl_st(s)))(lsl_mk()))
+for method in ("addLayerSet", "removeLayerSet"):
+    call("lset.%s.all" % method, lambda: (lambda s: (getattr(s, method)(LSL.AllCuMask()) is s, lsl_st(s)))(lsl_mk()))
+    call("lset.%s.none" % method, lambda: getattr(lsl_mk(), method)(None))
+    call("lset.%s.int" % method, lambda: getattr(lsl_mk(), method)(5))
+    call("lset.%s.self" % method, lambda: (lambda s: (getattr(s, method)(s), lsl_st(s)))(lsl_mk()))
+for method in ("AddLayer", "RemoveLayer"):
+    for layer in (0, 4, 127, 128, "a"):
+        call("lset.%s.%s" % (method, layer), lambda: (lambda s: (type(getattr(s, method)(layer)).__name__, lsl_st(s)))(lsl_mk()))
+for method in ("AddLayerSet", "RemoveLayerSet"):
+    call("lset.%s.all" % method, lambda: (lambda s: (type(getattr(s, method)(LSL.AllCuMask())).__name__, lsl_st(s)))(lsl_mk()))
+call("lset.ctor.empty", lambda: lsl_st(LSL()))
+call("lset.ctor.base_set", lambda: LSL(pcbnew.BASE_SET()))
+call("lset.ctor.list_str", lambda: LSL(["a"]))
+call("lset.ctor.lset", lambda: lsl_st(LSL(LSL.AllCuMask())))
+call("lset.ctor.lseq", lambda: lsl_st(LSL(pcbnew.LSEQ())))
+call("lset.ctor.vec", lambda: (lambda v: (v.push_back(3), v.push_back(5), lsl_st(LSL(v)))[2])(pcbnew.base_seqVect()))
+call("lset.ctor.int", lambda: LSL(5))
+call("lset.ctor.none", lambda: LSL(None))
+call("lset.ctor.str", lambda: LSL("a"))
+call("lset.ctor.two", lambda: LSL(1, 2))
+call("lset.hash", lambda: [type(hash(LSL())).__name__, hash(LSL()) == hash(LSL())])
+call("lset.eq", lambda: [LSL() == LSL(), LSL() == lsl_mk(), lsl_mk() == lsl_mk(), LSL() != LSL(), LSL() == 5, LSL() == None])
+call("lset.lt", lambda: [LSL() < LSL(), LSL() < lsl_mk(), lsl_mk() < LSL()])
+call("lset.le", lambda: LSL() <= LSL())
+call("lset.and", lambda: LSL() & LSL())
+call("lset.or", lambda: LSL() | LSL())
+call("lset.len", lambda: len(LSL()))
+call("lset.iter", lambda: list(LSL()))
+call("lset.bool", lambda: bool(LSL()))
+call("lset.count", lambda: LSL().count())
+call("lset.thisown", lambda: LSL().thisown)
+call("lset.seq_arg", lambda: list(lsl_mk().Seq(pcbnew.LSEQ())))
+call("lset.seq_arg_list", lambda: list(lsl_mk().Seq([pcbnew.F_Cu])))
+call("lset.seq_arg_none", lambda: lsl_mk().Seq(None))
+for sel in (None, -1, 0, 2, 4, 5, 6, 40, 63, 127, 128, "a"):
+    call("lset.top2bottom.%s" % sel, lambda: list(lsl_mk().SeqStackupTop2Bottom(sel)) if sel is not None else list(lsl_mk().SeqStackupTop2Bottom()))
+call("lset.forplotting", lambda: [list(lsl_mk().SeqStackupForPlotting()), list(LSL().SeqStackupForPlotting()), list(LSL.AllLayersMask().SeqStackupForPlotting())])
+call("lset.top2bottom.all", lambda: list(LSL.AllLayersMask().SeqStackupTop2Bottom()))
+call("lset.top2bottom.empty", lambda: [list(LSL().SeqStackupTop2Bottom()), list(LSL().SeqStackupTop2Bottom(0))])
+call("lset.orders.all", lambda: [list(LSL.AllLayersMask().UIOrder()), list(LSL.AllLayersMask().CuStack()), list(LSL.AllLayersMask().TechAndUserUIOrder())])
+call("lset.static_alias", lambda: (lambda a: (a.AddLayer(5), lsl_st(LSL.UserMask()))[1])(LSL.UserMask()))
+call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()))[1])(LSL.AllCuMask()))
+
 print("DONE", len(results), flush=True)

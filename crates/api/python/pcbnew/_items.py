@@ -1306,7 +1306,7 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def GetFirstLayer(self):
         layers = self.GetLayerSet()
-        if not layers.count():
+        if not layers._layers:
             return C.UNDEFINED_LAYER
         ordered = layers.UIOrder()
         return ordered[0] if len(ordered) else layers.Seq()[0]

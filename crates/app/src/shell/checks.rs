@@ -1,5 +1,5 @@
 pub(in crate::shell) mod edit;
-mod inspect;
+pub(crate) mod inspect;
 mod run;
 
 pub use edit::{CheckPick, pick};
@@ -359,7 +359,7 @@ fn report_chip(key: String, label: &str, on: bool, c: &Colors, pick: impl Fn(&mu
         .child(text(label.to_owned()).font(ty::LABEL).color(if on { c.ink } else { c.ink_muted }))
 }
 
-fn follow(s: &mut State, target: &str) {
+pub(crate) fn follow(s: &mut State, target: &str) {
     match target {
         "CUSTOM_RULES" => s.run(Action::DrcRuleEditor),
         "DRC" => s.run(Action::RunDrc),
@@ -367,7 +367,7 @@ fn follow(s: &mut State, target: &str) {
     }
 }
 
-fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
+pub(crate) fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
     match block {
         Block::Heading(title) => text(title.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap(),
         Block::Item(item) => row().gap(6.0).pl(4.0).child(el().size(4.0, 4.0).mt(6.0).radius(2.0).fill(c.ink_muted)).child(text(item.replace('_', "_\u{200b}")).font(ty::LABEL).color(c.ink_muted).wrap().shrink()),

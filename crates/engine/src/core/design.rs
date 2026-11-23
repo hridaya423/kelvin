@@ -35,6 +35,7 @@ pub struct BoardSettings {
     pub design: DesignSettings,
     pub plot: PlotParams,
     pub title_block: crate::pcb::page::TitleBlock,
+    pub page: crate::pcb::page::PageInfo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -801,6 +802,7 @@ impl Design {
             design: board.design.clone(),
             plot: board.plot_params.clone(),
             title_block: board.title_block.clone(),
+            page: board.page.clone(),
         }
     }
 
@@ -813,6 +815,7 @@ impl Design {
             design: std::mem::replace(&mut board.design, settings.design),
             plot: std::mem::replace(&mut board.plot_params, settings.plot),
             title_block: std::mem::replace(&mut board.title_block, settings.title_block),
+            page: std::mem::replace(&mut board.page, settings.page),
         }
     }
 

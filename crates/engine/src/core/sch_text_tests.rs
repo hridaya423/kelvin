@@ -317,6 +317,15 @@ fn a_sheet_pin_is_renamed_reshaped_and_resized_and_a_name_that_another_pin_has_i
     assert!(refused.is_err(), "the name is not empty");
     assert_eq!(pin(&engine, PIN_1).text.text, "CLK");
     assert_eq!(pin(&engine, PIN_2).text.text, "D");
+    run(&mut engine, "sheet_pin.set", json!({ "id": PIN_2, "font": "Arial", "bold": true, "italic": true, "color": "#ff8000" }));
+    let styled = pin(&engine, PIN_2);
+    assert_eq!((styled.text.font.as_str(), styled.text.bold, styled.text.italic), ("Arial", true, true));
+    assert!((styled.text.color.r - 1.0).abs() < 0.01 && (styled.text.color.g - 0.5).abs() < 0.01 && styled.text.color.b == 0.0);
+    run(&mut engine, "sheet_pin.set", json!({ "id": PIN_2, "font": "Default Font", "bold": false, "italic": false, "color": "default" }));
+    let plain = pin(&engine, PIN_2);
+    assert_eq!((plain.text.font.as_str(), plain.text.bold, plain.text.italic, plain.text.color), ("", false, false, crate::sch::common::Color::UNSPECIFIED));
+    let refused = engine.apply_batch(&[Call { command: "sheet_pin.set".to_string(), args: json!({ "id": PIN_2, "color": "nonsense" }) }]);
+    assert!(refused.is_err(), "a colour that is no colour is refused");
 }
 
 #[test]

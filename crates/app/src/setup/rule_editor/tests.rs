@@ -469,5 +469,5 @@ fn the_area_selector_lists_the_named_rule_areas_of_the_board_and_a_pick_writes_t
     }
     s.save_rule();
     assert!(editor(&mut s).fault.is_none());
-    assert!(rule_text(&s).contains("Area('Keepout A')"), "{}", rule_text(&s));
+    assert!(rule_text(&s).contains("A.intersectsArea('Keepout A')"), "{}", rule_text(&s));
 }

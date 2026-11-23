@@ -298,3 +298,16 @@ class NETCODES_MAP(_SwigMap):
     _short = "map"
     _key_name = "int"
     _key_type = "std::map< int,NETINFO_ITEM * >::key_type"
+
+
+class netclasses_map(_SwigMap):
+    _name = "netclasses_map"
+    _template = "std::map< wxString,std::shared_ptr< NETCLASS > >"
+    _short = "map"
+
+    def _value_in(self, value):
+        from ._netclass import NETCLASS
+
+        if not isinstance(value, NETCLASS):
+            raise TypeError("in method 'netclasses_map___setitem__', argument 3 of type 'std::map< wxString,std::shared_ptr< NETCLASS > >::mapped_type const &'")
+        return value

@@ -4,7 +4,7 @@ from . import _constants as C
 from ._geometry import EDA_ANGLE, VECTOR2I, KiROUND
 from ._layers import layer_from_proto, layer_to_proto
 
-MODES = {1: 1, 2: 2, 3: 0}
+MODES = {1: 1, 2: 2}
 DRILL_SHAPES_TO_PROTO = {C.PAD_DRILL_SHAPE_CIRCLE: 1, C.PAD_DRILL_SHAPE_OBLONG: 2, C.PAD_DRILL_SHAPE_UNDEFINED: 3}
 
 
@@ -17,32 +17,32 @@ class PADSTACK_READS:
         stack = self._proto.pad_stack
         return stack.front_post_machining if front else stack.back_post_machining
 
-    def _outer_mode(self, front, name, default):
-        return MODES.get(getattr(self._outer(front), name), default)
+    def _outer_mode(self, front, name):
+        return MODES.get(getattr(self._outer(front), name), 0)
 
     def GetFrontTentingMode(self):
-        return self._outer_mode(True, "solder_mask_mode", 0)
+        return self._outer_mode(True, "solder_mask_mode")
 
     def GetBackTentingMode(self):
-        return self._outer_mode(False, "solder_mask_mode", 0)
+        return self._outer_mode(False, "solder_mask_mode")
 
     def GetFrontCoveringMode(self):
-        return self._outer_mode(True, "covering_mode", 2)
+        return self._outer_mode(True, "covering_mode")
 
     def GetBackCoveringMode(self):
-        return self._outer_mode(False, "covering_mode", 2)
+        return self._outer_mode(False, "covering_mode")
 
     def GetFrontPluggingMode(self):
-        return self._outer_mode(True, "plugging_mode", 2)
+        return self._outer_mode(True, "plugging_mode")
 
     def GetBackPluggingMode(self):
-        return self._outer_mode(False, "plugging_mode", 2)
+        return self._outer_mode(False, "plugging_mode")
 
     def GetCappingMode(self):
-        return MODES.get(self._proto.pad_stack.drill.capped, 2)
+        return MODES.get(self._proto.pad_stack.drill.capped, 0)
 
     def GetFillingMode(self):
-        return MODES.get(self._proto.pad_stack.drill.filled, 2)
+        return MODES.get(self._proto.pad_stack.drill.filled, 0)
 
     def GetPrimaryDrillCappedFlag(self):
         return self._proto.pad_stack.drill.capped == proto.ViaDrillCappingMode.VDCM_CAPPED

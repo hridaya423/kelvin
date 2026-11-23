@@ -529,15 +529,24 @@ fn the_editor_of_the_preferences_is_started_with_its_own_arguments_and_the_file_
     assert_eq!(super::display::editor_command("   ", file), None);
 }
 
+#[cfg(windows)]
 #[test]
-#[ignore = "starts an editor window on the desktop of the user: run C:/kelvin-build/run-interactive-tests.cmd and close the window of Notepad"]
-fn interactive_show_source_starts_the_editor_on_the_file_of_the_active_layer() {
+fn show_source_starts_the_editor_with_the_file_of_the_active_layer_as_its_last_argument() {
     let Some(plot) = corpus("clear_polarity_plane.gbr") else { return };
     let mut s = viewer();
     s.open_gerber_list(vec![plot.clone()], Kind::Gerber);
     finish_loading(&mut s);
-    s.launch_source("notepad", &plot);
+    let copy = std::env::temp_dir().join(format!("kelvin-show-source-{}.gbr", std::process::id()));
+    std::fs::copy(&plot, &copy).unwrap();
+    s.launch_source("powershell -NoProfile -NonInteractive -Command Remove-Item", &copy);
     assert!(s.ui.toasts.iter().all(|toast| toast.title != "Show Source"), "the editor started without a message");
+    let started = std::time::Instant::now();
+    while copy.exists() && started.elapsed().as_secs() < 30 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let removed = !copy.exists();
+    let _ = std::fs::remove_file(&copy);
+    assert!(removed, "the editor program got the file of the layer as its argument and removed it");
 }
 
 #[test]

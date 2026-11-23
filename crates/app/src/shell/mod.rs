@@ -1870,6 +1870,7 @@ impl State {
             | Action::ManagerSymbolEditor
             | Action::ManagerFootprintEditor
             | Action::OpenTextEditor
+            | Action::EditDrawingSheet
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),

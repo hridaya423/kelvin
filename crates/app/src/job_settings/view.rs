@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 kicad/dialogs/dialog_copyfiles_job_settings_base.cpp and dialog_executecommand_job_settings_base.cpp (the layout of the constructors) in Kelvin's look.
 
 use rune::{Cursor, El, ScrollSpec, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Checkbox, TextArea, TextInput};
+use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, TextArea, TextInput};
 
 use super::{JobSettings, Kind, RUNTIME_VALUE};
 use crate::shell::State;
@@ -76,14 +76,23 @@ fn execute(p: &JobSettings, c: &Colors) -> Vec<El> {
         .on_change(|s: &mut State, _| s.job_settings_set(|p| p.output_focused = true))
         .build(&p.kit)
         .key("job-output");
-    vec![
+    let completions = super::completions(&p.command, &p.names);
+    let completion_row = (!completions.is_empty()).then(|| {
+        row().px(20.0).pl(20.0 + LABEL_W + 8.0).gap(4.0).flex_wrap().children(completions.into_iter().enumerate().map(|(at, (name, start))| {
+            let label = name.clone();
+            Button::new(label).variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press(move |s: &mut State| s.job_settings_complete(start, &name)).build(&p.kit).key(format!("job-complete-{at}"))
+        }))
+    });
+    let mut rows = vec![
         row().px(20.0).py(4.0).gap(8.0).child(text("Command").font(ty::LABEL).color(c.ink).w(LABEL_W)).child(command.grow(1.0).min_w(0.0)),
         line(c, "Output path", output),
         check(p, "Record output messages", "job-record", p.record_output, |p| p.record_output = !p.record_output),
         check(p, "Ignore non-zero exit code", "job-ignore", p.ignore_exit_code, |p| p.ignore_exit_code = !p.ignore_exit_code),
         group_label(c, "Variables").px(20.0),
         variables(p, c),
-    ]
+    ];
+    rows.splice(1..1, completion_row);
+    rows
 }
 
 pub fn view(s: &State, p: &JobSettings, window: [f32; 2]) -> El {

@@ -1218,7 +1218,7 @@ impl State {
         let sent: Vec<Call> = calls
             .iter()
             .map(|call| match call.command.as_str() {
-                "item.rotate" | "field.set" if !self.ui.eeschema.autoplace_fields_enable => {
+                "item.rotate" | "field.set" | "symbol.set_unit" if !self.ui.eeschema.autoplace_fields_enable => {
                     let mut args = call.args.clone();
                     args["autoplace_fields"] = false.into();
                     Call { command: call.command.clone(), args }
@@ -2879,6 +2879,11 @@ Produce PCB")),
         s.refresh_plugins();
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Nudge");
+    }),
+    ("plugins-toolbar", |s| {
+        s.set_view(View::Board);
+        let entry = |index: usize, name: &str| plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: true };
+        s.plugins.entries = vec![entry(0, "Round Tracks"), entry(1, "Nudge R1")];
     }),
     ("plugins-run", |s| {
         s.refresh_plugins();

@@ -97,11 +97,11 @@ class EDA_SHAPE:
         which = self._proto.shape.WhichOneof("geometry")
         if which == "arc":
             center, start = self.GetCenter(), self.GetStart()
-            return euclidean_norm(start.x - center.x, start.y - center.y, True)
+            return max(1, euclidean_norm(start.x - center.x, start.y - center.y, True))
         if which == "circle":
             center, point = self.GetStart(), self.GetEnd()
-            return euclidean_norm(point.x - center.x, point.y - center.y, True)
-        return 0
+            return max(1, euclidean_norm(point.x - center.x, point.y - center.y, True))
+        return 1
 
     def _outline_points(self):
         which = self._proto.shape.WhichOneof("geometry")
@@ -156,7 +156,10 @@ class EDA_SHAPE:
 
     def GetRectCorners(self):
         start, end = self.GetStart(), self.GetEnd()
-        return [start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y)]
+        return (start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y))
+
+    def GetBezierPoints(self):
+        return ()
 
     def GetPolyShape(self):
         from ._shape import SHAPE_POLY_SET

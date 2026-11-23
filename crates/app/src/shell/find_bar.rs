@@ -227,6 +227,12 @@ fn select(s: &mut State, hit: &Value) {
         }
         return;
     }
+    if hit["kind"] == "marker" {
+        s.set_net(None);
+        let at = [hit["position"][0].as_i64().unwrap_or_default(), hit["position"][1].as_i64().unwrap_or_default()];
+        s.go_to_marker(at, &[]);
+        return;
+    }
     if let Some(id) = Kiid::parse(id) {
         s.set_net(None);
         s.set_selection(HashSet::from([id]));

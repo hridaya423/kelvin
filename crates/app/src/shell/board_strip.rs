@@ -239,6 +239,14 @@ pub fn strip(s: &State) -> Option<El> {
             Slot::Action(action) => button(action),
         });
     }
+    let plugins: Vec<_> = if footprint { Vec::new() } else { super::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins).into_iter().filter(|(_, shown)| *shown).map(|(entry, _)| entry).collect() };
+    if !plugins.is_empty() {
+        items.push(el().key("board-tools-gap-plugins").w(1.0).h(16.0).mx(3.0).fill(c.edge));
+    }
+    for entry in plugins {
+        let index = entry.index;
+        items.push(tool_button(c, format!("board-plugin-{index}"), &icons::PLUGIN, size, false).label(entry.name.clone()).help(entry.name).on_press(move |s: &mut State| s.run_plugin(index)));
+    }
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push(el().key("board-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));
     items.push(

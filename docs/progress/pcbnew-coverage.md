@@ -4,9 +4,9 @@
 | ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
 | BOARD | 80 | 214 | 134 methods |
-| BOARD_CONNECTED_ITEM | 9 | 37 | 28 methods |
+| BOARD_CONNECTED_ITEM | 22 | 37 | 15 methods |
 | BOARD_DESIGN_SETTINGS | 93 | 131 | 38 methods |
-| BOARD_ITEM | 26 | 62 | 36 methods |
+| BOARD_ITEM | 35 | 62 | 27 methods |
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
 | BOX2I | 35 | 47 | 12 methods |
@@ -24,9 +24,9 @@
 | DRILL_TOOL | 9 | 9 | none |
 | EDA_ANGLE | 26 | 26 | none |
 | EDA_GROUP | 0 | 12 | 12 methods |
-| EDA_ITEM | 14 | 63 | 49 methods |
+| EDA_ITEM | 30 | 63 | 33 methods |
 | EDA_IU_SCALE | 9 | 9 | none |
-| EDA_SHAPE | 43 | 96 | 53 methods |
+| EDA_SHAPE | 44 | 96 | 52 methods |
 | EDA_SHAPE_HATCH_CACHE_DATA | 2 | 2 | none |
 | EDA_TEXT | 61 | 95 | 34 methods |
 | EXCELLON_WRITER | 5 | 5 | none |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 132 of 180, class members 2076 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 132 of 180, class members 2115 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

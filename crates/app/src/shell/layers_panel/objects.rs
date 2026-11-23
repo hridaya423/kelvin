@@ -125,6 +125,7 @@ pub fn object_row(s: &State, o: &ObjectSetting) -> El {
             .on_middle_press(move |s: &mut State, _| s.press_swatch(id))
     });
     let opacity = o.opacity.then(|| s.appearance.opacity(o.id)).flatten();
+    let (label, tooltip) = (s.tr(o.label), s.tr(o.tooltip));
     row().key(format!("object{}", o.id))
         .h(space::ROW_H)
         .pl(8.0)
@@ -132,10 +133,10 @@ pub fn object_row(s: &State, o: &ObjectSetting) -> El {
         .gap(8.0)
         .items_center()
         .radius(radius::ROW)
-        .help(o.tooltip)
+        .help(tooltip.to_owned())
         .child(el().w(SECTION_W).center().children(swatch))
-        .child(weighted(o.label, ty::LABEL, ty::LABEL_STRONG, false, ink))
+        .child(weighted(label, ty::LABEL, ty::LABEL_STRONG, false, ink))
         .child(spacer())
-        .children(opacity.map(|value| slider(s, o.id, o.label, value)))
-        .child(if o.visibility { eye(s, o.id, o.label, visible) } else { el().size(24.0, 24.0) })
+        .children(opacity.map(|value| slider(s, o.id, label, value)))
+        .child(if o.visibility { eye(s, o.id, label, visible) } else { el().size(24.0, 24.0) })
 }

@@ -13,7 +13,8 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::drc::describe::item_description;
 use kelvin_engine::pcb::footprint_hull::hit_test_accurate;
-use kelvin_engine::pcb::footprint_layers::{hit_test_on_layer, layer_bounding_box};
+use kelvin_engine::pcb::footprint_hull::bounding_hull;
+use kelvin_engine::pcb::footprint_layers::{hit_test_on_layer, hit_test_on_layer_rect, layer_bounding_box};
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::expr::item::ItemId;
@@ -267,11 +268,14 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     if !host.footprint_editor {
         let layers = if s.appearance.high_contrast == HighContrastMode::Normal { visible_layers(&s.doc.layers) } else { Lset::of(&[PcbLayerId(i32::from(s.doc.active_layer.0))]) };
+        let canvas = &s.canvases[host.canvas];
+        let half = [canvas.viewport()[0] / canvas.points_per_nm / 2.0, canvas.viewport()[1] / canvas.points_per_nm / 2.0];
+        let viewport = Box2I::by_corners(V2::new((canvas.center[0] - half[0]) as i32, (canvas.center[1] - half[1]) as i32), V2::new((canvas.center[0] + half[0]) as i32, (canvas.center[1] + half[1]) as i32));
         let narrowing = !mods.additive && !mods.subtractive && !mods.exclusive_or;
         let selected = if narrowing { pcb.on_board(&s.selected) } else { Vec::new() };
         let single = if selected.is_empty() { None } else { single_footprint_of(board, &selected) };
         hits.retain(|h| match h.item {
-            ItemId::Footprint(f) => footprint_in_visible_layers(board, &board.footprints[f as usize], at, reach, layers, !selected.is_empty() && single != Some(f as usize)),
+            ItemId::Footprint(f) => footprint_in_visible_layers(board, &board.footprints[f as usize], at, reach, layers, viewport, !selected.is_empty() && single != Some(f as usize)),
             _ => true,
         });
     }
@@ -357,12 +361,14 @@ fn prune_obscured(s: &State, host: &Host, hits: &mut Vec<Hit>, active: PcbLayerI
     hits.retain(|hit| !removed.contains(&hit.item));
 }
 
-fn footprint_in_visible_layers(board: &Board, footprint: &Footprint, at: V2, reach: i32, layers: Lset, direct_hit: bool) -> bool {
+fn footprint_in_visible_layers(board: &Board, footprint: &Footprint, at: V2, reach: i32, layers: Lset, viewport: Box2I, direct_hit: bool) -> bool {
     if layers.contains(footprint.layer) {
         return true;
     }
     let Some(bbox) = layer_bounding_box(board, footprint, layers) else { return false };
-    bbox.contains(at) && (!direct_hit || layers.seq().into_iter().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
+    bbox.contains(at)
+        && layers.seq().into_iter().any(|layer| hit_test_on_layer_rect(board, footprint, viewport, layer))
+        && (!direct_hit || layers.seq().into_iter().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
 }
 
 fn single_footprint_of(board: &Board, selected: &[Kiid]) -> Option<usize> {
@@ -410,17 +416,26 @@ fn hit_distance(board: &Board, hit: &Hit, at: V2, max_slop: f64, screen: [f64; 2
                 hit.distance
             }
         }
-        ItemRef::Footprint(_) => {
+        ItemRef::Footprint(footprint) => {
             let (lo, hi) = hit.bounds;
             if f64::from(hi.x - lo.x) > screen[0] || f64::from(hi.y - lo.y) > screen[1] {
                 return f64::from(i32::MAX / 2);
             }
-            let dx = f64::from((lo.x - at.x).max(at.x - hi.x).max(0));
-            let dy = f64::from((lo.y - at.y).max(at.y - hi.y).max(0));
-            dx.hypot(dy)
+            footprint_hull_distance(board, footprint, at, max_slop).unwrap_or_else(|| {
+                let dx = f64::from((lo.x - at.x).max(at.x - hi.x).max(0));
+                let dy = f64::from((lo.y - at.y).max(at.y - hi.y).max(0));
+                dx.hypot(dy)
+            })
         }
         _ => hit.distance,
     }
+}
+
+pub(super) fn footprint_hull_distance(board: &Board, footprint: &Footprint, at: V2, max_slop: f64) -> Option<f64> {
+    let hull = bounding_hull(board, footprint)?;
+    let mut actual = i32::MAX;
+    hull.collide_point(at, max_slop as i32, Some(&mut actual), None);
+    Some(f64::from(actual))
 }
 
 fn zone_edge_distance(outline: &[kelvin_engine::pcb::polyline::LineChain], at: V2) -> f64 {

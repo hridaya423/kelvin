@@ -594,6 +594,51 @@ class BOARD(items.BOARD_ITEM):
     def GetBoundingBox(self):
         return self.ComputeBoundingBox()
 
+    def GetParent(self):
+        return None
+
+    def GetPosition(self):
+        return VECTOR2I(0, 0)
+
+    GetSortPosition = GetPosition
+
+    def GetX(self):
+        return 0
+
+    def GetY(self):
+        return 0
+
+    def GetFPRelativePosition(self):
+        return VECTOR2I(0, 0)
+
+    def GetCenter(self):
+        return self.GetBoundingBox().GetCenter()
+
+    GetFocusPosition = GetCenter
+
+    def GetLayer(self):
+        return C.F_Cu
+
+    def GetLayerSet(self):
+        return self.GetEnabledLayers()
+
+    def IsOnCopperLayer(self):
+        return True
+
+    def IsSideSpecific(self):
+        return True
+
+    def IsGroupableType(self):
+        return False
+
+    def IsIndexedInBoard(self):
+        return False
+
+    def GetTypeDesc(self):
+        return "UNDEFINED"
+
+    GetFriendlyName = GetTypeDesc
+
     def GetItemByUuid(self, uuid):
         text = uuid.AsString() if hasattr(uuid, "AsString") else uuid
         for pool in (self._footprints(), self._all_pads(), self._tracks(), self._drawings(), self._zones()):

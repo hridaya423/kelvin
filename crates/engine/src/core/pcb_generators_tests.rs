@@ -373,3 +373,20 @@ fn the_time_domain_settings_become_the_settings_of_the_placed_pattern() {
     let place = json!({ "track": track.to_string(), "at": [origin.x, origin.y], "to": [origin.x, origin.y + 500_000], "target_delay": 1500 });
     assert!(engine.apply_batch(&[call("board.place_tuning_pattern", place)]).is_err(), "a target delay needs the override");
 }
+
+#[test]
+fn a_pattern_edit_that_is_refused_or_taken_back_leaves_the_pattern_and_its_tracks_as_they_were() {
+    let mut engine = corpus_board(ISSUE_17971);
+    let before = engine.design().render(DocId::Board);
+    let generator = engine.design().pcb().generators[0].clone();
+    let track = engine.design().pcb().tracks[0].uuid();
+    let refused = engine.apply_batch(&[call("board.move_tuning_pattern", json!({ "id": track.to_string(), "dy": 500_000 }))]);
+    assert!(refused.is_err(), "a track is not a generator");
+    assert_eq!(engine.design().render(DocId::Board), before, "a refused edit changes nothing");
+    engine.apply_batch(&[call("board.move_tuning_pattern", json!({ "id": PATTERN, "dx": 300_000, "dy": 500_000 }))]).unwrap();
+    assert_ne!(engine.design().render(DocId::Board), before);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().render(DocId::Board), before, "taking the edit back is the cancel of KiCad's edit session");
+    assert_eq!(engine.design().pcb().generators[0].members, generator.members);
+    assert_eq!(engine.design().pcb().generators[0].pattern.origin, generator.pattern.origin);
+}

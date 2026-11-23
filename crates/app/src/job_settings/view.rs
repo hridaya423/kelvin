@@ -5,7 +5,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, TextArea, TextInput
 
 use super::{JobSettings, Kind, RUNTIME_VALUE};
 use crate::shell::State;
-use crate::shell::chrome::{caps, group_label};
+use crate::shell::chrome::caps;
 use crate::theme::{Colors, radius, space, text as ty};
 
 const ROW_H: f32 = 28.0;
@@ -40,7 +40,7 @@ fn variables(p: &JobSettings, c: &Colors) -> El {
                 .items_center()
                 .hover(c.hover)
                 .cursor(Cursor::Pointer)
-                .on_press(move |s: &mut State| s.job_settings_use_variable(at))
+                .on_double_press(move |s: &mut State| s.job_settings_use_variable(at))
                 .child(text(name.clone()).font(ty::LABEL).color(c.ink).w(240.0).truncate())
                 .child(text(value.clone()).font(if runtime { ty::MICRO } else { ty::LABEL }).color(c.ink_muted).grow(1.0).min_w(0.0).truncate()),
         );
@@ -88,7 +88,6 @@ fn execute(p: &JobSettings, c: &Colors) -> Vec<El> {
         line(c, "Output path", output),
         check(p, "Record output messages", "job-record", p.record_output, |p| p.record_output = !p.record_output),
         check(p, "Ignore non-zero exit code", "job-ignore", p.ignore_exit_code, |p| p.ignore_exit_code = !p.ignore_exit_code),
-        group_label(c, "Variables").px(20.0),
         variables(p, c),
     ];
     rows.splice(1..1, completion_row);

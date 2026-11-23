@@ -1,15 +1,18 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_update_symbol_fields.cpp (the fields to update and the five update options of a derived symbol).
 
+use std::collections::BTreeSet;
+
 use kelvin_engine::core::{ArgDef, ArgKind};
-use serde_json::{Value, json};
+use kelvin_engine::sch::field::MANDATORY_FIELDS;
+use serde_json::json;
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
-use crate::shell::palette::form::Form;
+use crate::shell::palette::form::{Form, Pick};
 
-static CONTROLS: [Control; 7] = [
-    Control::new(ArgDef::new("fields", ArgKind::Text, ""), "Fields", "Update/reset Fields")
-        .help("The names of the fields to update, separated by commas. Empty: every field of the symbol and of its parent symbol."),
+static CONTROLS: [Control; 8] = [
+    Control::new(ArgDef::new("parent", ArgKind::Text, ""), "Parent symbol", "").read_only(),
+    Control::new(ArgDef::new("fields", ArgKind::Texts, ""), "Fields", "Update/reset Fields").help("The fields to update. An empty selection updates nothing."),
     Control::new(ArgDef::new("remove_extra", ArgKind::Bool, "").default("false"), "Remove fields if not in parent symbol", "Update Options"),
     Control::new(ArgDef::new("reset_empty", ArgKind::Bool, "").default("false"), "Reset fields if empty in parent symbol", "Update Options"),
     Control::new(ArgDef::new("reset_text", ArgKind::Bool, "").default("true"), "Update/reset field text", "Update Options"),
@@ -54,6 +57,24 @@ pub fn open(s: &mut State) {
 fn load(s: &State, form: &mut Form) {
     let Some((library, symbol)) = s.symbol_editor.open.as_deref().and_then(|lib_id| lib_id.split_once(':')) else { return };
     form.pool = vec![library.to_owned(), symbol.to_owned()];
+    form.fill("parent", &kelvin_engine::font::strings::unescape_string(&s.symbol_editor.parent));
+    let names = field_names(s, library, symbol);
+    let ticked = vec![true; names.len()];
+    form.set_ticks("fields", names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect(), ticked);
+}
+
+fn field_names(s: &State, library: &str, symbol: &str) -> Vec<String> {
+    let mut names: Vec<String> = MANDATORY_FIELDS.iter().map(|id| id.canonical_name()).collect();
+    let Some(lib) = s.engine.as_ref().and_then(|engine| engine.design().library_view(library).ok()) else { return names };
+    let Some(own) = lib.symbol(symbol) else { return names };
+    let mut others = BTreeSet::new();
+    let mut collect = |fields: &[kelvin_engine::sch::field::Field]| others.extend(fields.iter().filter(|field| !field.id.is_mandatory()).map(|field| field.display_name()));
+    if let Some(parent) = lib.symbol(&own.parent_name) {
+        collect(&lib.flatten(parent).fields);
+    }
+    collect(&own.fields);
+    names.extend(others);
+    names
 }
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -61,10 +82,7 @@ fn args(values: &Values, form: &Form) -> Values {
     let pooled = |at: usize| form.pool.get(at).cloned().unwrap_or_default();
     args.insert("library".to_owned(), json!(pooled(0)));
     args.insert("symbol".to_owned(), json!(pooled(1)));
-    let names: Vec<&str> = values.get("fields").and_then(Value::as_str).unwrap_or_default().split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
-    if !names.is_empty() {
-        args.insert("fields".to_owned(), json!(names));
-    }
+    args.insert("fields".to_owned(), values.get("fields").cloned().unwrap_or_else(|| json!([])));
     for name in ["remove_extra", "reset_empty", "reset_text", "reset_visibility", "reset_effects", "reset_positions"] {
         if let Some(value) = values.get(name) {
             args.insert(name.to_owned(), value.clone());

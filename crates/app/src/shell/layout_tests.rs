@@ -155,7 +155,7 @@ fn the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole() {
     for _ in 0..90 {
         rt.frame(1.0 / 60.0);
     }
-    for name in ["name", "keepout_tracks", "keepout_vias", "keepout_pads", "keepout_footprints", "keepout_zone_fills", "placement", "sheet"] {
+    for name in ["name", "keepout_tracks", "keepout_vias", "keepout_pads", "keepout_footprints", "keepout_zone_fills", "placement", "component_class"] {
         let key = format!("field-{name}");
         let element = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key.as_str())).unwrap_or_else(|| panic!("{key} is on screen"));
         assert!(element.visible[3] >= element.rect[3] - 0.5, "{key} shows {} of {} points", element.visible[3], element.rect[3]);

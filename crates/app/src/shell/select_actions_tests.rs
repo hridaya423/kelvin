@@ -254,7 +254,7 @@ fn show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_report
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("part.pdf"), b"embedded datasheet bytes").unwrap();
     s.embedded_files_add(&dir.join("part.pdf"));
-    s.embedded_files = None;
+    s.close_embedded_files_ok();
     s.engine_call(Call { command: "symbol.set_fields".into(), args: json!({ "edits": [{ "reference": reference, "field": "Datasheet", "value": "kicad-embed://part.pdf" }] }) });
     let Some(Ok(Document::File(opened))) = s.datasheet() else { panic!("the embedded datasheet of the schematic opens as a file") };
     assert_eq!(std::fs::read(&opened).unwrap(), b"embedded datasheet bytes");

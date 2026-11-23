@@ -24,7 +24,7 @@ fn metadata_schema() -> PathBuf {
     schema("kicad-remote-provider-metadata-v1.schema.json")
 }
 
-fn provider_json(auth_type: &str) -> Value {
+pub(super) fn provider_json(auth_type: &str) -> Value {
     let mut auth = json!({ "type": auth_type });
     if auth_type == "oauth2" {
         auth["metadata_url"] = "https://provider.example.test/.well-known/oauth-authorization-server".into();
@@ -56,7 +56,7 @@ fn provider(auth_type: &str) -> RemoteProviderMetadata {
     parse(&provider_json(auth_type)).expect("the example metadata parses")
 }
 
-fn manifest_json() -> Value {
+pub(super) fn manifest_json() -> Value {
     json!({
         "part_id": "acme-res-10k",
         "display_name": "10k Resistor",
@@ -431,7 +431,7 @@ fn answers(url: &str) -> (u16, String) {
     }
 }
 
-fn token_store() -> SecureTokenStore {
+pub(super) fn token_store() -> SecureTokenStore {
     SecureTokenStore::new(Box::new(MemorySecretBackend::default()))
 }
 

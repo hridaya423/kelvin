@@ -215,9 +215,12 @@ mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_swap_pins;
+mod sch_remap;
 mod sch_rescue;
 #[cfg(test)]
 mod sch_rescue_tests;
+#[cfg(test)]
+mod sch_remap_tests;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;

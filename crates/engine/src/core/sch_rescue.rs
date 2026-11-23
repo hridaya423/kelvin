@@ -20,10 +20,11 @@ use crate::sch::screen::SchItem;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
+use super::queries::QueryDef;
 use super::design::{Design, DocId, Item};
 use super::sch_change_symbols::append_lib_symbol;
 use super::sch_create::{flatten, library_symbol};
-use super::CommandError;
+use super::{CommandError, Engine};
 
 pub(super) const PROJECT_RESCUE_SYMBOLS: CommandDef = CommandDef {
     name: "project.rescue_symbols",
@@ -33,12 +34,8 @@ pub(super) const PROJECT_RESCUE_SYMBOLS: CommandDef = CommandDef {
                   and copies them into the rescue library <project>-rescue.kicad_sym with the library nickname <project>-rescue, as \
                   KiCad's Rescue Symbols does with all candidates ticked. The rescue library is created and added to the project's \
                   symbol library table when it is not there; the symbols that use a rescued symbol take the new library id. \
-                  The output lists each candidate with its action text. With dry_run nothing changes. \
-                  With symbols only the candidates of those library ids are rescued.",
-    args: &[
-        ArgDef::new("symbols", ArgKind::Texts, "The library ids of the candidates to rescue; without it, all of them."),
-        ArgDef::new("dry_run", ArgKind::Bool, "Only list the candidates.").default("false"),
-    ],
+                  The query project.rescue_candidates lists the candidates. With symbols only the candidates of those library ids are rescued.",
+    args: &[ArgDef::new("symbols", ArgKind::Texts, "The library ids of the candidates to rescue; without it, all of them.")],
     kicad_actions: &["eeschema.EditorControl.rescueSymbols"],
     run: project_rescue_symbols,
 };
@@ -179,25 +176,28 @@ fn rescue_library(commit: &mut Commit, nickname: &str, file: PathBuf) -> Result<
     Ok(commit.new_library(nickname, file, lib, Some(table)))
 }
 
+pub(super) const RESCUE_CANDIDATES: QueryDef = QueryDef {
+    name: "project.rescue_candidates",
+    title: "Symbols that Rescue Symbols offers",
+    description: "Lists the candidates of Rescue Symbols, the list of KiCad's Project Rescue Helper: for each the library id of                   the symbol (symbol), the library id that it gets in the rescue library (new_symbol) and the action text.",
+    args: &[],
+    run: rescue_candidates,
+};
+
+fn rescue_candidates(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
+    let candidates: Vec<Value> = find_candidates(engine.design())
+        .iter()
+        .map(|candidate| json!({ "symbol": candidate.requested.format(), "new_symbol": candidate.new_id.format(), "action": candidate.description() }))
+        .collect();
+    Ok(json!({ "candidates": candidates }))
+}
+
 fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let candidates = find_candidates(commit.design());
-    let rows = |chosen: &dyn Fn(&Candidate) -> bool| -> Vec<Value> {
-        candidates
-            .iter()
-            .map(|candidate| json!({ "symbol": candidate.requested.format(), "new_symbol": candidate.new_id.format(), "action": candidate.description(), "rescued": chosen(candidate) }))
-            .collect()
-    };
-    if candidates.is_empty() {
-        commit.output(json!({ "candidates": [], "rescued": 0, "messages": [{ "severity": "info", "message": "This project has nothing to rescue." }] }));
-        return Ok(());
-    }
     let wanted = args.opt_texts("symbols");
-    let chosen = |candidate: &Candidate| !args.bool("dry_run") && wanted.as_ref().is_none_or(|names| names.contains(&candidate.requested.format()));
-    let listed = rows(&chosen);
-    let count = candidates.iter().filter(|candidate| chosen(candidate)).count();
-    if count == 0 {
-        let message = if args.bool("dry_run") { "The candidates are listed; nothing is rescued." } else { "No symbols were rescued." };
-        commit.output(json!({ "candidates": listed, "rescued": 0, "messages": [{ "severity": "info", "message": message }] }));
+    let candidates: Vec<Candidate> =
+        find_candidates(commit.design()).into_iter().filter(|candidate| wanted.as_ref().is_none_or(|names| names.contains(&candidate.requested.format()))).collect();
+    if candidates.is_empty() {
+        commit.output(json!({ "rescued": 0, "messages": [{ "severity": "info", "message": "No symbols were rescued." }] }));
         return Ok(());
     }
     let schematic = commit.design().schematic();
@@ -205,7 +205,7 @@ fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), Comman
     let file = schematic.screens[schematic.top_levels[0].screen].file.with_file_name(format!("{nickname}.kicad_sym"));
     let library = rescue_library(commit, &nickname, file)?;
     let mut changed: Vec<(usize, Kiid, LibId, LibSymbol)> = Vec::new();
-    for candidate in candidates.iter().filter(|candidate| chosen(candidate)) {
+    for candidate in &candidates {
         let Some(source) = candidate.cache.as_ref().or(candidate.lib.as_ref()) else { continue };
         let mut entry = source.clone();
         entry.name = candidate.new_id.item_name.clone();
@@ -238,6 +238,6 @@ fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), Comman
         symbol.update_pins(Some(&entry));
         commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
     }
-    commit.output(json!({ "candidates": listed, "rescued": count, "messages": [] }));
+    commit.output(json!({ "rescued": candidates.len(), "messages": [] }));
     Ok(())
 }

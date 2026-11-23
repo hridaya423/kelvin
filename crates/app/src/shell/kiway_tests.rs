@@ -281,4 +281,13 @@ fn the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_l
     assert_eq!(s.ui.view, View::Footprint, "the footprint editor shows");
     let name = footprint_file.file_stem().unwrap().to_string_lossy();
     assert_eq!(s.footprint_editor.open.as_deref(), Some(format!("{}:{name}", footprint_row.nickname).as_str()));
+
+    s.footprint_editor.expanded.push("NoSuchLibrary".to_owned());
+    s.symbol_editor.expanded.push("NoSuchLibrary".to_owned());
+    let mut empty = String::new();
+    s.express_mail(Frame::FootprintEditor, Mail::ReloadLib, &mut empty);
+    s.express_mail(Frame::SymbolEditor, Mail::ReloadLib, &mut empty);
+    assert!(!s.footprint_editor.expanded.contains(&"NoSuchLibrary".to_owned()), "a library that the table lost leaves the footprint tree");
+    assert!(!s.symbol_editor.expanded.contains(&"NoSuchLibrary".to_owned()), "a library that the table lost leaves the symbol tree");
+    assert!(s.footprint_editor.expanded.contains(&footprint_row.nickname), "the other libraries stay open");
 }

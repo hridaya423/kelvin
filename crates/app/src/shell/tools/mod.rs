@@ -935,8 +935,8 @@ pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
 }
 
-pub fn start_symbol_place_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool) {
-    sheet_draw::start_placing_chosen(s, lib_id, power, keep, all_units);
+pub fn start_symbol_place_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool, unit: Option<i32>) {
+    sheet_draw::start_placing_chosen(s, lib_id, power, keep, all_units, unit);
 }
 
 pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {

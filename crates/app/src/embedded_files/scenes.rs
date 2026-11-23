@@ -43,10 +43,16 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("out.pdf")).unwrap(), b"datasheet bytes");
         s.embedded_files_remove();
         assert!(s.embedded_file_list().is_empty());
+        assert_eq!(s.embedded_fonts(), Some(false));
+        s.embedded_files_set_fonts(true);
+        assert_eq!(s.embedded_fonts(), Some(true));
 
         s.close_embedded_files();
         s.set_view(View::Schematic);
         s.run(Action::EmbeddedFiles);
+        assert_eq!(s.embedded_fonts(), Some(false));
+        s.embedded_files_set_fonts(true);
+        assert_eq!(s.embedded_fonts(), Some(true));
         s.embedded_files_add(&dir.join("a.pdf"));
         assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
         assert!(s.engine.as_ref().unwrap().design().pcb().embedded_files.is_empty(), "the schematic list is separate");

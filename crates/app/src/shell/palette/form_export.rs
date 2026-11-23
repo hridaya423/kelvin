@@ -232,7 +232,7 @@ pub fn run(s: &mut State) {
         map.insert("selection".into(), s.selected.iter().map(|id| Value::String(id.to_string())).collect());
     }
     if spec.job.is_some_and(|job| job.name == "project.import_board") {
-        crate::shell::import_board::add_layer_mapping(&mut s.palette.import_layers, &first, &mut args);
+        crate::shell::import_board::add_layer_mapping(&mut s.palette.import_layers, &first, &mut args, s.ui.pcbnew.import_keep_kicad_layer_names);
     }
     let mut opens = None;
     if let (Some(job), Value::Object(map)) = (spec.job, &mut args)

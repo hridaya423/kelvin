@@ -16,6 +16,7 @@ use crate::pcb::board::Board;
 use crate::pcb::board_connected_item::ItemRef;
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::connectivity::items::zone_bbox;
+use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_VIA_T};
 use crate::pcb::item_bbox::{drawing_bbox, footprint_bbox, point_bbox, track_bbox};
@@ -23,7 +24,7 @@ use crate::pcb::item_hit::{
     Area, drawing_hit_area, drawing_hit_poly, footprint_hit_area, footprint_hit_poly, pad_hit_area, pad_hit_poly, point_hit_area,
     text_hit_area, text_hit_poly, track_hit_area, track_hit_poly, zone_hit_area, zone_hit_poly,
 };
-use crate::pcb::layer::PcbLayerId;
+use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::text::Field;
 use crate::pcb::track::BoardTrack;
@@ -202,6 +203,8 @@ pub(super) struct Scope<'a> {
     parents: HashMap<Kiid, Kiid>,
     locked_groups: HashSet<Kiid>,
     generators: HashSet<Kiid>,
+    pub(super) hidden: Lset,
+    pub(super) contrast: Option<Lset>,
     pub filter: SelectionFilter,
     pub entered: Option<Kiid>,
 }
@@ -240,7 +243,7 @@ impl<'a> Scope<'a> {
             return Err(CommandError::argument("entered_group", format!("{id} is not a group of the board")));
         }
         let generators = board.generators.iter().map(|generator| generator.uuid).collect();
-        Ok(Scope { board, connectivity, items, parents, locked_groups, generators, filter, entered })
+        Ok(Scope { board, connectivity, items, parents, locked_groups, generators, hidden: Lset::EMPTY, contrast: None, filter, entered })
     }
 
     pub(super) fn members(&self, members: &'a [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + '_ {
@@ -372,23 +375,38 @@ impl<'a> Scope<'a> {
         self.parents.get(&id).copied().filter(|parent| self.generators.contains(parent))
     }
 
+    pub(super) fn visible_layers(&self) -> Lset {
+        self.board.enabled_layers.without(self.hidden)
+    }
+
+    fn on_contrast_layer(&self, candidate: Candidate<'a>) -> bool {
+        self.contrast.is_none_or(|layers| {
+            let item = item_id(self.board, candidate);
+            layers.seq().into_iter().any(|layer| item.is_on_layer(self.board, layer))
+        })
+    }
+
     pub fn selectable(&self, candidate: Candidate<'a>) -> bool {
         let board = self.board;
+        let visible = self.visible_layers();
+        if !self.on_contrast_layer(candidate) {
+            return false;
+        }
         match candidate {
-            Candidate::Item(BoardRef::Footprint(footprint)) => footprint_selectable(board, footprint),
+            Candidate::Item(BoardRef::Footprint(footprint)) => footprint_selectable(board, self.contrast.map_or(visible, |layers| visible.and(layers)), footprint),
             Candidate::Item(BoardRef::Group(group)) => self.members(&group.members).any(|member| self.selectable(Candidate::Item(member))),
             _ if self.parent_generator(candidate.uuid()).is_some() => false,
             Candidate::Item(item) => match item {
-                BoardRef::Drawing(drawing) => drawing_visible(board, drawing),
-                BoardRef::Track(BoardTrack::Track(track)) => board.is_layer_enabled(track.layer),
-                BoardRef::Track(BoardTrack::Via(via)) => via.board_layer_set(board).and(board.enabled_layers).any(),
-                BoardRef::Zone(zone) => zone_visible(board, zone),
-                BoardRef::Point(point) => board.is_layer_enabled(point.layer),
+                BoardRef::Drawing(drawing) => drawing_visible(visible, drawing),
+                BoardRef::Track(BoardTrack::Track(track)) => visible.contains(track.layer),
+                BoardRef::Track(BoardTrack::Via(via)) => via.board_layer_set(board).and(visible).any(),
+                BoardRef::Zone(zone) => zone_visible(board, visible, zone),
+                BoardRef::Point(point) => visible.contains(point.layer),
                 BoardRef::Footprint(_) | BoardRef::Group(_) | BoardRef::Generator(_) => true,
             },
-            Candidate::Field(_, field) => field.text.base.visible && board.is_layer_enabled(field.text.layer),
-            Candidate::Pad(_, pad) => pad_visible(board, pad),
-            Candidate::FpDrawing(_, drawing) => drawing_visible(board, drawing),
+            Candidate::Field(_, field) => field.text.base.visible && visible.contains(field.text.layer),
+            Candidate::Pad(_, pad) => pad_visible(visible, pad),
+            Candidate::FpDrawing(_, drawing) => drawing_visible(visible, drawing),
         }
     }
 
@@ -581,29 +599,55 @@ fn drawing_passes(filter: &SelectionFilter, drawing: &Drawing, in_footprint: boo
     }
 }
 
-fn drawing_visible(board: &Board, drawing: &Drawing) -> bool {
+fn drawing_visible(visible: Lset, drawing: &Drawing) -> bool {
     match drawing {
         Drawing::Target(_) => true,
-        _ => board.is_layer_enabled(drawing.layer()),
+        _ => visible.contains(drawing.layer()),
     }
 }
 
-fn zone_visible(board: &Board, zone: &Zone) -> bool {
-    !(zone.teardrop_type != TeardropType::None && !board.legacy_teardrops) && zone.layers.and(board.enabled_layers).any()
+fn zone_visible(board: &Board, visible: Lset, zone: &Zone) -> bool {
+    !(zone.teardrop_type != TeardropType::None && !board.legacy_teardrops) && zone.layers.and(visible).any()
 }
 
-fn pad_visible(board: &Board, pad: &Pad) -> bool {
-    matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth) || pad.padstack.layer_set.and(board.enabled_layers).any()
+fn pad_visible(visible: Lset, pad: &Pad) -> bool {
+    matches!(pad.attribute, PadAttrib::Pth | PadAttrib::Npth) || pad.padstack.layer_set.and(visible).any()
 }
 
-fn footprint_selectable(board: &Board, footprint: &Footprint) -> bool {
+fn footprint_selectable(board: &Board, visible: Lset, footprint: &Footprint) -> bool {
     if footprint.drawings.is_empty() && footprint.pads.is_empty() && footprint.zones.is_empty() && footprint.points.is_empty() {
         return true;
     }
-    footprint.drawings.iter().any(|drawing| drawing_visible(board, drawing))
-        || footprint.pads.iter().any(|pad| pad_visible(board, pad))
-        || footprint.zones.iter().any(|zone| zone_visible(board, zone))
-        || footprint.points.iter().any(|point| board.is_layer_enabled(point.layer))
+    footprint.drawings.iter().any(|drawing| drawing_visible(visible, drawing))
+        || footprint.pads.iter().any(|pad| pad_visible(visible, pad))
+        || footprint.zones.iter().any(|zone| zone_visible(board, visible, zone))
+        || footprint.points.iter().any(|point| visible.contains(point.layer))
+}
+
+pub(super) fn item_id(board: &Board, candidate: Candidate) -> ItemId {
+    let index = |found: Option<usize>| found.expect("a candidate is an item of the board") as u32;
+    let footprint_index = |footprint: &Footprint| index(board.footprints.iter().position(|item| std::ptr::eq(item, footprint)));
+    match candidate {
+        Candidate::Field(footprint, field) => {
+            ItemId::Field { footprint: footprint_index(footprint), field: index(footprint.fields.iter().position(|item| std::ptr::eq(item, field))) }
+        }
+        Candidate::Pad(footprint, pad) => {
+            ItemId::Pad { footprint: footprint_index(footprint), pad: index(footprint.pads.iter().position(|item| std::ptr::eq(item, pad))) }
+        }
+        Candidate::FpDrawing(footprint, drawing) => ItemId::FpDrawing {
+            footprint: footprint_index(footprint),
+            drawing: index(footprint.drawings.iter().position(|item| std::ptr::eq(item, drawing))),
+        },
+        Candidate::Item(item) => match item {
+            BoardRef::Footprint(footprint) => ItemId::Footprint(footprint_index(footprint)),
+            BoardRef::Drawing(drawing) => ItemId::Drawing(index(board.drawings.iter().position(|item| std::ptr::eq(item, drawing)))),
+            BoardRef::Track(track) => ItemId::Track(index(board.tracks.iter().position(|item| std::ptr::eq(item, track)))),
+            BoardRef::Zone(zone) => ItemId::Zone(index(board.zones.iter().position(|item| std::ptr::eq(item, zone)))),
+            BoardRef::Point(point) => ItemId::Point(index(board.points.iter().position(|item| std::ptr::eq(item, point)))),
+            BoardRef::Group(group) => ItemId::Group(index(board.groups.iter().position(|item| std::ptr::eq(item, group)))),
+            BoardRef::Generator(generator) => ItemId::Generator(index(board.generators.iter().position(|item| std::ptr::eq(item, generator)))),
+        },
+    }
 }
 
 fn ids_json(ids: impl IntoIterator<Item = Kiid>) -> Json {

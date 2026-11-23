@@ -209,9 +209,9 @@ def footprint_resolve(board, footprint, token, depth):
     if token == "LAYER":
         return footprint.GetLayerName()
     if token == "FOOTPRINT_LIBRARY":
-        return footprint.GetFPID().GetLibNickname()
+        return str(footprint.GetFPID().GetLibNickname())
     if token == "FOOTPRINT_NAME":
-        return footprint.GetFPID().GetLibItemName()
+        return str(footprint.GetFPID().GetLibItemName())
     for prefix in ("SHORT_NET_NAME(", "NET_NAME(", "NET_CLASS(", "PIN_NAME("):
         if token.startswith(prefix):
             number = token.partition("(")[2].rpartition(")")[0]

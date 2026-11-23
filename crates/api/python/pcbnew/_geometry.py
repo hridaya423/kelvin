@@ -242,11 +242,16 @@ def wxSizeMils(x, y):
     return wxSize(FromMils(x), FromMils(y))
 
 
+_INT32_MAX = 2**31 - 1
+
+
 class BOX2I:
     def __init__(self, origin=None, size=None):
         self._origin = VECTOR2I(origin) if origin is not None else VECTOR2I(0, 0)
         self._size = VECTOR2I(size) if size is not None else VECTOR2I(0, 0)
         self._valid = origin is not None
+        if self._valid:
+            self.Normalize()
 
     @staticmethod
     def ByCorners(corner_a, corner_b):
@@ -313,7 +318,8 @@ class BOX2I:
     Centre = GetCenter
 
     def GetArea(self):
-        return self._size.x * self._size.y
+        area = (self._size.x * self._size.y) & 0xFFFFFFFFFFFFFFFF
+        return area - (1 << 64) if area >= (1 << 63) else area
 
     def GetSizeMax(self):
         return max(self._size.x, self._size.y)
@@ -410,6 +416,149 @@ class BOX2I:
         self._size = VECTOR2I(end_x - start_x, end_y - start_y)
         return self
 
+    def SetMaximum(self):
+        self._origin = VECTOR2I(-_INT32_MAX, -_INT32_MAX)
+        self._size = VECTOR2I(2 * _INT32_MAX, 2 * _INT32_MAX)
+        self._valid = True
+
+    def Diagonal(self):
+        return self._size.EuclideanNorm()
+
+    def SquaredDiagonal(self):
+        return self._size.SquaredEuclideanNorm()
+
+    def _squared_distance_to_point(self, point):
+        x2 = self._origin.x + self._size.x
+        y2 = self._origin.y + self._size.y
+        xdiff = max(self._origin.x - point.x if point.x < self._origin.x else self._origin.x - x2, 0)
+        ydiff = max(self._origin.y - point.y if point.y < self._origin.y else self._origin.y - y2, 0)
+        return xdiff * xdiff + ydiff * ydiff
+
+    def _squared_distance_to_box(self, box):
+        total = 0
+        if box._origin.x + box._size.x < self._origin.x:
+            difference = box._origin.x + box._size.x - self._origin.x
+            total += difference * difference
+        elif box._origin.x > self._origin.x + self._size.x:
+            difference = box._origin.x - self._size.x - self._origin.x
+            total += difference * difference
+        if box._origin.y + box._size.y < self._origin.y:
+            difference = box._origin.y + box._size.y - self._origin.y
+            total += difference * difference
+        elif box._origin.y > self._origin.y + self._size.y:
+            difference = box._origin.y - self._size.y - self._origin.y
+            total += difference * difference
+        return total
+
+    def _distance_argument(self, method, arguments):
+        if len(arguments) != 1:
+            raise TypeError(f"Wrong number or type of arguments for overloaded function 'BOX2I_{method}'.")
+        argument = arguments[0]
+        if type(argument) is VECTOR2I:
+            return self._squared_distance_to_point(argument)
+        if isinstance(argument, BOX2I):
+            return self._squared_distance_to_box(argument)
+        if argument is None:
+            raise TypeError(f"invalid null reference in method 'BOX2I_{method}', argument 2 of type 'BOX2< VECTOR2< int > > const &'")
+        raise TypeError(f"in method 'BOX2I_{method}', argument 2 of type 'BOX2< VECTOR2< int > > const &'")
+
+    def SquaredDistance(self, *arguments):
+        return self._distance_argument("SquaredDistance", arguments)
+
+    def Distance(self, *arguments):
+        return int(math.sqrt(self._distance_argument("Distance", arguments)))
+
+    def _copy(self):
+        box = BOX2I(self._origin, self._size)
+        box._valid = self._valid
+        return box
+
+    @staticmethod
+    def _vector_argument(value, method, position):
+        if type(value) is not VECTOR2I:
+            raise TypeError(f"in method 'BOX2I_{method}', argument {position} of type 'VECTOR2< int > const &'")
+        return value
+
+    @staticmethod
+    def _int_argument(value, method, position):
+        if not isinstance(value, int):
+            raise TypeError(f"in method 'BOX2I_{method}', argument {position} of type 'int'")
+        if not -(2**31) <= value < 2**31:
+            raise OverflowError(f"in method 'BOX2I_{method}', argument {position} of type 'int'")
+        return int(value)
+
+    def NearestPoint(self, aPoint):
+        BOX2I._vector_argument(aPoint, "NearestPoint", 2)
+        me = self._copy().Normalize()
+        return VECTOR2I(min(max(aPoint.x, me.GetLeft()), me.GetRight()), min(max(aPoint.y, me.GetTop()), me.GetBottom()))
+
+    def FarthestPointTo(self, aPoint):
+        BOX2I._vector_argument(aPoint, "FarthestPointTo", 2)
+        me = self._copy().Normalize()
+        center = me.GetCenter()
+        farthest_x = me.GetRight() if aPoint.x < center.x else me.GetLeft()
+        farthest_y = me.GetBottom() if aPoint.y < center.y else me.GetTop()
+        return VECTOR2I(farthest_x, farthest_y)
+
+    def IntersectsCircle(self, aCenter, aRadius):
+        BOX2I._vector_argument(aCenter, "IntersectsCircle", 2)
+        radius = BOX2I._int_argument(aRadius, "IntersectsCircle", 3)
+        if not self._valid:
+            return False
+        closest = self.NearestPoint(aCenter)
+        dx = float(aCenter.x) - closest.x
+        dy = float(aCenter.y) - closest.y
+        return dx * dx + dy * dy <= float(radius) * float(radius)
+
+    def IntersectsCircleEdge(self, aCenter, aRadius, aWidth):
+        BOX2I._vector_argument(aCenter, "IntersectsCircleEdge", 2)
+        radius = BOX2I._int_argument(aRadius, "IntersectsCircleEdge", 3)
+        width = BOX2I._int_argument(aWidth, "IntersectsCircleEdge", 4)
+        if not self._valid:
+            return False
+        if not self.IntersectsCircle(aCenter, radius + math.trunc(width / 2)):
+            return False
+        farthest = self.FarthestPointTo(aCenter)
+        fx = float(farthest.x) - aCenter.x
+        fy = float(farthest.y) - aCenter.y
+        inner = float(radius) - float(width) / 2
+        return fx * fx + fy * fy > inner * inner
+
+    def GetWithOffset(self, aMoveVector):
+        BOX2I._vector_argument(aMoveVector, "GetWithOffset", 2)
+        result = self._copy()
+        result.Move(aMoveVector)
+        return result
+
+    def Intersect(self, aRect):
+        if aRect is None:
+            raise TypeError("invalid null reference in method 'BOX2I_Intersect', argument 2 of type 'BOX2< VECTOR2< int > > const &'")
+        if not isinstance(aRect, BOX2I):
+            raise TypeError("in method 'BOX2I_Intersect', argument 2 of type 'BOX2< VECTOR2< int > > const &'")
+        me = self._copy().Normalize()
+        rect = aRect._copy().Normalize()
+
+        top_left_x = max(me._origin.x, rect._origin.x)
+        top_left_y = max(me._origin.y, rect._origin.y)
+        bottom_right_x = min(me._origin.x + me._size.x, rect._origin.x + rect._size.x)
+        bottom_right_y = min(me._origin.y + me._size.y, rect._origin.y + rect._size.y)
+        if top_left_x < bottom_right_x and top_left_y < bottom_right_y:
+            return BOX2I(VECTOR2I(top_left_x, top_left_y), VECTOR2I(bottom_right_x - top_left_x, bottom_right_y - top_left_y))
+        return BOX2I(VECTOR2I(0, 0), VECTOR2I(0, 0))
+
+    def GetBoundingBoxRotated(self, aRotCenter, aAngle):
+        BOX2I._vector_argument(aRotCenter, "GetBoundingBoxRotated", 2)
+        if not isinstance(aAngle, EDA_ANGLE):
+            raise TypeError("in method 'BOX2I_GetBoundingBoxRotated', argument 3 of type 'EDA_ANGLE const &'")
+        from ._transform import rotate_point
+
+        origin, end = self.GetOrigin(), self.GetEnd()
+        corners = [(origin.x, origin.y), (origin.x, end.y), (end.x, end.y), (end.x, origin.y)]
+        rotated = [rotate_point(x, y, aRotCenter.x, aRotCenter.y, aAngle.AsDegrees()) for x, y in corners]
+        start = VECTOR2I(min(x for x, _ in rotated), min(y for _, y in rotated))
+        finish = VECTOR2I(max(x for x, _ in rotated), max(y for _, y in rotated))
+        return BOX2I(start, VECTOR2I(finish.x - start.x, finish.y - start.y))
+
     def Format(self):
         return f"origin: ({self._origin.x}, {self._origin.y}) size: ({self._size.x}, {self._size.y})"
 
@@ -474,6 +623,32 @@ class EDA_ANGLE:
             self._degrees = value / 10.0
         else:
             self._degrees = value
+
+    @staticmethod
+    def _radians_argument(value, method, position):
+        if not isinstance(value, (int, float)):
+            raise TypeError(f"in method 'EDA_ANGLE_{method}', argument {position} of type 'double'")
+        return float(value)
+
+    @staticmethod
+    def Arccos(x):
+        x = EDA_ANGLE._radians_argument(x, "Arccos", 1)
+        return EDA_ANGLE(math.acos(x) if -1.0 <= x <= 1.0 else math.nan, RADIANS_T)
+
+    @staticmethod
+    def Arcsin(x):
+        x = EDA_ANGLE._radians_argument(x, "Arcsin", 1)
+        return EDA_ANGLE(math.asin(x) if -1.0 <= x <= 1.0 else math.nan, RADIANS_T)
+
+    @staticmethod
+    def Arctan(x):
+        return EDA_ANGLE(math.atan(EDA_ANGLE._radians_argument(x, "Arctan", 1)), RADIANS_T)
+
+    @staticmethod
+    def Arctan2(y, x):
+        y = EDA_ANGLE._radians_argument(y, "Arctan2", 1)
+        x = EDA_ANGLE._radians_argument(x, "Arctan2", 2)
+        return EDA_ANGLE(math.atan2(y, x), RADIANS_T)
 
     def AsDegrees(self):
         return self._degrees

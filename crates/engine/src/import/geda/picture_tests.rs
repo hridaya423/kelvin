@@ -25,7 +25,9 @@ fn pixels(png: &[u8]) -> RgbImage {
 }
 
 fn imported(angle: i32, mirror: i32, format: ImageFormat) -> (Vec<u8>, Bitmap) {
-    let directory = std::env::temp_dir().join(format!("kelvin-geda-picture-{angle}-{mirror}-{format:?}-{}", std::process::id()));
+    static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let serial = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let directory = std::env::temp_dir().join(format!("kelvin-geda-picture-{angle}-{mirror}-{format:?}-{}-{serial}", std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("the folder is created");
     let source = encoded(&picture(3, 2), format);

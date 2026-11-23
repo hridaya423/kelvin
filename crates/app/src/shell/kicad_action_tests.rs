@@ -320,3 +320,37 @@ fn enter_and_end_click_and_double_click_at_the_cursor_when_no_other_action_of_th
     assert!(press(&mut s, "end"));
     assert!(s.ui.inspector_open, "End double-clicks at the cursor");
 }
+
+#[test]
+fn select_rows_columns_and_table_work_on_the_cells_of_a_schematic_table() {
+    use kelvin_engine::sch::screen::SchItem;
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.keymap = Keymap::new(Preset::KiCad);
+    s.set_view(View::Schematic);
+    let document = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic();
+        schematic.screens[schematic.hierarchy[0].screen].file.file_name().unwrap().to_string_lossy().into_owned()
+    };
+    s.engine_call(kelvin_engine::core::Call { command: "table.add".into(), args: serde_json::json!({ "document": document, "start": [20_000_000, 20_000_000], "end": [140_000_000, 60_000_000], "cells": (0..12).map(|k| format!("c{k}")).collect::<Vec<_>>() }) });
+    let (table, columns, cells) = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
+            SchItem::Table(table) => Some((table.uuid, table.column_count as usize, table.cells.iter().map(|cell| cell.uuid).collect::<Vec<_>>())),
+            _ => None,
+        }).expect("the table was added")
+    };
+    assert!(columns >= 2 && cells.len() >= 2 * columns, "{} cells in {columns} columns", cells.len());
+    s.set_selection([cells[columns + 1]].into_iter().collect());
+    s.run_kicad_action("common.InteractiveSelection.Rows");
+    let picked = |s: &State| -> Vec<usize> { (0..cells.len()).filter(|k| s.selected.contains(&cells[*k])).collect() };
+    assert_eq!(picked(&s), (columns..2 * columns).collect::<Vec<_>>(), "the row of the cell");
+    s.set_selection([cells[columns + 1]].into_iter().collect());
+    s.run_kicad_action("common.InteractiveSelection.SelectColumns");
+    assert_eq!(picked(&s), (0..cells.len()).filter(|k| k % columns == 1).collect::<Vec<_>>(), "the column of the cell");
+    s.run_kicad_action("common.InteractiveSelection.SelectTable");
+    assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), vec![table], "the table replaces the cells");
+}

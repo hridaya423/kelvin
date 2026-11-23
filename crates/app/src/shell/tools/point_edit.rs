@@ -13,6 +13,8 @@ use super::{Active, screen, world};
 use super::board;
 use crate::shell::{State, View};
 
+mod polygon;
+
 const HANDLE_MARGIN: f64 = 8.0;
 const HANDLE_HALF: f32 = 4.0;
 
@@ -63,6 +65,7 @@ pub struct PointEdit {
     steps: usize,
     snapper: Snapper,
     original: V2,
+    polygon: Option<Box<polygon::PolygonLine>>,
 }
 
 fn source(s: &State) -> Option<Source> {
@@ -130,12 +133,19 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     if source == Source::Board {
         super::construction::propose_clone(s, id, &mut snapper);
     }
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, original }));
+    let polygon = match target {
+        Target::Line(line) if source == Source::Board => polygon::start(s, id, line),
+        _ => None,
+    };
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, original, polygon }));
     true
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::PointEdit(edit)) = &s.tools.active else { return false };
+    if edit.polygon.is_some() {
+        return polygon::moved(s, point, mods);
+    }
     let (id, source, target, steps, original) = (edit.id, edit.source.clone(), edit.target, edit.steps, edit.original);
     let mut snapper = edit.snapper.clone();
     let kind = if source == Source::Board { grid::selection_grid(s, &[id]) } else { GridHelperGrids::Graphics };
@@ -570,6 +580,68 @@ mod tests {
             s.history_apply(false).expect("one undo");
             assert_eq!(points(&s, id), before, "{command}: one undo puts the shape back");
         }
+    }
+
+    fn line_center(s: &State, id: Kiid, line: usize) -> V2 {
+        handles_of(s, id, &Source::Board).into_iter().find_map(|(target, at)| (target == Target::Line(line)).then_some(at)).expect("the line has a handle")
+    }
+
+    fn drag_line_by(s: &mut State, id: Kiid, line: usize, by: V2, mods: Mods) {
+        let handle = line_center(s, id, line);
+        assert!(begin(s, screen(s, handle)), "a press on the side handle begins the point edit");
+        assert!(moved(s, screen(s, handle + by), mods));
+        s.tools.active = None;
+    }
+
+    #[test]
+    fn a_polygon_side_slides_along_its_neighbours_and_folds_at_their_meeting_point_and_ctrl_keeps_its_length() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let unit = i32::try_from(s.grid()).expect("the grid fits") * 2;
+        let at = |x: i32, y: i32| V2::new(origin.x + x * unit, origin.y + y * unit);
+        let corners = [at(0, 0), at(10, 0), at(8, 10), at(2, 10)];
+        let json_points: Vec<Value> = corners.iter().map(|corner| json!([corner.x, corner.y])).collect();
+        let id = drawn(&mut s, "board.add_polygon", json!({ "points": json_points }));
+        assert_eq!(points(&s, id), corners);
+
+        drag_line_by(&mut s, id, 2, V2::new(3 * unit, 5 * unit), Mods::default());
+        assert_eq!(points(&s, id), [at(0, 0), at(10, 0), at(7, 15), at(3, 15)], "the side moves only perpendicular to itself and its ends stay on the neighbours");
+        s.history_apply(false).expect("one undo");
+        assert_eq!(points(&s, id), corners, "one undo puts the polygon back");
+
+        drag_line_by(&mut s, id, 2, V2::new(0, 40 * unit), Mods::default());
+        let folded = points(&s, id);
+        assert_eq!((folded[2], folded[3]), (at(5, 25), at(5, 25)), "the side stops where the neighbours meet");
+        s.history_apply(false).expect("one undo");
+
+        drag_line_by(&mut s, id, 2, V2::new(0, 5 * unit), Mods { cmd: true, ..Mods::default() });
+        let kept = points(&s, id);
+        assert_eq!(kept[2].x - kept[3].x, 6 * unit, "with Ctrl the side keeps its length");
+        assert_eq!(kept[2].y, kept[3].y);
+        assert!(kept[2].y > 10 * unit - unit, "and it moved up");
+    }
+
+    #[test]
+    fn the_snap_anchors_debug_key_lists_the_anchors_in_range_marks_the_nearest_and_draws_them() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+        let _ = drawn(&mut s, "board.add_rectangle", json!({ "layer": layer, "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
+        s.set_selection(HashSet::new());
+        let near = V2::new(origin.x + 30_000, origin.y + 20_000);
+        let mut quiet = grid::Snapper::default();
+        grid::best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut quiet, &|_| true);
+        assert!(quiet.debug.is_none(), "without the key nothing is listed");
+
+        s.ui.advanced.enable_snap_anchors_debug = true;
+        let mut snapper = grid::Snapper::default();
+        grid::best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut snapper, &|_| true);
+        let debug = snapper.debug.as_ref().expect("the key keeps the anchors");
+        assert!(!debug.anchors.is_empty(), "the anchors in range are listed");
+        assert_eq!(debug.nearest, Some(origin), "the corner is the nearest anchor");
+        assert!(grid::guides(&s, &snapper).is_some(), "and the overlay draws them");
     }
 
     #[test]

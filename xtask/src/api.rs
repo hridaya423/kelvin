@@ -44,6 +44,7 @@ mod connected_script;
 mod document_script;
 mod embedded_script;
 mod enabled_layers_script;
+mod flip_children_script;
 mod expected;
 mod geometry_script;
 mod net_classes_script;

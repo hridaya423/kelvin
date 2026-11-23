@@ -126,7 +126,11 @@ fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
 pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     let Some((id, source, target)) = hit(s, press) else { return false };
     let original = handles_of(s, id, &source).into_iter().find(|(handle, _)| *handle == target).map_or(V2::ZERO, |(_, at)| at);
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper: Snapper::default(), original }));
+    let mut snapper = Snapper::default();
+    if source == Source::Board {
+        super::construction::propose_clone(s, id, &mut snapper);
+    }
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, original }));
     true
 }
 
@@ -512,6 +516,31 @@ mod tests {
             s.history_apply(false).expect("one undo");
             assert_eq!(points(&s, id), before, "{command}: one undo puts the shape back");
         }
+    }
+
+    #[test]
+    fn a_dragged_line_end_snaps_to_the_crossing_of_the_original_line_extended_and_a_hovered_line() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        s.canvases[crate::shell::BOARD].jump_to(([f64::from(origin.x - 4_000_000), f64::from(origin.y)], 2e-5));
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+        let at = |x: i32, y: i32| V2::new(origin.x + x, origin.y + y);
+        let line = |s: &mut State, from: V2, to: V2| drawn(s, "board.add_line", json!({ "layer": layer, "start": [from.x, from.y], "end": [to.x, to.y] }));
+        let edited = line(&mut s, at(0, 0), at(10_000_000, 0));
+        line(&mut s, at(-8_000_000, -9_000_000), at(-8_000_000, 5_000_000));
+        s.set_selection(HashSet::from([edited]));
+        let gridless = Mods { cmd: true, ..Mods::default() };
+        let end = points(&s, edited)[1];
+        let press = screen(&s, end);
+        assert!(begin(&mut s, press), "a press on the end of the line begins the point edit");
+        let held = |s: &State| matches!(&s.tools.active, Some(Active::PointEdit(edit)) if edit.snapper.construction.has_active_construction());
+        assert!(held(&s), "the drag keeps the original line as a persistent construction item");
+        for to in [at(-8_000_000, 3_000_000), at(-7_950_000, 40_000)] {
+            let point = screen(&s, to);
+            moved(&mut s, point, gridless);
+        }
+        assert_eq!(points(&s, edited)[1], at(-8_000_000, 0), "the end lands where the original line, extended, crosses the hovered line");
     }
 
     #[test]

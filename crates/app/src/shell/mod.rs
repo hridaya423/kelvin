@@ -147,6 +147,8 @@ mod footprint_menu_tests;
 #[cfg(test)]
 mod board_toolbar_tests;
 #[cfg(test)]
+mod toolbar_strip_tests;
+#[cfg(test)]
 mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
@@ -258,6 +260,7 @@ mod chooser_columns_tests;
 mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
+pub(crate) mod toolbar_config;
 mod board_display;
 pub mod origin;
 mod sheet_pin;
@@ -415,6 +418,7 @@ pub struct Ui {
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
+    pub toolbars: toolbar_config::Toolbars,
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
@@ -561,6 +565,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
+    s.ui.toolbars = toolbar_config::Toolbars::load();
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
@@ -655,6 +660,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
+                toolbars: toolbar_config::Toolbars::default(),
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
@@ -3389,6 +3395,15 @@ Produce PCB")),
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("reference-image-point-editor", |s| {
+        s.set_view(View::Board);
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        let image = s.last_added.first().copied();
+        if let Some(id) = image {
+            s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
+        }
+        s.set_selection(image.into_iter().collect());
+    }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;
         let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
@@ -4284,6 +4299,7 @@ Produce PCB")),
     ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
     ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
     ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
+    ("preferences-toolbars", crate::preferences::scenes::toolbars),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),

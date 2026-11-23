@@ -2,6 +2,7 @@ use rune::{El, Icon};
 
 use crate::shell::icons;
 use crate::shell::keymap::Action;
+use crate::shell::toolbar_config::ToolbarEditor;
 use crate::shell::view_strip::{self, Group};
 use crate::shell::{State, View};
 
@@ -14,29 +15,29 @@ pub const GROUPS: [Group; 6] = [
     &[Action::GerbToggleLayers],
 ];
 
-fn glyph(action: Action) -> &'static Icon {
+fn glyph(action: Action) -> Option<&'static Icon> {
     match action {
-        Action::GerbClearAll => &icons::REMOVE,
-        Action::GerbReload => &icons::REFRESH,
-        Action::SelectionTool => &icons::SELECT,
-        Action::CursorSmallCrosshairs => &icons::CROSS_SMALL,
-        Action::CursorFullCrosshairs => &icons::CROSS_FULL,
-        Action::Cursor45Crosshairs => &icons::CROSS_45,
-        Action::GerbMeasure => &icons::RULER,
-        Action::ZoomFit => &icons::ZOOM_FIT,
-        Action::GerbSketchFlashed => &icons::FLASHED,
-        Action::GerbSketchLines => &icons::LINE_OUTLINE,
-        Action::GerbSketchPolygons => &icons::POLYGON,
-        Action::GerbNegative => &icons::NEGATIVE,
-        Action::GerbDcodeDisplay => &icons::DCODE,
-        Action::GerbForceOpacity => &icons::OPACITY,
-        Action::GerbXor => &icons::XOR,
-        Action::HighContrastToggle => &icons::CONTRAST,
-        Action::GerbFlipView => &icons::FLIP,
-        _ => &icons::LAYERS,
+        Action::GerbClearAll => Some(&icons::REMOVE),
+        Action::GerbReload => Some(&icons::REFRESH),
+        Action::SelectionTool => Some(&icons::SELECT),
+        Action::CursorSmallCrosshairs => Some(&icons::CROSS_SMALL),
+        Action::CursorFullCrosshairs => Some(&icons::CROSS_FULL),
+        Action::Cursor45Crosshairs => Some(&icons::CROSS_45),
+        Action::GerbMeasure => Some(&icons::RULER),
+        Action::ZoomFit => Some(&icons::ZOOM_FIT),
+        Action::GerbSketchFlashed => Some(&icons::FLASHED),
+        Action::GerbSketchLines => Some(&icons::LINE_OUTLINE),
+        Action::GerbSketchPolygons => Some(&icons::POLYGON),
+        Action::GerbNegative => Some(&icons::NEGATIVE),
+        Action::GerbDcodeDisplay => Some(&icons::DCODE),
+        Action::GerbForceOpacity => Some(&icons::OPACITY),
+        Action::GerbXor => Some(&icons::XOR),
+        Action::HighContrastToggle => Some(&icons::CONTRAST),
+        Action::GerbFlipView => Some(&icons::FLIP),
+        _ => Some(&icons::LAYERS),
     }
 }
 
 pub fn row_of(s: &State) -> Option<El> {
-    (s.ui.view == View::Gerber).then(|| view_strip::row_of(s, "gerber-tools", &GROUPS, glyph))
+    (s.ui.view == View::Gerber).then(|| view_strip::row_of(s, "gerber-tools", ToolbarEditor::Gerber, glyph))
 }

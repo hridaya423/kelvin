@@ -121,6 +121,13 @@ impl ToolbarConfiguration {
     }
 }
 
+pub fn toolbar_config(stored: Option<ToolbarConfiguration>, allow_custom: bool, default: ToolbarConfiguration) -> ToolbarConfiguration {
+    match stored {
+        Some(stored) if allow_custom => stored,
+        _ => default,
+    }
+}
+
 settings_struct! {
     pub struct ToolbarParams {
         param toolbars: Value = lambda_json("toolbars", json!([])),
@@ -152,12 +159,10 @@ impl ToolbarSettings {
         })
     }
 
-    pub fn config(&self, loc: ToolbarLoc, allow_custom: bool, default: Option<ToolbarConfiguration>) -> Option<ToolbarConfiguration> {
-        let default = default?;
-        if allow_custom && let Some(stored) = self.stored_config(loc) {
-            return Some(stored);
-        }
-        Some(default)
+    pub fn remove_stored_config(&mut self, loc: ToolbarLoc) {
+        let mut entries: Vec<Value> = self.file.values.toolbars.as_array().cloned().unwrap_or_default();
+        entries.retain(|entry| entry.get("name").and_then(Value::as_str).and_then(ToolbarLoc::from_name) != Some(loc));
+        self.file.values.toolbars = Value::Array(entries);
     }
 
     pub fn set_stored_config(&mut self, loc: ToolbarLoc, config: &ToolbarConfiguration) {
@@ -190,20 +195,20 @@ mod tests {
     }
 
     #[test]
-    fn the_stored_toolbar_wins_only_when_custom_toolbars_are_allowed_and_a_location_the_frame_lacks_stays_absent() {
+    fn the_stored_toolbar_wins_only_when_custom_toolbars_are_allowed() {
         let mut settings = ToolbarSettings::new("test-toolbars");
         let mut default = ToolbarConfiguration::default();
         default.append_action("a");
         let mut custom = ToolbarConfiguration::default();
         custom.append_action("b").append_separator();
         settings.set_stored_config(ToolbarLoc::Right, &custom);
-        assert_eq!(settings.config(ToolbarLoc::Right, true, Some(default.clone())), Some(custom.clone()));
-        assert_eq!(settings.config(ToolbarLoc::Right, false, Some(default.clone())), Some(default.clone()));
-        assert_eq!(settings.config(ToolbarLoc::Left, true, Some(default.clone())), Some(default));
-        assert_eq!(settings.config(ToolbarLoc::Right, true, None), None, "a frame without that toolbar ignores the stored one");
-        assert_eq!(settings.stored_config(ToolbarLoc::Left), None);
+        assert_eq!(toolbar_config(settings.stored_config(ToolbarLoc::Right), true, default.clone()), custom);
+        assert_eq!(toolbar_config(settings.stored_config(ToolbarLoc::Right), false, default.clone()), default);
+        assert_eq!(toolbar_config(settings.stored_config(ToolbarLoc::Left), true, default.clone()), default, "a location without a stored toolbar keeps the default");
         settings.set_stored_config(ToolbarLoc::Right, &ToolbarConfiguration::default());
         assert_eq!(settings.stored_config(ToolbarLoc::Right), Some(ToolbarConfiguration::default()), "a second store replaces the first");
+        settings.remove_stored_config(ToolbarLoc::Right);
+        assert_eq!(settings.stored_config(ToolbarLoc::Right), None);
     }
 
     #[test]

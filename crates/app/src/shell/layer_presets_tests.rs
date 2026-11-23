@@ -85,3 +85,45 @@ fn escape_closes_the_switcher_without_a_change() {
     assert!(s.appearance.switcher.is_none());
     assert_eq!(presets::current(&s), before);
 }
+
+#[test]
+fn save_preset_stores_the_layers_the_flip_and_the_objects_in_the_project_and_applying_it_restores_them() {
+    use kelvin_engine::settings::layer_ids::{LAYER_TRACKS, LAYER_VIAS};
+    let Some(mut s) = opened() else { return };
+    presets::apply(&mut s, "Front Layers");
+    s.appearance.set_visible(LAYER_TRACKS, false);
+    s.appearance.preset_name = rune::TextEdit::new("All Layers");
+    presets::save_current(&mut s);
+    assert!(s.ui.toasts.last().is_some_and(|toast| toast.detail.starts_with("Default presets cannot be modified.")), "a name of a built-in preset is refused");
+    assert!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets().is_empty());
+
+    s.appearance.preset_name = rune::TextEdit::new("  Front no tracks  ");
+    presets::save_current(&mut s);
+    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].name, "Front no tracks");
+    assert_eq!(stored[0].active_layer, -2);
+    assert!(!stored[0].flip_board && !stored[0].render_layers.iter().any(|name| name == "tracks") && stored[0].render_layers.iter().any(|name| name == "vias"));
+    assert_eq!(presets::mru(&s)[0], "Front no tracks");
+    assert_eq!(presets::current(&s).as_deref(), Some("Front no tracks"));
+    assert!(s.appearance.preset_name.text.is_empty(), "the name is cleared after the save");
+
+    presets::apply(&mut s, "Back Layers");
+    s.appearance.set_visible(LAYER_TRACKS, true);
+    s.appearance.set_visible(LAYER_VIAS, false);
+    assert_eq!(presets::current(&s).as_deref(), Some("Back Layers"), "the built-in presets do not look at the objects");
+    presets::apply(&mut s, "Front no tracks");
+    assert!(!s.appearance.flipped && !s.appearance.visible(LAYER_TRACKS) && s.appearance.visible(LAYER_VIAS), "the preset restores the object visibility");
+    assert!(visible(&s, "top_layer") && !visible(&s, "bottom_layer"));
+
+    s.appearance.set_visible(LAYER_VIAS, false);
+    s.appearance.preset_name = rune::TextEdit::new("Front no tracks");
+    presets::save_current(&mut s);
+    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets();
+    assert_eq!(stored.len(), 1, "the same name overwrites");
+    assert!(!stored[0].render_layers.iter().any(|name| name == "vias"));
+
+    presets::delete(&mut s, "Front no tracks");
+    assert!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.layer_presets().is_empty());
+    assert!(!presets::mru(&s).iter().any(|name| name == "Front no tracks"));
+}

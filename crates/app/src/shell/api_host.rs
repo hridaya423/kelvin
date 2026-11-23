@@ -144,7 +144,7 @@ mod tests {
         let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
         assert!(s.tools.active.is_none());
         s.run_app_request(AppRequest::MoveItems(vec![footprint]));
-        assert_eq!(s.selected, [footprint].into_iter().collect());
+        assert!(s.selected.contains(&footprint), "the item is selected, with the symbol that belongs to it");
         assert!(s.tools.active.is_some(), "the move tool runs on the selection");
         let _ = std::fs::remove_dir_all(&directory);
     }

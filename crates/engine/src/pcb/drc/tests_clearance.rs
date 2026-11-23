@@ -592,3 +592,36 @@ fn the_mask_bridge_sweep_reports_its_progress_item_by_item() {
     let last = ((count - 1) as f64 / count as f64 * 1000.0) as i32;
     assert_eq!(reporter.fraction(), Some(f64::from(last) / 1000.0));
 }
+
+#[test]
+fn the_pair_sweep_asks_the_reporter_before_each_pair_and_stops_when_it_says_no() {
+    use crate::pcb::layer::F_CU;
+    let mut drc = qa_board("multinetclasses_drc");
+    let board = drc.expr_board();
+    let engine = drc.engine(&board);
+    let tree = DrcCaches::generate(&engine, &board).copper_item_tree(&board);
+    let sweep = |stop_after: usize| {
+        let (mut visited, mut asked) = (0, Vec::new());
+        tree.query_colliding_pairs(
+            &mut (),
+            &tree,
+            &[(F_CU, F_CU)],
+            |_, _, _, _, _| {
+                visited += 1;
+                true
+            },
+            0,
+            |_, done, count| {
+                asked.push((done, count));
+                done < stop_after
+            },
+        );
+        (visited, asked)
+    };
+    let (all, asked) = sweep(usize::MAX);
+    assert!(all > 3, "the board has pairs to visit");
+    assert_eq!(asked.len(), all);
+    assert!(asked.iter().enumerate().all(|(index, &(done, count))| done == index && count == asked.len()));
+    let (stopped, asked) = sweep(3);
+    assert_eq!((stopped, asked.len()), (3, 4), "the sweep visits the pairs before the refusal and nothing after it");
+}

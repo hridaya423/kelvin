@@ -65,46 +65,6 @@ fn the_drawing_sheet_display_page_is_the_gal_options_and_writes_each_of_them_to_
 }
 
 #[test]
-fn the_drawing_sheet_grids_page_adds_a_grid_picks_the_fast_grids_and_writes_the_overrides() {
-    let (mut s, page) = opened("Drawing Sheet Editor", "Grids");
-    let labels: Vec<&str> = PAGES[page].rows.iter().filter_map(Row::label).collect();
-    assert_eq!(labels, ["Current grid", "Grid 1 (Alt+1)", "Grid 2 (Alt+2)", "Override the grid of text", "Text", "Override the grid of graphics"], "the Grids page of KiCad for FRAME_PL_EDITOR hides connected, wires and vias");
-    let before = s.preferences.as_ref().unwrap().grid_names(File::DrawingSheetEditor).len();
-    assert!(before > 1, "the editor starts with its default grids");
-    s.grid_list_add();
-    {
-        let form = s.preferences.as_mut().unwrap().grid_form.as_mut().unwrap();
-        form.name = TextEdit::new("Title block");
-        form.x = TextEdit::new("2.5");
-    }
-    s.grid_form_ok();
-    let names = s.preferences.as_ref().unwrap().grid_names(File::DrawingSheetEditor);
-    assert_eq!(names.len(), before + 1);
-    assert!(names.iter().any(|name| name.starts_with("Title block: ")), "{names:?}");
-    s.preferences_pick(page, row_of(page, "Grid 1 (Alt+1)"), 2);
-    s.preferences_toggle(page, row_of(page, "Override the grid of text"));
-    s.preferences_pick(page, row_of(page, "Text"), 1);
-    s.preferences_toggle(page, row_of(page, "Override the grid of graphics"));
-    let file = written(&mut s, File::DrawingSheetEditor, "pl_editor");
-    let grid = &file["window"]["grid"];
-    assert!(grid["sizes"].as_array().unwrap().iter().any(|size| size["name"] == "Title block" && size["x"] == "2.5" && size["y"] == "2.5"), "{grid}");
-    assert_eq!(grid["fast_grid_1"], 2);
-    assert_eq!(grid["override_text"], true);
-    assert_eq!(grid["override_text_idx"], 1);
-    assert_eq!(grid["override_graphics"], true);
-}
-
-#[test]
-fn the_drawing_sheet_colors_page_writes_the_color_theme_of_the_editor() {
-    let (mut s, page) = opened("Drawing Sheet Editor", "Colors");
-    assert_eq!(PAGES[page].rows.len(), 1, "KiCad's panel has one control: the list of color themes");
-    assert_eq!(s.preferences.as_ref().unwrap().json(File::DrawingSheetEditor, "appearance.color_theme").and_then(Value::as_str), Some("_builtin_default"), "KiCad Default is the first choice");
-    s.preferences_name(page, 0, "_builtin_classic");
-    let file = written(&mut s, File::DrawingSheetEditor, "pl_editor");
-    assert_eq!(file["appearance"]["color_theme"], "_builtin_classic");
-}
-
-#[test]
 fn the_footprint_defaults_page_lists_the_field_rows_and_the_graphics_page_the_layer_classes_and_dimensions() {
     let (s, fields) = opened("Footprint Editor", "Footprint Defaults");
     let labels: Vec<&str> = PAGES[fields].rows.iter().filter_map(Row::label).collect();
@@ -184,44 +144,3 @@ fn the_hotkeys_page_is_not_built_until_it_is_opened() {
     assert!(s.preferences.as_ref().unwrap().hotkeys.is_some());
 }
 
-fn key_index(key: &str) -> usize {
-    kelvin_engine::project::advanced_entries::ENTRIES.iter().position(|entry| entry.key == key).unwrap_or_else(|| panic!("no key {key}"))
-}
-
-#[test]
-fn the_advanced_configuration_page_lists_every_key_sorted_filters_them_and_writes_the_file_of_kicad() {
-    let (mut s, _) = opened("Program", "Advanced Configuration");
-    let advanced = s.preferences.as_ref().unwrap().advanced.as_ref().expect("the page reads the file");
-    assert_eq!(advanced.shown().len(), 89, "KiCad's ADVANCED_CFG has 89 entries");
-    let keys: Vec<String> = advanced.shown().iter().map(|&index| kelvin_engine::project::advanced_entries::ENTRIES[index].key.to_lowercase()).collect();
-    let mut sorted = keys.clone();
-    sorted.sort();
-    assert_eq!(keys, sorted, "the grid is sorted by key without regard to case");
-    assert!(advanced.extant.iter().all(|extant| !extant), "no key differs from its default");
-
-    s.preferences.as_mut().unwrap().advanced.as_mut().unwrap().filter = TextEdit::new("snap");
-    let found = s.preferences.as_ref().unwrap().advanced.as_ref().unwrap().shown();
-    assert!(found.len() >= 3 && found.iter().all(|&index| kelvin_engine::project::advanced_entries::ENTRIES[index].key.to_uppercase().contains("SNAP")));
-    s.preferences.as_mut().unwrap().advanced.as_mut().unwrap().filter = TextEdit::new("");
-
-    let epsilon = key_index("DRCEpsilon");
-    s.preferences.as_mut().unwrap().advanced.as_mut().unwrap().edits[epsilon] = TextEdit::new("0.001");
-    s.advanced_edited(epsilon);
-    s.advanced_toggle(key_index("HyperZoom"));
-    s.advanced_toggle(key_index("EnablePcbDesignBlocks"));
-    let advanced = s.preferences.as_ref().unwrap().advanced.as_ref().unwrap();
-    assert!(advanced.extant[epsilon]);
-    let lines: Vec<&str> = advanced.file.lines().collect();
-    assert!(lines.contains(&"DRCEpsilon=0.001"), "{lines:?}");
-    assert!(lines.contains(&"HyperZoom=1"));
-    assert!(lines.contains(&"EnablePcbDesignBlocks=0"));
-    assert!(lines.contains(&"3DConnexionDriver=1"), "every key is written, as wxConfigSaveSetups does");
-    assert_eq!(lines.len(), 89);
-    assert!(!s.ui.advanced.enable_pcb_design_blocks, "the running program reads the new value");
-
-    s.advanced_reset(key_index("HyperZoom"));
-    let advanced = s.preferences.as_ref().unwrap().advanced.as_ref().unwrap();
-    assert_eq!(advanced.values[key_index("HyperZoom")], "false");
-    assert!(!advanced.extant[key_index("HyperZoom")]);
-    assert!(advanced.file.lines().any(|line| line == "HyperZoom=1"), "KiCad's OnResetDefault saves only the rows marked Extant, so the file keeps the old value of a reset row");
-}

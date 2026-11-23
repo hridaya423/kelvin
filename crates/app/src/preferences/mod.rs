@@ -1,7 +1,6 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod action_plugins;
-mod advanced_config;
 pub(crate) mod adapter;
 mod grid_list;
 mod layer_names;
@@ -95,7 +94,6 @@ pub struct Preferences {
     pub text_items: Vec<TextEdit>,
     pub toolbar: toolbars::Toolbar,
     pub hotkeys: Option<crate::shell::keymap::editor::Editor>,
-    pub advanced: Option<advanced_config::Advanced>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -422,7 +420,6 @@ impl State {
             text_items: Vec::new(),
             toolbar: toolbars::Toolbar::of(self),
             hotkeys: None,
-            advanced: None,
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
@@ -468,9 +465,6 @@ impl State {
         preferences.confirm_reset = false;
         preferences.reveal = true;
         preferences.filter = TextEdit::new("");
-        if PAGES[page].rows.iter().any(|row| matches!(row, Row::AdvancedConfig)) {
-            preferences.open_advanced();
-        }
         if preferences.hotkeys.is_none() && PAGES[page].rows.iter().any(|row| matches!(row, Row::Hotkeys)) {
             let mut editor = crate::shell::keymap::editor::Editor::new();
             editor.translations = self.translations.clone();

@@ -187,14 +187,6 @@ pub fn footprint_field_defaults(s: &mut State) {
     titled(s, "Footprint Editor", "Footprint Defaults");
 }
 
-pub fn drawing_sheet_grids(s: &mut State) {
-    titled(s, "Drawing Sheet Editor", "Grids");
-}
-
-pub fn drawing_sheet_colors(s: &mut State) {
-    titled(s, "Drawing Sheet Editor", "Colors");
-}
-
 pub fn footprint_layer_names(s: &mut State) {
     page(s, 26);
     for (layer, name) in [("User.1", "Assembly notes"), ("User.7", "Test points")] {
@@ -259,4 +251,14 @@ pub fn footprint_colors(s: &mut State) {
 
 pub fn gerber_colors(s: &mut State) {
     colors_page(s, "Gerber Viewer");
+}
+
+pub fn sheet_colors(s: &mut State) {
+    colors_page(s, "Drawing Sheet Editor");
+}
+
+pub fn sheet_grids(s: &mut State) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Grids").expect("a Drawing Sheet Editor Grids page");
+    s.preferences_page(page);
 }

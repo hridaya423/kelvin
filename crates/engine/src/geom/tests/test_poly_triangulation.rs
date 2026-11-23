@@ -301,3 +301,18 @@ fn cache_triangulation_after_move_fresh_poly() {
     assert!(poly_set.is_triangulation_up_to_date());
     assert!(poly_set.triangulated_poly_count() > 0);
 }
+
+#[test]
+fn deleting_an_island_keeps_the_triangulation_and_updates_the_stored_hash() {
+    let mut poly_set = ShapePolySet::new();
+    poly_set.add_outline(&chain(&[(0, 0), (10000, 0), (10000, 10000), (0, 10000)]));
+    poly_set.add_outline(&chain(&[(20000, 0), (30000, 0), (30000, 10000), (20000, 10000)]));
+    poly_set.cache_triangulation(true, false);
+    poly_set.delete_polygon_and_triangulation_data(0, false);
+    poly_set.update_triangulation_data_hash();
+    let mut remaining = ShapePolySet::new();
+    remaining.add_outline(&chain(&[(20000, 0), (30000, 0), (30000, 10000), (20000, 10000)]));
+    assert!(poly_set.is_triangulation_up_to_date());
+    assert_eq!(poly_set.triangulated_poly_count(), 1);
+    assert_eq!(poly_set.get_hash(), remaining.get_hash());
+}

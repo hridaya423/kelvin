@@ -15,7 +15,7 @@ pub struct Toolbar {
     pub draft: Toolbars,
     pub defaults: Vec<ToolbarConfiguration>,
     pub catalog: Vec<(&'static str, String, Scope)>,
-    pub changed: [bool; 5],
+    pub changed: [bool; 7],
     pub selected: Option<usize>,
     pub filter: TextEdit,
 }
@@ -30,7 +30,7 @@ impl Toolbar {
                 catalog.push((bind.id, s.action_name(bind.action), bind.scope));
             }
         }
-        Toolbar { draft: (*s.ui.toolbars).clone(), defaults: EDITORS.iter().map(|&editor| default_config(s, editor)).collect(), catalog, changed: [false; 5], selected: None, filter: TextEdit::new("") }
+        Toolbar { draft: (*s.ui.toolbars).clone(), defaults: EDITORS.iter().map(|&editor| default_config(s, editor)).collect(), catalog, changed: [false; 7], selected: None, filter: TextEdit::new("") }
     }
 
     pub fn working(&self, editor: ToolbarEditor) -> ToolbarConfiguration {

@@ -1,287 +1,288 @@
-// Port of KiCad 10.0.8 common/advanced_config.cpp (ADVANCED_CFG::loadSettings: the entries of the file `kicad_advanced`, each with its default and range) and common/config_params.cpp (PARAM_CFG_BOOL, PARAM_CFG_INT and PARAM_CFG_DOUBLE ReadParam and SaveParam, wxConfigSaveSetups).
+// Port of KiCad 10.0.8 common/advanced_config.cpp (the 89 entries of ADVANCED_CFG::loadSettings with their defaults and ranges, ADVANCED_CFG::Save), common/config_params.cpp (PARAM_CFG_INT, PARAM_CFG_BOOL, PARAM_CFG_DOUBLE and PARAM_CFG_WXSTRING reading and writing, ConfigBaseWriteDouble) and kicad/dialogs/dialog_edit_cfg.cpp (paramValueString, paramDefaultString, writeParam).
 
 use std::path::Path;
 
-use super::user_settings_dir;
+use super::advanced_config::root_entries;
+use crate::libeval::units::format_g;
 
-pub const FILE_NAME: &str = "kicad_advanced";
-
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Bool(bool),
-    Int { default: i64, min: i64, max: i64 },
-    Double { default: f64, min: f64, max: f64 },
+    Bool,
+    Int,
+    Double,
     Text,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Entry {
     pub key: &'static str,
     pub kind: Kind,
-    pub group: Option<&'static str>,
+    pub default: &'static str,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
 }
 
 pub static ENTRIES: [Entry; 89] = [
-    Entry { key: "ExtraFillMargin", kind: Kind::Double { default: 0.0005, min: 0.0, max: 1.0 }, group: None },
-    Entry { key: "EnableCreepageSlot", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "DRCEpsilon", kind: Kind::Double { default: 0.0005, min: 0.0, max: 1.0 }, group: None },
-    Entry { key: "DRCSliverWidthTolerance", kind: Kind::Double { default: 0.08, min: 0.01, max: 0.25 }, group: None },
-    Entry { key: "DRCSliverMinimumLength", kind: Kind::Double { default: 0.0008, min: 1e-09, max: 10.0 }, group: None },
-    Entry { key: "DRCSliverAngleTolerance", kind: Kind::Double { default: 20.0, min: 1.0, max: 90.0 }, group: None },
-    Entry { key: "HoleWallPlatingThickness", kind: Kind::Double { default: 0.02, min: 0.0, max: 1.0 }, group: None },
-    Entry { key: "CoroutineStackSize", kind: Kind::Int { default: 1048576, min: 131072, max: 16777216 }, group: None },
-    Entry { key: "UpdateUIEventInterval", kind: Kind::Int { default: 50, min: -1, max: 100000 }, group: None },
-    Entry { key: "ShowRouterDebugGraphics", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "EnableRouterDump", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "HyperZoom", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "CompactSave", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "DrawArcAccuracy", kind: Kind::Double { default: 10.0, min: 0.0, max: 100000.0 }, group: None },
-    Entry { key: "DrawArcCenterStartEndMaxAngle", kind: Kind::Double { default: 50.0, min: 0.0, max: 100000.0 }, group: None },
-    Entry { key: "MaxTangentTrackAngleDeviation", kind: Kind::Double { default: 1.0, min: 0.0, max: 90.0 }, group: None },
-    Entry { key: "MaxTrackLengthToKeep", kind: Kind::Double { default: 0.0005, min: 0.0, max: 1.0 }, group: None },
-    Entry { key: "ExtraZoneDisplayModes", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "StrokeTriangulation", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "MinPlotPenWidth", kind: Kind::Double { default: 0.0212, min: 0.0, max: 1.0 }, group: None },
-    Entry { key: "DebugZoneFiller", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "DebugPDFWriter", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "PDFStrokeFontWidthFactor", kind: Kind::Double { default: 0.12, min: 0.0, max: 10000.0 }, group: None },
-    Entry { key: "PDFStrokeFontXOffset", kind: Kind::Double { default: 0.1, min: 0.0, max: 10000.0 }, group: None },
-    Entry { key: "PDFStrokeFontYOffset", kind: Kind::Double { default: 0.35, min: 0.0, max: 10000.0 }, group: None },
-    Entry { key: "PDFStrokeFontBoldMultiplier", kind: Kind::Double { default: 1.8, min: 0.0, max: 10000.0 }, group: None },
-    Entry { key: "PDFStrokeFontKerningFactor", kind: Kind::Double { default: 1.0, min: 0.0, max: 10000.0 }, group: None },
-    Entry { key: "UsePdfPrint", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "SmallDrillMarkSize", kind: Kind::Double { default: 0.35, min: 0.0, max: 3.0 }, group: None },
-    Entry { key: "HotkeysDumper", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "DrawBoundingBoxes", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "GLSwapCopy", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "ShowPcbnewExportNetlist", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "Skip3DModelFileCache", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "Skip3DModelMemoryCache", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "HideVersionFromTitle", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "ShowEventCounters", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "AllowManualCanvasScale", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "V3DRT_BevelHeight_um", kind: Kind::Int { default: 30, min: 0, max: 2147483647 }, group: Some("G_3DV_RayTracing") },
-    Entry { key: "V3DRT_BevelExtentFactor", kind: Kind::Double { default: 0.0625, min: 0.0, max: 100.0 }, group: Some("G_3DV_RayTracing") },
-    Entry { key: "3DConnexionDriver", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "IncrementalConnectivity", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "DisambiguationTime", kind: Kind::Int { default: 500, min: 50, max: 10000 }, group: None },
-    Entry { key: "EnablePcbDesignBlocks", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "EnableGenerators", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "EnableAPILogging", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "EnableLibWithText", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "EnableLibDir", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "PcbSelectionVisibilityRatio", kind: Kind::Double { default: 1.0, min: 0.0, max: 1.0 }, group: None },
-    Entry { key: "FontErrorSize", kind: Kind::Double { default: 2.0, min: 0.01, max: 100.0 }, group: None },
-    Entry { key: "OcePluginLinearDeflection", kind: Kind::Double { default: 0.14, min: 0.01, max: 1.0 }, group: None },
-    Entry { key: "OcePluginAngularDeflection", kind: Kind::Double { default: 30.0, min: 0.01, max: 360.0 }, group: None },
-    Entry { key: "TriangulateSimplificationLevel", kind: Kind::Int { default: 50, min: 5, max: 1000 }, group: None },
-    Entry { key: "TriangulateMinimumArea", kind: Kind::Int { default: 1000, min: 25, max: 100000 }, group: None },
-    Entry { key: "EnableCacheFriendlyFracture", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "MaxFileSystemWatchers", kind: Kind::Int { default: 16384, min: 0, max: 2147483647 }, group: None },
-    Entry { key: "MinorSchematicGraphSize", kind: Kind::Int { default: 10000, min: 0, max: 2147483647 }, group: None },
-    Entry { key: "ResolveTextRecursionDepth", kind: Kind::Int { default: 6, min: 0, max: 10 }, group: None },
-    Entry { key: "EnableExtensionSnaps", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "ExtensionSnapTimeoutMs", kind: Kind::Int { default: 500, min: 0, max: 2147483647 }, group: None },
-    Entry { key: "ExtensionSnapActivateOnHover", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "EnableSnapAnchorsDebug", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "SnapHysteresis", kind: Kind::Int { default: 5, min: 0, max: 100 }, group: None },
-    Entry { key: "SnapToAnchorMargin", kind: Kind::Double { default: 1.1, min: 1.0, max: 2.0 }, group: None },
-    Entry { key: "MinParallelAngle", kind: Kind::Double { default: 0.001, min: 0.0, max: 45.0 }, group: None },
-    Entry { key: "HoleWallPaintingMultiplier", kind: Kind::Double { default: 1.5, min: 0.1, max: 100.0 }, group: None },
-    Entry { key: "MsgPanelShowUuids", kind: Kind::Int { default: 0, min: -2147483648, max: 2147483647 }, group: None },
-    Entry { key: "MaximumThreads", kind: Kind::Int { default: 0, min: 0, max: 500 }, group: None },
-    Entry { key: "NetInspectorBulkUpdateOptimisationThreshold", kind: Kind::Int { default: 100, min: 0, max: 1000 }, group: None },
-    Entry { key: "ExcludeFromSimulationLineWidth", kind: Kind::Int { default: 25, min: 1, max: 100 }, group: None },
-    Entry { key: "SimulatorMultiRunCombinationLimit", kind: Kind::Int { default: 12, min: 1, max: 100 }, group: None },
-    Entry { key: "GitIconRefreshInterval", kind: Kind::Int { default: 10000, min: 0, max: 100000 }, group: None },
-    Entry { key: "MaxPastedTextLength", kind: Kind::Int { default: 100, min: 0, max: 100000 }, group: None },
-    Entry { key: "PNSProcessClusterTimeout", kind: Kind::Int { default: 100, min: 10, max: 10000 }, group: None },
-    Entry { key: "FollowBranchTimeoutMs", kind: Kind::Int { default: 500, min: 50, max: 5000 }, group: None },
-    Entry { key: "ImportSkipComponentBodies", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "ImportSkipLayerMapping", kind: Kind::Bool(0 != 0), group: None },
-    Entry { key: "ScreenDPI", kind: Kind::Int { default: 91, min: 50, max: 500 }, group: None },
-    Entry { key: "EnableUseAuiPerspective", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "HistoryLockStaleTimeout", kind: Kind::Int { default: 300, min: 10, max: 86400 }, group: None },
-    Entry { key: "ZoneFillIterativeRefill", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "PadsPcbTextHeightScale", kind: Kind::Double { default: 0.69, min: 0.1, max: 1.0 }, group: None },
-    Entry { key: "PadsPcbTextWidthScale", kind: Kind::Double { default: 0.64, min: 0.1, max: 1.0 }, group: None },
-    Entry { key: "PadsSchTextHeightScale", kind: Kind::Double { default: 0.5, min: 0.1, max: 1.0 }, group: None },
-    Entry { key: "PadsSchTextWidthScale", kind: Kind::Double { default: 0.46, min: 0.1, max: 1.0 }, group: None },
-    Entry { key: "PadsTextAnchorOffsetNm", kind: Kind::Int { default: 350000, min: 0, max: 1000000 }, group: None },
-    Entry { key: "PcbImportMinObjectSizeNm", kind: Kind::Int { default: 1000, min: 100, max: 1000000 }, group: None },
-    Entry { key: "EagleImportFieldsCanAutoplace", kind: Kind::Bool(1 != 0), group: None },
-    Entry { key: "TraceMasks", kind: Kind::Text, group: None },
+    Entry { key: "ExtraFillMargin", kind: Kind::Double, default: "0.0005", min: Some(0.0), max: Some(1.0) },
+    Entry { key: "EnableCreepageSlot", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "DRCEpsilon", kind: Kind::Double, default: "0.0005", min: Some(0.0), max: Some(1.0) },
+    Entry { key: "DRCSliverWidthTolerance", kind: Kind::Double, default: "0.08", min: Some(0.01), max: Some(0.25) },
+    Entry { key: "DRCSliverMinimumLength", kind: Kind::Double, default: "0.0008", min: Some(1e-09), max: Some(10.0) },
+    Entry { key: "DRCSliverAngleTolerance", kind: Kind::Double, default: "20.0", min: Some(1.0), max: Some(90.0) },
+    Entry { key: "HoleWallPlatingThickness", kind: Kind::Double, default: "0.02", min: Some(0.0), max: Some(1.0) },
+    Entry { key: "CoroutineStackSize", kind: Kind::Int, default: "1048576", min: Some(131072.0), max: Some(16777216.0) },
+    Entry { key: "UpdateUIEventInterval", kind: Kind::Int, default: "50", min: Some(-1.0), max: Some(100000.0) },
+    Entry { key: "ShowRouterDebugGraphics", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "EnableRouterDump", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "HyperZoom", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "CompactSave", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "DrawArcAccuracy", kind: Kind::Double, default: "10.0", min: Some(0.0), max: Some(100000.0) },
+    Entry { key: "DrawArcCenterStartEndMaxAngle", kind: Kind::Double, default: "50.0", min: Some(0.0), max: Some(100000.0) },
+    Entry { key: "MaxTangentTrackAngleDeviation", kind: Kind::Double, default: "1.0", min: Some(0.0), max: Some(90.0) },
+    Entry { key: "MaxTrackLengthToKeep", kind: Kind::Double, default: "0.0005", min: Some(0.0), max: Some(1.0) },
+    Entry { key: "ExtraZoneDisplayModes", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "StrokeTriangulation", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "MinPlotPenWidth", kind: Kind::Double, default: "0.0212", min: Some(0.0), max: Some(1.0) },
+    Entry { key: "DebugZoneFiller", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "DebugPDFWriter", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "PDFStrokeFontWidthFactor", kind: Kind::Double, default: "0.12", min: None, max: None },
+    Entry { key: "PDFStrokeFontXOffset", kind: Kind::Double, default: "0.1", min: None, max: None },
+    Entry { key: "PDFStrokeFontYOffset", kind: Kind::Double, default: "0.35", min: None, max: None },
+    Entry { key: "PDFStrokeFontBoldMultiplier", kind: Kind::Double, default: "1.8", min: None, max: None },
+    Entry { key: "PDFStrokeFontKerningFactor", kind: Kind::Double, default: "1.0", min: None, max: None },
+    Entry { key: "UsePdfPrint", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "SmallDrillMarkSize", kind: Kind::Double, default: "0.35", min: Some(0.0), max: Some(3.0) },
+    Entry { key: "HotkeysDumper", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "DrawBoundingBoxes", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "GLSwapCopy", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "ShowPcbnewExportNetlist", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "Skip3DModelFileCache", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "Skip3DModelMemoryCache", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "HideVersionFromTitle", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "ShowEventCounters", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "AllowManualCanvasScale", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "V3DRT_BevelHeight_um", kind: Kind::Int, default: "30", min: Some(0.0), max: Some(2147483647.0) },
+    Entry { key: "V3DRT_BevelExtentFactor", kind: Kind::Double, default: "0.0625", min: Some(0.0), max: Some(100.0) },
+    Entry { key: "3DConnexionDriver", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "IncrementalConnectivity", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "DisambiguationTime", kind: Kind::Int, default: "500", min: Some(50.0), max: Some(10000.0) },
+    Entry { key: "EnablePcbDesignBlocks", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "EnableGenerators", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "EnableAPILogging", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "EnableLibWithText", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "EnableLibDir", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "PcbSelectionVisibilityRatio", kind: Kind::Double, default: "1.0", min: Some(0.0), max: Some(1.0) },
+    Entry { key: "FontErrorSize", kind: Kind::Double, default: "2.0", min: Some(0.01), max: Some(100.0) },
+    Entry { key: "OcePluginLinearDeflection", kind: Kind::Double, default: "0.14", min: Some(0.01), max: Some(1.0) },
+    Entry { key: "OcePluginAngularDeflection", kind: Kind::Double, default: "30.0", min: Some(0.01), max: Some(360.0) },
+    Entry { key: "TriangulateSimplificationLevel", kind: Kind::Int, default: "50", min: Some(5.0), max: Some(1000.0) },
+    Entry { key: "TriangulateMinimumArea", kind: Kind::Int, default: "1000", min: Some(25.0), max: Some(100000.0) },
+    Entry { key: "EnableCacheFriendlyFracture", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "MaxFileSystemWatchers", kind: Kind::Int, default: "16384", min: Some(0.0), max: Some(2147483647.0) },
+    Entry { key: "MinorSchematicGraphSize", kind: Kind::Int, default: "10000", min: Some(0.0), max: Some(2147483647.0) },
+    Entry { key: "ResolveTextRecursionDepth", kind: Kind::Int, default: "6", min: Some(0.0), max: Some(10.0) },
+    Entry { key: "EnableExtensionSnaps", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "ExtensionSnapTimeoutMs", kind: Kind::Int, default: "500", min: Some(0.0), max: None },
+    Entry { key: "ExtensionSnapActivateOnHover", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "EnableSnapAnchorsDebug", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "SnapHysteresis", kind: Kind::Int, default: "5", min: Some(0.0), max: Some(100.0) },
+    Entry { key: "SnapToAnchorMargin", kind: Kind::Double, default: "1.1", min: Some(1.0), max: Some(2.0) },
+    Entry { key: "MinParallelAngle", kind: Kind::Double, default: "0.001", min: Some(0.0), max: Some(45.0) },
+    Entry { key: "HoleWallPaintingMultiplier", kind: Kind::Double, default: "1.5", min: Some(0.1), max: Some(100.0) },
+    Entry { key: "MsgPanelShowUuids", kind: Kind::Int, default: "0", min: None, max: None },
+    Entry { key: "MaximumThreads", kind: Kind::Int, default: "0", min: Some(0.0), max: Some(500.0) },
+    Entry { key: "NetInspectorBulkUpdateOptimisationThreshold", kind: Kind::Int, default: "100", min: Some(0.0), max: Some(1000.0) },
+    Entry { key: "ExcludeFromSimulationLineWidth", kind: Kind::Int, default: "25", min: Some(1.0), max: Some(100.0) },
+    Entry { key: "SimulatorMultiRunCombinationLimit", kind: Kind::Int, default: "12", min: Some(1.0), max: Some(100.0) },
+    Entry { key: "GitIconRefreshInterval", kind: Kind::Int, default: "10000", min: Some(0.0), max: Some(100000.0) },
+    Entry { key: "MaxPastedTextLength", kind: Kind::Int, default: "100", min: Some(0.0), max: Some(100000.0) },
+    Entry { key: "PNSProcessClusterTimeout", kind: Kind::Int, default: "100", min: Some(10.0), max: Some(10000.0) },
+    Entry { key: "FollowBranchTimeoutMs", kind: Kind::Int, default: "500", min: Some(50.0), max: Some(5000.0) },
+    Entry { key: "ImportSkipComponentBodies", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "ImportSkipLayerMapping", kind: Kind::Bool, default: "false", min: None, max: None },
+    Entry { key: "ScreenDPI", kind: Kind::Int, default: "91", min: Some(50.0), max: Some(500.0) },
+    Entry { key: "EnableUseAuiPerspective", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "HistoryLockStaleTimeout", kind: Kind::Int, default: "300", min: Some(10.0), max: Some(86400.0) },
+    Entry { key: "ZoneFillIterativeRefill", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "PadsPcbTextHeightScale", kind: Kind::Double, default: "0.69", min: Some(0.1), max: Some(1.0) },
+    Entry { key: "PadsPcbTextWidthScale", kind: Kind::Double, default: "0.64", min: Some(0.1), max: Some(1.0) },
+    Entry { key: "PadsSchTextHeightScale", kind: Kind::Double, default: "0.5", min: Some(0.1), max: Some(1.0) },
+    Entry { key: "PadsSchTextWidthScale", kind: Kind::Double, default: "0.46", min: Some(0.1), max: Some(1.0) },
+    Entry { key: "PadsTextAnchorOffsetNm", kind: Kind::Int, default: "350000", min: Some(0.0), max: Some(1000000.0) },
+    Entry { key: "PcbImportMinObjectSizeNm", kind: Kind::Int, default: "1000", min: Some(100.0), max: Some(1000000.0) },
+    Entry { key: "EagleImportFieldsCanAutoplace", kind: Kind::Bool, default: "true", min: None, max: None },
+    Entry { key: "TraceMasks", kind: Kind::Text, default: "", min: None, max: None },
 ];
 
-fn double_text(value: f64) -> String {
-    format!("{value}")
+const FILE_NAME: &str = "kicad_advanced";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdvancedEntries {
+    values: Vec<String>,
 }
 
-fn bool_text(on: bool) -> String {
-    if on { "true" } else { "false" }.to_owned()
+fn shown_double(value: f64) -> String {
+    format_g(value, 6)
+}
+
+fn is_true(text: &str) -> bool {
+    matches!(text.to_ascii_lowercase().as_str(), "true" | "yes" | "1")
 }
 
 impl Entry {
     pub fn default_text(&self) -> String {
         match self.kind {
-            Kind::Bool(default) => bool_text(default),
-            Kind::Int { default, .. } => default.to_string(),
-            Kind::Double { default, .. } => double_text(default),
-            Kind::Text => String::new(),
+            Kind::Double => shown_double(self.default.parse().unwrap_or_default()),
+            _ => self.default.to_owned(),
         }
     }
 
-    pub fn value_in(&self, text: &str) -> String {
-        let read = file_value(text, self.key);
+    fn read(&self, file_value: Option<&str>) -> String {
+        let default = self.default_text();
+        let Some(raw) = file_value else { return default };
         match self.kind {
-            Kind::Bool(default) => bool_text(read.and_then(|value| value.parse::<i64>().ok()).map_or(default, |value| value != 0)),
-            Kind::Int { default, min, max } => {
-                let value = read.and_then(|value| value.parse::<i64>().ok()).map_or(default, |value| i64::from(value as i32));
-                if value < min || value > max { default } else { value }.to_string()
-            }
-            Kind::Double { default, min, max } => {
-                let value = read.and_then(|value| value.parse::<f64>().ok()).unwrap_or(default);
-                double_text(if value < min || value > max { default } else { value })
-            }
-            Kind::Text => read.unwrap_or_default().to_owned(),
+            Kind::Bool => raw.parse::<i64>().map_or(default, |value| (value != 0).to_string()),
+            Kind::Int => match raw.parse::<i64>() {
+                Ok(value) if self.min.is_none_or(|min| value as f64 >= min) && self.max.is_none_or(|max| value as f64 <= max) => value.to_string(),
+                _ => default,
+            },
+            Kind::Double => match raw.parse::<f64>() {
+                Ok(value) if self.min.is_none_or(|min| value >= min) && self.max.is_none_or(|max| value <= max) => shown_double(value),
+                _ => default,
+            },
+            Kind::Text => raw.to_owned(),
         }
     }
 
-    pub fn written(&self, value: &str) -> String {
+    fn written(&self, value: &str) -> String {
         match self.kind {
-            Kind::Bool(_) => {
-                let lower = value.to_lowercase();
-                if matches!(lower.as_str(), "true" | "yes" | "1") { "1" } else { "0" }.to_owned()
-            }
-            Kind::Int { .. } => atoi(value).to_string(),
-            Kind::Double { .. } => format_g16(value.trim().parse::<f64>().unwrap_or(0.0)),
+            Kind::Bool => if is_true(value) { "1" } else { "0" }.to_owned(),
+            Kind::Int => value.trim().parse::<i32>().unwrap_or_default().to_string(),
+            Kind::Double => format_g(value.trim().parse().unwrap_or_default(), 16),
             Kind::Text => value.to_owned(),
         }
     }
 }
 
-fn atoi(value: &str) -> i32 {
-    let trimmed = value.trim_start();
-    let end = trimmed.char_indices().take_while(|(at, c)| c.is_ascii_digit() || (*at == 0 && matches!(c, '-' | '+'))).last().map_or(0, |(at, c)| at + c.len_utf8());
-    trimmed[..end].parse::<i64>().unwrap_or(0).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
-}
-
-fn format_g16(value: f64) -> String {
-    if value == 0.0 {
-        return "0".to_owned();
+impl AdvancedEntries {
+    pub fn parse(text: &str) -> AdvancedEntries {
+        let values = ENTRIES.iter().map(|entry| entry.read(root_entries(text).filter(|(name, _)| *name == entry.key).map(|(_, value)| value).last())).collect();
+        AdvancedEntries { values }
     }
-    let exponent = value.abs().log10().floor() as i32;
-    if !(-5..16).contains(&exponent) {
-        let text = format!("{value:.15e}");
-        let (mantissa, power) = text.split_once('e').unwrap_or((&text, "0"));
-        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
-        let power: i32 = power.parse().unwrap_or(0);
-        return format!("{mantissa}e{}{:02}", if power < 0 { '-' } else { '+' }, power.abs());
+
+    pub fn load(settings_dir: Option<&Path>) -> AdvancedEntries {
+        AdvancedEntries::parse(&settings_dir.and_then(|dir| std::fs::read_to_string(dir.join(FILE_NAME)).ok()).unwrap_or_default())
     }
-    let decimals = (15 - exponent).max(0) as usize;
-    let text = format!("{value:.decimals$}");
-    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
-}
 
-fn is_entry_line(line: &str) -> bool {
-    let line = line.trim();
-    !line.is_empty() && !line.starts_with('#') && !line.starts_with(';') && line.contains('=')
-}
+    pub fn value(&self, key: &str) -> Option<&str> {
+        ENTRIES.iter().position(|entry| entry.key == key).map(|at| self.values[at].as_str())
+    }
 
-fn file_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    text.lines()
-        .map(str::trim)
-        .take_while(|line| !line.starts_with('['))
-        .filter(|line| is_entry_line(line))
-        .filter_map(|line| line.split_once('='))
-        .filter(|(name, _)| name.trim() == key)
-        .map(|(_, value)| value.trim().trim_matches('"'))
-        .last()
-}
+    pub fn is_extant(&self, key: &str) -> bool {
+        ENTRIES.iter().position(|entry| entry.key == key).is_some_and(|at| self.values[at] != ENTRIES[at].default_text())
+    }
 
-pub fn value_texts(file: &str) -> Vec<String> {
-    ENTRIES.iter().map(|entry| entry.value_in(file)).collect()
-}
+    pub fn set(&mut self, key: &str, value: &str) {
+        let Some(at) = ENTRIES.iter().position(|entry| entry.key == key) else { return };
+        self.values[at] = match ENTRIES[at].kind {
+            Kind::Bool => is_true(value).to_string(),
+            Kind::Int => value.trim().parse::<i32>().unwrap_or_default().to_string(),
+            Kind::Double => shown_double(value.trim().parse().unwrap_or_default()),
+            Kind::Text => value.to_owned(),
+        };
+    }
 
-pub fn saved_text(file: &str, values: &[String]) -> String {
-    let mut lines: Vec<String> = file.lines().map(str::to_owned).collect();
-    for (entry, value) in ENTRIES.iter().zip(values) {
-        let line = format!("{}={}", entry.key, entry.written(value));
-        let root_end = lines.iter().position(|line| line.trim().starts_with('[')).unwrap_or(lines.len());
-        let found = lines[..root_end].iter().rposition(|existing| is_entry_line(existing) && existing.split_once('=').is_some_and(|(name, _)| name.trim() == entry.key));
-        match found {
-            Some(at) => lines[at] = line,
-            None => {
-                let last_entry = lines[..root_end].iter().rposition(|existing| is_entry_line(existing));
-                lines.insert(last_entry.map_or(0, |at| at + 1), line);
-            }
+    pub fn reset(&mut self, key: &str) {
+        if let Some(at) = ENTRIES.iter().position(|entry| entry.key == key) {
+            self.values[at] = ENTRIES[at].default_text();
         }
     }
-    let mut text = lines.join("\n");
-    text.push('\n');
-    text
-}
 
-pub fn read_file(dir: Option<&Path>) -> String {
-    dir.and_then(|dir| std::fs::read_to_string(dir.join(FILE_NAME)).ok()).unwrap_or_default()
-}
+    pub fn text_for(&self, existing: &str) -> String {
+        let mut lines: Vec<String> = existing.lines().map(str::to_owned).collect();
+        let root_end = lines.iter().position(|line| line.trim().starts_with('[')).unwrap_or(lines.len());
+        let mut insert_at = lines[..root_end].iter().rposition(|line| !line.trim().is_empty()).map_or(0, |at| at + 1);
+        for (entry, value) in ENTRIES.iter().zip(&self.values) {
+            let line = format!("{}={}", entry.key, entry.written(value));
+            let current = lines[..root_end].iter().position(|line| !line.trim_start().starts_with(['#', ';']) && line.split_once('=').is_some_and(|(name, _)| name.trim() == entry.key));
+            match current {
+                Some(at) => lines[at] = line,
+                None => {
+                    lines.insert(insert_at, line);
+                    insert_at += 1;
+                }
+            }
+        }
+        let mut text = lines.join("\n");
+        text.push('\n');
+        text
+    }
 
-pub fn user_file() -> String {
-    read_file(user_settings_dir().as_deref())
+    pub fn save(&self, settings_dir: &Path) -> std::io::Result<()> {
+        let path = settings_dir.join(FILE_NAME);
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        std::fs::create_dir_all(settings_dir)?;
+        std::fs::write(path, self.text_for(&existing))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn at(key: &str) -> usize {
-        ENTRIES.iter().position(|entry| entry.key == key).unwrap()
-    }
-
     #[test]
-    fn the_table_has_the_89_entries_of_kicad_and_every_key_once() {
-        let mut keys: Vec<&str> = ENTRIES.iter().map(|entry| entry.key).collect();
+    fn the_table_has_the_89_entries_of_kicad_with_unique_keys_and_the_defaults_that_the_dialog_shows() {
+        assert_eq!(ENTRIES.len(), 89);
+        let mut keys: Vec<_> = ENTRIES.iter().map(|entry| entry.key).collect();
         keys.sort_unstable();
         keys.dedup();
         assert_eq!(keys.len(), 89);
+        let stock = AdvancedEntries::parse("");
+        assert_eq!(stock.value("ExtraFillMargin"), Some("0.0005"));
+        assert_eq!(stock.value("V3DRT_BevelExtentFactor"), Some("0.0625"));
+        assert_eq!(stock.value("CoroutineStackSize"), Some("1048576"));
+        assert_eq!(stock.value("EnablePcbDesignBlocks"), Some("true"));
+        assert_eq!(stock.value("TraceMasks"), Some(""));
+        assert!(ENTRIES.iter().all(|entry| !stock.is_extant(entry.key)), "a file without keys has no extant entry");
     }
 
     #[test]
-    fn the_values_of_a_missing_file_are_the_defaults_and_a_value_out_of_range_gives_the_default() {
-        let defaults: Vec<String> = ENTRIES.iter().map(Entry::default_text).collect();
-        assert_eq!(value_texts(""), defaults);
-        let values = value_texts("DRCEpsilon=2\nHyperZoom=1\nScreenDPI=120\nExtraFillMargin=0.001\n");
-        assert_eq!(values[at("DRCEpsilon")], "0.0005");
-        assert_eq!(values[at("HyperZoom")], "true");
-        assert_eq!(values[at("ScreenDPI")], "120");
-        assert_eq!(values[at("ExtraFillMargin")], "0.001");
+    fn a_file_value_out_of_range_or_not_a_number_gives_the_default_and_a_changed_value_is_extant() {
+        let parsed = AdvancedEntries::parse("DRCEpsilon=0.002\nScreenDPI=10\nHyperZoom=1\nMaximumThreads=abc\n");
+        assert_eq!(parsed.value("DRCEpsilon"), Some("0.002"));
+        assert!(parsed.is_extant("DRCEpsilon") && parsed.is_extant("HyperZoom"));
+        assert_eq!(parsed.value("ScreenDPI"), Some("91"), "10 is below the minimum 50");
+        assert_eq!(parsed.value("MaximumThreads"), Some("0"));
+        assert!(!parsed.is_extant("ScreenDPI"));
     }
 
     #[test]
-    fn a_double_is_written_with_sixteen_digits_like_kicad() {
-        assert_eq!(format_g16(0.0005), "0.0005");
-        assert_eq!(format_g16(1.0), "1");
-        assert_eq!(format_g16(0.0625), "0.0625");
-        assert_eq!(format_g16(91.5), "91.5");
-        assert_eq!(format_g16(0.1), "0.1");
-        assert_eq!(format_g16(1e-9), "1e-09");
-        assert_eq!(atoi("12abc"), 12);
-        assert_eq!(atoi("x"), 0);
-        assert_eq!(atoi("-7"), -7);
-    }
-
-    #[test]
-    fn saving_updates_a_key_in_place_keeps_other_lines_and_adds_the_rest_at_the_end_of_the_root() {
-        let values: Vec<String> = ENTRIES.iter().map(|entry| if entry.key == "HyperZoom" { "true".to_owned() } else { entry.default_text() }).collect();
-        let file = "# my notes\nHyperZoom = 0\nUnknownKey=5\n[Other]\nHyperZoom=0\n";
-        let text = saved_text(file, &values);
+    fn a_save_writes_every_entry_keeps_the_other_lines_and_a_reload_gives_the_same_values() {
+        let mut entries = AdvancedEntries::parse("# my notes\nHyperZoom=0\nUnknownKey=5\n[Group]\nHyperZoom=1\n");
+        entries.set("HyperZoom", "yes");
+        entries.set("DRCEpsilon", "0.25");
+        entries.set("ScreenDPI", "120");
+        entries.set("EnableCreepageSlot", "garbage");
+        let text = entries.text_for("# my notes\nHyperZoom=0\nUnknownKey=5\n[Group]\nHyperZoom=1\n");
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "# my notes");
-        assert_eq!(lines[1], "HyperZoom=1");
-        assert_eq!(lines[2], "UnknownKey=5");
-        assert!(lines.contains(&"DRCEpsilon=0.0005"));
-        assert!(lines.contains(&"[Other]"));
-        assert_eq!(lines.last(), Some(&"HyperZoom=0"), "a key inside a group is not a key of the root");
-        assert_eq!(value_texts(&text), values);
+        assert!(lines.contains(&"HyperZoom=1") && lines.contains(&"UnknownKey=5") && lines.contains(&"DRCEpsilon=0.25") && lines.contains(&"ScreenDPI=120") && lines.contains(&"EnableCreepageSlot=0"));
+        assert_eq!(lines.iter().filter(|line| line.contains('=')).count(), 89 + 2, "the 89 entries, the unknown key and the key of the group");
+        let group = lines.iter().position(|line| *line == "[Group]").unwrap();
+        assert!(lines[..group].contains(&"DRCEpsilon=0.25"), "new keys go in the root part of the file");
+        assert_eq!(AdvancedEntries::parse(&text), entries);
+        entries.reset("DRCEpsilon");
+        assert_eq!(entries.value("DRCEpsilon"), Some("0.0005"));
+    }
+
+    #[test]
+    fn the_existing_reader_and_the_table_agree_on_the_keys_that_kelvin_uses() {
+        let text = "DrawBoundingBoxes=1\nExtensionSnapTimeoutMs=120\n3DConnexionDriver=0\nPcbSelectionVisibilityRatio=0.25\n";
+        let config = super::super::advanced_config::AdvancedConfig::parse(text);
+        let entries = AdvancedEntries::parse(text);
+        assert_eq!((config.draw_bounding_boxes, entries.value("DrawBoundingBoxes")), (true, Some("true")));
+        assert_eq!((config.extension_snap_timeout_ms, entries.value("ExtensionSnapTimeoutMs")), (120, Some("120")));
+        assert_eq!((config.use_3d_connexion_driver, entries.value("3DConnexionDriver")), (false, Some("false")));
+        assert_eq!((config.pcb_selection_visibility_ratio, entries.value("PcbSelectionVisibilityRatio")), (0.25, Some("0.25")));
     }
 }

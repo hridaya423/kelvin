@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 use super::form_export;
 use super::form_import::{self, ImportDraft};
+use super::form_alternates::{self, AlternatesDraft};
 use super::form_table::{self, TableDraft};
 pub use super::form_report::Details;
 use super::form_report::{counts, report_panel, summary};
@@ -94,6 +95,7 @@ pub struct Form {
     pub export: Option<Box<Export>>,
     pub import: Option<Box<ImportDraft>>,
     pub table: Option<Box<TableDraft>>,
+    pub alternates: Option<Box<AlternatesDraft>>,
     pub creating: Option<Box<Creating>>,
     pub messages: Vec<(String, String)>,
     pub pool: Vec<String>,
@@ -494,6 +496,7 @@ impl Form {
             export: None,
             import: form_import::ImportDraft::for_command(s, command.name),
             table: None,
+            alternates: None,
             creating: None,
             messages: Vec::new(),
             pool: Vec::new(),
@@ -661,7 +664,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None, undo_depth: 0 })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, alternates: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None, undo_depth: 0 })
     }
 
     pub fn values(&self) -> Values {
@@ -1468,7 +1471,7 @@ fn three_state_field(field: &Field, index: usize, chosen: Option<usize>, c: &Col
         .child(text(words).font(ty::LABEL).color(c.ink_muted))
 }
 
-fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, browse: Option<fn(&mut State)>, c: &Colors) -> El {
+pub(super) fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, browse: Option<fn(&mut State)>, c: &Colors) -> El {
     let field = &form.fields[index];
     if let Some(file) = form_import::file_row(form, index, c) {
         return file;
@@ -1523,6 +1526,9 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
     fields = fields.children(form_table::grid(form, c));
     let mut section = "";
     for (i, control) in dialog.controls.iter().enumerate() {
+        if control.section == form_alternates::SECTION {
+            continue;
+        }
         if control.zone.is_some() || !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
             continue;
         }
@@ -1534,6 +1540,7 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
         }
         fields = fields.child(dialog_row(form, i, control.help, control.beside, control.browse, c));
     }
+    fields = fields.children(form_alternates::section(form, dialog, c));
     let zones = crate::dialogs::pcb::zone_manager::order(s, form);
     if !form.rows.is_empty() {
         fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));

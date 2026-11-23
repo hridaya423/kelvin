@@ -31,7 +31,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 pub use branch::{BranchData, SwitchError};
-pub use history::{CommitDetails, DifferentFiles, format_commit_date};
+pub use history::{CommitDetails, DifferentFiles, format_commit_date, format_iso_combined};
 pub use history_config::{BackupLocation, HistoryConfig, autosave_root, local_history_dir, project_key_suffix};
 pub use history_savers::{HistoryFileData, HistoryManager, Saver, collect_autosave_file_pairs};
 pub use index::{CommitError, IndexChange, UserConfig};

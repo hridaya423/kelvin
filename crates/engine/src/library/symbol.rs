@@ -3,6 +3,8 @@
 use serde::Serialize;
 
 use crate::database::sch_io_database::SchIoDatabase;
+use crate::import::common::eeschema_jobs_handler::{SYMBOL_LIBRARY_PLUGINS, SymbolLibraryPlugin};
+use crate::import::common::wx_log::WxLog;
 use crate::http_lib::sch_io_http_lib::SchIoHttpLib;
 use crate::sch::common::LibId;
 use crate::sch::connectivity::items::expand_stacked_pin_notation;
@@ -104,7 +106,11 @@ impl SymbolLibrary {
                 let symbols = SchIoHttpLib::new().enumerate_symbol_lib(&path.to_string_lossy(), false, loader).map_err(|error| read_error(error.0))?;
                 live_library(symbols.iter().map(|symbol| symbol.as_ref().clone()).collect())
             }
-            other => return Err(LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: other.to_string() }),
+            other => {
+                let plugin = symbol_plugin(other).ok_or_else(|| LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: other.to_string() })?;
+                let symbols = (plugin.enumerate_symbol_lib)(path, &mut WxLog::default()).map_err(read_error)?;
+                live_library(symbols)
+            }
         };
         let mut entries: Vec<(SymbolInfo, Vec<SearchTerm>)> = lib
             .symbols
@@ -179,6 +185,19 @@ impl SymbolInfo {
             pins: pin_count(&flat),
         }
     }
+}
+
+fn symbol_plugin(library_type: &str) -> Option<&'static SymbolLibraryPlugin> {
+    let name = match library_type {
+        "Altium" => "Altium Designer",
+        "CADSTAR Schematic Archive" => crate::import::cadstar::sch_io::FORMAT_NAME,
+        "EAGLE" => "Eagle",
+        "EasyEDA (JLCEDA) Std" => "EasyEDA / JLCEDA Std",
+        "EasyEDA (JLCEDA) Pro" => "EasyEDA / JLCEDA Pro",
+        "PADS Logic" => crate::import::pads::sch_io::FORMAT_NAME,
+        _ => return None,
+    };
+    SYMBOL_LIBRARY_PLUGINS.iter().find(|plugin| plugin.name == name)
 }
 
 fn live_library(symbols: Vec<LibSymbol>) -> SymbolLib {

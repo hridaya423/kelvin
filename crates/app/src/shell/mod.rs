@@ -46,6 +46,8 @@ mod dialog_tests;
 #[cfg(test)]
 mod page_settings_tests;
 #[cfg(test)]
+mod view_control_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod stack_tests;
@@ -465,6 +467,7 @@ pub struct State {
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
+    pub embedded_files: Option<Box<crate::embedded_files::EmbeddedFilesDialog>>,
     pub syntax_help: Option<Box<crate::syntax_help::SyntaxHelp>>,
     pub image_converter: Option<Box<crate::image_converter::ImageConverter>>,
     pub image_converter_settings: crate::image_converter::Settings,
@@ -683,6 +686,7 @@ impl State {
             assign: None,
             footprint_cache: None,
             board_statistics: None,
+            embedded_files: None,
             syntax_help: None,
             image_converter: None,
             image_converter_settings: crate::image_converter::Settings::default(),
@@ -1653,9 +1657,11 @@ impl State {
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
-                let canvas = &mut self.canvases[view];
                 let factor = if a == Action::ZoomIn { 1.3 } else { 1.0 / 1.3 };
-                canvas.fly_to((canvas.center, canvas.points_per_nm * factor), motion::MODERATE);
+                let pointer = self.ui.pointer.map(|point| [f64::from(point[0]), f64::from(point[1])]);
+                let canvas = &mut self.canvases[view];
+                let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
+                canvas.fly_to(canvas.zoom_target(inside, factor, self.ui.common.input_center_on_zoom), motion::MODERATE);
             }
             Action::ToggleUnits => {
                 self.doc.cursor.units = if self.doc.cursor.units == Units::Mm { self.imperial_unit } else { Units::Mm };
@@ -1862,6 +1868,7 @@ impl State {
             Action::InspectConstraints => self.inspect_constraints(),
             Action::DiffFootprint => self.diff_selected_footprint(),
             Action::BoardStatistics => self.open_board_statistics(),
+            Action::EmbeddedFiles => self.open_embedded_files(),
             Action::ShowBusSyntaxHelp => self.show_bus_syntax_help(),
             Action::ConvertImage => self.open_image_converter(),
             Action::PluginContentManager => self.open_pcm(),
@@ -2072,7 +2079,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -2107,6 +2114,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
+    stage::stop_idle_auto_pan(s);
     let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
@@ -2308,6 +2316,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.lib_fields.as_ref().map(|t| crate::lib_fields::view(s, t, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over))
+        .children(s.embedded_files.as_ref().map(|p| crate::embedded_files::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -3929,6 +3938,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("configure-paths-error", crate::configure_paths::scenes::error),
     ("syntax-help-bus", crate::syntax_help::scenes::bus),
     ("board-statistics", crate::board_statistics::scenes::open),
+    ("embedded-files", crate::embedded_files::scenes::open),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("image-converter", crate::image_converter::scenes::open),
     ("image-converter-loaded", crate::image_converter::scenes::loaded),

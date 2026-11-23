@@ -1,6 +1,6 @@
 use super::keymap::Action;
 use super::model::Units;
-use super::{BOARD, State, View};
+use super::{BOARD, FOOTPRINT, State, View};
 
 #[test]
 fn toggle_units_switches_between_millimetres_and_the_imperial_unit_that_was_chosen_last() {
@@ -337,6 +337,24 @@ fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_
     assert!(shown.len() > 100, "the boxes of the visible items and footprints: {}", shown.len());
     s.run(Action::ToggleBoundingBoxes);
     assert!(super::tools::bounding_boxes(&s).is_empty(), "a second press hides them");
+}
+
+#[test]
+fn draw_bounding_boxes_boxes_the_pads_and_graphics_of_the_footprint_editor() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    s.canvases[FOOTPRINT].set_viewport([1200.0, 800.0]);
+    s.ui.advanced.draw_bounding_boxes = true;
+    s.run(Action::ToggleBoundingBoxes);
+    let shown = super::tools::bounding_boxes(&s);
+    assert!(shown.len() >= 4, "the boxes of three pads, the outline and the footprint: {}", shown.len());
+    assert!(shown.iter().any(|(_, color)| color.r == 1.0 && color.g == 0.0 && color.b == 1.0), "the footprint gets the magenta box");
 }
 
 #[test]

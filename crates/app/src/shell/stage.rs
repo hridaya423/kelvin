@@ -393,6 +393,24 @@ impl State {
     }
 }
 
+pub(super) fn auto_pan_wanted(s: &State) -> bool {
+    s.ui.common.input_auto_pan && tools::any_active(s)
+}
+
+pub(super) fn stop_idle_auto_pan(s: &mut State) {
+    if !auto_pan_wanted(s) {
+        s.canvases.iter_mut().for_each(|canvas| canvas.set_auto_pan([0.0; 2], 0));
+    }
+}
+
+pub(super) fn auto_pan(s: &mut State, index: usize, point: [f32; 2]) {
+    let panning = auto_pan_wanted(s);
+    let acceleration = s.ui.common.input_auto_pan_acceleration;
+    let canvas = &mut s.canvases[index];
+    let direction = if panning { canvas::auto_pan_vector([f64::from(point[0]), f64::from(point[1])], canvas.viewport()) } else { [0.0; 2] };
+    canvas.set_auto_pan(direction, acceleration);
+}
+
 pub(super) fn scroll(s: &State) -> canvas::Scroll {
     let common = &s.ui.common;
     canvas::Scroll {
@@ -416,12 +434,14 @@ pub(super) fn slot(index: usize) -> El {
             if let Some(last) = s.ui.pointer.filter(|_| canvas::modifier_held(s.ui.common.input_motion_pan_modifier, &tx.mods())) {
                 canvases(s)[index].pan_by(f64::from(e.x - last[0]), f64::from(e.y - last[1]));
             }
+            auto_pan(s, index, [e.x, e.y]);
             tools::moved(s, [e.x, e.y], tx)
         })
         .on_secondary_press_local(tools::secondary)
-        .on_hover_change(|s: &mut State, inside, tx| {
+        .on_hover_change(move |s: &mut State, inside, tx| {
             if !inside {
                 s.ui.pointer = None;
+                s.canvases[index].set_auto_pan([0.0; 2], 0);
             }
             tx.live_only();
         })

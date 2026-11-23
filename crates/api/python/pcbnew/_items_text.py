@@ -857,6 +857,11 @@ class PCB_BARCODE(BOARD_ITEM):
     _class_name = "PCB_BARCODE"
     _type = C.PCB_BARCODE_T
 
+    def GetClass(self):
+        return "BARCODE"
+
+    PyGetClass = GetClass
+
 
 class PCB_REFERENCE_IMAGE(BOARD_ITEM):
     _class_name = "PCB_REFERENCE_IMAGE"

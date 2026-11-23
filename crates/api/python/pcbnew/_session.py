@@ -206,6 +206,16 @@ class Session:
         command.board.CopyFrom(self.document)
         self.client.send(command, Empty)
 
+    def fill_zones(self, zone_ids):
+        from google.protobuf.empty_pb2 import Empty
+
+        from ._kelvin import KelvinFillZones
+
+        command = KelvinFillZones()
+        for zone_id in zone_ids:
+            command.zones.add().value = zone_id
+        self.send(command, Empty)
+
     def update_items(self, messages):
         self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)
 

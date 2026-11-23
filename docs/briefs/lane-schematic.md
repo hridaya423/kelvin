@@ -39,3 +39,7 @@ The stream `sch-extra` is yours (18 open rows, weight 26): the four image conver
 ## Scope move of 2026-11-23 05:55
 
 The row "Legacy schematic import: the ERC of `electric.sch` equals `kicad-cli sch erc`" is yours, in the stream `sch-extra` (from lane interchange).
+
+## Scope move of 2026-11-23 07:30
+
+To lane interchange (`ix-extra`): the six IPC API commands. New in `sch-extra` (from lane output): the context menu of the schematic editor and Eeschema editing options; lane shell made the selection of a single symbol pin by its uuid (`05c341877`), which the pin entries need.

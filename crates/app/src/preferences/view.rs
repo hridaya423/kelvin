@@ -137,6 +137,8 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::LayerColors => layer_colors(p, c),
         Row::SchematicColors => schematic_colors(p, c),
+        Row::GerberColors => gerber_colors(p, c),
+        Row::FootprintColors => footprint_colors(p, c),
         Row::GridList => grid_list(p, c),
         Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),
@@ -312,6 +314,18 @@ fn schematic_colors(p: &Preferences, c: &Colors) -> El {
     let (themes, actions, note) = theme_controls(p, c);
     let swatches = p.colors.schematic.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
     col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+}
+
+fn footprint_colors(p: &Preferences, c: &Colors) -> El {
+    let note = (!p.colors.editable).then(|| text("Colours can be edited when the PCB editor uses a user theme (New Theme on the PCB Editor page).").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
+    let swatches = p.colors.footprint_layers().into_iter().map(|(layer, name, color)| layer_swatch(layer, name, color, c));
+    col().gap(2.0).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+}
+
+fn gerber_colors(p: &Preferences, c: &Colors) -> El {
+    let note = (!p.colors.editable).then(|| text("Colours can be edited when the PCB editor uses a user theme (New Theme on the PCB Editor page).").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
+    let swatches = p.colors.gerber.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
+    col().gap(2.0).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn layer_colors(p: &Preferences, c: &Colors) -> El {

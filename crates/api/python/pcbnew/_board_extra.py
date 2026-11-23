@@ -292,6 +292,21 @@ class BOARD_EXTRA:
         self.AddVariant(new)
         self.SetVariantDescription(new, description if description else self.GetVariantDescription(actual))
 
+    def GetBoardPolygonOutlines(self, aOutlines, aInferOutlineIfNecessary, aErrorHandler=None, aAllowUseArcsInPolygons=False, aIncludeNPTHAsOutlines=False):
+        from ._shape import SHAPE_LINE_CHAIN, SHAPE_POLY_SET
+        from ._geometry import VECTOR2I
+
+        if not isinstance(aOutlines, SHAPE_POLY_SET):
+            raise TypeError("in method 'BOARD_GetBoardPolygonOutlines', argument 2 of type 'SHAPE_POLY_SET &'")
+        self._flush()
+        answer = self._session.query("board.polygon_outlines", infer=bool(aInferOutlineIfNecessary), npth=bool(aIncludeNPTHAsOutlines), epsilon=self.GetOutlinesChainingEpsilon())
+
+        def chain(points):
+            return SHAPE_LINE_CHAIN([VECTOR2I(x, y) for x, y in points], True)
+
+        aOutlines._outlines = [(chain(polygon["outline"]), [chain(hole) for hole in polygon["holes"]]) for polygon in answer["polygons"]]
+        return answer["success"]
+
     def GetTimeStamp(self):
         return self.__dict__.get("_time_stamp", INITIAL_TIME_STAMP)
 

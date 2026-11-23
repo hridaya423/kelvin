@@ -12,6 +12,7 @@ mod app_actions;
 mod arc_centers;
 mod merge_primitives;
 mod query;
+mod query_board;
 mod session;
 mod stackup;
 mod variants;

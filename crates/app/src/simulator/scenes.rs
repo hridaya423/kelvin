@@ -1,4 +1,5 @@
 use super::{Panel, sim};
+use crate::shell::keymap::Action;
 use crate::shell::{State, View};
 
 const KNOWN_NGSPICE: &str = "D:/KiCad/bin/ngspice.dll";
@@ -219,6 +220,14 @@ pub fn user_signal_help(s: &mut State) {
     s.simulator_toggle_syntax_help();
 }
 
+pub fn user_signal_complete(s: &mut State) {
+    tran(s);
+    if s.simulator.is_some() {
+        s.simulator_bottom(super::Bottom::UserSignals);
+        sim(s).signal_input = rune::TextEdit::new("V(/c");
+    }
+}
+
 pub fn user_signal_edit(s: &mut State) {
     user_signal(s);
     s.simulator_edit_user_signal(0);
@@ -279,6 +288,15 @@ pub fn fixed_scale(s: &mut State) {
         }
         s.simulator_analysis_flip("plot.grid");
         s.simulator_analysis_apply();
+    }
+}
+
+pub fn zoom(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        for action in [Action::ZoomInHorizontally, Action::ZoomInHorizontally, Action::ZoomInVertically, Action::ZoomUndo] {
+            s.run(action);
+        }
     }
 }
 

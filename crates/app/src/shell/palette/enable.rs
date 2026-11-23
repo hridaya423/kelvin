@@ -124,6 +124,13 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::AssignFootprints if s.ui.view != View::Schematic => Some("The schematic editor assigns footprints."),
         Action::ToggleDesignBlocks if !matches!(s.ui.view, View::Schematic | View::Board) => Some("The schematic and the board editors show this panel."),
         Action::SimProbe | Action::SimTune if s.ui.view != View::Schematic => Some("The schematic editor probes and tunes."),
+        Action::ZoomInHorizontally | Action::ZoomOutHorizontally | Action::ZoomInVertically | Action::ZoomOutVertically | Action::ZoomUndo | Action::ZoomRedo
+            if s.simulator.as_ref().is_none_or(|simulator| simulator.run.is_none()) =>
+        {
+            Some("Plot a simulation first.")
+        }
+        Action::ZoomUndo if s.simulator.as_ref().is_some_and(|simulator| simulator.zoom_undo.is_empty()) => Some("No zoom to undo."),
+        Action::ZoomRedo if s.simulator.as_ref().is_some_and(|simulator| simulator.zoom_redo.is_empty()) => Some("No zoom to redo."),
         Action::SimProbe | Action::SimTune | Action::SimNewTab | Action::SimEditAnalysis | Action::SimSaveWorkbook | Action::SimSaveWorkbookAs if s.simulator.is_none() => Some("Open the simulator first."),
         Action::UnfoldBus if super::super::tools::find_bus(s).is_none() => Some("Select a bus, or point at one."),
         Action::PlaceNextUnit if !super::super::tools::selected_sheet_symbol(s) => Some("Select one symbol first."),

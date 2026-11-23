@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/backannotate.cpp (BACK_ANNOTATE), eeschema/dialogs/dialog_update_from_pcb.cpp and pcbnew/cross-probing.cpp
 // (MAIL_PCB_GET_NETLIST, as data instead of the netlist text that crosses between the two programs of KiCad).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
@@ -25,6 +25,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::sch_annotate::update_all_screen_references;
 use super::sch_back_annotate_nets::{Lookup, NetEdit, Nets};
+use super::sch_back_annotate_swaps::{UnitSwap, apply_pin_swaps, plan_pin_swaps, plan_unit_swaps};
 use super::sch_connection::recalculate;
 use super::CommandError;
 
@@ -37,8 +38,10 @@ pub(super) const UPDATE_FROM_BOARD: CommandDef = CommandDef {
                   attributes (do not populate, exclude from bill of materials, exclude from position files) and the other fields of its \
                   footprint; fields the footprint does not have are deleted from the symbol. With net_names the label, hierarchical label, or sheet pin that drives the net of a pin takes the net name of the pad, or a new label is added at the driving pin. With relink_footprints the reference designators \
                   are not updated. The output holds the count of changes and the report rows of the dialog (heads before tails), each with \
-                  its severity (action, warning, error). With dry_run the design does not change. Unit swaps and pin swaps \
-                  are not ported.",
+                  its severity (info, action, warning, error). With dry_run the design does not change. With net_names and prefer_unit_swaps, \
+                  symbols that are the units of one footprint swap their units where the pad nets of the footprint show a gate swap, and \
+                  they take no other change; with prefer_pin_swaps two pins of a symbol swap their place in the library symbol where the pad \
+                  nets of the footprint show a pin swap, when the preference allow_unconstrained_pin_swaps is on and the symbol is not shared.",
     args: &[
         ArgDef::new("relink_footprints", ArgKind::Bool, "Match footprints to symbols by reference designator instead of by the unique id of the symbol.").default("false"),
         ArgDef::new("footprints", ArgKind::Bool, "Update footprint assignments.").default("true"),
@@ -47,6 +50,14 @@ pub(super) const UPDATE_FROM_BOARD: CommandDef = CommandDef {
         ArgDef::new("net_names", ArgKind::Bool, "Update the net labels to the net names of the pads.").default("true"),
         ArgDef::new("attributes", ArgKind::Bool, "Update the fabrication attributes.").default("true"),
         ArgDef::new("other_fields", ArgKind::Bool, "Update, add and delete the other fields.").default("true"),
+        ArgDef::new("prefer_unit_swaps", ArgKind::Bool, "With net_names: when the footprint swapped gates, swap the units of the symbols instead of changing net labels.").default("true"),
+        ArgDef::new("prefer_pin_swaps", ArgKind::Bool, "With net_names: when the footprint swapped pad nets, swap the pins of the symbol instead of changing net labels.").default("true"),
+        ArgDef::new(
+            "allow_unconstrained_pin_swaps",
+            ArgKind::Bool,
+            "The schematic preference of that name: without it a pin swap is reported and not made.",
+        )
+        .default("false"),
         ArgDef::new("dry_run", ArgKind::Bool, "Report what the update would do and change nothing.").default("false"),
     ],
     kicad_actions: &["common.Control.updateSchematicFromPCB"],
@@ -54,7 +65,8 @@ pub(super) const UPDATE_FROM_BOARD: CommandDef = CommandDef {
 };
 
 #[derive(Debug)]
-struct PcbFootprint {
+pub(super) struct PcbFootprint {
+    pub(super) order: usize,
     reference: String,
     footprint: String,
     value: String,
@@ -62,11 +74,12 @@ struct PcbFootprint {
     exclude_from_bom: bool,
     exclude_from_pos_files: bool,
     fields: BTreeMap<String, String>,
-    pin_map: BTreeMap<String, String>,
+    pub(super) pin_map: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum Severity {
+    Info,
     Action,
     Warning,
     Error,
@@ -75,6 +88,7 @@ pub(super) enum Severity {
 impl Severity {
     fn name(self) -> &'static str {
         match self {
+            Severity::Info => "info",
             Severity::Action => "action",
             Severity::Warning => "warning",
             Severity::Error => "error",
@@ -102,6 +116,9 @@ struct Options {
     net_names: bool,
     attributes: bool,
     other_fields: bool,
+    prefer_unit_swaps: bool,
+    prefer_pin_swaps: bool,
+    allow_pin_swaps: bool,
     dry_run: bool,
 }
 
@@ -117,7 +134,7 @@ fn full_path(reference: &Reference) -> String {
 
 fn pcb_footprints(board: &Board, match_by_reference: bool, reporter: &mut Reporter) -> BTreeMap<String, Rc<PcbFootprint>> {
     let mut found: BTreeMap<String, Rc<PcbFootprint>> = BTreeMap::new();
-    for footprint in &board.footprints {
+    for (order, footprint) in board.footprints.iter().enumerate() {
         if footprint.attributes & FP_BOARD_ONLY != 0 {
             continue;
         }
@@ -129,6 +146,7 @@ fn pcb_footprints(board: &Board, match_by_reference: bool, reporter: &mut Report
         }
         let fields = footprint.fields.iter().map(|field| (if field.is_mandatory() { field.name() } else { field.name.clone() }, field.text.base.text.clone())).collect();
         let data = PcbFootprint {
+            order,
             reference: reference.clone(),
             footprint: footprint.fpid.format(),
             value: footprint.value().to_string(),
@@ -159,7 +177,7 @@ fn pcb_footprints(board: &Board, match_by_reference: bool, reporter: &mut Report
     found
 }
 
-fn symbol_of<'a>(schematic: &'a Schematic, reference: &Reference) -> Option<&'a Symbol> {
+pub(super) fn symbol_of<'a>(schematic: &'a Schematic, reference: &Reference) -> Option<&'a Symbol> {
     schematic.screens[reference.screen].screen.items.iter().find_map(|item| match item {
         SchItem::Symbol(symbol) if symbol.uuid == reference.symbol => Some(symbol),
         _ => None,
@@ -247,6 +265,7 @@ struct SymbolChanges {
     new_fields: Vec<(String, String)>,
     deleted_fields: Vec<String>,
     net_edits: Vec<NetEdit>,
+    pin_swaps: Vec<(String, String)>,
 }
 
 fn bool_text(value: bool) -> &'static str {
@@ -258,6 +277,7 @@ fn plan_changes(
     changes: &[(Reference, Rc<PcbFootprint>)],
     options: &Options,
     nets: Option<&Nets>,
+    skipped: &BTreeSet<(KiidPath, Kiid)>,
     reporter: &mut Reporter,
 ) -> (Vec<SymbolChanges>, usize) {
     let mut count = 0;
@@ -266,6 +286,7 @@ fn plan_changes(
         let Some(symbol) = symbol_of(schematic, reference) else { continue };
         let described = describe_ref(&reference.reference);
         let old_footprint = field_text(symbol, FieldId::Footprint).to_string();
+        let skip = skipped.contains(&(reference.sheet_path.clone(), reference.symbol));
         let mut plan = SymbolChanges {
             screen: reference.screen,
             id: reference.symbol,
@@ -280,13 +301,14 @@ fn plan_changes(
             new_fields: Vec::new(),
             deleted_fields: Vec::new(),
             net_edits: Vec::new(),
+            pin_swaps: Vec::new(),
         };
-        if options.references && reference.reference != data.reference && !has_text_vars(field_text(symbol, FieldId::Reference)) {
+        if options.references && !skip && reference.reference != data.reference && !has_text_vars(field_text(symbol, FieldId::Reference)) {
             count += 1;
             reporter.head.push((Severity::Action, format!("Change {described} reference designator to '{}'.", data.reference)));
             plan.reference = Some(data.reference.clone());
         }
-        if options.footprints && old_footprint != data.footprint && !has_text_vars(&old_footprint) {
+        if options.footprints && !skip && old_footprint != data.footprint && !has_text_vars(&old_footprint) {
             count += 1;
             reporter.head.push((
                 Severity::Action,
@@ -294,7 +316,7 @@ fn plan_changes(
             ));
             plan.footprint = Some(data.footprint.clone());
         }
-        if options.values && reference.value != data.value && !has_text_vars(field_text(symbol, FieldId::Value)) {
+        if options.values && !skip && reference.value != data.value && !has_text_vars(field_text(symbol, FieldId::Value)) {
             count += 1;
             reporter.head.push((
                 Severity::Action,
@@ -302,7 +324,7 @@ fn plan_changes(
             ));
             plan.value = Some(data.value.clone());
         }
-        if options.attributes {
+        if options.attributes && !skip {
             for (old, new, name, slot) in [
                 (symbol.dnp, data.dnp, "Do not populate", &mut plan.dnp),
                 (symbol.excluded_from_bom, data.exclude_from_bom, "Exclude from bill of materials", &mut plan.exclude_from_bom),
@@ -315,8 +337,15 @@ fn plan_changes(
                 }
             }
         }
-        if let Some(nets) = nets {
-            for (number, short_name) in &data.pin_map {
+        let mut swapped_pins = BTreeSet::new();
+        if let Some(nets) = nets.filter(|_| options.prefer_pin_swaps && !skip) {
+            let swaps = plan_pin_swaps(nets, reference, symbol, data, options.allow_pin_swaps, reporter);
+            count += swaps.count;
+            swapped_pins = swaps.swapped;
+            plan.pin_swaps = swaps.pairs;
+        }
+        if let Some(nets) = nets.filter(|_| !skip) {
+            for (number, short_name) in data.pin_map.iter().filter(|(number, _)| !swapped_pins.contains(*number)) {
                 match nets.pin_net(symbol, reference, number) {
                     Lookup::Missing => reporter.head.push((Severity::Error, format!("Cannot find {described} pin '{}'.", escape_html(number)))),
                     Lookup::Net(net) if net.name != *short_name => {
@@ -386,6 +415,14 @@ fn apply_net_edit(commit: &mut Commit, edit: NetEdit) -> Result<(), CommandError
     }
 }
 
+fn apply_unit_swap(commit: &mut Commit, swap: UnitSwap) -> Result<(), CommandError> {
+    commit.modify(DocId::Screen(swap.screen), swap.id, |item| {
+        let Item::Sch(SchItem::Symbol(symbol)) = item else { return };
+        symbol.unit = swap.unit;
+        annotate::set_unit_selection(symbol, &swap.sheet_path, swap.unit);
+    })
+}
+
 fn apply_plan(commit: &mut Commit, plan: SymbolChanges) -> Result<(), CommandError> {
     for edit in plan.net_edits {
         apply_net_edit(commit, edit)?;
@@ -427,7 +464,8 @@ fn apply_plan(commit: &mut Commit, plan: SymbolChanges) -> Result<(), CommandErr
                 symbol.fields.remove(at);
             }
         }
-    })
+    })?;
+    if plan.pin_swaps.is_empty() { Ok(()) } else { apply_pin_swaps(commit, plan.screen, plan.id, &plan.pin_swaps) }
 }
 
 fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -446,6 +484,9 @@ fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         net_names: args.bool("net_names"),
         attributes: args.bool("attributes"),
         other_fields: args.bool("other_fields"),
+        prefer_unit_swaps: args.bool("prefer_unit_swaps"),
+        prefer_pin_swaps: args.bool("prefer_pin_swaps"),
+        allow_pin_swaps: args.bool("allow_unconstrained_pin_swaps"),
         dry_run: args.bool("dry_run"),
     };
     if !(options.match_by_reference || options.values || options.footprints || options.references || options.net_names || options.attributes || options.other_fields) {
@@ -474,9 +515,17 @@ fn update_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         resolver: &resolver,
         text_size: commit.design().drawing.default_text_size,
     });
-    let (plans, count) = plan_changes(&schematic, &changes, &options, nets.as_ref(), &mut reporter);
+    let unit_swaps = match nets.as_ref().filter(|_| options.prefer_unit_swaps) {
+        Some(nets) => plan_unit_swaps(nets, &changes, options.dry_run, &mut reporter),
+        None => Default::default(),
+    };
+    let (plans, planned) = plan_changes(&schematic, &changes, &options, nets.as_ref(), &unit_swaps.skipped, &mut reporter);
+    let count = planned + unit_swaps.count;
     drop(nets);
     if !options.dry_run {
+        for swap in unit_swaps.swaps {
+            apply_unit_swap(commit, swap)?;
+        }
         for plan in plans {
             apply_plan(commit, plan)?;
         }

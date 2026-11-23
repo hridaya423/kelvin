@@ -353,7 +353,7 @@ impl Expansion<'_> {
                 }
                 Node::Pin(index, pin) => {
                     let SchItem::Symbol(symbol) = &self.screen.items[index] else { unreachable!("a pin belongs to a symbol") };
-                    pins.push(json!({ "symbol": symbol.uuid.to_string(), "pin": symbol.pins[pin].number }));
+                    pins.push(json!({ "symbol": symbol.uuid.to_string(), "pin": symbol.pins[pin].number, "uuid": symbol.pins[pin].uuid.to_string() }));
                 }
             }
         }

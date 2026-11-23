@@ -1,8 +1,10 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
+mod action_plugins;
 mod grid_list;
 mod layer_names;
-mod plugin_status;
+pub(crate) mod plugin_status;
+mod text_items;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -59,8 +61,11 @@ pub struct Preferences {
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
+    pub interpreter_before: String,
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
+    pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
+    pub plugin_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
     pub layer_name_selected: usize,
     pub layer_name_form: Option<layer_names::LayerNameForm>,
@@ -71,6 +76,7 @@ pub struct Preferences {
     pub confirm_reset: bool,
     pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
     pub edits: Vec<Vec<TextEdit>>,
+    pub text_items: Vec<TextEdit>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -317,8 +323,11 @@ impl State {
             footprint_editor: loaded(new_footprint_editor_settings),
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
+            interpreter_before: String::new(),
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
+            plugin_entries: self.plugins.entries.clone(),
+            plugin_selected: 0,
             grid_form: None,
             layer_name_selected: 0,
             layer_name_form: None,
@@ -329,11 +338,14 @@ impl State {
             confirm_reset: false,
             python_checked: std::cell::RefCell::new(None),
             edits: Vec::new(),
+            text_items: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
         };
         preferences.edits = preferences.edits_of();
+        preferences.text_items = preferences.text_items_of();
+        preferences.interpreter_before = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
         self.preferences = Some(Box::new(preferences));
         self.draw_color_preview();
         self.ui.palette_open = false;
@@ -482,6 +494,11 @@ impl State {
         if !preferences.invalid.is_empty() {
             self.preferences = Some(preferences);
             return;
+        }
+        let interpreter = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
+        if !interpreter.is_empty() && interpreter != preferences.interpreter_before && !plugin_status::valid_interpreter(&interpreter) {
+            let before = preferences.interpreter_before.clone();
+            preferences.put(File::Common, plugin_status::PATH, Value::String(before));
         }
         if !session_only()
             && let Some(dir) = user_settings_dir()

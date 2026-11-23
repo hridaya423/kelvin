@@ -4,6 +4,7 @@ use kelvin_engine::action::grid_helper::GridHelperGrids;
 use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::edit_constraints::EditConstraint;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::{Value, json};
 
@@ -61,6 +62,7 @@ pub struct PointEdit {
     target: Target,
     steps: usize,
     snapper: Snapper,
+    original: V2,
 }
 
 fn source(s: &State) -> Option<Source> {
@@ -123,16 +125,32 @@ fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
 
 pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     let Some((id, source, target)) = hit(s, press) else { return false };
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper: Snapper::default() }));
+    let original = handles_of(s, id, &source).into_iter().find(|(handle, _)| *handle == target).map_or(V2::ZERO, |(_, at)| at);
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper: Snapper::default(), original }));
     true
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::PointEdit(edit)) = &s.tools.active else { return false };
-    let (id, source, target, steps) = (edit.id, edit.source.clone(), edit.target, edit.steps);
+    let (id, source, target, steps, original) = (edit.id, edit.source.clone(), edit.target, edit.steps, edit.original);
     let mut snapper = edit.snapper.clone();
     let kind = if source == Source::Board { grid::selection_grid(s, &[id]) } else { GridHelperGrids::Graphics };
-    let (to, _) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|other| other != id, kind);
+    let constraint = angle_constraint(s, &source, original, mods);
+    match constraint {
+        Some(constraint) => {
+            snapper.lines.set_directions(&constraint.directions());
+            snapper.lines.set_snap_line_origin(original);
+        }
+        None => {
+            snapper.lines.set_directions(&[]);
+            snapper.lines.set_snap_line_end(None);
+        }
+    }
+    let (mut to, _) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|other| other != id, kind);
+    if let Some(constraint) = constraint {
+        to = constrained(s, constraint, to, kind, mods);
+        snapper.lines.set_snap_line_end(Some(to));
+    }
     let nm = nm_per_iu(s);
     let mut args = source.args(id);
     args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);
@@ -160,6 +178,33 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             false
         }
     }
+}
+
+fn angle_constraint(s: &State, source: &Source, original: V2, mods: Mods) -> Option<EditConstraint> {
+    if *source != Source::Board || mods.cmd {
+        return None;
+    }
+    match s.angle_snap_mode() {
+        1 => Some(EditConstraint::Deg45 { constrainer: original }),
+        2 => Some(EditConstraint::Deg90 { constrainer: original }),
+        _ => None,
+    }
+}
+
+fn constrained(s: &State, constraint: EditConstraint, to: V2, kind: GridHelperGrids, mods: Mods) -> V2 {
+    let step = grid::grid_size(s, kind) as f64;
+    let origin = super::editor(s).grid_origin(s);
+    let align = |at: V2| grid::align(at, step, origin);
+    let snap_to_grid = true;
+    let constrained = constraint.apply(to, snap_to_grid, &align);
+    let mut probe = Snapper::default();
+    let (anchor, _) = grid::best_snap_on(s, constrained, mods, &mut probe, &|_| true, kind);
+    if anchor == constrained {
+        return constrained;
+    }
+    let projected = constraint.apply(anchor, snap_to_grid, &align);
+    let tolerance = 5.0 * super::per_point(s);
+    if f64::from(projected.x - anchor.x).hypot(f64::from(projected.y - anchor.y)) > tolerance { constrained } else { projected }
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -262,6 +307,9 @@ pub fn overlay(s: &State) -> Vec<El> {
         shape = shape.fill(square.clone(), c.overlay).stroke_with(square, true, 1.5, LineCap::Butt, c.accent);
     }
     let mut out = vec![canvas(shape).key("point-handles").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    if let Some(Active::PointEdit(edit)) = &s.tools.active {
+        out.extend(grid::guides(s, &edit.snapper));
+    }
     out.extend(angle_overlay(s));
     out
 }
@@ -280,6 +328,15 @@ pub fn scene(s: &mut State) {
     let corner = V2::new(middle.x + 8_000_000, middle.y + 5_000_000);
     if begin(s, screen(s, corner)) {
         moved(s, screen(s, V2::new(corner.x + 6_000_000, corner.y + 4_000_000)), Mods::default());
+    }
+}
+
+pub fn snap_lines_scene(s: &mut State) {
+    polygon_scene(s);
+    s.ui.pcbnew.editing_pcb_angle_snap_mode = 1;
+    let Some((_, corner)) = handles(s).into_iter().find(|(target, _)| *target == Target::Point(2)) else { return };
+    if begin(s, screen(s, corner)) {
+        moved(s, screen(s, V2::new(corner.x - 7_000_000, corner.y + 5_500_000)), Mods::default());
     }
 }
 
@@ -319,6 +376,60 @@ pub fn sheet_scene(s: &mut State) {
     if begin(s, press) {
         moved(s, target, Mods::default());
     }
+}
+
+fn gradient_png() -> Option<std::path::PathBuf> {
+    let (width, height) = (160u32, 100u32);
+    let path = std::env::temp_dir().join(format!("kelvin-point-editor-image-{}.png", std::process::id()));
+    let mut pixels = Vec::with_capacity((width * height * 3) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            pixels.extend([(x * 255 / width) as u8, (y * 255 / height) as u8, 160]);
+        }
+    }
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).ok()?), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().ok()?.write_image_data(&pixels).ok()?;
+    Some(path)
+}
+
+fn sheet_item_scene(s: &mut State, image: bool) {
+    s.set_view(View::Schematic);
+    let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };
+    let centre = V2::new(1_905_000, 1_270_000);
+    let nm = |p: V2| json!([i64::from(p.x) * 100, i64::from(p.y) * 100]);
+    let call = if image {
+        let Some(file) = gradient_png() else { return };
+        Call { command: "image.add".into(), args: json!({ "document": document, "file": file.to_string_lossy(), "at": nm(centre) }) }
+    } else {
+        let points = json!([nm(V2::new(centre.x - 300_000, centre.y + 100_000)), nm(V2::new(centre.x, centre.y - 100_000)), nm(V2::new(centre.x + 300_000, centre.y + 100_000))]);
+        Call { command: "line.add".into(), args: json!({ "document": document, "points": points }) }
+    };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    let index = super::super::SHEET;
+    let viewport = s.canvases[index].viewport();
+    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    let ids: Vec<Kiid> = s.last_added.clone();
+    let picked = if image { ids.first() } else { ids.get(1).or(ids.first()) };
+    let Some(&id) = picked else { return };
+    s.set_selection(std::collections::HashSet::from([id]));
+    let handles = handles(s);
+    let Some(&(_, grabbed)) = handles.get(if image { 3 } else { 1 }) else { return };
+    let (press, target) = (screen(s, grabbed), screen(s, V2::new(grabbed.x + 90_000, grabbed.y + 60_000)));
+    if begin(s, press) {
+        moved(s, target, Mods::default());
+    }
+}
+
+pub fn sheet_image_scene(s: &mut State) {
+    sheet_item_scene(s, true);
+}
+
+pub fn sheet_line_scene(s: &mut State) {
+    sheet_item_scene(s, false);
 }
 
 pub fn hierarchical_sheet_scene(s: &mut State) {
@@ -462,6 +573,41 @@ mod tests {
         drawn(&mut s, "board.add_rectangle", json!({ "start": at(0, 20_000_000), "end": at(8_000_000, 26_000_000) }));
         s.ui.pointer = Some(screen(&s, V2::new(origin.x, origin.y + 20_000_000)));
         assert!(angle_overlay(&s).is_empty(), "a rectangle has no angle item");
+    }
+
+    #[test]
+    fn with_the_angle_snap_modes_a_dragged_point_keeps_a_45_or_90_degree_line_to_where_it_started_and_the_snap_lines_show() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let grid = i32::try_from(s.grid()).expect("the grid fits");
+        let at = |x: i32, y: i32| json!([origin.x + x * grid * 8, origin.y + y * grid * 8]);
+        let id = drawn(&mut s, "board.add_polygon", json!({ "points": [at(0, 0), at(4, 0), at(4, 4), at(0, 4)] }));
+        let start = points(&s, id)[2];
+        let by = V2::new(grid * 13, grid * 5);
+        let along = |s: &State| match &s.tools.active {
+            Some(Active::PointEdit(edit)) => edit.snapper.lines.get_snap_line_origin(),
+            _ => None,
+        };
+        s.ui.pcbnew.editing_pcb_angle_snap_mode = 0;
+        let free = drag_point_by(&mut s, id, 2, by);
+        assert!(free != V2::new(start.x + by.x, start.y) && free.x != start.x && free.y != start.y, "free mode: the point goes where the pointer is: {free:?}");
+        assert!(along(&s).is_none(), "and no snap line shows");
+        cancel(&mut s);
+        s.ui.pcbnew.editing_pcb_angle_snap_mode = 2;
+        let moved_to = drag_point_by(&mut s, id, 2, by);
+        assert!(moved_to.y == start.y && moved_to.x != start.x, "the 90 degree mode keeps the horizontal: {moved_to:?} from {start:?}");
+        assert_eq!(along(&s), Some(start), "the snap lines start at the point's first position");
+        assert!(grid::guides(&s, match &s.tools.active { Some(Active::PointEdit(edit)) => &edit.snapper, _ => unreachable!() }).is_some());
+        cancel(&mut s);
+        s.ui.pcbnew.editing_pcb_angle_snap_mode = 1;
+        let diagonal = V2::new(grid * 12, grid * 11);
+        let moved_to = drag_point_by(&mut s, id, 2, diagonal);
+        let (dx, dy) = ((moved_to.x - start.x).abs(), (moved_to.y - start.y).abs());
+        assert!(dx == dy || dx == 0 || dy == 0, "the 45 degree mode keeps an axis or a diagonal: {moved_to:?} from {start:?}");
+        assert!(dx > 0 && dy > 0, "the pointer near the diagonal gives the diagonal: {moved_to:?}");
+        cancel(&mut s);
+        assert_eq!(points(&s, id)[2], start, "cancel restores the point");
     }
 
     #[test]

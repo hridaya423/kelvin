@@ -64,6 +64,7 @@ pub mod page;
 pub mod parser;
 pub mod plot;
 pub mod point;
+pub mod edit_constraints;
 pub mod point_editor;
 pub mod polyline;
 pub mod render_cache;

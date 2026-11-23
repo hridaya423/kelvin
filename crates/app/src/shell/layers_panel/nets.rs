@@ -1,19 +1,31 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (rebuildNets, onNetContextMenu: the net list with its ratsnest toggles, Show All Nets, Hide All Other Nets).
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
-use rune::{Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
+use kelvin_engine::core::Call;
+use kelvin_engine::settings::color4d::Color4d;
+use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput, glyphs};
 
 use super::super::State;
 use super::super::checks::panel_kit;
 use super::super::chrome::{group_label, swap, weighted};
-use super::WIDTH;
+use super::super::inspector::color::{Host, Picker};
+use super::super::palette::menu::{Menu, Pick, Row};
+use rune::color::srgb_decode;
+use super::{WIDTH, choice, disclosure};
+use crate::shell::ratsnest::{Mode, NetColorMode};
 use crate::theme::{radius, space, text as ty};
 
 const ROW_H: f32 = space::ROW_H;
 const TOOLBAR_H: f32 = 68.0;
 const GROUP_H: f32 = space::ROW_H;
+const CHOICE_ROW_H: f32 = space::ROW_H + 4.0;
+
+fn net_display_h(s: &State) -> f32 {
+    if s.appearance.net_display_open { space::ROW_H + 2.0 * (space::ROW_H + CHOICE_ROW_H) } else { space::ROW_H }
+}
 
 pub fn shown(s: &State) -> Vec<usize> {
     let needle = s.net_filter.text.trim().to_lowercase();
@@ -31,6 +43,67 @@ fn net_at(s: &State, position: usize) -> Option<usize> {
 
 fn row_key(s: &State, position: usize) -> Cow<'_, str> {
     Cow::Owned(net_at(s, position).map_or_else(String::new, |at| format!("net-row-{}", s.doc.nets[at].code)))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetPick {
+    SetColor(i32),
+    ClearColor(i32),
+    Highlight(i32),
+    Select(i32),
+    ShowAll,
+    HideOthers(i32),
+}
+
+fn assigned_color(s: &State, name: &str) -> Option<Color4d> {
+    let file = &s.engine.as_ref()?.project.as_ref()?.file;
+    let css = file.net_settings().net_colors.get(name)?.clone();
+    let color = Color4d::from_string(&css);
+    (color.a > 0.0).then_some(color)
+}
+
+fn net_swatch(s: &State, name: &str, code: i32) -> El {
+    let c = &s.theme.c;
+    let fill = swatch_fill(assigned_color(s, name));
+    el().key(format!("net-swatch-{code}"))
+        .size(14.0, 14.0)
+        .radius(radius::INSET)
+        .border(0.5, c.edge)
+        .fill(fill)
+        .cursor(Cursor::Pointer)
+        .help("Set the net colour")
+        .on_press(move |s: &mut State| s.press_net_color(code))
+}
+
+fn net_menu(s: &mut State, code: i32, at: [f32; 2]) {
+    let Some(name) = s.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+    let item = |label: &str, pick: NetPick, disabled: Option<&'static str>| Row::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Net(pick), disabled, checked: None };
+    let has_color = assigned_color(s, &name).is_some();
+    let rows = vec![
+        item("Set Net Color...", NetPick::SetColor(code), None),
+        item("Clear Net Color", NetPick::ClearColor(code), (!has_color).then_some("The net has no colour.")),
+        Row::Separator,
+        item("Highlight Net", NetPick::Highlight(code), None),
+        item("Select Net Items", NetPick::Select(code), None),
+        Row::Separator,
+        item("Show All Nets", NetPick::ShowAll, None),
+        item("Hide All Other Nets", NetPick::HideOthers(code), None),
+    ];
+    s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
+}
+
+pub fn pick(s: &mut State, pick: NetPick) {
+    match pick {
+        NetPick::SetColor(code) => s.press_net_color(code),
+        NetPick::ClearColor(code) => s.set_net_color(code, ""),
+        NetPick::Highlight(code) => s.set_net(Some(code)),
+        NetPick::Select(code) => {
+            let ids = super::super::tools::board::items_on_nets(s, &HashSet::from([code]));
+            s.set_selection(ids.into_iter().collect());
+        }
+        NetPick::ShowAll => s.show_all_nets(),
+        NetPick::HideOthers(code) => s.hide_nets_except(code),
+    }
 }
 
 fn net_row(s: &State, position: usize) -> El {
@@ -53,6 +126,8 @@ fn net_row(s: &State, position: usize) -> El {
         .cursor(Cursor::Pointer)
         .help(format!("Jump to {} \u{b7} {} pads", net.label(), net.pads))
         .on_press(move |s: &mut State| s.travel_to_net(code))
+        .on_secondary_press(move |s: &mut State, at, _| net_menu(s, code, [at.x, at.y]))
+        .child(net_swatch(s, &name, code))
         .child(weighted(&net.label(), ty::LABEL, ty::LABEL_STRONG, lit, if visible { c.ink } else { c.ink_muted }).truncate().min_w(0.0).grow(1.0))
         .child(text(net.pads.to_string()).font(ty::MICRO).color(c.ink_muted))
         .child(
@@ -72,6 +147,22 @@ fn filter_of(s: &mut State) -> &mut TextEdit {
     &mut s.net_filter
 }
 
+pub fn class_names(s: &State) -> Vec<String> {
+    classes(s).into_iter().map(|(name, _)| name).collect()
+}
+
+fn class_color(s: &State, name: &str) -> Option<Color4d> {
+    let file = &s.engine.as_ref()?.project.as_ref()?.file;
+    let classes = file.net_settings().classes;
+    let css = classes.iter().find(|class| class.name == name)?.pcb_color.clone()?;
+    let color = Color4d::from_string(&css);
+    (color != Color4d::UNSPECIFIED && color.a > 0.0).then_some(color)
+}
+
+fn swatch_fill(color: Option<Color4d>) -> Color {
+    color.map_or(Color::TRANSPARENT, |k| Color { r: srgb_decode(k.r as f32), g: srgb_decode(k.g as f32), b: srgb_decode(k.b as f32), a: k.a as f32 })
+}
+
 fn classes(s: &State) -> Vec<(String, usize)> {
     let mut counts = std::collections::BTreeMap::new();
     for net in s.doc.nets.iter().filter(|net| !net.name.is_empty()) {
@@ -82,6 +173,15 @@ fn classes(s: &State) -> Vec<(String, usize)> {
 
 fn class_row(s: &State, name: &str, count: usize) -> El {
     let c = &s.theme.c;
+    let at = class_names(s).iter().position(|known| known == name).unwrap_or(0);
+    let swatch = el().key(format!("netclass-swatch-{name}"))
+        .size(14.0, 14.0)
+        .radius(radius::INSET)
+        .border(0.5, c.edge)
+        .fill(swatch_fill(class_color(s, name)))
+        .cursor(Cursor::Pointer)
+        .help("Set the net class colour")
+        .on_press(move |s: &mut State| s.press_class_color(at));
     let visible = !s.appearance.hidden_netclasses.contains(name);
     let toggle = name.to_owned();
     row().key(format!("netclass-row-{name}"))
@@ -92,6 +192,7 @@ fn class_row(s: &State, name: &str, count: usize) -> El {
         .items_center()
         .radius(radius::ROW)
         .help(format!("{count} nets in {name}"))
+        .child(swatch)
         .child(weighted(name, ty::LABEL, ty::LABEL_STRONG, false, if visible { c.ink } else { c.ink_muted }).truncate().min_w(0.0).grow(1.0))
         .child(text(count.to_string()).font(ty::MICRO).color(c.ink_muted))
         .child(
@@ -107,6 +208,54 @@ fn class_row(s: &State, name: &str, count: usize) -> El {
         )
 }
 
+pub fn pick_net_colors(s: &mut State, index: usize) {
+    s.appearance.net_color_mode = NetColorMode::from_index(index as i64);
+    s.refresh_net_colors();
+}
+
+pub fn pick_ratsnest(s: &mut State, index: usize) {
+    if index < 2 {
+        s.appearance.ratsnest_mode = if index == 0 { Mode::All } else { Mode::Visible };
+    }
+    s.set_global_ratsnest(index < 2);
+}
+
+fn net_display(s: &State) -> El {
+    let c = &s.theme.c;
+    let open = s.appearance.net_display_open;
+    let header = disclosure(s, "net-display", "Net Display Options", None, open, |s| s.appearance.net_display_open = !s.appearance.net_display_open);
+    let label = |key: &'static str, title: &'static str| row().key(key).h(space::ROW_H).px(8.0).items_center().child(text(title).font(ty::LABEL).color(c.ink_muted));
+    let colors = match s.appearance.net_color_mode {
+        NetColorMode::All => 0,
+        NetColorMode::Ratsnest => 1,
+        NetColorMode::Off => 2,
+    };
+    let ratsnest = match (s.ui.pcbnew.pcb_display_ratsnest_global, s.appearance.ratsnest_mode) {
+        (false, _) => 2,
+        (true, Mode::All) => 0,
+        (true, Mode::Visible) => 1,
+    };
+    col().child(header).children(open.then(|| {
+        col().key("net-display-body")
+            .child(label("net-colors-label", "Net colors"))
+            .child(row().h(CHOICE_ROW_H).px(8.0).child(choice(
+                s,
+                "net-colors",
+                [("All", "Net and netclass colors are shown on all copper items"), ("Ratsnest", "Net and netclass colors are shown on the ratsnest only"), ("None", "Net and netclass colors are not shown")],
+                colors,
+                pick_net_colors,
+            )))
+            .child(label("ratsnest-display-label", "Ratsnest display"))
+            .child(row().h(CHOICE_ROW_H).px(8.0).child(choice(
+                s,
+                "ratsnest-display",
+                [("All", "Show ratsnest lines to items on all layers"), ("Visible", "Show ratsnest lines to items on visible layers"), ("None", "Hide all ratsnest lines")],
+                ratsnest,
+                pick_ratsnest,
+            )))
+    }))
+}
+
 pub fn body(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let k = panel_kit(c);
@@ -117,14 +266,14 @@ pub fn body(s: &State, room: f32) -> El {
     let classes = classes(s);
     let class_h = classes.len().min(3) as f32 * ROW_H;
     let class_list = col().key("netclasses-list").w(WIDTH - 8.0).h(class_h).scroll(ScrollSpec { stick_bottom: false }).children(classes.iter().map(|(name, count)| class_row(s, name, *count)));
-    let list_h = (room - TOOLBAR_H - class_h - 2.0 * GROUP_H - 8.0).max(ROW_H * 3.0).min(listed as f32 * ROW_H);
+    let list_h = (room - TOOLBAR_H - class_h - 2.0 * GROUP_H - net_display_h(s) - 8.0).max(ROW_H * 3.0).min(listed as f32 * ROW_H);
     let rows = col().key("nets-rows").growth(GrowthSpec::default()).virtual_rows(listed, ROW_H, row_key, net_row);
     let list = if listed == 0 {
         row().h(ROW_H * 2.0).px(8.0).items_center().child(text(if s.doc.nets.is_empty() { "The board has no nets." } else { "No net matches." }).font(ty::LABEL).color(c.ink_muted)).child(spacer())
     } else {
         col().key("nets-list").w(WIDTH - 8.0).h(list_h).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
-    col().child(toolbar).child(group_label(c, "Net Classes")).child(class_list).child(group_label(c, "Nets")).child(list)
+    col().child(toolbar).child(group_label(c, "Net Classes")).child(class_list).child(group_label(c, "Nets")).child(list).child(net_display(s))
 }
 
 impl State {
@@ -149,11 +298,56 @@ impl State {
     }
 
     pub fn hide_other_nets(&mut self) {
-        let Some(keep) = self.net.and_then(|code| self.doc.nets.iter().find(|net| net.code == code)).map(|net| net.name.clone()) else {
+        let Some(code) = self.net else {
             self.toast("Nets", "Select a net first: press its name in the list.", false);
             return;
         };
+        self.hide_nets_except(code);
+    }
+
+    pub fn hide_nets_except(&mut self, code: i32) {
+        let Some(keep) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
         self.appearance.hidden_nets = self.doc.nets.iter().map(|net| net.name.clone()).filter(|name| !name.is_empty() && *name != keep).collect();
         self.show_appearance();
+    }
+
+    pub fn press_net_color(&mut self, code: i32) {
+        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+        let current = assigned_color(self, &name).unwrap_or(Color4d::UNSPECIFIED);
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::Net(code))));
+    }
+
+    pub fn press_class_color(&mut self, at: usize) {
+        let Some(name) = class_names(self).get(at).cloned() else { return };
+        let current = class_color(self, &name).unwrap_or(Color4d::UNSPECIFIED);
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::Class(at))));
+    }
+
+    pub fn apply_class_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::Class(at) = picker.host else { return };
+        let Some(name) = class_names(self).get(at).cloned() else { return };
+        let css = picker.color().to_css_string();
+        let call = Call { command: "net_classes.merge".into(), args: serde_json::json!({ "classes": [{ "name": name, "pcb_color": css }] }) };
+        match self.engine_apply(call) {
+            Ok(_) => self.refresh_net_colors(),
+            Err(message) => self.toast("Net class colour", &message, false),
+        }
+    }
+
+    pub fn apply_net_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::Net(code) = picker.host else { return };
+        let css = picker.color().to_css_string();
+        self.set_net_color(code, &css);
+    }
+
+    pub fn set_net_color(&mut self, code: i32, css: &str) {
+        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+        let call = Call { command: "net_color.set".into(), args: serde_json::json!({ "net": name, "color": css }) };
+        match self.engine_apply(call) {
+            Ok(_) => self.refresh_net_colors(),
+            Err(message) => self.toast("Net colour", &message, false),
+        }
     }
 }

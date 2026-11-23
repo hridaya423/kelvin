@@ -93,6 +93,7 @@ mod pcb_via;
 mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
+mod image_properties;
 mod pcb_image;
 pub mod pcb_import_graphics;
 mod pcb_global_delete;
@@ -112,6 +113,7 @@ mod pcb_migrate_3d;
 mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
+mod sch_back_annotate_swaps;
 mod pcb_footprint_embedded;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
@@ -212,6 +214,10 @@ mod sch_wire_label;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
+pub mod sch_swap_pins;
+mod sch_rescue;
+#[cfg(test)]
+mod sch_rescue_tests;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
@@ -285,6 +291,8 @@ mod pcb_collect_models_tests;
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
 mod sch_back_annotate_tests;
+#[cfg(test)]
+mod sch_back_annotate_swaps_tests;
 #[cfg(test)]
 mod pcb_footprint_embedded_tests;
 #[cfg(test)]
@@ -548,6 +556,7 @@ pub struct Engine {
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
+    courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
 }
 
 impl Engine {
@@ -567,6 +576,7 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
         }
     }
 
@@ -644,6 +654,7 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
         })
     }
 
@@ -866,6 +877,7 @@ impl Engine {
             if let Some(schematic) = &self.design.schematic {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
+            project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written = Some(project.path.clone());
         }
@@ -1177,9 +1189,13 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
 fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> {
     let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
     let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
+    Ok(drawing_sheet_engine(path, dir, sheet))
+}
+
+fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Engine {
     let mut design = Design::new(dir, None, None, no_libraries());
     design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
-    Ok(Engine {
+    Engine {
         design,
         project: None,
         route: route_steps::RouteSession::default(),
@@ -1194,7 +1210,8 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
             free_pads: false,
-    })
+            courtyard_cache: Default::default(),
+    }
 }
 
 fn no_libraries() -> LibraryManager {

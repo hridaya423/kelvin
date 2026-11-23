@@ -27,7 +27,7 @@ struct Case {
     probe: &'static [&'static str],
 }
 
-const OPEN_ROWS: &[(&str, &str)] = &[("3d-viewer-v3-preset-color-names", "3D viewer layer preset colours that the file does not name")];
+const OPEN_ROWS: &[(&str, &str)] = &[];
 
 const COMMON_PROBE: &[&str] = &["version"];
 const SCH_PROBE: &[&str] = &["sch", "export", "svg", "-o", "{dir}/out", "{dir}/probe.kicad_sch"];

@@ -31,6 +31,7 @@ use super::super::common::sch_screen::{append_symbol, new_symbol, set_page_size}
 use super::base::{at, baseline_offset, convert, wx_split, ParserBase};
 use super::common::unescape_html;
 use super::svg_picture;
+use crate::import_gfx::gfx_import_utils::{convert_image_to_lib_shapes, Pixels};
 use super::IoError;
 
 const ATTRIBUTES_WHITELIST: [&str; 10] = [
@@ -310,11 +311,14 @@ impl SchParser {
                     let start = V2D::new(convert(at(&arr, 6))?, convert(at(&arr, 7))?);
                     let size = V2D::new(convert(at(&arr, 8))?, convert(at(&arr, 9))?);
                     let (mime_type, data) = svg_picture::data_url(at(&arr, 10));
-                    if mime_type == "image/svg+xml"
-                        && let Some(bytes) = base64_decode(&data)
-                    {
+                    if let Some(bytes) = base64_decode(&data) {
                         let offset = self.rel_pos_sym(start);
-                        symbol.items.extend(svg_picture::symbol_items(&bytes, size, V2D::new(f64::from(offset.x), f64::from(offset.y)), false));
+                        if mime_type == "image/svg+xml" {
+                            symbol.items.extend(svg_picture::symbol_items(&bytes, size, V2D::new(f64::from(offset.x), f64::from(offset.y)), false));
+                        } else if let Some(image) = Pixels::decode(&bytes).map(Pixels::within_pixel_budget) {
+                            let pixel_scale = V2D::new(scale_size(size.x) / f64::from(image.width), scale_size(size.y) / f64::from(image.height));
+                            convert_image_to_lib_shapes(symbol, 0, &image, pixel_scale, offset);
+                        }
                     }
                 }
                 "P" => self.parse_pin(symbol, shape_str)?,
@@ -654,11 +658,14 @@ impl SchParser {
                     let start = V2D::new(convert(at(&arr, 1))?, convert(at(&arr, 2))?);
                     let size = V2D::new(convert(at(&arr, 3))?, convert(at(&arr, 4))?);
                     let (mime_type, data) = svg_picture::data_url(at(&arr, 6));
-                    if mime_type == "image/svg+xml"
-                        && let Some(bytes) = base64_decode(&data)
-                    {
+                    if let Some(bytes) = base64_decode(&data) {
                         let commands = svg_picture::parse_image_transform(at(&arr, 9));
-                        for mut item in svg_picture::sheet_items(&bytes, size, self.base.rel_pos(start)) {
+                        if mime_type == "image/svg+xml" {
+                            for mut item in svg_picture::sheet_items(&bytes, size, self.base.rel_pos(start)) {
+                                self.apply_image_transform(&mut item, &commands);
+                                created.push(Created::Item(item));
+                            }
+                        } else if let Some(mut item) = svg_picture::sheet_bitmap(&bytes, size, self.base.rel_pos(start), self.base.scale_pos(size)) {
                             self.apply_image_transform(&mut item, &commands);
                             created.push(Created::Item(item));
                         }

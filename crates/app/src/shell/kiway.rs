@@ -3,6 +3,8 @@
 use std::collections::HashSet;
 
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::library::LibraryKind;
+use kelvin_engine::sch::eeschema_helpers::same_file;
 use kelvin_engine::pcb::board_connected_item::ItemRef;
 
 use super::keymap::Action;
@@ -12,6 +14,8 @@ use super::{State, View};
 pub enum Frame {
     Schematic,
     Board,
+    SymbolEditor,
+    FootprintEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +30,10 @@ pub enum Mail {
     PcbSave,
     SchGetNetlist,
     PcbUpdateLinks,
+    AssignFootprints,
+    SchGetItem,
+    LibEdit,
+    FpEdit,
     ReloadPlugins,
     SchNavigateToSheet,
 }
@@ -66,9 +74,84 @@ impl State {
                     *payload = "success".to_owned();
                 }
             }
+            (Frame::Schematic, Mail::SchGetItem) => {
+                let answer = self.engine.as_ref().and_then(|engine| engine.query("schematic.item_name", &serde_json::json!({ "id": payload.as_str() })).ok());
+                if let Some(name) = answer.as_ref().and_then(|answer| answer["name"].as_str()) {
+                    *payload = name.to_owned();
+                }
+            }
+            (Frame::Schematic, Mail::AssignFootprints) => self.assign_footprints_mail(payload),
+            (Frame::SymbolEditor, Mail::LibEdit) => self.select_library_by_uri(LibraryKind::Symbol, payload),
+            (Frame::FootprintEditor, Mail::FpEdit) => self.select_library_by_uri(LibraryKind::Footprint, payload),
             (Frame::Board, Mail::ReloadPlugins) => self.run(Action::RefreshPlugins),
             (Frame::Schematic, Mail::SchNavigateToSheet) => self.navigate_to_sheet_file(payload),
             _ => {}
+        }
+    }
+
+    fn assign_footprints_mail(&mut self, payload: &str) {
+        let Ok(root) = kelvin_engine::sexpr::parse(payload) else { return };
+        if root.name() != "cvpcb_netlist" {
+            return;
+        }
+        let Some(engine) = self.engine.as_ref() else { return };
+        let known: HashSet<String> = match engine.query("footprint.assignments", &serde_json::json!({})) {
+            Ok(answer) => answer["components"].as_array().into_iter().flatten().filter_map(|component| component["reference"].as_str().map(str::to_owned)).collect(),
+            Err(_) => return,
+        };
+        let assignments: Vec<serde_json::Value> = root
+            .children()
+            .filter(|entry| entry.name() == "ref")
+            .filter_map(|entry| {
+                let reference = entry.atom(0)?.text().into_owned();
+                let footprint = entry.child("fpid").and_then(|fpid| fpid.atom(0)).map(|atom| atom.text().into_owned()).unwrap_or_default();
+                known.contains(&reference).then(|| serde_json::json!({ "reference": reference, "footprint": footprint }))
+            })
+            .collect();
+        if assignments.is_empty() {
+            return;
+        }
+        let _ = self.engine_apply(kelvin_engine::core::Call { command: "symbol.assign_footprints".into(), args: serde_json::json!({ "assignments": assignments }) });
+    }
+
+    fn select_library_by_uri(&mut self, kind: LibraryKind, payload: &str) {
+        if payload.is_empty() {
+            return;
+        }
+        let shown = if kind == LibraryKind::Symbol { View::Symbol } else { View::Footprint };
+        if self.ui.view != shown {
+            if kind == LibraryKind::Symbol {
+                self.show_symbol_editor();
+            } else {
+                self.show_footprint_editor();
+            }
+        }
+        let file = std::path::Path::new(payload);
+        let library = if kind == LibraryKind::Symbol { file } else { file.parent().unwrap_or(file) };
+        let Some(engine) = self.engine.as_ref() else { return };
+        let row = engine.libraries().rows(kind).iter().find(|row| same_file(&row.path, library)).map(|row| (row.nickname.clone(), row.disabled));
+        let (what, title) = match kind {
+            LibraryKind::Symbol => ("symbol", "Symbol"),
+            LibraryKind::Footprint => ("footprint", "Footprint"),
+        };
+        let Some((nickname, disabled)) = row else {
+            let detail = format!("The current configuration does not include the {what} library '{}'.
+Use Manage {title} Libraries to edit the configuration.", library.display());
+            self.toast(format!("Library not found in {what} library table."), detail, false);
+            return;
+        };
+        if disabled {
+            let detail = format!("The {what} library '{nickname}' is not enabled in the current configuration.
+Use Manage {title} Libraries to edit the configuration.");
+            self.toast(format!("{title} library not enabled."), detail, false);
+            return;
+        }
+        match kind {
+            LibraryKind::Symbol => self.select_symbol_library(&nickname),
+            LibraryKind::Footprint => {
+                let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+                self.open_library_footprint(format!("{nickname}:{name}"), true);
+            }
         }
     }
 
@@ -157,4 +240,10 @@ impl State {
             _ => {}
         }
     }
+}
+
+pub fn lib_edit_scene(s: &mut State) {
+    let Some(path) = s.engine.as_ref().and_then(|engine| engine.libraries().chooser_rows(LibraryKind::Symbol).nth(2).map(|row| row.path.to_string_lossy().into_owned())) else { return };
+    let mut payload = path;
+    s.express_mail(Frame::SymbolEditor, Mail::LibEdit, &mut payload);
 }

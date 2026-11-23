@@ -67,3 +67,34 @@ fn the_page_follows_the_box_and_the_path_and_detect_automatically_fills_the_path
         assert_eq!(s.preferences.as_ref().unwrap().edits[page()][path].text, found, "the field shows the detected path");
     }
 }
+
+#[test]
+fn ok_saves_the_interpreter_only_when_it_is_valid_or_empty() {
+    let typed = |s: &mut State, text: &str| {
+        let path = row_of("api.interpreter_path");
+        s.preferences.as_mut().unwrap().edits[page()][path] = TextEdit::new(text);
+        s.preferences_edited(page(), path);
+    };
+    let mut s = opened();
+    typed(&mut s, "C:/missing/python.exe");
+    s.preferences_ok();
+    assert_eq!(s.ui.common.api_interpreter_path, "", "an invalid path is not saved: the opening value stays");
+    #[cfg(windows)]
+    {
+        let folder = std::env::temp_dir().join(format!("kelvin-python-ok-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let fake = folder.join("python3.bat");
+        std::fs::write(&fake, "@echo Python 3.11.4\r\n").unwrap();
+        let name = fake.to_string_lossy().into_owned();
+        let mut s = opened();
+        typed(&mut s, &name);
+        s.preferences_ok();
+        assert_eq!(s.ui.common.api_interpreter_path, name, "a valid interpreter is saved");
+        let mut s2 = opened();
+        s2.ui.common.api_interpreter_path = String::new();
+        typed(&mut s2, "");
+        s2.preferences_ok();
+        assert_eq!(s2.ui.common.api_interpreter_path, "", "an empty path is saved");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+}

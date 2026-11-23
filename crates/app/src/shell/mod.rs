@@ -1219,6 +1219,10 @@ impl State {
         tools::start_pick(self, item, x, y, then);
     }
 
+    pub(crate) fn start_pick_member(&mut self) {
+        tools::start_pick_member(self);
+    }
+
     pub(crate) fn start_move_at_origin(&mut self) {
         tools::start_move_at_origin(self);
     }
@@ -1459,6 +1463,7 @@ impl State {
             Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::ToggleSearch => search_pane::toggle(self),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
+            Action::ViewportSwitcher => layers_panel::viewports::open_switcher(self),
             Action::V3dPresetSwitcher => self.open_switcher_3d(false),
             Action::V3dViewportSwitcher => self.open_switcher_3d(true),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
@@ -2835,6 +2840,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
+    ("layer-viewports", |s| layers_panel::viewports::scene(s, false)),
+    ("layer-viewport-switcher", |s| layers_panel::viewports::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
     ("search-pane", |s| search_pane::scene(s, View::Board, 0)),
@@ -3086,6 +3093,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("assign-netclass-wide", crate::dialogs::sch::assign_netclass::scene_wide),
     ("assign-netclass-board", crate::dialogs::sch::assign_netclass::scene_board),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
+    ("text-item-properties-unit", crate::dialogs::sch::field_properties::scene_unit),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
@@ -3282,6 +3290,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.engine_call(call("board.add_dimension_aligned", serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 4_500_000 })));
         s.engine_call(call("board.add_dimension_radial", serde_json::json!({ "document": document, "layer": "F.Fab", "center": [0, 0], "end": [2_540_000, 2_540_000] })));
         s.engine_call(call("board.add_point", serde_json::json!({ "document": document, "layer": "F.Fab", "at": [0, -3_000_000] })));
+    }),
+    ("footprint-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_arc".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "center": [0, 0], "start": [4_000_000, 0], "end": [0, 4_000_000], "clockwise": false }) });
+        let arc = s.last_added.first().copied();
+        s.set_selection(arc.into_iter().collect());
     }),
     ("footprint-text-table", |s| {
         s.show_footprint_editor();

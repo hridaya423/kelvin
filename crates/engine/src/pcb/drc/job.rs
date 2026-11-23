@@ -11,6 +11,7 @@ use crate::jobs::{Job, PcbDrc, RcFormat, RcUnits};
 use crate::kiid::Kiid;
 use crate::libeval::units::EdaUnits;
 use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::project::env_vars::Environment;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
@@ -254,13 +255,17 @@ fn read_schematic_from_file(file: &Path) -> Result<LoadedSchematic, LoadError> {
     Ok(loaded_from(schematic, vec![top_name.unwrap_or_else(|| "Root".to_string())], &instance_project, project, project_dir))
 }
 
-pub fn board_drawing_sheet(board: &Path, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
+pub fn board_drawing_sheet(board: &Path, contents: &Board, project: Option<&ProjectFile>, reporter: &mut Reporter) -> DrawingSheet {
     let name = project.map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
     if name.is_empty() {
         return DrawingSheet::default_sheet();
     }
     let dir = absolute(board).parent().map(Path::to_path_buf).unwrap_or_default();
-    let path = dir.join(Environment::from_process().expand(&name, true));
+    let embedded = embedded_sheet_path(&name, |embedded| contents.embedded_files.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
+    let path = match embedded {
+        Some((_, path)) => path,
+        None => dir.join(Environment::from_process().expand(&name, true)),
+    };
     let loaded = match fs::read_to_string(&path) {
         Ok(text) => DrawingSheet::parse(&text).map_err(|error| error.to_string()),
         Err(_) => Err("File not found.".to_string()),
@@ -281,7 +286,7 @@ fn job_export_drc(job: &PcbDrc, reporter: &mut Reporter) -> i32 {
             return ERR_INVALID_INPUT_FILE;
         }
     };
-    drc.state.drawing_sheet = Some(board_drawing_sheet(input, drc.project.as_ref(), reporter));
+    drc.state.drawing_sheet = Some(board_drawing_sheet(input, &drc.board, drc.project.as_ref(), reporter));
     if let Some(project) = drc.board.project.as_mut() {
         project.vars.text_vars.extend(job.base.var_overrides.iter().map(|(name, value)| (name.clone(), value.clone())));
     }

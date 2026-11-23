@@ -77,6 +77,8 @@ impl LoadedTable {
     }
 }
 
+pub const EMBED_PREFIX: &str = "kicad-embed://";
+
 #[derive(Debug)]
 pub struct Project {
     pub path: PathBuf,
@@ -87,6 +89,8 @@ pub struct Project {
     pub root_schematics: Vec<PathBuf>,
     pub board_drawing_sheet_file: Option<PathBuf>,
     pub schematic_drawing_sheet_file: Option<PathBuf>,
+    pub board_embedded_sheets: BTreeMap<String, PathBuf>,
+    pub schematic_embedded_sheets: BTreeMap<String, PathBuf>,
     pub symbol_tables: Vec<LoadedTable>,
     pub footprint_tables: Vec<LoadedTable>,
     pub environment: Environment,
@@ -139,7 +143,7 @@ fn load_table(path: &Path, scope: LibraryScope, expected: LibraryTableType) -> R
 }
 
 fn drawing_sheet_path(dir: &Path, environment: &Environment, name: String) -> Option<PathBuf> {
-    (!name.is_empty()).then(|| dir.join(environment.expand(&name, true)))
+    (!name.is_empty() && !name.starts_with(EMBED_PREFIX)).then(|| dir.join(environment.expand(&name, true)))
 }
 
 impl Project {
@@ -151,9 +155,23 @@ impl Project {
         drawing_sheet_path(self.dir(), &self.environment, name.to_owned())
     }
 
+    pub fn board_drawing_sheet_path(&self, name: &str) -> Option<PathBuf> {
+        match name.strip_prefix(EMBED_PREFIX) {
+            Some(embedded) => self.board_embedded_sheets.get(embedded).cloned(),
+            None => self.drawing_sheet_path(name),
+        }
+    }
+
+    pub fn schematic_drawing_sheet_path(&self, name: &str) -> Option<PathBuf> {
+        match name.strip_prefix(EMBED_PREFIX) {
+            Some(embedded) => self.schematic_embedded_sheets.get(embedded).cloned(),
+            None => self.drawing_sheet_path(name),
+        }
+    }
+
     pub fn resolve_drawing_sheets(&mut self) -> bool {
-        let board = self.drawing_sheet_path(&self.file.board_drawing_sheet_file());
-        let schematic = self.drawing_sheet_path(&self.file.schematic_drawing_sheet_file());
+        let board = self.board_drawing_sheet_path(&self.file.board_drawing_sheet_file());
+        let schematic = self.schematic_drawing_sheet_path(&self.file.schematic_drawing_sheet_file());
         let changed = board != self.board_drawing_sheet_file || schematic != self.schematic_drawing_sheet_file;
         self.board_drawing_sheet_file = board;
         self.schematic_drawing_sheet_file = schematic;
@@ -211,6 +229,8 @@ impl Project {
             root_schematics,
             board_drawing_sheet_file: drawing_sheet_path(&dir, &environment, file.board_drawing_sheet_file()),
             schematic_drawing_sheet_file: drawing_sheet_path(&dir, &environment, file.schematic_drawing_sheet_file()),
+            board_embedded_sheets: BTreeMap::new(),
+            schematic_embedded_sheets: BTreeMap::new(),
             symbol_tables: tables("sym-lib-table", LibraryTableType::Symbol)?,
             footprint_tables: tables("fp-lib-table", LibraryTableType::Footprint)?,
             local_settings,

@@ -21,6 +21,7 @@ use crate::plot::ps::{PsPlotter, ctime};
 use crate::plot::svg::SvgPlotter;
 use crate::plot::{FillT, PageSettings, Plotter};
 use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
@@ -230,7 +231,12 @@ fn session_for(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>
             return Some(DrawingSheet::default_sheet());
         }
         let expanded = project.as_ref().map_or_else(|| name.to_string(), |project| project.environment.expand(name, true));
-        let path = if Path::new(&expanded).is_absolute() { PathBuf::from(&expanded) } else { base_dir.join(&expanded) };
+        let embedded = embedded_sheet_path(name, |embedded| schematic.embedded_files.0.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
+        let path = match embedded {
+            Some((_, path)) => path,
+            None if Path::new(&expanded).is_absolute() => PathBuf::from(&expanded),
+            None => base_dir.join(&expanded),
+        };
         if !path.is_file() {
             return Some(DrawingSheet::default_sheet());
         }

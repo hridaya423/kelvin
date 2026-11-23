@@ -300,7 +300,7 @@ impl DrcInput {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);
         board.synchronize_properties();
-        let drawing_sheet = board_drawing_sheet(&path, project.as_ref(), &mut Reporter::default());
+        let drawing_sheet = board_drawing_sheet(&path, &board, project.as_ref(), &mut Reporter::default());
         let mut drc = DrcBoard::new(&path, board, project);
         drc.state.drawing_sheet = Some(drawing_sheet);
         if options.test_footprints {

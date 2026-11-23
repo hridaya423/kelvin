@@ -16,6 +16,7 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod embedded_sheets;
 mod sch_embedded;
 mod sch_save_as;
 mod pcb_align;
@@ -667,7 +668,9 @@ impl Engine {
         let mut design = Design::new(dir, schematic, board, library_manager);
         design.net_settings = project.as_ref().map(|project| project.file.net_settings());
         design.drc_rules = design.drc_rules_file().and_then(|file| std::fs::read_to_string(file).ok());
-        if let Some(project) = &project {
+        if let Some(project) = project.as_mut() {
+            embedded_sheets::sync_embedded_sheets(&design, project);
+            project.resolve_drawing_sheets();
             read_project_settings(&mut design, &project.file);
             design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref())
                 .unwrap_or_else(|_| crate::project::drawing_sheet::DrawingSheet::default_sheet());
@@ -1198,9 +1201,14 @@ impl Engine {
             return Err(BatchError { index, command: calls.last().map_or(String::new(), |call| call.command.clone()), error });
         }
         let Finished { mut pickers, edited, outputs, files } = commit.finish();
+        let embedded_changed = pickers.iter().any(|picker| matches!(picker, Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. }));
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            embedded_sheets::sync_embedded_sheets(&self.design, project);
+            reload_drawing_sheet(&mut self.design, project);
+        } else if let (true, Some(project)) = (embedded_changed, self.project.as_mut()) {
+            embedded_sheets::sync_embedded_sheets(&self.design, project);
             reload_drawing_sheet(&mut self.design, project);
         }
         Ok((pickers, outputs, files))
@@ -1208,11 +1216,14 @@ impl Engine {
 
     fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
-        if let Some(project) = self.project.as_mut()
-            && pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }))
-        {
-            read_project_settings(&mut self.design, &project.file);
-            reload_drawing_sheet(&mut self.design, project);
+        if let Some(project) = self.project.as_mut() {
+            if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. })) {
+                read_project_settings(&mut self.design, &project.file);
+            }
+            if pickers.iter().any(|picker| matches!(picker, Picker::Project { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::SchEmbeddedFiles { .. })) {
+                embedded_sheets::sync_embedded_sheets(&self.design, project);
+                reload_drawing_sheet(&mut self.design, project);
+            }
         }
         pickers
     }

@@ -21,7 +21,7 @@ use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_hull::{bounding_hull, hit_test_accurate, polygon_area, transform_fp_texts_to_poly_set, transform_pads_to_poly_set};
 use crate::pcb::item::Drawing;
-use crate::pcb::footprint_layers::layer_bounding_box;
+use crate::pcb::footprint_layers::{hit_test_on_layer_rect, layer_bounding_box};
 use crate::pcb::item_bbox::{footprint_bbox, point_bbox};
 use crate::pcb::item_hit::{
     drawing_hit_point, footprint_hit_point, pad_hit_point, point_hit_point, text_hit_point, track_hit_point, zone_hit_for_corner,
@@ -131,7 +131,7 @@ fn select_point(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     collector.retain(|candidate| scope.selectable(*candidate) && !(on_drag && scope.locked(*candidate)));
     collector.retain(|candidate| scope.passes(*candidate, false));
     scope.filter_for_hierarchy(&mut collector, false);
-    filter_collector_for_footprints(&scope, &mut collector, position);
+    filter_collector_for_footprints(&scope, &mut collector, position, guide.viewport);
     if collector.len() > 1
         && let Err(unported) = guess_selection_candidates(&scope, &guide, &mut collector, position)
     {
@@ -183,14 +183,16 @@ fn layer_visible(scope: &Scope, layer: PcbLayerId) -> bool {
     (0..PCB_LAYER_ID_COUNT).contains(&layer.0) && !scope.hidden.contains(layer)
 }
 
-fn filter_collector_for_footprints(scope: &Scope, collector: &mut Vec<Candidate>, position: V2) {
+fn filter_collector_for_footprints(scope: &Scope, collector: &mut Vec<Candidate>, position: V2, viewport: Option<Box2I>) {
     let board = scope.board;
     let layers = scope.contrast.unwrap_or_else(|| {
         Lset::of(&(0..PCB_LAYER_ID_COUNT).map(PcbLayerId).collect::<Vec<_>>()).without(scope.hidden)
     });
     collector.retain(|candidate| {
         let Candidate::Item(BoardRef::Footprint(footprint)) = candidate else { return true };
-        layers.contains(footprint.layer) || layer_bounding_box(board, footprint, layers).is_some_and(|bbox| bbox.contains(position))
+        layers.contains(footprint.layer)
+            || layer_bounding_box(board, footprint, layers).is_some_and(|bbox| bbox.contains(position))
+                && viewport.is_none_or(|view| layers.seq().into_iter().any(|layer| hit_test_on_layer_rect(board, footprint, view, layer)))
     });
 }
 

@@ -8,6 +8,7 @@ from ._casts import *
 from ._lset import LSEQ, LSET
 from ._netclass import NET_SETTINGS, NETCLASS
 from ._zone_fill import ZONE_FILLER
+from ._zone_settings import ZONE_SETTINGS
 from ._seg import OPT_VECTOR2I, SEG
 from ._vector3 import VECTOR3D
 from ._units import *

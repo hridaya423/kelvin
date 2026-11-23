@@ -366,6 +366,68 @@ def footprint_at_points():
     result.append(board.GetFootprint(pcbnew.VECTOR2I(-2000000000, -2000000000), pcbnew.F_Cu, True) is None)
     return result
 call("board.GetFootprint", footprint_at_points)
+def enabled_layer_writes():
+    original = [int(layer) for layer in board.GetEnabledLayers().Seq()]
+    copper, user = board.GetCopperLayerCount(), board.GetUserDefinedLayerCount()
+    result = []
+
+    def state():
+        return [board.GetCopperLayerCount(), board.GetUserDefinedLayerCount(), [int(layer) for layer in board.GetEnabledLayers().Seq()]]
+
+    def layer_set(layers):
+        mask = pcbnew.LSET()
+        for layer in layers:
+            mask.AddLayer(layer)
+        return mask
+
+    for count in (copper + 2, copper + 4, copper):
+        board.SetCopperLayerCount(count)
+        result.append(["copper", count] + state())
+    for count in (user + 1, user + 5, user):
+        board.SetUserDefinedLayerCount(count)
+        result.append(["user", count] + state())
+    board.SetEnabledLayers(layer_set(original + [pcbnew.User_9, pcbnew.F_Fab]))
+    result.append(["mask"] + state())
+    board.SetEnabledLayers(layer_set(original))
+    result.append(["restored"] + state())
+    return result
+call("board.SetEnabledLayers", enabled_layer_writes)
+def zone_settings_values():
+    settings = pcbnew.ZONE_SETTINGS()
+    getters = [name for name in dir(settings) if name.startswith(("Get", "Has")) and name != "GetDefaultSettings"]
+    attributes = [name for name in dir(settings) if name.startswith("m_") and name not in ("m_LayerProperties", "m_TeardropType", "m_Layers", "m_HatchOrientation")]
+    def snapshot(item):
+        return [[name, getattr(item, name)()] for name in getters] + [[name, getattr(item, name)] for name in attributes] + [["layers", [int(layer) for layer in item.m_Layers.Seq()]], ["angle", item.m_HatchOrientation.AsDegrees()]]
+    result = [snapshot(settings), snapshot(pcbnew.ZONE_SETTINGS.GetDefaultSettings())]
+    settings.SetCornerRadius(-5)
+    settings.SetCornerRadius(1200000)
+    settings.SetCornerSmoothingType(pcbnew.ZONE_SETTINGS.CORNER_SMOOTHING_FILLET)
+    settings.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL)
+    settings.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_AREA)
+    settings.SetMinIslandArea(5000000)
+    settings.SetIsRuleArea(True)
+    settings.SetDoNotAllowVias(False)
+    settings.SetDoNotAllowTracks(False)
+    settings.SetDoNotAllowPads(False)
+    settings.SetDoNotAllowZoneFills(False)
+    settings.SetDoNotAllowFootprints(False)
+    settings.SetPlacementAreaEnabled(True)
+    settings.SetPlacementAreaSourceType(pcbnew.PLACEMENT_SOURCE_T_COMPONENT_CLASS)
+    settings.SetPlacementAreaSource("class_a")
+    settings.m_Name = "z"
+    settings.m_ZoneMinThickness = 300000
+    mask = pcbnew.LSET()
+    mask.AddLayer(pcbnew.B_Cu)
+    settings.m_Layers = mask
+    result.append(snapshot(settings))
+    other = pcbnew.ZONE_SETTINGS()
+    other.CopyFrom(settings)
+    result.append(snapshot(other))
+    third = pcbnew.ZONE_SETTINGS()
+    third.CopyFrom(settings, False)
+    result.append(snapshot(third))
+    return result
+call("ZONE_SETTINGS", zone_settings_values)
 call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
 def class_of_matrix():
     samples = [board, board.GetNetInfo().GetNetItem(0) if hasattr(board.GetNetInfo(), "GetNetItem") else None]

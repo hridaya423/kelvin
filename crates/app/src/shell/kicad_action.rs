@@ -37,7 +37,8 @@ fn has_vertices(s: &State) -> bool {
 
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
-    if s.ui.view == View::Schematic && matches!(id, "eeschema.InteractiveEdit.swapPins" | "eeschema.InteractiveEdit.swapPinLabels") {
+    let table_selection = matches!(id, "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable");
+    if s.ui.view == View::Schematic && (table_selection || matches!(id, "eeschema.InteractiveEdit.swapPins" | "eeschema.InteractiveEdit.swapPinLabels")) {
         return None;
     }
     if !matches!(s.ui.view, View::Board | View::Footprint) {

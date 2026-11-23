@@ -366,6 +366,32 @@ def footprint_at_points():
     result.append(board.GetFootprint(pcbnew.VECTOR2I(-2000000000, -2000000000), pcbnew.F_Cu, True) is None)
     return result
 call("board.GetFootprint", footprint_at_points)
+def enabled_layer_writes():
+    original = [int(layer) for layer in board.GetEnabledLayers().Seq()]
+    copper, user = board.GetCopperLayerCount(), board.GetUserDefinedLayerCount()
+    result = []
+
+    def state():
+        return [board.GetCopperLayerCount(), board.GetUserDefinedLayerCount(), [int(layer) for layer in board.GetEnabledLayers().Seq()]]
+
+    def layer_set(layers):
+        mask = pcbnew.LSET()
+        for layer in layers:
+            mask.AddLayer(layer)
+        return mask
+
+    for count in (copper + 2, copper + 4, copper):
+        board.SetCopperLayerCount(count)
+        result.append(["copper", count] + state())
+    for count in (user + 1, user + 5, user):
+        board.SetUserDefinedLayerCount(count)
+        result.append(["user", count] + state())
+    board.SetEnabledLayers(layer_set(original + [pcbnew.User_9, pcbnew.F_Fab]))
+    result.append(["mask"] + state())
+    board.SetEnabledLayers(layer_set(original))
+    result.append(["restored"] + state())
+    return result
+call("board.SetEnabledLayers", enabled_layer_writes)
 call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
 def class_of_matrix():
     samples = [board, board.GetNetInfo().GetNetItem(0) if hasattr(board.GetNetInfo(), "GetNetItem") else None]

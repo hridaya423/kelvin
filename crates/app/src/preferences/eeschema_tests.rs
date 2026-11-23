@@ -491,6 +491,9 @@ fn the_drawing_sheet_editor_colors_page_picks_the_theme_that_the_sheet_draws_wit
     let other = *palettes.iter().find(|palette| **palette != s.ui.layer_colors).expect("a second theme");
     s.preferences_theme(other);
     assert_eq!(s.ui.layer_colors, other, "the sheet reads the palette of the shared theme");
+}
+
+#[test]
 fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file() {
     let mut s = opened();
     s.preferences_pick(page(), row("Line drawing mode"), 2);

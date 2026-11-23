@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+05:20 Merged `dev` (conflict of 02:09 in `shell/confirm.rs`: the mark list of Import Symbol (`select_many`, `marks`) and the reorder lists of lane checks sit side by side; `Answer` has `marked` and `enabled`); `cargo check --workspace --all-targets` clean, confirm tests 15 passed. Head `e3eb43b2d`.
+
 05:00 Sym color settings: Preferences > Colors > Symbol Editor page, and the symbol editor reads it (classic theme gives the light canvas).
 
 02:10 Relay of 02:04 read: no uncommitted work on a `design-blocks` or `text-vars` row; the scopes are not mine from now.

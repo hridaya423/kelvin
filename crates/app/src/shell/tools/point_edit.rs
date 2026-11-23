@@ -281,6 +281,60 @@ pub fn sheet_scene(s: &mut State) {
     }
 }
 
+fn gradient_png() -> Option<std::path::PathBuf> {
+    let (width, height) = (160u32, 100u32);
+    let path = std::env::temp_dir().join(format!("kelvin-point-editor-image-{}.png", std::process::id()));
+    let mut pixels = Vec::with_capacity((width * height * 3) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            pixels.extend([(x * 255 / width) as u8, (y * 255 / height) as u8, 160]);
+        }
+    }
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).ok()?), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().ok()?.write_image_data(&pixels).ok()?;
+    Some(path)
+}
+
+fn sheet_item_scene(s: &mut State, image: bool) {
+    s.set_view(View::Schematic);
+    let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };
+    let centre = V2::new(1_905_000, 1_270_000);
+    let nm = |p: V2| json!([i64::from(p.x) * 100, i64::from(p.y) * 100]);
+    let call = if image {
+        let Some(file) = gradient_png() else { return };
+        Call { command: "image.add".into(), args: json!({ "document": document, "file": file.to_string_lossy(), "at": nm(centre) }) }
+    } else {
+        let points = json!([nm(V2::new(centre.x - 300_000, centre.y + 100_000)), nm(V2::new(centre.x, centre.y - 100_000)), nm(V2::new(centre.x + 300_000, centre.y + 100_000))]);
+        Call { command: "line.add".into(), args: json!({ "document": document, "points": points }) }
+    };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    let index = super::super::SHEET;
+    let viewport = s.canvases[index].viewport();
+    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    let ids: Vec<Kiid> = s.last_added.clone();
+    let picked = if image { ids.first() } else { ids.get(1).or(ids.first()) };
+    let Some(&id) = picked else { return };
+    s.set_selection(std::collections::HashSet::from([id]));
+    let handles = handles(s);
+    let Some(&(_, grabbed)) = handles.get(if image { 3 } else { 1 }) else { return };
+    let (press, target) = (screen(s, grabbed), screen(s, V2::new(grabbed.x + 90_000, grabbed.y + 60_000)));
+    if begin(s, press) {
+        moved(s, target, Mods::default());
+    }
+}
+
+pub fn sheet_image_scene(s: &mut State) {
+    sheet_item_scene(s, true);
+}
+
+pub fn sheet_line_scene(s: &mut State) {
+    sheet_item_scene(s, false);
+}
+
 pub fn hierarchical_sheet_scene(s: &mut State) {
     s.set_view(View::Schematic);
     let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };

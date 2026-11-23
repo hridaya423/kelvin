@@ -2758,6 +2758,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("point-editor", tools::point_edit_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
+    ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
     ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
     ("plugins-menu", |s| {

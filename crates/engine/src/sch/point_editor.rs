@@ -1,12 +1,14 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_point_editor.cpp: the points and the update of a schematic shape, text box and sheet (RECTANGLE_POINT_EDIT_BEHAVIOR, TEXTBOX_POINT_EDIT_BEHAVIOR, SHEET_POINT_EDIT_BEHAVIOR with SCH_SHEET::GetMinWidth, GetMinHeight and Resize; the arc, circle, polygon and Bezier behaviours of common/tool/point_editor_behavior.cpp run with the schematic unit scale).
 
 use crate::geom::V2;
+use crate::geom::util::ki_round;
 use crate::geom::seg::Seg;
 use crate::pcb::point_editor::{ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, pin_edited_corner, update_shape};
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{ArcMidData, EdaShape, ShapeType};
 
-use super::bounding_box::{DrawingSettings, sheet_pin_bbox};
+use super::bounding_box::{DrawingSettings, bitmap_size, sheet_pin_bbox};
+use super::items::{Bitmap, Line};
 use super::sheet::{Sheet, SheetSide};
 use super::shape::{ArcMidCache, Shape, ShapeKind};
 use super::transform::sheet_autoplace_fields;
@@ -289,6 +291,115 @@ pub fn move_text_box_point(text_box: &mut TextBox, edited: Edited, to: V2, min_s
     points.set_position(edited, to);
     (text_box.start, text_box.end) = normalized_corners(text_box.start, text_box.end);
     update_edges(&mut text_box.start, &mut text_box.end, edited, &points, min_size);
+    true
+}
+
+pub fn line_points(line: &Line) -> EditPoints {
+    let mut points = EditPoints::default();
+    points.add_point(line.start);
+    points.add_point(line.end);
+    points
+}
+
+pub fn move_line_point(line: &mut Line, edited: Edited, to: V2) -> bool {
+    match edited {
+        Edited::Point(0) => line.start = to,
+        Edited::Point(1) => line.end = to,
+        Edited::Point(_) | Edited::Line(_) => return false,
+    }
+    true
+}
+
+const BITMAP_TOP_LEFT: usize = 0;
+const BITMAP_TOP_RIGHT: usize = 1;
+const BITMAP_BOT_LEFT: usize = 2;
+const BITMAP_BOT_RIGHT: usize = 3;
+const BITMAP_ORIGIN: usize = 4;
+const BITMAP_MINIMUM_SIZE: i32 = 12700;
+
+fn bitmap_size_i32(bitmap: &Bitmap) -> V2 {
+    let size = bitmap_size(bitmap);
+    V2::new(size.x as i32, size.y as i32)
+}
+
+pub fn bitmap_points(bitmap: &Bitmap) -> EditPoints {
+    let size = bitmap_size_i32(bitmap);
+    let top_left = V2::new(bitmap.position.x - size.x / 2, bitmap.position.y - size.y / 2);
+    let bot_right = V2::new(bitmap.position.x + size.x / 2, bitmap.position.y + size.y / 2);
+    let mut points = EditPoints::default();
+    points.add_point(top_left);
+    points.add_point(V2::new(bot_right.x, top_left.y));
+    points.add_point(V2::new(top_left.x, bot_right.y));
+    points.add_point(bot_right);
+    points.add_point(V2::new(bitmap.position.x + bitmap.transform_origin_offset.x, bitmap.position.y + bitmap.transform_origin_offset.y));
+    points
+}
+
+fn sign(value: i32) -> i32 {
+    i32::from(value > 0) - i32::from(value < 0)
+}
+
+fn scale_bitmap_by(bitmap: &mut Bitmap, ratio: f64) {
+    if ratio <= 0.0 {
+        return;
+    }
+    let size = bitmap_size_i32(bitmap);
+    let current_origin = (f64::from(bitmap.position.x) + f64::from(bitmap.transform_origin_offset.x), f64::from(bitmap.position.y) + f64::from(bitmap.transform_origin_offset.y));
+    let new_offset = (f64::from(bitmap.transform_origin_offset.x) * ratio, f64::from(bitmap.transform_origin_offset.y) * ratio);
+    let new_center = (current_origin.0 - new_offset.0, current_origin.1 - new_offset.1);
+    let new_size = (f64::from(size.x) * ratio, f64::from(size.y) * ratio);
+    let limit = f64::from(i32::MAX);
+    if !(new_size.0 > f64::from(i32::MIN) && new_size.0 < limit && new_size.1 > f64::from(i32::MIN) && new_size.1 < limit) {
+        return;
+    }
+    let (left, top) = (new_center.0 - new_size.0 / 2.0, new_center.1 - new_size.1 / 2.0);
+    let (right, bottom) = (left + new_size.0, top + new_size.1);
+    if !(left >= -limit && top >= -limit && right <= limit && bottom <= limit) {
+        return;
+    }
+    bitmap.scale *= ratio;
+    bitmap.transform_origin_offset = V2::new(ki_round(new_offset.0), ki_round(new_offset.1));
+    bitmap.position = V2::new(ki_round(new_center.0), ki_round(new_center.1));
+}
+
+pub fn move_bitmap_point(bitmap: &mut Bitmap, edited: Edited, to: V2) -> bool {
+    let points = bitmap_points(bitmap);
+    let Edited::Point(index) = edited else { return false };
+    if index > BITMAP_ORIGIN {
+        return false;
+    }
+    let top_left = points.points[BITMAP_TOP_LEFT];
+    let bot_right = points.points[BITMAP_BOT_RIGHT];
+    if index == BITMAP_ORIGIN {
+        bitmap.transform_origin_offset = V2::new(to.x - (top_left.x + bot_right.x) / 2, to.y - (top_left.y + bot_right.y) / 2);
+        return true;
+    }
+    let old_origin = points.points[BITMAP_ORIGIN];
+    let old_size = bitmap_size_i32(bitmap);
+    let half = V2::new(old_size.x / 2, old_size.y / 2);
+    let mut old_corner = bitmap.position;
+    match index {
+        BITMAP_TOP_LEFT => (old_corner.x -= half.x, old_corner.y -= half.y),
+        BITMAP_TOP_RIGHT => (old_corner.x += half.x, old_corner.y -= half.y),
+        BITMAP_BOT_LEFT => (old_corner.x -= half.x, old_corner.y += half.y),
+        _ => (old_corner.x += half.x, old_corner.y += half.y),
+    };
+    let mut new_corner = V2::new(to.x - old_origin.x, to.y - old_origin.y);
+    let old_corner = V2::new(old_corner.x - old_origin.x, old_corner.y - old_origin.y);
+    if sign(new_corner.x) != sign(old_corner.x) || sign(new_corner.y) != sign(old_corner.y) {
+        new_corner = V2::ZERO;
+    }
+    let new_length = f64::from(new_corner.euclidean_norm());
+    let old_length = f64::from(old_corner.euclidean_norm());
+    let mut ratio = if old_length > 0.0 { new_length / old_length } else { 1.0 };
+    let new_size = (f64::from(old_size.x) * ratio, f64::from(old_size.y) * ratio);
+    let new_width = new_size.0.trunc().max(f64::from(BITMAP_MINIMUM_SIZE));
+    let new_height = new_size.1.trunc().max(f64::from(BITMAP_MINIMUM_SIZE));
+    ratio = (new_width / f64::from(old_size.x)).min(new_height / f64::from(old_size.y));
+    let scale = bitmap.scale * ratio;
+    if scale > 0.0 {
+        scale_bitmap_by(bitmap, scale / bitmap.scale);
+    }
     true
 }
 

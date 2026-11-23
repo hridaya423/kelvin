@@ -600,6 +600,14 @@ pub fn sheet_point_edit_scene(s: &mut State) {
     point_edit::sheet_scene(s);
 }
 
+pub fn sheet_image_point_edit_scene(s: &mut State) {
+    point_edit::sheet_image_scene(s);
+}
+
+pub fn sheet_line_point_edit_scene(s: &mut State) {
+    point_edit::sheet_line_scene(s);
+}
+
 pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
     point_edit::hierarchical_sheet_scene(s);
 }

@@ -21,7 +21,8 @@ fn row_of(page: usize, label: &str) -> usize {
 }
 
 fn written(s: &mut State, file: File, name: &str) -> Value {
-    let dir = std::env::temp_dir().join(format!("kelvin-dialogs-extra-{name}-{}", std::process::id()));
+    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("kelvin-dialogs-extra-{name}-{}-{}", std::process::id(), COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let p = s.preferences.as_mut().unwrap();

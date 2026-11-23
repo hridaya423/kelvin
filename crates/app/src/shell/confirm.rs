@@ -234,6 +234,13 @@ pub fn show(s: &mut State, dialog: Dialog) {
     s.confirm.open = Some(Box::new(dialog));
 }
 
+#[cfg(test)]
+pub(crate) fn pick_list_row(s: &mut State, at: usize) {
+    if let Some(list) = s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()) {
+        list.cursor = Some(at);
+    }
+}
+
 pub(crate) fn answer(s: &mut State, reply: Reply) {
     if reply != Reply::Cancel && s.confirm.open.as_ref().is_some_and(|dialog| dialog.nothing_marked()) {
         return;

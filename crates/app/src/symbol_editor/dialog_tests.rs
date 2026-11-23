@@ -1,0 +1,197 @@
+use std::path::{Path, PathBuf};
+
+use crate::shell::keymap::Action;
+use crate::shell::palette::form;
+use crate::shell::{State, confirm, open};
+
+const PIC: &str = "D:/kelvin/symbol-editor/ui/pic_programmer/pic_programmer.kicad_pro";
+
+fn copied_editor(tag: &str) -> Option<(State, PathBuf)> {
+    let source = Path::new(PIC).parent().filter(|source| source.is_dir())?;
+    let directory = std::env::temp_dir().join(format!("kelvin-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.show_symbol_editor();
+    Some((s, directory))
+}
+
+fn written(directory: &Path) -> String {
+    std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap()
+}
+
+fn change(s: &mut State, name: &'static str) {
+    let form = s.palette.form.as_mut().unwrap();
+    (form.dialog.unwrap().changed)(form, name);
+}
+
+fn picks(s: &State, name: &str) -> Vec<String> {
+    s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == name).map(|field| field.picks.iter().map(|pick| pick.value.clone()).collect()).unwrap_or_default()
+}
+
+fn shown(s: &State, name: &str) -> bool {
+    let form = s.palette.form.as_ref().unwrap();
+    (form.dialog.unwrap().shown)(&form.values(), name)
+}
+
+#[test]
+fn new_symbol_lists_the_parents_of_the_library_defaults_the_name_and_writes_the_derived_symbol() {
+    let Some((mut s, directory)) = copied_editor("new-symbol") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolNewSymbol);
+    let parents = picks(&s, "parent");
+    let held = s.engine.as_ref().unwrap().design().library_view("pic_programmer").unwrap().symbols.len();
+    assert_eq!((parents.len(), held), (26, 26), "every symbol of the library is a parent to choose");
+    assert!(parents.iter().any(|name| name == "74LS125"));
+    assert!(shown(&s, "unit_count") && !shown(&s, "keep_footprint"), "without a parent the derived options wait");
+
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("parent", "74LS125"));
+    change(&mut s, "parent");
+    let open = s.palette.form.as_mut().unwrap();
+    assert_eq!(open.values()["name"], "74LS125_1", "the name follows the parent as KiCad defaults it");
+    assert!(shown(&s, "keep_footprint") && shown(&s, "transfer_user_fields") && !shown(&s, "keep_user_field_content"));
+    assert!(!shown(&s, "unit_count") && !shown(&s, "reference") && !shown(&s, "power"), "KiCad disables what a derived symbol does not take");
+    s.palette.form.as_mut().unwrap().toggle("transfer_user_fields", true);
+    assert!(shown(&s, "keep_user_field_content"));
+    s.palette.form.as_mut().unwrap().toggle("keep_footprint", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    assert_eq!(s.symbol_editor.open.as_deref(), Some("pic_programmer:74LS125_1"));
+
+    s.run(Action::SaveAll);
+    let text = written(&directory);
+    let at = text.find("(symbol \"74LS125_1\"").expect("the file holds the derived symbol");
+    assert!(text[at..].starts_with("(symbol \"74LS125_1\"\n\t\t(extends \"74LS125\")"), "{}", &text[at..at + 120]);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn new_symbol_forces_the_exclusions_of_a_power_symbol_and_keeps_the_name_the_user_typed() {
+    let Some((mut s, directory)) = copied_editor("new-symbol-power") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolNewSymbol);
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("name", "VPROBE"));
+    assert!(open.fill("reference", "#PWR"));
+    open.toggle("power", true);
+    change(&mut s, "power");
+    assert!(!shown(&s, "exclude_from_bom") && !shown(&s, "exclude_from_board"), "a power symbol fixes both exclusions");
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("parent", "74LS125"));
+    change(&mut s, "parent");
+    let open = s.palette.form.as_mut().unwrap();
+    assert_eq!(open.values()["name"], "VPROBE", "a name that the user typed stays");
+    assert!(open.fill("parent", ""));
+    change(&mut s, "parent");
+    form::apply(&mut s);
+    assert_eq!(s.symbol_editor.open.as_deref(), Some("pic_programmer:VPROBE"));
+    s.run(Action::SaveAll);
+    let text = written(&directory);
+    let at = text.find("(symbol \"VPROBE\"").unwrap();
+    let block = &text[at..at + text[at..].find("
+	(symbol \"").map_or(text.len() - at, |end| end.max(1))];
+    assert!(block.contains("(power") && block.contains("(in_bom no)") && block.contains("(on_board no)"), "{block}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn new_symbol_asks_before_it_replaces_a_symbol_of_the_same_name_and_overwrite_writes_it() {
+    let Some((mut s, directory)) = copied_editor("new-symbol-overwrite") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolNewSymbol);
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("name", "24c16"));
+    assert!(open.fill("reference", "XPROBE"));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open under the question");
+    let asked = confirm::shown_texts(&s).expect("KiCad asks to overwrite");
+    assert_eq!((asked.title.as_str(), asked.message.as_str(), asked.buttons.as_slice()), ("Confirmation", "Symbol '24c16' already exists in library 'pic_programmer'.", ["Overwrite".to_owned(), "Cancel".to_owned()].as_slice()));
+    confirm::answer(&mut s, confirm::Reply::Cancel);
+    assert!(s.palette.form.is_some(), "Cancel leaves the dialog as it was");
+    form::apply(&mut s);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    assert!(s.palette.form.is_none());
+    s.run(Action::SaveAll);
+    let text = written(&directory);
+    assert!(text.contains("\"XPROBE\""), "the new symbol has the reference that was typed");
+    assert!(!text.contains("(symbol \"24C16\""), "the old symbol is gone, replaced");
+    assert!(text.contains("(symbol \"24c16\""));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+fn field_text(file: &str, symbol: &str, field: &str) -> Option<String> {
+    let at = file.find(&format!("(symbol \"{symbol}\"\n"))?;
+    let block = &file[at..at + file[at..].find("\n\t(symbol \"").unwrap_or(file.len() - at)];
+    let from = block.find(&format!("(property \"{field}\" \""))? + format!("(property \"{field}\" \"").len();
+    Some(block[from..from + block[from..].find('"')?].to_owned())
+}
+
+#[test]
+fn update_symbol_fields_lists_the_fields_of_the_symbol_and_its_parent_and_writes_only_the_ticked_ones() {
+    let Some((mut s, directory)) = copied_editor("update-fields") else { return };
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
+    s.open_library_symbol("pic_programmer:DERIVED".into(), true);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().fields[1].text = rune::TextEdit::new("OWN VALUE");
+    s.lib_properties.as_mut().unwrap().fields[4].text = rune::TextEdit::new("Own description");
+    s.lib_properties_ok();
+    s.run(Action::SymbolUpdateFields);
+    let open = s.palette.form.as_mut().expect("a derived symbol opens the dialog");
+    assert_eq!(open.values()["parent"], "24C16", "the parent is shown, read only");
+    let listed: Vec<(String, bool)> = open.ticks("fields").into_iter().map(|(name, on)| (name.to_owned(), on)).collect();
+    assert_eq!(listed.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["Reference", "Value", "Footprint", "Datasheet", "Description"], "the five mandatory fields lead the list");
+    assert!(listed.iter().all(|(_, on)| *on), "every field starts ticked");
+    open.tick_all("fields", false);
+    assert!(open.tick("fields", "Value", true));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    s.run(Action::SaveAll);
+    let file = written(&directory);
+    assert_eq!(field_text(&file, "DERIVED", "Value").as_deref(), Some("24C16"), "the ticked field takes the parent's text");
+    assert_eq!(field_text(&file, "DERIVED", "Description").as_deref(), Some("Own description"), "the field that is not ticked stays");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
+    let Some((mut s, directory)) = copied_editor("update-fields-none") else { return };
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
+    s.open_library_symbol("pic_programmer:DERIVED".into(), true);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().fields[4].text = rune::TextEdit::new("Own description");
+    s.lib_properties_ok();
+    s.run(Action::SymbolUpdateFields);
+    s.palette.form.as_mut().unwrap().tick_all("fields", false);
+    form::apply(&mut s);
+    s.run(Action::SaveAll);
+    assert_eq!(field_text(&written(&directory), "DERIVED", "Description").as_deref(), Some("Own description"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_fields_table_edit_of_a_group_row_reaches_every_symbol_of_the_group_in_the_saved_library_file() {
+    use crate::lib_fields::{Step, table};
+    let Some((mut s, directory)) = copied_editor("fields-group") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolLibraryFieldsTable);
+    let t = table(&mut s);
+    let column = |t: &crate::lib_fields::LibFields, name: &str| t.columns.iter().position(|column| column.name == name).unwrap();
+    let (reference, keywords) = (column(t, "Reference"), column(t, "Keywords"));
+    s.lib_fields_group_by(reference);
+    s.lib_fields_grouping();
+    let t = table(&mut s);
+    let (row, size) = (0..t.shown_rows.len()).map(|row| (row, t.targets(row).len())).max_by_key(|(_, size)| *size).unwrap();
+    assert!(size > 1 && t.is_group(row), "some reference is shared by several symbols, {size}");
+    let mut tx = rune::Tx::default();
+    s.lib_fields_begin(row, keywords, Some("grouped edit"), &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    s.lib_fields_ok();
+    assert!(s.lib_fields.is_none());
+    s.run(Action::SaveAll);
+    assert_eq!(written(&directory).matches("\"grouped edit\"").count(), size);
+    let _ = std::fs::remove_dir_all(&directory);
+}

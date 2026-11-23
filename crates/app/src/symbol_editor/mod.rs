@@ -35,6 +35,8 @@ use super::{List, SYMBOL, State, View};
 
 #[cfg(test)]
 pub(super) mod tests;
+#[cfg(test)]
+mod dialog_tests;
 
 pub use parts::{Part, emphasize};
 pub use side::side;
@@ -756,8 +758,10 @@ impl State {
         let palette = match (symbol_prefs.use_eeschema_color_settings, symbol_prefs.base.params.appearance_color_theme.as_str()) {
             (true, _) => self.ui.layer_colors,
             (false, "_builtin_classic") => LayerPalette::KiCadClassic,
+            (false, "_user") if self.ui.user_theme.is_some() => LayerPalette::User,
             (false, _) => LayerPalette::KiCad,
         };
+        let overriding = self.override_item_colors();
         let colors = sheet_colors(palette, &self.theme.c, self.ui.user_theme.as_deref());
         let appearance = &self.ui.eeschema;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
@@ -768,6 +772,7 @@ impl State {
             render.show_pin_alt_icons = symbol_prefs.show_pin_alt_icons;
             render.show_pins_electrical_type = electrical_types;
             render.layer_colors = colors.into_iter().collect();
+            render.override_item_colors = overriding;
         });
         let editor = &mut self.symbol_editor;
         editor.parts = shown.as_ref().map(|shown| parts::parts(&symbol, &shown.parts)).unwrap_or_default();

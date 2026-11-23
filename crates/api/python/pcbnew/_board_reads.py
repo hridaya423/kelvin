@@ -4,6 +4,7 @@ from . import _constants as C
 from ._geometry import VECTOR2I
 
 DEFAULT_VARIANT_NAME = "< Default >"
+DP_SUFFIXES = {"+": ("-", 1), "-": ("+", -1), "N": ("P", -1), "P": ("N", 1)}
 PROPERTY_LINE = re.compile(r'^\t\(property "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"\)\s*$', re.MULTILINE)
 
 
@@ -46,6 +47,28 @@ class BOARD_READS:
             elif visible_only and distance <= alternate_distance:
                 alternate, alternate_distance = candidate, distance
         return best or alternate
+
+    @staticmethod
+    def _dp_suffix(net_name):
+        for index in range(len(net_name) - 1, -1, -1):
+            character = net_name[index]
+            if character.isascii() and character.isdigit() or character == "_":
+                continue
+            found = DP_SUFFIXES.get(character)
+            if found is None:
+                return 0, ""
+            complement, sign = found
+            return sign, net_name[:index] + complement + net_name[index + 1 :]
+        return 0, ""
+
+    def MatchDpSuffix(self, net_name, complement_net=""):
+        return self._dp_suffix(net_name)[0]
+
+    def DpCoupledNet(self, net):
+        if net is None:
+            return None
+        sign, complement = self._dp_suffix(net.GetNetname())
+        return self.FindNet(complement) if sign else None
 
     def GetVariantNamesForUI(self):
         return [DEFAULT_VARIANT_NAME]

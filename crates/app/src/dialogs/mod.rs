@@ -38,6 +38,7 @@ pub enum Picker {
     Lengths(&'static [i32]),
     Colors(&'static str),
     DrawingSheets(&'static str),
+    LibrarySymbols(&'static str),
 }
 
 #[derive(Clone, Copy)]

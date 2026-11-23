@@ -298,18 +298,24 @@ fn the_print_follows_the_objects_tab_of_the_appearance_manager_only_when_the_opt
 }
 
 #[test]
-#[ignore = "hands a PDF of the board of pic_programmer to the print command of the system, which prints on the default printer of the desktop session"]
+#[ignore = "prints the board of pic_programmer on the printer Microsoft Print to PDF with an output file in the scratch folder: it runs the print job of the system, which needs the desktop session"]
 fn interactive_print_hands_the_pdf_to_the_system_printer() {
+    const PRINTER: &str = "Microsoft Print to PDF";
+    let (printers, _) = kelvin_engine::print::printer_list::get_printer_list();
+    assert!(printers.iter().any(|name| name == PRINTER), "the printer {PRINTER} does not exist; printers: {printers:?}");
     let Some((directory, mut s)) = board_copy("print-system") else { return };
     s.print_board();
     tick_layers(&mut s, &["F.Cu", "B.Cu", "Edge.Cuts"]);
     let out = directory.join("system");
+    let printed = directory.join("printed.pdf");
     let form = s.palette.form.as_mut().unwrap();
     form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
     form.toggle("print_page_per_layer", true);
     form.toggle("send_to_printer", true);
+    assert!(form.fill("printer_name", PRINTER) && form.fill("print_output_file", printed.to_string_lossy().as_ref()), "the form names the printer and the output file of the job");
     form::check(&mut s);
     form::apply(&mut s);
     assert!(s.palette.form.is_none(), "the print ran and closed the form");
-    assert_eq!(pdf_pages(&out.join("pic_programmer.pdf")), 3);
+    assert_eq!(pdf_pages(&out.join("pic_programmer.pdf")), 3, "the PDF that the print job takes");
+    assert_eq!(pdf_pages(&printed), 3, "the file that the printer wrote");
 }

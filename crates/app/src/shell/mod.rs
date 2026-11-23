@@ -189,6 +189,8 @@ mod footprint_iterate_tests;
 #[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
+mod update_from_pcb_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;
@@ -267,7 +269,7 @@ mod footprint_chooser_tests;
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
-mod design_blocks;
+pub(crate) mod design_blocks;
 mod board_strip;
 pub(crate) mod toolbar_config;
 mod board_display;
@@ -476,6 +478,7 @@ pub struct State {
     pub background_list: bool,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
+    pub pointer_warp: Option<[f32; 2]>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
     pub(crate) migrate_3d_file_requested: bool,
@@ -719,6 +722,7 @@ impl State {
             navlib: crate::navlib::Navlib::default(),
             pending: None,
             clipboard: None,
+            pointer_warp: None,
             paste_special: None,
             append_board_requested: false,
             migrate_3d_file_requested: false,
@@ -1674,6 +1678,7 @@ impl State {
             Action::UnfoldBus => chooser::open_unfold(self),
             Action::PlaceDesignBlock => chooser::open_blocks(self, false),
             Action::PlaceLinkedDesignBlock => design_blocks::place_linked(self),
+            Action::EditDesignBlockProperties => palette::open_form(self, "design_block.set_properties"),
             Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
             Action::DrawBezier if self.ui.view == View::Symbol => tools::start_symbol_draw(self, tools::SymbolDrawKind::Bezier),
             Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),
@@ -1775,6 +1780,7 @@ impl State {
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
+            Action::ReportBug => self.report_bug(),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
@@ -1829,6 +1835,10 @@ impl State {
                 let canvas = &mut self.canvases[view];
                 let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
                 canvas.fly_to(canvas.zoom_target(inside, factor, self.ui.common.input_center_on_zoom), motion::MODERATE);
+                if self.ui.common.input_center_on_zoom {
+                    let [width, height] = self.canvases[view].viewport();
+                    self.warp_pointer([width as f32 / 2.0, height as f32 / 2.0]);
+                }
             }
             Action::ToggleUnits => {
                 self.doc.cursor.units = if self.doc.cursor.units == Units::Mm { self.imperial_unit } else { Units::Mm };
@@ -1905,7 +1915,7 @@ impl State {
                     canvas.jump_to(([canvas.center[0] + mirror * f64::from(dx) * step, canvas.center[1] + f64::from(dy) * step], canvas.points_per_nm));
                     at = tools::screen(self, to);
                 }
-                self.ui.pointer = Some(at);
+                self.warp_pointer(at);
                 tools::moved(self, at, &mut Tx::default());
             }
             Action::CursorClick | Action::CursorDblClick if self.ui.view != View::Board3d => tools::click_at_cursor(self, a == Action::CursorDblClick),
@@ -2294,6 +2304,12 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
+    if let Some(point) = s.pointer_warp.take() {
+        tx.warp_pointer(point);
+    }
+    if let Some(clipped) = s.canvases.iter_mut().find_map(|c| c.timing.clipped.take()) {
+        s.toast("Layer too large to draw", format!("Layer {} holds {} primitives; the GPU draws the first {}.", clipped.layer, clipped.primitives, clipped.room), false);
+    }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
@@ -3835,6 +3851,15 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
     }),
+    ("new-symbol-derived", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.run(Action::SymbolNewSymbol);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("parent", "LM358");
+        }
+        crate::shell::palette::form::changed(s, "parent");
+    }),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),
@@ -3866,8 +3891,7 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolUpdateFields);
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("fields", "Description, Datasheet");
-            form.toggle("reset_positions", false);
+            form.tick("fields", "Reference", false);
         }
     }),
     ("draw-menu", palette::scenes::draw_menu),
@@ -4768,6 +4792,7 @@ Produce PCB")),
     ("symbol-library-fields-related", crate::lib_fields::scenes::related),
     ("symbol-library-fields-edited", crate::lib_fields::scenes::edited),
     ("symbol-library-fields-field", crate::lib_fields::scenes::field),
+    ("symbol-library-fields-grouped", crate::lib_fields::scenes::grouped),
     ("symbol-library-references", crate::lib_links::scenes::open),
     ("symbol-library-references-orphans", crate::lib_links::scenes::orphans),
     ("symbol-library-references-edited", crate::lib_links::scenes::edited),

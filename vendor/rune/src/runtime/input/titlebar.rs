@@ -24,6 +24,8 @@ pub(super) struct Titlebar {
     pub(super) toggle_maximized: bool,
     /// `Tx::toggle_full_screen`, for the shell.
     pub(super) toggle_full_screen: bool,
+    /// `Tx::warp_pointer`, for the shell.
+    pub(super) warp_pointer: Option<[f32; 2]>,
     /// `Cx::set_titlebar` and `Cx::titlebar_height`, as the last view set them, and whether the
     /// shell has yet to see them.
     set: crate::titlebar::TitlebarSet,
@@ -251,6 +253,12 @@ impl<S: 'static> Runtime<S> {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn take_toggle_maximized(&mut self) -> bool {
         std::mem::take(&mut self.titlebar.toggle_maximized)
+    }
+
+    /// Takes a `Tx::warp_pointer`, for the shell to carry out.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn take_warp_pointer(&mut self) -> Option<[f32; 2]> {
+        self.titlebar.warp_pointer.take()
     }
 
     /// Takes a `Tx::toggle_full_screen`, for the shell to carry out.

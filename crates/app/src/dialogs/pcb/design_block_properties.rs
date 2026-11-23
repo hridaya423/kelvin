@@ -145,7 +145,12 @@ fn changed(form: &mut Form, name: &str) {
 
 fn load(s: &State, form: &mut Form) {
     let Some(engine) = s.engine.as_ref() else { return };
-    let block = form.values().get("block").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let mut block = form.values().get("block").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if block.is_empty() {
+        let Some(chosen) = crate::shell::design_blocks::selected_block(s) else { return };
+        form.fill("block", &chosen);
+        block = chosen;
+    }
     let Ok(info) = engine.query("design_block.info", &json!({ "block": block })) else { return };
     let text = |name: &str| info[name].as_str().unwrap_or_default().to_owned();
     form.fill("name", block.split_once(':').map_or(block.as_str(), |(_, name)| name));

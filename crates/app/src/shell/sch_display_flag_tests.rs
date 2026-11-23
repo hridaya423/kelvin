@@ -156,7 +156,31 @@ fn the_override_individual_item_colors_action_reaches_the_settings_of_the_schema
     assert!(!override_of(&s), "KiCad's default: the items keep their own colours");
     s.run(crate::shell::keymap::Action::ToggleOverrideItemColors);
     assert!(override_of(&s), "the action turns the override on");
+    assert!(s.override_item_colors(), "the previews of the symbol and the block choosers, the symbol editor and the symbol viewer read the same setting");
     assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Override individual item colors"));
     s.run(crate::shell::keymap::Action::ToggleOverrideItemColors);
     assert!(!override_of(&s));
+}
+
+#[test]
+fn the_override_item_colors_setting_is_written_into_the_user_theme_file_and_read_back() {
+    use kelvin_engine::settings::settings_manager::SettingsManager;
+    let directory = std::env::temp_dir().join(format!("kelvin-override-colors-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    let mut manager = SettingsManager::new(directory.clone());
+    std::fs::create_dir_all(manager.color_settings_path()).unwrap();
+    let file = manager.color_settings_path().join("user.json");
+    assert!(!super::layers_panel::colors::read_override_item_colors(&mut manager), "without the theme file the setting is off");
+    manager.add_new_color_settings("user").values.set_name("User");
+    manager.save_color_settings("user", "board").unwrap();
+    assert!(file.exists());
+    assert!(!super::layers_panel::colors::read_override_item_colors(&mut manager));
+    super::layers_panel::colors::write_override_item_colors(&mut manager, true);
+    let written = std::fs::read_to_string(&file).unwrap();
+    assert!(written.contains("\"override_item_colors\": true"), "{written}");
+    let mut again = SettingsManager::new(directory.clone());
+    assert!(super::layers_panel::colors::read_override_item_colors(&mut again), "a new run reads the setting from the file");
+    super::layers_panel::colors::write_override_item_colors(&mut again, false);
+    assert!(std::fs::read_to_string(&file).unwrap().contains("\"override_item_colors\": false"));
+    let _ = std::fs::remove_dir_all(&directory);
 }

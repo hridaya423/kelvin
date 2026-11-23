@@ -514,6 +514,7 @@ pub struct State {
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub embedded_files: Option<Box<crate::embedded_files::EmbeddedFilesDialog>>,
+    pub generators_dialog: Option<Box<crate::generators_dialog::GeneratorsDialog>>,
     pub database_settings: Option<Box<crate::database_settings::DatabaseSettingsDialog>>,
     pub syntax_help: Option<Box<crate::syntax_help::SyntaxHelp>>,
     pub image_converter: Option<Box<crate::image_converter::ImageConverter>>,
@@ -756,6 +757,7 @@ impl State {
             footprint_cache: None,
             board_statistics: None,
             embedded_files: None,
+            generators_dialog: None,
             database_settings: None,
             syntax_help: None,
             image_converter: None,
@@ -2089,13 +2091,7 @@ impl State {
             Action::FilterSelectedItems => crate::dialogs::open(self, &crate::dialogs::pcb::FILTER_SELECTION),
             Action::ConvertToZone => crate::dialogs::pcb::open_convert_to_zone(self),
             Action::ZoneManager => crate::dialogs::open(self, &crate::dialogs::pcb::ZONE_MANAGER),
-            Action::GeneratorsManager => {
-                if self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).is_some_and(|(_, board)| board.generators.is_empty()) {
-                    self.toast("Generator Objects", "The board has no generators.", false);
-                } else {
-                    crate::dialogs::open(self, &crate::dialogs::pcb::GENERATORS);
-                }
-            }
+            Action::GeneratorsManager => self.open_generators_dialog(),
             Action::Reannotate => crate::dialogs::open(self, &crate::dialogs::pcb::REANNOTATE),
             Action::FootprintAssociations => {
                 crate::dialogs::open(self, &crate::dialogs::pcb::FOOTPRINT_ASSOCIATIONS);
@@ -2508,6 +2504,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over))
         .children(s.embedded_files.as_ref().map(|p| crate::embedded_files::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.generators_dialog.as_ref().map(|p| crate::generators_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.database_settings.as_ref().map(|p| crate::database_settings::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -3163,17 +3160,8 @@ Produce PCB")),
         s.set_view(View::Board);
         s.run(Action::GeneratorsManager);
     }),
-    ("generators", |s| {
-        s.set_view(View::Board);
-        tools::place_tuning_patterns(s, 2);
-        fill_dialog(s, Action::GeneratorsManager, &[], &[]);
-        if let Some(form) = s.palette.form.as_mut()
-            && let Some(at) = form.fields.iter().position(|field| field.def.name == "generator")
-        {
-            form.picker = Some(at);
-            palette::form::check(s);
-        }
-    }),
+    ("generators", crate::generators_dialog::scenes::open),
+    ("generators-selected", crate::generators_dialog::scenes::selected),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
     ("footprint-pinned-library", |s| {

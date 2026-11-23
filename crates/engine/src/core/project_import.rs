@@ -113,11 +113,20 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
 
     let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, log)).transpose()?;
     let pcb_id = if format == SchematicFormat::Easyedapro { Some(easyedapro::pcb::pcb_of_schematic(input, sch_id).map_err(|error| CommandError::Refused(error.0))?) } else { None };
-    let board = board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics, pcb_id.as_deref())).transpose()?;
+    let mut board_failure = None;
+    let board = match board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics, pcb_id.as_deref())).transpose() {
+        Ok(board) => board,
+        Err(error) if schematic.is_some() => {
+            board_failure = Some(error.to_string());
+            None
+        }
+        Err(error) => return Err(error),
+    };
 
     let mut log: Vec<String> = Vec::new();
     log.extend(schematic.iter().flat_map(|result| result.log.clone()));
     log.extend(board.iter().flat_map(|result| result.log.clone()));
+    log.extend(board_failure);
     Ok(json!({
         "project": project_file,
         "footprint_cache": cache,

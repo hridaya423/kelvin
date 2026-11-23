@@ -93,6 +93,7 @@ mod pcb_via;
 mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
+mod image_properties;
 mod pcb_image;
 pub mod pcb_import_graphics;
 mod pcb_global_delete;
@@ -112,6 +113,7 @@ mod pcb_migrate_3d;
 mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
+mod sch_back_annotate_swaps;
 mod pcb_footprint_embedded;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
@@ -285,6 +287,8 @@ mod pcb_collect_models_tests;
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
 mod sch_back_annotate_tests;
+#[cfg(test)]
+mod sch_back_annotate_swaps_tests;
 #[cfg(test)]
 mod pcb_footprint_embedded_tests;
 #[cfg(test)]

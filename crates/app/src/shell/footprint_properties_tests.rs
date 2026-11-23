@@ -96,6 +96,26 @@ fn the_3d_models_button_edits_the_models_of_the_open_footprint_in_one_undo_step(
 }
 
 #[test]
+fn the_embedded_files_button_manages_the_files_and_the_fonts_of_the_open_footprint_and_the_dialog_comes_back() {
+    let Some(mut s) = editor() else { return };
+    fill(&mut s, "description", "typed before the page");
+    let dir = std::env::temp_dir().join(format!("kelvin-fp-embedded-page-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("sheet.pdf"), b"datasheet bytes").unwrap();
+    s.open_document_embedded_files();
+    assert!(s.palette.form.is_none() && s.embedded_files.is_some(), "the page takes the place of the dialog");
+    assert_eq!(s.embedded_fonts(), Some(false));
+    s.embedded_files_add(&dir.join("sheet.pdf"));
+    assert_eq!(s.embedded_file_list(), vec![("sheet.pdf".to_owned(), "Datasheet")]);
+    s.embedded_files_set_fonts(true);
+    assert_eq!(s.embedded_fonts(), Some(true));
+    assert!(footprint(&s).embedded_fonts && footprint(&s).embedded_files.contains_key("sheet.pdf"));
+    s.close_embedded_files();
+    assert_eq!(args(&s)["description"], json!("typed before the page"), "the dialog comes back with its values");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_values_typed_in_the_dialog_survive_the_fields_and_3d_models_pages() {
     let Some(mut s) = editor() else { return };
     fill(&mut s, "description", "typed before the pages");

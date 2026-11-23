@@ -171,6 +171,8 @@ mod bus_migration_tests;
 #[cfg(test)]
 mod bus_migration_view_tests;
 #[cfg(test)]
+mod footprint_iterate_tests;
+#[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
@@ -1575,6 +1577,7 @@ impl State {
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::DrawMicrowaveLine => tools::start_microwave_line(self),
+            Action::SelectionTool if self.ui.view == View::Gerber => self.run_gerbview(Action::SelectionTool),
             Action::SelectionTool => tools::selection_tool(self),
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),
@@ -1749,6 +1752,11 @@ impl State {
             Action::SaveAll => self.save_all(),
             Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
             Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
+            Action::FootprintExportView if self.ui.view == View::Footprint => self.footprint_editor.view_png_requested = true,
+            Action::FootprintExportView => self.toast("Export View as PNG", "Open a footprint in the footprint editor first.", false),
+            Action::PreviousFootprint => self.iterate_footprint(-1),
+            Action::NextFootprint => self.iterate_footprint(1),
+            Action::FootprintAutoZoom => self.toggle_footprint_autozoom(),
             Action::FinishInteractive => tools::finish_interactive(self),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
@@ -1953,6 +1961,12 @@ impl State {
             Action::SimProbe => tools::start_probe(self),
             Action::SimTune => tools::start_tune(self),
             Action::SimNewTab => self.simulator_analysis_open(true),
+            Action::ZoomInHorizontally => self.simulator_plot_zoom(true, false, true),
+            Action::ZoomOutHorizontally => self.simulator_plot_zoom(true, false, false),
+            Action::ZoomInVertically => self.simulator_plot_zoom(false, true, true),
+            Action::ZoomOutVertically => self.simulator_plot_zoom(false, true, false),
+            Action::ZoomUndo => self.simulator_zoom_undo(),
+            Action::ZoomRedo => self.simulator_zoom_redo(),
             Action::SimEditAnalysis => self.simulator_analysis_open(false),
             Action::SimSaveWorkbook => self.simulator_save_workbook(),
             Action::SimSaveWorkbookAs => {
@@ -2215,7 +2229,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -3327,6 +3341,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let arc = s.last_added.first().copied();
         s.set_selection(arc.into_iter().collect());
     }),
+    ("footprint-rule-area", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_rule_area".into(), args: serde_json::json!({ "document": document, "layer": "F.Cu", "points": [[-4_000_000, -4_000_000], [4_000_000, -4_000_000], [4_000_000, 4_000_000], [-4_000_000, 4_000_000]] }) });
+    }),
     ("footprint-text-table", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -3370,6 +3390,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
+    ("image-properties", tools::image_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("footprint-context-menu", |s| {
         s.show_footprint_editor();
@@ -3524,6 +3545,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();
@@ -3555,6 +3577,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
     }),
+    ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
@@ -4203,6 +4226,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("syntax-help-bus", crate::syntax_help::scenes::bus),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("embedded-files", crate::embedded_files::scenes::open),
+    ("footprint-embedded-files", crate::embedded_files::scenes::footprint),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("image-converter", crate::image_converter::scenes::open),
     ("image-converter-loaded", crate::image_converter::scenes::loaded),
@@ -4274,6 +4298,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-analysis-new", crate::simulator::scenes::analysis_new),
     ("simulator-fixed-scale", crate::simulator::scenes::fixed_scale),
     ("simulator-wheel", crate::simulator::scenes::wheel),
+    ("simulator-zoom", crate::simulator::scenes::zoom),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),

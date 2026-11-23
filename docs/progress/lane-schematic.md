@@ -621,6 +621,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+04:32 Update Schematic from PCB (action and dialog) done: the unit swap and pin swap options ported (`core/sch_back_annotate_swaps.rs`, plan tests from KiCad's QA case, end-to-end engine tests, two checkboxes, preference read); 04:03 relay done: the repeat test expects the group copy, the deviation is marked accepted.
+
 Open: none.
 
 12:30 User-defined Signals row done: completion chips for vectors and SPICE functions (unit tests, snapshot judged).

@@ -384,6 +384,34 @@ fn select_connection_expands_a_selected_wire_to_its_connection_and_a_second_pres
 }
 
 #[test]
+fn select_connection_adds_the_pins_of_the_answer_by_their_uuid_and_the_other_commands_leave_them_alone() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = board_state() else { return };
+    s.set_view(View::Schematic);
+    let (wires, pins): (Vec<_>, std::collections::HashSet<_>) = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        let wires = screen.items.iter().filter_map(|item| match item { SchItem::Line(line) if line.layer == kelvin_engine::sch::items::LineLayer::Wire => Some(item.uuid()), _ => None }).collect();
+        let pins = screen.items.iter().filter_map(|item| match item { SchItem::Symbol(symbol) => Some(symbol.pins.iter().map(|pin| pin.uuid)), _ => None }).flatten().collect();
+        (wires, pins)
+    };
+    let mut found = None;
+    for wire in wires {
+        s.set_selection([wire].into_iter().collect());
+        s.run(Action::SelectConnection);
+        if s.selected.iter().any(|id| pins.contains(id)) {
+            found = Some(wire);
+            break;
+        }
+    }
+    let wire = found.expect("a wire that ends on a symbol pin brings that pin");
+    assert!(s.selected.contains(&wire));
+    let before = s.selected.len();
+    s.run(Action::Delete);
+    assert!(s.selected.len() <= before, "Delete with a pin in the selection does not fail");
+}
+
+#[test]
 fn select_node_selects_the_connection_item_under_the_pointer_and_no_other_kind() {
     use kelvin_engine::geom::V2;
     use kelvin_engine::sch::items::LineLayer;

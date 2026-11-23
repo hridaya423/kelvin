@@ -1,4 +1,5 @@
 use super::{Panel, sim};
+use crate::shell::keymap::Action;
 use crate::shell::{State, View};
 
 const KNOWN_NGSPICE: &str = "D:/KiCad/bin/ngspice.dll";
@@ -287,6 +288,15 @@ pub fn fixed_scale(s: &mut State) {
         }
         s.simulator_analysis_flip("plot.grid");
         s.simulator_analysis_apply();
+    }
+}
+
+pub fn zoom(s: &mut State) {
+    ac(s);
+    if s.simulator.is_some() {
+        for action in [Action::ZoomInHorizontally, Action::ZoomInHorizontally, Action::ZoomInVertically, Action::ZoomUndo] {
+            s.run(action);
+        }
     }
 }
 

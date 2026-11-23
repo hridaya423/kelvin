@@ -301,7 +301,7 @@ fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
     if s.tools.active.is_none() {
         select::secondary(s, local);
         super::palette::menu::open(s, window);
-    } else if routing_tool(s) || drawing_tool(s) {
+    } else if routing_tool(s) || drawing_tool(s) || super::palette::menu::is_sheet_tool(s) {
         super::palette::menu::open(s, window);
     }
 }
@@ -1445,4 +1445,22 @@ pub fn group_properties_scene(s: &mut State) {
     if let Some(details) = s.palette.form.as_mut().and_then(|form| form.details.as_deref_mut()) {
         details.selected = Some(1);
     }
+}
+
+pub fn image_properties_scene(s: &mut State) {
+    let directory = std::env::temp_dir().join("kelvin-image-properties-scene");
+    let _ = std::fs::create_dir_all(&directory);
+    let file = directory.join("picture.png");
+    let picture = image::RgbImage::from_fn(240, 140, |x, y| image::Rgb([(x * 255 / 239) as u8, (y * 255 / 139) as u8, 90]));
+    if picture.save(&file).is_err() {
+        return;
+    }
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.SilkS", "file": file.to_string_lossy(), "at": [150_000_000, 100_000_000] }) });
+    let image = std::mem::take(&mut s.last_added);
+    s.set_selection(image.into_iter().collect());
+    s.run(crate::shell::keymap::Action::Properties);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.fill("scale", "0.5");
+    }
+    (crate::dialogs::sch::IMAGE_PROPERTIES.buttons[0].press)(s);
 }

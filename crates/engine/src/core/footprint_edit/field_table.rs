@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/pcb_fields_grid_table.cpp (the columns of a field row),
 // pcbnew/dialogs/dialog_footprint_properties_fp_editor.cpp (Validate and TransferDataFromWindow for the fields, OnAddField, OnDeleteField) and
-// common/validators.cpp (GetFieldValidationErrorMessage for the Reference, Value and Datasheet cells).
+// common/validators.cpp (GetFieldValidationErrorMessage for the cells of every field).
 
 use serde_json::{Value, json};
 
@@ -129,6 +129,8 @@ fn field_validation_error(id: FieldId, value: &str) -> Option<String> {
         return Some(match id {
             FieldId::Reference => format!("The reference designator cannot contain {characters} character(s)."),
             FieldId::Value => format!("The value field cannot contain {characters} character(s)."),
+            FieldId::Footprint => format!("The footprint field cannot contain {characters} character(s)."),
+            FieldId::Datasheet => format!("The datasheet field cannot contain {characters} character(s)."),
             _ => format!("The field cannot contain {characters} character(s)."),
         });
     }
@@ -153,7 +155,6 @@ pub(in super::super) fn set_row(footprint: &Footprint, field: &mut Field, row: &
     let base = &mut field.text.base;
     let text = row["text"].as_str().unwrap_or_default();
     if text != base.text
-        && matches!(field.id, FieldId::Reference | FieldId::Value | FieldId::Datasheet)
         && let Some(message) = field_validation_error(field.id, text)
     {
         return Err(CommandError::Refused(message));

@@ -1,3 +1,4 @@
+pub mod advanced_entries;
 pub mod advanced_config;
 pub mod archiver;
 pub mod backup;

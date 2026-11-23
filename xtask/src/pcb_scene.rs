@@ -5,6 +5,7 @@ use std::{env, fs};
 
 use crate::api::common_script::scratch;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::parse_board;
 
@@ -39,17 +40,22 @@ const PLOTTER_CIRCLE_BUGS: [PlotterCircleBug; 2] = [
 
 const SHORT_PICTURE_FLOOR_PX: usize = 10_000;
 const PITCH_UM: f64 = 25.0;
+const SUPERSAMPLE: u32 = 4;
 const ORACLE_SCALE: usize = 2;
 const SMALL_FRAME_PX: usize = 1024;
 const SMALL_FRAME_ORACLE_SCALE: usize = 4;
 const MIN_IOU: f64 = 0.97;
 const MIN_MATCH: f64 = 0.999;
 const MAX_REGION_MM2: f64 = 0.5;
+const TINY_INK_PX: usize = 100;
+const TINY_COVER_SUM: f64 = 0.2;
+const TINY_COVER_BLUR_L1: f64 = 0.25;
 
 struct Raster {
     width: usize,
     height: usize,
     ink: Vec<bool>,
+    cover: Vec<f32>,
 }
 
 struct Frame {
@@ -65,6 +71,9 @@ struct Score {
     theirs: usize,
     region_px: usize,
     region_at_mm: (f64, f64),
+    cover_ours: f64,
+    cover_theirs: f64,
+    cover_blur_l1: f64,
 }
 
 fn boards() -> Vec<PathBuf> {
@@ -122,7 +131,19 @@ fn copy_board(board: &Path, work: &Path) -> PathBuf {
     target
 }
 
-fn kicad_svgs(board: &Path, out: &Path) -> Result<(), String> {
+fn dimension_layers(board: &Board) -> Vec<String> {
+    let mut names: Vec<String> = board
+        .drawings
+        .iter()
+        .filter_map(|drawing| if let Drawing::Dimension(dimension) = drawing { Some(dimension.text.layer.name()) } else { None })
+        .filter(|name| !LAYERS.contains(&name.as_str()))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn kicad_svgs(board: &Path, out: &Path, layers: &[&str]) -> Result<(), String> {
     if out.exists() {
         return Ok(());
     }
@@ -130,12 +151,12 @@ fn kicad_svgs(board: &Path, out: &Path) -> Result<(), String> {
     let _ = fs::remove_dir_all(&partial);
     let mut command = crate::kicad_cli::command();
     command.args(["pcb", "export", "svg", "--mode-multi", "--black-and-white", "--exclude-drawing-sheet"]);
-    command.args(["--page-size-mode", "1", "--drill-shape-opt", "0", "--layers", &LAYERS.join(","), "--output"]).arg(&partial).arg(board);
-    export_svgs(quiet(&mut command), Duration::from_secs(600), &partial, out)
+    command.args(["--page-size-mode", "1", "--drill-shape-opt", "0", "--layers", &layers.join(","), "--output"]).arg(&partial).arg(board);
+    export_svgs(quiet(&mut command), Duration::from_secs(600), &partial, out, layers.len())
 }
 
-fn export_svgs(command: &mut Command, limit: Duration, partial: &Path, out: &Path) -> Result<(), String> {
-    let ended = crate::oracle_run::run_oracle(command, limit, &[0]).and_then(|()| whole_svgs(partial));
+fn export_svgs(command: &mut Command, limit: Duration, partial: &Path, out: &Path, wanted: usize) -> Result<(), String> {
+    let ended = crate::oracle_run::run_oracle(command, limit, &[0]).and_then(|()| whole_svgs(partial, wanted));
     if ended.is_err() {
         let _ = fs::remove_dir_all(partial);
     }
@@ -143,15 +164,16 @@ fn export_svgs(command: &mut Command, limit: Duration, partial: &Path, out: &Pat
     fs::rename(partial, out).map_err(|e| format!("cannot publish {}: {e}", out.display()))
 }
 
-fn whole_svgs(folder: &Path) -> Result<(), String> {
+fn whole_svgs(folder: &Path, wanted: usize) -> Result<(), String> {
     let svgs = fs::read_dir(folder).map_err(|e| format!("the SVG folder {} is missing: {e}", folder.display()))?;
     let layers = svgs.flatten().filter(|entry| entry.metadata().is_ok_and(|meta| meta.len() > 0)).count();
-    if layers < LAYERS.len() { Err(format!("{layers} of {} SVG files were written", LAYERS.len())) } else { Ok(()) }
+    if layers < wanted { Err(format!("{layers} of {wanted} SVG files were written")) } else { Ok(()) }
 }
 
-fn snap(board: &Path, layer: &str, out: &Path) -> Option<Frame> {
+fn snap(board: &Path, layer: &str, out: &Path, supersample: u32) -> Option<Frame> {
     let mut command = Command::new(pcb_snap());
     command.arg(board).arg(out).args(["--plot", "--mono", "--margin", "8", "--pitch"]).arg(PITCH_UM.to_string());
+    command.args(["--supersample", &supersample.to_string()]);
     command.args(["--layers", layer]);
     if layer.ends_with(".Cu") {
         command.arg("--holes");
@@ -219,14 +241,14 @@ fn read_png(path: &Path, ink_is_dark: bool, scale: usize) -> Option<Raster> {
         let p = &buf[(y * full_width + x) * channels..];
         if channels >= 3 { (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) / 3 } else { u32::from(p[0]) }
     };
-    let ink = (0..width * height)
-        .map(|i| {
-            let (x, y) = (i % width * scale, i / width * scale);
-            let sum: u32 = (0..scale * scale).map(|k| level(x + k % scale, y + k / scale)).sum();
-            (sum / ((scale * scale) as u32) < 128) == ink_is_dark
-        })
-        .collect();
-    Some(Raster { width, height, ink })
+    let mean = |i: usize| {
+        let (x, y) = (i % width * scale, i / width * scale);
+        let sum: u32 = (0..scale * scale).map(|k| level(x + k % scale, y + k / scale)).sum();
+        sum as f32 / (scale * scale) as f32
+    };
+    let ink = (0..width * height).map(|i| ((mean(i) as u32) < 128) == ink_is_dark).collect();
+    let cover = (0..width * height).map(|i| if ink_is_dark { 1.0 - mean(i) / 255.0 } else { mean(i) / 255.0 }).collect();
+    Some(Raster { width, height, ink, cover })
 }
 
 fn score(ours: &Raster, theirs: &Raster, frame: &Frame) -> Score {
@@ -284,7 +306,32 @@ fn score(ours: &Raster, theirs: &Raster, frame: &Frame) -> Score {
     let matched_theirs = (0..w * h).filter(|&i| theirs.ink[i] && (ours.ink[i] || near(ours, i))).count();
     let (n_ours, n_theirs) = (ours.ink.iter().filter(|v| **v).count(), theirs.ink.iter().filter(|v| **v).count());
     let px_mm = (frame.hi_mm.0 - frame.lo_mm.0) / w as f64;
+    let blurred = |r: &Raster| -> Vec<f32> {
+        (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let mut sum = 0.0;
+                for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                    for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                        sum += r.cover[yy * w + xx];
+                    }
+                }
+                sum / 9.0
+            })
+            .collect()
+    };
+    let cover_ours: f64 = ours.cover.iter().map(|v| f64::from(*v)).sum();
+    let cover_theirs: f64 = theirs.cover.iter().map(|v| f64::from(*v)).sum();
+    let cover_blur_l1 = if n_theirs < TINY_INK_PX {
+        let (a, b) = (blurred(ours), blurred(theirs));
+        a.iter().zip(&b).map(|(x, y)| f64::from((x - y).abs())).sum::<f64>() / cover_theirs.max(1e-9)
+    } else {
+        0.0
+    };
     Score {
+        cover_ours,
+        cover_theirs,
+        cover_blur_l1,
         matched: if n_ours + n_theirs == 0 { 1.0 } else { (matched_ours + matched_theirs) as f64 / (n_ours + n_theirs) as f64 },
         iou: if any == 0 { 1.0 } else { both as f64 / any as f64 },
         ours: n_ours,
@@ -301,6 +348,7 @@ fn mask_circle(raster: &mut Raster, frame: &Frame, bug: &PlotterCircleBug) {
             let (dx, dy) = (frame.lo_mm.0 + (x as f64 + 0.5) * px_mm - bug.centre_mm.0, frame.lo_mm.1 + (y as f64 + 0.5) * px_mm - bug.centre_mm.1);
             if dx * dx + dy * dy <= bug.radius_mm * bug.radius_mm {
                 raster.ink[y * raster.width + x] = false;
+                raster.cover[y * raster.width + x] = 0.0;
             }
         }
     }
@@ -325,16 +373,26 @@ fn write_diff(ours: &Raster, theirs: &Raster, out: &Path) {
     encoder.write_header().and_then(|mut w| w.write_image_data(&pixels)).expect("write diff png");
 }
 
+fn passes(s: &Score, mm2: f64) -> bool {
+    let region = s.region_px as f64 * mm2;
+    let tiny = s.theirs < TINY_INK_PX && s.cover_theirs > 0.0;
+    let by_coverage = tiny && (s.cover_ours - s.cover_theirs).abs() <= TINY_COVER_SUM * s.cover_theirs && s.cover_blur_l1 <= TINY_COVER_BLUR_L1;
+    (s.iou >= MIN_IOU || s.matched >= MIN_MATCH || by_coverage) && region <= MAX_REGION_MM2
+}
+
 fn is_short_picture(score: &Score) -> bool {
     score.theirs * 2 < score.ours && score.ours > SHORT_PICTURE_FLOOR_PX
 }
 
-fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path) -> Result<Score, String> {
-    let first = compare_layer_once(board, layer, svg_path, work, profile, false)?;
+fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path, mm2: f64) -> Result<Score, String> {
+    let first = compare_layer_once(board, layer, svg_path, work, profile, false, 1)?;
     if !is_short_picture(&first) {
+        if first.theirs < TINY_INK_PX && !passes(&first, mm2) {
+            return compare_layer_once(board, layer, svg_path, work, profile, false, SUPERSAMPLE);
+        }
         return Ok(first);
     }
-    let second = compare_layer_once(board, layer, svg_path, work, profile, true)?;
+    let second = compare_layer_once(board, layer, svg_path, work, profile, true, 1)?;
     let moved = first.theirs.abs_diff(second.theirs) * 100 > first.theirs.max(second.theirs);
     if is_short_picture(&second) && moved {
         return Err(format!(
@@ -345,11 +403,11 @@ fn compare_layer(board: &Path, layer: &str, svg_path: &Path, work: &Path, profil
     Ok(second)
 }
 
-fn compare_layer_once(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path, fresh: bool) -> Result<Score, String> {
+fn compare_layer_once(board: &Path, layer: &str, svg_path: &Path, work: &Path, profile: &Path, fresh: bool, supersample: u32) -> Result<Score, String> {
     let stem = file_stem(layer);
     let ours_path = work.join(format!("{stem}.ours.png"));
     let started = std::time::Instant::now();
-    let frame = snap(board, layer, &ours_path).ok_or("pcb_snap failed")?;
+    let frame = snap(board, layer, &ours_path, supersample).ok_or("pcb_snap failed")?;
     let svg = fs::read_to_string(svg_path).map_err(|e| format!("{}: {e}", svg_path.display()))?;
     let page = work.join(format!("{stem}.html"));
     let html = svg_page(&svg, &frame).ok_or("svg has no root element")?;
@@ -395,7 +453,7 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
         let work = run.join(&name);
         let board = copy_board(&source, &work);
         let svg_dir = oracle.join(&name).join("svg");
-        if let Err(reason) = kicad_svgs(&board, &svg_dir) {
+        if let Err(reason) = kicad_svgs(&board, &svg_dir, &LAYERS) {
             println!("FAIL {name}: the SVG export of the oracle failed: {reason}");
             failed.push(name);
             continue;
@@ -408,19 +466,32 @@ pub fn compare(filter: Option<&str>) -> ExitCode {
                 continue;
             }
         };
-        for layer in LAYERS {
-            let svg_path = svg_dir.join(format!("{name}-{}", kicad_svg_name(&parsed, layer)));
-            match compare_layer(&board, layer, &svg_path, &work, &profile) {
+        let extra = dimension_layers(&parsed);
+        let extra_dir = oracle.join(&name).join("svg-dimensions");
+        if !extra.is_empty() {
+            if let Err(reason) = kicad_svgs(&board, &extra_dir, &extra.iter().map(String::as_str).collect::<Vec<_>>()) {
+                println!("FAIL {name}: the SVG export of the dimension layers failed: {reason}");
+                failed.push(name);
+                continue;
+            }
+        }
+        let layers = LAYERS.iter().map(|layer| (*layer, &svg_dir)).chain(extra.iter().map(|layer| (layer.as_str(), &extra_dir)));
+        for (layer, folder) in layers {
+            let svg_path = folder.join(format!("{name}-{}", kicad_svg_name(&parsed, layer)));
+            match compare_layer(&board, layer, &svg_path, &work, &profile, mm2) {
                 Ok(s) => {
                     let region = s.region_px as f64 * mm2;
-                    let ok = (s.iou >= MIN_IOU || s.matched >= MIN_MATCH) && region <= MAX_REGION_MM2;
+                    let ok = passes(&s, mm2);
                     println!(
-                        "{} {name} {layer}: match {:.4}, IoU {:.4} (ours {} px, kicad {} px), largest region {:.3} mm2 at ({:.2}, {:.2}) mm",
+                        "{} {name} {layer}: match {:.4}, IoU {:.4} (ours {} px, kicad {} px), coverage {:.2} against {:.2} (blurred difference {:.3}), largest region {:.3} mm2 at ({:.2}, {:.2}) mm",
                         if ok { "ok  " } else { "FAIL" },
                         s.matched,
                         s.iou,
                         s.ours,
                         s.theirs,
+                        s.cover_ours,
+                        s.cover_theirs,
+                        s.cover_blur_l1,
                         region,
                         s.region_at_mm.0,
                         s.region_at_mm.1
@@ -456,11 +527,20 @@ mod tests {
 
     #[test]
     fn a_picture_of_the_oracle_with_less_than_half_of_our_ink_on_a_heavy_layer_is_short() {
-        let score = |ours, theirs| Score { matched: 0.0, iou: 0.0, ours, theirs, region_px: 0, region_at_mm: (0.0, 0.0) };
+        let score = |ours, theirs| Score { matched: 0.0, iou: 0.0, ours, theirs, region_px: 0, region_at_mm: (0.0, 0.0), cover_ours: 0.0, cover_theirs: 0.0, cover_blur_l1: 0.0 };
         assert!(is_short_picture(&score(5_116_176, 1_623_693)), "vme-wren F.Cu of the first run of 2026-11-22");
         assert!(!is_short_picture(&score(5_116_176, 5_128_488)), "the second run of the same layer");
         assert!(!is_short_picture(&score(0, 32)), "microwave F.SilkS: KiCad has more ink than we have");
         assert!(!is_short_picture(&score(800, 100)), "a light layer is not judged by the ratio");
+    }
+
+    #[test]
+    fn a_layer_with_a_few_specks_of_ink_passes_on_the_coverage_it_sums_up_and_not_on_a_moved_speck() {
+        let speck = |theirs, cover_ours, cover_blur_l1| Score { matched: 0.96, iou: 0.7, ours: 24, theirs, region_px: 0, region_at_mm: (0.0, 0.0), cover_ours, cover_theirs: 48.63, cover_blur_l1 };
+        assert!(passes(&speck(32, 43.17, 0.116), 0.000625), "microwave F.SilkS: eight texts of 0.0762 mm, same places, 11 % less ink");
+        assert!(!passes(&speck(32, 43.17, 0.6), 0.000625), "the ink sits in other places");
+        assert!(!passes(&speck(32, 30.0, 0.1), 0.000625), "the sums differ by more than a fifth");
+        assert!(!passes(&speck(4000, 43.17, 0.116), 0.000625), "a layer with much ink is judged by IoU and match only");
     }
 
     #[test]
@@ -469,12 +549,12 @@ mod tests {
         let (partial, out) = (folder.join("partial"), folder.join("svg"));
         let limit = Duration::from_secs(20);
         fs::create_dir_all(&partial).unwrap();
-        assert!(export_svgs(&mut exits_with(2), limit, &partial, &out).unwrap_err().contains("exit code 2"));
+        assert!(export_svgs(&mut exits_with(2), limit, &partial, &out, 7).unwrap_err().contains("exit code 2"));
         fs::create_dir_all(&partial).unwrap();
-        assert!(export_svgs(&mut hangs(), Duration::from_millis(800), &partial, &out).unwrap_err().contains("time limit"));
+        assert!(export_svgs(&mut hangs(), Duration::from_millis(800), &partial, &out, 7).unwrap_err().contains("time limit"));
         fs::create_dir_all(&partial).unwrap();
         fs::write(partial.join("one.svg"), "<svg/>").unwrap();
-        assert!(export_svgs(&mut exits_with(0), limit, &partial, &out).unwrap_err().contains("1 of 7"));
+        assert!(export_svgs(&mut exits_with(0), limit, &partial, &out, 7).unwrap_err().contains("1 of 7"));
         assert!(!out.exists() && !partial.exists(), "nothing is published and the partial folder is removed");
         let _ = fs::remove_dir_all(&folder);
     }

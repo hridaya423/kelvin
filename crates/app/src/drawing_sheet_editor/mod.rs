@@ -6,7 +6,7 @@ mod panel;
 mod tests;
 mod scene;
 mod strip;
-mod tools;
+pub(crate) mod tools;
 mod tree;
 
 use std::path::{Path, PathBuf};

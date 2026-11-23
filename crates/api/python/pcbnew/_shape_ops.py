@@ -257,8 +257,31 @@ def segment_collide_seg(shape, seg, clearance, want_actual, want_location):
     return False, None, None
 
 
+def compound_collide_seg(shape, seg, clearance, want_actual, want_location):
+    closest_distance = INT_MAX
+    nearest = VECTOR2I(0, 0)
+    for item in shape._shapes:
+        hit, actual, location = collide_seg(item, seg, clearance, want_actual or want_location, want_location)
+        if hit:
+            actual = actual if actual is not None else 0
+            location = location if location is not None else VECTOR2I(0, 0)
+            if actual < closest_distance:
+                nearest = location
+                closest_distance = actual
+                if not want_location and not want_actual:
+                    break
+            elif want_location and actual == closest_distance:
+                if (location - seg.A)._squared() < (nearest - seg.A)._squared():
+                    nearest = location
+    if closest_distance == 0 or closest_distance < clearance:
+        return True, closest_distance if (want_actual or want_location) else None, nearest if want_location else None
+    return False, None, None
+
+
 def collide_seg(shape, seg, clearance, want_actual, want_location):
     kind = shape.Type()
+    if kind == C.SH_COMPOUND:
+        return compound_collide_seg(shape, seg, clearance, want_actual, want_location)
     if kind == C.SH_RECT:
         return rect_collide_seg(shape, seg, clearance, want_actual, want_location)
     if kind == C.SH_CIRCLE:
@@ -496,6 +519,36 @@ _register(C.SH_SEGMENT, C.SH_SEGMENT, collide_segment_segment)
 
 
 def collide_shapes(a, b, clearance, want_actual, want_location, want_mtv):
+    if a.Type() != C.SH_COMPOUND and b.Type() != C.SH_COMPOUND:
+        return collide_single_shapes(a, b, clearance, want_actual, want_location, want_mtv)
+    if a.Type() == C.SH_COMPOUND and b.Type() == C.SH_COMPOUND:
+        pairs = [(elem_a, elem_b) for elem_a in a._shapes for elem_b in b._shapes]
+    elif a.Type() == C.SH_COMPOUND:
+        pairs = [(elem_a, b) for elem_a in a._shapes]
+    else:
+        pairs = [(a, elem_b) for elem_b in b._shapes]
+    current_actual = INT_MAX
+    current_location = VECTOR2I(0, 0)
+    current_mtv = VECTOR2I(0, 0)
+    colliding = False
+    for elem_a, elem_b in pairs:
+        hit, actual, location, mtv = collide_single_shapes(elem_a, elem_b, clearance, want_actual or want_location, want_location, want_mtv)
+        if hit:
+            actual = actual if actual is not None else 0
+            if actual < current_actual:
+                current_actual = actual
+                current_location = location if location is not None else VECTOR2I(0, 0)
+            if want_mtv and mtv is not None and mtv._squared() > current_mtv._squared():
+                current_mtv = mtv
+            colliding = True
+            if not (want_actual and current_actual > 0) and not want_mtv:
+                break
+    if not colliding:
+        return False, None, None, None
+    return True, current_actual if (want_actual or want_location) else None, current_location if want_location else None, current_mtv if want_mtv else None
+
+
+def collide_single_shapes(a, b, clearance, want_actual, want_location, want_mtv):
     entry = _PAIRS.get((a.Type(), b.Type()))
     if a.Type() == C.SH_NULL or b.Type() == C.SH_NULL:
         return False, None, None, None

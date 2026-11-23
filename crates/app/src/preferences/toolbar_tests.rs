@@ -105,22 +105,22 @@ fn reset_to_defaults_drops_the_stored_toolbar_and_the_filter_lists_the_actions_o
 }
 
 #[test]
-fn the_symbol_editor_toolbar_page_stores_its_strip_in_the_toolbars_file_and_the_strip_follows() {
-    let (mut s, page) = opened(ToolbarEditor::Symbol);
-    let before = actions(&s, ToolbarEditor::Symbol);
-    assert_eq!((before.len(), before.last()), (11, Some(&Action::DeleteTool)), "the ten drawing tools and Delete lead the default strip");
-    s.preferences_toolbar_select(1);
-    s.preferences_toolbar_delete(ToolbarEditor::Symbol);
-    s.preferences_toolbar_add(ToolbarEditor::Symbol, "common.Control.save");
-    customize(&mut s, page);
-    s.preferences_ok();
-    let save = s.keymap.binds.iter().find(|bind| bind.id == "common.Control.save").map(|bind| bind.action).unwrap();
-    let after = actions(&s, ToolbarEditor::Symbol);
-    assert_eq!(after.len(), 11);
-    assert!(after.contains(&save) && !after.contains(&before[0]), "the removed tool is gone and the added action shows");
-    let directory = std::env::temp_dir().join(format!("kelvin-symbol-toolbars-{}", std::process::id()));
-    s.ui.toolbars.save_to(&directory, ToolbarEditor::Symbol);
-    let file = std::fs::read_to_string(directory.join("symbol_editor-toolbars.json")).unwrap();
-    assert!(file.contains("common.Control.save"), "{file}");
-    let _ = std::fs::remove_dir_all(&directory);
+fn the_symbol_editor_and_the_drawing_sheet_editor_have_a_toolbars_page_and_their_strips_follow_it() {
+    for (editor, group, defaults, removed) in [(ToolbarEditor::SymbolEditor, "Symbol Editor", 10, Action::PlacePin), (ToolbarEditor::DrawingSheetEditor, "Drawing Sheet Editor", 4, Action::DsDrawLine)] {
+        let (mut s, page) = opened(editor);
+        assert_eq!((PAGES[page].group, PAGES[page].title), (group, "Toolbars"));
+        assert_eq!(actions(&s, editor).len(), defaults, "{editor:?}: the strip without a setting shows every draw tool");
+        assert!(actions(&s, editor).contains(&removed));
+        let items = s.preferences.as_ref().unwrap().toolbar.working(editor).items;
+        let at = items.iter().position(|item| *item == ToolbarItem::Tool(s.keymap.binding(removed).id.to_owned())).expect("the default list has the tool");
+        s.preferences_toolbar_select(at);
+        s.preferences_toolbar_delete(editor);
+        customize(&mut s, page);
+        s.preferences_ok();
+        assert!(s.ui.toolbars.custom(editor));
+        assert!(!actions(&s, editor).contains(&removed), "{editor:?}: the deleted tool has no button");
+        assert_eq!(actions(&s, editor).len(), defaults - 1);
+        assert_eq!(current_config(&s, editor).items.len(), items.len() - 1);
+        assert!(actions(&State::blank(), ToolbarEditor::Board).len() > 3, "the other editors keep their strip");
+    }
 }

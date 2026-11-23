@@ -245,10 +245,10 @@ pub fn gerber_colors(s: &mut State) {
 
 pub fn symbol_toolbars(s: &mut State) {
     use crate::shell::toolbar_config::ToolbarEditor;
-    let index = super::pages::PAGES.iter().position(|page| page.rows.iter().any(|row| matches!(row, super::pages::Row::Toolbars(ToolbarEditor::Symbol)))).expect("the symbol editor has a Toolbars page");
+    let index = super::pages::PAGES.iter().position(|page| page.rows.iter().any(|row| matches!(row, super::pages::Row::Toolbars(ToolbarEditor::SymbolEditor)))).expect("the symbol editor has a Toolbars page");
     page(s, index);
     s.preferences_toolbar_select(2);
-    s.preferences_toolbar_add(ToolbarEditor::Symbol, "common.Control.save");
+    s.preferences_toolbar_add(ToolbarEditor::SymbolEditor, "common.Control.save");
 }
 
 pub fn field_names(s: &mut State) {
@@ -273,4 +273,14 @@ pub fn data_sources(s: &mut State) {
     page(s, index);
     let labels = vec!["Octopart parts (1.4.0) \u{2014} KiCad official repository".to_owned(), "Supplier stock (0.9.2) \u{2014} Example repository".to_owned()];
     s.preferences.as_ref().expect("Preferences is open").data_sources.replace(Some(labels));
+}
+
+pub fn sheet_colors(s: &mut State) {
+    colors_page(s, "Drawing Sheet Editor");
+}
+
+pub fn sheet_grids(s: &mut State) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Grids").expect("a Drawing Sheet Editor Grids page");
+    s.preferences_page(page);
 }

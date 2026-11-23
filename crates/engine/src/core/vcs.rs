@@ -603,6 +603,7 @@ fn history(project: &VcsProject, _: &Args) -> Result<Value, CommandError> {
                 "hash": snapshot.hash,
                 "date": snapshot.date,
                 "date_text": vcs::format_commit_date(snapshot.date),
+                "iso_text": vcs::format_iso_combined(snapshot.date),
                 "summary": snapshot.summary,
                 "files_changed": snapshot.files_changed,
                 "changed_files": snapshot.changed_files,

@@ -24,5 +24,8 @@ class ZONE_FILLER:
     def SetProgressReporter(self, reporter):
         self._reporter = reporter
 
+    def IsDebug(self):
+        return False
+
     def GetProgressReporter(self):
         return self._reporter

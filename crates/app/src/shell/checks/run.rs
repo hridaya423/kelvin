@@ -17,6 +17,7 @@ use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::drc::marker_list::{DrcMarkers, DrcPage};
 use kelvin_engine::pcb::drc::provider::RunOptions;
 use kelvin_engine::pcb::drc::run::phase_count;
+use kelvin_engine::pcb::zone_fill::REFILL_PHASES;
 use kelvin_engine::progress_reporter::ProgressReporter;
 use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
@@ -422,11 +423,11 @@ impl State {
             report_all_track_errors: self.ui.pcbnew.drc_report_all_track_errors,
             test_footprints: self.checks.test_footprints,
         };
-        let progress = Arc::new(ProgressReporter::new(phase_count()));
+        let progress = Arc::new(ProgressReporter::new(phase_count() + if refill { REFILL_PHASES } else { 0 }));
         let reporter = progress.clone();
         let result = spawn("kelvin-drc", self.waker.clone(), move || {
             let started = Instant::now();
-            let filled = refill.then(|| input.refill_zones());
+            let filled = if refill { input.refill_zones(&reporter) } else { None };
             let markers = input.run(options, Some(&reporter), |context, engine, violations, parity| DrcMarkers::new(context, engine, violations, parity));
             let seconds = started.elapsed().as_secs_f64();
             Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }, filled, revision))

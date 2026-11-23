@@ -292,6 +292,7 @@ impl Preferences {
             File::SymbolEditor => &self.symbol_editor.values.base.window.inner.grid.grids,
             File::Gerbview => &self.gerbview.values.base.window.inner.grid.grids,
             File::FootprintEditor => &self.footprint_editor.values.base.window.inner.grid.grids,
+            File::DrawingSheetEditor => &self.pl_editor.values.base.window.inner.grid.grids,
             _ => return Vec::new(),
         };
         grids.clone()

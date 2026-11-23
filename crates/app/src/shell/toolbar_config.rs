@@ -8,6 +8,7 @@ use kelvin_engine::settings::eeschema_settings::new_eeschema_settings;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
+use kelvin_engine::settings::pl_editor_settings::new_pl_editor_settings;
 use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
 use kelvin_engine::settings::toolbar_settings::{ToolbarConfiguration, ToolbarItem, ToolbarLoc, ToolbarSettings, toolbar_config};
 
@@ -22,11 +23,11 @@ pub enum ToolbarEditor {
     Schematic,
     Gerber,
     Viewer3d,
-    Symbol,
+    SymbolEditor,
+    DrawingSheetEditor,
 }
 
-pub const EDITOR_COUNT: usize = 6;
-pub const EDITORS: [ToolbarEditor; EDITOR_COUNT] = [ToolbarEditor::Board, ToolbarEditor::Footprint, ToolbarEditor::Schematic, ToolbarEditor::Gerber, ToolbarEditor::Viewer3d, ToolbarEditor::Symbol];
+pub const EDITORS: [ToolbarEditor; 7] = [ToolbarEditor::Board, ToolbarEditor::Footprint, ToolbarEditor::Schematic, ToolbarEditor::Gerber, ToolbarEditor::Viewer3d, ToolbarEditor::SymbolEditor, ToolbarEditor::DrawingSheetEditor];
 
 impl ToolbarEditor {
     pub fn file(self) -> &'static str {
@@ -36,13 +37,14 @@ impl ToolbarEditor {
             ToolbarEditor::Schematic => "eeschema-toolbars",
             ToolbarEditor::Gerber => "gerbview-toolbars",
             ToolbarEditor::Viewer3d => "3d_viewer-toolbars",
-            ToolbarEditor::Symbol => "symbol_editor-toolbars",
+            ToolbarEditor::SymbolEditor => "symbol_editor-toolbars",
+            ToolbarEditor::DrawingSheetEditor => "pl_editor-toolbars",
         }
     }
 
     pub fn loc(self) -> ToolbarLoc {
         match self {
-            ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic | ToolbarEditor::Symbol => ToolbarLoc::Right,
+            ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic | ToolbarEditor::SymbolEditor | ToolbarEditor::DrawingSheetEditor => ToolbarLoc::Right,
             ToolbarEditor::Gerber | ToolbarEditor::Viewer3d => ToolbarLoc::TopMain,
         }
     }
@@ -53,15 +55,16 @@ impl ToolbarEditor {
             ToolbarEditor::Schematic => Area::Schematic,
             ToolbarEditor::Gerber => Area::Gerber,
             ToolbarEditor::Viewer3d => Area::Viewer3d,
-            ToolbarEditor::Symbol => Area::Symbol,
+            ToolbarEditor::SymbolEditor => Area::Symbol,
+            ToolbarEditor::DrawingSheetEditor => Area::DrawingSheet,
         }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Toolbars {
-    custom: [bool; EDITOR_COUNT],
-    stored: [Option<ToolbarConfiguration>; EDITOR_COUNT],
+    custom: [bool; 7],
+    stored: [Option<ToolbarConfiguration>; 7],
 }
 
 fn directory() -> Option<PathBuf> {
@@ -81,6 +84,7 @@ impl Toolbars {
             app_settings(new_gerbview_settings).base.params.appearance_custom_toolbars,
             app_settings(new_eda_3d_viewer_settings).base.params.appearance_custom_toolbars,
             app_settings(new_symbol_editor_settings).base.params.appearance_custom_toolbars,
+            app_settings(new_pl_editor_settings).base.params.appearance_custom_toolbars,
         ];
         if let Some(dir) = directory() {
             toolbars.load_stored(&dir);
@@ -106,7 +110,7 @@ impl Toolbars {
         }
     }
 
-    pub(crate) fn save_to(&self, dir: &Path, editor: ToolbarEditor) {
+    pub(super) fn save_to(&self, dir: &Path, editor: ToolbarEditor) {
         let _ = std::fs::create_dir_all(dir);
         let mut file = ToolbarSettings::new(editor.file());
         let _ = file.load(dir);
@@ -151,9 +155,10 @@ pub fn default_config(s: &State, editor: ToolbarEditor) -> ToolbarConfiguration 
         ToolbarEditor::Schematic => sheet_strip::GROUPS.iter().map(|group| group.iter().map(|kind| kind.action()).collect()).collect(),
         ToolbarEditor::Gerber => super::gerbview::strip::GROUPS.iter().map(|group| group.to_vec()).collect(),
         ToolbarEditor::Viewer3d => super::viewer3d::strip::GROUPS.iter().map(|group| group.to_vec()).collect(),
-        ToolbarEditor::Symbol => vec![super::symbol_editor::strip::default_actions()],
+        ToolbarEditor::SymbolEditor => vec![super::symbol_editor::strip::KINDS.iter().map(|kind| kind.action()).collect()],
+        ToolbarEditor::DrawingSheetEditor => vec![super::drawing_sheet_editor::tools::Kind::ALL.iter().map(|kind| kind.action()).collect()],
     };
-    let leading_gap = matches!(editor, ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic | ToolbarEditor::Symbol);
+    let leading_gap = matches!(editor, ToolbarEditor::Board | ToolbarEditor::Footprint | ToolbarEditor::Schematic);
     let mut config = ToolbarConfiguration::default();
     for (index, group) in groups.iter().enumerate() {
         if index > 0 || leading_gap {

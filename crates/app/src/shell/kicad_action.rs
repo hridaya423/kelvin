@@ -168,6 +168,15 @@ impl State {
         }
     }
 
+    pub fn run_named_action(&mut self, command_id: &str) -> Result<(), ()> {
+        let Some(action) = super::keymap::action_named(command_id) else { return Ok(()) };
+        if super::modal_open(self) {
+            return Err(());
+        }
+        self.run(action);
+        Ok(())
+    }
+
     pub(super) fn run_kicad_action(&mut self, id: &'static str) {
         if id == "common.Interactive.duplicate" && self.ui.view == View::Schematic {
             return tools::duplicate(self);

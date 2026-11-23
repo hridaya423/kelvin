@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 3d-viewer/3d_navlib/nl_3d_viewer_plugin_impl.cpp (the properties that the 3Dconnexion library reads and writes: camera matrix, view extents, pivot, hit test, fixed matrices).
+// Port of KiCad 10.0.8 3d-viewer/3d_navlib/nl_3d_viewer_plugin_impl.cpp (the properties that the 3Dconnexion library reads and writes: camera matrix, view extents, pivot, hit test, fixed matrices, and SetActiveCommand).
 
 use kelvin_render::model3d::camera::{ProjectionType, TrackBall};
 use kelvin_render::model3d::glm::{self, Mat4, Vec3};
@@ -159,6 +159,10 @@ impl NavlibPlugin {
         let hit = super::intersect(min, max, self.ray_origin, self.ray_direction).ok_or(NavError::NoDataAvailable)?;
         Ok(point(glm::add(self.ray_origin, glm::scale(self.ray_direction, hit))))
     }
+}
+
+pub fn set_active_command(state: &mut crate::shell::State, command_id: &str) -> Result<(), NavError> {
+    state.run_named_action(command_id).map_err(|()| NavError::InvalidOperation)
 }
 
 #[cfg(test)]

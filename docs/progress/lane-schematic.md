@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+05:50 Sym editing options: all settings have a reader. Insert in the symbol editor repeats the last placed pin with the pitch and the label increment of the settings (`Action::RepeatItem` in `View::Symbol`; the key row is `Scope::Schematic` now).
+
 05:20 Merged `dev` (conflict of 02:09 in `shell/confirm.rs`: the mark list of Import Symbol (`select_many`, `marks`) and the reorder lists of lane checks sit side by side; `Answer` has `marked` and `enabled`); `cargo check --workspace --all-targets` clean, confirm tests 15 passed. Head `e3eb43b2d`.
 
 05:00 Sym color settings: Preferences > Colors > Symbol Editor page, and the symbol editor reads it (classic theme gives the light canvas).

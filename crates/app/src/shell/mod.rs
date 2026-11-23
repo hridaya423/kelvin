@@ -1527,6 +1527,7 @@ impl State {
             Action::SelectConnection => tools::select_connection(self),
             Action::BoardEdit(edit) => tools::edit_keys::run(self, edit),
             Action::SelectNode => tools::select_node(self),
+            Action::RepeatItem if self.ui.view == View::Symbol => self.symbol_repeat_pin(),
             Action::RepeatItem => repeat::repeat(self),
             Action::SelectOnSchematic | Action::SelectOnPcb if self.shown_selection().is_empty() => {}
             Action::SelectOnSchematic => self.set_view(View::Schematic),

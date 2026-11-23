@@ -981,3 +981,29 @@ fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_o
     assert!(after > before, "the marked symbols are in the library: {before} then {after}");
     assert!(s.engine.as_ref().unwrap().can_undo());
 }
+
+#[test]
+fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_the_label_increment_of_the_settings() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(Action::RepeatItem);
+    assert!(s.symbol_editor.last_pin.is_none() && !s.engine.as_ref().unwrap().can_undo(), "no pin was placed: nothing repeats");
+    let pins = |s: &State| {
+        let items = s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap();
+        items["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "pin").cloned().collect::<Vec<_>>()
+    };
+    let first = pins(&s)[0].clone();
+    s.symbol_editor.last_pin = kelvin_engine::kiid::Kiid::parse(first["id"].as_str().unwrap());
+    s.ui.symbol_editor.repeat_pin_step = 200;
+    s.ui.symbol_editor.repeat_label_delta = 2;
+    s.run(Action::RepeatItem);
+    let all = pins(&s);
+    assert_eq!(all.len(), 3);
+    let copy = all.iter().find(|pin| pin["id"] != first["id"] && pin["number"] != "2").expect("the copy is there");
+    assert_eq!(copy["number"], serde_json::json!("3"), "the number goes up by the label increment");
+    let (a, b) = (first["at"].as_array().unwrap(), copy["at"].as_array().unwrap());
+    let moved = (b[0].as_i64().unwrap() - a[0].as_i64().unwrap()).abs() + (b[1].as_i64().unwrap() - a[1].as_i64().unwrap()).abs();
+    assert_eq!(moved, 200 * 25_400, "the pin moves by the pitch of the settings");
+    assert_eq!(s.symbol_editor.last_pin, kelvin_engine::kiid::Kiid::parse(copy["id"].as_str().unwrap()), "the copy is the next source");
+}

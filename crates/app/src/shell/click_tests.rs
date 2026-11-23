@@ -87,3 +87,40 @@ fn the_click_action_gives_a_running_tool_a_press_and_a_release_at_the_cursor_onc
     rt.update(|s: &mut State, _| (before, after) = click_tracks_with_the_delete_tool(s));
     assert_eq!(after, before - 1, "the Delete tool removes the track under the cursor on the keyboard click");
 }
+
+#[test]
+fn a_double_click_on_a_field_of_the_selected_symbol_opens_text_item_properties_on_that_field() {
+    use kelvin_engine::sch::bounding_box::symbol_field_bbox;
+    use kelvin_engine::sch::screen::SchItem;
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    s.set_view(View::Schematic);
+    let (id, center, name) = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.fields.iter().any(|f| f.text.text == "DB9-FEMAL") => {
+                    let field = symbol.fields.iter().find(|f| f.text.text == "DB9-FEMAL")?;
+                    let bbox = symbol_field_bbox(symbol, field, &field.text.text);
+                    Some((symbol.uuid, bbox.centre(), field.display_name()))
+                }
+                _ => None,
+            })
+            .expect("the symbol is on the sheet")
+    };
+    s.canvases[super::SHEET].jump_to(([f64::from(center.x), f64::from(center.y)], 2e-5));
+    s.set_selection(std::collections::HashSet::from([id]));
+    s.ui.pointer = Some(tools::screen(&s, center));
+    s.ui.inspector_open = false;
+    s.run(Action::CursorDblClick);
+    let form = s.palette.form.as_ref().expect("the form of Text Item Properties is open");
+    assert_eq!(form.values()["field"], name, "the form shows the field under the cursor");
+    assert!(!s.ui.inspector_open, "the double click on a field opens the field and not the inspector");
+}

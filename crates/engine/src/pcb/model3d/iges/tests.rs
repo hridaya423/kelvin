@@ -13,6 +13,9 @@ const SHEET: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges
 const ELLIPSE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ellipse.igs");
 const SWEEP: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/sweep.igs");
 const BOUNDED: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/bounded.igs");
+const BOUNDED_HOLE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/bounded_hole.igs");
+const BOUNDED_INNER: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/bounded_inner.igs");
+const BOUNDED_ZERO: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/bounded_zero.igs");
 const BOUNDED_MODEL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/bounded_model.igs");
 const SPLINE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/spline.igs");
 
@@ -284,5 +287,14 @@ fn a_bounded_surface_keeps_the_part_of_its_surface_inside_the_boundary_with_or_w
         assert_eq!(colours(&model), [[0.0, 1.0, 0.0]], "{name}: the colour of the bounded surface entity");
         let area = model_area(&model);
         assert!((area - expected).abs() < 0.02 * expected, "{name}: {area} {expected}");
+    }
+}
+
+#[test]
+fn a_bounded_surface_with_an_inner_boundary_has_a_hole_and_a_boundary_type_of_zero_keeps_the_boundary_region() {
+    let scale = 2.0 * 1000.0_f64.sqrt();
+    for (name, text, expected) in [("outer boundary and a hole", BOUNDED_HOLE, 0.31), ("type 0 with the pentagon", BOUNDED_ZERO, 0.33), ("type 0 with the triangle", BOUNDED_INNER, 0.02)] {
+        let area = model_area(&model(text));
+        assert!((area - expected * scale).abs() < 0.03 * expected * scale, "{name}: {area} {}", expected * scale);
     }
 }

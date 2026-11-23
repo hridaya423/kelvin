@@ -1,3 +1,11 @@
+## HANDOFF 2026-11-23 20:28 (stopped by the user's order of 20:21)
+
+State: branch `t3/resume-views-lane`, everything committed. `next-rows.py views`: 0 open rows. `cargo test -p kelvin-app --bin kelvin-app`: 1439 passed at 20:10 (before the last three changes: Embed model, double click on a field, IGES fixtures, whose own tests pass).
+Done this session: Symbol Properties row closed; Select 3D Model has Embed model; DS Colors stores the theme in `pl_editor.json`; the fast grid labels read the keymap; IGES inner boundaries and BDRY 0 pinned by the oracle (fixtures `bounded_hole`, `bounded_zero`, `bounded_inner`; gate: 6 pictures within 2 %, 0 failed); a double click on a field of the selected symbol opens Text Item Properties on it; triage of the `unverified: ` rows (see `## For the orchestrator`).
+Left, (c) rows, largest first: IGES loader items 3 to 5 (hyperbola and parabola conics, NDIM 2 spline, vertex loops of 508, assemblies 408/308/402); Symbol Editor Toolbars and Drawing Sheet Editor Toolbars (one strip, KiCad has four and two toolbars); Search row order (`EE_RTREE` order); Pl editor color settings (other named theme files of the colour folder are not listed); Text Item Properties generated fields. (d) rows need the user's desktop, a 3Dconnexion device or the full KiCad install.
+Not done: merge of `dev` (`f03983fb0`) and the repair of `crates/app/src/preferences/eeschema_tests.rs` (unclosed delimiter in `the_field_name_templates_page_edits_the_global_list_asks_about_white_space_and_stores_it_in_the_settings`, a union join with lane schematic's head). The next step is: `git merge dev`, repair that file (each test whole, each brace closed), `cargo check --workspace --all-targets`, commit.
+Process note: no process of this lane runs.
+
 # Lane `views`
 
 Brief: `docs/briefs/lane-views.md`. Branch `t3/views-lane-implementation`. Build directory `C:/kelvin-build/target-views`.

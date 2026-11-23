@@ -359,6 +359,57 @@
 			)
 		)
 	)
+	(footprint "fixture:bounded_hole"
+		(layer "F.Cu")
+		(uuid "8212a89d-6fc6-53e5-bb47-feba1a5b6dff")
+		(at 8 46)
+		(attr through_hole)
+		(model "${KIPRJMOD}/bounded_hole.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:bounded_inner"
+		(layer "F.Cu")
+		(uuid "6a1fad6e-cebc-58b6-af93-72de5a148e81")
+		(at 22 48)
+		(attr through_hole)
+		(model "${KIPRJMOD}/bounded_inner.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:bounded_zero"
+		(layer "F.Cu")
+		(uuid "e158122f-5308-56f6-b1e2-b4fd540a74f3")
+		(at 8 34)
+		(attr through_hole)
+		(model "${KIPRJMOD}/bounded_zero.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-23 11:10, rows `Board outline repair and shape fixing` and `Item collectors and hit testing` `done` in `13-core.md`: both ports were in with tests (30 outline tests; 5 engine and 178 app selection tests pass); the rows had no text. unverified: no full DRC gate run; the two collector ports (engine query, app scene) are not compared on the same click.
 - 2026-11-23 10:40, row `Microwave footprints` `done`: the five actions were done; the program row was stale. `pcb-tables-oracle` has 9 variants (tables and microwave gap, stub, arc stub, inductor) on 30 boards: 262 equal after the KiCad re-save, 8 refused, 0 failures. unverified: polygon shape not in the oracle.
 - 2026-11-23 10:20, row `Board tables` `done`: the engine port and the app tools were in; new gate `cargo xtask pcb-tables-oracle [boards]` (`xtask/src/pcb_edit.rs`) saves 5 table variants on each of 30 corpus boards and lets KiCad re-save them (`pcb upgrade`): 145 equal, 5 skipped (layer not enabled on the board), 0 failures. unverified: cell text and size are not compared with KiCad.
 - 2026-11-23 09:50, row `Autoplacer in the app` `done` in the ledger: its remainder (progress panel with Cancel, refresh overlay) was in the code since 2026-11-22 (`b59b0053f`, `eb7ecff67`) with tests and a judged snapshot; only the row text was stale.

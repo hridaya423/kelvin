@@ -207,6 +207,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_symbol_field_rows::SYMBOL_FIELD_DELETE,
     super::sch_symbol_field_rows::SYMBOL_FIELD_MOVE,
     super::sch_pin_alt::SYMBOL_PIN_ALT,
+    super::sch_pin_display::SYMBOL_PIN_DISPLAY,
     super::sch_change_symbols::SYMBOL_UPDATE,
     super::sch_symbol_editor::SYMBOL_UPDATE_FROM_EDITOR,
     CommandDef {

@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 
 use crate::geom::V2;
+use crate::kiid::Kiid;
 use crate::geom::shape::FlipDirection;
 use crate::pcb::board::Board;
 use crate::pcb::dimension::{Dimension, DimensionKind};
@@ -698,6 +699,45 @@ pub fn flip_item(item: &mut BoardItem, centre: V2, direction: FlipDirection, con
         }
         BoardItem::Group(_) | BoardItem::Generator(_) => {}
     }
+}
+
+pub fn flip_footprint_child(footprint: &mut Footprint, child: Kiid, direction: FlipDirection, context: &FlipContext) -> bool {
+    if let Some(pad) = footprint.pads.iter_mut().find(|pad| pad.uuid == child) {
+        let centre = pad.pos;
+        flip_pad(pad, centre, direction, context);
+        return true;
+    }
+    if let Some(field) = footprint.fields.iter_mut().find(|field| field.text.uuid == child) {
+        let centre = field.text.base.pos;
+        flip_text(&mut field.text, centre, direction, context);
+        return true;
+    }
+    let flip_wrapped = |item: BoardItem| {
+        let mut item = item;
+        let centre = super::pcb_item::position(item.as_ref()).unwrap_or_default();
+        flip_item(&mut item, centre, direction, context);
+        normalize_item(&mut item);
+        item
+    };
+    if let Some(at) = footprint.drawings.iter().position(|drawing| drawing.uuid() == child) {
+        if let BoardItem::Drawing(drawing) = flip_wrapped(BoardItem::Drawing(footprint.drawings[at].clone())) {
+            footprint.drawings[at] = drawing;
+        }
+        return true;
+    }
+    if let Some(at) = footprint.zones.iter().position(|zone| zone.uuid == child) {
+        if let BoardItem::Zone(zone) = flip_wrapped(BoardItem::Zone(footprint.zones[at].clone())) {
+            footprint.zones[at] = zone;
+        }
+        return true;
+    }
+    if let Some(at) = footprint.points.iter().position(|point| point.uuid == child) {
+        if let BoardItem::Point(point) = flip_wrapped(BoardItem::Point(footprint.points[at].clone())) {
+            footprint.points[at] = point;
+        }
+        return true;
+    }
+    false
 }
 
 pub fn flip_generator(generator: &mut Generator, layer: PcbLayerId, context: &FlipContext) -> PcbLayerId {

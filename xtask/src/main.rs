@@ -257,7 +257,10 @@ fn run() -> ExitCode {
 fn corpus(extensions: &[&str]) -> Vec<PathBuf> {
     let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let mut files = Vec::new();
-    let mut pending = vec![root.join("demos"), root.join("qa/data")];
+    let mut pending = match env::var("KELVIN_CORPUS_ROOT") {
+        Ok(roots) => roots.split(';').map(PathBuf::from).collect(),
+        Err(_) => vec![root.join("demos"), root.join("qa/data")],
+    };
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())).flatten() {
             let path = entry.path();
@@ -307,6 +310,7 @@ fn roundtrip(filter: Option<&str>) -> ExitCode {
             failed.push((path, "not UTF-8".to_string()));
             continue;
         };
+        let source = if env::var_os("KELVIN_CORPUS_ROOT").is_some() { source.replace("\r\n", "\n") } else { source };
         if let Err(error) = sexpr::parse(&source) {
             failed.push((path, error.to_string()));
             continue;
@@ -316,6 +320,9 @@ fn roundtrip(filter: Option<&str>) -> ExitCode {
             identical += 1;
         } else {
             legacy += 1;
+            if env::var_os("KELVIN_CORPUS_ROOT").is_some() {
+                println!("LEGACY {}", path.display());
+            }
         }
     }
     println!("byte-identical: {identical}, legacy format: {legacy}, failed: {}", failed.len());

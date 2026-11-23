@@ -52,6 +52,7 @@ pub struct PlaceFileExporter<'a> {
     format_csv: bool,
     place_offset: V2,
     variant: String,
+    fp_count: std::cell::Cell<usize>,
 }
 
 pub fn has_through_hole_pads(footprint: &Footprint) -> bool {
@@ -107,7 +108,12 @@ impl<'a> PlaceFileExporter<'a> {
             format_csv,
             place_offset: if use_aux_origin { board.design.aux_origin } else { V2::default() },
             variant: String::new(),
+            fp_count: std::cell::Cell::new(0),
         }
+    }
+
+    pub fn footprint_count(&self) -> usize {
+        self.fp_count.get()
     }
 
     pub fn set_variant(&mut self, variant: &str) {
@@ -162,6 +168,7 @@ impl<'a> PlaceFileExporter<'a> {
             len_pkg_text = len_pkg_text.max(footprint.fpid.item.chars().count());
             list.push(item);
         }
+        self.fp_count.set(list.len());
         if list.len() > 1 {
             stl_sort::sort_by(&mut list, |a, b| if a.layer == b.layer { str_num_cmp(&a.reference, &b.reference) < 0 } else { a.layer > b.layer });
         }

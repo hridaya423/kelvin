@@ -4,11 +4,8 @@ use crate::plot::{PlotFormat, PlotTextMode};
 use crate::settings::builtin_color_themes::default_theme;
 use crate::settings::color4d::Color4d;
 use crate::settings::color_settings::ColorSettings;
-use crate::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR, LAYER_VIA_BLIND, LAYER_VIA_BURIED, LAYER_VIA_MICROVIA, LAYER_VIA_THROUGH, LAYER_VIAS};
 
 use super::super::layer::*;
-use super::super::footprint::Footprint;
-use super::super::track::ViaType;
 use super::super::lexer::{from_chars, strtol, Result, Tok};
 use super::super::out::{quote, Out};
 use super::super::parser::Parser;
@@ -84,7 +81,6 @@ pub struct PlotParams {
     pub sketch_pad_line_width: i32,
     pub colors: ColorSettings,
     pub layers_to_export: Vec<(PcbLayerId, String)>,
-    pub hidden_items: Vec<i32>,
 }
 
 impl Default for PlotParams {
@@ -143,30 +139,11 @@ impl Default for PlotParams {
             sketch_pad_line_width: 100_000,
             colors: ColorSettings { colors: default_theme().into_iter().collect(), ..ColorSettings::default() },
             layers_to_export: Vec::new(),
-            hidden_items: Vec::new(),
         }
     }
 }
 
 impl PlotParams {
-    pub fn is_item_hidden(&self, item: i32) -> bool {
-        self.hidden_items.contains(&item)
-    }
-
-    pub fn is_footprint_hidden(&self, footprint: &Footprint) -> bool {
-        self.is_item_hidden(if footprint.layer == B_CU { LAYER_FOOTPRINTS_BK } else { LAYER_FOOTPRINTS_FR })
-    }
-
-    pub fn is_via_hidden(&self, via_type: ViaType) -> bool {
-        self.is_item_hidden(LAYER_VIAS)
-            || self.is_item_hidden(match via_type {
-                ViaType::Micro => LAYER_VIA_MICROVIA,
-                ViaType::Blind => LAYER_VIA_BLIND,
-                ViaType::Buried => LAYER_VIA_BURIED,
-                ViaType::Through => LAYER_VIA_THROUGH,
-            })
-    }
-
     pub fn plot_format(&self) -> PlotFormat {
         match self.format {
             0 => PlotFormat::Hpgl,

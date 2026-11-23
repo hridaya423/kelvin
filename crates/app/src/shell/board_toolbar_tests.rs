@@ -121,13 +121,12 @@ const KICAD_TOOLBAR: [&str; 104] = [
     "pcbnew.Control.showPythonConsole",
 ];
 
-const NOT_IN_KELVIN: [&str; 6] = [
+const NOT_IN_KELVIN: [&str; 5] = [
     "pcbnew.Control.zoneDisplayOutlines",
     "pcbnew.Control.zoneDisplayTesselation",
     "common.Control.toggleBoundingBoxes",
     "common.Control.new",
     "common.Control.open",
-    "pcbnew.Control.showPythonConsole",
 ];
 
 fn loaded() -> Option<State> {
@@ -295,4 +294,27 @@ fn the_toolbar_icon_size_of_the_common_settings_sets_the_size_of_the_buttons_of_
         rect_of(&rt, "board-tool-more")[2]
     };
     assert_eq!((side(16), side(24), side(32)), (20.0, 28.0, 36.0), "the button is the icon size and 4 px");
+}
+
+#[test]
+fn the_plugins_that_ask_for_a_toolbar_button_get_one_after_the_tools_and_the_others_get_none() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        s.set_view(View::Board);
+        let entry = |index: usize, name: &str, shown: bool| super::plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: shown };
+        s.plugins.entries = vec![entry(0, "Shown", true), entry(1, "Hidden", false)];
+    });
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    let [x, _, _, _] = rect_of(&rt, "board-plugin-0");
+    let [more_x, _, _, _] = rect_of(&rt, "board-tool-more");
+    assert!(x < more_x, "the plugin button stands before the More button");
+    assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("board-plugin-1")), "a plugin that asks for no button has none");
 }

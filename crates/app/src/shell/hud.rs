@@ -119,8 +119,8 @@ pub fn status(s: &State) -> El {
     let left = row()
         .gap(20.0)
         .items_center()
-        .children((s.ui.view != View::Board3d).then(|| field("Grid", format!("{grid} {unit}"), c)))
-        .children(drawn.then(|| live("Zoom", "00000%", &s.zoom, c)))
+        .children((s.ui.view != View::Board3d).then(|| field(s.tr("Grid"), format!("{grid} {unit}"), c)))
+        .children(drawn.then(|| live(s.tr("Zoom"), "00000%", &s.zoom, c)))
         .children(board.then(|| {
             row().gap(8.0)
                 .items_center()
@@ -136,6 +136,7 @@ pub fn status(s: &State) -> El {
         .gap(20.0)
         .items_center()
         .children(super::background_jobs::status_item(s))
+        .children((s.ui.view == View::Schematic).then(|| s.sheets.as_ref().and_then(|sheets| sheets.status_text.clone())).flatten().map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .children(super::tools::status(s).map(|t| text(t).font(ty::LABEL).color(c.ink)))
         .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .children(viewer3d::status(s))

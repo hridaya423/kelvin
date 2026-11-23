@@ -1286,6 +1286,23 @@ mod tests {
     }
 
     #[test]
+    fn a_line_in_progress_ends_on_the_layer_that_became_active_after_its_first_point() {
+        let Some(mut s) = board_state() else { return };
+        let layer_of = |s: &State, name: &str| s.doc.layers.iter().find(|row| row.name == name).unwrap().id;
+        let (first, second) = (layer_of(&s, "F.Silkscreen"), layer_of(&s, "F.Fab"));
+        let before = drawings(&s);
+        start(&mut s, Kind::Line);
+        click_at(&mut s, 100, 80);
+        s.doc.active_layer = second;
+        s.layer_changed();
+        click_at(&mut s, 110, 80);
+        assert_eq!(drawings(&s), before + 1, "the second point commits one segment");
+        let found: Vec<PcbLayerId> = s.engine.as_ref().unwrap().design().pcb().drawings.iter().rev().filter_map(|item| if let Drawing::Shape(shape) = item { Some(shape.layer) } else { None }).take(1).collect();
+        assert_eq!(found, vec![PcbLayerId(i32::from(second.0))], "the segment is on the layer chosen after the first point");
+        assert_ne!(first, second);
+    }
+
+    #[test]
     fn delete_last_point_takes_a_line_back_one_segment_and_undoes_its_commit() {
         let Some(mut s) = board_state() else { return };
         let before = drawings(&s);

@@ -1,11 +1,48 @@
 import math
 from ._items import *
 from ._eda_shape import EDA_SHAPE
+from ._item_reads import SHAPE_FRIENDLY_NAMES
 
 
-class PCB_SHAPE(EDA_SHAPE, BOARD_CONNECTED_ITEM):
+SHAPE_NAMES = {"segment": "Line", "rectangle": "Rect", "arc": "Arc", "circle": "Circle", "bezier": "Bezier Curve", "polygon": "Polygon"}
+
+
+class PCB_SHAPE(EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
+    _mask_field = 7
+
+    def HasLineStroke(self):
+        return True
+
+    def IsConnected(self):
+        from ._layer_ids import IsCopperLayer
+
+        return IsCopperLayer(self.GetLayer())
+
+    def GetFriendlyName(self):
+        return SHAPE_FRIENDLY_NAMES.get(self._proto.shape.WhichOneof("geometry"), "Unrecognized")
+
+    def GetFocusPosition(self):
+        return self.GetCenter()
+
+    def GetShapeStr(self):
+        return SHAPE_NAMES.get(self._proto.shape.WhichOneof("geometry"), "??")
+
+    def GetConnectionPoints(self):
+        if self.IsSolidFill():
+            return (self.GetCenter(),)
+        which = self._proto.shape.WhichOneof("geometry")
+        if which == "circle":
+            center, radius = self.GetCenter(), self.GetRadius()
+            return tuple(VECTOR2I(center.x + dx, center.y + dy) for dx, dy in ((0, radius), (radius, 0), (0, -radius), (-radius, 0)))
+        if which == "arc":
+            return (self.GetArcMid(), self.GetStart(), self.GetEnd())
+        if which == "polygon":
+            return tuple(point for outline, _ in self.GetPolyShape()._outlines for point in outline._points)
+        if which == "rectangle":
+            return tuple(self.GetRectCorners())
+        return (self.GetStart(), self.GetEnd())
 
     def __init__(self, message=None, board=None, shape_type=None):
         if message is not None and not hasattr(message, "DESCRIPTOR"):
@@ -374,6 +411,15 @@ class EDA_TEXT:
 class PCB_TEXT(EDA_TEXT, BOARD_ITEM):
     _class_name = "PCB_TEXT"
     _type = C.PCB_TEXT_T
+
+    def GetCenter(self):
+        return self.GetBoundingBox().GetCenter()
+
+    def GetFont(self):
+        return None
+
+    def GetTextTypeDescription(self):
+        return "Text"
 
     def __init__(self, message=None, board=None):
         if message is not None and not hasattr(message, "DESCRIPTOR"):

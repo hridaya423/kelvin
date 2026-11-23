@@ -13,11 +13,14 @@ use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_compound::ShapeCompound;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
+use crate::geom::shape_segment::ShapeSegment;
 use crate::geom::shape_rect::ShapeRect;
 use crate::geom::trigo::{get_rotated_around, test_segment_hit};
 use crate::geom::vector2d::V2D;
 
 use super::board::Board;
+use super::dimension::Dimension;
+use super::dimension_geom::{DimShape, dimension_shapes};
 use super::footprint::Footprint;
 use super::item::Drawing;
 use super::item_bbox::{drawing_bbox, footprint_bbox, pad_bbox, point_bbox, text_bbox, text_box};
@@ -207,6 +210,17 @@ pub fn text_hit_area(board: &Board, footprint: Option<&Footprint>, text: &Text, 
     box_hit(&area.rect, &text_bbox(board, footprint, text), area, accuracy)
 }
 
+fn dimension_hit_point(board: &Board, footprint: Option<&Footprint>, dimension: &Dimension, position: V2, accuracy: i32) -> bool {
+    if text_hit_point(board, footprint, &dimension.text, position, 0) {
+        return true;
+    }
+    let dist_max = accuracy + dimension.line_thickness / 2;
+    dimension_shapes(board, footprint, dimension).into_iter().any(|shape| match shape {
+        DimShape::Segment(seg) => ShapeSegment::new(seg.a, seg.b, 0).collide_point(position, dist_max, None, None),
+        DimShape::Circle(center, radius) => ShapeCircle::new(center, radius).collide_point(position, dist_max, None, None),
+    })
+}
+
 pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: &Drawing, position: V2, accuracy: i32) -> Option<bool> {
     let max_error = board.design.max_error;
     Some(match drawing {
@@ -218,7 +232,8 @@ pub fn drawing_hit_point(board: &Board, footprint: Option<&Footprint>, drawing: 
             (position.x - target.pos.x).abs() <= radius && (position.y - target.pos.y).abs() <= radius
         }
         Drawing::Barcode(barcode) => barcode.hit_test_point(board, footprint, position, accuracy),
-        Drawing::Dimension(_) | Drawing::ReferenceImage(_) => return None,
+        Drawing::Dimension(dimension) => dimension_hit_point(board, footprint, dimension, position, accuracy),
+        Drawing::ReferenceImage(image) => super::footprint_bbox::reference_image_bbox(image).inflated_by(accuracy).contains(position),
     })
 }
 

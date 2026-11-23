@@ -213,7 +213,7 @@ fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_
     s.palette.form.as_mut().unwrap().choose("black_and_white", "Color");
     let form = s.palette.form.as_ref().unwrap();
     let values = serde_json::Value::Object(form.values());
-    let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_board::shown(&values, field.def.name)).map(|field| field.label).collect();
+    let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_board::shown(&values, field.def.name)).map(|field| field.label.as_str()).collect();
     shown.sort_unstable();
     assert_eq!(shown, ["Drill marks", "Include Layers", "Output mode", "Print according to objects tab of appearance manager", "Print background color", "Print board edges on all pages", "Print drawing sheet", "Print mirrored", "Print one page per layer", "Scale", "Send the PDF to the system printer", "Use a different color theme for printing"]);
     for (name, one_page_per_layer, pages) in [("one-page", false, 1), ("per-layer", true, 3)] {

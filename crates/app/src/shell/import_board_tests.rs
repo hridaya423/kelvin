@@ -98,3 +98,27 @@ fn the_layer_dialog_of_an_altium_import_lists_the_layers_guesses_each_and_import
     assert!(text.contains("\"User.9\""), "the layer that took {optional} is enabled");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_layer_dialog_starts_with_the_saved_keep_names_choice_and_the_advanced_setting_skips_it() {
+    let altium = Path::new(ALTIUM);
+    let Some((directory, mut s)) = project_copy("board-layers-keep").filter(|_| altium.is_file()) else { return };
+    s.set_view(View::Board);
+    s.ui.pcbnew.import_keep_kicad_layer_names = true;
+    s.run(Action::OpenNonKicadBoard);
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(altium.to_string_lossy().as_ref());
+    form::check(&mut s);
+    form::apply(&mut s);
+    let form = s.palette.form.as_ref().expect("Import opens the layer dialog");
+    assert_eq!(form.values().get("keep_kicad_layer_names"), Some(&serde_json::Value::Bool(true)), "the saved choice is the start value");
+    s.palette.form = None;
+    s.palette.import_layers = None;
+
+    s.ui.advanced.import_skip_layer_mapping = true;
+    s.run(Action::OpenNonKicadBoard);
+    s.palette.form.as_mut().unwrap().export.as_mut().unwrap().path = rune::TextEdit::new(altium.to_string_lossy().as_ref());
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.pending.is_some(), "with ImportSkipLayerMapping the board imports at once with the guess of the importer");
+    let _ = std::fs::remove_dir_all(&directory);
+}

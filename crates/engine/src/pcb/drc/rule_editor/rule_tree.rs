@@ -274,11 +274,11 @@ impl RuleTree {
     }
 
     pub fn merged_names(&self) -> Vec<String> {
-        let mut groups: BTreeMap<(&str, &str, &str), Vec<&RuleNode>> = BTreeMap::new();
+        let mut groups: BTreeMap<(&str, &str, &str, Option<usize>), Vec<&RuleNode>> = BTreeMap::new();
         for (_, rule) in &self.rules {
             let base = &rule.data.base;
             if !base.is_new {
-                groups.entry((&base.rule_name, &base.rule_condition, &base.layer_source)).or_default().push(rule);
+                groups.entry((&base.rule_name, &base.rule_condition, &base.layer_source, base.source_rule)).or_default().push(rule);
             }
         }
         groups
@@ -287,7 +287,7 @@ impl RuleTree {
                 let sources: BTreeSet<&str> = rules.iter().map(|rule| rule.data.base.original_rule_text.as_str()).collect();
                 sources.len() > 1 || sources.contains("") && rules.len() > 1
             })
-            .map(|((name, _, _), _)| name.to_string())
+            .map(|((name, _, _, _), _)| name.to_string())
             .collect()
     }
 

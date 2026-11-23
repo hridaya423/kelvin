@@ -2,6 +2,7 @@ import math
 import re
 
 from ._geometry import KiROUND
+from ._structs import _int, _Struct
 
 COLOR_REFS = (
     (0, 0, 0, 0),
@@ -332,3 +333,51 @@ COLOR4D.UNSPECIFIED = COLOR4D(0, 0, 0, 0)
 COLOR4D.WHITE = COLOR4D(1, 1, 1, 1)
 COLOR4D.BLACK = COLOR4D(0, 0, 0, 1)
 COLOR4D.CLEAR = COLOR4D(1, 0, 1, 0)
+
+
+def _unsigned_char(field):
+    def convert(value):
+        if not isinstance(value, int):
+            raise TypeError(f"in method 'StructColors_{field}_set', argument 2 of type 'unsigned char'")
+        if not 0 <= value <= 255:
+            raise OverflowError(f"in method 'StructColors_{field}_set', argument 2 of type 'unsigned char'")
+        return int(value)
+
+    return convert
+
+
+def _color_name(value):
+    if value is None:
+        raise TypeError("invalid null reference in method 'StructColors_m_ColorName_set', argument 2 of type 'std::string const &'")
+    if not isinstance(value, str):
+        raise TypeError("in method 'StructColors_m_ColorName_set', argument 2 of type 'std::string const &'")
+    return value
+
+
+class StructColors(_Struct):
+    _converters = {
+        "m_Blue": _unsigned_char("m_Blue"),
+        "m_Green": _unsigned_char("m_Green"),
+        "m_Red": _unsigned_char("m_Red"),
+        "m_Numcolor": _int("StructColors", "m_Numcolor", "EDA_COLOR_T"),
+        "m_ColorName": _color_name,
+        "m_LightColor": _int("StructColors", "m_LightColor", "EDA_COLOR_T"),
+    }
+
+    def __init__(self):
+        self.m_Blue = 0
+        self.m_Green = 0
+        self.m_Red = 0
+        self.m_Numcolor = 0
+        self.m_ColorName = ""
+        self.m_LightColor = 0
+
+    def __repr__(self):
+        return f"<pcbnew.StructColors; proxy of <Swig Object of type 'StructColors *' at 0x{id(self):x}> >"
+
+
+def colorRefs():
+    entry = StructColors()
+    entry.m_ColorName = "Black"
+    entry.m_LightColor = 1
+    return entry

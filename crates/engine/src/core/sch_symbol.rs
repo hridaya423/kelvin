@@ -30,6 +30,7 @@ pub(super) const SYMBOL_SET_UNIT: CommandDef = CommandDef {
         ArgDef::new("id", ArgKind::Id, "The symbol.").required(),
         ArgDef::new("unit", ArgKind::Integer, "The new unit, from 1.").required(),
         ArgDef::new("swap", ArgKind::Bool, "Whether a symbol that already has the new unit takes the old unit.").default("false"),
+        ArgDef::new("autoplace_fields", ArgKind::Bool, "Place the fields of the symbol again: the editing option Automatically place symbol fields.").default("true"),
     ],
     kicad_actions: &[],
     run: symbol_set_unit,
@@ -123,7 +124,7 @@ fn symbol_set_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     let (_, mut symbol) = symbol_of(commit, id)?;
     symbol.unit = unit;
     set_unit_selection(&mut symbol, &sheet.path, unit);
-    if symbol.fields_autoplaced {
+    if symbol.fields_autoplaced && args.bool("autoplace_fields") {
         sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
     }
     commit.modify(doc, id, |slot| *slot = Item::Sch(SchItem::Symbol(symbol)))

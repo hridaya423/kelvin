@@ -76,6 +76,19 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
     rgba
 }
 
+pub fn adapter_names() -> Vec<String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::all(), ..wgpu::InstanceDescriptor::new_without_display_handle() });
+    let mut names: Vec<String> = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+        .into_iter()
+        .map(|adapter| adapter.get_info())
+        .filter(|info| info.device_type != wgpu::DeviceType::Cpu)
+        .map(|info| info.name)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 fn request_adapter(instance: &wgpu::Instance, power_preference: wgpu::PowerPreference) -> Option<wgpu::Adapter> {
     pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference, force_fallback_adapter: false, compatible_surface: None, apply_limit_buckets: false })).ok()
 }
@@ -265,5 +278,25 @@ mod tests {
         scene.set_emphasis(over, crate::scene::Emphasis::Hidden);
         let found = pixel(&render_rgba(&scene, &camera, size), size, 32, 32);
         assert!(near(found, tint_colour(1)), "{found:?} against {:?}", tint_colour(1));
+    }
+
+    #[test]
+    fn a_highlighted_tinted_shape_lifts_its_colour_toward_white_and_the_shape_beside_it_keeps_its_own() {
+        let size = (64, 64);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 64.0 / 1_000_000.0 };
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = tinted_layer(&mut scene, 2);
+        let lit = scene.insert(layer, &Shape::Rect { center: V2::new(-250_000, 0), size: V2::new(400_000, 400_000), rotation: 0.0 });
+        let plain = scene.insert(layer, &Shape::Rect { center: V2::new(250_000, 0), size: V2::new(400_000, 400_000), rotation: 0.0 });
+        scene.set_tint(lit, 1);
+        scene.set_tint(plain, 2);
+        scene.set_emphasis(lit, crate::scene::Emphasis::Highlight);
+        let rgba = render_rgba(&scene, &camera, size);
+        let base = tint_colour(1);
+        let wanted = base.map(|channel| (f32::from(channel) + (255.0 - f32::from(channel)) * 0.55).round() as u8);
+        let found = pixel(&rgba, size, 16, 32);
+        assert!(near(found, wanted), "the lit shape {found:?} against {wanted:?} (the colour {base:?} lifted by 0.55)");
+        let beside = pixel(&rgba, size, 48, 32);
+        assert!(near(beside, tint_colour(2)), "the other shape keeps its colour: {beside:?} against {:?}", tint_colour(2));
     }
 }

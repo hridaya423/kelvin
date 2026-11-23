@@ -31,7 +31,6 @@ job_params! {
         plain arg_layers: Option<String> = None;
         plain arg_common_layers: Option<String> = None;
         plain filename: String = String::new();
-        plain hidden_items: Vec<i32> = Vec::new();
     }
 }
 
@@ -95,6 +94,8 @@ job_params! {
         param generate_report: bool = "generate_report" => false;
         param report_path: String = "report_filename" => String::new();
         plain filename: String = String::new();
+        plain drill_offset: Option<(i32, i32)> = None;
+        plain gerber_format_unset: bool = false;
     }
 }
 
@@ -268,6 +269,7 @@ job_params! {
         param occt_format: OcctFormat = "occt_format" => OcctFormat::Step;
         param variant: String = "variant" => String::new();
         plain filename: String = String::new();
+        plain vrml_scale: Option<f64> = None;
     }
 }
 

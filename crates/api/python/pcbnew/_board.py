@@ -18,6 +18,7 @@ from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
 from ._lset import LSET
 from ._netclass import NET_SETTINGS, NETCLASS
+from ._maps import NETCODES_MAP, NETNAMES_MAP
 from ._plot import PCB_PLOT_PARAMS
 from ._session import Session
 
@@ -347,10 +348,10 @@ class BOARD(items.BOARD_ITEM):
         self._plot_params = options
 
     def GetNetsByName(self):
-        return NETNAMES_MAP(sorted(self._nets().items(), key=lambda pair: pair[0]))
+        return NETNAMES_MAP._from_pairs(sorted(self._nets().items(), key=lambda pair: pair[0]))
 
     def GetNetsByNetcode(self):
-        return dict(sorted(((net.GetNetCode(), net) for net in self._nets().values()), key=lambda pair: pair[0]))
+        return NETCODES_MAP._from_pairs(sorted(((net.GetNetCode(), net) for net in self._nets().values()), key=lambda pair: pair[0]))
 
     def GetNetCount(self):
         return len(self._nets())
@@ -593,6 +594,51 @@ class BOARD(items.BOARD_ITEM):
     def GetBoundingBox(self):
         return self.ComputeBoundingBox()
 
+    def GetParent(self):
+        return None
+
+    def GetPosition(self):
+        return VECTOR2I(0, 0)
+
+    GetSortPosition = GetPosition
+
+    def GetX(self):
+        return 0
+
+    def GetY(self):
+        return 0
+
+    def GetFPRelativePosition(self):
+        return VECTOR2I(0, 0)
+
+    def GetCenter(self):
+        return self.GetBoundingBox().GetCenter()
+
+    GetFocusPosition = GetCenter
+
+    def GetLayer(self):
+        return C.F_Cu
+
+    def GetLayerSet(self):
+        return self.GetEnabledLayers()
+
+    def IsOnCopperLayer(self):
+        return True
+
+    def IsSideSpecific(self):
+        return True
+
+    def IsGroupableType(self):
+        return False
+
+    def IsIndexedInBoard(self):
+        return False
+
+    def GetTypeDesc(self):
+        return "UNDEFINED"
+
+    GetFriendlyName = GetTypeDesc
+
     def GetItemByUuid(self, uuid):
         text = uuid.AsString() if hasattr(uuid, "AsString") else uuid
         for pool in (self._footprints(), self._all_pads(), self._tracks(), self._drawings(), self._zones()):
@@ -793,23 +839,6 @@ class BOARD(items.BOARD_ITEM):
         self._sync_pool("groups", [KOT.KOT_PCB_GROUP])
         for key in [key for key in self._cache if isinstance(key, tuple) or key in ("net_classes", "arc_centers")]:
             del self._cache[key]
-
-
-class NETNAMES_MAP(dict):
-    def asdict(self):
-        return dict(self)
-
-    def has_key(self, key):
-        return key in self
-
-    def size(self):
-        return len(self)
-
-    def empty(self):
-        return len(self) == 0
-
-    def count(self, key):
-        return 1 if key in self else 0
 
 
 class NETINFO_LIST:

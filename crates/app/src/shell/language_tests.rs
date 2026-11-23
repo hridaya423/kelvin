@@ -138,3 +138,58 @@ fn the_text_of_a_dialog_that_kicad_translates_follows_the_language() {
     s.select_language(index_of("English"));
     assert_eq!(shown(&s).message, message);
 }
+
+#[test]
+fn the_title_and_the_field_labels_of_a_dialog_follow_the_language() {
+    let catalog = german();
+    let mut s = board();
+    let dialog = &crate::dialogs::page_settings::BOARD;
+    s.select_language(index_of("Deutsch"));
+    crate::dialogs::open(&mut s, dialog);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let title = catalog.get(dialog.title, None).expect("KiCad translates the title");
+    assert_ne!(title, dialog.title);
+    assert_eq!(s.tr(form.dialog.map_or(form.title, |d| d.title)), title);
+    let translated: Vec<(&str, &str)> = dialog.controls.iter().filter_map(|control| catalog.get(control.label, None).filter(|text| *text != control.label).map(|text| (control.label, text))).collect();
+    assert!(!translated.is_empty(), "the dialog has a label that KiCad translates");
+    for (english, german) in translated {
+        let field = form.fields.iter().find(|field| field.label == german);
+        assert!(field.is_some(), "{english} shows as {german}");
+    }
+}
+
+#[test]
+fn the_layers_panel_and_the_inspector_follow_the_language() {
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    if !std::path::Path::new(PIC).is_file() {
+        return;
+    }
+    let catalog = german();
+    let mut rt = super::layout_tests::runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(super::open::open(std::path::Path::new(PIC), s.look(), None).unwrap());
+        s.manager.shown = false;
+        s.set_view(View::Board);
+        s.appearance.tab = super::layers_panel::appearance::Tab::Objects;
+        let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
+        s.set_selection(std::collections::HashSet::from([footprint]));
+    });
+    let shown = |rt: &rune::Runtime<State>, word: &str| rt.elements().iter().any(|e| e.text.as_deref() == Some(word));
+    for _ in 0..60 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(shown(&rt, "Tracks"), "the objects list shows Tracks in English");
+    assert!(shown(&rt, "Orientation"), "the inspector shows the property names in English");
+    let tracks = catalog.get("Tracks", None).expect("KiCad translates Tracks");
+    assert_ne!(tracks, "Tracks");
+    rt.update(|s: &mut State, _| s.select_language(index_of("Deutsch")));
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(shown(&rt, tracks), "Tracks reads {tracks}");
+    assert!(!shown(&rt, "Tracks"));
+    let objects = catalog.get("Objects", None).expect("KiCad translates Objects");
+    assert!(shown(&rt, objects), "the tab reads {objects}");
+    let orientation = catalog.get("Orientation", None).expect("KiCad translates Orientation");
+    assert!(shown(&rt, orientation) && !shown(&rt, "Orientation"), "the inspector reads {orientation}");
+}

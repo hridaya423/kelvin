@@ -1,10 +1,12 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod action_plugins;
+pub(crate) mod adapter;
 mod grid_list;
 mod layer_names;
 pub(crate) mod plugin_status;
 mod text_items;
+mod toolbars;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -13,6 +15,8 @@ mod common_tests;
 mod eeschema_tests;
 #[cfg(test)]
 mod program_tests;
+#[cfg(test)]
+mod toolbar_tests;
 #[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]
@@ -66,6 +70,9 @@ pub struct Preferences {
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
     pub interpreter_before: String,
+    pub adapter: adapter::Adapter,
+    pub adapter_before: adapter::Adapter,
+    pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
@@ -82,6 +89,7 @@ pub struct Preferences {
     pub api_socket: Option<String>,
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
+    pub toolbar: toolbars::Toolbar,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -96,14 +104,16 @@ pub struct BoardColors {
     pub layers: Vec<(i32, &'static str, Color4d)>,
     pub schematic: Vec<(i32, String, Color4d)>,
     pub gerber: Vec<(i32, String, Color4d)>,
+    pub footprint_editable: bool,
+    pub footprint: Vec<(i32, &'static str, Color4d)>,
 }
 
 impl BoardColors {
     pub fn footprint_layers(&self) -> Vec<(i32, &'static str, &Color4d)> {
         let excluded = [LAYER_VIAS, LAYER_VIA_HOLES, LAYER_VIA_HOLEWALLS, LAYER_PAD_PLATEDHOLES, LAYER_PAD_HOLEWALLS];
-        let find = |wanted: i32| self.layers.iter().find(|(layer, _, _)| *layer == wanted);
+        let find = |wanted: i32| self.footprint.iter().find(|(layer, _, _)| *layer == wanted);
         let copper = [(F_CU, "F.Cu"), (IN1_CU, "Internal Layers"), (B_CU, "B.Cu")].into_iter().filter_map(|(id, label)| find(id).map(|(_, _, color)| (id, label, color)));
-        let mut objects: Vec<_> = self.layers.iter().filter(|(layer, _, color)| (GAL_LAYER_ID_START..GAL_LAYER_ID_END).contains(layer) && !excluded.contains(layer) && *color != Color4d::UNSPECIFIED).map(|(layer, name, color)| (*layer, *name, color)).collect();
+        let mut objects: Vec<_> = self.footprint.iter().filter(|(layer, _, color)| (GAL_LAYER_ID_START..GAL_LAYER_ID_END).contains(layer) && !excluded.contains(layer) && *color != Color4d::UNSPECIFIED).map(|(layer, name, color)| (*layer, *name, color)).collect();
         objects.sort_by_key(|(_, name, _)| *name);
         copper.chain(objects).collect()
     }
@@ -134,7 +144,17 @@ impl State {
             .map(|layer| (layer, kelvin_engine::settings::layer_id::layer_name(layer), sheet.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
         let gerber = crate::shell::layers_panel::colors::valid_gerber_layers().map(|layer| (layer, gerber_layer_name(layer), self.gerbview.theme_color(layer))).collect();
-        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, gerber }
+        let footprint_theme = self.footprint_theme_chosen().map_or_else(|| self.footprint_palette().board().theme(), |theme| (*theme).clone());
+        let footprint = crate::shell::layers_panel::colors::valid_layers()
+            .map(|layer| (layer, board_layer_name(layer), footprint_theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
+            .collect();
+        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
+    }
+
+    pub(crate) fn choose_footprint_theme(&mut self) {
+        panel(self).put(File::FootprintEditor, "appearance.color_theme", Value::String(crate::shell::layers_panel::colors::USER_FOOTPRINTS.to_owned()));
+        self.refresh_preference_colors();
+        self.redraw_footprint();
     }
 
     pub(crate) fn refresh_preference_colors(&mut self) {
@@ -184,6 +204,10 @@ fn board_layer_name(layer: i32) -> &'static str {
 }
 
 impl Preferences {
+    pub fn footprint_theme_name(&self) -> String {
+        self.json(File::FootprintEditor, "appearance.color_theme").and_then(Value::as_str).unwrap_or("_builtin_default").to_owned()
+    }
+
     fn json(&self, file: File, path: &str) -> Option<&Value> {
         match file {
             File::Common => self.common.doc.get_json(path),
@@ -347,6 +371,7 @@ pub fn filter_of(s: &mut State) -> &mut TextEdit {
 
 impl State {
     pub fn open_preferences(&mut self) {
+        let (adapter, adapters) = adapter::open_state();
         let mut preferences = Preferences {
             page: 0,
             reveal: false,
@@ -362,6 +387,9 @@ impl State {
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
             interpreter_before: String::new(),
+            adapter: adapter.clone(),
+            adapter_before: adapter,
+            adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
             plugin_entries: self.plugins.entries.clone(),
@@ -378,6 +406,7 @@ impl State {
             api_socket: self.api_socket(),
             edits: Vec::new(),
             text_items: Vec::new(),
+            toolbar: toolbars::Toolbar::of(self),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
@@ -570,11 +599,13 @@ impl State {
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
+            preferences.save_adapter(&dir);
         }
         self.apply_preferences(&preferences);
     }
 
     fn apply_preferences(&mut self, preferences: &Preferences) {
+        self.apply_toolbar_preferences(preferences);
         if !preferences.changed_viewer3d.is_empty() {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
         }

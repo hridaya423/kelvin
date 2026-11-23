@@ -74,7 +74,7 @@ struct Loaded {
     default_line_widths: (Option<i32>, Option<i32>),
 }
 
-fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, sch_id: Option<&str>, log: &mut WxLog) -> Result<Loaded, String> {
+fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, sch_id: Option<&str>, properties: &BTreeMap<String, String>, log: &mut WxLog) -> Result<Loaded, String> {
     match format {
         SchematicFormat::Eagle => {
             let imported = sch_io_eagle::load_schematic_file(input, dir, project_name, log).map_err(|error| error.to_string())?;
@@ -149,7 +149,7 @@ fn load(format: SchematicFormat, input: &Path, dir: &Path, project_name: &str, s
             })
         }
         SchematicFormat::Geda => {
-            let imported = geda::load_schematic_file(input, project_name, BTreeMap::new()).map_err(|error| error.0)?;
+            let imported = geda::load_schematic_file(input, project_name, properties.clone()).map_err(|error| error.0)?;
             for report in &imported.reports {
                 log.message(report);
             }
@@ -258,11 +258,12 @@ pub(super) fn import_schematic(
     cache: &str,
     source_libs: &[String],
     sch_id: Option<&str>,
+    properties: &BTreeMap<String, String>,
     log: WxLog,
 ) -> Result<SchematicResult, CommandError> {
     let dir = project_file.parent().unwrap_or(Path::new(""));
     let mut log = log;
-    let imported = load(format, input, dir, project_name, sch_id, &mut log)
+    let imported = load(format, input, dir, project_name, sch_id, properties, &mut log)
         .map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", input.display())))?;
     let mut schematic = imported.schematic;
     let (relinked, kept_source) = if cache.is_empty() { (0, 0) } else { relink_footprint_fields(&mut schematic, cache, source_libs) };
@@ -348,7 +349,7 @@ pub(super) fn import_into_project(format: SchematicFormat, input: &Path, project
         return Err(CommandError::Refused(format!("The project '{}' does not exist.", project_file.display())));
     }
     let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let result = import_schematic(format, input, project_file, &project_name, "", &[], sch_id, WxLog::untimed())?;
+    let result = import_schematic(format, input, project_file, &project_name, "", &[], sch_id, &BTreeMap::new(), WxLog::untimed())?;
     Ok(json!({
         "project": project_file,
         "schematics": result.files,

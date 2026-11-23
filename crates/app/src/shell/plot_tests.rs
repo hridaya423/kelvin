@@ -222,7 +222,7 @@ fn the_schematic_print_dialog_lists_the_print_options_and_writes_a_pdf_in_color_
     let form = s.palette.form.as_mut().expect("Print opens its form on the schematic view");
     form.choose("black_and_white", "Color");
     let values = serde_json::Value::Object(form.values());
-    let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_sch::shown(&values, field.def.name)).map(|field| field.label).collect();
+    let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_sch::shown(&values, field.def.name)).map(|field| field.label.as_str()).collect();
     shown.sort_unstable();
     assert_eq!(shown, ["Output mode", "Print background color", "Print drawing sheet", "Use a different color theme for printing"]);
     form.choose("black_and_white", "Black and white");

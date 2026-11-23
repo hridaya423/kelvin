@@ -40,7 +40,7 @@ Each difference was checked against KiCad's source. Each one is KiCad behaviour,
 | File | Pass | Difference | KiCad cause |
 | --- | --- | --- | --- |
 | `issue6879`, `issue6945` | both | `hole_size` rules dropped | the rule tree has no `HOLE_SIZE` node, so `LoadExistingRules` drops the entry |
-| `issue20480` | both | two rules named `mains1` with one condition merge into one rule | the saver groups entries by name, condition and layer source |
+| `issue20480` | KiCad mode only | two rules named `mains1` with one condition merge into one rule | the saver groups entries by name, condition and layer source; Kelvin mode adds the index of the source rule to the group key (`docs/deviations.md`) |
 | `length_calculations` | as loaded | the second rule named `CASE_7` gets the text of the first | `extractRuleText` finds the first rule with that name |
 | `length_calculations`, `via_off_center` | edited | `length` gets an `opt` at the midpoint | `ABS_LENGTH_TWO` writes min, opt and max |
 | `jetson-agx-thor-baseboard` | edited | opt-only width and gap become min 0, max 2 × opt | the loader reads `Min()`, which is 0 when no min is set; tolerance = opt − min |
@@ -111,7 +111,7 @@ Shell edits (append-only): `pub(crate)` on the `chrome` and `icons` modules and 
 | KiCad, every rule edited | 43 | 11 (unchanged) |
 | Kelvin, as loaded | 53 | 1 |
 
-The one Kelvin difference is `issue20480`: the two `mains1` rules have one condition, and the saver writes them as one rule with both constraints. The dialog's footer names them before the save. `hole_size` (`issue6879`, `issue6945`) and the second `CASE_7` (`length_calculations`) keep their meaning.
+Kelvin mode has no difference since 2026-11-23: `issue20480` (two `mains1` rules with one condition) saves as two rules, because each loaded entry keeps the index of its source rule (`source_rule`) and the saver groups by it too. `hole_size` (`issue6879`, `issue6945`) and the second `CASE_7` (`length_calculations`) keep their meaning.
 
 ## Slice 2 decisions (Kelvin differs from KiCad where the engine does better without a change of file meaning)
 
@@ -149,7 +149,7 @@ The merge of dev-next into this branch, with its three conflicts resolved (`core
 
 The lane brief's slice 2 (`hole_size` rules read-only instead of dropped, no silent merge) is the stream's `Mode::Kelvin` and merge notice, on the lane since step 0. On the merged lane head:
 
-- `cargo xtask rule-editor` at `d2aaaf0d`: 54 files, 54 load, 0 parse errors; KiCad as loaded 50 same meaning, 4 different; every rule edited 43, 11; Kelvin as loaded 53, 1 (`issue20480`, named by the footer).
+- `cargo xtask rule-editor` at `d2aaaf0d`: 54 files, 54 load, 0 parse errors; KiCad as loaded 50 same meaning, 4 different; every rule edited 43, 11; Kelvin as loaded 53, 1 (`issue20480`, named by the footer); at the cure of 2026-11-23: Kelvin as loaded 54, 0.
 - Snapshots (release app at `6ae3c562`, 1440 × 900), judged by eye: `D:/kelvin/snaps/checks/round3-rule-editor-hole-size.png` (`issue6879`: the rule text read-only, the name disabled, the notice), `round3-rule-editor-merge.png` (`issue20480`: the `mains1` rule with its conditions and the footer notice), `round3-rule-editor-group.png` (the Minimum clearance group header table).
 - Polish items for the polish phase: a rule that a scene selects is not scrolled into view in the tree; the value fields of two condition rows have different widths.
 - Ledger: `02-actions-pcb.md` DRC Rule Editor done; `11-dialogs.md` group header done, rule panel partial (syntax help), base dialog partial (move up and down); `06-drc.md` group header rows done, dialog partial (Show Matches); the overlay panel rows stay partial (bitmaps).

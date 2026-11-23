@@ -43,3 +43,7 @@ To lane schematic (`sch-extra`): the four image converter rows and the action ro
 ## Scope move of 2026-11-23 05:55
 
 The stream `board-extra` is yours (6 open rows): the three router rows (PNS regression logs, Length and delay calculation with the tuning profiles, the differential pair on the 45 degree diagonal; from lane checks), Tuning Pattern Properties (its Target Delay field needs the length and delay row; from lane interchange), `common.Control.activatePointEditor` and the `pcbnew` package edit calls (from lane plugins).
+
+## Scope move of 2026-11-23 08:00
+
+The two router rows (PNS regression logs, the differential pair on the 45 degree diagonal) go back to lane checks. You keep `common.Control.activatePointEditor`, the `pcbnew` package edit calls and SHAPE file I/O.

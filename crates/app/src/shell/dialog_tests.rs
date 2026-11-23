@@ -454,7 +454,7 @@ fn a_symbol_shows_its_pins_in_number_order_and_the_buttons_of_the_symbol_dialog(
     };
     s.set_selection(std::collections::HashSet::from([symbol]));
     let selection = s.doc.selection.clone().expect("the symbol is described");
-    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties]);
+    assert_eq!(selection.actions, [ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditSymbol, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties]);
     let pins = selection.groups.iter().find(|g| g.title == "Pins").expect("a Pins group");
     let numbers: Vec<&str> = pins.props.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(numbers, ["Pin 1", "Pin 2", "Pin 3", "Pin 4", "Pin 5", "Pin 6", "Pin 7", "Pin 8", "Pin 9"]);
@@ -1130,7 +1130,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     assert!(s.preferences.as_ref().unwrap().matches().is_none(), "a page in the list clears the search");
     let cursors = |s: &State| s.preferences.as_ref().unwrap().common.values.appearance_use_custom_cursors;
     let custom = cursors(&s);
-    s.preferences_toggle(0, 14);
+    s.preferences_toggle(0, 15);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
     s.preferences_page(7);
     s.preferences_toggle(7, 4);

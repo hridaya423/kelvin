@@ -25,6 +25,8 @@ pub(crate) mod chrome;
 pub(crate) mod gerbview;
 mod api_host;
 mod groups;
+mod auto_repeat;
+mod console;
 mod find_bar;
 mod reorderable;
 mod repeat;
@@ -91,11 +93,13 @@ mod view_events_tests;
 #[cfg(test)]
 mod click_tests;
 #[cfg(test)]
+mod right_drag_tests;
+#[cfg(test)]
 mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
 mod props;
-mod chooser;
+pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
@@ -146,6 +150,8 @@ mod kicad_action_tests;
 mod footprint_menu_tests;
 #[cfg(test)]
 mod board_toolbar_tests;
+#[cfg(test)]
+mod toolbar_strip_tests;
 #[cfg(test)]
 mod sheet_toolbar_tests;
 #[cfg(test)]
@@ -258,6 +264,7 @@ mod chooser_columns_tests;
 mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
+pub(crate) mod toolbar_config;
 mod board_display;
 pub mod origin;
 mod sheet_pin;
@@ -400,6 +407,7 @@ pub struct Ui {
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
     pub user_theme: Option<layers_panel::colors::Theme>,
+    pub footprint_theme: Option<layers_panel::colors::Theme>,
     pub layer_picker: Option<Box<inspector::color::Picker>>,
     pub selected_violation: Option<u32>,
     pub toasts: Vec<Toast>,
@@ -414,6 +422,7 @@ pub struct Ui {
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
+    pub toolbars: Box<toolbar_config::Toolbars>,
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
@@ -481,7 +490,7 @@ pub struct State {
     pub confirm: confirm::Confirm,
     pub focus_items: Vec<Kiid>,
     pub sheet_sync: Option<sheet_sync::Dialog>,
-    pub ds: Option<drawing_sheet_editor::Editor>,
+    pub ds: Option<Box<drawing_sheet_editor::Editor>>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
@@ -525,6 +534,8 @@ pub struct State {
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
+    pub console: Option<Box<console::Console>>,
+    pub auto_repeat: Box<auto_repeat::AutoRepeat>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
@@ -560,6 +571,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
+    s.ui.toolbars = Box::new(toolbar_config::Toolbars::load());
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
@@ -639,6 +651,7 @@ impl State {
                 hover: None,
                 layer_colors: LayerPalette::Kelvin,
                 user_theme: layers_panel::colors::load_user_theme(),
+                footprint_theme: layers_panel::colors::load_footprint_theme(),
                 layer_picker: None,
                 selected_violation: None,
                 toasts: Vec::new(),
@@ -653,6 +666,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
+                toolbars: Box::default(),
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
@@ -759,6 +773,8 @@ impl State {
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
+            console: None,
+            auto_repeat: Default::default(),
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
             imperial_unit: Units::Inch,
@@ -979,6 +995,7 @@ impl State {
                 fresh.forward = std::mem::take(&mut old.forward);
             }
             fresh.markers = std::mem::take(&mut old.markers);
+            fresh.status_text = old.status_text.take();
             fresh.bus_members = old.bus_members;
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
@@ -1201,7 +1218,7 @@ impl State {
         let sent: Vec<Call> = calls
             .iter()
             .map(|call| match call.command.as_str() {
-                "item.rotate" | "field.set" if !self.ui.eeschema.autoplace_fields_enable => {
+                "item.rotate" | "field.set" | "symbol.set_unit" if !self.ui.eeschema.autoplace_fields_enable => {
                     let mut args = call.args.clone();
                     args["autoplace_fields"] = false.into();
                     Call { command: call.command.clone(), args }
@@ -2008,6 +2025,7 @@ impl State {
             Action::PluginContentManager => self.open_pcm(),
             Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::RefreshPlugins => self.refresh_plugins(),
+            Action::ShowPythonConsole => self.toggle_python_console(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::EditGrids => self.edit_grids(),
@@ -2087,7 +2105,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
-            Action::EditWithSymbolEditor => self.edit_library_symbol(),
+            Action::EditWithSymbolEditor => self.edit_schematic_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -2225,6 +2243,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    s.auto_repeat.released();
+    if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
+        return true;
+    }
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -2259,7 +2281,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
@@ -2438,6 +2460,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
         .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
+        .children(console::view(s))
         .children(vertex_pane::overlay(s))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
@@ -2857,6 +2880,11 @@ Produce PCB")),
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Nudge");
     }),
+    ("plugins-toolbar", |s| {
+        s.set_view(View::Board);
+        let entry = |index: usize, name: &str| plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: true };
+        s.plugins.entries = vec![entry(0, "Round Tracks"), entry(1, "Nudge R1")];
+    }),
     ("plugins-run", |s| {
         s.refresh_plugins();
         s.run_plugin(0);
@@ -2988,6 +3016,10 @@ Produce PCB")),
         (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
     }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
+    ("hotkey-feedback", |s| {
+        s.ui.common.input_hotkey_feedback = true;
+        s.run(Action::MagneticSnapAllLayers);
+    }),
     ("zone-manager", |s| {
         overlapping_zones(s);
         s.run(Action::ZoneManager);
@@ -3206,6 +3238,7 @@ Produce PCB")),
     ("assign-netclass-board", crate::dialogs::sch::assign_netclass::scene_board),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("text-item-properties-unit", crate::dialogs::sch::field_properties::scene_unit),
+    ("text-item-properties-footprint", crate::dialogs::sch::field_properties::scene_footprint_chooser),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
@@ -3216,6 +3249,7 @@ Produce PCB")),
     ("symbol-import-graphics-follow", |s| import_sheet::symbol_scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
+    ("python-console", console::scene),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
     ("find-replace-found", |s| find_replace_scene(s, "BAT43", "found")),
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
@@ -3670,6 +3704,9 @@ Produce PCB")),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-pins", palette::scenes::context_pins),
+    ("probe-pin", palette::scenes::probe_pin),
+    ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
@@ -3815,6 +3852,7 @@ Produce PCB")),
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("inspect-sheet-path", inspector::long_sheet_path),
     ("sheet-fields-dialog", |s| {
         inspector::scene(s, "sheet", false);
         for _ in 0..2 {
@@ -3997,6 +4035,10 @@ Produce PCB")),
     ("sheet-sync", sheet_sync::scene),
     ("sheet-sync-placing", tools::sheet_pin_template_scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
+    ("sheet-pin-font-list", |s| {
+        sheets::scene_inside(s, false);
+        s.begin_edit("Font", &mut rune::Tx::default());
+    }),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sch-table-properties", |s| {
         sheets::scene_inside(s, true);
@@ -4303,6 +4345,7 @@ Produce PCB")),
     ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
     ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
     ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
+    ("preferences-toolbars", crate::preferences::scenes::toolbars),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),

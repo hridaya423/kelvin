@@ -37,6 +37,9 @@ fn has_vertices(s: &State) -> bool {
 
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
+    if s.ui.view == View::Schematic && matches!(id, "eeschema.InteractiveEdit.swapPins" | "eeschema.InteractiveEdit.swapPinLabels") {
+        return None;
+    }
     if !matches!(s.ui.view, View::Board | View::Footprint) {
         return Some("The board and footprint editors do this.");
     }
@@ -92,6 +95,19 @@ impl State {
         if let Some(ids) = self.expanded_selection() {
             self.set_selection(ids.iter().filter_map(|id| Kiid::parse(id)).collect::<HashSet<_>>());
         }
+    }
+
+    fn swap_pins(&mut self) {
+        if !self.ui.eeschema.input_allow_unconstrained_pin_swaps {
+            return self.toast("Swap Pins", "Allow unconstrained pin swaps is off in the Eeschema editing options.", false);
+        }
+        let pins: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
+        self.engine_call(Call { command: "pin.swap_pins".into(), args: json!({ "pins": pins, "allow_unconstrained_pin_swaps": true }) });
+    }
+
+    fn swap_pin_labels(&mut self) {
+        let pins: Vec<String> = self.shown_selection().iter().map(ToString::to_string).collect();
+        self.engine_call(Call { command: "pin.swap_labels".into(), args: json!({ "pins": pins }) });
     }
 
     fn delete_full(&mut self) {
@@ -157,6 +173,13 @@ impl State {
         }
         if id == "common.Interactive.duplicate" && self.ui.view == View::Symbol {
             return self.symbol_duplicate();
+        }
+        if self.ui.view == View::Schematic {
+            match id {
+                "eeschema.InteractiveEdit.swapPins" => return self.swap_pins(),
+                "eeschema.InteractiveEdit.swapPinLabels" => return self.swap_pin_labels(),
+                _ => {}
+            }
         }
         if let Some(reason) = disabled(self, id) {
             self.toast(reason, "", false);

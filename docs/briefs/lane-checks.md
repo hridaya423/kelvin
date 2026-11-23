@@ -36,3 +36,11 @@ To lane schematic (`sch-extra`): the violation `bus_to_net_conflict` and Color s
 ## Scope move of 2026-11-23 05:55
 
 To lane board (`board-extra`): the three router rows. To lane views (`views-extra`): the four panels of the DRC rule editor (bitmap overlay, condition group, condition row, object selector), Setup rules: syntax colouring and line numbers, Mouse settings: the right button drag action, Common settings: effect on the open session. You keep the colour settings, the zone rows, the DRC row, the Spacemouse row and the DRC and ERC report differences of the job rows.
+
+## Scope move of 2026-11-23 08:00
+
+The two router rows come back to you, in the stream `router` (lane board did not start them): Router: PNS regression logs compared with a KiCad 10 log, and Router: differential pair to a target on the 45 degree diagonal of the start pad.
+
+## Scope move of 2026-11-23 09:50
+
+The row "Python scripting: pcbnew package, board read calls" (`LoadBoard`, `GetBoard`, `BOARD`, `FOOTPRINT` and the read calls that the row lists) is yours, in the stream `checks-extra` (from lane plugins, which keeps the other SWIG classes and the five plugins). Read `docs/progress/lane-plugins.md` for where the package lives and how its oracle calls run.

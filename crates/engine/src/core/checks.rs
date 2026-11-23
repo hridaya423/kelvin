@@ -315,6 +315,16 @@ impl DrcInput {
 }
 
 impl DrcInput {
+    pub fn item_texts(self, units: EdaUnits, items: &[Kiid]) -> Vec<String> {
+        let DrcInput { path, mut board, project, .. } = self;
+        text_vars::set_project(&mut board, &path);
+        board.synchronize_properties();
+        let drc = DrcBoard::new(&path, board, project);
+        let expr = drc.expr_board();
+        let context = ReportContext::new(&expr, units, drc.state.board_uuid, String::new(), String::new());
+        items.iter().map(|&uuid| context.item_text(uuid)).collect()
+    }
+
     pub fn footprint_move_conflicts(mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<Kiid> {
         for footprint in self.board.footprints.iter_mut().filter(|footprint| moved.contains(&footprint.uuid)) {
             super::pcb_item::move_footprint(footprint, offset);

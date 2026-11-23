@@ -55,6 +55,7 @@ fn rule_node(entry: LoadedPanelEntry) -> Option<RuleNode> {
     data.base.original_rule_text = entry.original_rule_text;
     data.base.was_edited = entry.was_edited;
     data.base.original_entry_count = entry.original_entry_count;
+    data.base.source_rule = entry.source_rule;
     data.base.layer_source = entry.layer_source;
     if !data.base.layer_source.is_empty() {
         data.base.layers = (0..PCB_LAYER_ID_COUNT).filter(|&layer| entry.layer_condition.contains(layer)).map(PcbLayerId).collect();
@@ -84,6 +85,7 @@ pub fn rules_to_save(nodes: &[RuleNode]) -> Vec<LoadedPanelEntry> {
                 original_rule_text: base.original_rule_text.clone(),
                 was_edited: base.was_edited,
                 original_entry_count: base.original_entry_count,
+                source_rule: base.source_rule,
             }
         })
         .collect()

@@ -20,6 +20,7 @@ mod autostart;
 mod angle_item;
 mod board_prune;
 mod construction;
+pub use construction::now_ms;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -839,6 +840,7 @@ pub fn prime(s: &mut State, tx: &mut Tx) {
     match s.tools.active {
         Some(Active::Draw(_)) => draw::prime(s, point, tx),
         Some(Active::Route(_)) => route::prime(s, point, tx.mods()),
+        Some(Active::SheetDraw(_)) => sheet_draw::prime(s, point, tx),
         _ => {}
     }
 }

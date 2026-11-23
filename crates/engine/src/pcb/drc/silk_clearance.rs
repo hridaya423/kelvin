@@ -111,7 +111,7 @@ pub fn run(run: &mut DrcRun) -> bool {
     let outline = (!outline.is_empty()).then_some(outline);
     let outline_bbox = outline.as_ref().map(|outline| outline.bbox(0));
     let mut outline_collision_cache: HashMap<*const ItemWithShape, bool> = HashMap::new();
-    let mut visitor = |pair: &(PcbLayerId, PcbLayerId), ref_entry: &ItemWithShape, test_entry: &ItemWithShape, collision: &mut bool| -> bool {
+    let mut visitor = |run: &mut DrcRun, pair: &(PcbLayerId, PcbLayerId), ref_entry: &ItemWithShape, test_entry: &ItemWithShape, collision: &mut bool| -> bool {
         let mut ref_item = ref_entry.parent;
         let mut test_item = test_entry.parent;
         if run.is_error_limit_exceeded(DrcCode::SilkClearance) && run.is_error_limit_exceeded(DrcCode::SilkMaskClearance) {
@@ -188,6 +188,6 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
         true
     };
-    target_tree.query_colliding_pairs(&silk_tree, &LAYER_PAIRS, &mut visitor, largest);
-    true
+    target_tree.query_colliding_pairs(run, &silk_tree, &LAYER_PAIRS, &mut visitor, largest, |run, done, count| run.report_progress_every(done, count, 500));
+    !run.cancelled
 }

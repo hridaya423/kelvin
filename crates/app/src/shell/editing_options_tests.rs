@@ -154,6 +154,30 @@ fn a_cursor_near_the_horizontal_line_of_a_snapped_anchor_snaps_to_that_line() {
 }
 
 #[test]
+fn without_the_grid_the_cursor_near_a_line_snaps_onto_it_and_with_the_grid_it_does_not() {
+    use super::tools::grid::{Snapper, best_snap};
+    use kelvin_engine::core::Call;
+    use kelvin_engine::geom::point_types::PT_ON_ELEMENT;
+    let Some(mut s) = board() else { return };
+    s.set_view(super::View::Board);
+    s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+    let (start, end) = (V2::new(-300_000_000, -300_000_000), V2::new(-280_000_000, -293_000_000));
+    s.engine_apply(Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": layer, "start": [start.x, start.y], "end": [end.x, end.y] }) }).expect("a line is added");
+    s.canvases[super::BOARD].jump_to(([-290_000_000.0, -296_500_000.0], 2e-5));
+    let near = V2::new(-294_000_000, -298_100_000 + 20_000);
+    let off_line = |p: V2| {
+        let (dx, dy, px, py) = (f64::from(end.x - start.x), f64::from(end.y - start.y), f64::from(p.x - start.x), f64::from(p.y - start.y));
+        (dx * py - dy * px).abs() / dx.hypot(dy)
+    };
+    let (gridless, anchor) = best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut Snapper::default(), &|_| true);
+    assert!(off_line(gridless) < 2.0, "the cursor lands on the line: {} nm off", off_line(gridless));
+    assert!(anchor.is_some_and(|anchor| anchor.types & PT_ON_ELEMENT != 0), "the marker is the on-element one");
+    let (with_grid, none) = best_snap(&s, near, Mods::default(), &mut Snapper::default(), &|_| true);
+    assert!(none.is_none() && off_line(with_grid) > 2.0, "with the grid the cursor snaps to the grid, not to the line");
+}
+
+#[test]
 fn a_mouse_drag_in_the_schematic_keeps_the_wires_attached_unless_the_option_drag_is_move_is_on() {
     use kelvin_engine::sch::screen::SchItem;
     let Some(mut s) = board() else { return };

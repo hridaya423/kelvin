@@ -358,8 +358,10 @@ fn layer_presets_read_and_write_as_param_layer_preset_3d() {
 
     let written = presets.to_json();
     assert_eq!(written[0]["layers"], serde_json::json!(["3d_axes", "board", "copper", "user_45"]));
-    assert_eq!(written[0]["colors"].as_array().map(Vec::len), Some(2));
-    assert_eq!(written[0]["colors"][0], serde_json::json!({ "layer": "soldermask_top", "color": "rgb(26, 51, 204)" }));
+    assert_eq!(written[0]["colors"].as_array().map(Vec::len), Some(16), "the 15 default layers and user_3");
+    let colors = written[0]["colors"].as_array().unwrap();
+    assert!(colors.contains(&serde_json::json!({ "layer": "soldermask_top", "color": "rgb(26, 51, 204)" })));
+    assert!(colors.contains(&serde_json::json!({ "layer": "board", "color": "rgb(0, 0, 0)" })), "a default layer that the preset does not name is written black, as kicad-cli does");
     let reread = LayerPresets3d::from_json(&written).expect("written presets read");
     assert_eq!(reread.to_json(), written);
 

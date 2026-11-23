@@ -5,9 +5,10 @@ use crate::shell::keymap::Action;
 use crate::shell::view_strip::{self, Group};
 use crate::shell::{State, View};
 
-pub const GROUPS: [Group; 5] = [
+pub const GROUPS: [Group; 6] = [
     &[Action::GerbClearAll, Action::GerbReload],
-    &[Action::GerbMeasure, Action::ZoomFit],
+    &[Action::SelectionTool, Action::GerbMeasure, Action::ZoomFit],
+    &[Action::CursorSmallCrosshairs, Action::CursorFullCrosshairs, Action::Cursor45Crosshairs],
     &[Action::GerbSketchFlashed, Action::GerbSketchLines, Action::GerbSketchPolygons, Action::GerbNegative, Action::GerbDcodeDisplay],
     &[Action::GerbForceOpacity, Action::GerbXor, Action::HighContrastToggle, Action::GerbFlipView],
     &[Action::GerbToggleLayers],
@@ -17,6 +18,10 @@ fn glyph(action: Action) -> &'static Icon {
     match action {
         Action::GerbClearAll => &icons::REMOVE,
         Action::GerbReload => &icons::REFRESH,
+        Action::SelectionTool => &icons::SELECT,
+        Action::CursorSmallCrosshairs => &icons::CROSS_SMALL,
+        Action::CursorFullCrosshairs => &icons::CROSS_FULL,
+        Action::Cursor45Crosshairs => &icons::CROSS_45,
         Action::GerbMeasure => &icons::RULER,
         Action::ZoomFit => &icons::ZOOM_FIT,
         Action::GerbSketchFlashed => &icons::FLASHED,

@@ -1,13 +1,19 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (rebuildNets, onNetContextMenu: the net list with its ratsnest toggles, Show All Nets, Hide All Other Nets).
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
-use rune::{Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
+use kelvin_engine::core::Call;
+use kelvin_engine::settings::color4d::Color4d;
+use rune::{Color, Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput, glyphs};
 
 use super::super::State;
 use super::super::checks::panel_kit;
 use super::super::chrome::{group_label, swap, weighted};
+use super::super::inspector::color::{Host, Picker};
+use super::super::palette::menu::{Menu, Pick, Row};
+use rune::color::srgb_decode;
 use super::WIDTH;
 use crate::theme::{radius, space, text as ty};
 
@@ -33,6 +39,67 @@ fn row_key(s: &State, position: usize) -> Cow<'_, str> {
     Cow::Owned(net_at(s, position).map_or_else(String::new, |at| format!("net-row-{}", s.doc.nets[at].code)))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NetPick {
+    SetColor(i32),
+    ClearColor(i32),
+    Highlight(i32),
+    Select(i32),
+    ShowAll,
+    HideOthers(i32),
+}
+
+fn assigned_color(s: &State, name: &str) -> Option<Color4d> {
+    let file = &s.engine.as_ref()?.project.as_ref()?.file;
+    let css = file.net_settings().net_colors.get(name)?.clone();
+    let color = Color4d::from_string(&css);
+    (color.a > 0.0).then_some(color)
+}
+
+fn net_swatch(s: &State, name: &str, code: i32) -> El {
+    let c = &s.theme.c;
+    let fill = assigned_color(s, name).map_or(Color::TRANSPARENT, |k| Color { r: srgb_decode(k.r as f32), g: srgb_decode(k.g as f32), b: srgb_decode(k.b as f32), a: k.a as f32 });
+    el().key(format!("net-swatch-{code}"))
+        .size(14.0, 14.0)
+        .radius(radius::INSET)
+        .border(0.5, c.edge)
+        .fill(fill)
+        .cursor(Cursor::Pointer)
+        .help("Set the net colour")
+        .on_press(move |s: &mut State| s.press_net_color(code))
+}
+
+fn net_menu(s: &mut State, code: i32, at: [f32; 2]) {
+    let Some(name) = s.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+    let item = |label: &str, pick: NetPick, disabled: Option<&'static str>| Row::Item { label: label.to_owned(), keys: Vec::new(), pick: Pick::Net(pick), disabled, checked: None };
+    let has_color = assigned_color(s, &name).is_some();
+    let rows = vec![
+        item("Set Net Color...", NetPick::SetColor(code), None),
+        item("Clear Net Color", NetPick::ClearColor(code), (!has_color).then_some("The net has no colour.")),
+        Row::Separator,
+        item("Highlight Net", NetPick::Highlight(code), None),
+        item("Select Net Items", NetPick::Select(code), None),
+        Row::Separator,
+        item("Show All Nets", NetPick::ShowAll, None),
+        item("Hide All Other Nets", NetPick::HideOthers(code), None),
+    ];
+    s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
+}
+
+pub fn pick(s: &mut State, pick: NetPick) {
+    match pick {
+        NetPick::SetColor(code) => s.press_net_color(code),
+        NetPick::ClearColor(code) => s.set_net_color(code, ""),
+        NetPick::Highlight(code) => s.set_net(Some(code)),
+        NetPick::Select(code) => {
+            let ids = super::super::tools::board::items_on_nets(s, &HashSet::from([code]));
+            s.set_selection(ids.into_iter().collect());
+        }
+        NetPick::ShowAll => s.show_all_nets(),
+        NetPick::HideOthers(code) => s.hide_nets_except(code),
+    }
+}
+
 fn net_row(s: &State, position: usize) -> El {
     let c = &s.theme.c;
     let Some(at) = net_at(s, position) else { return el() };
@@ -53,6 +120,8 @@ fn net_row(s: &State, position: usize) -> El {
         .cursor(Cursor::Pointer)
         .help(format!("Jump to {} \u{b7} {} pads", net.label(), net.pads))
         .on_press(move |s: &mut State| s.travel_to_net(code))
+        .on_secondary_press(move |s: &mut State, at, _| net_menu(s, code, [at.x, at.y]))
+        .child(net_swatch(s, &name, code))
         .child(weighted(&net.label(), ty::LABEL, ty::LABEL_STRONG, lit, if visible { c.ink } else { c.ink_muted }).truncate().min_w(0.0).grow(1.0))
         .child(text(net.pads.to_string()).font(ty::MICRO).color(c.ink_muted))
         .child(
@@ -149,11 +218,38 @@ impl State {
     }
 
     pub fn hide_other_nets(&mut self) {
-        let Some(keep) = self.net.and_then(|code| self.doc.nets.iter().find(|net| net.code == code)).map(|net| net.name.clone()) else {
+        let Some(code) = self.net else {
             self.toast("Nets", "Select a net first: press its name in the list.", false);
             return;
         };
+        self.hide_nets_except(code);
+    }
+
+    pub fn hide_nets_except(&mut self, code: i32) {
+        let Some(keep) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
         self.appearance.hidden_nets = self.doc.nets.iter().map(|net| net.name.clone()).filter(|name| !name.is_empty() && *name != keep).collect();
         self.show_appearance();
+    }
+
+    pub fn press_net_color(&mut self, code: i32) {
+        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+        let current = assigned_color(self, &name).unwrap_or(Color4d::UNSPECIFIED);
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::Net(code))));
+    }
+
+    pub fn apply_net_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::Net(code) = picker.host else { return };
+        let css = picker.color().to_css_string();
+        self.set_net_color(code, &css);
+    }
+
+    pub fn set_net_color(&mut self, code: i32, css: &str) {
+        let Some(name) = self.doc.nets.iter().find(|net| net.code == code).map(|net| net.name.clone()) else { return };
+        let call = Call { command: "net_color.set".into(), args: serde_json::json!({ "net": name, "color": css }) };
+        match self.engine_apply(call) {
+            Ok(_) => self.refresh_net_colors(),
+            Err(message) => self.toast("Net colour", &message, false),
+        }
     }
 }

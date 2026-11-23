@@ -11,12 +11,13 @@ mod layers;
 pub(super) mod net_classes;
 mod plot_settings;
 mod bom_presets;
+mod net_color;
 mod viewports_3d;
 mod layer_presets;
 mod viewports_2d;
 mod buses;
 mod field_names;
-mod pin_map;
+pub(crate) mod pin_map;
 mod rules;
 mod sch_annotation;
 mod sch_formatting;
@@ -55,6 +56,7 @@ pub use tuning::{CALCULATE as TUNING_CALCULATE, TUNING_PROFILES};
 pub use rules::{CHECK_RULES, CUSTOM_RULES};
 pub use field_names::FIELD_NAME_TEMPLATES;
 pub use bom_presets::BOM_PRESETS;
+pub use net_color::NET_COLOR;
 pub use viewports_3d::VIEWPORTS_3D;
 pub use layer_presets::LAYER_PRESETS;
 pub use viewports_2d::VIEWPORTS_2D;
@@ -457,7 +459,7 @@ pub fn schematic_severities(file: &ProjectFile) -> Vec<Value> {
     rows
 }
 
-fn severity_name(severity: i32) -> &'static str {
+pub(crate) fn severity_name(severity: i32) -> &'static str {
     match severity {
         RPT_SEVERITY_IGNORE => "ignore",
         crate::jobs::RPT_SEVERITY_WARNING => "warning",

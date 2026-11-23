@@ -46,6 +46,7 @@ impl Engine {
         let file_name = |path: &Path| json!(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
         let mut file = project.file.clone();
         file.set("meta.filename", file_name(project_file));
+        file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
         write_replacing(project_file, &file.write()).map_err(|error| SaveError { path: project_file.to_path_buf(), error })?;
         let mut written = vec![project_file.to_path_buf()];
         let local = project.path.with_extension("kicad_prl");

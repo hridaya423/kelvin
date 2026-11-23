@@ -222,28 +222,38 @@ fn the_hotkeys_page_shows_the_key_of_each_action_and_a_changed_key_moves_the_act
 }
 
 #[test]
-fn edit_vertices_opens_the_corners_of_the_selected_zone_and_applying_moves_them_in_one_undo_step() {
+fn edit_vertices_opens_the_corner_pane_that_follows_the_selection_and_each_edited_cell_applies_in_one_undo_step() {
     let Some(mut s) = loaded() else { return };
     s.set_selection(Default::default());
     s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
-    assert!(s.palette.form.is_none(), "nothing is selected");
+    assert!(s.vertex_pane.is_none(), "nothing is selected");
     let (id, corners) = {
         let zone = &s.engine.as_ref().unwrap().design().pcb().zones[0];
         (zone.uuid, zone.outline[0].points.clone())
     };
     s.set_selection([id].into_iter().collect());
     s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
-    let form = s.palette.form.as_mut().expect("the form of the vertices opens");
-    assert_eq!(form.name, "board_item.set_vertices");
+    let listed: Vec<[i64; 2]> = corners.iter().map(|corner| [i64::from(corner.x), i64::from(corner.y)]).collect();
+    assert_eq!(s.vertex_pane.as_ref().expect("the pane opens").corners(), listed.as_slice(), "the pane lists the corners of the zone");
+    let tx = &mut Tx::default();
     let moved = corners[0] + kelvin_engine::geom::V2::new(1_000_000, 0);
-    let mut text: Vec<String> = corners.iter().map(|corner| format!("{}, {}", corner.x as f64 / 1e6, corner.y as f64 / 1e6)).collect();
-    text[0] = format!("{}, {}", moved.x as f64 / 1e6, moved.y as f64 / 1e6);
-    assert!(form.fill("vertices", &text.join("; ")));
-    super::palette::form::check(&mut s);
-    super::palette::form::apply(&mut s);
-    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], moved);
+    s.vertex_begin(0, 0, Some(&format!("{}", moved.x as f64 / 1e6)), tx);
+    assert!(s.vertex_pane.as_ref().unwrap().editing());
+    s.vertex_commit(0, 0, tx);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], moved, "the cell applies on its own");
+    assert_eq!(s.vertex_pane.as_ref().unwrap().corners()[0][0], i64::from(moved.x));
+    s.vertex_begin(1, 1, Some("not a length"), tx);
+    s.vertex_commit(0, 0, tx);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[1], corners[1], "a text that is no length changes nothing");
     s.engine.as_mut().unwrap().undo().unwrap();
-    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], corners[0]);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], corners[0], "one undo step takes the edited cell back");
+    assert!(!s.sync_vertex_pane() || s.vertex_pane.as_ref().unwrap().corners() == listed.as_slice());
+    assert_eq!(s.vertex_pane.as_ref().unwrap().corners(), listed.as_slice(), "the pane follows the undo");
+    s.set_selection(Default::default());
+    s.sync_vertex_pane();
+    assert!(s.vertex_pane.as_ref().unwrap().corners().is_empty(), "the pane empties when nothing is selected");
+    s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    assert!(s.vertex_pane.is_none(), "the action closes an open pane");
 }
 
 #[test]
@@ -258,11 +268,10 @@ fn edit_vertices_in_the_footprint_editor_moves_a_corner_of_a_polygon_of_the_open
     let id = kelvin_engine::kiid::Kiid::parse(poly).unwrap();
     s.set_selection([id].into_iter().collect());
     s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
-    let form = s.palette.form.as_mut().expect("the form of the vertices opens in the footprint editor");
-    assert_eq!(form.name, "board_item.set_vertices");
-    assert!(form.fill("vertices", "0, 0; 4, 0; 4, 5; 0, 4"));
-    super::palette::form::check(&mut s);
-    super::palette::form::apply(&mut s);
+    assert_eq!(s.vertex_pane.as_ref().expect("the pane opens in the footprint editor").corners().len(), 4);
+    let tx = &mut Tx::default();
+    s.vertex_begin(2, 1, Some("5"), tx);
+    s.vertex_commit(0, 0, tx);
     let vertices = s.engine.as_ref().unwrap().query("board_item.vertices", &serde_json::json!({ "id": poly })).unwrap();
     assert_eq!(vertices["vertices"][2], serde_json::json!([4_000_000, 5_000_000]));
     s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);

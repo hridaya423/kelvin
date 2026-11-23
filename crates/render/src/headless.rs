@@ -125,3 +125,82 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
     }
     panic!("a GPU device for headless rendering ({failure})")
 }
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::geom::V2;
+
+    use super::*;
+    use crate::scene::{LayerStyle, Shape};
+
+    fn centre_pixel(scene: &Scene) -> [u8; 3] {
+        let size = (64, 64);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 64.0 / 1_000_000.0 };
+        let rgba = render_rgba(scene, &camera, size);
+        let at = ((size.1 / 2 * size.0 + size.0 / 2) * 4) as usize;
+        [rgba[at], rgba[at + 1], rgba[at + 2]]
+    }
+
+    #[test]
+    fn reordering_two_overlapping_layers_flips_the_pixel_that_shows() {
+        let mut scene = Scene::new([0.0; 3]);
+        let red = scene.add_layer(LayerStyle { color: [1.0, 0.0, 0.0], opacity: 1.0, visible: true });
+        let blue = scene.add_layer(LayerStyle { color: [0.0, 0.0, 1.0], opacity: 1.0, visible: true });
+        for layer in [red, blue] {
+            scene.insert(layer, &Shape::Rect { center: V2::new(0, 0), size: V2::new(500_000, 500_000), rotation: 0.0 });
+        }
+        let created = centre_pixel(&scene);
+        scene.set_layer_order(&[blue, red]);
+        let reordered = centre_pixel(&scene);
+        assert!(created[2] > 200 && created[0] < 50, "the layer made last draws on top: {created:?}");
+        assert!(reordered[0] > 200 && reordered[2] < 50, "after the reorder the first made layer draws on top: {reordered:?}");
+    }
+
+    fn lit_box(rgba: &[u8], size: (u32, u32)) -> Option<[u32; 4]> {
+        let lit: Vec<(u32, u32)> = (0..size.1).flat_map(|y| (0..size.0).map(move |x| (x, y))).filter(|&(x, y)| rgba[((y * size.0 + x) * 4) as usize] > 127).collect();
+        let (x0, x1) = (lit.iter().map(|p| p.0).min()?, lit.iter().map(|p| p.0).max()?);
+        let (y0, y1) = (lit.iter().map(|p| p.1).min()?, lit.iter().map(|p| p.1).max()?);
+        Some([x0, y0, x1 + 1, y1 + 1])
+    }
+
+    #[test]
+    fn a_rotated_rectangle_one_metre_from_the_origin_keeps_its_corners_within_a_pixel() {
+        let size = (200, 200);
+        let far = 1_000_000_000;
+        let ppnm = 100.0 / 1_000_000.0;
+        let camera = Camera { center: [f64::from(far), 0.0], pixels_per_nm: ppnm };
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [1.0, 0.0, 0.0], opacity: 1.0, visible: true });
+        let rotation = 30.0_f64.to_radians();
+        scene.insert(layer, &Shape::Rect { center: V2::new(far, 0), size: V2::new(1_000_000, 400_000), rotation });
+        let found = lit_box(&render_rgba(&scene, &camera, size), size).expect("the rectangle draws");
+        let (sin, cos) = rotation.sin_cos();
+        let half = [500_000.0, 200_000.0];
+        let reach = [half[0] * cos.abs() + half[1] * sin.abs(), half[0] * sin.abs() + half[1] * cos.abs()];
+        let expected = [100.0 - reach[0] * ppnm, 100.0 - reach[1] * ppnm, 100.0 + reach[0] * ppnm, 100.0 + reach[1] * ppnm];
+        for (found, expected) in found.iter().zip(expected) {
+            assert!((f64::from(*found) - expected).abs() <= 1.0, "the lit box {found:?} against the expected {expected:?}");
+        }
+    }
+
+    fn coverage_of_a_disc(radius_px: f64, size: (u32, u32)) -> f64 {
+        let ppnm = 100.0 / 1_000_000.0;
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: ppnm };
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [1.0, 0.0, 0.0], opacity: 1.0, visible: true });
+        scene.insert(layer, &Shape::Circle { center: V2::new(0, 0), radius: (radius_px / ppnm).round() as i32 });
+        let rgba = render_rgba(&scene, &camera, size);
+        rgba.chunks(4).map(|pixel| f64::from(pixel[0]) / 255.0).sum()
+    }
+
+    #[test]
+    fn a_disc_smaller_than_a_pixel_adds_the_light_of_its_area_within_the_ramp_error() {
+        let area = |radius: f64| std::f64::consts::PI * radius * radius;
+        let at_pixel_centre = coverage_of_a_disc(0.15, (33, 33));
+        assert!((at_pixel_centre - area(0.15)).abs() <= area(0.15) * 0.3, "on a pixel centre: the light {at_pixel_centre} against the area {}", area(0.15));
+        let at_pixel_corner = coverage_of_a_disc(0.15, (32, 32));
+        assert!((at_pixel_corner - area(0.15)).abs() <= area(0.15) * 0.6, "on a pixel corner: the light {at_pixel_corner} against the area {}", area(0.15));
+        let big = coverage_of_a_disc(4.0, (32, 32));
+        assert!((big - area(4.0)).abs() <= area(4.0) * 0.03, "a disc of 4 px: the light {big} against the area {}", area(4.0));
+    }
+}

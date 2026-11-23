@@ -26,7 +26,7 @@ const ZOOM_NONE: i32 = 0;
 const ZOOM_PAN: i32 = 1;
 const ZOOM_ZOOM: i32 = 2;
 
-const BOARD_TABS: [(&str, &str); 4] = [("Footprints", "footprints"), ("Zones", "zones"), ("Nets", "nets"), ("Text", "text")];
+const BOARD_TABS: [(&str, &str); 6] = [("Footprints", "footprints"), ("Zones", "zones"), ("Nets", "nets"), ("Ratsnest", "ratsnest"), ("Text", "text"), ("Groups", "groups")];
 const SHEET_TABS: [(&str, &str); 5] = [("Symbols", "symbols"), ("Power", "power"), ("Text", "text"), ("Labels", "labels"), ("Groups", "groups")];
 
 pub fn tabs_of(view: View) -> &'static [(&'static str, &'static str)] {
@@ -82,7 +82,8 @@ fn width(view: View, tab: usize, column: usize) -> Option<f32> {
         (View::Schematic, _) => &[None, Some(40.0), Some(76.0), Some(76.0)],
         (_, 0) => &[Some(84.0), None, Some(84.0), Some(96.0), Some(96.0), None, None],
         (_, 1) => &[None, None, Some(84.0), Some(56.0), Some(96.0), Some(96.0), Some(112.0)],
-        (_, 2) => &[None, None],
+        (_, 2 | 3) => &[None, None],
+        (_, 5) => &[Some(72.0), None, Some(96.0), Some(96.0)],
         _ => &[Some(72.0), None, Some(84.0), Some(96.0), Some(96.0)],
     };
     widths.get(column).copied().flatten()
@@ -194,7 +195,7 @@ pub fn pick(s: &mut State, at: usize) {
     let Some(hit) = pane.rows.get(at).cloned() else { return };
     pane.selected = Some(at);
     let (view, tab) = (pane.view, tabs_of(pane.view)[pane.tab].1);
-    if view == View::Board && tab == "nets" {
+    if view == View::Board && matches!(tab, "nets" | "ratsnest") {
         s.set_net(hit.id.parse().ok());
         return;
     }

@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -5,6 +6,7 @@ import tempfile
 
 from . import _constants as C
 from ._geometry import VECTOR2I
+from ._layers import canonical_layer_name
 from ._plotter import _program
 
 MAP_FORMATS = {
@@ -166,3 +168,99 @@ class IPC356D_WRITER:
         if result.returncode != 0:
             raise RuntimeError(f"IPC-D-356 export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
         return True
+
+
+class PLACE_FILE_EXPORTER:
+    def __init__(self, board, units_mm, only_smd, exclude_all_th, exclude_dnp, exclude_bom, top_side, bottom_side, format_csv, use_aux_origin, negate_bottom_x):
+        self._board = board
+        self._arguments = ["--units", "mm" if units_mm else "in"]
+        for flag, name in (
+            (only_smd, "--only-smd"), (exclude_all_th, "--exclude-th"), (exclude_dnp, "--exclude-dnp"), (exclude_bom, "--exclude-bom"),
+            (top_side, "--top"), (bottom_side, "--bottom"), (format_csv, "--csv"), (use_aux_origin, "--aux-origin"), (negate_bottom_x, "--negate-bottom-x"),
+        ):
+            if flag:
+                self._arguments.append(name)
+        self._variant = ""
+        self._count = 0
+
+    def SetVariant(self, variant):
+        self._variant = str(variant)
+
+    def GetFootprintCount(self):
+        return self._count
+
+    def _run(self, extra):
+        command = [_program(), "pcb", "place"] + self._arguments + extra
+        if self._variant:
+            command += ["--variant", self._variant]
+        result = subprocess.run(command + [self._board._export_path()], capture_output=True, text=True, encoding="utf-8")
+        if result.returncode != 0:
+            raise RuntimeError(f"place file export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
+        return json.loads(result.stdout)
+
+    def GenPositionData(self):
+        data = self._run([])
+        self._count = data["count"]
+        return data["text"]
+
+    def GenReportData(self):
+        return self._run(["--report"])["text"]
+
+    @staticmethod
+    def GetFrontSideName():
+        return "top"
+
+    @staticmethod
+    def GetBackSideName():
+        return "bottom"
+
+    @staticmethod
+    def DecorateFilename(base_name, front, back):
+        if front and back:
+            return f"{base_name}-all"
+        if front:
+            return f"{base_name}-top"
+        if back:
+            return f"{base_name}-bottom"
+        return base_name
+
+
+class GERBER_JOBFILE_WRITER:
+    def __init__(self, board, reporter=None):
+        self._board = board
+        self._files = []
+
+    def AddGbrFile(self, layer, file_name):
+        name = canonical_layer_name(layer)
+        if not name:
+            raise ValueError(f"no layer {layer}")
+        self._files.append((name, str(file_name)))
+
+    def CreateJobFile(self, full_file_name):
+        command = [_program(), "pcb", "jobfile"]
+        for name, file_name in self._files:
+            command += ["--gerber", f"{name}={file_name}"]
+        result = subprocess.run(command + ["--output", full_file_name, self._board._export_path()], capture_output=True, text=True, encoding="utf-8")
+        return result.returncode == 0
+
+    WriteJSONJobFile = CreateJobFile
+
+
+class EXPORTER_VRML:
+    def __init__(self, board):
+        self._board = board
+
+    def ExportVRML_File(self, project, messages, full_file_name, mm_to_wrml_unit, include_unspecified, include_dnp, export_3d_files, use_relative_paths, subdir, x_ref, y_ref):
+        if project is None:
+            return False
+        command = [_program(), "pcb", "vrml", "--scale", repr(float(mm_to_wrml_unit)), "--origin", f"{float(x_ref)!r},{float(y_ref)!r}", "--force"]
+        if not include_unspecified:
+            command.append("--no-unspecified")
+        if not include_dnp:
+            command.append("--no-dnp")
+        if export_3d_files:
+            command += ["--models-dir", str(subdir)]
+        if use_relative_paths:
+            command.append("--models-relative")
+        result = subprocess.run(command + ["--output", full_file_name, self._board._export_path()], capture_output=True, text=True, encoding="utf-8")
+        return result.returncode == 0

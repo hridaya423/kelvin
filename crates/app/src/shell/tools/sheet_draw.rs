@@ -61,6 +61,7 @@ pub struct Placing {
     pub lib_id: String,
     pub unit_of: Option<Kiid>,
     pub unit: Option<i32>,
+    pub body_style: Option<i32>,
     pub block: bool,
     pub linked: bool,
     pub angle: i32,
@@ -900,7 +901,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     }
     Some(Call {
         command: "symbol.place".into(),
-        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "autoplace": autoplace, "power_symbols": power_symbols }),
+        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "unit": placing.unit.unwrap_or(1), "body_style": placing.body_style.unwrap_or(1), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "autoplace": autoplace, "power_symbols": power_symbols }),
     })
 }
 
@@ -974,31 +975,35 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, unit: None, block: true, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, unit: None, body_style: None, block: true, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_linked_block(s: &mut State, group: String) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, unit: None, block: true, linked: true, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, unit: None, body_style: None, block: true, linked: true, angle: 0, mirror: "none" });
 }
 
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: None, block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: None, body_style: None, block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
     let Some((_, lib_id)) = selected_symbol(s).filter(|(selected, _)| *selected == id) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: Some(unit), block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: Some(unit), body_style: None, block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
+    start_placing_shape(s, lib_id, power, None, None);
+}
+
+pub fn start_placing_shape(s: &mut State, lib_id: String, power: bool, unit: Option<i32>, body_style: Option<i32>) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, unit: None, block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, unit, body_style, block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {

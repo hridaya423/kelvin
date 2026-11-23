@@ -909,6 +909,10 @@ pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
 }
 
+pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {
+    sheet_draw::start_placing_shape(s, lib_id, false, Some(unit), Some(body_style));
+}
+
 pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {
     sheet_draw::put_cursor(s, V2::new(at.0, at.1));
 }

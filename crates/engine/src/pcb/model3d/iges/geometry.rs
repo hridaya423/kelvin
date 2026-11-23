@@ -425,7 +425,7 @@ fn plane(origin: [f64; 3], tip: [f64; 3], reference: Option<[f64; 3]>) -> Option
     Some(Surface::ElementarySurface(Box::new(ElementarySurface::Plane(Plane::new(to_point(origin), at(u), at(v))))))
 }
 
-fn lift(curve: &Curve3D, surface: &Surface) -> Curve3D {
+pub(super) fn lift(curve: &Curve3D, surface: &Surface) -> Curve3D {
     let (low, high) = curve.range_tuple();
     let points = (0..=SAMPLES_PER_CURVE)
         .map(|n| {

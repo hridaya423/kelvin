@@ -35,6 +35,7 @@ pub(super) enum Picker {
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
     BoardEmbeddedFiles { other: (EmbeddedFiles, bool) },
+    BoardMarkers { other: Vec<crate::pcb::marker::PcbMarker> },
     SchEmbeddedFiles { index: usize, other: (crate::sch::embedded::EmbeddedFiles, bool) },
     Library { index: usize, file: PathBuf },
 }
@@ -43,7 +44,7 @@ impl Picker {
     pub(super) fn doc(&self) -> Option<DocId> {
         match self {
             Picker::New { doc, .. } | Picker::Deleted { doc, .. } | Picker::Changed { doc, .. } | Picker::LibSymbol { doc, .. } => Some(*doc),
-            Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } | Picker::BoardEmbeddedFiles { .. } => Some(DocId::Board),
+            Picker::Nets { .. } | Picker::BoardSettings { .. } | Picker::BoardVariants { .. } | Picker::BoardEmbeddedFiles { .. } | Picker::BoardMarkers { .. } => Some(DocId::Board),
             Picker::DrawingSheet { .. } => Some(DocId::DrawingSheet),
             Picker::Screen { index, .. } | Picker::ScreenSettings { index, .. } | Picker::SchEmbeddedFiles { index, .. } => Some(DocId::Screen(*index)),
             Picker::Target { index, .. } | Picker::PadMaster { index, .. } => Some(DocId::Footprint(*index)),
@@ -73,6 +74,7 @@ impl Picker {
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
             | Picker::BoardEmbeddedFiles { .. }
+            | Picker::BoardMarkers { .. }
             | Picker::SchEmbeddedFiles { .. }
             | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
@@ -95,6 +97,7 @@ impl Picker {
             | Picker::SchVariants { .. }
             | Picker::BoardVariants { .. }
             | Picker::BoardEmbeddedFiles { .. }
+            | Picker::BoardMarkers { .. }
             | Picker::SchEmbeddedFiles { .. }
             | Picker::DrawingSheet { .. }
             | Picker::Target { .. }
@@ -134,6 +137,7 @@ impl Picker {
             Picker::SchVariants { other } => Picker::SchVariants { other: design.swap_sch_variants(other) },
             Picker::BoardVariants { other } => Picker::BoardVariants { other: design.swap_board_variants(other) },
             Picker::BoardEmbeddedFiles { other } => Picker::BoardEmbeddedFiles { other: design.swap_board_embedded_files(other) },
+            Picker::BoardMarkers { other } => Picker::BoardMarkers { other: design.swap_board_markers(other) },
             Picker::SchEmbeddedFiles { index, other } => Picker::SchEmbeddedFiles { index, other: design.swap_schematic_embedded_files(other) },
             Picker::Library { index, file } => Picker::Library { index, file: design.swap_library_file(index, file) },
         }
@@ -494,6 +498,17 @@ impl<'a> Commit<'a> {
         }
     }
 
+    pub fn edit_board_markers(&mut self, change: impl FnOnce(&mut Vec<crate::pcb::marker::PcbMarker>)) -> Result<(), CommandError> {
+        if self.design.board.is_none() {
+            return Err(CommandError::Refused("the design has no board".to_string()));
+        }
+        let mut markers = self.design.pcb().markers.clone();
+        change(&mut markers);
+        let other = self.design.swap_board_markers(markers);
+        self.pickers.push(Picker::BoardMarkers { other });
+        Ok(())
+    }
+
     pub fn edit_board_embedded_files(&mut self, change: impl FnOnce(&mut EmbeddedFiles, &mut bool)) {
         let board = self.design.pcb();
         let (mut files, mut embedded_fonts) = (board.embedded_files.clone(), board.embedded_fonts);
@@ -559,6 +574,8 @@ impl<'a> Commit<'a> {
                     | Picker::SchVariants { .. }
                 | Picker::BoardVariants { .. }
                 | Picker::BoardEmbeddedFiles { .. }
+                | Picker::BoardMarkers { .. }
+            | Picker::BoardMarkers { .. }
                 | Picker::SchEmbeddedFiles { .. }
                 | Picker::DrawingSheet { .. }
                 | Picker::Target { .. }

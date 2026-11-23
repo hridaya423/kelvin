@@ -1,11 +1,12 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleSaveCopyOfDocument, handleRevertDocument, handleRefillZones,
-// handleSaveDocumentToString, handleParseAndCreateItemsFromString) with PCB_EDIT_FRAME::SavePcbCopy of pcbnew/files.cpp,
+// handleSaveDocumentToString, handleParseAndCreateItemsFromString, handleInjectDrcError) with PCB_EDIT_FRAME::SavePcbCopy of pcbnew/files.cpp,
 // SETTINGS_MANAGER::SaveProjectCopy of common/settings/settings_manager.cpp and CLIPBOARD_IO::SaveBoard of pcbnew/kicad_clipboard.cpp.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
 use kelvin_engine::project::local_settings::LocalSettings;
 
@@ -13,7 +14,9 @@ use super::info::validate_document;
 use super::{board, PcbHandler};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
+use crate::kiapi::common::types as ct;
 use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
+use crate::utils::unpack_vector2;
 use crate::server::{bad_request, status, unhandled};
 
 fn base_directory(engine: &Engine) -> PathBuf {
@@ -96,6 +99,20 @@ impl PcbHandler {
             .apply_batch(&[Call { command: "zone.fill".to_string(), args: serde_json::json!({}) }])
             .map(|_| ())
             .map_err(|error| bad_request(error.to_string()))
+    }
+
+    pub(super) fn handle_inject_drc_error(&self, engine: &mut Engine, request: &bc::InjectDrcError) -> Result<bc::InjectDrcErrorResponse, ApiResponseStatus> {
+        validate_document(engine, request.board.as_ref())?;
+        let severity = if request.severity() == bc::DrcSeverity::DrsWarning { "warning" } else { "error" };
+        let position = unpack_vector2(request.position.as_ref());
+        let items: Vec<String> = request.items.iter().map(|id| Kiid::parse(&id.value).unwrap_or_else(Kiid::random).to_string()).collect();
+        let mut args = serde_json::json!({ "severity": severity, "message": request.message, "point": [position.x, position.y] });
+        if !items.is_empty() {
+            args["items"] = serde_json::json!(items);
+        }
+        let applied = engine.apply_batch(&[Call { command: "board.inject_marker".to_string(), args }]).map_err(|error| bad_request(error.to_string()))?;
+        let id = applied.output.first().and_then(|output| output["id"].as_str()).unwrap_or_default().to_string();
+        Ok(bc::InjectDrcErrorResponse { marker: Some(ct::Kiid { value: id }) })
     }
 
     pub(super) fn handle_fill_zones(&self, engine: &mut Engine, request: &bc::KelvinFillZones) -> Result<(), ApiResponseStatus> {

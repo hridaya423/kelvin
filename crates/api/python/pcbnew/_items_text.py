@@ -1,8 +1,9 @@
 import math
 from ._items import *
+from ._eda_shape import EDA_SHAPE
 
 
-class PCB_SHAPE(BOARD_CONNECTED_ITEM):
+class PCB_SHAPE(EDA_SHAPE, BOARD_CONNECTED_ITEM):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
 
@@ -14,139 +15,6 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
     @classmethod
     def _new_message(cls):
         return proto.BoardGraphicShape()
-
-    def GetShape(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        return {
-            "segment": C.SHAPE_T_SEGMENT,
-            "rectangle": C.SHAPE_T_RECT,
-            "arc": C.SHAPE_T_ARC,
-            "circle": C.SHAPE_T_CIRCLE,
-            "polygon": C.SHAPE_T_POLY,
-            "bezier": C.SHAPE_T_BEZIER,
-        }.get(which, C.SHAPE_T_UNDEFINED)
-
-    def GetWidth(self):
-        return max(self._proto.shape.attributes.stroke.width.value_nm, 0)
-
-    def GetStart(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "segment":
-            return vector(self._proto.shape.segment.start)
-        if which == "rectangle":
-            return vector(self._proto.shape.rectangle.top_left)
-        if which == "arc":
-            return vector(self._proto.shape.arc.start)
-        if which == "circle":
-            return vector(self._proto.shape.circle.center)
-        if which == "bezier":
-            return vector(self._proto.shape.bezier.start)
-        return VECTOR2I(0, 0)
-
-    def GetEnd(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "segment":
-            return vector(self._proto.shape.segment.end)
-        if which == "rectangle":
-            return vector(self._proto.shape.rectangle.bottom_right)
-        if which == "arc":
-            return vector(self._proto.shape.arc.end)
-        if which == "circle":
-            return vector(self._proto.shape.circle.radius_point)
-        if which == "bezier":
-            return vector(self._proto.shape.bezier.end)
-        return VECTOR2I(0, 0)
-
-    def GetPosition(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "arc":
-            return self.GetCenter()
-        if which == "polygon":
-            polygons = self.GetPolyShape()
-            if polygons.OutlineCount() and polygons.Outline(0).PointCount():
-                point = polygons.Outline(0).CPoint(0)
-                return VECTOR2I(point.x, point.y)
-            return VECTOR2I(0, 0)
-        return self.GetStart()
-
-    def GetStartX(self):
-        return self.GetStart().x
-
-    def GetStartY(self):
-        return self.GetStart().y
-
-    def GetEndX(self):
-        return self.GetEnd().x
-
-    def GetEndY(self):
-        return self.GetEnd().y
-
-    def IsFilled(self):
-        return self._proto.shape.attributes.fill.fill_type == base.GraphicFillType.GFT_FILLED
-
-    IsSolidFill = IsFilled
-
-    def _arc_points(self):
-        arc = self._proto.shape.arc
-        return (arc.start.x_nm, arc.start.y_nm), (arc.mid.x_nm, arc.mid.y_nm), (arc.end.x_nm, arc.end.y_nm)
-
-    def GetArcMid(self):
-        return vector(self._proto.shape.arc.mid)
-
-    def GetCenter(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "arc":
-            stored = self._board._stored_arc_center(self) if self._board is not None else None
-            return VECTOR2I(*(stored or calc_arc_center(*self._arc_points())))
-        if which == "circle":
-            return vector(self._proto.shape.circle.center)
-        return self.GetStart()
-
-    def GetRadius(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "arc":
-            center, start = self.GetCenter(), self.GetStart()
-            return euclidean_norm(start.x - center.x, start.y - center.y, True)
-        if which == "circle":
-            center, point = self.GetStart(), self.GetEnd()
-            return euclidean_norm(point.x - center.x, point.y - center.y, True)
-        return 0
-
-    def _calc_arc_angles(self):
-        center = self.GetCenter()
-        start = self.GetStart()
-        end = self.GetEnd()
-        start_angle = vector_angle_degrees(start.x - center.x, start.y - center.y)
-        end_angle = vector_angle_degrees(end.x - center.x, end.y - center.y)
-        if end_angle == start_angle:
-            end_angle = start_angle + 360.0
-        while end_angle < start_angle:
-            end_angle += 360.0
-        return start_angle, end_angle
-
-    def GetArcAngle(self):
-        start_angle, end_angle = self._calc_arc_angles()
-        return EDA_ANGLE(end_angle - start_angle)
-
-    GetAngle = GetArcAngle
-
-    def GetArcAngleStart(self):
-        return EDA_ANGLE(self._calc_arc_angles()[0])
-
-    def GetBezierC1(self):
-        return vector(self._proto.shape.bezier.control1)
-
-    def GetBezierC2(self):
-        return vector(self._proto.shape.bezier.control2)
-
-    def GetRectCorners(self):
-        start, end = self.GetStart(), self.GetEnd()
-        return [start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y)]
-
-    def GetPolyShape(self):
-        from ._shape import SHAPE_POLY_SET
-
-        return SHAPE_POLY_SET._from_message(self._proto.shape.polygon.polygons)
 
     def GetParentFootprint(self):
         parent = getattr(self, "_parent", None)
@@ -212,19 +80,7 @@ class TEXT_ATTRIBUTES:
         return self._proto.keep_upright
 
 
-class PCB_TEXT(BOARD_ITEM):
-    _class_name = "PCB_TEXT"
-    _type = C.PCB_TEXT_T
-
-    def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
-            board, message = message, None
-        super().__init__(message, board)
-
-    @classmethod
-    def _new_message(cls):
-        return proto.BoardText()
-
+class EDA_TEXT:
     def GetText(self):
         return self._proto.text.text
 
@@ -268,13 +124,6 @@ class PCB_TEXT(BOARD_ITEM):
 
     def SetText(self, text):
         self._proto.text.text = text
-        self._touch()
-
-    def GetPosition(self):
-        return vector(self._proto.text.position)
-
-    def SetPosition(self, position):
-        set_vector(self._proto.text.position, position)
         self._touch()
 
     def GetTextAngle(self):
@@ -434,6 +283,113 @@ class PCB_TEXT(BOARD_ITEM):
 
     def HasTextVars(self):
         return "${" in self.GetText()
+
+    def GetAutoThickness(self):
+        return self.GetTextThickness() == 0
+
+    def GetEffectiveTextPenWidth(self, aDefaultPenWidth=0):
+        pen_width = self.GetTextThickness()
+        if pen_width <= 1:
+            pen_width = aDefaultPenWidth
+            if self.IsBold():
+                pen_width = KiROUND(self.GetTextWidth() / 5.0)
+            elif pen_width <= 1:
+                pen_width = KiROUND(self.GetTextWidth() / 8.0)
+        size = self.GetTextSize()
+        return min(pen_width, KiROUND(float(min(abs(size.x), abs(size.y))) * 0.25))
+
+    def GetTextThicknessProperty(self):
+        return self.GetEffectiveTextPenWidth() if self.GetAutoThickness() else self.GetTextThickness()
+
+    def GetFontName(self):
+        return self._proto.text.attributes.font_name
+
+    def GetFontProp(self):
+        return self._proto.text.attributes.font_name or "KiCad Font"
+
+    def IsDefaultFormatting(self):
+        return (
+            not self.IsMirrored()
+            and self.GetHorizJustify() == C.GR_TEXT_H_ALIGN_CENTER
+            and self.GetVertJustify() == C.GR_TEXT_V_ALIGN_CENTER
+            and self.GetAutoThickness()
+            and not self.IsItalic()
+            and not self.IsBold()
+            and not self.IsMultilineAllowed()
+            and not self.GetFontName()
+        )
+
+    def GetTextColor(self):
+        from ._color import COLOR4D
+
+        return COLOR4D.UNSPECIFIED
+
+    def GetTextStyleName(self):
+        return ("Normal", "Italic", "Bold", "Bold+Italic")[(1 if self.IsItalic() else 0) + (2 if self.IsBold() else 0)]
+
+    def HasHyperlink(self):
+        return bool(self._proto.text.hyperlink)
+
+    def GetHyperlink(self):
+        return self._proto.text.hyperlink
+
+    def GetDrawPos(self):
+        return self.GetTextPos()
+
+    @staticmethod
+    def MapHorizJustify(aHorizJustify):
+        return max(C.GR_TEXT_H_ALIGN_LEFT, min(C.GR_TEXT_H_ALIGN_RIGHT, aHorizJustify))
+
+    @staticmethod
+    def MapVertJustify(aVertJustify):
+        return max(C.GR_TEXT_V_ALIGN_TOP, min(C.GR_TEXT_V_ALIGN_BOTTOM, aVertJustify))
+
+    @staticmethod
+    def IsGotoPageHref(aHref, aDestination=None):
+        return aHref.startswith("#")
+
+    @staticmethod
+    def GotoPageHref(aDestination):
+        return "#" + aDestination
+
+    def Levenshtein(self, other):
+        first, second = self.GetText(), other.GetText()
+        m, n = len(first), len(second)
+        if n == 0 or m == 0:
+            return 0.0
+        distance = [[0] * (n + 1) for _ in range(m + 1)]
+        for i in range(m + 1):
+            distance[i][0] = i
+        for j in range(n + 1):
+            distance[0][j] = j
+        for i in range(1, m + 1):
+            for j in range(1, n + 1):
+                if first[i - 1] == second[j - 1]:
+                    distance[i][j] = distance[i - 1][j - 1]
+                else:
+                    distance[i][j] = min(distance[i - 1][j], distance[i][j - 1], distance[i - 1][j - 1]) + 1
+        return 1.0 - float(distance[m][n]) / max(m, n)
+
+
+class PCB_TEXT(EDA_TEXT, BOARD_ITEM):
+    _class_name = "PCB_TEXT"
+    _type = C.PCB_TEXT_T
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.BoardText()
+
+    def GetPosition(self):
+        return vector(self._proto.text.position)
+
+    def SetPosition(self, position):
+        set_vector(self._proto.text.position, position)
+        self._touch()
 
 
 class PCB_FIELD(PCB_TEXT):

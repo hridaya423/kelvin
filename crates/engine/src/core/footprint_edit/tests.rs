@@ -874,3 +874,52 @@ fn a_footprint_wizard_with_a_parameter_in_error_builds_nothing_and_lists_the_err
     let unknown = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/nothing": "1" } }));
     assert!(unknown.contains("has no parameter"), "{unknown}");
 }
+
+#[test]
+fn a_named_user_layer_of_the_footprint_editor_settings_is_enabled_and_carries_its_name_in_the_holder_board() {
+    use crate::pcb::footprint_editor::{EditorDesignSettings, holder_board};
+    use crate::pcb::layer::PcbLayerId;
+    let seventh = PcbLayerId::name_to_layer("User.7").unwrap();
+    let mut settings = EditorDesignSettings::defaults();
+    settings.user_layer_count = 0;
+    let plain = holder_board(&Footprint::new(), None, &settings);
+    assert!(!plain.enabled_layers.contains(seventh), "no count and no name leave User.7 off");
+    settings.user_layer_names.insert("User.7".to_string(), "Notes".to_string());
+    let named = holder_board(&Footprint::new(), None, &settings);
+    assert!(named.enabled_layers.contains(seventh), "a named layer is enabled beyond the count");
+    assert_eq!(named.layers[seventh.0 as usize].user_name, "Notes");
+}
+
+#[test]
+fn the_handles_of_a_pad_in_an_open_library_footprint_resize_it_around_its_hole_and_undo() {
+    const DRILLED: &str = "dddddddd-0000-4000-8000-0000000000b1";
+    const ROUND: &str = "dddddddd-0000-4000-8000-0000000000b2";
+    let text = format!(
+        "{} (pad \"3\" thru_hole rect (at 5 0) (size 2 2) (drill 1) (layers \"*.Cu\") (uuid \"{DRILLED}\")) \
+         (pad \"4\" smd circle (at 0 5) (size 1 1) (layers \"F.Cu\") (uuid \"{ROUND}\")))",
+        &R[..R.len() - 1]
+    );
+    let (mut engine, _) = project_with("pad-handles", &text);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let pad = |engine: &Engine, id: &str| footprint(engine, "Test:R").pads.iter().find(|pad| pad.uuid.to_string() == id).unwrap().clone();
+    let handles = |engine: &Engine, id: &str| engine.query("board_item.edit_points", &json!({ "id": id })).unwrap()["points"].clone();
+
+    assert_eq!(handles(&engine, PAD_1), json!([[-1_500_000, -500_000], [-500_000, -500_000], [-500_000, 500_000], [-1_500_000, 500_000]]));
+    apply(&mut engine, "board_item.move_point", json!({ "id": PAD_1, "point": 2, "to": [500_000, 2_000_000] }));
+    let resized = pad(&engine, PAD_1);
+    assert_eq!((resized.size(crate::pcb::layer::F_CU), resized.pos), (V2::new(2_000_000, 2_500_000), V2::new(-500_000, 750_000)));
+    engine.undo().unwrap();
+    assert_eq!(pad(&engine, PAD_1).size(crate::pcb::layer::F_CU), V2::new(1_000_000, 1_000_000));
+
+    apply(&mut engine, "board_item.move_point", json!({ "id": DRILLED, "point": 0, "to": [3_000_000, -3_000_000] }));
+    let drilled = pad(&engine, DRILLED);
+    assert_eq!(drilled.pos, V2::new(5_000_000, 0), "the hole stays");
+    assert_eq!(drilled.size(crate::pcb::layer::F_CU), V2::new(3_000_000, 4_000_000));
+    assert_eq!(drilled.padstack.copper_layer(crate::pcb::layer::F_CU).shape.offset, V2::new(-500_000, -1_000_000));
+    apply(&mut engine, "board_item.move_point", json!({ "id": DRILLED, "point": 0, "to": [5_200_000, -200_000] }));
+    let pinned = handles(&engine, DRILLED);
+    assert_eq!(pinned[0], json!([4_474_600, -525_400]), "a corner cannot cross the hole");
+
+    apply(&mut engine, "board_item.move_point", json!({ "id": ROUND, "point": 0, "to": [2_000_000, 5_000_000] }));
+    assert_eq!(pad(&engine, ROUND).size(crate::pcb::layer::F_CU), V2::new(4_000_000, 4_000_000));
+}

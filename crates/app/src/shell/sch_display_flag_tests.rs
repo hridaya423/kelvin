@@ -148,3 +148,15 @@ fn a_symbol_excluded_from_the_simulation_draws_its_mark_only_with_the_display_op
     s.rebuild_sheet();
     assert!(drawn(&s) > without, "the mark of the excluded symbol shows with the option ({without} -> {})", drawn(&s));
 }
+
+#[test]
+fn the_override_individual_item_colors_action_reaches_the_settings_of_the_schematic_painter() {
+    let Some(mut s) = opened() else { return };
+    let override_of = |s: &State| s.sheets.as_ref().unwrap().render_settings(&s.ui.eeschema).override_item_colors;
+    assert!(!override_of(&s), "KiCad's default: the items keep their own colours");
+    s.run(crate::shell::keymap::Action::ToggleOverrideItemColors);
+    assert!(override_of(&s), "the action turns the override on");
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Override individual item colors"));
+    s.run(crate::shell::keymap::Action::ToggleOverrideItemColors);
+    assert!(!override_of(&s));
+}

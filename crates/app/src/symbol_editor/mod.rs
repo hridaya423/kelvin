@@ -221,17 +221,24 @@ impl State {
     }
 
     pub fn expand_all_symbol_libraries(&mut self, expand: bool) {
+        if expand {
+            crate::shell::library_load::start(self, crate::shell::library_load::Then::SymbolEditor);
+            return;
+        }
+        self.symbol_editor.expanded.clear();
+        self.symbol_rows();
+    }
+
+    pub(crate) fn expanded_all_symbol_libraries(&mut self) {
         let Some(engine) = &self.engine else { return };
         let editor = &mut self.symbol_editor;
         editor.expanded.clear();
-        if expand {
-            editor.failed.clear();
-            let libraries = engine.libraries();
-            for nickname in libraries.chooser_rows(LibraryKind::Symbol).map(|library| library.nickname.clone()).collect::<Vec<_>>() {
-                match libraries.symbol_library(&nickname) {
-                    Ok(_) => editor.expanded.push(nickname),
-                    Err(error) => editor.failed.push((nickname, error.to_string())),
-                }
+        editor.failed.clear();
+        let libraries = engine.libraries();
+        for nickname in libraries.chooser_rows(LibraryKind::Symbol).map(|library| library.nickname.clone()).collect::<Vec<_>>() {
+            match libraries.symbol_library(&nickname) {
+                Ok(_) => editor.expanded.push(nickname),
+                Err(error) => editor.failed.push((nickname, error.to_string())),
             }
         }
         self.symbol_rows();
@@ -656,7 +663,7 @@ impl State {
             (false, "_builtin_classic") => LayerPalette::KiCadClassic,
             (false, _) => LayerPalette::KiCad,
         };
-        let colors = sheet_colors(palette, &self.theme.c);
+        let colors = sheet_colors(palette, &self.theme.c, self.ui.user_theme.as_deref());
         let appearance = &self.ui.eeschema;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {

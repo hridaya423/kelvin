@@ -77,6 +77,15 @@ class FOOTPRINT(BOARD_ITEM):
                 child._proto.id.value = str(uuid.uuid4())
         return copy
 
+    def _swap_children(self, image):
+        for name in ("_pads", "_graphics", "_zones", "_user_fields"):
+            mine, theirs = getattr(self, name), getattr(image, name)
+            setattr(self, name, theirs)
+            setattr(image, name, mine)
+        for owner in (self, image):
+            for child in (*owner._pads, *owner._graphics, *owner._zones):
+                child._parent = owner
+
     def Pads(self):
         return PADS(self._pads)
 

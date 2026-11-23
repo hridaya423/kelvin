@@ -308,6 +308,25 @@ class BOARD_ITEM(EDA_ITEM):
         setattr(self._proto, self._layer_field, layer_to_proto(layer))
         self._touch()
 
+    def SwapItemData(self, image):
+        if image is None:
+            return
+        if image._type != self._type:
+            raise TypeError(f"SwapItemData needs an item of the class {self._class_name}")
+        own = self._proto.__class__()
+        own.CopyFrom(self._proto)
+        own_id, image_id = self.m_Uuid.AsString(), image.m_Uuid.AsString()
+        self._proto.CopyFrom(image._proto)
+        image._proto.CopyFrom(own)
+        if hasattr(self._proto, "id"):
+            self._proto.id.value, image._proto.id.value = own_id, image_id
+        self._swap_children(image)
+        self._touch()
+        image._touch()
+
+    def _swap_children(self, image):
+        pass
+
     def _on_server(self, send):
         board = self._board
         kiid = self.m_Uuid.AsString()

@@ -832,6 +832,7 @@ fn expand_all_opens_every_library_of_the_tree_and_collapse_all_closes_them() {
     assert!(libraries > 1);
     let started = std::time::Instant::now();
     s.run(crate::shell::keymap::Action::ExpandAll);
+    s.finish_library_load();
     eprintln!("expand all: {} ms", started.elapsed().as_millis());
     let symbols = s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Symbol { .. })).count();
     assert!(symbols > libraries, "every loaded library lists its symbols: {symbols}");

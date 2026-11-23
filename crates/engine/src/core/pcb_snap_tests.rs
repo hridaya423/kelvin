@@ -74,3 +74,21 @@ fn an_active_segment_gives_its_extension_past_the_end_and_no_point_on_the_segmen
     );
     assert_eq!(inside["snapped"], json!("grid"), "an extension only snap offers no point on the segment itself");
 }
+
+#[test]
+fn a_clone_given_as_geometry_crosses_the_real_items_in_the_place_it_had_before_the_item_moved() {
+    let engine = board("snap-clone", &vertical(2, 3.0));
+    let clone = json!({ "kind": "segment", "start": [0, 0], "end": [1_000_000, 0], "center": [0, 0], "mid": [0, 0] });
+    let id = "eeeeeeee-0000-4000-8000-000000000001";
+    let args = |extension_only: bool| {
+        json!({
+            "point": [3_050_000, 50_000],
+            "grid": [700_000, 700_000],
+            "construction": [{ "id": id, "extension_only": extension_only, "geometry": clone }, { "id": line_id(2) }],
+        })
+    };
+    let reach = snap(&engine, args(true));
+    assert_eq!((&reach["point"], &reach["snapped"]), (&json!([3_000_000, 0]), &json!("anchor")), "the half line past the clone's end reaches the real line");
+    let short = snap(&engine, json!({ "point": [3_050_000, 50_000], "grid": [700_000, 700_000] }));
+    assert_eq!(short["snapped"], json!("grid"), "without the clone nothing is there");
+}

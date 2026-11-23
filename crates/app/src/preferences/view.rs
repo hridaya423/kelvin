@@ -66,8 +66,8 @@ fn tree(p: &Preferences, c: &Colors) -> El {
     col().w(TREE_W).px(8.0).pt(8.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(row().pb(6.0).child(search.grow(1.0).min_w(0.0))).child(pages.pb(8.0))
 }
 
-fn labelled(c: &Colors, label: &'static str, control: El) -> El {
-    row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().child(text(label).font(ty::LABEL).color(c.ink).wrap())).child(control)
+fn labelled(c: &Colors, label: impl AsRef<str>, control: El) -> El {
+    row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().child(text(label.as_ref().to_owned()).font(ty::LABEL).color(c.ink).wrap())).child(control)
 }
 
 fn option(c: &Colors, (page, index): (usize, usize), value: i64, label: &str, on: bool) -> El {
@@ -136,10 +136,14 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(button).children(confirm)
         }
         Row::LayerColors => layer_colors(p, c),
+        Row::SchematicColors => schematic_colors(p, c),
+        Row::GerberColors => gerber_colors(p, c),
+        Row::FootprintColors => footprint_colors(p, c),
         Row::GridList => grid_list(p, c),
         Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
+        Row::ApiStatus => text(p.api_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
@@ -282,28 +286,53 @@ fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> 
         .child(row().gap(6.0).child(chip("preferences-grid-form-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.grid_form_ok())).child(chip("preferences-grid-form-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.grid_form_cancel())))
 }
 
-fn layer_colors(p: &Preferences, c: &Colors) -> El {
+fn theme_controls(p: &Preferences, c: &Colors) -> (El, El, Option<El>) {
     let themes = p.colors.palettes.iter().map(|&palette| {
         chip(format!("preferences-theme-{}", palette.name()), palette.name().to_owned(), palette == p.colors.current, c).on_press(move |s: &mut State| s.preferences_theme(palette))
     });
+    let themes = labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0);
     let actions = row().gap(6.0).px(space::ROW_PAD).py(4.0)
         .child(chip("preferences-new-theme".to_owned(), "New Theme".to_owned(), false, c).on_press(|s: &mut State| s.new_color_theme()))
         .child(chip("preferences-open-theme-folder".to_owned(), "Open Theme Folder".to_owned(), false, c).on_press(|s: &mut State| s.open_theme_folder()));
     let note = (!p.colors.editable).then(|| text("This theme is read-only. New Theme makes a copy that you can edit.").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
-    let swatches = p.colors.layers.iter().map(|(layer, name, color)| {
-        let (layer, name) = (*layer, *name);
-        let swatch = color::swatch(&color, 24.0, c)
-            .key(crate::shell::layers_panel::colors::swatch_key(layer))
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .role("button")
-            .label(name)
-            .help("Change colour")
-            .on_press(move |s: &mut State| s.press_swatch(layer));
-        labelled(c, name, swatch)
-    });
+    (themes, actions, note)
+}
+
+fn layer_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {
+    let swatch = color::swatch(color, 24.0, c)
+        .key(crate::shell::layers_panel::colors::swatch_key(layer))
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(name.to_owned())
+        .help("Change colour")
+        .on_press(move |s: &mut State| s.press_swatch(layer));
+    labelled(c, name, swatch)
+}
+
+fn schematic_colors(p: &Preferences, c: &Colors) -> El {
+    let (themes, actions, note) = theme_controls(p, c);
+    let swatches = p.colors.schematic.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
+    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+}
+
+fn footprint_colors(p: &Preferences, c: &Colors) -> El {
+    let note = (!p.colors.editable).then(|| text("Colours can be edited when the PCB editor uses a user theme (New Theme on the PCB Editor page).").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
+    let swatches = p.colors.footprint_layers().into_iter().map(|(layer, name, color)| layer_swatch(layer, name, color, c));
+    col().gap(2.0).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+}
+
+fn gerber_colors(p: &Preferences, c: &Colors) -> El {
+    let note = (!p.colors.editable).then(|| text("Colours can be edited when the PCB editor uses a user theme (New Theme on the PCB Editor page).").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
+    let swatches = p.colors.gerber.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
+    col().gap(2.0).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+}
+
+fn layer_colors(p: &Preferences, c: &Colors) -> El {
+    let (themes, actions, note) = theme_controls(p, c);
+    let swatches = p.colors.layers.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
     let preview = row().key("preferences-color-preview").w_full().h(COLOR_PREVIEW_SIZE.1 as f32).radius(radius::ROW).justify_center().child(rune::effect(CANVAS_MARK + PREVIEW as u32).w(COLOR_PREVIEW_SIZE.0 as f32).h_full());
-    col().gap(2.0).child(group_label(c, "Preview").mt(10.0)).child(preview).child(group_label(c, "Theme").mt(10.0)).child(labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0)).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+    col().gap(2.0).child(group_label(c, "Preview").mt(10.0)).child(preview).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn swatch_key((page, index): (usize, usize)) -> String {

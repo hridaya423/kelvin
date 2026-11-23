@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::json;
+use crate::pcb::layer::Lset;
 use crate::settings::layer_settings_utils::{VISIBILITY_LAYERS, render_layer_from_visibility_string};
 use super::project_file::ProjectFileError;
 
@@ -168,6 +169,10 @@ impl LocalSettings {
         Ok(LocalSettings { document })
     }
 
+    pub fn apply_defaults(&mut self) {
+        super::project_file::defaults::merge_missing(&mut self.document, LocalSettings::new_default("").document);
+    }
+
     pub fn write(&self) -> String {
         json::dump(&self.document)
     }
@@ -214,6 +219,15 @@ impl LocalSettings {
         }
     }
 
+    pub fn set_legacy_view(&mut self, layers: Option<Lset>, items: Option<&BTreeSet<i32>>) {
+        if let Some(layers) = layers {
+            self.set("board.visible_layers", Value::String(layers.fmt_hex()));
+        }
+        if let Some(items) = items {
+            self.set("board.visible_items", serde_json::json!(visible_items_names(items)));
+        }
+    }
+
     pub fn schematic_selection_filter(&self) -> SchSelectionFilter {
         self.get("schematic.selection_filter").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
     }
@@ -236,5 +250,16 @@ mod tests {
         assert_eq!(local.board(), board);
         assert_eq!(local.get("board.extra"), Some(&Value::Bool(true)));
         assert_eq!(local.get("git.ssh_key"), Some(&Value::String(String::new())));
+    }
+
+    #[test]
+    fn apply_defaults_fills_missing_keys_and_keeps_present_ones() {
+        let mut local = LocalSettings::parse("{\"board\": {\"active_layer\": 4, \"extra\": true}}").unwrap();
+        local.apply_defaults();
+        assert_eq!(local.get("board.active_layer"), Some(&Value::from(4)));
+        assert_eq!(local.get("board.extra"), Some(&Value::Bool(true)));
+        assert_eq!(local.get("board.net_color_mode"), Some(&Value::from(1)));
+        assert_eq!(local.get("meta.version"), Some(&Value::from(5)));
+        assert_eq!(local.get("git.repo_type"), Some(&Value::String(String::new())));
     }
 }

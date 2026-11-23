@@ -2333,6 +2333,7 @@ version = "0.0.0"
 dependencies = [
  "bytemuck",
  "image",
+ "kelvin-api",
  "kelvin-cli",
  "kelvin-engine",
  "kelvin-render",

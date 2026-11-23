@@ -259,14 +259,26 @@ impl BoardScene {
         }
         let id = self.scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: false });
         self.layers.insert((view_layer, paint), id);
-        let style = self.style_for(view_layer, paint);
-        self.scene.set_layer_style(id, style);
+        self.restyle_layer(id, view_layer, paint);
         id
     }
 
-    fn style_for(&self, view_layer: i32, paint: Paint) -> LayerStyle {
-        let c = self.settings.get_color(paint);
-        LayerStyle { color: rgb(&c), opacity: c.a as f32, visible: c.a > 0.0 && self.view.visibility.is_view_layer_visible(view_layer) }
+    fn restyle_layer(&mut self, id: LayerId, view_layer: i32, paint: Paint) {
+        let layer_visible = self.view.visibility.is_view_layer_visible(view_layer);
+        if paint.net_color == 0 {
+            let c = self.settings.get_color(paint);
+            self.scene.set_layer_style(id, LayerStyle { color: rgb(&c), opacity: c.a as f32, visible: c.a > 0.0 && layer_visible });
+            return;
+        }
+        let mut palette = vec![[0.0; 4]];
+        for k in 1..=self.settings.net_color_table.len() {
+            let c = self.settings.get_color(Paint { net_color: k as u16, ..paint });
+            let a = c.a as f32;
+            palette.push([c.r as f32 * a, c.g as f32 * a, c.b as f32 * a, a]);
+        }
+        let visible = layer_visible && palette.iter().any(|c| c[3] > 0.0);
+        self.scene.set_layer_palette(id, palette);
+        self.scene.set_layer_style(id, LayerStyle { color: [1.0; 3], opacity: 1.0, visible });
     }
 
     pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
@@ -287,6 +299,8 @@ impl BoardScene {
         let scale = view_scale(self.pixels_per_nm);
         let mut handles = Vec::with_capacity(prims.len());
         for Prim { layer, paint, lod, fade, shape } in prims {
+            let tint = u32::from(paint.net_color);
+            let paint = Paint { net_color: u16::from(tint != 0), ..paint };
             let shape = if view.flipped { mirror(&shape) } else { shape };
             if lod < scale {
                 let b = shape_bounds(&shape);
@@ -297,6 +311,9 @@ impl BoardScene {
             }
             let id = self.layer_for(layer, paint);
             let handle = self.scene.insert_lod(id, &shape, lod, fade);
+            if tint != 0 {
+                self.scene.set_tint(handle, tint);
+            }
             if self.owners.len() <= handle.0 as usize {
                 self.owners.resize(handle.0 as usize + 1, None);
             }
@@ -318,8 +335,7 @@ impl BoardScene {
         self.page.update(&mut self.scene, look);
         let keys: Vec<((i32, Paint), LayerId)> = self.layers.iter().map(|(&k, &v)| (k, v)).collect();
         for &((view_layer, paint), id) in &keys {
-            let style = self.style_for(view_layer, paint);
-            self.scene.set_layer_style(id, style);
+            self.restyle_layer(id, view_layer, paint);
         }
         let order = layers::rendering_order(self.view.active_layer);
         let mut sorted = keys;

@@ -754,16 +754,24 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
         if size.x == 0 || size.y == 0 {
             return;
         }
+        let color_text = |color: &kelvin_engine::settings::color4d::Color4d| crate::dialogs::sch::field_properties::color_text(kelvin_engine::sch::common::Color { r: color.r, g: color.g, b: color.b, a: color.a });
+        let (border, background) = (color_text(&s.ui.eeschema.drawing_default_sheet_border_color), color_text(&s.ui.eeschema.drawing_default_sheet_background_color));
         let source = draw(s).and_then(|d| d.source.take());
         if let Some(source) = source {
             s.tools.active = None;
-            s.engine_call(Call { command: "sheet.add_from_file".into(), args: json!({ "document": document, "source": source.to_string_lossy(), "at": nm(lo), "size": nm(size) }) });
+            s.engine_call(Call {
+                command: "sheet.add_from_file".into(),
+                args: json!({ "document": document, "source": source.to_string_lossy(), "at": nm(lo), "size": nm(size), "border_color": border, "background_color": background }),
+            });
             return;
         }
         let block = draw(s).and_then(|d| d.block.take());
         if let Some(block) = block {
             s.tools.active = None;
-            s.engine_call(Call { command: "design_block.place_as_sheet".into(), args: json!({ "block": block, "document": document, "at": nm(lo), "size": nm(size) }) });
+            s.engine_call(Call {
+                command: "design_block.place_as_sheet".into(),
+                args: json!({ "block": block, "document": document, "at": nm(lo), "size": nm(size), "border_color": border, "background_color": background }),
+            });
             return;
         }
         s.open_symbol_form("sheet.add", tx);
@@ -1208,7 +1216,7 @@ fn ghost(s: &mut State) {
 }
 
 pub(super) fn show_preview(s: &mut State, call: Call) {
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
     let built = engine.preview_batch_with(&[call], |design, diff| {
         let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();
@@ -1611,6 +1619,34 @@ mod tests {
         assert_eq!((sheet.name(), sheet.file_name(), sheet.instances[0].page_number.as_str()), ("Power", "power.kicad_sch", "7A"));
         assert_eq!((sheet.border_color.g, sheet.border_color.a), (1.0, 1.0), "the border takes the colour of the editing options");
         assert_eq!(sheet.background_color, kelvin_engine::sch::common::Color::UNSPECIFIED, "the background stays the default");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_sheet_from_a_file_takes_the_colours_of_the_editing_options() {
+        use kelvin_engine::sch::screen::SchItem;
+        let dir = std::env::temp_dir().join(format!("kelvin-sheet-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("source")).unwrap();
+        std::fs::write(dir.join("p.kicad_pro"), "{}
+").unwrap();
+        let file = |uuid: &str| format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{uuid}\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))))
+");
+        std::fs::write(dir.join("p.kicad_sch"), file("eeeeeeee-0000-4000-8000-0000000000ff")).unwrap();
+        std::fs::write(dir.join("source").join("other.kicad_sch"), file("eeeeeeee-0000-4000-8000-0000000000fe")).unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s.ui.eeschema.drawing_default_sheet_border_color = kelvin_engine::settings::color4d::Color4d { r: 0.0, g: 1.0, b: 0.0, a: 1.0, m_text: None };
+        s.ui.eeschema.drawing_default_sheet_background_color = kelvin_engine::settings::color4d::Color4d { r: 1.0, g: 0.0, b: 0.0, a: 0.5, m_text: None };
+        start(&mut s, Kind::Sheet);
+        draw(&mut s).unwrap().source = Some(dir.join("source").join("other.kicad_sch"));
+        draw(&mut s).unwrap().corners = vec![v(25_400, 25_400), v(76_200, 50_800)];
+        finish_corners(&mut s, &mut rune::Tx::default());
+        let sheet = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).expect("the sheet from the file is drawn");
+        assert_eq!(sheet.file_name(), "other.kicad_sch");
+        assert_eq!((sheet.border_color.g, sheet.border_color.a), (1.0, 1.0));
+        assert_eq!((sheet.background_color.r, (sheet.background_color.a * 255.0).round()), (1.0, 128.0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

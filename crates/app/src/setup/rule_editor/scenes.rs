@@ -25,6 +25,16 @@ pub fn open(s: &mut State) {
     s.open_rule_editor();
 }
 
+pub fn net_selector(s: &mut State) {
+    new_rule(s, ConstraintName::MinimumClearance);
+    if let Some(Target::Rule(id)) = s.rule_editor.as_ref().and_then(|e| e.selected)
+        && let Some(draft) = editor(s).drafts.get_mut(&id)
+    {
+        draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Net, value: TextEdit::new("GND") }];
+    }
+    editor(s).menu = Some("rule-cond-value-0".to_owned());
+}
+
 pub fn syntax_help(s: &mut State) {
     new_rule(s, ConstraintName::MinimumClearance);
     s.open_syntax_help(crate::syntax_help::Document::DrcRules);
@@ -111,6 +121,15 @@ pub fn new_numeric(s: &mut State, name: &str) {
         "SoldermaskExpansion" => ConstraintName::SoldermaskExpansion,
         "SolderpasteExpansion" => ConstraintName::SolderpasteExpansion,
         "MaximumViaCount" => ConstraintName::MaximumViaCount,
+        "ViaStyle" => ConstraintName::ViaStyle,
+        "MinimumTextHeightAndThickness" => ConstraintName::MinimumTextHeightAndThickness,
+        "MatchedLengthDiffPair" => ConstraintName::MatchedLengthDiffPair,
+        "RoutingDiffPair" => ConstraintName::RoutingDiffPair,
+        "RoutingWidth" => ConstraintName::RoutingWidth,
+        "AbsoluteLength" => ConstraintName::AbsoluteLength,
+        "PermittedLayers" => ConstraintName::PermittedLayers,
+        "AllowedOrientation" => ConstraintName::AllowedOrientation,
+        "ViasUnderSmd" => ConstraintName::ViasUnderSmd,
         _ => return,
     };
     new_rule(s, panel);

@@ -285,6 +285,11 @@ impl DrcInput {
         })
     }
 
+    pub fn refill_zones(&mut self) -> Board {
+        crate::pcb::zone_fill::fill_board_zones(&mut self.board, &self.path);
+        self.board.clone()
+    }
+
     pub fn run<T>(self, mut options: RunOptions, progress: Option<&ProgressReporter>, use_run: impl FnOnce(&ReportContext, &DrcEngine, &[Violation], bool) -> T) -> T {
         let DrcInput { path, mut board, project, rules, rules_file } = self;
         text_vars::set_project(&mut board, &path);

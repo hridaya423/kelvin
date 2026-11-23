@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use kelvin_engine::core::Call;
 use kelvin_engine::core::checks::{DrcInput, erc_input, run_erc};
 use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::board::Board;
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::drc::marker_list::{DrcMarkers, DrcPage};
@@ -172,7 +173,7 @@ pub struct Finished<T> {
 }
 
 enum Outcome {
-    Design(Finished<DrcMarkers>),
+    Design(Finished<DrcMarkers>, Option<Board>, u64),
     Electrical(Finished<ErcMarkers>, Vec<Option<ScreenMarker>>),
 }
 
@@ -410,10 +411,9 @@ impl State {
         if self.checks.running.is_some() {
             return;
         }
-        if self.engine.as_ref().is_some_and(|engine| engine.design().board.is_some()) && self.checks.refill_zones {
-            self.engine_call(Call { command: "zone.fill".into(), args: json!({}) });
-        }
-        let Some(Ok(input)) = self.engine.as_ref().map(DrcInput::new) else {
+        let refill = self.checks.refill_zones;
+        let revision = self.engine.as_ref().map_or(0, |engine| engine.revision());
+        let Some(Ok(mut input)) = self.engine.as_ref().map(DrcInput::new) else {
             self.toast("No board", "The design rules check needs a board.", false);
             return;
         };
@@ -426,11 +426,21 @@ impl State {
         let reporter = progress.clone();
         let result = spawn("kelvin-drc", self.waker.clone(), move || {
             let started = Instant::now();
+            let filled = refill.then(|| input.refill_zones());
             let markers = input.run(options, Some(&reporter), |context, engine, violations, parity| DrcMarkers::new(context, engine, violations, parity));
             let seconds = started.elapsed().as_secs_f64();
-            Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }))
+            Ok(Outcome::Design(Finished { markers, seconds, cancelled: reporter.is_cancelled() }, filled, revision))
         });
         self.start_check(Checker::Design, progress, result);
+    }
+
+    fn keep_refilled_zones(&mut self, filled: Board, revision: u64) {
+        let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, revision));
+        if handed {
+            self.engine_call(Call { command: "zone.merge_filled".into(), args: json!({}) });
+        } else {
+            self.toast("Fill all zones", "The board changed while the check ran, so the new fills were not kept.", false);
+        }
     }
 
     pub(in crate::shell) fn toggle_show_all_errors(&mut self) {
@@ -485,9 +495,12 @@ impl State {
         let Some(running) = self.checks.running.take() else { return };
         let checker = running.checker;
         let (cancelled, badges) = match result {
-            Ok(Outcome::Design(finished)) => {
+            Ok(Outcome::Design(finished, filled, revision)) => {
                 let cancelled = finished.cancelled;
                 self.checks.drc = Some(finished);
+                if let Some(filled) = filled {
+                    self.keep_refilled_zones(filled, revision);
+                }
                 (cancelled, self.checks.badges())
             }
             Ok(Outcome::Electrical(finished, drawn)) => {

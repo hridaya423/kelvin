@@ -217,6 +217,34 @@ fn browse(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
     rows
 }
 
+pub fn expand_all(s: &mut State, expand: bool) -> bool {
+    if !s.chooser.as_ref().is_some_and(Chooser::browsing) {
+        return false;
+    }
+    if expand {
+        super::library_load::start(s, super::library_load::Then::Chooser);
+    } else if let Some(chooser) = s.chooser.as_mut() {
+        chooser.expanded.clear();
+        show_libraries(s);
+    }
+    true
+}
+
+pub(super) fn expanded_all(s: &mut State) {
+    let (Some(chooser), Some(engine)) = (s.chooser.as_mut().filter(|chooser| chooser.browsing()), s.engine.as_ref()) else { return };
+    let libraries = engine.libraries();
+    chooser.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
+    show_libraries(s);
+}
+
+fn show_libraries(s: &mut State) {
+    let (Some(chooser), Some(engine)) = (s.chooser.as_mut(), s.engine.as_ref()) else { return };
+    chooser.hits = browse(engine.libraries(), &chooser.expanded);
+    chooser.total = chooser.hits.len();
+    chooser.cursor = 0;
+    refresh_preview(s);
+}
+
 fn toggle_library(s: &mut State, nickname: &str) {
     let Some(chooser) = s.chooser.as_mut() else { return };
     match chooser.expanded.iter().position(|open| open == nickname) {
@@ -233,7 +261,7 @@ fn toggle_library(s: &mut State, nickname: &str) {
 }
 
 pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let appearance = &s.ui.eeschema;
     let on_board = s.ui.view == View::Board;
     let info = block.zip(s.engine.as_ref()).and_then(|(block, engine)| engine.query("design_block.info", &json!({ "block": block })).ok());
@@ -291,7 +319,7 @@ fn refresh_preview(s: &mut State) {
         }
         return;
     }
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let appearance = &s.ui.eeschema;
     let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().symbol(&lib_id).ok());
     let footprint = loaded.as_ref().and_then(|lib| lib.field_by_name("Footprint")).map(|field| field.text.text.clone()).unwrap_or_default();
@@ -372,6 +400,7 @@ fn rows(s: &State, chooser: &Chooser) -> El {
             .cursor(Cursor::Pointer)
             .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
             .on_press(move |s: &mut State| pick(s, Some(i)));
+        let base = if chooser.browsing() { base.on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_tree_menu(s, [at.x, at.y], None, None)) } else { base };
         if library {
             let chevron = icon(if hit.pins == 1 { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted);
             return base.child(chevron).child(el().grow(1.0).min_w(0.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()));

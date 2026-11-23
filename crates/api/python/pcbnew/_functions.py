@@ -1,7 +1,7 @@
 import re
 
 from . import _constants as C
-from ._items import KIID
+from ._items import DRAWINGS, KIID
 from ._layer_ids import IsCopperLayer, IsViaPadLayer
 from ._layer_tables import LAYER_NAMES, LEGACY_LAYERS, MAP_3D_TO_PCB, MAP_PCB_TO_3D
 
@@ -325,3 +325,112 @@ def DescribeRef(ref):
 
 def NilUuid():
     return KIID("00000000-0000-0000-0000-000000000000")
+
+
+_CANONICAL_FIELD_NAMES = {
+    C.FIELD_T_REFERENCE: "Reference",
+    C.FIELD_T_VALUE: "Value",
+    C.FIELD_T_FOOTPRINT: "Footprint",
+    C.FIELD_T_DATASHEET: "Datasheet",
+    C.FIELD_T_DESCRIPTION: "Description",
+    C.FIELD_T_SHEET_NAME: "Sheetname",
+    C.FIELD_T_SHEET_FILENAME: "Sheetfile",
+    C.FIELD_T_INTERSHEET_REFS: "Intersheetrefs",
+}
+
+_MANDATORY_FIELDS = (C.FIELD_T_REFERENCE, C.FIELD_T_VALUE, C.FIELD_T_FOOTPRINT, C.FIELD_T_DATASHEET, C.FIELD_T_DESCRIPTION)
+
+
+def GetUserFieldName(aFieldNdx, aTranslateForHI):
+    return "Field%d" % aFieldNdx
+
+
+def GetDefaultFieldName(aFieldId, aTranslateForHI):
+    return _CANONICAL_FIELD_NAMES.get(aFieldId) or GetUserFieldName(42, aTranslateForHI)
+
+
+def GetCanonicalFieldName(aFieldType):
+    return GetDefaultFieldName(aFieldType, False)
+
+
+def FieldNamesAreDuplicates(aLhs, aRhs):
+    if aLhs == aRhs:
+        return True
+    if aLhs.lower() != aRhs.lower():
+        return False
+    return any(aLhs.lower() == GetCanonicalFieldName(field).lower() for field in _MANDATORY_FIELDS)
+
+
+def ToHAlignment(x):
+    if x < 0:
+        return C.GR_TEXT_H_ALIGN_LEFT
+    if x > 0:
+        return C.GR_TEXT_H_ALIGN_RIGHT
+    return C.GR_TEXT_H_ALIGN_CENTER
+
+
+def GetFlippedAlignment(aAlign):
+    if aAlign == C.GR_TEXT_H_ALIGN_LEFT:
+        return C.GR_TEXT_H_ALIGN_RIGHT
+    if aAlign == C.GR_TEXT_H_ALIGN_RIGHT:
+        return C.GR_TEXT_H_ALIGN_LEFT
+    return aAlign
+
+
+def JoinExtensions(aExts):
+    raise TypeError("in method 'JoinExtensions', argument 1 of type 'std::vector< std::string,std::allocator< std::string > > const &'")
+
+
+def GetLanguage():
+    return ""
+
+
+_ZONE_CONNECTION_TEXT = {
+    C.ZONE_CONNECTION_NONE: "none",
+    C.ZONE_CONNECTION_THERMAL: "thermal reliefs",
+    C.ZONE_CONNECTION_FULL: "solid",
+    C.ZONE_CONNECTION_THT_THERMAL: "thermal reliefs for PTH",
+}
+
+
+def PrintZoneConnection(aConnection):
+    return _ZONE_CONNECTION_TEXT.get(aConnection, "inherited")
+
+
+def ToLAYER_ID(aLayer):
+    return C.B_Cu if aLayer == 2147483647 else aLayer
+
+
+def ToGalLayer(aInteger):
+    return aInteger
+
+
+def IsActionRunning():
+    return False
+
+
+def WarnUserIfOperatingSystemUnsupported():
+    return False
+
+
+def SetOpenGLInfo(aRenderer, aVendor, aVersion):
+    return None
+
+
+def SetOpenGLBackendInfo(aBackend):
+    return None
+
+
+_default_py_encoding = ["ascii"]
+
+
+def wxGetDefaultPyEncoding():
+    return _default_py_encoding[0]
+
+
+def wxSetDefaultPyEncoding(encoding):
+    _default_py_encoding[0] = encoding
+
+
+def GetCurrentSelection():
+    return DRAWINGS([])

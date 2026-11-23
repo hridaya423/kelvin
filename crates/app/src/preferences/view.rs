@@ -110,7 +110,12 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::Grid(label, path) => {
             let now = p.number_of(file, path);
             let sizes = p.grid_names(file);
-            labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(sizes.iter().enumerate().map(|(value, name)| option(c, at, value as i64, name, value as i64 == now)))).pb(8.0)
+            let shown = match *label {
+                "Grid 1 (Alt+1)" => format!("Grid 1 ({})", p.fast_grid_keys[0]),
+                "Grid 2 (Alt+2)" => format!("Grid 2 ({})", p.fast_grid_keys[1]),
+                other => other.to_owned(),
+            };
+            labelled(c, &shown, row().role("radiogroup").label(shown.clone()).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(sizes.iter().enumerate().map(|(value, name)| option(c, at, value as i64, name, value as i64 == now)))).pb(8.0)
         }
         Row::Name(label, path, names) => {
             let now = p.json(file, path).and_then(serde_json::Value::as_str).unwrap_or_default();

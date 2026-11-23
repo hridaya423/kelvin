@@ -76,6 +76,11 @@ fn install(s: &mut State, engine: Engine, path: &Path) {
         save_as_requested: false,
     }));
     s.opening = Opening::Ready;
+    match s.ui.pl_editor.base.params.appearance_color_theme.as_str() {
+        "_builtin_classic" => s.ui.layer_colors = LayerPalette::KiCadClassic,
+        "_user" if s.ui.user_theme.is_some() => s.ui.layer_colors = LayerPalette::User,
+        _ => {}
+    }
     rebuild(s);
     auto_layout(s);
 }

@@ -272,6 +272,14 @@ fn symbol_arc_edited(s: &State) -> bool {
     one(s) && symbol_selected(s).first().is_some_and(|p| p.label == "Arc")
 }
 
+fn symbol_polyline_edited(s: &State) -> bool {
+    one(s) && symbol_selected(s).first().is_some_and(|p| p.label.starts_with("Polyline"))
+}
+
+fn symbol_polyline_corner(s: &State) -> bool {
+    symbol_polyline_edited(s) && symbol_selected(s).first().is_some_and(|p| p.anchors.len() > 2) && tools::corner_under_pointer(s).is_some()
+}
+
 fn symbol_stacked_pins(s: &State) -> bool {
     let pins = symbol_selected(s);
     let position = |p: &crate::shell::symbol_editor::Part| p.anchors.first().map(|a| a.pos);
@@ -307,6 +315,8 @@ fn symbol_menu() -> Vec<Entry> {
     for name in ["eeschema.PinEditing.pushPinLength", "eeschema.PinEditing.pushPinNameSize", "eeschema.PinEditing.pushPinNumSize"] {
         add(&mut e, Action(name), symbol_one_pin_edit, 250);
     }
+    add(&mut e, Action("eeschema.PointEditor.addCorner"), symbol_polyline_edited, 52);
+    add(&mut e, Action("eeschema.PointEditor.removeCorner"), symbol_polyline_corner, 52);
     add(&mut e, Action("common.Interactive.cycleArcEditMode"), symbol_arc_edited, 52);
     add(&mut e, Action("eeschema.InteractiveMove.move"), symbol_edit_selection, 150);
     add(&mut e, Action("eeschema.AlignToGrid"), symbol_edit_selection, 150);
@@ -739,6 +749,11 @@ pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path
     rows.push(item("Expand All", Pick::Run(Target::Command(Action::ExpandAll))));
     rows.push(item("Collapse All", Pick::Run(Target::Command(Action::CollapseAll))));
     s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
+}
+
+pub(crate) fn open_grid_menu(s: &mut State, at: [f32; 2]) {
+    let row = Row::Item { label: s.tr("Edit Grids...").to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(Action::EditGrids)), disabled: None, checked: None };
+    s.palette.menu = Some(Menu { at, rows: vec![row], open: None, open_sub: None, clear: None, anchor: None });
 }
 
 fn zoom_rows(s: &State) -> Vec<Row> {

@@ -606,6 +606,8 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::LIB_SHAPE_ADD,
     symbol_edit::LIB_SHAPE_SET,
     symbol_edit::LIB_SHAPE_MOVE_POINT,
+    symbol_edit::LIB_SHAPE_ADD_CORNER,
+    symbol_edit::LIB_SHAPE_REMOVE_CORNER,
     symbol_edit::LIB_IMPORT_GRAPHICS,
     symbol_edit::LIB_TEXT_ADD,
     symbol_edit::LIB_TEXT_BOX_ADD,

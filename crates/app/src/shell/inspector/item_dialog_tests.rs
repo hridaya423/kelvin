@@ -545,6 +545,32 @@ fn text_properties_text_sets_the_words_and_the_link_sets_the_hyperlink() {
 }
 
 #[test]
+fn text_properties_exclude_from_simulation_of_a_text_and_a_text_box_but_not_of_a_label() {
+    let Some(mut s) = opened() else { return };
+    let excluded = |s: &State| s.inspected("Exclude From Simulation").map(|row| row.value.clone());
+    let note = text_item(&s);
+    let boxed = text_box(&s);
+    for id in [note, boxed] {
+        select(&mut s, &[id]);
+        assert_eq!(excluded(&s), Some(PropValue::Flag(false)));
+        toggle(&mut s, "Exclude From Simulation");
+        assert_eq!(excluded(&s), Some(PropValue::Flag(true)));
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let on = schematic.screens.iter().flat_map(|screen| &screen.screen.items).any(|item| match item {
+            SchItem::Text(text) => text.uuid == id && text.excluded_from_sim,
+            SchItem::TextBox(text_box) => text_box.uuid == id && text_box.excluded_from_sim,
+            _ => false,
+        });
+        assert!(on, "the item in the engine is excluded");
+        toggle(&mut s, "Exclude From Simulation");
+        assert_eq!(excluded(&s), Some(PropValue::Flag(false)));
+    }
+    let label = local_label(&s);
+    select(&mut s, &[label]);
+    assert_eq!(excluded(&s), None, "the label dialog of KiCad has no such box");
+}
+
+#[test]
 fn text_properties_font_text_size_and_colour_format_the_text() {
     let Some(mut s) = opened() else { return };
     let note = text_item(&s);
@@ -635,6 +661,27 @@ fn shape_properties_fill_and_fill_colour_of_a_rectangle() {
     pick_label(&mut s, "Fill", "Solid");
     pick_colour(&mut s, "Fill Color", "#ffff96");
     assert!(near(colour(&mut s, "Fill Color").g, 1.0));
+}
+
+#[test]
+fn a_selected_sheet_shows_its_hierarchical_path_as_the_dialog_does_and_follows_a_rename() {
+    let Some(mut s) = opened() else { return };
+    let sheet = sheet(&s);
+    select(&mut s, &[sheet]);
+    let shown = |s: &State| {
+        let selection = s.doc.selection.as_ref().unwrap();
+        let row = selection.groups.iter().flat_map(|group| &group.props).find(|row| row.name == crate::shell::props::HIERARCHICAL_PATH).expect("a sheet has the row");
+        match row {
+            crate::shell::model::Property { value: crate::shell::model::PropValue::Text(text), edit: crate::shell::props::Edit::ReadOnly(_), .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let root = schematic.screens[schematic.top_levels[0].screen].file.file_stem().unwrap().to_string_lossy().into_owned();
+    let name = item_fields(&s, sheet)[0].1.clone();
+    assert_eq!(shown(&s), format!("{root}/{name}"));
+    edit_field(&mut s, "Sheetname", "Power");
+    assert_eq!(shown(&s), format!("{root}/Power"));
 }
 
 #[test]

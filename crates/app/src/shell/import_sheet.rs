@@ -12,27 +12,41 @@ impl State {
         }
     }
 
+    pub fn dropped_files(&mut self, files: &[std::path::PathBuf]) {
+        for file in files {
+            self.dropped_file(file);
+        }
+    }
+
     pub fn dropped_file(&mut self, file: &std::path::Path) {
-        if self.ui.view == View::Board && file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_pcb")) {
-            self.append_board_file(file);
-            return;
-        }
-        if self.ui.view == View::Symbol && file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("kicad_sym")) {
-            super::palette::open_form(self, "symbol_library.add");
-            self.ui.palette_open = true;
-            if let Some(form) = self.palette.form.as_mut() {
-                form.fill("path", &file.to_string_lossy());
-                super::palette::form::check(self);
+        let Some(extension) = file.extension().and_then(|extension| extension.to_str()) else { return };
+        match (self.ui.view, extension) {
+            (View::Board, "kicad_pcb") => self.append_board_file(file),
+            (View::Board | View::Footprint | View::Schematic | View::Symbol, "dxf" | "svg") => self.drop_graphics_file(file),
+            (View::Footprint, "pretty") => {
+                self.dropped_footprint_library(file);
             }
-            return;
+            (View::Schematic, "kicad_sch") => tools::drop_sheet_file(self, file),
+            (View::Schematic, "png" | "jpg" | "jpeg") => tools::drop_image_file(self, file),
+            (View::Footprint, "kicad_mod") => self.drop_form_file("footprint.import", "file", file),
+            (View::Symbol, "kicad_sym") => self.drop_form_file("symbol_library.add", "path", file),
+            _ => {}
         }
-        if self.ui.view == View::Footprint && self.dropped_footprint_library(file) {
-            return;
+    }
+
+    fn drop_form_file(&mut self, form_name: &str, field: &str, file: &std::path::Path) {
+        super::palette::open_form(self, form_name);
+        self.ui.palette_open = true;
+        if let Some(form) = self.palette.form.as_mut() {
+            form.fill(field, &file.to_string_lossy());
+            super::palette::form::check(self);
         }
+    }
+
+    fn drop_graphics_file(&mut self, file: &std::path::Path) {
         match self.ui.view {
             View::Board | View::Footprint => self.run(crate::shell::keymap::Action::ImportGraphics),
-            View::Schematic | View::Symbol => self.run(crate::shell::keymap::Action::ImportSheetGraphics),
-            _ => return,
+            _ => self.run(crate::shell::keymap::Action::ImportSheetGraphics),
         }
         if let Some(form) = self.palette.form.as_mut() {
             form.fill("file", &file.to_string_lossy());

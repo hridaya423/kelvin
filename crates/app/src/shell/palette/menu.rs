@@ -754,7 +754,10 @@ pub(crate) fn flyout_rows(s: &State, groups: &[(&'static str, &[&'static str])])
     groups
         .iter()
         .filter_map(|(title, names)| {
-            let rows: Vec<Row> = names.iter().filter_map(|name| action_item(s, name, None)).collect();
+            let rows: Vec<Row> = names.iter().filter(|name| **name != "common.Control.toggleBoundingBoxes" || s.ui.advanced.draw_bounding_boxes).filter_map(|name| action_item(s, name, match target_of(s, name) {
+                Some(Target::Command(action)) => super::menubar::checked(s, action),
+                _ => None,
+            })).collect();
             (!rows.is_empty()).then_some(Row::Submenu { title, rows })
         })
         .collect()

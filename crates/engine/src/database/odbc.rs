@@ -135,13 +135,13 @@ mod manager {
         manager().expect("a handle exists only after the manager loaded")
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     #[link(name = "odbccp32", kind = "raw-dylib")]
     unsafe extern "system" {
         fn SQLConfigDataSourceW(window: *mut c_void, request: u16, driver: *const u16, attributes: *const u16) -> i32;
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub fn create_database_file(driver: &str, attribute: &str) -> bool {
         let _lock = locked();
         let attributes: Vec<u16> = attribute.encode_utf16().chain([0, 0]).collect();

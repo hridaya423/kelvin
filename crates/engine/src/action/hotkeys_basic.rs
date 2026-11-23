@@ -466,10 +466,10 @@ mod tests {
 
     #[test]
     fn key_names() {
-        assert_eq!(key_name_from_key_code(MD_CTRL + MD_SHIFT + 'S' as i32), "Ctrl+Shift+S");
-        assert_eq!(key_name_from_key_code(MD_ALT + WXK_F3), "Alt+F3");
+        assert_eq!(key_name_from_key_code(MD_CTRL + MD_SHIFT + 'S' as i32), format!("{MODIFIER_CTRL}Shift+S"));
+        assert_eq!(key_name_from_key_code(MD_ALT + WXK_F3), format!("{MODIFIER_ALT}F3"));
         assert_eq!(key_name_from_key_code(WXK_SPACE), "Space");
-        assert_eq!(key_name_from_key_code(MD_CTRL + 0x234), "Ctrl+<unknown>");
+        assert_eq!(key_name_from_key_code(MD_CTRL + 0x234), format!("{MODIFIER_CTRL}<unknown>"));
         assert_eq!(key_name_from_key_code(0), "");
         assert_eq!(key_code_from_key_name("ctrl+f1"), KEY_NON_FOUND);
         assert_eq!(key_code_from_key_name("Ctrl+pgup"), MD_CTRL + WXK_PAGEUP);
@@ -509,7 +509,7 @@ mod tests {
         let text = format_hot_key_config(&hot_keys);
         assert_eq!(
             text,
-            "common.Control.unbound\t\t\ncommon.Interactive.undo\tCtrl+Z\t\npcbnew.Control.zoomInCenter\tF1\tAlt+Q\n"
+            format!("common.Control.unbound\t\t\ncommon.Interactive.undo\t{MODIFIER_CTRL}Z\t\npcbnew.Control.zoomInCenter\tF1\t{MODIFIER_ALT}Q\n")
         );
         let mut read_back = HotkeyMap::new();
         parse_hot_key_config(&text, &mut read_back);

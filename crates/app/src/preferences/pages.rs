@@ -57,6 +57,8 @@ pub enum Row {
     Text(&'static str, &'static str),
     TextItems,
     Toolbars(ToolbarEditor),
+    DataSources,
+    FieldNames,
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
     LayerColors,
@@ -755,14 +757,17 @@ static TB_GERBER: [Row; 2] = toolbar_rows(ToolbarEditor::Gerber);
 static TB_3D: [Row; 2] = toolbar_rows(ToolbarEditor::Viewer3d);
 static TB_SYMBOL: [Row; 2] = toolbar_rows(ToolbarEditor::SymbolEditor);
 static TB_SHEET: [Row; 2] = toolbar_rows(ToolbarEditor::DrawingSheetEditor);
+static SCH_FIELD_NAMES: [Row; 1] = [Row::FieldNames];
+static SCH_DATA_SOURCES: [Row; 2] = [Row::Note("Install schematic data sources from the Plugin and Content Manager. Data sources extend KiCad by linking schematic items to external data providers."), Row::DataSources];
 
-pub static PAGES: [Page; 45] = [
+pub static PAGES: [Page; 48] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
     Page { group: "Symbol Editor", title: "Display Options", file: File::SymbolEditor, rows: &SYM_DISPLAY },
     Page { group: "Symbol Editor", title: "Editing Options", file: File::SymbolEditor, rows: &SYM_EDITING },
     Page { group: "Symbol Editor", title: "Grids", file: File::SymbolEditor, rows: &SCH_GRIDS },
+    Page { group: "Symbol Editor", title: "Toolbars", file: File::SymbolEditor, rows: &TB_SYMBOL },
     Page { group: "Schematic Editor", title: "Display Options", file: File::Eeschema, rows: &SCH_DISPLAY },
     Page { group: "Schematic Editor", title: "Editing Options", file: File::Eeschema, rows: &SCH_EDITING },
     Page { group: "Schematic Editor", title: "Simulator", file: File::Eeschema, rows: &SIMULATOR },
@@ -798,6 +803,8 @@ pub static PAGES: [Page; 45] = [
     Page { group: "PCB Editor", title: "Toolbars", file: File::Pcbnew, rows: &TB_BOARD },
     Page { group: "Footprint Editor", title: "Toolbars", file: File::FootprintEditor, rows: &TB_FOOTPRINT },
     Page { group: "Schematic Editor", title: "Toolbars", file: File::Eeschema, rows: &TB_SCHEMATIC },
+    Page { group: "Schematic Editor", title: "Field Name Templates", file: File::Eeschema, rows: &SCH_FIELD_NAMES },
+    Page { group: "Schematic Editor", title: "Data Sources", file: File::Eeschema, rows: &SCH_DATA_SOURCES },
     Page { group: "Gerber Viewer", title: "Toolbars", file: File::Gerbview, rows: &TB_GERBER },
     Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
     Page { group: "Symbol Editor", title: "Toolbars", file: File::SymbolEditor, rows: &TB_SYMBOL },
@@ -807,7 +814,7 @@ pub static PAGES: [Page; 45] = [
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) | Row::DataSources | Row::FieldNames => None,
             Row::Adapter => Some("Graphics adapter"),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),

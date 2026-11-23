@@ -622,6 +622,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+triage 2026-11-23: (a) 5 rows/9 (Draw Text Boxes, Probe Schematic, Compare Symbol with Library, SyncSelection, New Library; plus the Body Style snapshot note inside the context menu row), (b) 4 rows/10 (Image converter 3 rows of 12-programs, Image Converter action of 05), (c) 22 rows/49, (d) 1 row/1: `IPC API command SaveCopyOfDocument` needs KiCad's GUI process on the user's desktop. Steps: 1. open a board of the corpus in KiCad 10.0.8 and keep the window; 2. run the API call `SaveCopyOfDocument` to a scratch folder; 3. send me the written `.kicad_prl`; 4. I compare it with Kelvin's file for the same board. Also open: symbol chooser rows (checkboxes, groups and status messages done at 2026-11-23 20:10; library tree and footprint preview open).
+
 2026-11-23 16:21 blocked: `python C:/kelvin-build/next-rows.py schematic 500` lists 0 open rows. The `unverified:` fragments that remain each need a KiCad run, the user's desktop, or a large new part (Update Schematic from PCB swap steps; Repeat Last Item from a stored copy; Rescue Symbols previews; Simulator live plot; Pin Wire drag; stacked pin layout QA cases; older symbol libraries beyond the corpus; SaveCopyOfDocument); one line each is in the entry of 19:30 below.
 
 2026-11-23 13:40 no block. Orders of 12:59: items 1, 3 and 4 done (`bus_to_net_conflict` deviation, `sourceSegment`, power symbol cache kind, hover cursor state and an `#[ignore]` interactive test, tool menus, corner actions, empty context baseline); items 5 and 6 next.

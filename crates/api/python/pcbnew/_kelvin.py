@@ -8,12 +8,13 @@ from kipy.proto.common.types import base_types_pb2  # noqa: F401
 
 _FILE = "kelvin/board_extension.proto"
 _PACKAGE = "kiapi.board.commands"
-_MESSAGE, _ENUM, _BOOL, _INT32, _DOUBLE = (
+_MESSAGE, _ENUM, _BOOL, _INT32, _DOUBLE, _STRING = (
     descriptor_pb2.FieldDescriptorProto.TYPE_MESSAGE,
     descriptor_pb2.FieldDescriptorProto.TYPE_ENUM,
     descriptor_pb2.FieldDescriptorProto.TYPE_BOOL,
     descriptor_pb2.FieldDescriptorProto.TYPE_INT32,
     descriptor_pb2.FieldDescriptorProto.TYPE_DOUBLE,
+    descriptor_pb2.FieldDescriptorProto.TYPE_STRING,
 )
 _OPTIONAL, _REPEATED = descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL, descriptor_pb2.FieldDescriptorProto.LABEL_REPEATED
 
@@ -92,9 +93,18 @@ def _build():
         _field(teardrop, "best_length_ratio", 7, _DOUBLE, "")
         _field(teardrop, "best_width_ratio", 8, _DOUBLE, "")
         _field(teardrop, "max_track_width_ratio", 9, _DOUBLE, "")
+        query = proto.message_type.add()
+        query.name = "KelvinQuery"
+        _field(query, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(query, "name", 2, _STRING, "")
+        _field(query, "arguments", 3, _STRING, "")
+        answer = proto.message_type.add()
+        answer.name = "KelvinQueryResponse"
+        _field(answer, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(answer, "result", 2, _STRING, "")
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse = _build()

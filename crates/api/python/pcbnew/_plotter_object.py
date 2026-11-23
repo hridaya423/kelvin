@@ -4,6 +4,12 @@ import tempfile
 
 
 def _json(value):
+    if hasattr(value, "_outlines"):
+        return [[[[point.x, point.y] for point in outline._points], [[[point.x, point.y] for point in hole._points] for hole in holes]] for outline, holes in value._outlines]
+    if hasattr(value, "m_Halign") and hasattr(value, "m_StrokeWidth"):
+        return [value.m_Angle.AsDegrees(), [value.m_Size.x, value.m_Size.y], value.m_Halign, value.m_Valign, value.m_StrokeWidth, value.m_Italic, value.m_Bold, value.m_Mirrored, value.m_Multiline]
+    if hasattr(value, "GetOrigin") and hasattr(value, "GetSize"):
+        return [value.GetX(), value.GetY(), value.GetWidth(), value.GetHeight()]
     if isinstance(value, (list, tuple)):
         return [_json(item) for item in value]
     if hasattr(value, "AsDegrees"):
@@ -19,9 +25,24 @@ def _pen(plume):
     return plume if isinstance(plume, str) else chr(plume)
 
 
+_INTERNAL = object()
+
+
+def _argument_error(method, argument, kind):
+    return TypeError(f"in method 'PLOTTER_{method}', argument {argument} of type '{kind}'")
+
+
 class PLOTTER:
-    def __init__(self, controller):
+    DO_NOT_SET_LINE_WIDTH = -2
+    USE_DEFAULT_LINE_WIDTH = -1
+    MARKER_COUNT = 58
+
+    def __init__(self, internal=None, controller=None):
+        if internal is not _INTERNAL:
+            raise AttributeError("No constructor defined - class is abstract")
         self._controller = controller
+        self._layer = -1
+        self._plotted_footprints = set()
 
     def _record(self, name, *args):
         self._controller._ops.append({"op": name, "args": [_json(arg) for arg in args]})
@@ -182,3 +203,87 @@ class PLOTTER:
 
     def Text(self, pos, color, text, orient, size, h_justify, v_justify, pen_width, italic, bold, multiline, font=None, metrics=None, data=None):
         self._record("Text", pos, color, text, orient, size, int(h_justify), int(v_justify), pen_width, bool(italic), bool(bold), bool(multiline))
+
+    def GetLayer(self):
+        return self._layer
+
+    def SetLayer(self, layer):
+        if isinstance(layer, bool) or not isinstance(layer, int):
+            raise _argument_error("SetLayer", 2, "PCB_LAYER_ID")
+        self._layer = int(layer)
+
+    def PageSettings(self):
+        from ._structs import SwigPyObject
+
+        return SwigPyObject("PAGE_INFO *")
+
+    def RenderSettings(self):
+        from ._structs import SwigPyObject
+
+        return SwigPyObject("KIGFX::RENDER_SETTINGS *")
+
+    def SetPageSettings(self, page_settings):
+        raise _argument_error("SetPageSettings", 2, "PAGE_INFO const &")
+
+    def SetRenderSettings(self, settings):
+        raise _argument_error("SetRenderSettings", 2, "KIGFX::RENDER_SETTINGS *")
+
+    def SetLayersToExport(self, layers):
+        raise _argument_error("SetLayersToExport", 2, "std::vector< std::pair< PCB_LAYER_ID,wxString >,std::allocator< std::pair< PCB_LAYER_ID,wxString > > > const &")
+
+    def PlotImage(self, image, position, scale_factor):
+        raise _argument_error("PlotImage", 2, "wxImage const &")
+
+    def AddLineToHeader(self, extra_string):
+        self._record("AddLineToHeader", str(extra_string))
+
+    def ClearHeaderLinesList(self):
+        self._record("ClearHeaderLinesList")
+
+    def Bookmark(self, box, name, group_name=""):
+        self._record("Bookmark", box, str(name), str(group_name))
+
+    def HyperlinkBox(self, box, destination_url):
+        self._record("HyperlinkBox", box, str(destination_url))
+
+    def HyperlinkMenu(self, box, destination_urls):
+        raise _argument_error("HyperlinkMenu", 3, "std::vector< wxString,std::allocator< wxString > > const &")
+
+    def MarkFootprintPlotted(self, footprint):
+        self._plotted_footprints.add(footprint.m_Uuid.AsString())
+
+    def WasFootprintPlotted(self, footprint):
+        return footprint.m_Uuid.AsString() in self._plotted_footprints
+
+    def ClearPlottedFootprints(self):
+        self._plotted_footprints.clear()
+
+    def StartBlock(self, data=None):
+        self._record("StartBlock")
+
+    def EndBlock(self, data=None):
+        self._record("EndBlock")
+
+    def SetTextMode(self, mode):
+        self._record("SetTextMode", int(mode))
+
+    def SetSvgCoordinatesFormat(self, precision):
+        self._record("SetSvgCoordinatesFormat", int(precision))
+
+    def SetGerberCoordinatesFormat(self, resolution, use_inches=False):
+        self._record("SetGerberCoordinatesFormat", int(resolution), bool(use_inches))
+
+    def SetViewport(self, offset, ius_per_decimil, scale, mirror):
+        self._record("SetViewport", offset, float(ius_per_decimil), float(scale), bool(mirror))
+
+    def OpenFile(self, full_filename):
+        return True
+
+    def ThickPoly(self, poly, width, data=None):
+        self._record("ThickPoly", poly, width)
+
+    def FlashPadCustom(self, pad_position, size, orientation, polygons, data=None):
+        self._record("FlashPadCustom", pad_position, size, orientation, polygons)
+
+    def PlotText(self, position, color, text, attributes, font=None, metrics=None, data=None):
+        self._record("PlotText", position, color, str(text), attributes)

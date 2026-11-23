@@ -34,6 +34,7 @@ fn options(arguments: &[&str]) -> Result<Options, String> {
             "--cache" => parsed.cache = Some(PathBuf::from(remaining.next().ok_or("--cache needs a folder")?)),
             "--plugins" => parsed.calls = Some("plugin_calls.py"),
             "--read" => parsed.calls = Some("read_calls.py"),
+            "--extra" => parsed.calls = Some("extra_only.py"),
             board => parsed.boards.push(PathBuf::from(board)),
         }
     }

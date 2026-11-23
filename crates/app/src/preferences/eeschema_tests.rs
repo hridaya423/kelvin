@@ -518,3 +518,73 @@ fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file()
     assert_eq!(written["drawing"]["repeat_label_increment"], 3);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_data_sources_page_lists_the_installed_data_sources_sorted_with_version_and_repository_and_says_so_when_there_is_none() {
+    use crate::pcm_dialog::{Setup, installed_data_source_labels};
+    let directory = std::env::temp_dir().join(format!("kelvin-data-sources-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(directory.join("settings")).unwrap();
+    let setup = Setup { third_party: directory.join("3rdparty"), settings_dir: directory.join("settings"), cache_dir: directory.join("cache"), repositories: Vec::new() };
+    assert!(installed_data_source_labels(&setup).is_empty());
+    assert_eq!(super::data_sources::status(&[]), "No data sources are currently installed.");
+    let entry = |name: &str, kind: &str, version: &str, repository: &str| {
+        serde_json::json!({
+            "package": { "name": name, "description": "d", "description_full": "d", "identifier": format!("org.example.{name}"), "type": kind, "author": { "name": "a", "contact": {} }, "license": "MIT", "resources": {}, "versions": [{ "version": version, "status": "stable", "kicad_version": "10.0" }] },
+            "current_version": version, "repository_id": "r", "repository_name": repository, "install_timestamp": 1
+        })
+    };
+    let packages = serde_json::json!({ "packages": [entry("Zeta", "datasource", "1.2", "Example repository"), entry("alpha", "datasource", "", ""), entry("Fancy", "library", "1.0", "Example repository")] });
+    std::fs::write(directory.join("settings/installed_packages.json"), packages.to_string()).unwrap();
+    let labels = installed_data_source_labels(&setup);
+    assert_eq!(labels, ["alpha", "Zeta (1.2) \u{2014} Example repository"], "libraries are not listed; names sort without regard to case; version and repository follow the name");
+    assert_eq!(super::data_sources::status(&labels), "Installed data sources are listed above.");
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.title == "Data Sources").expect("the page exists");
+    s.preferences_page(page);
+    s.preferences.as_ref().unwrap().data_sources.replace(Some(labels.clone()));
+    assert_eq!(s.preferences.as_ref().unwrap().data_sources(), labels);
+    s.open_pcm_with(setup);
+    s.pcm_category(crate::pcm_dialog::Category::DataSources);
+    assert_eq!(s.pcm.as_ref().unwrap().category, crate::pcm_dialog::Category::DataSources, "Manage Data Sources opens the package manager on its Data sources list");
+    s.close_pcm();
+    assert!(s.preferences.as_ref().unwrap().data_sources.borrow().is_none(), "the list is read again after the package manager closes");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_field_name_templates_page_edits_the_global_list_asks_about_white_space_and_stores_it_in_the_settings() {
+    use crate::shell::confirm::{self, Reply};
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.title == "Field Name Templates" && page.group == "Schematic Editor").expect("the page exists");
+    s.preferences_page(page);
+    assert!(s.preferences.as_ref().unwrap().field_names.rows.is_empty());
+    s.preferences_field_name_add();
+    s.preferences.as_mut().unwrap().field_names.rows[0].name = TextEdit::new("Manufacturer ");
+    s.preferences_field_name_edited(0);
+    s.preferences_field_name_flag(0, false);
+    s.preferences_field_name_add();
+    assert_eq!(s.preferences.as_ref().unwrap().field_names.rows[1].name.text, "Untitled Field", "a new row has KiCad's name and is not visible");
+    s.preferences.as_mut().unwrap().field_names.rows[1].name = TextEdit::new("MPN");
+    s.preferences_field_name_edited(1);
+    s.preferences_field_name_flag(1, true);
+    s.preferences_field_name_move(true);
+    let stored = s.preferences.as_ref().unwrap().json(File::Eeschema, "drawing.field_names").and_then(Value::as_str).unwrap().to_owned();
+    assert_eq!(stored, "(templatefields(field (name \"MPN\") url)(field (name \"Manufacturer \") visible))");
+    let directory = std::env::temp_dir().join(format!("kelvin-field-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    assert!(s.preferences.as_mut().unwrap().eeschema.save_to_file(Some(&directory), true));
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(directory.join("eeschema.json")).unwrap()).unwrap();
+    assert_eq!(written["drawing"]["field_names"].as_str(), Some(stored.as_str()), "eeschema.json holds the templates in KiCad's text form");
+    let _ = std::fs::remove_dir_all(&directory);
+    s.preferences_ok();
+    let asked = confirm::shown_texts(&s).expect("KiCad warns about white space at the end of a name");
+    assert_eq!(asked.message, "The field name 'Manufacturer ' contains trailing and/or leading white space.");
+    assert_eq!(asked.buttons, ["Remove White Space".to_owned(), "Keep White Space".to_owned()]);
+    confirm::answer(&mut s, Reply::Ok);
+    assert!(s.preferences.is_none());
+    assert_eq!(s.ui.eeschema.drawing_field_names, "(templatefields(field (name \"MPN\") url)(field (name \"Manufacturer\") visible))");
+}

@@ -120,3 +120,18 @@ fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_paint
     f.s.set_selection(HashSet::new());
     assert_eq!(frames(&f.s), 0, "after leaving and clearing the selection the frame is gone");
 }
+
+#[test]
+fn a_group_selected_on_its_own_and_an_entered_group_get_the_frame_and_the_members_of_an_entered_group_do_not() {
+    let Some(mut f) = fixture() else { return };
+    assert!(super::tools::group_frame::overlay(&f.s).is_empty(), "no frame while no group is selected or entered");
+    f.s.set_selection(HashSet::from([f.group]));
+    assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "a group selected on its own gets the frame");
+    f.s.run(Action::GroupEnter);
+    assert_eq!(f.s.entered_group(), Some(f.group));
+    assert_eq!(f.s.selected, HashSet::from([f.first, f.second]));
+    assert_eq!(super::tools::group_frame::overlay(&f.s).len(), 1, "the entered group keeps its frame while its members are selected");
+    f.s.run(Action::GroupLeave);
+    f.s.set_selection(HashSet::from([f.outside]));
+    assert!(super::tools::group_frame::overlay(&f.s).is_empty(), "the frame goes with the selection");
+}

@@ -243,6 +243,38 @@ pub fn gerber_colors(s: &mut State) {
     colors_page(s, "Gerber Viewer");
 }
 
+pub fn symbol_toolbars(s: &mut State) {
+    use crate::shell::toolbar_config::ToolbarEditor;
+    let index = super::pages::PAGES.iter().position(|page| page.rows.iter().any(|row| matches!(row, super::pages::Row::Toolbars(ToolbarEditor::SymbolEditor)))).expect("the symbol editor has a Toolbars page");
+    page(s, index);
+    s.preferences_toolbar_select(2);
+    s.preferences_toolbar_add(ToolbarEditor::SymbolEditor, "common.Control.save");
+}
+
+pub fn field_names(s: &mut State) {
+    let index = super::pages::PAGES.iter().position(|page| page.title == "Field Name Templates" && page.group == "Schematic Editor").expect("the page exists");
+    page(s, index);
+    for (name, visible) in [("Manufacturer", true), ("MPN", false), ("Supplier Link", false)] {
+        s.preferences_field_name_add();
+        let p = s.preferences.as_mut().expect("Preferences is open");
+        let last = p.field_names.rows.len() - 1;
+        p.field_names.rows[last].name = TextEdit::new(name);
+        s.preferences_field_name_edited(last);
+        if visible {
+            s.preferences_field_name_flag(last, false);
+        }
+    }
+    s.preferences_field_name_flag(2, true);
+    s.preferences_field_name_select(1);
+}
+
+pub fn data_sources(s: &mut State) {
+    let index = super::pages::PAGES.iter().position(|page| page.title == "Data Sources").expect("the page exists");
+    page(s, index);
+    let labels = vec!["Octopart parts (1.4.0) \u{2014} KiCad official repository".to_owned(), "Supplier stock (0.9.2) \u{2014} Example repository".to_owned()];
+    s.preferences.as_ref().expect("Preferences is open").data_sources.replace(Some(labels));
+}
+
 pub fn sheet_colors(s: &mut State) {
     colors_page(s, "Drawing Sheet Editor");
 }

@@ -77,6 +77,9 @@ impl Compositor<State> for ShellCompositor {
 
 fn main() {
     let _ = shell::STARTED.set(Instant::now());
+    if !std::env::args().any(|argument| argument == "--scene" || argument == "--snap") {
+        preferences::adapter::apply_at_start();
+    }
     if std::env::args().any(|argument| argument == "--scene") {
         kelvin_engine::offline::forbid_network();
     }

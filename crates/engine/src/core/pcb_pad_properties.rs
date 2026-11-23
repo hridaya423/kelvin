@@ -7,7 +7,7 @@ use crate::kiid::Kiid;
 use crate::libeval::layers::layer_name;
 use crate::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
-use crate::pcb::padstack::{DrillShape, PadShape, PadstackMode, UnconnectedLayerMode};
+use crate::pcb::padstack::{DrillShape, PadShape, PadstackMode, PostMachining, PostMachiningMode, UnconnectedLayerMode};
 use crate::pcb::trigo::EdaAngle;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -15,6 +15,8 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_pad_primitives;
+use super::pcb_transform::reverse_pad_of_back_footprint;
 use super::CommandError;
 
 const EMPTY: &str = "Without it the pad keeps its value.";
@@ -29,6 +31,23 @@ pub(super) const ARGS: &[ArgDef] = &[
         ArgDef::new("x", ArgKind::Integer, "The X position on the board in nanometres. Only for one pad."),
         ArgDef::new("y", ArgKind::Integer, "The Y position on the board in nanometres. Only for one pad."),
         ArgDef::new("orientation", ArgKind::Number, "The orientation on the board in degrees."),
+        ArgDef::new("padstack_mode", ArgKind::Text, EMPTY).values(&["normal", "front_inner_back", "custom"]),
+        ArgDef::new("backdrill", ArgKind::Text, EMPTY).values(&["none", "bottom", "top", "both"]),
+        ArgDef::new("top_backdrill_size", ArgKind::Integer, "The top backdrill size in nanometres."),
+        ArgDef::new("top_backdrill_layer", ArgKind::Text, "The copper layer that the top backdrill ends at."),
+        ArgDef::new("bottom_backdrill_size", ArgKind::Integer, "The bottom backdrill size in nanometres."),
+        ArgDef::new("bottom_backdrill_layer", ArgKind::Text, "The copper layer that the bottom backdrill ends at."),
+        ArgDef::new("top_post_machining", ArgKind::Text, EMPTY).values(&["none", "countersink", "counterbore"]),
+        ArgDef::new("top_post_machining_size", ArgKind::Integer, "The size of the top post-machining in nanometres."),
+        ArgDef::new("top_post_machining_depth", ArgKind::Integer, "The depth of a top counterbore in nanometres."),
+        ArgDef::new("top_post_machining_angle", ArgKind::Number, "The angle of a top countersink in degrees."),
+        ArgDef::new("bottom_post_machining", ArgKind::Text, EMPTY).values(&["none", "countersink", "counterbore"]),
+        ArgDef::new("bottom_post_machining_size", ArgKind::Integer, "The size of the bottom post-machining in nanometres."),
+        ArgDef::new("bottom_post_machining_depth", ArgKind::Integer, "The depth of a bottom counterbore in nanometres."),
+        ArgDef::new("bottom_post_machining_angle", ArgKind::Number, "The angle of a bottom countersink in degrees."),
+        ArgDef::new("primitives", ArgKind::Json, "The custom shape primitives of the edit layer, for a custom pad: a list of objects with a type (segment, rectangle, circle, arc or polygon), the points in nanometres from the pad position (start, end, center, mid, points), a width and filled."),
+        ArgDef::new("layers", ArgKind::Json, "The shape values of other copper layers than the edit layer: an object from a layer name to an object of the shape, size, trapezoid, corner, chamfer and offset arguments."),
+        ArgDef::new("edit_layer", ArgKind::Text, "The copper layer that the shape, size, trapezoid, corner, chamfer and offset values apply to. Default F.Cu. Front, inner and back mode: F.Cu, B.Cu or an inner layer (the inner layers). Normal mode: always the whole pad."),
         ArgDef::new("shape", ArgKind::Text, EMPTY).values(&["circle", "oval", "rectangle", "trapezoid", "roundrect", "chamfered", "chamfered_rounded", "custom_circle", "custom_rectangle"]),
         ArgDef::new("size_x", ArgKind::Integer, "The pad width in nanometres. A circle takes only this size."),
         ArgDef::new("size_y", ArgKind::Integer, "The pad height in nanometres."),
@@ -80,8 +99,7 @@ pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
                   the pad to die length and delay, the copper and technical layers, the fabrication property, the clearance, \
                   solder mask and solder paste overrides (null clears an override), the connection to zones with its thermal \
                   values, and the teardrop values. An argument that is absent leaves the value as it is. The checks are those \
-                  of the dialog. Not ported: the front, inner and back padstack modes, the custom pad primitives, the backdrill \
-                  and the post machining (the inspector holds the last two), and the reversal of a pad of a flipped footprint.",
+                  of the dialog. Not ported: Bezier primitives and the transform tools of the primitive list.",
     args: ARGS,
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: set_pad_properties,
@@ -158,26 +176,19 @@ impl Edit<'_> {
             _ => (PadAttrib::Smd, true),
         };
         pad.set_attribute(attribute);
-        if pad.padstack.mode != PadstackMode::Normal {
-            return Err(bad("selection", "a pad with front, inner and back padstack layers is edited per layer in the inspector"));
-        }
-        let shape_choice = args.opt_text("shape");
-        {
-            let props = &mut pad.padstack.copper_layer_mut(F_CU).shape;
-            if let Some(choice) = shape_choice {
-                props.shape = match choice {
-                    "circle" => PadShape::Circle,
-                    "oval" => PadShape::Oval,
-                    "rectangle" => PadShape::Rectangle,
-                    "trapezoid" => PadShape::Trapezoid,
-                    "roundrect" => PadShape::RoundRect,
-                    "chamfered" | "chamfered_rounded" => PadShape::ChamferedRect,
-                    _ => PadShape::Custom,
-                };
-                props.anchor_shape = if choice == "custom_rectangle" { PadShape::Rectangle } else { PadShape::Circle };
+        let (layer, created) = self.padstack(pad)?;
+        let mut others = Vec::new();
+        if let Some(Json::Object(layers)) = args.opt_json("layers") {
+            for (name, values) in layers {
+                let other = PcbLayerId::name_to_layer(name).filter(|other| other.is_copper()).ok_or_else(|| bad("layers", "expected copper layer names"))?;
+                if other != layer {
+                    let mut values = values.clone();
+                    values["selection"] = Json::Array(args.ids("selection").iter().map(|id| Json::String(id.to_string())).collect());
+                    self.shape(pad, other, &Args::parse(ARGS, &values)?)?;
+                    others.push(other);
+                }
             }
         }
-        let shape = pad.padstack.copper_layer(F_CU).shape.shape;
         if let Some(angle) = args.opt_number("orientation") {
             pad.set_orientation(EdaAngle(angle));
         }
@@ -195,74 +206,7 @@ impl Edit<'_> {
             hole.y = hole.x;
         }
         pad.padstack.drill.size = hole;
-        let mut size = pad.size(F_CU);
-        if let Some(x) = length(args, "size_x")? {
-            size.x = x;
-        }
-        if let Some(y) = length(args, "size_y")? {
-            size.y = y;
-        }
-        let circular = shape == PadShape::Circle || (shape == PadShape::Custom && pad.padstack.copper_layer(F_CU).shape.anchor_shape == PadShape::Circle);
-        if circular {
-            size.y = size.x;
-        }
-        let mut delta = pad.padstack.copper_layer(F_CU).shape.trapezoid_delta_size;
-        if shape == PadShape::Trapezoid {
-            let axis_horizontal = args.opt_text("trapezoid_axis").map_or(delta.y == 0, |axis| axis == "horizontal");
-            let amount = length(args, "trapezoid_delta")?.unwrap_or(if delta.x != 0 { delta.x } else { delta.y });
-            delta = if axis_horizontal { V2 { x: amount, y: 0 } } else { V2 { x: 0, y: amount } };
-            if (delta.x < 0 && delta.x < -size.y) || (delta.x > 0 && delta.x > size.y) || (delta.y < 0 && delta.y < -size.x) || (delta.y > 0 && delta.y > size.x) {
-                return Err(bad("trapezoid_delta", "the delta is larger than the pad"));
-            }
-        } else {
-            delta = V2::default();
-        }
-        let mut offset = pad.padstack.copper_layer(F_CU).shape.offset;
-        if let Some(x) = length(args, "offset_x")? {
-            offset.x = x;
-        }
-        if let Some(y) = length(args, "offset_y")? {
-            offset.y = y;
-        }
-        let corner = percent(args, "corner_ratio");
-        let chamfer = percent(args, "chamfer_ratio");
-        for (name, value) in [("corner_ratio", corner), ("chamfer_ratio", chamfer)] {
-            if value.is_some_and(|ratio| !(0.0..=0.5).contains(&ratio)) {
-                return Err(bad(name, "the ratio is from 0 to 50 percent"));
-            }
-        }
-        let corners: [(&str, i32); 4] = [("chamfer_top_left", 1), ("chamfer_top_right", 2), ("chamfer_bottom_left", 4), ("chamfer_bottom_right", 8)];
-        {
-            let props = &mut pad.padstack.copper_layer_mut(F_CU).shape;
-            props.size = size;
-            props.trapezoid_delta_size = delta;
-            props.offset = offset;
-            if shape == PadShape::RoundRect {
-                if let Some(ratio) = corner {
-                    props.round_rect_radius_ratio = ratio;
-                }
-            } else if shape == PadShape::ChamferedRect {
-                if let Some(ratio) = chamfer {
-                    props.chamfered_rect_ratio = ratio;
-                }
-                props.round_rect_radius_ratio = match (shape_choice, corner) {
-                    (Some("chamfered"), _) => 0.0,
-                    (_, Some(ratio)) => ratio,
-                    _ => props.round_rect_radius_ratio,
-                };
-                let mut positions = props.chamfered_rect_positions;
-                for (name, bit) in corners {
-                    match args.opt_bool(name) {
-                        Some(true) => positions |= bit,
-                        Some(false) => positions &= !bit,
-                        None => {}
-                    }
-                }
-                props.chamfered_rect_positions = positions;
-            } else {
-                props.chamfered_rect_positions = 0;
-            }
-        }
+        let size = self.shape(pad, layer, args)?;
         if let Some(length) = length(args, "pad_to_die_length")? {
             pad.pad_to_die_length = length;
         }
@@ -360,8 +304,184 @@ impl Edit<'_> {
         if let Some(mode) = args.opt_text("zone_custom_shape") {
             pad.padstack.custom_shape_in_zone_convexhull = mode == "convex_hull";
         }
+        self.drill_machining(pad)?;
         self.teardrop(pad)?;
-        Edit::check(pad, size, attribute)
+        for (new_layer, from) in created {
+            if new_layer != layer && new_layer != from && !others.contains(&new_layer) {
+                let props = pad.padstack.copper_layer(from).clone();
+                *pad.padstack.copper_layer_mut(new_layer) = props;
+            }
+        }
+        Edit::check(pad, layer, size, attribute)
+    }
+
+    fn shape(&self, pad: &mut Pad, layer: PcbLayerId, args: &Args) -> Result<V2, CommandError> {
+        let current = pad.padstack.copper_layer(layer).clone();
+        *pad.padstack.copper_layer_mut(layer) = current;
+        let shape_choice = args.opt_text("shape");
+        {
+            let props = &mut pad.padstack.copper_layer_mut(layer).shape;
+            if let Some(choice) = shape_choice {
+                props.shape = match choice {
+                    "circle" => PadShape::Circle,
+                    "oval" => PadShape::Oval,
+                    "rectangle" => PadShape::Rectangle,
+                    "trapezoid" => PadShape::Trapezoid,
+                    "roundrect" => PadShape::RoundRect,
+                    "chamfered" | "chamfered_rounded" => PadShape::ChamferedRect,
+                    _ => PadShape::Custom,
+                };
+                props.anchor_shape = if choice == "custom_rectangle" { PadShape::Rectangle } else { PadShape::Circle };
+            }
+        }
+        let shape = pad.padstack.copper_layer(layer).shape.shape;
+        match args.opt_json("primitives") {
+            Some(Json::Array(list)) if shape == PadShape::Custom => pad.padstack.copper_layer_mut(layer).custom_shapes = pcb_pad_primitives::build(list)?,
+            Some(Json::Array(_)) | None => {}
+            Some(_) => return Err(bad("primitives", "expected a list of primitives")),
+        }
+        if shape != PadShape::Custom {
+            pad.padstack.copper_layer_mut(layer).custom_shapes.clear();
+        }
+        let mut size = pad.size(layer);
+        if let Some(x) = length(args, "size_x")? {
+            size.x = x;
+        }
+        if let Some(y) = length(args, "size_y")? {
+            size.y = y;
+        }
+        let circular = shape == PadShape::Circle || (shape == PadShape::Custom && pad.padstack.copper_layer(layer).shape.anchor_shape == PadShape::Circle);
+        if circular {
+            size.y = size.x;
+        }
+        let mut delta = pad.padstack.copper_layer(layer).shape.trapezoid_delta_size;
+        if shape == PadShape::Trapezoid {
+            let axis_horizontal = args.opt_text("trapezoid_axis").map_or(delta.y == 0, |axis| axis == "horizontal");
+            let amount = length(args, "trapezoid_delta")?.unwrap_or(if delta.x != 0 { delta.x } else { delta.y });
+            delta = if axis_horizontal { V2 { x: amount, y: 0 } } else { V2 { x: 0, y: amount } };
+            if (delta.x < 0 && delta.x < -size.y) || (delta.x > 0 && delta.x > size.y) || (delta.y < 0 && delta.y < -size.x) || (delta.y > 0 && delta.y > size.x) {
+                return Err(bad("trapezoid_delta", "the delta is larger than the pad"));
+            }
+        } else {
+            delta = V2::default();
+        }
+        let mut offset = pad.padstack.copper_layer(layer).shape.offset;
+        if let Some(x) = length(args, "offset_x")? {
+            offset.x = x;
+        }
+        if let Some(y) = length(args, "offset_y")? {
+            offset.y = y;
+        }
+        let corner = percent(args, "corner_ratio");
+        let chamfer = percent(args, "chamfer_ratio");
+        for (name, value) in [("corner_ratio", corner), ("chamfer_ratio", chamfer)] {
+            if value.is_some_and(|ratio| !(0.0..=0.5).contains(&ratio)) {
+                return Err(bad(name, "the ratio is from 0 to 50 percent"));
+            }
+        }
+        let corners: [(&str, i32); 4] = [("chamfer_top_left", 1), ("chamfer_top_right", 2), ("chamfer_bottom_left", 4), ("chamfer_bottom_right", 8)];
+        {
+            let props = &mut pad.padstack.copper_layer_mut(layer).shape;
+            props.size = size;
+            props.trapezoid_delta_size = delta;
+            props.offset = offset;
+            if shape == PadShape::RoundRect {
+                if let Some(ratio) = corner {
+                    props.round_rect_radius_ratio = ratio;
+                }
+            } else if shape == PadShape::ChamferedRect {
+                if let Some(ratio) = chamfer {
+                    props.chamfered_rect_ratio = ratio;
+                }
+                props.round_rect_radius_ratio = match (shape_choice, corner) {
+                    (Some("chamfered"), _) => 0.0,
+                    (_, Some(ratio)) => ratio,
+                    _ => props.round_rect_radius_ratio,
+                };
+                let mut positions = props.chamfered_rect_positions;
+                for (name, bit) in corners {
+                    match args.opt_bool(name) {
+                        Some(true) => positions |= bit,
+                        Some(false) => positions &= !bit,
+                        None => {}
+                    }
+                }
+                props.chamfered_rect_positions = positions;
+            } else {
+                props.chamfered_rect_positions = 0;
+            }
+        }
+        Ok(size)
+    }
+
+    fn drill_machining(&self, pad: &mut Pad) -> Result<(), CommandError> {
+        let args = self.args;
+        if let Some(choice) = args.opt_text("backdrill") {
+            let (want_top, want_bottom) = match choice {
+                "top" => (true, false),
+                "bottom" => (false, true),
+                "both" => (true, true),
+                _ => (false, false),
+            };
+            for (side, top, wanted) in [("top", true, want_top), ("bottom", false, want_bottom)] {
+                if !wanted {
+                    pad.padstack.set_backdrill_size(top, None);
+                    continue;
+                }
+                let size = length(args, &format!("{side}_backdrill_size"))?.or_else(|| pad.padstack.backdrill_size(top)).unwrap_or(0);
+                pad.padstack.set_backdrill_size(top, Some(size));
+                if let Some(name) = args.opt_text(&format!("{side}_backdrill_layer")) {
+                    let layer = PcbLayerId::name_to_layer(name).filter(|layer| layer.is_copper()).ok_or_else(|| bad(&format!("{side}_backdrill_layer"), "expected a copper layer"))?;
+                    pad.padstack.set_backdrill_end_layer(top, layer);
+                }
+            }
+        }
+        for (side, front) in [("top", true), ("bottom", false)] {
+            let Some(choice) = args.opt_text(&format!("{side}_post_machining")) else { continue };
+            let old = if front { pad.padstack.front_post_machining } else { pad.padstack.back_post_machining };
+            let mode = match choice {
+                "countersink" => Some(PostMachiningMode::Countersink),
+                "counterbore" => Some(PostMachiningMode::Counterbore),
+                _ => None,
+            };
+            let mut machining = PostMachining { mode, size: length(args, &format!("{side}_post_machining_size"))?.unwrap_or(old.size), depth: 0, angle: 0 };
+            if mode == Some(PostMachiningMode::Countersink) {
+                machining.angle = args.opt_number(&format!("{side}_post_machining_angle")).map_or(old.angle, |degrees| (degrees * 10.0).round() as i32);
+            } else {
+                machining.depth = length(args, &format!("{side}_post_machining_depth"))?.unwrap_or(old.depth);
+            }
+            if front {
+                pad.padstack.front_post_machining = machining;
+            } else {
+                pad.padstack.back_post_machining = machining;
+            }
+        }
+        Ok(())
+    }
+
+    fn padstack(&self, pad: &mut Pad) -> Result<(PcbLayerId, Vec<(PcbLayerId, PcbLayerId)>), CommandError> {
+        let args = self.args;
+        let mode = match args.opt_text("padstack_mode") {
+            None => pad.padstack.mode,
+            Some("normal") => PadstackMode::Normal,
+            Some("front_inner_back") => PadstackMode::FrontInnerBack,
+            Some("custom") => PadstackMode::Custom,
+            Some(_) => return Err(bad("padstack_mode", "expected normal, front_inner_back or custom")),
+        };
+        let layer = match args.opt_text("edit_layer") {
+            None => F_CU,
+            Some(name) => PcbLayerId::name_to_layer(name).filter(|layer| layer.is_copper()).ok_or_else(|| bad("edit_layer", "expected a copper layer"))?,
+        };
+        let explicit: Vec<PcbLayerId> = pad.padstack.copper_props.keys().copied().collect();
+        pad.padstack.mode = mode;
+        let created = pad
+            .padstack
+            .unique_layers()
+            .into_iter()
+            .filter(|unique| !explicit.contains(unique))
+            .map(|unique| (unique, F_CU))
+            .collect();
+        Ok((layer, created))
     }
 
     fn teardrop(&self, pad: &mut Pad) -> Result<(), CommandError> {
@@ -397,8 +517,8 @@ impl Edit<'_> {
         Ok(())
     }
 
-    fn check(pad: &Pad, size: V2, attribute: PadAttrib) -> Result<(), CommandError> {
-        let props = &pad.padstack.copper_layer(F_CU).shape;
+    fn check(pad: &Pad, layer: PcbLayerId, size: V2, attribute: PadAttrib) -> Result<(), CommandError> {
+        let props = &pad.padstack.copper_layer(layer).shape;
         if props.shape != PadShape::Custom && (size.x <= 0 || (size.y <= 0 && props.shape != PadShape::Circle)) {
             return Err(bad("size_x", "the pad must have a positive size"));
         }
@@ -435,7 +555,9 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     for footprint in &board.footprints {
         for (index, pad) in footprint.pads.iter().enumerate() {
             if wanted.contains(&pad.uuid) {
-                found.push((footprint.uuid, index, pad.clone()));
+                let mut shown = pad.clone();
+                reverse_pad_of_back_footprint(board, footprint, &mut shown);
+                found.push((footprint.uuid, index, shown));
             }
         }
     }
@@ -448,6 +570,9 @@ fn set_pad_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
         let original = pad.clone();
         edit_pad(args, &board.nets, &mut pad)?;
         if pad != original {
+            if let Some(holder) = board.footprints.iter().find(|candidate| candidate.uuid == footprint) {
+                reverse_pad_of_back_footprint(board, holder, &mut pad);
+            }
             changed.push((footprint, index, pad));
         }
     }

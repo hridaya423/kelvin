@@ -25,7 +25,7 @@ fn the_footprint_tab_lists_the_reference_value_layer_and_position_and_filters_by
     let engine = engine();
     let all = found(&engine, "footprints", "");
     assert_eq!(all.len(), 1);
-    assert_eq!(&all[0][..5], ["R1", "10k", "F.Cu", "10 mm", "10 mm"]);
+    assert_eq!(&all[0][..5], ["R1", "10k", "F.Cu", "10.0000 mm", "10.0000 mm"]);
     assert_eq!(found(&engine, "footprints", "r1").len(), 1);
     assert_eq!(found(&engine, "footprints", "10K").len(), 1);
     assert_eq!(found(&engine, "footprints", "R*").len(), 1);
@@ -36,7 +36,7 @@ fn the_footprint_tab_lists_the_reference_value_layer_and_position_and_filters_by
 fn the_text_tab_lists_the_board_texts_and_the_nets_tab_names_the_class_and_the_unconnected_net() {
     let engine = engine();
     let texts = found(&engine, "text", "hello");
-    assert_eq!(texts, [["Text", "Hello there", "F.SilkS", "30 mm", "30 mm"]]);
+    assert_eq!(texts, [["Text", "Hello there", "F.Silkscreen", "30.0000 mm", "30.0000 mm"]]);
     assert_eq!(found(&engine, "text", "").len(), 2);
     let nets = found(&engine, "nets", "");
     assert_eq!(nets[0], ["No Net", ""]);

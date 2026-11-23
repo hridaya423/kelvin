@@ -19,6 +19,7 @@ use kelvin_engine::sch::pin_numbers;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 
+use super::origin::OriginTransforms;
 use super::model::{PropValue, Property, PropertyGroup, ItemAction};
 
 const BASIC_PROPERTIES: &str = "Basic Properties";
@@ -150,7 +151,7 @@ pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>>
         .collect()
 }
 
-pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
+pub fn groups(items: &[Picked], board: Option<&Board>, origin: Option<OriginTransforms>) -> Vec<PropertyGroup> {
     let Some(first) = items.first() else { return Vec::new() };
     if let [Picked { item: ItemRef::SchSheetPin(pin), .. }] = items {
         return vec![PropertyGroup { title: SHEET_PIN.into(), props: sheet_pin_rows(pin) }];
@@ -169,19 +170,20 @@ pub fn groups(items: &[Picked], board: Option<&Board>) -> Vec<PropertyGroup> {
             }
         }
     }
-    let common: Vec<&'static Prop> = properties::properties(kinds[0])
-        .into_iter()
-        .map(|listed| listed.prop)
-        .filter(|prop| kinds[1..].iter().all(|&kind| properties::find(kind, prop.name).is_some()))
-        .filter(|prop| !prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) && !prop.is_hidden_from(HIDE_DESIGN_EDITORS))
-        .collect();
+    let wire_bus_dialog = kinds.len() > 1 && kinds.iter().all(|kind| matches!(kind, properties::Kind::SchLine | properties::Kind::SchJunction));
+    let candidates: Vec<&'static Prop> = if wire_bus_dialog {
+        kinds.iter().flat_map(|&kind| properties::properties(kind)).map(|listed| listed.prop).collect()
+    } else {
+        properties::properties(kinds[0]).into_iter().map(|listed| listed.prop).filter(|prop| kinds[1..].iter().all(|&kind| properties::find(kind, prop.name).is_some())).collect()
+    };
+    let common: Vec<&'static Prop> = candidates.into_iter().filter(|prop| !prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) && !prop.is_hidden_from(HIDE_DESIGN_EDITORS)).collect();
     let mut shown: Vec<(&'static str, Property)> = Vec::new();
     for prop in common {
         if shown.iter().any(|(_, p)| p.name == prop.name) {
             continue;
         }
-        if let Some((value, current)) = common_value(items, prop, board) {
-            let edit = edit_of(items, prop, &value, current);
+        if let Some((value, current)) = common_value(items, prop, board, wire_bus_dialog, origin) {
+            let edit = edit_of(items, prop, &value, current, wire_bus_dialog);
             shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
         }
     }
@@ -212,6 +214,10 @@ const SHEET_PIN: &str = "Sheet Pin";
 pub const PIN_NAME: &str = "Name";
 pub const PIN_SHAPE: &str = "Shape";
 pub const PIN_TEXT_SIZE: &str = "Text Size";
+pub const PIN_FONT: &str = "Font";
+pub const PIN_BOLD: &str = "Bold";
+pub const PIN_ITALIC: &str = "Italic";
+pub const PIN_COLOR: &str = "Color";
 
 pub const PIN_SHAPES: [&str; 5] = ["input", "output", "bidirectional", "tri_state", "passive"];
 
@@ -229,8 +235,41 @@ fn sheet_pin_rows(pin: &kelvin_engine::sch::sheet::SheetPin) -> Vec<Property> {
     vec![
         Property { name: PIN_NAME.into(), value: PropValue::Text(unescape_string(&pin.text.text)), edit: Edit::Field },
         Property { name: PIN_SHAPE.into(), value: PropValue::Text(label), edit: Edit::Choice { list: ChoiceList::Fixed(shapes), current: Some(shape) } },
+        Property { name: PIN_FONT.into(), value: PropValue::Text(if pin.text.font.is_empty() { "Default Font".to_owned() } else { pin.text.font.clone() }), edit: Edit::Field },
         Property { name: PIN_TEXT_SIZE.into(), value: PropValue::Distance { iu: i64::from(pin.text.size.y), schematic: true, area: false }, edit: Edit::Field },
+        Property { name: PIN_BOLD.into(), value: PropValue::Flag(pin.text.bold), edit: Edit::Toggle },
+        Property { name: PIN_ITALIC.into(), value: PropValue::Flag(pin.text.italic), edit: Edit::Toggle },
+        Property { name: PIN_COLOR.into(), value: color_value(Color4d::new(pin.text.color.r, pin.text.color.g, pin.text.color.b, pin.text.color.a)), edit: Edit::Color },
     ]
+}
+
+pub const HIERARCHICAL_PATH: &str = "Hierarchical path";
+pub const EXCLUDE_FROM_SIM: &str = "Exclude From Simulation";
+
+fn excluded_from_sim(item: &Picked) -> Option<bool> {
+    match item.item {
+        ItemRef::SchText(text) => Some(text.excluded_from_sim),
+        ItemRef::SchTextBox(text_box) if item.cx().cell_column_width == 0 => Some(text_box.excluded_from_sim),
+        _ => None,
+    }
+}
+
+pub fn is_text_exclusion_row(name: &str, items: &[Picked]) -> bool {
+    name == EXCLUDE_FROM_SIM && !items.is_empty() && items.iter().all(|item| excluded_from_sim(item).is_some())
+}
+
+pub fn text_exclusion_row(items: &[Picked]) -> Option<Property> {
+    let states: Vec<bool> = items.iter().map(excluded_from_sim).collect::<Option<_>>()?;
+    let first = *states.first()?;
+    let value = if states.iter().all(|state| *state == first) { PropValue::Flag(first) } else { PropValue::Mixed };
+    Some(Property { name: EXCLUDE_FROM_SIM.into(), value, edit: Edit::Toggle })
+}
+
+pub fn sheet_hierarchical_path(items: &[Picked], schematic: &kelvin_engine::sch::hierarchy::Schematic, text_vars: &std::collections::BTreeMap<String, String>, open_sheet: usize) -> Option<Property> {
+    let [Picked { item: ItemRef::SchSheet(sheet), .. }] = items else { return None };
+    let resolver = kelvin_engine::sch::connectivity::design::Design::new(schematic, Vec::new(), text_vars.clone());
+    let path = resolver.path_human_readable_with_file_name(open_sheet) + &resolver.field_shown_text(sheet.name(), open_sheet);
+    Some(Property { name: HIERARCHICAL_PATH.into(), value: PropValue::Text(path), edit: Edit::ReadOnly(None) })
 }
 
 fn has_alternates(item: &Picked) -> bool {
@@ -328,9 +367,11 @@ fn field_rows(items: &[Picked]) -> Vec<Property> {
         .collect()
 }
 
-fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<(PropValue, Option<Value>)> {
+fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>, skip_missing: bool, origin: Option<OriginTransforms>) -> Option<(PropValue, Option<Value>)> {
     let mut common: Option<Value> = None;
-    for picked in items {
+    let mut carriers = items.iter().filter(|picked| !skip_missing || properties::find_for(&picked.cx(), &picked.item, prop.name).is_some()).peekable();
+    let first = carriers.peek()?.cx();
+    for picked in carriers {
         let own = properties::find_for(&picked.cx(), &picked.item, prop.name)?;
         if own.prop.is_hidden_from(HIDE_PROPERTIES_MANAGER) || choices(own.prop) != choices(prop) {
             return None;
@@ -343,8 +384,7 @@ fn common_value(items: &[Picked], prop: &Prop, board: Option<&Board>) -> Option<
         }
     }
     let value = common?;
-    let cx = items[0].cx();
-    Some((shown(prop, value.clone(), &cx, board, board.is_none()), Some(value)))
+    Some((shown(prop, value.clone(), &first, board, board.is_none(), origin), Some(value)))
 }
 
 fn choices(prop: &Prop) -> Option<Choices> {
@@ -355,7 +395,7 @@ fn choices(prop: &Prop) -> Option<Choices> {
     }
 }
 
-fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>) -> Edit {
+fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>, skip_missing: bool) -> Edit {
     if *value == PropValue::Unavailable {
         return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
     }
@@ -363,6 +403,9 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
     for picked in items {
         let cx = picked.cx();
         let (Some(listed), Some(class)) = (properties::find_for(&cx, &picked.item, prop.name), properties::class_of(picked.item.kind())) else {
+            if skip_missing && properties::find_for(&cx, &picked.item, prop.name).is_none() {
+                continue;
+            }
             return Edit::ReadOnly(None);
         };
         copper |= properties::layer_limit(listed.owner.name, listed.prop.name) == Some(properties::LayerLimit::EnabledCopper);
@@ -406,10 +449,11 @@ fn text(value: String) -> PropValue {
     PropValue::Text(value)
 }
 
-fn shown(prop: &Prop, value: Value, cx: &Cx, board: Option<&Board>, schematic: bool) -> PropValue {
+fn shown(prop: &Prop, value: Value, cx: &Cx, board: Option<&Board>, schematic: bool, origin: Option<OriginTransforms>) -> PropValue {
     let Some(n) = number(&value) else { return default(prop.kind, value, cx, board) };
     match prop.display {
-        Display::Size | Display::Coord => PropValue::Distance { iu: n.round() as i64, schematic, area: false },
+        Display::Coord => PropValue::Distance { iu: origin.map_or(n, |origin| origin.to_display(n, prop.coord)).round() as i64, schematic, area: false },
+        Display::Size => PropValue::Distance { iu: n.round() as i64, schematic, area: false },
         Display::Area => PropValue::Distance { iu: n.round() as i64, schematic, area: true },
         Display::Time => PropValue::Time { iu: n.round() as i64 },
         Display::Degree | Display::Decidegree if matches!(value, Value::Angle(_)) => text(format!("{}\u{b0}", format_g(n, 6))),

@@ -201,3 +201,14 @@ fn each_edit_key_is_the_key_of_the_hotkeys_page_and_the_kelvin_preset_has_it_too
         assert_eq!(chord(&kicad), chord(&kelvin), "{id} has the same key in the Kelvin preset");
     }
 }
+
+#[test]
+fn ctrl_e_on_a_selected_table_opens_the_table_properties() {
+    let Some(mut s) = board() else { return };
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [0, 0], "end": [90_000_000, 20_000_000] }) });
+    let added = std::mem::take(&mut s.last_added).into_iter().collect();
+    s.set_selection(added);
+    press(&mut s, "pcbnew.EditorControl.EditFpInFpEditor");
+    assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Table Properties"));
+}

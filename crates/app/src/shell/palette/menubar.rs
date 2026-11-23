@@ -50,6 +50,7 @@ pub const BOARD: &[Menu] = &[
             A("pcbnew.EditorControl.appendBoard"),
             Sep,
             A("common.Control.save"),
+            A("common.Control.saveAs"),
             A("common.Control.saveCopy"),
             A("common.Control.revert"),
             Sep,
@@ -314,6 +315,7 @@ pub const SCHEMATIC: &[Menu] = &[
         "File",
         &[
             A("common.Control.save"),
+            A("common.Control.saveAs"),
             A("eeschema.EditorControl.saveCurrSheetCopyAs"),
             A("common.Control.revert"),
             Sep,
@@ -812,6 +814,7 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
         Action::ToggleNetNavigator => Some(s.net_navigator.is_some()),
         Action::ToggleNetInspector => Some(s.net_inspector.is_some()),
+        Action::ToggleSearch => Some(s.search_pane.is_some()),
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
         Action::ToggleRemoteSymbols => Some(s.remote_panel.is_some()),
         Action::SymbolShowHiddenPins => Some(s.ui.symbol_editor.show_hidden_lib_pins),
@@ -824,6 +827,10 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),
+        Action::ToggleBoundingBoxes => Some(s.ui.bounding_boxes),
+        Action::ArcKeepCenter => Some(super::super::tools::arc_edit_mode(s) == 0),
+        Action::ArcKeepEndpoint => Some(super::super::tools::arc_edit_mode(s) == 1),
+        Action::ArcKeepRadius => Some(super::super::tools::arc_edit_mode(s) == 2),
         Action::ToggleGridOverrides => Some(super::super::tools::grid_overridden(s)),
         Action::TogglePolarCoords => Some(match s.ui.view {
             View::Board => s.ui.pcbnew.editing_polar_coords,
@@ -971,7 +978,7 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
 
 const PCB_DESIGN_BLOCK_PANEL: &str = "pcbnew.PcbDesignBlockControl.showDesignBlockPanel";
 
-const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
+pub(crate) const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
 
 fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
     for item in items {
@@ -1094,7 +1101,7 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (161, 126, 83, 71));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (162, 127, 83, 71));
     }
 }
 

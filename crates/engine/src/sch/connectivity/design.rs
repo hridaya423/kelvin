@@ -130,6 +130,17 @@ impl<'a> Design<'a> {
         s
     }
 
+    pub fn path_human_readable_with_file_name(&self, sheet: usize) -> String {
+        let file = &self.schematic.screens[self.schematic.top_levels[self.sheets[sheet].top].screen].file;
+        let mut s = file.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        s.push('/');
+        for level in 1..self.sheets[sheet].path.0.len() {
+            s.push_str(&self.sheet_name(sheet, level));
+            s.push('/');
+        }
+        s
+    }
+
     pub fn path_as_string(&self, sheet: usize) -> String {
         let mut s = String::from("/");
         for uuid in self.sheets[sheet].path.0.iter().skip(1) {

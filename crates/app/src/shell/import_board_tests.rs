@@ -37,7 +37,7 @@ fn the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_t
     let missing = import_file(&mut s, &directory.join("missing.brd"));
     assert!(missing.starts_with("No loader can read the specified file"), "{missing}");
     let own = import_file(&mut s, &directory.join("pic_programmer.kicad_pcb"));
-    assert!(own.starts_with("No loader can read the specified file"), "{own}");
+    assert!(own.starts_with("Imported into pic_programmer.kicad_pro"), "a KiCad board has a loader, as in the reference tool: {own}");
 
     let board_file = directory.join("pic_programmer.kicad_pcb");
     let mut seen = vec![std::fs::read_to_string(&board_file).unwrap()];

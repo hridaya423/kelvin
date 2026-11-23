@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use kelvin_engine::action::grid_helper::{GridHelper, GridHelperGrids, SNAPPABLE};
 use kelvin_engine::action::snap_line_manager::SnapLineManager;
+use kelvin_engine::core::ViaMagnetic;
 use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, get_item_grid, pad_anchors, track_anchors};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::vector2d::V2D;
@@ -99,6 +100,20 @@ pub fn selection_grid(s: &State, ids: &[Kiid]) -> GridHelperGrids {
     let mut kinds = ids.iter().filter_map(|id| find_by_uuid(b, id)).map(|item| get_item_grid(Some(&item.view(b))));
     let Some(first) = kinds.next() else { return GridHelperGrids::Current };
     std::iter::once(first).chain(kinds).fold(first, |largest, kind| if grid_size(s, kind) > grid_size(s, largest) { kind } else { largest })
+}
+
+pub fn via_snap(s: &State, mouse: V2, mods: Mods) -> Option<V2> {
+    if mods.shift {
+        return None;
+    }
+    let editor = super::editor(s);
+    let use_grid = !mods.cmd && super::grid_snapping(s);
+    let step = grid_size(s, GridHelperGrids::Current) as f64 / editor.nm_per_iu();
+    let manual_grid = if use_grid { V2D::new(step, step) } else { V2D::new(0.0, 0.0) };
+    let helper = GridHelper { manual_grid, manual_origin: editor.grid_origin(s), manual_grid_snapping: use_grid, ..GridHelper::default() };
+    let settings = &s.ui.pcbnew;
+    let magnetic = ViaMagnetic { tracks: settings.editing_magnetic_tracks != NO_EFFECT, pads: settings.editing_magnetic_pads != NO_EFFECT, graphics: settings.editing_magnetic_graphics };
+    s.engine.as_ref()?.via_snap_position(mouse, &helper, magnetic)
 }
 
 pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool) -> (V2, Option<Anchor>) {

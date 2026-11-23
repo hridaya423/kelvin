@@ -445,7 +445,7 @@ fn wire_and_bus_properties_colour_sets_a_wire_a_bus_and_a_junction_together() {
     let (wire, bus, dot) = (wire(&s), bus(&s), junction(&s));
     select(&mut s, &[wire, bus, dot]);
     assert!(rows(&s).contains(&"Color".to_owned()), "{:?}", rows(&s));
-    assert!(!rows(&s).contains(&"Diameter".to_owned()), "a wire and a junction share only the rows of both");
+    assert!(rows(&s).contains(&"Diameter".to_owned()), "a wire and a junction in one selection show the rows of both, as the dialog does");
     pick_colour(&mut s, "Color", "#336699");
     for id in [wire, bus, dot] {
         select(&mut s, &[id]);
@@ -472,6 +472,23 @@ fn wire_and_bus_properties_junction_size_sets_the_dots_of_the_selection() {
     select(&mut s, &[dot]);
     type_in(&mut s, "Diameter", "1.2");
     assert_eq!(int(&mut s, "Diameter"), 12000);
+}
+
+#[test]
+fn wire_and_bus_properties_of_a_wire_and_a_junction_show_the_width_and_the_junction_size_and_each_edit_reaches_its_items() {
+    let Some(mut s) = opened() else { return };
+    let (wire, dot) = (wire(&s), junction(&s));
+    select(&mut s, &[wire, dot]);
+    let listed = rows(&s);
+    for name in ["Line Width", "Diameter", "Color"] {
+        assert!(listed.contains(&name.to_owned()), "{name} is a row of the mixed selection: {listed:?}");
+    }
+    type_in(&mut s, "Line Width", "0.25");
+    type_in(&mut s, "Diameter", "1.1");
+    select(&mut s, &[wire]);
+    assert_eq!(int(&mut s, "Line Width"), 2500);
+    select(&mut s, &[dot]);
+    assert_eq!(int(&mut s, "Diameter"), 11000);
 }
 
 #[test]
@@ -525,6 +542,32 @@ fn text_properties_text_sets_the_words_and_the_link_sets_the_hyperlink() {
     assert_eq!(text(&mut s, "Text"), "Check the supply");
     type_in(&mut s, "Hyperlink", "https://example.org/supply");
     assert_eq!(text(&mut s, "Hyperlink"), "https://example.org/supply");
+}
+
+#[test]
+fn text_properties_exclude_from_simulation_of_a_text_and_a_text_box_but_not_of_a_label() {
+    let Some(mut s) = opened() else { return };
+    let excluded = |s: &State| s.inspected("Exclude From Simulation").map(|row| row.value.clone());
+    let note = text_item(&s);
+    let boxed = text_box(&s);
+    for id in [note, boxed] {
+        select(&mut s, &[id]);
+        assert_eq!(excluded(&s), Some(PropValue::Flag(false)));
+        toggle(&mut s, "Exclude From Simulation");
+        assert_eq!(excluded(&s), Some(PropValue::Flag(true)));
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let on = schematic.screens.iter().flat_map(|screen| &screen.screen.items).any(|item| match item {
+            SchItem::Text(text) => text.uuid == id && text.excluded_from_sim,
+            SchItem::TextBox(text_box) => text_box.uuid == id && text_box.excluded_from_sim,
+            _ => false,
+        });
+        assert!(on, "the item in the engine is excluded");
+        toggle(&mut s, "Exclude From Simulation");
+        assert_eq!(excluded(&s), Some(PropValue::Flag(false)));
+    }
+    let label = local_label(&s);
+    select(&mut s, &[label]);
+    assert_eq!(excluded(&s), None, "the label dialog of KiCad has no such box");
 }
 
 #[test]
@@ -618,6 +661,54 @@ fn shape_properties_fill_and_fill_colour_of_a_rectangle() {
     pick_label(&mut s, "Fill", "Solid");
     pick_colour(&mut s, "Fill Color", "#ffff96");
     assert!(near(colour(&mut s, "Fill Color").g, 1.0));
+}
+
+#[test]
+fn a_selected_sheet_shows_its_hierarchical_path_as_the_dialog_does_and_follows_a_rename() {
+    let Some(mut s) = opened() else { return };
+    let sheet = sheet(&s);
+    select(&mut s, &[sheet]);
+    let shown = |s: &State| {
+        let selection = s.doc.selection.as_ref().unwrap();
+        let row = selection.groups.iter().flat_map(|group| &group.props).find(|row| row.name == crate::shell::props::HIERARCHICAL_PATH).expect("a sheet has the row");
+        match row {
+            crate::shell::model::Property { value: crate::shell::model::PropValue::Text(text), edit: crate::shell::props::Edit::ReadOnly(_), .. } => text.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let root = schematic.screens[schematic.top_levels[0].screen].file.file_stem().unwrap().to_string_lossy().into_owned();
+    let name = item_fields(&s, sheet)[0].1.clone();
+    assert_eq!(shown(&s), format!("{root}/{name}"));
+    edit_field(&mut s, "Sheetname", "Power");
+    assert_eq!(shown(&s), format!("{root}/Power"));
+}
+
+#[test]
+fn sheet_pin_properties_colour_of_a_sheet_pin_is_set_and_cleared() {
+    let Some(mut s) = opened() else { return };
+    let pin_id = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        schematic.screens.iter().flat_map(|screen| &screen.screen.items).find_map(|item| match item {
+            SchItem::Sheet(sheet) => sheet.pins.first().map(|pin| pin.uuid),
+            _ => None,
+        })
+    }
+    .expect("the sheet has a pin");
+    select(&mut s, &[pin_id]);
+    pick_colour(&mut s, "Color", "#336699");
+    let pin_colour = |s: &State| {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        schematic.screens.iter().flat_map(|screen| &screen.screen.items).find_map(|item| match item {
+            SchItem::Sheet(sheet) => sheet.pins.iter().find(|pin| pin.uuid == pin_id).map(|pin| pin.text.color),
+            _ => None,
+        })
+        .unwrap()
+    };
+    assert!(near(pin_colour(&s).b, 0.6) && near(pin_colour(&s).r, 0.2));
+    pick_colour(&mut s, "Color", "#00000000");
+    assert_eq!(pin_colour(&s).a, 0.0);
+    assert_eq!(s.inspected("Color").map(|row| row.value.clone()), Some(PropValue::Color { css: "Default".into(), hex: "#00000000".into() }));
 }
 
 #[test]

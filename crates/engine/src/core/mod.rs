@@ -16,6 +16,8 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod sch_embedded;
+mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
@@ -23,6 +25,7 @@ mod pcb_edit_attributes;
 mod pcb_global_teardrops;
 mod pcb_teardrops;
 mod pcb_group;
+mod pcb_pad_primitives;
 mod pcb_pad_properties;
 mod pcb_property;
 mod pcb_filter_selection;
@@ -37,6 +40,7 @@ mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
+mod pcb_page;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -63,6 +67,7 @@ mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
 mod pcb_array;
+mod pcb_array_numbering;
 mod pcb_pack;
 mod pcb_swap;
 mod pcb_specctra;
@@ -131,6 +136,7 @@ mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
+pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_damage;
@@ -241,7 +247,11 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_array_numbering_tests;
+#[cfg(test)]
 mod pcb_embedded_tests;
+#[cfg(test)]
+mod sch_embedded_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
@@ -878,6 +888,7 @@ impl Engine {
             layer: self.design.pcb().layer_name(status.active_layer).to_string(),
             start: [status.start.x, status.start.y],
             end: [status.end.x, status.end.y],
+            placing_via: status.placing_via,
             note,
         })
     }
@@ -939,6 +950,11 @@ impl Engine {
         Some(pcb_zone_create::zone_template(self.project.as_ref(), board, layer, rule_area))
     }
 
+    pub fn via_snap_position(&self, mouse: crate::geom::V2, helper: &crate::action::grid_helper::GridHelper, magnetic: ViaMagnetic) -> Option<crate::geom::V2> {
+        self.design.board.as_ref()?;
+        pcb_via::via_snap(&self.design, self.project.as_ref(), self.chosen_via_size(), mouse, helper, magnetic)
+    }
+
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {
         self.design.board.as_ref().map_or_else(Vec::new, |(_, board)| pcb_via::ambiguous_zone_nets(board, self.project.as_ref(), at))
     }
@@ -981,7 +997,7 @@ impl Engine {
 
     pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
         let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
-        let pads: Vec<ItemRef> = board
+        let mut pads: Vec<ItemRef> = board
             .footprints
             .iter()
             .enumerate()
@@ -989,6 +1005,7 @@ impl Engine {
             .flat_map(|(footprint, moving)| (0..moving.pads.len()).map(move |pad| ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 }))
             .filter(|&pad| !connectivity.ratsnest_for_pad(board, pad).is_empty())
             .collect();
+        pads.extend(board.tracks.iter().enumerate().filter(|(_, track)| moved.contains(&track.uuid())).map(|(index, _)| ItemRef::Track(index as u32)));
         if pads.is_empty() {
             return Vec::new();
         }

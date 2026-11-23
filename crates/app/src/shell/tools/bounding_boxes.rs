@@ -1,15 +1,16 @@
-// Port of KiCad 10.0.8 pcbnew/pcb_painter.cpp (PCB_PAINTER::Draw: the bounding box of each painted item, behind the advanced setting DrawBoundingBoxes).
+// Port of KiCad 10.0.8 pcbnew/pcb_painter.cpp (PCB_PAINTER::Draw: the bounding box of each painted item, behind the advanced setting DrawBoundingBoxes) and eeschema/sch_painter.cpp (SCH_PAINTER::drawItemBoundingBox).
 
 use std::collections::BTreeSet;
 
 use kelvin_engine::geom::V2;
 use rune::{Color, El, LineCap, Shape, canvas};
 
-use super::super::State;
+use super::super::{SHEET, State, View};
 use super::{board, screen, world};
 
 const SELECTED: Color = Color { r: 1.0, g: 0.2, b: 0.2, a: 1.0 };
 const FOOTPRINT: Color = Color { r: 1.0, g: 0.0, b: 1.0, a: 1.0 };
+const SCHEMATIC_ITEM: Color = Color { r: 0.2, g: 0.2, b: 0.2, a: 1.0 };
 const ITEM: Color = Color { r: 0.4, g: 0.4, b: 0.4, a: 1.0 };
 
 pub fn toggle(s: &mut State) {
@@ -19,6 +20,19 @@ pub fn toggle(s: &mut State) {
 }
 
 pub fn boxes(s: &State) -> Vec<((V2, V2), Color)> {
+    if s.ui.view == View::Schematic {
+        return sheet_boxes(s);
+    }
+    board_boxes(s)
+}
+
+fn sheet_boxes(s: &State) -> Vec<((V2, V2), Color)> {
+    let Some(sheets) = s.sheets.as_ref().filter(|_| s.ui.bounding_boxes) else { return Vec::new() };
+    let scene = &s.canvases[SHEET].scene;
+    (0..sheets.items.len()).filter_map(|k| Some((sheets.bounds_of(scene, k)?, if s.selected.contains(&sheets.items[k].uuid) { SELECTED } else { SCHEMATIC_ITEM }))).collect()
+}
+
+fn board_boxes(s: &State) -> Vec<((V2, V2), Color)> {
     let Some(host) = board::host(s).filter(|_| s.ui.bounding_boxes) else { return Vec::new() };
     let scene = &s.canvases[host.canvas].scene;
     let viewport = s.canvases[host.canvas].viewport();

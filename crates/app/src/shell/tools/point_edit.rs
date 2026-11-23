@@ -205,15 +205,15 @@ pub fn cycle_arc_edit_mode(s: &mut State) {
     set_arc_edit_mode(s, next);
 }
 
-pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
+pub fn set_arc_edit_mode(s: &mut State, next: i32) {
     match s.ui.view {
-        View::Schematic => s.ui.eeschema.editing_arc_edit_mode = mode,
-        View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode = mode,
-        View::Board => s.ui.pcbnew.editing_arc_edit_mode = mode,
+        View::Schematic => s.ui.eeschema.editing_arc_edit_mode = next,
+        View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode = next,
+        View::Board => s.ui.pcbnew.editing_arc_edit_mode = next,
         _ => return,
     }
     super::grid_view::save_window(s);
-    s.toast("Arc editing mode", arc_mode_label(mode), false);
+    s.toast("Arc editing mode", arc_mode_label(next), false);
 }
 
 pub fn cancel(s: &mut State) {

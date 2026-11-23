@@ -19,6 +19,7 @@ const fn length(name: &'static str, label: &'static str, section: &'static str) 
 }
 
 static CONTROLS: [Control; 18] = [
+    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["specified", "netclass"]).default("\"specified\""), "Action", "Action").choices(&["Set to specified values", "Set to net class values"]),
     scope("tracks", "Tracks"),
     scope("through_vias", "Through vias"),
     scope("micro_vias", "Microvias"),
@@ -30,7 +31,6 @@ static CONTROLS: [Control; 18] = [
     length("filter_track_width", "Filter tracks by width", "Filter Items"),
     length("filter_via_diameter", "Filter vias by diameter", "Filter Items"),
     Control::new(ArgDef::new("selected_only", ArgKind::Bool, "").default("false"), "Selected items only", "Filter Items"),
-    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["specified", "netclass"]).default("\"specified\""), "Action", "Action").choices(&["Set to specified values", "Set to net class values"]),
     length("track_width", "Track width", "Set to Specified Values"),
     length("via_diameter", "Via diameter", "Set to Specified Values"),
     length("via_drill", "Via drill", "Set to Specified Values"),
@@ -57,7 +57,7 @@ pub static EDIT_TRACKS_AND_VIAS: Dialog = Dialog {
     buttons: &[],
     default: None,
     modeless: false,
-    selection: true,
+    selection: false,
     load: no_load,
     closed: no_close,
 };

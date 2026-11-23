@@ -87,3 +87,18 @@ fn showing_one_item_replaces_the_selection_with_it_and_an_empty_set_clears_the_s
     s.set_selection(std::collections::HashSet::new());
     assert!(s.selected.is_empty() && s.shown_selection().is_empty(), "no item: the selection is cleared");
 }
+
+#[test]
+fn a_layer_change_during_a_drawing_tool_shows_the_hidden_layer_and_outside_one_leaves_it_hidden() {
+    let Some(mut s) = opened() else { return };
+    let visible = |s: &State, layer: super::LayerId| s.doc.layers.iter().find(|row| row.id == layer).unwrap().visible;
+    s.doc.layers.iter_mut().find(|row| row.id == super::LayerId::B_CU).unwrap().visible = false;
+    s.run(Action::LayerBottom);
+    assert!(!visible(&s, super::LayerId::B_CU), "without a drawing tool the layer stays hidden");
+    s.run(Action::LayerTop);
+    s.ui.pointer = Some([400.0, 300.0]);
+    s.run(Action::DrawLine);
+    assert!(matches!(s.tools.active, Some(tools::Active::Draw(_))), "the line tool runs");
+    s.run(Action::LayerBottom);
+    assert!(visible(&s, super::LayerId::B_CU), "the tool shows the layer that became active, as DrawSegment does");
+}

@@ -19,7 +19,9 @@ mod import_graphics;
 mod import_netlist;
 pub mod paste_special;
 mod move_exact;
+mod offset_item;
 pub(crate) mod outset;
+mod pad_primitives;
 mod pad_properties;
 mod pair_dimensions;
 mod position_relative;
@@ -49,7 +51,7 @@ pub use cleanup_graphics::{CLEANUP_GRAPHICS, CLEANUP_GRAPHICS_FOOTPRINT};
 pub use cleanup_tracks::CLEANUP_TRACKS_AND_VIAS;
 pub use create_array::CREATE_ARRAY;
 pub use delete_items::DELETE_ITEMS;
-pub use edit_text_and_graphics::EDIT_TEXT_AND_GRAPHICS;
+pub use edit_text_and_graphics::{EDIT_TEXT_AND_GRAPHICS, EDIT_TEXT_AND_GRAPHICS_FOOTPRINT};
 pub use exchange_footprints::{CHANGE_FOOTPRINTS, UPDATE_FOOTPRINTS};
 pub use edit_tracks_and_vias::EDIT_TRACKS_AND_VIAS;
 pub use footprint_checker::FOOTPRINT_CHECKER;
@@ -61,6 +63,7 @@ pub use filter_selection::FILTER_SELECTION;
 pub use import_graphics::IMPORT_GRAPHICS;
 pub use import_netlist::IMPORT_NETLIST;
 pub use move_exact::MOVE_EXACT;
+pub use offset_item::OFFSET_ITEM;
 pub use position_relative::POSITION_RELATIVE;
 pub use outset::OUTSET;
 pub use grid_origin::GRID_ORIGIN;
@@ -92,6 +95,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &MIGRATE_3D_MODELS,
     &TRACK_VIA_PROPERTIES,
     &MOVE_EXACT,
+    &OFFSET_ITEM,
     &CREATE_ARRAY,
     &OUTSET,
     &PUSH_PAD,

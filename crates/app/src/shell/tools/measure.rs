@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_viewer_tools.cpp PCB_VIEWER_TOOLS::MeasureTool, with the ruler of
+// Port of KiCad 10.0.8 pcbnew/tools/position_relative_tool.cpp POSITION_RELATIVE_TOOL::InteractiveOffset (the same ruler, with the fixed end at the first click) and of KiCad 10.0.8 pcbnew/tools/pcb_viewer_tools.cpp PCB_VIEWER_TOOLS::MeasureTool, with the ruler of
 // common/preview_items/ruler_item.cpp (RULER_ITEM::ViewDraw, GetDimensionStrings, drawTicksAlongLine,
 // drawBacksideTicks), DimensionLabel and DrawTextNextToCursor of common/preview_items/preview_utils.cpp, and
 // TWO_POINT_GEOMETRY_MANAGER's 45-degree end.
@@ -32,12 +32,46 @@ pub struct Measure {
     end: V2,
     visible: bool,
     snapper: Snapper,
+    offset: Option<Offset>,
     pub cursor: Option<(V2, Option<Anchor>)>,
 }
 
+#[derive(Default)]
+struct Offset {
+    fixed: V2,
+    pending: Option<(V2, V2)>,
+}
+
 impl Measure {
+    pub fn offsetting() -> Measure {
+        Measure { offset: Some(Offset::default()), ..Measure::default() }
+    }
+
+    pub fn is_offset(&self) -> bool {
+        self.offset.is_some()
+    }
+
+    pub fn awaiting_second_point(&self) -> bool {
+        self.origin_set
+    }
+
+    pub fn pending(&self) -> Option<(V2, V2)> {
+        self.offset.as_ref().and_then(|offset| offset.pending)
+    }
+
+    pub fn finish_offset(&mut self) {
+        if let Some(offset) = &mut self.offset {
+            offset.pending = None;
+        }
+    }
+
     pub fn measuring(&self) -> bool {
         self.origin_set
+    }
+
+    #[cfg(test)]
+    pub fn ends(&self) -> (V2, V2) {
+        (self.origin, self.end)
     }
 
     pub fn cancel(&mut self) {
@@ -50,6 +84,15 @@ impl Measure {
         self.end = at;
         self.origin_set = true;
         self.visible = false;
+        if let Some(offset) = &mut self.offset {
+            offset.fixed = at;
+        }
+    }
+
+    fn pose(&mut self) {
+        if let Some(offset) = &mut self.offset {
+            offset.pending = Some((self.origin - self.end, self.end - self.origin));
+        }
     }
 }
 
@@ -69,24 +112,49 @@ fn set_end(m: &mut Measure, at: V2, mods: Mods) {
     if !m.origin_set {
         return;
     }
-    m.end = if mods.shift { m.origin + get_vector_snapped45(at - m.origin, false) } else { at };
+    if let Some(offset) = &m.offset {
+        m.end = offset.fixed;
+        m.origin = if mods.shift { m.end + get_vector_snapped45(at - m.end, false) } else { at };
+    } else {
+        m.end = if mods.shift { m.origin + get_vector_snapped45(at - m.origin, false) } else { at };
+    }
     m.visible = true;
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     let at = snap(s, [d.x, d.y], mods);
-    let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return };
     match d.phase {
         Phase::Down => {}
         Phase::Move if d.dx.hypot(d.dy) <= DRAG_SLOP => {}
-        Phase::Move if !m.origin_set => m.start(at),
-        Phase::Move => set_end(m, at, mods),
-        Phase::Up if d.cancelled() => {}
-        Phase::Up if m.origin_set => {
-            set_end(m, at, mods);
-            m.origin_set = false;
+        Phase::Move => {
+            let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return };
+            if m.origin_set {
+                set_end(m, at, mods);
+            } else {
+                m.start(at);
+            }
         }
-        Phase::Up => m.start(at),
+        Phase::Up if d.cancelled() => {}
+        Phase::Up => finish_click(s, at, mods),
+    }
+}
+
+pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
+    let at = snap(s, point, mods);
+    finish_click(s, at, mods);
+}
+
+fn finish_click(s: &mut State, at: V2, mods: Mods) {
+    let Some(super::Active::Measure(m)) = s.tools.active.as_mut() else { return };
+    if !m.origin_set {
+        m.start(at);
+        return;
+    }
+    set_end(m, at, mods);
+    m.origin_set = false;
+    m.pose();
+    if m.pending().is_some() {
+        crate::dialogs::open(s, &crate::dialogs::pcb::OFFSET_ITEM);
     }
 }
 

@@ -167,6 +167,20 @@ pub fn move_item(item: &mut BoardItem, delta: V2) {
     }
 }
 
+pub(crate) fn pad_owner(design: &super::design::Design, id: Kiid) -> Option<Kiid> {
+    design.board.as_ref()?;
+    design.board_items().find_map(|(_, item)| match item {
+        BoardRef::Footprint(footprint) if footprint.pads.iter().any(|pad| pad.uuid == id) => Some(footprint.uuid),
+        _ => None,
+    })
+}
+
+pub(crate) fn move_pad(footprint: &mut Footprint, id: Kiid, delta: V2) {
+    if let Some(pad) = footprint.pads.iter_mut().find(|pad| pad.uuid == id) {
+        pad.pos += delta;
+    }
+}
+
 pub(crate) fn move_footprint(footprint: &mut Footprint, delta: V2) {
     if delta == V2::ZERO {
         return;

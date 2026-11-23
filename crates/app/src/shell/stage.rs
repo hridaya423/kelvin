@@ -192,16 +192,21 @@ impl State {
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 let picked = props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path);
-                (props::groups(&picked, None), props::item_actions(&picked))
+                let mut groups = props::groups(&picked, None, None);
+                let rows = props::sheet_hierarchical_path(&picked, schematic, &engine.design().text_vars, sheets.current).into_iter().chain(props::text_exclusion_row(&picked));
+                if let Some(last) = groups.last_mut() {
+                    last.props.extend(rows);
+                }
+                (groups, props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
                 let picked = props::board_items(board, &self.selected);
-                (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
             }
             (View::Footprint, ..) => match self.footprint_editor.board.as_ref() {
                 Some(board) => {
                     let picked = props::board_items(board, &self.selected);
-                    (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                    (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
                 }
                 None => (Vec::new(), Vec::new()),
             },
@@ -388,6 +393,24 @@ impl State {
     }
 }
 
+pub(super) fn auto_pan_wanted(s: &State) -> bool {
+    s.ui.common.input_auto_pan && tools::any_active(s)
+}
+
+pub(super) fn stop_idle_auto_pan(s: &mut State) {
+    if !auto_pan_wanted(s) {
+        s.canvases.iter_mut().for_each(|canvas| canvas.set_auto_pan([0.0; 2], 0));
+    }
+}
+
+pub(super) fn auto_pan(s: &mut State, index: usize, point: [f32; 2]) {
+    let panning = auto_pan_wanted(s);
+    let acceleration = s.ui.common.input_auto_pan_acceleration;
+    let canvas = &mut s.canvases[index];
+    let direction = if panning { canvas::auto_pan_vector([f64::from(point[0]), f64::from(point[1])], canvas.viewport()) } else { [0.0; 2] };
+    canvas.set_auto_pan(direction, acceleration);
+}
+
 pub(super) fn scroll(s: &State) -> canvas::Scroll {
     let common = &s.ui.common;
     canvas::Scroll {
@@ -411,12 +434,14 @@ pub(super) fn slot(index: usize) -> El {
             if let Some(last) = s.ui.pointer.filter(|_| canvas::modifier_held(s.ui.common.input_motion_pan_modifier, &tx.mods())) {
                 canvases(s)[index].pan_by(f64::from(e.x - last[0]), f64::from(e.y - last[1]));
             }
+            auto_pan(s, index, [e.x, e.y]);
             tools::moved(s, [e.x, e.y], tx)
         })
         .on_secondary_press_local(tools::secondary)
-        .on_hover_change(|s: &mut State, inside, tx| {
+        .on_hover_change(move |s: &mut State, inside, tx| {
             if !inside {
                 s.ui.pointer = None;
+                s.canvases[index].set_auto_pan([0.0; 2], 0);
             }
             tx.live_only();
         })
@@ -490,8 +515,8 @@ pub fn view(s: &State) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0)
-        .accepts_extensions(&["svg", "dxf", "kicad_pcb"])
-        .on_drop_files(|s: &mut State, files, _| s.dropped_file(&files[0]));
+        .accepts_extensions(&["svg", "dxf", "kicad_pcb", "kicad_sch", "png", "jpg", "jpeg", "kicad_mod", "kicad_sym"])
+        .on_drop_files(|s: &mut State, files, _| s.dropped_files(files));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),

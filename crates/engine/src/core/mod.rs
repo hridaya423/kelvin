@@ -25,6 +25,7 @@ mod pcb_edit_attributes;
 mod pcb_global_teardrops;
 mod pcb_teardrops;
 mod pcb_group;
+mod pcb_pad_primitives;
 mod pcb_pad_properties;
 mod pcb_property;
 mod pcb_filter_selection;
@@ -39,6 +40,7 @@ mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
+mod pcb_page;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -65,6 +67,7 @@ mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
 mod pcb_array;
+mod pcb_array_numbering;
 mod pcb_pack;
 mod pcb_swap;
 mod pcb_specctra;
@@ -133,6 +136,7 @@ mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
+pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_damage;
@@ -242,6 +246,8 @@ mod pcb_delete_tests;
 mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
+#[cfg(test)]
+mod pcb_array_numbering_tests;
 #[cfg(test)]
 mod pcb_embedded_tests;
 #[cfg(test)]
@@ -942,6 +948,11 @@ impl Engine {
     pub fn zone_template(&self, layer: crate::pcb::layer::PcbLayerId, rule_area: bool) -> Option<crate::pcb::zone::Zone> {
         let board = self.design.board.as_ref().map(|(_, board)| board)?;
         Some(pcb_zone_create::zone_template(self.project.as_ref(), board, layer, rule_area))
+    }
+
+    pub fn via_snap_position(&self, mouse: crate::geom::V2, helper: &crate::action::grid_helper::GridHelper, magnetic: ViaMagnetic) -> Option<crate::geom::V2> {
+        self.design.board.as_ref()?;
+        pcb_via::via_snap(&self.design, self.project.as_ref(), self.chosen_via_size(), mouse, helper, magnetic)
     }
 
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {

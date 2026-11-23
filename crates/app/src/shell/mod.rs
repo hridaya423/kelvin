@@ -44,6 +44,8 @@ pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod page_settings_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod stack_tests;
@@ -1398,7 +1400,7 @@ impl State {
             Action::ToggleDesignBlocks => design_blocks::toggle(self),
             Action::AssignFootprints => self.open_footprint_assignment(),
             Action::PageSettings => {
-                palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_title_block" });
+                palette::open_form(self, if self.ui.view == View::Schematic { "schematic.set_page_settings" } else { "board.set_page_settings" });
                 self.ui.palette_open = true;
                 palette::form::check(self);
             }
@@ -1548,6 +1550,9 @@ impl State {
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
             Action::CycleArcEditMode => tools::cycle_arc_edit_mode(self),
+            Action::ArcKeepCenter => tools::set_arc_edit_mode(self, 0),
+            Action::ArcKeepEndpoint => tools::set_arc_edit_mode(self, 1),
+            Action::ArcKeepRadius => tools::set_arc_edit_mode(self, 2),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
@@ -1646,6 +1651,7 @@ impl State {
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
+            Action::V3dZoomRedraw => self.refresh(self.ui.view == View::Board),
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
@@ -3069,6 +3075,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Command("common.Interactive.duplicate"));
         tools::moved(s, [980.0, 560.0], &mut Tx::default());
     }),
+    ("draw-via-track", |s| {
+        s.ui.view = View::Board;
+        tools::via_track_scene(s);
+    }),
+    ("rehatch", |s| {
+        s.ui.view = View::Board;
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_rectangle".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": [100_000_000, 60_000_000], "end": [125_000_000, 75_000_000], "width": 300_000 }) });
+        let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().pcb().drawings.last().map(|drawing| drawing.uuid())) else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: serde_json::json!({ "id": id.to_string(), "property": "Fill", "value": "Cross-hatch" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": 10_000_000, "dy": 8_000_000 }) });
+    }),
     ("offset-tool", |s| {
         s.ui.view = View::Board;
         select_footprints(s, &["U1"]);
@@ -3127,6 +3144,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             engine.design().footprint(doc).drawings.iter().find_map(|drawing| if let kelvin_engine::pcb::item::Drawing::Table(table) = drawing { Some(table.uuid) } else { None })
         });
         s.set_selection(table.into_iter().collect());
+    }),
+    ("page-settings-schematic", |s| {
+        s.set_view(View::Schematic);
+        crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
+    }),
+    ("page-settings-board", |s| {
+        s.set_view(View::Board);
+        crate::dialogs::open(s, &crate::dialogs::page_settings::BOARD);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("paper", "User");
+        }
+        palette::form::check(s);
     }),
     ("microwave-polygon-file", |s| {
         s.ui.view = View::Board;
@@ -3326,6 +3355,26 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pad-properties", |s| {
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);
+    }),
+    ("pad-custom", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("shape", "custom_circle");
+            form.fill("primitives", "circle 0 0 0.5 0 0 filled; segment 0 0 2 0 0.2; poly 0.1 outline 0 0 1 0 0 1");
+        }
+    }),
+    ("pad-backdrill", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("backdrill", "both");
+            form.fill("top_backdrill_size", "1.4");
+            form.fill("bottom_backdrill_size", "1.3");
+            form.choose("top_post_machining", "counterbore");
+            form.fill("top_post_machining_size", "1.8");
+            form.fill("top_post_machining_depth", "0.3");
+        }
     }),
     ("pad-padstack", |s| {
         inspector::scene(s, "pad", false);

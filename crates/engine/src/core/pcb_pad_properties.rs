@@ -15,6 +15,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::pcb_pad_primitives;
 use super::pcb_transform::reverse_pad_of_back_footprint;
 use super::CommandError;
 
@@ -44,6 +45,7 @@ pub(super) const ARGS: &[ArgDef] = &[
         ArgDef::new("bottom_post_machining_size", ArgKind::Integer, "The size of the bottom post-machining in nanometres."),
         ArgDef::new("bottom_post_machining_depth", ArgKind::Integer, "The depth of a bottom counterbore in nanometres."),
         ArgDef::new("bottom_post_machining_angle", ArgKind::Number, "The angle of a bottom countersink in degrees."),
+        ArgDef::new("primitives", ArgKind::Json, "The custom shape primitives of the edit layer, for a custom pad: a list of objects with a type (segment, rectangle, circle, arc or polygon), the points in nanometres from the pad position (start, end, center, mid, points), a width and filled."),
         ArgDef::new("layers", ArgKind::Json, "The shape values of other copper layers than the edit layer: an object from a layer name to an object of the shape, size, trapezoid, corner, chamfer and offset arguments."),
         ArgDef::new("edit_layer", ArgKind::Text, "The copper layer that the shape, size, trapezoid, corner, chamfer and offset values apply to. Default F.Cu. Front, inner and back mode: F.Cu, B.Cu or an inner layer (the inner layers). Normal mode: always the whole pad."),
         ArgDef::new("shape", ArgKind::Text, EMPTY).values(&["circle", "oval", "rectangle", "trapezoid", "roundrect", "chamfered", "chamfered_rounded", "custom_circle", "custom_rectangle"]),
@@ -97,7 +99,7 @@ pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
                   the pad to die length and delay, the copper and technical layers, the fabrication property, the clearance, \
                   solder mask and solder paste overrides (null clears an override), the connection to zones with its thermal \
                   values, and the teardrop values. An argument that is absent leaves the value as it is. The checks are those \
-                  of the dialog. Not ported: the custom pad primitives.",
+                  of the dialog. Not ported: Bezier primitives and the transform tools of the primitive list.",
     args: ARGS,
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: set_pad_properties,
@@ -333,6 +335,14 @@ impl Edit<'_> {
             }
         }
         let shape = pad.padstack.copper_layer(layer).shape.shape;
+        match args.opt_json("primitives") {
+            Some(Json::Array(list)) if shape == PadShape::Custom => pad.padstack.copper_layer_mut(layer).custom_shapes = pcb_pad_primitives::build(list)?,
+            Some(Json::Array(_)) | None => {}
+            Some(_) => return Err(bad("primitives", "expected a list of primitives")),
+        }
+        if shape != PadShape::Custom {
+            pad.padstack.copper_layer_mut(layer).custom_shapes.clear();
+        }
         let mut size = pad.size(layer);
         if let Some(x) = length(args, "size_x")? {
             size.x = x;

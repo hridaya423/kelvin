@@ -566,6 +566,14 @@ pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
 }
 
+pub fn arc_edit_mode(s: &State) -> i32 {
+    point_edit::arc_edit_mode(s)
+}
+
+pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
+    point_edit::set_arc_edit_mode(s, mode);
+}
+
 pub fn cycle_arc_edit_mode(s: &mut State) {
     point_edit::cycle_arc_edit_mode(s);
 }
@@ -957,6 +965,10 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
+}
+
+pub fn via_track_scene(s: &mut State) {
+    draw::via_track_scene(s);
 }
 
 pub fn import_scene(s: &mut State, state: &str) {

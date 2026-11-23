@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialog_shim.cpp (SaveControlState, LoadControlState) for the dialogs that set the
 // arguments of one engine command.
 
+pub mod page_settings;
 pub mod pcb;
 pub mod sch;
 
@@ -123,7 +124,7 @@ impl Dialog {
     }
 
     pub fn of_command(command: &str) -> Option<&'static Dialog> {
-        pcb::DIALOGS.iter().chain(sch::DIALOGS).copied().find(|d| d.command == command)
+        pcb::DIALOGS.iter().chain(sch::DIALOGS).chain(&[&page_settings::SCHEMATIC, &page_settings::BOARD]).copied().find(|d| d.command == command)
     }
 }
 

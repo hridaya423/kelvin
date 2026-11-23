@@ -15,21 +15,29 @@ use crate::theme::{motion, radius, space, text as ty};
 
 const WIDTH: f32 = 720.0;
 
+#[derive(Clone)]
 pub struct Entry {
     pub id: Kiid,
     pub text: String,
     pub shape: String,
 }
 
+pub struct Pair {
+    pub label: Entry,
+    pub pin: Entry,
+}
+
 pub struct Page {
     pub sheet: Kiid,
     pub name: String,
     pub file: String,
-    pub matched: Vec<String>,
+    pub matched: Vec<Pair>,
+    pub broken: Vec<(Kiid, Kiid)>,
     pub labels: Vec<Entry>,
     pub pins: Vec<Entry>,
     pub labels_on: BTreeSet<usize>,
     pub pins_on: BTreeSet<usize>,
+    pub pairs_on: BTreeSet<usize>,
 }
 
 pub struct Placing {
@@ -59,7 +67,7 @@ fn entries(reply: &Value, key: &str) -> Vec<Entry> {
         .collect()
 }
 
-fn load(s: &State, sheet: Kiid) -> Option<Page> {
+fn load(s: &State, sheet: Kiid, broken: &[(Kiid, Kiid)]) -> Option<Page> {
     let engine = s.engine.as_ref()?;
     let reply = engine.query("sheet.pin_sync", &json!({ "id": sheet.to_string() })).ok()?;
     let design = engine.design();
@@ -68,21 +76,28 @@ fn load(s: &State, sheet: Kiid) -> Option<Page> {
         SchItem::Sheet(found) if found.uuid == sheet => Some((found.name().to_owned(), found.file_name().to_owned())),
         _ => None,
     })?;
-    let matched = reply["matched"].as_array().into_iter().flatten().filter_map(|pair| pair["text"].as_str().map(str::to_owned)).collect();
-    Some(Page {
-        sheet,
-        name,
-        file,
-        matched,
-        labels: entries(&reply, "labels"),
-        pins: entries(&reply, "pins"),
-        labels_on: BTreeSet::new(),
-        pins_on: BTreeSet::new(),
-    })
+    let mut labels = entries(&reply, "labels");
+    let mut pins = entries(&reply, "pins");
+    let mut matched = Vec::new();
+    let mut kept = Vec::new();
+    for pair in reply["matched"].as_array().into_iter().flatten() {
+        let (Some(label), Some(pin)) = (pair["label"].as_str().and_then(Kiid::parse), pair["pin"].as_str().and_then(Kiid::parse)) else { continue };
+        let text = pair["text"].as_str().unwrap_or_default().to_owned();
+        let shape = pair["shape"].as_str().unwrap_or("input").to_owned();
+        let pair = Pair { label: Entry { id: label, text: text.clone(), shape: shape.clone() }, pin: Entry { id: pin, text, shape } };
+        if broken.contains(&(label, pin)) {
+            labels.push(pair.label);
+            pins.push(pair.pin);
+            kept.push((label, pin));
+        } else {
+            matched.push(pair);
+        }
+    }
+    Some(Page { sheet, name, file, matched, broken: kept, labels, pins, labels_on: BTreeSet::new(), pins_on: BTreeSet::new(), pairs_on: BTreeSet::new() })
 }
 
 pub fn open(s: &mut State, sheets: &[Kiid]) {
-    let pages: Vec<Page> = sheets.iter().filter_map(|sheet| load(s, *sheet)).collect();
+    let pages: Vec<Page> = sheets.iter().filter_map(|sheet| load(s, *sheet, &[])).collect();
     if pages.is_empty() {
         s.toast("Sync Sheet Pins", "Select a hierarchical sheet first.", false);
         return;
@@ -159,7 +174,7 @@ pub fn end_placement(s: &mut State) {
 fn refresh(s: &mut State) {
     let Some(dialog) = s.sheet_sync.take() else { return };
     let page = dialog.page;
-    let pages: Vec<Page> = dialog.pages.iter().filter_map(|old| load(s, old.sheet)).collect();
+    let pages: Vec<Page> = dialog.pages.iter().filter_map(|old| load(s, old.sheet, &old.broken)).collect();
     s.sheet_sync = Some(Dialog { page: page.min(pages.len().saturating_sub(1)), pages, placing: None });
 }
 
@@ -183,6 +198,26 @@ pub fn toggle_pin(s: &mut State, index: usize) {
     }
 }
 
+pub fn toggle_pair(s: &mut State, index: usize) {
+    if let Some(page) = s.sheet_sync.as_mut().and_then(|dialog| dialog.pages.get_mut(dialog.page)) {
+        if !page.pairs_on.remove(&index) {
+            page.pairs_on.insert(index);
+        }
+    }
+}
+
+fn break_pairs(s: &mut State) {
+    let Some(page) = s.sheet_sync.as_mut().and_then(|dialog| dialog.pages.get_mut(dialog.page)) else { return };
+    let chosen = std::mem::take(&mut page.pairs_on);
+    let (taken, kept): (Vec<(usize, Pair)>, Vec<(usize, Pair)>) = std::mem::take(&mut page.matched).into_iter().enumerate().partition(|(index, _)| chosen.contains(index));
+    page.matched = kept.into_iter().map(|(_, pair)| pair).collect();
+    for (_, pair) in taken {
+        page.broken.push((pair.label.id, pair.pin.id));
+        page.labels.push(pair.label);
+        page.pins.push(pair.pin);
+    }
+}
+
 pub fn goto(s: &mut State, index: usize) {
     if let Some(dialog) = s.sheet_sync.as_mut() {
         dialog.page = index.min(dialog.pages.len().saturating_sub(1));
@@ -197,11 +232,16 @@ pub enum Change {
     DeletePins,
     UseLabelAsTemplate,
     UsePinAsTemplate,
+    BreakPairs,
 }
 
 pub fn apply(s: &mut State, change: Change) {
+    if matches!(change, Change::BreakPairs) {
+        return break_pairs(s);
+    }
     let Some(page) = s.sheet_sync.as_ref().and_then(|dialog| dialog.pages.get(dialog.page)) else { return };
     let sheet = page.sheet.to_string();
+    let mut reassociated = None;
     let calls: Vec<Call> = match change {
         Change::AddSheetPins | Change::AddLabels => {
             let pins = matches!(change, Change::AddSheetPins);
@@ -213,9 +253,11 @@ pub fn apply(s: &mut State, change: Change) {
         }
         Change::DeleteLabels => vec![Call { command: "item.delete".into(), args: json!({ "ids": ids(&page.labels, &page.labels_on) }) }],
         Change::DeletePins => vec![Call { command: "item.delete".into(), args: json!({ "ids": ids(&page.pins, &page.pins_on) }) }],
+        Change::BreakPairs => return,
         Change::UseLabelAsTemplate | Change::UsePinAsTemplate => {
             let (Some(label), Some(pin)) = (page.labels_on.first().and_then(|i| page.labels.get(*i)), page.pins_on.first().and_then(|i| page.pins.get(*i))) else { return };
             let template = if matches!(change, Change::UseLabelAsTemplate) { "label" } else { "pin" };
+            reassociated = Some((label.id, pin.id));
             vec![Call { command: "sheet.sync_pin".into(), args: json!({ "id": sheet, "pin": pin.id.to_string(), "label": label.id.to_string(), "template": template }) }]
         }
     };
@@ -224,6 +266,11 @@ pub fn apply(s: &mut State, change: Change) {
     }
     for call in calls {
         s.engine_call(call);
+    }
+    if let (Some((label, pin)), Some(dialog)) = (reassociated, s.sheet_sync.as_mut()) {
+        for page in &mut dialog.pages {
+            page.broken.retain(|(broken_label, broken_pin)| *broken_label != label && *broken_pin != pin);
+        }
     }
     refresh(s);
 }
@@ -246,6 +293,32 @@ fn button(s: &State, key: &'static str, label: &'static str, enabled: bool, chan
     } else {
         button.opacity(0.5)
     }
+}
+
+fn pair_list(s: &State, pairs: &[Pair], on: &BTreeSet<usize>) -> El {
+    let c = &s.theme.c;
+    let rows = pairs.iter().enumerate().map(|(i, pair)| {
+        let lit = on.contains(&i);
+        row()
+            .key(format!("sheet-sync-pair-{i}"))
+            .h(space::ROW_H)
+            .px(8.0)
+            .gap(8.0)
+            .items_center()
+            .radius(radius::ROW)
+            .motion(motion::FAST)
+            .cursor(Cursor::Pointer)
+            .role("checkbox")
+            .checked(lit)
+            .label(pair.label.text.clone())
+            .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
+            .hover(c.hover)
+            .on_press(move |s: &mut State| toggle_pair(s, i))
+            .child(el().grow(1.0).min_w(0.0).child(text(pair.label.text.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate()))
+            .child(text(pair.label.shape.replace('_', " ")).font(ty::LABEL).color(c.ink_muted))
+    });
+    let empty = pairs.is_empty().then(|| text("None").font(ty::LABEL).color(c.ink_muted));
+    col().grow(1.0).min_w(0.0).gap(4.0).child(text("Matching sheet pins and hierarchical labels".to_owned()).font(ty::LABEL_STRONG).color(c.ink)).child(col().h(96.0).scroll(ScrollSpec { stick_bottom: false }).gap(2.0).children(rows).children(empty))
 }
 
 fn list(s: &State, title: &str, entries: &[Entry], on: &BTreeSet<usize>, labels: bool) -> El {
@@ -297,7 +370,8 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
     let labels_chosen = !page.labels_on.is_empty();
     let pins_chosen = !page.pins_on.is_empty();
     let title = "Synchronize sheet pins and hierarchical labels";
-    let summary = format!("Sheet file {}. {} pairs match.", page.file, page.matched.len());
+    let summary = format!("Sheet file {}.", page.file);
+    let pairs_chosen = !page.pairs_on.is_empty();
     let sheet = col()
         .key("sheet-sync")
         .w(WIDTH)
@@ -329,6 +403,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
                 .child(button(s, "sheet-sync-add-labels", "Add Hierarchical Labels", pins_chosen, Change::AddLabels))
                 .child(button(s, "sheet-sync-delete-pins", "Delete Sheet Pins", pins_chosen, Change::DeletePins)),
         )
+        .child(row().px(8.0).gap(6.0).items_end().child(pair_list(s, &page.matched, &page.pairs_on)).child(button(s, "sheet-sync-break-pairs", "Break association", pairs_chosen, Change::BreakPairs)))
         .child(
             row()
                 .px(8.0)

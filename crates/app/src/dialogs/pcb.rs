@@ -21,6 +21,7 @@ pub mod paste_special;
 mod move_exact;
 mod offset_item;
 pub(crate) mod outset;
+mod pad_primitives;
 mod pad_properties;
 mod pair_dimensions;
 mod position_relative;

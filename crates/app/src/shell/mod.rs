@@ -3702,6 +3702,8 @@ Produce PCB")),
     ("context-select", palette::scenes::context_select),
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
+    ("context-footprint-editor-pad", palette::scenes::context_footprint_editor_pad),
+    ("context-footprint-editor-zoom", palette::scenes::context_footprint_editor_zoom),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
     ("context-pins", palette::scenes::context_pins),
@@ -3709,6 +3711,7 @@ Produce PCB")),
     ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
+    ("symbol-context-zoom", palette::scenes::symbol_context_zoom),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);

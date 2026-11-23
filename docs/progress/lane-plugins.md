@@ -17,6 +17,7 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, type, layer and string functions (21 functions, split from "other SWIG functions"): done, `pcbnew-compare` 24435 of 24435 calls equal, unverified: four boards only.
 - 2026-11-23 the six plot-area zoom rows (`zoomInHorizontally`, `zoomOutHorizontally`, `zoomInVertically`, `zoomOutVertically`, `undoZoom`, `redoZoom`): done, test `simulator_tests::the_plot_zoom_actions_zoom_one_axis_about_the_centre_and_undo_and_redo_walk_the_zoom_stack`, snapshot `simulator-zoom.png` judged.
 - 2026-11-23 Point editor: graphic lines and images (new row, split from `activatePointEditor`): done, tests `sch_point_editor::tests::the_point_editor_drags_an_end_of_a_graphic_line_and_the_graphic_line_that_ends_there` and `the_point_editor_scales_an_image_from_its_origin_stops_at_the_origin_and_moves_the_origin`, snapshots `sheet-image-point-editor.png`, `sheet-line-point-editor.png` judged.
 - 2026-11-23 Kiway mails: save, netlist and update links (new row, split from the kiway row): done, tests `kiway_tests::the_save_mails_write_the_changed_documents_and_answer_success`, `the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic` and `the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_changes_nothing_else`.

@@ -259,6 +259,28 @@ fn handles(engine: &Engine) -> Vec<V2> {
     listed["points"].as_array().unwrap().iter().map(|point| V2::new(point[0].as_i64().unwrap() as i32, point[1].as_i64().unwrap() as i32)).collect()
 }
 
+fn constrainers(engine: &Engine) -> Vec<serde_json::Value> {
+    let id = engine.design().pcb().drawings.last().unwrap().uuid().to_string();
+    engine.query("board_item.edit_points", &json!({ "id": id })).unwrap()["constrainers"].as_array().unwrap().clone()
+}
+
+#[test]
+fn the_45_degree_constrainer_of_a_dimension_point_is_the_point_that_its_generator_behaviour_names() {
+    let mut engine = board("point-dim-constrainer", "");
+    engine.apply_batch(&[call("board.add_dimension_aligned", json!({ "layer": "Cmts.User", "start": [0, 0], "end": [10_000_000, 0], "height": 2_000_000 }))]).unwrap();
+    let listed = constrainers(&engine);
+    assert_eq!(listed.len(), 5);
+    assert_eq!((&listed[0], &listed[1]), (&json!([10_000_000, 0]), &json!([0, 0])), "the start has the end as its constrainer and the end has the start");
+    assert_eq!(&listed[3], &json!([0, 2_000_000]), "a crossbar point keeps its own position");
+}
+
+#[test]
+fn the_45_degree_constrainer_of_a_segment_is_its_other_end() {
+    let mut engine = board("point-segment-constrainer", "");
+    engine.apply_batch(&[call("board.add_line", json!({ "layer": "Cmts.User", "start": [1_000_000, 2_000_000], "end": [5_000_000, 3_000_000] }))]).unwrap();
+    assert_eq!(constrainers(&engine), vec![json!([5_000_000, 3_000_000]), json!([1_000_000, 2_000_000])]);
+}
+
 #[test]
 fn the_crossbar_handle_of_an_aligned_dimension_moves_along_its_feature_line_and_sets_the_height() {
     use crate::pcb::dimension::DimensionKind;

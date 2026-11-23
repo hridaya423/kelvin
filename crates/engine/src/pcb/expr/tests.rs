@@ -112,3 +112,22 @@ fn renamed_properties() {
         }
     });
 }
+
+#[test]
+fn the_signatures_of_the_functions_name_exactly_the_registered_functions() {
+    use super::functions::{SIGNATURES, get};
+    let names: Vec<String> = SIGNATURES.iter().map(|signature| signature.split('(').next().unwrap().to_lowercase()).collect();
+    for name in &names {
+        assert!(get(name).is_some(), "{name}");
+    }
+    assert_eq!(names.len(), 28);
+    assert!(SIGNATURES.contains(&"intersectsArea('x')"));
+}
+
+#[test]
+fn the_rules_editor_lists_the_properties_that_it_does_not_hide_with_underscores_for_spaces() {
+    let names = crate::properties::rules_editor_names();
+    assert!(names.contains("Pad_Type") || names.contains("Type"), "{names:?}");
+    assert!(!names.iter().any(|name| name.contains(' ')));
+    assert!(!names.contains("Net_Class"), "the Net Class property is hidden from the rules editor");
+}

@@ -586,6 +586,12 @@ impl Form {
                         let names: std::collections::BTreeSet<_> = board.into_iter().flat_map(|board| board.footprints.iter().map(|footprint| footprint.sheetname.clone())).filter(|name| !name.is_empty()).collect();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
                     }
+                    Picker::ComponentClasses(none) => {
+                        field.pick_empty = none;
+                        let listed = s.engine.as_ref().and_then(|engine| engine.query("board.rule_area_sources", &serde_json::json!({})).ok());
+                        let names: std::collections::BTreeSet<String> = listed.iter().flat_map(|listed| listed["sources"].as_array().into_iter().flatten()).filter(|source| source["kind"] == "component_class").filter_map(|source| source["key"].as_str().map(str::to_owned)).collect();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+                    }
                     Picker::Groups(none) => {
                         field.pick_empty = none;
                         let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));

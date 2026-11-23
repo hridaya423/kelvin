@@ -41,3 +41,7 @@ To lane board (`board-extra`): Tuning Pattern Properties. To lane schematic (`sc
 ## Scope move of 2026-11-23 07:30
 
 The stream `ix-extra` is yours (9 open rows): six IPC API commands (`InjectDrcError`, `InteractiveMoveItems`, `RunAction`, `FlipItems`, `HitTest`, `SaveSelectionToString`; from lane schematic), the IPC API route of Python scripting (`kicad-python` against the API server, the plugin manager), the plugin runner of the IPC route and Refresh Plugins (from lane plugins). The Rust side of the API (`crates/api`, `xtask/src/kipy*`, `xtask/src/api.rs`) is yours again for these rows; the `pcbnew` package stays with lane plugins.
+
+## Scope move of 2026-11-23 16:58
+
+Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon as its 100"; "i want to make sure 100% means like fully 100% is done"). 100 % means: every row is `done`; no row has an `unverified: ` note (its full gate ran on the whole corpus and passed, or its interactive test ran); the row list is complete against KiCad's own lists. Order of work in a lane: feature rows, then the set-aside rows (speed rows, database drivers, the 5 zone fills as an exact port, the Board painter layer), then the `unverified: ` list. The one exception: a Space mouse row closes with `unverified: no 3Dconnexion device`. No route round the session boundary (rule 31). Yours: the two database driver rows, then the list check of the file format plugins and the IPC API.

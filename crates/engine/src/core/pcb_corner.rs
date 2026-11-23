@@ -13,13 +13,13 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::point_editor::{
-    ArcEditMode, EditPoints, Edited, barcode_constraint, build_for_poly_outline, make_barcode_points, make_pad_points, make_reference_image_points, make_shape_points, make_textbox_points, update_barcode, update_pad, update_reference_image, update_outline_from_points, update_shape, update_textbox,
+    ArcEditMode, EditPoints, Edited, barcode_constraint, build_for_poly_outline, make_barcode_points, make_pad_points, make_reference_image_points, make_shape_points, make_textbox_points, shape_45_degree_constrainer, update_barcode, update_pad, update_reference_image, update_outline_from_points, update_shape, update_textbox,
 };
 use crate::pcb::board::Board;
 use crate::pcb::item_bbox::textbox_min_size;
 use crate::pcb::layer::F_CU;
 use crate::pcb::pad::Pad;
-use crate::pcb::point_editor_dimension::{constrain_dimension_point, make_dimension_points, update_dimension};
+use crate::pcb::point_editor_dimension::{constrain_dimension_point, dimension_45_degree_constrainer, make_dimension_points, update_dimension};
 use crate::pcb::point_editor_group::{GroupEdit, apply_group_edit, group_box, make_group_points, shape_of, update_group};
 use crate::pcb::point_editor_table::{make_table_cell_points, update_table_cell};
 use crate::pcb::table::Table;
@@ -663,5 +663,15 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         })
         .collect();
     let outline = matches!(&item, BoardItem::Zone(_)) || matches!(&item, BoardItem::Drawing(Drawing::Shape(shape)) if shape.base.shape == ShapeType::Poly);
-    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline }))
+    let constrainers: Vec<Value> = (0..points.points.len())
+        .map(|index| {
+            let found = match &item {
+                BoardItem::Drawing(Drawing::Shape(shape)) => shape_45_degree_constrainer(&shape.base, &points, index),
+                BoardItem::Drawing(Drawing::Dimension(dimension)) => dimension_45_degree_constrainer(dimension, &points, index),
+                _ => None,
+            };
+            found.map_or(Value::Null, |p| json!([p.x, p.y]))
+        })
+        .collect();
+    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline, "constrainers": constrainers }))
 }

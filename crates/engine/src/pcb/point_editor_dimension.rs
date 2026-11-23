@@ -62,6 +62,20 @@ fn constraint_of(dimension: &Dimension, edited: usize) -> Option<EditConstraint>
     }
 }
 
+pub fn dimension_45_degree_constrainer(dimension: &Dimension, points: &EditPoints, edited: usize) -> Option<V2> {
+    let at = |index: usize| points.points.get(index).copied();
+    match dimension.kind {
+        DimensionKind::Aligned { .. } | DimensionKind::Orthogonal { .. } => match edited {
+            DIM_START => at(DIM_END),
+            DIM_END => at(DIM_START),
+            _ => at(edited),
+        },
+        DimensionKind::Center => (edited == DIM_END).then(|| at(DIM_START)).flatten(),
+        DimensionKind::Radial { .. } => (edited == DIM_TEXT).then(|| at(DIM_KNEE)).flatten(),
+        DimensionKind::Leader { .. } => None,
+    }
+}
+
 pub fn constrain_dimension_point(dimension: &Dimension, edited: Edited, to: V2) -> V2 {
     match edited {
         Edited::Point(index) => constraint_of(dimension, index).map_or(to, |constraint| constraint.apply(to, false, &|point| point)),

@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+08:30 Pin layout cache row done: the port is in `render/src/sch/pins.rs` and the SVG gates compare it; the QA unit cases are `unverified:`.
+
 08:20 Draw Text Boxes (sheet) row done: the form edits the text; in-place canvas editing is `unverified:`.
 
 08:10 Probe Schematic row done; only the bitmap cursor is missing (`unverified:`, the toolkit has system cursors).

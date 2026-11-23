@@ -53,7 +53,7 @@ pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {
         .hover(c.hover)
         .cursor(Cursor::Pointer)
         .role("row")
-        .label(field.label)
+        .label(field.label.clone())
         .on_press(move |s: &mut State| zone_manager::select(s, index))
         .child(facts_col)
         .child(number)

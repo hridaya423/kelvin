@@ -1,3 +1,4 @@
+use kelvin_engine::pcb::layer::PcbLayerId;
 use rune::TextEdit;
 use serde_json::Value;
 
@@ -389,31 +390,28 @@ fn the_user_layer_names_page_of_the_footprint_editor_adds_edits_and_removes_name
     s.preferences_page(page);
     let count = PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, "design_settings.user_layer_count", _))).expect("the count row exists");
     let names = |s: &State| s.preferences.as_ref().unwrap().layer_name_list();
-    let fill = |s: &mut State, layer: &str, name: &str| {
-        let form = s.preferences.as_mut().unwrap().layer_name_form.as_mut().expect("the form is open");
-        form.layer = TextEdit::new(layer);
-        form.name = TextEdit::new(name);
+    let fill = |s: &mut State, layer: u32, name: &str| {
+        s.layer_name_pick(PcbLayerId::name_to_layer(&format!("User.{layer}")).expect("a user layer"));
+        s.preferences.as_mut().unwrap().layer_name_form.as_mut().expect("the form is open").name = TextEdit::new(name);
     };
     assert!(names(&s).is_empty(), "KiCad starts with no name");
     s.layer_name_add();
-    assert_eq!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().unwrap().layer.text, "1", "the first free layer is offered");
-    fill(&mut s, "7", "Notes");
+    assert_eq!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().unwrap().layer.name(), "User.1", "the first free layer is offered");
+    fill(&mut s, 7, "Notes");
     s.layer_name_ok();
     assert_eq!(names(&s), vec![("User.7".to_owned(), "Notes".to_owned())]);
     s.layer_name_add();
-    fill(&mut s, "8", "Notes");
+    fill(&mut s, 8, "Notes");
     s.layer_name_ok();
     let error = s.preferences.as_ref().unwrap().layer_name_form.as_ref().and_then(|form| form.error.clone());
     assert_eq!(error.as_deref(), Some("Layer name Notes already in use."), "a name stays with one layer");
-    fill(&mut s, "7", "Assembly");
+    fill(&mut s, 7, "Assembly");
     s.layer_name_ok();
     assert_eq!(names(&s), vec![("User.1".to_owned(), "Assembly".to_owned()), ("User.7".to_owned(), "Notes".to_owned())], "a layer that has a name goes to the next free layer");
     assert_eq!(names(&s).len(), 2);
     s.layer_name_select(0);
     s.layer_name_edit();
-    fill(&mut s, "99", "Bad");
-    s.layer_name_ok();
-    assert!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().and_then(|form| form.error.as_ref()).is_some(), "a layer outside User.1 to User.45 is refused");
+    assert_eq!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().unwrap().layer.name(), "User.1", "an edit opens on the layer of the row");
     s.layer_name_cancel();
     s.layer_name_select(1);
     s.layer_name_remove();

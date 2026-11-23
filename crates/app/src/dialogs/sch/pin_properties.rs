@@ -1,0 +1,139 @@
+// Port of KiCad 10.0.8 eeschema/dialogs/dialog_pin_properties.cpp (TransferDataToWindow and TransferDataFromWindow of a pin of the symbol editor: name, number, position, length, orientation, electrical type, graphic style, text sizes, visibility, common to all units and body styles).
+
+use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::library::symbol::pin_type_name;
+use kelvin_engine::sch::lib_symbol::{LibItem, Pin, PinOrientation, PinShape};
+use serde_json::{Value, json};
+
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::shell::State;
+use crate::shell::palette::form::Form;
+
+const TYPES: [&str; 12] = ["input", "output", "bidirectional", "tri_state", "passive", "free", "unspecified", "power_in", "power_out", "open_collector", "open_emitter", "no_connect"];
+const TYPE_LABELS: [&str; 12] = ["Input", "Output", "Bidirectional", "Tri-state", "Passive", "Free", "Unspecified", "Power input", "Power output", "Open collector", "Open emitter", "Unconnected"];
+const SHAPES: [&str; 9] = ["line", "inverted", "clock", "inverted_clock", "input_low", "clock_low", "output_low", "edge_clock_high", "non_logic"];
+const SHAPE_LABELS: [&str; 9] = ["Line", "Inverted", "Clock", "Inverted clock", "Input low", "Clock low", "Output low", "Falling edge clock", "Non-logic"];
+const ORIENTATIONS: [&str; 4] = ["right", "left", "up", "down"];
+const ORIENTATION_LABELS: [&str; 4] = ["Right", "Left", "Up", "Down"];
+const LENGTH: &str = "A length in nanometres.";
+
+static CONTROLS: [Control; 13] = [
+    Control::new(ArgDef::new("name", ArgKind::Text, ""), "Pin name", "Pin"),
+    Control::new(ArgDef::new("number", ArgKind::Text, ""), "Pin number", "Pin"),
+    Control::new(ArgDef::new("type", ArgKind::Text, "").values(&TYPES).default("\"input\""), "Electrical type", "Pin").choices(&TYPE_LABELS),
+    Control::new(ArgDef::new("shape", ArgKind::Text, "").values(&SHAPES).default("\"line\""), "Graphic style", "Pin").choices(&SHAPE_LABELS),
+    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH).default("0"), "X position", "Position"),
+    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH).default("0"), "Y position", "Position"),
+    Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&ORIENTATIONS).default("\"right\""), "Orientation", "Position").choices(&ORIENTATION_LABELS),
+    Control::new(ArgDef::new("length", ArgKind::Integer, LENGTH).default("2540000"), "Pin length", "Size"),
+    Control::new(ArgDef::new("name_size", ArgKind::Integer, LENGTH).default("1270000"), "Name text size", "Size"),
+    Control::new(ArgDef::new("number_size", ArgKind::Integer, LENGTH).default("1270000"), "Number text size", "Size"),
+    Control::new(ArgDef::new("visible", ArgKind::Bool, "").default("true"), "Visible", "Options"),
+    Control::new(ArgDef::new("all_units", ArgKind::Bool, "").default("false"), "Common to all units in symbol", "Options"),
+    Control::new(ArgDef::new("all_body_styles", ArgKind::Bool, "").default("false"), "Common to all body styles (De Morgan)", "Options"),
+];
+
+pub static PIN_PROPERTIES: Dialog = Dialog {
+    report: "",
+    idle: "",
+    title: "Pin Properties",
+    command: "lib_pin.set",
+    controls: &CONTROLS,
+    args,
+    renamed: &[],
+    shown: |_, _| true,
+    changed: unchanged,
+    key: title_key,
+    check: no_check,
+    apply: "OK",
+    buttons: &[],
+    default: None,
+    modeless: false,
+    selection: true,
+    load,
+    closed: no_close,
+};
+
+fn selected_pin(s: &State) -> Option<(String, String, Pin)> {
+    let ids = s.shown_selection();
+    let [id] = ids.as_slice() else { return None };
+    let (library, symbol) = s.symbol_editor.open.as_deref()?.split_once(':')?;
+    let view = s.symbol_view(library, symbol).ok()?;
+    view.items.iter().find_map(|item| match item {
+        LibItem::Pin(pin) if pin.uuid == *id => Some((library.to_owned(), symbol.to_owned(), pin.clone())),
+        _ => None,
+    })
+}
+
+pub fn open(s: &mut State) -> bool {
+    if selected_pin(s).is_none() {
+        return false;
+    }
+    crate::dialogs::open(s, &PIN_PROPERTIES);
+    true
+}
+
+fn orientation_token(orientation: PinOrientation) -> &'static str {
+    match orientation {
+        PinOrientation::Right => "right",
+        PinOrientation::Left => "left",
+        PinOrientation::Up => "up",
+        PinOrientation::Down => "down",
+    }
+}
+
+fn shape_token(shape: PinShape) -> &'static str {
+    match shape {
+        PinShape::Line => "line",
+        PinShape::Inverted => "inverted",
+        PinShape::Clock => "clock",
+        PinShape::InvertedClock => "inverted_clock",
+        PinShape::InputLow => "input_low",
+        PinShape::ClockLow => "clock_low",
+        PinShape::OutputLow => "output_low",
+        PinShape::FallingEdgeClock => "edge_clock_high",
+        PinShape::NonLogic => "non_logic",
+    }
+}
+
+fn load(s: &State, form: &mut Form) {
+    let Some((library, symbol, pin)) = selected_pin(s) else { return };
+    let editor = &s.symbol_editor;
+    let unit = if pin.unit == 0 { editor.unit } else { pin.unit };
+    let body_style = if pin.body_style == 0 { editor.body_style } else { pin.body_style };
+    form.pool = vec![library, symbol, unit.to_string(), body_style.to_string()];
+    form.fill("name", &pin.name);
+    form.fill("number", &pin.number);
+    form.choose("type", pin_type_name(pin.kind));
+    form.choose("shape", shape_token(pin.shape));
+    form.fill_length("x", i64::from(pin.position.x) * 100);
+    form.fill_length("y", i64::from(pin.position.y) * 100);
+    form.choose("orientation", orientation_token(pin.orientation));
+    form.fill_length("length", i64::from(pin.length) * 100);
+    form.fill_length("name_size", i64::from(pin.name_text_size) * 100);
+    form.fill_length("number_size", i64::from(pin.number_text_size) * 100);
+    form.toggle("visible", pin.visible);
+    form.toggle("all_units", pin.unit == 0);
+    form.toggle("all_body_styles", pin.body_style == 0);
+}
+
+fn args(values: &Values, form: &Form) -> Values {
+    let mut args = Values::new();
+    let pooled = |at: usize| form.pool.get(at).cloned().unwrap_or_default();
+    args.insert("id".to_owned(), json!(form.ids.first()));
+    args.insert("library".to_owned(), json!(pooled(0)));
+    args.insert("symbol".to_owned(), json!(pooled(1)));
+    for name in ["name", "number", "type", "shape", "orientation", "length", "name_size", "number_size", "visible"] {
+        if let Some(value) = values.get(name) {
+            args.insert(name.to_owned(), value.clone());
+        }
+    }
+    let coordinate = |name: &str| values.get(name).and_then(Value::as_i64).unwrap_or(0);
+    args.insert("at".to_owned(), json!([coordinate("x"), coordinate("y")]));
+    for (name, all, slot) in [("unit", "all_units", 2), ("body_style", "all_body_styles", 3)] {
+        let common = values.get(all).and_then(Value::as_bool).unwrap_or(false);
+        let held: i64 = if common { 0 } else { pooled(slot).parse().unwrap_or(1) };
+        args.insert(name.to_owned(), json!(held));
+    }
+    args
+}

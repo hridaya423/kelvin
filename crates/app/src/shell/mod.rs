@@ -1373,7 +1373,11 @@ impl State {
             Action::TogglePanels => self.ui.panels = !self.ui.panels,
             Action::ToggleLayers => self.ui.layers_open = !self.ui.layers_open,
             Action::ToggleInspector => self.ui.inspector_open = !self.ui.inspector_open,
-            Action::Properties if self.ui.view == View::Symbol => crate::dialogs::sch::lib_shape_properties::open(self),
+            Action::Properties if self.ui.view == View::Symbol => {
+                if !crate::dialogs::sch::pin_properties::open(self) {
+                    crate::dialogs::sch::lib_shape_properties::open(self);
+                }
+            }
             Action::Properties => {
                 let dialog = self.doc.selection.as_ref().and_then(|selection| selection.actions.iter().copied().find(|action| action.is_properties_dialog()));
                 if let Some(action) = dialog {
@@ -3422,6 +3426,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
+    }),
+    ("pin-properties", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        let pin = s.symbol_view("Device", "R").ok().and_then(|view| view.items.iter().find_map(|item| match item {
+            kelvin_engine::sch::lib_symbol::LibItem::Pin(pin) if pin.unit == 1 => Some(pin.uuid),
+            _ => None,
+        }));
+        if let Some(pin) = pin {
+            s.set_selection([pin].into_iter().collect());
+            s.run(Action::Properties);
+        }
     }),
     ("import-symbols", |s| {
         s.show_symbol_editor();

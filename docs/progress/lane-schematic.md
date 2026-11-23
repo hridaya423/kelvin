@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+06:45 Pin Properties dialog (Properties on a selected pin of the symbol editor; `lib_pin.set`); alternates list and preview not included (`unverified:` in the row).
+
 06:15 New Symbol dialog (KiCad's labels, derived options only with a parent); OK opens the new symbol.
 
 05:50 Sym editing options: all settings have a reader. Insert in the symbol editor repeats the last placed pin with the pitch and the label increment of the settings (`Action::RepeatItem` in `View::Symbol`; the key row is `Scope::Schematic` now).

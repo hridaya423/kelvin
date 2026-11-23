@@ -1024,3 +1024,33 @@ fn new_symbol_opens_kicads_dialog_for_the_library_of_the_tree_and_ok_creates_and
     assert_eq!(s.symbol_editor.open.as_deref(), Some("Amplifier_Operational:MY_NEW_OPAMP"), "the new symbol is open");
     assert_eq!(lib_symbol(&s, "MY_NEW_OPAMP").field_by_name("Reference").map(|field| field.text.text.as_str()), Some("IC"));
 }
+
+#[test]
+fn the_pin_properties_dialog_edits_the_selected_pin_and_one_undo_takes_it_back() {
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::form;
+    use kelvin_engine::sch::lib_symbol::{LibItem, Pin, PinShape};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    let pin = |s: &State, number: &str| -> Pin {
+        s.symbol_view("Device", "R").unwrap().items.iter().find_map(|item| match item { LibItem::Pin(pin) if pin.number == number => Some(pin.clone()), _ => None }).unwrap()
+    };
+    let before = pin(&s, "1");
+    s.set_selection([before.uuid].into_iter().collect());
+    s.run(Action::Properties);
+    let open = s.palette.form.as_mut().expect("the dialog opens on the selected pin");
+    assert_eq!(open.dialog.map(|d| d.title), Some("Pin Properties"));
+    assert!(open.fill("name", "IN"));
+    assert!(open.fill("number", "9"));
+    open.choose("shape", "inverted");
+    open.fill_length("length", 5_080_000);
+    open.toggle("visible", false);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    let after = pin(&s, "9");
+    assert_eq!((after.name.as_str(), after.shape, after.visible), ("IN", PinShape::Inverted, false));
+    assert_eq!(after.length, 50_800);
+    s.history_apply(false).unwrap();
+    let back = pin(&s, "1");
+    assert_eq!((back.name, back.shape, back.visible, back.length), (before.name, before.shape, before.visible, before.length));
+}

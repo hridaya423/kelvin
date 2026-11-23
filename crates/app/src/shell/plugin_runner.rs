@@ -18,6 +18,8 @@ pub struct Entry {
     pub name: String,
     pub category: String,
     pub description: String,
+    pub path: String,
+    pub show_toolbar_button: bool,
 }
 
 struct Running {
@@ -41,9 +43,27 @@ pub fn parse_entries(text: &str) -> Vec<Entry> {
                 name: item["name"].as_str()?.to_owned(),
                 category: item["category"].as_str().unwrap_or_default().to_owned(),
                 description: item["description"].as_str().unwrap_or_default().to_owned(),
+                path: item["path"].as_str().unwrap_or_default().to_owned(),
+                show_toolbar_button: item["show_toolbar_button"].as_bool().unwrap_or(false),
             })
         })
         .collect()
+}
+
+pub fn ordered(entries: &[Entry], saved: &Value) -> Vec<(Entry, bool)> {
+    let mut rows: Vec<(Entry, bool)> = Vec::new();
+    for pair in saved.as_array().into_iter().flatten().filter_map(Value::as_object).flat_map(|object| object.iter()) {
+        let (Some(visible), Some(entry)) = (pair.1.as_bool(), entries.iter().find(|entry| entry.path == *pair.0)) else { continue };
+        if !rows.iter().any(|(listed, _)| listed.path == entry.path) {
+            rows.push((entry.clone(), visible));
+        }
+    }
+    for entry in entries {
+        if !rows.iter().any(|(listed, _)| listed.path == entry.path) {
+            rows.push((entry.clone(), entry.show_toolbar_button));
+        }
+    }
+    rows
 }
 
 fn executable_folder() -> Option<PathBuf> {
@@ -187,7 +207,7 @@ mod tests {
         let text = "a log line\n[{\"index\": 0, \"name\": \"Round Tracks\", \"category\": \"Modify PCB\", \"description\": \"Rounds corners\"}, {\"index\": 1, \"name\": \"B\"}]\n";
         let entries = parse_entries(text);
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0], Entry { index: 0, name: "Round Tracks".to_owned(), category: "Modify PCB".to_owned(), description: "Rounds corners".to_owned() });
+        assert_eq!(entries[0], Entry { index: 0, name: "Round Tracks".to_owned(), category: "Modify PCB".to_owned(), description: "Rounds corners".to_owned(), path: String::new(), show_toolbar_button: false });
         assert_eq!(entries[1].category, "");
         assert!(parse_entries("not json").is_empty());
     }

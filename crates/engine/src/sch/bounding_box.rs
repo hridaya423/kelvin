@@ -736,11 +736,14 @@ pub fn png_size(data: &[u8]) -> Option<V2> {
     Some(V2::new(width as i32, height as i32))
 }
 
-pub fn bitmap_bbox(bitmap: &Bitmap) -> Box2I {
+pub fn bitmap_size(bitmap: &Bitmap) -> V2L {
     let pixels = png_size(&bitmap.data).unwrap_or(V2::ZERO);
     let scaling = 254000.0 / bitmap.ppi as f64 * bitmap.scale;
-    let size = V2L::new(ki_round(pixels.x as f64 * scaling) as i64, ki_round(pixels.y as f64 * scaling) as i64);
-    Box2I::by_center(bitmap.position, size)
+    V2L::new(ki_round(pixels.x as f64 * scaling) as i64, ki_round(pixels.y as f64 * scaling) as i64)
+}
+
+pub fn bitmap_bbox(bitmap: &Bitmap) -> Box2I {
+    Box2I::by_center(bitmap.position, bitmap_size(bitmap))
 }
 
 pub fn table_bbox(table: &Table, max_error: i32) -> Box2I {

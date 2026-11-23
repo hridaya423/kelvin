@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_grid_helper.cpp (PCB_GRID_HELPER::BestSnapAnchor, queryVisible,
 // computeAnchors, nearestAnchor, GetBoardIntersectable, FindSquareDistanceToItem), common/tool/grid_helper.cpp
 // (GRID_HELPER::Align, AlignGrid, computeNearest) and GAL::GetVisibleGridSize of include/gal/graphics_abstraction_layer.h,
-// for a grid helper without state: no snap lines, no construction geometry, and no item activated by hovering.
+// and common/tool/construction_manager.cpp (CONSTRUCTION_MANAGER::InvolvesAllGivenRealItems), for a grid helper without state:
+// no snap lines; the items whose construction geometry is active come in as an argument.
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,6 +13,8 @@ use crate::action::pcb_grid_helper::{pad_anchors, track_anchors};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
 use crate::geom::circle::Circle;
+use crate::geom::half_line::HalfLine;
+use crate::geom::line::Line;
 use crate::geom::intersection::{IntersectableGeom, find_intersections};
 use crate::geom::nearest::{NearableGeom, get_nearest_point, get_nearest_point_of_any};
 use crate::geom::point_types::{
@@ -77,6 +80,11 @@ pub(super) const SNAP: QueryDef = QueryDef {
         ArgDef::new("skip", ArgKind::Ids, "Items that do not attract, with their children and members, such as the items that move."),
         ArgDef::new("held", ArgKind::Point, "The anchor that the previous call snapped to: it holds while the cursor stays within the range plus the hysteresis."),
         ArgDef::new("aux_axis", ArgKind::Point, "An origin whose x and y attract the grid point, as during a move."),
+        ArgDef::new(
+            "construction",
+            ArgKind::Json,
+            "The items with active construction geometry (KiCad's extension snaps), a list of {id, extension_only}: a              graphic line gives its line, or with extension_only two half lines past its ends; an arc gives its circle,              or its opposite arc; an arc, a circle and a rectangle give their centre. The intersections of that geometry              with the other items snap, and only for items listed here.",
+        ),
     ],
     run: snap,
 };
@@ -149,6 +157,7 @@ struct Magnetic {
 }
 
 struct Snapper<'a> {
+    involved: HashSet<Kiid>,
     board: &'a Board,
     lookup: HashMap<Kiid, View<'a>>,
     cursor: V2,
@@ -384,7 +393,7 @@ impl<'a> Snapper<'a> {
                 }
             }
         }
-        at_min.retain(|anchor| !anchor.constructed);
+        at_min.retain(|anchor| !anchor.constructed || anchor.items.iter().all(|&item| self.involved.contains(&self.sources[item].id)));
         let mut min_to_item = i64::MAX;
         let mut best = None;
         for anchor in at_min {
@@ -423,6 +432,33 @@ fn intersectable(view: View) -> Option<IntersectableGeom> {
         }),
         _ => None,
     }
+}
+
+fn construction_geometry(view: View, extension_only: bool, max_error: i32) -> (Vec<IntersectableGeom>, Vec<V2>) {
+    let (mut geoms, mut points) = (Vec::new(), Vec::new());
+    let View::Drawing(_, Drawing::Shape(shape)) = view else { return (geoms, points) };
+    let shape = &shape.base;
+    match shape.shape {
+        ShapeType::Segment if !extension_only => geoms.push(IntersectableGeom::Line(Line::new(shape.start, shape.end))),
+        ShapeType::Segment => {
+            let along = shape.end - shape.start;
+            geoms.push(IntersectableGeom::HalfLine(HalfLine::new(shape.start, shape.start - along)));
+            geoms.push(IntersectableGeom::HalfLine(HalfLine::new(shape.end, shape.end + along)));
+        }
+        ShapeType::Arc => {
+            if extension_only {
+                let opposite = shape.arc_center + (shape.arc_center - shape.arc_mid());
+                geoms.push(IntersectableGeom::Arc(ShapeArc::new(shape.start, opposite, shape.end, 0)));
+            } else {
+                geoms.push(IntersectableGeom::Circle(Circle { center: shape.arc_center, radius: shape.radius() }));
+            }
+            points.push(shape.arc_center);
+        }
+        ShapeType::Circle => points.push(shape.start),
+        ShapeType::Rectangle => points.push(shape.shape_center(max_error)),
+        _ => {}
+    }
+    (geoms, points)
 }
 
 fn nearable(geom: &IntersectableGeom) -> NearableGeom {
@@ -514,6 +550,7 @@ fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let items = view_items(board);
     let lookup: HashMap<Kiid, View> = items.iter().map(|&view| (view.uuid(), view)).collect();
     let mut snapper = Snapper {
+        involved: HashSet::new(),
         board,
         lookup,
         cursor,
@@ -580,6 +617,18 @@ fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
             let source = snapper.source(view);
             intersectables.push((source, geom));
         }
+    }
+    for entry in args.opt_json("construction").and_then(Json::as_array).into_iter().flatten() {
+        let Some(id) = entry["id"].as_str().and_then(Kiid::parse) else { continue };
+        let Some(&view) = snapper.lookup.get(&id) else { continue };
+        if skipped.contains(&id) {
+            continue;
+        }
+        let (geoms, points) = construction_geometry(view, entry["extension_only"].as_bool().unwrap_or(false), board.design.max_error);
+        let source = snapper.source(view);
+        snapper.involved.insert(id);
+        intersectables.extend(geoms.into_iter().map(|geom| (source, geom)));
+        snapper.anchors.extend(points.into_iter().map(|pos| Anchor { pos, constructed: true, types: PT_NONE, items: vec![source] }));
     }
     for ii in 0..intersectables.len() {
         for jj in ii + 1..intersectables.len() {

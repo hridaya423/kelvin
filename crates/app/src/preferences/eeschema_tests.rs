@@ -356,3 +356,27 @@ fn the_default_values_page_of_the_footprint_editor_writes_graphics_dimension_and
     type_in(&mut s, page, row_of("design_settings.silk_text_size_h"), "0");
     assert_eq!(doc(&s, "design_settings.silk_text_size_h").and_then(|value| value.as_f64()), Some(0.001), "a text width under 0.001 mm becomes the minimum");
 }
+
+#[test]
+fn the_text_items_grid_of_the_footprint_defaults_adds_edits_and_deletes_rows() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let items = |s: &State| s.preferences.as_ref().unwrap().footprint_editor.doc.get_json("design_settings.default_footprint_text_items").and_then(|value| value.as_array()).cloned().unwrap();
+    assert_eq!(items(&s).len(), 3);
+    assert_eq!(s.preferences.as_ref().unwrap().text_items.len(), 1, "the grid lists the rows after the reference and value fields");
+    s.preferences_text_item_layer(0, "B.Fab");
+    s.preferences_text_item_add();
+    assert_eq!(items(&s).len(), 4);
+    assert_eq!(items(&s)[3], serde_json::json!(["", true, "B.Fab"]), "a new row takes the layer of the row above it");
+    s.preferences.as_mut().unwrap().text_items[1] = TextEdit::new("${DATASHEET}");
+    s.preferences_text_item_edited(1);
+    assert_eq!(items(&s)[3][0], serde_json::json!("${DATASHEET}"));
+    s.preferences_text_item_delete(0);
+    assert_eq!(items(&s).len(), 3);
+    assert_eq!(items(&s)[2][0], serde_json::json!("${DATASHEET}"));
+    assert_eq!(s.preferences.as_ref().unwrap().text_items.len(), 1);
+    s.preferences_text_item_delete(0);
+    s.preferences_text_item_add();
+    assert_eq!(items(&s)[2][2], serde_json::json!("F.SilkS"), "the first row of an empty grid starts on F.Silkscreen");
+    assert!(items(&s)[..2].iter().all(|row| row.is_array()), "the reference and value rows stay");
+}

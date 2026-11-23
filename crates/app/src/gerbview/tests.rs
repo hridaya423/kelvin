@@ -344,7 +344,7 @@ fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the
     let s = viewer();
     let kicad = super::super::kicad_source::toolbar_actions("gerbview/toolbars_gerber.cpp");
     let strip = strip_ids(&s, &super::strip::GROUPS);
-    assert_eq!(strip.len(), 14);
+    assert_eq!(strip.len(), 18);
     let mut in_ours: Vec<&String> = strip.iter().collect();
     in_ours.sort_by_key(|id| kicad.iter().position(|k| k == *id).unwrap_or_else(|| panic!("{id} is not in the KiCad toolbar")));
     let in_kicad_order: Vec<&String> = kicad.iter().filter(|id| strip.contains(id)).collect();
@@ -353,7 +353,7 @@ fn the_tool_strip_of_the_viewer_is_the_toolbar_of_kicad_in_its_order_without_the
     let not_in_menu: Vec<&str> = kicad.iter().filter(|id| !strip.contains(id) && !menu.contains(id)).map(String::as_str).collect();
     super::super::gap_list::check(
         "toolbar actions of the Gerber viewer in no tool strip and no menu (gerbview/tests.rs)",
-        &["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"],
+        &[],
         &not_in_menu,
     );
 }
@@ -561,4 +561,29 @@ fn the_viewer_draws_its_grid_and_crosshairs_from_the_window_settings_and_snaps_t
     let snapped = super::super::tools::pointer_snapped(&s).unwrap();
     let step = (s.grid() / 10) as i32;
     assert_eq!((snapped.x % step, snapped.y % step), (0, 0), "the cursor sits on a grid point");
+}
+
+#[test]
+fn the_selection_tool_and_the_crosshair_modes_are_controls_of_the_tool_strip_and_work_in_the_viewer() {
+    use super::super::keymap::Action;
+    let mut s = viewer();
+    let strip = strip_ids(&s, &super::strip::GROUPS);
+    for id in ["common.InteractiveSelection.selectionTool", "common.Control.cursorSmallCrosshairs", "common.Control.cursorFullCrosshairs", "common.Control.cursor45Crosshairs"] {
+        assert!(strip.iter().any(|shown| shown == id), "{id} is a control of the strip");
+    }
+    let mode = |s: &State| s.gerbview.settings.base.window.inner.cursor.cross_hair_mode;
+    for (action, expected) in [(Action::CursorFullCrosshairs, 1), (Action::Cursor45Crosshairs, 2), (Action::CursorSmallCrosshairs, 0)] {
+        s.run(action);
+        assert_eq!(mode(&s), expected);
+        for (other, shape) in [(Action::CursorSmallCrosshairs, 0), (Action::CursorFullCrosshairs, 1), (Action::Cursor45Crosshairs, 2)] {
+            assert_eq!(super::super::palette::menubar::checked(&s, other), Some(shape == expected), "only the control of the active shape is on");
+        }
+    }
+    assert_eq!(super::super::palette::menubar::checked(&s, Action::SelectionTool), Some(true));
+    s.run(Action::GerbMeasure);
+    assert!(s.gerbview.measure.is_some());
+    assert_eq!(super::super::palette::menubar::checked(&s, Action::SelectionTool), Some(false), "the measure tool is the tool in use");
+    s.run(Action::SelectionTool);
+    assert!(s.gerbview.measure.is_none(), "the selection tool ends the measure tool");
+    assert_eq!(super::super::palette::menubar::checked(&s, Action::SelectionTool), Some(true));
 }

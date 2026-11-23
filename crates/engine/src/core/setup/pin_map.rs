@@ -14,7 +14,7 @@ use super::super::commit::Commit;
 const PIN_MAP: &str = "erc.pin_map";
 const PIN_TYPES: usize = 12;
 
-fn level(error: PinError) -> i64 {
+pub(crate) fn level(error: PinError) -> i64 {
     match error {
         PinError::Ok => 0,
         PinError::Warning => 1,

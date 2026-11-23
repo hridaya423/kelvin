@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use super::keymap::Action;
 use super::{State, View};
 use crate::simulator::{DEFAULT_TRACES, sim};
 
@@ -535,6 +536,53 @@ fn the_wheel_zooms_and_pans_the_plot_as_the_preferences_say_and_fit_resets_the_v
     assert!(span(&mut s).is_some() && sim(&mut s).look.view_y == [None; 3], "Zoom is horizontal only when y is fixed");
     s.simulator_run_now();
     assert_eq!(span(&mut s), None, "a new run fits the plot again");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_plot_zoom_actions_zoom_one_axis_about_the_centre_and_undo_and_redo_walk_the_zoom_stack() {
+    let Some((directory, mut s)) = demo_copy("plot-zoom") else { return };
+    s.open_simulator();
+    s.run(Action::ZoomInHorizontally);
+    assert!(sim(&mut s).look.view_x.is_none(), "without a plot nothing zooms");
+    s.simulator_run();
+    let x = |s: &mut State| sim(s).look.view_x;
+    let y = |s: &mut State| sim(s).look.view_y[0];
+    assert_eq!((x(&mut s), y(&mut s)), (None, None));
+    s.run(Action::ZoomInHorizontally);
+    let (lo, hi) = x(&mut s).expect("the x axis zooms");
+    assert!(y(&mut s).is_none(), "zooming horizontally leaves the y axis");
+    s.run(Action::ZoomInHorizontally);
+    let (lo2, hi2) = x(&mut s).unwrap();
+    let span = |lo: f64, hi: f64| (hi / lo).log10();
+    assert!(span(lo2, hi2) < span(lo, hi) && ((lo2 * hi2).log10() - (lo * hi).log10()).abs() < 1e-9, "each step narrows the span of the frequency axis about the same centre");
+    s.run(Action::ZoomInVertically);
+    assert!(y(&mut s).is_some(), "zooming vertically sets the y axis");
+    assert_eq!(x(&mut s), Some((lo2, hi2)));
+    s.run(Action::ZoomOutHorizontally);
+    let (lo3, hi3) = x(&mut s).unwrap();
+    assert!((span(lo3, hi3) - span(lo2, hi2) * 1.1).abs() < 1e-9, "zooming out undoes one step of zooming in");
+
+    for _ in 0..4 {
+        s.run(Action::ZoomUndo);
+    }
+    assert_eq!((x(&mut s), y(&mut s)), (None, None), "four undos give the first view back");
+    s.run(Action::ZoomUndo);
+    assert_eq!(sim(&mut s).zoom_redo.len(), 4, "an undo with nothing left changes nothing");
+    s.run(Action::ZoomRedo);
+    s.run(Action::ZoomRedo);
+    assert_eq!(x(&mut s), Some((lo2, hi2)));
+    s.run(Action::ZoomInHorizontally);
+    assert!(sim(&mut s).zoom_redo.is_empty(), "a new zoom drops the redo stack");
+
+    s.simulator_plot_fit();
+    assert_eq!(x(&mut s), None);
+    s.run(Action::ZoomUndo);
+    assert!(x(&mut s).is_some(), "fitting the plot is one undo step");
+    sim(&mut s).look.fixed[0] = Some((-1.0, 1.0));
+    let steps = sim(&mut s).zoom_undo.len();
+    s.run(Action::ZoomInVertically);
+    assert_eq!(sim(&mut s).zoom_undo.len(), steps, "a fixed y scale blocks the vertical zoom without a step");
     let _ = std::fs::remove_dir_all(&directory);
 }
 

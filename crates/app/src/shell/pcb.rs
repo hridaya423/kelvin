@@ -18,7 +18,7 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemId, Opacities, Palette, ViewOptions, Visibility, board_items};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
@@ -574,6 +574,10 @@ impl Pcb {
 
     pub fn layer_color(&self, layer: i32) -> Color4d {
         self.builder.settings().layer_color(layer)
+    }
+
+    pub fn item_alpha(&self, layer: i32, class: ItemClass) -> f64 {
+        self.builder.settings().get_color(Paint { layer, class, inactive: false, opaque: false, net_color: 0 }).a
     }
 
     pub fn element_visible(&self, layer: i32) -> bool {

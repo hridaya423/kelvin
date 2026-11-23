@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use kelvin_engine::core::{Author, Call, CommandError, Engine, Transaction};
 use kelvin_engine::geom::V2;
 use kelvin_render::sch::DsHandle;
-use rune::{Cx, Drag, El, Phase, TextEdit, Tx, el, row};
+use rune::{Cx, Drag, El, FileDialogOptions, Phase, TextEdit, Tx, el, row};
 use serde_json::{Value, json};
 
 use super::{Action, Opening, SHEET, State, palette, space, toasts};
@@ -41,10 +41,20 @@ pub struct Editor {
     pub edit_mode: bool,
     pub append_path: TextEdit,
     pub tools: tools::Tools,
+    pub save_as_requested: bool,
 }
 
 pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
     let engine = Engine::open(path).map_err(|error| error.to_string())?;
+    install(s, engine, path);
+    Ok(())
+}
+
+pub fn open_new(s: &mut State) {
+    install(s, Engine::new_drawing_sheet(), Path::new(""));
+}
+
+fn install(s: &mut State, engine: Engine, path: &Path) {
     s.doc.project = engine.design().drawing_sheet_doc().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     s.engine = Some(engine);
     s.ds = Some(Editor {
@@ -63,11 +73,11 @@ pub fn open(s: &mut State, path: &Path) -> Result<(), String> {
         edit_mode: false,
         append_path: TextEdit::new(""),
         tools: tools::Tools::new(),
+        save_as_requested: false,
     });
     s.opening = Opening::Ready;
     rebuild(s);
     auto_layout(s);
-    Ok(())
 }
 
 fn engine(s: &State) -> &Engine {
@@ -262,6 +272,7 @@ pub fn run(s: &mut State, action: Action) -> bool {
             history(s, true);
         }
         Action::Save => save(s),
+        Action::SaveAs => editor(s).save_as_requested = true,
         Action::Delete => {
             tools::stop(s);
             delete_selection(s);
@@ -321,7 +332,44 @@ fn append_sheet(s: &mut State) {
     }
 }
 
+pub fn take_save_as(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(ed) = s.ds.as_mut().filter(|ed| ed.save_as_requested) else { return false };
+    ed.save_as_requested = false;
+    let file = engine(s).design().drawing_sheet_doc().path.clone();
+    let options = FileDialogOptions {
+        title: "Save Drawing Sheet File As".into(),
+        directory: file.parent().filter(|dir| !dir.as_os_str().is_empty()).map(Path::to_path_buf),
+        file_name: Some(file.file_name().map_or_else(|| "untitled.kicad_wks".to_owned(), |name| name.to_string_lossy().into_owned())),
+        ..FileDialogOptions::default()
+    }
+    .filter("Drawing sheet files", &["kicad_wks"]);
+    tx.save_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| {
+        if let Ok(Some(path)) = result {
+            save_as(s, &path);
+        }
+    });
+    true
+}
+
+pub fn save_as(s: &mut State, path: &Path) {
+    let path = path.with_extension("kicad_wks");
+    let Some(engine) = s.engine.as_mut() else { return };
+    match engine.save_drawing_sheet_as(&path) {
+        Ok(_) => {
+            s.doc.project = path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+            s.doc.dirty = false;
+            editor(s).path = path.clone();
+            s.toast("Saved", path.file_name().map_or_else(String::new, |name| name.to_string_lossy().into_owned()), false);
+        }
+        Err(error) => s.toast("Not saved", error.to_string(), false),
+    }
+}
+
 fn save(s: &mut State) {
+    if engine(s).design().drawing_sheet_doc().path.as_os_str().is_empty() {
+        editor(s).save_as_requested = true;
+        return;
+    }
     let Some(engine) = s.engine.as_mut() else { return };
     match engine.save() {
         Ok(files) if files.is_empty() => s.toast("Nothing to save", "The drawing sheet did not change since the last save.", false),

@@ -24,6 +24,7 @@ pub enum Tab {
 pub struct Appearance {
     pub tab: Tab,
     pub options_open: bool,
+    pub net_display_open: bool,
     pub hidden: HashSet<i32>,
     pub hidden_nets: BTreeSet<String>,
     pub hidden_netclasses: BTreeSet<String>,
@@ -58,6 +59,7 @@ impl Default for Appearance {
         Appearance {
             tab: Tab::Layers,
             options_open: false,
+            net_display_open: false,
             hidden: HashSet::from([LAYER_DRC_EXCLUSION]),
             hidden_nets: BTreeSet::new(),
             hidden_netclasses: BTreeSet::new(),

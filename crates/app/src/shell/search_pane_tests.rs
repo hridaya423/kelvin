@@ -50,7 +50,11 @@ fn the_text_filters_the_rows_and_a_tab_lists_the_zones_nets_or_texts() {
     search(&mut s, "");
     assert_eq!(cells(&s, 0)[0], "No Net");
     search_pane::set_tab(&mut s, 3);
+    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Name", "Class"], "the Ratsnest tab lists nets");
+    search_pane::set_tab(&mut s, 4);
     assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Type", "Text", "Layer", "X", "Y"]);
+    search_pane::set_tab(&mut s, 5);
+    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Type", "Name", "X", "Y"]);
     search_pane::set_tab(&mut s, 1);
     assert_eq!(s.search_pane.as_ref().unwrap().columns[0], "Name");
 }
@@ -162,4 +166,84 @@ fn a_click_on_a_symbol_row_goes_to_its_sheet_selects_the_symbol_and_pans_to_it()
     let sheets = s.sheets.as_ref().unwrap();
     assert_eq!(sheets.entries[sheets.current].path, rows[at].sheet, "the editor shows the sheet of the row");
     assert!(s.selected.iter().any(|id| id.to_string() == rows[at].id), "the symbol is selected");
+}
+
+#[test]
+fn control_and_shift_extend_the_selection_of_rows_and_the_rows_copy_as_tab_separated_lines() {
+    use super::search_pane::Click;
+    let Some(mut s) = opened() else { return };
+    search_pane::click(&mut s, 0, Click::Replace);
+    search_pane::click(&mut s, 3, Click::Toggle);
+    assert_eq!(s.search_pane.as_ref().unwrap().selected, [0, 3]);
+    let id = |s: &State, row: usize| kelvin_engine::kiid::Kiid::parse(&s.search_pane.as_ref().unwrap().rows[row].id).unwrap();
+    assert!(s.selected.contains(&id(&s, 0)) && s.selected.contains(&id(&s, 3)), "both footprints are selected");
+    search_pane::click(&mut s, 0, Click::Toggle);
+    assert_eq!(s.search_pane.as_ref().unwrap().selected, [3]);
+    assert!(!s.selected.contains(&id(&s, 0)), "the toggled row is deselected");
+    search_pane::click(&mut s, 3, Click::Replace);
+    search_pane::click(&mut s, 5, Click::Range);
+    assert_eq!(s.search_pane.as_ref().unwrap().selected, [3, 4, 5]);
+    assert!((3..=5).all(|row| s.selected.contains(&id(&s, row))));
+    let copied = search_pane::copied_rows(&s);
+    let rows = &s.search_pane.as_ref().unwrap().rows;
+    assert_eq!(copied.lines().count(), 3);
+    assert_eq!(copied.lines().next().unwrap(), rows[3].cells.join("\t"));
+    search_pane::select_all(&mut s);
+    assert_eq!(s.search_pane.as_ref().unwrap().selected.len(), s.search_pane.as_ref().unwrap().rows.len());
+}
+
+#[test]
+fn several_net_rows_highlight_all_their_nets() {
+    use super::search_pane::Click;
+    let Some(mut s) = opened() else { return };
+    search_pane::set_tab(&mut s, 2);
+    search_pane::click(&mut s, 1, Click::Replace);
+    search_pane::click(&mut s, 3, Click::Toggle);
+    assert_eq!(s.also_nets.len(), 1, "the second net is highlighted with the first");
+}
+
+#[test]
+fn the_drills_tab_lists_each_kind_of_hole_and_a_click_selects_every_pad_and_via_of_that_kind() {
+    let Some(mut s) = opened() else { return };
+    search_pane::set_tab(&mut s, 6);
+    let pane = s.search_pane.as_ref().unwrap();
+    assert_eq!(pane.columns, ["Count", "Shape", "X Size", "Y Size", "Plated", "Via/Pad", "Start Layer", "Stop Layer"]);
+    assert!(!pane.rows.is_empty(), "the board has holes");
+    let count: usize = pane.rows[0].cells[0].parse().unwrap();
+    assert_eq!(pane.rows[0].members.len(), count);
+    search_pane::pick(&mut s, 0);
+    assert_eq!(s.selected.len(), count, "every hole of the kind is selected");
+}
+
+#[test]
+fn the_ratsnest_and_groups_tabs_list_nets_with_connections_to_route_and_the_groups_of_the_board() {
+    let Some(mut s) = opened() else { return };
+    search_pane::set_tab(&mut s, 3);
+    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Name", "Class"]);
+    search_pane::set_tab(&mut s, 5);
+    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Type", "Name", "X", "Y"]);
+}
+
+#[test]
+fn a_double_click_opens_the_properties_of_the_row_and_on_a_net_row_the_net_classes_of_the_board_setup() {
+    let Some(mut s) = opened() else { return };
+    search_pane::activate(&mut s, 0);
+    let first = kelvin_engine::kiid::Kiid::parse(&s.search_pane.as_ref().unwrap().rows[0].id).unwrap();
+    assert!(s.selected.contains(&first), "the row is selected before the properties open");
+    search_pane::set_tab(&mut s, 2);
+    search_pane::activate(&mut s, 1);
+    let setup = s.setup.as_ref().expect("the board setup opens");
+    assert!(matches!(setup.pages[setup.current].body, crate::setup::Body::NetClasses(_)));
+}
+
+#[test]
+fn the_x_and_y_columns_follow_the_display_origin_and_the_inverted_axes_of_the_preferences() {
+    let Some(mut s) = opened() else { return };
+    search(&mut s, "u1");
+    let plain = (s.search_pane.as_ref().unwrap().rows[0].cells[3].clone(), s.search_pane.as_ref().unwrap().rows[0].cells[4].clone());
+    s.ui.pcbnew.pcb_display_origin_invert_y_axis = true;
+    search_pane::refresh(&mut s);
+    let flipped = &s.search_pane.as_ref().unwrap().rows[0].cells;
+    assert_eq!(flipped[3], plain.0);
+    assert_eq!(flipped[4], format!("-{}", plain.1), "{plain:?} -> {:?}", flipped[4]);
 }

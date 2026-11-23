@@ -591,6 +591,7 @@ pub fn select_connection(s: &mut State) {
     let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query(query, &args)) else { return };
     let mut selection = s.selected.clone();
     selection.extend(answer[key].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
+    selection.extend(answer["pins"].as_array().into_iter().flatten().filter_map(|pin| Kiid::parse(pin["uuid"].as_str()?)));
     s.set_selection(selection);
 }
 
@@ -728,17 +729,30 @@ mod tests {
         s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
         let none = Modifiers::default();
         let kept = |s: &State, at: V2| board::point(s, at, 1000.0, none).kept.into_iter().map(|c| c.id).collect::<Vec<_>>();
-        let (footprint, at) = {
-            let pcb = s.pcb.as_ref().unwrap();
-            let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
-            (0..board.footprints.len())
-                .find_map(|f| {
-                    let (lo, hi) = pcb.footprint_box(f, false)?;
-                    let steps = 20;
-                    (0..=steps).flat_map(|i| (0..=steps).map(move |j| V2::new(lo.x + (hi.x - lo.x) * i / steps, lo.y + (hi.y - lo.y) * j / steps))).find(|&at| kept(&s, at) == [board.footprints[f].uuid]).map(|at| (f, at))
-                })
-                .expect("a footprint has a point in its box where no part of it is hit")
-        };
+        let count = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.len();
+        let uuid = |s: &State, f: usize| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[f].uuid;
+        let mut found = None;
+        'search: for f in 0..count {
+            let Some((lo, hi)) = s.pcb.as_ref().unwrap().footprint_box(f, false) else { continue };
+            let Some(other) = (0..count).find(|&g| g != f && !s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[g].pads.is_empty()) else { continue };
+            let steps = 20;
+            for i in 0..=steps {
+                for j in 0..=steps {
+                    let at = V2::new(lo.x + (hi.x - lo.x) * i / steps, lo.y + (hi.y - lo.y) * j / steps);
+                    s.set_selection(std::collections::HashSet::new());
+                    if kept(&s, at) != [uuid(&s, f)] {
+                        continue;
+                    }
+                    s.set_selection(std::collections::HashSet::from([uuid(&s, other)]));
+                    if kept(&s, at).is_empty() {
+                        found = Some((f, at));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        s.set_selection(std::collections::HashSet::new());
+        let (footprint, at) = found.expect("a footprint has a point in its hull where no part of it is hit");
         let (own, other, pad) = {
             let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
             let other = board.footprints.iter().enumerate().find(|(f, fp)| *f != footprint && fp.pads.first().is_some()).map(|(_, fp)| fp.uuid).unwrap();
@@ -752,6 +766,61 @@ mod tests {
         }
         s.set_selection(std::collections::HashSet::from([other]));
         assert_eq!(board::point(&s, at, 1000.0, Modifiers { additive: true, ..none }).kept.len(), 1, "an additive click does not need the hit");
+    }
+
+    #[test]
+    fn a_click_in_the_box_of_a_footprint_but_outside_its_hull_does_not_hit_the_footprint() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        let none = Modifiers::default();
+        let mut outside = 0;
+        let count = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.len();
+        for f in 0..count {
+            let (id, corners, hull) = {
+                let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+                let (lo, hi) = s.pcb.as_ref().unwrap().footprint_box(f, false).unwrap_or_default();
+                let corners = [V2::new(lo.x, lo.y), V2::new(hi.x, lo.y), V2::new(lo.x, hi.y), V2::new(hi.x, hi.y)];
+                let hull: Vec<bool> = corners.iter().map(|&at| kelvin_engine::pcb::footprint_hull::hit_test_accurate(board, &board.footprints[f], at, 1000).unwrap_or(true)).collect();
+                (board.footprints[f].uuid, corners, hull)
+            };
+            for (at, inside) in corners.into_iter().zip(hull) {
+                if !inside {
+                    outside += 1;
+                    let picked = board::point(&s, at, 1000.0, none);
+                    assert!(!picked.kept.iter().chain(&picked.more).any(|c| c.id == id), "a corner of the box outside the hull does not select the footprint");
+                }
+            }
+        }
+        assert!(outside > 0, "some footprint has a box corner outside its hull");
+    }
+
+    #[test]
+    fn a_visibility_ratio_below_one_drops_the_candidates_that_an_opaque_item_above_hides() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        let none = Modifiers::default();
+        let total = |s: &State, at: V2| {
+            let picked = board::point(s, at, 1000.0, none);
+            picked.kept.len() + picked.more.len()
+        };
+        let points: Vec<V2> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().flat_map(|f| f.pads.iter().map(|p| p.pos)).collect();
+        let before: Vec<usize> = points.iter().map(|&at| total(&s, at)).collect();
+        s.ui.advanced.pcb_selection_visibility_ratio = 0.9;
+        let after: Vec<usize> = points.iter().map(|&at| total(&s, at)).collect();
+        assert!(before.iter().zip(&after).all(|(b, a)| a <= b && (*b == 0 || *a >= 1)), "pruning only removes, and never the last candidate");
+        assert!(before.iter().zip(&after).any(|(b, a)| a < b), "a pad with a track on the other side loses that track: {before:?} against {after:?}");
     }
 
     #[test]

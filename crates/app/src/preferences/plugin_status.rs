@@ -10,7 +10,19 @@ use super::pages::{PAGES, Row};
 use super::{Preferences, panel};
 use crate::shell::State;
 
-const PATH: &str = "api.interpreter_path";
+pub(super) const PATH: &str = "api.interpreter_path";
+
+fn python_version(interpreter: &str) -> Option<String> {
+    if !Path::new(interpreter).is_file() {
+        return None;
+    }
+    let output = Command::new(interpreter).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|output| output.status.success())?;
+    Some(String::from_utf8_lossy(&output.stdout).trim().to_owned()).filter(|version| version.contains("Python 3"))
+}
+
+pub fn valid_interpreter(interpreter: &str) -> bool {
+    python_version(interpreter).is_some()
+}
 
 pub fn status(enabled: bool, interpreter: &str) -> String {
     if !enabled {
@@ -19,10 +31,9 @@ pub fn status(enabled: bool, interpreter: &str) -> String {
     if !Path::new(interpreter).is_file() {
         return "No valid Python interpreter chosen; external Python plugins will not be available".to_owned();
     }
-    let version = Command::new(interpreter).arg("--version").stdin(Stdio::null()).stderr(Stdio::null()).output().ok().filter(|output| output.status.success()).map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
-    match version {
-        Some(version) if version.contains("Python 3") => format!("Found {version}"),
-        _ => "Not a valid Python 3 interpreter".to_owned(),
+    match python_version(interpreter) {
+        Some(version) => format!("Found {version}"),
+        None => "Not a valid Python 3 interpreter".to_owned(),
     }
 }
 

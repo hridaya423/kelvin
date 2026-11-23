@@ -97,6 +97,19 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
         };
         tally.check(name, "SaveCopyOfDocument (project file)", same_but_name, || "the copied project differs from the project".to_string());
         tally.check(name, "SaveCopyOfDocument (local settings written)", target.with_extension("kicad_prl").exists(), || "no .kicad_prl".to_string());
+        let mut expected_local = fs::read_to_string(board_file.with_extension("kicad_prl"))
+            .ok()
+            .and_then(|text| kelvin_engine::project::local_settings::LocalSettings::parse(&text).ok())
+            .unwrap_or_else(|| kelvin_engine::project::local_settings::LocalSettings::new_default(""));
+        expected_local.apply_defaults();
+        expected_local.set("meta.filename", serde_json::json!("copy.kicad_prl"));
+        let expected_local = expected_local.write();
+        tally.check(
+            name,
+            "SaveCopyOfDocument (local settings: source values, every default key, new name)",
+            fs::read_to_string(target.with_extension("kicad_prl")).is_ok_and(|text| text == expected_local),
+            || "the copied .kicad_prl differs from the source settings with defaults".to_string(),
+        );
     }
     if board_file.with_extension("kicad_dru").exists() {
         tally.check(

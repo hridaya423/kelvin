@@ -3115,6 +3115,46 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
 }
 
 #[test]
+fn the_board_find_bar_keeps_ten_search_texts_recalls_them_and_restarts_from_the_first_hit() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    for text in ["R1", "R2", "C1", "R1"] {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history, ["R1", "C1", "R2"], "a text that is searched again moves to the top");
+    for at in 0..12 {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(format!("text {at}"));
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history.len(), 10, "the list keeps ten texts");
+    assert_eq!(s.find.pcb.history[0], "text 11");
+    assert!(super::find_bar::recall(&mut s, false, true));
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Up recalls the newest text");
+    super::find_bar::recall(&mut s, false, true);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 10");
+    super::find_bar::recall(&mut s, false, false);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Down goes back to the newer text");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    super::find_bar::search(&mut s, true);
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    super::find_bar::restart(&mut s);
+    assert!(find_words(&s).starts_with("1 of "), "Restart Search starts again at the first hit: {}", find_words(&s));
+}
+
+#[test]
+fn the_board_find_bar_has_a_switch_for_the_drc_markers() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.markers, "the dialog starts with the marker box ticked");
+    let bar = s.find_bar.as_mut().unwrap();
+    bar.options.markers = false;
+    let args = bar.args();
+    assert_eq!(args["markers"], false);
+}
+
+#[test]
 fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1"]);

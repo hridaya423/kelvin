@@ -199,6 +199,35 @@ fn load_board(s: &State, form: &mut Form) {
 
 pub const PREVIEW_SIZE: (u32, u32) = (420, 260);
 
+pub fn browse(s: &State, tx: &mut rune::Tx) {
+    let directory = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().to_path_buf());
+    let options = rune::FileDialogOptions { title: "Drawing Sheet File".into(), directory, ..rune::FileDialogOptions::default() }.filter("Drawing sheet files", &["kicad_wks"]);
+    tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut rune::Tx| {
+        if let Ok(Some(path)) = result {
+            chosen(s, &path);
+        }
+    });
+}
+
+pub fn chosen(s: &mut State, path: &std::path::Path) {
+    if let Err(error) = read_drawing_sheet(Some(path)) {
+        s.toast("Error loading drawing sheet", error.to_string(), false);
+        return;
+    }
+    let Some(project) = s.engine.as_ref().and_then(|engine| engine.project.as_ref()) else { return };
+    let project_dir = project.dir().to_string_lossy().replace('\\', "/");
+    let full = path.to_string_lossy().replace('\\', "/");
+    let short = if full.starts_with(&project_dir) {
+        kelvin_engine::project::env_paths::normalize_path_for_project(&full, &project.environment, &project_dir, false)
+    } else {
+        kelvin_engine::design_block::library::normalize_path(path, &project.environment, None)
+    };
+    if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(is_page_settings)) {
+        form.fill("drawing_sheet", &short);
+    }
+    form::check(s);
+}
+
 pub fn is_page_settings(dialog: &Dialog) -> bool {
     std::ptr::eq(dialog, &SCHEMATIC) || std::ptr::eq(dialog, &BOARD)
 }

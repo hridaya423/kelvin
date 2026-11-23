@@ -16,6 +16,20 @@ pub fn open(s: &mut State) {
     s.embedded_files_select("lm7805.step");
 }
 
+pub fn footprint(s: &mut State) {
+    s.show_footprint_editor();
+    s.open_library_footprint("Package_SO:SOIC-8_3.9x4.9mm_P1.27mm".into(), true);
+    let Some(document) = s.footprint_editor.open.clone() else { return };
+    let dir = std::env::temp_dir().join(format!("kelvin-embedded-scene-fp-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("soic8_datasheet.pdf");
+    let _ = std::fs::write(&path, vec![0x6b_u8; 9_000]);
+    s.engine_call(Call { command: "footprint.add_embedded_file".into(), args: json!({ "document": document, "file": path.to_string_lossy() }) });
+    s.engine_call(Call { command: "footprint.set_embedded_fonts".into(), args: json!({ "document": document, "embed": true }) });
+    s.open_document_embedded_files();
+    s.embedded_files_select("soic8_datasheet.pdf");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,7 +68,7 @@ mod tests {
         assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
         s.embedded_files_extract(&dir.join("fp.pdf"));
         assert_eq!(std::fs::read(dir.join("fp.pdf")).unwrap(), b"datasheet bytes");
-        assert_eq!(s.embedded_fonts(), None);
+        assert_eq!(s.embedded_fonts(), Some(false), "a footprint of the board has its own flag");
         s.embedded_files_remove();
         assert!(s.embedded_file_list().is_empty());
 

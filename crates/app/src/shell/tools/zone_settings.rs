@@ -21,6 +21,9 @@ pub fn start_net(s: &State) -> Option<i32> {
 }
 
 pub fn ask(s: &mut State) {
+    if s.ui.view == crate::shell::View::Footprint {
+        return;
+    }
     let Some(Active::Draw(d)) = &s.tools.active else { return };
     let (kind, Some(first)) = (d.kind(), d.first_corner()) else { return };
     let rule_area = kind == Kind::RuleArea;

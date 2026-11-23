@@ -33,3 +33,7 @@ Each importer scope has its section in `wave5.md`. The gate of each is `import-c
 ## Scope move of 2026-11-23 02:03
 
 The scope `design-blocks` (7 open rows, weight 20) is yours, from lane schematic.
+
+## Scope move of 2026-11-23 05:55
+
+To lane board (`board-extra`): Tuning Pattern Properties. To lane schematic (`sch-extra`): the ERC of `electric.sch`.

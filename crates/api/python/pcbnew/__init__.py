@@ -2,6 +2,7 @@ from . import plugins as _plugins
 from ._constants import *
 from ._geometry import *
 from ._items import *
+from ._functions import *
 from ._layer_ids import *
 from ._casts import *
 from ._lset import LSEQ, LSET

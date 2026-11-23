@@ -151,7 +151,7 @@ fn a_sheet_drawn_from_a_file_copies_it_and_a_file_with_sheets_is_refused() {
 }
 
 #[test]
-fn repeat_copies_sheets_and_tables_with_new_uuids_and_refuses_groups() {
+fn repeat_copies_sheets_tables_and_groups_with_new_uuids() {
     let (_dir, mut engine) = project("repeat");
     engine
         .apply_batch(&[
@@ -196,8 +196,19 @@ fn repeat_copies_sheets_and_tables_with_new_uuids_and_refuses_groups() {
         })
         .unwrap();
     assert_eq!(group.name, "g");
-    let refused = engine.apply_batch(&[call("item.repeat", json!({ "ids": [group.uuid.to_string()] }))]).unwrap_err();
-    assert!(refused.error.to_string().contains("does not repeat"), "{}", refused.error);
+    engine.apply_batch(&[call("item.repeat", json!({ "ids": [group.uuid.to_string()] }))]).unwrap();
+    let groups: Vec<crate::sch::items::Group> = root_items(&engine)
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Group(group) => Some(group.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(groups.len(), 2);
+    assert_ne!(groups[1].uuid, group.uuid);
+    assert_eq!(groups[1].members.len(), group.members.len());
+    assert!(groups[1].members.iter().all(|member| !group.members.contains(member)), "the copy holds new members");
+    unique_ids(&engine);
 }
 
 #[test]

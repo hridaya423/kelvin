@@ -281,7 +281,7 @@ pub fn selected_zone(s: &State) -> Option<Kiid> {
 }
 
 fn footprint_kind(kind: Kind) -> bool {
-    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::Text | Kind::TextBox | Kind::Table | Kind::ReferenceImage | Kind::Point | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader)
+    matches!(kind, Kind::Line | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier | Kind::Polygon | Kind::RuleArea | Kind::Text | Kind::TextBox | Kind::Table | Kind::ReferenceImage | Kind::Point | Kind::DimAligned | Kind::DimOrthogonal | Kind::DimCenter | Kind::DimRadial | Kind::DimLeader)
 }
 
 fn active_layer_name(s: &State) -> Option<String> {
@@ -1329,6 +1329,31 @@ mod tests {
         form::close(&mut s);
         let d = draw(&mut s).expect("the tool stays active");
         assert!(!d.started(), "the cancelled dialog leaves no corner");
+    }
+
+    #[test]
+    fn the_footprint_editor_draws_a_rule_area_into_the_open_footprint_without_asking_for_properties() {
+        let Some(mut s) = board_state() else { return };
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);
+        let document = s.footprint_editor.open.clone().expect("a footprint is open");
+        let zones = |s: &State| {
+            let engine = s.engine.as_ref().unwrap();
+            let doc = engine.design().document(&document).unwrap();
+            engine.design().footprint(doc).zones.iter().filter(|zone| zone.is_rule_area).count()
+        };
+        let before = zones(&s);
+        s.run(Action::DrawRuleArea);
+        assert!(matches!(s.tools.active, Some(Active::Draw(_))), "the tool starts in the footprint editor");
+        for (x, y) in [(-4, -4), (4, -4), (4, 4)] {
+            draw(&mut s).unwrap().end = V2::new(x * 1_000_000, y * 1_000_000);
+            click(&mut s, false);
+        }
+        assert!(s.palette.form.is_none(), "no properties dialog opens in the footprint editor");
+        draw(&mut s).unwrap().end = V2::new(4_000_000, 4_000_000);
+        click(&mut s, true);
+        assert_eq!(zones(&s), before + 1, "the rule area is in the footprint");
     }
 
     #[test]

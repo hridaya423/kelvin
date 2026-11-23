@@ -12,9 +12,10 @@ use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::drc::describe::item_description;
+use kelvin_engine::pcb::footprint_hull::hit_test_accurate;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::expr::item::ItemId;
-use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
+use kelvin_engine::pcb::item::{PCB_ZONE_T, PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
 use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
@@ -22,14 +23,15 @@ use kelvin_engine::properties::ItemRef;
 use kelvin_engine::properties::acc_eda::kicad_t;
 use kelvin_engine::properties::enums::KICAD_T;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
-use kelvin_render::pcb::{ItemId as Painted, board_items};
+use kelvin_render::pcb::{ItemClass, ItemId as Painted, board_items};
 use kelvin_render::{Handle, Scene};
 
 use super::super::groups::{Groups, board_group_item};
 use super::super::model::Units;
-use super::super::pcb::Pcb;
+use super::super::pcb::{Pcb, visible_layers};
 use super::super::sheets::box_of;
 use super::super::{BOARD, FOOTPRINT, State, View};
+use super::board_prune::{Entry, obscured};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
 use super::grid::{self, Anchor};
 use super::select::{self, Area, Candidate, Modifiers, Picked};
@@ -246,6 +248,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         }
         if let Some(f) = item.parent_footprint()
             && !host.footprint_editor
+            && hit_test_accurate(board, &board.footprints[f], at, reach).unwrap_or(true)
         {
             add(&mut hits, ItemId::Footprint(f as u32), distance, &[]);
         }
@@ -255,7 +258,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         for f in 0..board.footprints.len() {
             let Some(b) = pcb.footprint_box(f, false) else { continue };
             let (lo, hi) = grow(b);
-            if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y && footprint_shown(&host, f) {
+            if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y && footprint_shown(&host, f) && hit_test_accurate(board, &board.footprints[f], at, reach).unwrap_or(true) {
                 add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
             }
         }
@@ -304,6 +307,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         let per_point = 1.0 / s.canvases[host.canvas].points_per_nm;
         let screen = [viewport[0] * per_point, viewport[1] * per_point];
         let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        let ratio = s.ui.advanced.pcb_selection_visibility_ratio;
+        if ratio != 1.0 {
+            prune_obscured(s, &host, &mut hits, active, ratio);
+        }
         more = guess(board, &mut hits, at, per_point, screen, active);
     }
     for hit in hits.iter_mut().chain(&mut more) {
@@ -313,6 +320,29 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     let units = units(s);
     Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
+}
+
+fn prune_obscured(s: &State, host: &Host, hits: &mut Vec<Hit>, active: PcbLayerId, ratio: f64) {
+    let board = host.board;
+    let entries: Vec<Entry<ItemId>> = hits
+        .iter()
+        .map(|hit| Entry {
+            key: hit.item,
+            layers: hit.item.layer_set(board),
+            parent: hit.item.parent_footprint().map(|f| ItemId::Footprint(f as u32)),
+            keepout: matches!(hit.item.view(board), ItemRef::Zone(zone) if zone.is_rule_area && zone.do_not_allow_zone_fills),
+        })
+        .collect();
+    let class = |item: ItemId| match item.kicad_type(board) {
+        PCB_TRACE_T | PCB_ARC_T => ItemClass::Track,
+        PCB_VIA_T => ItemClass::Via,
+        PCB_PAD_T => ItemClass::Pad,
+        PCB_ZONE_T => ItemClass::Zone,
+        _ => ItemClass::Other,
+    };
+    let alpha = |entry: &Entry<ItemId>, layer: PcbLayerId| host.pcb.item_alpha(layer.0, class(entry.key));
+    let removed = obscured(&entries, board.enabled_layers, visible_layers(&s.doc.layers), active, ratio, alpha);
+    hits.retain(|hit| !removed.contains(&hit.item));
 }
 
 fn single_footprint_of(board: &Board, selected: &[Kiid]) -> Option<usize> {
@@ -630,7 +660,6 @@ fn zone_taken(area: &Area, outline: &[LineChain], bounds: (V2, V2)) -> bool {
 
 pub fn net_items(s: &State) -> Vec<Kiid> {
     let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
-    let filter = &s.tools.select.filter;
     let mut nets: HashSet<i32> = HashSet::new();
     let mut each = |item: ItemId| {
         if s.selected.contains(&item.uuid(board))
@@ -645,6 +674,12 @@ pub fn net_items(s: &State) -> Vec<Kiid> {
     for (f, fp) in board.footprints.iter().enumerate() {
         (0..fp.pads.len() as u32).for_each(|p| each(ItemId::Pad { footprint: f as u32, pad: p }));
     }
+    items_on_nets(s, &nets)
+}
+
+pub fn items_on_nets(s: &State, nets: &HashSet<i32>) -> Vec<Kiid> {
+    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
+    let filter = &s.tools.select.filter;
     let on_net = |item: ItemId| item.net(board).is_some_and(|n| nets.contains(&n)) && filter.board_passes(BOARD, board, item, true);
     let tracks = (0..board.tracks.len() as u32).map(ItemId::Track);
     let shapes = (0..board.drawings.len() as u32).map(ItemId::Drawing).filter(|&i| i.kicad_type(board) == PCB_SHAPE_T);

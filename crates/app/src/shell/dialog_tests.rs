@@ -1028,15 +1028,92 @@ fn update_schematic_from_pcb_opens_with_kicads_options_reports_a_dry_run_and_the
     assert_eq!(form.name, "schematic.update_from_board");
     let values = form.values();
     assert_eq!(
-        ["relink_footprints", "references", "footprints", "values", "net_names", "attributes", "other_fields"].map(|name| values[name].clone()),
-        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true)],
+        ["relink_footprints", "references", "footprints", "values", "net_names", "attributes", "other_fields", "prefer_unit_swaps", "prefer_pin_swaps"].map(|name| values[name].clone()),
+        [json!(false), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true), json!(true)],
         "KiCad's checkboxes: all on except the re-link"
     );
+    assert_eq!(values["allow_unconstrained_pin_swaps"], json!(false), "the preference of the schematic editor starts off");
+    s.palette.form = None;
+    s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;
+    s.run(Action::UpdateSchematicFromPcb);
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["allow_unconstrained_pin_swaps"], json!(true), "the dialog hands the preference to the update");
     (crate::dialogs::sch::UPDATE_FROM_PCB.buttons[0].press)(&mut s);
     assert!(!s.engine.as_ref().unwrap().can_undo(), "the dry run changes nothing");
     assert_eq!(s.last_output["changes"], 0, "a demo whose board follows its schematic has nothing to back-annotate: {:?}", s.last_output);
     form::apply(&mut s);
     assert!(s.last_output["messages"].is_array(), "the update reports its rows: {:?}", s.last_output);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+const CACHE_LIB: &str = "EESchema-LIBRARY Version 2.4
+#encoding utf-8
+#
+# pic_programmer-D
+#
+DEF pic_programmer-D D 0 40 N N 1 F N
+F0 \"D\" 0 0 50 H V C CNN
+                         F1 \"D\" 0 0 50 H V C CNN
+F2 \"\" 0 0 50 H I C CNN
+F3 \"\" 0 0 50 H I C CNN
+DRAW
+X ~ 9 0 100 50 D 50 50 1 1 P
+ENDDRAW
+ENDDEF
+#
+#End Library
+";
+
+fn symbol_ids(s: &State) -> Vec<String> {
+    s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).filter_map(|item| match item {
+        kelvin_engine::sch::screen::SchItem::Symbol(symbol) => Some(symbol.lib_id.format()),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+fn rescue_symbols_says_when_the_project_has_nothing_to_rescue_and_otherwise_lists_the_candidates_and_rescues_the_ticked_ones() {
+    let Some((directory, mut s)) = project_copy("rescue") else { return };
+    s.run(Action::RescueSymbols);
+    assert!(s.palette.form.is_none(), "no candidate, no dialog");
+    let toast = s.ui.toasts.last().expect("KiCad's message box becomes a toast");
+    assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("Project Rescue Helper", "This project has nothing to rescue."));
+    s.ui.toasts.clear();
+
+    std::fs::write(directory.join("pic_programmer-cache.lib"), CACHE_LIB).unwrap();
+    s.run(Action::RescueSymbols);
+    let form = s.palette.form.as_ref().expect("the Project Rescue Helper opens");
+    assert_eq!((form.name, form.dialog.unwrap().title), ("project.rescue_symbols", "Project Rescue Helper"));
+    assert_eq!(form.ticks("symbols"), [("pic_programmer:D", true)], "each candidate starts ticked, as in KiCad");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "OK closes the dialog");
+    assert!(symbol_ids(&s).contains(&"pic_programmer-rescue:D-pic_programmer".to_owned()), "{:?}", symbol_ids(&s));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the rescue is one undo step");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn skipping_the_rescue_tells_that_no_symbols_were_rescued() {
+    let Some((directory, mut s)) = project_copy("rescue-skip") else { return };
+    std::fs::write(directory.join("pic_programmer-cache.lib"), CACHE_LIB).unwrap();
+    s.run(Action::RescueSymbols);
+    s.palette.form.as_mut().unwrap().tick_all("symbols", false);
+    crate::dialogs::remember(&mut s);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.detail.as_str()), Some("No symbols were rescued."));
+    assert!(!s.engine.as_ref().unwrap().can_undo());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn remap_symbols_backs_up_the_project_and_reports_its_messages() {
+    let Some((directory, mut s)) = project_copy("remap") else { return };
+    s.run(Action::RemapSymbols);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!((form.name, form.dialog.unwrap().title), ("project.remap_symbols", "Remap Symbols"));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open and shows the report");
+    let messages: Vec<String> = s.last_output["messages"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap().to_owned()).collect();
+    assert!(messages.first().is_some_and(|text| text.starts_with("Backing up file ")), "{messages:?}");
+    assert_eq!(messages.last().map(String::as_str), Some("Symbol library table mapping complete!"));
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -3486,4 +3563,38 @@ fn the_schematic_find_bar_keeps_the_last_ten_search_and_replace_texts_and_steps_
     }
     let history = &s.ui.eeschema.base.params.find_replace_find_history;
     assert_eq!((history.len(), history[0].as_str()), (10, "T11"), "KiCad keeps ten entries");
+}
+
+#[test]
+fn the_image_dialog_sets_the_scale_and_the_greyscale_button_turns_the_pixels_grey_on_ok_and_a_scale_that_is_too_small_is_refused() {
+    let Some(mut s) = board() else { return };
+    let directory = std::env::temp_dir().join(format!("kelvin-image-dialog-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("ref.png");
+    image::RgbImage::from_pixel(40, 20, image::Rgb([200, 100, 50])).save(&file).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: json!({ "layer": "F.SilkS", "file": file.to_string_lossy() }) });
+    let id = std::mem::take(&mut s.last_added)[0];
+    s.set_selection(std::iter::once(id).collect());
+    s.run(Action::Properties);
+    assert_eq!(s.palette.form.as_ref().map(|form| form.title), Some("Edit Image"), "E opens the image dialog");
+    assert_eq!(args(&s)["scale"].as_f64(), Some(1.0));
+    assert!(s.palette.form.as_ref().unwrap().messages.iter().any(|(_, text)| text.contains("300")), "the resolution shows");
+
+    s.palette.form.as_mut().unwrap().fill("scale", "0.1");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "a scale that is too small keeps the dialog open");
+    s.palette.form.as_mut().unwrap().fill("scale", "2");
+    (crate::dialogs::sch::IMAGE_PROPERTIES.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["greyscale"], json!(true));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let design = s.engine.as_ref().unwrap().design();
+    let Some(kelvin_engine::pcb::item::Drawing::ReferenceImage(edited)) = design.pcb().drawings.iter().find(|drawing| drawing.uuid() == id) else { panic!("the reference image") };
+    assert_eq!(edited.scale, 2.0);
+    let pixels = image::load_from_memory(&kelvin_engine::sch::items::base64_decode(&edited.data).unwrap()).unwrap().to_rgb8();
+    assert_eq!(pixels.get_pixel(0, 0).0, [124, 124, 124]);
+
+    s.run(Action::Properties);
+    assert_eq!(args(&s)["greyscale"], json!(false), "the dialog opens with the conversion off");
+    let _ = std::fs::remove_dir_all(&directory);
 }

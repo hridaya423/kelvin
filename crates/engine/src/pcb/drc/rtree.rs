@@ -342,12 +342,14 @@ impl DrcRtree {
         found
     }
 
-    pub fn query_colliding_pairs(
+    pub fn query_colliding_pairs<C>(
         &self,
+        context: &mut C,
         ref_tree: &DrcRtree,
         layer_pairs: &[LayerPair],
-        mut visitor: impl FnMut(&LayerPair, &ItemWithShape, &ItemWithShape, &mut bool) -> bool,
+        mut visitor: impl FnMut(&mut C, &LayerPair, &ItemWithShape, &ItemWithShape, &mut bool) -> bool,
         max_clearance: i32,
+        mut progress_reporter: impl FnMut(&mut C, usize, usize) -> bool,
     ) {
         let mut pairs: Vec<(LayerPair, u32, u32)> = Vec::new();
         for &pair in layer_pairs {
@@ -368,7 +370,11 @@ impl DrcRtree {
             }
         }
         let mut colliding: HashSet<(ItemId, ItemId)> = HashSet::new();
-        for (pair, ref_index, test_index) in pairs {
+        let count = pairs.len();
+        for (done, (pair, ref_index, test_index)) in pairs.into_iter().enumerate() {
+            if !progress_reporter(context, done, count) {
+                break;
+            }
             let ref_entry = &ref_tree.items[ref_index as usize];
             let test_entry = &self.items[test_index as usize];
             let key = if ref_entry.parent <= test_entry.parent {
@@ -380,7 +386,7 @@ impl DrcRtree {
                 continue;
             }
             let mut collision = false;
-            if !visitor(&pair, ref_entry, test_entry, &mut collision) {
+            if !visitor(context, &pair, ref_entry, test_entry, &mut collision) {
                 break;
             }
             if collision {

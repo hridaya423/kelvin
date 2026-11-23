@@ -41,7 +41,7 @@ static CONTROLS: [Control; 23] = [
     Control::new(ArgDef::new("jumper_pad_groups", ArgKind::Text, ""), "Explicit jumper pad groups", "Jumpers").help(GROUPS),
 ];
 
-static BUTTONS: [Button; 2] = [Button { label: "Fields", press: edit_fields }, Button { label: "3D Models", press: edit_3d_models }];
+static BUTTONS: [Button; 3] = [Button { label: "Fields", press: edit_fields }, Button { label: "3D Models", press: edit_3d_models }, Button { label: "Embedded Files", press: edit_embedded_files }];
 
 fn edit_fields(s: &mut State) {
     s.open_fp_fields();
@@ -49,6 +49,10 @@ fn edit_fields(s: &mut State) {
 
 fn edit_3d_models(s: &mut State) {
     s.open_document_models();
+}
+
+fn edit_embedded_files(s: &mut State) {
+    s.open_document_embedded_files();
 }
 
 pub static FOOTPRINT_PROPERTIES: Dialog = Dialog {

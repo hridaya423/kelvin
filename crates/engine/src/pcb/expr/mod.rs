@@ -116,6 +116,17 @@ impl<'a> ExprBoard<'a> {
         net_settings: &'a NetSettings,
         connectivity: &'a ConnectivityData,
     ) -> ExprBoard<'a> {
+        let courtyards = board.footprints.iter().map(|fp| Courtyard::build(fp, design.max_error)).collect();
+        ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
+    }
+
+    pub fn with_courtyards(
+        board: &'a Board,
+        design: &'a BoardDesignSettings,
+        net_settings: &'a NetSettings,
+        connectivity: &'a ConnectivityData,
+        courtyards: Vec<Courtyard>,
+    ) -> ExprBoard<'a> {
         let net_classes = net_settings.synchronize(&board.nets).into_iter().map(Arc::new).collect();
         ExprBoard {
             board,
@@ -129,7 +140,7 @@ impl<'a> ExprBoard<'a> {
                 .map(|fp| Arc::new(ComponentClass::of(fp.component_classes.iter().map(String::as_str))))
                 .collect(),
             layer_choices: Arc::new(LayerChoices::new(board)),
-            courtyards: board.footprints.iter().map(|fp| Courtyard::build(fp, design.max_error)).collect(),
+            courtyards,
             pad_shapes: board.footprints.iter().map(|fp| fp.pads.iter().map(|_| OnceCell::new()).collect()).collect(),
             zone_outlines: RefCell::default(),
             deflated_outlines: RefCell::default(),

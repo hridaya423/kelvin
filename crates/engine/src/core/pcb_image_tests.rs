@@ -52,3 +52,32 @@ fn a_jpeg_file_is_kept_by_the_board_as_a_png_of_the_same_size() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
+#[test]
+fn the_image_editor_checks_the_scale_and_converts_the_pixels_of_a_reference_image_to_grey() {
+    let mut engine = board("reference-image-edit", &footprint(""));
+    let dir = engine.design().dir.clone();
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 100, 50, 128])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    std::fs::write(dir.join("ref.png"), png.into_inner()).unwrap();
+    engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "file": "ref.png" }))]).unwrap();
+    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
+    let id = image.uuid.to_string();
+
+    let refused = |engine: &mut Engine, args: serde_json::Value| format!("{:?}", engine.apply_batch(&[call("image.edit", args)]));
+    assert!(refused(&mut engine, json!({ "ids": [id.clone()], "scale": -1.0 })).contains("Scale must be a positive number."));
+    assert!(refused(&mut engine, json!({ "ids": [id.clone()], "scale": 0.5 })).contains("too small (0.85 mm or 33.3 mil)"));
+    assert!(refused(&mut engine, json!({ "ids": [id.clone()], "scale": 200.0 })).contains("very large (677.3 mm or 26.67 in). Are you sure?"));
+
+    engine.apply_batch(&[call("image.edit", json!({ "ids": [id.clone()], "scale": 2.0, "greyscale": true }))]).unwrap();
+    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
+    assert_eq!(image.scale, 2.0);
+    let pixels = image::load_from_memory(&crate::sch::items::base64_decode(&image.data).unwrap()).unwrap().to_rgba8();
+    assert_eq!(pixels.get_pixel(0, 0).0, [124, 124, 124, 128], "0.299 * 200 + 0.587 * 100 + 0.114 * 50 + 0.5 = 124.4, and the transparency stays");
+
+    engine.apply_batch(&[call("image.edit", json!({ "ids": [id], "scale": 200.0, "confirm_large": true }))]).unwrap();
+    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
+    assert_eq!(image.scale, 200.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

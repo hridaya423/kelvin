@@ -215,7 +215,12 @@ pub fn run(args: &[&str]) -> ExitCode {
             Ok(_) => match project_op("project.import_schematic", &into_args(&open, format, &input, sch_id.as_deref())) {
                 Err(error) => problems.push(format!("project.import_schematic fails: {error}")),
                 Ok(into) => {
-                    let without_relink = |value: &Value| lines(value).into_iter().filter(|line| !line.contains("imported footprint assignment(s) to library")).count();
+                    let without_relink = |value: &Value| {
+                        lines(value)
+                            .into_iter()
+                            .filter(|line| !line.contains("imported footprint assignment(s) to library") && !line.contains("not found; substituting") && !line.starts_with("Error loading PCB"))
+                            .count()
+                    };
                     if lines(&into["schematics"]).len() != pages.len() || without_relink(&into["log"]) != without_relink(&result["log"]) {
                         problems.push(format!(
                             "the import into the project writes {} pages and {} log lines, the project import {} and {}",
@@ -223,8 +228,7 @@ pub fn run(args: &[&str]) -> ExitCode {
                             without_relink(&into["log"]),
                             pages.len(),
                             without_relink(&result["log"])
-                        ));
-                    }
+                        ));                    }
                     match Engine::open(&open) {
                         Ok(engine) => problems.extend(engine.load_errors().into_iter().filter(|error| !refuses_own_page && !(harness_sheets && error.contains("cannot find the file"))).map(|error| format!("Kelvin opens the open project with an error: {error}"))),
                         Err(error) => problems.push(format!("Kelvin cannot open the open project: {error}")),

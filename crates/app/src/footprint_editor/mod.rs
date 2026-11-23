@@ -16,7 +16,10 @@ use rune::{Color, Cursor, FileDialogOptions, El, GrowthSpec, ScrollSpec, TextEdi
 use rune_kit::glyphs;
 use serde_json::json;
 
-use super::chrome::{face, glide, hovered, surface};
+use super::chrome::{face, glide, hovered, icon_button, surface};
+use super::icons;
+use super::keymap::Action;
+use super::palette::menubar;
 use super::pcb::Pcb;
 use super::stage::{notice, slot};
 use super::{FOOTPRINT, List, State, View};
@@ -192,6 +195,38 @@ impl State {
         self.selected.clear();
         self.footprint_rows();
         self.rebuild_footprint(true);
+    }
+
+    pub fn iterate_footprint(&mut self, step: i32) {
+        let title = self.action_name(if step < 0 { Action::PreviousFootprint } else { Action::NextFootprint });
+        let open = self.footprint_editor.open.clone().filter(|_| self.ui.view == View::Footprint);
+        let Some((nickname, name)) = open.as_deref().and_then(|lib_id| lib_id.split_once(':')) else {
+            self.toast(title, "Open a footprint of a library in the footprint editor first.", false);
+            return;
+        };
+        let names: Vec<String> = self.engine.as_ref().and_then(|engine| engine.libraries().footprint_library(nickname).ok().map(|loaded| loaded.infos.iter().map(|info| info.name.clone()).collect())).unwrap_or_default();
+        let Some(at) = names.iter().position(|listed| listed == name) else { return };
+        let to = (at as i32 + step).clamp(0, names.len() as i32 - 1) as usize;
+        if to == at {
+            return;
+        }
+        let lib_id = format!("{nickname}:{}", names[to]);
+        let scale = self.canvases[FOOTPRINT].points_per_nm;
+        self.open_library_footprint(lib_id, true);
+        if !self.ui.pcbnew.footprint_viewer_autozoom {
+            let (center, _) = self.canvases[FOOTPRINT].destination();
+            self.canvases[FOOTPRINT].jump_to((center, scale));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_footprint_autozoom_for_test(&mut self, on: bool) {
+        self.ui.pcbnew.footprint_viewer_autozoom = on;
+    }
+
+    pub fn toggle_footprint_autozoom(&mut self) {
+        self.ui.pcbnew.footprint_viewer_autozoom ^= true;
+        crate::dialogs::save_app_settings(kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings, &self.ui.pcbnew);
     }
 
     pub fn save_open_footprint(&mut self) {
@@ -438,6 +473,18 @@ fn empty(s: &State) -> El {
     col().key("fp-empty").px(12.0).py(8.0).gap(4.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(text(detail).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
+fn viewer_controls(s: &State) -> Vec<El> {
+    let c = &s.theme.c;
+    [(Action::PreviousFootprint, &icons::MOVE_UP, "fp-previous"), (Action::NextFootprint, &icons::MOVE_DOWN, "fp-next"), (Action::FootprintAutoZoom, &icons::ZOOM_FIT, "fp-autozoom")]
+        .into_iter()
+        .map(|(action, glyph, key)| {
+            let name = s.keymap.binding(action).name.clone();
+            let on = menubar::checked(s, action) == Some(true);
+            icon_button(c, key.to_owned(), glyph, 24.0, on).label(name.clone()).help(name).on_press(move |s: &mut State| s.run(action))
+        })
+        .collect()
+}
+
 pub fn panel(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let fe = &s.footprint_editor;
@@ -451,6 +498,7 @@ pub fn panel(s: &State, room: f32) -> El {
         .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None, None))
         .child(text("Footprint libraries").font(ty::LABEL_STRONG).color(c.ink))
         .child(spacer())
+        .children(viewer_controls(s))
         .child(text(libraries.to_string()).font(ty::FIGURE).color(c.ink_muted));
     let body = if count == 0 {
         empty(s)

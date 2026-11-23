@@ -171,6 +171,8 @@ mod bus_migration_tests;
 #[cfg(test)]
 mod bus_migration_view_tests;
 #[cfg(test)]
+mod footprint_iterate_tests;
+#[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
@@ -1748,6 +1750,9 @@ impl State {
             Action::SaveAll => self.save_all(),
             Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
             Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
+            Action::PreviousFootprint => self.iterate_footprint(-1),
+            Action::NextFootprint => self.iterate_footprint(1),
+            Action::FootprintAutoZoom => self.toggle_footprint_autozoom(),
             Action::FinishInteractive => tools::finish_interactive(self),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),

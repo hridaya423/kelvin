@@ -829,6 +829,7 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),
         Action::LibraryTreeToggle => Some(s.ui.library_tree_open),
         Action::HighContrastToggle if s.ui.view == View::Gerber => s.gerbview_checked(action),
+        Action::FootprintAutoZoom => Some(s.ui.pcbnew.footprint_viewer_autozoom),
         Action::SelectionTool if s.ui.view == View::Gerber => s.gerbview_checked(Action::GerbMeasure).map(|measuring| !measuring),
         Action::CursorSmallCrosshairs => super::super::tools::window(s).map(|window| window.cursor.cross_hair_mode == 0),
         Action::CursorFullCrosshairs => super::super::tools::window(s).map(|window| window.cursor.cross_hair_mode == 1),

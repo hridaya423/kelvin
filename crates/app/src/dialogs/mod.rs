@@ -32,6 +32,7 @@ pub enum Picker {
     Font(&'static str),
     Sheets(&'static str),
     Groups(&'static str),
+    ComponentClasses(&'static str),
     Footprints(&'static str),
     References,
     Lengths(&'static [i32]),

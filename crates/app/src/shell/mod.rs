@@ -2729,12 +2729,17 @@ pub(crate) fn rule_area_scene(s: &mut State, placement: bool) {
     let corner = |dx: i32, dy: i32| json!([at.x + dx, at.y + dy]);
     let points = json!([corner(-6_000_000, -6_000_000), corner(6_000_000, -6_000_000), corner(6_000_000, 6_000_000), corner(-6_000_000, 6_000_000)]);
     s.engine_call(Call { command: "board.add_rule_area".into(), args: json!({ "layer": "F.Cu", "points": points, "name": "Keepout" }) });
+    if placement {
+        let assignment = json!({ "component_class": "Power", "conditions": [{ "type": "REFERENCE", "primary": "U1" }] });
+        s.engine_call(Call { command: "component_classes.set".into(), args: json!({ "assignments": [assignment] }) });
+    }
     let Some(area) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.zones.iter().rev().find(|zone| zone.is_rule_area).map(|zone| zone.uuid)) else { return };
     s.set_selection(std::iter::once(area).collect());
     s.zoom_to_selection(false);
     s.item_action(model::ItemAction::RuleAreaProperties);
     if let (true, Some(form)) = (placement, s.palette.form.as_mut()) {
-        form.choose("placement", "sheet");
+        form.choose("placement", "component_class");
+        form.fill("component_class", "Power");
         let dialog = form.dialog.expect("a dialog form");
         (dialog.changed)(form, "placement");
         palette::form::check(s);
@@ -2886,6 +2891,7 @@ Produce PCB")),
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("move-corner-to", tools::move_corner_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("point-editor-arc-keep-center", |s| tools::point_edit_arc_scene(s, 0)),
     ("point-editor-arc-keep-endpoints", |s| tools::point_edit_arc_scene(s, 1)),

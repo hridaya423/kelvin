@@ -14,6 +14,7 @@ mod footprint_wizard;
 mod footprint_properties;
 mod get_footprint;
 mod grid_origin;
+pub mod move_point;
 pub mod design_block_properties;
 pub mod group_properties;
 mod import_graphics;

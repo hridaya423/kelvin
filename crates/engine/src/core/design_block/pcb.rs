@@ -148,7 +148,7 @@ fn cloned_footprint(mut footprint: Footprint) -> Footprint {
     footprint
 }
 
-fn push_item(board: &mut Board, item: BoardItem) {
+pub(super) fn push_item(board: &mut Board, item: BoardItem) {
     match item {
         BoardItem::Footprint(footprint) => board.footprints.push(footprint),
         BoardItem::Drawing(drawing) => board.drawings.push(drawing),
@@ -286,6 +286,14 @@ pub(super) fn update_from_selection(commit: &mut Commit, id: &LibId, ids: &[Kiid
 }
 
 pub(in crate::core) fn appended_items(commit: &mut Commit, block: &Board) -> Result<Vec<BoardItem>, CommandError> {
+    let (items, nets) = parsed_appended(commit.design().pcb(), block)?;
+    if let Some(nets) = nets {
+        commit.set_nets(nets);
+    }
+    Ok(items)
+}
+
+pub(super) fn parsed_appended(board: &Board, block: &Board) -> Result<(Vec<BoardItem>, Option<Vec<String>>), CommandError> {
     let mut text = String::new();
     let refs = block
         .footprints
@@ -301,10 +309,9 @@ pub(in crate::core) fn appended_items(commit: &mut Commit, block: &Board) -> Res
         text.push_str(&pcb_item::write_item(block, item));
     }
     if text.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
-    let (mut items, nets) = pcb_item::parse_text(commit.design().pcb(), &text).map_err(CommandError::Text)?;
-    commit.set_nets(nets);
+    let (mut items, nets) = pcb_item::parse_text(board, &text).map_err(CommandError::Text)?;
     let mut renamed: HashMap<Kiid, Kiid> = HashMap::new();
     for item in &mut items {
         let old = item.as_ref().uuid();
@@ -319,7 +326,7 @@ pub(in crate::core) fn appended_items(commit: &mut Commit, block: &Board) -> Res
             }
         }
     }
-    Ok(items)
+    Ok((items, Some(nets)))
 }
 
 fn reference_position(design: &Design, id: Kiid) -> Option<V2> {

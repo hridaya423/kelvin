@@ -14,6 +14,7 @@ mod hatch;
 mod import;
 mod layers;
 mod mask_paste;
+mod zone_defaults;
 mod net_classes;
 mod pin_map;
 mod profiles;

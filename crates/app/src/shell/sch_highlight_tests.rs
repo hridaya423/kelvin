@@ -42,6 +42,22 @@ fn a_highlight_of_the_sheet_highlights_the_net_of_the_board_and_a_clear_removes_
 }
 
 #[test]
+fn the_board_follows_a_schematic_highlight_only_while_auto_highlight_of_the_board_is_on_and_a_clear_always_reaches_it() {
+    let Some(mut s) = opened() else { return };
+    let net = s.doc.nets.iter().find(|net| net.code > 0 && net.name.starts_with('/')).map(|net| (net.code, net.name.clone()));
+    let Some((code, name)) = net else { return };
+    s.ui.pcbnew.base.params.cross_probing_auto_highlight = false;
+    set_connection(&mut s, name.clone());
+    assert_eq!((s.net, highlighted(&s).0), (None, name.clone()), "the sheet highlights, the board does not");
+    s.ui.pcbnew.base.params.cross_probing_auto_highlight = true;
+    set_connection(&mut s, name.clone());
+    assert_eq!(s.net, Some(code));
+    s.ui.pcbnew.base.params.cross_probing_auto_highlight = false;
+    set_connection(&mut s, String::new());
+    assert_eq!(s.net, None, "the clear mail is not gated");
+}
+
+#[test]
 fn the_clear_action_and_a_miss_remove_the_highlight_and_escape_does_too() {
     let Some(mut s) = opened() else { return };
     set_connection(&mut s, "/PC-DATA-OUT".into());

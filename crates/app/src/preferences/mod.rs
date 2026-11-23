@@ -38,7 +38,7 @@ use pages::{File, PAGES, Row};
 pub use view::{picker_overlay, view};
 
 use crate::dialogs::session_only;
-use crate::shell::{PREVIEW, State};
+use crate::shell::{PREVIEW, State, View};
 use crate::shell::inspector::color::{Host, Picker};
 use crate::theme::{LayerPalette, kit};
 
@@ -330,6 +330,21 @@ impl State {
         self.preferences = Some(Box::new(preferences));
         self.draw_color_preview();
         self.ui.palette_open = false;
+    }
+
+    pub fn edit_grids(&mut self) {
+        let group = match self.ui.view {
+            View::Schematic => "Schematic Editor",
+            View::Symbol => "Symbol Editor",
+            View::Board => "PCB Editor",
+            View::Footprint => "Footprint Editor",
+            View::Gerber => "Gerber Viewer",
+            View::Board3d => return,
+        };
+        self.open_preferences();
+        if let Some(page) = pages::PAGES.iter().position(|page| page.group == group && page.title == "Grids") {
+            self.preferences_page(page);
+        }
     }
 
     pub fn close_preferences(&mut self) {

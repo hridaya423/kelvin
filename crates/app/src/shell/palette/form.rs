@@ -927,6 +927,13 @@ pub fn apply(s: &mut State) {
         s.symbol_placed(call);
         return;
     }
+    if call.command == "lib_symbol.create" && form.dialog.is_some() {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        s.symbol_created(call.args);
+        return;
+    }
     if call.command == "clipboard.paste" && form.dialog.is_some() {
         crate::dialogs::remember(s);
         s.palette.form = None;

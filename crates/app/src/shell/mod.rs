@@ -1455,8 +1455,9 @@ impl State {
                     tools::start_symbol_place(self, lib_id, false);
                 }
             }
-            Action::SymbolNewSymbol | Action::SymbolSaveLibraryAs => {
-                palette::open_form(self, if a == Action::SymbolNewSymbol { "lib_symbol.create" } else { "symbol_library.save_as" });
+            Action::SymbolNewSymbol => crate::dialogs::sch::new_symbol::open(self),
+            Action::SymbolSaveLibraryAs => {
+                palette::open_form(self, "symbol_library.save_as");
                 self.ui.palette_open = true;
                 palette::form::check(self);
             }
@@ -1659,7 +1660,7 @@ impl State {
                 self.set_selection(ids);
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
-            Action::HelpOnline | Action::GettingStarted => self.open_help(a),
+            Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
@@ -1922,6 +1923,7 @@ impl State {
             Action::RefreshPlugins => self.refresh_plugins(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
+            Action::EditGrids => self.edit_grids(),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ManageDesignBlockLibraries => self.open_library_tables(crate::library_tables::TableKind::DesignBlock),
@@ -2732,6 +2734,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_index = 1;
     }),
     ("selection", select_first_component),
+    ("edit-grids", |s| s.run(Action::EditGrids)),
     ("grid-origin", |s| dialog_scene(s, Action::GridOrigin, &[("x", "12.5"), ("y", "-3")], &[])),
     ("move-exact", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54"), ("rotate", "90")], &[])),
     ("move-exact-polar", |s| dialog_scene(s, Action::MoveExact, &[("x", "1"), ("y", "2")], &["polar"])),
@@ -3458,6 +3461,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.rebuild_symbol(true);
     }),
     ("preferences-symbol-colors", crate::preferences::scenes::symbol_colors),
+    ("new-symbol", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.run(Action::SymbolNewSymbol);
+    }),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);

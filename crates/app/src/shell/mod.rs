@@ -3335,6 +3335,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);
     }),
+    ("pad-custom", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("shape", "custom_circle");
+            form.fill("primitives", "circle 0 0 0.5 0 0 filled; segment 0 0 2 0 0.2; poly 0.1 outline 0 0 1 0 0 1");
+        }
+    }),
     ("pad-backdrill", |s| {
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);

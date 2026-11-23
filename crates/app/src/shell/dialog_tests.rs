@@ -2182,6 +2182,40 @@ fn the_pad_dialog_sets_the_backdrill_and_the_post_machining_of_a_round_hole() {
 }
 
 #[test]
+fn the_pad_dialog_edits_the_primitives_of_a_custom_pad_as_a_line_of_text() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::layer::F_CU;
+    use kelvin_engine::pcb::shape::ShapeType;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let visible = |s: &State, name: &str| {
+        let form = s.palette.form.as_ref().unwrap();
+        (form.dialog.unwrap().shown)(&form.values(), name)
+    };
+    assert!(!visible(&s, "primitives"), "a rounded rectangle has no primitives");
+    choose(&mut s, "shape", "custom_circle");
+    assert!(visible(&s, "primitives"));
+    fill(&mut s, "primitives", "circle 0 0 0.5 0 0 filled; segment 0 0 2 0 0.2; poly 0.1 outline 0 0 1 0 0 1");
+    assert!(s.palette.form.as_ref().is_some_and(|form| (form.dialog.unwrap().check)(&form.values()).is_none()));
+    let sent = args(&s);
+    let id = sent["selection"][0].as_str().unwrap().to_owned();
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: sent });
+    let shapes = |s: &State| {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).unwrap().clone();
+        pad.padstack.copper_layer(F_CU).custom_shapes.iter().map(|primitive| primitive.shape.base.shape).collect::<Vec<_>>()
+    };
+    assert_eq!(shapes(&s), [ShapeType::Circle, ShapeType::Segment, ShapeType::Poly]);
+    s.palette.form = None;
+    s.item_action(ItemAction::PadProperties);
+    let shown = s.palette.form.as_ref().unwrap().values()["primitives"].as_str().unwrap().to_owned();
+    assert_eq!(shown, "circle 0 0 0.5 0 0 filled; segment 0 0 2 0 0.2; poly 0.1 outline 0 0 1 0 0 1", "the dialog gives the primitives back as typed");
+    fill(&mut s, "primitives", "circle 0 0 0.5");
+    assert!(s.palette.form.as_ref().is_some_and(|form| (form.dialog.unwrap().check)(&form.values()).is_some()), "a wrong entry is named");
+}
+
+#[test]
 fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_step() {
     use super::model::ItemAction;
     for (kind, action, command) in [("footprint", ItemAction::FootprintProperties, "board.set_footprint_properties"), ("zone", ItemAction::ZoneProperties, "board.edit_zone")] {

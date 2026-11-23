@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+10:10 Simulator rows (ideal models, sources, settings and preferences) were stale: the spice netlist gate is 235 of 235 equal and Preferences > Simulator exists; rows `done`.
+
 10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).
 
 09:50 Properties row done: the inspector edits in place already (stale row); read-only properties with unported setters are `unverified:`.

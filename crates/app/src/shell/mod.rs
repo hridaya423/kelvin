@@ -19,7 +19,7 @@ mod print_board;
 mod print_sch;
 mod agent;
 mod attach;
-mod checks;
+pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
@@ -449,6 +449,7 @@ pub struct State {
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
+    pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
@@ -680,6 +681,7 @@ impl State {
             vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
+            report: None,
             connecting: None,
             waker: None,
             pending: None,
@@ -2473,6 +2475,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(confirm::view(s))
+        .children(crate::report_dialog::view(s))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -2799,6 +2802,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.appearance.net_display_open = true;
         layers_panel::nets::pick_ratsnest(s, 1);
     }),
+    ("report-html", crate::report_dialog::scenes::html),
+    ("report-book", crate::report_dialog::scenes::book),
     ("layer-menu", |s| {
         s.set_view(View::Board);
         layers_panel::layer_menu::open(s, [110.0, 172.0]);

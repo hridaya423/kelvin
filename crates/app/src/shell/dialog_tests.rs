@@ -3824,3 +3824,24 @@ fn produce_pcb_shows_the_six_labels_of_its_base_class_and_no_other_control() {
         "Select Manufacturer\nfrom %s\nDetails: %s\nSend project directly\nSends production files to manufacturer from KiCad\nProduce PCB"
     );
 }
+
+#[test]
+fn the_pin_numbers_and_pin_names_of_a_placed_symbol_are_rows_of_its_inspector_and_change_only_that_symbol() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = schematic() else { return };
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find(|item| matches!(item, SchItem::Symbol(sym) if sym.fields.iter().any(|f| f.text.text == "DB9-FEMAL"))).map(SchItem::uuid).unwrap()
+    };
+    s.set_selection(std::collections::HashSet::from([symbol]));
+    let shown = |s: &State, name: &str| s.inspected(name).map(|p| p.value.clone());
+    assert_eq!(shown(&s, "Pin numbers"), Some(PropValue::Flag(true)));
+    let names = shown(&s, "Pin names");
+    assert!(names.is_some());
+    let mut tx = rune::Tx::default();
+    s.begin_edit("Pin numbers", &mut tx);
+    assert_eq!(shown(&s, "Pin numbers"), Some(PropValue::Flag(false)));
+    assert_eq!(shown(&s, "Pin names"), names, "the other setting stays");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "one undo step");
+}

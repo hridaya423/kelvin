@@ -3279,6 +3279,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.technical_open = true;
     }),
     ("checks", |s| s.run(Action::RunErc)),
+    ("compare-symbol", |s| {
+        s.set_view(View::Schematic);
+        s.selected = s.doc.components.iter().flat_map(|c| c.symbols.iter()).map(|symbol| symbol.id).take(1).collect();
+        s.diff_selected_symbol();
+        if let Some(report) = s.checks.inspection.as_mut() {
+            report.page = report.pages.len().saturating_sub(1);
+        }
+    }),
     ("bare", |s| s.ui.panels = false),
     ("ds-grid", |s| {
         let grid = &mut s.ui.pl_editor.base.window.inner.grid;

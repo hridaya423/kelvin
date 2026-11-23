@@ -35,3 +35,7 @@ Read first: `docs/briefs/lane-plugins.md` (section Why and the scopes: how the p
 The gate: `cargo xtask pcbnew-compare` (the calls are in `xtask/fixtures/pcbnew/calls.py` and `read_calls.py`; KiCad's Python is the oracle and runs only through `C:/kelvin-build/kpy`, then `sh C:/kelvin-build/user-files-check`). Add the calls of each new member to the fixture; a row closes when every member of its classes exists and all calls are equal on the four boards of the gate. Where the server lacks a call, add the message in `crates/api/src` as a Kelvin extension, as lane plugins does.
 
 Shared files with lanes plugins and checks: `crates/api/python/pcbnew/*.py`, `crates/api/src/pcb/`, `xtask/fixtures/pcbnew/*.py`. Put each class in the file where KiCad's SWIG interface has it; merge `dev` before each commit there; keep commits small.
+
+## Scope move of 2026-11-23 20:02
+
+Two rows left your lane so that the package is built in three lanes at one time: the missing members of `FOOTPRINT`, `PAD`, `PADSTACK` and of `ZONE` went to the new lane pyapi2; the missing members of `EDA_SHAPE`, `EDA_TEXT`, `PCB_SHAPE` went to the new lane pyapi3 (with the missing members of `BOARD` from lane plugins). Yours stay: `CONNECTIVITY_DATA`, `PLOTTER`, `UTILS_STEP_MODEL`, and `SHAPE_ARC` with the shape classes. The new lanes use your named query `KelvinQuery`; keep its interface stable and describe it in `docs/progress/lane-pyapi.md`.

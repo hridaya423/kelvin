@@ -55,3 +55,7 @@ Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon a
 ## Scope move of 2026-11-23 18:34
 
 Yours (stream `sch-extra`), from the list check of the dialog classes by lane views: Symbol chooser; Symbol chooser panel; Schematic data sources; Preferences page Symbol Editor > Toolbars; Preferences page Schematic Editor > Field Name Templates. Each is a port of the KiCad dialog and closes verified by its control list (the relay's ruling of 17:02): control list, choices and defaults compared with the source, a judged snapshot, a test that opens it, changes the fields, applies and checks the written file.
+
+## Scope move of 2026-11-23 20:16
+
+The streams `symbol-editor` and `sch-edit` (15 rows with an `unverified: ` note) went to the new lane symedit. Do not work on them. Yours stay: `sch-extra` (the Symbol chooser rows first), `sim`, `sch-io`, `plot-2`.

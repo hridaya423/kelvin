@@ -121,8 +121,7 @@ const KICAD_TOOLBAR: [&str; 104] = [
     "pcbnew.Control.showPythonConsole",
 ];
 
-const NOT_IN_KELVIN: [&str; 10] = [
-    "common.Control.editGrids",
+const NOT_IN_KELVIN: [&str; 9] = [
     "pcbnew.Control.zoneDisplayOutlines",
     "pcbnew.Control.zoneDisplayTesselation",
     "common.Control.toggleBoundingBoxes",

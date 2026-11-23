@@ -283,3 +283,20 @@ fn the_grid_list_adds_edits_moves_and_removes_grids_and_keeps_the_choices_on_the
     assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
     assert_eq!(number(&s, "window.grid.last_size_idx"), 0, "a choice on a removed grid falls back to the first grid");
 }
+
+#[test]
+fn edit_grids_opens_the_grids_page_of_the_editor_of_the_view() {
+    use crate::shell::View;
+    use crate::shell::keymap::Action;
+    for (view, group) in [(View::Board, "PCB Editor"), (View::Schematic, "Schematic Editor"), (View::Symbol, "Symbol Editor"), (View::Footprint, "Footprint Editor"), (View::Gerber, "Gerber Viewer")] {
+        let mut s = State::blank();
+        s.ui.view = view;
+        s.run(Action::EditGrids);
+        let page = &PAGES[s.preferences.as_ref().expect("the preferences open").page];
+        assert_eq!((page.group, page.title), (group, "Grids"), "{view:?}");
+    }
+    let mut s = State::blank();
+    s.ui.view = View::Board3d;
+    s.run(Action::EditGrids);
+    assert!(s.preferences.is_none(), "the 3D viewer has no grid");
+}

@@ -159,10 +159,10 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> E
             .child(arrow(format!("arg-{name}-up-{i}"), &glyphs::CHEVRON_UP, "Move up", i > 0, c).on_press(move |s: &mut State| shift(s, index, name, i, true)))
             .child(arrow(format!("arg-{name}-down-{i}"), &glyphs::CHEVRON_DOWN, "Move down", i < last, c).on_press(move |s: &mut State| shift(s, index, name, i, false)))
         });
-        return col().role("group").label(field.label).gap(8.0).w_full().child(quick_row).child(col().key(format!("arg-{name}-list")).max_h(196.0).scroll(ScrollSpec { stick_bottom: false }).children(rows));
+        return col().role("group").label(field.label.clone()).gap(8.0).w_full().child(quick_row).child(col().key(format!("arg-{name}-list")).max_h(196.0).scroll(ScrollSpec { stick_bottom: false }).children(rows));
     }
     let items = field.picks.iter().zip(ticked).enumerate().map(|(i, (pick, on))| {
         item(format!("arg-{name}-{i}"), &pick.label, pick.color, *on, c).on_press(move |s: &mut State| flip(s, index, name, i))
     });
-    col().role("group").label(field.label).gap(8.0).w_full().child(quick_row).child(row().flex_wrap().gap(2.0).children(items))
+    col().role("group").label(field.label.clone()).gap(8.0).w_full().child(quick_row).child(row().flex_wrap().gap(2.0).children(items))
 }

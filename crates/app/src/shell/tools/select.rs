@@ -394,6 +394,12 @@ pub fn select_point_trimmed(s: &mut State, point: [f32; 2], mods: Modifiers, kee
     match picked.kept.len() {
         0 | 1 => {
             let ids: Vec<Kiid> = picked.kept.iter().map(|c| c.id).collect();
+            if let [id] = ids[..]
+                && !mods.any()
+                && super::autostart::start(s, point, id)
+            {
+                return;
+            }
             apply(s, &ids, mods);
         }
         _ => s.tools.select.clarify = Some(clarify::Menu::new(point, picked, mods)),
@@ -704,6 +710,44 @@ mod tests {
             s.tools.select.clarify.take().is_some()
         });
         assert!(opened, "a pad that a track ends on offers the clarify menu");
+    }
+
+    #[test]
+    fn with_a_selection_a_click_in_the_empty_box_of_a_footprint_needs_a_direct_hit_unless_the_selection_is_of_that_footprint() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        let none = Modifiers::default();
+        let kept = |s: &State, at: V2| board::point(s, at, 1000.0, none).kept.into_iter().map(|c| c.id).collect::<Vec<_>>();
+        let (footprint, at) = {
+            let pcb = s.pcb.as_ref().unwrap();
+            let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+            (0..board.footprints.len())
+                .find_map(|f| {
+                    let (lo, hi) = pcb.footprint_box(f, false)?;
+                    let steps = 20;
+                    (0..=steps).flat_map(|i| (0..=steps).map(move |j| V2::new(lo.x + (hi.x - lo.x) * i / steps, lo.y + (hi.y - lo.y) * j / steps))).find(|&at| kept(&s, at) == [board.footprints[f].uuid]).map(|at| (f, at))
+                })
+                .expect("a footprint has a point in its box where no part of it is hit")
+        };
+        let (own, other, pad) = {
+            let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+            let other = board.footprints.iter().enumerate().find(|(f, fp)| *f != footprint && fp.pads.first().is_some()).map(|(_, fp)| fp.uuid).unwrap();
+            (board.footprints[footprint].uuid, other, board.footprints[footprint].pads.first().map(|pad| pad.uuid))
+        };
+        s.set_selection(std::collections::HashSet::from([other]));
+        assert!(kept(&s, at).is_empty(), "a selection of another footprint: the click needs a direct hit");
+        if let Some(pad) = pad {
+            s.set_selection(std::collections::HashSet::from([pad]));
+            assert_eq!(kept(&s, at), [own], "a selection of one footprint: its box still selects it");
+        }
+        s.set_selection(std::collections::HashSet::from([other]));
+        assert_eq!(board::point(&s, at, 1000.0, Modifiers { additive: true, ..none }).kept.len(), 1, "an additive click does not need the hit");
     }
 
     #[test]

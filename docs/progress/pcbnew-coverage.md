@@ -3,9 +3,9 @@
 | ARC_MID | 0 | 4 | 4 methods |
 | ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
-| BOARD | 69 | 214 | 145 methods |
-| BOARD_CONNECTED_ITEM | 8 | 37 | 29 methods |
-| BOARD_DESIGN_SETTINGS | 33 | 131 | 98 methods |
+| BOARD | 80 | 214 | 134 methods |
+| BOARD_CONNECTED_ITEM | 9 | 37 | 28 methods |
+| BOARD_DESIGN_SETTINGS | 93 | 131 | 38 methods |
 | BOARD_ITEM | 25 | 62 | 37 methods |
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
@@ -33,7 +33,7 @@
 | EXPORTER_VRML | 0 | 1 | 1 methods |
 | FILE_LINE_READER | 0 | 3 | 3 methods |
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
-| FOOTPRINT | 56 | 195 | 139 methods |
+| FOOTPRINT | 57 | 195 | 138 methods |
 | FOOTPRINTS | 0 | 22 | 22 methods |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
@@ -77,41 +77,41 @@
 | MARKER_BASE | 0 | 23 | 23 methods |
 | NETCLASS | 33 | 105 | 72 methods |
 | NETCODES_MAP | 0 | 25 | 25 methods |
-| NETINFO_ITEM | 10 | 18 | 8 methods |
+| NETINFO_ITEM | 11 | 18 | 7 methods |
 | NETINFO_LIST | 4 | 10 | 6 methods |
 | NETNAMES_MAP | 9 | 25 | 16 methods |
 | NET_SETTINGS | 5 | 32 | 27 methods |
 | OUTPUTFORMATTER | 0 | 5 | 5 methods |
-| PAD | 37 | 234 | 197 methods |
+| PAD | 91 | 234 | 143 methods |
 | PADS | 9 | 22 | 13 methods |
 | PADSTACK | 6 | 85 | 79 methods |
 | PADS_VEC | 0 | 22 | 22 methods |
-| PCB_ARC | 8 | 14 | 6 methods |
-| PCB_BARCODE | 1 | 50 | 49 methods |
-| PCB_DIMENSION_BASE | 0 | 61 | 61 methods |
-| PCB_DIM_ALIGNED | 1 | 14 | 13 methods |
-| PCB_DIM_CENTER | 1 | 4 | 3 methods |
-| PCB_DIM_LEADER | 1 | 7 | 6 methods |
-| PCB_DIM_ORTHOGONAL | 1 | 8 | 7 methods |
-| PCB_DIM_RADIAL | 1 | 8 | 7 methods |
-| PCB_FIELD | 8 | 19 | 11 methods |
+| PCB_ARC | 9 | 14 | 5 methods |
+| PCB_BARCODE | 2 | 50 | 48 methods |
+| PCB_DIMENSION_BASE | 49 | 61 | 12 methods |
+| PCB_DIM_ALIGNED | 6 | 14 | 8 methods |
+| PCB_DIM_CENTER | 2 | 4 | 2 methods |
+| PCB_DIM_LEADER | 2 | 7 | 5 methods |
+| PCB_DIM_ORTHOGONAL | 2 | 8 | 6 methods |
+| PCB_DIM_RADIAL | 2 | 8 | 6 methods |
+| PCB_FIELD | 9 | 19 | 10 methods |
 | PCB_FIELDS | 0 | 22 | 22 methods |
 | PCB_FIELD_VEC | 0 | 22 | 22 methods |
-| PCB_GROUP | 4 | 14 | 10 methods |
+| PCB_GROUP | 5 | 14 | 9 methods |
 | PCB_IO | 0 | 23 | 23 methods |
 | PCB_IO_KICAD_SEXPR | 0 | 20 | 20 methods |
 | PCB_IO_MGR | 0 | 28 | 28 methods |
 | PCB_MARKER | 0 | 11 | 11 methods |
 | PCB_PLOT_PARAMS | 95 | 104 | 9 methods |
 | PCB_POINTS | 0 | 22 | 22 methods |
-| PCB_REFERENCE_IMAGE | 1 | 8 | 7 methods |
-| PCB_SHAPE | 2 | 20 | 18 methods |
+| PCB_REFERENCE_IMAGE | 2 | 8 | 6 methods |
+| PCB_SHAPE | 3 | 20 | 17 methods |
 | PCB_TABLE | 0 | 57 | 57 methods |
 | PCB_TARGET | 0 | 11 | 11 methods |
-| PCB_TEXT | 2 | 15 | 13 methods |
-| PCB_TEXTBOX | 2 | 25 | 23 methods |
-| PCB_TRACK | 19 | 34 | 15 methods |
-| PCB_VIA | 15 | 132 | 117 methods |
+| PCB_TEXT | 3 | 15 | 12 methods |
+| PCB_TEXTBOX | 3 | 25 | 22 methods |
+| PCB_TRACK | 20 | 34 | 14 methods |
+| PCB_VIA | 16 | 132 | 116 methods |
 | PLACE_FILE_EXPORTER | 0 | 7 | 7 methods |
 | PLOTTER | 0 | 74 | 74 methods |
 | PLOT_CONTROLLER | 13 | 13 | none |
@@ -161,7 +161,7 @@
 | VECTOR_VECTOR2I | 0 | 22 | 22 methods |
 | VIA_DIMENSION | 2 | 2 | none |
 | VIA_DIMENSION_Vector | 0 | 22 | 22 methods |
-| ZONE | 13 | 131 | 118 methods |
+| ZONE | 14 | 131 | 117 methods |
 | ZONES | 0 | 22 | 22 methods |
 | ZONE_FILLER | 3 | 4 | 1 methods |
 | ZONE_LAYER_PROPERTIES | 0 | 1 | 1 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 73 of 180, class members 764 of 4077, functions 98 of 193, integers 870 of 870
+coverage: classes 73 of 180, class members 961 of 4077, functions 98 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

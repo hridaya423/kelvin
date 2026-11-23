@@ -157,6 +157,7 @@ pub struct Draw {
     pins: Vec<(V2, bool)>,
     grid: i32,
     staged: Option<Call>,
+    quit_on_draw: bool,
 }
 
 const LINE_MODE_FREE: i32 = 0;
@@ -164,11 +165,11 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -379,6 +380,14 @@ fn draw(s: &mut State) -> Option<&mut Draw> {
     }
 }
 
+pub fn start_at(s: &mut State, kind: Kind, at: V2, quit_on_draw: bool) {
+    start(s, kind);
+    if let Some(d) = draw(s) {
+        d.quit_on_draw = quit_on_draw;
+    }
+    press(s, kind, at, &mut Tx::default());
+}
+
 pub fn start(s: &mut State, kind: Kind) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
@@ -390,7 +399,7 @@ pub fn start(s: &mut State, kind: Kind) {
     s.tools.active = Some(Active::SheetDraw(Draw::new(kind)));
 }
 
-fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
+pub(super) fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
     let at = world(s, point);
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return (at, false) };
     let reply = engine.query("grid.snap", &grid::with_sheet_grids(s, json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd && super::grid_snapping(s) })));
@@ -757,10 +766,14 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
             return;
         }
         s.open_symbol_form("sheet.add", tx);
+        let colors = [("border_color", s.ui.eeschema.drawing_default_sheet_border_color.clone()), ("background_color", s.ui.eeschema.drawing_default_sheet_background_color.clone())];
         let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
         if let Some(form) = s.palette.form.as_mut() {
             form.preset_point("at", nm(lo));
             form.preset_point("size", nm(size));
+            for (name, color) in colors {
+                form.fill(name, &crate::dialogs::sch::field_properties::color_text(kelvin_engine::sch::common::Color { r: color.r, g: color.g, b: color.b, a: color.a }));
+            }
             form.import = Some(Box::new(crate::shell::palette::form_import::ImportDraft::for_sheet_files(dir)));
         }
         return;
@@ -849,6 +862,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
     let annotate = s.ui.eeschema.annotation_automatic;
     let power_symbols = s.ui.eeschema.drawing_new_power_symbols;
+    let autoplace = s.ui.eeschema.autoplace_fields_enable;
     let placing = draw(s)?.placing.as_ref()?;
     if placing.linked {
         return Some(Call { command: "design_block.place_linked".into(), args: json!({ "group": placing.lib_id, "at": nm(at) }) });
@@ -861,7 +875,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     }
     Some(Call {
         command: "symbol.place".into(),
-        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "power_symbols": power_symbols }),
+        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "autoplace": autoplace, "power_symbols": power_symbols }),
     })
 }
 
@@ -1204,7 +1218,7 @@ pub(super) fn show_preview(s: &mut State, call: Call) {
 
 fn finish(s: &mut State) {
     let Some(d) = draw(s) else { return };
-    let (kind, mut points) = (d.kind, d.points());
+    let (kind, mut points, quit) = (d.kind, d.points(), d.quit_on_draw);
     let start = d.segments.first().map(|segment| segment.0);
     d.segments.clear();
     if let Some(unfold) = d.unfold.take() {
@@ -1224,6 +1238,9 @@ fn finish(s: &mut State) {
     }
     let points: Vec<[i64; 2]> = points.into_iter().map(nm).collect();
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "points": points }) });
+    if quit {
+        s.tools.active = None;
+    }
 }
 
 fn finish_polygon(s: &mut State) {
@@ -1571,6 +1588,7 @@ mod tests {
         let mut s = State::blank();
         s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
         s.set_view(View::Schematic);
+        s.ui.eeschema.drawing_default_sheet_border_color = kelvin_engine::settings::color4d::Color4d { r: 0.0, g: 1.0, b: 0.0, a: 1.0, m_text: None };
         start(&mut s, Kind::Sheet);
         draw(&mut s).unwrap().corners = vec![v(25_400, 25_400), v(76_200, 50_800)];
         finish_corners(&mut s, &mut rune::Tx::default());
@@ -1585,6 +1603,8 @@ mod tests {
         assert!(s.palette.form.is_none(), "the form applied");
         let sheet = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).expect("the sheet is drawn");
         assert_eq!((sheet.name(), sheet.file_name(), sheet.instances[0].page_number.as_str()), ("Power", "power.kicad_sch", "7A"));
+        assert_eq!((sheet.border_color.g, sheet.border_color.a), (1.0, 1.0), "the border takes the colour of the editing options");
+        assert_eq!(sheet.background_color, kelvin_engine::sch::common::Color::UNSPECIFIED, "the background stays the default");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

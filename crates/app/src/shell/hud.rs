@@ -135,6 +135,7 @@ pub fn status(s: &State) -> El {
     let right = row()
         .gap(20.0)
         .items_center()
+        .children(super::background_jobs::status_item(s))
         .children(super::tools::status(s).map(|t| text(t).font(ty::LABEL).color(c.ink)))
         .children(sheet.map(|t| text(t).font(ty::LABEL).color(c.ink_muted)))
         .children(viewer3d::status(s))

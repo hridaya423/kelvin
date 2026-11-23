@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/tools/array_tool.cpp (CreateArray, onDialogClosed and TransformItem in the board
-// editor), common/array_options.cpp (the grid and circular transforms) and pcbnew/tools/board_reannotate_tool.cpp
+// editor), common/array_options.cpp (the grid and circular transforms and item numbers) and pcbnew/tools/board_reannotate_tool.cpp
 // (ReannotateDuplicates) with UTIL::GetRefDesNumber (common/refdes_utils.cpp) as a command.
 
 use std::cmp::Ordering;
@@ -19,6 +19,7 @@ use super::design::{DocId, Item};
 use super::pcb_align::{Children, hierarchy, parent_footprint, top_items};
 use super::pcb_edit::{board_item, deep_duplicate, expanded, modify_board};
 use super::pcb_item::{self, BoardItem, BoardRef};
+use super::pcb_array_numbering::ArrayAxis;
 use super::pcb_swap::{position, set_position};
 use super::pcb_transform;
 use super::CommandError;
@@ -60,7 +61,13 @@ pub(super) const CREATE_ARRAY: CommandDef = CommandDef {
     run: create_array,
 };
 
-enum ArrayOptions {
+#[derive(Clone, Copy, Default)]
+pub(super) struct ArrayNumbering {
+    pub(super) should_number: bool,
+    pub(super) start_is_specified: bool,
+}
+
+pub(super) enum ArrayOptions {
     Grid {
         nx: i32,
         ny: i32,
@@ -71,6 +78,10 @@ enum ArrayOptions {
         stagger: i32,
         stagger_rows: bool,
         centred: bool,
+        two_d_numbering: bool,
+        pri_axis: ArrayAxis,
+        sec_axis: ArrayAxis,
+        numbering: ArrayNumbering,
     },
     Circular {
         n_pts: i32,
@@ -79,11 +90,29 @@ enum ArrayOptions {
         clockwise: bool,
         centre: V2,
         rotate_items: bool,
+        axis: ArrayAxis,
+        numbering: ArrayNumbering,
     },
 }
 
 impl ArrayOptions {
-    fn array_size(&self) -> i32 {
+    pub(super) fn numbering_start_is_specified(&self) -> bool {
+        let (ArrayOptions::Grid { numbering, .. } | ArrayOptions::Circular { numbering, .. }) = self;
+        numbering.should_number && numbering.start_is_specified
+    }
+
+    pub(super) fn item_number(&self, n: i32) -> String {
+        match self {
+            ArrayOptions::Grid { two_d_numbering: true, pri_axis, sec_axis, .. } => {
+                let (x, y) = self.grid_coords(n);
+                format!("{}{}", pri_axis.item_number(x), sec_axis.item_number(y))
+            }
+            ArrayOptions::Grid { pri_axis, .. } => pri_axis.item_number(n),
+            ArrayOptions::Circular { axis, .. } => axis.item_number(n),
+        }
+    }
+
+    pub(super) fn array_size(&self) -> i32 {
         match self {
             ArrayOptions::Grid { nx, ny, .. } => nx * ny,
             ArrayOptions::Circular { n_pts, .. } => *n_pts,
@@ -94,7 +123,7 @@ impl ArrayOptions {
         matches!(self, ArrayOptions::Circular { rotate_items: true, .. })
     }
 
-    fn transform(&self, n: i32, pos: V2) -> (V2, EdaAngle) {
+    pub(super) fn transform(&self, n: i32, pos: V2) -> (V2, EdaAngle) {
         match *self {
             ArrayOptions::Grid { nx, ny, delta, offset, centred, .. } => {
                 let mut point = self.item_pos_relative_to_item0(n);
@@ -105,7 +134,7 @@ impl ArrayOptions {
                 }
                 (point, EdaAngle(0.0))
             }
-            ArrayOptions::Circular { n_pts, angle, angle_offset, clockwise, centre, rotate_items } => {
+            ArrayOptions::Circular { n_pts, angle, angle_offset, clockwise, centre, rotate_items, .. } => {
                 let mut step = if angle == 0.0 { 360.0 * f64::from(n) / f64::from(n_pts) } else { angle * f64::from(n) };
                 step += angle_offset;
                 if clockwise {
@@ -265,6 +294,8 @@ fn options(commit: &Commit, args: &Args) -> Result<ArrayOptions, CommandError> {
             clockwise: args.bool("clockwise"),
             centre: commit.design().offset(DocId::Board, x, y)?,
             rotate_items: args.bool("rotate_items"),
+            axis: ArrayAxis::default(),
+            numbering: ArrayNumbering::default(),
         });
     }
     let (nx, ny) = (count("nx")?, count("ny")?);
@@ -279,6 +310,10 @@ fn options(commit: &Commit, args: &Args) -> Result<ArrayOptions, CommandError> {
         stagger: int("stagger")?,
         stagger_rows: args.bool("stagger_rows"),
         centred: args.bool("centred"),
+        two_d_numbering: false,
+        pri_axis: ArrayAxis::default(),
+        sec_axis: ArrayAxis::default(),
+        numbering: ArrayNumbering::default(),
     })
 }
 

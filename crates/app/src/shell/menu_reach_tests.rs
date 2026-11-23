@@ -68,6 +68,7 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
     use super::tools::SheetDrawKind;
     let mut reach: BTreeMap<(&'static str, &'static str), BTreeSet<String>> = BTreeMap::new();
     let mut s = State::blank();
+    s.ui.advanced.extra_zone_display_modes = true;
     for (editor, view) in REACH_EDITORS {
         s.set_view(view);
         let area = s.area();

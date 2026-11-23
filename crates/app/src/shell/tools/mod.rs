@@ -16,6 +16,7 @@ mod draw;
 mod drill_origin;
 mod zoom_area;
 mod point_edit;
+mod autostart;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -400,6 +401,18 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
 
+pub fn finishing_tool(s: &State) -> bool {
+    match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => d.finishable(),
+        Some(Active::SheetDraw(d)) => d.drawing(),
+        _ => false,
+    }
+}
+
+pub fn finish_interactive(s: &mut State) {
+    let _ = symbol_draw::on_key(s, &rune::Key::End, &mut Tx::default()) || sheet_draw::on_key(s, &rune::Key::End);
+}
+
 pub fn start_measure(s: &mut State) {
     if matches!(s.ui.view, View::Board | View::Footprint) && !matches!(s.tools.active, Some(Active::Measure(_))) {
         s.tools.select.cancel();
@@ -564,6 +577,14 @@ pub fn brightened(s: &State) -> Option<Kiid> {
 
 pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
+}
+
+pub fn arc_edit_mode(s: &State) -> i32 {
+    point_edit::arc_edit_mode(s)
+}
+
+pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
+    point_edit::set_arc_edit_mode(s, mode);
 }
 
 pub fn cycle_arc_edit_mode(s: &mut State) {
@@ -957,6 +978,10 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
+}
+
+pub fn via_track_scene(s: &mut State) {
+    draw::via_track_scene(s);
 }
 
 pub fn import_scene(s: &mut State, state: &str) {

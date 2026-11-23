@@ -5,12 +5,14 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId, copper_stack};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp};
-use kelvin_engine::pcb::padstack::{DrillShape, INNER_LAYERS, PadShape, PadstackMode, ShapeProps, UnconnectedLayerMode, is_front_layer};
+use kelvin_engine::pcb::padstack::{CopperLayerProps, DrillShape, INNER_LAYERS, PadShape, PadstackMode, PostMachining, PostMachiningMode, UnconnectedLayerMode, is_front_layer};
+use kelvin_engine::pcb::padstack_backdrill::BackdrillMode;
 use serde_json::{Map, Value, json};
 
+use super::pad_primitives;
 use super::track_via_properties::{PADSTACK_MODES, layer_of_label, mode_of, set_edit_layers};
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_close};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -51,6 +53,10 @@ const TECHNICAL: [(&str, PcbLayerId, &str); 11] = [
     ("layer_eco2", ECO2_USER, "E.C.O.2"),
 ];
 
+const BACKDRILL: [&str; 4] = ["none", "bottom", "top", "both"];
+const MACHINING: [&str; 3] = ["none", "countersink", "counterbore"];
+const MACHINING_LABELS: [&str; 3] = ["None", "Countersink", "Counterbore"];
+
 const SHAPES: [&str; 9] = ["circle", "oval", "rectangle", "trapezoid", "roundrect", "chamfered", "chamfered_rounded", "custom_circle", "custom_rectangle"];
 const SHAPE_LABELS: [&str; 9] = [
     "Circular",
@@ -65,9 +71,10 @@ const SHAPE_LABELS: [&str; 9] = [
 ];
 const FABRICATION: [&str; 9] = ["none", "bga", "fiducial_local", "fiducial_global", "testpoint", "heatsink", "mechanical", "castellated", "pressfit"];
 
-const NAMES: usize = 62;
+const NAMES: usize = 76;
 
-const SHAPE_FIELDS: [&str; 13] = [
+const SHAPE_FIELDS: [&str; 14] = [
+    "primitives",
     "shape",
     "size_x",
     "size_y",
@@ -110,11 +117,25 @@ static CONTROLS: [Control; NAMES] = [
     toggle("chamfer_bottom_right", "Chamfer bottom right", "Shape"),
     length("offset_x", "Offset shape from hole X", "Shape").help("0 keeps the shape centred on the hole."),
     length("offset_y", "Offset shape from hole Y", "Shape"),
+    Control::new(ArgDef::new("primitives", ArgKind::Text, ""), "Custom shape primitives", "Shape").help(pad_primitives::HELP),
     choice("hole_shape", &["round", "oblong"], &["Round", "Oblong"], "Hole shape", "Hole"),
     length("hole_x", "Hole size X", "Hole"),
     length("hole_y", "Hole size Y", "Hole"),
     length("pad_to_die_length", "Pad to die length", "Hole").help("0 for none."),
     Control::new(ArgDef::new("pad_to_die_delay", ArgKind::Integer, "Picoseconds."), "Pad to die delay", "Hole").help("0 for none."),
+    choice("backdrill", &BACKDRILL, &["None", "Bottom", "Top", "Both"], "Backdrill", "Backdrill"),
+    length("top_backdrill_size", "Top backdrill size", "Backdrill"),
+    Control::new(ArgDef::new("top_backdrill_layer", ArgKind::Text, ""), "Top backdrill must-cut", "Backdrill").picker(Picker::Copper("Keep layer")),
+    length("bottom_backdrill_size", "Bottom backdrill size", "Backdrill"),
+    Control::new(ArgDef::new("bottom_backdrill_layer", ArgKind::Text, ""), "Bottom backdrill must-cut", "Backdrill").picker(Picker::Copper("Keep layer")),
+    choice("top_post_machining", &MACHINING, &MACHINING_LABELS, "Top post-machining", "Hole Post-machining"),
+    length("top_post_machining_size", "Top size", "Hole Post-machining"),
+    length("top_post_machining_depth", "Top depth", "Hole Post-machining"),
+    Control::new(ArgDef::new("top_post_machining_angle", ArgKind::Number, ANGLE), "Top angle", "Hole Post-machining"),
+    choice("bottom_post_machining", &MACHINING, &MACHINING_LABELS, "Bottom post-machining", "Hole Post-machining"),
+    length("bottom_post_machining_size", "Bottom size", "Hole Post-machining"),
+    length("bottom_post_machining_depth", "Bottom depth", "Hole Post-machining"),
+    Control::new(ArgDef::new("bottom_post_machining_angle", ArgKind::Number, ANGLE), "Bottom angle", "Hole Post-machining"),
     choice("copper_through", &["all", "front_back_connected", "connected_only", "none"], &["All copper layers", "Front, back and connected layers", "Connected layers only", "No copper layers"], "Copper layers", "Layers"),
     choice("copper_npth", &["front_back", "front", "back", "none"], &["Front and back", "Front only", "Back only", "No copper layers"], "Copper layers", "Layers"),
     choice("copper_smd", &["front", "back"], &["Front", "Back"], "Copper layers", "Layers"),
@@ -160,7 +181,7 @@ pub static BOARD_PAD_PROPERTIES: Dialog = Dialog {
     shown,
     changed,
     key: key_of,
-    check: no_check,
+    check,
     apply: "OK",
     buttons: &[],
     default: None,
@@ -181,7 +202,7 @@ pub static FOOTPRINT_PAD_PROPERTIES: Dialog = Dialog {
     shown: shown_in_library,
     changed,
     key: key_of,
-    check: no_check,
+    check,
     apply: "OK",
     buttons: &[],
     default: None,
@@ -190,6 +211,13 @@ pub static FOOTPRINT_PAD_PROPERTIES: Dialog = Dialog {
     load,
     closed: no_close,
 };
+
+fn check(values: &Values) -> Option<(&'static str, String)> {
+    if !shown(values, "primitives") {
+        return None;
+    }
+    pad_primitives::parse(text(values, "primitives")).err().map(|reason| ("primitives", reason))
+}
 
 fn key_of(form: &Form) -> String {
     form.dialog.map_or_else(String::new, |dialog| dialog.title.to_owned())
@@ -210,6 +238,7 @@ fn shown(values: &Values, name: &str) -> bool {
     let chamfered = matches!(shape, "chamfered" | "chamfered_rounded");
     match name {
         "copper" | "editing" | "layer_values" => false,
+        "primitives" => shape.starts_with("custom"),
         "edit_layer" => text(values, "padstack_mode") != "normal",
         "number" | "net" => kind != "npth",
         "size_y" => !matches!(shape, "circle" | "custom_circle"),
@@ -218,6 +247,12 @@ fn shown(values: &Values, name: &str) -> bool {
         "chamfer_ratio" | "chamfer_top_left" | "chamfer_top_right" | "chamfer_bottom_left" | "chamfer_bottom_right" => chamfered,
         "hole_shape" | "hole_x" => plated,
         "hole_y" => plated && text(values, "hole_shape") == "oblong",
+        "backdrill" | "top_post_machining" | "bottom_post_machining" => plated && text(values, "hole_shape") != "oblong",
+        "top_backdrill_size" | "top_backdrill_layer" => shown(values, "backdrill") && !matches!(text(values, "backdrill"), "none" | "bottom"),
+        "bottom_backdrill_size" | "bottom_backdrill_layer" => shown(values, "backdrill") && !matches!(text(values, "backdrill"), "none" | "top"),
+        "top_post_machining_size" | "bottom_post_machining_size" => shown(values, &name.replace("_size", "")) && text(values, &name.replace("_size", "")) != "none",
+        "top_post_machining_depth" | "bottom_post_machining_depth" => shown(values, &name.replace("_depth", "")) && !matches!(text(values, &name.replace("_depth", "")), "none" | "countersink"),
+        "top_post_machining_angle" | "bottom_post_machining_angle" => shown(values, &name.replace("_angle", "")) && !matches!(text(values, &name.replace("_angle", "")), "none" | "counterbore"),
         "copper_through" => kind == "through_hole",
         "copper_npth" => kind == "npth",
         "copper_smd" => matches!(kind, "smd" | "connector"),
@@ -240,11 +275,21 @@ fn selected(s: &State, ids: &[String]) -> Option<Pad> {
     })
 }
 
+fn machining_key(props: &PostMachining) -> &'static str {
+    match props.mode {
+        None => "none",
+        Some(PostMachiningMode::Countersink) => "countersink",
+        Some(PostMachiningMode::Counterbore) => "counterbore",
+    }
+}
+
 fn yes_no(on: bool) -> &'static str {
     if on { "yes" } else { "no" }
 }
 
-fn load_shape(form: &mut Form, props: &ShapeProps) {
+fn load_shape(form: &mut Form, layer: &CopperLayerProps) {
+    let props = &layer.shape;
+    form.fill("primitives", &pad_primitives::format(&layer.custom_shapes));
     form.choose("shape", match props.shape {
         PadShape::Circle => "circle",
         PadShape::Oval => "oval",
@@ -278,6 +323,9 @@ fn restore(form: &mut Form, shape: &Value) {
     for name in SHAPE_FIELDS {
         let value = shape.get(name).filter(|value| !value.is_null());
         match (name, value) {
+            ("primitives", Some(Value::String(text))) => {
+                form.fill(name, text);
+            }
             ("shape" | "trapezoid_axis", Some(Value::String(key))) => {
                 form.choose(name, key);
             }
@@ -324,7 +372,6 @@ fn changed(form: &mut Form, name: &str) {
 fn load(s: &State, form: &mut Form) {
     let Some(pad) = selected(s, &form.ids) else { return };
     let pad = &pad;
-    let props = &pad.padstack.copper_layer(F_CU).shape;
     let layers = pad.padstack.layer_set;
     let copper = layers.and(Lset::all_cu());
     let aperture = pad.attribute == PadAttrib::Smd && !copper.any();
@@ -352,15 +399,15 @@ fn load(s: &State, form: &mut Form) {
         PadProp::Castellated => "castellated",
         PadProp::Pressfit => "pressfit",
     });
-    load_shape(form, props);
+    load_shape(form, pad.padstack.copper_layer(F_CU));
     let count = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board.copper_layer_count).or_else(|| s.footprint_editor.board.as_ref().map(|board| board.copper_layer_count)).unwrap_or(2);
     let stack = copper_stack(count);
     let mut store = Map::new();
     for (layer, defined) in &pad.padstack.copper_props {
-        load_shape(form, &defined.shape);
+        load_shape(form, defined);
         store.insert(layer_name(layer.0), snapshot(&form.values()));
     }
-    load_shape(form, props);
+    load_shape(form, pad.padstack.copper_layer(F_CU));
     form.fill("layer_values", &Value::Object(store).to_string());
     form.fill("copper", &stack.iter().map(|layer| layer_name(layer.0)).collect::<Vec<_>>().join(","));
     form.fill("editing", &layer_name(F_CU.0));
@@ -369,6 +416,27 @@ fn load(s: &State, form: &mut Form) {
     form.choose("hole_shape", if pad.padstack.drill.shape == DrillShape::Oblong { "oblong" } else { "round" });
     form.fill_length("hole_x", i64::from(pad.padstack.drill.size.x));
     form.fill_length("hole_y", i64::from(pad.padstack.drill.size.y));
+    form.choose("backdrill", match pad.padstack.backdrill_mode() {
+        BackdrillMode::NoBackdrill => "none",
+        BackdrillMode::BackdrillBottom => "bottom",
+        BackdrillMode::BackdrillTop => "top",
+        BackdrillMode::BackdrillBoth => "both",
+    });
+    for (side, top) in [("top", true), ("bottom", false)] {
+        if let Some(size) = pad.padstack.backdrill_size(top) {
+            form.fill_length(&format!("{side}_backdrill_size"), i64::from(size));
+        }
+        let end = pad.padstack.backdrill_end_layer(top);
+        if end.is_copper() {
+            form.fill(&format!("{side}_backdrill_layer"), &layer_name(end.0));
+        }
+    }
+    for (side, machining) in [("top", &pad.padstack.front_post_machining), ("bottom", &pad.padstack.back_post_machining)] {
+        form.choose(&format!("{side}_post_machining"), machining_key(machining));
+        form.fill_length(&format!("{side}_post_machining_size"), i64::from(machining.size));
+        form.fill_length(&format!("{side}_post_machining_depth"), i64::from(machining.depth));
+        form.fill_number(&format!("{side}_post_machining_angle"), f64::from(machining.angle) / 10.0);
+    }
     form.fill_length("pad_to_die_length", i64::from(pad.pad_to_die_length));
     form.fill("pad_to_die_delay", &pad.pad_to_die_delay.to_string());
     form.choose("copper_through", match (copper.any(), pad.padstack.unconnected_layer_mode) {
@@ -434,7 +502,7 @@ fn args(values: &Values, form: &Form) -> Values {
     let clearable = ["clearance", "solder_mask_margin", "solder_paste_margin", "solder_paste_margin_ratio", "thermal_gap", "spoke_width"];
     for control in CONTROLS.iter().map(|control| control.def.name) {
         let technical = TECHNICAL.iter().any(|(name, ..)| *name == control);
-        if technical || control.starts_with("copper_") || matches!(control, "edit_layer" | "copper" | "editing" | "layer_values") || !shown(values, control) {
+        if technical || control.starts_with("copper_") || matches!(control, "edit_layer" | "copper" | "editing" | "layer_values" | "primitives") || !shown(values, control) {
             continue;
         }
         if matches!(control, "number" | "net") {
@@ -456,6 +524,9 @@ fn args(values: &Values, form: &Form) -> Values {
             (None, false) => {}
         }
     }
+    if shown(values, "primitives") {
+        args.insert("primitives".into(), Value::Array(pad_primitives::parse(text(values, "primitives")).unwrap_or_default()));
+    }
     if text(values, "padstack_mode") != "normal" {
         let editing = text(values, "editing");
         let store: Map<String, Value> = serde_json::from_str(text(values, "layer_values")).unwrap_or_default();
@@ -463,7 +534,10 @@ fn args(values: &Values, form: &Form) -> Values {
         for (layer, shape) in store.iter().filter(|(layer, _)| layer.as_str() != editing) {
             let mut merged = values.clone();
             merged.extend(shape.as_object().into_iter().flatten().map(|(name, value)| (name.clone(), value.clone())));
-            let kept: Map<String, Value> = SHAPE_FIELDS.iter().filter(|name| shown(&merged, name)).filter_map(|name| merged.get(*name).filter(|value| !value.is_null() && value.as_str() != Some("")).map(|value| ((*name).to_owned(), value.clone()))).collect();
+            let mut kept: Map<String, Value> = SHAPE_FIELDS.iter().filter(|name| **name != "primitives" && shown(&merged, name)).filter_map(|name| merged.get(*name).filter(|value| !value.is_null() && value.as_str() != Some("")).map(|value| ((*name).to_owned(), value.clone()))).collect();
+            if shown(&merged, "primitives") {
+                kept.insert("primitives".into(), Value::Array(pad_primitives::parse(text(&merged, "primitives")).unwrap_or_default()));
+            }
             layers.insert(layer.clone(), Value::Object(kept));
         }
         args.insert("edit_layer".into(), json!(editing));

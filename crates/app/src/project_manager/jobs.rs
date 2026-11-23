@@ -31,8 +31,12 @@ pub fn start(s: &mut State, jobset: &Path, destination: Option<&str>) {
     let (send, done) = channel();
     s.manager.jobs = Some(Run { jobset: jobset.to_path_buf(), done });
     s.toast("Run Jobs", format!("Running {}.", name(jobset)), false);
+    let monitor = s.background_jobs.clone();
+    let job = monitor.create("Running jobs");
+    job.report(&name(jobset));
     if rune::is_headless() || cfg!(test) {
         let _ = send.send(execute(&words));
+        monitor.remove(&job);
         take(s);
         return;
     }
@@ -41,6 +45,7 @@ pub fn start(s: &mut State, jobset: &Path, destination: Option<&str>) {
         .name("kelvin-jobset".into())
         .spawn(move || {
             let _ = send.send(execute(&words));
+            monitor.remove(&job);
             if let Some(waker) = waker {
                 waker();
             }

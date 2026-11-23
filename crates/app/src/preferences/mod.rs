@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod grid_list;
+mod plugin_status;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -9,6 +10,8 @@ mod common_tests;
 mod eeschema_tests;
 #[cfg(test)]
 mod program_tests;
+#[cfg(test)]
+mod plugin_tests;
 pub mod scenes;
 mod view;
 
@@ -25,6 +28,8 @@ use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings}
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
+use kelvin_render::library::color_preview;
+use kelvin_render::pcb::ViewOptions;
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::Value;
@@ -33,7 +38,7 @@ use pages::{File, PAGES, Row};
 pub use view::{picker_overlay, view};
 
 use crate::dialogs::session_only;
-use crate::shell::State;
+use crate::shell::{PREVIEW, State};
 use crate::shell::inspector::color::{Host, Picker};
 use crate::theme::{LayerPalette, kit};
 
@@ -60,11 +65,14 @@ pub struct Preferences {
     pub sketch_changed: bool,
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
+    pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
 }
+
+pub const COLOR_PREVIEW_SIZE: (u32, u32) = (640, 300);
 
 pub struct BoardColors {
     pub palettes: Vec<LayerPalette>,
@@ -101,6 +109,15 @@ impl State {
         if let Some(preferences) = self.preferences.as_mut() {
             preferences.colors = colors;
         }
+        self.draw_color_preview();
+    }
+
+    pub(crate) fn draw_color_preview(&mut self) {
+        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
+        let Some(shown) = color_preview(view, COLOR_PREVIEW_SIZE) else { return };
+        let canvas = &mut self.canvases[PREVIEW];
+        canvas.scene = shown.scene;
+        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
 
     pub fn preferences_theme(&mut self, palette: LayerPalette) {
@@ -303,6 +320,7 @@ impl State {
             sketch_changed: false,
             notice: None,
             confirm_reset: false,
+            python_checked: std::cell::RefCell::new(None),
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
@@ -310,6 +328,7 @@ impl State {
         };
         preferences.edits = preferences.edits_of();
         self.preferences = Some(Box::new(preferences));
+        self.draw_color_preview();
         self.ui.palette_open = false;
     }
 

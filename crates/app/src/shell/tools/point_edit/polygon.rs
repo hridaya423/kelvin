@@ -20,7 +20,7 @@ pub(super) struct PolygonLine {
     current: (V2, V2),
 }
 
-pub(super) fn start(s: &State, id: Kiid, line: usize) -> Option<PolygonLine> {
+pub(super) fn start(s: &State, id: Kiid, line: usize) -> Option<Box<PolygonLine>> {
     let found = s.engine.as_ref()?.query(Source::Board.edit_points(), &Source::Board.args(id)).ok()?;
     if !found["outline"].as_bool().unwrap_or(false) {
         return None;
@@ -34,7 +34,7 @@ pub(super) fn start(s: &State, id: Kiid, line: usize) -> Option<PolygonLine> {
     let next_end = ends.iter().find(|(from, _)| *from == end)?.1;
     let center = position(&lines[line]["center"], nm)?;
     let constraint = Converging::new(*points.get(origin)?, *points.get(end)?, *points.get(prev_origin)?, *points.get(next_end)?, center, prev_origin == next_end, PolygonLineMode::Converging);
-    Some(PolygonLine { constraint, origin, end, current: (points[origin], points[end]) })
+    Some(Box::new(PolygonLine { constraint, origin, end, current: (points[origin], points[end]) }))
 }
 
 pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {

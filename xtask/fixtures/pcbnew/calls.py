@@ -366,6 +366,32 @@ def footprint_at_points():
     result.append(board.GetFootprint(pcbnew.VECTOR2I(-2000000000, -2000000000), pcbnew.F_Cu, True) is None)
     return result
 call("board.GetFootprint", footprint_at_points)
+def enabled_layer_writes():
+    original = [int(layer) for layer in board.GetEnabledLayers().Seq()]
+    copper, user = board.GetCopperLayerCount(), board.GetUserDefinedLayerCount()
+    result = []
+
+    def state():
+        return [board.GetCopperLayerCount(), board.GetUserDefinedLayerCount(), [int(layer) for layer in board.GetEnabledLayers().Seq()]]
+
+    def layer_set(layers):
+        mask = pcbnew.LSET()
+        for layer in layers:
+            mask.AddLayer(layer)
+        return mask
+
+    for count in (copper + 2, copper + 4, copper):
+        board.SetCopperLayerCount(count)
+        result.append(["copper", count] + state())
+    for count in (user + 1, user + 5, user):
+        board.SetUserDefinedLayerCount(count)
+        result.append(["user", count] + state())
+    board.SetEnabledLayers(layer_set(original + [pcbnew.User_9, pcbnew.F_Fab]))
+    result.append(["mask"] + state())
+    board.SetEnabledLayers(layer_set(original))
+    result.append(["restored"] + state())
+    return result
+call("board.SetEnabledLayers", enabled_layer_writes)
 call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
 def class_of_matrix():
     samples = [board, board.GetNetInfo().GetNetItem(0) if hasattr(board.GetNetInfo(), "GetNetItem") else None]
@@ -2677,5 +2703,90 @@ call("MISC.c4_alias", lambda: (lambda a: (lambda b: (setattr(b, "r", 0.9), a.r, 
 call("MISC.c4_text_copy", lambda: type(pcbnew.COLOR4D(pcbnew.COLOR4D("zzz")).m_text).__name__)
 call("MISC.c4_hex_ctor", lambda: (lambda c: [c.r, c.g, c.b, c.a, type(c.m_text).__name__])(pcbnew.COLOR4D("#FF8000")))
 call("MISC.c4_text_ctor", lambda: type(pcbnew.COLOR4D("notacolor").m_text).__name__)
+
+BOXB = pcbnew.BOX2I
+BOXV = pcbnew.VECTOR2I
+
+
+def box_make(a, b, c, d):
+    return BOXB(BOXV(a, b), BOXV(c, d))
+
+
+def box_state(b):
+    return [b.GetX(), b.GetY(), b.GetWidth(), b.GetHeight(), b.IsValid()]
+
+
+call("BOX2I_NEW.max", lambda: (lambda b: (b.SetMaximum(), box_state(b), b.GetSize().x, b.GetEnd().x, b.GetCenter().x, b.GetArea())[1:])(BOXB()))
+call("BOX2I_NEW.max_ret", lambda: BOXB().SetMaximum())
+call("BOX2I_NEW.max_arg", lambda: BOXB().SetMaximum(1))
+call("BOX2I_NEW.max_then_merge", lambda: (lambda b: (b.SetMaximum(), b.Merge(BOXV(1, 1)), box_state(b))[2])(BOXB()))
+call("BOX2I_NEW.diag", lambda: [box_make(0, 0, 3, 4).Diagonal(), box_make(0, 0, 1, 1).Diagonal(), box_make(0, 0, 0, 0).Diagonal(), box_make(0, 0, -3, -4).Diagonal(), box_make(0, 0, 100000, 100001).Diagonal(), box_make(0, 0, 2147483647, 2147483647).Diagonal()])
+call("BOX2I_NEW.diag_type", lambda: type(box_make(0, 0, 3, 4).Diagonal()).__name__)
+call("BOX2I_NEW.sqdiag", lambda: [box_make(0, 0, 3, 4).SquaredDiagonal(), box_make(0, 0, -3, 4).SquaredDiagonal(), box_make(0, 0, 2147483647, 2147483647).SquaredDiagonal()])
+call("BOX2I_NEW.sqdiag_type", lambda: type(box_make(0, 0, 3, 4).SquaredDiagonal()).__name__)
+call("BOX2I_NEW.sqdist_pt", lambda: [box_make(0, 0, 10, 10).SquaredDistance(BOXV(x, y)) for x, y in ((5, 5), (-3, 5), (13, 5), (5, -4), (5, 14), (-3, -4), (13, 14), (0, 0), (10, 10), (11, 10))])
+call("BOX2I_NEW.sqdist_pt_neg", lambda: [box_make(0, 0, -10, -10).SquaredDistance(BOXV(x, y)) for x, y in ((5, 5), (-5, -5), (-13, 5))])
+call("BOX2I_NEW.sqdist_box", lambda: [box_make(0, 0, 10, 10).SquaredDistance(box_make(*r)) for r in ((5, 5, 2, 2), (20, 0, 5, 5), (-20, 0, 5, 5), (0, 20, 5, 5), (0, -20, 5, 5), (-20, -20, 5, 5), (20, 20, 5, 5), (10, 0, 5, 5), (-5, 0, 5, 5), (0, 0, 10, 10))])
+call("BOX2I_NEW.dist_pt", lambda: [box_make(0, 0, 10, 10).Distance(BOXV(x, y)) for x, y in ((5, 5), (-3, 5), (13, 14), (-3, -4), (20, 20), (100, 200))])
+call("BOX2I_NEW.dist_pt_type", lambda: type(box_make(0, 0, 10, 10).Distance(BOXV(13, 14))).__name__)
+call("BOX2I_NEW.dist_box", lambda: [box_make(0, 0, 10, 10).Distance(box_make(*r)) for r in ((5, 5, 2, 2), (20, 0, 5, 5), (-20, -20, 5, 5), (30, 40, 5, 5))])
+call("BOX2I_NEW.dist_str", lambda: box_make(0, 0, 1, 1).Distance("a"))
+call("BOX2I_NEW.dist_none", lambda: box_make(0, 0, 1, 1).Distance(None))
+call("BOX2I_NEW.dist_noarg", lambda: box_make(0, 0, 1, 1).Distance())
+call("BOX2I_NEW.dist_wxpoint", lambda: box_make(0, 0, 1, 1).Distance(pcbnew.wxPoint(3, 4)))
+call("BOX2I_NEW.dist_tuple", lambda: box_make(0, 0, 1, 1).Distance((3, 4)))
+call("BOX2I_NEW.sqdist_wxpoint", lambda: box_make(0, 0, 1, 1).SquaredDistance(pcbnew.wxPoint(3, 4)))
+call("BOX2I_NEW.sqdist_two", lambda: box_make(0, 0, 1, 1).SquaredDistance(BOXV(1, 1), BOXV(2, 2)))
+call("BOX2I_NEW.nearest", lambda: [(lambda p: (p.x, p.y))(box_make(0, 0, 10, 10).NearestPoint(BOXV(x, y))) for x, y in ((5, 5), (-3, 5), (13, 5), (5, -4), (5, 14), (-3, -4), (13, 14))])
+call("BOX2I_NEW.nearest_neg", lambda: [(lambda p: (p.x, p.y))(box_make(0, 0, -10, -10).NearestPoint(BOXV(x, y))) for x, y in ((5, 5), (-5, -5), (-13, -14))])
+call("BOX2I_NEW.nearest_type", lambda: type(box_make(0, 0, 10, 10).NearestPoint(BOXV(1, 1))).__name__)
+call("BOX2I_NEW.nearest_invalid", lambda: (lambda p: (p.x, p.y))(BOXB().NearestPoint(BOXV(5, 5))))
+call("BOX2I_NEW.nearest_str", lambda: box_make(0, 0, 1, 1).NearestPoint("a"))
+call("BOX2I_NEW.nearest_wxpoint", lambda: box_make(0, 0, 1, 1).NearestPoint(pcbnew.wxPoint(3, 4)))
+call("BOX2I_NEW.farthest", lambda: [(lambda p: (p.x, p.y))(box_make(0, 0, 10, 10).FarthestPointTo(BOXV(x, y))) for x, y in ((5, 5), (-3, 5), (13, 5), (5, -4), (5, 14), (-3, -4), (13, 14), (4, 4), (6, 6))])
+call("BOX2I_NEW.farthest_neg", lambda: [(lambda p: (p.x, p.y))(box_make(0, 0, -10, -10).FarthestPointTo(BOXV(x, y))) for x, y in ((5, 5), (-5, -5), (-13, -14))])
+call("BOX2I_NEW.farthest_odd", lambda: [(lambda p: (p.x, p.y))(box_make(1, 1, 9, 9).FarthestPointTo(BOXV(x, y))) for x, y in ((5, 5), (6, 6), (5, 6))])
+call("BOX2I_NEW.intersects_circle", lambda: [box_make(0, 0, 10, 10).IntersectsCircle(BOXV(x, y), r) for x, y, r in ((5, 5, 1), (15, 5, 5), (15, 5, 4), (-3, -4, 5), (-3, -4, 4), (13, 14, 5), (13, 14, 6), (5, 5, 0), (20, 20, 0), (5, 5, -1), (15, 5, -5))])
+call("BOX2I_NEW.intersects_circle_invalid", lambda: BOXB().IntersectsCircle(BOXV(0, 0), 5))
+call("BOX2I_NEW.intersects_circle_neg_box", lambda: box_make(10, 10, -10, -10).IntersectsCircle(BOXV(15, 5), 5))
+call("BOX2I_NEW.intersects_circle_float", lambda: box_make(0, 0, 10, 10).IntersectsCircle(BOXV(1, 1), 1.5))
+call("BOX2I_NEW.intersects_circle_str", lambda: box_make(0, 0, 10, 10).IntersectsCircle(BOXV(1, 1), "a"))
+call("BOX2I_NEW.intersects_circle_big", lambda: box_make(0, 0, 10, 10).IntersectsCircle(BOXV(1, 1), 2**31))
+call("BOX2I_NEW.intersects_circle_pt", lambda: box_make(0, 0, 10, 10).IntersectsCircle((1, 1), 1))
+call("BOX2I_NEW.intersects_edge", lambda: [box_make(0, 0, 10, 10).IntersectsCircleEdge(BOXV(x, y), r, w) for x, y, r, w in ((5, 5, 3, 1), (5, 5, 10, 1), (5, 5, 5, 2), (5, 5, 8, 2), (5, 5, 20, 1), (5, 5, 1, 0), (5, 5, 1, 1), (5, 5, 6, 0), (15, 5, 5, 2), (15, 5, 5, 1), (15, 5, 3, 1), (5, 5, 4, 3), (5, 5, 7, 3), (0, 0, 5, 2), (5, 5, 3, -1), (5, 5, 3, 3), (5, 5, 3, 5), (5, 5, 3, 7))])
+call("BOX2I_NEW.intersects_edge_invalid", lambda: BOXB().IntersectsCircleEdge(BOXV(0, 0), 5, 1))
+call("BOX2I_NEW.intersects_edge_neg_box", lambda: box_make(10, 10, -10, -10).IntersectsCircleEdge(BOXV(5, 5), 5, 1))
+call("BOX2I_NEW.intersects_edge_two", lambda: box_make(0, 0, 10, 10).IntersectsCircleEdge(BOXV(5, 5), 5))
+call("BOX2I_NEW.intersects_edge_float", lambda: box_make(0, 0, 10, 10).IntersectsCircleEdge(BOXV(5, 5), 5, 1.5))
+call("BOX2I_NEW.with_offset", lambda: [box_state(box_make(1, 2, 3, 4).GetWithOffset(BOXV(x, y))) for x, y in ((0, 0), (10, 20), (-5, -6))])
+call("BOX2I_NEW.with_offset_alias", lambda: (lambda b: (lambda c: (c.SetX(99), box_state(b), box_state(c))[1:])(b.GetWithOffset(BOXV(1, 1))))(box_make(1, 2, 3, 4)))
+call("BOX2I_NEW.with_offset_invalid", lambda: box_state(BOXB().GetWithOffset(BOXV(1, 1))))
+call("BOX2I_NEW.with_offset_type", lambda: type(box_make(1, 2, 3, 4).GetWithOffset(BOXV(1, 1))).__name__)
+call("BOX2I_NEW.with_offset_str", lambda: box_make(1, 2, 3, 4).GetWithOffset("a"))
+call("BOX2I_NEW.with_offset_two", lambda: box_make(1, 2, 3, 4).GetWithOffset(1, 2))
+call("BOX2I_NEW.with_offset_wxpoint", lambda: box_state(box_make(1, 2, 3, 4).GetWithOffset(pcbnew.wxPoint(1, 2))))
+call("BOX2I_NEW.intersect", lambda: [box_state(box_make(*a).Intersect(box_make(*b))) for a, b in (((0, 0, 10, 10), (5, 5, 10, 10)), ((0, 0, 10, 10), (10, 0, 5, 5)), ((0, 0, 10, 10), (20, 20, 5, 5)), ((0, 0, 10, 10), (2, 2, 3, 3)), ((0, 0, 10, 10), (-5, -5, 7, 7)), ((10, 10, -10, -10), (5, 5, 10, 10)), ((0, 0, 10, 10), (5, 5, -10, -10)), ((0, 0, 0, 0), (0, 0, 10, 10)), ((0, 0, 10, 10), (0, 0, 10, 10)))])
+call("BOX2I_NEW.intersect_invalid", lambda: [box_state(BOXB().Intersect(box_make(0, 0, 10, 10))), box_state(box_make(0, 0, 10, 10).Intersect(BOXB())), box_state(BOXB().Intersect(BOXB()))])
+call("BOX2I_NEW.intersect_alias", lambda: (lambda a: (a.Intersect(box_make(5, 5, 10, 10)), box_state(a))[1])(box_make(0, 0, 10, 10)))
+call("BOX2I_NEW.intersect_str", lambda: box_make(0, 0, 1, 1).Intersect("a"))
+call("BOX2I_NEW.intersect_none", lambda: box_make(0, 0, 1, 1).Intersect(None))
+call("BOX2I_NEW.intersect_valid", lambda: box_make(0, 0, 10, 10).Intersect(box_make(20, 20, 1, 1)).IsValid())
+call("BOX2I_NEW.rotated", lambda: [(lambda r: box_state(r))(box_make(0, 0, 10, 20).GetBoundingBoxRotated(BOXV(cx, cy), pcbnew.EDA_ANGLE(a, pcbnew.DEGREES_T))) for cx, cy, a in ((0, 0, 0), (0, 0, 90), (0, 0, 45), (5, 5, 30), (0, 0, 180), (0, 0, -90), (100, 100, 17.5), (0, 0, 360), (3, 7, 270), (0, 0, 33.3333))])
+call("BOX2I_NEW.rotated_neg", lambda: box_state(box_make(10, 10, -10, -20).GetBoundingBoxRotated(BOXV(0, 0), pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T))))
+call("BOX2I_NEW.rotated_invalid", lambda: box_state(BOXB().GetBoundingBoxRotated(BOXV(0, 0), pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T))))
+call("BOX2I_NEW.rotated_valid", lambda: box_make(0, 0, 10, 20).GetBoundingBoxRotated(BOXV(0, 0), pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T)).IsValid())
+call("BOX2I_NEW.rotated_float", lambda: box_state(box_make(0, 0, 10, 20).GetBoundingBoxRotated(BOXV(0, 0), 45.0)))
+call("BOX2I_NEW.rotated_int", lambda: box_state(box_make(0, 0, 10, 20).GetBoundingBoxRotated(BOXV(0, 0), 45)))
+call("BOX2I_NEW.rotated_str", lambda: box_make(0, 0, 10, 20).GetBoundingBoxRotated(BOXV(0, 0), "a"))
+call("BOX2I_NEW.rotated_one", lambda: box_make(0, 0, 10, 20).GetBoundingBoxRotated(BOXV(0, 0)))
+call("BOX2I_NEW.rotated_wxpoint", lambda: box_state(box_make(0, 0, 10, 20).GetBoundingBoxRotated(pcbnew.wxPoint(0, 0), pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T))))
+call("BOX2I_NEW.rotated_big", lambda: box_state(box_make(0, 0, 1000000000, 2000000000).GetBoundingBoxRotated(BOXV(0, 0), pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T))))
+
+call("BOX2I_NEW.area_wrap", lambda: [box_make(0, 0, v, w).GetArea() for v, w in ((3, 4), (2147483647, 2147483647), (-5, 7), (0, 0))])
+call("BOX2I_NEW.invalid_distance", lambda: [BOXB().Distance(BOXV(3, 4)), BOXB().SquaredDistance(BOXV(3, 4)), BOXB().Diagonal()])
+call("BOX2I_NEW.has", lambda: [hasattr(BOXB(), n) for n in ("Diagonal", "Distance", "FarthestPointTo", "GetBoundingBoxRotated", "GetWithOffset", "Intersect", "IntersectsCircle", "IntersectsCircleEdge", "NearestPoint", "SetMaximum", "SquaredDiagonal", "SquaredDistance")])
+call("BOX2I_NEW.ctor_normalize", lambda: [box_state(box_make(*r)) for r in ((10, 10, -5, -5), (10, 10, -5, 5), (10, 10, 5, -5), (0, 0, -2147483647, 5), (-2147483648, 0, 5, 5))])
+call("BOX2I_NEW.intersect_big", lambda: box_state(box_make(-2147483648, -2147483648, 2147483647, 2147483647).Intersect(box_make(0, 0, 2147483647, 2147483647))))
+call("BOX2I_NEW.ctor_origin_only", lambda: box_state(BOXB(BOXV(3, 4))))
 
 print("DONE", len(results), flush=True)

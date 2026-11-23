@@ -51,3 +51,40 @@ class BOARD_READS:
 
     def GetProperties(self):
         return {}
+
+
+MANDATORY_LAYERS = {C.B_Cu, C.F_Cu, C.B_CrtYd, C.F_CrtYd, C.Edge_Cuts, C.Margin}
+
+
+def user_layers(count):
+    return {C.User_1 + 2 * index for index in range(count)}
+
+
+class BOARD_LAYER_WRITES:
+    def _set_enabled(self, layers, copper_layer_count):
+        from kipy.proto.board import board_commands_pb2 as board_commands
+
+        from ._layers import layer_to_proto
+
+        command = board_commands.SetBoardEnabledLayers()
+        command.board.CopyFrom(self._session.document)
+        command.copper_layer_count = copper_layer_count
+        command.layers.extend(layer_to_proto(layer) for layer in sorted(layers))
+        self._session.client.send(command, board_commands.BoardEnabledLayersResponse)
+        self._cache.pop("enabled", None)
+
+    def SetEnabledLayers(self, layer_set):
+        mask = {int(layer) for layer in layer_set.Seq()}
+        copper = sum(1 for layer in mask if layer == C.F_Cu or layer == C.B_Cu or (C.In1_Cu <= layer <= C.In30_Cu and layer % 2 == 0))
+        self._set_enabled(mask | MANDATORY_LAYERS, copper)
+
+    def SetCopperLayerCount(self, count):
+        enabled = {int(layer) for layer in self.GetEnabledLayers().Seq()}
+        copper = {layer for layer in enabled if layer == C.F_Cu or layer == C.B_Cu or (C.In1_Cu <= layer <= C.In30_Cu and layer % 2 == 0)}
+        from ._lset import LSET
+
+        self._set_enabled((enabled - copper) | {int(layer) for layer in LSET.AllCuMask(count).Seq()}, count)
+
+    def SetUserDefinedLayerCount(self, count):
+        enabled = {int(layer) for layer in self.GetEnabledLayers().Seq()}
+        self._set_enabled((enabled - user_layers(45)) | user_layers(count), self.GetCopperLayerCount())

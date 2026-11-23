@@ -238,7 +238,7 @@ fn bus_unfold(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let centers = label.centers_vertically();
     set_spin_style(&mut label.text, SpinStyle::Right, centers);
     let corners: Vec<V2> = std::iter::once(wire_start).chain(points).collect();
-    let lines = sch_wire::simplify_wire_list(sch_create::polyline(design, doc, LineLayer::Wire, &corners));
+    let lines = sch_wire::simplify_wire_list(sch_create::polyline(design, doc, LineLayer::Wire, &corners, None));
     commit.add(doc, Item::Sch(SchItem::BusEntry(entry)))?;
     commit.add(doc, Item::Sch(SchItem::Label(label)))?;
     sch_wire::finish_segments(commit, doc, lines)?;

@@ -10,28 +10,62 @@ from kipy.project_types import TextVariables
 from kipy.proto.board.board_commands_pb2 import BoardFlipDirection, BoardOriginType
 from kipy.proto.common.types import DocumentType, KiCadObjectType as T, MapMergeMode
 from kipy.util.units import from_mm
+from kipy import board_types, wrapper
+from kipy.errors import ApiError
+from kipy.proto.board import board_types_pb2
+from kipy.proto.common.types import base_types_pb2
+from kipy.util import proto as kipy_proto
+from google.protobuf import descriptor_pb2, descriptor_pool, message_factory
+
 
 BOARD = sys.argv[1]
 SAVE_AS = sys.argv[2]
 LABEL = os.path.basename(BOARD)
 
-NOT_ANSWERED = "Kelvin does not answer"
-NO_MAPPING = "Missing type mapping for type.googleapis.com/kiapi.board.types.ReferencePoint"
+NEEDS_EDITOR = "needs the editor of Kelvin: `kelvin api serve` has no tool manager"
 
-KNOWN = {
-    "kicad.run_action": NOT_ANSWERED,
-    "board.interactive_move": NOT_ANSWERED,
-}
+KNOWN = {}
 
-KNOWN_ON_BOARD = {
-    "pic_programmer.kicad_pcb": {
-        "board.get_footprints": NO_MAPPING,
-        "board.get_items(FOOTPRINT)": NO_MAPPING,
-        "board.get_selection_as_string(footprint)": NO_MAPPING,
-    },
-}
 
-KNOWN.update(KNOWN_ON_BOARD.get(LABEL, {}))
+def reference_point_class():
+    field = descriptor_pb2.FieldDescriptorProto
+    file = descriptor_pb2.FileDescriptorProto(name="board/reference_point.proto", package="kiapi.board.types", syntax="proto3")
+    file.dependency.extend([base_types_pb2.DESCRIPTOR.name, board_types_pb2.DESCRIPTOR.name])
+    message = file.message_type.add(name="ReferencePoint")
+    for number, (name, kind, type_name) in enumerate(
+        [
+            ("id", field.TYPE_MESSAGE, ".kiapi.common.types.KIID"),
+            ("layer", field.TYPE_ENUM, ".kiapi.board.types.BoardLayer"),
+            ("position", field.TYPE_MESSAGE, ".kiapi.common.types.Vector2"),
+            ("size", field.TYPE_MESSAGE, ".kiapi.common.types.Distance"),
+            ("locked", field.TYPE_ENUM, ".kiapi.common.types.LockedState"),
+            ("parent", field.TYPE_MESSAGE, ".kiapi.common.types.KIID"),
+        ],
+        start=1,
+    ):
+        message.field.add(name=name, number=number, type=kind, type_name=type_name, label=field.LABEL_OPTIONAL)
+    descriptor_pool.Default().Add(file)
+    return message_factory.GetMessageClass(descriptor_pool.Default().FindMessageTypeByName("kiapi.board.types.ReferencePoint"))
+
+
+class ReferencePoint(wrapper.Wrapper):
+    def __init__(self, proto=None, proto_ref=None):
+        self._proto = proto_ref if proto_ref is not None else REFERENCE_POINT()
+        if proto is not None:
+            self._proto.CopyFrom(proto)
+
+    @property
+    def id(self):
+        return self._proto.id
+
+    @property
+    def position(self):
+        return self._proto.position
+
+
+REFERENCE_POINT = reference_point_class()
+kipy_proto._any_urls["type.googleapis.com/kiapi.board.types.ReferencePoint"] = REFERENCE_POINT
+board_types._proto_to_object[REFERENCE_POINT] = ReferencePoint
 
 PCB_OBJECT_TYPES = [
     T.KOT_PCB_FOOTPRINT,
@@ -386,8 +420,17 @@ def check_save_as():
     require(os.path.exists(SAVE_AS), "copy not written")
 
 
-def check_known_run_action():
-    kicad.run_action("pcbnew.Control.zoomFitScreen")
+def refused_without_editor(call):
+    try:
+        call()
+    except ApiError as error:
+        require(NEEDS_EDITOR in str(error), f"another answer: {error}")
+        return
+    raise AssertionError("the headless server runs an editor action")
+
+
+def check_run_action_without_editor():
+    refused_without_editor(lambda: kicad.run_action("pcbnew.Control.zoomFitScreen"))
 
 
 def check_selection_string():
@@ -412,8 +455,16 @@ def check_selection_string_footprint():
     require("(net " not in contents, "a pad of the copy of a lone footprint has a net")
 
 
-def check_known_interactive_move():
-    board.interactive_move([state["tracks"][0].id])
+def check_interactive_move_without_editor():
+    refused_without_editor(lambda: board.interactive_move([state["tracks"][0].id]))
+
+
+def check_reference_points():
+    footprints = board.get_footprints()
+    points = [item for footprint in footprints for item in footprint.definition.items if isinstance(item, ReferencePoint)]
+    in_file = len(re.findall(r"^\s+\(point$", text, re.M))
+    require(len(points) == in_file, f"{len(points)} reference points, the file has {in_file}")
+    require(all(point.id.value for point in points), "a reference point without an id")
 
 
 def simple(name, call):
@@ -429,7 +480,7 @@ run("kicad.get_plugin_settings_path", check_plugin_settings_path)
 run("kicad.get_project", check_get_project)
 run("kicad.get_text_extents", check_text_extents)
 run("kicad.get_text_as_shapes", check_text_shapes)
-run("kicad.run_action", check_known_run_action)
+run("kicad.run_action", check_run_action_without_editor)
 run("project.name", check_project_name)
 run("project.get_net_classes", check_net_classes)
 run("project.text_variables", check_text_variables)
@@ -472,7 +523,8 @@ run("board.editor_appearance_settings", check_appearance)
 run("board.selection", check_selection)
 run("board.get_selection_as_string", check_selection_string)
 run("board.get_selection_as_string(footprint)", check_selection_string_footprint)
-run("board.interactive_move", check_known_interactive_move)
+run("board.interactive_move", check_interactive_move_without_editor)
+run("board.get_footprints(reference points)", check_reference_points)
 run("board.commit.update_items", check_commit_update)
 run("board.revert", check_revert)
 run("board.commit.drop", check_commit_drop)

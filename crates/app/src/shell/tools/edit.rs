@@ -723,6 +723,20 @@ pub fn drop_scene(s: &mut State) {
     moved(s, screen(s, V2::new((body[0].x + body[1].x) / 2, (body[0].y + body[1].y) / 2)), Mods::default());
 }
 
+pub fn free_pad_scene(s: &mut State) {
+    s.set_view(View::Board);
+    s.ui.pcbnew.editing_allow_free_pads = true;
+    let Some((footprint, pad)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| b.footprints.iter().find(|f| f.pads.len() >= 6).map(|f| (f.pos, f.pads[0].clone()))) else { return };
+    let viewport = s.canvases[crate::shell::BOARD].viewport();
+    let zoom = if viewport[0] > 0.0 { viewport[0] / 12_000_000.0 } else { 1.2e-4 };
+    s.canvases[crate::shell::BOARD].jump_to(([f64::from(footprint.x), f64::from(footprint.y)], zoom));
+    s.set_selection([pad.uuid].into_iter().collect());
+    let from = screen(s, pad.pos);
+    s.ui.pointer = Some(from);
+    s.run(crate::shell::keymap::Action::Move);
+    moved(s, screen(s, V2::new(pad.pos.x + 4_000_000, pad.pos.y - 3_000_000)), Mods::default());
+}
+
 pub fn individually_scene(s: &mut State) {
     s.set_view(View::Board);
     let Some((mut footprints, pads)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, b)| {
@@ -911,5 +925,30 @@ mod tests {
         assert_eq!(after.pos, before.pos, "the footprint stays when free pads are on");
         assert_eq!(after.pads[0].pos.x, before.pads[0].pos.x + 1_000_000, "the pad moved");
         assert_eq!(after.pads[1].pos, before.pads[1].pos, "the other pads stay");
+    }
+
+    #[test]
+    fn allow_free_pads_lets_the_orientation_of_a_pad_in_the_properties_turn_the_pad_alone() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.ui.pcbnew.editing_allow_free_pads = true;
+        let first = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints[0].clone();
+        let before = first(&s);
+        let pad = before.pads[0].clone();
+        s.set_selection([pad.uuid].into_iter().collect());
+        let mut tx = rune::Tx::default();
+        s.begin_edit("Orientation", &mut tx);
+        s.ui.inspect.field = rune::TextEdit::new("37");
+        s.ui.inspect.field.focused = true;
+        assert!(s.commit_edit(&mut tx), "{:?}", s.ui.inspect.error);
+        let after = first(&s);
+        assert_eq!(after.pads[0].padstack.orientation.degrees(), 37.0, "the pad turned");
+        assert_eq!((after.pos, after.orient.0), (before.pos, before.orient.0), "the footprint stays");
+        assert_eq!((after.pads[0].pos, after.pads[1].padstack.orientation.degrees()), (before.pads[0].pos, before.pads[1].padstack.orientation.degrees()), "the pad keeps its place and the other pads keep their angles");
     }
 }

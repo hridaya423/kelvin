@@ -485,6 +485,10 @@ pub fn probing(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Probe))
 }
 
+pub fn autostart_cursor(s: &State) -> rune::Cursor {
+    autostart::cursor(s)
+}
+
 pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
 }
@@ -747,6 +751,10 @@ pub fn skippable(s: &State) -> bool {
 
 pub fn start_reference(s: &mut State, copy: bool) {
     reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
+}
+
+pub fn free_pad_scene(s: &mut State) {
+    edit::free_pad_scene(s);
 }
 
 pub fn individually_scene(s: &mut State) {

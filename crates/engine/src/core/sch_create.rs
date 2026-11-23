@@ -64,6 +64,8 @@ pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
     run: symbol_place,
 };
 
+const SOURCE_SEGMENT: ArgDef = ArgDef::new("source", ArgKind::Id, "The line that the tool started from (a click on its dangling end): the new segments take its width, style and colour, as `sourceSegment` of the tool does. Without it, the first line of the layer that passes the start point is the source.");
+
 pub(super) const WIRE_ADD: CommandDef = CommandDef {
     name: "wire.add",
     title: "Add wire",
@@ -72,6 +74,7 @@ pub(super) const WIRE_ADD: CommandDef = CommandDef {
     args: &[
         DOCUMENT.required(),
         ArgDef::new("points", ArgKind::Points, "The corners in nanometres, multiples of 100.").required(),
+        SOURCE_SEGMENT,
     ],
     kicad_actions: &["eeschema.InteractiveDrawingLineWireBus.drawWires"],
     run: wire_add,
@@ -84,6 +87,7 @@ pub(super) const BUS_ADD: CommandDef = CommandDef {
     args: &[
         DOCUMENT.required(),
         ArgDef::new("points", ArgKind::Points, "The corners in nanometres, multiples of 100.").required(),
+        SOURCE_SEGMENT,
     ],
     kicad_actions: &["eeschema.InteractiveDrawingLineWireBus.drawBuses"],
     run: bus_add,
@@ -96,6 +100,7 @@ pub(super) const LINE_ADD: CommandDef = CommandDef {
     args: &[
         DOCUMENT.required(),
         ArgDef::new("points", ArgKind::Points, "The corners in nanometres, multiples of 100.").required(),
+        SOURCE_SEGMENT,
     ],
     kicad_actions: &["eeschema.InteractiveDrawingLineWireBus.drawLines"],
     run: line_add,
@@ -526,22 +531,15 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         .ok()
         .filter(|lib_id| !lib_id.lib_nickname.is_empty() && lib_id.is_valid())
         .ok_or_else(|| CommandError::argument("lib_id", format!("{:?} is not LIBRARY:NAME", args.text("lib_id"))))?;
-    let name = lib_id.format();
-    let lib = match commit.design().lib_symbol(doc, &name) {
-        Some(cached) => cached.clone(),
-        None => {
-            let mut lib = cached_lib_symbol(commit, &lib_id)?;
-            follow_power_symbols_setting(&mut lib, args.int("power_symbols"));
-            commit.insert_lib_symbol(doc, &name, lib.clone())?;
-            lib
-        }
-    };
+    let mut lib = cached_lib_symbol(commit, &lib_id)?;
+    follow_power_symbols_setting(&mut lib, args.int("power_symbols"));
     let unit = i32::try_from(args.int("unit")).ok().filter(|unit| (1..=lib.unit_count.max(1)).contains(unit));
     let unit = unit.ok_or_else(|| CommandError::argument("unit", format!("the symbol has units 1 to {}", lib.unit_count.max(1))))?;
     let body_style = i32::try_from(args.int("body_style")).ok().filter(|style| (1..=lib.body_style_count().max(1)).contains(style));
     let body_style = body_style.ok_or_else(|| CommandError::argument("body_style", "the symbol has no such body style".to_string()))?;
     let position = point_iu("at", args.point("at"))?;
     let mut symbol = new_symbol(&lib, &lib_id, position, unit, body_style);
+    let lib = super::sch_change_symbols::append_lib_symbol(commit, doc, &mut symbol, lib)?;
     symbol.uuid = new_id(args);
     symbol.transform.set_orientation(orientation(args.int("angle"), args.text("mirror")));
     let paths = sheet_paths(commit.design(), doc);
@@ -601,7 +599,7 @@ pub(super) fn add_junctions_if_needed(commit: &mut Commit, doc: DocId, ids: &[Ki
     Ok(())
 }
 
-pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2]) -> Vec<Line> {
+pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[V2], source: Option<Kiid>) -> Vec<Line> {
     let start = points[0];
     let stroke = design
         .screen(doc)
@@ -609,8 +607,9 @@ pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[
         .iter()
         .find_map(|item| match item {
             SchItem::Line(line)
-                if line.layer == layer
-                    && (start == line.start
+                if source.map_or(line.layer == layer, |id| line.uuid == id)
+                    && (source.is_some()
+                        || start == line.start
                         || start == line.end
                         || test_segment_hit(start, line.start, line.end, 1 + line_pen_width(line, &design.drawing) / 2)) =>
             {
@@ -625,7 +624,7 @@ pub(super) fn polyline(design: &Design, doc: DocId, layer: LineLayer, points: &[
 fn draw_lines(commit: &mut Commit, args: &Args, layer: LineLayer) -> Result<(), CommandError> {
     let doc = screen_document(commit.design(), args.text("document"))?;
     let points: Vec<V2> = args.points("points").iter().map(|&point| point_iu("points", point)).collect::<Result<_, _>>()?;
-    let lines = sch_wire::simplify_wire_list(polyline(commit.design(), doc, layer, &points));
+    let lines = sch_wire::simplify_wire_list(polyline(commit.design(), doc, layer, &points, args.opt_id("source")));
     if lines.is_empty() {
         return Err(CommandError::argument("points", "the points make no segment of non-zero length".to_string()));
     }
@@ -682,7 +681,7 @@ fn wire_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             "every straight or L-shaped route touches another connection point; give the corners to wire.add".to_string(),
         ));
     };
-    let lines = polyline(design, doc, LineLayer::Wire, &points);
+    let lines = polyline(design, doc, LineLayer::Wire, &points, None);
     sch_wire::finish_segments(commit, doc, lines)?;
     Ok(())
 }

@@ -37,3 +37,40 @@ fn an_intersection_that_no_hover_activated_snaps_nothing() {
     let at_crossing = snap(&engine, json!({ "point": [3_050_000, 50_000], "grid": [700_000, 700_000] }));
     assert_eq!((&at_crossing["point"], &at_crossing["snapped"]), (&json!([2_800_000, 0]), &json!("grid")));
 }
+
+fn vertical(id: u32, x: f64) -> String {
+    format!("(gr_line (start {x} -5) (end {x} 7) (stroke (width 0.2) (type solid)) (layer \"F.SilkS\") (uuid \"{}\"))", line_id(id))
+}
+
+#[test]
+fn the_crossing_of_two_items_with_active_construction_geometry_snaps_and_one_active_item_is_not_enough() {
+    let engine = board("snap-construction", &format!("{}{}", line(1, 0.0, 10.0, 0.0), vertical(2, 3.0)));
+    let near = json!({ "point": [3_050_000, 50_000], "grid": [700_000, 700_000] });
+    let with = |construction: Value| snap(&engine, json!({ "point": near["point"], "grid": near["grid"], "construction": construction }));
+    let both = with(json!([{ "id": line_id(1) }, { "id": line_id(2) }]));
+    assert_eq!((&both["point"], &both["snapped"], &both["types"]), (&json!([3_000_000, 0]), &json!("anchor"), &json!(["intersection"])));
+    let one = with(json!([{ "id": line_id(1) }]));
+    assert_eq!(one["snapped"], json!("grid"), "the other line is not active, so its crossing is not offered");
+}
+
+#[test]
+fn an_active_segment_gives_its_extension_past_the_end_and_no_point_on_the_segment() {
+    let engine = board("snap-extension", &format!("{}{}", line(1, 0.0, 10.0, 0.0), vertical(2, -3.0)));
+    let at = |extension_only: bool| {
+        snap(
+            &engine,
+            json!({
+                "point": [-3_050_000, 50_000],
+                "grid": [700_000, 700_000],
+                "construction": [{ "id": line_id(1), "extension_only": extension_only }, { "id": line_id(2) }],
+            }),
+        )
+    };
+    let extended = at(true);
+    assert_eq!((&extended["point"], &extended["snapped"]), (&json!([-3_000_000, 0]), &json!("anchor")), "the half line past the start reaches the other line");
+    let inside = snap(
+        &engine,
+        json!({ "point": [6_550_000, 50_000], "grid": [700_000, 700_000], "construction": [{ "id": line_id(1), "extension_only": true }] }),
+    );
+    assert_eq!(inside["snapped"], json!("grid"), "an extension only snap offers no point on the segment itself");
+}

@@ -18,13 +18,7 @@ const DISTANCE_SAMPLES: usize = 2000;
 
 const OPEN_ZONE_MAX_DISTANCE: f64 = 2.0;
 
-const OPEN_ZONES: [(&str, &str); 5] = [
-    ("qa/data/pcbnew/issue14559.kicad_pcb", "247496c6-54f1-4b99-8f41-fe57839493d7"),
-    ("qa/data/pcbnew/issue14559.kicad_pcb", "b9c97038-fb8c-4ede-859a-5d298871a613"),
-    ("demos/openair-max/One-Air-Max.kicad_pcb", "8280725f-79db-4c04-80c4-88cae7580374"),
-    ("qa/data/pcbnew/vme-wren.kicad_pcb", "cc283d13-7995-49a9-8110-27996234dae4"),
-    ("demos/vme-wren/vme-wren.kicad_pcb", "cc283d13-7995-49a9-8110-27996234dae4"),
-];
+const OPEN_ZONES: [(&str, &str); 0] = [];
 
 fn ref_root() -> PathBuf {
     PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad")

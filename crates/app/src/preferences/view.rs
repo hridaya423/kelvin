@@ -146,6 +146,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::SchematicColors => schematic_colors(p, c),
         Row::GerberColors => gerber_colors(p, c),
         Row::FootprintColors => footprint_colors(p, c),
+        Row::SheetColors => theme_controls(p, c).0,
         Row::GridList => grid_list(p, c),
         Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),

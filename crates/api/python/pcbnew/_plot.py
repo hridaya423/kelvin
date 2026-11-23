@@ -4,6 +4,7 @@ from . import _constants as C
 from ._color import COLOR4D
 from ._layers import is_copper_layer
 from ._lset import LSEQ, LSET
+from ._structs import SwigPyObject
 
 SVG_PRECISION_MIN = 3
 SVG_PRECISION_MAX = 6
@@ -166,13 +167,59 @@ def seq_stackup_for_plotting(layers):
     return LSEQ(sequence)
 
 
+def _bool_field(name):
+    storage = "_" + name
+
+    def fget(self):
+        return getattr(self, storage)
+
+    def fset(self, value):
+        if not isinstance(value, bool):
+            raise TypeError(f"in method 'PCB_PLOT_PARAMS_{name}_set', argument 2 of type 'bool'")
+        setattr(self, storage, value)
+
+    return property(fget, fset)
+
+
+def _color_field(name):
+    storage = "_" + name
+
+    def fget(self):
+        return getattr(self, storage)
+
+    def fset(self, value):
+        if not isinstance(value, COLOR4D):
+            raise TypeError(f"in method 'PCB_PLOT_PARAMS_{name}_set', argument 2 of type 'COLOR4D'")
+        setattr(self, storage, COLOR4D(value.r, value.g, value.b, value.a))
+
+    return property(fget, fset)
+
+
+def format_double_2_str(value):
+    if value != 0.0 and abs(value) <= 0.0001:
+        text = f"{value:.16f}".rstrip("0")
+        return text[:-1] if text.endswith(".") else text
+    text = f"{value:.10g}"
+    if "e" in text:
+        mantissa, exponent = text.split("e")
+        text = f"{mantissa}e{exponent[0]}{exponent[1:].lstrip('0').rjust(2, '0')}"
+    return text
+
+
 class PCB_PLOT_PARAMS:
+    thisown = True
+    m_PDFFrontFPPropertyPopups = _bool_field("m_PDFFrontFPPropertyPopups")
+    m_PDFBackFPPropertyPopups = _bool_field("m_PDFBackFPPropertyPopups")
+    m_PDFMetadata = _bool_field("m_PDFMetadata")
+    m_PDFSingle = _bool_field("m_PDFSingle")
+    m_PDFBackgroundColor = _color_field("m_PDFBackgroundColor")
+
     def __init__(self):
-        self.m_PDFFrontFPPropertyPopups = True
-        self.m_PDFBackFPPropertyPopups = True
-        self.m_PDFMetadata = True
-        self.m_PDFSingle = False
-        self.m_PDFBackgroundColor = COLOR4D(*COLOR4D_UNSPECIFIED)
+        self._m_PDFFrontFPPropertyPopups = True
+        self._m_PDFBackFPPropertyPopups = True
+        self._m_PDFMetadata = True
+        self._m_PDFSingle = False
+        self._m_PDFBackgroundColor = COLOR4D(*COLOR4D_UNSPECIFIED)
         self._use_gerber_protel_extensions = False
         self._gerber_disable_apert_macros = False
         self._use_gerber_x2_format = True
@@ -220,8 +267,69 @@ class PCB_PLOT_PARAMS:
         self._layers_to_export = []
         self._layer = 0
 
+    def ColorSettings(self):
+        return SwigPyObject("COLOR_SETTINGS *")
+
+    def SetColorSettings(self, aSettings):
+        if aSettings is not None and not isinstance(aSettings, SwigPyObject):
+            raise TypeError("in method 'PCB_PLOT_PARAMS_SetColorSettings', argument 2 of type 'COLOR_SETTINGS *'")
+
+    def Parse(self, aParser):
+        raise TypeError("in method 'PCB_PLOT_PARAMS_Parse', argument 2 of type 'PCB_PLOT_PARAMS_PARSER *'")
+
+    def Format(self, aFormatter):
+        from ._formatter import OUTPUTFORMATTER
+
+        if not isinstance(aFormatter, OUTPUTFORMATTER):
+            raise TypeError("in method 'PCB_PLOT_PARAMS_Format', argument 2 of type 'OUTPUTFORMATTER *'")
+
+        def emit(text):
+            aFormatter.Print(text.replace("%", "%%"))
+
+        def flag(name, value):
+            emit(f"({name} {'yes' if value else 'no'})")
+
+        emit("(pcbplotparams")
+        emit(f"(layerselection 0x{LSET._from(self._layer_selection).FmtHex()})")
+        emit(f"(plot_on_all_layers_selection 0x{LSET._from(self._plot_on_all_layers_sequence).FmtHex()})")
+        flag("disableapertmacros", self._gerber_disable_apert_macros)
+        flag("usegerberextensions", self._use_gerber_protel_extensions)
+        flag("usegerberattributes", self._use_gerber_x2_format)
+        flag("usegerberadvancedattributes", self._include_gerber_netlist_info)
+        flag("creategerberjobfile", self._create_gerber_job_file)
+        if self._gerber_precision != GERBER_DEFAULT_PRECISION:
+            emit(f"(gerberprecision {self._gerber_precision})")
+        emit(f"(dashed_line_dash_ratio {format_double_2_str(self._dashed_line_dash_ratio)})")
+        emit(f"(dashed_line_gap_ratio {format_double_2_str(self._dashed_line_gap_ratio)})")
+        emit(f"(svgprecision {self._svg_precision})")
+        flag("plotframeref", self._plot_drawing_sheet)
+        emit(f"(mode {2 if self._dxf_plot_mode == C.SKETCH else 1})")
+        flag("useauxorigin", self._use_aux_origin)
+        flag("pdf_front_fp_property_popups", self._m_PDFFrontFPPropertyPopups)
+        flag("pdf_back_fp_property_popups", self._m_PDFBackFPPropertyPopups)
+        flag("pdf_metadata", self._m_PDFMetadata)
+        flag("pdf_single_document", self._m_PDFSingle)
+        flag("dxfpolygonmode", self._dxf_polygon_mode)
+        flag("dxfimperialunits", self._dxf_units == C.DXF_UNITS_INCH)
+        flag("dxfusepcbnewfont", self._text_mode != C.PLOT_TEXT_MODE_NATIVE)
+        flag("psnegative", self._negative)
+        flag("psa4output", self._a4_output)
+        flag("plot_black_and_white", self._black_and_white)
+        flag("sketchpadsonfab", self._sketch_pads_on_fab_layers)
+        flag("plotpadnumbers", self._plot_pad_numbers)
+        flag("hidednponfab", self._hide_dnp_fps_on_fab_layers)
+        flag("sketchdnponfab", self._sketch_dnp_fps_on_fab_layers)
+        flag("crossoutdnponfab", self._crossout_dnp_fps_on_fab_layers)
+        flag("subtractmaskfromsilk", self._subtract_mask_from_silk)
+        emit(f"(outputformat {int(self._format)})")
+        flag("mirror", self._mirror)
+        emit(f"(drillshape {int(self._drill_marks)})")
+        emit(f"(scaleselection {self._scale_selection})")
+        emit(f"(outputdirectory {aFormatter.Quotew(self._output_directory)})")
+        emit(")")
+
     @classmethod
-    def from_board_file(cls, path):
+    def _from_board_file(cls, path):
         parameters = cls()
         try:
             with open(path, encoding="utf-8") as handle:

@@ -17,13 +17,13 @@ pub fn mouse(s: &mut State) {
 }
 
 pub fn version_control(s: &mut State) {
-    page(s, 41);
+    page(s, 45);
 }
 
 pub fn version_control_own_author(s: &mut State) {
-    page(s, 41);
-    let default = super::pages::PAGES[41].rows.iter().position(|row| row.label() == Some("Use default values")).expect("the row exists");
-    s.preferences_toggle(41, default);
+    page(s, 45);
+    let default = super::pages::PAGES[45].rows.iter().position(|row| row.label() == Some("Use default values")).expect("the row exists");
+    s.preferences_toggle(45, default);
 }
 
 pub fn spacemouse(s: &mut State) {
@@ -251,4 +251,14 @@ pub fn footprint_colors(s: &mut State) {
 
 pub fn gerber_colors(s: &mut State) {
     colors_page(s, "Gerber Viewer");
+}
+
+pub fn sheet_colors(s: &mut State) {
+    colors_page(s, "Drawing Sheet Editor");
+}
+
+pub fn sheet_grids(s: &mut State) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Grids").expect("a Drawing Sheet Editor Grids page");
+    s.preferences_page(page);
 }

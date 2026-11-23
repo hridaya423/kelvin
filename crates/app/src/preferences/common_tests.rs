@@ -291,7 +291,7 @@ fn alternating_row_colors_stripe_the_odd_rows_of_a_table_after_ok_and_leave_a_ma
     assert_eq!(stripe(&s, 3, s.theme.c.accent_wash), s.theme.c.accent_wash, "a selected row keeps its colour");
 }
 
-const VERSION_CONTROL: usize = 41;
+const VERSION_CONTROL: usize = 45;
 
 fn prefs(s: &State) -> &super::Preferences {
     s.preferences.as_ref().unwrap()

@@ -144,6 +144,18 @@ fn refill_zones_before_performing_drc_decides_whether_the_run_fills_the_zones() 
 }
 
 #[test]
+fn cancelling_a_run_during_its_zone_refill_keeps_the_fills_of_the_board_and_adds_no_step() {
+    let mut s = opened();
+    s.checks.refill_zones = true;
+    s.run(Action::RunDrc);
+    s.run(Action::CancelCheck);
+    finish(&mut s);
+    assert_eq!(s.checks.finished().map(|(_, cancelled)| cancelled), Some(true));
+    assert_eq!(history_len(&s), 0, "a cancelled refill is dropped, as KiCad reverts the commit");
+    assert!(!s.engine.as_ref().unwrap().can_undo());
+}
+
+#[test]
 fn test_for_parity_between_pcb_and_schematic_decides_whether_the_parity_page_is_filled() {
     let mut s = opened();
     s.checks.refill_zones = false;
@@ -182,6 +194,27 @@ fn the_all_errors_options_start_from_the_saved_settings_and_change_what_the_run_
     s.toggle_report_all_track_errors();
     assert!(s.ui.pcbnew.drc_report_all_track_errors);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_cross_probe_options_gate_what_a_click_on_a_violation_does() {
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    assert!(s.ui.eeschema.erc_crossprobe && s.ui.eeschema.erc_scroll_on_crossprobe, "KiCad saves both options on");
+    let with_items: Vec<u32> = s.doc.violations.iter().filter(|v| !v.ids.is_empty()).map(|v| v.id).collect();
+    assert!(with_items.len() > 1);
+    s.toggle_erc_crossprobe();
+    s.selected.clear();
+    s.click_violation(with_items[0]);
+    assert_eq!(s.ui.selected_violation, Some(with_items[0]));
+    assert!(s.selected.is_empty(), "with Cross-probe Selected Items off the click selects no item");
+    s.toggle_erc_crossprobe();
+    s.toggle_erc_scroll_on_crossprobe();
+    s.click_violation(with_items[1]);
+    assert!(!s.selected.is_empty(), "the click selects the items of the violation");
+    s.toggle_erc_scroll_on_crossprobe();
+    assert!(s.ui.eeschema.erc_crossprobe && s.ui.eeschema.erc_scroll_on_crossprobe);
 }
 
 #[test]

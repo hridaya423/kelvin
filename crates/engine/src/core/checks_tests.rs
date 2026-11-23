@@ -234,3 +234,29 @@ fn a_cancel_during_the_clearance_provider_stops_it_and_the_run_before_the_next_p
     assert!(found < whole, "{found} violations after the cancel, {whole} without it");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_zone_refill_of_a_drc_run_reports_its_phases_and_a_cancelled_refill_leaves_the_board_unfilled() {
+    use super::checks::DrcInput;
+    use crate::pcb::zone_fill::REFILL_PHASES;
+    use crate::progress_reporter::ProgressReporter;
+
+    let (engine, dir) = open("refill-progress");
+    let fills = |board: &crate::pcb::board::Board| board.zones.iter().map(|zone| zone.fills.len()).sum::<usize>();
+
+    let cancelled = ProgressReporter::new(REFILL_PHASES);
+    cancelled.cancel();
+    let mut input = DrcInput::new(&engine).unwrap();
+    let stored = fills(&input.board);
+    assert!(stored > 0);
+    assert!(input.refill_zones(&cancelled).is_none());
+    assert_eq!(fills(&input.board), stored);
+    assert_eq!(cancelled.message(), "Building zone fills...");
+
+    let reporter = ProgressReporter::new(REFILL_PHASES);
+    let filled = DrcInput::new(&engine).unwrap().refill_zones(&reporter).expect("an uncancelled refill returns the filled board");
+    assert!(fills(&filled) > 0);
+    assert_eq!(reporter.fraction(), Some(0.75));
+    assert_eq!(reporter.message(), "Refilling overlapping zones...");
+    let _ = fs::remove_dir_all(&dir);
+}

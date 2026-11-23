@@ -8,5 +8,9 @@ for name, value in sorted(surface["integers"].items()):
     if name in skip or not name.isidentifier():
         continue
     lines.append(f"{name} = {value}")
+plain = {"FULL_BACK_TRACE", "NOT_LOADED_WIZARDS", "PLUGIN_DIRECTORIES_SEARCH"}
+for name, (kind, text) in sorted(surface.get("constants", {}).items()):
+    if kind in ("float", "bool", "str") and name not in plain:
+        lines.append(f"{name} = {text}")
 open(sys.argv[2], "w", newline="\n").write("\n".join(lines) + "\n")
 print(len(lines) - 1)

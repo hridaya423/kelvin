@@ -609,7 +609,7 @@ impl State {
             Action::V3dCopyToClipboard => self.request_3d_export(export::Request::Clipboard),
             Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
             Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),
-            Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::V3dZoomRedraw => {}
+            Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::ZoomRedraw => {}
             _ => return false,
         }
         true

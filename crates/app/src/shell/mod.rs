@@ -2895,6 +2895,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
     ("search-pane", |s| search_pane::scene(s, View::Board, 0)),
     ("search-pane-zones", |s| search_pane::scene(s, View::Board, 1)),
+    ("search-pane-drills", |s| {
+        search_pane::scene(s, View::Board, 6);
+        search_pane::click(s, 0, search_pane::Click::Replace);
+        search_pane::click(s, 2, search_pane::Click::Toggle);
+    }),
     ("search-pane-symbols", |s| search_pane::scene(s, View::Schematic, 0)),
     ("search-pane-labels", |s| search_pane::scene(s, View::Schematic, 3)),
     ("footprint-3d-models", |s| {

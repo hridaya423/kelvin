@@ -178,6 +178,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     Some(JobOutcome { code, reporter })
 }
 
+#[derive(Debug)]
 pub struct LibraryPlugin {
     pub name: &'static str,
     pub can_read_library: fn(&Path) -> bool,

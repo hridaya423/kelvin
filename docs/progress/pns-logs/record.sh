@@ -12,14 +12,14 @@
 #     Docker command and no pull. The PNS logs get the first slot;
 #   - one pull per image, then remove the image when the row is verified (docker image rm);
 #   - nothing touches the MacBook Pro;
-#   - the image is pinned by digest: kicad/kicad:10.0.8@sha256:<DIGEST>. The relay reads the digest
+#   - the image is pinned by digest: kicad/kicad@sha256:3f4a01786dfbe803a65f345c3342b765db9add913f5e9448f8356793714ddc34. The relay reads the digest
 #     once with the pull and writes it into KELVIN_IMAGE_DIGEST. The script stops without it.
 #
 # Start, run by the relay (this script does not start Docker):
 #   docker run --rm --memory 4g --memory-swap 4g --network none \
 #     -e KELVIN_IMAGE_DIGEST=<DIGEST> \
 #     -v C:/kelvin-build/tmp-checks/pns-logs:/work \
-#     --entrypoint /bin/bash kicad/kicad:10.0.8@sha256:<DIGEST> /work/record.sh [case ...]
+#     --entrypoint /bin/bash kicad/kicad@sha256:3f4a01786dfbe803a65f345c3342b765db9add913f5e9448f8356793714ddc34 /work/record.sh [case ...]
 # With --network none the packages must be in the image already (xvfb xdotool imagemagick
 # tesseract-ocr). Otherwise build an image FROM the pinned one with them, and pin that one.
 #

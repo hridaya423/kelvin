@@ -216,6 +216,17 @@ Each lane edits only its own section, so that merges stay clean.
 - Test: `cargo xtask pcbnew-compare` holds every call of these classes that the oracle survives (`LINE_READER.*`, `FILE_OUTPUTFORMATTER.*`, `GAL_SET.*`, `PLOT_PARAMS.*`); the crash cases cannot run in the oracle.
 - Decided: 2026-11-23, lane plugins (proposed; the orchestrator confirms).
 
+### Python LSET: addLayer and removeLayer with a negative position
+
+- Lane: plugins
+- Reason class: crashes
+- KiCad source: `include/base_set.h` (`BASE_SET::set`, `BASE_SET::reset`: `pos >= size()` with a negative `size_t` resizes the bit set to a huge size)
+- KiCad does: `LSET.addLayer(-1)` and `LSET.removeLayer(-1)` end the Python process of KiCad (the resize of the bit set fails).
+- Kelvin does: both raise `MemoryError`.
+- Why: a script that passes an unset layer would end the whole interpreter. No file differs: every call that KiCad survives gives the same result.
+- Test: `cargo xtask pcbnew-compare` holds every `LSET` call that the oracle survives (`lset.*`); the crash cases cannot run in the oracle.
+- Decided: 2026-11-23, lane plugins (proposed; the orchestrator confirms).
+
 ## Results that KiCad itself does not repeat
 
 These are not choices of Kelvin. KiCad orders some results by the heap addresses of its objects, so two runs of KiCad can give different results, and no program outside KiCad can give the same order. Kelvin uses a fixed order. A gate may take such a result as equal apart from order only with the proof of rule 28 (f) of `docs/briefs/lanes.md`: two runs of KiCad that differ on the same input. This part of the file is the one place where an order in an output can differ; each entry names the proof.

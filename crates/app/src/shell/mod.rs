@@ -1,5 +1,5 @@
 #[path = "../drawing_sheet_editor/mod.rs"]
-mod drawing_sheet_editor;
+pub(crate) mod drawing_sheet_editor;
 mod export;
 pub(crate) mod board_files;
 mod board_outputs;
@@ -31,6 +31,7 @@ mod footprint_editor;
 mod symbol_editor;
 mod hierarchy;
 mod net_inspector;
+mod search_pane;
 mod net_navigator;
 mod sch_highlight;
 mod history;
@@ -38,7 +39,7 @@ mod hud;
 pub(crate) mod icons;
 pub(crate) mod inspector;
 pub mod keymap;
-mod layers_panel;
+pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
@@ -175,6 +176,8 @@ mod net_color_tests;
 #[cfg(test)]
 mod net_inspector_tests;
 #[cfg(test)]
+mod search_pane_tests;
+#[cfg(test)]
 mod net_navigator_tests;
 #[cfg(test)]
 mod sch_highlight_tests;
@@ -263,6 +266,7 @@ use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
+use kelvin_engine::settings::pl_editor_settings::{PlEditorSettings, new_pl_editor_settings};
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
@@ -384,6 +388,7 @@ pub struct Ui {
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
     pub footprint_editor: Box<FootprintEditorSettings>,
+    pub pl_editor: Box<PlEditorSettings>,
 }
 
 pub struct State {
@@ -395,6 +400,7 @@ pub struct State {
     pub sheets: Option<Sheets>,
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
+    pub search_pane: Option<Box<search_pane::SearchPane>>,
     pub pcb: Option<Pcb>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
@@ -484,7 +490,7 @@ pub struct State {
     pub imperial_unit: Units,
 }
 
-fn grid_nm(size: &str) -> i64 {
+pub(crate) fn grid_nm(size: &str) -> i64 {
     let (value, unit) = size.trim().split_once(' ').unwrap_or((size, "mm"));
     let value: f64 = value.parse().unwrap_or(0.0);
     (value * if unit == "mil" { 25_400.0 } else { 1e6 }).round() as i64
@@ -518,6 +524,7 @@ pub fn init() -> State {
     s.check_start_wizard();
     *s.ui.symbol_editor = crate::dialogs::app_settings(new_symbol_editor_settings);
     *s.ui.footprint_editor = crate::dialogs::app_settings(new_footprint_editor_settings);
+    *s.ui.pl_editor = crate::dialogs::app_settings(new_pl_editor_settings);
     s.symbol_editor.hide_electrical_types = !s.ui.symbol_editor.show_pin_electrical_type;
     if let (true, Some((width, height))) = (args.headless(), args.size) {
         for canvas in &mut s.canvases {
@@ -602,12 +609,14 @@ impl State {
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
                 footprint_editor: Box::default(),
+                pl_editor: Box::default(),
             },
             doc: Document::default(),
             engine: None,
             sheets: None,
             net_navigator: None,
             net_inspector: None,
+            search_pane: None,
             pcb: None,
             canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
@@ -787,6 +796,15 @@ impl State {
         }
     }
 
+    pub fn layer_changed(&mut self) {
+        if matches!(self.tools.active, Some(tools::Active::Draw(_)))
+            && let Some(row) = self.doc.layers.iter_mut().find(|row| row.id == self.doc.active_layer)
+        {
+            row.visible = true;
+        }
+        self.show_layers();
+    }
+
     pub fn show_layers(&mut self) {
         let theme = self.board_theme();
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
@@ -926,6 +944,7 @@ impl State {
         self.sync_check_settings();
         net_navigator::refresh(self);
         net_inspector::refresh(self);
+        search_pane::refresh(self);
     }
 
     fn rebuild_board(&mut self) {
@@ -1110,8 +1129,20 @@ impl State {
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
+        let auto_fill = self.ui.pcbnew.editing_auto_fill_zones;
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        let applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        let mut applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        if auto_fill
+            && !engine.dirty_zones().is_empty()
+            && applied.as_ref().is_ok_and(|applied| !applied.diff.is_empty())
+            && !calls.iter().any(|call| call.command.starts_with("zone.fill") || call.command == "zone.unfill")
+            && let Ok(fill) = engine.apply_appending(&[Call { command: "zone.fill_dirty".into(), args: json!({}) }])
+            && let Ok(applied) = &mut applied
+        {
+            applied.diff.modified.extend(fill.diff.modified);
+            applied.diff.added.extend(fill.diff.added);
+            applied.diff.removed.extend(fill.diff.removed);
+        }
         match applied {
             Ok(applied) if applied.diff.is_empty() => {
                 self.last_output = applied.output.first().cloned().unwrap_or_default();
@@ -1348,6 +1379,7 @@ impl State {
             Action::ToggleHierarchy => self.ui.hierarchy_open = !self.ui.hierarchy_open,
             Action::ToggleNetNavigator => net_navigator::toggle(self),
             Action::ToggleNetInspector => net_inspector::toggle(self),
+            Action::ToggleSearch => search_pane::toggle(self),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
@@ -1406,10 +1438,20 @@ impl State {
             Action::LibraryTreeToggle | Action::LibraryTreeHide => self.ui.library_tree_open = !self.ui.library_tree_open,
             Action::LibraryTreeSearch => {
                 self.ui.library_tree_open = true;
-                self.symbol_editor.focus = true;
+                if self.ui.view == View::Footprint {
+                    self.footprint_editor.focus = true;
+                } else {
+                    self.symbol_editor.focus = true;
+                }
             }
-            Action::LibraryPin => self.symbol_pin_library(true),
-            Action::LibraryUnpin => self.symbol_pin_library(false),
+            Action::LibraryPin | Action::LibraryUnpin => {
+                let pinned = a == Action::LibraryPin;
+                if self.ui.view == View::Footprint {
+                    self.footprint_pin_library(pinned);
+                } else {
+                    self.symbol_pin_library(pinned);
+                }
+            }
             Action::ViewBoard => self.set_view(View::Board),
             Action::ViewSchematic => self.set_view(View::Schematic),
             Action::FootprintEditor => self.show_footprint_editor(),
@@ -1497,7 +1539,7 @@ impl State {
             Action::GridResetOrigin => tools::reset_grid_origin(self),
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
-            Action::CycleArcEditMode => self.cycle_arc_edit_mode(),
+            Action::CycleArcEditMode => tools::cycle_arc_edit_mode(self),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {
@@ -1706,7 +1748,7 @@ impl State {
                 let layer = LayerId(2 + 2 * n);
                 if self.doc.active_layer != layer && self.copper().len() >= usize::from(n) + 2 {
                     self.doc.active_layer = layer;
-                    self.show_layers();
+                    self.layer_changed();
                 }
             }
             Action::TrackLayerNext => self.change_track_layer(1),
@@ -1723,7 +1765,7 @@ impl State {
                         self.doc.active_layer = if self.doc.active_layer == top { bottom } else { top };
                     }
                 }
-                self.show_layers();
+                self.layer_changed();
             }
             Action::OpacityUp | Action::OpacityDown => {
                 let layer = i32::from(self.doc.active_layer.0);
@@ -1843,6 +1885,7 @@ impl State {
             Action::GridOrigin => crate::dialogs::open(self, &crate::dialogs::pcb::GRID_ORIGIN),
             Action::MoveExact => crate::dialogs::open(self, &crate::dialogs::pcb::MOVE_EXACT),
             Action::PositionRelative => crate::dialogs::open(self, &crate::dialogs::pcb::POSITION_RELATIVE),
+            Action::InteractiveOffset => tools::start_offset(self),
             Action::CreateArray => crate::dialogs::open(self, &crate::dialogs::pcb::CREATE_ARRAY),
             Action::EditTextAndGraphics if self.ui.view == View::Footprint => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS_FOOTPRINT),
             Action::EditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::pcb::EDIT_TEXT_AND_GRAPHICS),
@@ -2130,6 +2173,7 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
             Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
+            None if s.search_pane.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
             None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
@@ -2561,6 +2605,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("symbol-point-editor", tools::symbol_point_edit_scene),
+    ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
     ("plugins-menu", |s| {
         s.refresh_plugins();
         s.ui.palette_open = true;
@@ -2614,7 +2661,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("schematic-selection-filter", sch_selection_filter_scene),
     ("board-bounding-boxes", |s| {
         s.set_view(View::Board);
-        s.canvases[BOARD].set_viewport([2000.0, 1250.0]);
+        s.ui.advanced.draw_bounding_boxes = true;
+        s.run(Action::ToggleBoundingBoxes);
+    }),
+    ("sheet-bounding-boxes", |s| {
+        s.set_view(View::Schematic);
         s.ui.advanced.draw_bounding_boxes = true;
         s.run(Action::ToggleBoundingBoxes);
     }),
@@ -2639,6 +2690,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
+    ("search-pane", |s| search_pane::scene(s, 0)),
+    ("search-pane-zones", |s| search_pane::scene(s, 1)),
     ("footprint-3d-models", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);
@@ -2764,6 +2817,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("change-footprints", |s| dialog_scene(s, Action::ChangeFootprints, &[("footprint", "Resistor_SMD:R_0603_1608Metric")], &[])),
     ("outset", |s| dialog_scene(s, Action::OutsetItems, &[], &[])),
+    ("footprint-pinned-library", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.run(Action::LibraryPin);
+        palette::menu::open_tree_menu(s, [330.0, 150.0], None, Some((kelvin_engine::library::LibraryKind::Footprint, "footprints".into())));
+    }),
     ("push-pad-properties", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -2910,6 +2969,23 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         tools::courtyard_scene(s);
     }),
+    ("move-track-ratsnest", |s| {
+        s.ui.view = View::Board;
+        while s.connecting.is_some() {
+            s.take_connected();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let Some(board) = s.engine.as_ref().map(|e| e.design().pcb()) else { return };
+        let Some((track, from)) = board.tracks.iter().find_map(|track| if let kelvin_engine::pcb::track::BoardTrack::Track(t) = track { (t.net > 0 && t.mid.is_none() && (t.end - t.start).x.abs() > 2_000_000).then_some((t.uuid, t.start)) } else { None }) else { return };
+        let away = from + V2::new(-14_000_000, 10_000_000);
+        s.ui.pcbnew.pcb_display_ratsnest_footprint = true;
+        s.set_selection(std::iter::once(track).collect());
+        s.canvases[BOARD].jump_to(([f64::from(from.x) - 7_000_000.0, f64::from(from.y) + 5_000_000.0], 300.0 / 30_000_000.0));
+        s.ui.pointer = Some(tools::screen(s, from));
+        tools::start_move(s);
+        let target = tools::screen(s, away);
+        tools::moved(s, target, &mut rune::Tx::default());
+    }),
     ("route-tool-idle", |s| tools::route_scene(s, "idle")),
     ("route-tool", |s| tools::route_scene(s, "head")),
     ("route-selected", |s| tools::route_scene(s, "selected")),
@@ -2980,6 +3056,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.pointer = Some([700.0, 400.0]);
         s.run(Action::Command("common.Interactive.duplicate"));
         tools::moved(s, [980.0, 560.0], &mut Tx::default());
+    }),
+    ("offset-tool", |s| {
+        s.ui.view = View::Board;
+        select_footprints(s, &["U1"]);
+        tools::offset_scene(s, [620.0, 440.0], [760.0, 400.0]);
     }),
     ("microwave-line-preview", |s| {
         s.ui.view = View::Board;
@@ -3118,6 +3199,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("checks", |s| s.run(Action::RunErc)),
     ("bare", |s| s.ui.panels = false),
+    ("ds-grid", |s| {
+        let grid = &mut s.ui.pl_editor.base.window.inner.grid;
+        (grid.show, grid.style) = (true, 1);
+        drawing_sheet_editor::scene(s, "Line");
+    }),
+    ("ds-crosshair", |s| {
+        let cursor = &mut s.ui.pl_editor.base.window.inner.cursor;
+        (cursor.always_show_cursor, cursor.cross_hair_mode) = (true, 1);
+        s.ui.pointer = Some([700.0, 450.0]);
+        drawing_sheet_editor::scene(s, "Line");
+    }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
@@ -3206,6 +3298,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
+    ("inspect-via-display-origin", |s| {
+        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.ui.pcbnew.pcb_display_origin_mode = 2;
+        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+        inspector::scene(s, "via", false);
+    }),
     ("inspect-track", |s| inspector::scene(s, "track", false)),
     ("inspect-track-edit", |s| inspector::scene(s, "track", true)),
     ("inspect-via", |s| inspector::scene(s, "via", false)),
@@ -3263,6 +3361,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("inspect-symbol-edit", |s| inspector::scene(s, "symbol", true)),
     ("inspect-symbol-field", |s| inspector::scene(s, "symbol-field", true)),
     ("inspect-label", |s| inspector::scene(s, "label", false)),
+    ("inspect-note", |s| inspector::scene(s, "note", false)),
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
@@ -3752,9 +3851,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
     ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
+    ("preferences-footprint-editing", crate::preferences::scenes::footprint_editing),
+    ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
+    ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
+    ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),
+    ("preferences-drawing-sheet-display", crate::preferences::scenes::drawing_sheet_display),
     ("preferences-plugins", crate::preferences::scenes::plugins),
     ("preferences-3d-general", crate::preferences::scenes::viewer3d_general),
     ("preferences-3d-opengl", crate::preferences::scenes::viewer3d_opengl),

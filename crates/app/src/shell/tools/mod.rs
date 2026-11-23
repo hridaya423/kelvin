@@ -17,8 +17,8 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod bounding_boxes;
-mod cursor_view;
-mod grid_view;
+pub mod cursor_view;
+pub mod grid_view;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -42,6 +42,8 @@ mod microwave_line;
 mod footprint_place;
 #[cfg(test)]
 mod microwave_tests;
+#[cfg(test)]
+mod offset_tests;
 #[cfg(test)]
 mod paste_tests;
 #[cfg(test)]
@@ -405,6 +407,38 @@ pub fn start_measure(s: &mut State) {
     }
 }
 
+pub fn start_offset(s: &mut State) {
+    if !matches!(s.ui.view, View::Board | View::Footprint) || matches!(s.tools.active, Some(Active::Measure(_))) {
+        return;
+    }
+    if s.shown_selection().is_empty() {
+        s.toast("Interactive Offset Tool", "Select the items to offset first.", false);
+        return;
+    }
+    s.tools.select.cancel();
+    s.tools.active = Some(Active::Measure(measure::Measure::offsetting()));
+}
+
+pub fn offset_scene(s: &mut State, from: [f32; 2], to: [f32; 2]) {
+    start_offset(s);
+    measure::click(s, from, Mods::default());
+    measure::click(s, to, Mods::default());
+}
+
+pub fn offset_pending(s: &State) -> Option<(kelvin_engine::geom::V2, kelvin_engine::geom::V2)> {
+    match &s.tools.active {
+        Some(Active::Measure(m)) => m.pending(),
+        _ => None,
+    }
+}
+
+pub fn offset_done(s: &mut State) {
+    if let Some(Active::Measure(m)) = s.tools.active.as_mut() {
+        m.finish_offset();
+        m.cancel();
+    }
+}
+
 pub fn start_microwave_line(s: &mut State) {
     microwave_line::start(s);
 }
@@ -530,6 +564,22 @@ pub fn brightened(s: &State) -> Option<Kiid> {
 
 pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
+}
+
+pub fn cycle_arc_edit_mode(s: &mut State) {
+    point_edit::cycle_arc_edit_mode(s);
+}
+
+pub fn sheet_point_edit_scene(s: &mut State) {
+    point_edit::sheet_scene(s);
+}
+
+pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
+    point_edit::hierarchical_sheet_scene(s);
+}
+
+pub fn symbol_point_edit_scene(s: &mut State) {
+    point_edit::symbol_scene(s);
 }
 
 pub fn point_edit_scene(s: &mut State) {
@@ -829,6 +879,15 @@ pub fn request_sheet_file(s: &mut State, as_sheet: bool) {
     s.tools.sheet_file_requested = Some(as_sheet);
 }
 
+pub fn drop_sheet_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::sheet_file_chosen(s, file);
+}
+
+pub fn drop_image_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::start(s, sheet_draw::Kind::Image);
+    sheet_draw::image_chosen(s, file, pointer_snapped(s).unwrap_or(V2::ZERO));
+}
+
 pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {
     let Some(as_sheet) = s.tools.sheet_file_requested.take() else { return false };
     sheet_draw::ask_sheet_file(s, as_sheet, tx);
@@ -966,6 +1025,7 @@ pub fn routing_tool(s: &State) -> bool {
 pub fn board_tool(s: &State) -> Option<Action> {
     match &s.tools.active {
         Some(Active::Draw(d)) => Some(d.kind().action()),
+        Some(Active::Measure(m)) if m.is_offset() => Some(Action::InteractiveOffset),
         Some(Active::Measure(_)) => Some(Action::Measure),
         Some(Active::Route(r)) if !r.dragging() && r.diff_pair() => Some(Action::RouteDiffPair),
         Some(Active::Route(r)) if !r.dragging() => Some(Action::RouteSingleTrack),
@@ -1233,6 +1293,11 @@ pub fn status(s: &State) -> Option<String> {
     let action = match &s.tools.active {
         Some(Active::SymbolDraw(d)) => d.kind().action(),
         Some(Active::SheetDraw(d)) => d.action(),
+        Some(Active::Measure(m)) if m.is_offset() => {
+            let name = s.action_name(Action::InteractiveOffset);
+            let hint = if m.awaiting_second_point() { "Select the point to define the new offset from" } else { "Select the reference point on the item to move" };
+            return Some(format!("{name} · {hint} · Esc ends"));
+        }
         Some(Active::Measure(_)) => Action::Measure,
         Some(Active::MicrowaveLine(line)) => return Some(microwave_line::status(line).to_owned()),
         Some(Active::Move(m)) if m.pasting() => return Some("Paste · click to place · Esc cancels the paste".to_owned()),

@@ -121,6 +121,34 @@ fn the_move_tool_hides_the_ratsnest_of_the_pads_of_a_moving_footprint_and_draws_
     assert_eq!(shown(&s), before, "the lines come back when the move ends");
 }
 
+#[test]
+fn the_move_tool_draws_the_local_ratsnest_of_a_moving_track_and_hides_the_lines_at_its_ends() {
+    let Some(mut s) = loaded() else { return };
+    let (track, from) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        board.tracks.iter().find_map(|track| if let BoardTrack::Track(t) = track { (t.net > 0 && t.mid.is_none() && (t.end - t.start).x.abs() > 2_000_000).then_some((t.uuid, t.start)) } else { None }).expect("the board has a track with a net")
+    };
+    let away = from + V2::new(0, 30_000_000);
+    let shown = |s: &State| s.pcb.as_ref().unwrap().ratsnest_lines();
+    s.ui.pcbnew.pcb_display_ratsnest_footprint = false;
+    s.set_selection([track].into_iter().collect());
+    s.ui.pointer = Some(super::tools::screen(&s, from));
+    s.run(Action::Move);
+    moved(&mut s, away);
+    assert_eq!(super::tools::dynamic_ratsnest_lines(&s), 0, "the setting off draws no local ratsnest");
+    super::tools::cancel(&mut s);
+    s.ui.pcbnew.pcb_display_ratsnest_footprint = true;
+    let before = shown(&s);
+    s.set_selection([track].into_iter().collect());
+    s.ui.pointer = Some(super::tools::screen(&s, from));
+    s.run(Action::Move);
+    moved(&mut s, away);
+    assert!(super::tools::dynamic_ratsnest_lines(&s) > 0, "the moving track has lines to its net");
+    assert!(shown(&s) <= before);
+    super::tools::cancel(&mut s);
+    assert_eq!(shown(&s), before, "the lines come back when the move ends");
+}
+
 fn corner_of_two_tracks(s: &State) -> Option<(V2, Kiid)> {
     let board = s.engine.as_ref()?.design().pcb();
     let mut ends: HashMap<(i32, i32), Vec<(Kiid, i32)>> = HashMap::new();

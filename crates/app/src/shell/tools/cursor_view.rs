@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 common/gal/opengl/opengl_gal.cpp (OPENGL_GAL::blitCursor) and common/gal/graphics_abstraction_layer.cpp (GAL::getCursorColor), include/gal/graphics_abstraction_layer.h (IsCursorEnabled): the crosshairs at the snapped pointer, small, full-window or at 45 degrees; shown while a tool runs or when Always Show Crosshairs is on, and dimmed by half when only that setting shows them.
 
-use rune::{El, LineCap, Shape, canvas};
+use rune::{Color, El, LineCap, Shape, canvas};
 
 use super::grid_view::{frame, save_window, window, window_mut};
 use super::{pointer_snapped, screen};
@@ -46,7 +46,10 @@ pub fn view(s: &State) -> Option<El> {
     let viewport = s.canvases[frame(s).0].viewport();
     s.ui.pointer?;
     let p = screen(s, pointer_snapped(s)?);
-    let ink = s.theme.c.ink;
+    Some(paint(mode, viewport, p, s.theme.c.ink, tool_runs))
+}
+
+pub fn paint(mode: i32, viewport: [f64; 2], p: [f32; 2], ink: Color, tool_runs: bool) -> El {
     let color = if tool_runs { ink } else { ink.alpha(0.5) };
     let line = |shape: Shape, a: [f32; 2], b: [f32; 2]| shape.line(a, b, 1.0, LineCap::Butt, color);
     let (w, h) = (viewport[0] as f32, viewport[1] as f32);
@@ -61,5 +64,5 @@ pub fn view(s: &State) -> Option<El> {
             line(line(Shape::new(), [p[0], p[1] - half], [p[0], p[1] + half]), [p[0] - half, p[1]], [p[0] + half, p[1]])
         }
     };
-    Some(canvas(shape).key("cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+    canvas(shape).key("cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }

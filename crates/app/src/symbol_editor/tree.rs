@@ -87,7 +87,7 @@ fn tree_row(s: &State, i: usize) -> El {
                 .on_press(move |s: &mut State| s.toggle_symbol_library(toggled.clone()))
                 .on_secondary_press(move |s: &mut State, at, _| {
                     let file = s.symbol_library_file(&menu_of);
-                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Symbol, menu_of.clone())))
                 })
                 .child(el().size(16.0, 16.0).center().child(chevron))
                 .child(el().grow(1.0).min_w(0.0).child(text(nickname.clone()).font(ty::LABEL).color(c.ink).truncate()))
@@ -105,7 +105,7 @@ fn tree_row(s: &State, i: usize) -> El {
                 .on_press(move |s: &mut State| s.open_library_symbol(lib_id.clone(), false))
                 .on_secondary_press(move |s: &mut State, at, _| {
                     let file = s.symbol_library_file(&menu_of);
-                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file)
+                    crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], file, Some((LibraryKind::Symbol, menu_of.clone())))
                 })
                 .child(el().grow(1.0).min_w(0.0).child(text(name.clone()).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(if active { c.ink } else { c.ink_muted }).truncate()))
         }
@@ -194,7 +194,7 @@ pub fn panel(s: &State, room: f32) -> El {
         .px(12.0)
         .items_center()
         .gap(8.0)
-        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None))
+        .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None, None))
         .child(text("Symbol libraries").font(ty::LABEL_STRONG).color(c.ink))
         .child(spacer())
         .child(text(libraries.to_string()).font(ty::FIGURE).color(c.ink_muted));

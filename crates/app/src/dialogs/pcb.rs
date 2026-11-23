@@ -19,6 +19,7 @@ mod import_graphics;
 mod import_netlist;
 pub mod paste_special;
 mod move_exact;
+mod offset_item;
 pub(crate) mod outset;
 mod pad_primitives;
 mod pad_properties;
@@ -62,6 +63,7 @@ pub use filter_selection::FILTER_SELECTION;
 pub use import_graphics::IMPORT_GRAPHICS;
 pub use import_netlist::IMPORT_NETLIST;
 pub use move_exact::MOVE_EXACT;
+pub use offset_item::OFFSET_ITEM;
 pub use position_relative::POSITION_RELATIVE;
 pub use outset::OUTSET;
 pub use grid_origin::GRID_ORIGIN;
@@ -93,6 +95,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &MIGRATE_3D_MODELS,
     &TRACK_VIA_PROPERTIES,
     &MOVE_EXACT,
+    &OFFSET_ITEM,
     &CREATE_ARRAY,
     &OUTSET,
     &PUSH_PAD,

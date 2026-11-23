@@ -56,6 +56,16 @@ impl State {
         }
     }
 
+    pub fn footprint_library_target(&self) -> Option<String> {
+        let (nickname, _) = self.footprint_editor.open.as_deref()?.split_once(':')?;
+        Some(nickname.to_owned())
+    }
+
+    pub fn footprint_pin_library(&mut self, pinned: bool) {
+        let Some(nickname) = self.footprint_library_target() else { return };
+        self.set_library_pinned(LibraryKind::Footprint, &nickname, pinned);
+    }
+
     pub fn dropped_footprint_library(&mut self, folder: &Path) -> bool {
         if !folder.is_dir() || folder.extension().and_then(|extension| extension.to_str()) != Some(PRETTY) {
             return false;

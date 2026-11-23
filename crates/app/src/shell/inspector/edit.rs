@@ -70,7 +70,7 @@ impl State {
             Units::Mil => EdaUnits::Mils,
             Units::Inch => EdaUnits::Inch,
         };
-        Doc { schematic: self.ui.view == View::Schematic, units }
+        Doc { schematic: self.ui.view == View::Schematic, units, origin: Some(self.display_origin_transforms()) }
     }
 
     fn picked(&self, ids: &[Kiid]) -> Vec<Picked<'_>> {
@@ -97,7 +97,12 @@ impl State {
 
     fn write(&mut self, name: &str, ids: &[Kiid], make: impl FnOnce(&'static Prop) -> Result<Value, String>) -> Result<(), String> {
         let doc = self.doc_kind();
-        let Some(tx) = prepare(&self.picked(ids), ids, name, doc, make)? else { return Ok(()) };
+        let carriers: Vec<Kiid> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.picked(&[*id]).first().is_some_and(|picked| properties::find_for(&picked.cx(), &picked.item, name).is_some()))
+            .collect();
+        let Some(tx) = prepare(&self.picked(&carriers), &carriers, name, doc, make)? else { return Ok(()) };
         self.send(tx)
     }
 
@@ -135,8 +140,14 @@ impl State {
         self.send(Transaction { label: LABEL.into(), author: Author::Human, calls })
     }
 
+    fn write_text_exclusion(&mut self, ids: &[Kiid], on: bool) -> Result<(), String> {
+        let call = Call { command: "item.set_attribute".into(), args: json!({ "ids": ids.iter().map(Kiid::to_string).collect::<Vec<_>>(), "attribute": "exclude_from_sim", "value": on }) };
+        self.send(Transaction { label: LABEL.into(), author: Author::Human, calls: vec![call] })
+    }
+
     fn is_field_row(&self, name: &str, ids: &[Kiid]) -> bool {
-        self.picked(ids).first().is_some_and(|p| properties::find_for(&p.cx(), &p.item, name).is_none())
+        let picked = self.picked(ids);
+        !picked.is_empty() && picked.iter().all(|p| properties::find_for(&p.cx(), &p.item, name).is_none())
     }
 
     fn send(&mut self, tx: Transaction) -> Result<(), String> {
@@ -180,7 +191,7 @@ impl State {
             Edit::ReadOnly(_) => {}
             Edit::Toggle => {
                 let on = p.value != PropValue::Flag(true);
-                let result = self.write(&p.name, &ids, |_| Ok(Value::Bool(on)));
+                let result = if props::is_text_exclusion_row(&p.name, &self.picked(&ids)) { self.write_text_exclusion(&ids, on) } else { self.write(&p.name, &ids, |_| Ok(Value::Bool(on))) };
                 self.settle(&p.name, result, tx);
                 tx.focus(cell_key(&p.name), tx.by_keys());
             }

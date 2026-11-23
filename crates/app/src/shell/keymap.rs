@@ -48,6 +48,7 @@ pub enum Action {
     ToggleHierarchy,
     ToggleNetNavigator,
     ToggleNetInspector,
+    ToggleSearch,
     LayerPresetSwitcher,
     SchHighlightNet,
     SchHighlightNets,
@@ -202,6 +203,7 @@ pub enum Action {
     CopyWithReference,
     Skip,
     PositionRelative,
+    InteractiveOffset,
     CreateArray,
     OutsetItems,
     EditTextAndGraphics,
@@ -656,6 +658,7 @@ const ROWS: &[Row] = &[
     Row(Action::TogglePanels, "kelvin.Shell.panels", "Hide or show all panels", "View", Scope::Everywhere, "mod+backslash"),
     Row(Action::ToggleLayers, "pcbnew.Control.showLayersManager", "", "View", Scope::Board, "alt+l"),
     Row(Action::ToggleNetInspector, "pcbnew.Control.showNetInspector", "", "View", Scope::Board, ""),
+    Row(Action::ToggleSearch, "common.Interactive.search", "", "View", Scope::Board, "mod+g"),
     Row(Action::LayerPresetSwitcher, "kelvin.Shell.layerPresetSwitcher", "Switch layer preset", "View", Scope::Board, "ctrl+tab"),
     Row(Action::ToggleInspector, "common.Control.showProperties", "", "View", Scope::Everywhere, "alt+i"),
     Row(Action::Properties, "eeschema.InteractiveEdit.properties", "", "Edit", Scope::Schematic, "e"),
@@ -985,6 +988,7 @@ const ROWS: &[Row] = &[
     Row(Action::OpenPluginDirectory, "pcbnew.ScriptingTool.pluginsShowFolder", "", "Tools", Scope::Board, ""),
     Row(Action::RefreshPlugins, "common.API.pluginsReload", "", "Tools", Scope::Board, ""),
     Row(Action::PositionRelative, "pcbnew.PositionRelative.positionRelative", "", "Edit", Scope::Board, "shift+p"),
+    Row(Action::InteractiveOffset, "pcbnew.PositionRelative.interactiveOffsetTool", "", "Edit", Scope::Board, ""),
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::MoveIndividually, "pcbnew.InteractiveMove.moveIndividually", "", "Edit", Scope::Board, "mod+m"),
     Row(Action::MoveWithReference, "pcbnew.InteractiveMove.moveWithReference", "", "Edit", Scope::Board, ""),
@@ -1198,8 +1202,9 @@ const ROWS: &[Row] = &[
     Row(Action::LibraryTreeToggle, "common.Control.showLibraryTree", "", "View", Scope::Everywhere, ""),
     Row(Action::LibraryTreeHide, "common.Control.hideLibraryTree", "", "View", Scope::Everywhere, ""),
     Row(Action::LibraryTreeSearch, "common.Control.libraryTreeSearch", "", "View", Scope::Symbol, "mod+l"),
-    Row(Action::LibraryPin, "common.Control.pinLibrary", "", "File", Scope::Symbol, ""),
-    Row(Action::LibraryUnpin, "common.Control.unpinLibrary", "", "File", Scope::Symbol, ""),
+    Row(Action::LibraryTreeSearch, "common.Control.libraryTreeSearch", "", "View", Scope::Board, "mod+l"),
+    Row(Action::LibraryPin, "common.Control.pinLibrary", "", "File", Scope::Everywhere, ""),
+    Row(Action::LibraryUnpin, "common.Control.unpinLibrary", "", "File", Scope::Everywhere, ""),
     Row(Action::SymbolRectangle, "eeschema.InteractiveDrawing.drawRectangle", "", "Draw", Scope::Schematic, ""),
     Row(Action::SymbolCircle, "eeschema.InteractiveDrawing.drawCircle", "", "Draw", Scope::Schematic, ""),
     Row(Action::SymbolArc, "eeschema.InteractiveDrawing.drawArc", "", "Draw", Scope::Schematic, ""),
@@ -1252,7 +1257,7 @@ const ROWS: &[Row] = &[
     Row(Action::BoardLineModeNext, "pcbnew.EditorControl.lineModeNext", "", "Draw", Scope::Board, "shift+space"),
     Row(Action::MagneticSnapActiveLayer, "common.Control.magneticSnapActiveLayer", "", "View", Scope::Board, ""),
     Row(Action::MagneticSnapAllLayers, "common.Control.magneticSnapAllLayers", "", "View", Scope::Board, ""),
-    Row(Action::CycleArcEditMode, "common.Interactive.cycleArcEditMode", "", "Edit", Scope::Board, "ctrl+space"),
+    Row(Action::CycleArcEditMode, "common.Interactive.cycleArcEditMode", "", "Edit", Scope::Everywhere, "ctrl+space"),
     Row(Action::MagneticSnapToggle, "common.Control.magneticSnapToggle", "", "View", Scope::Board, "shift+s"),
     Row(Action::DrillOrigin, "pcbnew.EditorControl.drillOrigin", "", "Place", Scope::Board, ""),
     Row(Action::DrillResetOrigin, "pcbnew.EditorControl.drillResetOrigin", "", "Place", Scope::Board, ""),
@@ -1466,7 +1471,7 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [&[&str]; 7] = [
+        const DOUBLE_BOUND: [&[&str]; 8] = [
             &["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
             &["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             &["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
@@ -1474,6 +1479,7 @@ mod tests {
             &["pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveRouter.AttemptFinish"],
             &["pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveRouter.CycleRouterMode"],
             &["pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.InteractiveRouter.UndoLastSegment", "pcbnew.InteractiveDrawing.deleteLastPoint"],
+            &["pcbnew.LengthTuner.Settings", "common.Control.libraryTreeSearch"],
         ];
         for preset in [Preset::Kelvin, Preset::KiCad] {
             let keymap = Keymap::new(preset);

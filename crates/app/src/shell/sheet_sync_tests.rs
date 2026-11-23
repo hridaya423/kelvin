@@ -161,3 +161,19 @@ fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_n
     assert_eq!((power.name.as_str(), power.file.as_str()), ("Power", "power.kicad_sch"));
     assert!(dialog.pages.len() >= 1);
 }
+
+#[test]
+fn a_sheet_has_undefined_pins_until_each_pin_has_a_hierarchical_label_of_the_same_text() {
+    let Some((mut s, sheet)) = with_sheet() else { return };
+    let undefined = |s: &State| {
+        let design = s.engine.as_ref().unwrap().design();
+        super::sheets::sheet_has_undefined_pins(design.schematic(), s.sheets.as_ref().unwrap(), sheet)
+    };
+    assert!(!undefined(&s), "a sheet without pins has none undefined");
+    add_pin(&mut s, sheet, "CLK", "input");
+    assert!(undefined(&s));
+    add_label(&mut s, "clk", "input", 2_540_000);
+    assert!(undefined(&s), "the comparison is case sensitive");
+    add_label(&mut s, "CLK", "input", 5_080_000);
+    assert!(!undefined(&s));
+}

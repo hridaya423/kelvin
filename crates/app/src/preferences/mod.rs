@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
+mod grid_list;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -19,6 +20,7 @@ use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_
 use kelvin_engine::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
 use kelvin_engine::settings::gerbview_settings::{GerbviewSettings, new_gerbview_settings};
 use kelvin_engine::settings::json_settings::JsonSettings;
+use kelvin_engine::settings::pl_editor_settings::{PlEditorSettings, new_pl_editor_settings};
 use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings};
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
@@ -33,7 +35,7 @@ pub use view::{picker_overlay, view};
 use crate::dialogs::session_only;
 use crate::shell::State;
 use crate::shell::inspector::color::{Host, Picker};
-use crate::theme::kit;
+use crate::theme::{LayerPalette, kit};
 
 pub const TITLE: &str = "Preferences";
 
@@ -49,7 +51,11 @@ pub struct Preferences {
     pub gerbview: JsonSettings<GerbviewSettings>,
     pub kicad: JsonSettings<KicadSettings>,
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
-    pub touched: [bool; 8],
+    pub pl_editor: JsonSettings<PlEditorSettings>,
+    pub colors: BoardColors,
+    pub grid_selected: usize,
+    pub grid_form: Option<grid_list::GridForm>,
+    pub touched: [bool; 9],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
     pub notice: Option<&'static str>,
@@ -58,6 +64,13 @@ pub struct Preferences {
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
+}
+
+pub struct BoardColors {
+    pub palettes: Vec<LayerPalette>,
+    pub current: LayerPalette,
+    pub editable: bool,
+    pub layers: Vec<(i32, &'static str, Color4d)>,
 }
 
 pub(crate) fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
@@ -74,6 +87,37 @@ fn shown(value: f64) -> String {
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
+impl State {
+    fn board_colors(&self) -> BoardColors {
+        let theme = self.board_theme().map_or_else(|| self.ui.layer_colors.board().theme(), |theme| (*theme).clone());
+        let layers = crate::shell::layers_panel::colors::valid_layers()
+            .map(|layer| (layer, board_layer_name(layer), theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
+            .collect();
+        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers }
+    }
+
+    pub(crate) fn refresh_preference_colors(&mut self) {
+        let colors = self.board_colors();
+        if let Some(preferences) = self.preferences.as_mut() {
+            preferences.colors = colors;
+        }
+    }
+
+    pub fn preferences_theme(&mut self, palette: LayerPalette) {
+        self.ui.layer_colors = palette;
+        self.show_layers();
+        self.refresh_preference_colors();
+    }
+}
+
+fn board_layer_name(layer: i32) -> &'static str {
+    use crate::shell::layers_panel::objects::OBJECT_SETTINGS;
+    match OBJECT_SETTINGS.iter().flatten().find(|object| object.id == layer) {
+        Some(object) => object.label,
+        None => Box::leak(kelvin_engine::settings::layer_id::layer_name(layer).into_boxed_str()),
+    }
+}
+
 impl Preferences {
     fn json(&self, file: File, path: &str) -> Option<&Value> {
         match file {
@@ -85,6 +129,7 @@ impl Preferences {
             File::Gerbview => self.gerbview.doc.get_json(path),
             File::Kicad => self.kicad.doc.get_json(path),
             File::FootprintEditor => self.footprint_editor.doc.get_json(path),
+            File::DrawingSheetEditor => self.pl_editor.doc.get_json(path),
         }
     }
 
@@ -125,6 +170,10 @@ impl Preferences {
                 self.footprint_editor.doc.set(path, value);
                 self.footprint_editor.load();
             }
+            File::DrawingSheetEditor => {
+                self.pl_editor.doc.set(path, value);
+                self.pl_editor.load();
+            }
         }
         self.touched[file as usize] = true;
     }
@@ -138,17 +187,19 @@ impl Preferences {
     }
 
     pub fn grid_names(&self, file: File) -> Vec<String> {
+        self.grid_list(file).iter().map(grid_list::label_of).collect()
+    }
+
+    fn grid_list(&self, file: File) -> Vec<kelvin_engine::settings::grid_settings::Grid> {
         let grids = match file {
             File::Pcbnew => &self.pcbnew.values.base.window.inner.grid.grids,
             File::Eeschema => &self.eeschema.values.base.window.inner.grid.grids,
             File::SymbolEditor => &self.symbol_editor.values.base.window.inner.grid.grids,
             File::Gerbview => &self.gerbview.values.base.window.inner.grid.grids,
+            File::FootprintEditor => &self.footprint_editor.values.base.window.inner.grid.grids,
             _ => return Vec::new(),
         };
-        grids.iter().map(|grid| {
-            let size = if grid.x == grid.y { grid.x.clone() } else { format!("{} x {}", grid.x, grid.y) };
-            if grid.name.is_empty() { size } else { format!("{}: {size}", grid.name) }
-        }).collect()
+        grids.clone()
     }
 
     pub fn greyed(&self, page: usize, index: usize) -> bool {
@@ -243,7 +294,11 @@ impl State {
             gerbview: loaded(new_gerbview_settings),
             kicad: loaded(new_kicad_settings),
             footprint_editor: loaded(new_footprint_editor_settings),
-            touched: [false; 8],
+            pl_editor: loaded(new_pl_editor_settings),
+            colors: self.board_colors(),
+            grid_selected: 0,
+            grid_form: None,
+            touched: [false; 9],
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,
             notice: None,
@@ -405,6 +460,9 @@ impl State {
             if preferences.touched[File::FootprintEditor as usize] {
                 preferences.footprint_editor.save_to_file(Some(&dir), false);
             }
+            if preferences.touched[File::DrawingSheetEditor as usize] {
+                preferences.pl_editor.save_to_file(Some(&dir), false);
+            }
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
@@ -435,6 +493,9 @@ impl State {
         }
         if preferences.touched[File::FootprintEditor as usize] {
             *self.ui.footprint_editor = preferences.footprint_editor.values.clone();
+        }
+        if preferences.touched[File::DrawingSheetEditor as usize] {
+            *self.ui.pl_editor = preferences.pl_editor.values.clone();
         }
         if preferences.touched[File::SymbolEditor as usize] {
             *self.ui.symbol_editor = preferences.symbol_editor.values.clone();

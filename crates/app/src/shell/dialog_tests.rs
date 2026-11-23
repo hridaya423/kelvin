@@ -2736,6 +2736,8 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
         _ => unreachable!(),
     };
     assert!(matches!(form.fields.iter().find(|f| f.def.name == "netclass").unwrap().input, Input::Choice(Some(1))), "the net class is a choice of the project classes");
+    assert_eq!(crate::dialogs::sch::assign_netclass::note(View::Schematic), "Note: complete netclass assignments can be edited in Schematic Setup > Project.");
+    assert_eq!(crate::dialogs::sch::assign_netclass::note(View::Board), "Note: complete netclass assignments can be edited in Board Setup > Project.");
     assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
     let proposed = text(form, "pattern");
     assert!(!proposed.is_empty() && !form.pool.is_empty());

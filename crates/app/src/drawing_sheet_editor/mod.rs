@@ -2,6 +2,8 @@
 // drawing sheet document; every change goes through its `ds_*` commands.
 
 mod panel;
+#[cfg(test)]
+mod tests;
 mod scene;
 mod strip;
 mod tools;
@@ -276,7 +278,7 @@ pub fn run(s: &mut State, action: Action) -> bool {
         Action::ZoomFit => fit(s, true),
         Action::ZoomSelection => zoom_selection(s),
         Action::CycleLayerColors => {
-            let all = LayerPalette::ALL;
+            let all = s.layer_palettes();
             let at = all.iter().position(|&p| p == s.ui.layer_colors).unwrap_or(0);
             set_palette(s, all[(at + 1) % all.len()]);
         }
@@ -354,6 +356,18 @@ pub fn scene(s: &mut State, name: &str) {
         }
         "palette" => {
             run(s, Action::CycleLayerColors);
+        }
+        "user-theme" => {
+            use kelvin_engine::settings::color4d::Color4d;
+            use kelvin_engine::settings::layer_ids::{LAYER_SCHEMATIC_BACKGROUND, LAYER_SCHEMATIC_DRAWINGSHEET, LAYER_SCHEMATIC_PAGE_LIMITS};
+            let color = |r: f64, g: f64, b: f64| Color4d { r, g, b, a: 1.0, m_text: None };
+            s.ui.user_theme = Some(std::sync::Arc::new(std::collections::HashMap::from([
+                (LAYER_SCHEMATIC_BACKGROUND, color(0.96, 0.93, 0.84)),
+                (LAYER_SCHEMATIC_DRAWINGSHEET, color(0.35, 0.16, 0.12)),
+                (LAYER_SCHEMATIC_PAGE_LIMITS, color(0.7, 0.5, 0.2)),
+            ])));
+            set_palette(s, LayerPalette::User);
+            run(s, Action::DsPreviewSettings);
         }
         "empty" => {
             let count = engine(s).design().drawing_sheet_doc().state.sheet.items.len();

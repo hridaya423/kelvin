@@ -3344,6 +3344,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         drawing_sheet_editor::scene(s, "Line");
     }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
+    ("ds-user-theme", |s| drawing_sheet_editor::scene(s, "user-theme")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
     ("ds-polygon", |s| drawing_sheet_editor::scene(s, "Imported Shape")),

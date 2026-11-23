@@ -46,6 +46,8 @@ mod dialog_tests;
 #[cfg(test)]
 mod page_settings_tests;
 #[cfg(test)]
+mod view_control_tests;
+#[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
 mod stack_tests;
@@ -1653,9 +1655,11 @@ impl State {
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
-                let canvas = &mut self.canvases[view];
                 let factor = if a == Action::ZoomIn { 1.3 } else { 1.0 / 1.3 };
-                canvas.fly_to((canvas.center, canvas.points_per_nm * factor), motion::MODERATE);
+                let pointer = self.ui.pointer.map(|point| [f64::from(point[0]), f64::from(point[1])]);
+                let canvas = &mut self.canvases[view];
+                let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
+                canvas.fly_to(canvas.zoom_target(inside, factor, self.ui.common.input_center_on_zoom), motion::MODERATE);
             }
             Action::ToggleUnits => {
                 self.doc.cursor.units = if self.doc.cursor.units == Units::Mm { self.imperial_unit } else { Units::Mm };
@@ -2107,6 +2111,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
+    stage::stop_idle_auto_pan(s);
     let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {

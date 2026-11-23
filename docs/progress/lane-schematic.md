@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+11:40 Default hotkeys of the symbol editor row done: the key test lets a key reach several candidates (End is FinishInteractive and CursorDblClick), UNBOUND is empty.
+
 11:20 Schematic table cell editing row done (the nine commands and Edit Table work, tested); the canvas context menu of a cell is `unverified:`.
 
 11:10 Export Netlist row done for the eight formats (tested, snapshot judged); the plugin exporter list stays in the dialog row of lane views (`dialog_export_netlist`, `unverified:` here). Swap Pins stays open: it needs pin selection in the schematic, the lib-pin cache of the symbol and the wire clean-up; the setting is off by default.

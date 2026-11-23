@@ -1,7 +1,8 @@
 // Port of KiCad 10.0.8 common/tool/grid_helper.cpp (Align, computeNearest), pcbnew/tools/pcb_grid_helper.cpp
 // (BestSnapAnchor with the snap lines of the angle snap mode, computeAnchors with the magnetic settings KiCad ships:
 // graphics on, pads and tracks only in the track tool) and common/preview_items/snap_indicator.cpp with
-// common/origin_viewitem.cpp (the snap marker).
+// common/origin_viewitem.cpp (the snap marker) and common/preview_items/anchor_debug.cpp (the anchors that the key
+// EnableSnapAnchorsDebug of the advanced settings shows).
 
 use std::collections::BTreeSet;
 
@@ -19,10 +20,11 @@ use kelvin_engine::pcb::expr::item::{ItemId, find_by_uuid};
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
-use rune::{Color, El, LineCap, Mods, Shape, canvas};
+use rune::{Color, El, LineCap, Mods, Shape, canvas, el, text};
 
 use super::super::{State, View};
 use super::{board, construction, per_point, screen};
+use crate::theme::text as ty;
 
 const SNAP_SIZE: f64 = 25.0;
 const SNAP_HYSTERESIS: f64 = 5.0;
@@ -53,6 +55,13 @@ pub struct Snapper {
     pub lines: SnapLineManager,
     pub construction: ConstructionManager,
     pub clones: Vec<(Kiid, serde_json::Value)>,
+    pub debug: Option<Box<DebugAnchors>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DebugAnchors {
+    pub anchors: Vec<V2>,
+    pub nearest: Option<V2>,
 }
 
 pub fn snap_line_directions(mode: i32) -> &'static [V2] {
@@ -145,7 +154,13 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     }
     let half = (snap_range / 2.0) as i32;
     let anchors = editor.anchors(s, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half), keep);
+    if s.ui.advanced.enable_snap_anchors_debug {
+        snapper.debug.get_or_insert_with(Default::default).anchors = anchors.iter().map(|anchor| anchor.pos).collect();
+    }
     let mut nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
+    if s.ui.advanced.enable_snap_anchors_debug {
+        snapper.debug.get_or_insert_with(Default::default).nearest = nearest.map(|anchor| anchor.pos);
+    }
     let extensions = s.ui.advanced.enable_extension_snaps && matches!(s.ui.view, View::Board | View::Footprint);
     let mut built = None;
     if extensions {
@@ -443,7 +458,8 @@ pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
 pub fn guides(s: &State, snapper: &Snapper) -> Option<El> {
     const DASH: f32 = 8.0;
     const REACH: f32 = 3000.0;
-    if snapper.lines.get_snap_line_origin().is_none() && !snapper.construction.has_active_construction() {
+    let debug = s.ui.advanced.enable_snap_anchors_debug && snapper.debug.as_ref().is_some_and(|debug| !debug.anchors.is_empty());
+    if snapper.lines.get_snap_line_origin().is_none() && !snapper.construction.has_active_construction() && !debug {
         return None;
     }
     let color = s.theme.c.accent;
@@ -461,7 +477,37 @@ pub fn guides(s: &State, snapper: &Snapper) -> Option<El> {
         })
     });
     let shape = construction::draw(s, &snapper.construction.get_construction_items(), &snapper.clones, shape, color);
-    Some(canvas(shape).key("snap-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+    if !debug {
+        return Some(canvas(shape).key("snap-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)));
+    }
+    let (shape, labels) = anchor_debug(s, snapper, shape);
+    Some(el().key("snap-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(canvas(shape).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))).children(labels))
+}
+
+fn anchor_debug(s: &State, snapper: &Snapper, shape: Shape) -> (Shape, Vec<El>) {
+    const YELLOW: Color = Color { r: 1.0, g: 1.0, b: 0.0, a: 1.0 };
+    const RED: Color = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+    let Some(debug) = snapper.debug.as_deref() else { return (shape, Vec::new()) };
+    let mut counts: std::collections::BTreeMap<(i32, i32), usize> = std::collections::BTreeMap::new();
+    for anchor in &debug.anchors {
+        *counts.entry((anchor.x, anchor.y)).or_default() += 1;
+    }
+    let mut shape = shape;
+    let mut labels = Vec::new();
+    for (&(x, y), &count) in &counts {
+        let at = V2::new(x, y);
+        let color = if debug.nearest == Some(at) { RED } else { YELLOW };
+        let p = screen(s, at);
+        let ring: Vec<[f32; 2]> = (0..=16).map(|k| {
+            let a = k as f32 / 16.0 * std::f32::consts::TAU;
+            [p[0] + 3.0 * a.cos(), p[1] + 3.0 * a.sin()]
+        }).collect();
+        shape = shape.stroke_with(ring, false, 1.0, LineCap::Butt, color);
+        labels.push(text(count.to_string()).key(format!("anchor-count-{x}-{y}")).font(ty::MICRO).color(color).pin(Some(p[0] + 6.0), Some(p[1] - 6.0), None, None));
+    }
+    let total = debug.anchors.len();
+    labels.push(text(format!("Current snap anchors: {total}")).key("anchor-total").font(ty::LABEL).color(s.theme.c.ink).pin(Some(20.0), Some(20.0), None, None));
+    (shape, labels)
 }
 
 pub fn marker(s: &State, anchor: Anchor) -> El {

@@ -100,6 +100,7 @@ fn placement_source_from_proto(value: bt::PlacementRuleSourceType) -> PlacementS
 fn teardrop_type_to_proto(value: TeardropType) -> bt::ZoneTeardropType {
     match value {
         TeardropType::None => bt::ZoneTeardropType::ZtdtNone,
+        TeardropType::Unspecified => bt::ZoneTeardropType::ZtdtUnspecified,
         TeardropType::ViaPad => bt::ZoneTeardropType::ZtdtViaPad,
         TeardropType::TrackEnd => bt::ZoneTeardropType::ZtdtTrackEnd,
     }
@@ -107,6 +108,7 @@ fn teardrop_type_to_proto(value: TeardropType) -> bt::ZoneTeardropType {
 
 fn teardrop_type_from_proto(value: bt::ZoneTeardropType) -> TeardropType {
     match value {
+        bt::ZoneTeardropType::ZtdtUnspecified => TeardropType::Unspecified,
         bt::ZoneTeardropType::ZtdtViaPad => TeardropType::ViaPad,
         bt::ZoneTeardropType::ZtdtTrackEnd => TeardropType::TrackEnd,
         _ => TeardropType::None,

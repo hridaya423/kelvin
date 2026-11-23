@@ -273,3 +273,13 @@ fn a_geda_project_file_lists_its_schematics_and_names_the_board_of_the_layout_fo
     assert!(result["board"].is_null(), "without a board file nothing is asked and no board is made: {result}");
     let _ = fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn an_easyeda_pro_board_with_teardrops_imports_them_as_filled_unspecified_teardrop_zones() {
+    let (directory, project, result) = imported("easyedapro", "easyedapro-teardrops", "pcbnew/plugins/easyedapro/ProProject_Yuzuki Chameleon_2023-09-02.epro", "0e8ed464f1274d2b83c480e6d5501db7");
+    let board = project.with_extension("kicad_pcb");
+    assert!(board.is_file(), "{result}");
+    let text = fs::read_to_string(&board).expect("the board is read");
+    assert!(text.contains("(type track_end)"), "the teardrop areas are written with the type of an unspecified teardrop");
+    let _ = fs::remove_dir_all(&directory);
+}

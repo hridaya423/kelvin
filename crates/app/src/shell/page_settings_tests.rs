@@ -101,3 +101,27 @@ fn the_preview_of_the_page_settings_follows_the_paper_and_the_orientation() {
     choose(&mut s, "paper", "A0");
     assert!(s.canvases[PREVIEW].destination().1 < portrait.1 / 3.0, "A0 is four times the area of A4, so its fit zoom is less than a third of the A4 one");
 }
+
+#[test]
+fn the_drawing_sheet_file_of_the_page_settings_loads_into_the_schematic_and_a_bad_file_is_refused() {
+    const SHEET: &str = "D:/kelvin/ref/kicad/demos/vme-wren/cern-ohl-left.kicad_wks";
+    if !Path::new(SHEET).is_file() {
+        return;
+    }
+    let Some(mut s) = project(View::Schematic) else { return };
+    let items = |s: &State| s.engine.as_ref().unwrap().design().drawing_sheet.items.len();
+    let before = items(&s);
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    fill(&mut s, "drawing_sheet", "missing/none.kicad_wks");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "a file that does not load keeps the dialog open");
+    assert_eq!(items(&s), before);
+    fill(&mut s, "drawing_sheet", SHEET);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    assert_ne!(items(&s), before, "the new drawing sheet replaces the old one");
+    let project = s.engine.as_ref().unwrap().project.as_ref().unwrap();
+    assert_eq!(project.file.schematic_drawing_sheet_file(), SHEET);
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["drawing_sheet"].as_str(), Some(SHEET));
+}

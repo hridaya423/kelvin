@@ -467,6 +467,7 @@ pub struct State {
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
     pub empty_drawing_sheet_pending: bool,
+    pub page_sheet_requested: bool,
     pub kept_form: Option<Box<palette::form::Form>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
@@ -688,6 +689,7 @@ impl State {
             pad_table: None,
             fp_fields: None,
             empty_drawing_sheet_pending: false,
+            page_sheet_requested: false,
             kept_form: None,
             lib_links: None,
             lib_fields: None,
@@ -994,6 +996,15 @@ impl State {
 
     fn sheet_paths(&self) -> Vec<String> {
         self.sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect()).unwrap_or_default()
+    }
+
+    pub(crate) fn reload_drawing_sheet(&mut self) {
+        let Some(engine) = &self.engine else { return };
+        let drawing_sheet = engine.design().drawing_sheet.clone();
+        if let Some(sheets) = self.sheets.as_mut() {
+            sheets.set_drawing_sheet(drawing_sheet);
+        }
+        self.rebuild_sheet();
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
@@ -2137,7 +2148,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | s.take_page_sheet_file(tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -3226,6 +3237,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("page-settings-schematic", |s| {
         s.set_view(View::Schematic);
         crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
+    }),
+    ("page-settings-drawing-sheet", |s| {
+        s.set_view(View::Schematic);
+        crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("drawing_sheet", "D:/kelvin/ref/kicad/demos/vme-wren/cern-ohl-left.kicad_wks");
+        }
+        palette::form::check(s);
     }),
     ("page-settings-board", |s| {
         s.set_view(View::Board);

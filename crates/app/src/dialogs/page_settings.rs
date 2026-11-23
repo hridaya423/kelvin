@@ -2,6 +2,7 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::drawing_sheet::Clock;
+use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::screen::{PageInfo, PageType, TitleBlock};
 use kelvin_render::library::page_preview;
 use serde_json::{Value, json};
@@ -54,8 +55,8 @@ const fn text_field(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Text, "").default("\"\""), label, "Title Block Parameters")
 }
 
-const fn base() -> [Control; 17] {
-    let mut controls = [text_field("title", "Title"); 17];
+const fn base() -> [Control; 18] {
+    let mut controls = [text_field("title", "Title"); 18];
     controls[0] = Control::new(ArgDef::new("paper", ArgKind::Text, "").values(&PAPERS).default("\"A4\""), "Paper", "Paper").choices(&PAPER_LABELS);
     controls[1] = Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&["landscape", "portrait"]).default("\"landscape\""), "Orientation", "Paper").choices(&["Landscape", "Portrait"]);
     controls[2] = Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH).default("0"), "Width", "Custom paper size");
@@ -69,30 +70,31 @@ const fn base() -> [Control; 17] {
         controls[8 + number] = text_field(COMMENTS[number], COMMENT_LABELS[number]);
         number += 1;
     }
+    controls[17] = Control::new(ArgDef::new("drawing_sheet", ArgKind::Text, "").default("\"\""), "Drawing sheet file", "Drawing sheet");
     controls
 }
 
-const fn with_exports() -> [Control; 31] {
-    let mut controls = [text_field("title", "Title"); 31];
+const fn with_exports() -> [Control; 32] {
+    let mut controls = [text_field("title", "Title"); 32];
     let base = base();
     let mut at = 0;
-    while at < 17 {
+    while at < 18 {
         controls[at] = base[at];
         at += 1;
     }
     let mut export = 0;
     while export < 14 {
         let (name, label) = EXPORTS[export];
-        controls[17 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
+        controls[18 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
         export += 1;
     }
     controls
 }
 
-static BOARD_CONTROLS: [Control; 17] = base();
-static SCHEMATIC_CONTROLS: [Control; 31] = with_exports();
+static BOARD_CONTROLS: [Control; 18] = base();
+static SCHEMATIC_CONTROLS: [Control; 32] = with_exports();
 
-static BUTTONS: [Button; 1] = [Button { label: "Set the issue date to today (<<<)", press: date_today }];
+static BUTTONS: [Button; 2] = [Button { label: "Set the issue date to today (<<<)", press: date_today }, Button { label: "Browse drawing sheet...", press: browse_drawing_sheet }];
 
 pub static SCHEMATIC: Dialog = dialog("schematic.set_page_settings", &SCHEMATIC_CONTROLS, load_schematic);
 pub static BOARD: Dialog = dialog("board.set_page_settings", &BOARD_CONTROLS, load_board);
@@ -171,7 +173,13 @@ fn fill_page(form: &mut Form, paper: &str, portrait: bool, width_mils: f64, heig
     form.fill_length("height", (height_mils * 25_400.0).round() as i64);
 }
 
+fn project_sheet_name(s: &State, board: bool) -> String {
+    let Some(project) = s.engine.as_ref().and_then(|engine| engine.project.as_ref()) else { return String::new() };
+    if board { project.file.board_drawing_sheet_file() } else { project.file.schematic_drawing_sheet_file() }
+}
+
 fn load_schematic(s: &State, form: &mut Form) {
+    form.fill("drawing_sheet", &project_sheet_name(s, false));
     let (Some(engine), Some(sheets)) = (s.engine.as_ref(), s.sheets.as_ref()) else { return };
     let Some(schematic) = &engine.design().schematic else { return };
     let screen = sheets.screen(schematic);
@@ -181,6 +189,7 @@ fn load_schematic(s: &State, form: &mut Form) {
 }
 
 fn load_board(s: &State, form: &mut Form) {
+    form.fill("drawing_sheet", &project_sheet_name(s, true));
     let Some((_, board)) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()) else { return };
     let (page, block) = (&board.page, &board.title_block);
     fill_page(form, page.type_name(), page.portrait, page.width_mils, page.height_mils);
@@ -205,10 +214,61 @@ pub fn draw_preview(s: &mut State) {
     }
     page.set_portrait(text("orientation") == "portrait");
     let block = TitleBlock { title: text("title"), date: text("date"), revision: text("revision"), company: text("company"), comments: COMMENTS.map(text) };
-    let Some(shown) = page_preview(&page, &block, PREVIEW_SIZE) else { return };
+    let sheet_name = text("drawing_sheet");
+    let drawing_sheet = s.engine.as_ref().and_then(|engine| {
+        let project = engine.project.as_ref()?;
+        let path = engine.design().dir.join(project.environment.expand(&sheet_name, true));
+        (!sheet_name.is_empty()).then(|| read_drawing_sheet(Some(&path)).ok()).flatten()
+    });
+    let Some(shown) = page_preview(&page, &block, drawing_sheet, PREVIEW_SIZE) else { return };
     let canvas = &mut s.canvases[PREVIEW];
     canvas.scene = shown.scene;
     canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
+}
+
+fn browse_drawing_sheet(s: &mut State) {
+    s.page_sheet_requested = true;
+}
+
+pub fn set_drawing_sheet(s: &mut State) -> bool {
+    let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(is_page_settings)) else { return true };
+    let name = form.values().get("drawing_sheet").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
+    let board = form.dialog.is_some_and(|dialog| std::ptr::eq(dialog, &BOARD));
+    if name == project_sheet_name(s, board) {
+        return true;
+    }
+    let Some(engine) = s.engine.as_mut() else { return true };
+    match engine.set_drawing_sheet(board, &name) {
+        Ok(()) => {
+            if !board {
+                s.reload_drawing_sheet();
+            }
+            true
+        }
+        Err(error) => {
+            s.toast("Page Settings", &format!("Error loading drawing sheet '{name}'. {error}"), false);
+            false
+        }
+    }
+}
+
+impl State {
+    pub fn take_page_sheet_file(&mut self, tx: &mut rune::Tx) -> bool {
+        if !std::mem::take(&mut self.page_sheet_requested) {
+            return false;
+        }
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = rune::FileDialogOptions { title: "Drawing Sheet File".into(), directory: directory.clone(), ..Default::default() }.filter("Drawing sheet files", &["kicad_wks"]);
+        tx.open_file(options, move |s: &mut State, result, _| {
+            let Ok(Some(path)) = result else { return };
+            let shown = directory.as_ref().and_then(|dir| path.strip_prefix(dir).ok()).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            if let Some(form) = s.palette.form.as_mut() {
+                form.fill("drawing_sheet", &shown);
+            }
+            form::check(s);
+        });
+        true
+    }
 }
 
 fn date_today(s: &mut State) {

@@ -835,6 +835,23 @@ impl Engine {
         self.project_modified = true;
     }
 
+    pub fn set_drawing_sheet(&mut self, board: bool, name: &str) -> Result<(), String> {
+        let Some(project) = &mut self.project else { return Err("No project is open.".to_owned()) };
+        let path = (!name.is_empty()).then(|| self.design.dir.join(project.environment.expand(name, true)));
+        let sheet = crate::project::read_drawing_sheet(path.as_deref()).map_err(|error| error.to_string())?;
+        if board {
+            project.file.set("pcbnew.page_layout_descr_file", json!(name));
+            project.board_drawing_sheet_file = path;
+        } else {
+            project.file.set("schematic.page_layout_descr_file", json!(name));
+            project.schematic_drawing_sheet_file = path;
+            self.design.drawing_sheet = sheet;
+            self.empty_drawing_sheet_pending = false;
+        }
+        self.project_modified = true;
+        Ok(())
+    }
+
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
         let mut written = None;
         if self.empty_drawing_sheet_pending

@@ -878,6 +878,10 @@ pub fn apply(s: &mut State) {
     if !matches!(form.outcome, Outcome::Preview(_)) {
         return;
     }
+    if form.dialog.is_some_and(crate::dialogs::page_settings::is_page_settings) && !crate::dialogs::page_settings::set_drawing_sheet(s) {
+        return;
+    }
+    let Some(form) = s.palette.form.as_ref() else { return };
     let call = form.call();
     if call.command == "board.import_netlist"
         && let Some(form) = s.palette.form.as_mut()

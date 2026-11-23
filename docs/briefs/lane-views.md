@@ -33,3 +33,7 @@ The orchestrator moved the scopes `dialogs-sch` and `ui-layers` from lane `shell
 ## Scope move of 2026-11-23 03:55
 
 The stream `views-extra` is yours (11 open rows, weight 15): ten footprint editor rows (the Embedded Files page of Footprint Properties, the footprint viewer, the 3D model page, Automatic zoom, Display next and previous footprint, Export > View as PNG, Footprint Generators, the field defaults page, the Pad Table; from lane board) and Search (the PCB remainders; from lane plugins). The dialog row Update Schematic from PCB goes to lane schematic.
+
+## Scope move of 2026-11-23 05:55
+
+More rows in the stream `views-extra` (7 open rows): the four panels of the DRC rule editor (bitmap overlay, condition group, condition row, object selector), Setup rules: syntax colouring and line numbers, Mouse settings: the right button drag action, Common settings: effect on the open session (all from lane checks).

@@ -56,6 +56,7 @@ struct List {
     filter: TextEdit,
     cursor: Option<usize>,
     sort: bool,
+    filter_shown: bool,
 }
 
 impl List {
@@ -143,6 +144,18 @@ impl Dialog {
             (caption, _) => caption,
         };
         Dialog { icon: kind, ..Dialog::new(caption, message, then) }
+    }
+
+    pub fn message(mut self, message: &str) -> Dialog {
+        self.message = message.to_string();
+        self
+    }
+
+    pub fn hide_filter(mut self) -> Dialog {
+        if let Some(list) = self.list.as_mut() {
+            list.filter_shown = false;
+        }
+        self
     }
 
     pub fn extra(mut self, extra: &str) -> Dialog {
@@ -336,10 +349,21 @@ pub fn ask_list(
     sort_list: bool,
     then: impl FnOnce(&mut State, Option<usize>) + 'static,
 ) {
+    show(s, list_dialog(title, headers, items, preselect_text, sort_list, then));
+}
+
+pub fn list_dialog(
+    title: &str,
+    headers: &[&str],
+    items: Vec<Vec<String>>,
+    preselect_text: &str,
+    sort_list: bool,
+    then: impl FnOnce(&mut State, Option<usize>) + 'static,
+) -> Dialog {
     let mut dialog = Dialog::new(title, "", move |s, a| then(s, a.choice)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
     let cursor = (!preselect_text.is_empty()).then(|| items.iter().position(|item| item[0] == preselect_text)).flatten();
-    dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor, sort: sort_list });
-    show(s, dialog);
+    dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor, sort: sort_list, filter_shown: true });
+    dialog
 }
 
 fn step_list(s: &mut State, delta: isize) {
@@ -425,7 +449,7 @@ fn list_view(s: &State, list: &List) -> El {
             })
     }));
     let body = if count > LIST_ROWS { body.max_h((space::ROW_H + 2.0) * LIST_ROWS as f32).scroll(ScrollSpec { stick_bottom: false }) } else { body };
-    col().gap(8.0).w_full().child(filter).child(header).child(body)
+    col().gap(8.0).w_full().children(list.filter_shown.then_some(filter)).child(header).child(body)
 }
 
 pub fn ask_reorderable(s: &mut State, title: &str, all_items: &[String], enabled_items: &[String], then: impl FnOnce(&mut State, Option<Vec<String>>) + 'static) {
@@ -528,14 +552,14 @@ pub fn view(s: &State) -> Option<rune::El> {
     let k = &kit(c);
     let shown = shown_texts(s)?;
     let mut body = col().grow(1.0).gap(6.0);
+    if !shown.message.is_empty() {
+        body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
+    }
     if let Some(list) = &dialog.list {
         body = body.child(list_view(s, list));
     }
     if let Some(lists) = &dialog.reorder {
         body = body.child(reorder_view(s, lists));
-    }
-    if dialog.entry.is_none() && dialog.list.is_none() && dialog.reorder.is_none() {
-        body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
     }
     if let Some(entry) = &dialog.entry {
         if !entry.label.is_empty() {

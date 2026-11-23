@@ -22,6 +22,9 @@ pub enum Mail {
     PcbUpdate,
     SchUpdate,
     SchRefresh,
+    SchSave,
+    PcbSave,
+    SchGetNetlist,
     ReloadPlugins,
     SchNavigateToSheet,
 }
@@ -47,6 +50,17 @@ impl State {
             (Frame::Board, Mail::PcbUpdate) => self.run(Action::UpdatePcbFromSchematic),
             (Frame::Schematic, Mail::SchUpdate) => self.run(Action::UpdateSchematicFromPcb),
             (Frame::Schematic, Mail::SchRefresh) => self.rebuild_sheet(),
+            (Frame::Schematic, Mail::SchGetNetlist) => {
+                let text = self.engine.as_ref().and_then(|engine| engine.query("schematic.kicad_netlist", &serde_json::json!({ "check_annotation": !payload.is_empty() })).ok());
+                if let Some(text) = text.as_ref().and_then(|answer| answer["text"].as_str()) {
+                    *payload = text.to_owned();
+                }
+            }
+            (Frame::Schematic, Mail::SchSave) | (Frame::Board, Mail::PcbSave) => {
+                if self.save() {
+                    *payload = "success".to_owned();
+                }
+            }
             (Frame::Board, Mail::ReloadPlugins) => self.run(Action::RefreshPlugins),
             (Frame::Schematic, Mail::SchNavigateToSheet) => self.navigate_to_sheet_file(payload),
             _ => {}

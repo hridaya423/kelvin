@@ -519,13 +519,26 @@ impl State {
     pub fn library_file_chosen(&mut self, create: bool, path: std::path::PathBuf, tx: &mut Tx) {
         if create {
             let path = if path.extension().is_none() { path.with_extension("kicad_sym") } else { path };
-            self.engine_call(Call { command: "symbol_library.create".into(), args: json!({ "path": path.to_string_lossy() }) });
+            let global = self.engine.as_ref().is_some_and(|engine| engine.design().library_manager.global_table_file(LibraryKind::Symbol).is_some());
+            if !global {
+                self.symbol_library_create(&path, "project");
+                return;
+            }
+            crate::shell::confirm::select_single_option(self, "New Symbol Library", "Which library table gets the library?", &["Project table", "Global table"], move |s, choice| {
+                if let Some(choice) = choice {
+                    s.symbol_library_create(&path, if choice == 0 { "project" } else { "global" });
+                }
+            });
         } else {
             self.open_symbol_form("symbol_library.add", tx);
             if let Some(form) = self.palette.form.as_mut() {
                 form.fill("path", &path.to_string_lossy());
             }
         }
+    }
+
+    pub fn symbol_library_create(&mut self, path: &std::path::Path, table: &str) {
+        self.engine_call(Call { command: "symbol_library.create".into(), args: json!({ "path": path.to_string_lossy(), "table": table }) });
     }
 
     pub fn choose_library_file(&mut self, create: bool, tx: &mut Tx) {

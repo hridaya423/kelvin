@@ -915,7 +915,14 @@ fn a_file_chosen_for_new_library_creates_it_and_one_chosen_for_add_library_fills
     let dir = s.engine.as_ref().unwrap().design().dir.clone();
     let tables = |s: &State| s.symbol_editor.rows.iter().filter(|row| matches!(row, TreeRow::Library { nickname, .. } if nickname == "ChosenNew")).count();
     assert_eq!(tables(&s), 0);
+    let global = s.engine.as_ref().unwrap().design().library_manager.global_table_file(kelvin_engine::library::LibraryKind::Symbol).is_some();
     s.library_file_chosen(true, dir.join("ChosenNew"), &mut rune::Tx::default());
+    if global {
+        assert!(s.engine.as_ref().unwrap().design().library("ChosenNew").is_none(), "the question comes first");
+        assert!(crate::shell::confirm::shown_texts(&s).is_some(), "the user's table exists, so the dialog asks project or global");
+        crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::Cancel);
+        s.symbol_library_create(&dir.join("ChosenNew.kicad_sym"), "project");
+    }
     assert!(s.engine.as_ref().unwrap().design().library("ChosenNew").is_some(), "a name without extension becomes a .kicad_sym library");
     s.engine.as_mut().unwrap().undo().unwrap();
     s.library_file_chosen(false, dir.join("some.kicad_sym"), &mut rune::Tx::default());

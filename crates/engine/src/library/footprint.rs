@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
+use crate::import::common::pcbnew_jobs_handler::{LIBRARY_PLUGINS, LibraryPlugin};
+use crate::import::common::wx_log::WxLog;
 use crate::pcb::footprint::{FP_SMD, FP_THROUGH_HOLE, Footprint, LibId};
 use crate::pcb::layer::{F_CU, Lset};
 use crate::pcb::pad::{Pad, PadAttrib};
@@ -22,6 +24,7 @@ pub const FOOTPRINT_EXTENSION: &str = "kicad_mod";
 pub struct FootprintLibrary {
     pub nickname: String,
     pub dir: PathBuf,
+    pub plugin: Option<&'static LibraryPlugin>,
     pub stamp: FileStamp,
     pub infos: Vec<FootprintInfo>,
     pub terms: Vec<Vec<SearchTerm>>,
@@ -77,7 +80,11 @@ pub struct FootprintDetail {
 impl FootprintLibrary {
     pub fn load(row: &LibraryRow) -> Result<FootprintLibrary, LibraryError> {
         if row.library_type != "KiCad" {
-            return Err(LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: row.library_type.clone() });
+            let plugin = LIBRARY_PLUGINS
+                .iter()
+                .find(|plugin| plugin.name.eq_ignore_ascii_case(&row.library_type))
+                .ok_or_else(|| LibraryError::UnsupportedType { nickname: row.nickname.clone(), library_type: row.library_type.clone() })?;
+            return FootprintLibrary::load_with_plugin(row, plugin);
         }
         let dir = &row.path;
         if !dir.is_dir() {
@@ -95,7 +102,27 @@ impl FootprintLibrary {
         }
         infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
         let terms = infos.iter().map(|info| search_terms(&row.nickname, info)).collect();
-        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: dir.clone(), stamp, infos, terms, errors })
+        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: dir.clone(), plugin: None, stamp, infos, terms, errors })
+    }
+
+    fn load_with_plugin(row: &LibraryRow, plugin: &'static LibraryPlugin) -> Result<FootprintLibrary, LibraryError> {
+        let path = &row.path;
+        let stamp = FileStamp::of(path).ok_or_else(|| LibraryError::Missing(path.clone()))?;
+        let read_error = |message: String| LibraryError::Read { path: path.clone(), message };
+        let mut log = WxLog::default();
+        let names = (plugin.footprint_enumerate)(path, &mut log).map_err(read_error)?;
+        let mut infos = Vec::new();
+        let mut errors = Vec::new();
+        for name in names {
+            match (plugin.footprint_load)(path, &name, &mut log) {
+                Ok(Some(footprint)) => infos.push(FootprintInfo::new(&name, &footprint)),
+                Ok(None) => {}
+                Err(message) => errors.push(ItemError { name, message }),
+            }
+        }
+        infos.sort_by(|a, b| str_num_cmp_ignore_case(&a.name, &b.name));
+        let terms = infos.iter().map(|info| search_terms(&row.nickname, info)).collect();
+        Ok(FootprintLibrary { nickname: row.nickname.clone(), dir: path.clone(), plugin: Some(plugin), stamp, infos, terms, errors })
     }
 
     pub fn path_of(&self, name: &str) -> PathBuf {
@@ -103,6 +130,12 @@ impl FootprintLibrary {
     }
 
     pub fn footprint(&self, name: &str) -> Result<Footprint, LibraryError> {
+        if let Some(plugin) = self.plugin {
+            let loaded = (plugin.footprint_load)(&self.dir, name, &mut WxLog::default()).map_err(|message| LibraryError::Read { path: self.dir.clone(), message })?;
+            let mut footprint = loaded.ok_or_else(|| LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() })?;
+            footprint.fpid = LibId { library: self.nickname.clone(), item: name.to_string() };
+            return Ok(footprint);
+        }
         let path = self.path_of(name);
         if !path.is_file() {
             return Err(LibraryError::NoSuchItem { library: self.nickname.clone(), name: name.to_string() });
@@ -234,5 +267,8 @@ fn scan(dir: &Path) -> std::io::Result<(Vec<(String, PathBuf)>, FileStamp)> {
 }
 
 pub fn directory_stamp(dir: &Path) -> Option<FileStamp> {
+    if dir.is_file() {
+        return FileStamp::of(dir);
+    }
     scan(dir).ok().map(|(_, stamp)| stamp)
 }

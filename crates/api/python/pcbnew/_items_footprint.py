@@ -86,6 +86,128 @@ class FOOTPRINT(BOARD_ITEM):
     def GetPadCount(self, *_arguments):
         return len(self._pads)
 
+    def GetUniquePadNumbers(self, include_npth=False):
+        from ._layer_ids import IsCopperLayer
+
+        numbers = set()
+        for pad in self._pads:
+            if not any(IsCopperLayer(int(layer)) for layer in pad.GetLayerSet().Seq()):
+                continue
+            if not pad.GetNumber():
+                continue
+            if not include_npth and pad.GetAttribute() == C.PAD_ATTRIB_NPTH:
+                continue
+            numbers.add(pad.GetNumber())
+        return sorted(numbers)
+
+    def GetUniquePadCount(self, include_npth=False):
+        return len(self.GetUniquePadNumbers(include_npth))
+
+    def GetPinCount(self):
+        return self.GetUniquePadCount(False)
+
+    def HasThroughHolePads(self):
+        return any(pad.GetAttribute() != C.PAD_ATTRIB_SMD for pad in self._pads)
+
+    def GetLikelyAttribute(self):
+        from ._layer_ids import IsCopperLayer
+
+        smd = through_hole = 0
+        for pad in self._pads:
+            if pad.GetProperty() in (C.PAD_PROP_FIDUCIAL_GLBL, C.PAD_PROP_FIDUCIAL_LOCAL, C.PAD_PROP_HEATSINK, C.PAD_PROP_CASTELLATED, C.PAD_PROP_MECHANICAL):
+                continue
+            if pad.GetAttribute() == C.PAD_ATTRIB_PTH:
+                through_hole += 1
+            elif pad.GetAttribute() == C.PAD_ATTRIB_SMD and any(IsCopperLayer(int(layer)) for layer in pad.GetLayerSet().Seq()):
+                smd += 1
+        if through_hole:
+            return C.FP_THROUGH_HOLE
+        return C.FP_SMD if smd else 0
+
+    def GetTypeName(self):
+        bits = self.GetAttributes()
+        if bits & C.FP_SMD == C.FP_SMD:
+            return "SMD"
+        if bits & C.FP_THROUGH_HOLE == C.FP_THROUGH_HOLE:
+            return "Through hole"
+        return "Other"
+
+    def GetArea(self, padding=0):
+        box = self.GetBoundingBox(False)
+        return (abs(float(box.GetWidth())) + padding) * (abs(float(box.GetHeight())) + padding)
+
+    def GetFilters(self):
+        return self._proto.symbol_footprint_filters
+
+    def GetPrivateLayers(self):
+        from ._layers import layer_from_proto
+        from ._lset import LSET
+
+        return LSET._from(layer_from_proto(layer) for layer in self._proto.definition.private_layers)
+
+    def AllowMissingCourtyard(self):
+        return bool(self._proto.attributes.exempt_from_courtyard_requirement)
+
+    def AllowSolderMaskBridges(self):
+        return bool(self._proto.attributes.allow_soldermask_bridges)
+
+    def GetReferenceAsString(self):
+        return self.GetReference()
+
+    def GetValueAsString(self):
+        return self.GetValue()
+
+    def GetName(self):
+        return self.GetFPID().GetLibItemName()
+
+    def GetLibNickname(self):
+        return self.GetFPID().GetLibNickname()
+
+    def GetClearanceOverrides(self, *_source):
+        return self.GetLocalClearance()
+
+    def GetZoneConnectionOverrides(self, *_source):
+        return self.GetLocalZoneConnection()
+
+    def GetNetTiePadGroups(self):
+        return [", ".join(group.pad_number) for group in self._proto.definition.net_ties]
+
+    def IsNetTie(self):
+        return any(group for group in self.GetNetTiePadGroups())
+
+    def GetDuplicatePadNumbersAreJumpers(self):
+        return bool(self._proto.definition.jumpers.duplicate_names_are_jumpered)
+
+    def IsPlaced(self):
+        return False
+
+    def NeedsPlaced(self):
+        return False
+
+    def LegacyPadsLocked(self):
+        return True
+
+    def IsConflicting(self):
+        return False
+
+    def GetFlag(self):
+        return getattr(self, "_flag", 0)
+
+    def SetFlag(self, flag):
+        self._flag = int(flag)
+
+    def IncrementFlag(self):
+        self._flag = self.GetFlag() + 1
+
+    def TextOnly(self):
+        private = {int(layer) for layer in self.GetPrivateLayers().Seq()}
+        for item in self.GraphicalItems():
+            if int(item.GetLayer()) in private:
+                continue
+            if item.GetClass() not in ("PCB_FIELD", "PCB_TEXT"):
+                return False
+        return True
+
     def FindPadByNumber(self, number, *_hint):
         for pad in self._pads:
             if pad.GetNumber() == number:

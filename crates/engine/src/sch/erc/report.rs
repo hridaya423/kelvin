@@ -65,7 +65,10 @@ pub(super) fn item_map(netlist: &Netlist) -> HashMap<Kiid, ItemRef> {
     let mut map = HashMap::new();
     for &sheet in &netlist.loaded.hierarchy {
         let screen = netlist.design.sheets[sheet].screen;
-        for (index, item) in netlist.design.screen(screen).items.iter().enumerate() {
+        let items = &netlist.design.screen(screen).items;
+        let in_file_order = (0..items.len()).collect::<Vec<_>>();
+        for index in netlist.item_orders.get(screen).unwrap_or(&in_file_order).iter().copied() {
+            let item = &items[index];
             map.insert(item.uuid(), ItemRef { screen, index, part: Part::Whole });
             let pins: Vec<(Kiid, Part)> = match item {
                 SchItem::Symbol(symbol) => symbol.pins.iter().enumerate().map(|(i, pin)| (pin.uuid, Part::Pin(i))).collect(),

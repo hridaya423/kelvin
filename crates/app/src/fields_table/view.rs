@@ -28,7 +28,7 @@ fn grid_row(s: &State, i: usize) -> El {
     let Some(t) = s.fields_table.as_ref() else { return el() };
     let Some(r) = t.rows.get(i) else { return el() };
     let cells = t.shown().into_iter().map(|(at, column)| cell(t, i, at, column, r.cells.get(at).map_or("", String::as_str), c));
-    row().h(ROW_H).items_center().px(8.0).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children(cells)
+    row().h(ROW_H).items_center().px(8.0).fill(crate::shell::chrome::stripe(s, i, rune::Color::TRANSPARENT)).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children(cells)
 }
 
 fn width(column: &Column) -> Option<f32> {

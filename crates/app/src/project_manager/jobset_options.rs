@@ -244,6 +244,15 @@ const JOB_LABELS: &[(&str, &str, &str)] = &[
     ("pcb_export_pos", "units", "Units"),
     ("pcb_export_pos", "format", "Format"),
     ("pcb_export_pos", "exclude_dnp", "Exclude all footprints with the Do Not Populate flag set"),
+    ("sch_export_bom", "bom_preset_name", "View presets"),
+    ("sch_export_bom", "bom_format_preset_name", "Format presets"),
+    ("sch_export_bom", "fields_ordered", "Include"),
+    ("sch_export_bom", "fields_labels", "BOM Name"),
+    ("sch_export_bom", "fields_group_by", "Group By"),
+    ("sch_export_bom", "sort_field", "Sort field"),
+    ("sch_export_bom", "sort_asc", "Sort ascending"),
+    ("sch_export_bom", "filter_string", "Filter"),
+    ("sch_export_bom", "exclude_dnp", "Exclude 'DNP' symbols"),
 ];
 
 const JOB_CHOICE_LABELS: &[(&str, &str, &str, &str)] = &[

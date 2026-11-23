@@ -485,6 +485,10 @@ pub fn probing(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Probe))
 }
 
+pub fn autostart_cursor(s: &State) -> rune::Cursor {
+    autostart::cursor(s)
+}
+
 pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
 }
@@ -537,6 +541,11 @@ pub fn dynamic_ratsnest_lines(s: &State) -> usize {
         Some(Active::Move(m)) => m.dynamic_ratsnest.len(),
         _ => 0,
     }
+}
+
+#[cfg(test)]
+pub fn pattern_preview_shown(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Move(m)) if m.pattern_preview.is_some())
 }
 
 #[cfg(test)]
@@ -609,6 +618,10 @@ pub fn arc_edit_mode(s: &State) -> i32 {
 
 pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
     point_edit::set_arc_edit_mode(s, mode);
+}
+
+pub fn corner_under_pointer(s: &State) -> Option<V2> {
+    point_edit::corner_under_pointer(s)
 }
 
 pub fn cycle_arc_edit_mode(s: &mut State) {
@@ -747,6 +760,10 @@ pub fn skippable(s: &State) -> bool {
 
 pub fn start_reference(s: &mut State, copy: bool) {
     reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
+}
+
+pub fn free_pad_scene(s: &mut State) {
+    edit::free_pad_scene(s);
 }
 
 pub fn individually_scene(s: &mut State) {

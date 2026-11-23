@@ -162,20 +162,28 @@ fn board_menu() -> Vec<Entry> {
     e
 }
 
-fn wire_tool_menu() -> Vec<Entry> {
+fn tool_base_menu(own: Vec<Entry>) -> Vec<Entry> {
     let mut e = Vec::new();
-    for entry in sch_tools::wire_tool_entries() {
+    for entry in sch_tools::tool_base_entries().into_iter().chain(own) {
         add_entry(&mut e, entry);
     }
     e
 }
 
+fn wire_tool_menu() -> Vec<Entry> {
+    tool_base_menu(sch_tools::wire_tool_entries())
+}
+
 fn drawing_tool_menu() -> Vec<Entry> {
-    let mut e = Vec::new();
-    for entry in sch_tools::drawing_tool_entries() {
-        add_entry(&mut e, entry);
-    }
-    e
+    tool_base_menu(sch_tools::drawing_tool_entries())
+}
+
+fn other_tool_menu() -> Vec<Entry> {
+    tool_base_menu(Vec::new())
+}
+
+fn symbol_tool_menu() -> Vec<Entry> {
+    tool_base_menu(sch_tools::symbol_tool_entries())
 }
 
 fn schematic_menu() -> Vec<Entry> {
@@ -767,7 +775,9 @@ pub fn rows(s: &State) -> Vec<Row> {
     let entries = match s.ui.view {
         View::Schematic if sch_tools::is_wire_tool(s) => wire_tool_menu(),
         View::Schematic if sch_tools::is_sheet_tool(s) => drawing_tool_menu(),
+        View::Schematic if sch_tools::is_other_tool(s) => other_tool_menu(),
         View::Schematic => schematic_menu(),
+        View::Symbol if tools::any_active(s) => symbol_tool_menu(),
         View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
         View::Board | View::Footprint if tools::drawing_tool(s) => draw_menu(),

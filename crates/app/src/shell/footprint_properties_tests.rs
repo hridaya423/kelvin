@@ -109,8 +109,9 @@ fn the_embedded_files_button_manages_the_files_and_the_fonts_of_the_open_footpri
     assert_eq!(s.embedded_file_list(), vec![("sheet.pdf".to_owned(), "Datasheet")]);
     s.embedded_files_set_fonts(true);
     assert_eq!(s.embedded_fonts(), Some(true));
-    assert!(footprint(&s).embedded_fonts && footprint(&s).embedded_files.contains_key("sheet.pdf"));
-    s.close_embedded_files();
+    assert!(!footprint(&s).embedded_fonts && footprint(&s).embedded_files.is_empty(), "nothing reaches the footprint before OK");
+    s.close_embedded_files_ok();
+    assert!(footprint(&s).embedded_fonts && footprint(&s).embedded_files.contains_key("sheet.pdf"), "OK applies the staged changes");
     assert_eq!(args(&s)["description"], json!("typed before the page"), "the dialog comes back with its values");
     let _ = std::fs::remove_dir_all(&dir);
 }

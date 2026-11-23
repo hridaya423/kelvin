@@ -621,11 +621,13 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
-2026-11-23 11:56 blocked: the four open rows hold only a decision of the orchestrator, work of other lanes, or a window cursor that no headless run can judge; every part that a test or a gate can close is closed (state in the lines below).
-blocked row: Eeschema editing options: effect on the :: what is left is the hover cursors of the wire, bus and line tools (a window cursor on the canvas: no headless run shows it, so no judged snapshot), `sourceSegment` of a line, and the cache kind of a power symbol placed before (KiCad keeps the cached entry; no case shows a difference); every setting that a test can reach is done.
-blocked row: Violation `bus_to_net_conflict`: the ite :: waits for the orchestrator: KiCad names the item by the heap-address order of a std::map; the case under `## For the orchestrator` in `docs/progress/lane-checks.md` asks whether that order is a deviation of rule 37.
-blocked row: IPC API command `HitTest` :: the open part is `PCB_TUNING_PATTERN::HitTest`, a generator whose outline the router recovers from the board; the IPC API commands belong to lane interchange since 07:30 (order of 10:15) and the router to lane board.
-blocked row: Context menu of the schematic editor: ea :: the remainders are the symbol editor entries and the design block panel menu (other lanes), the menus of tools that Kelvin starts outside `SheetDraw`, and the baseline lines of `reach-context-open.txt` that name entries whose conditions KiCad does not satisfy for the item kind of the line; the entries that a selection of each item kind can show are closed with tests.
+2026-11-23 13:40 no block. Orders of 12:59: items 1, 3 and 4 done (`bus_to_net_conflict` deviation, `sourceSegment`, power symbol cache kind, hover cursor state and an `#[ignore]` interactive test, tool menus, corner actions, empty context baseline); items 5 and 6 next.
+Context baseline `docs/parity/reach-context-open.txt` is empty. The ratchet skips these (KiCad item kind, action) pairs through `kicad_never_offers` in `menu_reach_tests.rs`; reasons:
+- `editPageNumber` for every kind but Sheet: the condition `schEditSheetPageNumberCondition` needs `OnlyTypes( sheetTypes )` (`sch_selection_tool.cpp:284`).
+- `changeSymbol` and `updateSymbol` for every kind but Symbol: the condition is `SingleSymbolOrPower` (`sch_edit_tool.cpp:886`).
+- `swapUnitLabels` for every kind: the condition is a selection of several pins of several units, which no single item of one kind is (`sch_selection_tool.cpp:384`); the test `swap_unit_labels_shows_for_two_units_of_one_symbol_and_not_for_one_unit_or_two_symbols` shows the entry.
+- `cleanupSheetPins` for Sheet: the condition is `HasUndefinedPins`, and the sample sheet has no undefined pin; the test `a_sheet_has_undefined_pins_until_each_pin_has_a_hierarchical_label_of_the_same_text` covers it.
+- `removeCorner` is now an entry with a condition (one polyline of three or more corners and the pointer on a corner, as `removeCornerCondition`); the keymap rows `eeschema.PointEditor.addCorner` and `removeCorner` run `shape.add_corner` at the pointer and `shape.remove_corner` at the corner under it; test `a_polyline_offers_remove_corner_only_with_the_pointer_on_a_corner_and_the_action_removes_that_corner`.
 
 06:55 Override individual item colors row done (painter reads `Sheets::override_item_colors`; palette action `kelvin.Colors.overrideItemColors`; scenes `item-colors-own` and `item-colors-theme` judged; no Preferences colour page, noted `unverified:`). menu_reach (whole file), reach, keymap, reachability tests pass.
 

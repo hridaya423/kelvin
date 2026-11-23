@@ -340,6 +340,8 @@ mod sch_import_tests;
 #[cfg(test)]
 mod sch_global_edit_tests;
 #[cfg(test)]
+mod sch_source_segment_tests;
+#[cfg(test)]
 mod sch_import_graphics_tests;
 #[cfg(test)]
 mod sch_move_to_sheet_tests;

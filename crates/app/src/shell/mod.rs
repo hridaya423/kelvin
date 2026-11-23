@@ -3997,6 +3997,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
+    ("import-non-kicad-choose", import::scenes::choose),
     ("import-non-kicad-report", import::scenes::report),
     ("import-non-kicad-done", import::scenes::done),
     ("import-non-kicad-board", import_board::scenes::open),

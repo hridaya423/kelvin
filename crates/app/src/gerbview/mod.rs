@@ -670,6 +670,7 @@ impl State {
                 self.show_gerbers();
             }
             Action::GerbMeasure => self.toggle_measure(),
+            Action::SelectionTool if self.gerbview.measure.is_some() => self.toggle_measure(),
             Action::GerbShowDCodes => self.gerbview.dcodes_open = !self.gerbview.dcodes_open,
             Action::GerbExportToPcbnew => self.open_export(),
             Action::GerbLayerDrawParams => self.open_draw_params(),

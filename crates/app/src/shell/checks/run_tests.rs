@@ -144,6 +144,18 @@ fn refill_zones_before_performing_drc_decides_whether_the_run_fills_the_zones() 
 }
 
 #[test]
+fn cancelling_a_run_during_its_zone_refill_keeps_the_fills_of_the_board_and_adds_no_step() {
+    let mut s = opened();
+    s.checks.refill_zones = true;
+    s.run(Action::RunDrc);
+    s.run(Action::CancelCheck);
+    finish(&mut s);
+    assert_eq!(s.checks.finished().map(|(_, cancelled)| cancelled), Some(true));
+    assert_eq!(history_len(&s), 0, "a cancelled refill is dropped, as KiCad reverts the commit");
+    assert!(!s.engine.as_ref().unwrap().can_undo());
+}
+
+#[test]
 fn test_for_parity_between_pcb_and_schematic_decides_whether_the_parity_page_is_filled() {
     let mut s = opened();
     s.checks.refill_zones = false;

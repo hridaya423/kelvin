@@ -17,6 +17,7 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, cache keys, HOLE_INFO, FOOTPRINT_GEOMETRY_CACHE_DATA, TEMPLATES, GAL_SET and PLOT_PARAMS (split from "other SWIG classes"): done, `pcbnew-compare` 226499 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, line readers, FILE_OUTPUTFORMATTER and the plain classes (split from "other SWIG classes"): done, `pcbnew-compare` 222459 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, BOX2I distance, intersection and rotation members (split from "other SWIG classes"): done, `pcbnew-compare` 222071 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, KIID, KIID_PATH, LIB_ID, EDA_IU_SCALE, EDA_ANGLE trigonometry and COLOR4D fields (split from "other SWIG classes"): done, `pcbnew-compare` 221787 calls, all equal, unverified: four boards only.

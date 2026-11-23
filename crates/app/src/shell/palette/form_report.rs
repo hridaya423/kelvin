@@ -115,7 +115,7 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
     let shown = shown_messages(form);
     let shown_count = shown.len();
     let lines: Vec<El> = if form.messages.is_empty() {
-        vec![text(form.dialog.map_or("", |d| d.idle)).font(ty::LABEL).color(c.ink_muted)]
+        vec![text(form.dialog.map_or("", |d| d.idle)).font(ty::LABEL).color(c.ink_muted).wrap().w_full()]
     } else {
         shown
             .into_iter()

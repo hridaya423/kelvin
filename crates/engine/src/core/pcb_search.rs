@@ -113,11 +113,7 @@ fn zone_layers(pane: &Pane, zone: &Zone) -> String {
 
 fn zone_area(zone: &Zone) -> f64 {
     if zone.is_rule_area {
-        let mut poly = crate::geom::shape_poly_set::ShapePolySet::new();
-        for outline in &zone.outline {
-            poly.add_outline(&crate::pcb::shape_geom::geom_chain(outline));
-        }
-        return poly.area();
+        return crate::pcb::drc::geometry::zone_outline_poly_set(zone).area();
     }
     zone.layers.seq().into_iter().map(|layer| zone.fill_poly_set(layer).area()).sum()
 }

@@ -532,7 +532,6 @@ fn zone_taken(area: &Area, outline: &[LineChain], bounds: (V2, V2)) -> bool {
 
 pub fn net_items(s: &State) -> Vec<Kiid> {
     let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
-    let filter = &s.tools.select.filter;
     let mut nets: HashSet<i32> = HashSet::new();
     let mut each = |item: ItemId| {
         if s.selected.contains(&item.uuid(board))
@@ -547,6 +546,12 @@ pub fn net_items(s: &State) -> Vec<Kiid> {
     for (f, fp) in board.footprints.iter().enumerate() {
         (0..fp.pads.len() as u32).for_each(|p| each(ItemId::Pad { footprint: f as u32, pad: p }));
     }
+    items_on_nets(s, &nets)
+}
+
+pub fn items_on_nets(s: &State, nets: &HashSet<i32>) -> Vec<Kiid> {
+    let Some((_, board)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return Vec::new() };
+    let filter = &s.tools.select.filter;
     let on_net = |item: ItemId| item.net(board).is_some_and(|n| nets.contains(&n)) && filter.board_passes(BOARD, board, item, true);
     let tracks = (0..board.tracks.len() as u32).map(ItemId::Track);
     let shapes = (0..board.drawings.len() as u32).map(ItemId::Drawing).filter(|&i| i.kicad_type(board) == PCB_SHAPE_T);

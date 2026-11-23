@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+09:00 Import Sheet, Draw Sheet from File and Simulator rows closed (they work; a source file with sheets and the live plot during a run are `unverified:` in the rows).
+
 08:40 Symbol Fields Table row done (its own control works, tested); grouping, BOM Name and column drag are `unverified:`.
 
 08:30 Pin layout cache row done: the port is in `render/src/sch/pins.rs` and the SVG gates compare it; the QA unit cases are `unverified:`.

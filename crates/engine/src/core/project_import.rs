@@ -3,6 +3,7 @@
 // the importFile of the schematic editor (eeschema/files-io.cpp) and SCH_FOOTPRINT_FIELD_RECONCILER
 // (eeschema/sch_footprint_field_reconciler.cpp).
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,7 @@ use crate::project::env_vars::Environment;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 
 use super::project_import_board::import_board;
+use super::project_import_geda::geda_project_handler;
 use super::project_import_libs::{add_local_libraries, source_library_nicknames};
 use super::project_import_sch::{SchematicFormat, import_schematic, is_altium_project};
 use super::CommandError;
@@ -56,8 +58,9 @@ pub(super) fn kicad_row(nickname: &str, file_name: &str, options: &str) -> Libra
     }
 }
 
-fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf>, Option<PathBuf>), CommandError> {
+fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf>, Option<PathBuf>, BTreeMap<String, String>), CommandError> {
     let existing = |path: PathBuf| path.is_file().then_some(path);
+    let mut properties = BTreeMap::new();
     let (schematic, board, kind) = match format {
         SchematicFormat::Eagle => (existing(input.with_extension("sch")), existing(input.with_extension("brd")), ".sch or .brd"),
         SchematicFormat::Cadstar => (existing(input.with_extension("csa")), existing(input.with_extension("cpa")), ".csa or .cpa"),
@@ -76,6 +79,11 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
             let readable = easyedapro::pcb::can_read_board(input);
             (existing(input.to_path_buf()).filter(|_| readable), existing(input.to_path_buf()).filter(|_| readable), "EasyEDA Pro schematic or board")
         }
+        SchematicFormat::Geda if input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("prj")) => {
+            let project = geda_project_handler(input).map_err(CommandError::Refused)?;
+            properties = project.properties;
+            (project.schematic, project.board, "gEDA project (.prj) with a schematic or board")
+        }
         SchematicFormat::Geda => {
             let board_only = input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("pcb"));
             let board = if board_only { input.to_path_buf() } else { input.with_extension("pcb") };
@@ -86,11 +94,11 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
     if schematic.is_none() && board.is_none() {
         return Err(CommandError::Refused(format!("'{}' has no {kind} file of its name.", input.display())));
     }
-    Ok((schematic, board))
+    Ok((schematic, board, properties))
 }
 
 pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path, create_folder: bool, sch_id: Option<&str>) -> Result<Value, CommandError> {
-    let (schematic_input, board_input) = source_files(format, input)?;
+    let (schematic_input, board_input, properties) = source_files(format, input)?;
     let project_file = new_project_file(path, create_folder);
     let project_dir = project_file.parent().unwrap_or(Path::new(""));
     let project_name = project_file.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -111,7 +119,7 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
     }
     let relink_cache = if format == SchematicFormat::Eagle || altium_project { cache.as_str() } else { "" };
 
-    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, log)).transpose()?;
+    let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, &properties, log)).transpose()?;
     let pcb_id = if format == SchematicFormat::Easyedapro { Some(easyedapro::pcb::pcb_of_schematic(input, sch_id).map_err(|error| CommandError::Refused(error.0))?) } else { None };
     let mut board_failure = None;
     let board = match board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics, pcb_id.as_deref())).transpose() {

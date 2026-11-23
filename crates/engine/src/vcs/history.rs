@@ -41,6 +41,12 @@ pub fn format_commit_date(seconds: i64) -> String {
     format!("{year:04}-{}-{day:02} {:02}:{:02}:{:02}", MONTHS[month as usize - 1], in_day / 3_600, in_day % 3_600 / 60, in_day % 60)
 }
 
+pub fn format_iso_combined(seconds: i64) -> String {
+    let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
+    let in_day = seconds.rem_euclid(86_400);
+    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", in_day / 3_600, in_day % 3_600 / 60, in_day % 60)
+}
+
 fn first_line(message: &str) -> &str {
     message.split('\n').next().unwrap_or_default()
 }

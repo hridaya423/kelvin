@@ -159,6 +159,22 @@ fn the_title_and_the_field_labels_of_a_dialog_follow_the_language() {
 }
 
 #[test]
+fn a_form_that_is_open_takes_the_new_language_at_once_and_returns_to_english() {
+    let catalog = german();
+    let mut s = board();
+    let dialog = &crate::dialogs::page_settings::BOARD;
+    crate::dialogs::open(&mut s, dialog);
+    let english: Vec<String> = s.palette.form.as_ref().expect("the dialog opens").fields.iter().map(|field| field.label.clone()).collect();
+    s.select_language(index_of("Deutsch"));
+    let form = s.palette.form.as_ref().expect("the form stays open");
+    let (control, field) = dialog.controls.iter().zip(&form.fields).find(|(control, _)| catalog.get(control.label, None).is_some_and(|text| text != control.label)).expect("the dialog has a label that KiCad translates");
+    assert_eq!(field.label, catalog.get(control.label, None).unwrap());
+    s.select_language(index_of("Default"));
+    let labels: Vec<String> = s.palette.form.as_ref().unwrap().fields.iter().map(|field| field.label.clone()).collect();
+    assert_eq!(labels, english);
+}
+
+#[test]
 fn the_layers_panel_and_the_inspector_follow_the_language() {
     const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
     if !std::path::Path::new(PIC).is_file() {

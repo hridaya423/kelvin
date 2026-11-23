@@ -49,6 +49,10 @@ impl State {
         if let Err(error) = outcome {
             self.toast("Language", error.to_string(), false);
         }
+        if let Some(mut form) = self.palette.form.take() {
+            form.retranslate(self);
+            self.palette.form = Some(form);
+        }
     }
 
     pub fn is_selected_language(&self, label: &str) -> bool {

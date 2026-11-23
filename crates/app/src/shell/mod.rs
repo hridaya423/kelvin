@@ -402,6 +402,7 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
+    pub pointer_window: Option<[f32; 2]>,
     pub bounding_boxes: bool,
     pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
     pub grids: [Vec<i64>; 3],
@@ -542,7 +543,9 @@ fn protect_user_settings() {
 pub fn init() -> State {
     protect_user_settings();
     let args = rune::tooling::Args::parse();
-    let (calculator, path) = crate::calculator::from_args(rune::extra_args());
+    let new_drawing_sheet = rune::extra_args().iter().any(|argument| argument == crate::project_manager::files::NEW_DRAWING_SHEET_FLAG);
+    let extra: Vec<String> = rune::extra_args().iter().filter(|argument| *argument != crate::project_manager::files::NEW_DRAWING_SHEET_FLAG).cloned().collect();
+    let (calculator, path) = crate::calculator::from_args(&extra);
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
@@ -560,9 +563,13 @@ pub fn init() -> State {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
         }
     }
-    let paths: Vec<PathBuf> = rune::extra_args().iter().map(PathBuf::from).collect();
+    let paths: Vec<PathBuf> = extra.iter().map(PathBuf::from).collect();
     if gerbview::is_gerber_set(&paths) {
         s.queue_gerbers(paths);
+        return s;
+    }
+    if new_drawing_sheet {
+        drawing_sheet_editor::open_new(&mut s);
         return s;
     }
     let Some(path) = path else {
@@ -629,6 +636,7 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
+                pointer_window: None,
                 advanced: Default::default(),
                 bounding_boxes: false,
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
@@ -1771,6 +1779,7 @@ impl State {
                 self.doc.cursor.units = unit;
             }
             Action::ShowDatasheet => self.show_datasheet(),
+            Action::ShowContextMenu => tools::show_context_menu(self),
             Action::CursorSmallCrosshairs => tools::set_cursor_mode(self, 0),
             Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
             Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),
@@ -2206,7 +2215,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2765,6 +2774,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
+    ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
     ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
     ("plugins-menu", |s| {
@@ -3426,6 +3437,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Schematic);
         s.selected = s.doc.components.iter().flat_map(|c| c.symbols.iter()).map(|symbol| symbol.id).take(1).collect();
         s.diff_selected_symbol();
+        if let Some(report) = s.checks.inspection.as_mut() {
+            report.page = report.pages.len().saturating_sub(1);
+        }
+    }),
+    ("compare-footprint", |s| {
+        s.set_view(View::Board);
+        let Some(engine) = s.engine.as_ref() else { return };
+        let Some(id) = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some()) else { return };
+        s.selected = std::iter::once(id).collect();
+        s.diff_selected_footprint();
         if let Some(report) = s.checks.inspection.as_mut() {
             report.page = report.pages.len().saturating_sub(1);
         }

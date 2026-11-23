@@ -123,3 +123,27 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
     assert_eq!(zone_menu[11], "Create from Selection [Create Polygon from Selection... | Create Rule Area from Selection... | Create Lines from Selection... | - | Create Array...]");
 
 }
+
+#[test]
+fn ctrl_e_in_the_footprint_editor_opens_a_selected_custom_pad_as_shapes_and_regroups_them() {
+    use rune::{Key, KeyEvent, Mods, Tx};
+    let Some(mut s) = loaded() else { return };
+    s.keymap = super::keymap::Keymap::new(super::keymap::Preset::KiCad);
+    let pad = footprint(&s).pads[0].uuid;
+    let at = footprint(&s).pads[0].pos;
+    let (x, y) = (at.x as f64 / 1e6, at.y as f64 / 1e6);
+    let rectangle = format!("(fp_rect (start {} {}) (end {} {}) (stroke (width 0.1) (type solid)) (fill yes) (layer \"F.Cu\") (uuid \"dddddddd-0000-4000-8000-000000000009\"))", x - 0.3, y - 0.2, x + 0.3, y + 0.2);
+    s.engine_apply(kelvin_engine::core::Call { command: "footprint_item.add".into(), args: json!({ "document": DOCUMENT, "text": rectangle }) }).unwrap();
+    s.engine_apply(kelvin_engine::core::Call { command: "footprint.recombine_pad".into(), args: json!({ "id": pad.to_string() }) }).unwrap();
+    s.rebuild_footprint(false);
+    let entered = |s: &State| footprint(s).pads.iter().find(|candidate| candidate.uuid == pad).unwrap().entered;
+    assert!(!entered(&s));
+    select(&mut s, &[pad]);
+    let ctrl_e = KeyEvent { key: Key::Text("e".to_owned()), mods: Mods { ctrl: true, cmd: true, ..Mods::default() } };
+    assert!(super::on_key(&mut s, &ctrl_e, &mut Tx::default()), "Ctrl+E is bound in the footprint editor");
+    s.rebuild_footprint(false);
+    assert!(entered(&s), "Ctrl+E on a selected custom pad opens it as graphic shapes");
+    assert!(super::on_key(&mut s, &ctrl_e, &mut Tx::default()));
+    s.rebuild_footprint(false);
+    assert!(!entered(&s), "Ctrl+E again regroups the shapes into the pad");
+}

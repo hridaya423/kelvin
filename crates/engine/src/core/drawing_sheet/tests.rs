@@ -232,3 +232,17 @@ fn the_edit_mode_keeps_the_tokens_of_a_text() {
     context.edit_mode = true;
     assert!(texts(&context).iter().any(|text| text.contains("${TITLE}")));
 }
+
+#[test]
+fn a_drawing_sheet_without_a_file_starts_empty_and_save_as_names_and_writes_it() {
+    let mut engine = Engine::new_drawing_sheet();
+    let empty = DrawingSheet::empty_sheet().items.len();
+    assert_eq!(engine.design().drawing_sheet_doc().state.sheet.items.len(), empty, "the unnamed sheet is the empty sheet of KiCad");
+    assert!(engine.save().unwrap().is_empty(), "an unnamed sheet writes nothing");
+    let dir = std::env::temp_dir().join(format!("kelvin-ds-unnamed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("new.kicad_wks");
+    assert_eq!(engine.save_drawing_sheet_as(&path).unwrap(), vec![path.clone()]);
+    assert_eq!(engine.design().drawing_sheet_doc().path, path);
+    assert_eq!(DrawingSheet::parse(&std::fs::read_to_string(&path).unwrap()).unwrap().items.len(), empty, "the file holds the empty sheet");
+}

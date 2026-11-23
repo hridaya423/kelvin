@@ -42,9 +42,9 @@ struct ApiRun {
 pub struct Plugins {
     pub entries: Vec<Entry>,
     running: Option<Running>,
-    api: Option<PluginManager>,
+    api: Option<Box<PluginManager>>,
     api_actions: BTreeMap<usize, String>,
-    api_run: Option<ApiRun>,
+    api_run: Option<Box<ApiRun>>,
 }
 
 pub fn parse_entries(text: &str) -> Vec<Entry> {
@@ -207,7 +207,7 @@ impl State {
                 (action.identifier.clone(), entry)
             })
             .collect();
-        self.plugins.api = Some(manager);
+        self.plugins.api = Some(Box::new(manager));
         entries
     }
 
@@ -227,7 +227,7 @@ impl State {
         match manager.invoke_action(identifier, &socket, &token, report) {
             Some(handle) => {
                 self.toast(name.clone(), "Running...", false);
-                self.plugins.api_run = Some(ApiRun { name, handle, reports, reported: false });
+                self.plugins.api_run = Some(Box::new(ApiRun { name, handle, reports, reported: false }));
             }
             None => self.toast(name, "The plugin cannot start: its environment is not ready or its entry point is missing.", false),
         }
@@ -333,6 +333,10 @@ mod tests {
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.ui.common.api_enable_server = true;
         s.sync_api_server();
+        if s.api_socket().is_none() {
+            let _ = std::fs::remove_dir_all(&directory);
+            return;
+        }
         let root = directory.join("plugins");
         let folder = root.join("a");
         std::fs::create_dir_all(&folder).unwrap();

@@ -56,6 +56,7 @@ pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
         ArgDef::new("annotate", ArgKind::Bool, "Number a symbol placed without a reference; false leaves it as R?.").default("true"),
         ArgDef::new("value", ArgKind::Text, "The value field; left out, the library's value."),
         ArgDef::new("footprint", ArgKind::Text, "The footprint field, as LIBRARY:FOOTPRINT; left out, the library's."),
+        ArgDef::new("autoplace", ArgKind::Bool, "Autoplaces the fields of the new symbol (the setting `autoplace_fields.enable`).").default("true"),
         ArgDef::new("power_symbols", ArgKind::Integer, "The preference for new power symbols: 0 follows the library, 1 makes a power symbol global, 2 local.").default("0"),
         NEW_ID,
     ],
@@ -181,6 +182,8 @@ pub(super) const SHEET_ADD: CommandDef = CommandDef {
         ArgDef::new("at", ArgKind::Point, "The top left corner in nanometres.").required(),
         ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
         ArgDef::new("page", ArgKind::Text, "The page number of the sheet, letters and digits only; left out, the next free number."),
+        ArgDef::new("border_color", ArgKind::Text, "The border colour as #rrggbb, #rrggbbaa or default."),
+        ArgDef::new("background_color", ArgKind::Text, "The background colour as #rrggbb, #rrggbbaa or default."),
         NEW_ID,
     ],
     kicad_actions: &["eeschema.InteractiveDrawing.drawSheet"],
@@ -548,7 +551,9 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
         commit.set_refdes_tracker(tracker);
     }
-    super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    if args.bool("autoplace") {
+        super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    }
     let id = symbol.uuid;
     commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;
     let screen = commit.design().screen(doc);
@@ -833,6 +838,12 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         sheet_file_screen(commit, absolute)?;
     }
     let mut sheet = new_sheet(commit.design(), doc, args.text("name"), &file_name, position, size, &[]);
+    if let Some(color) = super::sch_global_edit::parse_color(args, "border_color")? {
+        sheet.border_color = color;
+    }
+    if let Some(color) = super::sch_global_edit::parse_color(args, "background_color")? {
+        sheet.background_color = color;
+    }
     if let Some(page) = page {
         for instance in &mut sheet.instances {
             instance.page_number = page.to_string();

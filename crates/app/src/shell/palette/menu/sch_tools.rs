@@ -219,6 +219,40 @@ fn table_cell_selection(s: &State) -> bool {
     only(s, &[Ty(St::TableCell)])
 }
 
+fn selected_table_cells(s: &State) -> Vec<(i32, i32, i32, i32)> {
+    let selected = s.shown_selection();
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    let mut cells = Vec::new();
+    for item in &sheets.screen(schematic).items {
+        let SchItem::Table(table) = item else { continue };
+        for (index, cell) in table.cells.iter().enumerate().filter(|(_, cell)| selected.contains(&cell.uuid)) {
+            let (column_span, row_span) = cell.span.unwrap_or((1, 1));
+            cells.push((index as i32 % table.column_count.max(1), index as i32 / table.column_count.max(1), column_span, row_span));
+        }
+    }
+    cells
+}
+
+fn cell_block_selection(s: &State) -> bool {
+    let cells = selected_table_cells(s);
+    if cells.len() < 2 {
+        return false;
+    }
+    let column_min = cells.iter().map(|cell| cell.0).min().unwrap_or(0);
+    let column_max = cells.iter().map(|cell| cell.0 + cell.2).max().unwrap_or(0);
+    let row_min = cells.iter().map(|cell| cell.1).min().unwrap_or(0);
+    let row_max = cells.iter().map(|cell| cell.1 + cell.3).max().unwrap_or(0);
+    cells.iter().map(|cell| cell.2 * cell.3).sum::<i32>() == (column_max - column_min) * (row_max - row_min)
+}
+
+fn table_cell_block(s: &State) -> bool {
+    table_cell_selection(s) && cell_block_selection(s)
+}
+
+fn table_cell_merged(s: &State) -> bool {
+    table_cell_selection(s) && selected_table_cells(s).iter().any(|cell| cell.2 > 1 || cell.3 > 1)
+}
+
 fn table_cell_idle(s: &State) -> bool {
     table_cell_selection(s) && idle(s)
 }
@@ -739,8 +773,8 @@ pub(super) fn table_entries() -> Vec<Entry> {
         push(&mut e, Action(name), table_cell_idle, 100);
     }
     push(&mut e, Separator, always, 100);
-    push(&mut e, Action("common.TableEditor.mergeCells"), table_cell_idle, 100);
-    push(&mut e, Action("common.TableEditor.unmergeCell"), table_cell_idle, 100);
+    push(&mut e, Action("common.TableEditor.mergeCells"), table_cell_block, 100);
+    push(&mut e, Action("common.TableEditor.unmergeCell"), table_cell_merged, 100);
     push(&mut e, Separator, always, 100);
     push(&mut e, Action("pcbnew.TableEditor.editTable"), table_cell_idle, 100);
     push(&mut e, Separator, always, 100);
@@ -884,6 +918,45 @@ mod tests {
             break;
         }
         assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+    }
+
+    #[test]
+    fn merge_cells_shows_for_a_full_block_of_cells_and_unmerge_cells_for_a_merged_cell() {
+        let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !Path::new(project).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s.canvases[crate::shell::SHEET].points_per_nm = 0.01;
+        let document = {
+            let schematic = s.engine.as_ref().unwrap().design().schematic();
+            schematic.screens[schematic.hierarchy[0].screen].file.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        s.engine_call(kelvin_engine::core::Call { command: "table.add".into(), args: serde_json::json!({ "document": document, "start": [20_000_000, 20_000_000], "end": [140_000_000, 60_000_000], "cells": (0..40).map(|k| format!("c{k}")).collect::<Vec<_>>() }) });
+        let cells = |s: &State| -> (i32, Vec<Kiid>) {
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
+                SchItem::Table(table) => Some((table.column_count, table.cells.iter().map(|cell| cell.uuid).collect())),
+                _ => None,
+            }).expect("the table was added")
+        };
+        let (columns, ids) = cells(&s);
+        assert!(columns >= 3 && ids.len() as i32 >= 2 * columns, "the table has three columns and two rows at least");
+        let columns = columns as usize;
+        let names = |s: &State| declared(s, &schematic_menu()).join(" ");
+        s.set_selection([ids[0], ids[1], ids[columns], ids[columns + 1]].into_iter().collect());
+        assert_eq!(s.shown_selection().len(), 4, "the four cells are selected: {:?} of {}", s.shown_selection(), s.sheets.as_ref().unwrap().subs.len());
+        assert!(names(&s).contains("mergeCells") && !names(&s).contains("unmergeCell"), "a block of four cells: {}", names(&s));
+        s.set_selection([ids[0], ids[2]].into_iter().collect());
+        assert!(!names(&s).contains("mergeCells"), "two cells with a gap are no block");
+        s.set_selection([ids[0]].into_iter().collect());
+        assert!(!names(&s).contains("mergeCells") && !names(&s).contains("unmergeCell"), "one separate cell");
+        let block: Vec<String> = [ids[0], ids[1], ids[columns], ids[columns + 1]].iter().map(ToString::to_string).collect();
+        s.engine_call(kelvin_engine::core::Call { command: "table.merge_cells".into(), args: serde_json::json!({ "ids": block }) });
+        s.set_selection([ids[0]].into_iter().collect());
+        assert!(names(&s).contains("unmergeCell"), "the merged cell offers Unmerge Cells: {}", names(&s));
     }
 
     #[test]

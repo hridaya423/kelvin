@@ -1,4 +1,4 @@
-mod enable;
+pub(in crate::shell) mod enable;
 pub mod about;
 pub mod form;
 pub mod form_export;

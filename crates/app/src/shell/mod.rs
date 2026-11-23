@@ -2044,6 +2044,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
+            Action::EditWithSymbolEditor => self.edit_library_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -3668,6 +3669,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("schematic-setup", |s| s.run(Action::SchematicSetup)),
     ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, "Net Classes")),
     ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, "Text Variables")),
+    ("schematic-setup-embedded", |s| {
+        let file = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().join("pic_programmer.kicad_pro"));
+        if let Some(file) = file {
+            let _ = s.engine_apply(Call { command: "sch.add_embedded_file".into(), args: serde_json::json!({ "file": file.to_string_lossy() }) });
+        }
+        setup_page(s, Action::SchematicSetup, "Embedded Files")
+    }),
     ("board-setup-maskpaste", |s| setup_page(s, Action::BoardSetup, "Solder Mask/Paste")),
     ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
     ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),

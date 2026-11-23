@@ -66,6 +66,14 @@ pub struct Placing {
     pub linked: bool,
     pub angle: i32,
     pub mirror: &'static str,
+    pub keep: bool,
+    pub chain: bool,
+}
+
+impl Placing {
+    fn plain(lib_id: String) -> Placing {
+        Placing { lib_id, unit_of: None, unit: None, body_style: None, block: false, linked: false, angle: 0, mirror: "none", keep: true, chain: false }
+    }
 }
 
 impl Kind {
@@ -195,6 +203,9 @@ impl Draw {
     }
 
     pub fn hint(&self) -> String {
+        if self.placing.is_none() && matches!(self.kind, Kind::Symbol | Kind::Power) && self.staged.is_none() {
+            return "click to choose the next symbol".to_owned();
+        }
         if let Some(placing) = &self.placing {
             if placing.unit_of.is_some() {
                 return format!("click to place the next unit of {}", placing.lib_id);
@@ -695,14 +706,17 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
         super::super::sheet_sync::placed(s);
         return;
     }
-    if let Some(call) = place_call(s, at) {
-        let once = draw(s).and_then(|d| d.placing.as_ref()).is_some_and(|p| p.unit_of.is_some() || p.block);
-        s.engine_call(call);
-        if once {
-            cancel(s);
-        } else {
-            ghost(s);
+    if matches!(kind, Kind::Symbol | Kind::Power) && draw(s).is_some_and(|d| d.placing.is_none() && d.staged.is_none()) {
+        super::super::chooser::open(s, kind == Kind::Power);
+        return;
+    }
+    if let Some(mut call) = place_call(s, at) {
+        let placed = matches!(call.command.as_str(), "symbol.place" | "symbol.place_unit").then(Kiid::random);
+        if let Some(id) = placed {
+            call.args["new_id"] = json!(id.to_string());
         }
+        s.engine_call(call);
+        after_placement(s, placed);
         return;
     }
     if kind == Kind::Text {
@@ -975,24 +989,24 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, unit: None, body_style: None, block: true, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { block: true, ..Placing::plain(block) });
 }
 
 pub fn start_linked_block(s: &mut State, group: String) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, unit: None, body_style: None, block: true, linked: true, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { block: true, linked: true, ..Placing::plain(group) });
 }
 
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: None, body_style: None, block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { unit_of: Some(id), ..Placing::plain(lib_id) });
 }
 
 pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
     let Some((_, lib_id)) = selected_symbol(s).filter(|(selected, _)| *selected == id) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: Some(unit), body_style: None, block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { unit_of: Some(id), unit: Some(unit), ..Placing::plain(lib_id) });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
@@ -1003,7 +1017,38 @@ pub fn start_placing_shape(s: &mut State, lib_id: String, power: bool, unit: Opt
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, unit, body_style, block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { unit, body_style, ..Placing::plain(lib_id) });
+}
+
+pub fn start_placing_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool) {
+    if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
+        return;
+    }
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { keep, chain: all_units, ..Placing::plain(lib_id) });
+}
+
+fn units_remain(s: &State, id: Kiid) -> bool {
+    s.engine.as_ref().and_then(|engine| kelvin_engine::core::sch_symbol::unplaced_units_of_symbol(engine.design(), id)).is_some_and(|missing| !missing.is_empty())
+}
+
+fn after_placement(s: &mut State, placed: Option<Kiid>) {
+    let Some(p) = draw(s).and_then(|d| d.placing.as_ref()) else { return };
+    if p.block || (p.unit_of.is_some() && !p.chain) {
+        cancel(s);
+        return;
+    }
+    let (keep, chain) = (p.keep, p.chain);
+    let next_unit = placed.filter(|&id| chain && units_remain(s, id));
+    let Some(p) = draw(s).and_then(|d| d.placing.as_mut()) else { return };
+    if next_unit.is_some() || keep {
+        p.unit_of = next_unit;
+        ghost(s);
+        return;
+    }
+    if let Some(d) = draw(s) {
+        d.placing = None;
+    }
+    s.rebuild_sheet();
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {
@@ -1624,6 +1669,65 @@ mod tests {
         assert_eq!(after.len(), before + 2);
         let next = after.iter().find(|symbol| symbol.position == v(127_000, 50_800)).expect("the unit is at the click");
         assert_ne!(next.unit, placed.unit);
+    }
+
+    #[test]
+    fn the_symbol_chooser_places_all_units_in_turn_repeats_copies_when_asked_and_asks_again_otherwise() {
+        use crate::shell::chooser;
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let lm358 = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.lib_id.format() == "Amplifier_Operational:LM358" => Some(symbol),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let choose = |s: &mut State| {
+            chooser::scene(s, "LM358", false);
+            let at = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id == "Amplifier_Operational:LM358").expect("the search finds the LM358");
+            chooser::pick(s, Some(at));
+        };
+        chooser::scene(&mut s, "", false);
+        let fresh = s.chooser.as_ref().unwrap();
+        assert!(!fresh.keep, "Place repeated copies starts unchecked");
+        assert!(fresh.all_units, "Place all units starts checked");
+        assert!(fresh.hits.iter().any(|hit| hit.name == "-- Already Placed --"), "the symbols of the schematic are listed under their group");
+        assert!(fresh.hit().is_some_and(|hit| !hit.lib_id.is_empty()), "the cursor starts on a symbol, not on a group heading");
+        let unit_count = s.engine.as_ref().unwrap().libraries().symbol("Amplifier_Operational:LM358").unwrap().unit_count;
+        assert!(unit_count > 1);
+        let before = lm358(&s).len();
+        choose(&mut s);
+        assert_eq!(s.tools.symbol_history, ["Amplifier_Operational:LM358"]);
+        for turn in 0..unit_count {
+            assert!(draw(&mut s).is_some_and(|d| d.placing.is_some()), "unit {turn} waits for a click");
+            place(&mut s, Kind::Symbol, v(50_800 + 254_000 * turn, 50_800), &mut rune::Tx::default());
+        }
+        let placed = lm358(&s);
+        assert_eq!(placed.len(), before + unit_count as usize, "one symbol per unit");
+        let mut units: Vec<i32> = placed.iter().filter(|symbol| symbol.position.y == 50_800).map(|symbol| symbol.unit).collect();
+        units.sort_unstable();
+        assert_eq!(units, (1..=unit_count).collect::<Vec<_>>(), "every unit is placed once");
+        assert!(draw(&mut s).is_some_and(|d| d.placing.is_none() && d.hint() == "click to choose the next symbol"), "without repeated copies the tool waits for the next choice");
+        place(&mut s, Kind::Symbol, v(50_800, 254_000), &mut rune::Tx::default());
+        assert!(s.chooser.is_some(), "a click opens the chooser again");
+        assert_eq!(lm358(&s).len(), placed.len(), "the click placed nothing");
+        chooser::scene(&mut s, "", false);
+        let again = s.chooser.as_ref().unwrap();
+        assert_eq!(again.hits.first().map(|hit| hit.name.as_str()), Some("-- Recently Used --"));
+        assert_eq!(again.hit().map(|hit| hit.lib_id.as_str()), Some("Amplifier_Operational:LM358"), "the last choice is preselected");
+        chooser::scene(&mut s, "LM358", false);
+        chooser::flip(&mut s, true);
+        chooser::flip(&mut s, false);
+        let chosen = s.chooser.as_ref().unwrap();
+        assert!(chosen.keep && !chosen.all_units);
+        let at = chosen.hits.iter().position(|hit| hit.lib_id == "Amplifier_Operational:LM358").unwrap();
+        chooser::pick(&mut s, Some(at));
+        let base = lm358(&s).len();
+        for turn in 0..3 {
+            place(&mut s, Kind::Symbol, v(50_800 + 254_000 * turn, 508_000), &mut rune::Tx::default());
+        }
+        let copies = lm358(&s);
+        assert_eq!(copies.len(), base + 3, "repeated copies keep the symbol on the cursor");
+        assert!(copies.iter().filter(|symbol| symbol.position.y == 508_000).all(|symbol| symbol.unit == 1), "without all units each copy is unit 1");
+        assert!(draw(&mut s).is_some_and(|d| d.placing.is_some()));
     }
 
     #[test]

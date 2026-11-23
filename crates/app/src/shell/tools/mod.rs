@@ -165,6 +165,7 @@ pub struct Tools {
     camera: Option<(usize, [f64; 2], f64)>,
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
+    pub symbol_history: Vec<String>,
     sheet_file_requested: Option<bool>,
     pub press: Option<Drag>,
 }
@@ -932,6 +933,10 @@ pub fn selected_sheet_symbol(s: &State) -> bool {
 
 pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
+}
+
+pub fn start_symbol_place_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool) {
+    sheet_draw::start_placing_chosen(s, lib_id, power, keep, all_units);
 }
 
 pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {

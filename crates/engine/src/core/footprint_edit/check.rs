@@ -42,6 +42,7 @@ fn markers(design: &Design, doc: DocId) -> Vec<Value> {
                 "severity": format!("{:?}", severities.severity(marker.code)).to_lowercase(),
                 "detail": marker.detail,
                 "items": marker.items.iter().map(|id| id.to_string()).collect::<Vec<_>>(),
+                "descriptions": marker.descriptions,
                 "position": [marker.position.x, marker.position.y],
             })
         })
@@ -72,7 +73,7 @@ fn checker(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             };
             let detail = text("detail");
             let message = format!("{}{} at {:.4}, {:.4} mm", text("title"), if detail.is_empty() { String::new() } else { format!(" ({detail})") }, x as f64 / 1e6, y as f64 / 1e6);
-            json!({ "severity": severity, "message": message, "at": [x, y], "items": marker["items"] })
+            json!({ "severity": severity, "message": message, "at": [x, y], "items": marker["items"], "descriptions": marker["descriptions"] })
         })
         .collect();
     commit.output(json!({ "report": rows }));

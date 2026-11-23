@@ -396,10 +396,15 @@ impl State {
     fn spawn_gerbers(&mut self, read: impl FnOnce() -> Vec<load::Step> + Send + 'static) {
         let (send, receive) = channel();
         let waker = self.waker.clone();
+        let monitor = self.background_jobs.clone();
+        let job = monitor.create("Loading Gerber files");
+        job.report("Reading the plot and drill files");
         std::thread::Builder::new()
             .name("kelvin-gerbers".into())
             .spawn(move || {
-                let _ = send.send(read());
+                let steps = read();
+                monitor.remove(&job);
+                let _ = send.send(steps);
                 if let Some(waker) = waker {
                     waker();
                 }

@@ -27,3 +27,8 @@ pub fn equ(s: &mut State) {
     s.fp_equ_add_named("Resistor_SMD.equ");
     s.fp_equ_add_named("${KIPRJMOD}/parts.equ");
 }
+
+pub fn three_d(s: &mut State) {
+    open(s);
+    s.fp_show_3d(true);
+}

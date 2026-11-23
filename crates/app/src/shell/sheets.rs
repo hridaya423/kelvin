@@ -228,7 +228,7 @@ impl Sheets {
         self.subs.iter().map(|sub| sub.id).filter(|id| selected.contains(id)).collect()
     }
 
-    pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>) {
+    pub fn emphasize(&self, scene: &mut Scene, selected: &HashSet<Kiid>, brightened: &[Kiid]) {
         let any = self.items.iter().any(|item| selected.contains(&item.uuid)) || self.subs.iter().any(|sub| selected.contains(&sub.id));
         scene.dim_normal = any;
         let carried: HashSet<Kiid> = selected.iter().flat_map(|&id| self.groups.descendants(id)).collect();
@@ -237,7 +237,7 @@ impl Sheets {
             let emphasis = if self.groups.is_group(id) {
                 let framed = selected.contains(&id) && !self.groups.parent(id).is_some_and(|parent| selected.contains(&parent)) || self.entered == Some(id);
                 if framed { Emphasis::Keep } else { Emphasis::Hidden }
-            } else if selected.contains(&id) || carried.contains(&id) {
+            } else if selected.contains(&id) || carried.contains(&id) || brightened.contains(&id) {
                 Emphasis::Highlight
             } else {
                 Emphasis::Normal
@@ -246,7 +246,7 @@ impl Sheets {
                 scene.set_emphasis(h, if self.backgrounds.contains(&h) && emphasis == Emphasis::Highlight { Emphasis::Normal } else { emphasis });
             }
         }
-        for sub in self.subs.iter().filter(|sub| selected.contains(&sub.id)) {
+        for sub in self.subs.iter().filter(|sub| selected.contains(&sub.id) || brightened.contains(&sub.id)) {
             for &h in &sub.handles {
                 scene.set_emphasis(h, Emphasis::Highlight);
             }

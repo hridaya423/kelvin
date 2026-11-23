@@ -35,7 +35,7 @@ pub(super) enum Picker {
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
     BoardEmbeddedFiles { other: (EmbeddedFiles, bool) },
-    SchEmbeddedFiles { index: usize, other: crate::sch::embedded::EmbeddedFiles },
+    SchEmbeddedFiles { index: usize, other: (crate::sch::embedded::EmbeddedFiles, bool) },
     Library { index: usize, file: PathBuf },
 }
 
@@ -494,13 +494,13 @@ impl<'a> Commit<'a> {
         }
     }
 
-    pub fn edit_schematic_embedded_files(&mut self, change: impl FnOnce(&mut crate::sch::embedded::EmbeddedFiles)) {
+    pub fn edit_schematic_embedded_files(&mut self, change: impl FnOnce(&mut crate::sch::embedded::EmbeddedFiles, &mut bool)) {
         let schematic = self.design.schematic();
-        let mut files = schematic.embedded_files.clone();
-        change(&mut files);
-        if files != schematic.embedded_files {
+        let (mut files, mut embedded_fonts) = (schematic.embedded_files.clone(), schematic.embedded_fonts);
+        change(&mut files, &mut embedded_fonts);
+        if files != schematic.embedded_files || embedded_fonts != schematic.embedded_fonts {
             let index = schematic.top_levels[0].screen;
-            let other = self.design.swap_schematic_embedded_files(files);
+            let other = self.design.swap_schematic_embedded_files((files, embedded_fonts));
             self.pickers.push(Picker::SchEmbeddedFiles { index, other });
         }
     }

@@ -149,3 +149,43 @@ fn the_field_dialog_lists_the_template_fields_that_the_symbol_lacks_and_ok_adds_
     form::apply(&mut s);
     assert!(field_names(&s, symbol).contains(&"MPN".to_string()), "{:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
 }
+
+#[test]
+fn text_item_properties_offers_the_unit_with_the_reference_of_a_multi_unit_symbol_and_sets_it() {
+    let Some((mut s, _)) = schematic() else { return };
+    let multi = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.unit_count > 1) => Some((symbol.uuid, symbol.unit)),
+            _ => None,
+        })
+    };
+    let (id, unit) = multi.expect("the first sheet of pic_programmer has a multi-unit symbol");
+    s.set_selection([id].into_iter().collect());
+    s.item_action(ItemAction::FieldProperties);
+    let form = s.palette.form.as_mut().expect("the dialog opens");
+    let dialog = form.dialog.unwrap();
+    assert!((dialog.shown)(&form.values(), "unit"), "the reference field of a multi-unit symbol shows the unit");
+    let choices: Vec<String> = form.fields.iter().find(|f| f.def.name == "unit").unwrap().choices().iter().filter_map(|c| c.as_str().map(str::to_owned)).collect();
+    assert!(choices.len() > 1 && choices[0] == "A", "the units are listed by their display names: {choices:?}");
+    assert_eq!(form.values().get("unit"), Some(&json!(choices[(unit - 1) as usize])), "the present unit is chosen");
+    let other = (1..=choices.len() as i32).find(|n| *n != unit).unwrap();
+    form.choose("unit", &choices[(other - 1) as usize]);
+    form.choose("field", "Value");
+    (dialog.changed)(form, "field");
+    assert!(!(dialog.shown)(&form.values(), "unit"), "the value field has no unit");
+    form.choose("field", "Reference");
+    (dialog.changed)(form, "field");
+    form.choose("unit", &choices[(other - 1) as usize]);
+    form::check(&mut s);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let screen = s.sheets.as_ref().unwrap().screen(schematic);
+    let now = screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol.unit),
+        _ => None,
+    });
+    assert_eq!(now, Some(other), "OK sets the unit of the symbol");
+}

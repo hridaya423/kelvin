@@ -211,12 +211,16 @@ pub(super) const SHEET_PIN_ADD: CommandDef = CommandDef {
 pub(super) const SHEET_PIN_SET: CommandDef = CommandDef {
     name: "sheet_pin.set",
     title: "Edit sheet pin",
-    description: "Changes the name, the electrical shape or the text size of a sheet pin. Arguments that are left out stay as they are.",
+    description: "Changes the name, the electrical shape, the text size, the font, the bold and italic style or the text color of a sheet pin, as KiCad's Sheet Pin Properties dialog does. Arguments that are left out stay as they are.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The sheet pin.").required(),
         ArgDef::new("name", ArgKind::Text, "The new pin name; the sheet must not have another pin of this name."),
         ArgDef::new("shape", ArgKind::Text, "The electrical shape.").values(&["input", "output", "bidirectional", "tri_state", "passive"]),
         ArgDef::new("size", ArgKind::Integer, "The text height and width in nanometres, a multiple of 100."),
+        ArgDef::new("font", ArgKind::Text, "The font name; empty or Default Font for the default font."),
+        ArgDef::new("bold", ArgKind::Bool, "Bold text."),
+        ArgDef::new("italic", ArgKind::Bool, "Italic text."),
+        ArgDef::new("color", ArgKind::Text, "The text color as #rrggbb, #rrggbbaa or default."),
     ],
     kicad_actions: &[],
     run: sheet_pin_set,
@@ -400,7 +404,11 @@ fn inherit(flat: &mut LibSymbol, derived: &LibSymbol) {
 }
 
 pub(super) fn cached_lib_symbol(commit: &mut Commit, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
-    let library = commit.symbol_library(&lib_id.lib_nickname)?;
+    library_symbol(commit.design(), lib_id)
+}
+
+pub(super) fn library_symbol(design: &Design, lib_id: &LibId) -> Result<LibSymbol, CommandError> {
+    let library = design.symbol_library(&lib_id.lib_nickname)?;
     let symbol = library
         .lib
         .symbol(&lib_id.item_name)
@@ -987,6 +995,9 @@ fn sheet_pin_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     };
     let shape = args.opt_text("shape").map(parse_shape);
     let name = name.map(str::to_owned);
+    let font = args.opt_text("font").map(str::to_owned);
+    let (bold, italic) = (args.opt_bool("bold"), args.opt_bool("italic"));
+    let color = super::sch_global_edit::parse_color(args, "color")?;
     commit.modify(doc, sheet, |item| {
         if let Item::Sch(SchItem::Sheet(sheet)) = item
             && let Some(pin) = sheet.pins.iter_mut().find(|pin| pin.uuid == id)
@@ -994,11 +1005,26 @@ fn sheet_pin_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             if let Some(name) = name {
                 pin.text.text = name;
             }
-            if let Some(shape) = shape {
-                pin.shape = shape;
+            if let Some(font) = font {
+                pin.text.font.clear();
+                if !font.is_empty() && font != super::sch_field_text::DEFAULT_FONT_NAME {
+                    pin.text.resolve_font(&font);
+                }
             }
             if let Some(size) = size {
                 pin.text.size = V2::new(size, size);
+            }
+            if let Some(bold) = bold {
+                pin.text.bold = bold;
+            }
+            if let Some(italic) = italic {
+                pin.text.italic = italic;
+            }
+            if let Some(color) = color {
+                pin.text.color = color;
+            }
+            if let Some(shape) = shape {
+                pin.shape = shape;
             }
         }
     })?;

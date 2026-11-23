@@ -10,7 +10,7 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::sch_edit::{Target, Work, apply, clean_up_selection, move_by, selection};
-use super::sch_grid::{Grid, align, grid_size, item_grid};
+use super::sch_grid::{Grid, GridSizes, align, item_grid};
 use super::{CommandError, sch_item};
 
 const EDGES: &[&str] = &["left", "center_x", "right", "top", "center_y", "bottom"];
@@ -28,6 +28,11 @@ pub(super) const ITEM_ALIGN: CommandDef = CommandDef {
         ArgDef::new("ids", ArgKind::Ids, "The items to align, all on one sheet.").required(),
         ArgDef::new("edge", ArgKind::Text, "The edge or centre to align.").values(EDGES).required(),
         ArgDef::new("target", ArgKind::Id, "The item that keeps its place, as the item under KiCad's cursor."),
+        ArgDef::new("grid_current", ArgKind::Number, "The size of the current grid in nanometres; by default 50 mils."),
+        ArgDef::new("grid_connectable", ArgKind::Number, "The size of the grid of connectable items in nanometres; by default 50 mils."),
+        ArgDef::new("grid_wires", ArgKind::Number, "The size of the grid of wires in nanometres; by default 50 mils."),
+        ArgDef::new("grid_text", ArgKind::Number, "The size of the grid of text in nanometres; by default 10 mils."),
+        ArgDef::new("grid_graphics", ArgKind::Number, "The size of the grid of graphics in nanometres; by default the current grid."),
     ],
     kicad_actions: &[
         "eeschema.Align.alignLeft",
@@ -40,7 +45,7 @@ pub(super) const ITEM_ALIGN: CommandDef = CommandDef {
     run: item_align,
 };
 
-fn adjust_delta_for_grid(work: &Work, item: &SchItem, delta: V2) -> V2 {
+fn adjust_delta_for_grid(work: &Work, item: &SchItem, delta: V2, sizes: &GridSizes) -> V2 {
     if delta == V2::ZERO || item_grid(work, item) != Grid::Connectable {
         return delta;
     }
@@ -49,7 +54,7 @@ fn adjust_delta_for_grid(work: &Work, item: &SchItem, delta: V2) -> V2 {
         _ => sch_item::position(item).unwrap_or(V2::ZERO),
     };
     let desired = position + delta;
-    align(desired, grid_size(Grid::Connectable), true) - position
+    align(desired, sizes.of_kind(Grid::Connectable), true) - position
 }
 
 fn edge_value(edge: &str, bbox: &Box2I) -> i32 {
@@ -65,6 +70,7 @@ fn edge_value(edge: &str, bbox: &Box2I) -> i32 {
 
 fn item_align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let edge = args.text("edge");
+    let sizes = GridSizes::of(args);
     let (doc, targets) = selection(commit, args.ids("ids"))?;
     let mut work = Work::new(commit.design(), doc);
     let mut boxes: Vec<(Kiid, Box2I)> = Vec::new();
@@ -95,7 +101,7 @@ fn item_align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             continue;
         }
         let Some(item) = work.get(*id) else { continue };
-        let delta = adjust_delta_for_grid(&work, &item, delta);
+        let delta = adjust_delta_for_grid(&work, &item, delta, &sizes);
         if delta != V2::ZERO {
             move_by(&mut work, *id, delta);
         }

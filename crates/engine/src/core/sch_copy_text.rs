@@ -2,18 +2,25 @@
 // SCH_EDITOR_CONTROL::CopyAsText (eeschema/tools/sch_editor_control.cpp) and SYMBOL_EDITOR_EDIT_TOOL::CopyAsText
 // (eeschema/tools/symbol_editor_edit_tool.cpp).
 
+use std::cell::OnceCell;
+
 use serde_json::{Value, json};
 
 use crate::font::strings::{restore_escaped_markers, unescape_string};
 use crate::kiid::Kiid;
+use crate::project::Project;
 use crate::sch::connectivity::lib_symbol_text;
+use crate::sch::label::Label;
 use crate::sch::lib_symbol::{LibItem, LibSymbol};
+use crate::sch::plot::job::{SchPlotSession, session_of_loaded};
+use crate::sch::plot::label::label_shown_text;
 use crate::sch::screen::SchItem;
 use crate::sch::text::TextBox;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
 use super::queries::QueryDef;
+use super::checks::erc_input;
 use super::sch_edit::Work;
 use super::{CommandError, Engine};
 
@@ -54,10 +61,11 @@ fn copy_as_text(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         }
         (None, None) => {
             let mut texts = Vec::new();
+            let session = OnceCell::new();
             for &id in ids {
                 match super::pcb_copy_text::board_text(engine.design(), id) {
                     Some(text) => texts.push(text),
-                    None => texts.extend(schematic_texts(engine, &[id])?),
+                    None => texts.extend(schematic_texts(engine, &session, &[id])?),
                 }
             }
             joined(texts.into_iter())
@@ -77,7 +85,7 @@ fn lib_item_text(symbol: &LibSymbol, item: &LibItem) -> String {
     }
 }
 
-fn schematic_texts(engine: &Engine, ids: &[Kiid]) -> Result<Vec<String>, CommandError> {
+fn schematic_texts(engine: &Engine, session: &OnceCell<Option<SchPlotSession>>, ids: &[Kiid]) -> Result<Vec<String>, CommandError> {
     let design = engine.design();
     let mut texts = Vec::new();
     for &id in ids {
@@ -89,7 +97,7 @@ fn schematic_texts(engine: &Engine, ids: &[Kiid]) -> Result<Vec<String>, Command
                 match item {
                     _ if item.uuid() == id => Some(match item {
                         SchItem::Text(text) => work().text(&text.text.text),
-                        SchItem::Label(label) => work().text(&label.text.text),
+                        SchItem::Label(label) => label_text(engine, session, doc, label).unwrap_or_else(|| work().text(&label.text.text)),
                         SchItem::TextBox(text_box) => cell_text(text_box),
                         SchItem::Table(table) => {
                             let columns = table.column_count.max(1) as usize;
@@ -113,4 +121,21 @@ fn schematic_texts(engine: &Engine, ids: &[Kiid]) -> Result<Vec<String>, Command
         texts.push(found.ok_or(CommandError::UnknownItem(id))?);
     }
     Ok(texts)
+}
+
+fn label_text(engine: &Engine, session: &OnceCell<Option<SchPlotSession>>, doc: DocId, label: &Label) -> Option<String> {
+    if !label.text.text.contains("${") {
+        return None;
+    }
+    let DocId::Screen(screen) = doc else { return None };
+    let session = session
+        .get_or_init(|| {
+            let loaded = erc_input(engine).ok()?;
+            let root = loaded.schematic.top_levels.first().map(|top| loaded.schematic.screens[top.screen].file.clone())?;
+            let project = engine.project.as_ref().and_then(|project| Project::open(&project.path).ok());
+            Some(session_of_loaded(loaded, root, project))
+        })
+        .as_ref()?;
+    let sheet = session.schematic.hierarchy.iter().position(|path| path.screen == screen)?;
+    Some(label_shown_text(label, &session.context(sheet)))
 }

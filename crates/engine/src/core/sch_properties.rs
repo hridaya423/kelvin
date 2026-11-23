@@ -68,6 +68,7 @@ pub(super) const FIELD_SET: CommandDef = CommandDef {
         ArgDef::new("visible", ArgKind::Bool, "Whether the field shows."),
         ArgDef::new("show_name", ArgKind::Bool, "Whether the field shows its name."),
         ArgDef::new("can_autoplace", ArgKind::Bool, "Whether the field takes part in the autoplace of the item's fields."),
+        ArgDef::new("autoplace_fields", ArgKind::Bool, "Place the autoplaced fields of a symbol or label again: the editing option Automatically place symbol fields. A sheet always places them.").default("true"),
         ArgDef::new("private", ArgKind::Bool, "Whether the field is private."),
         ArgDef::new("h_align", ArgKind::Text, "The horizontal justification as the user sees it.").values(&["left", "center", "right"]),
         ArgDef::new("v_align", ArgKind::Text, "The vertical justification as the user sees it.").values(&["top", "center", "bottom"]),
@@ -492,7 +493,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     match &mut item {
         SchItem::Symbol(symbol) => {
             symbol.fields_autoplaced &= !positioning_modified;
-            if symbol.fields_autoplaced {
+            if symbol.fields_autoplaced && args.bool("autoplace_fields") {
                 sch_edit::autoplace_placed_symbol(design, doc, symbol);
             }
         }
@@ -504,7 +505,7 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         SchItem::Label(label) => {
             label.fields_autoplaced &= !positioning_modified;
-            if label.fields_autoplaced {
+            if label.fields_autoplaced && args.bool("autoplace_fields") {
                 sch_edit::autoplace_placed_label(design, doc, label);
             }
         }

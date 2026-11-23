@@ -219,3 +219,113 @@ fn close_leaves_the_editor_for_the_project_manager_and_asks_about_unsaved_change
     s.run(Action::QuitEditor);
     assert_eq!(s.ui.view, View::Board, "the 3D viewer closes back to the board");
 }
+
+#[test]
+fn the_text_entry_answers_the_typed_text_on_ok_and_nothing_on_cancel() {
+    for (reply, expected) in [(Reply::Ok, Some("MS7")), (Reply::Cancel, None)] {
+        let mut s = State::blank();
+        let got = Rc::new(RefCell::new(None));
+        let sink = got.clone();
+        ask_text(&mut s, "Footprint name:", "Create Microwave Footprint", "MS", false, move |_, text| *sink.borrow_mut() = Some(text));
+        assert_eq!(s.confirm.open.as_ref().unwrap().entry.as_ref().unwrap().edit.text, "MS", "the default value fills the field");
+        s.confirm.open.as_mut().unwrap().entry.as_mut().unwrap().edit.text.push('7');
+        answer(&mut s, reply);
+        assert_eq!(got.borrow().clone(), Some(expected.map(str::to_owned)));
+    }
+}
+
+fn rows() -> Vec<Vec<String>> {
+    ["core 0.5", "prepreg 1080", "FR4 1.6", "Core 0.2"].iter().map(|name| vec![name.to_string(), "FR4".to_string()]).collect()
+}
+
+fn ask_rows(s: &mut State, preselect: &str, sort: bool) -> Rc<RefCell<Option<Option<usize>>>> {
+    let got = Rc::new(RefCell::new(None));
+    let sink = got.clone();
+    ask_list(s, "Add Dielectric Layer", &["Layer", "Material"], rows(), preselect, sort, move |_, choice| *sink.borrow_mut() = Some(choice));
+    got
+}
+
+fn visible(s: &State) -> Vec<usize> {
+    s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().visible()
+}
+
+#[test]
+fn the_list_sorts_by_the_first_column_ignoring_case_and_filters_it_with_wildcards() {
+    let mut s = State::blank();
+    ask_rows(&mut s, "", true);
+    assert_eq!(visible(&s), [3, 0, 2, 1], "Core 0.2 before core 0.5, then FR4 and prepreg");
+    s.confirm.open.as_mut().unwrap().list.as_mut().unwrap().filter.text = "CORE".to_string();
+    assert_eq!(visible(&s), [3, 0], "the filter ignores case and matches inside the name");
+    s.confirm.open.as_mut().unwrap().list.as_mut().unwrap().filter.text = "p*8?".to_string();
+    assert_eq!(visible(&s), [1], "the filter takes the wildcards * and ?");
+    let mut s = State::blank();
+    ask_rows(&mut s, "", false);
+    assert_eq!(visible(&s), [0, 1, 2, 3], "an unsorted list keeps the order of the caller");
+}
+
+#[test]
+fn the_list_answers_the_index_of_the_chosen_item_on_ok_and_none_on_cancel() {
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "FR4 1.6", true);
+    assert_eq!(s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().cursor, Some(2), "the preselect text marks its item");
+    answer(&mut s, Reply::Ok);
+    assert_eq!(*got.borrow(), Some(Some(2)));
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "", true);
+    step_list(&mut s, 1);
+    step_list(&mut s, 1);
+    answer(&mut s, Reply::Ok);
+    assert_eq!(*got.borrow(), Some(Some(0)), "two steps down from nothing reach the second row of the sort order");
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "FR4 1.6", true);
+    answer(&mut s, Reply::Cancel);
+    assert_eq!(*got.borrow(), Some(None));
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "", true);
+    answer(&mut s, Reply::Ok);
+    assert_eq!(*got.borrow(), Some(None), "OK with nothing chosen answers none");
+}
+
+#[test]
+fn the_reorderable_list_answers_the_enabled_items_in_their_order_on_ok_and_none_on_cancel() {
+    for (reply, expected) in [(Reply::Ok, Some(vec!["Name".to_string(), "Description".to_string(), "Footprint".to_string()])), (Reply::Cancel, None)] {
+        let mut s = State::blank();
+        let got = Rc::new(RefCell::new(None));
+        let sink = got.clone();
+        let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        ask_reorderable(&mut s, "Select Columns", &names(&["Name", "Description", "Footprint"]), &names(&["Name", "Description"]), move |_, enabled| *sink.borrow_mut() = Some(enabled));
+        reorder(&mut s, |lists| {
+            lists.selected_available = 0;
+            lists.on_add_item()
+        });
+        reorder(&mut s, |lists| {
+            lists.selected_enabled = 1;
+            lists.on_move_down()
+        });
+        answer(&mut s, reply);
+        assert_eq!(*got.borrow(), Some(expected));
+    }
+}
+
+#[test]
+fn the_apply_layout_summary_opens_a_message_box_for_a_failure_a_skipped_item_or_several_groups_and_stays_quiet_for_one_clean_group() {
+    let outcome = |output: serde_json::Value, applied: Result<Option<(String, usize)>, String>| {
+        let mut s = State::blank();
+        s.last_output = output;
+        s.apply_layout_summary(applied);
+        shown_texts(&s).map(|shown| (shown.title, shown.message))
+    };
+    let clean = serde_json::json!({ "applied": 1, "groups": 1, "skipped": 0, "failures": [], "message": "Applied design block layout to 1 of 1 group(s)." });
+    assert_eq!(outcome(clean.clone(), Ok(Some(("Apply design block layout".into(), 3)))), None);
+    let several = serde_json::json!({ "applied": 2, "groups": 2, "skipped": 0, "failures": [], "message": "Applied design block layout to 2 of 2 group(s)." });
+    assert_eq!(
+        outcome(several, Ok(Some(("Apply design block layout".into(), 6)))),
+        Some(("Apply Design Block Layout".to_string(), "Applied design block layout to 2 of 2 group(s).".to_string()))
+    );
+    let failed = serde_json::json!({ "applied": 1, "groups": 2, "skipped": 0, "failures": [{ "group": "Left", "reason": "group is empty" }], "message": "Applied design block layout to 1 of 2 group(s).\nThe following groups could not be processed:\nLeft: group is empty" });
+    assert!(outcome(failed, Ok(None)).is_some_and(|(_, message)| message.ends_with("Left: group is empty")));
+    assert_eq!(
+        outcome(serde_json::Value::Null, Err("No groups with a linked design block are selected.".to_string())),
+        Some(("Apply Design Block Layout".to_string(), "No groups with a linked design block are selected.".to_string()))
+    );
+}

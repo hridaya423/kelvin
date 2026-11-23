@@ -68,6 +68,7 @@ pub(super) fn kelvin_reach() -> BTreeMap<(&'static str, &'static str), BTreeSet<
     use super::tools::SheetDrawKind;
     let mut reach: BTreeMap<(&'static str, &'static str), BTreeSet<String>> = BTreeMap::new();
     let mut s = State::blank();
+    s.ui.advanced.extra_zone_display_modes = true;
     for (editor, view) in REACH_EDITORS {
         s.set_view(view);
         let area = s.area();
@@ -276,8 +277,8 @@ fn lacking_in_context_menus() -> Option<BTreeMap<String, String>> {
     for (editor, kind, kelvin_kinds) in CONTEXT_KINDS {
         let Some(lines) = kelvin_kinds.iter().find_map(|name| found.get(&(editor, (*name).to_owned()))) else { continue };
         let mut mine: BTreeSet<String> = lines.iter().filter_map(|line| line.rsplit_once('[')).flat_map(|(_, ids)| ids.split(']').next().unwrap_or("").split(' ').map(str::to_owned).collect::<Vec<_>>()).collect();
-        if editor == "board" {
-            mine.extend(super::palette::menu::context_menu_actions(&State::blank(), false).into_iter().map(str::to_owned));
+        if editor == "board" || editor == "schematic" {
+            mine.extend(super::palette::menu::context_menu_actions(&State::blank(), editor == "schematic").into_iter().map(str::to_owned));
         }
         let tokens: Vec<&str> = kicad[editor]["kinds"][kind].as_array().map(|tokens| tokens.iter().filter_map(|token| token.as_str()).collect()).unwrap_or_default();
         for entry in kicad[editor]["entries"].as_array().expect("an array of entries") {

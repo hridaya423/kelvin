@@ -685,6 +685,33 @@ fn a_selected_sheet_shows_its_hierarchical_path_as_the_dialog_does_and_follows_a
 }
 
 #[test]
+fn sheet_pin_properties_colour_of_a_sheet_pin_is_set_and_cleared() {
+    let Some(mut s) = opened() else { return };
+    let pin_id = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        schematic.screens.iter().flat_map(|screen| &screen.screen.items).find_map(|item| match item {
+            SchItem::Sheet(sheet) => sheet.pins.first().map(|pin| pin.uuid),
+            _ => None,
+        })
+    }
+    .expect("the sheet has a pin");
+    select(&mut s, &[pin_id]);
+    pick_colour(&mut s, "Color", "#336699");
+    let pin_colour = |s: &State| {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        schematic.screens.iter().flat_map(|screen| &screen.screen.items).find_map(|item| match item {
+            SchItem::Sheet(sheet) => sheet.pins.iter().find(|pin| pin.uuid == pin_id).map(|pin| pin.text.color),
+            _ => None,
+        })
+        .unwrap()
+    };
+    assert!(near(pin_colour(&s).b, 0.6) && near(pin_colour(&s).r, 0.2));
+    pick_colour(&mut s, "Color", "#00000000");
+    assert_eq!(pin_colour(&s).a, 0.0);
+    assert_eq!(s.inspected("Color").map(|row| row.value.clone()), Some(PropValue::Color { css: "Default".into(), hex: "#00000000".into() }));
+}
+
+#[test]
 fn sheet_properties_attributes_and_the_border_of_a_sheet() {
     let Some(mut s) = opened() else { return };
     let sheet = sheet(&s);

@@ -1,0 +1,84 @@
+// Port of KiCad 10.0.8 common/tool/embed_tool.cpp (EMBED_TOOL::AddFile, RemoveFile, ExtractFile) and common/embedded_files.cpp for the embedded files page of the Footprint Properties dialog of a footprint on the board.
+
+use std::path::Path;
+
+use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
+use crate::kiid::Kiid;
+use crate::pcb::embedded::{EmbeddedFile, add_file};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::design::{DocId, Item};
+use super::pcb_embedded::type_of_extension;
+use super::pcb_item::BoardItem;
+use super::{CommandError, Engine};
+
+pub(super) const ADD_FOOTPRINT_EMBEDDED_FILE: CommandDef = CommandDef {
+    name: "board.add_footprint_embedded_file",
+    title: "Embed a file in a footprint of the board",
+    description: "Reads a file, compresses it and adds it to the embedded files of a footprint of the board under its file name. The type comes \
+                  from the extension as for board.add_embedded_file. A file with the same name stays as it is.",
+    args: &[
+        ArgDef::new("selection", ArgKind::Ids, "The footprint to edit.").required(),
+        ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").required(),
+    ],
+    kicad_actions: &[],
+    run: add_embedded_file,
+};
+
+pub(super) const REMOVE_FOOTPRINT_EMBEDDED_FILE: CommandDef = CommandDef {
+    name: "board.remove_footprint_embedded_file",
+    title: "Remove an embedded file from a footprint of the board",
+    description: "Removes the embedded file of that name from a footprint of the board. A name that no file has changes nothing.",
+    args: &[
+        ArgDef::new("selection", ArgKind::Ids, "The footprint to edit.").required(),
+        ArgDef::new("name", ArgKind::Text, "The name of the embedded file.").required(),
+    ],
+    kicad_actions: &[],
+    run: remove_embedded_file,
+};
+
+fn selected_footprint(commit: &Commit, args: &Args) -> Result<Kiid, CommandError> {
+    args.ids("selection")
+        .iter()
+        .copied()
+        .find(|id| commit.design().pcb().footprints.iter().any(|footprint| footprint.uuid == *id))
+        .ok_or_else(|| CommandError::argument("selection", "no footprint is selected".to_string()))
+}
+
+fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = selected_footprint(commit, args)?;
+    let given = Path::new(args.text("file"));
+    let path = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
+    let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
+    let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
+    let file = EmbeddedFile { file_type: type_of_extension(&name), name, compressed_encoded_data, data_hash };
+    commit.modify_changed(DocId::Board, id, |slot| {
+        let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
+        add_file(&mut footprint.embedded_files, file);
+    })
+}
+
+fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = selected_footprint(commit, args)?;
+    let name = args.text("name").to_string();
+    commit.modify_changed(DocId::Board, id, |slot| {
+        let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
+        footprint.embedded_files.remove(&name);
+    })
+}
+
+impl Engine {
+    pub fn extract_board_footprint_embedded_file(&self, footprint: Kiid, name: &str, path: &Path) -> Result<(), String> {
+        let held = self.design.pcb().footprints.iter().find(|held| held.uuid == footprint).ok_or("The footprint is not on the board.")?;
+        let file = held.embedded_files.get(name).ok_or_else(|| format!("The footprint has no embedded file '{name}'."))?;
+        let (data, _) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
+            .ok_or_else(|| format!("The embedded file '{name}' does not decompress."))?;
+        crate::settings::json_settings::atomic_write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
+    }
+}

@@ -96,6 +96,7 @@ pub struct Select {
     pub clarify: Option<clarify::Menu>,
     pub filter: filter::Filters,
     pub filter_open: bool,
+    pub entered: Option<Kiid>,
 }
 
 impl Select {
@@ -379,6 +380,9 @@ pub fn select_point_where(s: &mut State, point: [f32; 2], mods: Modifiers, keep:
 
 pub fn select_point_trimmed(s: &mut State, point: [f32; 2], mods: Modifiers, keep: impl Fn(&State, &Candidate) -> bool, trim: impl Fn(&State, V2, &mut Vec<Candidate>)) {
     let at = world(s, point);
+    if matches!(s.ui.view, View::Board | View::Footprint) {
+        board::leave_group_outside(s, at);
+    }
     let mut picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
     picked.kept.retain(|c| keep(s, c));
     trim(s, at, &mut picked.kept);
@@ -394,6 +398,12 @@ pub fn select_point_trimmed(s: &mut State, point: [f32; 2], mods: Modifiers, kee
     match picked.kept.len() {
         0 | 1 => {
             let ids: Vec<Kiid> = picked.kept.iter().map(|c| c.id).collect();
+            if let [id] = ids[..]
+                && !mods.any()
+                && super::autostart::start(s, point, id)
+            {
+                return;
+            }
             apply(s, &ids, mods);
         }
         _ => s.tools.select.clarify = Some(clarify::Menu::new(point, picked, mods)),

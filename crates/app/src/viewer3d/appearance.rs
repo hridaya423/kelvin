@@ -285,6 +285,7 @@ impl State {
     }
 
     pub fn apply_layer_preset_3d(&mut self, name: &str) {
+        self.use_preset_3d(name);
         let applied = self.with_adapter(|adapter| {
             if name == FOLLOW_PCB || name == FOLLOW_PLOT_SETTINGS {
                 adapter.cfg.current_layer_preset = name.to_owned();
@@ -324,6 +325,7 @@ impl State {
             adapter.cfg.current_layer_preset = name.clone();
         });
         self.viewer3d.preset_name = rune::TextEdit::new("");
+        self.use_preset_3d(&name);
         if !save_settings(&self.viewer3d.cfg) {
             self.toast("3D viewer presets", "The preset could not be written to the settings file.", false);
         }
@@ -342,6 +344,7 @@ impl State {
                 adapter.cfg.current_layer_preset = String::new();
             }
         });
+        self.viewer3d.preset_mru.retain(|used| used != name);
         if !save_settings(&self.viewer3d.cfg) {
             self.toast("3D viewer presets", "The preset could not be removed from the settings file.", false);
         }

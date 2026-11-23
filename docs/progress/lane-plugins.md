@@ -15,7 +15,24 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 - The integer constants of `pcbnew` are not typed by hand: `xtask/fixtures/pcbnew/dump_surface.py` runs in KiCad's Python and writes the whole surface (classes with their members and overload docstrings, functions, 870 integer constants) to `xtask/fixtures/pcbnew/surface.json`; `make_constants.py` writes `crates/api/python/pcbnew/_constants.py` from it. The same file is the base of the coverage table by class.
 - `xtask/fixtures/pcbnew/calls.py` is the one call list. It runs unchanged in KiCad's Python (the oracle) and in the Python of `C:/kelvin-build/kipy-venv` with the package. `compare.py` copies the board twice into its scratch folder, runs both, and compares each call value by value.
 
+## Closed rows
+
+- 2026-11-23 04:20 Cross-probing between schematic and board: done, test `cross_flash_tests::a_selection_mail_flashes_the_selection_with_the_setting_of_the_editor_that_gets_it_even_when_the_view_does_not_move`; the pin and pad target is the new open row.
+- 2026-11-23 03:40 `common.Control.cursorClick`, `common.Control.cursorDblClick`: done for no running tool, test `click_tests`; the running-tool click is the new open row (blocked on a rune `Drag` constructor); the default keys stay unassigned by decision.
+- 2026-11-23 03:15 `common.Control.selectColumns`: done, tests `chooser_columns_tests`, snapshots `chooser-header.png`, `chooser-columns.png` judged.
+- 2026-11-23 02:35 `common.Control.editGrids`: done, test `edit_grids_opens_the_grids_page_of_the_editor_of_the_view`, snapshot `edit-grids.png` judged.
+- 2026-11-23 02:10 `common.Control.refreshPreview`: done, test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`.
+- 2026-11-23 02:10 pcbnew package, classes with equal calls (new row, split from "other SWIG classes"): done, unverified: 19,047 of 19,047 calls equal on four boards.
+
 ## Reports
+
+### Report 12 (2026-11-23 02:00 by `date`): more `pcbnew` members, kiway commands, refreshPreview
+
+- `dev` (49 commits) merged at 00:50; `cargo check --workspace --all-targets` passes. The order of 22:46 (one `zoom_factors`, one `zoom_preset`) is done.
+- `common.Control.refreshPreview` is `done` (test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`). The kiway commands `$CONFIG`, `$CUSTOM_RULES`, `$DRC`, `$ERC` work (test in `kiway_tests.rs`).
+- Package `pcbnew`, `pcbnew-compare` on the four boards: 17,943 of 17,943 calls equal (was 16,430). New: ten `BOARD` members (user layer count, node count, press-fit and castellated counts, track and via lists, chaining epsilon, unique zone name), `PAD.GetProperty` (read from the unknown field 16 of the pinned `kipy` `Pad`), `PCB_DIMENSION_BASE` (49 of 61 members, text and measured value included), `ClassOf` on the item classes, 52 `PAD` members (three drills, local clearance, mask, paste, zone connection, thermal, pin function and type, unconnected layer mode). Coverage: classes 73 of 180, class members 961 of 4,077.
+- unverified: no corpus board has a pad property other than none; only two aligned dimensions (`interf_u`) exist in the four boards; the oracle cannot call `SetLocalThermalGapOverride` with an integer (TypeError), the package accepts it.
+- Failing test that is not mine: `import_board_tests::the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_the_project_in_two_formats` (fails on `dev` after the merge; first task of its owner lane).
 
 ### Report 11 (2026-11-23 00:30 by `date`): `BOARD_DESIGN_SETTINGS`
 

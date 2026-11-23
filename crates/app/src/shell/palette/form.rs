@@ -712,14 +712,12 @@ impl Form {
         }
     }
 
-    #[cfg(test)]
     pub fn ticks(&self, name: &str) -> Vec<(&str, bool)> {
         let Some(field) = self.fields.iter().find(|f| f.def.name == name) else { return Vec::new() };
         let Input::Many(ticked) = &field.input else { return Vec::new() };
         field.picks.iter().zip(ticked).map(|(pick, on)| (pick.value.as_str(), *on)).collect()
     }
 
-    #[cfg(test)]
     pub fn tick(&mut self, name: &str, value: &str, on: bool) -> bool {
         let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) else { return false };
         let Input::Many(ticked) = &mut field.input else { return false };
@@ -931,6 +929,13 @@ pub fn apply(s: &mut State) {
         s.symbol_placed(call);
         return;
     }
+    if call.command == "lib_symbol.create" && form.dialog.is_some() {
+        crate::dialogs::remember(s);
+        s.palette.form = None;
+        s.ui.palette_open = false;
+        s.symbol_created(call.args);
+        return;
+    }
     if call.command == "clipboard.paste" && form.dialog.is_some() {
         crate::dialogs::remember(s);
         s.palette.form = None;
@@ -1004,7 +1009,14 @@ pub fn apply(s: &mut State) {
     {
         s.remember_footprint_import_directory(std::path::Path::new(file));
     }
+    let wizard = carried.command == "footprint.wizard";
+    if wizard {
+        s.last_output = Default::default();
+    }
     s.engine_call(call);
+    if wizard && let Some(lib_id) = s.last_output["footprint"].as_str().map(str::to_owned) {
+        s.open_library_footprint(lib_id, true);
+    }
     if let Some((shows_layer, layer)) = placed {
         select_placed(s, shows_layer.then_some(layer).flatten());
     }
@@ -1114,6 +1126,7 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
     }
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);
+    crate::dialogs::sch::change_symbols::sync_user_fields(s, name);
 }
 
 

@@ -9,6 +9,8 @@ use crate::theme::{Colors, motion, radius, text as ty};
 pub struct Details {
     pub title: String,
     groups: Vec<Group>,
+    selectable: bool,
+    pub selected: Option<usize>,
 }
 
 struct Group {
@@ -24,7 +26,19 @@ impl Details {
     }
 
     pub fn list(title: &str, name: String, lines: Vec<String>) -> Box<Details> {
-        Box::new(Details { title: title.to_owned(), groups: vec![Group { name, rows: lines.into_iter().map(|line| [String::new(), line, String::new()]).collect(), missing: None }] })
+        Box::new(Details {
+            title: title.to_owned(),
+            groups: vec![Group { name, rows: lines.into_iter().map(|line| [String::new(), line, String::new()]).collect(), missing: None }],
+            selectable: false,
+            selected: None,
+        })
+    }
+
+    pub fn choosable_list(title: &str, name: String, lines: Vec<String>, selected: Option<usize>) -> Box<Details> {
+        let mut details = Details::list(title, name, lines);
+        details.selectable = true;
+        details.selected = selected;
+        details
     }
 
     pub fn of(value: &serde_json::Value) -> Option<Box<Details>> {
@@ -38,17 +52,38 @@ impl Details {
                 missing: group["missing"].as_str().map(str::to_owned),
             })
             .collect();
-        Some(Box::new(Details { title: text(value, "title"), groups }))
+        Some(Box::new(Details { title: text(value, "title"), groups, selectable: false, selected: None }))
     }
 }
 
 const DETAIL_LABEL_W: f32 = 72.0;
 
+fn select_row(s: &mut State, at: usize) {
+    if let Some(details) = s.palette.form.as_mut().and_then(|form| form.details.as_deref_mut()) {
+        details.selected = Some(at);
+    }
+}
+
 fn details_panel(details: &Details, c: &Colors) -> El {
     let group = |group: &Group| {
-        let rows = group.rows.iter().map(|[label, value, note]| {
+        let rows = group.rows.iter().enumerate().map(|(at, [label, value, note])| {
             let lines = col().gap(2.0).grow(1.0).min_w(0.0).child(text(value.clone()).font(ty::BODY).color(c.ink).wrap().w_full()).children((!note.is_empty()).then(|| text(note.clone()).font(ty::LABEL).color(c.ink_muted).wrap().w_full()));
-            row().gap(12.0).w_full().children((!label.is_empty()).then(|| text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(DETAIL_LABEL_W))).child(lines)
+            let line = row().gap(12.0).w_full().children((!label.is_empty()).then(|| text(label.clone()).font(ty::LABEL).color(c.ink_muted).w(DETAIL_LABEL_W))).child(lines);
+            if !details.selectable {
+                return line;
+            }
+            let on = details.selected == Some(at);
+            line.key(format!("details-row-{at}"))
+                .px(6.0)
+                .py(3.0)
+                .radius(radius::ROW)
+                .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+                .hover(c.hover)
+                .cursor(Cursor::Pointer)
+                .focusable(true)
+                .role("option")
+                .label(value.clone())
+                .on_press(move |s: &mut State| select_row(s, at))
         });
         let missing = group.missing.iter().map(|words| text(words.clone()).font(ty::LABEL).color(c.warning).wrap().w_full());
         col().key(format!("details-{}", group.name)).gap(8.0).w_full().child(text(group.name.clone()).font(ty::LABEL_STRONG).color(c.ink)).children(rows).children(missing)

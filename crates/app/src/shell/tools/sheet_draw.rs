@@ -157,6 +157,7 @@ pub struct Draw {
     pins: Vec<(V2, bool)>,
     grid: i32,
     staged: Option<Call>,
+    quit_on_draw: bool,
 }
 
 const LINE_MODE_FREE: i32 = 0;
@@ -164,11 +165,11 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -379,6 +380,14 @@ fn draw(s: &mut State) -> Option<&mut Draw> {
     }
 }
 
+pub fn start_at(s: &mut State, kind: Kind, at: V2, quit_on_draw: bool) {
+    start(s, kind);
+    if let Some(d) = draw(s) {
+        d.quit_on_draw = quit_on_draw;
+    }
+    press(s, kind, at, &mut Tx::default());
+}
+
 pub fn start(s: &mut State, kind: Kind) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
@@ -390,7 +399,7 @@ pub fn start(s: &mut State, kind: Kind) {
     s.tools.active = Some(Active::SheetDraw(Draw::new(kind)));
 }
 
-fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
+pub(super) fn snap(s: &State, kind: Kind, point: [f32; 2], mods: Mods) -> (V2, bool) {
     let at = world(s, point);
     let (Some(engine), (Some(document), _)) = (s.engine.as_ref(), sheet_of(s)) else { return (at, false) };
     let reply = engine.query("grid.snap", &grid::with_sheet_grids(s, json!({ "document": document, "at": nm(at), "grid": kind.grid(), "snap_to_grid": !mods.cmd && super::grid_snapping(s) })));
@@ -1209,7 +1218,7 @@ pub(super) fn show_preview(s: &mut State, call: Call) {
 
 fn finish(s: &mut State) {
     let Some(d) = draw(s) else { return };
-    let (kind, mut points) = (d.kind, d.points());
+    let (kind, mut points, quit) = (d.kind, d.points(), d.quit_on_draw);
     let start = d.segments.first().map(|segment| segment.0);
     d.segments.clear();
     if let Some(unfold) = d.unfold.take() {
@@ -1229,6 +1238,9 @@ fn finish(s: &mut State) {
     }
     let points: Vec<[i64; 2]> = points.into_iter().map(nm).collect();
     s.engine_call(Call { command: command.into(), args: json!({ "document": document, "points": points }) });
+    if quit {
+        s.tools.active = None;
+    }
 }
 
 fn finish_polygon(s: &mut State) {

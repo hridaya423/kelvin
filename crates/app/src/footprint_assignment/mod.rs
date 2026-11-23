@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 cvpcb/cvpcb_mainframe.cpp (the symbol, footprint and library lists, the filters, the status line,
 // SaveFootprintAssociation) and cvpcb/tools/cvpcb_association_tool.cpp over the engine's footprint assignment model.
 
+pub mod equ_paths;
 pub mod scenes;
 pub mod view;
 
@@ -34,6 +35,7 @@ const PREVIEW_FIT: (u32, u32) = (232, 90);
 pub struct EquFiles {
     pub files: Vec<String>,
     pub input: TextEdit,
+    pub substitutions: Vec<(String, String)>,
 }
 
 pub struct Row {
@@ -64,6 +66,7 @@ pub struct Assign {
     pub status: String,
     pub message: Option<String>,
     pub drawn: bool,
+    pub tab3d: bool,
     pub ask: Option<Ask>,
     pub equ: Option<EquFiles>,
     pub reveal: bool,
@@ -177,6 +180,7 @@ impl State {
             status: String::new(),
             message: None,
             drawn: false,
+            tab3d: false,
             ask: None,
             equ: None,
             reveal: true,
@@ -190,8 +194,9 @@ impl State {
 
     pub fn fp_equ_toggle(&mut self) {
         let files = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.equivalence_files()).unwrap_or_default();
+        let substitutions = equ_paths::substitutions(self.engine.as_ref().map(|engine| engine.design().dir.as_path()).unwrap_or_else(|| std::path::Path::new("")));
         let assign = tool(self);
-        assign.equ = if assign.equ.is_some() { None } else { Some(EquFiles { files, input: TextEdit::new("") }) };
+        assign.equ = if assign.equ.is_some() { None } else { Some(EquFiles { files, input: TextEdit::new(""), substitutions }) };
     }
 
     fn fp_equ_save(&mut self, files: Vec<String>) {
@@ -212,6 +217,25 @@ impl State {
         files.push(name);
         equ.input = TextEdit::new("");
         self.fp_equ_save(files);
+    }
+
+    pub fn fp_equ_add_path(&mut self, path: &std::path::Path) {
+        let Some(equ) = tool(self).equ.as_ref() else { return };
+        let name = equ_paths::shorten(path, &equ.substitutions);
+        if equ.files.contains(&name) {
+            tool(self).message = Some(format!("File '{name}' already exists in list."));
+            return;
+        }
+        let mut files = equ.files.clone();
+        files.push(name);
+        self.fp_equ_save(files);
+    }
+
+    pub fn fp_equ_edit(&mut self, at: usize) {
+        let Some(equ) = tool(self).equ.as_ref() else { return };
+        let Some(file) = equ.files.get(at) else { return };
+        let path = std::path::PathBuf::from(equ_paths::expand(file, &equ.substitutions));
+        crate::project_manager::tree_ops::edit_in_text_editor(self, &[path]);
     }
 
     pub fn fp_equ_add_named(&mut self, name: &str) {
@@ -334,8 +358,16 @@ impl State {
         self.fp_preview();
     }
 
+    pub fn fp_show_3d(&mut self, on: bool) {
+        tool(self).tab3d = on;
+        self.fp_preview();
+    }
+
     fn fp_preview(&mut self) {
         let id = self.assign.as_ref().and_then(|assign| assign.candidates.get(assign.chosen)).map(|row| row.id.clone());
+        if let Some(id) = id.as_ref().filter(|_| self.assign.as_ref().is_some_and(|assign| assign.tab3d)) {
+            self.start_footprint_3d(id);
+        }
         let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_FIT));
         let drawn = shown.is_some();
         if let Some(shown) = shown {

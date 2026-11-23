@@ -32,6 +32,70 @@ PAD_ATTRIBUTES = {
     proto.PadType.PT_NPTH: C.PAD_ATTRIB_NPTH,
 }
 PAD_ATTRIBUTES_TO_PROTO = {value: key for key, value in PAD_ATTRIBUTES.items()}
+FAB_PROPERTY_FIELD = 16
+PAD_PROPERTIES = {
+    1: C.PAD_PROP_NONE,
+    2: C.PAD_PROP_BGA,
+    3: C.PAD_PROP_FIDUCIAL_GLBL,
+    4: C.PAD_PROP_FIDUCIAL_LOCAL,
+    5: C.PAD_PROP_TESTPOINT,
+    6: C.PAD_PROP_HEATSINK,
+    7: C.PAD_PROP_CASTELLATED,
+    8: C.PAD_PROP_MECHANICAL,
+    9: C.PAD_PROP_PRESSFIT,
+}
+PAD_PROPERTIES_TO_PROTO = {value: key for key, value in PAD_PROPERTIES.items()}
+PIN_TYPES = {1: "input", 2: "output", 3: "bidirectional", 4: "tri_state", 5: "passive", 6: "free", 7: "unspecified", 8: "power_in", 9: "power_out", 10: "open_collector", 11: "open_emitter", 12: "no_connect"}
+PIN_TYPES_TO_PROTO = {value: key for key, value in PIN_TYPES.items()}
+ZONE_CONNECTIONS = {1: C.ZONE_CONNECTION_INHERITED, 2: C.ZONE_CONNECTION_NONE, 3: C.ZONE_CONNECTION_THERMAL, 4: C.ZONE_CONNECTION_FULL, 5: C.ZONE_CONNECTION_THT_THERMAL}
+ZONE_CONNECTIONS_TO_PROTO = {value: key for key, value in ZONE_CONNECTIONS.items()}
+UNCONNECTED_MODES = {1: C.UNCONNECTED_LAYER_MODE_KEEP_ALL, 2: C.UNCONNECTED_LAYER_MODE_REMOVE_ALL, 3: C.UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END, 4: C.UNCONNECTED_LAYER_MODE_START_END_ONLY}
+UNCONNECTED_MODES_TO_PROTO = {value: key for key, value in UNCONNECTED_MODES.items()}
+DRILL_SHAPES_TO_PROTO = {C.PAD_DRILL_SHAPE_CIRCLE: 1, C.PAD_DRILL_SHAPE_OBLONG: 2, C.PAD_DRILL_SHAPE_UNDEFINED: 3}
+
+
+def _varint(data, position):
+    value = shift = 0
+    while True:
+        byte = data[position]
+        position += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, position
+
+
+def _unknown_varint(message, number):
+    data = message.SerializeToString()
+    position = 0
+    found = 0
+    while position < len(data):
+        tag, position = _varint(data, position)
+        kind = tag & 7
+        if kind == 0:
+            value, position = _varint(data, position)
+            if tag >> 3 == number:
+                found = value
+        elif kind == 1:
+            position += 8
+        elif kind == 2:
+            size, position = _varint(data, position)
+            position += size
+        elif kind == 5:
+            position += 4
+        else:
+            break
+    return found
+
+
+def _append_varint(message, number, value):
+    out = bytearray()
+    for item in (number << 3, value):
+        while item > 0x7F:
+            out.append((item & 0x7F) | 0x80)
+            item >>= 7
+        out.append(item)
+    message.MergeFromString(bytes(out))
 VIA_TYPES = {
     proto.ViaType.VT_THROUGH: C.VIATYPE_THROUGH,
     proto.ViaType.VT_BLIND_BURIED: C.VIATYPE_BLIND,
@@ -147,6 +211,10 @@ def set_vector(message, value):
 class EDA_ITEM:
     _type = C.NOT_USED
     _class_name = "EDA_ITEM"
+
+    @classmethod
+    def ClassOf(cls, item):
+        return item is not None and item.Type() == cls._type
 
     def __init__(self, message=None, board=None):
         self._proto = message if message is not None else self._new_message()
@@ -397,6 +465,12 @@ class BOARD_ITEM(EDA_ITEM):
 
 class BOARD_CONNECTED_ITEM(BOARD_ITEM):
     _class_name = "BOARD_CONNECTED_ITEM"
+
+    @classmethod
+    def ClassOf(cls, item):
+        if cls is BOARD_CONNECTED_ITEM:
+            return item is not None and item.Type() in (C.PCB_PAD_T, C.PCB_TRACE_T, C.PCB_ARC_T, C.PCB_VIA_T, C.PCB_ZONE_T, C.PCB_SHAPE_T)
+        return item is not None and item.Type() == cls._type
 
     def _net_message(self):
         return self._proto.net
@@ -893,11 +967,245 @@ class PAD(BOARD_CONNECTED_ITEM):
         set_vector(self._proto.pad_stack.drill.diameter, size)
         self._touch()
 
+    def _drill(self, rank):
+        stack = self._proto.pad_stack
+        return {0: stack.drill, 1: stack.secondary_drill, 2: stack.tertiary_drill}[rank]
+
+    def _drill_size(self, rank):
+        drill = self._drill(rank)
+        return VECTOR2I(drill.diameter.x_nm, drill.diameter.y_nm)
+
+    def _set_drill_size(self, rank, size):
+        set_vector(self._drill(rank).diameter, size)
+        self._touch()
+
+    def _drill_shape(self, rank):
+        return {proto.DrillShape.DS_CIRCLE: C.PAD_DRILL_SHAPE_CIRCLE, proto.DrillShape.DS_OBLONG: C.PAD_DRILL_SHAPE_OBLONG}.get(self._drill(rank).shape, C.PAD_DRILL_SHAPE_UNDEFINED)
+
+    def _set_drill_shape(self, rank, shape):
+        self._drill(rank).shape = DRILL_SHAPES_TO_PROTO[int(shape)]
+        self._touch()
+
+    def _drill_layer(self, rank, name):
+        stack = self._proto.pad_stack
+        field = ("drill", "secondary_drill", "tertiary_drill")[rank]
+        if rank and not stack.HasField(field):
+            return C.UNDEFINED_LAYER
+        return layer_from_proto(getattr(self._drill(rank), name))
+
+    def _set_drill_layer(self, rank, name, layer):
+        setattr(self._drill(rank), name, layer_to_proto(int(layer)))
+        self._touch()
+
+    def GetPrimaryDrillSize(self):
+        return self._drill_size(0)
+
+    def SetPrimaryDrillSize(self, size):
+        self._set_drill_size(0, size)
+
+    def GetPrimaryDrillSizeX(self):
+        return self._drill(0).diameter.x_nm
+
+    def GetPrimaryDrillSizeY(self):
+        return self._drill(0).diameter.y_nm
+
+    def SetPrimaryDrillSizeX(self, value):
+        self._drill(0).diameter.x_nm = int(value)
+        self._touch()
+
+    def SetPrimaryDrillSizeY(self, value):
+        self._drill(0).diameter.y_nm = int(value)
+        self._touch()
+
+    def GetPrimaryDrillShape(self):
+        return self._drill_shape(0)
+
+    def SetPrimaryDrillShape(self, shape):
+        self._set_drill_shape(0, shape)
+
+    def GetPrimaryDrillStartLayer(self):
+        return self._drill_layer(0, "start_layer")
+
+    def GetPrimaryDrillEndLayer(self):
+        return self._drill_layer(0, "end_layer")
+
+    def SetPrimaryDrillStartLayer(self, layer):
+        self._set_drill_layer(0, "start_layer", layer)
+
+    def SetPrimaryDrillEndLayer(self, layer):
+        self._set_drill_layer(0, "end_layer", layer)
+
+    def GetSecondaryDrillSize(self):
+        return self._drill_size(1)
+
+    def SetSecondaryDrillSize(self, size):
+        self._set_drill_size(1, size)
+
+    def GetSecondaryDrillSizeX(self):
+        return self._drill(1).diameter.x_nm
+
+    def GetSecondaryDrillSizeY(self):
+        return self._drill(1).diameter.y_nm
+
+    def GetSecondaryDrillShape(self):
+        return self._drill_shape(1)
+
+    def SetSecondaryDrillShape(self, shape):
+        self._set_drill_shape(1, shape)
+
+    def GetSecondaryDrillStartLayer(self):
+        return self._drill_layer(1, "start_layer")
+
+    def GetSecondaryDrillEndLayer(self):
+        return self._drill_layer(1, "end_layer")
+
+    def GetTertiaryDrillSize(self):
+        return self._drill_size(2)
+
+    def SetTertiaryDrillSize(self, size):
+        self._set_drill_size(2, size)
+
+    def GetTertiaryDrillSizeX(self):
+        return self._drill(2).diameter.x_nm
+
+    def GetTertiaryDrillSizeY(self):
+        return self._drill(2).diameter.y_nm
+
+    def GetTertiaryDrillShape(self):
+        return self._drill_shape(2)
+
+    def SetTertiaryDrillShape(self, shape):
+        self._set_drill_shape(2, shape)
+
+    def GetTertiaryDrillStartLayer(self):
+        return self._drill_layer(2, "start_layer")
+
+    def GetTertiaryDrillEndLayer(self):
+        return self._drill_layer(2, "end_layer")
+
+    def GetLocalClearance(self, *_source):
+        return self._proto.copper_clearance_override.value_nm if self._proto.HasField("copper_clearance_override") else None
+
+    def SetLocalClearance(self, value):
+        if value is None:
+            self._proto.ClearField("copper_clearance_override")
+        else:
+            self._proto.copper_clearance_override.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderMaskMargin(self):
+        settings = self._proto.pad_stack.front_outer_layers.solder_mask_settings
+        return settings.solder_mask_margin.value_nm if settings.HasField("solder_mask_margin") else None
+
+    def SetLocalSolderMaskMargin(self, value):
+        settings = self._proto.pad_stack.front_outer_layers.solder_mask_settings
+        if value is None:
+            settings.ClearField("solder_mask_margin")
+        else:
+            settings.solder_mask_margin.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderPasteMargin(self):
+        settings = self._proto.pad_stack.front_outer_layers.solder_paste_settings
+        return settings.solder_paste_margin.value_nm if settings.HasField("solder_paste_margin") else None
+
+    def SetLocalSolderPasteMargin(self, value):
+        settings = self._proto.pad_stack.front_outer_layers.solder_paste_settings
+        if value is None:
+            settings.ClearField("solder_paste_margin")
+        else:
+            settings.solder_paste_margin.value_nm = int(value)
+        self._touch()
+
+    def GetLocalSolderPasteMarginRatio(self):
+        settings = self._proto.pad_stack.front_outer_layers.solder_paste_settings
+        return settings.solder_paste_margin_ratio.value if settings.HasField("solder_paste_margin_ratio") else None
+
+    def SetLocalSolderPasteMarginRatio(self, value):
+        settings = self._proto.pad_stack.front_outer_layers.solder_paste_settings
+        if value is None:
+            settings.ClearField("solder_paste_margin_ratio")
+        else:
+            settings.solder_paste_margin_ratio.value = float(value)
+        self._touch()
+
+    def GetLocalZoneConnection(self):
+        return ZONE_CONNECTIONS.get(self._proto.pad_stack.zone_settings.zone_connection, C.ZONE_CONNECTION_INHERITED)
+
+    def SetLocalZoneConnection(self, value):
+        self._proto.pad_stack.zone_settings.zone_connection = ZONE_CONNECTIONS_TO_PROTO[int(value)]
+        self._touch()
+
+    def GetZoneConnectionOverrides(self, *_source):
+        return self.GetLocalZoneConnection()
+
+    def GetLocalThermalGapOverride(self, *_source):
+        spokes = self._proto.pad_stack.zone_settings.thermal_spokes
+        return spokes.gap.value_nm if spokes.HasField("gap") else None
+
+    def SetLocalThermalGapOverride(self, value):
+        spokes = self._proto.pad_stack.zone_settings.thermal_spokes
+        if value is None:
+            spokes.ClearField("gap")
+        else:
+            spokes.gap.value_nm = int(value)
+        self._touch()
+
+    def GetLocalThermalSpokeWidthOverride(self):
+        spokes = self._proto.pad_stack.zone_settings.thermal_spokes
+        return spokes.width.value_nm if spokes.HasField("width") else None
+
+    def SetLocalThermalSpokeWidthOverride(self, value):
+        spokes = self._proto.pad_stack.zone_settings.thermal_spokes
+        if value is None:
+            spokes.ClearField("width")
+        else:
+            spokes.width.value_nm = int(value)
+        self._touch()
+
+    def GetPinFunction(self):
+        return self._proto.symbol_pin.name
+
+    def SetPinFunction(self, name):
+        self._proto.symbol_pin.name = str(name)
+        self._touch()
+
+    def GetPinType(self):
+        pin = self._proto.symbol_pin
+        kind = PIN_TYPES.get(pin.type, "")
+        return kind + "+no_connect" if kind and pin.no_connect else kind
+
+    def SetPinType(self, kind):
+        name, _, extra = str(kind).partition("+")
+        self._proto.symbol_pin.type = PIN_TYPES_TO_PROTO.get(name, 0)
+        self._proto.symbol_pin.no_connect = extra == "no_connect"
+        self._touch()
+
+    def GetUnconnectedLayerMode(self):
+        return UNCONNECTED_MODES.get(self._proto.pad_stack.unconnected_layer_removal, C.UNCONNECTED_LAYER_MODE_KEEP_ALL)
+
+    def SetUnconnectedLayerMode(self, mode):
+        self._proto.pad_stack.unconnected_layer_removal = UNCONNECTED_MODES_TO_PROTO[int(mode)]
+        self._touch()
+
+    def GetRemoveUnconnected(self):
+        return self.GetUnconnectedLayerMode() in (C.UNCONNECTED_LAYER_MODE_REMOVE_ALL, C.UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END)
+
+    def GetKeepTopBottom(self):
+        return self.GetUnconnectedLayerMode() in (C.UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END, C.UNCONNECTED_LAYER_MODE_START_END_ONLY)
+
     def GetAttribute(self):
         return PAD_ATTRIBUTES.get(self._proto.type, C.PAD_ATTRIB_SMD)
 
     def SetAttribute(self, attribute):
         self._proto.type = PAD_ATTRIBUTES_TO_PROTO[attribute]
+        self._touch()
+
+    def GetProperty(self):
+        return PAD_PROPERTIES.get(_unknown_varint(self._proto, FAB_PROPERTY_FIELD), C.PAD_PROP_NONE)
+
+    def SetProperty(self, value):
+        _append_varint(self._proto, FAB_PROPERTY_FIELD, PAD_PROPERTIES_TO_PROTO[int(value)])
         self._touch()
 
     def GetOrientation(self):

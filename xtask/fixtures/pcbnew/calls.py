@@ -324,6 +324,29 @@ def highlight_round_trip():
 
 
 call("board.highlight.round_trip", highlight_round_trip)
+call("board.GetUserDefinedLayerCount", lambda: board.GetUserDefinedLayerCount())
+call("board.GetNodesCount", lambda: [board.GetNodesCount(), board.GetNodesCount(-1), board.GetNodesCount(0), board.GetNodesCount(1), board.GetNodesCount(5)])
+call("board.GetPadWithPressFitAttrCount", lambda: board.GetPadWithPressFitAttrCount())
+call("board.GetPadWithCastellatedAttrCount", lambda: board.GetPadWithCastellatedAttrCount())
+call("board.GetTrackWidthList", lambda: list(board.GetTrackWidthList()))
+call("board.GetViasDimensionsList", lambda: [[via.m_Diameter, via.m_Drill] for via in board.GetViasDimensionsList()])
+call("board.GetOutlinesChainingEpsilon", lambda: board.GetOutlinesChainingEpsilon())
+call("board.GetUniqueZoneName", lambda: [board.GetUniqueZoneName(name) for name in ("", "x", "GND", "zone_1", "a_b_3")] + [board.GetUniqueZoneName(zone.GetZoneName()) for zone in board.Zones()][:6])
+call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
+def class_of_matrix():
+    samples = [board, board.GetNetInfo().GetNetItem(0) if hasattr(board.GetNetInfo(), "GetNetItem") else None]
+    for getter in (board.GetFootprints, board.GetPads, board.GetTracks, board.Zones, board.GetDrawings):
+        seen = set()
+        for item in getter():
+            if item.GetClass() not in seen:
+                seen.add(item.GetClass())
+                samples.append(item)
+    samples.append(None)
+    names = ["BOARD", "BOARD_CONNECTED_ITEM", "FOOTPRINT", "NETINFO_ITEM", "PAD", "PCB_ARC", "PCB_DIM_ALIGNED", "PCB_DIM_ORTHOGONAL", "PCB_DIM_RADIAL", "PCB_DIM_LEADER", "PCB_DIM_CENTER", "PCB_FIELD", "PCB_GROUP", "PCB_SHAPE", "PCB_TEXT", "PCB_TEXTBOX", "PCB_TRACK", "PCB_VIA", "ZONE"]
+    return [[name, sample.GetClass() if sample is not None else None] for name in names for sample in samples if getattr(pcbnew, name).ClassOf(sample)]
+
+
+call("ClassOf.matrix", class_of_matrix)
 call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), board.Markers()])
 
 
@@ -453,6 +476,9 @@ for footprint in sample(footprints, uuid_of):
     call(f"FOOTPRINT[{identity}].GetFPID.GetLibNickname", lambda: str(footprint.GetFPID().GetLibNickname()))
     call(f"FOOTPRINT[{identity}].GetBoundingBox", lambda: footprint.GetBoundingBox(False))
     call(f"FOOTPRINT[{identity}].Pads.type", lambda: type(footprint.Pads()).__name__)
+    call(f"FOOTPRINT[{identity}].GetUniquePadNumbers", lambda: [str(number) for number in footprint.GetUniquePadNumbers()] + [str(number) for number in footprint.GetUniquePadNumbers(True)])
+    for getter in ("GetUniquePadCount", "GetPinCount", "HasThroughHolePads", "GetLikelyAttribute", "GetTypeName", "GetArea", "GetFilters", "GetPrivateLayers", "AllowMissingCourtyard", "AllowSolderMaskBridges", "GetReferenceAsString", "GetValueAsString", "GetName", "GetLibNickname", "IsNetTie", "GetDuplicatePadNumbersAreJumpers", "IsPlaced", "NeedsPlaced", "LegacyPadsLocked", "IsConflicting", "GetFlag", "TextOnly"):
+        call(f"FOOTPRINT[{identity}].{getter}", lambda: str(getattr(footprint, getter)()) if getter == "GetTypeName" else getattr(footprint, getter)())
     call(f"FOOTPRINT[{identity}].GraphicalItems.type", lambda: type(footprint.GraphicalItems()).__name__)
     call(f"FOOTPRINT[{identity}].GraphicalItems.classes", lambda: sorted(item.GetClass() for item in footprint.GraphicalItems()))
 
@@ -460,6 +486,7 @@ pads = []
 for footprint in footprints:
     pads.extend(footprint.Pads())
 items_of(pads, "PAD", PAD_GETTERS)
+items_of(pads, "PAD", ["GetPrimaryDrillSize", "GetPrimaryDrillSizeX", "GetPrimaryDrillSizeY", "GetPrimaryDrillShape", "GetPrimaryDrillStartLayer", "GetPrimaryDrillEndLayer", "GetSecondaryDrillSize", "GetSecondaryDrillShape", "GetSecondaryDrillStartLayer", "GetSecondaryDrillEndLayer", "GetTertiaryDrillSize", "GetTertiaryDrillShape", "GetTertiaryDrillStartLayer", "GetTertiaryDrillEndLayer", "GetLocalClearance", "GetLocalSolderMaskMargin", "GetLocalSolderPasteMargin", "GetLocalSolderPasteMarginRatio", "GetLocalZoneConnection", "GetZoneConnectionOverrides", "GetLocalThermalGapOverride", "GetLocalThermalSpokeWidthOverride", "GetPinFunction", "GetPinType", "GetUnconnectedLayerMode", "GetRemoveUnconnected", "GetKeepTopBottom"])
 items_of(pads, "PAD", [("GetSize", (pcbnew.F_Cu,)), ("GetShape", (pcbnew.F_Cu,)), ("GetOffset", (pcbnew.F_Cu,))])
 
 tracks = [item for item in board.GetTracks() if item.Type() == pcbnew.PCB_TRACE_T]
@@ -472,6 +499,10 @@ items_of(list(board.Zones()), "ZONE", ZONE_GETTERS)
 drawings = list(board.GetDrawings())
 items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE"], "PCB_SHAPE", SHAPE_GETTERS)
 items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
+DIMENSION_GETTERS = ["GetStart", "GetEnd", "GetPosition", "GetPrefix", "GetSuffix", "GetOverrideText", "GetOverrideTextEnabled", "GetPrecision", "GetUnitsMode", "GetUnitsFormat", "GetSuppressZeroes", "GetArrowLength", "GetLineThickness", "GetExtensionOffset", "GetKeepTextAligned", "GetTextPositionMode", "GetArrowDirection", "GetMeasuredValue", "GetValueText", "GetUnits", "GetText", "GetTextPos", "GetLayer", "GetTextThickness", "GetTextAngleDegrees"]
+dimensions = [item for item in drawings if item.GetClass().startswith("PCB_DIM_")]
+items_of(dimensions, "PCB_DIMENSION", DIMENSION_GETTERS)
+items_of([item for item in dimensions if item.GetClass() in ("PCB_DIM_ALIGNED", "PCB_DIM_ORTHOGONAL")], "PCB_DIM_ALIGNED", ["GetHeight", "GetExtensionHeight"])
 
 nets = sorted(board.GetNetsByName().items(), key=lambda pair: str(pair[0]))
 for name, net in nets[:SAMPLE]:
@@ -698,6 +729,17 @@ if footprint is not None:
         call("edit.pad.GetNumber", lambda: pad.GetNumber())
         call("edit.pad.SetDrillSize", lambda: pad.SetDrillSize(pcbnew.VECTOR2I(500000, 500000)))
         call("edit.pad.GetDrillSize", lambda: pad.GetDrillSize())
+        call("edit.pad.SetPrimaryDrillSize", lambda: pad.SetPrimaryDrillSize(pcbnew.VECTOR2I(600000, 700000)))
+        call("edit.pad.SetPrimaryDrillShape", lambda: pad.SetPrimaryDrillShape(pcbnew.PAD_DRILL_SHAPE_OBLONG))
+        call("edit.pad.SetLocalClearance", lambda: pad.SetLocalClearance(123000))
+        call("edit.pad.SetLocalSolderMaskMargin", lambda: pad.SetLocalSolderMaskMargin(45000))
+        call("edit.pad.SetLocalSolderPasteMargin", lambda: pad.SetLocalSolderPasteMargin(-35000))
+        call("edit.pad.SetLocalZoneConnection", lambda: pad.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL))
+        call("edit.pad.SetPinFunction", lambda: pad.SetPinFunction("CLK"))
+        call("edit.pad.SetPinType", lambda: pad.SetPinType("input"))
+        call("edit.pad.SetUnconnectedLayerMode", lambda: pad.SetUnconnectedLayerMode(pcbnew.UNCONNECTED_LAYER_MODE_REMOVE_ALL))
+        for getter in ("GetPrimaryDrillSize", "GetPrimaryDrillShape", "GetLocalClearance", "GetLocalSolderMaskMargin", "GetLocalSolderPasteMargin", "GetLocalZoneConnection", "GetLocalThermalGapOverride", "GetPinFunction", "GetPinType", "GetUnconnectedLayerMode", "GetRemoveUnconnected", "GetKeepTopBottom"):
+            call(f"edit.pad.after_set.{getter}", lambda: getattr(pad, getter)())
 
 track = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_TRACE_T])
 if track is not None:
@@ -780,6 +822,25 @@ if shape is not None:
     call("edit.shape.Flip", lambda: shape.Flip(shape_centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
     for getter in ("GetShape", "GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
         call(f"edit.shape.after_flip.{getter}", lambda: getattr(shape, getter)())
+
+dimension = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_DIM_ALIGNED"])
+if dimension is not None:
+    call("edit.dimension.SetPrefix", lambda: dimension.SetPrefix("L="))
+    call("edit.dimension.SetSuffix", lambda: dimension.SetSuffix("!"))
+    call("edit.dimension.SetPrecision", lambda: dimension.SetPrecision(pcbnew.DIM_PRECISION_X_XX))
+    call("edit.dimension.SetSuppressZeroes", lambda: dimension.SetSuppressZeroes(True))
+    call("edit.dimension.SetUnitsMode", lambda: dimension.SetUnitsMode(pcbnew.DIM_UNITS_MODE_INCH))
+    call("edit.dimension.SetUnitsFormat", lambda: dimension.SetUnitsFormat(pcbnew.DIM_UNITS_FORMAT_PAREN_SUFFIX))
+    call("edit.dimension.SetArrowLength", lambda: dimension.SetArrowLength(900000))
+    call("edit.dimension.SetLineThickness", lambda: dimension.SetLineThickness(123000))
+    call("edit.dimension.SetKeepTextAligned", lambda: dimension.SetKeepTextAligned(False))
+    for getter in DIMENSION_GETTERS:
+        call(f"edit.dimension.after_set.{getter}", lambda: getattr(dimension, getter)())
+    call("edit.dimension.SetOverrideText", lambda: dimension.SetOverrideText("manual"))
+    call("edit.dimension.SetOverrideTextEnabled", lambda: dimension.SetOverrideTextEnabled(True))
+    call("edit.dimension.after_override.GetText", lambda: dimension.GetText())
+    call("edit.dimension.Update", lambda: dimension.Update())
+    call("edit.dimension.after_update.GetText", lambda: dimension.GetText())
 
 added = None
 

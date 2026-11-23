@@ -97,4 +97,4 @@ impl FieldText {
     }
 }
 
-const DEFAULT_FONT_NAME: &str = "Default Font";
+pub(super) const DEFAULT_FONT_NAME: &str = "Default Font";

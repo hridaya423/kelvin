@@ -16,6 +16,7 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod sch_embedded;
 mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
@@ -65,7 +66,9 @@ mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
+pub mod footprint_wizard;
 mod pcb_array;
+mod pcb_array_numbering;
 mod pcb_pack;
 mod pcb_swap;
 mod pcb_specctra;
@@ -109,6 +112,7 @@ mod pcb_migrate_3d;
 mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
+mod pcb_footprint_embedded;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
@@ -185,6 +189,7 @@ mod sch_bom_tests;
 #[cfg(test)]
 mod sch_fields_table_tests;
 pub mod sch_find;
+mod sch_search;
 pub mod sch_import;
 pub mod sch_grid;
 pub mod sch_terminal;
@@ -245,7 +250,11 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_array_numbering_tests;
+#[cfg(test)]
 mod pcb_embedded_tests;
+#[cfg(test)]
+mod sch_embedded_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
@@ -276,6 +285,8 @@ mod pcb_collect_models_tests;
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
 mod sch_back_annotate_tests;
+#[cfg(test)]
+mod pcb_footprint_embedded_tests;
 #[cfg(test)]
 mod pcb_footprint_models_tests;
 #[cfg(test)]
@@ -655,6 +666,10 @@ impl Engine {
 
     pub fn libraries(&self) -> &LibraryManager {
         &self.design.library_manager
+    }
+
+    pub fn set_footprint_editor_defaults(&mut self, settings: &crate::settings::footprint_editor_settings::FootprintEditorSettings) {
+        self.design.footprint_editor.settings = crate::pcb::footprint_editor::EditorDesignSettings::from_settings(settings);
     }
 
     pub fn revision(&self) -> u64 {

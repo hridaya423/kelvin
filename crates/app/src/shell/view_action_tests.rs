@@ -1,6 +1,6 @@
 use super::keymap::Action;
 use super::model::Units;
-use super::{BOARD, State, View};
+use super::{BOARD, FOOTPRINT, State, View};
 
 #[test]
 fn toggle_units_switches_between_millimetres_and_the_imperial_unit_that_was_chosen_last() {
@@ -72,10 +72,18 @@ fn help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_t
     assert_eq!(address(Action::HelpOnline, View::Schematic).as_deref(), Some("https://go.kicad.org/docs/10.0/en/eeschema/"));
     assert_eq!(address(Action::HelpOnline, View::Gerber).as_deref(), Some("https://go.kicad.org/docs/10.0/en/gerbview/"));
     assert_eq!(address(Action::GettingStarted, View::Symbol).as_deref(), Some("https://go.kicad.org/docs/10.0/en/getting_started_in_kicad/"));
+    assert_eq!(address(Action::GetInvolved, View::Board).as_deref(), Some("https://go.kicad.org/contribute/"));
+    assert_eq!(address(Action::Donate, View::Gerber).as_deref(), Some("https://go.kicad.org/app-donate"));
     assert_eq!(address(Action::Copy, View::Board), None);
     let mut s = State::blank();
     s.run(Action::HelpOnline);
     s.run(Action::GettingStarted);
+    s.run(Action::GetInvolved);
+    s.run(Action::Donate);
+    for found in ["Get Involved", "Donate"] {
+        let hits: Vec<_> = super::palette::menubar::groups(&s, found).into_iter().flat_map(|group| group.hits).collect();
+        assert!(hits.iter().any(|hit| matches!(hit.target, Target::Command(Action::GetInvolved | Action::Donate)) && hit.disabled.is_none()), "the Help menu entry {found} runs its command: {hits:?}");
+    }
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Getting Started").into_iter().flat_map(|group| group.hits).collect();
     assert!(hits.iter().any(|hit| hit.target == Target::Command(Action::GettingStarted) && hit.disabled.is_none()), "the Help menu entry runs the command: {hits:?}");
 }
@@ -99,10 +107,10 @@ fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
 fn a_menu_entry_without_a_command_is_listed_disabled_with_its_reason() {
     use super::palette::Target;
     let s = State::blank();
-    let hits: Vec<_> = super::palette::menubar::groups(&s, "Donate").into_iter().flat_map(|group| group.hits).collect();
-    let donate = hits.iter().find(|hit| matches!(hit.target, Target::Menu("common.SuiteControl.donate"))).expect("the Help menu lists Donate");
-    assert_eq!(donate.disabled, Some("Kelvin does not have this command yet."));
-    assert_eq!(donate.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Report").into_iter().flat_map(|group| group.hits).collect();
+    let report = hits.iter().find(|hit| matches!(hit.target, Target::Menu("common.SuiteControl.reportBug"))).expect("the Help menu lists Report Bug");
+    assert_eq!(report.disabled, Some("Kelvin does not have this command yet."));
+    assert_eq!(report.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
 }
 
 #[test]
@@ -122,8 +130,31 @@ fn the_3d_viewer_zooms_in_and_out_about_its_centre_and_refresh_changes_nothing()
     assert!(s.viewer3d.camera.zoom_t1 > 0.5, "Zoom Out moves it away: {}", s.viewer3d.camera.zoom_t1);
     let mut s = viewer();
     let before = (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1);
-    assert!(s.run_3d(Action::V3dZoomRedraw));
+    assert!(s.run_3d(Action::ZoomRedraw));
     assert_eq!(before, (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1), "Refresh redraws the frame and leaves the camera");
+}
+
+#[test]
+fn f5_refreshes_the_two_d_editors_and_leaves_the_view_and_the_selection() {
+    use super::keymap::{Keymap, Preset};
+    for preset in [Preset::KiCad, Preset::Kelvin] {
+        assert_eq!(Keymap::new(preset).caps(Action::ZoomRedraw), vec!["F5".to_owned()], "F5 refreshes in both presets");
+    }
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    s.set_selection([id].into_iter().collect());
+    let destination = s.canvases[BOARD].destination();
+    s.run(Action::ZoomRedraw);
+    assert_eq!(s.canvases[BOARD].destination(), destination, "the view stays");
+    assert!(s.selected.contains(&id), "the selection stays");
+    assert!(s.pcb.is_some(), "the scene is built again");
 }
 
 #[test]
@@ -337,6 +368,24 @@ fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_
     assert!(shown.len() > 100, "the boxes of the visible items and footprints: {}", shown.len());
     s.run(Action::ToggleBoundingBoxes);
     assert!(super::tools::bounding_boxes(&s).is_empty(), "a second press hides them");
+}
+
+#[test]
+fn draw_bounding_boxes_boxes_the_pads_and_graphics_of_the_footprint_editor() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    s.canvases[FOOTPRINT].set_viewport([1200.0, 800.0]);
+    s.ui.advanced.draw_bounding_boxes = true;
+    s.run(Action::ToggleBoundingBoxes);
+    let shown = super::tools::bounding_boxes(&s);
+    assert!(shown.len() >= 4, "the boxes of three pads, the outline and the footprint: {}", shown.len());
+    assert!(shown.iter().any(|(_, color)| color.r == 1.0 && color.g == 0.0 && color.b == 1.0), "the footprint gets the magenta box");
 }
 
 #[test]

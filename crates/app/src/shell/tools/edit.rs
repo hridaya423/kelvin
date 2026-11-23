@@ -583,6 +583,14 @@ fn restore(s: &mut State, m: &Move) {
     }
 }
 
+fn lone_pattern(s: &State, ids: &[Kiid]) -> Option<Kiid> {
+    if s.ui.view != View::Board || ids.is_empty() {
+        return None;
+    }
+    let generators = &s.engine.as_ref()?.design().pcb().generators;
+    generators.iter().find(|generator| ids.iter().all(|id| *id == generator.uuid || generator.members.contains(id))).map(|generator| generator.uuid)
+}
+
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     if let Some(placing) = &m.placing {
@@ -646,17 +654,23 @@ pub(super) fn commit(s: &mut State) {
             s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }));
         } else {
             let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+            let pattern = lone_pattern(s, &m.ids);
             let command = match (s.ui.view, m.keep_connections) {
+                _ if pattern.is_some() => "board.move_tuning_pattern",
                 (View::Footprint, _) => "footprint_item.move",
                 (View::Schematic, true) => "item.drag",
                 _ => "item.move",
+            };
+            let move_args = match pattern {
+                Some(id) => json!({ "id": id.to_string(), "dx": dx, "dy": dy }),
+                None => json!({ "ids": ids, "dx": dx, "dy": dy }),
             };
             match m.drop {
                 Some((sheet, _)) => {
                     s.engine_call(Call { command: "item.move_to_sheet".into(), args: json!({ "ids": ids, "sheet": sheet.to_string(), "dx": dx, "dy": dy }) });
                     s.set_selection(HashSet::new());
                 }
-                None => s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }),
+                None => s.engine_call(Call { command: command.into(), args: move_args }),
             }
         }
     }

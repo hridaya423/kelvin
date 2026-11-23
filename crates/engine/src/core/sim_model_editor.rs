@@ -756,7 +756,7 @@ fn set_model(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     super::sim_tuner::write_fields(&mut symbol, fields, text_size);
     let used = used_embedded_files(&session);
     if !used.is_empty() {
-        commit.edit_schematic_embedded_files(|files| {
+        commit.edit_schematic_embedded_files(|files, _| {
             for file in used {
                 files.0.insert(file.name.clone(), file);
             }

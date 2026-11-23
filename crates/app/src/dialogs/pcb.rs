@@ -13,7 +13,6 @@ mod footprint_checker;
 mod footprint_wizard;
 mod footprint_properties;
 mod get_footprint;
-mod generators;
 mod grid_origin;
 pub mod design_block_properties;
 pub mod group_properties;
@@ -59,7 +58,6 @@ pub use edit_tracks_and_vias::EDIT_TRACKS_AND_VIAS;
 pub use footprint_checker::FOOTPRINT_CHECKER;
 pub use footprint_wizard::FOOTPRINT_WIZARD;
 pub use footprint_properties::FOOTPRINT_PROPERTIES;
-pub use generators::GENERATORS;
 pub use design_block_properties::DESIGN_BLOCK_PROPERTIES;
 pub use group_properties::GROUP_PROPERTIES;
 pub use get_footprint::GET_FOOTPRINT;
@@ -132,7 +130,6 @@ pub static DIALOGS: &[&Dialog] = &[
     &CLEANUP_TRACKS_AND_VIAS,
     &POSITION_RELATIVE,
     &IMPORT_GRAPHICS,
-    &GENERATORS,
     &TABLE_PROPERTIES,
     &REANNOTATE,
     &FOOTPRINT_ASSOCIATIONS,

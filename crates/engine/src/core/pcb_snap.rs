@@ -83,7 +83,7 @@ pub(super) const SNAP: QueryDef = QueryDef {
         ArgDef::new(
             "construction",
             ArgKind::Json,
-            "The items with active construction geometry (KiCad's extension snaps), a list of {id, extension_only}: a              graphic line gives its line, or with extension_only two half lines past its ends; an arc gives its circle,              or its opposite arc; an arc, a circle and a rectangle give their centre. The intersections of that geometry              with the other items snap, and only for items listed here.",
+            "The items with active construction geometry (KiCad extension snaps), a list of {id, extension_only, geometry}: a graphic line gives its line, or with extension_only two half lines past its ends; an arc gives its circle, or its opposite arc; an arc, a circle and a rectangle give their centre. The geometry {kind, start, end, center, mid} stands for a clone of an item that is not on the board any more. The intersections of that geometry with the other items snap, and only for items listed here.",
         ),
     ],
     run: snap,
@@ -177,6 +177,11 @@ impl<'a> Snapper<'a> {
         }
         self.sources.push(Source { id, geom: intersectable(view) });
         self.source_index.insert(id, self.sources.len() - 1);
+        self.sources.len() - 1
+    }
+
+    fn virtual_source(&mut self, id: Kiid) -> usize {
+        self.sources.push(Source { id, geom: None });
         self.sources.len() - 1
     }
 
@@ -434,11 +439,49 @@ fn intersectable(view: View) -> Option<IntersectableGeom> {
     }
 }
 
-fn construction_geometry(view: View, extension_only: bool, max_error: i32) -> (Vec<IntersectableGeom>, Vec<V2>) {
-    let (mut geoms, mut points) = (Vec::new(), Vec::new());
-    let View::Drawing(_, Drawing::Shape(shape)) = view else { return (geoms, points) };
+struct ConstructionShape {
+    kind: ShapeType,
+    start: V2,
+    end: V2,
+    center: V2,
+    mid: V2,
+    radius: i32,
+}
+
+fn construction_shape_of(view: View, max_error: i32) -> Option<ConstructionShape> {
+    let View::Drawing(_, Drawing::Shape(shape)) = view else { return None };
     let shape = &shape.base;
-    match shape.shape {
+    let arc = shape.shape == ShapeType::Arc;
+    Some(ConstructionShape {
+        kind: shape.shape,
+        start: shape.start,
+        end: shape.end,
+        center: match shape.shape {
+            ShapeType::Arc => shape.arc_center,
+            ShapeType::Rectangle => shape.shape_center(max_error),
+            _ => shape.start,
+        },
+        mid: if arc { shape.arc_mid() } else { shape.start },
+        radius: if arc { shape.radius() } else { 0 },
+    })
+}
+
+fn construction_shape_from(geometry: &Json) -> Option<ConstructionShape> {
+    let point = |name: &str| Some(V2::new(i32::try_from(geometry[name][0].as_i64()?).ok()?, i32::try_from(geometry[name][1].as_i64()?).ok()?));
+    let kind = match geometry["kind"].as_str()? {
+        "segment" => ShapeType::Segment,
+        "arc" => ShapeType::Arc,
+        "circle" => ShapeType::Circle,
+        "rectangle" => ShapeType::Rectangle,
+        _ => return None,
+    };
+    let (start, center) = (point("start")?, point("center")?);
+    Some(ConstructionShape { kind, start, end: point("end")?, center, mid: point("mid")?, radius: ki_round(center.distance(start)) })
+}
+
+fn construction_geometry(shape: &ConstructionShape, extension_only: bool) -> (Vec<IntersectableGeom>, Vec<V2>) {
+    let (mut geoms, mut points) = (Vec::new(), Vec::new());
+    match shape.kind {
         ShapeType::Segment if !extension_only => geoms.push(IntersectableGeom::Line(Line::new(shape.start, shape.end))),
         ShapeType::Segment => {
             let along = shape.end - shape.start;
@@ -447,15 +490,15 @@ fn construction_geometry(view: View, extension_only: bool, max_error: i32) -> (V
         }
         ShapeType::Arc => {
             if extension_only {
-                let opposite = shape.arc_center + (shape.arc_center - shape.arc_mid());
+                let opposite = shape.center + (shape.center - shape.mid);
                 geoms.push(IntersectableGeom::Arc(ShapeArc::new(shape.start, opposite, shape.end, 0)));
             } else {
-                geoms.push(IntersectableGeom::Circle(Circle { center: shape.arc_center, radius: shape.radius() }));
+                geoms.push(IntersectableGeom::Circle(Circle { center: shape.center, radius: shape.radius }));
             }
-            points.push(shape.arc_center);
+            points.push(shape.center);
         }
         ShapeType::Circle => points.push(shape.start),
-        ShapeType::Rectangle => points.push(shape.shape_center(max_error)),
+        ShapeType::Rectangle => points.push(shape.center),
         _ => {}
     }
     (geoms, points)
@@ -620,12 +663,18 @@ fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     }
     for entry in args.opt_json("construction").and_then(Json::as_array).into_iter().flatten() {
         let Some(id) = entry["id"].as_str().and_then(Kiid::parse) else { continue };
-        let Some(&view) = snapper.lookup.get(&id) else { continue };
-        if skipped.contains(&id) {
-            continue;
-        }
-        let (geoms, points) = construction_geometry(view, entry["extension_only"].as_bool().unwrap_or(false), board.design.max_error);
-        let source = snapper.source(view);
+        let (shape, source) = if entry["geometry"].is_object() {
+            let Some(shape) = construction_shape_from(&entry["geometry"]) else { continue };
+            (shape, snapper.virtual_source(id))
+        } else {
+            let Some(&view) = snapper.lookup.get(&id) else { continue };
+            if skipped.contains(&id) {
+                continue;
+            }
+            let Some(shape) = construction_shape_of(view, board.design.max_error) else { continue };
+            (shape, snapper.source(view))
+        };
+        let (geoms, points) = construction_geometry(&shape, entry["extension_only"].as_bool().unwrap_or(false));
         snapper.involved.insert(id);
         intersectables.extend(geoms.into_iter().map(|geom| (source, geom)));
         snapper.anchors.extend(points.into_iter().map(|pos| Anchor { pos, constructed: true, types: PT_NONE, items: vec![source] }));
@@ -665,7 +714,9 @@ fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
             && nearest.pos.distance(cursor) <= f64::from(snap_in)
         {
             let ids = nearest.items.iter().map(|&item| snapper.sources[item].id.to_string()).collect();
-            return Ok(answer(nearest.pos, "anchor", ids, nearest.types));
+            let mut anchor = answer(nearest.pos, "anchor", ids, nearest.types);
+            anchor["constructed"] = json!(nearest.constructed);
+            return Ok(anchor);
         }
         if !use_grid {
             let candidates: Vec<NearableGeom> = intersectables.iter().map(|(_, geom)| nearable(geom)).collect();

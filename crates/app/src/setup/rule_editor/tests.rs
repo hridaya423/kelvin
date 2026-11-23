@@ -239,6 +239,30 @@ fn a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_conditi
 }
 
 #[test]
+fn the_selectors_of_a_condition_row_list_the_nets_the_net_classes_and_the_rule_areas_of_the_board() {
+    use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
+    let Some(mut s) = board() else { return };
+    s.open_rule_editor();
+    let choices = &editor(&mut s).choices;
+    assert!(choices.nets.iter().any(|net| net == "GND") && choices.nets.len() > 10, "the nets of the board: {:?}", choices.nets.len());
+    let sorted: Vec<String> = { let mut copy = choices.nets.clone(); copy.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase())); copy };
+    assert_eq!(choices.nets, sorted);
+    assert_eq!(choices.netclasses.first().map(String::as_str), Some("Default"));
+    let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
+    s.select_rule_target(Some(Target::Node(node)));
+    s.add_rule();
+    let draft = draft_mut(&mut s);
+    draft.name = edit("on_gnd");
+    draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Net, value: edit("GND") }];
+    if let Fields::Numeric { value, .. } = &mut draft.fields {
+        *value = edit("0.23");
+    }
+    s.save_rule();
+    assert!(editor(&mut s).fault.is_none());
+    assert!(rule_text(&s).contains("A.NetName == 'GND'"), "{}", rule_text(&s));
+}
+
+#[test]
 fn a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written() {
     let Some(mut s) = board() else { return };
     s.open_rule_editor();
@@ -389,31 +413,4 @@ fn show_matches_brightens_the_matches_after_the_selection_goes_and_an_empty_focu
     assert_eq!(s.pcb.as_ref().unwrap().highlighted_count(), lit, "the matches stay brightened without the selection");
     s.focus_on_items(Vec::new());
     assert_eq!(s.pcb.as_ref().unwrap().highlighted_count(), 0);
-}
-
-#[test]
-fn the_condition_selectors_list_the_nets_the_net_classes_and_the_rule_areas_of_the_board() {
-    let Some(mut s) = board() else { return };
-    s.open_rule_editor();
-    let e = editor(&mut s);
-    assert!(e.nets.len() > 10 && e.nets.windows(2).all(|pair| pair[0] <= pair[1]) && !e.nets.iter().any(String::is_empty), "the nets are sorted and the unconnected net is not listed: {:?}", e.nets);
-    assert!(e.netclasses.iter().all(|name| name != "Default") && e.netclasses.windows(2).all(|pair| pair[0] <= pair[1]), "KiCad lists the named net classes only");
-    let net = e.nets[3].clone();
-    let node = e.tree.node_of(ConstraintName::MinimumClearance).unwrap();
-    s.select_rule_target(Some(Target::Node(node)));
-    s.add_rule();
-    let draft = draft_mut(&mut s);
-    draft.name = edit("by_net");
-    draft.rows = vec![RowDraft {
-        op: kelvin_engine::pcb::drc::rule_editor::condition::BoolOperator::And,
-        target: kelvin_engine::pcb::drc::rule_editor::condition::ObjectTarget::ObjectA,
-        kind: kelvin_engine::pcb::drc::rule_editor::condition::ConditionType::Net,
-        value: edit(&net),
-    }];
-    if let Fields::Numeric { value, .. } = &mut draft.fields {
-        *value = edit("0.23");
-    }
-    s.save_rule();
-    assert!(editor(&mut s).fault.is_none());
-    assert!(rule_text(&s).contains(&format!("A.NetName == '{net}'")), "{}", rule_text(&s));
 }

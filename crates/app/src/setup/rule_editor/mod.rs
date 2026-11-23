@@ -43,7 +43,15 @@ pub enum Matches {
     Failed,
 }
 
+#[derive(Default)]
+pub struct Choices {
+    pub nets: Vec<String>,
+    pub netclasses: Vec<String>,
+    pub areas: Vec<String>,
+}
+
 pub struct RuleEditor {
+    pub choices: Choices,
     pub tree: RuleTree,
     pub rows: Vec<TreeRow>,
     pub selected: Option<Target>,
@@ -59,9 +67,6 @@ pub struct RuleEditor {
     pub units: EdaUnits,
     pub kit: Kit,
     pub images: ImageCache,
-    pub nets: Vec<String>,
-    pub netclasses: Vec<String>,
-    pub areas: Vec<String>,
 }
 
 pub fn editor(s: &mut State) -> &mut RuleEditor {
@@ -86,26 +91,22 @@ pub fn edited(s: &mut State) {
     }
 }
 
-fn net_names(board: &Board) -> Vec<String> {
-    let mut nets: Vec<String> = board.nets.iter().filter(|net| !net.is_empty()).cloned().collect();
-    nets.sort();
-    nets
-}
-
-fn netclass_names(file: &kelvin_engine::project::project_file::ProjectFile) -> Vec<String> {
-    let mut names: Vec<String> = file.net_settings().classes.into_iter().map(|class| class.name).filter(|name| name != "Default").collect();
-    names.sort();
-    names
-}
-
-fn rule_area_names(board: &Board) -> Vec<String> {
-    let mut names: Vec<String> = board.zones.iter().filter(|zone| zone.is_rule_area && !zone.name.is_empty()).map(|zone| zone.name.clone()).collect();
-    names.sort();
-    names
-}
-
 fn board(s: &State) -> Option<&Board> {
     s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board)
+}
+
+fn board_choices(engine: &kelvin_engine::core::Engine) -> Choices {
+    let Some((_, board)) = engine.design().board.as_ref() else { return Choices::default() };
+    let project = engine.project.as_ref().map(|project| &project.file);
+    let settings = kelvin_engine::pcb::net_settings::NetSettings::load(project, &board.legacy);
+    let mut nets: Vec<String> = (1..board.net_count() as i32).map(|code| board.net_name(code).to_owned()).filter(|name| !name.is_empty()).collect();
+    nets.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    let mut netclasses = vec![kelvin_engine::pcb::netclass::DEFAULT.to_owned()];
+    netclasses.extend(settings.net_classes.keys().cloned());
+    let mut areas: Vec<String> = board.zones.iter().filter(|zone| zone.is_rule_area && !zone.name.is_empty()).map(|zone| zone.name.clone()).collect();
+    areas.sort();
+    areas.dedup();
+    Choices { nets, netclasses, areas }
 }
 
 impl RuleEditor {
@@ -155,7 +156,9 @@ impl State {
             Units::Mil => EdaUnits::Mils,
             Units::Inch => EdaUnits::Inch,
         };
+        let choices = board_choices(engine);
         let mut editor = RuleEditor {
+            choices,
             tree,
             rows: Vec::new(),
             selected: None,
@@ -171,9 +174,6 @@ impl State {
             units,
             kit: kit(&self.theme.c),
             images: ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {}))),
-            nets: board(self).map(net_names).unwrap_or_default(),
-            netclasses: self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| netclass_names(&project.file)).unwrap_or_default(),
-            areas: board(self).map(rule_area_names).unwrap_or_default(),
         };
         editor.refresh_rows();
         self.ui.palette_open = false;

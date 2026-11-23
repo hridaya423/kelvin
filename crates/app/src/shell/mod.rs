@@ -19,7 +19,7 @@ mod print_board;
 mod print_sch;
 mod agent;
 mod attach;
-mod checks;
+pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
@@ -449,6 +449,7 @@ pub struct State {
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
+    pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
@@ -680,6 +681,7 @@ impl State {
             vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
+            report: None,
             connecting: None,
             waker: None,
             pending: None,
@@ -2473,6 +2475,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(confirm::view(s))
+        .children(crate::report_dialog::view(s))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -2799,6 +2802,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.appearance.net_display_open = true;
         layers_panel::nets::pick_ratsnest(s, 1);
     }),
+    ("report-html", crate::report_dialog::scenes::html),
+    ("report-book", crate::report_dialog::scenes::book),
     ("layer-menu", |s| {
         s.set_view(View::Board);
         layers_panel::layer_menu::open(s, [110.0, 172.0]);
@@ -2820,6 +2825,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
+    ("point-editor-extension-snaps", tools::point_edit_extension_snap_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
     ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
@@ -3486,6 +3492,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
+    ("tune-settings-delay", tools::tuning_settings_delay_scene),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
     ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
@@ -4418,6 +4425,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),
+    ("rule-editor-net-selector", crate::setup::rule_editor::scenes::net_selector),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),
@@ -4427,7 +4435,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
     ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),
     ("rule-editor-new-clearance", crate::setup::rule_editor::scenes::new_clearance),
-    ("rule-editor-net-selector", crate::setup::rule_editor::scenes::net_selector),
     ("rule-editor-overlay-copper-to-edge", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CopperToEdgeClearance")),
     ("rule-editor-overlay-courtyard", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CourtyardClearance")),
     ("rule-editor-overlay-physical", |s| crate::setup::rule_editor::scenes::new_numeric(s, "PhysicalClearance")),

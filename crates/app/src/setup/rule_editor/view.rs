@@ -309,43 +309,21 @@ fn condition_row(e: &RuleEditor, d: &Draft, index: usize, r: &RowDraft, layer: &
         row.kind = ConditionType::ALL[pick];
         row.value = TextEdit::new("");
     }));
-    let placeholder = match r.kind {
-        ConditionType::Net => Some("Net name"),
-        ConditionType::Netclass => Some("Netclass name"),
-        ConditionType::WithinArea => Some("Rule area name"),
+    let listed = match r.kind {
+        ConditionType::Net => Some(&e.choices.nets),
+        ConditionType::Netclass => Some(&e.choices.netclasses),
+        ConditionType::WithinArea => Some(&e.choices.areas),
         ConditionType::Any | ConditionType::Custom => None,
     };
-    let choices = match r.kind {
-        ConditionType::Net => Some(&e.nets),
-        ConditionType::Netclass => Some(&e.netclasses),
-        ConditionType::WithinArea => Some(&e.areas),
-        ConditionType::Any | ConditionType::Custom => None,
-    };
-    if let (Some(choices), Some(placeholder)) = (choices, placeholder) {
-        let mut names: Vec<&str> = choices.iter().map(String::as_str).collect();
+    if let Some(listed) = listed {
+        let mut names: Vec<&str> = listed.iter().map(String::as_str).collect();
         if !r.value.text.is_empty() && !names.contains(&r.value.text.as_str()) {
             names.insert(0, r.value.text.as_str());
         }
-        let current = if r.value.text.is_empty() { placeholder } else { r.value.text.as_str() };
-        let all = names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
-        line = line.child(choice(e, format!("rule-cond-value-{index}"), &names, current, 240.0, r.kind.label(), d.read_only, layer, move |s, pick| {
-            draft_mut(s).rows[index].value = TextEdit::new(&all[pick]);
+        let owned: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        line = line.child(choice(e, format!("rule-cond-value-{index}"), &names, &r.value.text, 240.0, r.kind.label(), d.read_only, layer, move |s, pick| {
+            draft_mut(s).rows[index].value = TextEdit::new(owned[pick].clone());
         }));
-    } else if let Some(placeholder) = placeholder {
-        line = line.child(
-            TextInput::new(&r.value)
-                .width(None)
-                .placeholder(placeholder)
-                .label(r.kind.label())
-                .disabled(d.read_only)
-                .on_edit(move |s: &mut State| &mut draft_mut(s).rows[index].value)
-                .on_change(|s: &mut State, _| edited(s))
-                .build(k)
-                .key(format!("rule-cond-value-{index}"))
-                .grow(1.0)
-                .min_w(64.0)
-                .max_w(240.0),
-        );
     }
     if d.rows.len() > 1 && !d.read_only {
         line = line.child(spacer()).child(

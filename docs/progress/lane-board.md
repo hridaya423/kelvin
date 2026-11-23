@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-23 08:55, row `Footprint Properties` `done`: items 1 (pick lists, check lists) and 2 (values across Fields and 3D Models) were already in the code with tests (commit `24bd58083`; `the_values_typed_in_the_dialog_survive_the_fields_and_3d_models_pages`); the ledger remainder was stale. Item 3 (validator) closed in `982a73c99`. unverified: no second snapshot of the Fields page since 2026-11-21.
 - 2026-11-23 08:40, Footprint Properties: item 3 of the remainder done (every edited field cell is checked as `FIELD_VALIDATOR`, datasheet and footprint messages added). Items 1 (pick lists, check lists) and 2 (form values across Fields and 3D Models) remain; row stays `partial`.
 - 2026-11-23 08:10, Draw Rule Areas in the footprint editor (`board.add_rule_area` with `document`; no properties dialog, defaults). Rows `Toolbar actions of the footprint editor` and `Context menu of the footprint editor` `done` (the toolbar probe lists only `toggleBoundingBoxes`, a row of another lane; the context ratchet lists no footprint editor line). unverified: the context menu has no new snapshot; the missing entries (Swap in the footprint editor, Interactive Offset Tool, the drawing tools' own menus) are in the row text.
 - 2026-11-23 07:30, Compare Footprint with Library `done`: Visual page with Board, Both and Library (unverified: no slider blend). The scope move of 03:55 is read; this slice was on `Compare Footprint with Library`, which stays with this lane.

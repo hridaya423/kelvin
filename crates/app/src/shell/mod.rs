@@ -169,6 +169,8 @@ mod field_properties_tests;
 #[cfg(test)]
 mod bus_migration_tests;
 #[cfg(test)]
+mod bus_migration_view_tests;
+#[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
@@ -400,6 +402,7 @@ pub struct Ui {
     pub now: f64,
     pub marquee: Option<[f32; 4]>,
     pub pointer: Option<[f32; 2]>,
+    pub pointer_window: Option<[f32; 2]>,
     pub bounding_boxes: bool,
     pub advanced: kelvin_engine::project::advanced_config::AdvancedConfig,
     pub grids: [Vec<i64>; 3],
@@ -423,7 +426,7 @@ pub struct State {
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
     pub search_pane: Option<Box<search_pane::SearchPane>>,
-    pub pcb: Option<Pcb>,
+    pub pcb: Option<Box<Pcb>>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
@@ -450,6 +453,7 @@ pub struct State {
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
+    datasheet_choice: Option<std::path::PathBuf>,
     save_board_requested: Option<bool>,
     keep_view: Option<View>,
     first_frame: bool,
@@ -539,7 +543,9 @@ fn protect_user_settings() {
 pub fn init() -> State {
     protect_user_settings();
     let args = rune::tooling::Args::parse();
-    let (calculator, path) = crate::calculator::from_args(rune::extra_args());
+    let new_drawing_sheet = rune::extra_args().iter().any(|argument| argument == crate::project_manager::files::NEW_DRAWING_SHEET_FLAG);
+    let extra: Vec<String> = rune::extra_args().iter().filter(|argument| *argument != crate::project_manager::files::NEW_DRAWING_SHEET_FLAG).cloned().collect();
+    let (calculator, path) = crate::calculator::from_args(&extra);
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
@@ -557,9 +563,13 @@ pub fn init() -> State {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
         }
     }
-    let paths: Vec<PathBuf> = rune::extra_args().iter().map(PathBuf::from).collect();
+    let paths: Vec<PathBuf> = extra.iter().map(PathBuf::from).collect();
     if gerbview::is_gerber_set(&paths) {
         s.queue_gerbers(paths);
+        return s;
+    }
+    if new_drawing_sheet {
+        drawing_sheet_editor::open_new(&mut s);
         return s;
     }
     let Some(path) = path else {
@@ -626,6 +636,7 @@ impl State {
                 now: 0.0,
                 marquee: None,
                 pointer: None,
+                pointer_window: None,
                 advanced: Default::default(),
                 bounding_boxes: false,
                 grids: [grids("pcbnew"), grids("eeschema"), grids("gerbview")],
@@ -669,6 +680,7 @@ impl State {
             clipboard: None,
             paste_special: None,
             append_board_requested: false,
+            datasheet_choice: None,
             save_board_requested: None,
             background_jobs: Default::default(),
             background_list: false,
@@ -786,7 +798,7 @@ impl State {
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
-            self.pcb = Some(pcb);
+            self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
@@ -990,7 +1002,7 @@ impl State {
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
-        self.pcb = Some(pcb);
+        self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         self.read_layer_alphas();
         self.mark_board();
@@ -1291,7 +1303,8 @@ impl State {
 
     fn save_all(&mut self) {
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            return self.save();
+            self.save();
+            return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {
             return;
@@ -1354,12 +1367,15 @@ impl State {
         );
     }
 
-    fn save(&mut self) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    pub(super) fn save(&mut self) -> bool {
+        let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save().map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         match saved.and_then(|files| Ok(files.into_iter().chain(local?).collect::<Vec<_>>())) {
-            Ok(files) if files.is_empty() => self.toast("Nothing to save", "No document changed since the last save.", false),
+            Ok(files) if files.is_empty() => {
+                self.toast("Nothing to save", "No document changed since the last save.", false);
+                true
+            }
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
@@ -1367,8 +1383,12 @@ impl State {
                 self.autosave_saved();
                 self.vcs_refresh();
                 crate::project_manager::saved(self);
+                true
             }
-            Err(error) => self.toast("Not saved", error.to_string(), false),
+            Err(error) => {
+                self.toast("Not saved", error.to_string(), false);
+                false
+            }
         }
     }
 
@@ -1718,7 +1738,9 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => self.save(),
+            Action::Save => {
+                self.save();
+            }
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
@@ -1757,6 +1779,7 @@ impl State {
                 self.doc.cursor.units = unit;
             }
             Action::ShowDatasheet => self.show_datasheet(),
+            Action::ShowContextMenu => tools::show_context_menu(self),
             Action::CursorSmallCrosshairs => tools::set_cursor_mode(self, 0),
             Action::CursorFullCrosshairs => tools::set_cursor_mode(self, 1),
             Action::Cursor45Crosshairs => tools::set_cursor_mode(self, 2),
@@ -2030,6 +2053,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
+            Action::EditWithSymbolEditor => self.edit_library_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -2191,7 +2215,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2748,7 +2772,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("point-editor-angles", tools::polygon_point_edit_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
+    ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
+    ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
     ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
     ("plugins-menu", |s| {
@@ -3414,6 +3441,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             report.page = report.pages.len().saturating_sub(1);
         }
     }),
+    ("compare-footprint", |s| {
+        s.set_view(View::Board);
+        let Some(engine) = s.engine.as_ref() else { return };
+        let Some(id) = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some()) else { return };
+        s.selected = std::iter::once(id).collect();
+        s.diff_selected_footprint();
+        if let Some(report) = s.checks.inspection.as_mut() {
+            report.page = report.pages.len().saturating_sub(1);
+        }
+    }),
     ("bare", |s| s.ui.panels = false),
     ("ds-grid", |s| {
         let grid = &mut s.ui.pl_editor.base.window.inner.grid;
@@ -3427,6 +3464,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         drawing_sheet_editor::scene(s, "Line");
     }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
+    ("ds-user-theme", |s| drawing_sheet_editor::scene(s, "user-theme")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
     ("ds-polygon", |s| drawing_sheet_editor::scene(s, "Imported Shape")),
@@ -3485,6 +3523,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
+    ("context-symbol-units", palette::scenes::context_symbol_units),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();
@@ -4240,6 +4279,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
     ("simulator-user-signal-help", crate::simulator::scenes::user_signal_help),
     ("simulator-user-signal-edit", crate::simulator::scenes::user_signal_edit),
+    ("simulator-user-signal-complete", crate::simulator::scenes::user_signal_complete),
     ("symbol-fields-table", crate::fields_table::scenes::open),
     ("symbol-fields-table-grouped", crate::fields_table::scenes::grouped),
     ("symbol-fields-table-inherited", crate::fields_table::scenes::inherited),

@@ -42,6 +42,7 @@ enum Kind {
     ViaSizeCard,
     Zoom,
     Submenu(&'static str, fn() -> Vec<Entry>),
+    Listed(&'static str, fn(&State) -> Vec<Row>),
 }
 
 #[derive(Clone, Copy)]
@@ -338,6 +339,9 @@ pub enum Pick {
     SelectSheetOnBoard(String),
     LibraryFile(crate::shell::library_open::Open, std::path::PathBuf),
     PinLibrary(kelvin_engine::library::LibraryKind, String, bool),
+    SymbolUnit(kelvin_engine::kiid::Kiid, i32),
+    PlaceUnit(kelvin_engine::kiid::Kiid, i32),
+    SymbolBodyStyle(kelvin_engine::kiid::Kiid, i32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -530,6 +534,13 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                     add_entry(&mut resolved, entry);
                 }
                 let sub = evaluate(s, &resolved);
+                if !sub.is_empty() {
+                    rows.push(Row::Submenu { title, rows: sub });
+                    count += 1;
+                }
+            }
+            Kind::Listed(title, build) => {
+                let sub = build(s);
                 if !sub.is_empty() {
                     rows.push(Row::Submenu { title, rows: sub });
                     count += 1;
@@ -807,6 +818,9 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
         Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
         Pick::PinLibrary(kind, nickname, pinned) => s.set_library_pinned(*kind, nickname, *pinned),
+        Pick::SymbolUnit(id, unit) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_unit".into(), args: serde_json::json!({ "id": id.to_string(), "unit": unit }) }),
+        Pick::SymbolBodyStyle(id, body_style) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_body_style".into(), args: serde_json::json!({ "id": id.to_string(), "body_style": body_style }) }),
+        Pick::PlaceUnit(id, unit) => tools::start_unit_of(s, *id, *unit),
     }
 }
 
@@ -980,7 +994,7 @@ mod tests {
             .map(|entry| match entry.kind {
                 Kind::Action(name) => format!("{name}@{}", entry.order),
                 Kind::Separator => format!("-@{}", entry.order),
-                Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
+                Kind::Submenu(title, _) | Kind::Listed(title, _) => format!("menu:{title}@{}", entry.order),
                 Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
                 Kind::Zoom => format!("menu:Zoom@{}", entry.order),
                 Kind::Grid => format!("menu:Grid@{}", entry.order),

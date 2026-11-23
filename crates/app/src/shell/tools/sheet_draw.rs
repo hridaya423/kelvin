@@ -60,6 +60,7 @@ pub enum Kind {
 pub struct Placing {
     pub lib_id: String,
     pub unit_of: Option<Kiid>,
+    pub unit: Option<i32>,
     pub block: bool,
     pub linked: bool,
     pub angle: i32,
@@ -871,7 +872,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
         return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
     }
     if let Some(id) = placing.unit_of {
-        return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at) }) });
+        return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at), "unit": placing.unit }) });
     }
     Some(Call {
         command: "symbol.place".into(),
@@ -949,26 +950,31 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, unit: None, block: true, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_linked_block(s: &mut State, group: String) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, block: true, linked: true, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, unit: None, block: true, linked: true, angle: 0, mirror: "none" });
 }
 
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: None, block: false, linked: false, angle: 0, mirror: "none" });
+}
+
+pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
+    let Some((_, lib_id)) = selected_symbol(s).filter(|(selected, _)| *selected == id) else { return };
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: Some(unit), block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, unit: None, block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {
@@ -2019,6 +2025,33 @@ mod tests {
         assert_ne!(wires(&s), wires_before);
         s.history_apply(false).unwrap();
         assert_eq!(wires(&s), wires_before);
+    }
+
+    #[test]
+    fn the_other_of_move_and_drag_restarts_a_running_move_in_its_mode_and_drops_the_preview() {
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = schematic() else { return };
+        let Some(id) = items(&s).into_iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) => Some(symbol.uuid),
+            _ => None,
+        }) else { return };
+        let wires = |s: &State| items(s).into_iter().filter_map(|item| match item {
+            SchItem::Line(line) => Some((line.start, line.end)),
+            _ => None,
+        }).collect::<Vec<_>>();
+        let wires_before = wires(&s);
+        s.set_selection([id].into_iter().collect());
+        s.ui.pointer = Some([100.0, 100.0]);
+        s.run(Action::DragKeep);
+        crate::shell::tools::edit::moved(&mut s, [100.0, 100.0], rune::Mods::default());
+        crate::shell::tools::edit::moved(&mut s, [140.0, 100.0], rune::Mods::default());
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"));
+        s.run(Action::Move);
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Move"), "the move key restarts the drag as a move");
+        assert_eq!(wires(&s), wires_before, "the restart drops what the drag changed");
+        s.run(Action::DragKeep);
+        assert_eq!(crate::shell::tools::status(&s).as_deref(), Some("Drag"), "the drag key restarts the move as a drag");
+        crate::shell::tools::edit::cancel(&mut s);
     }
 
     #[test]

@@ -1127,6 +1127,7 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);
     crate::dialogs::sch::change_symbols::sync_user_fields(s, name);
+    crate::dialogs::sch::bus_migration::sync_sheet(s, name);
 }
 
 

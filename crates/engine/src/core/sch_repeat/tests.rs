@@ -16,6 +16,10 @@ const SYMBOL: &str = "dddddddd-1111-4000-8000-000000000001";
 const PIN_1: &str = "dddddddd-1111-4000-8000-000000000002";
 
 fn symbol_engine(name: &str) -> super::super::Engine {
+    symbol_engine_with(name, "")
+}
+
+fn symbol_engine_with(name: &str, extra: &str) -> super::super::Engine {
     let dir = std::env::temp_dir().join(format!("kelvin-sch-repeat-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("t.kicad_sch");
@@ -37,7 +41,7 @@ fn symbol_engine(name: &str) -> super::super::Engine {
         &file,
         format!(
             "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") \
-             (uuid \"dddddddd-1111-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols {lib}) {symbol} (embedded_fonts no))\n"
+             (uuid \"dddddddd-1111-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols {lib}) {symbol} {extra} (embedded_fonts no))\n"
         ),
     )
     .unwrap();
@@ -70,4 +74,21 @@ fn repeated(annotate: bool) -> Vec<(String, (i32, i32), bool)> {
 fn a_repeated_symbol_gets_new_pin_identifiers_and_the_next_reference() {
     assert_eq!(repeated(true), [("R1".to_string(), (40, 40), true), ("R2".to_string(), (40, 42), false)]);
     assert_eq!(repeated(false), [("R1".to_string(), (40, 40), true), ("R1".to_string(), (40, 42), false)]);
+}
+
+#[test]
+fn a_repeated_group_copies_its_members_into_a_new_group() {
+    let group = format!("(group \"G\" (uuid \"dddddddd-1111-4000-8000-0000000000aa\") (members \"{SYMBOL}\"))");
+    let mut engine = symbol_engine_with("group", &group);
+    let call = super::super::Call { command: "item.repeat".to_string(), args: serde_json::json!({ "ids": ["dddddddd-1111-4000-8000-0000000000aa", SYMBOL] }) };
+    engine.apply_batch(&[call]).unwrap();
+    let design = engine.design();
+    let items = &design.screen(design.documents()[0]).items;
+    let symbols = items.iter().filter(|item| matches!(item, crate::sch::screen::SchItem::Symbol(_))).count();
+    let groups: Vec<&crate::sch::items::Group> = items.iter().filter_map(|item| match item { crate::sch::screen::SchItem::Group(group) => Some(group), _ => None }).collect();
+    assert_eq!((symbols, groups.len()), (2, 2), "one symbol and one group more");
+    let source = groups.iter().find(|group| group.uuid.to_string() == "dddddddd-1111-4000-8000-0000000000aa").unwrap();
+    let copy = groups.iter().find(|group| group.uuid != source.uuid).unwrap();
+    assert_eq!(copy.members.len(), 1);
+    assert_ne!(copy.members, source.members, "the copy holds the copied symbol, not the source's");
 }

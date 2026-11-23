@@ -58,3 +58,7 @@ Most KiCad plugins that people use today are written against the old `pcbnew` Py
 ## Scope move of 2026-11-22 20:21
 
 The stream `app-events` is yours (24 open rows from lane shell's `app-wire`): the internal events, the zoom actions of the plot area, Undo and Redo Last Zoom, Click, Double-click, Select Columns, Edit Grids, Search, the kiway architecture, cross-probing.
+
+## Scope move of 2026-11-23 03:55
+
+To lane schematic (`sch-extra`): Click and Double-click for a running tool, Cross-probing with the pin and the pad as the target, `eeschema.InteractiveSelection.SyncSelection`, and the seven IPC API commands `InjectDrcError`, `InteractiveMoveItems`, `RunAction`, `FlipItems`, `HitTest`, `SaveCopyOfDocument`, `SaveSelectionToString`. To lane views (`views-extra`): Search.

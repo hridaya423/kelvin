@@ -152,12 +152,25 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
 }
 
 pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Preview> {
+    footprints_preview(&[footprint], size)
+}
+
+pub fn footprints_preview(footprints: &[&Footprint], size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
-    board.footprints.push(footprint.clone());
+    board.footprints.extend(footprints.iter().map(|footprint| (*footprint).clone()));
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
-    let bbox = footprint_bbox(&board, &board.footprints[0], true)?;
-    let camera = fit(&bbox, size)?;
+    let mut bbox: Option<Box2I> = None;
+    for footprint in &board.footprints {
+        let one = footprint_bbox(&board, footprint, true)?;
+        match bbox.as_mut() {
+            Some(joined) => {
+                joined.merge(&one);
+            }
+            None => bbox = Some(one),
+        }
+    }
+    let camera = fit(&bbox?, size)?;
     let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }

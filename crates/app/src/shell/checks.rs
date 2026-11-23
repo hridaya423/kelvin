@@ -145,7 +145,10 @@ fn options(s: &State, k: &Kit) -> El {
     };
     let options = col().px(space::ROW_PAD + 4.0).pb(4.0).gap(2.0);
     if s.checks.shown == Checker::Electrical {
-        return options.child(option("Show all errors", s.ui.eeschema.erc_show_all_errors, State::toggle_show_all_errors));
+        return options
+            .child(option("Cross-probe Selected Items", s.ui.eeschema.erc_crossprobe, State::toggle_erc_crossprobe))
+            .child(option("Center on Cross-probe", s.ui.eeschema.erc_scroll_on_crossprobe, State::toggle_erc_scroll_on_crossprobe))
+            .child(option("Show all errors", s.ui.eeschema.erc_show_all_errors, State::toggle_show_all_errors));
     }
     options
         .child(option("Refill all zones before performing DRC", s.checks.refill_zones, |s| s.checks.refill_zones ^= true))
@@ -204,7 +207,7 @@ fn violation_row(s: &State, v: &Violation, detail: &str, c: &Colors) -> El {
         .cursor(Cursor::Pointer)
         .focusable(true)
         .label(format!("{}, {}", v.rule, subject(s, v)))
-        .on_press(move |s: &mut State| s.travel_to_violation(id))
+        .on_press(move |s: &mut State| s.click_violation(id))
         .on_secondary_press_local(move |s: &mut State, at, _| edit::marker_menu(s, id, edit::row_rect(at)))
         .help(v.message.clone())
         .child(el().size(10.0, 10.0).center().child(severity_mark(v.severity, c)))

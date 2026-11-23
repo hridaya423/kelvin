@@ -185,6 +185,27 @@ fn the_all_errors_options_start_from_the_saved_settings_and_change_what_the_run_
 }
 
 #[test]
+fn the_cross_probe_options_gate_what_a_click_on_a_violation_does() {
+    let mut s = opened();
+    s.run(Action::RunErc);
+    finish(&mut s);
+    assert!(s.ui.eeschema.erc_crossprobe && s.ui.eeschema.erc_scroll_on_crossprobe, "KiCad saves both options on");
+    let with_items: Vec<u32> = s.doc.violations.iter().filter(|v| !v.ids.is_empty()).map(|v| v.id).collect();
+    assert!(with_items.len() > 1);
+    s.toggle_erc_crossprobe();
+    s.selected.clear();
+    s.click_violation(with_items[0]);
+    assert_eq!(s.ui.selected_violation, Some(with_items[0]));
+    assert!(s.selected.is_empty(), "with Cross-probe Selected Items off the click selects no item");
+    s.toggle_erc_crossprobe();
+    s.toggle_erc_scroll_on_crossprobe();
+    s.click_violation(with_items[1]);
+    assert!(!s.selected.is_empty(), "the click selects the items of the violation");
+    s.toggle_erc_scroll_on_crossprobe();
+    assert!(s.ui.eeschema.erc_crossprobe && s.ui.eeschema.erc_scroll_on_crossprobe);
+}
+
+#[test]
 fn find_next_marker_with_the_selection_only_option_walks_the_selected_marker_alone() {
     let mut s = opened();
     s.run(Action::RunErc);

@@ -469,6 +469,16 @@ impl State {
         save_app_settings(new_eeschema_settings, &self.ui.eeschema);
     }
 
+    pub(in crate::shell) fn toggle_erc_crossprobe(&mut self) {
+        self.ui.eeschema.erc_crossprobe ^= true;
+        save_app_settings(new_eeschema_settings, &self.ui.eeschema);
+    }
+
+    pub(in crate::shell) fn toggle_erc_scroll_on_crossprobe(&mut self) {
+        self.ui.eeschema.erc_scroll_on_crossprobe ^= true;
+        save_app_settings(new_eeschema_settings, &self.ui.eeschema);
+    }
+
     pub(in crate::shell) fn toggle_report_all_track_errors(&mut self) {
         self.ui.pcbnew.drc_report_all_track_errors ^= true;
         save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
@@ -627,6 +637,20 @@ impl State {
     }
 
     pub fn travel_to_violation(&mut self, id: u32) {
+        self.travel_to_violation_scrolling(id, true);
+    }
+
+    pub(in crate::shell) fn click_violation(&mut self, id: u32) {
+        let electrical = self.checks.shown == Checker::Electrical;
+        if electrical && !self.ui.eeschema.erc_crossprobe {
+            self.ui.selected_violation = Some(id);
+            return;
+        }
+        let scroll = !electrical || self.ui.eeschema.erc_scroll_on_crossprobe;
+        self.travel_to_violation_scrolling(id, scroll);
+    }
+
+    fn travel_to_violation_scrolling(&mut self, id: u32, scroll: bool) {
         self.ui.selected_violation = Some(id);
         self.ui.checks_open = true;
         let Some(v) = self.doc.violations.iter().find(|v| v.id == id).cloned() else { return };
@@ -647,6 +671,9 @@ impl State {
             }
         };
         self.set_selection(v.ids.iter().copied().collect());
+        if !scroll {
+            return;
+        }
         match self.selection_bounds() {
             Some((lo, hi)) => self.probe_to(lo, hi, true),
             None => {

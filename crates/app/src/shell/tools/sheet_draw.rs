@@ -1208,7 +1208,7 @@ fn ghost(s: &mut State) {
 }
 
 pub(super) fn show_preview(s: &mut State, call: Call) {
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let (Some(engine), Some(sheets)) = (s.engine.as_mut(), s.sheets.as_ref()) else { return };
     let built = engine.preview_batch_with(&[call], |design, diff| {
         let changed: HashSet<Kiid> = diff.added.iter().chain(&diff.modified).filter_map(|c| Kiid::parse(&c.id)).collect();

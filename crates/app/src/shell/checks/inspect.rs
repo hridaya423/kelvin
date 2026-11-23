@@ -318,7 +318,7 @@ impl State {
                         both
                     }
                 };
-                let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
+                let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
                 let appearance = &self.ui.eeschema;
                 let unit = if *unit == 0 { 1 } else { *unit };
                 let body_style = if *body_style == 0 { 1 } else { *body_style };

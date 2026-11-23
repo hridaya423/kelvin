@@ -204,3 +204,9 @@ pub fn action_plugins(s: &mut State) {
     s.preferences_page(page);
     s.plugin_select(1);
 }
+
+pub fn schematic_colors(s: &mut State) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Colors" && page.title == "Schematic Editor").expect("a Schematic Editor colour page");
+    s.preferences_page(page);
+}

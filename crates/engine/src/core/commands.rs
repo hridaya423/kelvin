@@ -457,6 +457,14 @@ pub static COMMANDS: &[CommandDef] = &[
         kicad_actions: &["pcbnew.ZoneFiller.zoneFillAll"],
         run: zone_fill,
     },
+    CommandDef {
+        name: "zone.merge_filled",
+        title: "Fill all zones",
+        description: "Internal: puts the fills that a background run made (`Engine::hand_over_filled_board`) into the board as one undo step. It does nothing without them.",
+        args: &[],
+        kicad_actions: &[],
+        run: zone_merge_filled,
+    },
     super::setup::TEXT_VARIABLES,
     super::setup::NET_CLASSES,
     super::setup::NET_CLASSES_MERGE,
@@ -770,6 +778,13 @@ pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), Command
     };
     let mut filled = board.clone();
     crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+    merge_filled(commit, &filled)
+}
+
+fn zone_merge_filled(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
+    let Some(filled) = commit.take_pending_fill() else {
+        return Err(CommandError::Refused("no filled board was handed over".to_string()));
+    };
     merge_filled(commit, &filled)
 }
 

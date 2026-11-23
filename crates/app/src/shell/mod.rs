@@ -840,7 +840,7 @@ impl State {
     pub(crate) fn look(&self) -> Look {
         let viewport = self.canvases[BOARD].viewport();
         Look {
-            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
+            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
@@ -1044,7 +1044,7 @@ impl State {
             sheets.drawing_sheet = engine.design().drawing_sheet.clone();
             sheets.drawing_sheet_file = file;
         }
-        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
+        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -4245,6 +4245,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
     ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
+    ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),

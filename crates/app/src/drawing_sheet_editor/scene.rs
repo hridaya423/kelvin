@@ -32,7 +32,7 @@ pub fn context(s: &State) -> SheetContext {
 }
 
 pub fn look(s: &State) -> DsLook {
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let theme = s.board_theme();
     let color = |layer: i32| {
         theme.as_ref().and_then(|theme| theme.get(&layer).cloned()).or_else(|| colors.iter().find(|(l, _)| *l == layer).map(|(_, c)| c.clone())).expect("the theme colours every layer")

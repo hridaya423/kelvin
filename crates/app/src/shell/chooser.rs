@@ -233,7 +233,7 @@ fn toggle_library(s: &mut State, nickname: &str) {
 }
 
 pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let appearance = &s.ui.eeschema;
     let on_board = s.ui.view == View::Board;
     let info = block.zip(s.engine.as_ref()).and_then(|(block, engine)| engine.query("design_block.info", &json!({ "block": block })).ok());
@@ -291,7 +291,7 @@ fn refresh_preview(s: &mut State) {
         }
         return;
     }
-    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c);
+    let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let appearance = &s.ui.eeschema;
     let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().symbol(&lib_id).ok());
     let footprint = loaded.as_ref().and_then(|lib| lib.field_by_name("Footprint")).map(|field| field.text.text.clone()).unwrap_or_default();

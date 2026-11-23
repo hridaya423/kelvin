@@ -42,6 +42,7 @@ pub enum Row {
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
     LayerColors,
+    SchematicColors,
     GridList,
     LayerNames,
     PythonStatus,
@@ -376,6 +377,7 @@ static FP_GRIDS: [Row; 13] = [
 ];
 
 static PCB_COLORS: [Row; 1] = [Row::LayerColors];
+static SCH_COLORS: [Row; 1] = [Row::SchematicColors];
 
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
@@ -687,7 +689,7 @@ static FP_DEFAULTS: &[Row] = &[
     Row::TextItems,
 ];
 
-pub static PAGES: [Page; 33] = [
+pub static PAGES: [Page; 34] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -721,12 +723,13 @@ pub static PAGES: [Page; 33] = [
     Page { group: "Colors", title: "PCB Editor", file: File::Pcbnew, rows: &PCB_COLORS },
     Page { group: "Colors", title: "Symbol Editor", file: File::SymbolEditor, rows: &SYM_COLORS },
     Page { group: "PCB Editor", title: "Action Plugins", file: File::Pcbnew, rows: &PCB_PLUGINS },
+    Page { group: "Colors", title: "Schematic Editor", file: File::Eeschema, rows: &SCH_COLORS },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ActionPlugins => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ActionPlugins => None,
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

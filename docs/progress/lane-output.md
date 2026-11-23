@@ -417,6 +417,16 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
+2026-11-23 02:43 blocked: every open row waits for the desktop session, for a polish-phase item or for a missing oracle; Get Involved and Donate are done at 02:41 (decision: they open the pages of the KiCad project, which Kelvin ports).
+
+blocked row: Print... (`common.Control.print`; key Ct :: remainder 1 is the item class filter of the plotter (polish phase, rule 40: it adds a Kelvin-only field to `PlotParams`); remainder 2 is the system printer, which needs the desktop session (rule 31)
+
+blocked row: Project file `.kicad_pro`: defaults for :: a table of about 156 params with no oracle (no KiCad command saves a project file, the template holds none of them), and no output changes because KiCad and Kelvin both load a missing param with the default; polish phase
+
+blocked row: Report Bug (`common.SuiteControl.reportB :: decision 2026-11-23: it stays disabled, because KiCad's command files a bug of the KiCad project and a Kelvin bug sent there reaches the wrong tracker; it needs the address of a Kelvin bug tracker (one address in `shell/web_help.rs`)
+
+blocked row: Remote symbol panel (`panel_remote_symbo :: the row closes only after the user runs the ignored test `interactive_the_web_view_follows_its_region_exchanges_provider_messages_and_follows_the_theme` from `C:/kelvin-build/run-interactive-tests.cmd` (rule 31); the other remainders (overlay detection, scale, corners, macOS and Linux) need that window to be judged
+
 2026-11-23 02:36 the rows of 02:04 are worked, 14 closed as `done` since 01:00 (with `unverified:` notes where no oracle or snapshot proves the whole row): Rebuild All, Rebuild Selected and Update All Tuning Patterns; `genStartEdit` (the Move tool moves a pattern when the selection lies in one; test `shell::tuning_move_tests`); Text variables (the merge of the two resolvers goes to polish); Footprint viewer (3D tab in the Assign Footprints preview); Manage Footprint Association Files, Config equfiles (Browse, Edit, path substitutions) and Footprint Assignment Conflicts (nothing to port); the job rows `pcb_drc`, `sch_erc` and the jobset dispatcher (the remaining differences are rows of the DRC and ERC engines, and KiCad's own changing order).
 
 blocked: `Print...` (common.Control.print): remainder 1, the item class filter of the plotter, is a polish-phase item (rule 40); remainder 2, the system printer, needs the desktop session (rule 31).

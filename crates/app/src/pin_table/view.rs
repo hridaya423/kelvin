@@ -153,7 +153,7 @@ fn grid_row(s: &State, shown_row: usize) -> El {
     } else if t.marked.contains(&shown_row) {
         c.accent_wash
     } else {
-        rune::Color::TRANSPARENT
+        crate::shell::chrome::stripe(s, shown_row, rune::Color::TRANSPARENT)
     };
     let count = t.counted.then(|| count_cell(t, shown_row, c));
     row()

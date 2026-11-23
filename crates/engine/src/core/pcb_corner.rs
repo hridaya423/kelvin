@@ -112,7 +112,7 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
 pub(super) const SET_VERTICES: CommandDef = CommandDef {
     name: "board_item.set_vertices",
     title: "Edit the vertices",
-    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item, an item of a footprint on the board and an outline that holds arcs are not edited; a polygon or a zone of an open library footprint is edited by the id of the child.",
+    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item and an item of a footprint on the board are not edited; a corner that is a point of an arc turns the arc into corners; a polygon or a zone of an open library footprint is edited by the id of the child.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required(),
         ArgDef::new("vertices", ArgKind::Points, "One point [x, y] in nanometres for each corner, in the order of board_item.vertices.").required(),
@@ -408,7 +408,6 @@ fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Some(mut outline) = outline_mut(&mut item) else {
         return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
     };
-    outline.refuse_arcs()?;
     let given = args.points("vertices");
     let count = outline.vertices().len();
     if given.len() != count {
@@ -417,8 +416,11 @@ fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let moved = given.iter().map(|&[x, y]| point_of("vertices", [x, y])).collect::<Result<Vec<V2>, _>>()?;
     let mut next = moved.into_iter();
     for (_, _, chain) in outline.contours() {
-        for corner in &mut chain.points {
-            *corner = next.next().expect("one point for each corner");
+        for index in 0..chain.points.len() {
+            let corner = next.next().expect("one point for each corner");
+            if chain.points[index] != corner {
+                chain.set_point(index as i32, corner);
+            }
         }
     }
     if let BoardItem::Zone(zone) = &mut item {

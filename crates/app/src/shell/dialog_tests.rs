@@ -1475,6 +1475,32 @@ fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
 }
 
 #[test]
+fn migrate_libraries_of_a_design_block_row_asks_names_a_missing_library_and_a_type_that_no_plugin_reads() {
+    use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
+    let Some((directory, mut s)) = project_copy("design-block-migrate") else { return };
+    std::fs::create_dir_all(directory.join("old.blocks")).unwrap();
+    s.run(Action::ManageDesignBlockLibraries);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "old"), (URI, "${KIPRJMOD}/old.blocks"), (FORMAT, "Legacy")] {
+        edit_of(&mut s, row, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_select(row);
+    s.library_tables_migrate();
+    let asked = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
+    assert_eq!(asked.as_deref(), Some("Save 'old' as current KiCad format and replace entry in table?"));
+    s.library_tables_answer(true);
+    let status = s.library_tables.as_ref().unwrap().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Failed to save design block library file '") && status.ends_with("old.kicad_blocks'."), "{status}");
+    edit_of(&mut s, row, URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/gone.blocks"));
+    s.library_tables_migrate();
+    s.library_tables_answer(true);
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Library '${KIPRJMOD}/gone.blocks' not found."));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn configure_paths_lists_the_variables_that_the_library_tables_use() {
     let Some((directory, mut s)) = project_copy("configure-paths-tables") else { return };
     std::fs::write(directory.join("fp-lib-table"), "(fp_lib_table

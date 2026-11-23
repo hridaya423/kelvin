@@ -36,6 +36,51 @@ mod tests {
     use crate::shell::keymap::Action;
 
     #[test]
+    fn the_changes_of_the_dialog_reach_the_board_at_ok_and_cancel_drops_them() {
+        let project = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !project.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(project, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let dir = std::env::temp_dir().join(format!("kelvin-embedded-ok-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.pdf"), b"first").unwrap();
+        std::fs::write(dir.join("b.ttf"), b"second").unwrap();
+        let held = |s: &State| s.engine.as_ref().unwrap().design().pcb().embedded_files.keys().cloned().collect::<Vec<_>>();
+        s.run(Action::EmbeddedFiles);
+        s.embedded_files_add(&dir.join("a.pdf"));
+        s.embedded_files_add(&dir.join("b.ttf"));
+        s.embedded_files_select("b.ttf");
+        s.embedded_files_remove();
+        s.embedded_files_set_fonts(true);
+        assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")], "a file added and removed again leaves no trace");
+        s.embedded_files_extract(&dir.join("out.pdf"));
+        assert!(std::fs::read(dir.join("out.pdf")).is_err(), "no file is selected after the removal");
+        s.embedded_files_select("a.pdf");
+        s.embedded_files_extract(&dir.join("out.pdf"));
+        assert_eq!(std::fs::read(dir.join("out.pdf")).unwrap(), b"first", "a staged file extracts from its source");
+        assert!(held(&s).is_empty(), "the board holds nothing before OK");
+        s.close_embedded_files();
+        assert!(held(&s).is_empty() && !s.engine.as_ref().unwrap().design().pcb().embedded_fonts, "Cancel drops the changes");
+        s.run(Action::EmbeddedFiles);
+        s.embedded_files_add(&dir.join("a.pdf"));
+        s.embedded_files_set_fonts(true);
+        s.close_embedded_files_ok();
+        assert_eq!(held(&s), ["a.pdf"]);
+        assert!(s.engine.as_ref().unwrap().design().pcb().embedded_fonts);
+        s.run(Action::EmbeddedFiles);
+        s.embedded_files_select("a.pdf");
+        s.embedded_files_remove();
+        assert_eq!(held(&s), ["a.pdf"], "a removal waits for OK");
+        s.close_embedded_files_ok();
+        assert!(held(&s).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_dialog_lists_adds_extracts_and_removes_the_files_of_the_board_and_of_the_schematic() {
         let project = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
         if !project.is_file() {

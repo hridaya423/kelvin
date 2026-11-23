@@ -756,6 +756,7 @@ const ROWS: &[Row] = &[
     Row(Action::Open, "common.Control.open", "", "File", Scope::Sheet, "mod+o"),
     Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Board, "mod+shift+s"),
     Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Sheet, "mod+shift+s"),
+    Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::DrawingSheet, "mod+shift+s"),
     Row(Action::SaveCopy, "common.Control.saveCopy", "", "File", Scope::Board, ""),
     Row(Action::EmbeddedFiles, "common.Embed.embededFile", "", "File", Scope::Board, ""),
     Row(Action::EmbeddedFiles, "common.Embed.embededFile", "", "File", Scope::Schematic, ""),

@@ -1177,9 +1177,13 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
 fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> {
     let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
     let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
+    Ok(drawing_sheet_engine(path, dir, sheet))
+}
+
+fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Engine {
     let mut design = Design::new(dir, None, None, no_libraries());
     design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
-    Ok(Engine {
+    Engine {
         design,
         project: None,
         route: route_steps::RouteSession::default(),
@@ -1194,7 +1198,7 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
             free_pads: false,
-    })
+    }
 }
 
 fn no_libraries() -> LibraryManager {

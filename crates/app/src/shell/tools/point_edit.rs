@@ -65,7 +65,7 @@ pub struct PointEdit {
     steps: usize,
     snapper: Snapper,
     original: V2,
-    polygon: Option<polygon::PolygonLine>,
+    polygon: Option<Box<polygon::PolygonLine>>,
 }
 
 fn source(s: &State) -> Option<Source> {
@@ -620,6 +620,28 @@ mod tests {
         assert_eq!(kept[2].x - kept[3].x, 6 * unit, "with Ctrl the side keeps its length");
         assert_eq!(kept[2].y, kept[3].y);
         assert!(kept[2].y > 10 * unit - unit, "and it moved up");
+    }
+
+    #[test]
+    fn the_snap_anchors_debug_key_lists_the_anchors_in_range_marks_the_nearest_and_draws_them() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+        let _ = drawn(&mut s, "board.add_rectangle", json!({ "layer": layer, "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
+        s.set_selection(HashSet::new());
+        let near = V2::new(origin.x + 30_000, origin.y + 20_000);
+        let mut quiet = grid::Snapper::default();
+        grid::best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut quiet, &|_| true);
+        assert!(quiet.debug.is_none(), "without the key nothing is listed");
+
+        s.ui.advanced.enable_snap_anchors_debug = true;
+        let mut snapper = grid::Snapper::default();
+        grid::best_snap(&s, near, Mods { cmd: true, ..Mods::default() }, &mut snapper, &|_| true);
+        let debug = snapper.debug.as_ref().expect("the key keeps the anchors");
+        assert!(!debug.anchors.is_empty(), "the anchors in range are listed");
+        assert_eq!(debug.nearest, Some(origin), "the corner is the nearest anchor");
+        assert!(grid::guides(&s, &snapper).is_some(), "and the overlay draws them");
     }
 
     #[test]

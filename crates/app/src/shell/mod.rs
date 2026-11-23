@@ -1169,6 +1169,9 @@ impl State {
                     args["autoplace_fields"] = false.into();
                     Call { command: call.command.clone(), args }
                 }
+                "item.align" | "item.align_to_grid" | "label.convert" if self.ui.view == View::Schematic && call.args.get("grid_current").is_none() => {
+                    Call { command: call.command.clone(), args: tools::grid::with_sheet_grids(self, call.args.clone()) }
+                }
                 _ => call.clone(),
             })
             .collect();

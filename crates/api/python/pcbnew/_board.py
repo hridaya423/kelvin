@@ -404,6 +404,48 @@ class BOARD(items.BOARD_ITEM):
     def GetCopperLayerCount(self):
         return self._enabled().copper_layer_count
 
+    def GetUserDefinedLayerCount(self):
+        return sum(1 for layer in self.GetEnabledLayers().Seq() if int(layer) >= C.User_1 and (int(layer) - C.User_1) % 2 == 0)
+
+    def GetNodesCount(self, net=-1):
+        return sum(1 for pad in self._all_pads() if (net == -1 and pad.GetNetCode() > 0) or net == pad.GetNetCode())
+
+    def GetPadWithPressFitAttrCount(self):
+        return sum(1 for pad in self._all_pads() if pad.GetProperty() == C.PAD_PROP_PRESSFIT)
+
+    def GetPadWithCastellatedAttrCount(self):
+        return sum(1 for pad in self._all_pads() if pad.GetProperty() == C.PAD_PROP_CASTELLATED)
+
+    def GetTrackWidthList(self):
+        return list(self.GetDesignSettings().m_TrackWidthList)
+
+    def GetViasDimensionsList(self):
+        return list(self.GetDesignSettings().m_ViasDimensionsList)
+
+    def GetOutlinesChainingEpsilon(self):
+        return getattr(self, "_outlines_chaining_epsilon", 10000)
+
+    def SetOutlinesChainingEpsilon(self, value):
+        self._outlines_chaining_epsilon = int(value)
+
+    def GetUniqueZoneName(self, base_name, exclude=None):
+        taken = {zone.GetZoneName() for zone in self._zones() if exclude is None or zone.m_Uuid.AsString() != exclude.m_Uuid.AsString()}
+        return BOARD.MakeUniqueZoneName(base_name, lambda name: name in taken)
+
+    @staticmethod
+    def MakeUniqueZoneName(base_name, in_use):
+        if not base_name or not in_use(base_name):
+            return base_name
+        root = base_name
+        if "_" in base_name:
+            suffix = base_name.rsplit("_", 1)[1]
+            if suffix and all(character in "0123456789" for character in suffix):
+                root = base_name.rsplit("_", 1)[0]
+        index = 1
+        while in_use(f"{root}_{index}"):
+            index += 1
+        return f"{root}_{index}"
+
     def GetEnabledLayers(self):
         return LSET._from(layer_from_proto(layer) for layer in self._enabled().layers)
 

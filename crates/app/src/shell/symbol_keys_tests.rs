@@ -53,10 +53,7 @@ pub(in crate::shell) const SYMBOL_EDITOR_HOTKEYS: &[&str] = &[
     "eeschema.SymbolLibraryControl.saveLibraryAs",
 ];
 
-const UNBOUND: &[(&str, &str)] = &[
-    ("common.Control.cursorClick", "Kelvin has no keyboard cursor that clicks"),
-    ("common.Control.cursorDblClick", "Kelvin has no keyboard cursor that double-clicks"),
-];
+const UNBOUND: &[(&str, &str)] = &[];
 
 fn event_of(code: i32) -> KeyEvent {
     let key = code & !MD_MODIFIER_MASK;
@@ -85,10 +82,11 @@ fn each_default_hotkey_of_an_action_that_the_symbol_editor_handles_runs_that_act
     let mut wrong = Vec::new();
     for &id in SYMBOL_EDITOR_HOTKEYS {
         let code = find_action(id).unwrap_or_else(|| panic!("{id} is an action of KiCad")).get_default_hot_key();
-        let ran = keymap.actions(&event_of(code), &Tx::default(), Area::Symbol).first().copied();
+        let reached = keymap.actions(&event_of(code), &Tx::default(), Area::Symbol);
         let row = if id == "eeschema.InteractiveMove.move" { "pcbnew.InteractiveMove.move" } else { id };
         let expected = keymap.binds.iter().find(|b| b.id == row).map(|b| b.action);
-        let works = expected.is_some() && ran == expected;
+        let works = expected.is_some_and(|expected| reached.contains(&expected));
+        let ran = reached.first().copied();
         match (works, UNBOUND.iter().any(|(name, _)| *name == id)) {
             (false, false) => wrong.push(format!("{id}: pressed {code:#x}, ran {ran:?}, wanted {expected:?}")),
             (true, true) => super::gap_list::stale("UNBOUND (shell/symbol_keys_tests.rs)", id),
@@ -96,4 +94,14 @@ fn each_default_hotkey_of_an_action_that_the_symbol_editor_handles_runs_that_act
         }
     }
     assert!(wrong.is_empty(), "{} of {} keys run another action or none: {}", wrong.len(), SYMBOL_EDITOR_HOTKEYS.len(), wrong.join("; "));
+}
+
+#[test]
+fn the_kelvin_preset_has_the_keys_of_new_symbol_and_save_library_as_in_the_symbol_editor() {
+    let keymap = Keymap::new(Preset::Kelvin);
+    for id in ["eeschema.SymbolLibraryControl.newSymbol", "eeschema.SymbolLibraryControl.saveLibraryAs"] {
+        let code = find_action(id).unwrap().get_default_hot_key();
+        let wanted = keymap.binds.iter().find(|b| b.id == id).map(|b| b.action);
+        assert!(wanted.is_some() && keymap.actions(&event_of(code), &Tx::default(), Area::Symbol).first().copied() == wanted, "{id} runs from its KiCad key in the Kelvin preset");
+    }
 }

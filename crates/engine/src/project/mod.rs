@@ -8,7 +8,6 @@ pub mod env_vars;
 pub mod history;
 pub mod json;
 pub mod layer_pairs;
-pub mod viewports;
 pub mod viewports_3d;
 pub mod library_table;
 pub mod local_settings;

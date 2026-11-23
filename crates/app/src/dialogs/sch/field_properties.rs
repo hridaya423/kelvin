@@ -4,11 +4,12 @@ use kelvin_engine::core::{ArgDef, ArgKind, Call};
 use kelvin_engine::font::strings::{EscapeContext, escape_string};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::properties::field_justify::{effective_horiz, effective_vert};
-use kelvin_engine::properties::symbol_view::Owner;
+use kelvin_engine::properties::symbol_view::{Owner, SymbolView};
 use kelvin_engine::sch::annotate::symbol_ref;
 use kelvin_engine::sch::bounding_box::field_drawn_pos;
 use kelvin_engine::sch::common::{Color, HAlign, KiidPath, VAlign, unescape_string};
 use kelvin_engine::sch::field::{Field, FieldId, FieldParent};
+use kelvin_engine::sch::lib_symbol::LibSymbol;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
 
@@ -20,9 +21,10 @@ use crate::shell::palette::form::Form;
 const LENGTH: &str = "A length in nanometres.";
 const DEFAULT_FONT: &str = "Default Font";
 
-static CONTROLS: [Control; 16] = [
+static CONTROLS: [Control; 17] = [
     Control::new(ArgDef::new("field", ArgKind::Text, ""), "Field", "").help("The field of the item to edit."),
     Control::new(ArgDef::new("text", ArgKind::Text, ""), "Text", ""),
+    Control::new(ArgDef::new("unit", ArgKind::Text, ""), "Unit", "").help("The unit of a multi-unit symbol that this symbol is on the sheet."),
     Control::new(ArgDef::new("visible", ArgKind::Bool, "").default("true"), "Visible", "Appearance"),
     Control::new(ArgDef::new("show_name", ArgKind::Bool, "").default("false"), "Show field name", "Appearance"),
     Control::new(ArgDef::new("can_autoplace", ArgKind::Bool, "").default("true"), "Allow automatic placement", "Appearance"),
@@ -59,7 +61,7 @@ pub static ITEM_FIELD_PROPERTIES: Dialog = Dialog {
     controls: &CONTROLS,
     args,
     renamed: &[],
-    shown: |_, _| true,
+    shown,
     changed,
     key: title_key,
     check,
@@ -80,7 +82,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     controls: &CONTROLS,
     args,
     renamed: &[],
-    shown: |_, _| true,
+    shown,
     changed,
     key: title_key,
     check,
@@ -93,7 +95,7 @@ pub static FIELD_PROPERTIES: Dialog = Dialog {
     closed: no_close,
 };
 
-pub(super) fn color_text(color: Color) -> String {
+pub(crate) fn color_text(color: Color) -> String {
     if color == Color::UNSPECIFIED {
         return "default".to_owned();
     }
@@ -118,6 +120,10 @@ fn align_v(align: VAlign) -> &'static str {
     }
 }
 
+fn shown(values: &Values, name: &str) -> bool {
+    name != "unit" || (text(values, "field") == "Reference" && !text(values, "unit").is_empty())
+}
+
 fn row(field: &Field, parent: FieldParent, text: String, owner: &Owner, at: kelvin_engine::geom::V2) -> Value {
     let name = if parent == FieldParent::Symbol { field.display_name() } else { field.canonical_name(parent) };
     json!({
@@ -140,16 +146,23 @@ fn row(field: &Field, parent: FieldParent, text: String, owner: &Owner, at: kelv
     })
 }
 
-fn rows(item: &SchItem, path: &KiidPath) -> Vec<Value> {
+fn rows(item: &SchItem, path: &KiidPath, lib: Option<&LibSymbol>) -> Vec<Value> {
     match item {
         SchItem::Symbol(symbol) => {
             let owner = Owner { position: symbol.position, transform: symbol.transform };
+            let view = lib.map(SymbolView::of).filter(SymbolView::is_multi_unit);
             symbol
                 .fields
                 .iter()
                 .map(|field| {
                     let text = if field.id == FieldId::Reference { symbol_ref(symbol, path) } else { field.text.text.clone() };
-                    row(field, FieldParent::Symbol, text, &owner, field_drawn_pos(symbol, field.text.pos))
+                    let mut row = row(field, FieldParent::Symbol, text, &owner, field_drawn_pos(symbol, field.text.pos));
+                    if let (FieldId::Reference, Some(view)) = (field.id, &view) {
+                        let unit = symbol.instance(path).map_or(symbol.unit, |instance| instance.unit);
+                        row["units"] = (1..=view.unit_count).map(|unit| view.unit_display_name(unit)).collect();
+                        row["unit"] = json!(view.unit_display_name(unit.clamp(1, view.unit_count)));
+                    }
+                    row
                 })
                 .collect()
         }
@@ -168,7 +181,11 @@ fn selected_rows(s: &State, id: Kiid) -> Vec<Value> {
     let path = &schematic.hierarchy[sheets.current].path;
     let design = engine.design();
     let Some(item) = sheets.screen(schematic).items.iter().find(|item| item.uuid() == id) else { return Vec::new() };
-    let mut rows = rows(item, path);
+    let lib = match item {
+        SchItem::Symbol(symbol) => sheets.screen(schematic).lib_symbols.get(&symbol.sch_symbol_library_name()),
+        _ => None,
+    };
+    let mut rows = rows(item, path, lib);
     if let SchItem::Symbol(symbol) = item {
         let owner = Owner { position: symbol.position, transform: symbol.transform };
         for (name, visible) in design.drawing.template_field_names.iter().filter(|(name, _)| symbol.fields.iter().all(|field| field.display_name() != *name)) {
@@ -270,6 +287,11 @@ fn changed(form: &mut Form, name: &str) {
     let chosen = text(&values, "field").to_owned();
     let Some(row) = form.pool.iter().filter_map(|row| serde_json::from_str::<Value>(row).ok()).find(|row| row["name"] == chosen.as_str()) else { return };
     let string = |key: &str| row[key].as_str().unwrap_or_default().to_owned();
+    let units: Vec<String> = row["units"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "unit") {
+        field.set_choices(&units, (!units.is_empty()).then_some(0));
+    }
+    form.choose("unit", &string("unit"));
     for key in ["text", "font", "color"] {
         form.fill(key, &string(key));
     }
@@ -305,6 +327,14 @@ fn args(values: &Values, form: &Form) -> Values {
             args.insert(name.into(), value.clone());
         }
     }
+    let unit = text(values, "unit");
+    let at = form.fields.iter().find(|field| field.def.name == "unit").and_then(|field| field.choices().iter().position(|choice| choice.as_str() == Some(unit)));
+    let present = form.pool.iter().filter_map(|row| serde_json::from_str::<Value>(row).ok()).find(|row| row["name"] == "Reference").and_then(|row| row["unit"].as_str().map(str::to_owned));
+    if let (Some(at), "Reference") = (at, text(values, "field"))
+        && present.as_deref() != Some(unit)
+    {
+        args.insert("unit".into(), json!(at + 1));
+    }
     if let (Some(x), Some(y)) = (values.get("x").and_then(Value::as_i64), values.get("y").and_then(Value::as_i64)) {
         args.insert("at".into(), json!([x, y]));
     }
@@ -323,4 +353,18 @@ pub fn scene(s: &mut State) {
         form.choose("field", "Value");
         changed(form, "field");
     }
+}
+
+pub fn scene_unit(s: &mut State) {
+    s.set_view(crate::shell::View::Schematic);
+    let symbol = s.engine.as_ref().and_then(|engine| {
+        let schematic = engine.design().schematic.as_ref()?;
+        let screen = s.sheets.as_ref()?.screen(schematic);
+        screen.items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_some_and(|lib| lib.unit_count > 1) => Some(symbol.uuid),
+            _ => None,
+        })
+    });
+    s.set_selection(symbol.into_iter().collect());
+    open(s);
 }

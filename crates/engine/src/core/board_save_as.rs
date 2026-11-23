@@ -7,13 +7,19 @@ use serde_json::json;
 use super::{Engine, SaveError, write_replacing};
 use crate::project::local_settings::LocalSettings;
 
-pub fn ensure_board_extension(path: &Path) -> PathBuf {
+pub fn ensure_extension(path: &Path, extension: &str) -> PathBuf {
     let name = path.to_string_lossy();
+    match path.extension().map(|found| found.to_string_lossy().to_lowercase()) {
+        Some(found) if found == extension => path.to_path_buf(),
+        _ if name.ends_with('.') => PathBuf::from(format!("{name}{extension}")),
+        _ => PathBuf::from(format!("{name}.{extension}")),
+    }
+}
+
+pub fn ensure_board_extension(path: &Path) -> PathBuf {
     match path.extension().map(|extension| extension.to_string_lossy().to_lowercase()) {
-        Some(extension) if extension == "kicad_pcb" => path.to_path_buf(),
         Some(extension) if extension == "brd" => path.with_extension("kicad_pcb"),
-        _ if name.ends_with('.') => PathBuf::from(format!("{name}kicad_pcb")),
-        _ => PathBuf::from(format!("{name}.kicad_pcb")),
+        _ => ensure_extension(path, "kicad_pcb"),
     }
 }
 
@@ -35,7 +41,7 @@ impl Engine {
         Ok(written)
     }
 
-    fn write_project_copy(&self, project_file: &Path) -> Result<Vec<PathBuf>, SaveError> {
+    pub(super) fn write_project_copy(&self, project_file: &Path) -> Result<Vec<PathBuf>, SaveError> {
         let Some(project) = &self.project else { return Ok(Vec::new()) };
         let file_name = |path: &Path| json!(path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
         let mut file = project.file.clone();

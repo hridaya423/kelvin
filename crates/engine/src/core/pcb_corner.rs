@@ -85,8 +85,8 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
                   Graphic shapes and zones; a moved point of a polygon or zone outline turns its arcs into corners, \
                   as KiCad does, and a zone loses its fill. On a tuning pattern, point 0 moves the origin and 1 the \
                   end along the line, 2 sets the maximum amplitude and the side and 3 the spacing (in steps of \
-                  0.01 mm), and the router tunes the line again. A locked item, and an item of a footprint, are not \
-                  point-edited in the board editor.",
+                  0.01 mm), and the router tunes the line again. A locked item, and an item of a footprint on the board, are not \
+                  point-edited; a shape or a zone of an open library footprint is, by the id of the child.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The graphic shape, the zone or the tuning pattern of the board.").required(),
         ArgDef::new("point", ArgKind::Integer, "The index of the edit point; give point or line."),
@@ -103,7 +103,7 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
 pub(super) const SET_VERTICES: CommandDef = CommandDef {
     name: "board_item.set_vertices",
     title: "Edit the vertices",
-    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item, an item of a footprint and an outline that holds arcs are not edited.",
+    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item, an item of a footprint on the board and an outline that holds arcs are not edited; a polygon or a zone of an open library footprint is edited by the id of the child.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required(),
         ArgDef::new("vertices", ArgKind::Points, "One point [x, y] in nanometres for each corner, in the order of board_item.vertices.").required(),
@@ -141,19 +141,27 @@ fn point_of(name: &str, [x, y]: [i64; 2]) -> Result<V2, CommandError> {
     Ok(V2::new(coordinate(x)?, coordinate(y)?))
 }
 
-fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
-    let design = commit.design();
+fn read_item(design: &super::design::Design, id: Kiid) -> Result<BoardItem, CommandError> {
+    if let Ok(doc) = super::footprint_edit::child_document(design, id) {
+        return super::footprint_edit::child_item(design, doc, id).ok_or_else(|| CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
+    }
     let (doc, slot) = design.find_one(id)?;
+    let Item::Board(item) = design.get(doc, slot) else {
+        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    };
     if doc != DocId::Board {
         return Err(CommandError::Refused(format!("{id} is not a board item")));
     }
-    if is_locked(design, id)? {
+    Ok(item)
+}
+
+fn edited_item(commit: &Commit, id: Kiid) -> Result<BoardItem, CommandError> {
+    let design = commit.design();
+    let item = read_item(design, id)?;
+    if super::footprint_edit::child_document(design, id).is_err() && is_locked(design, id)? {
         return Err(CommandError::Refused(format!("{id} is locked. Unlock it to edit its points.")));
     }
-    match design.get(doc, slot) {
-        super::design::Item::Board(item) => Ok(item),
-        super::design::Item::Sch(_) => unreachable!("a board slot holds a board item"),
-    }
+    Ok(item)
 }
 
 fn outline_mut(item: &mut BoardItem) -> Option<OutlineMut<'_>> {
@@ -248,7 +256,10 @@ impl OutlineMut<'_> {
 }
 
 fn store(commit: &mut Commit, id: Kiid, item: BoardItem) -> Result<(), CommandError> {
-    modify_board(commit, id, |slot| *slot = item)
+    match super::footprint_edit::child_document(commit.design(), id) {
+        Ok(doc) => super::footprint_edit::store_child(commit, doc, id, item),
+        Err(_) => modify_board(commit, id, |slot| *slot = item),
+    }
 }
 
 fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
@@ -286,6 +297,9 @@ fn add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let BoardItem::Drawing(Drawing::Shape(shape)) = &mut item else {
         return Err(CommandError::Refused(format!("{id} is not a zone, a polygon, a line or an arc")));
     };
+    if super::footprint_edit::child_document(commit.design(), id).is_ok() {
+        return Err(CommandError::Refused(format!("{id} is a line or an arc of an open library footprint, which does not split here yet")));
+    }
     let mut second = shape.clone();
     let base = &mut shape.base;
     match base.shape {
@@ -406,14 +420,7 @@ fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 
 fn vertices(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
-    let design = engine.design();
-    let (doc, slot) = design.find_one(id)?;
-    let Item::Board(mut item) = design.get(doc, slot) else {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    };
-    if doc != DocId::Board {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    }
+    let mut item = read_item(engine.design(), id)?;
     let Some(mut outline) = outline_mut(&mut item) else {
         return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
     };
@@ -445,6 +452,13 @@ pub(super) fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
     }
 }
 
+fn max_error_of(design: &super::design::Design, library: Option<DocId>) -> i32 {
+    match library {
+        Some(doc) => crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings).design.max_error,
+        None => design.pcb().design.max_error,
+    }
+}
+
 fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let to = point(args, "to")?;
@@ -456,7 +470,7 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             _ => Err(CommandError::argument("point", format!("{id} is a tuning pattern, whose edit points are 0 to 3"))),
         };
     }
-    let max_error = commit.design().pcb().design.max_error;
+    let max_error = max_error_of(commit.design(), super::footprint_edit::child_document(commit.design(), id).ok());
     let Some(mut points) = make_points(&item, max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
@@ -478,18 +492,12 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
-    let (doc, slot) = design.find_one(id)?;
-    let Item::Board(item) = design.get(doc, slot) else {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    };
-    if doc != DocId::Board {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    }
+    let item = read_item(design, id)?;
     if let BoardItem::Generator(generator) = &item {
         let points = pcb_tuning_pattern::edit_points(generator);
         return Ok(json!({ "points": points.map(|p| [p.x, p.y]), "lines": [] }));
     }
-    let Some(points) = make_points(&item, design.pcb().design.max_error) else {
+    let Some(points) = make_points(&item, max_error_of(design, super::footprint_edit::child_document(design, id).ok())) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
     let lines: Vec<Value> = points
@@ -501,5 +509,6 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             json!({ "origin": line.origin, "end": line.end, "center": center })
         })
         .collect();
-    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines }))
+    let outline = matches!(&item, BoardItem::Zone(_)) || matches!(&item, BoardItem::Drawing(Drawing::Shape(shape)) if shape.base.shape == ShapeType::Poly);
+    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline }))
 }

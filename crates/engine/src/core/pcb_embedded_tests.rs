@@ -64,3 +64,15 @@ fn the_type_follows_the_extension() {
         assert_eq!(type_of_extension(name), kind, "{name}");
     }
 }
+
+#[test]
+fn the_embed_fonts_flag_of_the_board_is_set_written_and_undone() {
+    let (dir, mut engine) = engine("fonts");
+    assert!(!engine.design().pcb().embedded_fonts);
+    assert!(run(&mut engine, "board.set_embedded_fonts", json!({ "embed": true })));
+    assert!(engine.design().pcb().embedded_fonts);
+    assert!(engine.design().render(DocId::Board).contains("(embedded_fonts yes)"));
+    engine.undo().unwrap();
+    assert!(!engine.design().pcb().embedded_fonts);
+    let _ = std::fs::remove_dir_all(&dir);
+}

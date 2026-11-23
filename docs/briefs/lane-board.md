@@ -31,3 +31,11 @@ kicad-10-router-logs is merged and finished; `docs/progress/router-logs.md` says
 ## Scope move of 2026-11-22 20:10
 
 The scopes `pcb-io` and `pcb-io-2` (17 open rows, weight 41) go to lane output: its queue was at 13 rows.
+
+## Scope move of 2026-11-23 02:03
+
+The scopes `router-board` and `footprint-assignment` (9 open rows, weight 13) go to lane output: its queue was at 9 rows.
+
+## Scope move of 2026-11-23 03:55
+
+To lane schematic (`sch-extra`): the four image converter rows and the action row Update Schematic from PCB. To lane views (`views-extra`): ten footprint editor rows (the Embedded Files page of Footprint Properties, the footprint viewer, the 3D model page, Automatic zoom, Display next and previous footprint, Export > View as PNG, Footprint Generators, the field defaults page, the Pad Table; from lane board). You keep the context menu and the toolbar of the footprint editor, Compare Footprint with Library, `pcb-edit` and `shapes`.

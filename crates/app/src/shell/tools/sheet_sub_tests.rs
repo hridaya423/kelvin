@@ -85,6 +85,10 @@ fn a_click_on_a_sheet_pin_or_a_table_cell_selects_it_and_the_inspector_reads_its
     assert_eq!(kinds(&s, cells[1]), vec!["SchTextBox"]);
 }
 
+fn shown_of(s: &State, name: &str) -> Option<crate::shell::model::PropValue> {
+    s.inspected(name).map(|row| row.value.clone())
+}
+
 #[test]
 fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin_with_the_command_of_the_dialog() {
     use rune::{TextEdit, Tx};
@@ -98,7 +102,9 @@ fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin
     };
     s.set_selection(std::iter::once(pin_id).collect());
     let rows: Vec<(String, String)> = s.doc.selection.as_ref().expect("the pin has an inspector").groups.iter().flat_map(|group| group.props.iter().map(|row| (group.title.clone(), row.name.clone()))).collect();
-    assert_eq!(rows, vec![("Sheet Pin".to_string(), "Name".to_string()), ("Sheet Pin".to_string(), "Shape".to_string()), ("Sheet Pin".to_string(), "Text Size".to_string())]);
+    let names: Vec<&str> = rows.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names, ["Name", "Shape", "Font", "Text Size", "Bold", "Italic", "Color"]);
+    assert!(rows.iter().all(|(group, _)| group == "Sheet Pin"));
     let mut tx = Tx::default();
     s.begin_edit("Name", &mut tx);
     s.ui.inspect.field = TextEdit::new("RESET");
@@ -115,6 +121,21 @@ fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin
         design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.iter().find(|pin| pin.uuid == pin_id).cloned() } else { None }).expect("the pin stays")
     };
     assert_eq!((pin.text.text.as_str(), pin.shape, pin.text.size.y), ("RESET", LabelShape::Output, 20_000));
+    assert_eq!(shown_of(&s, "Font"), Some(crate::shell::model::PropValue::Text("Default Font".into())));
+    s.begin_edit("Font", &mut tx);
+    s.ui.inspect.field = TextEdit::new("Arial");
+    s.ui.inspect.field.focused = true;
+    assert!(s.commit_edit(&mut tx), "{:?}", s.ui.inspect.error);
+    s.begin_edit("Bold", &mut tx);
+    s.begin_edit("Italic", &mut tx);
+    let styled = {
+        let design = s.engine.as_ref().unwrap().design();
+        design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.iter().find(|pin| pin.uuid == pin_id).cloned() } else { None }).expect("the pin stays")
+    };
+    assert_eq!((styled.text.font.as_str(), styled.text.bold, styled.text.italic), ("Arial", true, true));
+    assert_eq!(shown_of(&s, "Bold"), Some(crate::shell::model::PropValue::Flag(true)));
+    s.begin_edit("Bold", &mut tx);
+    assert_eq!(shown_of(&s, "Bold"), Some(crate::shell::model::PropValue::Flag(false)), "a second press clears it");
     let shown = |name: &str| s.inspected(name).map(|row| row.value.clone());
     assert_eq!(shown("Name"), Some(crate::shell::model::PropValue::Text("RESET".into())));
     s.begin_edit("Name", &mut tx);

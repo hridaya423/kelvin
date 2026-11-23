@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_track_via_properties.cpp (TransferDataToWindow and the choices of TransferDataFromWindow, with the normal padstack).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::geom::V2;
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::pcb::layer::{B_CU, F_CU, PcbLayerId, copper_stack};
@@ -64,16 +65,16 @@ static CONTROLS: [Control; 51] = [
     choice("shorting_nets", &["ask", "apply"], &["Ask", "Apply anyway"], "If the net shorts other nets", "Common").help("Empty: the dialog refuses a net change that shorts the touching tracks with another net and names the net."),
     choice("connected_pads", &["ask", "change", "leave"], &["Ask", "Change nets", "Leave nets"], "Pads on the old net", "Common").help("Empty: the dialog refuses a net change that also changes the net of a pad and names the pad. Leave: every net stays as it is."),
     toggle("locked", "Locked", "Common"),
-    length("start_x", "Start X", "Tracks"),
-    length("start_y", "Start Y", "Tracks"),
-    length("end_x", "End X", "Tracks"),
-    length("end_y", "End Y", "Tracks"),
+    length("start_x", "Start X", "Tracks").coord(CoordType::AbsX),
+    length("start_y", "Start Y", "Tracks").coord(CoordType::AbsY),
+    length("end_x", "End X", "Tracks").coord(CoordType::AbsX),
+    length("end_y", "End Y", "Tracks").coord(CoordType::AbsY),
     length("width", "Track width", "Tracks"),
     layer("layer", "Layer", "Tracks", "Keep layer"),
     toggle("solder_mask", "Solder mask opening", "Tracks"),
     length("solder_mask_margin", "Solder mask expansion", "Tracks").help(CLEARS),
-    length("x", "Position X", "Vias"),
-    length("y", "Position Y", "Vias"),
+    length("x", "Position X", "Vias").coord(CoordType::AbsX),
+    length("y", "Position Y", "Vias").coord(CoordType::AbsY),
     toggle("not_free", "Automatically update via nets", "Vias"),
     choice("padstack_mode", &PADSTACK_MODES, &["Normal", "Front/Inner/Back", "Custom"], "Padstack mode", "Vias"),
     Control::new(ArgDef::new("edit_layer", ArgKind::Text, ""), "Edit layer", "Vias").help("The copper layer that the via diameter shows and edits."),

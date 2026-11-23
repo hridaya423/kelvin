@@ -44,6 +44,18 @@ fn event(chord: &str) -> KeyEvent {
             "backspace" => key = Some(Key::Backspace),
             "insert" => key = Some(Key::Insert),
             "enter" => key = Some(Key::Enter),
+            "left" => key = Some(Key::Left),
+            "right" => key = Some(Key::Right),
+            "up" => key = Some(Key::Up),
+            "down" => key = Some(Key::Down),
+            "home" => key = Some(Key::Home),
+            "end" => key = Some(Key::End),
+            "pageup" => key = Some(Key::PageUp),
+            "pagedown" => key = Some(Key::PageDown),
+            "space" => key = Some(Key::Text(" ".to_owned())),
+            "minus" => key = Some(Key::Text("-".to_owned())),
+            "plus" => key = Some(Key::Text("+".to_owned())),
+            "comma" => key = Some(Key::Text(",".to_owned())),
             function if function.starts_with('f') && function.len() > 1 => key = Some(Key::Function(function[1..].parse().expect("a function key"))),
             text => key = Some(Key::Text(text.to_owned())),
         }
@@ -81,6 +93,52 @@ fn the_key_that_kicad_gives_an_action_of_the_board_and_footprint_editors_reaches
         let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), Area::Board).into_iter().map(|action| keymap.binding(action).id).collect();
         assert!(reached.contains(&id), "{id} on {chord} reaches {reached:?}");
     }
+}
+
+#[test]
+fn the_default_key_of_each_done_action_that_kicad_offers_in_the_gerber_and_3d_viewers_reaches_the_action_there() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity");
+    let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("kicad-reach.json")).expect("the KiCad reach file exists")).expect("the KiCad reach file is JSON");
+    let status = super::menu_reach_tests::ledger_status();
+    let keymap = Keymap::new(Preset::KiCad);
+    let mut missing = Vec::new();
+    let mut pressed = 0;
+    for (editor, area) in [("gerber", Area::Gerber), ("3d", Area::Viewer3d)] {
+        for (id, per_editor) in kicad.as_object().expect("an object of action ids") {
+            if per_editor.get(editor).and_then(|ways| ways.get("hotkey")).is_none() || status.get(id).is_none_or(|status| status != "done") {
+                continue;
+            }
+            let Some(chord) = find_action(id).and_then(|action| kicad_chord(action.get_default_hot_key())) else { continue };
+            pressed += 1;
+            let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), area).into_iter().map(|action| keymap.binding(action).id).collect();
+            if !reached.contains(&id.as_str()) {
+                missing.push(format!("{editor}: {id} on {chord} reaches {reached:?}"));
+            }
+        }
+    }
+    assert!(pressed >= 20, "{pressed} keys were pressed");
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
+
+#[test]
+fn the_key_f5_refreshes_every_editor_and_leaves_the_view_and_the_selection() {
+    let id = "common.Control.zoomRedraw";
+    let chord = kicad_chord(find_action(id).expect("KiCad has the action").get_default_hot_key()).expect("KiCad gives the action a key");
+    assert_eq!(chord, "f5");
+    let keymap = Keymap::new(Preset::KiCad);
+    for area in [Area::Board, Area::Schematic, Area::Symbol, Area::Gerber, Area::Viewer3d, Area::DrawingSheet] {
+        let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), area).into_iter().map(|action| keymap.binding(action).id).collect();
+        assert!(reached.contains(&id), "{area:?} on {chord} reaches {reached:?}");
+    }
+    let Some(mut s) = loaded() else { return };
+    select(&mut s, &["R1"]);
+    let selected = s.selected.clone();
+    assert!(!selected.is_empty());
+    let view = (s.canvases[super::BOARD].center, s.canvases[super::BOARD].points_per_nm);
+    s.run(super::keymap::Action::ZoomRedraw);
+    assert_eq!(selected, s.selected, "the selection stays");
+    assert_eq!(view, (s.canvases[super::BOARD].center, s.canvases[super::BOARD].points_per_nm), "the view stays");
+    assert_eq!(s.ui.view, View::Board);
 }
 
 #[test]
@@ -164,28 +222,64 @@ fn the_hotkeys_page_shows_the_key_of_each_action_and_a_changed_key_moves_the_act
 }
 
 #[test]
-fn edit_vertices_opens_the_corners_of_the_selected_zone_and_applying_moves_them_in_one_undo_step() {
+fn edit_vertices_opens_the_corner_pane_that_follows_the_selection_and_each_edited_cell_applies_in_one_undo_step() {
     let Some(mut s) = loaded() else { return };
     s.set_selection(Default::default());
     s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
-    assert!(s.palette.form.is_none(), "nothing is selected");
+    assert!(s.vertex_pane.is_none(), "nothing is selected");
     let (id, corners) = {
         let zone = &s.engine.as_ref().unwrap().design().pcb().zones[0];
         (zone.uuid, zone.outline[0].points.clone())
     };
     s.set_selection([id].into_iter().collect());
     s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
-    let form = s.palette.form.as_mut().expect("the form of the vertices opens");
-    assert_eq!(form.name, "board_item.set_vertices");
+    let listed: Vec<[i64; 2]> = corners.iter().map(|corner| [i64::from(corner.x), i64::from(corner.y)]).collect();
+    assert_eq!(s.vertex_pane.as_ref().expect("the pane opens").corners(), listed.as_slice(), "the pane lists the corners of the zone");
+    let tx = &mut Tx::default();
     let moved = corners[0] + kelvin_engine::geom::V2::new(1_000_000, 0);
-    let mut text: Vec<String> = corners.iter().map(|corner| format!("{}, {}", corner.x as f64 / 1e6, corner.y as f64 / 1e6)).collect();
-    text[0] = format!("{}, {}", moved.x as f64 / 1e6, moved.y as f64 / 1e6);
-    assert!(form.fill("vertices", &text.join("; ")));
-    super::palette::form::check(&mut s);
-    super::palette::form::apply(&mut s);
-    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], moved);
+    s.vertex_begin(0, 0, Some(&format!("{}", moved.x as f64 / 1e6)), tx);
+    assert!(s.vertex_pane.as_ref().unwrap().editing());
+    s.vertex_commit(0, 0, tx);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], moved, "the cell applies on its own");
+    assert_eq!(s.vertex_pane.as_ref().unwrap().corners()[0][0], i64::from(moved.x));
+    s.vertex_begin(1, 1, Some("not a length"), tx);
+    s.vertex_commit(0, 0, tx);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[1], corners[1], "a text that is no length changes nothing");
     s.engine.as_mut().unwrap().undo().unwrap();
-    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], corners[0]);
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().zones[0].outline[0].points[0], corners[0], "one undo step takes the edited cell back");
+    assert!(!s.sync_vertex_pane() || s.vertex_pane.as_ref().unwrap().corners() == listed.as_slice());
+    assert_eq!(s.vertex_pane.as_ref().unwrap().corners(), listed.as_slice(), "the pane follows the undo");
+    s.set_selection(Default::default());
+    s.sync_vertex_pane();
+    assert!(s.vertex_pane.as_ref().unwrap().corners().is_empty(), "the pane empties when nothing is selected");
+    s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    assert!(s.vertex_pane.is_none(), "the action closes an open pane");
+}
+
+#[test]
+fn edit_vertices_in_the_footprint_editor_moves_a_corner_of_a_polygon_of_the_open_footprint() {
+    let Some(mut s) = loaded() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let document = s.footprint_editor.open.clone().expect("a footprint is open");
+    let poly = "dddddddd-0000-4000-8000-0000000000c1";
+    let text = format!("(fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 4) (xy 0 4)) (stroke (width 0.1) (type solid)) (fill none) (layer \"F.SilkS\") (uuid \"{poly}\"))");
+    s.engine_apply(kelvin_engine::core::Call { command: "footprint_item.add".into(), args: serde_json::json!({ "document": document, "text": text }) }).expect("the polygon is added");
+    let id = kelvin_engine::kiid::Kiid::parse(poly).unwrap();
+    s.set_selection([id].into_iter().collect());
+    s.run_kicad_action("pcbnew.InteractiveEdit.editVertices");
+    assert_eq!(s.vertex_pane.as_ref().expect("the pane opens in the footprint editor").corners().len(), 4);
+    let tx = &mut Tx::default();
+    s.vertex_begin(2, 1, Some("5"), tx);
+    s.vertex_commit(0, 0, tx);
+    let vertices = s.engine.as_ref().unwrap().query("board_item.vertices", &serde_json::json!({ "id": poly })).unwrap();
+    assert_eq!(vertices["vertices"][2], serde_json::json!([4_000_000, 5_000_000]));
+    s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);
+    s.canvases[crate::shell::FOOTPRINT].jump_to(([2_000_000.0, 2_000_000.0], 2e-5));
+    s.ui.pointer = Some(super::tools::screen(&s, kelvin_engine::geom::V2::new(2_000_000, 100_000)));
+    s.run_kicad_action("pcbnew.PointEditor.addCorner");
+    let after = s.engine.as_ref().unwrap().query("board_item.vertices", &serde_json::json!({ "id": poly })).unwrap();
+    assert_eq!(after["vertices"].as_array().unwrap().len(), 5, "Insert adds a corner on the side under the pointer");
 }
 
 #[test]

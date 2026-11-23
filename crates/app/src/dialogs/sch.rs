@@ -1,7 +1,7 @@
 mod annotate;
 pub mod bus_migration;
 pub mod assign_netclass;
-mod change_symbols;
+pub mod change_symbols;
 mod edit_text_and_graphics;
 pub mod field_properties;
 pub mod pin_alternates;
@@ -11,7 +11,10 @@ mod import_graphics;
 pub mod lib_shape_properties;
 mod table_properties;
 mod increment;
+pub mod new_symbol;
+pub mod pin_properties;
 mod update_from_pcb;
+pub mod update_symbol_fields;
 
 use serde_json::{Value, json};
 
@@ -30,7 +33,10 @@ pub use image_properties::IMAGE_PROPERTIES;
 pub use increment::INCREMENT;
 pub use lib_shape_properties::LIB_SHAPE_PROPERTIES;
 pub use table_properties::TABLE_PROPERTIES;
+pub use new_symbol::NEW_SYMBOL;
+pub use pin_properties::PIN_PROPERTIES;
 pub use update_from_pcb::UPDATE_FROM_PCB;
+pub use update_symbol_fields::UPDATE_SYMBOL_FIELDS;
 
 pub static DIALOGS: &[&Dialog] = &[
     &IMPORT_GRAPHICS,
@@ -48,6 +54,9 @@ pub static DIALOGS: &[&Dialog] = &[
     &LIB_SHAPE_PROPERTIES,
     &PIN_ALTERNATES,
     &UPDATE_FROM_PCB,
+    &NEW_SYMBOL,
+    &PIN_PROPERTIES,
+    &UPDATE_SYMBOL_FIELDS,
 ];
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {

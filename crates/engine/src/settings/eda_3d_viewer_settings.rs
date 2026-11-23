@@ -260,7 +260,7 @@ impl ParamValue for LayerPresets3d {
         for preset in presets {
             let Some(name) = preset.get("name") else { continue };
             let mut p = LayerPreset3d::new(name.as_str().unwrap_or_default());
-            // Forced by kicad-cli 10.0.8: a preset that 3d_viewer.json lists renders only the colours that the file names.
+            // Forced by kicad-cli 10.0.8: a preset that 3d_viewer.json lists renders only the colours that the file names; the file that it saves lists every default layer, black where the preset names none.
             p.colors.clear();
             if let Some(layers) = preset.get("layers").and_then(Value::as_array) {
                 p.layers = LayerFlags::new();
@@ -288,8 +288,9 @@ impl ParamValue for LayerPresets3d {
         let presets = self.0.iter().map(|preset| {
             let layers: Vec<Value> =
                 (0..LAYER_3D_END).filter(|&layer| preset.layers.test(layer)).filter_map(|layer| names.get(&layer)).map(|name| Value::from(name.as_str())).collect();
-            let colors: Vec<Value> = preset
-                .colors
+            let mut written: BTreeMap<i32, Color4d> = LayerPreset3d::new("").colors.keys().map(|&layer| (layer, Color4d::new(0.0, 0.0, 0.0, 1.0))).collect();
+            written.extend(preset.colors.iter().map(|(&layer, color)| (layer, color.clone())));
+            let colors: Vec<Value> = written
                 .iter()
                 .filter_map(|(layer, color)| names.get(layer).map(|name| serde_json::json!({ "layer": name, "color": color.to_css_string() })))
                 .collect();

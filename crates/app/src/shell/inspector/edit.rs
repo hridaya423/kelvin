@@ -124,6 +124,7 @@ impl State {
         let args = match name {
             props::PIN_NAME => json!({ "name": escape_string(text, EscapeContext::QuotedStr) }),
             props::PIN_SHAPE => json!({ "shape": shape.and_then(|shape| props::PIN_SHAPES.get(shape as usize)) }),
+            props::PIN_FONT => json!({ "font": text }),
             _ => {
                 let size = value::parse(&PIN_TEXT_SIZE, text, doc)?;
                 json!({ "size": value::to_json(&PIN_TEXT_SIZE, &size, doc) })
@@ -145,6 +146,18 @@ impl State {
         self.send(Transaction { label: LABEL.into(), author: Author::Human, calls: vec![call] })
     }
 
+    fn write_pin_style(&mut self, ids: &[Kiid], style: Json) -> Result<(), String> {
+        let calls = ids
+            .iter()
+            .map(|id| {
+                let mut args = style.clone();
+                args["id"] = json!(id.to_string());
+                Call { command: "sheet_pin.set".into(), args }
+            })
+            .collect();
+        self.send(Transaction { label: LABEL.into(), author: Author::Human, calls })
+    }
+
     fn is_field_row(&self, name: &str, ids: &[Kiid]) -> bool {
         let picked = self.picked(ids);
         !picked.is_empty() && picked.iter().all(|p| properties::find_for(&p.cx(), &p.item, name).is_none())
@@ -152,6 +165,7 @@ impl State {
 
     fn send(&mut self, tx: Transaction) -> Result<(), String> {
         let Some(engine) = self.engine.as_mut() else { return Ok(()) };
+        engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         let applied = engine.apply(tx).map_err(|error| refused(&error.error))?;
         if !applied.diff.is_empty() {
             let board = self.touches_board(&applied.diff);
@@ -191,7 +205,13 @@ impl State {
             Edit::ReadOnly(_) => {}
             Edit::Toggle => {
                 let on = p.value != PropValue::Flag(true);
-                let result = if props::is_text_exclusion_row(&p.name, &self.picked(&ids)) { self.write_text_exclusion(&ids, on) } else { self.write(&p.name, &ids, |_| Ok(Value::Bool(on))) };
+                let result = if props::is_text_exclusion_row(&p.name, &self.picked(&ids)) {
+                    self.write_text_exclusion(&ids, on)
+                } else if self.is_pin_row(&ids) {
+                    self.write_pin_style(&ids, if p.name == props::PIN_BOLD { json!({ "bold": on }) } else { json!({ "italic": on }) })
+                } else {
+                    self.write(&p.name, &ids, |_| Ok(Value::Bool(on)))
+                };
                 self.settle(&p.name, result, tx);
                 tx.focus(cell_key(&p.name), tx.by_keys());
             }
@@ -286,7 +306,11 @@ impl State {
         let color = picker.rgba();
         let ids = self.ui.inspect.ids.clone();
         self.ui.inspect.popup = None;
-        let result = self.write(&name, &ids, |_| Ok(Value::Color(color)));
+        let result = if self.is_pin_row(&ids) {
+            self.write_pin_style(&ids, json!({ "color": format!("#{:02x}{:02x}{:02x}{:02x}", (color.r * 255.0).round() as u8, (color.g * 255.0).round() as u8, (color.b * 255.0).round() as u8, (color.a * 255.0).round() as u8) }))
+        } else {
+            self.write(&name, &ids, |_| Ok(Value::Color(color)))
+        };
         self.settle(&name, result, tx);
         tx.focus(cell_key(&name), tx.by_keys());
     }

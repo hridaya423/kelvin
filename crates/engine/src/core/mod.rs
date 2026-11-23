@@ -16,6 +16,8 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod sch_embedded;
+mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
@@ -38,6 +40,7 @@ mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
+mod pcb_page;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -63,7 +66,9 @@ mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
+pub mod footprint_wizard;
 mod pcb_array;
+mod pcb_array_numbering;
 mod pcb_pack;
 mod pcb_swap;
 mod pcb_specctra;
@@ -108,6 +113,8 @@ mod pcb_migrate_3d;
 mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
+mod sch_back_annotate_swaps;
+mod pcb_footprint_embedded;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
@@ -133,6 +140,7 @@ mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
+pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_damage;
@@ -183,6 +191,7 @@ mod sch_bom_tests;
 #[cfg(test)]
 mod sch_fields_table_tests;
 pub mod sch_find;
+mod sch_search;
 pub mod sch_import;
 pub mod sch_grid;
 pub mod sch_terminal;
@@ -205,6 +214,7 @@ mod sch_wire_label;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
+pub mod sch_swap_pins;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
@@ -243,7 +253,11 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_array_numbering_tests;
+#[cfg(test)]
 mod pcb_embedded_tests;
+#[cfg(test)]
+mod sch_embedded_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
@@ -274,6 +288,10 @@ mod pcb_collect_models_tests;
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
 mod sch_back_annotate_tests;
+#[cfg(test)]
+mod sch_back_annotate_swaps_tests;
+#[cfg(test)]
+mod pcb_footprint_embedded_tests;
 #[cfg(test)]
 mod pcb_footprint_models_tests;
 #[cfg(test)]
@@ -349,6 +367,7 @@ pub use commands::{COMMANDS, CommandDef, find_command};
 pub use commit::Commit;
 pub use board_save_as::ensure_board_extension;
 pub use design::{Design, DocId, Item};
+pub use pcb_property::completed as board_property_completed;
 pub use pcb_teardrops::{free_teardrop_ids, teardrop_edit, teardrops_possible};
 pub use pcb_text::{GraphicsDefault, graphics_defaults};
 pub use project::{PROJECT_OPS, ProjectOpDef, project_op};
@@ -533,6 +552,8 @@ pub struct Engine {
     drc_rules_modified: bool,
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
+    free_pads: bool,
+    courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
 }
 
 impl Engine {
@@ -551,6 +572,8 @@ impl Engine {
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
+            free_pads: false,
+            courtyard_cache: Default::default(),
         }
     }
 
@@ -627,7 +650,13 @@ impl Engine {
             drc_rules_modified: false,
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
+            free_pads: false,
+            courtyard_cache: Default::default(),
         })
+    }
+
+    pub fn set_free_pads(&mut self, on: bool) {
+        self.free_pads = on;
     }
 
     pub fn set_autoplace_hooks(&mut self, hooks: ar_autoplacer::AutoplaceHooks) {
@@ -645,6 +674,10 @@ impl Engine {
 
     pub fn libraries(&self) -> &LibraryManager {
         &self.design.library_manager
+    }
+
+    pub fn set_footprint_editor_defaults(&mut self, settings: &crate::settings::footprint_editor_settings::FootprintEditorSettings) {
+        self.design.footprint_editor.settings = crate::pcb::footprint_editor::EditorDesignSettings::from_settings(settings);
     }
 
     pub fn revision(&self) -> u64 {
@@ -896,6 +929,13 @@ impl Engine {
         Ok(tool)
     }
 
+    pub fn route_allows_drc_violations(&mut self) -> bool {
+        if let Some(pending) = &self.route.settings {
+            return pending.allow_drc_violations();
+        }
+        self.route.tool.as_mut().is_some_and(|tool| tool.settings().allow_drc_violations())
+    }
+
     pub fn route_settings(&mut self) -> Result<serde_json::Value, CommandError> {
         Ok(route_steps::settings_json(self.route_tool()?))
     }
@@ -940,6 +980,11 @@ impl Engine {
     pub fn zone_template(&self, layer: crate::pcb::layer::PcbLayerId, rule_area: bool) -> Option<crate::pcb::zone::Zone> {
         let board = self.design.board.as_ref().map(|(_, board)| board)?;
         Some(pcb_zone_create::zone_template(self.project.as_ref(), board, layer, rule_area))
+    }
+
+    pub fn via_snap_position(&self, mouse: crate::geom::V2, helper: &crate::action::grid_helper::GridHelper, magnetic: ViaMagnetic) -> Option<crate::geom::V2> {
+        self.design.board.as_ref()?;
+        pcb_via::via_snap(&self.design, self.project.as_ref(), self.chosen_via_size(), mouse, helper, magnetic)
     }
 
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {
@@ -1056,7 +1101,7 @@ impl Engine {
 
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let current_track_width = self.route_sizes().chosen_track_width();
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width);
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads);
         for (index, call) in calls.iter().enumerate() {
             let result = match typed_items::run(&mut commit, &call.command, &call.args) {
                 Some(result) => result,
@@ -1079,16 +1124,18 @@ impl Engine {
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         Ok((pickers, outputs, files))
     }
 
     fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
-        if let Some(project) = &self.project
+        if let Some(project) = self.project.as_mut()
             && pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }))
         {
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         pickers
     }
@@ -1119,6 +1166,12 @@ impl Engine {
     }
 }
 
+fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {
+    if project.resolve_drawing_sheets() {
+        design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
+    }
+}
+
 fn read_project_settings(design: &mut Design, file: &crate::project::project_file::ProjectFile) {
     design.annotation = sch::annotate::AnnotationSettings::from_project(|key| file.get(key).and_then(|value| value.as_i64()));
     design.drawing = sch::bounding_box::DrawingSettings::from_project(|key| file.get(key).and_then(|value| value.as_f64()));
@@ -1132,9 +1185,13 @@ fn read_project_settings(design: &mut Design, file: &crate::project::project_fil
 fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> {
     let bytes = std::fs::read(&path).map_err(|error| OpenError::Io { path: path.clone(), error })?;
     let sheet = DrawingSheet::parse(&String::from_utf8_lossy(&bytes)).map_err(|error| OpenError::DrawingSheet { path: path.clone(), message: error.to_string() })?;
+    Ok(drawing_sheet_engine(path, dir, sheet))
+}
+
+fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Engine {
     let mut design = Design::new(dir, None, None, no_libraries());
     design.drawing_sheet_doc = Some(design::DsDocument { path, state: design::DsState::new(sheet) });
-    Ok(Engine {
+    Engine {
         design,
         project: None,
         route: route_steps::RouteSession::default(),
@@ -1148,7 +1205,9 @@ fn open_drawing_sheet(path: PathBuf, dir: PathBuf) -> Result<Engine, OpenError> 
         drc_rules_modified: false,
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
-    })
+            free_pads: false,
+            courtyard_cache: Default::default(),
+    }
 }
 
 fn no_libraries() -> LibraryManager {

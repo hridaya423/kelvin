@@ -17,6 +17,7 @@ mod raytrace;
 mod stage;
 pub mod strip;
 mod viewports;
+pub mod switcher;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -94,6 +95,8 @@ pub struct Viewer3d {
     pub viewport_name: rune::TextEdit,
     pub viewports_open: bool,
     viewport_mru: Vec<String>,
+    pub preset_mru: Vec<String>,
+    pub switcher: Option<switcher::Switcher>,
     pub tracing: raytrace::Tracing,
     pub export_tracing: raytrace::Tracing,
     pub hover: rune::LiveText,
@@ -133,6 +136,8 @@ impl Default for Viewer3d {
             viewport_name: rune::TextEdit::new(""),
             viewports_open: false,
             viewport_mru: Vec::new(),
+            preset_mru: Vec::new(),
+            switcher: None,
             tracing: raytrace::Tracing::default(),
             export_tracing: raytrace::Tracing::default(),
             hover: rune::LiveText::new(""),
@@ -609,7 +614,7 @@ impl State {
             Action::V3dCopyToClipboard => self.request_3d_export(export::Request::Clipboard),
             Action::ZoomIn | Action::V3dZoomInCenter => viewer.zoom_step(ZOOM_STEP),
             Action::ZoomOut | Action::V3dZoomOutCenter => viewer.zoom_step(1.0 / ZOOM_STEP),
-            Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::V3dZoomRedraw => {}
+            Action::ZoomSelection | Action::SelectAll | Action::Delete | Action::ZoomRedraw => {}
             _ => return false,
         }
         true

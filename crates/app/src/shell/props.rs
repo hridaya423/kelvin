@@ -183,7 +183,7 @@ pub fn groups(items: &[Picked], board: Option<&Board>, origin: Option<OriginTran
             continue;
         }
         if let Some((value, current)) = common_value(items, prop, board, wire_bus_dialog, origin) {
-            let edit = edit_of(items, prop, &value, current, wire_bus_dialog);
+            let edit = edit_of(items, prop, &value, current, wire_bus_dialog, board.is_some());
             shown.push((prop.group, Property { name: prop.name.into(), value, edit }));
         }
     }
@@ -214,6 +214,10 @@ const SHEET_PIN: &str = "Sheet Pin";
 pub const PIN_NAME: &str = "Name";
 pub const PIN_SHAPE: &str = "Shape";
 pub const PIN_TEXT_SIZE: &str = "Text Size";
+pub const PIN_FONT: &str = "Font";
+pub const PIN_BOLD: &str = "Bold";
+pub const PIN_ITALIC: &str = "Italic";
+pub const PIN_COLOR: &str = "Color";
 
 pub const PIN_SHAPES: [&str; 5] = ["input", "output", "bidirectional", "tri_state", "passive"];
 
@@ -231,7 +235,11 @@ fn sheet_pin_rows(pin: &kelvin_engine::sch::sheet::SheetPin) -> Vec<Property> {
     vec![
         Property { name: PIN_NAME.into(), value: PropValue::Text(unescape_string(&pin.text.text)), edit: Edit::Field },
         Property { name: PIN_SHAPE.into(), value: PropValue::Text(label), edit: Edit::Choice { list: ChoiceList::Fixed(shapes), current: Some(shape) } },
+        Property { name: PIN_FONT.into(), value: PropValue::Text(if pin.text.font.is_empty() { "Default Font".to_owned() } else { pin.text.font.clone() }), edit: Edit::Field },
         Property { name: PIN_TEXT_SIZE.into(), value: PropValue::Distance { iu: i64::from(pin.text.size.y), schematic: true, area: false }, edit: Edit::Field },
+        Property { name: PIN_BOLD.into(), value: PropValue::Flag(pin.text.bold), edit: Edit::Toggle },
+        Property { name: PIN_ITALIC.into(), value: PropValue::Flag(pin.text.italic), edit: Edit::Toggle },
+        Property { name: PIN_COLOR.into(), value: color_value(Color4d::new(pin.text.color.r, pin.text.color.g, pin.text.color.b, pin.text.color.a)), edit: Edit::Color },
     ]
 }
 
@@ -388,7 +396,7 @@ fn choices(prop: &Prop) -> Option<Choices> {
     }
 }
 
-fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>, skip_missing: bool) -> Edit {
+fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Option<Value>, skip_missing: bool, on_board: bool) -> Edit {
     if *value == PropValue::Unavailable {
         return Edit::ReadOnly(Some("Kelvin cannot read this property yet.".into()));
     }
@@ -409,7 +417,7 @@ fn edit_of(items: &[Picked], prop: &'static Prop, value: &PropValue, current: Op
         if listed.prop.read_only || !is_writable(class, &listed, &cx, &picked.item) {
             return Edit::ReadOnly(None);
         }
-        if let Some(a) = accessor.filter(|a| !a.incomplete.is_empty()) {
+        if let Some(a) = accessor.filter(|a| !a.incomplete.is_empty() && !(on_board && kelvin_engine::core::board_property_completed(picked.item.kind(), prop.name))) {
             return Edit::ReadOnly(Some(format!("Kelvin cannot set this property yet: the setter needs {}.", a.incomplete)));
         }
     }

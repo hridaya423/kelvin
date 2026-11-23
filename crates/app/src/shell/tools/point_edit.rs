@@ -66,6 +66,7 @@ pub struct PointEdit {
 fn source(s: &State) -> Option<Source> {
     match s.ui.view {
         View::Board if board::host(s).is_some_and(|host| !host.footprint_editor) => Some(Source::Board),
+        View::Footprint if board::host(s).is_some() => Some(Source::Board),
         View::Schematic => Some(Source::Sheet),
         View::Symbol => {
             let (library, symbol) = s.symbol_editor.open.as_deref()?.split_once(':')?;
@@ -176,6 +177,7 @@ pub fn arc_edit_mode(s: &State) -> i32 {
     match s.ui.view {
         View::Schematic => s.ui.eeschema.editing_arc_edit_mode,
         View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode,
+        View::Footprint => s.footprint_editor.arc_edit_mode,
         _ => s.ui.pcbnew.editing_arc_edit_mode,
     }
 }
@@ -202,10 +204,15 @@ pub fn cycle_arc_edit_mode(s: &mut State) {
         2 => 1,
         _ => 0,
     };
+    set_arc_edit_mode(s, next);
+}
+
+pub fn set_arc_edit_mode(s: &mut State, next: i32) {
     match s.ui.view {
         View::Schematic => s.ui.eeschema.editing_arc_edit_mode = next,
         View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode = next,
         View::Board => s.ui.pcbnew.editing_arc_edit_mode = next,
+        View::Footprint => s.footprint_editor.arc_edit_mode = next,
         _ => return,
     }
     super::grid_view::save_window(s);
@@ -217,6 +224,29 @@ pub fn cancel(s: &mut State) {
     if edit.steps > 0 {
         let _ = s.history_apply(false);
     }
+}
+
+fn outline(s: &State, id: Kiid) -> Option<(Vec<V2>, Vec<(usize, usize)>)> {
+    let found = s.engine.as_ref()?.query(Source::Board.edit_points(), &Source::Board.args(id)).ok()?;
+    if found["outline"] != json!(true) {
+        return None;
+    }
+    let nm = nm_per_iu(s);
+    let points: Vec<V2> = found["points"].as_array()?.iter().filter_map(|point| position(point, nm)).collect();
+    let links = found["lines"].as_array()?.iter().filter_map(|line| Some((usize::try_from(line["origin"].as_u64()?).ok()?, usize::try_from(line["end"].as_u64()?).ok()?))).collect();
+    Some((points, links))
+}
+
+fn angle_overlay(s: &State) -> Vec<El> {
+    let Some((id, Source::Board)) = editable_item(s) else { return Vec::new() };
+    let Some((points, links)) = outline(s, id) else { return Vec::new() };
+    let active = match &s.tools.active {
+        Some(Active::PointEdit(edit)) => Some(edit.target),
+        _ => None,
+    };
+    let hovered = s.ui.pointer.filter(|_| active.is_none()).and_then(|pointer| hit(s, pointer)).map(|(_, _, target)| target);
+    let marked: Vec<usize> = [active, hovered].into_iter().flatten().filter_map(|target| if let Target::Point(index) = target { Some(index) } else { None }).collect();
+    super::angle_item::overlay(s, &points, &links, &marked)
 }
 
 pub fn overlay(s: &State) -> Vec<El> {
@@ -231,7 +261,9 @@ pub fn overlay(s: &State) -> Vec<El> {
         let square = vec![[x - HANDLE_HALF, y - HANDLE_HALF], [x + HANDLE_HALF, y - HANDLE_HALF], [x + HANDLE_HALF, y + HANDLE_HALF], [x - HANDLE_HALF, y + HANDLE_HALF]];
         shape = shape.fill(square.clone(), c.overlay).stroke_with(square, true, 1.5, LineCap::Butt, c.accent);
     }
-    vec![canvas(shape).key("point-handles").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))]
+    let mut out = vec![canvas(shape).key("point-handles").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
+    out.extend(angle_overlay(s));
+    out
 }
 
 pub fn scene(s: &mut State) {
@@ -249,6 +281,21 @@ pub fn scene(s: &mut State) {
     if begin(s, screen(s, corner)) {
         moved(s, screen(s, V2::new(corner.x + 6_000_000, corner.y + 4_000_000)), Mods::default());
     }
+}
+
+pub fn polygon_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
+    let viewport = s.canvases[crate::shell::BOARD].viewport();
+    let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
+    s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
+    let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
+    let call = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-12_000_000, -8_000_000), at(10_000_000, -8_000_000), at(10_000_000, 6_000_000), at(-2_000_000, 8_000_000), at(-12_000_000, 6_000_000)] }) };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
+    s.ui.pointer = Some(screen(s, V2::new(middle.x + 10_000_000, middle.y - 8_000_000)));
 }
 
 pub fn sheet_scene(s: &mut State) {
@@ -272,6 +319,60 @@ pub fn sheet_scene(s: &mut State) {
     if begin(s, press) {
         moved(s, target, Mods::default());
     }
+}
+
+fn gradient_png() -> Option<std::path::PathBuf> {
+    let (width, height) = (160u32, 100u32);
+    let path = std::env::temp_dir().join(format!("kelvin-point-editor-image-{}.png", std::process::id()));
+    let mut pixels = Vec::with_capacity((width * height * 3) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            pixels.extend([(x * 255 / width) as u8, (y * 255 / height) as u8, 160]);
+        }
+    }
+    let mut encoder = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(&path).ok()?), width, height);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().ok()?.write_image_data(&pixels).ok()?;
+    Some(path)
+}
+
+fn sheet_item_scene(s: &mut State, image: bool) {
+    s.set_view(View::Schematic);
+    let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };
+    let centre = V2::new(1_905_000, 1_270_000);
+    let nm = |p: V2| json!([i64::from(p.x) * 100, i64::from(p.y) * 100]);
+    let call = if image {
+        let Some(file) = gradient_png() else { return };
+        Call { command: "image.add".into(), args: json!({ "document": document, "file": file.to_string_lossy(), "at": nm(centre) }) }
+    } else {
+        let points = json!([nm(V2::new(centre.x - 300_000, centre.y + 100_000)), nm(V2::new(centre.x, centre.y - 100_000)), nm(V2::new(centre.x + 300_000, centre.y + 100_000))]);
+        Call { command: "line.add".into(), args: json!({ "document": document, "points": points }) }
+    };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    let index = super::super::SHEET;
+    let viewport = s.canvases[index].viewport();
+    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    let ids: Vec<Kiid> = s.last_added.clone();
+    let picked = if image { ids.first() } else { ids.get(1).or(ids.first()) };
+    let Some(&id) = picked else { return };
+    s.set_selection(std::collections::HashSet::from([id]));
+    let handles = handles(s);
+    let Some(&(_, grabbed)) = handles.get(if image { 3 } else { 1 }) else { return };
+    let (press, target) = (screen(s, grabbed), screen(s, V2::new(grabbed.x + 90_000, grabbed.y + 60_000)));
+    if begin(s, press) {
+        moved(s, target, Mods::default());
+    }
+}
+
+pub fn sheet_image_scene(s: &mut State) {
+    sheet_item_scene(s, true);
+}
+
+pub fn sheet_line_scene(s: &mut State) {
+    sheet_item_scene(s, false);
 }
 
 pub fn hierarchical_sheet_scene(s: &mut State) {
@@ -387,6 +488,34 @@ mod tests {
             s.history_apply(false).expect("one undo");
             assert_eq!(points(&s, id), before, "{command}: one undo puts the shape back");
         }
+    }
+
+    #[test]
+    fn after_a_point_drag_the_edited_item_is_still_the_selection_and_keeps_its_handles() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let grid = i32::try_from(s.grid()).expect("the grid fits");
+        let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 32, origin.y + grid * 24] }));
+        drag_point_by(&mut s, id, 0, V2::new(grid * 2, grid * 2));
+        assert_eq!(s.selected, HashSet::from([id]), "the drag leaves the edited item as the only selected item");
+        assert!(!points(&s, id).is_empty(), "the handles of the item stay");
+    }
+
+    #[test]
+    fn a_hovered_corner_of_a_polygon_shows_its_angle_and_those_of_its_neighbours_and_a_rectangle_shows_none() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let at = |x: i32, y: i32| json!([origin.x + x, origin.y + y]);
+        let id = drawn(&mut s, "board.add_polygon", json!({ "points": [at(0, 0), at(8_000_000, 0), at(8_000_000, 6_000_000), at(0, 6_000_000)] }));
+        s.ui.pointer = None;
+        assert_eq!(angle_overlay(&s).len(), 1, "no corner is hovered: the empty canvas only");
+        s.ui.pointer = Some(screen(&s, points(&s, id)[1]));
+        assert_eq!(angle_overlay(&s).len(), 1 + 3, "the hovered corner and its two neighbours get a label");
+        drawn(&mut s, "board.add_rectangle", json!({ "start": at(0, 20_000_000), "end": at(8_000_000, 26_000_000) }));
+        s.ui.pointer = Some(screen(&s, V2::new(origin.x, origin.y + 20_000_000)));
+        assert!(angle_overlay(&s).is_empty(), "a rectangle has no angle item");
     }
 
     #[test]
@@ -522,6 +651,10 @@ mod tests {
         assert_ne!(kept[1], before[1]);
         cycle_arc_edit_mode(&mut s);
         assert_eq!(arc_edit_mode(&s), 0, "the cycle comes round");
+        for (action, mode) in [(crate::shell::keymap::Action::ArcKeepEndpoint, 1), (crate::shell::keymap::Action::ArcKeepRadius, 2), (crate::shell::keymap::Action::ArcKeepCenter, 0)] {
+            s.run(action);
+            assert_eq!(arc_edit_mode(&s), mode, "{action:?} sets its mode at once");
+        }
     }
 
     #[test]
@@ -599,5 +732,30 @@ mod tests {
         }
         assert_eq!(order, [2, 1, 0], "KiCad cycles center-and-radius, then endpoints, then back");
         assert!(results[0] != results[1] && results[1] != results[2] && results[0] != results[2], "each mode moves the arc differently");
+    }
+
+    #[test]
+    fn the_footprint_editor_drags_a_point_of_a_shape_and_keeps_its_own_arc_edit_mode() {
+        use crate::shell::keymap::Action;
+        let Some(mut s) = board_state() else { return };
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.canvases[crate::shell::FOOTPRINT].set_viewport([1200.0, 800.0]);
+        let line = Kiid::parse("dddddddd-0000-4000-8000-0000000000b1").unwrap();
+        let text = "(fp_line (start 0 0) (end 2 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"dddddddd-0000-4000-8000-0000000000b1\"))";
+        s.engine_apply(Call { command: "footprint_item.add".into(), args: json!({ "document": "footprints:TO-92", "text": text }) }).expect("the line is added");
+        s.set_selection(HashSet::from([line]));
+        s.canvases[crate::shell::FOOTPRINT].jump_to(([1_000_000.0, 0.0], 2e-5));
+        let before = points(&s, line);
+        assert_eq!(before.len(), 2, "the line has two points");
+        let moved_to = drag_point_by(&mut s, line, 1, V2::new(2_000_000, 1_000_000));
+        assert!(moved_to != before[1], "the end of the line followed the pointer");
+        s.tools.active = None;
+        s.history_apply(false).expect("one undo");
+        assert_eq!(points(&s, line), before);
+        assert_eq!(s.footprint_editor.arc_edit_mode, 0);
+        s.run(Action::CycleArcEditMode);
+        assert_eq!(s.footprint_editor.arc_edit_mode, 2, "the footprint editor steps its own mode");
+        assert_eq!(s.ui.pcbnew.editing_arc_edit_mode, 0, "the board editor keeps its mode");
     }
 }

@@ -16,6 +16,9 @@ mod draw;
 mod drill_origin;
 mod zoom_area;
 mod point_edit;
+mod autostart;
+mod angle_item;
+mod board_prune;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -272,14 +275,24 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 }
 
 fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
+    let window = e.window();
+    secondary_at(s, [e.x, e.y], [window.x, window.y], tx);
+}
+
+pub fn show_context_menu(s: &mut State) {
+    if let Some((local, window)) = s.ui.pointer.zip(s.ui.pointer_window) {
+        secondary_at(s, local, window, &mut Tx::default());
+    }
+}
+
+fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
     if s.agents.pending.is_some() {
         return;
     }
     if s.ui.view == View::Gerber && s.gerbview.measure.is_none() {
         tx.instant();
-        s.select_gerber_at([e.x, e.y]);
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
+        s.select_gerber_at(local);
+        super::palette::menu::open(s, window);
         return;
     }
     if !editing(s) {
@@ -287,12 +300,10 @@ fn on_secondary(s: &mut State, e: PointerEvent, tx: &mut Tx) {
     }
     tx.instant();
     if s.tools.active.is_none() {
-        select::secondary(s, [e.x, e.y]);
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
-    } else if routing_tool(s) || drawing_tool(s) {
-        let at = e.window();
-        super::palette::menu::open(s, [at.x, at.y]);
+        select::secondary(s, local);
+        super::palette::menu::open(s, window);
+    } else if routing_tool(s) || drawing_tool(s) || super::palette::menu::is_sheet_tool(s) {
+        super::palette::menu::open(s, window);
     }
 }
 
@@ -329,6 +340,7 @@ fn on_cancel(s: &mut State) {
         return;
     }
     let clears_net_highlight = esc_clears_net_highlight(s);
+    let in_group = s.entered_group().is_some();
     match &mut s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
         Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
@@ -349,7 +361,7 @@ fn on_cancel(s: &mut State) {
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
-        None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
+        None if in_group => s.leave_group(false),
         None if clears_net_highlight && s.sheets.as_ref().is_some_and(|x| !x.highlighted.is_empty()) => super::sch_highlight::clear(s),
         None if clears_net_highlight => s.set_net(None),
         None => {}
@@ -398,6 +410,18 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return select::lasso_key(s, ev);
     }
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
+}
+
+pub fn finishing_tool(s: &State) -> bool {
+    match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => d.finishable(),
+        Some(Active::SheetDraw(d)) => d.drawing(),
+        _ => false,
+    }
+}
+
+pub fn finish_interactive(s: &mut State) {
+    let _ = symbol_draw::on_key(s, &rune::Key::End, &mut Tx::default()) || sheet_draw::on_key(s, &rune::Key::End);
 }
 
 pub fn start_measure(s: &mut State) {
@@ -570,6 +594,14 @@ pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
 }
 
+pub fn arc_edit_mode(s: &State) -> i32 {
+    point_edit::arc_edit_mode(s)
+}
+
+pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
+    point_edit::set_arc_edit_mode(s, mode);
+}
+
 pub fn cycle_arc_edit_mode(s: &mut State) {
     point_edit::cycle_arc_edit_mode(s);
 }
@@ -578,12 +610,24 @@ pub fn sheet_point_edit_scene(s: &mut State) {
     point_edit::sheet_scene(s);
 }
 
+pub fn sheet_image_point_edit_scene(s: &mut State) {
+    point_edit::sheet_image_scene(s);
+}
+
+pub fn sheet_line_point_edit_scene(s: &mut State) {
+    point_edit::sheet_line_scene(s);
+}
+
 pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
     point_edit::hierarchical_sheet_scene(s);
 }
 
 pub fn symbol_point_edit_scene(s: &mut State) {
     point_edit::symbol_scene(s);
+}
+
+pub fn polygon_point_edit_scene(s: &mut State) {
+    point_edit::polygon_scene(s);
 }
 
 pub fn point_edit_scene(s: &mut State) {
@@ -643,7 +687,16 @@ pub fn highlighting_nets(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::HighlightNets))
 }
 
+fn restart_move(s: &mut State, keep_connections: bool) {
+    if s.ui.view == View::Schematic
+        && matches!(&s.tools.active, Some(Active::Move(m)) if m.restarts_as(keep_connections))
+    {
+        edit::cancel(s);
+    }
+}
+
 pub fn start_move(s: &mut State) {
+    restart_move(s, false);
     if s.tools.active.is_none()
         && editing(s)
         && let Some(point) = s.ui.pointer
@@ -725,6 +778,7 @@ pub fn move_keeps_connections(s: &State) -> Option<bool> {
 
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
+        restart_move(s, true);
         start_move(s);
         edit::keep_connections(s);
     }
@@ -784,6 +838,14 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
 
 pub fn start_next_unit(s: &mut State) {
     sheet_draw::start_next_unit(s);
+}
+
+pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
+    sheet_draw::start_unit_of(s, id, unit);
+}
+
+pub fn selected_symbol(s: &State) -> Option<(Kiid, String)> {
+    sheet_draw::selected_symbol(s)
 }
 
 pub fn selected_sheet_symbol(s: &State) -> bool {
@@ -961,6 +1023,10 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
         _ => draw::Kind::Arc,
     };
     draw::scene(s, kind, state);
+}
+
+pub fn via_track_scene(s: &mut State) {
+    draw::via_track_scene(s);
 }
 
 pub fn import_scene(s: &mut State, state: &str) {

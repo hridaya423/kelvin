@@ -87,29 +87,37 @@ fn escape_closes_the_switcher_without_a_change() {
 }
 
 #[test]
-fn a_viewport_saves_the_visible_rectangle_under_a_name_and_applying_it_brings_the_view_back_and_deleting_removes_it() {
+fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_the_order_of_use() {
+    use super::BOARD;
+    use super::layers_panel::viewports;
     let Some(mut s) = opened() else { return };
-    s.canvases[super::BOARD].set_viewport([1000.0, 600.0]);
-    s.canvases[super::BOARD].jump_to(([120_000_000.0, 80_000_000.0], 0.00001));
-    s.viewport_name = rune::TextEdit::new("  Power stage ");
-    s.save_viewport();
-    let stored = |s: &State| kelvin_engine::project::viewports::viewports(&s.engine.as_ref().unwrap().project.as_ref().unwrap().file);
-    let [saved] = stored(&s).try_into().expect("one viewport");
-    assert_eq!(saved.name, "Power stage");
-    assert_eq!((saved.x, saved.y, saved.w, saved.h), (120_000_000.0 - 50_000_000.0, 80_000_000.0 - 30_000_000.0, 100_000_000.0, 60_000_000.0));
-    assert!(s.viewport_name.text.is_empty(), "the name field empties after a save");
+    s.canvases[BOARD].set_viewport([1000.0, 600.0]);
+    s.canvases[BOARD].jump_to(([50_000_000.0, 40_000_000.0], 1e-5));
+    s.appearance.viewports.name = rune::TextEdit::new("Left half");
+    viewports::save_current(&mut s);
+    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d();
+    assert_eq!(stored.len(), 1);
+    for (got, want) in [stored[0].x, stored[0].y, stored[0].w, stored[0].h].into_iter().zip([0.0, 10_000_000.0, 100_000_000.0, 60_000_000.0]) {
+        assert!((got - want).abs() < 1.0, "the rectangle is the world area of the canvas: {got} against {want}");
+    }
 
-    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 0.00005));
-    s.apply_viewport("Power stage");
-    let (centre, points_per_nm) = s.canvases[super::BOARD].destination();
-    assert_eq!(centre, [120_000_000.0, 80_000_000.0]);
-    assert!((points_per_nm - 0.00001).abs() < 1e-12);
+    s.canvases[BOARD].jump_to(([90_000_000.0, 70_000_000.0], 2e-5));
+    s.appearance.viewports.name = rune::TextEdit::new("Pad");
+    viewports::save_current(&mut s);
+    viewports::apply(&mut s, "Left half");
+    assert!((s.canvases[BOARD].center[0] - 50_000_000.0).abs() < 1.0 && (s.canvases[BOARD].center[1] - 40_000_000.0).abs() < 1.0);
+    assert!((s.canvases[BOARD].points_per_nm - 1e-5).abs() < 1e-12, "the zoom shows the whole rectangle");
+    assert_eq!(viewports::mru(&s), ["Left half", "Pad"]);
 
-    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 0.00002));
-    s.viewport_name = rune::TextEdit::new("Power stage");
-    s.save_viewport();
-    assert_eq!(stored(&s).len(), 1, "the same name overwrites");
-    assert!((stored(&s)[0].w - 50_000_000.0).abs() < 1.0);
-    s.delete_viewport("Power stage");
-    assert!(stored(&s).is_empty());
+    assert!(key(&mut s, Key::Tab, true, false), "shift+tab is the key of the viewport switcher");
+    let switcher = s.appearance.switcher.as_ref().expect("the key opens the switcher");
+    assert!(switcher.viewports);
+    assert_eq!(switcher.items[switcher.selected], "Pad", "the first press selects the viewport used before the present one");
+    assert!(key(&mut s, Key::Enter, false, false));
+    assert!((s.canvases[BOARD].center[0] - 90_000_000.0).abs() < 1.0 && (s.canvases[BOARD].center[1] - 70_000_000.0).abs() < 1.0);
+    assert_eq!(viewports::mru(&s)[0], "Pad");
+
+    viewports::delete(&mut s, "Pad");
+    assert_eq!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d().len(), 1);
+    assert_eq!(viewports::mru(&s), ["Left half"]);
 }

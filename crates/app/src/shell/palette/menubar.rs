@@ -47,9 +47,12 @@ pub const BOARD: &[Menu] = &[
     Menu(
         "File",
         &[
+            A("common.Control.new"),
+            A("common.Control.open"),
             A("pcbnew.EditorControl.appendBoard"),
             Sep,
             A("common.Control.save"),
+            A("common.Control.saveAs"),
             A("common.Control.saveCopy"),
             A("common.Control.revert"),
             Sep,
@@ -313,7 +316,11 @@ pub const SCHEMATIC: &[Menu] = &[
     Menu(
         "File",
         &[
+            A("common.Control.new"),
+            A("common.Control.open"),
+            Sep,
             A("common.Control.save"),
+            A("common.Control.saveAs"),
             A("eeschema.EditorControl.saveCurrSheetCopyAs"),
             A("common.Control.revert"),
             Sep,
@@ -812,7 +819,7 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
         Action::ToggleNetNavigator => Some(s.net_navigator.is_some()),
         Action::ToggleNetInspector => Some(s.net_inspector.is_some()),
-        Action::ToggleSearch => Some(s.search_pane.is_some()),
+        Action::ToggleSearch => Some(crate::shell::search_pane::shown(s, s.ui.view)),
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
         Action::ToggleRemoteSymbols => Some(s.remote_panel.is_some()),
         Action::SymbolShowHiddenPins => Some(s.ui.symbol_editor.show_hidden_lib_pins),
@@ -822,10 +829,18 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),
         Action::LibraryTreeToggle => Some(s.ui.library_tree_open),
         Action::HighContrastToggle if s.ui.view == View::Gerber => s.gerbview_checked(action),
+        Action::FootprintAutoZoom => Some(s.ui.pcbnew.footprint_viewer_autozoom),
+        Action::SelectionTool if s.ui.view == View::Gerber => s.gerbview_checked(Action::GerbMeasure).map(|measuring| !measuring),
+        Action::CursorSmallCrosshairs => super::super::tools::window(s).map(|window| window.cursor.cross_hair_mode == 0),
+        Action::CursorFullCrosshairs => super::super::tools::window(s).map(|window| window.cursor.cross_hair_mode == 1),
+        Action::Cursor45Crosshairs => super::super::tools::window(s).map(|window| window.cursor.cross_hair_mode == 2),
         Action::HighContrastToggle => Some(s.appearance.high_contrast != HighContrastMode::Normal),
         Action::FlipBoard => Some(s.appearance.flipped),
         Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),
         Action::ToggleBoundingBoxes => Some(s.ui.bounding_boxes),
+        Action::ArcKeepCenter => Some(super::super::tools::arc_edit_mode(s) == 0),
+        Action::ArcKeepEndpoint => Some(super::super::tools::arc_edit_mode(s) == 1),
+        Action::ArcKeepRadius => Some(super::super::tools::arc_edit_mode(s) == 2),
         Action::ToggleGridOverrides => Some(super::super::tools::grid_overridden(s)),
         Action::TogglePolarCoords => Some(match s.ui.view {
             View::Board => s.ui.pcbnew.editing_polar_coords,
@@ -973,7 +988,7 @@ fn label_of(item: &Item) -> Option<(&'static str, &'static str)> {
 
 const PCB_DESIGN_BLOCK_PANEL: &str = "pcbnew.PcbDesignBlockControl.showDesignBlockPanel";
 
-const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
+pub(crate) const EXTRA_ZONE_DISPLAY_MODES: [&str; 2] = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"];
 
 fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<Hit>) {
     for item in items {
@@ -998,7 +1013,7 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         }
         let label = format!("{path}{}", s.tr(menu_label));
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
-        let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
+        let target = if matches!(item, ViewAsPng) { Target::Command(Action::FootprintExportView) } else if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
         let meta = match (&target, disabled) {
             (_, Some(reason)) => reason.to_owned(),
@@ -1010,7 +1025,8 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
 }
 
 fn plugin_hits(s: &State, q: &str, path: &str, hits: &mut Vec<Hit>) {
-    for entry in &s.plugins.entries {
+    let rows = crate::shell::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins);
+    for (entry, _) in &rows {
         let label = format!("{path}{}", entry.name);
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
         hits.push(Hit { target: Target::Plugin(entry.index), label, matched, meta: entry.description.clone(), score, disabled: None });
@@ -1096,7 +1112,7 @@ mod tests {
             bar.iter().for_each(|menu| names(menu.1, &mut all));
             all.len()
         };
-        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (161, 126, 83, 71));
+        assert_eq!((count(BOARD), count(SCHEMATIC), count(FOOTPRINT), count(SYMBOL)), (164, 129, 83, 71));
     }
 }
 
@@ -1210,7 +1226,7 @@ mod gerber_menu_tests {
         assert!(gerber_own.is_empty(), "entries of the viewer that no command runs: {gerber_own:?}");
         crate::shell::gap_list::check(
             "entries of the menu bar of the Gerber viewer that no command runs (palette/menubar.rs)",
-            &["common.SuiteControl.getInvolved", "common.SuiteControl.donate", "common.SuiteControl.reportBug"],
+            &["common.SuiteControl.reportBug"],
             &inert,
         );
     }

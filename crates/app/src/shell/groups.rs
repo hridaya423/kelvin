@@ -6,8 +6,12 @@ use std::collections::{HashMap, HashSet};
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::expr::item::ItemId;
+use kelvin_engine::pcb::group::Group;
 use kelvin_engine::sch::screen::{SchItem, Screen};
 
+use super::tools::board;
 use super::{State, View};
 
 #[derive(Default)]
@@ -22,6 +26,17 @@ impl Groups {
         let mut groups = Groups::default();
         for item in &screen.items {
             let SchItem::Group(group) = item else { continue };
+            for member in &group.members {
+                groups.parent.insert(*member, group.uuid);
+            }
+            groups.members.insert(group.uuid, group.members.clone());
+        }
+        groups
+    }
+
+    pub fn of_board(board: &Board) -> Groups {
+        let mut groups = Groups::default();
+        for group in board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())) {
             for member in &group.members {
                 groups.parent.insert(*member, group.uuid);
             }
@@ -87,8 +102,31 @@ impl Groups {
     }
 }
 
+pub fn board_group_item(board: &Board, id: Kiid) -> Option<ItemId> {
+    if let Some(at) = board.groups.iter().position(|group| group.uuid == id) {
+        return Some(ItemId::Group(at as u32));
+    }
+    board.footprints.iter().enumerate().find_map(|(footprint, fp)| fp.groups.iter().position(|group| group.uuid == id).map(|group| ItemId::FpGroup { footprint: footprint as u32, group: group as u32 }))
+}
+
+fn board_group(board: &Board, id: Kiid) -> Option<&Group> {
+    board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).find(|group| group.uuid == id)
+}
+
 impl State {
+    fn board_editing(&self) -> bool {
+        matches!(self.ui.view, View::Board | View::Footprint)
+    }
+
     pub fn selected_group(&self) -> Option<Kiid> {
+        if self.board_editing() {
+            let host = board::host(self)?;
+            let groups = Groups::of_board(host.board);
+            return match self.shown_selection().as_slice() {
+                [id] if groups.is_group(*id) => Some(*id),
+                _ => None,
+            };
+        }
         let sheets = self.sheets.as_ref()?;
         match self.shown_selection().as_slice() {
             [id] if sheets.groups.is_group(*id) => Some(*id),
@@ -98,6 +136,12 @@ impl State {
 
     pub fn enter_group(&mut self) {
         let Some(group) = self.selected_group() else { return };
+        if self.board_editing() {
+            let members: HashSet<Kiid> = board::host(self).and_then(|host| board_group(host.board, group).map(|found| found.members.iter().copied().collect())).unwrap_or_default();
+            self.tools.select.entered = Some(group);
+            self.set_selection(members);
+            return;
+        }
         let Some(sheets) = self.sheets.as_mut() else { return };
         sheets.entered = Some(group);
         let members: HashSet<Kiid> = sheets.groups.members(group).iter().copied().collect();
@@ -105,16 +149,24 @@ impl State {
     }
 
     pub fn leave_group(&mut self, select_group: bool) {
-        let Some(group) = self.sheets.as_mut().and_then(|sheets| sheets.entered.take()) else { return };
+        let entered = if self.board_editing() { self.tools.select.entered.take() } else { self.sheets.as_mut().and_then(|sheets| sheets.entered.take()) };
+        let Some(group) = entered else { return };
         self.set_selection(if select_group { HashSet::from([group]) } else { HashSet::new() });
     }
 
     pub fn entered_group(&self) -> Option<Kiid> {
+        if self.board_editing() {
+            let entered = self.tools.select.entered?;
+            return board::host(self).filter(|host| Groups::of_board(host.board).is_group(entered)).map(|_| entered);
+        }
         self.sheets.as_ref()?.entered
     }
 
     pub fn entered_group_name(&self) -> Option<String> {
         let group = self.entered_group()?;
+        if self.board_editing() {
+            return board::host(self).and_then(|host| board_group(host.board, group).map(|found| found.name.clone()));
+        }
         let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
         let screen = self.sheets.as_ref()?.screen(schematic);
         screen.items.iter().find_map(|item| match item {

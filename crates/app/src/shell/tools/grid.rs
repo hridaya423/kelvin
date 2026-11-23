@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use kelvin_engine::action::grid_helper::{GridHelper, GridHelperGrids, SNAPPABLE};
 use kelvin_engine::action::snap_line_manager::SnapLineManager;
+use kelvin_engine::core::ViaMagnetic;
 use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, get_item_grid, pad_anchors, track_anchors};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::vector2d::V2D;
@@ -99,6 +100,20 @@ pub fn selection_grid(s: &State, ids: &[Kiid]) -> GridHelperGrids {
     let mut kinds = ids.iter().filter_map(|id| find_by_uuid(b, id)).map(|item| get_item_grid(Some(&item.view(b))));
     let Some(first) = kinds.next() else { return GridHelperGrids::Current };
     std::iter::once(first).chain(kinds).fold(first, |largest, kind| if grid_size(s, kind) > grid_size(s, largest) { kind } else { largest })
+}
+
+pub fn via_snap(s: &State, mouse: V2, mods: Mods) -> Option<V2> {
+    if mods.shift {
+        return None;
+    }
+    let editor = super::editor(s);
+    let use_grid = !mods.cmd && super::grid_snapping(s);
+    let step = grid_size(s, GridHelperGrids::Current) as f64 / editor.nm_per_iu();
+    let manual_grid = if use_grid { V2D::new(step, step) } else { V2D::new(0.0, 0.0) };
+    let helper = GridHelper { manual_grid, manual_origin: editor.grid_origin(s), manual_grid_snapping: use_grid, ..GridHelper::default() };
+    let settings = &s.ui.pcbnew;
+    let magnetic = ViaMagnetic { tracks: settings.editing_magnetic_tracks != NO_EFFECT, pads: settings.editing_magnetic_pads != NO_EFFECT, graphics: settings.editing_magnetic_graphics };
+    s.engine.as_ref()?.via_snap_position(mouse, &helper, magnetic)
 }
 
 pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool) -> (V2, Option<Anchor>) {
@@ -447,5 +462,36 @@ mod tests {
         let (document, _) = crate::shell::palette::form::sheet_of(&s);
         let reply = s.engine.as_ref().unwrap().query("grid.snap", &with_sheet_grids(&s, serde_json::json!({ "document": document.unwrap(), "at": [700_000, 1_900_000], "grid": "connectable" }))).unwrap();
         assert_eq!(reply["grid"].as_i64(), Some(finer), "the engine snaps to the grid that the editor shows");
+    }
+
+    #[test]
+    fn align_to_grid_in_the_schematic_uses_the_grid_that_the_editor_shows() {
+        use kelvin_engine::core::Call;
+        use kelvin_engine::sch::screen::SchItem;
+        let Some(mut s) = board() else { return };
+        s.set_view(crate::shell::View::Schematic);
+        let (document, _) = crate::shell::palette::form::sheet_of(&s);
+        let document = document.unwrap();
+        s.engine_call(Call { command: "label.add".into(), args: serde_json::json!({ "document": document, "kind": "label", "text": "GRID", "at": [127_300_000, 127_700_000] }) });
+        let id = *s.last_added.iter().next().expect("the label is added");
+        let position = |s: &State| {
+            let design = s.engine.as_ref().unwrap().design();
+            s.sheets.as_ref().unwrap().screen(design.schematic.as_ref().unwrap()).items.iter().find_map(|item| match item {
+                SchItem::Label(label) if label.uuid == id => Some(label.text.pos),
+                _ => None,
+            })
+        };
+        let align = |s: &mut State| s.engine_call(Call { command: "item.align_to_grid".into(), args: serde_json::json!({ "ids": [id.to_string()] }) });
+        align(&mut s);
+        let stock = position(&s).unwrap();
+        assert_eq!((stock.x % 12_700, stock.y % 12_700), (0, 0), "the stock grid is 50 mils: {stock:?}");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        s.ui.eeschema.base.window.inner.grid.overrides_enabled = false;
+        let slot = crate::shell::grid_slot(crate::shell::View::Schematic);
+        s.ui.grid[slot] = s.ui.grids[slot].iter().position(|&size| size == 254_000).expect("the 10 mil grid is in the list");
+        align(&mut s);
+        let fine = position(&s).unwrap();
+        assert_eq!((fine.x % 2_540, fine.y % 2_540), (0, 0), "the 10 mil grid is 2,540 internal units: {fine:?}");
+        assert_ne!(fine, stock, "the label follows the grid that the editor shows, not the stock 50 mils");
     }
 }

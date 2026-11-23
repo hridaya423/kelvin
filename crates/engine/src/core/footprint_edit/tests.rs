@@ -109,6 +109,59 @@ fn library_operations_write_only_on_save() {
 }
 
 #[test]
+fn a_point_of_a_shape_in_an_open_library_footprint_moves_and_undoes() {
+    const LINE: &str = "dddddddd-0000-4000-8000-0000000000a1";
+    let text = format!(
+        "{} (fp_line (start 0 0) (end 2 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{LINE}\")))",
+        &R[..R.len() - 1]
+    );
+    let (mut engine, _) = project_with("point-edit", &text);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let points = engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap();
+    assert_eq!(points["points"], json!([[0, 0], [2_000_000, 0]]));
+    apply(&mut engine, "board_item.move_point", json!({ "id": LINE, "point": 1, "to": [3_000_000, 1_000_000] }));
+    let after = engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap();
+    assert_eq!(after["points"], json!([[0, 0], [3_000_000, 1_000_000]]));
+    engine.undo().unwrap();
+    assert_eq!(engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap()["points"], json!([[0, 0], [2_000_000, 0]]));
+}
+
+#[test]
+fn the_corners_of_a_polygon_in_an_open_library_footprint_are_listed_added_moved_and_removed() {
+    const POLY: &str = "dddddddd-0000-4000-8000-0000000000a2";
+    let text = format!(
+        "{} (fp_poly (pts (xy 0 0) (xy 4 0) (xy 4 4) (xy 0 4)) (stroke (width 0.1) (type solid)) (fill none) (layer \"F.SilkS\") (uuid \"{POLY}\")))",
+        &R[..R.len() - 1]
+    );
+    let (mut engine, _) = project_with("corner-edit", &text);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let listed = |engine: &Engine| engine.query("board_item.vertices", &json!({ "id": POLY })).unwrap()["vertices"].clone();
+    assert_eq!(listed(&engine), json!([[0, 0], [4_000_000, 0], [4_000_000, 4_000_000], [0, 4_000_000]]));
+    apply(&mut engine, "board_item.add_corner", json!({ "id": POLY, "at": [2_000_000, 100_000] }));
+    assert_eq!(listed(&engine).as_array().unwrap().len(), 5);
+    apply(&mut engine, "board_item.remove_corner", json!({ "id": POLY, "corner": [0, 4_000_000] }));
+    assert_eq!(listed(&engine).as_array().unwrap().len(), 4);
+    apply(&mut engine, "board_item.set_vertices", json!({ "id": POLY, "vertices": [[0, 0], [2_000_000, 0], [4_000_000, 0], [4_000_000, 5_000_000]] }));
+    assert_eq!(listed(&engine)[3], json!([4_000_000, 5_000_000]));
+    engine.undo().unwrap();
+    assert_eq!(listed(&engine)[3], json!([4_000_000, 4_000_000]));
+}
+
+#[test]
+fn default_values_of_the_footprint_editor_reach_a_new_footprint() {
+    let (mut engine, _) = project("defaults");
+    let mut settings = crate::settings::footprint_editor_settings::new_footprint_editor_settings().values;
+    settings.design_settings_default_footprint_text_items = json!([["U**", true, "F.SilkS"], ["${VALUE}", false, "B.Fab"], ["${REFERENCE}", true, "F.Fab"]]);
+    settings.design_settings_silk_text_size_h = 1_200_000;
+    engine.set_footprint_editor_defaults(&settings);
+    apply(&mut engine, "footprint.new", json!({ "library": "Test", "name": "C" }));
+    let new = footprint(&engine, "Test:C");
+    assert_eq!(new.reference(), "U**");
+    assert!(!new.fields[1].text.base.visible);
+    assert_eq!(new.fields[0].text.base.size.x, 1_200_000);
+}
+
+#[test]
 fn delete_hides_a_field_and_removes_a_pad() {
     let (mut engine, _) = project("delete");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
@@ -253,7 +306,7 @@ fn the_field_table_lists_the_fields_and_edit_fields_adds_changes_and_removes_the
 }
 
 #[test]
-fn an_edited_reference_value_or_datasheet_cell_is_checked_as_field_validator_does_and_an_untouched_one_is_not() {
+fn an_edited_field_cell_is_checked_as_field_validator_does_and_an_untouched_one_is_not() {
     let (mut engine, _) = project("field_validator");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
     let table = engine.query("footprint.field_table", &json!({ "document": "Test:R" })).unwrap();
@@ -269,7 +322,8 @@ fn an_edited_reference_value_or_datasheet_cell_is_checked_as_field_validator_doe
     assert!(refused(&mut engine, "footprint.edit_fields", with(0, "${X}1")).contains("The reference designator cannot contain text variable references"));
     assert!(refused(&mut engine, "footprint.edit_fields", with(0, "12")).contains("References must start with a letter."));
     assert!(refused(&mut engine, "footprint.edit_fields", with(1, "1\n2")).contains("The value field cannot contain line feed character(s)."));
-    assert!(refused(&mut engine, "footprint.edit_fields", with(2, "a\tb")).contains("The field cannot contain tab character(s)."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(2, "a\tb")).contains("The datasheet field cannot contain tab character(s)."));
+    assert!(refused(&mut engine, "footprint.edit_fields", with(3, "a\r\nb")).contains("The field cannot contain carriage return or line feed character(s)."));
     apply(&mut engine, "footprint.edit_fields", with(0, "R1"));
     assert_eq!(footprint(&engine, "Test:R").reference(), "R1");
 }
@@ -790,4 +844,33 @@ fn a_footprint_library_folder_is_added_to_the_project_table_and_a_new_one_is_cre
     let exists = run(&mut engine, "footprint_library.create", json!({ "path": "other.pretty" })).unwrap_err();
     assert!(exists.to_string().contains("already exists"), "{exists}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_footprint_wizard_builds_a_footprint_of_the_library_that_a_save_writes() {
+    let (mut engine, library) = project("wizard");
+    let listed = engine.query("footprint.wizards", &json!({})).unwrap();
+    let wizards = listed["wizards"].as_array().unwrap();
+    let soic = wizards.iter().find(|wizard| wizard["name"] == "SOIC").unwrap();
+    assert!(soic["parameters"].as_array().unwrap().iter().any(|parameter| parameter["key"] == "Pads/pad count"));
+    let applied = engine.apply_batch(&[call("footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/pad count": "10" } }))]).unwrap();
+    let report = applied.output[0]["report"].as_array().unwrap();
+    assert!(report.iter().any(|row| row["message"].as_str().unwrap().contains("pad count: 10")), "{report:?}");
+    let built = footprint(&engine, "Test:SOIC-10");
+    assert_eq!(built.pads.len(), 10);
+    assert!(!library.join("SOIC-10.kicad_mod").exists());
+    engine.save().unwrap();
+    assert_eq!(read(&library.join("SOIC-10.kicad_mod")).pads.len(), 10);
+    let again = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/pad count": "10" } }));
+    assert!(again.contains("Footprint 'SOIC-10' already exists in library 'Test'."), "{again}");
+    apply(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/pad count": "10" }, "overwrite": true }));
+}
+
+#[test]
+fn a_footprint_wizard_with_a_parameter_in_error_builds_nothing_and_lists_the_errors() {
+    let (mut engine, _) = project("wizard_errors");
+    let error = refused(&mut engine, "footprint.wizard", json!({ "wizard": "Circular Pad Array", "library": "Test", "values": { "Pads/count": "0" } }));
+    assert!(error.contains("Cannot build footprint: Parameters have errors:") && error.contains("['Pads']['count']:"), "{error}");
+    let unknown = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/nothing": "1" } }));
+    assert!(unknown.contains("has no parameter"), "{unknown}");
 }

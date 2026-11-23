@@ -16,7 +16,10 @@ use rune::{Color, Cursor, FileDialogOptions, El, GrowthSpec, ScrollSpec, TextEdi
 use rune_kit::glyphs;
 use serde_json::json;
 
-use super::chrome::{face, glide, hovered, surface};
+use super::chrome::{face, glide, hovered, icon_button, surface};
+use super::icons;
+use super::keymap::Action;
+use super::palette::menubar;
 use super::pcb::Pcb;
 use super::stage::{notice, slot};
 use super::{FOOTPRINT, List, State, View};
@@ -54,8 +57,10 @@ pub struct FootprintEditor {
     pub board: Option<Board>,
     pub pcb: Option<Pcb>,
     pub export_requested: bool,
+    pub view_png_requested: bool,
     pub open_footprint: Option<Kiid>,
     pub grid_origin: kelvin_engine::geom::V2,
+    pub arc_edit_mode: i32,
 }
 
 impl State {
@@ -193,6 +198,38 @@ impl State {
         self.rebuild_footprint(true);
     }
 
+    pub fn iterate_footprint(&mut self, step: i32) {
+        let title = self.action_name(if step < 0 { Action::PreviousFootprint } else { Action::NextFootprint });
+        let open = self.footprint_editor.open.clone().filter(|_| self.ui.view == View::Footprint);
+        let Some((nickname, name)) = open.as_deref().and_then(|lib_id| lib_id.split_once(':')) else {
+            self.toast(title, "Open a footprint of a library in the footprint editor first.", false);
+            return;
+        };
+        let names: Vec<String> = self.engine.as_ref().and_then(|engine| engine.libraries().footprint_library(nickname).ok().map(|loaded| loaded.infos.iter().map(|info| info.name.clone()).collect())).unwrap_or_default();
+        let Some(at) = names.iter().position(|listed| listed == name) else { return };
+        let to = (at as i32 + step).clamp(0, names.len() as i32 - 1) as usize;
+        if to == at {
+            return;
+        }
+        let lib_id = format!("{nickname}:{}", names[to]);
+        let scale = self.canvases[FOOTPRINT].points_per_nm;
+        self.open_library_footprint(lib_id, true);
+        if !self.ui.pcbnew.footprint_viewer_autozoom {
+            let (center, _) = self.canvases[FOOTPRINT].destination();
+            self.canvases[FOOTPRINT].jump_to((center, scale));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_footprint_autozoom_for_test(&mut self, on: bool) {
+        self.ui.pcbnew.footprint_viewer_autozoom = on;
+    }
+
+    pub fn toggle_footprint_autozoom(&mut self) {
+        self.ui.pcbnew.footprint_viewer_autozoom ^= true;
+        crate::dialogs::save_app_settings(kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings, &self.ui.pcbnew);
+    }
+
     pub fn save_open_footprint(&mut self) {
         let doc = self.footprint_editor.open.as_deref().and_then(|lib_id| self.footprint_document(lib_id));
         let (Some(doc), Some(engine)) = (doc, self.engine.as_mut()) else {
@@ -237,6 +274,41 @@ impl State {
         if let Some(directory) = file.parent() {
             self.ui.footprint_editor.system_last_import_export_path = directory.to_string_lossy().into_owned();
             crate::dialogs::save_app_settings(kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings, &self.ui.footprint_editor);
+        }
+    }
+
+    pub fn take_footprint_view_png(&mut self, tx: &mut Tx) -> bool {
+        if !std::mem::take(&mut self.footprint_editor.view_png_requested) {
+            return false;
+        }
+        let Some(open) = self.footprint_editor.open.clone() else {
+            self.toast("Export View as PNG", "No footprint is open.", false);
+            return true;
+        };
+        let name = open.split_once(':').map_or(open.as_str(), |(_, name)| name).replace(['/', '\\'], "_");
+        let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
+        let options = FileDialogOptions { title: "Export View as PNG".into(), directory, file_name: Some(format!("{name}.png")), ..Default::default() }.filter("PNG files", &["png"]);
+        tx.save_file(options, move |s: &mut State, result, _| {
+            if let Ok(Some(path)) = result {
+                let path = if path.extension().is_none() { path.with_extension("png") } else { path };
+                s.export_footprint_view_to(&path);
+            }
+        });
+        true
+    }
+
+    pub fn export_footprint_view_to(&mut self, path: &std::path::Path) {
+        let canvas = &self.canvases[FOOTPRINT];
+        let viewport = canvas.viewport();
+        let size = (viewport[0].round() as u32, viewport[1].round() as u32);
+        if size.0 == 0 || size.1 == 0 {
+            self.toast("Export View as PNG", "The view has no size yet.", false);
+            return;
+        }
+        let png = kelvin_render::render_png(&canvas.scene, &canvas.camera(1.0), size);
+        match std::fs::write(path, png) {
+            Ok(()) => self.toast("Export View as PNG", format!("The view is saved as {}.", path.display()), false),
+            Err(error) => self.toast("Export View as PNG", format!("Can't save file '{}': {error}", path.display()), false),
         }
     }
 
@@ -437,6 +509,18 @@ fn empty(s: &State) -> El {
     col().key("fp-empty").px(12.0).py(8.0).gap(4.0).child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(text(detail).font(ty::LABEL).color(c.ink_muted).wrap())
 }
 
+fn viewer_controls(s: &State) -> Vec<El> {
+    let c = &s.theme.c;
+    [(Action::PreviousFootprint, &icons::MOVE_UP, "fp-previous"), (Action::NextFootprint, &icons::MOVE_DOWN, "fp-next"), (Action::FootprintAutoZoom, &icons::ZOOM_FIT, "fp-autozoom")]
+        .into_iter()
+        .map(|(action, glyph, key)| {
+            let name = s.keymap.binding(action).name.clone();
+            let on = menubar::checked(s, action) == Some(true);
+            icon_button(c, key.to_owned(), glyph, 24.0, on).label(name.clone()).help(name).on_press(move |s: &mut State| s.run(action))
+        })
+        .collect()
+}
+
 pub fn panel(s: &State, room: f32) -> El {
     let c = &s.theme.c;
     let fe = &s.footprint_editor;
@@ -450,6 +534,7 @@ pub fn panel(s: &State, room: f32) -> El {
         .on_secondary_press(|s: &mut State, at, _| crate::shell::palette::menu::open_tree_menu(s, [at.x, at.y], None, None))
         .child(text("Footprint libraries").font(ty::LABEL_STRONG).color(c.ink))
         .child(spacer())
+        .children(viewer_controls(s))
         .child(text(libraries.to_string()).font(ty::FIGURE).color(c.ink_muted));
     let body = if count == 0 {
         empty(s)

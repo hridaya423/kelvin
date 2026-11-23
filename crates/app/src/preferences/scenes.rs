@@ -41,6 +41,10 @@ pub fn symbol_display(s: &mut State) {
     page(s, 3);
 }
 
+pub fn symbol_colors(s: &mut State) {
+    page(s, 29);
+}
+
 pub fn symbol_editing(s: &mut State) {
     page(s, 4);
 }
@@ -117,7 +121,7 @@ pub fn simulator(s: &mut State) {
 }
 
 pub fn packages(s: &mut State) {
-    page(s, 26);
+    page(s, 27);
 }
 
 pub fn footprint_display(s: &mut State) {
@@ -125,20 +129,20 @@ pub fn footprint_display(s: &mut State) {
 }
 
 pub fn drawing_sheet_display(s: &mut State) {
-    page(s, 25);
+    page(s, 26);
 }
 
 pub fn maintenance(s: &mut State) {
-    page(s, 27);
+    page(s, 28);
 }
 
 pub fn maintenance_cleared(s: &mut State) {
-    page(s, 27);
+    page(s, 28);
     s.preferences_maintain(Maintenance::ClearFileHistory);
 }
 
 pub fn maintenance_confirm(s: &mut State) {
-    page(s, 27);
+    page(s, 28);
     s.preferences_maintain(Maintenance::ResetAll);
 }
 
@@ -155,11 +159,24 @@ pub fn footprint_grids(s: &mut State) {
 }
 
 pub fn pcb_colors(s: &mut State) {
-    page(s, 28);
+    page(s, 29);
 }
 
 pub fn grid_list(s: &mut State) {
     page(s, 13);
     s.grid_list_select(3);
     s.grid_list_edit();
+}
+
+pub fn footprint_defaults(s: &mut State) {
+    page(s, 25);
+}
+
+pub fn action_plugins(s: &mut State) {
+    let entry = |index: usize, name: &str, description: &str, show: bool| crate::shell::plugin_runner::Entry { index, name: name.into(), category: "Modify PCB".into(), description: description.into(), path: format!("scripting/plugins/{name}.py"), show_toolbar_button: show };
+    s.plugins.entries = vec![entry(0, "Round Tracks", "Rounds the corners of tracks", true), entry(1, "Place Fiducials", "Adds three fiducials near the corners", false), entry(2, "Panelize", "Makes a panel of the board", false)];
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.title == "Action Plugins").expect("an Action Plugins page");
+    s.preferences_page(page);
+    s.plugin_select(1);
 }

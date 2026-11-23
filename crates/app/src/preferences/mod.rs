@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
+mod action_plugins;
 mod grid_list;
+pub(crate) mod plugin_status;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -9,6 +11,8 @@ mod common_tests;
 mod eeschema_tests;
 #[cfg(test)]
 mod program_tests;
+#[cfg(test)]
+mod plugin_tests;
 pub mod scenes;
 mod view;
 
@@ -25,6 +29,8 @@ use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings}
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
+use kelvin_render::library::color_preview;
+use kelvin_render::pcb::ViewOptions;
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::Value;
@@ -33,7 +39,7 @@ use pages::{File, PAGES, Row};
 pub use view::{picker_overlay, view};
 
 use crate::dialogs::session_only;
-use crate::shell::State;
+use crate::shell::{PREVIEW, State, View};
 use crate::shell::inspector::color::{Host, Picker};
 use crate::theme::{LayerPalette, kit};
 
@@ -53,18 +59,25 @@ pub struct Preferences {
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
+    pub interpreter_before: String,
+    pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
+    pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
+    pub plugin_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
     pub touched: [bool; 9],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
+    pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
     pub edits: Vec<Vec<TextEdit>>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
 }
+
+pub const COLOR_PREVIEW_SIZE: (u32, u32) = (640, 300);
 
 pub struct BoardColors {
     pub palettes: Vec<LayerPalette>,
@@ -101,6 +114,15 @@ impl State {
         if let Some(preferences) = self.preferences.as_mut() {
             preferences.colors = colors;
         }
+        self.draw_color_preview();
+    }
+
+    pub(crate) fn draw_color_preview(&mut self) {
+        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
+        let Some(shown) = color_preview(view, COLOR_PREVIEW_SIZE) else { return };
+        let canvas = &mut self.canvases[PREVIEW];
+        canvas.scene = shown.scene;
+        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
 
     pub fn preferences_theme(&mut self, palette: LayerPalette) {
@@ -296,25 +318,54 @@ impl State {
             footprint_editor: loaded(new_footprint_editor_settings),
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
+            interpreter_before: String::new(),
+            colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
+            plugin_entries: self.plugins.entries.clone(),
+            plugin_selected: 0,
             grid_form: None,
             touched: [false; 9],
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,
             notice: None,
             confirm_reset: false,
+            python_checked: std::cell::RefCell::new(None),
             edits: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
         };
         preferences.edits = preferences.edits_of();
+        preferences.interpreter_before = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
         self.preferences = Some(Box::new(preferences));
+        self.draw_color_preview();
         self.ui.palette_open = false;
     }
 
+    pub fn edit_grids(&mut self) {
+        let group = match self.ui.view {
+            View::Schematic => "Schematic Editor",
+            View::Symbol => "Symbol Editor",
+            View::Board => "PCB Editor",
+            View::Footprint => "Footprint Editor",
+            View::Gerber => "Gerber Viewer",
+            View::Board3d => return,
+        };
+        self.open_preferences();
+        if let Some(page) = pages::PAGES.iter().position(|page| page.group == group && page.title == "Grids") {
+            self.preferences_page(page);
+        }
+    }
+
     pub fn close_preferences(&mut self) {
-        self.preferences = None;
+        let Some(preferences) = self.preferences.take() else { return };
+        let (palette, theme) = preferences.colors_before;
+        if self.ui.layer_colors != palette || self.ui.user_theme != theme {
+            crate::shell::layers_panel::colors::restore_user_theme(theme.as_ref());
+            self.ui.layer_colors = palette;
+            self.ui.user_theme = theme;
+            self.show_layers();
+        }
     }
 
     pub fn preferences_page(&mut self, page: usize) {
@@ -435,6 +486,11 @@ impl State {
             self.preferences = Some(preferences);
             return;
         }
+        let interpreter = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
+        if !interpreter.is_empty() && interpreter != preferences.interpreter_before && !plugin_status::valid_interpreter(&interpreter) {
+            let before = preferences.interpreter_before.clone();
+            preferences.put(File::Common, plugin_status::PATH, Value::String(before));
+        }
         if !session_only()
             && let Some(dir) = user_settings_dir()
         {
@@ -493,6 +549,9 @@ impl State {
         }
         if preferences.touched[File::FootprintEditor as usize] {
             *self.ui.footprint_editor = preferences.footprint_editor.values.clone();
+            if let Some(engine) = self.engine.as_mut() {
+                engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
+            }
         }
         if preferences.touched[File::DrawingSheetEditor as usize] {
             *self.ui.pl_editor = preferences.pl_editor.values.clone();

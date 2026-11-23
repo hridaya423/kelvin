@@ -167,6 +167,33 @@ pub fn launch(path: &Path) {
     open_in_system(path.as_os_str());
 }
 
+pub const NEW_DRAWING_SHEET_FLAG: &str = "--new-drawing-sheet";
+
+pub fn drawing_sheet_editor_command(path: Option<&Path>) -> Option<(PathBuf, Vec<std::ffi::OsString>)> {
+    let argument = path.map_or_else(|| NEW_DRAWING_SHEET_FLAG.into(), |path| path.as_os_str().to_owned());
+    Some((std::env::current_exe().ok()?, vec![argument]))
+}
+
+pub fn drawing_sheet_to_edit(s: &State) -> Option<PathBuf> {
+    let chosen = s.manager.files.as_ref().and_then(|files| files.selected.iter().rev().find(|path| path.extension().is_some_and(|extension| extension == "kicad_wks")));
+    let of_project = || s.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.schematic_drawing_sheet_file.clone().or_else(|| project.board_drawing_sheet_file.clone()));
+    chosen.cloned().or_else(of_project).filter(|path| path.is_file())
+}
+
+pub fn edit_drawing_sheet(s: &mut State) {
+    let path = drawing_sheet_to_edit(s);
+    start_drawing_sheet_editor(path.as_deref());
+}
+
+fn start_drawing_sheet_editor(path: Option<&Path>) {
+    if rune::is_headless() || cfg!(test) {
+        return;
+    }
+    if let Some((program, arguments)) = drawing_sheet_editor_command(path) {
+        let _ = std::process::Command::new(program).args(arguments).spawn();
+    }
+}
+
 pub fn press(s: &mut State, path: &Path, mods: Mods) {
     let Some(files) = s.manager.files.as_mut() else { return };
     files.select(path, mods);
@@ -192,6 +219,7 @@ pub fn activate(s: &mut State, path: &Path) {
         FileKind::SexprPcb | FileKind::LegacyPcb if own => show(s, Action::ViewBoard),
         FileKind::SexprSchematic | FileKind::SexprPcb => super::open(s, &path, false),
         FileKind::JobsetFile => super::jobset::open(s, &path),
+        FileKind::DrawingSheet => start_drawing_sheet_editor(Some(&path)),
         _ => launch(&path),
     }
 }

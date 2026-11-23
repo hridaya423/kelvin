@@ -182,6 +182,19 @@ fn unplaced_units(design: &Design, symbol: &Symbol, path: &KiidPath, unit_count:
     missing
 }
 
+pub fn unplaced_units_of_symbol(design: &Design, id: Kiid) -> Option<BTreeSet<i32>> {
+    let (doc, symbol) = design.documents().into_iter().find_map(|doc| match doc {
+        DocId::Screen(_) => design.screen(doc).items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => Some((doc, symbol)),
+            _ => None,
+        }),
+        _ => None,
+    })?;
+    let sheet = current_sheet(design, doc)?;
+    let unit_count = design.lib_symbol(doc, &symbol.sch_symbol_library_name())?.unit_count;
+    Some(unplaced_units(design, symbol, &sheet.path, unit_count))
+}
+
 fn symbol_place_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, source) = symbol_of(commit, args.id("id"))?;
     let design = commit.design();

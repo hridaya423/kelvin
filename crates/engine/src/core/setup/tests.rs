@@ -324,6 +324,26 @@ Size must be between 0.001 mm and 250 mm"
     );
 }
 
+#[test]
+fn the_default_zone_properties_are_written_in_the_defaults_and_reach_the_next_zone() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "zone-defaults") else { return };
+    let page = engine.query("setup", &json!({ "page": "board_defaults" })).unwrap();
+    assert_eq!((page["zone_min_clearance"].as_i64(), page["zone_pad_connection"].as_i64(), page["zone_remove_islands"].as_i64()), (Some(508_000), Some(1), Some(0)));
+    apply(&mut engine, "board_defaults.set", json!({ "zone_min_clearance": 300_000, "zone_pad_connection": 2, "zone_hatch_orientation": 45.0, "zone_fill_mode": 1 }));
+    let mut expected = design_settings(&before);
+    expected["defaults"]["zones"]["min_clearance"] = json!(0.3);
+    expected["defaults"]["zones"]["pad_connection"] = json!(2);
+    expected["defaults"]["zones"]["hatch_orientation"] = json!(45.0);
+    expected["defaults"]["zones"]["fill_mode"] = json!(1);
+    assert_eq!(design_settings(&saved(&mut engine, &pro)), expected);
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    apply(&mut engine, "board.add_zone", json!({ "layer": "F.Cu", "points": square }));
+    let zone = engine.design().pcb().zones.last().unwrap().clone();
+    assert_eq!((zone.clearance, zone.fill_mode, zone.hatch_orientation), (300_000, crate::pcb::zone::ZoneFillMode::HatchPattern, 45.0));
+    let refused = Call { command: "board_defaults.set".to_string(), args: json!({ "zone_min_thickness": 1_000 }) };
+    assert!(engine.apply_batch(&[refused]).is_err(), "a minimum width below 0.025 mm is refused");
+}
+
 fn stackup_item<'a>(page: &'a Value, key: &str, value: Value) -> &'a Value {
     page["items"].as_array().unwrap().iter().find(|item| item[key] == value).unwrap_or_else(|| panic!("{key} {value}"))
 }
@@ -719,26 +739,6 @@ fn viewports_3d_write_kicads_matrix_keys_sorted_by_name_and_keep_the_first_of_a_
 }
 
 #[test]
-fn board_viewports_write_name_and_rectangle_sorted_by_name_and_keep_the_first_of_a_name() {
-    use crate::project::viewports::{Viewport, viewports};
-    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "viewports") else { return };
-    assert!(viewports(&engine.project.as_ref().unwrap().file).is_empty());
-    let zoomed = Viewport { name: "Zoomed".into(), x: 100_000_000.0, y: 50_000_000.0, w: 20_000_000.0, h: 12_500_000.0 };
-    let whole = Viewport { name: "Board".into(), x: -5.0, y: -6.5, w: 300.0, h: 200.0 };
-    apply(&mut engine, "viewports.set", json!({ "viewports": [zoomed.to_json(), whole.to_json(), { "name": "Zoomed", "x": 1.0 }] }));
-    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
-    let written = file["board"]["viewports"].as_array().unwrap();
-    assert_eq!(written.iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Board", "Zoomed"]);
-    assert_eq!((written[1]["x"].as_f64(), written[1]["w"].as_f64()), (Some(100_000_000.0), Some(20_000_000.0)));
-    assert_eq!(written[0].as_object().unwrap().len(), 5);
-    assert_eq!(viewports(&engine.project.as_ref().unwrap().file), vec![whole, zoomed]);
-    let error = engine.apply_batch(&[Call { command: "viewports.set".into(), args: json!({ "viewports": [{ "x": 1.0 }] }) }]).unwrap_err();
-    assert_eq!(error.error.to_string(), "argument `viewports`: is a list of objects with a name and a rectangle");
-    engine.undo().unwrap();
-    assert!(viewports(&engine.project.as_ref().unwrap().file).is_empty());
-}
-
-#[test]
 fn a_net_colour_is_stored_as_a_css_string_in_the_net_settings_and_an_empty_colour_clears_it() {
     let Some((mut engine, pro, _)) = open_copy("pic_programmer", "net-color") else { return };
     apply(&mut engine, "net_color.set", json!({ "net": "GND", "color": "rgb(230, 60, 60)" }));
@@ -755,6 +755,51 @@ fn a_net_colour_is_stored_as_a_css_string_in_the_net_settings_and_an_empty_colou
     assert!(file["net_settings"]["net_colors"].is_null() || file["net_settings"]["net_colors"].as_object().is_some_and(|colors| colors.is_empty()));
     let error = engine.apply_batch(&[Call { command: "net_color.set".into(), args: json!({ "net": "", "color": "red" }) }]).unwrap_err();
     assert_eq!(error.error.to_string(), "argument `net`: names a net");
+}
+
+#[test]
+fn layer_presets_write_kicads_keys_sorted_by_name_drop_unknown_render_layers_and_keep_the_first_of_a_name() {
+    use crate::project::project_file::LayerPreset;
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "layer-presets") else { return };
+    assert!(engine.project.as_ref().unwrap().file.layer_presets().is_empty());
+    let list = json!([
+        { "name": "Zed", "activeLayer": -2, "flipBoard": true, "layers": [0, 31], "renderLayers": ["tracks", "no_such_layer"] },
+        { "name": "Alpha", "activeLayer": 0, "flipBoard": false, "layers": [], "renderLayers": [] },
+        { "name": "Zed", "activeLayer": 3, "flipBoard": false, "layers": [3], "renderLayers": [] }
+    ]);
+    apply(&mut engine, "layer_presets.set", json!({ "presets": list }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let written = file["board"]["layer_presets"].as_array().unwrap();
+    assert_eq!(written.iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Alpha", "Zed"]);
+    assert_eq!(written[1]["renderLayers"], json!(["tracks"]), "a name that KiCad has no visibility layer for is not written");
+    assert_eq!(written[1]["layers"], json!([0, 31]));
+    assert_eq!(written[1]["flipBoard"], true);
+    assert_eq!(written[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["activeLayer", "flipBoard", "layers", "name", "renderLayers"]);
+    let read = engine.project.as_ref().unwrap().file.layer_presets();
+    assert_eq!(read[1], LayerPreset { name: "Zed".into(), active_layer: -2, flip_board: true, layers: vec![0, 31], render_layers: vec!["tracks".into()] });
+    let error = engine.apply_batch(&[Call { command: "layer_presets.set".into(), args: json!({ "presets": [{ "layers": 1 }] }) }]).unwrap_err();
+    assert!(error.error.to_string().starts_with("argument `presets`: is a list of objects"));
+    assert_eq!(engine.project.as_ref().unwrap().file.layer_presets().len(), 2);
+}
+
+#[test]
+fn viewports_2d_write_kicads_rectangle_keys_sorted_by_name_and_keep_the_first_of_a_name() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "viewports-2d") else { return };
+    assert!(engine.project.as_ref().unwrap().file.viewports_2d().is_empty());
+    let list = json!([
+        { "name": "Right", "x": 150000000.0, "y": 20000000.0, "w": 40000000.0, "h": 30000000.0 },
+        { "name": "Left", "x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0 },
+        { "name": "Right", "x": 9.0, "y": 9.0, "w": 9.0, "h": 9.0 }
+    ]);
+    apply(&mut engine, "viewports_2d.set", json!({ "viewports": list }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let written = file["board"]["viewports"].as_array().unwrap();
+    assert_eq!(written.iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Left", "Right"]);
+    assert_eq!(written[1], json!({ "name": "Right", "x": 150000000.0, "y": 20000000.0, "w": 40000000.0, "h": 30000000.0 }));
+    assert_eq!(written[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["h", "name", "w", "x", "y"]);
+    let error = engine.apply_batch(&[Call { command: "viewports_2d.set".into(), args: json!({ "viewports": [{ "x": 1.0 }] }) }]).unwrap_err();
+    assert!(error.error.to_string().starts_with("argument `viewports`: is a list of objects"));
+    assert_eq!(engine.project.as_ref().unwrap().file.viewports_2d().len(), 2);
 }
 
 #[test]

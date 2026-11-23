@@ -8,8 +8,10 @@ use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::lib_symbol::PowerKind;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::shape::ShapeKind;
+use kelvin_engine::sch::symbol_editor::pin_table::{get_body_style_description, get_unit_display_name};
 
-use super::{Condition, Entry, Kind, always, below_root_sheet, more_than_one, not_empty, tool_active};
+use super::{Condition, Entry, Kind, Pick, Row, always, below_root_sheet, more_than_one, not_empty, tool_active};
+use crate::shell::tools::{self, SheetDrawKind};
 use crate::shell::{State, View};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -217,6 +219,40 @@ fn table_cell_selection(s: &State) -> bool {
     only(s, &[Ty(St::TableCell)])
 }
 
+fn selected_table_cells(s: &State) -> Vec<(i32, i32, i32, i32)> {
+    let selected = s.shown_selection();
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    let mut cells = Vec::new();
+    for item in &sheets.screen(schematic).items {
+        let SchItem::Table(table) = item else { continue };
+        for (index, cell) in table.cells.iter().enumerate().filter(|(_, cell)| selected.contains(&cell.uuid)) {
+            let (column_span, row_span) = cell.span.unwrap_or((1, 1));
+            cells.push((index as i32 % table.column_count.max(1), index as i32 / table.column_count.max(1), column_span, row_span));
+        }
+    }
+    cells
+}
+
+fn cell_block_selection(s: &State) -> bool {
+    let cells = selected_table_cells(s);
+    if cells.len() < 2 {
+        return false;
+    }
+    let column_min = cells.iter().map(|cell| cell.0).min().unwrap_or(0);
+    let column_max = cells.iter().map(|cell| cell.0 + cell.2).max().unwrap_or(0);
+    let row_min = cells.iter().map(|cell| cell.1).min().unwrap_or(0);
+    let row_max = cells.iter().map(|cell| cell.1 + cell.3).max().unwrap_or(0);
+    cells.iter().map(|cell| cell.2 * cell.3).sum::<i32>() == (column_max - column_min) * (row_max - row_min)
+}
+
+fn table_cell_block(s: &State) -> bool {
+    table_cell_selection(s) && cell_block_selection(s)
+}
+
+fn table_cell_merged(s: &State) -> bool {
+    table_cell_selection(s) && selected_table_cells(s).iter().any(|cell| cell.2 > 1 || cell.3 > 1)
+}
+
 fn table_cell_idle(s: &State) -> bool {
     table_cell_selection(s) && idle(s)
 }
@@ -408,7 +444,7 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
         ("eeschema.InteractiveDrawing.autoplaceAllSheetPins", sheet_idle),
         ("eeschema.InteractiveDrawing.syncSheetPins", sheet_idle),
         ("eeschema.InteractiveEdit.swapPinLabels", never),
-        ("eeschema.InteractiveEdit.swapUnitLabels", never),
+        ("eeschema.InteractiveEdit.swapUnitLabels", multiple_units_idle),
         ("eeschema.InteractiveEdit.swapPins", never),
         ("eeschema.InteractiveEdit.assignNetclass", connected_idle),
         ("eeschema.InteractiveEdit.findNetInInspector", connected_idle),
@@ -423,6 +459,87 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     push(&mut e, Separator, always, 1000);
     push(&mut e, Zoom, always, 1000);
     push(&mut e, Grid, always, 1000);
+    e
+}
+
+fn wire_tool_kind(s: &State) -> Option<SheetDrawKind> {
+    tools::sheet_drawing_kind(s).filter(|kind| matches!(kind, SheetDrawKind::Wire | SheetDrawKind::Bus | SheetDrawKind::Line))
+}
+
+fn wire_tool_idle(s: &State) -> bool {
+    !tools::sheet_drawing(s)
+}
+
+fn wire_or_bus_tool_idle(s: &State) -> bool {
+    matches!(wire_tool_kind(s), Some(SheetDrawKind::Wire | SheetDrawKind::Bus)) && wire_tool_idle(s)
+}
+
+fn line_tool_idle(s: &State) -> bool {
+    wire_tool_kind(s) == Some(SheetDrawKind::Line) && wire_tool_idle(s)
+}
+
+fn wire_or_line_tool_idle(s: &State) -> bool {
+    wire_tool_kind(s).is_some() && wire_tool_idle(s)
+}
+
+fn drawing_line_wire_or_bus(s: &State) -> bool {
+    wire_tool_kind(s).is_some() && tools::sheet_drawing(s)
+}
+
+fn wire_tool_highlight(s: &State) -> bool {
+    s.sheets.as_ref().is_some_and(|sheets| !sheets.highlighted.is_empty()) && wire_tool_idle(s)
+}
+
+pub(in crate::shell) fn is_wire_tool(s: &State) -> bool {
+    wire_tool_kind(s).is_some()
+}
+
+pub(in crate::shell) fn is_sheet_tool(s: &State) -> bool {
+    tools::sheet_drawing_kind(s).is_some()
+}
+
+fn rule_area_tool(s: &State) -> bool {
+    tools::sheet_drawing_kind(s) == Some(SheetDrawKind::RuleArea)
+}
+
+pub(super) fn drawing_tool_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Action("eeschema.NavigateTool.leaveSheet"), below_root_sheet, 150);
+    push(&mut e, Action("eeschema.InteractiveDrawing.closeOutline"), rule_area_tool, 200);
+    push(&mut e, Action("eeschema.InteractiveDrawing.deleteLastPoint"), rule_area_tool, 200);
+    e
+}
+
+pub(super) fn wire_tool_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, Action("eeschema.EditorControl.clearHighlight"), wire_tool_highlight, 1);
+    push(&mut e, Separator, wire_tool_highlight, 1);
+    push(&mut e, Separator, always, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawWires"), wire_or_bus_tool_idle, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawBuses"), wire_or_bus_tool_idle, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.drawLines"), line_tool_idle, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.undoLastSegment"), always, 10);
+    push(&mut e, Action("eeschema.InteractiveDrawingLineWireBus.switchPosture"), always, 10);
+    push(&mut e, Action("common.Interactive.finish"), drawing_line_wire_or_bus, 10);
+    push(&mut e, Listed("Unfold from Bus", |_| Vec::new()), wire_tool_idle, 10);
+    push(&mut e, Separator, always, 100);
+    for name in [
+        "eeschema.InteractiveDrawing.placeJunction",
+        "eeschema.InteractiveDrawing.placeLabel",
+        "eeschema.InteractiveDrawing.placeClassLabel",
+        "eeschema.InteractiveDrawing.placeGlobalLabel",
+        "eeschema.InteractiveDrawing.placeHierarchicalLabel",
+        "eeschema.InteractiveEdit.breakWire",
+    ] {
+        push(&mut e, Action(name), wire_or_bus_tool_idle, 100);
+    }
+    push(&mut e, Action("eeschema.InteractiveEdit.slice"), wire_or_line_tool_idle, 100);
+    push(&mut e, Action("eeschema.NavigateTool.leaveSheet"), below_root_sheet, 150);
+    push(&mut e, Separator, always, 200);
+    push(&mut e, Action("eeschema.InteractiveSelection.SelectNode"), wire_or_bus_tool_idle, 200);
+    push(&mut e, Action("eeschema.InteractiveSelection.SelectConnection"), wire_or_bus_tool_idle, 200);
     e
 }
 
@@ -498,11 +615,87 @@ fn change_to_entries() -> Vec<Entry> {
     e
 }
 
+pub(in crate::shell) fn same_symbol_multi_unit_selection(s: &State) -> Vec<Kiid> {
+    let selected = s.shown_selection();
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    if s.ui.view != View::Schematic || selected.len() < 2 {
+        return Vec::new();
+    }
+    let screen = sheets.screen(schematic);
+    let path = &schematic.hierarchy[sheets.current].path;
+    let mut units: Vec<(i32, Kiid)> = Vec::new();
+    let mut first: Option<(String, &kelvin_engine::sch::common::LibId, usize)> = None;
+    for id in &selected {
+        let Some(SchItem::Symbol(symbol)) = screen.items.iter().find(|item| item.uuid() == *id) else { return Vec::new() };
+        if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_none_or(|lib| lib.unit_count < 2) {
+            return Vec::new();
+        }
+        let identity = (kelvin_engine::sch::annotate::symbol_ref(symbol, path), &symbol.lib_id, symbol.pins.len());
+        if first.as_ref().is_some_and(|first| *first != identity) {
+            return Vec::new();
+        }
+        first = Some(identity);
+        units.push((symbol.unit, *id));
+    }
+    units.sort();
+    units.into_iter().map(|(_, id)| id).collect()
+}
+
+fn multiple_units_idle(s: &State) -> bool {
+    !same_symbol_multi_unit_selection(s).is_empty() && editing_schematic(s) && idle(s)
+}
+
+fn selected_placed_symbol(s: &State) -> Option<(Kiid, &kelvin_engine::sch::symbol::Symbol, &kelvin_engine::sch::lib_symbol::LibSymbol)> {
+    let (id, _) = crate::shell::tools::selected_symbol(s)?;
+    let design = s.engine.as_ref()?.design();
+    let schematic = design.schematic.as_ref()?;
+    let screen = s.sheets.as_ref()?.screen(schematic);
+    screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == id => Some((id, symbol, screen.lib_symbols.get(&symbol.sch_symbol_library_name())?)),
+        _ => None,
+    })
+}
+
+fn choice(label: String, pick: Pick, checked: Option<bool>) -> Row {
+    Row::Item { label, keys: Vec::new(), pick, disabled: None, checked }
+}
+
+fn unit_rows(s: &State) -> Vec<Row> {
+    let Some((id, symbol, lib)) = selected_placed_symbol(s) else { return Vec::new() };
+    let missing = s.engine.as_ref().and_then(|engine| kelvin_engine::core::sch_symbol::unplaced_units_of_symbol(engine.design(), id)).unwrap_or_default();
+    let mut rows: Vec<Row> = (1..=lib.unit_count)
+        .map(|unit| {
+            let mut label = get_unit_display_name(lib, unit, false);
+            if !missing.contains(&unit) {
+                label.push_str(" (already placed)");
+            }
+            choice(label, Pick::SymbolUnit(id, unit), Some(symbol.unit == unit))
+        })
+        .collect();
+    if !missing.is_empty() {
+        rows.push(Row::Separator);
+        rows.extend(missing.iter().map(|&unit| choice(format!("Place unit {}", get_unit_display_name(lib, unit, false)), Pick::PlaceUnit(id, unit), None)));
+    }
+    rows
+}
+
+fn body_style_rows(s: &State) -> Vec<Row> {
+    let Some((id, symbol, lib)) = selected_placed_symbol(s) else { return Vec::new() };
+    let styles: Vec<(i32, bool)> = if lib.demorgan {
+        vec![(1, symbol.body_style == 1), (2, symbol.body_style != 1)]
+    } else if lib.is_multi_body_style() {
+        (1..=lib.body_style_count()).map(|style| (style, symbol.body_style == style)).collect()
+    } else {
+        Vec::new()
+    };
+    styles.into_iter().map(|(style, on)| choice(get_body_style_description(lib, style), Pick::SymbolBodyStyle(id, style), Some(on))).collect()
+}
+
 pub(super) fn edit_entries() -> Vec<Entry> {
     use Kind::*;
     let mut e = Vec::new();
-    push(&mut e, Submenu("Symbol Unit", Vec::new), single_multi_unit, 1);
-    push(&mut e, Submenu("Body Style", Vec::new), single_multi_body, 1);
+    push(&mut e, Listed("Symbol Unit", unit_rows), single_multi_unit, 1);
+    push(&mut e, Listed("Body Style", body_style_rows), single_multi_body, 1);
     push(&mut e, Submenu("Pin Function", Vec::new), never, 1);
     push(&mut e, Submenu("Pin Helpers", Vec::new), never, 1);
     push(&mut e, Submenu("Transform Selection", transform_entries), orient, 200);
@@ -580,8 +773,8 @@ pub(super) fn table_entries() -> Vec<Entry> {
         push(&mut e, Action(name), table_cell_idle, 100);
     }
     push(&mut e, Separator, always, 100);
-    push(&mut e, Action("common.TableEditor.mergeCells"), table_cell_idle, 100);
-    push(&mut e, Action("common.TableEditor.unmergeCell"), table_cell_idle, 100);
+    push(&mut e, Action("common.TableEditor.mergeCells"), table_cell_block, 100);
+    push(&mut e, Action("common.TableEditor.unmergeCell"), table_cell_merged, 100);
     push(&mut e, Separator, always, 100);
     push(&mut e, Action("pcbnew.TableEditor.editTable"), table_cell_idle, 100);
     push(&mut e, Separator, always, 100);
@@ -655,6 +848,141 @@ mod tests {
     fn whole(middle: &str, copy_as_text: bool) -> String {
         let text = if copy_as_text { " copyAsText" } else { "" };
         format!("{middle} - cut copy{text} paste pasteSpecial delete duplicate - selectAll unselectAll - Zoom Grid")
+    }
+
+    #[test]
+    fn the_menu_of_the_wire_tool_lists_the_entries_of_its_init_for_the_idle_tool_and_while_a_segment_is_drawn() {
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        tools::start_sheet_draw(&mut s, SheetDrawKind::Wire);
+        assert!(is_wire_tool(&s));
+        let names = |s: &State| declared(s, &super::super::wire_tool_menu()).join(" ");
+        assert_eq!(names(&s), "drawWires drawBuses undoLastSegment switchPosture - Unfold from Bus[] - placeJunction placeLabel placeClassLabel placeGlobalLabel placeHierarchicalLabel breakWire slice - SelectNode SelectConnection".replace(" Unfold from Bus[] -", ""), "the idle wire tool");
+        tools::sheet_draw_scene(&mut s, SheetDrawKind::Wire, &[(0, 0)], (1_000_000, 0), true);
+        assert_eq!(names(&s), "undoLastSegment switchPosture finish", "while a segment is drawn only the always entries and Finish stay");
+        let rows = super::super::rows(&s);
+        assert_eq!(rows.len(), 3, "the menu that a right click opens has the same three rows");
+    }
+
+    #[test]
+    fn the_menu_of_the_other_drawing_tools_holds_leave_sheet_and_the_outline_entries_of_the_rule_area_tool() {
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let names = |s: &State| declared(s, &super::super::drawing_tool_menu()).join(" ");
+        tools::start_sheet_draw(&mut s, SheetDrawKind::Label);
+        assert!(is_sheet_tool(&s) && !is_wire_tool(&s));
+        assert_eq!(names(&s), "", "on the root sheet a label tool has no entry");
+        tools::start_sheet_draw(&mut s, SheetDrawKind::RuleArea);
+        assert_eq!(names(&s), "closeOutline deleteLastPoint");
+        s.go_to_sheet(1);
+        assert_eq!(names(&s), "leaveSheet closeOutline deleteLastPoint", "below the root sheet Leave Sheet comes first");
+    }
+
+    #[test]
+    fn swap_unit_labels_shows_for_two_units_of_one_symbol_and_not_for_one_unit_or_two_symbols() {
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = State::blank();
+            s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+            s.set_view(View::Schematic);
+            let Some(first) = pick(&mut s, &|screen| symbol(screen, false, true)) else { continue };
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            let screen = s.sheets.as_ref().unwrap().screen(schematic);
+            let path = &schematic.hierarchy[s.sheets.as_ref().unwrap().current].path;
+            let reference_of = |id: Kiid| screen.items.iter().find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.uuid == id => Some((kelvin_engine::sch::annotate::symbol_ref(symbol, path), symbol.unit)),
+                _ => None,
+            });
+            let (reference, unit) = reference_of(first).unwrap();
+            let sibling = screen.items.iter().find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.uuid != first && reference_of(symbol.uuid) == Some((reference.clone(), symbol.unit)) && symbol.unit != unit => Some(symbol.uuid),
+                _ => None,
+            });
+            let other = screen.items.iter().find_map(|item| match item {
+                SchItem::Symbol(symbol) if kelvin_engine::sch::annotate::symbol_ref(symbol, path) != reference => Some(symbol.uuid),
+                _ => None,
+            });
+            let Some(sibling) = sibling else { continue };
+            let names = |s: &State| declared(s, &schematic_menu()).join(" ");
+            s.set_selection([first, sibling].into_iter().collect());
+            assert!(names(&s).contains("swapUnitLabels"), "two units of {reference} in {project}: {}", names(&s));
+            s.set_selection([first].into_iter().collect());
+            assert!(!names(&s).contains("swapUnitLabels"), "one unit");
+            s.set_selection([first, other.unwrap()].into_iter().collect());
+            assert!(!names(&s).contains("swapUnitLabels"), "two symbols with two references");
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+    }
+
+    #[test]
+    fn merge_cells_shows_for_a_full_block_of_cells_and_unmerge_cells_for_a_merged_cell() {
+        let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !Path::new(project).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s.canvases[crate::shell::SHEET].points_per_nm = 0.01;
+        let document = {
+            let schematic = s.engine.as_ref().unwrap().design().schematic();
+            schematic.screens[schematic.hierarchy[0].screen].file.file_name().unwrap().to_string_lossy().into_owned()
+        };
+        s.engine_call(kelvin_engine::core::Call { command: "table.add".into(), args: serde_json::json!({ "document": document, "start": [20_000_000, 20_000_000], "end": [140_000_000, 60_000_000], "cells": (0..40).map(|k| format!("c{k}")).collect::<Vec<_>>() }) });
+        let cells = |s: &State| -> (i32, Vec<Kiid>) {
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
+                SchItem::Table(table) => Some((table.column_count, table.cells.iter().map(|cell| cell.uuid).collect())),
+                _ => None,
+            }).expect("the table was added")
+        };
+        let (columns, ids) = cells(&s);
+        assert!(columns >= 3 && ids.len() as i32 >= 2 * columns, "the table has three columns and two rows at least");
+        let columns = columns as usize;
+        let names = |s: &State| declared(s, &schematic_menu()).join(" ");
+        s.set_selection([ids[0], ids[1], ids[columns], ids[columns + 1]].into_iter().collect());
+        assert_eq!(s.shown_selection().len(), 4, "the four cells are selected: {:?} of {}", s.shown_selection(), s.sheets.as_ref().unwrap().subs.len());
+        assert!(names(&s).contains("mergeCells") && !names(&s).contains("unmergeCell"), "a block of four cells: {}", names(&s));
+        s.set_selection([ids[0], ids[2]].into_iter().collect());
+        assert!(!names(&s).contains("mergeCells"), "two cells with a gap are no block");
+        s.set_selection([ids[0]].into_iter().collect());
+        assert!(!names(&s).contains("mergeCells") && !names(&s).contains("unmergeCell"), "one separate cell");
+        let block: Vec<String> = [ids[0], ids[1], ids[columns], ids[columns + 1]].iter().map(ToString::to_string).collect();
+        s.engine_call(kelvin_engine::core::Call { command: "table.merge_cells".into(), args: serde_json::json!({ "ids": block }) });
+        s.set_selection([ids[0]].into_iter().collect());
+        assert!(names(&s).contains("unmergeCell"), "the merged cell offers Unmerge Cells: {}", names(&s));
+    }
+
+    #[test]
+    fn the_symbol_unit_submenu_lists_the_units_of_the_selected_symbol_and_a_pick_changes_the_unit() {
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = State::blank();
+            s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+            s.set_view(View::Schematic);
+            let Some(id) = pick(&mut s, &|screen| symbol(screen, false, true)) else { continue };
+            s.set_selection([id].into_iter().collect());
+            let rows = unit_rows(&s);
+            let (_, symbol, lib) = selected_placed_symbol(&s).unwrap();
+            let unit = symbol.unit;
+            let Some(Row::Item { label, .. }) = rows.iter().find(|row| matches!(row, Row::Item { checked: Some(true), .. })) else { panic!("the current unit is checked in {project}: {rows:?}") };
+            assert_eq!(label.chars().next(), Some(char::from(b'A' + (unit - 1) as u8)), "units are named by their letter: {label}");
+            assert!(label.ends_with("(already placed)"), "the symbol holds its own unit, as in KiCad");
+            assert_eq!(rows.iter().filter(|row| matches!(row, Row::Item { pick: Pick::SymbolUnit(..), .. })).count() as i32, lib.unit_count);
+            let target = (1..=lib.unit_count).find(|candidate| *candidate != unit).unwrap();
+            super::super::pick(&mut s, &Pick::SymbolUnit(id, target), &mut rune::Tx::default());
+            let (_, symbol, _) = selected_placed_symbol(&s).unwrap();
+            assert_eq!(symbol.unit, target, "the pick changes the unit of the symbol in {project}");
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
     }
 
     #[test]

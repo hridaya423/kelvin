@@ -27,6 +27,7 @@ mod edit;
 mod board_tools;
 mod footprint;
 mod sch_tools;
+pub(in crate::shell) use sch_tools::{is_sheet_tool, is_wire_tool};
 
 type Condition = fn(&State) -> bool;
 
@@ -42,6 +43,7 @@ enum Kind {
     ViaSizeCard,
     Zoom,
     Submenu(&'static str, fn() -> Vec<Entry>),
+    Listed(&'static str, fn(&State) -> Vec<Row>),
 }
 
 #[derive(Clone, Copy)]
@@ -156,6 +158,22 @@ fn board_menu() -> Vec<Entry> {
         for entry in entries {
             add_entry(&mut e, entry);
         }
+    }
+    e
+}
+
+fn wire_tool_menu() -> Vec<Entry> {
+    let mut e = Vec::new();
+    for entry in sch_tools::wire_tool_entries() {
+        add_entry(&mut e, entry);
+    }
+    e
+}
+
+fn drawing_tool_menu() -> Vec<Entry> {
+    let mut e = Vec::new();
+    for entry in sch_tools::drawing_tool_entries() {
+        add_entry(&mut e, entry);
     }
     e
 }
@@ -339,6 +357,9 @@ pub enum Pick {
     SelectSheetOnBoard(String),
     LibraryFile(crate::shell::library_open::Open, std::path::PathBuf),
     PinLibrary(kelvin_engine::library::LibraryKind, String, bool),
+    SymbolUnit(kelvin_engine::kiid::Kiid, i32),
+    PlaceUnit(kelvin_engine::kiid::Kiid, i32),
+    SymbolBodyStyle(kelvin_engine::kiid::Kiid, i32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -531,6 +552,13 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                     add_entry(&mut resolved, entry);
                 }
                 let sub = evaluate(s, &resolved);
+                if !sub.is_empty() {
+                    rows.push(Row::Submenu { title, rows: sub });
+                    count += 1;
+                }
+            }
+            Kind::Listed(title, build) => {
+                let sub = build(s);
                 if !sub.is_empty() {
                     rows.push(Row::Submenu { title, rows: sub });
                     count += 1;
@@ -735,6 +763,8 @@ pub fn rows(s: &State) -> Vec<Row> {
         _ => {}
     }
     let entries = match s.ui.view {
+        View::Schematic if sch_tools::is_wire_tool(s) => wire_tool_menu(),
+        View::Schematic if sch_tools::is_sheet_tool(s) => drawing_tool_menu(),
         View::Schematic => schematic_menu(),
         View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
@@ -755,7 +785,8 @@ pub(crate) fn flyout_rows(s: &State, groups: &[(&'static str, &[&'static str])])
     groups
         .iter()
         .filter_map(|(title, names)| {
-            let rows: Vec<Row> = names.iter().filter(|name| **name != "common.Control.toggleBoundingBoxes" || s.ui.advanced.draw_bounding_boxes).filter_map(|name| action_item(s, name, match target_of(s, name) {
+            let rows: Vec<Row> = names.iter().filter(|name| **name != "common.Control.toggleBoundingBoxes" || s.ui.advanced.draw_bounding_boxes)
+                .filter(|name| !super::menubar::EXTRA_ZONE_DISPLAY_MODES.contains(name) || s.ui.advanced.extra_zone_display_modes).filter_map(|name| action_item(s, name, match target_of(s, name) {
                 Some(Target::Command(action)) => super::menubar::checked(s, action),
                 _ => None,
             })).collect();
@@ -779,6 +810,10 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
+        Pick::Run(Target::Engine("symbol.swap_unit_labels")) if s.ui.view == View::Schematic => {
+            let ids: Vec<String> = sch_tools::same_symbol_multi_unit_selection(s).iter().map(ToString::to_string).collect();
+            s.engine_call(kelvin_engine::core::Call { command: "symbol.swap_unit_labels".into(), args: serde_json::json!({ "ids": ids }) });
+        }
         Pick::Run(Target::Engine("symbol_library.add")) => s.choose_library_file(false, tx),
         Pick::Run(Target::Engine("symbol_library.create")) => s.choose_library_file(true, tx),
         Pick::Run(Target::Engine("footprint_library.add")) => s.choose_footprint_library(false, tx),
@@ -808,6 +843,9 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
         Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
         Pick::PinLibrary(kind, nickname, pinned) => s.set_library_pinned(*kind, nickname, *pinned),
+        Pick::SymbolUnit(id, unit) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_unit".into(), args: serde_json::json!({ "id": id.to_string(), "unit": unit }) }),
+        Pick::SymbolBodyStyle(id, body_style) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_body_style".into(), args: serde_json::json!({ "id": id.to_string(), "body_style": body_style }) }),
+        Pick::PlaceUnit(id, unit) => tools::start_unit_of(s, *id, *unit),
     }
 }
 
@@ -981,7 +1019,7 @@ mod tests {
             .map(|entry| match entry.kind {
                 Kind::Action(name) => format!("{name}@{}", entry.order),
                 Kind::Separator => format!("-@{}", entry.order),
-                Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
+                Kind::Submenu(title, _) | Kind::Listed(title, _) => format!("menu:{title}@{}", entry.order),
                 Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
                 Kind::Zoom => format!("menu:Zoom@{}", entry.order),
                 Kind::Grid => format!("menu:Grid@{}", entry.order),
@@ -1101,6 +1139,10 @@ mod tests {
 
         let unfold = conditional_menu("eeschema/tools/sch_line_wire_bus_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("selBusUnfoldMenu", "Unfold from Bus")]);
         assert_eq!(tokens(&sch_tools::bus_unfold_entries()), unfold, "bus unfold");
+        let wire_tool = conditional_menu("eeschema/tools/sch_line_wire_bus_tool.cpp", "auto& ctxMenu = m_menu->GetMenu();", "// Add bus unfolding to the selection tool", "ctxMenu.", &[("busUnfoldMenu", "Unfold from Bus")]);
+        assert_eq!(tokens(&sch_tools::wire_tool_entries()), wire_tool, "wire tool");
+        let drawing_tools = conditional_menu("eeschema/tools/sch_drawing_tools.cpp", "CONDITIONAL_MENU& ctxMenu = m_menu->GetMenu();", "return true;", "ctxMenu.", &[]);
+        assert_eq!(tokens(&sch_tools::drawing_tool_entries()), drawing_tools, "drawing tools");
         let movement = conditional_menu("eeschema/tools/sch_move_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[]);
         assert_eq!(tokens(&sch_tools::move_entries()), movement, "move");
         let align = conditional_menu("eeschema/tools/sch_align_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_alignMenu", "Align")]);

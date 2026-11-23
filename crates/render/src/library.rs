@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/widgets/symbol_preview_widget.cpp and pcbnew/widgets/footprint_preview_widget.cpp: the
+// Port of KiCad 10.0.8 eeschema/widgets/symbol_preview_widget.cpp and pcbnew/widgets/footprint_preview_widget.cpp and pcbnew/dialogs/panel_pcbnew_color_settings.cpp (g_previewBoard, zoomFitPreview) and common/dialogs/dialog_page_settings.cpp (UpdateDrawingSheetExample): the
 // scene of one library symbol and of one library footprint, with the camera that frames it.
 
 use std::collections::HashSet;
@@ -14,7 +14,7 @@ use kelvin_engine::pcb::item_bbox::footprint_bbox;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
 use kelvin_engine::sch::hierarchy::{LoadedScreen, Schematic, TopLevel};
 use kelvin_engine::sch::lib_symbol::LibItem;
-use kelvin_engine::sch::screen::{SchItem, Screen};
+use kelvin_engine::sch::screen::{PageInfo, SchItem, Screen, TitleBlock};
 use kelvin_engine::sch::symbol::{Symbol, SymbolPin};
 use kelvin_engine::sch::LibSymbol;
 
@@ -51,6 +51,36 @@ pub fn schematic_preview(file: &std::path::Path, size: (u32, u32), style: impl F
     let (min, max) = first.bounds?;
     let mut camera = Camera::fit(min, max, size, 0.0);
     camera.pixels_per_nm /= 1.2;
+    settings.world_per_pixel = 1.0 / camera.pixels_per_nm;
+    let built = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
+    Some(Preview { scene: built.scene, camera })
+}
+
+pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, drawing_sheet: DrawingSheet, size: (u32, u32)) -> Option<Preview> {
+    let mut screen = Screen::new();
+    screen.page = page.clone();
+    screen.title_block = title_block.clone();
+    let uuid = screen.uuid;
+    let mut schematic = Schematic {
+        screens: vec![LoadedScreen { file: PathBuf::new(), screen }],
+        top_levels: vec![TopLevel { screen: 0, uuid }],
+        sheet_screens: vec![Vec::new()],
+        hierarchy: Vec::new(),
+        project_name: String::new(),
+        embedded_fonts: false,
+        embedded_files: Default::default(),
+        errors: Vec::new(),
+        variants: Default::default(),
+    };
+    schematic.refresh_hierarchy();
+    let mut context = SheetContext::new(&schematic, 0, &[]);
+    context.drawing_sheet = drawing_sheet;
+    let schematic_settings = SchematicSettings::default();
+    let connectivity = Connectivity::defaults(&schematic_settings);
+    let mut settings = SchRenderSettings::editor(&schematic_settings);
+    settings.show_page_limits = true;
+    let mut camera = Camera::fit(V2 { x: 0, y: 0 }, context.page_size(), size, 0.0);
+    camera.pixels_per_nm /= 1.1;
     settings.world_per_pixel = 1.0 / camera.pixels_per_nm;
     let built = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
     Some(Preview { scene: built.scene, camera })
@@ -122,13 +152,39 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
 }
 
 pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Preview> {
+    footprints_preview(&[footprint], size)
+}
+
+pub fn footprints_preview(footprints: &[&Footprint], size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
-    board.footprints.push(footprint.clone());
+    board.footprints.extend(footprints.iter().map(|footprint| (*footprint).clone()));
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
-    let bbox = footprint_bbox(&board, &board.footprints[0], true)?;
-    let camera = fit(&bbox, size)?;
+    let mut bbox: Option<Box2I> = None;
+    for footprint in &board.footprints {
+        let one = footprint_bbox(&board, footprint, true)?;
+        match bbox.as_mut() {
+            Some(joined) => {
+                joined.merge(&one);
+            }
+            None => bbox = Some(one),
+        }
+    }
+    let camera = fit(&bbox?, size)?;
     let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    Some(Preview { scene, camera })
+}
+
+const COLOR_PREVIEW_BOARD: &str = include_str!("color_preview_board.kicad_pcb");
+
+pub fn color_preview(view: ViewOptions, size: (u32, u32)) -> Option<Preview> {
+    let mut board = kelvin_engine::pcb::parse_board(COLOR_PREVIEW_BOARD).ok()?;
+    let connectivity = build_connectivity(&mut board);
+    let inputs = Inputs::from_connectivity(&board, &connectivity);
+    let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&board, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);
+    let mut camera = fit(&bbox, size)?;
+    camera.pixels_per_nm /= 0.7 * 1.1;
+    let scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }
 

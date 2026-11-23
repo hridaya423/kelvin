@@ -35,6 +35,7 @@ pub struct BoardSettings {
     pub design: DesignSettings,
     pub plot: PlotParams,
     pub title_block: crate::pcb::page::TitleBlock,
+    pub page: crate::pcb::page::PageInfo,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -801,6 +802,7 @@ impl Design {
             design: board.design.clone(),
             plot: board.plot_params.clone(),
             title_block: board.title_block.clone(),
+            page: board.page.clone(),
         }
     }
 
@@ -813,6 +815,7 @@ impl Design {
             design: std::mem::replace(&mut board.design, settings.design),
             plot: std::mem::replace(&mut board.plot_params, settings.plot),
             title_block: std::mem::replace(&mut board.title_block, settings.title_block),
+            page: std::mem::replace(&mut board.page, settings.page),
         }
     }
 
@@ -831,8 +834,12 @@ impl Design {
         (std::mem::replace(&mut board.embedded_files, files), std::mem::replace(&mut board.embedded_fonts, embedded_fonts))
     }
 
-    pub(super) fn swap_schematic_embedded_files(&mut self, files: crate::sch::embedded::EmbeddedFiles) -> crate::sch::embedded::EmbeddedFiles {
-        std::mem::replace(&mut self.schematic.as_mut().expect("embedded files belong to a loaded schematic").embedded_files, files)
+    pub(super) fn swap_schematic_embedded_files(
+        &mut self,
+        (files, embedded_fonts): (crate::sch::embedded::EmbeddedFiles, bool),
+    ) -> (crate::sch::embedded::EmbeddedFiles, bool) {
+        let schematic = self.schematic.as_mut().expect("embedded files belong to a loaded schematic");
+        (std::mem::replace(&mut schematic.embedded_files, files), std::mem::replace(&mut schematic.embedded_fonts, embedded_fonts))
     }
 
     pub fn lib_symbol(&self, doc: DocId, name: &str) -> Option<&LibSymbol> {

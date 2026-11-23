@@ -5,8 +5,9 @@ use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
 use super::pages::{Maintenance, PAGES, Row};
-use super::{Preferences, TITLE, edit_of, filter_of};
-use crate::shell::State;
+use super::{COLOR_PREVIEW_SIZE, Preferences, TITLE, edit_of, filter_of};
+use kelvin_app::canvas::CANVAS_MARK;
+use crate::shell::{PREVIEW, State};
 use crate::shell::chrome::{caps, group_label};
 use crate::shell::inspector::color::{self, Host};
 use crate::shell::palette::form::chip;
@@ -26,8 +27,15 @@ const ROW_H: f32 = 30.0;
 fn tree(p: &Preferences, c: &Colors) -> El {
     let search = TextInput::new(&p.filter).width(None).label("Search settings").placeholder(" Search settings").text_style(ty::LABEL).height(28.0).on_edit(filter_of).build(&p.kit).key("preferences-search");
     let mut pages = col().key("preferences-pages").grow(1.0).min_h(0.0).gap(2.0).scroll(ScrollSpec { stick_bottom: false });
+    let mut groups: Vec<&str> = Vec::new();
+    for page in &PAGES {
+        if !groups.contains(&page.group) {
+            groups.push(page.group);
+        }
+    }
+    let listed = groups.iter().flat_map(|&group| PAGES.iter().enumerate().filter(move |(_, page)| page.group == group));
     let mut group = "";
-    for (index, page) in PAGES.iter().enumerate() {
+    for (index, page) in listed {
         if page.group != group {
             group = page.group;
             pages = pages.child(group_label(c, group));
@@ -128,6 +136,8 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::LayerColors => layer_colors(p, c),
         Row::GridList => grid_list(p, c),
+        Row::ActionPlugins => super::action_plugins::view(p, c),
+        Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
             let swatch = color::swatch(&current, 24.0, c)
@@ -216,7 +226,8 @@ fn layer_colors(p: &Preferences, c: &Colors) -> El {
             .on_press(move |s: &mut State| s.press_swatch(layer));
         labelled(c, name, swatch)
     });
-    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0)).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+    let preview = row().key("preferences-color-preview").w_full().h(COLOR_PREVIEW_SIZE.1 as f32).radius(radius::ROW).justify_center().child(rune::effect(CANVAS_MARK + PREVIEW as u32).w(COLOR_PREVIEW_SIZE.0 as f32).h_full());
+    col().gap(2.0).child(group_label(c, "Preview").mt(10.0)).child(preview).child(group_label(c, "Theme").mt(10.0)).child(labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0)).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn swatch_key((page, index): (usize, usize)) -> String {

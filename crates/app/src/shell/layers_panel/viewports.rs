@@ -1,200 +1,167 @@
-// Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (rebuildViewportsWidget, onViewportChanged, doApplyViewport, SetUserViewports, GetUserViewports) and of KIGFX::VIEW::GetViewport and SetViewport: the Viewports choice of the board editor's appearance manager.
+// Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (rebuildViewportsWidget, onViewportChanged, doApplyViewport, SetUserViewports, GetUserViewports, m_viewportMRU): the Viewports choice of the appearance panel, and of pcbnew/pcb_base_edit_frame.cpp (PCB_BASE_EDIT_FRAME::TryBefore: the switcher of the viewports in the order of use).
 
 use kelvin_engine::core::Call;
-use kelvin_engine::project::viewports::{Viewport, viewports};
-use rune::{Cursor, El, Key, col, el, icon, row, spacer, text, text_input};
+use kelvin_engine::project::project_file::Viewport2d;
+use rune::{Cursor, El, col, el, icon, row, spacer, text};
 use rune_kit::glyphs;
 use serde_json::json;
 
+use super::super::chrome::icon_button;
+use super::super::{BOARD, State, View};
 use super::disclosure;
-use crate::shell::chrome::icon_button;
-use crate::shell::{BOARD, State};
+use super::presets::{Switcher, name_row};
 use crate::theme::{motion, radius, space, text as ty};
 
-const SAVE_H: f32 = 28.0;
-const SAME_VIEW: f64 = 1e-3;
-
-fn stored(s: &State) -> Vec<Viewport> {
-    s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| viewports(&project.file)).unwrap_or_default()
+fn stored(s: &State) -> Vec<Viewport2d> {
+    let mut viewports = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.viewports_2d()).unwrap_or_default();
+    viewports.sort_by(|a, b| a.name.cmp(&b.name));
+    viewports
 }
 
-pub fn count(s: &State) -> usize {
-    stored(s).len()
-}
-
-pub fn height(s: &State) -> f32 {
-    if !s.appearance.viewports_open {
-        return space::ROW_H;
+fn write(s: &mut State, viewports: &[Viewport2d]) -> bool {
+    let list: Vec<_> = viewports.iter().map(|viewport| json!({ "name": viewport.name, "x": viewport.x, "y": viewport.y, "w": viewport.w, "h": viewport.h })).collect();
+    match s.engine_apply(Call { command: "viewports_2d.set".into(), args: json!({ "viewports": list }) }) {
+        Ok(_) => true,
+        Err(message) => {
+            s.toast("Viewports", &message, false);
+            false
+        }
     }
-    (count(s) + 1) as f32 * space::ROW_H + 2.0 * SAVE_H + 12.0
 }
 
-fn current_rect(s: &State) -> [f64; 4] {
+pub fn view_rect(s: &State) -> Option<[f64; 4]> {
     let canvas = &s.canvases[BOARD];
     let size = canvas.viewport();
-    let (a, b) = (canvas.world_at([0.0, 0.0]), canvas.world_at(size));
-    [a[0].min(b[0]), a[1].min(b[1]), (a[0] - b[0]).abs(), (a[1] - b[1]).abs()]
+    if size[0] <= 0.0 || size[1] <= 0.0 {
+        return None;
+    }
+    let (from, to) = (canvas.world_at([0.0, 0.0]), canvas.world_at(size));
+    Some([from[0].min(to[0]), from[1].min(to[1]), (from[0] - to[0]).abs(), (from[1] - to[1]).abs()])
 }
 
-fn same_view(stored: &Viewport, rect: [f64; 4]) -> bool {
-    let close = |a: f64, b: f64| (a - b).abs() <= SAME_VIEW * (1.0 + a.abs().max(b.abs()));
-    close(stored.x, rect[0]) && close(stored.y, rect[1]) && close(stored.w, rect[2]) && close(stored.h, rect[3])
+fn same_view(viewport: &Viewport2d, rect: [f64; 4]) -> bool {
+    let near = |a: f64, b: f64| (a - b).abs() <= 1e-3 * (1.0 + a.abs().max(b.abs()));
+    near(viewport.x, rect[0]) && near(viewport.y, rect[1]) && near(viewport.w, rect[2]) && near(viewport.h, rect[3])
 }
 
-impl State {
-    fn write_viewports(&mut self, list: &[Viewport]) -> bool {
-        let call = Call { command: "viewports.set".into(), args: json!({ "viewports": list.iter().map(Viewport::to_json).collect::<Vec<_>>() }) };
-        match self.engine_apply(call) {
-            Ok(_) => true,
-            Err(message) => {
-                self.toast("Viewports", &message, false);
-                false
-            }
-        }
-    }
+fn use_viewport(s: &mut State, name: &str) {
+    s.appearance.viewports.mru.retain(|used| used != name);
+    s.appearance.viewports.mru.insert(0, name.to_owned());
+}
 
-    pub fn save_viewport(&mut self) {
-        let name = self.viewport_name.text.trim().to_owned();
-        if name.is_empty() {
-            return;
-        }
-        let [x, y, w, h] = current_rect(self);
-        let mut list = stored(self);
-        match list.iter_mut().find(|viewport| viewport.name == name) {
-            Some(viewport) => (viewport.x, viewport.y, viewport.w, viewport.h) = (x, y, w, h),
-            None => list.push(Viewport { name, x, y, w, h }),
-        }
-        if self.write_viewports(&list) {
-            self.viewport_name = rune::TextEdit::new("");
-        }
-    }
+pub fn mru(s: &State) -> Vec<String> {
+    let known = stored(s);
+    s.appearance.viewports.mru.iter().filter(|name| known.iter().any(|viewport| &viewport.name == *name)).cloned().collect()
+}
 
-    pub fn apply_viewport(&mut self, name: &str) {
-        let Some(viewport) = stored(self).into_iter().find(|viewport| viewport.name == name) else { return };
-        let canvas = &mut self.canvases[BOARD];
-        let size = canvas.viewport();
-        if viewport.w <= 0.0 || viewport.h <= 0.0 || size[0] <= 0.0 || size[1] <= 0.0 {
-            return;
-        }
-        let points_per_nm = (size[0] / viewport.w).min(size[1] / viewport.h);
-        let centre = [viewport.x + viewport.w / 2.0, viewport.y + viewport.h / 2.0];
-        canvas.fly_to((centre, points_per_nm), motion::SLOW);
+pub fn apply(s: &mut State, name: &str) {
+    let Some(viewport) = stored(s).into_iter().find(|viewport| viewport.name == name) else { return };
+    let size = s.canvases[BOARD].viewport();
+    if viewport.w > 0.0 && viewport.h > 0.0 && size[0] > 0.0 && size[1] > 0.0 {
+        let zoom = (size[0] / viewport.w).min(size[1] / viewport.h);
+        s.canvases[BOARD].jump_to(([viewport.x + viewport.w / 2.0, viewport.y + viewport.h / 2.0], zoom));
     }
+    use_viewport(s, name);
+}
 
-    pub fn delete_viewport(&mut self, name: &str) {
-        let mut list = stored(self);
-        list.retain(|viewport| viewport.name != name);
-        self.write_viewports(&list);
+pub fn save_current(s: &mut State) {
+    let name = s.appearance.viewports.name.text.trim().to_owned();
+    let Some([x, y, w, h]) = view_rect(s) else { return };
+    if name.is_empty() {
+        return;
+    }
+    let saved = Viewport2d { name: name.clone(), x, y, w, h };
+    let mut viewports = stored(s);
+    match viewports.iter_mut().find(|viewport| viewport.name == name) {
+        Some(existing) => *existing = saved,
+        None => viewports.push(saved),
+    }
+    if write(s, &viewports) {
+        s.appearance.viewports.name = rune::TextEdit::new("");
+        use_viewport(s, &name);
     }
 }
 
-fn viewport_row(s: &State, viewport: &Viewport, current: bool) -> El {
+pub fn delete(s: &mut State, name: &str) {
+    let mut viewports = stored(s);
+    viewports.retain(|viewport| viewport.name != name);
+    if write(s, &viewports) {
+        s.appearance.viewports.mru.retain(|used| used != name);
+    }
+}
+
+pub fn open_switcher(s: &mut State) {
+    if s.ui.view != View::Board || s.engine.is_none() {
+        return;
+    }
+    if s.appearance.switcher.as_ref().is_some_and(|switcher| switcher.viewports) {
+        if let Some(switcher) = s.appearance.switcher.as_mut() {
+            switcher.selected = (switcher.selected + 1) % switcher.items.len();
+        }
+        return;
+    }
+    let items = mru(s);
+    if items.is_empty() {
+        return;
+    }
+    let selected = 1 % items.len();
+    s.appearance.switcher = Some(Switcher { viewports: true, items, selected });
+}
+
+fn viewport_row(s: &State, viewport: &Viewport2d, current: bool) -> El {
     let c = &s.theme.c;
-    let name = viewport.name.clone();
-    let applied = name.clone();
-    let removed = name.clone();
-    row().key(format!("viewport-{name}"))
+    let applied = viewport.name.clone();
+    let removed = viewport.name.clone();
+    row().key(format!("viewport-{}", viewport.name))
         .h(space::ROW_H)
-        .pl(8.0)
-        .pr(2.0)
+        .px(8.0)
         .gap(8.0)
         .items_center()
         .radius(radius::ROW)
         .cursor(Cursor::Pointer)
         .hover(c.hover)
-        .on_press(move |s: &mut State| s.apply_viewport(&applied))
-        .child(el().size(16.0, 16.0).child(icon(&glyphs::CHECK_SMALL, 16.0).color(c.ink).opacity(if current { 1.0 } else { 0.0 }).opacity_motion(motion::flip(current))))
-        .child(text(name.clone()).font(ty::LABEL).color(c.ink).truncate())
+        .on_press(move |s: &mut State| apply(s, &applied))
+        .child(el().w(16.0).children(current.then(|| icon(&glyphs::CHECK, 14.0).color(c.ink))))
+        .child(text(viewport.name.clone()).font(ty::LABEL).color(c.ink).truncate())
         .child(spacer())
         .child(
-            icon_button(c, format!("viewport-delete-{name}"), &glyphs::CLOSE, 24.0, false)
-                .help(format!("Delete viewport {name}"))
-                .on_press(move |s: &mut State| s.delete_viewport(&removed)),
+            icon_button(c, format!("viewport-delete-{}", viewport.name), &glyphs::CLOSE, 24.0, false)
+                .help(format!("Delete viewport {}", viewport.name))
+                .on_press(move |s: &mut State| delete(s, &removed)),
         )
 }
 
-fn save_row(s: &State, list: &[Viewport]) -> El {
-    let c = &s.theme.c;
-    let name = s.viewport_name.text.trim().to_owned();
-    let exists = list.iter().any(|viewport| viewport.name == name);
-    let label = match (name.is_empty(), exists) {
-        (true, _) => "Save viewport".to_owned(),
-        (false, true) => format!("Overwrite {name}"),
-        (false, false) => format!("Save {name}"),
-    };
-    let input = text_input(&s.viewport_name, ty::LABEL)
-        .key("viewport-name")
-        .label("Viewport name")
-        .placeholder("Viewport name", c.ink_muted.alpha(0.7))
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .px(8.0)
-        .py(4.0)
-        .radius(radius::KEYCAP)
-        .fill(c.well)
-        .border(0.5, c.edge)
-        .caret(c.accent, c.accent_wash)
-        .on_edit(|s: &mut State| &mut s.viewport_name)
-        .on_input_key(|s: &mut State, ev, _| match ev.key {
-            Key::Enter => {
-                s.save_viewport();
-                true
-            }
-            _ => false,
-        });
-    col().gap(4.0)
-        .px(8.0)
-        .pb(4.0)
-        .child(row().h(SAVE_H).child(input))
-        .child(
-            el().key("viewport-save")
-                .h(SAVE_H)
-                .px(12.0)
-                .center()
-                .radius(radius::TIP)
-                .fill(c.well)
-                .border(0.5, c.edge)
-                .hover(c.hover)
-                .press(c.active)
-                .cursor(Cursor::Pointer)
-                .role("button")
-                .label(label.clone())
-                .on_press(|s: &mut State| s.save_viewport())
-                .child(text(label).font(ty::LABEL_STRONG).color(if name.is_empty() { c.ink_muted } else { c.ink })),
-        )
+pub fn height(s: &State) -> f32 {
+    if s.appearance.viewports.open { (stored(s).len() + 2) as f32 * space::ROW_H } else { space::ROW_H }
 }
 
 pub fn section(s: &State) -> El {
-    let list = stored(s);
-    let rect = current_rect(s);
-    let current = list.iter().find(|viewport| same_view(viewport, rect)).map(|viewport| viewport.name.clone());
-    let open = s.appearance.viewports_open;
-    let header = disclosure(s, "viewports", "Viewports", Some(list.len()), open, |s| s.appearance.viewports_open = !s.appearance.viewports_open);
+    let viewports = stored(s);
+    let rect = view_rect(s);
+    let open = s.appearance.viewports.open;
+    let header = disclosure(s, "viewports", "Viewports", Some(viewports.len()), open, |s| s.appearance.viewports.open = !s.appearance.viewports.open);
+    let exists = viewports.iter().any(|viewport| viewport.name == s.appearance.viewports.name.text.trim());
     col().child(header).children(open.then(|| {
         col().key("viewports-body")
             .transition(motion::fade(motion::FAST, motion::FAST_EXIT))
-            .children(list.iter().map(|viewport| viewport_row(s, viewport, current.as_deref() == Some(viewport.name.as_str()))))
-            .child(save_row(s, &list))
+            .children(viewports.iter().map(|viewport| viewport_row(s, viewport, rect.is_some_and(|rect| same_view(viewport, rect)))))
+            .child(name_row(s, "viewport", "Viewport name", "Save viewport", &s.appearance.viewports.name, |s| &mut s.appearance.viewports.name, exists, save_current))
     }))
 }
 
-pub fn scene(s: &mut State) {
-    s.set_view(crate::shell::View::Board);
+pub fn scene(s: &mut State, switcher: bool) {
+    s.set_view(View::Board);
     s.ui.layers_open = true;
-    s.appearance.viewports_open = true;
-    if s.canvases[BOARD].viewport()[0] <= 0.0 {
-        s.canvases[BOARD].set_viewport([1440.0, 900.0]);
+    s.appearance.viewports.open = true;
+    for (name, zoom) in [("Whole board", 1.0), ("Power section", 2.5), ("Connector", 5.0)] {
+        let center = s.canvases[BOARD].center;
+        let scale = s.canvases[BOARD].points_per_nm * zoom;
+        s.canvases[BOARD].jump_to((center, scale));
+        s.appearance.viewports.name = rune::TextEdit::new(name);
+        save_current(s);
     }
-    s.fit(crate::shell::View::Board, false);
-    s.viewport_name = rune::TextEdit::new("Whole board");
-    s.save_viewport();
-    let [x, y, w, h] = current_rect(s);
-    let centre = [x + w * 0.62, y + h * 0.4];
-    let canvas = &mut s.canvases[BOARD];
-    let points_per_nm = canvas.destination().1 * 2.6;
-    canvas.jump_to((centre, points_per_nm));
-    s.viewport_name = rune::TextEdit::new("PIC sockets");
-    s.save_viewport();
-    s.viewport_name = rune::TextEdit::new("Power");
+    s.appearance.viewports.name = rune::TextEdit::new("Back side");
+    if switcher {
+        open_switcher(s);
+    }
 }

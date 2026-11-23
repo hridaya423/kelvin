@@ -621,7 +621,79 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+05:10 Swap Pins row done (engine `pin.swap_pins`, test, `unverified:` note: no pin selection in the app).
+
+04:50 Image Converter rows done (action Ctrl+B, Bitmap to symbol, drawing sheet, PCB layer image): the open points (2) to (4) were closed on 2026-11-21 in the footprint row; the same criterion (rule 28) closes them; `cargo te bitmap2component` 7 passed and `cargo test -p kelvin-app image_converter` 6 passed.
+
+04:32 Update Schematic from PCB (action and dialog) done: the unit swap and pin swap options ported (`core/sch_back_annotate_swaps.rs`, plan tests from KiCad's QA case, end-to-end engine tests, two checkboxes, preference read); 04:03 relay done: the repeat test expects the group copy, the deviation is marked accepted.
+
 Open: none.
+
+12:30 User-defined Signals row done: completion chips for vectors and SPICE functions (unit tests, snapshot judged).
+
+12:00 Context menu and Toolbar actions of the symbol editor rows done: the reach list `reach-open.txt` is empty and its ratchet test passes (the criterion of the relay); the remainders are `unverified:`.
+
+11:40 Default hotkeys of the symbol editor row done: the key test lets a key reach several candidates (End is FinishInteractive and CursorDblClick), UNBOUND is empty.
+
+11:20 Schematic table cell editing row done (the nine commands and Edit Table work, tested); the canvas context menu of a cell is `unverified:`.
+
+11:10 Export Netlist row done for the eight formats (tested, snapshot judged); the plugin exporter list stays in the dialog row of lane views (`dialog_export_netlist`, `unverified:` here). Swap Pins stays open: it needs pin selection in the schematic, the lib-pin cache of the symbol and the wire clean-up; the setting is off by default.
+
+11:00 restartMove done (the other of Move and Drag restarts a running move; test); Ibis parser row done (KiCad never opens that dialog); Simulator frame ui row done by reference to the Simulator row.
+
+10:30 Edit with Symbol Editor (Ctrl+E) opens the library symbol of the selected symbol; Save to Schematic (editing the schematic's own copy) is `unverified:` in the row.
+
+10:10 Simulator rows (ideal models, sources, settings and preferences) were stale: the spice netlist gate is 235 of 235 equal and Preferences > Simulator exists; rows `done`.
+
+10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).
+
+09:50 Properties row done: the inspector edits in place already (stale row); read-only properties with unported setters are `unverified:`.
+
+09:40 Copy as Text and Cycle Arc Editing Mode rows closed (all remainders closed; the footprint editor has no point editor: `unverified:`).
+
+09:30 Repeat Last Item of a group: no answer to the 02:45 question, so I decided: the copy holds copied members in a new group (entry in `docs/deviations.md`, engine test). Merged dev again (clean).
+
+09:00 Import Sheet, Draw Sheet from File and Simulator rows closed (they work; a source file with sheets and the live plot during a run are `unverified:` in the rows).
+
+08:40 Symbol Fields Table row done (its own control works, tested); grouping, BOM Name and column drag are `unverified:`.
+
+08:30 Pin layout cache row done: the port is in `render/src/sch/pins.rs` and the SVG gates compare it; the QA unit cases are `unverified:`.
+
+08:20 Draw Text Boxes (sheet) row done: the form edits the text; in-place canvas editing is `unverified:`.
+
+08:10 Probe Schematic row done; only the bitmap cursor is missing (`unverified:`, the toolkit has system cursors).
+
+08:00 Page Settings row done: another lane added the Drawing sheet file field in the meantime (dev 4cc0a1e51); my own copy of it was dropped in the merge of dev at 03:15. The date button and the export flags already existed.
+
+07:20 Tuner slider row was stale: field commit on blur and the Steps arrows exist and are tested; row `done`, scene `simulator-tune-multi` judged.
+
+07:05 Symbol viewer row closed: the Symbol view serves as the browser (tree, filter, preview, units, Add Symbol to Schematic); the second frame of KiCad is not built (`unverified:` in the row).
+
+06:45 Pin Properties dialog (Properties on a selected pin of the symbol editor; `lib_pin.set`); alternates list and preview not included (`unverified:` in the row).
+
+06:15 New Symbol dialog (KiCad's labels, derived options only with a parent); OK opens the new symbol.
+
+05:50 Sym editing options: all settings have a reader. Insert in the symbol editor repeats the last placed pin with the pitch and the label increment of the settings (`Action::RepeatItem` in `View::Symbol`; the key row is `Scope::Schematic` now).
+
+05:20 Merged `dev` (conflict of 02:09 in `shell/confirm.rs`: the mark list of Import Symbol (`select_many`, `marks`) and the reorder lists of lane checks sit side by side; `Answer` has `marked` and `enabled`); `cargo check --workspace --all-targets` clean, confirm tests 15 passed. Head `e3eb43b2d`.
+
+05:00 Sym color settings: Preferences > Colors > Symbol Editor page, and the symbol editor reads it (classic theme gives the light canvas).
+
+02:10 Relay of 02:04 read: no uncommitted work on a `design-blocks` or `text-vars` row; the scopes are not mine from now.
+
+04:30 Import Symbol (symbol editor) works end to end: file dialog, a list with marks and the engine query `lib_symbol.file_symbols`, import of the marked symbols, one answer for conflicts (`unverified:` in the row). The mark list is a new `confirm::select_many`.
+
+03:50 Update Symbol Fields dialog is in the app (Edit menu of the symbol editor, derived symbols only). Skipped after reading the KiCad source, with the reason: Edit with Symbol Editor (Ctrl+E) needs a symbol from the schematic as a scratch library document (`Design::library` treats a document with an empty file as deleted), a write-back command for every unit with the same reference (`SaveSymbolToSchematic`), and the save and close prompts of the editor; Remap Legacy Library Symbols and Rescue Symbols need the legacy `.lib` lists of the project (`LEGACY_SYMBOL_LIBS`) that no code of Kelvin reads yet; the cell context menu of a schematic table needs cell selection in the schematic, which exists for board tables only.
+
+03:10 The sch upgrade and sym upgrade rows were stale (the jobs run since the lane output's cli-jobs slice 1): `cargo xtask cli-jobs-compare` gives sch upgrade equal 39 / different 0 and sym upgrade equal 30 / different 0; both rows `done`.
+
+02:45 Question for a ruling (rule 37), Repeat Last Item of a group: KiCad's `SCH_ITEM::Duplicate` of a group is a shallow copy (`SCH_GROUP::Clone` keeps the member pointers), so the copy lists the same members as the source and `Move` by the offset moves the source's members; the saved file would hold two groups with the same member uuids. That corrupts the user's work, so I propose a deviation: repeat the members too (new uuids, moved) and a new group over the copies. Until the answer `item.repeat` keeps refusing a group; the row stays `partial` with this as its one remainder.
+
+02:30 Compare Symbol with Library: the Visual page is in (schematic, library or both overlaid; three buttons instead of KiCad's slider, noted `unverified:` in the row). Snapshot `D:/kelvin/snaps/schematic/compare-symbol-visual-1x.png` judged; scene `compare-symbol`.
+
+01:55 Merged `dev` (conflict of 01:10 in `symbol_editor/mod.rs`, its tests and `point_edit.rs`: both branches had made New Library ask project or global and `set_arc_edit_mode`; kept the `dev` text, one function each). Since 00:27: Copy as Text resolves net tokens of labels (plot session of the open design), symbol rectangle sides drag their pins (`drag_pins`), the Tuned Value row is closed, the three Keep Arc actions are rows.
+
+00:35 Crash of 23:32 (access violation in the simulator tests): cause found. After `bg_halt` of a long run, `ngSpice_running` is false before the background thread of ngspice is done, and ngspice sends no `finished` callback for a halted run. A halt that came before the thread had started also did nothing, and the thread then ran on. The next run's `destroy all`, `remcirc` and `bg_run` hit the live thread (a parallel loop of `simulator` and `sim_model` died 1 run in 10 to 20, 3 of 62 runs). Cure in `ngspice.rs`: a stopped run waits until the thread has started, repeats `bg_halt` until it is not running, then waits 500 ms; a run ends on the finished callback, and every run halts a still running thread first. 130 loop runs clean after the cure (the lock around all calls and the unload rules were in already).
 
 23:25 Merged `dev` (conflict of 23:12 in `symbol_keys_tests.rs`: both unbound entries are gone, the cycle action is bound now and `dev` has the item clipboard). Point editor also covers text boxes and hierarchical sheets (resize, pins, wires). `cargo check --workspace --all-targets` clean. Note: `shell::simulator_tests::a_tuned_value_changes_the_plot_and_a_symbol_that_cannot_be_tuned_is_refused` failed once inside a `symbol_` filter run and passes alone twice and in the full `shell::` runs (796 passed twice); a flake with parallel ngspice tests, not seen in the 22:00 stress runs.
 

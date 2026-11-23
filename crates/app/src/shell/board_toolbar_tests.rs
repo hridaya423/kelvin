@@ -121,14 +121,10 @@ const KICAD_TOOLBAR: [&str; 104] = [
     "pcbnew.Control.showPythonConsole",
 ];
 
-const NOT_IN_KELVIN: [&str; 10] = [
-    "common.Control.editGrids",
+const NOT_IN_KELVIN: [&str; 6] = [
     "pcbnew.Control.zoneDisplayOutlines",
     "pcbnew.Control.zoneDisplayTesselation",
     "common.Control.toggleBoundingBoxes",
-    "pcbnew.PointEditor.arcKeepCenter",
-    "pcbnew.PointEditor.arcKeepEndpoint",
-    "pcbnew.PointEditor.arcKeepRadius",
     "common.Control.new",
     "common.Control.open",
     "pcbnew.Control.showPythonConsole",
@@ -237,4 +233,44 @@ fn the_more_button_of_the_board_strip_opens_the_flyout_under_it_and_a_second_pre
     let mut open = false;
     rt.update(|s: &mut State, _| open = s.palette.menu.is_some());
     assert!(!open, "a second press on the button closes the flyout");
+}
+
+#[test]
+fn the_extra_zone_display_modes_are_in_the_board_flyout_only_with_the_advanced_setting() {
+    let labels = |s: &State| {
+        let rows = flyout_rows(s, &BOARD_FLYOUT);
+        items(&rows).into_iter().map(|(label, _, _)| label.to_owned()).collect::<Vec<_>>()
+    };
+    let extra = ["pcbnew.Control.zoneDisplayOutlines", "pcbnew.Control.zoneDisplayTesselation"].map(|id| find_action(id).unwrap().get_menu_label());
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    assert!(labels(&s).iter().all(|label| !extra.contains(&label.as_str())));
+    s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::parse("ExtraZoneDisplayModes=1");
+    assert!(extra.iter().all(|wanted| labels(&s).iter().any(|label| label == wanted)));
+}
+
+#[test]
+fn the_arc_keep_entries_of_the_flyout_set_the_arc_editing_mode_and_show_it_checked() {
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    let checks = |s: &State| {
+        let rows = flyout_rows(s, &BOARD_FLYOUT);
+        ["pcbnew.PointEditor.arcKeepCenter", "pcbnew.PointEditor.arcKeepEndpoint", "pcbnew.PointEditor.arcKeepRadius"].map(|id| {
+            let label = find_action(id).unwrap().get_menu_label();
+            let found = items(&rows).into_iter().find(|(shown, _, _)| *shown == label).unwrap_or_else(|| panic!("{label} is in the flyout"));
+            super::palette::menubar::checked(s, match id {
+                "pcbnew.PointEditor.arcKeepCenter" => Action::ArcKeepCenter,
+                "pcbnew.PointEditor.arcKeepEndpoint" => Action::ArcKeepEndpoint,
+                _ => Action::ArcKeepRadius,
+            })
+            .filter(|_| found.2.is_none())
+        })
+    };
+    assert_eq!(checks(&s), [Some(true), Some(false), Some(false)]);
+    s.run(Action::ArcKeepEndpoint);
+    assert_eq!((s.ui.pcbnew.editing_arc_edit_mode, checks(&s)), (1, [Some(false), Some(true), Some(false)]));
+    s.run(Action::ArcKeepRadius);
+    assert_eq!(s.ui.pcbnew.editing_arc_edit_mode, 2);
+    s.run(Action::ArcKeepCenter);
+    assert_eq!(s.ui.pcbnew.editing_arc_edit_mode, 0);
 }

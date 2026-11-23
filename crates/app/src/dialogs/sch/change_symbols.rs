@@ -6,10 +6,14 @@ use serde_json::{Value, json};
 use super::{on, text};
 use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
-use crate::shell::palette::form::{self, Form};
+use crate::shell::palette::form::{self, Form, Pick};
 
 const fn flag(name: &'static str, default: &'static str, label: &'static str, section: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Bool, "").default(default), label, section)
+}
+
+const fn user_fields(section: &'static str) -> Control {
+    Control::new(ArgDef::new("user_field_names", ArgKind::Texts, ""), "User fields", section)
 }
 
 const fn pattern(name: &'static str, label: &'static str) -> Control {
@@ -32,7 +36,7 @@ static UPDATE_CONTROLS: [Control; 19] = [
     flag("field_footprint", "true", "Footprint", "Update/Reset Fields"),
     flag("field_datasheet", "true", "Datasheet", "Update/Reset Fields"),
     flag("field_description", "true", "Description", "Update/Reset Fields"),
-    flag("user_fields", "true", "User fields", "Update/Reset Fields"),
+    user_fields("Update/Reset Fields"),
     flag("remove_extra", "false", "Remove fields if not in library symbol", "Update Options"),
     flag("reset_empty", "false", "Reset fields if empty in library symbol", "Update Options"),
     flag("reset_text", "true", "Update/reset field text", "Update Options"),
@@ -60,7 +64,7 @@ static CHANGE_CONTROLS: [Control; 20] = [
     flag("field_footprint", "true", "Footprint", "Update Fields"),
     flag("field_datasheet", "true", "Datasheet", "Update Fields"),
     flag("field_description", "true", "Description", "Update Fields"),
-    flag("user_fields", "true", "User fields", "Update Fields"),
+    user_fields("Update Fields"),
     flag("remove_extra", "false", "Remove fields if not in new symbol", "Update Options"),
     flag("reset_empty", "false", "Reset fields if empty in new symbol", "Update Options"),
     flag("reset_text", "true", "Update field text", "Update Options"),
@@ -119,10 +123,37 @@ pub static CHANGE_SYMBOLS: Dialog = Dialog {
     closed: no_close,
 };
 
-fn selected_first(_: &State, form: &mut Form) {
+fn selected_first(s: &State, form: &mut Form) {
     if !form.ids.is_empty() {
         form.choose("scope", "selection");
     }
+    list_user_fields(s, form);
+}
+
+const MATCH: [&str; 5] = ["ids", "reference", "value", "lib_id", "new_lib_id"];
+
+fn list_user_fields(s: &State, form: &mut Form) {
+    let values = form.values();
+    let given = args(&values, form);
+    let query: serde_json::Map<String, Value> = given.into_iter().filter(|(name, _)| MATCH.contains(&name.as_str())).collect();
+    let Some(answer) = s.engine.as_ref().and_then(|engine| engine.query("schematic.update_symbol_fields", &Value::Object(query)).ok()) else { return };
+    let names: Vec<String> = answer["names"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    let kept = form.ticks("user_field_names");
+    let all_checked = kept.iter().all(|(_, on)| *on) && FIELDS.iter().skip(2).all(|(control, _)| on(&values, control));
+    let ticked: Vec<bool> = names.iter().map(|name| all_checked || kept.iter().any(|(old, on)| old == name && *on)).collect();
+    let picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+    form.set_ticks("user_field_names", picks, ticked);
+}
+
+pub fn sync_user_fields(s: &mut State, name: &str) {
+    if !matches!(name, "scope" | "reference" | "value" | "lib_id" | "new_lib_id") {
+        return;
+    }
+    let Some(mut form) = s.palette.form.take() else { return };
+    if form.dialog.is_some_and(|dialog| dialog.command == UPDATE_SYMBOLS.command) {
+        list_user_fields(s, &mut form);
+    }
+    s.palette.form = Some(form);
 }
 
 fn shown(values: &Values, name: &str) -> bool {
@@ -144,8 +175,10 @@ fn args(values: &Values, form: &Form) -> Values {
         args.insert("new_lib_id".into(), new.clone());
     }
     let fields: Vec<&str> = FIELDS.iter().filter(|(control, _)| on(values, control)).map(|(_, name)| *name).collect();
+    let mut fields = fields;
+    let named: Vec<&str> = values.get("user_field_names").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    fields.extend(named);
     args.insert("fields".into(), json!(fields));
-    args.insert("user_fields".into(), json!(on(values, "user_fields")));
     for name in OPTIONS {
         if let Some(value) = values.get(name) {
             args.insert(name.into(), value.clone());

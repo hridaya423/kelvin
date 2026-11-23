@@ -302,7 +302,7 @@ pub fn view(s: &State, room: f32) -> El {
         Tab::Layers => {
             let shown = s.doc.stackup + usize::from(s.doc.stackup < s.doc.layers.len()) + if s.ui.technical_open { s.doc.layers.len() - s.doc.stackup } else { 0 };
             let options = if s.appearance.options_open { (4 + usize::from(s.ui.user_theme.is_none())) as f32 * space::ROW_H + 4.0 } else { 0.0 };
-            let presets = if s.appearance.presets_open { (presets::count(s) + 1) as f32 * space::ROW_H } else { space::ROW_H };
+            let presets = if s.appearance.presets_open { (presets::count(s) + 2) as f32 * space::ROW_H } else { space::ROW_H };
             (layer_rows(s, hover), (shown + 1) as f32 * space::ROW_H + options + presets + viewports::height(s))
         }
         Tab::Objects => {

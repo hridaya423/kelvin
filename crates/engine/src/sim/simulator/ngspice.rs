@@ -136,6 +136,8 @@ static EXITED: AtomicBool = AtomicBool::new(false);
 static EXITED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
 const EXIT_SETTLE: Duration = Duration::from_secs(1);
+const HALT_SETTLE: Duration = Duration::from_millis(500);
+const THREAD_END_LIMIT: Duration = Duration::from_secs(30);
 
 fn output() -> MutexGuard<'static, String> {
     OUTPUT.lock().unwrap_or_else(PoisonError::into_inner)
@@ -321,21 +323,43 @@ impl Loaded {
         SimResults { log, plots, current_plot: current }
     }
 
-    fn wait(&self, cancel: Option<&AtomicBool>, timeout: Option<Duration>) -> Result<(), SimError> {
+    fn run_ended(&self, launched: bool) -> bool {
+        FINISHED.load(Ordering::SeqCst) || EXITED.load(Ordering::SeqCst) || ((!launched || STARTED.load(Ordering::SeqCst)) && !unsafe { (self.running)() })
+    }
+
+    fn halt(&self, launched: bool) {
+        let since = Instant::now();
+        while launched && !STARTED.load(Ordering::SeqCst) && !self.run_ended(launched) && since.elapsed() < THREAD_END_LIMIT {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        self.halt_running();
+        std::thread::sleep(HALT_SETTLE);
+    }
+
+    fn halt_running(&self) {
+        let since = Instant::now();
+        while unsafe { (self.running)() } && since.elapsed() < THREAD_END_LIMIT {
+            run_text(self, "bg_halt");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn settle(&self) {
+        let since = Instant::now();
+        while unsafe { (self.running)() } && since.elapsed() < THREAD_END_LIMIT {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn wait(&self, launched: bool, cancel: Option<&AtomicBool>, timeout: Option<Duration>) -> Result<(), SimError> {
         let started = Instant::now();
         let stop = |message: String| {
-            run_text(self, "bg_halt");
-            while unsafe { (self.running)() } && started.elapsed() < Duration::from_secs(30) {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            self.halt(launched);
             Err(SimError(message))
         };
         loop {
-            let ended = FINISHED.load(Ordering::SeqCst) || (!unsafe { (self.running)() } && (STARTED.load(Ordering::SeqCst) || started.elapsed() > Duration::from_millis(200)));
-            if ended {
-                while unsafe { (self.running)() } && started.elapsed() < Duration::from_secs(30) {
-                    std::thread::sleep(Duration::from_millis(2));
-                }
+            if self.run_ended(launched) {
+                self.settle();
                 return Ok(());
             }
             if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
@@ -388,6 +412,7 @@ impl Ngspice {
             *guard = Some(load(&self.library)?);
         }
         let loaded = guard.as_ref().expect("loaded above");
+        loaded.halt_running();
         output().clear();
         STARTED.store(false, Ordering::SeqCst);
         FINISHED.store(false, Ordering::SeqCst);
@@ -418,8 +443,8 @@ impl Ngspice {
         if stopped() {
             return Ok(ended(std::mem::take(&mut *output())));
         }
-        run_text(loaded, "bg_run");
-        loaded.wait(cancel, session.timeout)?;
+        let launched = run_text(loaded, "bg_run");
+        loaded.wait(launched, cancel, session.timeout)?;
         for command in &session.after_run {
             run_text(loaded, command);
         }

@@ -35,7 +35,7 @@ pub(super) enum Picker {
     SchVariants { other: SchematicVariants },
     BoardVariants { other: (Vec<BoardVariant>, String) },
     BoardEmbeddedFiles { other: (EmbeddedFiles, bool) },
-    SchEmbeddedFiles { index: usize, other: crate::sch::embedded::EmbeddedFiles },
+    SchEmbeddedFiles { index: usize, other: (crate::sch::embedded::EmbeddedFiles, bool) },
     Library { index: usize, file: PathBuf },
 }
 
@@ -154,6 +154,7 @@ pub struct Commit<'a> {
     records_changes_only: bool,
     autoplace_hooks: super::ar_autoplacer::AutoplaceHooks,
     current_track_width: Option<i32>,
+    free_pads: bool,
 }
 
 pub(super) struct Finished {
@@ -165,7 +166,7 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None, free_pads: false }
     }
 
     pub(super) fn with_autoplace_hooks(mut self, hooks: super::ar_autoplacer::AutoplaceHooks) -> Commit<'a> {
@@ -176,6 +177,15 @@ impl<'a> Commit<'a> {
     pub(super) fn with_current_track_width(mut self, width: Option<i32>) -> Commit<'a> {
         self.current_track_width = width;
         self
+    }
+
+    pub(super) fn with_free_pads(mut self, on: bool) -> Commit<'a> {
+        self.free_pads = on;
+        self
+    }
+
+    pub(super) fn free_pads(&self) -> bool {
+        self.free_pads
     }
 
     pub(super) fn current_track_width(&self) -> Option<i32> {
@@ -484,13 +494,13 @@ impl<'a> Commit<'a> {
         }
     }
 
-    pub fn edit_schematic_embedded_files(&mut self, change: impl FnOnce(&mut crate::sch::embedded::EmbeddedFiles)) {
+    pub fn edit_schematic_embedded_files(&mut self, change: impl FnOnce(&mut crate::sch::embedded::EmbeddedFiles, &mut bool)) {
         let schematic = self.design.schematic();
-        let mut files = schematic.embedded_files.clone();
-        change(&mut files);
-        if files != schematic.embedded_files {
+        let (mut files, mut embedded_fonts) = (schematic.embedded_files.clone(), schematic.embedded_fonts);
+        change(&mut files, &mut embedded_fonts);
+        if files != schematic.embedded_files || embedded_fonts != schematic.embedded_fonts {
             let index = schematic.top_levels[0].screen;
-            let other = self.design.swap_schematic_embedded_files(files);
+            let other = self.design.swap_schematic_embedded_files((files, embedded_fonts));
             self.pickers.push(Picker::SchEmbeddedFiles { index, other });
         }
     }

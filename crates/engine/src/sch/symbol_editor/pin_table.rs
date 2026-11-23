@@ -131,7 +131,7 @@ fn value_of<T: Copy>(names: &[(T, &'static str)], text: &str) -> Option<T> {
     names.iter().find(|(_, name)| name.to_lowercase() == text.to_lowercase()).map(|(value, _)| *value)
 }
 
-fn get_unit_display_name(symbol: &LibSymbol, unit: i32, label: bool) -> String {
+pub fn get_unit_display_name(symbol: &LibSymbol, unit: i32, label: bool) -> String {
     match symbol.unit_display_names.get(&unit) {
         Some(name) => name.clone(),
         None if label => format!("Unit {}", letter_sub_reference(unit, 'A' as u32)),
@@ -139,7 +139,7 @@ fn get_unit_display_name(symbol: &LibSymbol, unit: i32, label: bool) -> String {
     }
 }
 
-fn get_body_style_description(symbol: &LibSymbol, body_style: i32) -> String {
+pub fn get_body_style_description(symbol: &LibSymbol, body_style: i32) -> String {
     if symbol.demorgan {
         match body_style {
             2 => return "Alternate".to_string(),

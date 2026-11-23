@@ -534,6 +534,8 @@ fn add_via_takes_nets_and_splits_tracks() {
     assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 800_000 })).is_err());
     let refused = place(&mut engine, json!({ "at": [mm(9), mm(10) + 800_000] })).unwrap_err().error.to_string();
     assert!(refused.contains("violates DRC"), "{refused}");
+    place(&mut engine, json!({ "at": [mm(9), mm(10) + 800_000], "allow_drc_violations": true })).unwrap();
+    engine.undo().unwrap();
     place(&mut engine, json!({ "at": [mm(9), mm(12)] })).unwrap();
     engine.undo().unwrap();
     assert!(place(&mut engine, json!({ "at": [mm(60), mm(60)], "diameter": 400_000, "drill": 400_000 })).is_err());
@@ -1009,6 +1011,23 @@ fn align_moves_the_footprint_of_a_pad() {
     engine.apply_batch(&[call("board_item.align", json!({ "ids": [PAD, line_id(1)], "edge": "left" }))]).unwrap();
     assert_eq!(engine.design().pcb().footprints[0].pos, V2::new(1_400_000, 10_000_000));
     assert_eq!(line_start(&engine, 1).x, 0);
+}
+
+#[test]
+fn free_pads_let_the_position_of_a_pad_and_the_align_tool_move_the_pad_alone() {
+    let pad = format!("(pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\") (uuid \"{PAD}\"))");
+    let mut engine = board("free-pads", &format!("{}{}", footprint(&pad), line(1, 0.0, 2.0, 0.0)));
+    engine.set_free_pads(true);
+    engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Position X", "value": 12_000_000 }))]).unwrap();
+    assert_eq!((the_footprint(&engine).pos, the_footprint(&engine).pads[0].pos), (V2::new(10_000_000, 10_000_000), V2::new(12_000_000, 10_000_000)));
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("board_item.align", json!({ "ids": [PAD, line_id(1)], "edge": "left" }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, V2::new(10_000_000, 10_000_000), "the footprint stays");
+    assert_eq!(the_footprint(&engine).pads[0].pos.x, 400_000, "the left edge of the pad lines up with the left edge of the line, which its stroke puts at -0.1 mm");
+    engine.set_free_pads(false);
+    engine.undo().unwrap();
+    engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Position X", "value": 12_000_000 }))]).unwrap();
+    assert_eq!(the_footprint(&engine).pos, V2::new(13_000_000, 10_000_000), "with the setting off the footprint moves");
 }
 
 #[test]

@@ -283,3 +283,76 @@ fn the_grid_list_adds_edits_moves_and_removes_grids_and_keeps_the_choices_on_the
     assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
     assert_eq!(number(&s, "window.grid.last_size_idx"), 0, "a choice on a removed grid falls back to the first grid");
 }
+
+#[test]
+fn edit_grids_opens_the_grids_page_of_the_editor_of_the_view() {
+    use crate::shell::View;
+    use crate::shell::keymap::Action;
+    for (view, group) in [(View::Board, "PCB Editor"), (View::Schematic, "Schematic Editor"), (View::Symbol, "Symbol Editor"), (View::Footprint, "Footprint Editor"), (View::Gerber, "Gerber Viewer")] {
+        let mut s = State::blank();
+        s.ui.view = view;
+        s.run(Action::EditGrids);
+        let page = &PAGES[s.preferences.as_ref().expect("the preferences open").page];
+        assert_eq!((page.group, page.title), (group, "Grids"), "{view:?}");
+    }
+    let mut s = State::blank();
+    s.ui.view = View::Board3d;
+    s.run(Action::EditGrids);
+    assert!(s.preferences.is_none(), "the 3D viewer has no grid");
+}
+
+#[test]
+fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
+    use crate::shell::model::Units;
+    let mut s = State::blank();
+    s.doc.cursor.units = Units::Mil;
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("50"));
+    s.grid_form_ok();
+    let at = s.preferences.as_ref().unwrap().number_of(File::Pcbnew, "window.grid.last_size_idx") as usize;
+    assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "1.27 mm", "50 mils is the grid of 1.27 mm");
+    s.grid_list_select(at);
+    s.grid_list_edit();
+    assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");
+}
+
+#[test]
+fn the_symbol_editor_colors_page_writes_the_use_schematic_colors_switch_and_the_theme_to_the_symbol_editor_file() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Symbol Editor").expect("the Colors group has a Symbol Editor page");
+    s.preferences_page(page);
+    assert_eq!(s.preferences.as_ref().unwrap().symbol_editor.doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(true), "the schematic theme is the default");
+    s.preferences_toggle(page, 0);
+    s.preferences_name(page, 1, "_builtin_classic");
+    let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
+    assert_eq!(doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_builtin_classic"));
+}
+
+#[test]
+fn the_default_values_page_of_the_footprint_editor_writes_graphics_dimension_and_field_defaults() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Footprint Editor" && page.title == "Default Values").expect("the page exists");
+    let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } | Row::Text(_, p) | Row::Name(_, p, _) if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
+    s.preferences_page(page);
+    let type_in = |s: &mut State, page: usize, index: usize, text: &str| {
+        s.preferences.as_mut().unwrap().edits[page][index] = TextEdit::new(text);
+        s.preferences_edited(page, index);
+    };
+    let doc = |s: &State, path: &str| s.preferences.as_ref().unwrap().footprint_editor.doc.get_json(path).cloned();
+    assert_eq!(doc(&s, "design_settings.silk_line_width").and_then(|value| value.as_f64()), Some(0.1), "the page shows the default of KiCad");
+    type_in(&mut s, page, row_of("design_settings.silk_line_width"), "0.15");
+    s.preferences_pick(page, row_of("design_settings.dimensions.precision"), 2);
+    assert_eq!(doc(&s, "design_settings.silk_line_width").and_then(|value| value.as_f64()), Some(0.15));
+    assert_eq!(doc(&s, "design_settings.dimensions.precision").and_then(|value| value.as_i64()), Some(2));
+    type_in(&mut s, page, row_of("design_settings.default_footprint_text_items.0.0"), "U**");
+    assert_eq!(doc(&s, "design_settings.default_footprint_text_items.0.0").as_ref().and_then(|value| value.as_str()), Some("U**"));
+    assert_eq!(doc(&s, "design_settings.default_footprint_text_items.0.2").as_ref().and_then(|value| value.as_str()), Some("F.SilkS"), "the layer of the other cells stays");
+    type_in(&mut s, page, row_of("design_settings.silk_text_size_h"), "0");
+    assert_eq!(doc(&s, "design_settings.silk_text_size_h").and_then(|value| value.as_f64()), Some(0.001), "a text width under 0.001 mm becomes the minimum");
+}

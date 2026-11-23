@@ -12,9 +12,10 @@ use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::drc::describe::item_description;
+use kelvin_engine::pcb::footprint_hull::hit_test_accurate;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::expr::item::ItemId;
-use kelvin_engine::pcb::item::{PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
+use kelvin_engine::pcb::item::{PCB_ZONE_T, PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
 use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
@@ -22,13 +23,15 @@ use kelvin_engine::properties::ItemRef;
 use kelvin_engine::properties::acc_eda::kicad_t;
 use kelvin_engine::properties::enums::KICAD_T;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
-use kelvin_render::pcb::{ItemId as Painted, board_items};
+use kelvin_render::pcb::{ItemClass, ItemId as Painted, board_items};
 use kelvin_render::{Handle, Scene};
 
+use super::super::groups::{Groups, board_group_item};
 use super::super::model::Units;
-use super::super::pcb::Pcb;
+use super::super::pcb::{Pcb, visible_layers};
 use super::super::sheets::box_of;
 use super::super::{BOARD, FOOTPRINT, State, View};
+use super::board_prune::{Entry, obscured};
 use super::filter::{BOARD_ROWS, BoardKind, Row};
 use super::grid::{self, Anchor};
 use super::select::{self, Area, Candidate, Modifiers, Picked};
@@ -245,6 +248,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         }
         if let Some(f) = item.parent_footprint()
             && !host.footprint_editor
+            && hit_test_accurate(board, &board.footprints[f], at, reach).unwrap_or(true)
         {
             add(&mut hits, ItemId::Footprint(f as u32), distance, &[]);
         }
@@ -254,9 +258,16 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         for f in 0..board.footprints.len() {
             let Some(b) = pcb.footprint_box(f, false) else { continue };
             let (lo, hi) = grow(b);
-            if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y && footprint_shown(&host, f) {
+            if at.x >= lo.x && at.x <= hi.x && at.y >= lo.y && at.y <= hi.y && footprint_shown(&host, f) && hit_test_accurate(board, &board.footprints[f], at, reach).unwrap_or(true) {
                 add(&mut hits, ItemId::Footprint(f as u32), f64::INFINITY, &[]);
             }
+        }
+    }
+    if !host.footprint_editor && !mods.additive && !mods.subtractive && !mods.exclusive_or {
+        let selected = pcb.on_board(&s.selected);
+        if !selected.is_empty() {
+            let single = single_footprint_of(board, &selected);
+            hits.retain(|h| !matches!(h.item, ItemId::Footprint(f) if h.distance.is_infinite() && single != Some(f as usize)));
         }
     }
     for hit in &mut hits {
@@ -278,6 +289,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     if hits.is_empty() {
         return Picked { rejected, ..Picked::default() };
     }
+    hits = filter_for_hierarchy(&host, scene, s.tools.select.entered, hits);
+    if hits.is_empty() {
+        return Picked::default();
+    }
     if mods.subtractive {
         hits.retain(|h| s.selected.contains(&h.item.uuid(board)));
     }
@@ -292,6 +307,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         let per_point = 1.0 / s.canvases[host.canvas].points_per_nm;
         let screen = [viewport[0] * per_point, viewport[1] * per_point];
         let active = PcbLayerId(i32::from(s.doc.active_layer.0));
+        let ratio = s.ui.advanced.pcb_selection_visibility_ratio;
+        if ratio != 1.0 {
+            prune_obscured(s, &host, &mut hits, active, ratio);
+        }
         more = guess(board, &mut hits, at, per_point, screen, active);
     }
     for hit in hits.iter_mut().chain(&mut more) {
@@ -301,6 +320,47 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     let units = units(s);
     Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
+}
+
+fn prune_obscured(s: &State, host: &Host, hits: &mut Vec<Hit>, active: PcbLayerId, ratio: f64) {
+    let board = host.board;
+    let entries: Vec<Entry<ItemId>> = hits
+        .iter()
+        .map(|hit| Entry {
+            key: hit.item,
+            layers: hit.item.layer_set(board),
+            parent: hit.item.parent_footprint().map(|f| ItemId::Footprint(f as u32)),
+            keepout: matches!(hit.item.view(board), ItemRef::Zone(zone) if zone.is_rule_area && zone.do_not_allow_zone_fills),
+        })
+        .collect();
+    let class = |item: ItemId| match item.kicad_type(board) {
+        PCB_TRACE_T | PCB_ARC_T => ItemClass::Track,
+        PCB_VIA_T => ItemClass::Via,
+        PCB_PAD_T => ItemClass::Pad,
+        PCB_ZONE_T => ItemClass::Zone,
+        _ => ItemClass::Other,
+    };
+    let alpha = |entry: &Entry<ItemId>, layer: PcbLayerId| host.pcb.item_alpha(layer.0, class(entry.key));
+    let removed = obscured(&entries, board.enabled_layers, visible_layers(&s.doc.layers), active, ratio, alpha);
+    hits.retain(|hit| !removed.contains(&hit.item));
+}
+
+fn single_footprint_of(board: &Board, selected: &[Kiid]) -> Option<usize> {
+    let owner = |id: Kiid| {
+        (0..board.footprints.len()).find(|&f| {
+            let fields = (0..board.footprints[f].fields.len()).map(move |k| Painted::FpField(f, k));
+            footprint_parts(board, f).chain(fields).filter_map(engine_item).any(|item| item.uuid(board) == id)
+        })
+    };
+    let mut single = None;
+    for &id in selected {
+        let found = owner(id)?;
+        if single.is_some_and(|known| known != found) {
+            return None;
+        }
+        single = Some(found);
+    }
+    single
 }
 
 fn footprint_handles(pcb: &Pcb, board: &Board, f: usize) -> Vec<Handle> {
@@ -456,6 +516,74 @@ fn transfer(hits: &mut Vec<Hit>, set_aside: &mut Vec<Hit>, out: impl Fn(usize, &
 }
 
 pub fn area(s: &State, area: &Area) -> Vec<Kiid> {
+    let Some(host) = host(s) else { return Vec::new() };
+    let taken = area_items(s, area);
+    let groups = Groups::of_board(host.board);
+    let entered = s.tools.select.entered;
+    let mut kept: Vec<Kiid> = Vec::new();
+    for id in taken {
+        let start = if host.footprint_editor { id } else { host.board.footprints.iter().find(|fp| fp.pads.iter().any(|pad| pad.uuid == id)).map_or(id, |fp| fp.uuid) };
+        if entered.is_some_and(|scope| !groups.within_scope(start, scope)) {
+            continue;
+        }
+        let promoted = match groups.top_level(start, entered) {
+            Some(top) if top != id => top,
+            _ => id,
+        };
+        if !kept.contains(&promoted) {
+            kept.push(promoted);
+        }
+    }
+    kept
+}
+
+fn filter_for_hierarchy(host: &Host, scene: &Scene, entered: Option<Kiid>, hits: Vec<Hit>) -> Vec<Hit> {
+    let board = host.board;
+    let groups = Groups::of_board(board);
+    let mut kept: Vec<Hit> = Vec::new();
+    for hit in hits {
+        let start = host.top(hit.item).uuid(board);
+        if entered.is_some_and(|scope| !groups.within_scope(start, scope)) {
+            continue;
+        }
+        let Some(top) = groups.top_level(start, entered).filter(|&top| top != hit.item.uuid(board)) else {
+            kept.push(hit);
+            continue;
+        };
+        let Some(item) = board_group_item(board, top) else {
+            kept.push(hit);
+            continue;
+        };
+        match kept.iter_mut().find(|other| other.item == item) {
+            Some(other) => other.distance = other.distance.min(hit.distance),
+            None => {
+                let handles = host.pcb.painted(&top).iter().flat_map(|&painted| host.pcb.handles(painted).iter().copied()).collect();
+                kept.push(Hit { item, distance: hit.distance, handles, bounds: hit.bounds, cover: Vec::new() });
+            }
+        }
+    }
+    for hit in &mut kept {
+        if matches!(hit.item, ItemId::Group(_) | ItemId::FpGroup { .. }) {
+            let boxes: Vec<(V2, V2)> = host.pcb.painted(&hit.item.uuid(board)).iter().filter_map(|&painted| box_of(scene, host.pcb.handles(painted))).collect();
+            if let Some(joined) = boxes.into_iter().reduce(|(alo, ahi), (blo, bhi)| (V2::new(alo.x.min(blo.x), alo.y.min(blo.y)), V2::new(ahi.x.max(bhi.x), ahi.y.max(bhi.y)))) {
+                hit.bounds = joined;
+            }
+        }
+    }
+    kept
+}
+
+pub fn leave_group_outside(s: &mut State, at: V2) {
+    let Some(entered) = s.entered_group() else { return };
+    let Some(host) = host(s) else { return };
+    let scene = &s.canvases[host.canvas].scene;
+    let held = host.pcb.bounds(scene, &HashSet::from([entered]));
+    if held.is_some_and(|(lo, hi)| at.x < lo.x || at.x > hi.x || at.y < lo.y || at.y > hi.y) {
+        s.leave_group(false);
+    }
+}
+
+fn area_items(s: &State, area: &Area) -> Vec<Kiid> {
     let Some(host) = host(s) else { return Vec::new() };
     let (pcb, board) = (host.pcb, host.board);
     let scene = &s.canvases[host.canvas].scene;

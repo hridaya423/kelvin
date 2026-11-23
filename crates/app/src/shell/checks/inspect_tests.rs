@@ -160,3 +160,52 @@ fn a_bus_to_net_conflict_marker_offers_the_bus_syntax_help_and_the_entry_opens_t
     assert!(s.syntax_help.is_some(), "the entry of the marker menu opens the Syntax Help window");
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn compare_symbol_with_library_adds_a_visual_page_that_draws_the_schematic_the_library_or_both() {
+    use super::Shown;
+    let (mut s, dir) = opened("visual-diff", "pic_programmer");
+    s.set_view(View::Schematic);
+    let symbol = s.doc.components.iter().flat_map(|c| c.symbols.iter()).next().expect("the schematic has a symbol").id;
+    s.selected = [symbol].into_iter().collect();
+    s.diff_selected_symbol();
+    let report = s.checks.inspection.as_ref().expect("the report opens");
+    assert!(report.pages.iter().any(|page| page.title == "Visual"), "a symbol found in its library gets the Visual page");
+    let visual = report.visual.as_ref().expect("the visual is kept");
+    assert!(visual.drawn);
+    assert_eq!(visual.shown, Shown::Both);
+    for shown in [Shown::Schematic, Shown::Library, Shown::Both] {
+        s.set_visual_shown(shown);
+        let visual = s.checks.inspection.as_ref().and_then(|report| report.visual.as_ref()).unwrap();
+        assert_eq!(visual.shown, shown);
+        assert!(visual.drawn);
+    }
+    let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn compare_footprint_with_library_adds_a_visual_page_that_draws_the_board_the_library_or_both() {
+    use super::Shown;
+    let (mut s, dir) = opened("visual-diff-fp", "pic_programmer");
+    s.set_view(View::Board);
+    let engine = s.engine.as_ref().unwrap();
+    let footprint = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some());
+    let Some(footprint) = footprint else {
+        let _ = fs::remove_dir_all(dir);
+        return;
+    };
+    s.selected = [footprint].into_iter().collect();
+    s.diff_selected_footprint();
+    let report = s.checks.inspection.as_ref().expect("the report opens");
+    assert!(report.pages.iter().any(|page| page.title == "Visual"), "a footprint found in its library gets the Visual page");
+    let visual = report.visual.as_ref().expect("the visual is kept");
+    assert!(visual.drawn);
+    assert_eq!(visual.first_label(), "Board");
+    for shown in [Shown::Schematic, Shown::Library, Shown::Both] {
+        s.set_visual_shown(shown);
+        let visual = s.checks.inspection.as_ref().and_then(|report| report.visual.as_ref()).unwrap();
+        assert_eq!(visual.shown, shown);
+        assert!(visual.drawn, "{shown:?} is drawn");
+    }
+    let _ = fs::remove_dir_all(dir);
+}

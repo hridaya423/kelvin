@@ -77,3 +77,33 @@ fn the_3d_models_panel_previews_the_footprint_with_the_models_of_its_rows_and_fo
     assert_eq!(s.viewer3d.preview.generation, generation, "a value that is not a number builds nothing");
     s.close_footprint_models();
 }
+
+#[test]
+fn a_model_file_that_the_chooser_returns_is_shortened_with_the_path_variables_as_the_dialog_does() {
+    let Some(s) = board() else { return };
+    let project_dir = Path::new(PIC).parent().unwrap();
+    assert_eq!(s.shorten_model_path(&project_dir.join("shapes").join("r.step").to_string_lossy()), "${KIPRJMOD}/shapes/r.step", "a file below the project folder takes the project variable");
+    assert_eq!(s.shorten_model_path(r"Z:\elsewhere\part.wrl"), "Z:/elsewhere/part.wrl", "a file outside every search path stays as it is, with forward slashes");
+    assert_eq!(s.shorten_model_path("${KICAD10_3DMODEL_DIR}/a.wrl"), "${KICAD10_3DMODEL_DIR}/a.wrl");
+}
+
+#[test]
+fn the_available_paths_list_the_project_folder_first_and_choosing_one_sets_the_folder_of_the_chooser() {
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "footprint", false);
+    s.item_action(super::model::ItemAction::FootprintProperties);
+    let ids = s.palette.form.as_ref().expect("the footprint form is open").ids.clone();
+    s.open_footprint_models(&ids);
+    let directories = s.available_model_directories();
+    let project_dir = Path::new(PIC).parent().unwrap().to_string_lossy().replace('\\', "/");
+    assert_eq!(directories.first().map(|directory| directory.replace('\\', "/")), Some(project_dir), "the project folder comes first");
+    assert!(directories.len() > 1, "the stock model folder follows: {directories:?}");
+    let mut sorted = directories[1..].to_vec();
+    sorted.sort();
+    assert_eq!(sorted, directories[1..], "the others are in the order of their names");
+    s.viewer3d.models_panel.as_mut().unwrap().set_directory(&directories[1]);
+    assert_eq!(s.viewer3d.models_panel.as_ref().unwrap().directory(), directories[1]);
+    assert!(s.configure_paths.is_none());
+    s.open_configure_paths();
+    assert!(s.configure_paths.is_some(), "Configure Paths opens above the panel");
+}

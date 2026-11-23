@@ -24,7 +24,7 @@ use crate::project::drawing_sheet::DrawingSheet;
 use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
-use crate::sch::eeschema_helpers::load_schematic_with;
+use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
 use crate::kiid::Kiid;
 use crate::sch::bbox::label_text_box;
 use crate::sch::label::LabelKind;
@@ -126,6 +126,14 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     })
     .map_err(SchPlotError::Load)?;
     let parsed_symbols = parsed.map(|parsed| changed_symbols(&parsed, &loaded.schematic)).unwrap_or_default();
+    Ok(session_of(job, root_file, project, loaded, parsed_symbols))
+}
+
+pub fn session_of_loaded(loaded: LoadedSchematic, root_file: PathBuf, project: Option<Project>) -> SchPlotSession {
+    session_of(&ExportSchPlot::new(SchPlotFormat::Svg), root_file, project, loaded, BTreeMap::new())
+}
+
+fn session_of(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>, loaded: LoadedSchematic, parsed_symbols: BTreeMap<(usize, usize), Symbol>) -> SchPlotSession {
     let connectivity = plot_connectivity(&loaded);
     let mut schematic = loaded.schematic;
     let sorted = loaded.hierarchy.iter().enumerate();
@@ -135,7 +143,7 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     session.parsed_symbols = parsed_symbols;
     session.page_refs = session.recompute_intersheet_refs();
     session.label_text_boxes = session.first_label_text_boxes();
-    Ok(session)
+    session
 }
 
 fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {

@@ -10,6 +10,7 @@ pub mod filter_selection;
 mod edit_tracks_and_vias;
 pub mod track_via_properties;
 mod footprint_checker;
+mod footprint_wizard;
 mod footprint_properties;
 mod get_footprint;
 mod generators;
@@ -56,6 +57,7 @@ pub use edit_text_and_graphics::{EDIT_TEXT_AND_GRAPHICS, EDIT_TEXT_AND_GRAPHICS_
 pub use exchange_footprints::{CHANGE_FOOTPRINTS, UPDATE_FOOTPRINTS};
 pub use edit_tracks_and_vias::EDIT_TRACKS_AND_VIAS;
 pub use footprint_checker::FOOTPRINT_CHECKER;
+pub use footprint_wizard::FOOTPRINT_WIZARD;
 pub use footprint_properties::FOOTPRINT_PROPERTIES;
 pub use generators::GENERATORS;
 pub use design_block_properties::DESIGN_BLOCK_PROPERTIES;
@@ -135,6 +137,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &REANNOTATE,
     &FOOTPRINT_ASSOCIATIONS,
     &FOOTPRINT_CHECKER,
+    &FOOTPRINT_WIZARD,
     &GET_FOOTPRINT,
     &RENUMBER_PADS,
     &GROUP_PROPERTIES,

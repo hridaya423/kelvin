@@ -41,14 +41,13 @@ pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
         return Some("The board and footprint editors do this.");
     }
     match id {
-        "pcbnew.ModuleEditor.newFootprint" if !footprint_view => Some("The footprint editor makes new footprints."),
+        "pcbnew.ModuleEditor.newFootprint" | "pcbnew.ModuleEditor.createFootprint" if !footprint_view => Some("The footprint editor makes new footprints."),
         "pcbnew.ZoneFiller.zoneFillAll" | "pcbnew.ZoneFiller.zoneUnfillAll" if footprint_view => Some("The board editor fills zones."),
         "pcbnew.InteractiveEdit.packAndMoveFootprints" | "pcbnew.InteractiveSelection.unrouteSegment" | "pcbnew.InteractiveEdit.swap" if footprint_view => Some("The board editor does this."),
         "pcbnew.InteractiveEdit.duplicateIncrementPads" if !footprint_view => Some("The footprint editor numbers duplicated pads."),
         "pcbnew.EditorControl.EditFpInFpEditor" if footprint_view => Some("The open footprint is in the footprint editor."),
         "pcbnew.EditorControl.EditFpInFpEditor" if s.selected_footprint().is_none() => Some("Select a footprint first."),
-        "pcbnew.InteractiveEdit.editVertices" if footprint_view => Some("The board editor does this."),
-        "pcbnew.InteractiveEdit.editVertices" if !has_vertices(s) => Some("Select one zone or polygon first."),
+        "pcbnew.InteractiveEdit.editVertices" if s.vertex_pane.is_none() && !has_vertices(s) => Some("Select one zone or polygon first."),
         "pcbnew.Multichannel.generatePlacementRuleAreas" if footprint_view => Some("The board editor does this."),
         "pcbnew.Multichannel.generatePlacementRuleAreas" => crate::dialogs::pcb::generate_rule_areas_why_not(s),
         "pcbnew.Multichannel.repeatLayout" if footprint_view => Some("The board editor does this."),
@@ -166,6 +165,7 @@ impl State {
         match id {
             "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable" => return self.select_table_cells(id),
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
+            "pcbnew.InteractiveEdit.editVertices" => return self.toggle_vertex_pane(),
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
             "common.Interactive.duplicate" if matches!(self.ui.view, View::Board | View::Footprint | View::Schematic) => return tools::duplicate(self),
             "pcbnew.GlobalEdit.updateFootprint" => return self.run(Action::UpdateFootprints),

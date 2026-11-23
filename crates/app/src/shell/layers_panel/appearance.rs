@@ -34,9 +34,23 @@ pub struct Appearance {
     pub ratsnest_mode: super::super::ratsnest::Mode,
     pub net_color_mode: super::super::ratsnest::NetColorMode,
     pub presets_open: bool,
-    pub viewports_open: bool,
     pub mru: Vec<String>,
+    pub preset_name: rune::TextEdit,
+    pub viewports: Box<Viewports>,
     pub switcher: Option<super::presets::Switcher>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Viewports {
+    pub open: bool,
+    pub name: rune::TextEdit,
+    pub mru: Vec<String>,
+}
+
+impl Default for Viewports {
+    fn default() -> Self {
+        Self { open: false, name: rune::TextEdit::new(""), mru: Vec::new() }
+    }
 }
 
 impl Default for Appearance {
@@ -54,8 +68,9 @@ impl Default for Appearance {
             ratsnest_mode: super::super::ratsnest::Mode::default(),
             net_color_mode: super::super::ratsnest::NetColorMode::default(),
             presets_open: false,
-            viewports_open: false,
             mru: Vec::new(),
+            preset_name: rune::TextEdit::new(""),
+            viewports: Box::default(),
             switcher: None,
         }
     }

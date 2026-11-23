@@ -29,3 +29,7 @@ Since 2026-11-20 03:00 the 3D model export formats of scope 3d-model (`pcb expor
 ## Scope move of 2026-11-21 08:30
 
 The orchestrator moved the scopes `dialogs-sch` and `ui-layers` from lane `shell` to this lane. They are your scopes 7 and 8. Brief `ui.md`, sections `dialogs-sch` and `ui-layers`; progress files `docs/progress/dialogs-sch.md` and `docs/progress/ui-layers.md` (read them first; keep them current). Their open rows are the rows of those streams in `docs/parity` that are not done and that the lane table does not give to lane output (Bill of Materials, Export Netlist and Plot Schematic are with lane output and lane schematic). The heavy ones: Symbol Properties, Symbol Fields Table, Edit Text and Graphic Properties of the schematic. Start after you merged the `dev` that holds the last tag of lane shell for these scopes; run the `git grep` of rule 24 before each row, and build on the code that is in `dev`. The shell parts that the scopes use (form system, palette, inspector) stay with lane shell: write a need in your report.
+
+## Scope move of 2026-11-23 03:55
+
+The stream `views-extra` is yours (11 open rows, weight 15): ten footprint editor rows (the Embedded Files page of Footprint Properties, the footprint viewer, the 3D model page, Automatic zoom, Display next and previous footprint, Export > View as PNG, Footprint Generators, the field defaults page, the Pad Table; from lane board) and Search (the PCB remainders; from lane plugins). The dialog row Update Schematic from PCB goes to lane schematic.

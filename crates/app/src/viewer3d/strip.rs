@@ -7,7 +7,7 @@ use crate::shell::{State, View};
 
 pub const GROUPS: [Group; 9] = [
     &[Action::V3dReload, Action::V3dCopyToClipboard, Action::V3dToggleRaytracing],
-    &[Action::V3dZoomRedraw, Action::V3dZoomInCenter, Action::V3dZoomOutCenter, Action::ZoomFit],
+    &[Action::ZoomRedraw, Action::V3dZoomInCenter, Action::V3dZoomOutCenter, Action::ZoomFit],
     &[Action::V3dRotateXcw, Action::V3dRotateXccw],
     &[Action::V3dRotateYcw, Action::V3dRotateYccw],
     &[Action::V3dRotateZcw, Action::V3dRotateZccw],
@@ -22,7 +22,7 @@ fn glyph(action: Action) -> &'static Icon {
         Action::V3dReload => &icons::REFRESH,
         Action::V3dCopyToClipboard => &icons::COPY,
         Action::V3dToggleRaytracing => &icons::RAYS,
-        Action::V3dZoomRedraw => &icons::REDRAW,
+        Action::ZoomRedraw => &icons::REDRAW,
         Action::V3dZoomInCenter => &icons::PLUS,
         Action::V3dZoomOutCenter => &icons::MIXED,
         Action::ZoomFit => &icons::ZOOM_FIT,

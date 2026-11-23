@@ -536,6 +536,10 @@ pub fn cycle_arc_edit_mode(s: &mut State) {
     point_edit::cycle_arc_edit_mode(s);
 }
 
+pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
+    point_edit::set_arc_edit_mode(s, mode);
+}
+
 pub fn sheet_point_edit_scene(s: &mut State) {
     point_edit::sheet_scene(s);
 }

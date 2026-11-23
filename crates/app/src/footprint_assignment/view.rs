@@ -26,7 +26,8 @@ const MANY_MATCHES: usize = 30;
 const CAPTION_H: f32 = 36.0;
 const STATUS_H: f32 = 24.0;
 const NOTE_H: f32 = 24.0;
-const PREVIEW_CHROME: f32 = 16.0 + 8.0 + CAPTION_H + 0.5;
+const TAB_H: f32 = 24.0;
+const PREVIEW_CHROME: f32 = 16.0 + 16.0 + TAB_H + CAPTION_H + 0.5;
 const REFERENCE_W: f32 = 64.0;
 const VALUE_W: f32 = 116.0;
 
@@ -246,11 +247,40 @@ fn symbols(s: &State, a: &Assign, body: f32) -> El {
 fn preview(s: &State, a: &Assign, well_h: f32) -> El {
     let c = &s.theme.c;
     let chosen = a.candidates.get(a.chosen);
-    let well = el().key("fp-preview").h(well_h).w(well_h * super::PREVIEW_SIZE.0 as f32 / super::PREVIEW_SIZE.1 as f32).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
+    let preview3d = &s.viewer3d.preview;
+    let shows_model = a.tab3d && preview3d.built.is_some() && chosen.is_some_and(|row| row.id == preview3d.lib_id);
+    let note = (a.tab3d && !shows_model).then(|| {
+        let words = match (&preview3d.failed, preview3d.building()) {
+            (Some(message), _) => message.clone(),
+            (None, true) => "Building the 3D view".to_owned(),
+            (None, false) => "Choose a footprint to see it in 3D".to_owned(),
+        };
+        text(words).font(ty::LABEL).color(c.ink_muted).wrap()
+    });
+    let picture = if a.tab3d { shows_model.then(crate::shell::footprint_3d_slot) } else { a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()) };
+    let well = el().key("fp-preview").h(well_h).w(well_h * super::PREVIEW_SIZE.0 as f32 / super::PREVIEW_SIZE.1 as f32).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).center().children(picture).children(note);
+    let tabs = row().justify_center().gap(6.0).child(tab("fp-tab-2d", "Footprint", !a.tab3d, false, c)).child(tab("fp-tab-3d", "3D", a.tab3d, true, c));
     let caption = chosen.map(|row| {
         col().gap(2.0).child(text(row.id.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()).children((!row.description.is_empty()).then(|| text(row.description.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
-    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().justify_center().child(well)).child(col().h(CAPTION_H).children(caption))
+    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(tabs).child(row().justify_center().child(well)).child(col().h(CAPTION_H).children(caption))
+}
+
+fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &Colors) -> El {
+    row().key(key)
+        .h(TAB_H)
+        .px(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .border(0.5, if on { c.edge } else { c.rule })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("tab")
+        .checked(on)
+        .on_press(move |s: &mut State| s.fp_show_3d(three))
+        .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
 }
 
 fn loading_pane(c: &Colors, a: &Assign) -> El {

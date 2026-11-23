@@ -73,6 +73,7 @@ pub struct SymbolEditor {
     pub pin_rows: Vec<PinRow>,
     pub number_width: f32,
     pub next_pin: String,
+    pub last_pin: Option<Kiid>,
     pub edited: bool,
     pub edit: Option<FieldEdit>,
     pub field_text: TextEdit,

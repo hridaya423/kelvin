@@ -962,7 +962,7 @@ const ROWS: &[Row] = &[
     Row(Action::SelectOnSchematic, "pcbnew.InteractiveSelection.SelectOnSchematic", "", "Select", Scope::Board, ""),
     Row(Action::SelectOnPcb, "eeschema.EditorControl.selectOnPCB", "", "Select", Scope::Sheet, ""),
     Row(Action::SelectNode, "eeschema.InteractiveSelection.SelectNode", "", "Select", Scope::Schematic, "alt+3"),
-    Row(Action::RepeatItem, "eeschema.InteractiveEdit.repeatDrawItem", "", "Edit", Scope::Sheet, "insert"),
+    Row(Action::RepeatItem, "eeschema.InteractiveEdit.repeatDrawItem", "", "Edit", Scope::Schematic, "insert"),
     Row(Action::SelectNet, "pcbnew.InteractiveSelection.SelectNet", "", "Select", Scope::Board, ""),
     Row(Action::SelectSameSheet, "pcbnew.InteractiveSelection.SelectSameSheet", "", "Select", Scope::Board, ""),
     Row(Action::DeselectNet, "pcbnew.InteractiveSelection.DeselectNet", "", "Select", Scope::Board, ""),

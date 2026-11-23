@@ -64,7 +64,7 @@ pub struct PointEdit {
     target: Target,
     steps: usize,
     snapper: Snapper,
-    original: V2,
+    constrainer: V2,
     polygon: Option<Box<polygon::PolygonLine>>,
 }
 
@@ -112,6 +112,12 @@ fn handles_of(s: &State, id: Kiid, source: &Source) -> Vec<(Target, V2)> {
     points.chain(lines).collect()
 }
 
+fn get_45_degree_constrainer(s: &State, id: Kiid, source: &Source, target: Target) -> Option<V2> {
+    let Target::Point(index) = target else { return None };
+    let found = s.engine.as_ref()?.query(source.edit_points(), &source.args(id)).ok()?;
+    position(found["constrainers"].as_array()?.get(index)?, nm_per_iu(s))
+}
+
 fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
     let (id, source) = editable_item(s)?;
     let margin = HANDLE_MARGIN;
@@ -134,6 +140,7 @@ pub fn corner_under_pointer(s: &State) -> Option<V2> {
 pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     let Some((id, source, target)) = hit(s, press) else { return false };
     let original = handles_of(s, id, &source).into_iter().find(|(handle, _)| *handle == target).map_or(V2::ZERO, |(_, at)| at);
+    let constrainer = get_45_degree_constrainer(s, id, &source, target).unwrap_or(original);
     let mut snapper = Snapper::default();
     if source == Source::Board {
         super::construction::propose_clone(s, id, &mut snapper);
@@ -142,7 +149,7 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
         Target::Line(line) if source == Source::Board => polygon::start(s, id, line),
         _ => None,
     };
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, original, polygon }));
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, constrainer, polygon }));
     true
 }
 
@@ -151,14 +158,14 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     if edit.polygon.is_some() {
         return polygon::moved(s, point, mods);
     }
-    let (id, source, target, steps, original) = (edit.id, edit.source.clone(), edit.target, edit.steps, edit.original);
+    let (id, source, target, steps, constrainer) = (edit.id, edit.source.clone(), edit.target, edit.steps, edit.constrainer);
     let mut snapper = edit.snapper.clone();
     let kind = if source == Source::Board { grid::selection_grid(s, &[id]) } else { GridHelperGrids::Graphics };
-    let constraint = angle_constraint(s, &source, original, mods);
+    let constraint = angle_constraint(s, &source, constrainer, mods);
     match constraint {
         Some(constraint) => {
             snapper.lines.set_directions(&constraint.directions());
-            snapper.lines.set_snap_line_origin(original);
+            snapper.lines.set_snap_line_origin(constrainer);
         }
         None => {
             snapper.lines.set_directions(&[]);
@@ -199,13 +206,13 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     }
 }
 
-fn angle_constraint(s: &State, source: &Source, original: V2, mods: Mods) -> Option<EditConstraint> {
+fn angle_constraint(s: &State, source: &Source, constrainer: V2, mods: Mods) -> Option<EditConstraint> {
     if *source != Source::Board || mods.cmd {
         return None;
     }
     match s.angle_snap_mode() {
-        1 => Some(EditConstraint::Deg45 { constrainer: original }),
-        2 => Some(EditConstraint::Deg90 { constrainer: original }),
+        1 => Some(EditConstraint::Deg45 { constrainer }),
+        2 => Some(EditConstraint::Deg90 { constrainer }),
         _ => None,
     }
 }
@@ -756,6 +763,26 @@ mod tests {
         assert!(dx > 0 && dy > 0, "the pointer near the diagonal gives the diagonal: {moved_to:?}");
         cancel(&mut s);
         assert_eq!(points(&s, id)[2], start, "cancel restores the point");
+    }
+
+    #[test]
+    fn the_end_of_a_line_keeps_its_45_degree_line_to_the_other_end_and_the_snap_lines_start_there() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let grid = i32::try_from(s.grid()).expect("the grid fits");
+        let id = drawn(&mut s, "board.add_line", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 32, origin.y + grid * 6] }));
+        let [start, end] = [points(&s, id)[0], points(&s, id)[1]];
+        s.ui.pcbnew.editing_pcb_angle_snap_mode = 1;
+        let moved_to = drag_point_by(&mut s, id, 1, V2::new(grid * 4, grid * 30));
+        let (dx, dy) = ((moved_to.x - start.x).abs(), (moved_to.y - start.y).abs());
+        assert!(dx == dy || dx == 0 || dy == 0, "the end keeps an axis or a diagonal to the other end: {moved_to:?} from {start:?}");
+        assert!(moved_to != end, "the end moved");
+        let origin_of_lines = match &s.tools.active {
+            Some(Active::PointEdit(edit)) => edit.snapper.lines.get_snap_line_origin(),
+            _ => None,
+        };
+        assert_eq!(origin_of_lines, Some(start), "the snap lines start at the other end of the line");
     }
 
     #[test]

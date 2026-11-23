@@ -10,6 +10,7 @@ pub enum File {
     Gerbview,
     Kicad,
     FootprintEditor,
+    DrawingSheetEditor,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +19,7 @@ pub enum Maintenance {
     ClearDontShowAgain,
     ClearDialogState,
     ResetAll,
+    DetectPython,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -38,6 +40,9 @@ pub enum Row {
     Text(&'static str, &'static str),
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
+    LayerColors,
+    GridList,
+    PythonStatus,
 }
 
 pub struct Page {
@@ -272,6 +277,11 @@ static SYM_DISPLAY: [Row; 13] = [
     GAL_CURSOR_ALWAYS,
 ];
 
+static SYM_COLORS: [Row; 2] = [
+    Row::Check("Use schematic editor color theme", "use_eeschema_color_settings"),
+    Row::Name("Use theme", "appearance.color_theme", &[("_builtin_default", "KiCad Default"), ("_builtin_classic", "KiCad Classic")]),
+];
+
 static SYM_EDITING: [Row; 11] = [
     Row::Group("Defaults for New Objects"),
     whole("Default line width", "defaults.line_width", "mils"),
@@ -330,6 +340,38 @@ static FP_DISPLAY: [Row; 8] = [
     GAL_CURSOR_ALWAYS,
 ];
 
+static FP_EDITING: [Row; 5] = [
+    Row::Group("Editing Options"),
+    Row::Flag("Constrain actions to H, V, 45 degrees", "editing.fp_angle_snap_mode", 1),
+    real("Step for rotate commands", "editing.rotation_angle", "deg", 0.1),
+    Row::Flag("Snap to pads", "editing.magnetic_pads", 2),
+    Row::Check("Snap to graphics", "editing.magnetic_graphics"),
+];
+
+static FP_ORIGIN: [Row; 3] = [
+    Row::Group("Axes"),
+    Row::Check("X axis increases left", "origin_invert_x_axis"),
+    Row::Check("Y axis increases up", "origin_invert_y_axis"),
+];
+
+static FP_GRIDS: [Row; 13] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
+    Row::Group("Fast Grid Switching"),
+    Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
+    Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
+    Row::Group("Grid Overrides"),
+    Row::Check("Override the grid of footprints and pads", "window.grid.override_connected"),
+    Row::Grid("Footprints and pads", "window.grid.override_connected_idx"),
+    Row::Check("Override the grid of text", "window.grid.override_text"),
+    Row::Grid("Text", "window.grid.override_text_idx"),
+    Row::Check("Override the grid of graphics", "window.grid.override_graphics"),
+    Row::Grid("Graphics", "window.grid.override_graphics_idx"),
+];
+
+static PCB_COLORS: [Row; 1] = [Row::LayerColors];
+
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
     Row::Pick("Origin", "pcb_display.origin_mode", &[(0, "Page origin"), (1, "Drill/place file origin"), (2, "Grid origin")]),
@@ -370,7 +412,10 @@ static SIMULATOR: [Row; 9] = [
     Row::Preset("Reset to Trackpad Defaults", SIM_TRACKPAD_DEFAULTS),
 ];
 
-static PCB_GRIDS: [Row; 14] = [
+static PCB_GRIDS: [Row; 17] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -387,7 +432,10 @@ static PCB_GRIDS: [Row; 14] = [
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
-static SCH_GRIDS: [Row; 12] = [
+static SCH_GRIDS: [Row; 15] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -402,17 +450,22 @@ static SCH_GRIDS: [Row; 12] = [
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
-static GERBVIEW_GRIDS: [Row; 3] = [
+static GERBVIEW_GRIDS: [Row; 6] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
-static PLUGINS: [Row; 4] = [
+static PLUGINS: [Row; 6] = [
     Row::Group("KiCad API"),
     Row::Check("Enable KiCad API", "api.enable_server"),
     Row::Group("Python Interpreter"),
     Row::Text("Path to Python interpreter", "api.interpreter_path"),
+    Row::Button("Detect Automatically", Maintenance::DetectPython),
+    Row::PythonStatus,
 ];
 
 static VIEWER3D_GENERAL: [Row; 10] = [
@@ -627,7 +680,7 @@ static FP_DEFAULTS: &[Row] = &[
     Row::Name("Text item layer", "design_settings.default_footprint_text_items.2.2", FP_LAYERS),
 ];
 
-pub static PAGES: [Page; 25] = [
+pub static PAGES: [Page; 31] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -650,15 +703,21 @@ pub static PAGES: [Page; 25] = [
     Page { group: "Gerber Viewer", title: "Display Options", file: File::Gerbview, rows: &GERBVIEW_DISPLAY },
     Page { group: "Gerber Viewer", title: "Grids", file: File::Gerbview, rows: &GERBVIEW_GRIDS },
     Page { group: "Footprint Editor", title: "Display Options", file: File::FootprintEditor, rows: &FP_DISPLAY },
+    Page { group: "Footprint Editor", title: "Editing Options", file: File::FootprintEditor, rows: &FP_EDITING },
+    Page { group: "Footprint Editor", title: "Origin & Axes", file: File::FootprintEditor, rows: &FP_ORIGIN },
+    Page { group: "Footprint Editor", title: "Grids", file: File::FootprintEditor, rows: &FP_GRIDS },
     Page { group: "Footprint Editor", title: "Default Values", file: File::FootprintEditor, rows: FP_DEFAULTS },
+    Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
+    Page { group: "Colors", title: "PCB Editor", file: File::Pcbnew, rows: &PCB_COLORS },
+    Page { group: "Colors", title: "Symbol Editor", file: File::SymbolEditor, rows: &SYM_COLORS },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::PythonStatus => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

@@ -49,6 +49,7 @@ pub struct SubItem {
 pub struct Sheets {
     pub settings: SchematicSettings,
     pub drawing_sheet: DrawingSheet,
+    pub drawing_sheet_file: Option<std::path::PathBuf>,
     pub entries: Vec<SheetEntry>,
     pub current: usize,
     pub back: Vec<usize>,
@@ -96,6 +97,7 @@ impl Sheets {
         Sheets {
             settings,
             drawing_sheet,
+            drawing_sheet_file: project.and_then(|p| p.schematic_drawing_sheet_file.clone()),
             entries,
             current: 0,
             back: Vec::new(),
@@ -343,6 +345,22 @@ pub fn join((a0, a1): (V2, V2), (b0, b1): (V2, V2)) -> (V2, V2) {
 
 fn screen_of(schematic: &Schematic, sheet: usize) -> &Screen {
     &schematic.screens[schematic.hierarchy[sheet].screen].screen
+}
+
+pub fn sheet_has_undefined_pins(schematic: &Schematic, sheets: &Sheets, id: Kiid) -> bool {
+    let Some(sheet) = sheets.screen(schematic).sheets().find(|sheet| sheet.uuid == id) else { return false };
+    let mut path = schematic.hierarchy[sheets.current].path.clone();
+    path.0.push(id);
+    let Some(child) = schematic.hierarchy.iter().position(|sheet_path| sheet_path.path == path) else { return false };
+    let labels: Vec<&str> = screen_of(schematic, child)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Label(label) if label.kind == LabelKind::Hierarchical => Some(label.text.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    sheet.pins.iter().any(|pin| !labels.contains(&pin.text.text.as_str()))
 }
 
 pub fn is_sheet(schematic: &Schematic, sheets: &Sheets, id: Kiid) -> bool {

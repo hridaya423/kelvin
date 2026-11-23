@@ -15,7 +15,29 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 - The integer constants of `pcbnew` are not typed by hand: `xtask/fixtures/pcbnew/dump_surface.py` runs in KiCad's Python and writes the whole surface (classes with their members and overload docstrings, functions, 870 integer constants) to `xtask/fixtures/pcbnew/surface.json`; `make_constants.py` writes `crates/api/python/pcbnew/_constants.py` from it. The same file is the base of the coverage table by class.
 - `xtask/fixtures/pcbnew/calls.py` is the one call list. It runs unchanged in KiCad's Python (the oracle) and in the Python of `C:/kelvin-build/kipy-venv` with the package. `compare.py` copies the board twice into its scratch folder, runs both, and compares each call value by value.
 
+## Closed rows
+
+- 2026-11-23 02:10 `common.Control.refreshPreview`: done, test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`.
+- 2026-11-23 02:10 pcbnew package, classes with equal calls (new row, split from "other SWIG classes"): done, unverified: 19,047 of 19,047 calls equal on four boards.
+
 ## Reports
+
+### Report 12 (2026-11-23 02:00 by `date`): more `pcbnew` members, kiway commands, refreshPreview
+
+- `dev` (49 commits) merged at 00:50; `cargo check --workspace --all-targets` passes. The order of 22:46 (one `zoom_factors`, one `zoom_preset`) is done.
+- `common.Control.refreshPreview` is `done` (test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`). The kiway commands `$CONFIG`, `$CUSTOM_RULES`, `$DRC`, `$ERC` work (test in `kiway_tests.rs`).
+- Package `pcbnew`, `pcbnew-compare` on the four boards: 17,943 of 17,943 calls equal (was 16,430). New: ten `BOARD` members (user layer count, node count, press-fit and castellated counts, track and via lists, chaining epsilon, unique zone name), `PAD.GetProperty` (read from the unknown field 16 of the pinned `kipy` `Pad`), `PCB_DIMENSION_BASE` (49 of 61 members, text and measured value included), `ClassOf` on the item classes, 52 `PAD` members (three drills, local clearance, mask, paste, zone connection, thermal, pin function and type, unconnected layer mode). Coverage: classes 73 of 180, class members 961 of 4,077.
+- unverified: no corpus board has a pad property other than none; only two aligned dimensions (`interf_u`) exist in the four boards; the oracle cannot call `SetLocalThermalGapOverride` with an integer (TypeError), the package accepts it.
+- Failing test that is not mine: `import_board_tests::the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_the_project_in_two_formats` (fails on `dev` after the merge; first task of its owner lane).
+
+### Report 11 (2026-11-23 00:30 by `date`): `BOARD_DESIGN_SETTINGS`
+
+- The class `BOARD_DESIGN_SETTINGS` is in `pcbnew` now (`_design.py`), with 93 of 131 members, `VIA_DIMENSION` and `DIFF_PAIR_DIMENSION`. Values come from the project file (`board.design_settings`: the lists, `defaults`) and the `setup` block of the board (via flags). `pcbnew-compare` on pic_programmer, interf_u, StickHub and One-Air-Max: 16,290 of 16,290 calls equal. Open in the class: the arrays `m_LineThickness`, `m_TextSize` (SWIG arrays), DRC severities, `m_DrcExclusions`, `GetStackupDescriptor`, `GetDefaultZoneSettings`, teardrop lists, meander settings, `LoadFromFile`, `CloneFrom`.
+
+### Report 10 (2026-11-22 23:35 by `date`): merge fix and the search pane
+
+- Merge fix (order of 22:46): `State::zoom_factors` and `State::zoom_preset` exist once, in `gerbview/zoom.rs`, for all views (`zoom_preset(index)` takes the index of the list). The zoom preset event of KiCad (entry 0 fits, entry n is factor n-1) is `State::zoom_to_preset` in `shell/view_events.rs` and calls it. `cargo check --workspace --all-targets` passes; the 14 zoom tests of `kelvin-app` pass.
+- Search (`common.Interactive.search`, Ctrl+G): engine query `board.search` (`core/pcb_search.rs`: Footprints, Zones, Nets, Text; matcher `CombinedMatcher`; 2 tests) and the pane `shell/search_pane.rs` (tabs, text, sort, row click with pan or zoom or net highlight, options; 5 tests). Snapshots judged: `D:/kelvin/snaps/plugins/search/search-pane.png`, `search-pane-zones.png` (first pass cut the columns; fixed widths for the short columns now). Row is `partial` in `docs/parity/04-actions-common.md` with its remainder.
 
 ### Report 9 (2026-11-22 21:40 by `date`): app-events rows
 - Done with tests: point editor of the board (`tools/point_edit.rs`, rectangle, circle, line, arc, polygon, zone; snapshot judged), `board.sync_selection` and `State::sync_board_selection` / `sync_schematic_selection` (SyncSelection, SyncSelectionWithNets), `shell/kiway.rs` (`express_mail`: cross-probe, selection, update, refresh, reload plugins, navigate to sheet), Click and Double-click actions (no running tool).

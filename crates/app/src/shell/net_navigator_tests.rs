@@ -93,3 +93,16 @@ fn a_single_item_selected_on_the_canvas_selects_its_row_in_the_tree_and_opens_it
     s.set_selection(std::collections::HashSet::new());
     assert_eq!(s.net_navigator.as_ref().unwrap().selected, Some(chosen), "an empty selection leaves the row");
 }
+
+#[test]
+fn listing_the_nets_for_a_typed_filter_takes_well_under_a_key_interval() {
+    let Some(mut s) = opened() else { return };
+    s.net_navigator.as_mut().unwrap().filter = rune::TextEdit::new("VCC");
+    let started = std::time::Instant::now();
+    for _ in 0..5 {
+        super::net_navigator::refresh(&mut s);
+    }
+    let each = started.elapsed() / 5;
+    assert!(s.net_navigator.as_ref().unwrap().nets.iter().all(|net| net.name.contains("VCC")), "the filter narrows the list");
+    assert!(each < std::time::Duration::from_millis(250), "a refresh for one key takes {each:?}");
+}

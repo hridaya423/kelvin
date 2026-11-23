@@ -16,8 +16,10 @@ mod draw;
 mod drill_origin;
 mod zoom_area;
 mod point_edit;
-mod cursor_view;
-mod grid_view;
+mod autostart;
+mod bounding_boxes;
+pub mod cursor_view;
+pub mod grid_view;
 mod inline_drag;
 mod draw_dimension;
 mod draw_marks;
@@ -54,7 +56,7 @@ mod reference;
 mod measure;
 mod probe;
 mod route;
-mod select;
+pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
 mod sheet_draw;
@@ -400,6 +402,18 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
 }
 
+pub fn finishing_tool(s: &State) -> bool {
+    match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => d.finishable(),
+        Some(Active::SheetDraw(d)) => d.drawing(),
+        _ => false,
+    }
+}
+
+pub fn finish_interactive(s: &mut State) {
+    let _ = symbol_draw::on_key(s, &rune::Key::End, &mut Tx::default()) || sheet_draw::on_key(s, &rune::Key::End);
+}
+
 pub fn start_measure(s: &mut State) {
     if matches!(s.ui.view, View::Board | View::Footprint) && !matches!(s.tools.active, Some(Active::Measure(_))) {
         s.tools.select.cancel();
@@ -566,6 +580,30 @@ pub fn start_drill_origin(s: &mut State) {
     drill_origin::start(s, "drill");
 }
 
+pub fn arc_edit_mode(s: &State) -> i32 {
+    point_edit::arc_edit_mode(s)
+}
+
+pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
+    point_edit::set_arc_edit_mode(s, mode);
+}
+
+pub fn cycle_arc_edit_mode(s: &mut State) {
+    point_edit::cycle_arc_edit_mode(s);
+}
+
+pub fn sheet_point_edit_scene(s: &mut State) {
+    point_edit::sheet_scene(s);
+}
+
+pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
+    point_edit::hierarchical_sheet_scene(s);
+}
+
+pub fn symbol_point_edit_scene(s: &mut State) {
+    point_edit::symbol_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }
@@ -691,6 +729,16 @@ pub fn symbol_draw_scene(s: &mut State, kind: SymbolDrawKind, points: &[(i32, i3
 
 pub fn start_sheet_draw(s: &mut State, kind: SheetDrawKind) {
     sheet_draw::start(s, kind);
+}
+
+#[cfg(test)]
+pub fn edit_start(s: &mut State, point: [f32; 2], from_drag: bool) {
+    edit::start(s, point, from_drag);
+}
+
+#[cfg(test)]
+pub fn move_keeps_connections(s: &State) -> Option<bool> {
+    edit::keeps_connections(s)
 }
 
 pub fn start_drag(s: &mut State) {
@@ -851,6 +899,15 @@ pub fn symbol_text_follows_scene(s: &mut State) {
 
 pub fn request_sheet_file(s: &mut State, as_sheet: bool) {
     s.tools.sheet_file_requested = Some(as_sheet);
+}
+
+pub fn drop_sheet_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::sheet_file_chosen(s, file);
+}
+
+pub fn drop_image_file(s: &mut State, file: &std::path::Path) {
+    sheet_draw::start(s, sheet_draw::Kind::Image);
+    sheet_draw::image_chosen(s, file, pointer_snapped(s).unwrap_or(V2::ZERO));
 }
 
 pub fn take_sheet_file(s: &mut State, tx: &mut Tx) -> bool {
@@ -1171,7 +1228,21 @@ pub fn toggle_grid_overrides(s: &mut State) {
     grid_view::toggle_overrides(s);
 }
 
+pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
+    bounding_boxes::boxes(s)
+}
+
+pub fn toggle_bounding_boxes(s: &mut State) {
+    bounding_boxes::toggle(s);
+}
+
 pub fn overlay(s: &State) -> Vec<El> {
+    let mut out = tool_overlay(s);
+    out.extend(bounding_boxes::overlay(s));
+    out
+}
+
+fn tool_overlay(s: &State) -> Vec<El> {
     match &s.tools.active {
         Some(Active::SymbolDraw(d)) => symbol_draw::overlay(s, d),
         Some(Active::SheetDraw(d)) => sheet_draw::overlay(s, d),

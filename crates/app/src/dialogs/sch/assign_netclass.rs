@@ -16,9 +16,12 @@ use crate::dialogs::{Control, Dialog, Values, no_check, title_key};
 use crate::shell::{State, View};
 use crate::shell::palette::form::{self, Form};
 
+pub fn note(view: View) -> &'static str {
+    if view == View::Board { "Note: complete netclass assignments can be edited in Board Setup > Project." } else { "Note: complete netclass assignments can be edited in Schematic Setup > Project." }
+}
+
 static CONTROLS: [Control; 2] = [
-    Control::new(ArgDef::new("pattern", ArgKind::Text, "").required(), "Pattern", "")
-        .help("Note: complete netclass assignments can be edited in Schematic Setup > Project."),
+    Control::new(ArgDef::new("pattern", ArgKind::Text, "").required(), "Pattern", ""),
     Control::new(ArgDef::new("netclass", ArgKind::Text, "").required(), "Net class", ""),
 ];
 

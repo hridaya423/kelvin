@@ -1,7 +1,10 @@
-// Port of KiCad 10.0.8 eeschema/tools/sch_inspection_tool.cpp (SCH_INSPECTION_TOOL::ShowDatasheet), pcbnew/tools/footprint_editor_control.cpp (FOOTPRINT_EDITOR_CONTROL::ShowDatasheet) and pcbnew/generate_footprint_info.cpp (GetFootprintDocumentationURL): the datasheet of the selected symbol, of the symbol in the symbol editor or of the footprint in the footprint editor opens in the system program; an empty text or ~ reports that no datasheet is defined.
+// Port of KiCad 10.0.8 eeschema/tools/sch_inspection_tool.cpp (SCH_INSPECTION_TOOL::ShowDatasheet), pcbnew/tools/footprint_editor_control.cpp (FOOTPRINT_EDITOR_CONTROL::ShowDatasheet), pcbnew/generate_footprint_info.cpp (GetFootprintDocumentationURL), common/eda_doc.cpp (GetAssociatedDocument: the kicad-embed:// address) and common/embedded_files.cpp (EMBEDDED_FILES::GetTemporaryFileName): the datasheet of the selected symbol, of the symbol in the symbol editor or of the footprint in the footprint editor opens in the system program; an empty text or ~ reports that no datasheet is defined.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use kelvin_engine::import::common::embedded_files::decompress_and_decode;
+use kelvin_engine::jobs::resolve_uri_by_env_vars;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::connectivity::design::Design as TextResolver;
@@ -55,16 +58,40 @@ fn description_url(description: &str) -> Option<String> {
     Some(url)
 }
 
-fn document(text: &str, project: &Path, none: &str) -> Result<Document, String> {
+const EMBED_PREFIX: &str = "kicad-embed://";
+
+pub struct Embedded {
+    pub compressed_encoded_data: String,
+    pub data_hash: String,
+}
+
+fn embedded_file(name: &str, found: &Embedded) -> Option<PathBuf> {
+    let (data, _) = decompress_and_decode(&found.compressed_encoded_data, &found.data_hash, false)?;
+    let directory = std::env::temp_dir().join("embed");
+    std::fs::create_dir_all(&directory).ok()?;
+    let extension = Path::new(name).extension().map(|extension| format!(".{}", extension.to_string_lossy())).unwrap_or_default();
+    let file = directory.join(format!("kicad_embedded_{}{extension}", found.data_hash));
+    if !file.is_file() {
+        std::fs::write(&file, data).ok()?;
+    }
+    Some(file)
+}
+
+fn document(text: &str, project: &Path, variables: &BTreeMap<String, String>, none: &str, embedded: &dyn Fn(&str) -> Option<Embedded>) -> Result<Document, String> {
     if text.is_empty() || text == "~" {
         return Err(none.to_owned());
     }
-    if is_url(text) {
-        return Ok(Document::Url(text.to_owned()));
+    let resolved = resolve_uri_by_env_vars(text, variables);
+    if let Some(name) = resolved.strip_prefix(EMBED_PREFIX) {
+        return embedded(name).and_then(|found| embedded_file(name, &found)).map(Document::File).ok_or_else(String::new);
     }
-    let named = Path::new(text);
-    let file = if named.is_absolute() { named.to_path_buf() } else { project.join(named) };
-    if file.is_file() { Ok(Document::File(file)) } else { Err(format!("Documentation file '{text}' not found.")) }
+    if is_url(&resolved) {
+        return Ok(Document::Url(resolved));
+    }
+    let separated = if cfg!(windows) { resolved.replace('/', "\\") } else { resolved.replace('\\', "/") };
+    let named = PathBuf::from(&separated);
+    let file = if named.is_absolute() || named.is_file() { named.clone() } else { project.join(&named) };
+    if file.is_file() { Ok(Document::File(file)) } else { Err(format!("Documentation file '{separated}' not found.")) }
 }
 
 impl State {
@@ -96,16 +123,49 @@ impl State {
         }
     }
 
+    fn embedded_datasheet(&self, name: &str) -> Option<Embedded> {
+        let design = self.engine.as_ref()?.design();
+        let taken = |file: &kelvin_engine::sch::embedded::EmbeddedFile| Embedded { compressed_encoded_data: file.compressed_encoded_data.clone(), data_hash: file.data_hash.clone() };
+        match self.ui.view {
+            View::Footprint => {
+                let doc = self.footprint_document(self.footprint_editor.open.as_deref()?)?;
+                design.footprint(doc).embedded_files.get(name).map(|file| Embedded { compressed_encoded_data: file.compressed_encoded_data.clone(), data_hash: file.data_hash.clone() })
+            }
+            View::Symbol => {
+                let (library, symbol) = self.symbol_editor.open.as_deref()?.split_once(':')?;
+                let library = design.library_view(library).ok()?;
+                library.symbol(symbol)?.embedded_files.0.get(name).map(taken)
+            }
+            View::Schematic => {
+                let schematic = design.schematic.as_ref()?;
+                let sheets = self.sheets.as_ref()?;
+                if let Some(file) = schematic.embedded_files.0.get(name) {
+                    return Some(taken(file));
+                }
+                let screen = sheets.screen(schematic);
+                screen.items.iter().find_map(|item| match item {
+                    SchItem::Symbol(symbol) if self.selected.contains(&symbol.uuid) => screen.lib_symbols.get(&symbol.sch_symbol_library_name())?.embedded_files.0.get(name).map(taken),
+                    _ => None,
+                })
+            }
+            _ => None,
+        }
+    }
+
     pub fn datasheet(&self) -> Option<Result<Document, String>> {
         let text = self.datasheet_text()?;
-        let project = self.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
+        let design = self.engine.as_ref().map(|engine| engine.design());
+        let project = design.map(|design| design.dir.clone()).unwrap_or_default();
+        let mut variables = design.map(|design| design.text_vars.clone()).unwrap_or_default();
+        variables.insert("KIPRJMOD".to_owned(), project.to_string_lossy().into_owned());
         let none = if self.ui.view == View::Footprint { NO_FOOTPRINT_DATASHEET } else { NO_DATASHEET };
-        Some(document(text.trim(), &project, none))
+        Some(document(text.trim(), &project, &variables, none, &|name| self.embedded_datasheet(name)))
     }
 
     pub fn show_datasheet(&mut self) {
         match self.datasheet() {
             None => {}
+            Some(Err(reason)) if reason.is_empty() => {}
             Some(Err(reason)) => self.toast("Show Datasheet", reason, false),
             Some(Ok(found)) if !rune::is_headless() && !cfg!(test) => {
                 let common = &self.ui.common;
@@ -148,7 +208,24 @@ mod tests {
     }
 
     #[test]
+    fn a_datasheet_address_expands_project_variables_and_names_the_expanded_file_when_it_is_missing() {
+        let variables = BTreeMap::from([("DOCS".to_owned(), "https://example.org/docs".to_owned()), ("KIPRJMOD".to_owned(), "C:/no/such/project".to_owned())]);
+        assert!(matches!(document("${DOCS}/part.pdf", Path::new("."), &variables, "none", &|_| None), Ok(Document::Url(url)) if url == "https://example.org/docs/part.pdf"));
+        assert_eq!(document("${KIPRJMOD}/part.pdf", Path::new("."), &variables, "none", &|_| None).err().as_deref(), Some(format!("Documentation file '{}' not found.", if cfg!(windows) { r"C:\no\such\project\part.pdf" } else { "C:/no/such/project/part.pdf" }).as_str()));
+    }
+
+    #[test]
     fn a_footprint_without_a_datasheet_reports_the_footprint_message() {
-        assert_eq!(document("", Path::new("."), NO_FOOTPRINT_DATASHEET).err().as_deref(), Some("No datasheet found in the footprint."));
+        assert_eq!(document("", Path::new("."), &BTreeMap::new(), NO_FOOTPRINT_DATASHEET, &|_| None).err().as_deref(), Some("No datasheet found in the footprint."));
+    }
+
+    #[test]
+    fn an_embedded_address_writes_the_file_of_the_stack_to_the_cache_and_a_missing_name_opens_nothing() {
+        let (compressed_encoded_data, data_hash) = kelvin_engine::import::common::embedded_files::compress_and_encode(b"datasheet text");
+        let found = |name: &str| (name == "part.txt").then(|| Embedded { compressed_encoded_data: compressed_encoded_data.clone(), data_hash: data_hash.clone() });
+        let Ok(Document::File(file)) = document("kicad-embed://part.txt", Path::new("."), &BTreeMap::new(), "none", &found) else { panic!("the embedded file opens") };
+        assert_eq!(std::fs::read(&file).unwrap(), b"datasheet text");
+        assert!(file.file_name().unwrap().to_string_lossy().starts_with("kicad_embedded_") && file.extension().is_some_and(|extension| extension == "txt"));
+        assert_eq!(document("kicad-embed://other.txt", Path::new("."), &BTreeMap::new(), "none", &found).err().as_deref(), Some(""), "a name that no file of the stack holds opens nothing");
     }
 }

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::import::altium::project_files::altium_project_documents;
 use crate::import::common::string_utils::fix_illegal_library_name_chars;
 use crate::import::common::wx_log::WxLog;
+use crate::import::{easyeda, easyedapro};
 use crate::import::pads::common::find_related_pads_files;
 use crate::project::create::{create_new_project, new_project_file};
 use crate::project::env_vars::Environment;
@@ -64,11 +65,22 @@ fn source_files(format: SchematicFormat, input: &Path) -> Result<(Option<PathBuf
             let related = find_related_pads_files(input);
             (related.schematic_file, related.pcb_file, "PADS Logic schematic or PADS PCB")
         }
-        SchematicFormat::Easyeda => (existing(input.to_path_buf()), None, "EasyEDA schematic"),
+        SchematicFormat::Easyeda => (
+            existing(input.to_path_buf()).filter(|file| easyeda::sch::can_read_schematic_file(file)),
+            existing(input.to_path_buf()).filter(|file| easyeda::pcb::can_read_board(file)),
+            "EasyEDA schematic or board",
+        ),
         SchematicFormat::Altium if is_altium_project(input) => (existing(input.to_path_buf()), altium_project_documents(input).board.and_then(existing), ".PrjPcb"),
         SchematicFormat::Altium => (existing(input.to_path_buf()), None, ".SchDoc"),
-        SchematicFormat::Easyedapro => (existing(input.to_path_buf()), None, "EasyEDA Pro schematic"),
-        SchematicFormat::Geda => (existing(input.to_path_buf()), None, "gEDA schematic"),
+        SchematicFormat::Easyedapro => {
+            let readable = easyedapro::pcb::can_read_board(input);
+            (existing(input.to_path_buf()).filter(|_| readable), existing(input.to_path_buf()).filter(|_| readable), "EasyEDA Pro schematic or board")
+        }
+        SchematicFormat::Geda => {
+            let board_only = input.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("pcb"));
+            let board = if board_only { input.to_path_buf() } else { input.with_extension("pcb") };
+            (existing(input.to_path_buf()).filter(|_| !board_only), existing(board), "gEDA schematic or board")
+        }
         SchematicFormat::Ltspice => (existing(input.to_path_buf()), None, "LTspice schematic"),
     };
     if schematic.is_none() && board.is_none() {
@@ -100,7 +112,8 @@ pub(super) fn import_project(format: SchematicFormat, input: &Path, path: &Path,
     let relink_cache = if format == SchematicFormat::Eagle || altium_project { cache.as_str() } else { "" };
 
     let schematic = schematic_input.map(|file| import_schematic(format, &file, &project_file, &project_name, relink_cache, &source_libs, sch_id, log)).transpose()?;
-    let board = board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics)).transpose()?;
+    let pcb_id = if format == SchematicFormat::Easyedapro { Some(easyedapro::pcb::pcb_of_schematic(input, sch_id).map_err(|error| CommandError::Refused(error.0))?) } else { None };
+    let board = board_input.map(|file| import_board(format, &file, &project_file, &project_name, &cache, &source_libs, &schematics, pcb_id.as_deref())).transpose()?;
 
     let mut log: Vec<String> = Vec::new();
     log.extend(schematic.iter().flat_map(|result| result.log.clone()));

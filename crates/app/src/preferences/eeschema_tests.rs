@@ -128,7 +128,7 @@ fn the_selection_group_of_the_display_options_notes_where_the_selection_color_li
 fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_editor_and_write_the_file_of_that_editor() {
     let mut s = State::blank();
     s.open_preferences();
-    for (group, file) in [("PCB Editor", File::Pcbnew), ("Schematic Editor", File::Eeschema), ("Symbol Editor", File::SymbolEditor), ("Gerber Viewer", File::Gerbview), ("Footprint Editor", File::FootprintEditor)] {
+    for (group, file) in [("PCB Editor", File::Pcbnew), ("Schematic Editor", File::Eeschema), ("Symbol Editor", File::SymbolEditor), ("Gerber Viewer", File::Gerbview), ("Footprint Editor", File::FootprintEditor), ("Drawing Sheet Editor", File::DrawingSheetEditor)] {
         let page = PAGES.iter().position(|page| page.group == group && page.title == "Display Options").unwrap_or_else(|| panic!("{group} has a Display Options page"));
         let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } if *p == path)).unwrap_or_else(|| panic!("{group}: no row for {path}"));
         s.preferences_page(page);
@@ -141,6 +141,7 @@ fn the_grid_and_cursor_rows_of_the_gal_panel_are_on_the_display_page_of_each_edi
             File::Eeschema => &preferences.eeschema.doc,
             File::SymbolEditor => &preferences.symbol_editor.doc,
             File::FootprintEditor => &preferences.footprint_editor.doc,
+            File::DrawingSheetEditor => &preferences.pl_editor.doc,
             _ => &preferences.gerbview.doc,
         };
         let numbers: Vec<_> = ["window.grid.style", "window.grid.snap", "window.cursor.cross_hair_mode"].iter().map(|path| doc.get_json(path).and_then(|value| value.as_i64())).collect();
@@ -164,6 +165,155 @@ fn the_grid_and_cursor_rows_of_the_footprint_editor_page_reach_its_window_settin
     let window = &s.ui.footprint_editor.base.window.inner;
     assert_eq!((window.grid.style, window.cursor.cross_hair_mode), (1, 1));
     assert_eq!(s.ui.pcbnew.base.window.inner.grid.style, 0, "the PCB editor keeps its own");
+}
+
+#[test]
+fn the_footprint_editor_pages_write_editing_origin_and_grid_settings_to_its_file_and_the_readout_follows_the_axes() {
+    use crate::shell::View;
+    let mut s = State::blank();
+    s.open_preferences();
+    let page_of = |title: &str| PAGES.iter().position(|page| page.group == "Footprint Editor" && page.title == title).unwrap_or_else(|| panic!("no page {title}"));
+    let row_of = |page: usize, label: &str| PAGES[page].rows.iter().position(|row| row.label() == Some(label)).unwrap_or_else(|| panic!("no row {label}"));
+    let pcb_magnetic_pads = s.ui.pcbnew.editing_magnetic_pads;
+    let (editing, origin, grids) = (page_of("Editing Options"), page_of("Origin & Axes"), page_of("Grids"));
+    assert!(PAGES[grids].rows.iter().all(|row| !matches!(row, Row::Check(_, path) | Row::Grid(_, path) if path.contains("override_wires") || path.contains("override_vias"))), "the footprint editor hides the track and via overrides");
+    s.preferences_page(editing);
+    s.preferences_toggle(editing, row_of(editing, "Snap to pads"));
+    s.preferences_toggle(editing, row_of(editing, "Constrain actions to H, V, 45 degrees"));
+    s.preferences_toggle(editing, row_of(editing, "Snap to graphics"));
+    s.preferences_page(origin);
+    s.preferences_toggle(origin, row_of(origin, "X axis increases left"));
+    s.preferences_page(grids);
+    s.preferences_toggle(grids, row_of(grids, "Override the grid of text"));
+    s.preferences_pick(grids, row_of(grids, "Grid 1 (Alt+1)"), 2);
+    assert_eq!(s.ui.footprint_editor.editing_magnetic_pads, 2, "the editor keeps its value until OK");
+    s.preferences_ok();
+    let settings = &s.ui.footprint_editor;
+    assert_eq!((settings.editing_magnetic_pads, settings.editing_fp_angle_snap_mode, settings.editing_magnetic_graphics), (0, 0, false));
+    assert!(settings.origin_invert_x_axis && settings.base.window.inner.grid.override_text);
+    assert_eq!(settings.base.window.inner.grid.fast_grid_1, 2);
+    assert_eq!(s.ui.pcbnew.editing_magnetic_pads, pcb_magnetic_pads, "the PCB editor keeps its own");
+    s.ui.view = View::Footprint;
+    assert!(s.display_origin_transforms().invert_x && !s.display_origin_transforms().invert_y);
+}
+
+#[test]
+fn the_drawing_sheet_editor_page_sets_its_own_grid_and_the_editor_draws_it_in_that_style() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Display Options").expect("the page exists");
+    let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
+    s.preferences_page(page);
+    s.preferences_pick(page, row_of("window.grid.style"), 1);
+    s.preferences_ok();
+    assert_eq!(s.ui.pl_editor.base.window.inner.grid.style, 1);
+    assert_eq!(s.ui.footprint_editor.base.window.inner.grid.style, 0, "the footprint editor keeps its own");
+    s.canvases[crate::shell::SHEET].set_viewport([800.0, 600.0]);
+    s.ui.pl_editor.base.window.inner.grid.show = false;
+    assert!(crate::shell::drawing_sheet_editor::grid_overlay(&s).is_none(), "a hidden grid draws nothing");
+    s.ui.pl_editor.base.window.inner.grid.show = true;
+    assert!(crate::shell::drawing_sheet_editor::grid_overlay(&s).is_some(), "a shown grid draws its lines");
+}
+
+#[test]
+fn the_drawing_sheet_editor_takes_the_snap_and_the_crosshair_rows_of_its_page() {
+    use crate::shell::drawing_sheet_editor::{cursor_overlay, snap};
+    let mut s = State::blank();
+    s.canvases[crate::shell::SHEET].set_viewport([800.0, 600.0]);
+    s.canvases[crate::shell::SHEET].points_per_nm = 0.0137;
+    s.ui.pointer = Some([403.0, 277.0]);
+    s.ui.pl_editor.base.window.inner.grid.snap = 0;
+    let on_grid = snap(&s, [403.0, 277.0]);
+    s.ui.pl_editor.base.window.inner.grid.snap = 2;
+    let free = snap(&s, [403.0, 277.0]);
+    assert_ne!(on_grid, free, "Never snaps to the fine step of the free pointer and not to the grid");
+    s.ui.pl_editor.base.window.inner.grid.show = false;
+    s.ui.pl_editor.base.window.inner.grid.snap = 1;
+    assert_eq!(snap(&s, [403.0, 277.0]), free, "snapping only when the grid shows leaves a hidden grid alone");
+    s.ui.pl_editor.base.window.inner.grid.show = true;
+    assert_eq!(snap(&s, [403.0, 277.0]), on_grid);
+    s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = false;
+    assert!(cursor_overlay(&s).is_none(), "no crosshairs without a tool or the setting");
+    s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = true;
+    assert!(cursor_overlay(&s).is_some());
+}
+
+#[test]
+fn the_grid_list_adds_edits_moves_and_removes_grids_and_keeps_the_choices_on_their_grids() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    let list = |s: &State| s.preferences.as_ref().unwrap().grid_names(File::Pcbnew);
+    let number = |s: &State, path: &str| s.preferences.as_ref().unwrap().number_of(File::Pcbnew, path);
+    let first = list(&s);
+    let fast = number(&s, "window.grid.fast_grid_1") as usize;
+    let chosen = first[fast].clone();
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("5000"));
+    s.grid_form_ok();
+    assert_eq!(s.preferences.as_ref().unwrap().grid_form.as_ref().unwrap().error.as_deref(), Some("Grid size X out of range."));
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("0.75"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Test"));
+    s.grid_form_ok();
+    let added = list(&s);
+    assert_eq!(added.len(), first.len() + 1);
+    assert_eq!(added[number(&s, "window.grid.last_size_idx") as usize], "Test: 0.75 mm", "the new grid goes in at the current grid and becomes it");
+    assert_eq!(added[number(&s, "window.grid.fast_grid_1") as usize], chosen, "Grid 1 stays on its grid");
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("0.75"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Test"));
+    s.grid_form_ok();
+    assert_eq!(s.preferences.as_ref().unwrap().grid_form.as_ref().unwrap().error.as_deref(), Some("Grid size 'Test: 0.75 mm' already exists."));
+    s.grid_form_cancel();
+    let at = added.iter().position(|name| name == "Test: 0.75 mm").unwrap();
+    s.grid_list_select(at);
+    s.grid_list_edit();
+    s.grid_form_linked();
+    crate::preferences::grid_list::y_of(&mut s).clone_from(&TextEdit::new("1.5"));
+    s.grid_form_ok();
+    assert_eq!(list(&s)[at], "Test: 0.75 mm x 1.5 mm");
+    s.grid_list_move(false);
+    assert_eq!(list(&s)[at + 1], "Test: 0.75 mm x 1.5 mm");
+    s.grid_list_move(true);
+    s.grid_list_move(false);
+    assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
+    s.grid_list_remove();
+    assert_eq!(list(&s), first, "removing the new grid gives the first list back");
+    assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
+    assert_eq!(number(&s, "window.grid.last_size_idx"), 0, "a choice on a removed grid falls back to the first grid");
+}
+
+#[test]
+fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
+    use crate::shell::model::Units;
+    let mut s = State::blank();
+    s.doc.cursor.units = Units::Mil;
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("50"));
+    s.grid_form_ok();
+    let at = s.preferences.as_ref().unwrap().number_of(File::Pcbnew, "window.grid.last_size_idx") as usize;
+    assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "1.27 mm", "50 mils is the grid of 1.27 mm");
+    s.grid_list_select(at);
+    s.grid_list_edit();
+    assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");
+}
+
+#[test]
+fn the_symbol_editor_colors_page_writes_the_use_schematic_colors_switch_and_the_theme_to_the_symbol_editor_file() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Symbol Editor").expect("the Colors group has a Symbol Editor page");
+    s.preferences_page(page);
+    assert_eq!(s.preferences.as_ref().unwrap().symbol_editor.doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(true), "the schematic theme is the default");
+    s.preferences_toggle(page, 0);
+    s.preferences_name(page, 1, "_builtin_classic");
+    let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
+    assert_eq!(doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_builtin_classic"));
 }
 
 #[test]

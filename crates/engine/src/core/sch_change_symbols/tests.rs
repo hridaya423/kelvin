@@ -142,3 +142,17 @@ fn fields_with_user_fields_updates_the_named_fields_and_every_user_field() {
     let (_, symbols) = state(&engine);
     assert_eq!(symbols, [row("R1", "Lib:R", "", "X1"), row("R2", "Lib:R", "", "X1")], "the footprint is not named, the user field MPN is updated");
 }
+
+#[test]
+fn the_field_list_holds_the_public_user_fields_of_the_matches_and_of_the_library_symbol_that_an_update_or_a_change_reads() {
+    let engine = project("field-list");
+    let names = |args: serde_json::Value| -> Vec<String> {
+        let answer = engine.query("schematic.update_symbol_fields", &args).unwrap();
+        answer["names"].as_array().unwrap().iter().map(|name| name.as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(names(json!({ "ids": [R1] })), ["MPN"], "an update lists the user fields of the library symbol");
+    assert_eq!(names(json!({})), ["MPN"]);
+    assert!(names(json!({ "reference": "Q*" })).is_empty(), "no match, no field");
+    assert_eq!(names(json!({ "ids": [R1], "new_lib_id": "Lib:R" })), ["MPN"], "a change lists the fields of the new symbol");
+    assert!(names(json!({ "ids": [R1], "new_lib_id": "Lib:Missing" })).is_empty(), "the new symbol is not in the library");
+}

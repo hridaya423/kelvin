@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_track_via_properties.cpp (TransferDataToWindow and the choices of TransferDataFromWindow, with the normal padstack).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::geom::V2;
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::pcb::layer::{B_CU, F_CU, PcbLayerId, copper_stack};
@@ -47,7 +48,7 @@ const RINGS: [&str; 4] = ["keep_all", "remove_unused_except_start_and_end", "rem
 
 const TRACK: [&str; 8] = ["start_x", "start_y", "end_x", "end_y", "width", "layer", "solder_mask", "solder_mask_margin"];
 
-const PADSTACK_MODES: [&str; 3] = ["normal", "front_inner_back", "custom"];
+pub(super) const PADSTACK_MODES: [&str; 3] = ["normal", "front_inner_back", "custom"];
 
 const INNER_LABEL: &str = "Inner Layers";
 
@@ -64,16 +65,16 @@ static CONTROLS: [Control; 51] = [
     choice("shorting_nets", &["ask", "apply"], &["Ask", "Apply anyway"], "If the net shorts other nets", "Common").help("Empty: the dialog refuses a net change that shorts the touching tracks with another net and names the net."),
     choice("connected_pads", &["ask", "change", "leave"], &["Ask", "Change nets", "Leave nets"], "Pads on the old net", "Common").help("Empty: the dialog refuses a net change that also changes the net of a pad and names the pad. Leave: every net stays as it is."),
     toggle("locked", "Locked", "Common"),
-    length("start_x", "Start X", "Tracks"),
-    length("start_y", "Start Y", "Tracks"),
-    length("end_x", "End X", "Tracks"),
-    length("end_y", "End Y", "Tracks"),
+    length("start_x", "Start X", "Tracks").coord(CoordType::AbsX),
+    length("start_y", "Start Y", "Tracks").coord(CoordType::AbsY),
+    length("end_x", "End X", "Tracks").coord(CoordType::AbsX),
+    length("end_y", "End Y", "Tracks").coord(CoordType::AbsY),
     length("width", "Track width", "Tracks"),
     layer("layer", "Layer", "Tracks", "Keep layer"),
     toggle("solder_mask", "Solder mask opening", "Tracks"),
     length("solder_mask_margin", "Solder mask expansion", "Tracks").help(CLEARS),
-    length("x", "Position X", "Vias"),
-    length("y", "Position Y", "Vias"),
+    length("x", "Position X", "Vias").coord(CoordType::AbsX),
+    length("y", "Position Y", "Vias").coord(CoordType::AbsY),
     toggle("not_free", "Automatically update via nets", "Vias"),
     choice("padstack_mode", &PADSTACK_MODES, &["Normal", "Front/Inner/Back", "Custom"], "Padstack mode", "Vias"),
     Control::new(ArgDef::new("edit_layer", ArgKind::Text, ""), "Edit layer", "Vias").help("The copper layer that the via diameter shows and edits."),
@@ -391,7 +392,7 @@ fn sizes_of(stack: &Padstack) -> String {
     stack.copper_props.iter().map(|(layer, props)| format!("{}={}", layer.0, props.shape.size.x)).collect::<Vec<_>>().join(",")
 }
 
-fn mode_of(key: &str) -> PadstackMode {
+pub(super) fn mode_of(key: &str) -> PadstackMode {
     match key {
         "front_inner_back" => PadstackMode::FrontInnerBack,
         "custom" => PadstackMode::Custom,
@@ -415,7 +416,7 @@ fn edit_labels(mode: PadstackMode, copper: &[&str]) -> Vec<String> {
     }
 }
 
-fn layer_of_label(mode: PadstackMode, label: &str, copper: &[&str]) -> PcbLayerId {
+pub(super) fn layer_of_label(mode: PadstackMode, label: &str, copper: &[&str]) -> PcbLayerId {
     match mode {
         PadstackMode::Normal => F_CU,
         PadstackMode::FrontInnerBack => match label {
@@ -430,7 +431,7 @@ fn layer_of_label(mode: PadstackMode, label: &str, copper: &[&str]) -> PcbLayerI
     }
 }
 
-fn set_edit_layers(form: &mut Form, mode: PadstackMode, editing: PcbLayerId) {
+pub(super) fn set_edit_layers(form: &mut Form, mode: PadstackMode, editing: PcbLayerId) {
     let values = form.values();
     let copper: Vec<&str> = text(&values, "copper").split(',').collect();
     let labels = edit_labels(mode, &copper);

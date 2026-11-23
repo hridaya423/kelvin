@@ -381,6 +381,23 @@ fn report_block(block: &Block, k: &Kit, c: &Colors) -> El {
     }
 }
 
+fn visual_diff(report: &inspect::Inspection, c: &Colors) -> Option<El> {
+    use inspect::Shown;
+    let visual = report.visual.as_ref()?;
+    let canvas = el()
+        .key("checks-visual")
+        .w(inspect::VISUAL_W)
+        .h(inspect::VISUAL_H)
+        .radius(radius::ROW)
+        .fill(c.well)
+        .clip_rounded(radius::ROW)
+        .children(visual.drawn.then(|| rune::effect(kelvin_app::canvas::CANVAS_MARK + super::PREVIEW as u32).w_full().h_full()));
+    let chips = [(Shown::Schematic, "Schematic"), (Shown::Both, "Both"), (Shown::Library, "Library")].map(|(shown, label)| {
+        report_chip(format!("checks-visual-{label}"), label, visual.shown == shown, c, move |s: &mut State| s.set_visual_shown(shown))
+    });
+    Some(col().gap(6.0).child(canvas).child(row().gap(2.0).role("tablist").label("Show").children(chips)))
+}
+
 fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let report = s.checks.inspection.as_ref()?;
     let page = report.shown()?;
@@ -413,6 +430,8 @@ fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
     let answer = (!answer.is_empty()).then(|| col().key("checks-inspection-answer").gap(2.0).children(answer.into_iter().map(|line| text(line).font(ty::LABEL_STRONG).color(c.ink).wrap())));
     let trace = col().key("checks-inspection-trace").gap(2.0).children(page.shown(report.layer).iter().map(|block| report_block(block, k, c)));
     let trace = col().shrink().max_h(260.0).scroll(ScrollSpec { stick_bottom: false }).child(trace);
+    let visual = (page.title == "Visual").then(|| visual_diff(report, c)).flatten();
+    let trace = if visual.is_some() { None } else { Some(trace) };
     Some(
         col().key("checks-inspection")
             .mx(4.0)
@@ -426,7 +445,8 @@ fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {
             .children(pages)
             .children(layers)
             .children(answer)
-            .child(trace),
+            .children(visual)
+            .children(trace),
     )
 }
 

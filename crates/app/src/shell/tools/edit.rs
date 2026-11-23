@@ -121,6 +121,14 @@ pub fn hovers(s: &State, point: [f32; 2]) -> bool {
             .any(|c| drag_candidate(s, c))
 }
 
+pub fn unselected_under(s: &State, point: [f32; 2]) -> Option<Kiid> {
+    if s.shown_selection().is_empty() {
+        return None;
+    }
+    let found = editor(s).point(s, world(s, point), select::ACCURACY_PIXELS * per_point(s), Modifiers::default());
+    found.kept.iter().find(|c| drag_candidate(s, c)).map(|c| c.id).filter(|id| !s.selected.contains(id))
+}
+
 pub fn start(s: &mut State, point: [f32; 2], from_drag: bool) {
     begin(s, point, from_drag, None);
 }
@@ -183,7 +191,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         hover,
         snapper: Snapper::default(),
         cursor: None,
-        keep_connections: false,
+        keep_connections: from_drag && s.ui.view == View::Schematic && !s.ui.eeschema.input_drag_is_move,
         placing: None,
         drop: None,
         individually: None,
@@ -404,6 +412,14 @@ fn commit_individually(s: &mut State, mut m: Move) {
     next_item(s, m);
 }
 
+#[cfg(test)]
+pub fn keeps_connections(s: &State) -> Option<bool> {
+    match &s.tools.active {
+        Some(Active::Move(m)) => Some(m.keep_connections),
+        _ => None,
+    }
+}
+
 pub fn keep_connections(s: &mut State) {
     if let Some(Active::Move(m)) = &mut s.tools.active {
         m.keep_connections = true;
@@ -567,6 +583,14 @@ fn restore(s: &mut State, m: &Move) {
     }
 }
 
+fn lone_pattern(s: &State, ids: &[Kiid]) -> Option<Kiid> {
+    if s.ui.view != View::Board || ids.is_empty() {
+        return None;
+    }
+    let generators = &s.engine.as_ref()?.design().pcb().generators;
+    generators.iter().find(|generator| ids.iter().all(|id| *id == generator.uuid || generator.members.contains(id))).map(|generator| generator.uuid)
+}
+
 pub(super) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     if let Some(placing) = &m.placing {
@@ -630,17 +654,23 @@ pub(super) fn commit(s: &mut State) {
             s.symbol_edit_parts("lib_item.move", &m.ids, json!({ "dx": dx, "dy": dy }));
         } else {
             let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+            let pattern = lone_pattern(s, &m.ids);
             let command = match (s.ui.view, m.keep_connections) {
+                _ if pattern.is_some() => "board.move_tuning_pattern",
                 (View::Footprint, _) => "footprint_item.move",
                 (View::Schematic, true) => "item.drag",
                 _ => "item.move",
+            };
+            let move_args = match pattern {
+                Some(id) => json!({ "id": id.to_string(), "dx": dx, "dy": dy }),
+                None => json!({ "ids": ids, "dx": dx, "dy": dy }),
             };
             match m.drop {
                 Some((sheet, _)) => {
                     s.engine_call(Call { command: "item.move_to_sheet".into(), args: json!({ "ids": ids, "sheet": sheet.to_string(), "dx": dx, "dy": dy }) });
                     s.set_selection(HashSet::new());
                 }
-                None => s.engine_call(Call { command: command.into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) }),
+                None => s.engine_call(Call { command: command.into(), args: move_args }),
             }
         }
     }
@@ -813,5 +843,38 @@ mod tests {
         assert!((diagonal.x - diagonal.y).abs() < (off_diagonal.x - off_diagonal.y).abs(), "45 degrees pulls the footprint onto the diagonal: {off_diagonal:?} to {diagonal:?}");
         let far = measure(&mut s, Action::BoardLineMode90, [200.0, far_off], Mods::default());
         assert_ne!(far.y, 0, "far from every line the footprint is free: {far:?}");
+    }
+
+    #[test]
+    fn allow_free_pads_lets_the_move_tool_carry_one_pad_without_its_footprint() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        let first = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints[0].clone();
+        let before = first(&s);
+        let pad = before.pads[0].clone();
+        let carry = |s: &mut State| {
+            s.set_selection([pad.uuid].into_iter().collect());
+            let from = screen(s, pad.pos);
+            s.ui.pointer = Some(from);
+            s.run(Action::Move);
+            moved(s, [from[0] + 60.0, from[1]], Mods::default());
+            commit(s);
+        };
+        carry(&mut s);
+        let promoted = first(&s);
+        assert_ne!(promoted.pos, before.pos, "the footprint moves when free pads are off");
+        s.run(Action::Undo);
+        assert_eq!(first(&s).pos, before.pos);
+        s.ui.pcbnew.editing_allow_free_pads = true;
+        carry(&mut s);
+        let after = first(&s);
+        assert_eq!(after.pos, before.pos, "the footprint stays when free pads are on");
+        assert_ne!(after.pads[0].pos, before.pads[0].pos, "the pad moved");
+        assert_eq!(after.pads[1].pos, before.pads[1].pos, "the other pads stay");
     }
 }

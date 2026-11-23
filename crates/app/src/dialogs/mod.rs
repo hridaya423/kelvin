@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialog_shim.cpp (SaveControlState, LoadControlState) for the dialogs that set the
 // arguments of one engine command.
 
+pub mod page_settings;
 pub mod pcb;
 pub mod sch;
 
@@ -8,6 +9,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use kelvin_engine::core::ArgDef;
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
 use kelvin_engine::settings::json_settings::JsonSettings;
@@ -35,6 +37,7 @@ pub enum Picker {
     Generators(&'static str),
     Lengths(&'static [i32]),
     Colors(&'static str),
+    DrawingSheets(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -50,11 +53,12 @@ pub struct Control {
     pub row: Option<usize>,
     pub zone: Option<usize>,
     pub three_state: bool,
+    pub coord: CoordType,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false, coord: CoordType::NotACoord }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -63,6 +67,10 @@ impl Control {
 
     pub const fn choices(self, choices: &'static [&'static str]) -> Control {
         Control { choices, ..self }
+    }
+
+    pub const fn coord(self, coord: CoordType) -> Control {
+        Control { coord, ..self }
     }
 
     pub const fn picker(self, picker: Picker) -> Control {
@@ -123,7 +131,7 @@ impl Dialog {
     }
 
     pub fn of_command(command: &str) -> Option<&'static Dialog> {
-        pcb::DIALOGS.iter().chain(sch::DIALOGS).copied().find(|d| d.command == command)
+        pcb::DIALOGS.iter().chain(sch::DIALOGS).chain(&[&page_settings::SCHEMATIC, &page_settings::BOARD]).copied().find(|d| d.command == command)
     }
 }
 

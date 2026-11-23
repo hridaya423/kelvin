@@ -17,7 +17,7 @@ use crate::kiid::Kiid;
 use crate::libeval::layers::LayerSet;
 
 use crate::pcb::text_cross_refs::convert_cross_references_to_kiids;
-use crate::font::strings::{expand_text_vars, ExpandFlags};
+use crate::font::strings::{escape_html, expand_text_vars, ExpandFlags};
 use super::super::board::Board;
 use super::super::design_settings::BoardDesignSettings;
 use super::super::text_vars::board_resolve;
@@ -389,21 +389,6 @@ pub fn describe_ref(reference: &str) -> String {
     if reference.is_empty() { "<i>unannotated footprint </i>".to_string() } else { escape_html(reference) }
 }
 
-pub fn escape_html(text: &str) -> String {
-    let mut converted = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '"' => converted.push_str("&quot;"),
-            '\'' => converted.push_str("&apos;"),
-            '&' => converted.push_str("&amp;"),
-            '<' => converted.push_str("&lt;"),
-            '>' => converted.push_str("&gt;"),
-            _ => converted.push(c),
-        }
-    }
-    converted
-}
-
 fn keepout_rule(zone: &Zone, reference: Option<String>) -> DrcRule<PcbExpr> {
     let name = match (zone.name.is_empty(), reference) {
         (true, Some(reference)) => format!("keepout area of {reference}"),
@@ -474,7 +459,7 @@ fn tuning_profile_rules(rules: &mut Vec<DrcRule<PcbExpr>>, nc: &NetClass, bds: &
     }
 }
 
-fn expand_rules_text(board: &Board, text: &str) -> String {
+pub(crate) fn expand_rules_text(board: &Board, text: &str) -> String {
     let resolver = |token: &mut String| !is_component_class_selector(token) && board_resolve(board, token, 0);
     let mut expanded = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {

@@ -13,7 +13,7 @@ use super::pcb_transform::FlipContext;
 use super::{
     CommandError, design_block, drawing_sheet, drc_rules, item_effects, item_properties, pcb_align, pcb_array, pcb_barcode, pcb_corner, pcb_image, pcb_import_graphics,
     pcb_autoplace, pcb_convert, pcb_convert_polys, pcb_create, pcb_delete, pcb_dimension, pcb_table_board, pcb_draw, pcb_edit, pcb_edit_attributes, pcb_fillet_tracks, pcb_group, pcb_item,
-    pcb_embedded, pcb_modify_lines, pcb_origin, pcb_outset, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
+    pcb_embedded, sch_embedded, pcb_modify_lines, pcb_origin, pcb_outset, pcb_page, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_append, pcb_microwave, pcb_repair, pcb_point, pcb_table_cells, pcb_table_create, pcb_table_edit, pcb_track, pcb_unroute, pcb_via, pcb_zone_create, pcb_zone_derived, project_ipc2581, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_import_graphics, sch_move_to_sheet,
     sch_edit, sch_fields, sch_find, sch_global_edit, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
     sch_swap, sch_swap_labels, sch_symbol, symbol_edit, sync, variants,
@@ -372,9 +372,14 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_draw::ADD_BEZIER,
     pcb_origin::SET_TITLE_BLOCK,
     pcb_origin::SET_ORIGIN,
+    pcb_page::SET_PAGE_SETTINGS,
     pcb_embedded::SET_EMBEDDED_FILES,
     pcb_embedded::ADD_EMBEDDED_FILE,
     pcb_embedded::REMOVE_EMBEDDED_FILE,
+    pcb_embedded::SET_EMBEDDED_FONTS,
+    sch_embedded::ADD_EMBEDDED_FILE,
+    sch_embedded::REMOVE_EMBEDDED_FILE,
+    sch_embedded::SET_EMBEDDED_FONTS,
     pcb_text::ADD_TEXT,
     pcb_text::ADD_TEXT_BOX,
     super::pcb_global_edit::EDIT_TEXT_AND_GRAPHICS,
@@ -394,6 +399,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::pcb_migrate_3d::AUTO_MIGRATE_3D_MODELS,
     super::sch_back_annotate::UPDATE_FROM_BOARD,
     super::pcb_footprint_models::SET_FOOTPRINT_MODELS,
+    super::pcb_footprint_embedded::ADD_FOOTPRINT_EMBEDDED_FILE,
+    super::pcb_footprint_embedded::REMOVE_FOOTPRINT_EMBEDDED_FILE,
     pcb_barcode::ADD_BARCODE,
     pcb_barcode::EDIT_BARCODE,
     pcb_image::ADD_REFERENCE_IMAGE,
@@ -541,6 +548,8 @@ pub static COMMANDS: &[CommandDef] = &[
     super::footprint_edit::SET_PAD_PROPERTIES,
     super::footprint_edit::EDIT_PADS,
     super::footprint_edit::EDIT_FIELDS,
+    super::footprint_edit::ADD_EMBEDDED_FILE,
+    super::footprint_edit::REMOVE_EMBEDDED_FILE,
     super::footprint_edit::SAVE_TO_BOARD,
     symbol_edit::SYMBOL_LIBRARY_CREATE,
     symbol_edit::SYMBOL_LIBRARY_ADD,
@@ -555,6 +564,8 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::SYMBOL_LIBRARY_APPLY_FIELDS_TABLE,
     symbol_edit::LIB_SYMBOL_FLATTEN,
     symbol_edit::LIB_SYMBOL_SET_PROPERTIES,
+    symbol_edit::LIB_SYMBOL_ADD_EMBEDDED_FILE,
+    symbol_edit::LIB_SYMBOL_REMOVE_EMBEDDED_FILE,
     symbol_edit::LIB_FIELD_SET,
     symbol_edit::LIB_FIELD_MOVE,
     symbol_edit::LIB_FIELD_REMOVE,
@@ -680,9 +691,22 @@ fn item_delete(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
 }
 
 fn item_move(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    for (doc, id) in commit.expand_groups(args.ids("ids"))? {
+    let (pads, others): (Vec<Kiid>, Vec<Kiid>) = args.ids("ids").iter().partition(|&&id| pcb_item::pad_owner(commit.design(), id).is_some());
+    for (doc, id) in commit.expand_groups(&others)? {
         let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
         commit.modify(doc, id, |item| item.move_by(delta))?;
+    }
+    for pad in pads {
+        let owner = pcb_item::pad_owner(commit.design(), pad).expect("a pad has an owner");
+        if others.contains(&owner) {
+            continue;
+        }
+        let delta = commit.design().offset(DocId::Board, args.int("dx"), args.int("dy"))?;
+        commit.modify(DocId::Board, owner, |item| {
+            if let Item::Board(BoardItem::Footprint(footprint)) = item {
+                pcb_item::move_pad(footprint, pad, delta);
+            }
+        })?;
     }
     Ok(())
 }

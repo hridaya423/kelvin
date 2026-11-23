@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::LENGTH;
 use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, no_load, title_key, unchanged};
+use crate::shell::State;
 use crate::shell::palette::form::Form;
 
 const LEAVE: &[&str] = &["leave", "on", "off"];
@@ -23,7 +24,8 @@ const fn length(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Integer, LENGTH), label, "Set to Specified Values").help(EMPTY)
 }
 
-static CONTROLS: [Control; 26] = [
+static CONTROLS: [Control; 27] = [
+    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["specified", "defaults"]).default("\"specified\""), "Action", "Action").choices(&["Set to specified values", "Set to layer default values"]),
     scope("references", "Reference designators"),
     scope("values", "Values"),
     scope("other_fields", "Other footprint fields"),
@@ -37,7 +39,6 @@ static CONTROLS: [Control; 26] = [
     Control::new(ArgDef::new("filter_reference", ArgKind::Text, ""), "By parent reference designator", "Filter Items").help("A pattern with * and ?. Empty: every footprint."),
     Control::new(ArgDef::new("filter_footprint", ArgKind::Text, ""), "By parent footprint library link", "Filter Items").help("A pattern with * and ?. Empty: every footprint."),
     Control::new(ArgDef::new("selected_only", ArgKind::Bool, "").default("false"), "Selected items only", "Filter Items"),
-    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["specified", "defaults"]).default("\"specified\""), "Action", "Action").choices(&["Set to specified values", "Set to layer default values"]),
     Control::new(ArgDef::new("layer", ArgKind::Text, ""), "Layer", "Set to Specified Values").help("Type to narrow the list.").picker(Picker::Layer("No change")),
     length("line_width", "Line thickness"),
     length("text_width", "Text width"),
@@ -50,6 +51,7 @@ static CONTROLS: [Control; 26] = [
     tri("visible", "Visible (fields only)"),
     Control::new(ArgDef::new("font", ArgKind::Text, ""), "Font", "Set to Specified Values").help("Type to narrow the list.").picker(Picker::Font("No change")),
     Control::new(ArgDef::new("center_on_footprint", ArgKind::Bool, "").default("false"), "Center on footprint", "Set to Specified Values").help("Moves the text of each footprint to its center."),
+    Control::new(ArgDef::new("document", ArgKind::Text, ""), "", ""),
 ];
 
 pub static EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
@@ -68,16 +70,35 @@ pub static EDIT_TEXT_AND_GRAPHICS: Dialog = Dialog {
     buttons: &[],
     default: None,
     modeless: false,
-    selection: true,
+    selection: false,
     load: no_load,
     closed: no_close,
 };
+
+pub static EDIT_TEXT_AND_GRAPHICS_FOOTPRINT: Dialog = Dialog { key: footprint_key, load: load_footprint, ..EDIT_TEXT_AND_GRAPHICS };
+
+fn footprint_key(form: &Form) -> String {
+    format!("{} (footprint)", title_key(form))
+}
+
+fn load_footprint(s: &State, form: &mut Form) {
+    form.fill("document", s.footprint_editor.open.as_deref().unwrap_or_default());
+}
+
+fn in_footprint(values: &Values) -> bool {
+    !text(values, "document").is_empty()
+}
 
 fn text<'a>(values: &'a Values, name: &str) -> &'a str {
     values.get(name).and_then(Value::as_str).unwrap_or_default()
 }
 
+const BOARD_ONLY: [&str; 5] = ["board_graphics", "board_text", "board_dimensions", "filter_reference", "filter_footprint"];
+
 fn shown(values: &Values, name: &str) -> bool {
+    if name == "document" || (in_footprint(values) && BOARD_ONLY.contains(&name)) {
+        return false;
+    }
     !matches!(name, "layer" | "line_width" | "text_width" | "text_height" | "thickness" | "auto_thickness" | "bold" | "italic" | "keep_upright" | "visible" | "font" | "center_on_footprint") || text(values, "action") != "defaults"
 }
 
@@ -97,6 +118,11 @@ fn args(values: &Values, form: &Form) -> Values {
     }
     if values.get("selected_only") == Some(&Value::Bool(true)) {
         args.insert("selection".into(), json!(form.ids));
+    }
+    if in_footprint(values) {
+        for name in BOARD_ONLY {
+            args.remove(name);
+        }
     }
     args
 }

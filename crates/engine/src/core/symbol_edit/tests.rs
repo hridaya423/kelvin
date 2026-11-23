@@ -141,6 +141,16 @@ fn a_new_library_is_written_with_its_table_row_at_the_save() {
 }
 
 #[test]
+fn a_new_library_can_take_its_row_in_the_global_table() {
+    let mut engine = Engine::open(&project("create-global")).unwrap();
+    let Some(global) = engine.design().library_manager.global_table_file(crate::library::LibraryKind::Symbol) else { return };
+    apply(&mut engine, "symbol_library.create", json!({ "path": "libs/Shared.kicad_sym", "table": "global" }));
+    let rows: Vec<_> = engine.design().libraries.iter().filter(|doc| doc.nickname == "Shared").map(|doc| doc.table_row.clone()).collect();
+    assert_eq!(rows, vec![Some(global)]);
+    assert!(refused(&mut engine, "symbol_library.create", json!({ "path": "libs/Shared.kicad_sym" })).contains("already exists"));
+}
+
+#[test]
 fn rotate_and_mirror_turn_pins_about_the_half_grid_centre() {
     let mut engine = Engine::open(&project("turn")).unwrap();
     new_symbol(&mut engine, "U", 1);
@@ -963,4 +973,51 @@ fn the_point_editor_moves_a_corner_and_a_side_of_a_symbol_rectangle_and_one_undo
     engine.undo().unwrap();
     assert_eq!(handles(&engine), before);
     assert!(refused(&mut engine, "lib_shape.move_point", json!({ "library": "Lib", "symbol": "U", "id": id, "point": 9, "to": [0, 0] })).contains("no movable handle"));
+}
+
+#[test]
+fn dragging_a_side_of_a_symbol_rectangle_takes_the_pins_on_it_along_and_leaves_the_corner_pins() {
+    let mut engine = Engine::open(&project("shape-drag-pins")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U" }));
+    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "rectangle", "points": [[-254000, -508000], [254000, 508000]] }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2794000, 0], "number": "1" }));
+    apply(&mut engine, "lib_pin.add", json!({ "library": "Lib", "symbol": "U", "at": [-2794000, -508000], "number": "2" }));
+    let id = items(&engine, "U")["items"].as_array().unwrap().iter().find(|item| item["kind"] == "shape").unwrap()["id"].as_str().unwrap().to_owned();
+    let pin_x = |engine: &Engine, number: &str| {
+        let design = engine.design();
+        let symbol = design.lib(design.library("Lib").unwrap()).symbol("U").unwrap();
+        symbol.items.iter().find_map(|item| match item {
+            LibItem::Pin(pin) if pin.number == number => Some(pin.position.x),
+            _ => None,
+        }).unwrap()
+    };
+    apply(&mut engine, "lib_shape.move_point", json!({ "library": "Lib", "symbol": "U", "id": id, "line": 3, "to": [-508000, 0], "drag_pins": false }));
+    assert_eq!((pin_x(&engine, "1"), pin_x(&engine, "2")), (-27940, -27940));
+    engine.undo().unwrap();
+    apply(&mut engine, "lib_shape.move_point", json!({ "library": "Lib", "symbol": "U", "id": id, "line": 3, "to": [-508000, 0] }));
+    assert_eq!((pin_x(&engine, "1"), pin_x(&engine, "2")), (-30480, -27940));
+    engine.undo().unwrap();
+    assert_eq!(pin_x(&engine, "1"), -27940);
+}
+
+#[test]
+fn a_file_is_embedded_in_a_library_symbol_extracted_and_removed_and_undo_brings_it_back() {
+    let path = project("embed");
+    let dir = path.parent().unwrap().to_path_buf();
+    let mut engine = Engine::open(&path).unwrap();
+    new_symbol(&mut engine, "R", 1);
+    std::fs::write(dir.join("part.pdf"), b"datasheet bytes").unwrap();
+    let embedded = |engine: &Engine| {
+        let design = engine.design();
+        design.lib(design.library("Lib").unwrap()).symbol("R").unwrap().embedded_files.0.keys().cloned().collect::<Vec<_>>()
+    };
+    apply(&mut engine, "lib_symbol.add_embedded_file", json!({ "library": "Lib", "symbol": "R", "file": "part.pdf" }));
+    assert_eq!(embedded(&engine), ["part.pdf"]);
+    let out = dir.join("out.pdf");
+    engine.extract_symbol_embedded_file("Lib", "R", "part.pdf", &out).unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), b"datasheet bytes");
+    apply(&mut engine, "lib_symbol.remove_embedded_file", json!({ "library": "Lib", "symbol": "R", "name": "part.pdf" }));
+    assert!(embedded(&engine).is_empty());
+    engine.undo().unwrap();
+    assert_eq!(embedded(&engine), ["part.pdf"]);
 }

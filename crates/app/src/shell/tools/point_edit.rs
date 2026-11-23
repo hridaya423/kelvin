@@ -1,5 +1,6 @@
-// Port of KiCad 10.0.8 pcbnew/tools/pcb_point_editor.cpp: PCB_POINT_EDITOR::Main (the handles of the one selected shape or zone follow the selection; a press on a handle drags it, snapped to the grid, and the release ends one edit; cancel puts the shape back).
+// Port of KiCad 10.0.8 pcbnew/tools/pcb_point_editor.cpp and eeschema/tools/sch_point_editor.cpp: Main (the handles of the one selected shape or zone follow the selection; a press on a handle drags it, snapped to the grid, and the release ends one edit; cancel puts the shape back) and changeArcEditMode (the cycle of the arc editing mode).
 
+use kelvin_engine::action::grid_helper::GridHelperGrids;
 use kelvin_engine::core::Call;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -20,44 +21,95 @@ pub enum Target {
     Line(usize),
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Source {
+    Board,
+    Sheet,
+    Symbol { library: String, symbol: String },
+}
+
+impl Source {
+    fn edit_points(&self) -> &'static str {
+        match self {
+            Source::Board => "board_item.edit_points",
+            Source::Sheet => "sch_item.edit_points",
+            Source::Symbol { .. } => "lib_shape.edit_points",
+        }
+    }
+
+    fn move_point(&self) -> &'static str {
+        match self {
+            Source::Board => "board_item.move_point",
+            Source::Sheet => "sch_item.move_point",
+            Source::Symbol { .. } => "lib_shape.move_point",
+        }
+    }
+
+    fn args(&self, id: Kiid) -> Value {
+        let mut args = json!({ "id": id.to_string() });
+        if let Source::Symbol { library, symbol } = self {
+            args["library"] = json!(library);
+            args["symbol"] = json!(symbol);
+        }
+        args
+    }
+}
+
 pub struct PointEdit {
     id: Kiid,
+    source: Source,
     target: Target,
     steps: usize,
     snapper: Snapper,
 }
 
-fn editable_item(s: &State) -> Option<Kiid> {
-    if s.ui.view != View::Board || board::host(s).is_none_or(|host| host.footprint_editor) {
-        return None;
+fn source(s: &State) -> Option<Source> {
+    match s.ui.view {
+        View::Board if board::host(s).is_some_and(|host| !host.footprint_editor) => Some(Source::Board),
+        View::Schematic => Some(Source::Sheet),
+        View::Symbol => {
+            let (library, symbol) = s.symbol_editor.open.as_deref()?.split_once(':')?;
+            Some(Source::Symbol { library: library.to_owned(), symbol: symbol.to_owned() })
+        }
+        _ => None,
     }
-    let mut ids = s.selected.iter();
-    let id = *ids.next()?;
-    ids.next().is_none().then_some(id)
 }
 
-fn position(value: &Value) -> Option<V2> {
+fn editable_item(s: &State) -> Option<(Kiid, Source)> {
+    let source = source(s)?;
+    let mut ids = s.selected.iter();
+    let id = *ids.next()?;
+    ids.next().is_none().then_some((id, source))
+}
+
+fn nm_per_iu(s: &State) -> f64 {
+    super::editor(s).nm_per_iu()
+}
+
+fn position(value: &Value, nm_per_iu: f64) -> Option<V2> {
     let pair = value.as_array()?;
-    Some(V2::new(i32::try_from(pair.first()?.as_i64()?).ok()?, i32::try_from(pair.get(1)?.as_i64()?).ok()?))
+    let iu = |value: &Value| i32::try_from((value.as_i64()? as f64 / nm_per_iu).round() as i64).ok();
+    Some(V2::new(iu(pair.first()?)?, iu(pair.get(1)?)?))
 }
 
 pub fn handles(s: &State) -> Vec<(Target, V2)> {
-    let Some(id) = editable_item(s) else { return Vec::new() };
-    handles_of(s, id)
+    let Some((id, source)) = editable_item(s) else { return Vec::new() };
+    handles_of(s, id, &source)
 }
 
-fn handles_of(s: &State, id: Kiid) -> Vec<(Target, V2)> {
+fn handles_of(s: &State, id: Kiid, source: &Source) -> Vec<(Target, V2)> {
     let Some(engine) = s.engine.as_ref() else { return Vec::new() };
-    let Ok(found) = engine.query("board_item.edit_points", &json!({ "id": id.to_string() })) else { return Vec::new() };
-    let points = found["points"].as_array().into_iter().flatten().filter_map(position).enumerate().map(|(index, at)| (Target::Point(index), at));
-    let lines = found["lines"].as_array().into_iter().flatten().enumerate().filter_map(|(index, line)| Some((Target::Line(index), position(&line["center"])?)));
+    let Ok(found) = engine.query(source.edit_points(), &source.args(id)) else { return Vec::new() };
+    let nm = nm_per_iu(s);
+    let points = found["points"].as_array().into_iter().flatten().filter_map(|point| position(point, nm)).enumerate().map(|(index, at)| (Target::Point(index), at));
+    let lines = found["lines"].as_array().into_iter().flatten().enumerate().filter_map(|(index, line)| Some((Target::Line(index), position(&line["center"], nm)?)));
     points.chain(lines).collect()
 }
 
-pub fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Target)> {
-    let id = editable_item(s)?;
+fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
+    let (id, source) = editable_item(s)?;
     let margin = HANDLE_MARGIN;
-    handles_of(s, id)
+    handles_of(s, id, &source)
         .into_iter()
         .map(|(target, at)| {
             let shown = screen(s, at);
@@ -65,32 +117,33 @@ pub fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Target)> {
         })
         .filter(|(_, distance)| *distance <= margin)
         .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(target, _)| (id, target))
+        .map(|(target, _)| (id, source, target))
 }
 
 pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
-    let Some((id, target)) = hit(s, press) else { return false };
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, target, steps: 0, snapper: Snapper::default() }));
+    let Some((id, source, target)) = hit(s, press) else { return false };
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper: Snapper::default() }));
     true
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let Some(Active::PointEdit(edit)) = &s.tools.active else { return false };
-    let (id, target, steps) = (edit.id, edit.target, edit.steps);
+    let (id, source, target, steps) = (edit.id, edit.source.clone(), edit.target, edit.steps);
     let mut snapper = edit.snapper.clone();
-    let kind = grid::selection_grid(s, &[id]);
+    let kind = if source == Source::Board { grid::selection_grid(s, &[id]) } else { GridHelperGrids::Graphics };
     let (to, _) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|other| other != id, kind);
-    let arc_mode = match s.ui.pcbnew.editing_arc_edit_mode {
-        1 => "keep_endpoints_or_start_direction",
-        2 => "keep_center_ends_adjust_angle",
-        _ => "keep_center_adjust_angle_radius",
-    };
-    let mut args = json!({ "id": id.to_string(), "to": [to.x, to.y], "arc_mode": arc_mode });
+    let nm = nm_per_iu(s);
+    let mut args = source.args(id);
+    args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);
+    args["arc_mode"] = json!(arc_mode_name(arc_edit_mode(s)));
+    if matches!(source, Source::Symbol { .. }) {
+        args["drag_pins"] = json!(s.ui.symbol_editor.drag_pins_along_with_edges);
+    }
     match target {
         Target::Point(index) => args["point"] = json!(index),
         Target::Line(index) => args["line"] = json!(index),
     }
-    let call = Call { command: "board_item.move_point".into(), args };
+    let call = Call { command: source.move_point().into(), args };
     let applied = if steps == 0 { s.engine_apply(call) } else { s.engine_apply_with(call, true) };
     match applied {
         Ok(_) => {
@@ -117,6 +170,50 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
         Phase::Up if d.cancelled() => cancel(s),
         Phase::Up => s.tools.active = None,
     }
+}
+
+pub fn arc_edit_mode(s: &State) -> i32 {
+    match s.ui.view {
+        View::Schematic => s.ui.eeschema.editing_arc_edit_mode,
+        View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode,
+        _ => s.ui.pcbnew.editing_arc_edit_mode,
+    }
+}
+
+fn arc_mode_name(mode: i32) -> &'static str {
+    match mode {
+        1 => "keep_endpoints_or_start_direction",
+        2 => "keep_center_ends_adjust_angle",
+        _ => "keep_center_adjust_angle_radius",
+    }
+}
+
+fn arc_mode_label(mode: i32) -> &'static str {
+    match mode {
+        1 => "Keep endpoints or direction of starting point",
+        2 => "Keep center and radius, adjust endpoints",
+        _ => "Keep center, adjust radius",
+    }
+}
+
+pub fn cycle_arc_edit_mode(s: &mut State) {
+    let next = match arc_edit_mode(s) {
+        0 => 2,
+        2 => 1,
+        _ => 0,
+    };
+    set_arc_edit_mode(s, next);
+}
+
+pub fn set_arc_edit_mode(s: &mut State, next: i32) {
+    match s.ui.view {
+        View::Schematic => s.ui.eeschema.editing_arc_edit_mode = next,
+        View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode = next,
+        View::Board => s.ui.pcbnew.editing_arc_edit_mode = next,
+        _ => return,
+    }
+    super::grid_view::save_window(s);
+    s.toast("Arc editing mode", arc_mode_label(next), false);
 }
 
 pub fn cancel(s: &mut State) {
@@ -158,6 +255,66 @@ pub fn scene(s: &mut State) {
     }
 }
 
+pub fn sheet_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };
+    let (centre, half) = (V2::new(1_905_000, 1_270_000), V2::new(300_000, 180_000));
+    let nm = |p: V2| json!([i64::from(p.x) * 100, i64::from(p.y) * 100]);
+    let corners = json!([nm(V2::new(centre.x - half.x, centre.y - half.y)), nm(V2::new(centre.x + half.x, centre.y + half.y))]);
+    let arc = json!([nm(V2::new(centre.x + half.x, centre.y - half.y)), nm(V2::new(centre.x, centre.y + 2 * half.y)), nm(V2::new(centre.x - half.x, centre.y - half.y))]);
+    for (kind, points) in [("arc", arc), ("rectangle", corners)] {
+        if s.engine_apply(Call { command: "shape.add".into(), args: json!({ "document": document, "kind": kind, "points": points }) }).is_err() {
+            return;
+        }
+    }
+    let index = super::super::SHEET;
+    let viewport = s.canvases[index].viewport();
+    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
+    let corner = V2::new(centre.x + half.x, centre.y + half.y);
+    let (press, target) = (screen(s, corner), screen(s, V2::new(corner.x + 120_000, corner.y + 90_000)));
+    if begin(s, press) {
+        moved(s, target, Mods::default());
+    }
+}
+
+pub fn hierarchical_sheet_scene(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(document) = super::super::palette::form::sheet_of(s).0 else { return };
+    let centre = V2::new(1_905_000, 1_270_000);
+    let call = Call { command: "sheet.add".into(), args: json!({ "document": document, "name": "Filter", "file": "filter_stage.kicad_sch", "at": [(centre.x - 200_000) * 100, (centre.y - 120_000) * 100], "size": [40_000_000, 24_000_000] }) };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    let pin = Call { command: "sheet_pin.add".into(), args: json!({ "sheet": s.last_added[0].to_string(), "name": "OUT", "side": "right" }) };
+    let _ = s.engine_apply(pin);
+    let index = super::super::SHEET;
+    let viewport = s.canvases[index].viewport();
+    s.canvases[index].jump_to(([f64::from(centre.x), f64::from(centre.y)], f64::from(viewport[0].max(1.0)) / 1_300_000.0));
+    let id = s.engine.as_ref().and_then(|engine| {
+        let design = engine.design();
+        let doc = design.document(&document).ok()?;
+        design.screen(doc).items.iter().find_map(|item| match item {
+            kelvin_engine::sch::screen::SchItem::Sheet(sheet) if sheet.name() == "Filter" => Some(sheet.uuid),
+            _ => None,
+        })
+    });
+    let Some(id) = id else { return };
+    s.set_selection(std::collections::HashSet::from([id]));
+    let corner = V2::new(centre.x + 200_000, centre.y + 120_000);
+    let (press, target) = (screen(s, corner), screen(s, V2::new(corner.x + 100_000, corner.y + 60_000)));
+    if begin(s, press) {
+        moved(s, target, Mods::default());
+    }
+}
+
+pub fn symbol_scene(s: &mut State) {
+    s.show_symbol_editor();
+    s.open_library_symbol("Device:R".into(), true);
+    let Some(id) = s.symbol_editor.parts.iter().find(|part| part.label == "Rectangle").map(|part| part.id) else { return };
+    s.set_selection(std::collections::HashSet::from([id]));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -189,7 +346,7 @@ mod tests {
     }
 
     fn points(s: &State, id: Kiid) -> Vec<V2> {
-        handles_of(s, id).into_iter().filter_map(|(target, at)| matches!(target, Target::Point(_)).then_some(at)).collect()
+        handles_of(s, id, &Source::Board).into_iter().filter_map(|(target, at)| matches!(target, Target::Point(_)).then_some(at)).collect()
     }
 
     fn center_view(s: &mut State, at: V2) {
@@ -237,6 +394,18 @@ mod tests {
     }
 
     #[test]
+    fn after_a_point_drag_the_edited_item_is_still_the_selection_and_keeps_its_handles() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let grid = i32::try_from(s.grid()).expect("the grid fits");
+        let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 32, origin.y + grid * 24] }));
+        drag_point_by(&mut s, id, 0, V2::new(grid * 2, grid * 2));
+        assert_eq!(s.selected, HashSet::from([id]), "the drag leaves the edited item as the only selected item");
+        assert!(!points(&s, id).is_empty(), "the handles of the item stay");
+    }
+
+    #[test]
     fn cancel_during_the_drag_puts_the_shape_back_and_only_one_selected_shape_has_handles() {
         let Some(mut s) = board_state() else { return };
         let origin = V2::new(60_000_000, 60_000_000);
@@ -255,6 +424,175 @@ mod tests {
         let other = drawn(&mut s, "board.add_line", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 16, origin.y] }));
         s.set_selection(HashSet::from([id, other]));
         assert!(handles(&s).is_empty(), "two selected items have no handles");
+    }
+
+    fn sheet_state() -> Option<State> {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return None;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s.canvases[crate::shell::SHEET].set_viewport([1200.0, 800.0]);
+        Some(s)
+    }
+
+    fn sheet_shape(s: &mut State, args: Value) -> Kiid {
+        let document = crate::shell::palette::form::sheet_of(s).0.expect("the sheet has a document");
+        let mut args = args;
+        args["document"] = json!(document);
+        s.engine_apply(Call { command: "shape.add".into(), args }).expect("the shape is added");
+        let id = s.last_added[0];
+        s.set_selection(HashSet::from([id]));
+        id
+    }
+
+    fn sheet_points(s: &State, id: Kiid) -> Vec<V2> {
+        handles_of(s, id, &Source::Sheet).into_iter().filter_map(|(target, at)| matches!(target, Target::Point(_)).then_some(at)).collect()
+    }
+
+    fn sheet_view_at(s: &mut State, at: V2) {
+        let index = crate::shell::SHEET;
+        let (_, zoom) = s.canvases[index].destination();
+        s.canvases[index].jump_to(([f64::from(at.x), f64::from(at.y)], zoom));
+    }
+
+    #[test]
+    fn dragging_a_corner_of_a_sheet_rectangle_follows_the_pointer_on_the_grid_and_one_undo_restores_it() {
+        let Some(mut s) = sheet_state() else { return };
+        sheet_view_at(&mut s, V2::new(80_000, 80_000));
+        let id = sheet_shape(&mut s, json!({ "kind": "rectangle", "points": [[5_080_000, 5_080_000], [12_700_000, 10_160_000]] }));
+        let before = sheet_points(&s, id);
+        assert_eq!(before[..4], [V2::new(50_800, 50_800), V2::new(127_000, 50_800), V2::new(50_800, 101_600), V2::new(127_000, 101_600)]);
+        let grid = i32::try_from(s.grid() / 100).expect("the grid fits");
+        let corner = before[3];
+        let (press, target) = (screen(&s, corner), screen(&s, V2::new(corner.x + grid * 4, corner.y + grid * 3)));
+        assert!(begin(&mut s, press), "a press on the handle begins the point edit");
+        assert!(moved(&mut s, target, Mods::default()));
+        let after = sheet_points(&s, id);
+        assert_eq!(after[0], before[0], "the opposite corner stays");
+        assert!((after[3].x - (corner.x + grid * 4)).abs() <= grid && (after[3].y - (corner.y + grid * 3)).abs() <= grid, "{:?}", after[3]);
+        assert_ne!(after[3], corner);
+        s.tools.active = None;
+        s.history_apply(false).expect("one undo");
+        assert_eq!(sheet_points(&s, id), before);
+    }
+
+    #[test]
+    fn dragging_a_corner_of_a_hierarchical_sheet_and_of_a_text_box_resizes_them_and_one_undo_restores_each() {
+        let Some(mut s) = sheet_state() else { return };
+        sheet_view_at(&mut s, V2::new(80_000, 80_000));
+        let document = crate::shell::palette::form::sheet_of(&s).0.expect("the sheet has a document");
+        let calls = [
+            Call { command: "sheet.add".into(), args: json!({ "document": document, "name": "Child", "file": "point_edit_child.kicad_sch", "at": [5_080_000, 5_080_000], "size": [12_700_000, 7_620_000] }) },
+            Call { command: "text_box.add".into(), args: json!({ "document": document, "text": "note", "start": [5_080_000, 8_890_000], "end": [10_160_000, 10_160_000] }) },
+        ];
+        let grid = i32::try_from(s.grid() / 100).expect("the grid fits");
+        for call in calls {
+            let command = call.command.clone();
+            s.engine_apply(call).expect("the item is added");
+            let id = s.last_added[0];
+            s.set_selection(HashSet::from([id]));
+            let before = sheet_points(&s, id);
+            let corner = before[3];
+            let (press, target) = (screen(&s, corner), screen(&s, V2::new(corner.x + grid * 4, corner.y + grid * 4)));
+            assert!(begin(&mut s, press), "{command}: a press on the corner begins the point edit");
+            assert!(moved(&mut s, target, Mods::default()));
+            let after = sheet_points(&s, id);
+            assert_eq!(after[0], before[0], "{command}: the opposite corner stays");
+            assert_ne!(after[3], corner, "{command}: the corner moved");
+            s.tools.active = None;
+            s.history_apply(false).expect("one undo");
+            assert_eq!(sheet_points(&s, id), before, "{command}");
+        }
+    }
+
+    #[test]
+    fn the_arc_editing_mode_cycles_and_an_arc_midpoint_drag_follows_it() {
+        let Some(mut s) = sheet_state() else { return };
+        sheet_view_at(&mut s, V2::new(80_000, 80_000));
+        assert_eq!(arc_edit_mode(&s), 0);
+        let id = sheet_shape(&mut s, json!({ "kind": "arc", "points": [[10_160_000, 5_080_000], [7_620_000, 7_620_000], [5_080_000, 5_080_000]] }));
+        let before = sheet_points(&s, id);
+        let grid = i32::try_from(s.grid() / 100).expect("the grid fits");
+        let drag_mid = |s: &mut State| {
+            let mid = sheet_points(s, id)[1];
+            assert!(begin(s, screen(s, mid)), "a press on the midpoint begins the point edit");
+            assert!(moved(s, screen(s, V2::new(mid.x, mid.y + grid * 4)), Mods::default()));
+            s.tools.active = None;
+        };
+        drag_mid(&mut s);
+        let radius_mode = sheet_points(&s, id);
+        assert_ne!((radius_mode[0], radius_mode[2]), (before[0], before[2]), "the default mode keeps the centre and moves the ends to the new radius");
+        s.history_apply(false).expect("one undo");
+        assert_eq!(sheet_points(&s, id), before);
+
+        cycle_arc_edit_mode(&mut s);
+        assert_eq!(arc_edit_mode(&s), 2);
+        cycle_arc_edit_mode(&mut s);
+        assert_eq!(arc_edit_mode(&s), 1);
+        drag_mid(&mut s);
+        let kept = sheet_points(&s, id);
+        assert_eq!((kept[0], kept[2]), (before[0], before[2]), "the mode that keeps the endpoints leaves the ends where they are");
+        assert_ne!(kept[1], before[1]);
+        cycle_arc_edit_mode(&mut s);
+        assert_eq!(arc_edit_mode(&s), 0, "the cycle comes round");
+        for (action, mode) in [(crate::shell::keymap::Action::ArcKeepEndpoint, 1), (crate::shell::keymap::Action::ArcKeepRadius, 2), (crate::shell::keymap::Action::ArcKeepCenter, 0)] {
+            s.run(action);
+            assert_eq!(arc_edit_mode(&s), mode, "{action:?} sets its mode at once");
+        }
+    }
+
+    #[test]
+    fn dragging_a_corner_of_a_symbol_rectangle_edits_the_library_symbol_and_one_undo_restores_it() {
+        let Some(mut s) = crate::shell::symbol_editor::tests::editor() else { return };
+        s.canvases[crate::shell::SYMBOL].set_viewport([1200.0, 800.0]);
+        s.open_library_symbol("Device:R".into(), true);
+        let id = s.symbol_editor.parts.iter().find(|part| part.label == "Rectangle").expect("Device:R has a body rectangle").id;
+        s.set_selection(HashSet::from([id]));
+        let source = source(&s).expect("the symbol editor has a source");
+        let points = |s: &State| handles_of(s, id, &source).into_iter().filter_map(|(target, at)| matches!(target, Target::Point(_)).then_some(at)).collect::<Vec<_>>();
+        let before = points(&s);
+        let corner = before[3];
+        let grid = i32::try_from(s.grid() / 100).expect("the grid fits");
+        let (press, target) = (screen(&s, corner), screen(&s, V2::new(corner.x + grid * 2, corner.y + grid * 2)));
+        assert!(begin(&mut s, press));
+        assert!(moved(&mut s, target, Mods::default()));
+        let after = points(&s);
+        assert_eq!(after[0], before[0]);
+        assert_ne!(after[3], corner, "the corner moved");
+        s.tools.active = None;
+        s.history_apply(false).expect("one undo");
+        assert_eq!(points(&s), before);
+    }
+
+    #[test]
+    fn dragging_a_side_of_a_symbol_rectangle_takes_the_pins_on_it_along_unless_the_setting_is_off() {
+        let Some(mut s) = crate::shell::symbol_editor::tests::editor() else { return };
+        s.canvases[crate::shell::SYMBOL].set_viewport([1200.0, 800.0]);
+        s.open_library_symbol("Device:R".into(), true);
+        let id = s.symbol_editor.parts.iter().find(|part| part.label == "Rectangle").expect("Device:R has a body rectangle").id;
+        s.set_selection(HashSet::from([id]));
+        let source = source(&s).expect("the symbol editor has a source");
+        let pins = |s: &State| {
+            let items = s.engine.as_ref().unwrap().query("lib_symbol.items", &json!({ "library": "Device", "symbol": "R" })).unwrap();
+            items["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "pin").map(|item| item["at"].clone()).collect::<Vec<_>>()
+        };
+        let grid = i32::try_from(s.grid() / 100).expect("the grid fits");
+        for (drag_pins, moved_pins) in [(true, 1), (false, 0)] {
+            s.ui.symbol_editor.drag_pins_along_with_edges = drag_pins;
+            let before = pins(&s);
+            let side = handles_of(&s, id, &source).into_iter().find_map(|(target, at)| (target == Target::Line(0)).then_some(at)).expect("the top side has a handle");
+            let (press, target) = (screen(&s, side), screen(&s, V2::new(side.x, side.y - grid * 2)));
+            assert!(begin(&mut s, press));
+            assert!(moved(&mut s, target, Mods::default()));
+            let after = pins(&s);
+            assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), moved_pins, "drag_pins {drag_pins}: {before:?} -> {after:?}");
+            s.tools.active = None;
+            s.history_apply(false).expect("one undo");
+            assert_eq!(pins(&s), before);
+        }
     }
 
     #[test]

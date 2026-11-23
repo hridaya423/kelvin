@@ -98,3 +98,14 @@ fn imported_graphics_of_the_symbol_editor_follow_the_pointer_and_the_click_place
     assert_eq!(count(&s), before, "one undo takes the whole import back");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_new_symbol_text_starts_with_the_default_text_size_of_the_symbol_editor_settings() {
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    s.ui.symbol_editor.defaults_text_size = 80;
+    super::symbol_draw_scene(&mut s, SymbolDrawKind::Text, &[(5080, 5080)], (5080, 5080));
+    super::finish_symbol_draw(&mut s, &mut Tx::default());
+    let call = s.palette.form.as_ref().expect("the form opens").call();
+    assert_eq!(call.args["size"], json!(80 * 25_400));
+}

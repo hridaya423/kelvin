@@ -18,7 +18,7 @@ use super::super::expr::functions::{via_is_blind, via_is_buried};
 use super::super::expr::item::ItemId;
 use super::super::expr::{evaluate_for, evaluate_for_report, ExprBoard};
 use super::describe::item_description;
-use super::engine::escape_html;
+use crate::font::strings::escape_html;
 use super::eval_report::{message_text, print_zone_connection};
 use super::super::item::*;
 use super::super::layer::{Lset, PcbLayerId, B_CRTYD, F_CRTYD, PCB_LAYER_ID_COUNT};

@@ -27,3 +27,7 @@ Design bar: `docs/design-bar.md` applies to the symbol editor UI, footprint-assi
 6. **footprint-assignment**. Brief `ui.md`, section `footprint-assignment`. Engine slice first; replace its temporary footprint listing by the library API of scope 1.
 7. **design-blocks**. Brief `ui.md`, section `design-blocks`. Engine slice first. `xtask/src/design_blocks_oracle.py` came in with the WIP commit: keep it only if the gate needs it and no Rust harness can do the same.
 8. **sim**. Brief `wave5.md`, section `sim` (and `sim-models.md` for what exists). The gate `sim-compare` with KiCad's QA simulation tests was added before the stop; run it and report.
+
+## Scope move of 2026-11-23 02:03
+
+The scope `design-blocks` (7 open rows, weight 20) goes to lane interchange and the scope `text-vars` (1 row, weight 8) to lane output: their queues were at 17 and 9 rows.

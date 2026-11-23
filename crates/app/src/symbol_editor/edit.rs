@@ -107,6 +107,20 @@ impl State {
         }
     }
 
+    pub fn symbol_repeat_pin(&mut self) {
+        let Some(source) = self.symbol_editor.last_pin else {
+            self.toast("Repeat Last Item", "Place a pin first.", false);
+            return;
+        };
+        let copy = Kiid::random();
+        let prefs = &self.ui.symbol_editor;
+        let args = json!({ "id": source.to_string(), "copy_id": copy.to_string(), "step": i64::from(prefs.repeat_pin_step) * 25_400, "increment": prefs.repeat_label_delta });
+        if self.symbol_call("lib_pin.repeat", args) {
+            self.symbol_editor.last_pin = Some(copy);
+            self.select_symbol_part(copy);
+        }
+    }
+
     pub fn select_symbol_part(&mut self, id: Kiid) {
         self.set_selection([id].into_iter().collect());
     }

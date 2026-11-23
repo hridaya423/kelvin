@@ -99,7 +99,59 @@ fn a_board_of_another_tool_replaces_the_board_of_an_existing_project_and_hands_i
     assert_eq!(result["format"], "PADS");
     assert_ne!(fs::read_to_string(project.with_extension("kicad_pcb")).unwrap(), board);
 
-    let refused = project_op("project.import_board", &json!({ "project": project, "input": project.with_extension("kicad_pcb") })).expect_err("a KiCad board has no loader");
-    assert!(refused.to_string().contains("No loader can read the specified file"), "{refused}");
+    let kicad = project_op("project.import_board", &json!({ "project": project, "input": project.with_extension("kicad_pcb") })).expect("a KiCad board has a loader, as in the reference tool");
+    assert_eq!(kicad["format"], "KiCad");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn an_eagle_board_resolves_every_footprint_to_the_generated_cache() {
+    let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml");
+    let source = PathBuf::from(reference).join("kicad/qa/data/eeschema/io/eagle/eagle-import-testfile.brd");
+    let directory = private_directory("eagle-cache");
+    let project = directory.join("eagle_test.kicad_pro");
+    let result = project_op("project.import", &json!({ "format": "eagle", "input": source, "path": project, "create_folder": false })).expect("the project import works");
+
+    assert!(result["footprints_saved_to_cache"].as_i64().unwrap() > 0);
+    assert_eq!(result["footprints_unresolved"], 0);
+    assert!(directory.join("eagle_test-import-fps.pretty").is_dir());
+    let table = fs::read_to_string(directory.join("fp-lib-table")).expect("the footprint library table is written");
+    assert!(table.contains("eagle_test-import-fps") && table.contains("kicad_import_cache=1"));
+    let board = fs::read_to_string(directory.join("eagle_test.kicad_pcb")).expect("the board is written");
+    let names = board.matches("(footprint \"").count();
+    assert!(names > 0 && board.matches("(footprint \"eagle_test-import-fps:").count() == names);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+fn imported(format: &str, tag: &str, relative: &str, sch_id: &str) -> (PathBuf, PathBuf, serde_json::Value) {
+    let directory = private_directory(tag);
+    let source = directory.join(Path::new(relative).file_name().expect("the sample has a file name"));
+    fs::copy(reference(relative), &source).expect("the sample is copied");
+    let project = directory.join("target/imported.kicad_pro");
+    fs::create_dir_all(project.parent().unwrap()).expect("the target folder is created");
+    let result = project_op("project.import", &json!({ "format": format, "input": source, "path": project, "create_folder": false, "sch_id": sch_id })).expect("the project import works");
+    (directory, project, result)
+}
+
+#[test]
+fn an_easyeda_board_a_geda_board_and_an_easyeda_pro_project_import_their_board_through_the_project_command() {
+    let (directory, project, result) = imported("easyeda", "easyeda-board", "pcbnew/plugins/easyeda/PCB_USBMETER-PD QC修改版_2023-09-02.json", "");
+    assert!(project.with_extension("kicad_pcb").is_file(), "{result}");
+    assert!(result["schematics"].is_null(), "a board file has no schematic: {result}");
+    assert!(result["footprints_saved_to_cache"].as_u64().unwrap_or(0) > 0, "the footprints of the board go to the cache: {result}");
+    let _ = fs::remove_dir_all(&directory);
+
+    let (directory, project, result) = imported("easyeda", "easyeda-sch", "pcbnew/plugins/easyeda/SCH_ESP32-PICO-D4 smart watch_2023-09-02.json", "");
+    assert!(!project.with_extension("kicad_pcb").exists(), "a schematic file has no board: {result}");
+    assert!(result["board"].is_null(), "{result}");
+    let _ = fs::remove_dir_all(&directory);
+
+    let (directory, project, result) = imported("geda", "geda-board", "pcbnew/io/geda/minimal_test.pcb", "");
+    assert!(project.with_extension("kicad_pcb").is_file(), "{result}");
+    let _ = fs::remove_dir_all(&directory);
+
+    let (directory, project, result) = imported("easyedapro", "easyedapro", "pcbnew/plugins/easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip", "5f1c1aeb5cb54df2af66023ebba1da4c");
+    assert!(project.with_extension("kicad_pcb").is_file(), "{result}");
+    assert!(!result["schematics"].is_null(), "{result}");
     let _ = fs::remove_dir_all(&directory);
 }

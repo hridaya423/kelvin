@@ -1,6 +1,6 @@
 use super::keymap::Action;
 use super::model::Units;
-use super::{BOARD, State, View};
+use super::{BOARD, FOOTPRINT, State, View};
 
 #[test]
 fn toggle_units_switches_between_millimetres_and_the_imperial_unit_that_was_chosen_last() {
@@ -122,8 +122,31 @@ fn the_3d_viewer_zooms_in_and_out_about_its_centre_and_refresh_changes_nothing()
     assert!(s.viewer3d.camera.zoom_t1 > 0.5, "Zoom Out moves it away: {}", s.viewer3d.camera.zoom_t1);
     let mut s = viewer();
     let before = (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1);
-    assert!(s.run_3d(Action::V3dZoomRedraw));
+    assert!(s.run_3d(Action::ZoomRedraw));
     assert_eq!(before, (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1), "Refresh redraws the frame and leaves the camera");
+}
+
+#[test]
+fn f5_refreshes_the_two_d_editors_and_leaves_the_view_and_the_selection() {
+    use super::keymap::{Keymap, Preset};
+    for preset in [Preset::KiCad, Preset::Kelvin] {
+        assert_eq!(Keymap::new(preset).caps(Action::ZoomRedraw), vec!["F5".to_owned()], "F5 refreshes in both presets");
+    }
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    s.set_selection([id].into_iter().collect());
+    let destination = s.canvases[BOARD].destination();
+    s.run(Action::ZoomRedraw);
+    assert_eq!(s.canvases[BOARD].destination(), destination, "the view stays");
+    assert!(s.selected.contains(&id), "the selection stays");
+    assert!(s.pcb.is_some(), "the scene is built again");
 }
 
 #[test]
@@ -316,4 +339,84 @@ fn the_footprint_and_symbol_editors_keep_their_grid_and_crosshair_settings_in_th
     assert_eq!(window(&saved[1]), (true.into(), 0.into()), "the board editor file is unchanged");
     assert_eq!(window(&saved[2]), (false.into(), 1.into()), "the symbol editor file holds its own flags");
     assert_eq!(window(&saved[3]), (true.into(), 0.into()), "the schematic editor file is unchanged");
+}
+
+#[test]
+fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_items() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    s.run(Action::ToggleBoundingBoxes);
+    assert!(!s.ui.bounding_boxes && super::tools::bounding_boxes(&s).is_empty(), "without the key DrawBoundingBoxes the action does nothing");
+    s.ui.advanced.draw_bounding_boxes = true;
+    s.run(Action::ToggleBoundingBoxes);
+    assert!(s.ui.bounding_boxes);
+    let shown = super::tools::bounding_boxes(&s);
+    assert!(shown.len() > 100, "the boxes of the visible items and footprints: {}", shown.len());
+    s.run(Action::ToggleBoundingBoxes);
+    assert!(super::tools::bounding_boxes(&s).is_empty(), "a second press hides them");
+}
+
+#[test]
+fn draw_bounding_boxes_boxes_the_pads_and_graphics_of_the_footprint_editor() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    s.canvases[FOOTPRINT].set_viewport([1200.0, 800.0]);
+    s.ui.advanced.draw_bounding_boxes = true;
+    s.run(Action::ToggleBoundingBoxes);
+    let shown = super::tools::bounding_boxes(&s);
+    assert!(shown.len() >= 4, "the boxes of three pads, the outline and the footprint: {}", shown.len());
+    assert!(shown.iter().any(|(_, color)| color.r == 1.0 && color.g == 0.0 && color.b == 1.0), "the footprint gets the magenta box");
+}
+
+#[test]
+fn the_bounding_box_entry_of_the_toolbar_flyout_shows_only_with_the_advanced_key_and_is_checked_while_the_boxes_show() {
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    let entry = |s: &State| {
+        super::palette::menu::flyout_rows(s, &super::board_strip::BOARD_FLYOUT).into_iter().find_map(|row| match row {
+            super::palette::menu::Row::Submenu { title: "Display", rows } => rows.into_iter().find_map(|row| match row {
+                super::palette::menu::Row::Item { label, checked, .. } if label == "Draw Bounding Boxes" => Some(checked),
+                _ => None,
+            }),
+            _ => None,
+        })
+    };
+    assert_eq!(entry(&s), None, "hidden without the advanced key");
+    s.ui.advanced.draw_bounding_boxes = true;
+    assert_eq!(entry(&s), Some(Some(false)));
+    s.run(Action::ToggleBoundingBoxes);
+    assert_eq!(entry(&s), Some(Some(true)));
+}
+
+#[test]
+fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets_the_red_of_kicad() {
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    s.ui.advanced.draw_bounding_boxes = true;
+    assert!(super::tools::bounding_boxes(&s).is_empty());
+    s.run(Action::ToggleBoundingBoxes);
+    let shown = super::tools::bounding_boxes(&s);
+    assert!(shown.len() > 20, "one box for each item of the sheet: {}", shown.len());
+    assert!(shown.iter().all(|(_, color)| color.r == 0.2 && color.g == 0.2), "unselected items take the grey of KiCad");
+    let id = s.sheets.as_ref().unwrap().items[0].uuid;
+    s.selected.insert(id);
+    assert_eq!(super::tools::bounding_boxes(&s).iter().filter(|(_, color)| color.r == 1.0).count(), 1);
 }

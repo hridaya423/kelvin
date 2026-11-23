@@ -944,3 +944,66 @@ fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
     let created = s.engine.as_ref().unwrap().design().library("AskedNew").is_some();
     assert_eq!(created, !has_global, "without a user table the library goes into the project table at once");
 }
+
+#[test]
+fn update_symbol_fields_takes_the_parents_text_back_into_a_derived_symbol_and_a_symbol_without_parent_is_refused() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.run(Action::SymbolUpdateFields);
+    assert!(s.palette.form.is_none(), "a symbol without a parent has nothing to update from");
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().fields[4].text = TextEdit::new("Own description");
+    s.lib_properties_ok();
+    let description = |s: &State, name: &str| lib_symbol(s, name).field_by_name("Description").map(|field| field.text.text.clone());
+    assert_eq!(description(&s, "LM358").as_deref(), Some("Own description"));
+    s.run(Action::SymbolUpdateFields);
+    assert!(s.palette.form.is_some(), "a derived symbol opens the dialog");
+    crate::shell::palette::form::apply(&mut s);
+    assert_eq!(description(&s, "LM358"), description(&s, "LM2904"), "the description is the parent's again");
+}
+
+#[test]
+fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_ones_into_the_library() {
+    use crate::shell::confirm;
+    let Some(mut s) = editor() else { return };
+    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    if !file.is_file() {
+        return;
+    }
+    let before = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbols.len();
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file);
+    assert!(s.confirm.is_open(), "the list of the file's symbols opens");
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    let after = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbols.len();
+    assert!(after > before, "the marked symbols are in the library: {before} then {after}");
+    assert!(s.engine.as_ref().unwrap().can_undo());
+}
+
+#[test]
+fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_the_label_increment_of_the_settings() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    s.run(Action::RepeatItem);
+    assert!(s.symbol_editor.last_pin.is_none() && !s.engine.as_ref().unwrap().can_undo(), "no pin was placed: nothing repeats");
+    let pins = |s: &State| {
+        let items = s.engine.as_ref().unwrap().query("lib_symbol.items", &serde_json::json!({ "library": "Device", "symbol": "R" })).unwrap();
+        items["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "pin").cloned().collect::<Vec<_>>()
+    };
+    let first = pins(&s)[0].clone();
+    s.symbol_editor.last_pin = kelvin_engine::kiid::Kiid::parse(first["id"].as_str().unwrap());
+    s.ui.symbol_editor.repeat_pin_step = 200;
+    s.ui.symbol_editor.repeat_label_delta = 2;
+    s.run(Action::RepeatItem);
+    let all = pins(&s);
+    assert_eq!(all.len(), 3);
+    let copy = all.iter().find(|pin| pin["id"] != first["id"] && pin["number"] != "2").expect("the copy is there");
+    assert_eq!(copy["number"], serde_json::json!("3"), "the number goes up by the label increment");
+    let (a, b) = (first["at"].as_array().unwrap(), copy["at"].as_array().unwrap());
+    let moved = (b[0].as_i64().unwrap() - a[0].as_i64().unwrap()).abs() + (b[1].as_i64().unwrap() - a[1].as_i64().unwrap()).abs();
+    assert_eq!(moved, 200 * 25_400, "the pin moves by the pitch of the settings");
+    assert_eq!(s.symbol_editor.last_pin, kelvin_engine::kiid::Kiid::parse(copy["id"].as_str().unwrap()), "the copy is the next source");
+}

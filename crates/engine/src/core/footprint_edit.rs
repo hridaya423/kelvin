@@ -10,17 +10,22 @@ mod export;
 mod export_file;
 #[cfg(test)]
 mod export_tests;
+#[cfg(test)]
+mod embedded_tests;
 mod from_board;
 mod items;
 mod libraries;
 mod library;
 mod pad_edit;
+mod embedded;
 mod field_table;
 mod pad_table;
 mod pads;
 mod properties;
 mod to_board;
 mod wizard;
+#[cfg(test)]
+mod orphan_layers_tests;
 #[cfg(test)]
 mod tests;
 
@@ -52,6 +57,7 @@ pub(super) use libraries::{LIBRARY_ADD, LIBRARY_CREATE};
 pub(super) use library::{CLOSE, COPY, DELETE, DUPLICATE, EDIT, IMPORT, NEW, PASTE, RENAME, REVERT, SAVE_AS};
 pub(super) use cleanup::CLEANUP_GRAPHICS;
 pub(super) use pad_edit::{EXPLODE_PAD, RECOMBINE_PAD};
+pub(super) use embedded::{ADD_EMBEDDED_FILE, REMOVE_EMBEDDED_FILE};
 pub(super) use field_table::{EDIT_FIELDS, FIELD_TABLE, row, set_row};
 pub(super) use pad_table::{EDIT_PADS, PAD_TABLE};
 pub(super) use pads::{APPLY_PAD_SETTINGS, COPY_PAD_SETTINGS, PLACE_PAD, PUSH_PAD_SETTINGS, RENUMBER_PADS, SET_PAD_PROPERTIES};

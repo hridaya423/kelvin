@@ -343,6 +343,7 @@ fn filter_row(s: &State, navigator: &NetNavigator) -> El {
         .placeholder(if highlighted { "A net is highlighted" } else { "Filter nets" }, c.ink_muted)
         .caret(c.accent, c.accent_wash)
         .on_edit(edit_access(|s: &mut State| &mut s.net_navigator.as_mut().expect("the panel is open while its input shows").filter))
+        .on_input_change(|s: &mut State, _| refresh(s))
         .on_input_key(|s: &mut State, ev, tx| match ev.key {
             Key::Enter => {
                 tx.instant();

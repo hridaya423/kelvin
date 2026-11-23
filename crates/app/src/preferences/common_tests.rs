@@ -200,3 +200,35 @@ fn the_spacemouse_page_reads_and_writes_the_spacemouse_settings_of_the_common_fi
     assert!(s.ui.common.spacemouse_reverse_zoom);
     assert!(PAGES[page].rows.iter().any(|row| matches!(row, Row::Number { path: "spacemouse.pan_speed", range: Some((1.0, 10.0)), .. })));
 }
+
+#[test]
+fn the_pcb_colors_page_lists_the_layers_of_the_theme_and_a_theme_choice_changes_the_board_palette() {
+    use crate::theme::LayerPalette;
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "PCB Editor").expect("the page exists");
+    s.preferences_page(page);
+    let colors = &s.preferences.as_ref().unwrap().colors;
+    assert!(colors.layers.iter().any(|(_, name, _)| *name == "F.Cu") && colors.layers.iter().any(|(_, name, _)| *name == "Ratsnest"), "copper layers and objects are listed");
+    let before = colors.layers.iter().find(|(_, name, _)| *name == "F.Cu").unwrap().2.clone();
+    assert!(!colors.editable, "a built-in theme is read-only");
+    let other = [LayerPalette::Kelvin, LayerPalette::KiCad, LayerPalette::KiCadClassic].into_iter().find(|palette| *palette != colors.current).unwrap();
+    s.preferences_theme(other);
+    assert_eq!(s.ui.layer_colors, other);
+    let after = s.preferences.as_ref().unwrap().colors.layers.iter().find(|(_, name, _)| *name == "F.Cu").unwrap().2.clone();
+    assert_eq!(s.preferences.as_ref().unwrap().colors.current, other);
+    assert_ne!(before, after, "the swatches show the colours of the chosen theme");
+    s.press_swatch(0);
+    assert!(s.ui.layer_picker.is_none(), "a read-only theme opens no picker");
+}
+
+#[test]
+fn the_color_preview_draws_the_sample_board_and_follows_the_colour_theme() {
+    use crate::shell::PREVIEW;
+    use crate::theme::LayerPalette;
+    let mut s = opened();
+    s.preferences_theme(LayerPalette::Kelvin);
+    let kelvin = s.canvases[PREVIEW].scene.background;
+    s.preferences_theme(LayerPalette::KiCadClassic);
+    assert_ne!(s.canvases[PREVIEW].scene.background, kelvin, "the clear colour comes from the theme");
+}

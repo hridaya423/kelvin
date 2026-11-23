@@ -3,6 +3,8 @@
 
 use kelvin_engine::core::setup::{LINE_STYLES, NetClassRow, check_net_classes};
 use kelvin_engine::libeval::units::EdaUnits;
+use crate::shell::inspector::color::{self, Host, Picker};
+use kelvin_engine::pcb::length_delay::tuning_profiles::read_tuning_profiles;
 use kelvin_engine::settings::color4d::Color4d;
 use rune::color::srgb_decode;
 use rune::{Color, Cursor, El, TextEdit, col, el, row, spacer, text};
@@ -57,6 +59,17 @@ fn draft(s: &mut State) -> &mut Draft {
         Body::NetClasses(d) => d,
         _ => unreachable!("the current page is Net Classes"),
     }
+}
+
+const NO_PROFILE: &str = "(none)";
+
+fn tuning_profile_choices(board_profiles: &[String], current: &str) -> Vec<String> {
+    let mut choices = vec![NO_PROFILE.to_owned()];
+    choices.extend(board_profiles.iter().cloned());
+    if !current.is_empty() && !choices.iter().any(|choice| choice == current) {
+        choices.push(current.to_owned());
+    }
+    choices
 }
 
 fn length_of(row: &NetClassRow, key: &str) -> Option<i64> {
@@ -133,6 +146,9 @@ impl Draft {
 
     pub fn view(&self, s: &State, k: &Kit, fault: Option<&Fault>, units: EdaUnits, layer: &mut Vec<El>) -> El {
         let c = &s.theme.c;
+        if let Some(picker) = s.ui.layer_picker.as_ref().filter(|picker| matches!(picker.host, Host::NetClass(..))) {
+            layer.push(row().key("netclass-picker-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).items_center().justify_center().modal(true, |s: &mut State| s.ui.layer_picker = None).child(color::view(picker, c)));
+        }
         let selected = fault.and_then(|f| f.field.strip_prefix("classes[")?.split(']').next()?.parse().ok()).unwrap_or(self.selected).min(self.classes.len() - 1);
         col()
             .gap(24.0)
@@ -282,12 +298,26 @@ impl Draft {
                     draft(s).classes[selected].line_style = LINE_STYLES.iter().position(|l| *l == choice).map(|i| i as i64);
                 })
                 .build(k, layer);
-            rows.push(field_row(c, "Color", swatch(c, &class.schematic_color), None));
+            rows.push(field_row(c, "Color", color_field(c, k, &class.schematic_color, selected, true), None));
             rows.push(field_row(c, "Line Style", style, None));
         } else {
-            let profile = input(k, &class.tuning_profile, "netclass-tuning".into(), false, 220.0, move |s: &mut State| &mut draft(s).classes[selected].tuning_profile);
+            let board_profiles: Vec<String> = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| read_tuning_profiles(&project.file).into_iter().map(|profile| profile.profile_name).collect()).unwrap_or_default();
+            let choices = tuning_profile_choices(&board_profiles, &class.tuning_profile.text);
+            let current = if class.tuning_profile.text.is_empty() { NO_PROFILE } else { class.tuning_profile.text.as_str() };
+            let profile = Select::new("netclass-tuning", &choices)
+                .width(220.0)
+                .current(Some(current))
+                .label("Tuning Profile")
+                .open(dialog_menu(s) == Some("netclass-tuning"))
+                .on_toggle(|s: &mut State| toggle_menu(s, "netclass-tuning"))
+                .on_close(|s: &mut State| dialog(s).menu = None)
+                .on_choose(move |s: &mut State, choice, _| {
+                    dialog(s).menu = None;
+                    draft(s).classes[selected].tuning_profile = TextEdit::new(if choice == NO_PROFILE { "" } else { choice });
+                })
+                .build(k, layer);
             rows.push(field_row(c, "Tuning Profile", profile, None));
-            rows.push(field_row(c, "PCB Color", swatch(c, &class.pcb_color), None));
+            rows.push(field_row(c, "PCB Color", color_field(c, k, &class.pcb_color, selected, false), None));
         }
         col().key(format!("netclass-form-{selected}")).gap(8.0).grow(1.0).min_w(0.0).children(rows)
     }
@@ -363,6 +393,27 @@ fn dialog_menu(s: &State) -> Option<&str> {
 }
 
 
+fn color_field(c: &Colors, k: &Kit, css: &str, class: usize, schematic: bool) -> El {
+    row().gap(12.0).items_center().child(swatch(c, css)).child(Button::new("Choose...").variant(ButtonVariant::Ghost).on_press(move |s: &mut State| s.press_netclass_color(class, schematic)).build(k))
+}
+
+impl State {
+    pub fn press_netclass_color(&mut self, class: usize, schematic: bool) {
+        let d = draft(self);
+        let css = if schematic { d.classes[class].schematic_color.clone() } else { d.classes[class].pcb_color.clone() };
+        let current = if css.is_empty() { Color4d::UNSPECIFIED } else { Color4d::from_string(&css) };
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, Color4d::UNSPECIFIED, Host::NetClass(class, schematic))));
+    }
+
+    pub fn apply_netclass_color(&mut self) {
+        let Some(picker) = self.ui.layer_picker.take() else { return };
+        let Host::NetClass(class, schematic) = picker.host else { return };
+        let css = picker.color().to_css_string();
+        let class = &mut draft(self).classes[class];
+        if schematic { class.schematic_color = css } else { class.pcb_color = css }
+    }
+}
+
 fn swatch(c: &Colors, css: &str) -> El {
     let k = Color4d::from_string(css);
     let shown = (!css.is_empty() && k.a > 0.0).then(|| Color { r: srgb_decode(k.r as f32), g: srgb_decode(k.g as f32), b: srgb_decode(k.b as f32), a: k.a as f32 });
@@ -375,6 +426,42 @@ fn swatch(c: &Colors, css: &str) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_color_picker_of_a_net_class_writes_the_pcb_or_schematic_color_of_the_draft_and_a_transparent_color_means_unspecified() {
+        use crate::shell::{View, open};
+        use crate::setup::Kind;
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.open_setup(Kind::Board);
+        let dialog = s.setup.as_mut().unwrap();
+        dialog.current = dialog.page_index("Net Classes");
+        s.press_netclass_color(0, false);
+        assert!(matches!(s.ui.layer_picker.as_ref().map(|picker| picker.host), Some(Host::NetClass(0, false))), "the button opens the picker for the class");
+        let red = Color4d::new(1.0, 0.0, 0.0, 1.0);
+        s.ui.layer_picker = Some(Box::new(Picker::new(red.clone(), Color4d::UNSPECIFIED, Host::NetClass(0, false))));
+        s.apply_netclass_color();
+        assert_eq!(draft(&mut s).classes[0].pcb_color, red.to_css_string());
+        assert!(s.ui.layer_picker.is_none(), "OK closes the picker");
+        let clear = Color4d::new(0.0, 0.0, 0.0, 0.0);
+        s.ui.layer_picker = Some(Box::new(Picker::new(clear.clone(), Color4d::UNSPECIFIED, Host::NetClass(1, true))));
+        s.apply_netclass_color();
+        assert_eq!(draft(&mut s).classes[1].schematic_color, clear.to_css_string(), "a transparent colour stands for the default colour");
+        assert_eq!(draft(&mut s).classes[0].schematic_color.is_empty() || draft(&mut s).classes[0].schematic_color != red.to_css_string(), true, "the other colour of the class is not touched");
+    }
+
+    #[test]
+    fn the_tuning_profile_choice_lists_none_the_profiles_of_the_board_and_a_value_that_the_board_does_not_know() {
+        let board = ["90 ohm".to_owned(), "100 ohm".to_owned()];
+        assert_eq!(tuning_profile_choices(&board, ""), ["(none)", "90 ohm", "100 ohm"]);
+        assert_eq!(tuning_profile_choices(&board, "100 ohm"), ["(none)", "90 ohm", "100 ohm"]);
+        assert_eq!(tuning_profile_choices(&board, "50 ohm"), ["(none)", "90 ohm", "100 ohm", "50 ohm"], "a class that names a missing profile keeps the name until the user chooses another");
+    }
 
     #[test]
     fn import_colors_copies_the_schematic_color_to_each_class_that_the_saved_settings_know_by_name_and_leaves_the_default_row() {

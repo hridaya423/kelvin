@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+07:20 Tuner slider row was stale: field commit on blur and the Steps arrows exist and are tested; row `done`, scene `simulator-tune-multi` judged.
+
 07:05 Symbol viewer row closed: the Symbol view serves as the browser (tree, filter, preview, units, Add Symbol to Schematic); the second frame of KiCad is not built (`unverified:` in the row).
 
 06:45 Pin Properties dialog (Properties on a selected pin of the symbol editor; `lib_pin.set`); alternates list and preview not included (`unverified:` in the row).

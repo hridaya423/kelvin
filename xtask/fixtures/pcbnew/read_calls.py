@@ -10,6 +10,7 @@ READ_PREFIXES = ("Get", "Is", "Has", "Can", "Allow", "Show", "Needs", "Count")
 SWIG_OBJECTS = {
     "GetEffectiveShape", "GetWidthConstraint", "GetDrillConstraint", "GetFrontPostMachining", "GetBackPostMachining",
     "GetPrimaryDrillCapped", "GetPrimaryDrillFilled", "GetHatchLines", "GetTeardropAreaType", "GetPropertyType",
+    "GetComponentClassManager", "GetHistoryLifetimeToken", "GetItemByIdCache", "GetItemSet", "GetLengthCalculation", "GetPageSettings", "GetProject", "GetVariantNames",
     "GetComponentClass", "GetEmbeddedFiles", "GetFonts", "GetSearchTerms", "GetStaticComponentClass", "GetTransientComponentClassNames", "GetUnitInfo", "GetVariants",
 }
 SKIP = set(SWIG_OBJECTS)
@@ -17,6 +18,7 @@ TAKES_ARGUMENTS = {
     "PCB_VIA": {"GetMinAnnulus", "GetOutermostConnectedLayers", "GetPostMachiningKnockout", "GetZoneLayerOverride", "HasValidLayerPair", "IsBackdrilledOrPostMachined"},
     "ZONE": {"GetFill", "GetFillFlag", "GetHashValue", "GetInteractingZones", "IsIsland"},
     "PCB_TRACK": {"GetEndPoint"},
+    "BOARD": {"GetBoardPolygonOutlines", "GetCachedItemById", "GetContextualTextVars", "GetFootprint", "GetPad", "GetSortedPadListByXthenYCoord", "GetTrackLength", "GetVariantDescription", "HasVariant", "IsItemIndexedById"},
     "FOOTPRINT": {"GetCachedCourtyard", "GetClearanceOverrides", "GetContextualTextVars", "GetCourtyard", "GetCoverageArea", "GetDNPForVariant", "GetExcludedFromBOMForVariant", "GetExcludedFromPosFilesForVariant", "GetFieldShownText", "GetFieldValueForVariant", "GetJumperPadGroup", "GetLayerBoundingBox", "GetNetTieCache", "GetNetTiePads", "GetNextPadNumber", "GetPad", "GetPads", "GetVariant", "GetZoneConnectionOverrides", "HasVariant", "IsLibNameValid"},
     "PAD": {"CanFlashLayer", "GetAnchorPadShape", "GetEffectivePolygon", "GetOwnClearance", "GetPostMachiningKnockout", "GetPrimitives", "GetSolderMaskExpansion", "GetSolderPasteMargin", "GetZoneLayerOverride", "HasExplicitDefinitionForLayer", "IsBackdrilledOrPostMachined", "ShowLegacyPadShape", "ShowPadShape"},
     "PCB_TEXT": {"GetShownText", "GetKnockoutCache", "ShowSyntaxHelp"},
@@ -27,6 +29,7 @@ SKIP_BY_CLASS = {
     "ZONE": TAKES_ARGUMENTS["ZONE"],
     "PCB_TRACK": TAKES_ARGUMENTS["PCB_TRACK"],
     "FOOTPRINT": TAKES_ARGUMENTS["FOOTPRINT"] | {"GetBoundingHull", "GetFpPadsLocalBbox", "GetNextFieldOrdinal", "GetNetTiePadGroups"},
+    "BOARD": TAKES_ARGUMENTS["BOARD"] | {"GetFileName", "GetHighLightNetCodes", "GetZoneList", "GetConnectivity", "GetMaxClearanceValue", "GetTimeStamp", "GetNetClassAssignmentCandidates", "GetNetClasses", "GetProperties", "GetStackupOrDefault", "GetVariantNamesForUI", "GetVisibleElements"},
     "PAD": TAKES_ARGUMENTS["PAD"] | {"GetBoundingRadius", "GetCustomShapeAsPolygon", "GetCustomShapeInZoneOpt"},
     "PCB_TEXT": TAKES_ARGUMENTS["PCB_TEXT"],
 }

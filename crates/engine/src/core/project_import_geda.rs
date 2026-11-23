@@ -1,14 +1,95 @@
 // Port of KiCad 10.0.8 eeschema/files-io.cpp (SCH_EDIT_FRAME::importFile) for the sub-schematics of a gEDA import: the
 // pages go to the project folder as .kicad_sch files, and every page gets its sheet path.
+// Port of KiCad 10.0.8 kicad/import_proj.cpp (IMPORT_PROJ_HELPER::GedaProjectHandler) for the .prj file of a gEDA project,
+// without the file dialogs that ask for a file that is missing.
 
-use std::collections::BTreeSet;
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Component, Path, PathBuf};
 
 use crate::sch::common::KiidPath;
 use crate::sch::field::FieldId;
 use crate::sch::hierarchy::Schematic;
 use crate::sch::screen::SchItem;
 use crate::sch::sheet::SheetInstance;
+
+pub(super) struct GedaProject {
+    pub schematic: Option<PathBuf>,
+    pub board: Option<PathBuf>,
+    pub properties: BTreeMap<String, String>,
+}
+
+fn make_absolute(path: &str, base: &Path) -> PathBuf {
+    let joined = if Path::new(path).is_absolute() { PathBuf::from(path) } else { base.join(path) };
+    let mut normal = PathBuf::new();
+    for component in joined.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                normal.pop();
+            }
+            other => normal.push(other),
+        }
+    }
+    normal
+}
+
+fn symbol_folders(base: &Path, folders: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+    let mut subdirectories: Vec<PathBuf> = entries.filter_map(Result::ok).map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+    subdirectories.sort();
+    for subdirectory in subdirectories {
+        let has_symbols = std::fs::read_dir(&subdirectory)
+            .is_ok_and(|entries| entries.filter_map(Result::ok).any(|entry| entry.path().is_file() && entry.path().extension().is_some_and(|extension| extension == "sym")));
+        if has_symbols {
+            folders.push(subdirectory.to_string_lossy().into_owned());
+        }
+    }
+}
+
+pub(super) fn geda_project_handler(project: &Path) -> Result<GedaProject, String> {
+    let text = std::fs::read(project).map_err(|_| format!("Could not open gEDA / Lepton EDA project file '{}'.", project.display()))?;
+    let text = String::from_utf8_lossy(&text);
+    let folder = project.parent().unwrap_or(Path::new(""));
+    let mut listed: Vec<PathBuf> = Vec::new();
+    let mut output_name = String::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        let line = line.split('#').next().unwrap_or_default().trim();
+        let Some(keyword) = line.split_whitespace().next() else { continue };
+        if keyword.eq_ignore_ascii_case("schematics") {
+            listed.extend(line.split_whitespace().skip(1).map(|token| make_absolute(token, folder)));
+        } else if keyword.eq_ignore_ascii_case("output-name") {
+            output_name = line[keyword.len()..].trim().to_owned();
+        }
+    }
+    if listed.is_empty() {
+        let candidate = project.with_extension("sch");
+        if candidate.is_file() {
+            listed.push(candidate);
+        }
+    }
+    let resolved: Vec<PathBuf> = listed.into_iter().filter(|file| file.is_file()).collect();
+    let mut properties = BTreeMap::new();
+    if resolved.len() > 1 {
+        properties.insert("additional_schematics".to_owned(), resolved[1..].iter().map(|file| file.to_string_lossy()).collect::<Vec<_>>().join(";"));
+    }
+    let mut folders = Vec::new();
+    symbol_folders(folder, &mut folders);
+    if let Some(schematic_folder) = resolved.first().and_then(|file| file.parent()).filter(|schematic_folder| *schematic_folder != folder) {
+        symbol_folders(schematic_folder, &mut folders);
+    }
+    if !folders.is_empty() {
+        properties.insert("sym_search_paths".to_owned(), folders.join("\n"));
+    }
+    let layout = folder.parent().unwrap_or(Path::new("")).join("layout");
+    let stem = project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let candidates = [(!output_name.is_empty()).then(|| layout.join(&output_name).with_extension("pcb")), Some(folder.join(&stem).with_extension("pcb")), Some(layout.join(&stem).with_extension("pcb"))];
+    let board = candidates.into_iter().flatten().find(|candidate| candidate.is_file());
+    Ok(GedaProject { schematic: resolved.into_iter().next(), board, properties })
+}
 
 pub(super) fn relocate_pages(schematic: &mut Schematic, dir: &Path, project_name: &str) {
     let root_screen = schematic.top_levels[0].screen;

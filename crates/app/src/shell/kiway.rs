@@ -26,6 +26,8 @@ pub enum Mail {
     PcbSave,
     SchGetNetlist,
     PcbUpdateLinks,
+    AssignFootprints,
+    SchGetItem,
     ReloadPlugins,
     SchNavigateToSheet,
 }
@@ -66,10 +68,42 @@ impl State {
                     *payload = "success".to_owned();
                 }
             }
+            (Frame::Schematic, Mail::SchGetItem) => {
+                let answer = self.engine.as_ref().and_then(|engine| engine.query("schematic.item_name", &serde_json::json!({ "id": payload.as_str() })).ok());
+                if let Some(name) = answer.as_ref().and_then(|answer| answer["name"].as_str()) {
+                    *payload = name.to_owned();
+                }
+            }
+            (Frame::Schematic, Mail::AssignFootprints) => self.assign_footprints_mail(payload),
             (Frame::Board, Mail::ReloadPlugins) => self.run(Action::RefreshPlugins),
             (Frame::Schematic, Mail::SchNavigateToSheet) => self.navigate_to_sheet_file(payload),
             _ => {}
         }
+    }
+
+    fn assign_footprints_mail(&mut self, payload: &str) {
+        let Ok(root) = kelvin_engine::sexpr::parse(payload) else { return };
+        if root.name() != "cvpcb_netlist" {
+            return;
+        }
+        let Some(engine) = self.engine.as_ref() else { return };
+        let known: HashSet<String> = match engine.query("footprint.assignments", &serde_json::json!({})) {
+            Ok(answer) => answer["components"].as_array().into_iter().flatten().filter_map(|component| component["reference"].as_str().map(str::to_owned)).collect(),
+            Err(_) => return,
+        };
+        let assignments: Vec<serde_json::Value> = root
+            .children()
+            .filter(|entry| entry.name() == "ref")
+            .filter_map(|entry| {
+                let reference = entry.atom(0)?.text().into_owned();
+                let footprint = entry.child("fpid").and_then(|fpid| fpid.atom(0)).map(|atom| atom.text().into_owned()).unwrap_or_default();
+                known.contains(&reference).then(|| serde_json::json!({ "reference": reference, "footprint": footprint }))
+            })
+            .collect();
+        if assignments.is_empty() {
+            return;
+        }
+        let _ = self.engine_apply(kelvin_engine::core::Call { command: "symbol.assign_footprints".into(), args: serde_json::json!({ "assignments": assignments }) });
     }
 
     fn navigate_to_sheet_file(&mut self, payload: &mut String) {

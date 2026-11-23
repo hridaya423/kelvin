@@ -2,7 +2,7 @@
 
 mod action_plugins;
 mod grid_list;
-mod plugin_status;
+pub(crate) mod plugin_status;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -59,6 +59,7 @@ pub struct Preferences {
     pub footprint_editor: JsonSettings<FootprintEditorSettings>,
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
+    pub interpreter_before: String,
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
@@ -317,6 +318,7 @@ impl State {
             footprint_editor: loaded(new_footprint_editor_settings),
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
+            interpreter_before: String::new(),
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
             plugin_entries: self.plugins.entries.clone(),
@@ -334,6 +336,7 @@ impl State {
             kit: kit(&self.theme.c),
         };
         preferences.edits = preferences.edits_of();
+        preferences.interpreter_before = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
         self.preferences = Some(Box::new(preferences));
         self.draw_color_preview();
         self.ui.palette_open = false;
@@ -482,6 +485,11 @@ impl State {
         if !preferences.invalid.is_empty() {
             self.preferences = Some(preferences);
             return;
+        }
+        let interpreter = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
+        if !interpreter.is_empty() && interpreter != preferences.interpreter_before && !plugin_status::valid_interpreter(&interpreter) {
+            let before = preferences.interpreter_before.clone();
+            preferences.put(File::Common, plugin_status::PATH, Value::String(before));
         }
         if !session_only()
             && let Some(dir) = user_settings_dir()

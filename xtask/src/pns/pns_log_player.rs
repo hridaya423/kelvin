@@ -116,7 +116,17 @@ pub fn compare_results(router: &mut Router<'_>, log: &PnsLogFile) -> Comparison 
     let strict = cstate.strict_compare(&expected);
     match &strict {
         Ok(()) => println!("  strict check: the commit equals the log"),
-        Err(difference) => println!("  strict check: FAIL: {difference}"),
+        Err(difference) => {
+            println!("  strict check: FAIL: {difference}");
+            if std::env::var_os("KELVIN_PNS_VERBOSE").is_some() {
+                for item in &cstate.added_items {
+                    println!("    router added {}", crate::pns::pns_log_file::format_item(*item));
+                }
+                for item in &expected.added_items {
+                    println!("    log added    {}", crate::pns::pns_log_file::format_item(*item));
+                }
+            }
+        }
     }
     Comparison { kicad: cstate.compare(&expected), strict }
 }

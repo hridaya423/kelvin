@@ -3873,6 +3873,28 @@ Produce PCB")),
             s.run(Action::Properties);
         }
     }),
+    ("pin-properties-alternates", |s| {
+        use crate::shell::palette::form_alternates::{add, select};
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        let pin = s.symbol_view("Device", "R").ok().and_then(|view| view.items.iter().find_map(|item| match item {
+            kelvin_engine::sch::lib_symbol::LibItem::Pin(pin) if pin.unit == 1 => Some(pin.uuid),
+            _ => None,
+        }));
+        if let Some(pin) = pin {
+            s.set_selection([pin].into_iter().collect());
+            s.run(Action::Properties);
+            for (name, kind) in [("SDA", "bidirectional"), ("MOSI", "output")] {
+                add(s);
+                if let Some(form) = s.palette.form.as_mut() {
+                    form.fill("alt_name", name);
+                    form.choose("alt_type", kind);
+                }
+                crate::shell::palette::form::changed(s, "alt_name");
+            }
+            select(s, 0);
+        }
+    }),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);

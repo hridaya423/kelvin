@@ -36,10 +36,21 @@ pub struct Appearance {
     pub presets_open: bool,
     pub mru: Vec<String>,
     pub preset_name: rune::TextEdit,
-    pub viewports_open: bool,
-    pub viewport_name: rune::TextEdit,
-    pub viewport_mru: Vec<String>,
+    pub viewports: Box<Viewports>,
     pub switcher: Option<super::presets::Switcher>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Viewports {
+    pub open: bool,
+    pub name: rune::TextEdit,
+    pub mru: Vec<String>,
+}
+
+impl Default for Viewports {
+    fn default() -> Self {
+        Self { open: false, name: rune::TextEdit::new(""), mru: Vec::new() }
+    }
 }
 
 impl Default for Appearance {
@@ -59,9 +70,7 @@ impl Default for Appearance {
             presets_open: false,
             mru: Vec::new(),
             preset_name: rune::TextEdit::new(""),
-            viewports_open: false,
-            viewport_name: rune::TextEdit::new(""),
-            viewport_mru: Vec::new(),
+            viewports: Box::default(),
             switcher: None,
         }
     }

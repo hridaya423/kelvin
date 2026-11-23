@@ -3,6 +3,13 @@
 use std::collections::BTreeSet;
 
 use kelvin_engine::geom::V2;
+use kelvin_engine::geom::box2::Box2I;
+use kelvin_engine::sch::hierarchy::Schematic;
+use kelvin_engine::sch::bounding_box::{DrawingSettings, symbol_body_bbox, symbol_field_bbox, symbol_pin_bbox};
+use kelvin_engine::sch::connectivity::design::Design as TextResolver;
+use kelvin_engine::sch::lib_symbol::LibItem;
+use kelvin_engine::sch::screen::{SchItem, Screen};
+use kelvin_engine::sch::symbol::Symbol;
 use rune::{Color, El, LineCap, Shape, canvas};
 
 use super::super::{SHEET, State, View};
@@ -29,7 +36,41 @@ pub fn boxes(s: &State) -> Vec<((V2, V2), Color)> {
 fn sheet_boxes(s: &State) -> Vec<((V2, V2), Color)> {
     let Some(sheets) = s.sheets.as_ref().filter(|_| s.ui.bounding_boxes) else { return Vec::new() };
     let scene = &s.canvases[SHEET].scene;
-    (0..sheets.items.len()).filter_map(|k| Some((sheets.bounds_of(scene, k)?, if s.selected.contains(&sheets.items[k].uuid) { SELECTED } else { SCHEMATIC_ITEM }))).collect()
+    let mut boxes = Vec::new();
+    let symbols = s.engine.as_ref().and_then(|engine| {
+        let design = engine.design();
+        let schematic = design.schematic.as_ref()?;
+        Some((schematic, sheets.screen(schematic), TextResolver::new(schematic, Vec::new(), design.text_vars.clone())))
+    });
+    for (k, item) in sheets.items.iter().enumerate() {
+        let color = if s.selected.contains(&item.uuid) { SELECTED } else { SCHEMATIC_ITEM };
+        let symbol = symbols.as_ref().and_then(|(schematic, screen, resolver)| match screen.items.iter().find(|candidate| candidate.uuid() == item.uuid)? {
+            SchItem::Symbol(symbol) => Some(symbol_boxes(schematic, screen, resolver, sheets.current, symbol)),
+            _ => None,
+        });
+        match symbol {
+            Some(parts) => boxes.extend(parts.into_iter().map(|rect| (rect, color))),
+            None => boxes.extend(sheets.bounds_of(scene, k).map(|rect| (rect, color))),
+        }
+    }
+    boxes
+}
+
+fn symbol_boxes(schematic: &Schematic, screen: &Screen, resolver: &TextResolver, sheet: usize, symbol: &Symbol) -> Vec<(V2, V2)> {
+    let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+    let max_error = DrawingSettings::default().max_error;
+    let sheet_screen = schematic.hierarchy[sheet].screen;
+    let ends = |rect: Box2I| (rect.origin(), rect.end());
+    let mut boxes = vec![ends(symbol_body_bbox(symbol, lib, true, max_error))];
+    if let Some(lib) = lib {
+        let shown = |item: &&LibItem| matches!(item, LibItem::Pin(pin) if pin.visible && (pin.unit == 0 || symbol.unit == 0 || pin.unit == symbol.unit) && (pin.body_style == 0 || symbol.body_style == 0 || pin.body_style == symbol.body_style));
+        boxes.extend(lib.items.iter().filter(shown).filter_map(|item| match item {
+            LibItem::Pin(pin) => Some(ends(symbol_pin_bbox(symbol, lib, pin))),
+            _ => None,
+        }));
+    }
+    boxes.extend(symbol.fields.iter().filter(|field| field.text.visible).map(|field| ends(symbol_field_bbox(symbol, field, &resolver.symbol_field_text(sheet_screen, symbol, field, sheet)))));
+    boxes
 }
 
 fn board_boxes(s: &State) -> Vec<((V2, V2), Color)> {

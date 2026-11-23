@@ -2996,6 +2996,10 @@ Produce PCB")),
         (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
     }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
+    ("hotkey-feedback", |s| {
+        s.ui.common.input_hotkey_feedback = true;
+        s.run(Action::MagneticSnapAllLayers);
+    }),
     ("zone-manager", |s| {
         overlapping_zones(s);
         s.run(Action::ZoneManager);

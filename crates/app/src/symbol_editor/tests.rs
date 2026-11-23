@@ -944,3 +944,22 @@ fn a_new_symbol_library_asks_for_the_table_when_the_user_table_exists() {
     let created = s.engine.as_ref().unwrap().design().library("AskedNew").is_some();
     assert_eq!(created, !has_global, "without a user table the library goes into the project table at once");
 }
+
+#[test]
+fn update_symbol_fields_takes_the_parents_text_back_into_a_derived_symbol_and_a_symbol_without_parent_is_refused() {
+    use crate::shell::keymap::Action;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM2904".into(), true);
+    s.run(Action::SymbolUpdateFields);
+    assert!(s.palette.form.is_none(), "a symbol without a parent has nothing to update from");
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().fields[4].text = TextEdit::new("Own description");
+    s.lib_properties_ok();
+    let description = |s: &State, name: &str| lib_symbol(s, name).field_by_name("Description").map(|field| field.text.text.clone());
+    assert_eq!(description(&s, "LM358").as_deref(), Some("Own description"));
+    s.run(Action::SymbolUpdateFields);
+    assert!(s.palette.form.is_some(), "a derived symbol opens the dialog");
+    crate::shell::palette::form::apply(&mut s);
+    assert_eq!(description(&s, "LM358"), description(&s, "LM2904"), "the description is the parent's again");
+}

@@ -623,6 +623,10 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+03:50 Update Symbol Fields dialog is in the app (Edit menu of the symbol editor, derived symbols only). Skipped after reading the KiCad source, with the reason: Edit with Symbol Editor (Ctrl+E) needs a symbol from the schematic as a scratch library document (`Design::library` treats a document with an empty file as deleted), a write-back command for every unit with the same reference (`SaveSymbolToSchematic`), and the save and close prompts of the editor; Remap Legacy Library Symbols and Rescue Symbols need the legacy `.lib` lists of the project (`LEGACY_SYMBOL_LIBS`) that no code of Kelvin reads yet; the cell context menu of a schematic table needs cell selection in the schematic, which exists for board tables only.
+
+03:10 The sch upgrade and sym upgrade rows were stale (the jobs run since the lane output's cli-jobs slice 1): `cargo xtask cli-jobs-compare` gives sch upgrade equal 39 / different 0 and sym upgrade equal 30 / different 0; both rows `done`.
+
 02:45 Question for a ruling (rule 37), Repeat Last Item of a group: KiCad's `SCH_ITEM::Duplicate` of a group is a shallow copy (`SCH_GROUP::Clone` keeps the member pointers), so the copy lists the same members as the source and `Move` by the offset moves the source's members; the saved file would hold two groups with the same member uuids. That corrupts the user's work, so I propose a deviation: repeat the members too (new uuids, moved) and a new group over the copies. Until the answer `item.repeat` keeps refusing a group; the row stays `partial` with this as its one remainder.
 
 02:30 Compare Symbol with Library: the Visual page is in (schematic, library or both overlaid; three buttons instead of KiCad's slider, noted `unverified:` in the row). Snapshot `D:/kelvin/snaps/schematic/compare-symbol-visual-1x.png` judged; scene `compare-symbol`.

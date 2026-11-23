@@ -1965,6 +1965,7 @@ impl State {
             Action::AssignNetclass | Action::BoardAssignNetclass => crate::dialogs::sch::assign_netclass::open(self),
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
+            Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -3374,6 +3375,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             form.fill_length("stroke_width", 250_000);
             form.choose("fill", "color");
             form.fill("fill_color", "#c8e0ff");
+        }
+    }),
+    ("update-symbol-fields", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.run(Action::SymbolUpdateFields);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("fields", "Description, Datasheet");
+            form.toggle("reset_positions", false);
         }
     }),
     ("draw-menu", palette::scenes::draw_menu),

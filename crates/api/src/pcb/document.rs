@@ -14,7 +14,7 @@ use super::{board, PcbHandler};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
-use crate::server::{bad_request, status};
+use crate::server::{bad_request, status, unhandled};
 
 fn base_directory(engine: &Engine) -> PathBuf {
     match &engine.project {
@@ -93,6 +93,15 @@ impl PcbHandler {
         }
         engine
             .apply_batch(&[Call { command: "zone.fill".to_string(), args: serde_json::json!({}) }])
+            .map(|_| ())
+            .map_err(|error| bad_request(error.to_string()))
+    }
+
+    pub(super) fn handle_fill_zones(&self, engine: &mut Engine, request: &bc::KelvinFillZones) -> Result<(), ApiResponseStatus> {
+        Self::validate_item_header_document(engine, request.header.as_ref()).map_err(|_| unhandled())?;
+        let zones: Vec<String> = request.zones.iter().map(|zone| zone.value.clone()).collect();
+        engine
+            .apply_batch(&[Call { command: "zone.fill_selected".to_string(), args: serde_json::json!({ "zones": zones }) }])
             .map(|_| ())
             .map_err(|error| bad_request(error.to_string()))
     }

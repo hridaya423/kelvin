@@ -56,6 +56,10 @@ def _build():
         arcs_response.name = "KelvinArcCentersResponse"
         _field(arcs_response, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
         _field(arcs_response, "arcs", 2, _MESSAGE, f".{_PACKAGE}.KelvinArcCenter", _REPEATED)
+        fill = proto.message_type.add()
+        fill.name = "KelvinFillZones"
+        _field(fill, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(fill, "zones", 2, _MESSAGE, ".kiapi.common.types.KIID", _REPEATED)
         merge = proto.message_type.add()
         merge.name = "KelvinMergePrimitives"
         _field(merge, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
@@ -76,8 +80,8 @@ def _build():
         _field(response, "status", 2, _ENUM, ".kiapi.common.types.ItemRequestStatus")
         _field(response, "moved_items", 3, _MESSAGE, f".{_PACKAGE}.KelvinItemMoveResult", _REPEATED)
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones = _build()

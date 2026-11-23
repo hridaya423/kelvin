@@ -5,6 +5,7 @@
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::action::grid_helper::GridHelperGrids;
 use rune::{Drag, El, Key, LineCap, Phase, Shape, Tx, canvas};
 use serde_json::json;
 
@@ -131,7 +132,12 @@ fn snap(s: &mut State, point: [f32; 2], mods: rune::Mods) -> V2 {
     let at = world(s, point);
     let Some(Active::SymbolDraw(d)) = s.tools.active.as_mut() else { return at };
     let mut snapper = d.snapper.clone();
-    let (pos, anchor) = grid::best_snap(s, at, mods, &mut snapper, &|_| true);
+    let grid_kind = match d.kind {
+        Kind::Pin => GridHelperGrids::Connectable,
+        Kind::Text => GridHelperGrids::Text,
+        _ => GridHelperGrids::Graphics,
+    };
+    let (pos, anchor) = grid::best_snap_on(s, at, mods, &mut snapper, &|_| true, grid_kind);
     if let Some(Active::SymbolDraw(d)) = s.tools.active.as_mut() {
         d.snapper = snapper;
         d.cursor = Some((pos, anchor));
@@ -351,4 +357,44 @@ pub fn overlay(s: &State, draw: &Draw) -> Vec<El> {
     let mut out = vec![canvas(preview(s, draw, cursor)).key("draw-preview").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), canvas(cross).key("draw-cursor").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
     out.extend(anchor.map(|a| grid::marker(s, a)));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+    #[test]
+    fn the_symbol_tools_snap_to_the_grid_of_their_item_kind_while_the_overrides_are_on() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(super::super::super::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Symbol);
+        s.open_library_symbol("Device:R".into(), true);
+        let sizes: Vec<i64> = s.ui.symbol_editor.base.window.inner.grid.grids.iter().map(|grid| super::super::super::grid_nm(&grid.x)).collect();
+        let current = s.grid();
+        let coarse = sizes.iter().position(|&size| size > current).expect("a grid coarser than the current one is listed");
+        let settings = &mut s.ui.symbol_editor.base.window.inner.grid;
+        settings.overrides_enabled = true;
+        settings.override_graphics = true;
+        settings.override_graphics_idx = coarse as i32;
+        settings.override_connected = false;
+        let cursor_after = |s: &mut State, kind: Kind| {
+            s.tools.active = Some(Active::SymbolDraw(Draw::new(kind)));
+            let at = screen(s, V2::new(3_000_000, 2_000_000));
+            moved(s, at, rune::Mods::default());
+            let Some(Active::SymbolDraw(d)) = &s.tools.active else { panic!("the tool runs") };
+            d.cursor.map(|(at, _)| at).expect("the cursor snapped")
+        };
+        let step = (sizes[coarse] / 100) as i32;
+        let shape = cursor_after(&mut s, Kind::Rectangle);
+        assert_eq!((shape.x % step, shape.y % step), (0, 0), "a shape snaps to the override of graphics: {shape:?} on {step}");
+        s.ui.symbol_editor.base.window.inner.grid.overrides_enabled = false;
+        let plain = cursor_after(&mut s, Kind::Rectangle);
+        assert_ne!((plain.x % step, plain.y % step), (0, 0), "without the overrides the shape snaps to the current grid: {plain:?}");
+    }
 }

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_position_relative.cpp (getTranslationInIU, OnClear, OnPolarChanged) and pcbnew/tools/position_relative_tool.cpp (the anchor of the selection).
 
 use kelvin_engine::core::{ArgDef, ArgKind, selection_anchor};
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::vector2d::V2D;
@@ -19,8 +20,8 @@ static CONTROLS: [Control; 11] = [
     Control::new(ArgDef::new("reference_item", ArgKind::Text, ""), "Reference item", "Reference").picker(Picker::Footprints("None")),
     Control::new(ArgDef::new("reference_x", ArgKind::Integer, LENGTH).default("0"), "Reference X", "Reference"),
     Control::new(ArgDef::new("reference_y", ArgKind::Integer, LENGTH).default("0"), "Reference Y", "Reference"),
-    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH).default("0"), "Offset X", "Offset"),
-    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH).default("0"), "Offset Y", "Offset"),
+    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH).default("0"), "Offset X", "Offset").coord(CoordType::RelX),
+    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH).default("0"), "Offset Y", "Offset").coord(CoordType::RelY),
     Control::new(ArgDef::new("distance", ArgKind::Integer, LENGTH).default("0"), "Distance", "Offset"),
     Control::new(ArgDef::new("theta", ArgKind::Number, ANGLE).default("0"), "Angle", "Offset"),
     Control::new(ArgDef::new("polar", ArgKind::Bool, "").default("false"), "Use polar coordinates", "Offset"),

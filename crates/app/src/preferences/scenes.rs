@@ -41,6 +41,10 @@ pub fn symbol_display(s: &mut State) {
     page(s, 3);
 }
 
+pub fn symbol_colors(s: &mut State) {
+    page(s, 29);
+}
+
 pub fn symbol_editing(s: &mut State) {
     page(s, 4);
 }

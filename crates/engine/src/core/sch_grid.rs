@@ -68,7 +68,7 @@ pub(super) fn grid_size(kind: Grid) -> i32 {
     }
 }
 
-struct GridSizes {
+pub(super) struct GridSizes {
     current: i32,
     connectable: i32,
     wires: i32,
@@ -77,13 +77,13 @@ struct GridSizes {
 }
 
 impl GridSizes {
-    fn of(args: &Args) -> GridSizes {
+    pub(super) fn of(args: &Args) -> GridSizes {
         let size = |name: &str, default: i32| args.opt_number(name).map_or(default, |nanometres| (nanometres / 100.0).round() as i32);
         let current = size("grid_current", grid());
         GridSizes { current, connectable: size("grid_connectable", grid_size(Grid::Connectable)), wires: size("grid_wires", grid_size(Grid::Wires)), text: size("grid_text", grid_size(Grid::Text)), graphics: size("grid_graphics", current) }
     }
 
-    fn of_kind(&self, kind: Grid) -> i32 {
+    pub(super) fn of_kind(&self, kind: Grid) -> i32 {
         match kind {
             Grid::Current => self.current,
             Grid::Connectable => self.connectable,

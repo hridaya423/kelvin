@@ -145,6 +145,7 @@ mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
 mod footprint_wizard_tests;
+mod board_group_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -174,6 +175,8 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod layer_presets_tests;
+#[cfg(test)]
+mod switcher3d_tests;
 #[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]
@@ -213,6 +216,8 @@ mod board_display_tests;
 #[cfg(test)]
 mod cross_probing_tests;
 mod cross_flash;
+#[cfg(test)]
+mod dialog_origin_tests;
 #[cfg(test)]
 mod cross_flash_tests;
 #[cfg(test)]
@@ -1166,6 +1171,9 @@ impl State {
                     args["autoplace_fields"] = false.into();
                     Call { command: call.command.clone(), args }
                 }
+                "item.align" | "item.align_to_grid" | "label.convert" if self.ui.view == View::Schematic && call.args.get("grid_current").is_none() => {
+                    Call { command: call.command.clone(), args: tools::grid::with_sheet_grids(self, call.args.clone()) }
+                }
                 _ => call.clone(),
             })
             .collect();
@@ -1421,6 +1429,8 @@ impl State {
             Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::ToggleSearch => search_pane::toggle(self),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
+            Action::V3dPresetSwitcher => self.open_switcher_3d(false),
+            Action::V3dViewportSwitcher => self.open_switcher_3d(true),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
@@ -1872,6 +1882,7 @@ impl State {
             | Action::ManagerSymbolEditor
             | Action::ManagerFootprintEditor
             | Action::OpenTextEditor
+            | Action::EditDrawingSheet
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
@@ -1988,6 +1999,7 @@ impl State {
             Action::GroupProperties => crate::dialogs::pcb::group_properties::open(self),
             Action::SymbolExportView => self.symbol_editor.view_png_requested = true,
             Action::SymbolExportSvg => self.symbol_editor.svg_requested = true,
+            Action::SymbolImportSymbol => self.symbol_editor.import_requested = true,
             Action::FindAndReplace => find_bar::open_replacing(self),
             Action::FindNext if self.ui.view == View::Board => find_bar::step(self, true),
             Action::FindPrevious if self.ui.view == View::Board => find_bar::step(self, false),
@@ -2102,6 +2114,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if confirm::on_key(s, ev, tx) {
         return true;
     }
+    if viewer3d::switcher::on_key(s, ev, tx) {
+        return true;
+    }
     if let Some(calculator) = s.calculator.as_mut() {
         if ev.key != rune::Key::Escape {
             return false;
@@ -2136,7 +2151,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2363,6 +2378,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::switcher::view(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2386,6 +2402,22 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
+}
+
+fn board_group_entered_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let mut ids = Vec::new();
+    for (y, width) in [(90_000_000_i64, 250_000_i64), (93_000_000, 400_000)] {
+        s.engine_call(Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [150_000_000, y], "end": [160_000_000, y], "width": width }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(Call { command: "board_item.group".into(), args: json!({ "ids": ids }) });
+    let group = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups.last().map(|group| group.uuid));
+    s.engine_call(Call { command: "board_group.set".into(), args: json!({ "id": group.map(|id| id.to_string()), "name": "Power stage" }) });
+    s.set_selection(group.into_iter().collect());
+    s.run(Action::GroupEnter);
+    s.zoom_to_selection(false);
 }
 
 fn footprint_wizard_scene(s: &mut State, second_page: bool) {
@@ -2924,6 +2956,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         palette::form::check(s);
     }),
+    ("board-group-entered", board_group_entered_scene),
     ("footprint-wizard", |s| footprint_wizard_scene(s, false)),
     ("footprint-wizard-page-2", |s| footprint_wizard_scene(s, true)),
     ("footprint-checker", |s| {
@@ -3413,6 +3446,20 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             form.fill("fill_color", "#c8e0ff");
         }
     }),
+    ("symbol-editor-colors", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        s.ui.symbol_editor.use_eeschema_color_settings = false;
+        s.ui.symbol_editor.base.params.appearance_color_theme = "_builtin_classic".into();
+        s.rebuild_symbol(true);
+    }),
+    ("preferences-symbol-colors", crate::preferences::scenes::symbol_colors),
+    ("import-symbols", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.choose_symbols_to_import("Amplifier_Operational".into(), "D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym".into());
+        confirm::mark_rows(s, None, false);
+    }),
     ("update-symbol-fields", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
@@ -3626,6 +3673,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
     ("board-design-blocks", design_blocks::board_scene),
+    ("design-block-properties", design_blocks::properties_scene),
     ("board-design-block-ghost", design_blocks::board_ghost_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
@@ -3731,6 +3779,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-turned", |s| turned_3d(s, &[])),
     ("3d-appearance", |s| s.run(Action::View3d)),
+    ("3d-switcher", |s| {
+        s.run(Action::View3d);
+        s.use_preset_3d("legacy colors");
+        s.run(Action::V3dPresetSwitcher);
+    }),
     ("3d-appearance-presets", |s| {
         s.run(Action::View3d);
         s.viewer3d.presets_open = true;

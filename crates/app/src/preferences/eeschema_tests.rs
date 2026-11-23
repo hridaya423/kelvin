@@ -301,3 +301,17 @@ fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
     s.grid_list_edit();
     assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");
 }
+
+#[test]
+fn the_symbol_editor_colors_page_writes_the_use_schematic_colors_switch_and_the_theme_to_the_symbol_editor_file() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Symbol Editor").expect("the Colors group has a Symbol Editor page");
+    s.preferences_page(page);
+    assert_eq!(s.preferences.as_ref().unwrap().symbol_editor.doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(true), "the schematic theme is the default");
+    s.preferences_toggle(page, 0);
+    s.preferences_name(page, 1, "_builtin_classic");
+    let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
+    assert_eq!(doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(false));
+    assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_builtin_classic"));
+}

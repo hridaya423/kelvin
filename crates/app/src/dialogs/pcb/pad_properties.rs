@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_pad_properties.cpp (the Pad Properties of the board editor and of the footprint editor, with the normal padstack).
 
 use kelvin_engine::core::pcb_transform::reverse_pad_of_back_footprint;
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId, copper_stack};
@@ -95,8 +96,8 @@ static CONTROLS: [Control; NAMES] = [
         .choices(&["Through-hole", "SMD", "Edge connector", "NPTH, mechanical", "SMD aperture"]),
     Control::new(ArgDef::new("number", ArgKind::Text, ""), "Pad number", "Pad"),
     Control::new(ArgDef::new("net", ArgKind::Text, ""), "Net name", "Pad").help("Type to narrow the list. No net leaves the pad unconnected.").picker(Picker::Net("No net")),
-    length("x", "Position X", "Pad"),
-    length("y", "Position Y", "Pad"),
+    length("x", "Position X", "Pad").coord(CoordType::AbsX),
+    length("y", "Position Y", "Pad").coord(CoordType::AbsY),
     Control::new(ArgDef::new("orientation", ArgKind::Number, ANGLE), "Orientation", "Pad"),
     choice("fabrication_property", &FABRICATION, &["None", "BGA pad", "Fiducial, local to footprint", "Fiducial, global to board", "Test point pad", "Heatsink pad", "Mechanical pad", "Castellated pad", "Press-fit pad"], "Fabrication property", "Pad"),
     choice("padstack_mode", &PADSTACK_MODES, &["Normal", "Front/Inner/Back", "Custom"], "Padstack mode", "Shape"),

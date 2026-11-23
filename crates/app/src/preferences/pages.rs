@@ -277,6 +277,11 @@ static SYM_DISPLAY: [Row; 13] = [
     GAL_CURSOR_ALWAYS,
 ];
 
+static SYM_COLORS: [Row; 2] = [
+    Row::Check("Use schematic editor color theme", "use_eeschema_color_settings"),
+    Row::Name("Use theme", "appearance.color_theme", &[("_builtin_default", "KiCad Default"), ("_builtin_classic", "KiCad Classic")]),
+];
+
 static SYM_EDITING: [Row; 11] = [
     Row::Group("Defaults for New Objects"),
     whole("Default line width", "defaults.line_width", "mils"),
@@ -590,7 +595,7 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 29] = [
+pub static PAGES: [Page; 30] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -620,6 +625,7 @@ pub static PAGES: [Page; 29] = [
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
     Page { group: "Colors", title: "PCB Editor", file: File::Pcbnew, rows: &PCB_COLORS },
+    Page { group: "Colors", title: "Symbol Editor", file: File::SymbolEditor, rows: &SYM_COLORS },
 ];
 
 impl Row {

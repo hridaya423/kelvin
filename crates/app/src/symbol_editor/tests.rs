@@ -963,3 +963,21 @@ fn update_symbol_fields_takes_the_parents_text_back_into_a_derived_symbol_and_a_
     crate::shell::palette::form::apply(&mut s);
     assert_eq!(description(&s, "LM358"), description(&s, "LM2904"), "the description is the parent's again");
 }
+
+#[test]
+fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_ones_into_the_library() {
+    use crate::shell::confirm;
+    let Some(mut s) = editor() else { return };
+    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    if !file.is_file() {
+        return;
+    }
+    let before = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbols.len();
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file);
+    assert!(s.confirm.is_open(), "the list of the file's symbols opens");
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    let after = s.engine.as_ref().unwrap().design().library_view("Amplifier_Operational").unwrap().symbols.len();
+    assert!(after > before, "the marked symbols are in the library: {before} then {after}");
+    assert!(s.engine.as_ref().unwrap().can_undo());
+}

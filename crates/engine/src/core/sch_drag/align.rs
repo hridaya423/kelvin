@@ -10,7 +10,7 @@ use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
 use super::super::sch_edit;
-use super::super::sch_grid::{self, Grid, grid_size};
+use super::super::sch_grid::{self, Grid, GridSizes};
 use super::super::CommandError;
 use super::{Drag, ENDPOINT, Kind, Mode, Node, SELECTED, STARTPOINT};
 
@@ -23,7 +23,14 @@ pub(in super::super) const ITEM_ALIGN_TO_GRID: CommandDef = CommandDef {
                   position, a sheet snaps its corners and its pins, and any other item moves by the grid offset that \
                   most of its connection points share, dragging its wires. Items without connection points stay. Then \
                   the cleanup of a move.",
-    args: &[ArgDef::new("ids", ArgKind::Ids, "The items to align; also sheet pins, which slide along their sheet's edge.").required()],
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The items to align; also sheet pins, which slide along their sheet's edge.").required(),
+        ArgDef::new("grid_current", ArgKind::Number, "The size of the current grid in nanometres; by default 50 mils."),
+        ArgDef::new("grid_connectable", ArgKind::Number, "The size of the grid of connectable items in nanometres; by default 50 mils."),
+        ArgDef::new("grid_wires", ArgKind::Number, "The size of the grid of wires in nanometres; by default 50 mils."),
+        ArgDef::new("grid_text", ArgKind::Number, "The size of the grid of text in nanometres; by default 10 mils."),
+        ArgDef::new("grid_graphics", ArgKind::Number, "The size of the grid of graphics in nanometres; by default the current grid."),
+    ],
     kicad_actions: &["eeschema.AlignToGrid"],
     run: item_align_to_grid,
 };
@@ -31,7 +38,8 @@ pub(in super::super) const ITEM_ALIGN_TO_GRID: CommandDef = CommandDef {
 fn item_align_to_grid(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = sch_edit::selection(commit, args.ids("ids"))?;
     let mut drag = Drag::new(commit.design(), doc, &targets, Mode::Drag);
-    let grid = grid_size(drag.selection_grid());
+    let sizes = GridSizes::of(args);
+    let grid = sizes.of_kind(drag.selection_grid(&sizes));
     drag.store_sheet_pin_positions();
     drag.record_redundant_junctions();
     drag.align_items_to_grid(grid);
@@ -41,7 +49,7 @@ fn item_align_to_grid(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
 }
 
 impl Drag<'_> {
-    fn selection_grid(&self) -> Grid {
+    fn selection_grid(&self, sizes: &GridSizes) -> Grid {
         let grid_of = |node: Node| match node {
             Node::Item(index) => sch_grid::item_grid(&self.work, &self.items[index]),
             Node::Pin(..) => Grid::Connectable,
@@ -49,7 +57,7 @@ impl Drag<'_> {
         let mut grid = grid_of(self.user_selection[0]);
         for &node in &self.user_selection {
             let item_grid = grid_of(node);
-            if grid_size(item_grid) > grid_size(grid) {
+            if sizes.of_kind(item_grid) > sizes.of_kind(grid) {
                 grid = item_grid;
             }
         }

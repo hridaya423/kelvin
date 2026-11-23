@@ -39,6 +39,27 @@ pub(super) const REMOVE_FOOTPRINT_EMBEDDED_FILE: CommandDef = CommandDef {
     run: remove_embedded_file,
 };
 
+pub(super) const SET_FOOTPRINT_EMBEDDED_FONTS: CommandDef = CommandDef {
+    name: "board.set_footprint_embedded_fonts",
+    title: "Embed the fonts of a footprint of the board",
+    description: "Turns the embedding of fonts on or off for a footprint of the board, as the check box Embed fonts of the Embedded Files page does.",
+    args: &[
+        ArgDef::new("selection", ArgKind::Ids, "The footprint to edit.").required(),
+        ArgDef::new("embed", ArgKind::Bool, "Whether the fonts are embedded.").required(),
+    ],
+    kicad_actions: &[],
+    run: set_embedded_fonts,
+};
+
+fn set_embedded_fonts(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let id = selected_footprint(commit, args)?;
+    let embed = args.bool("embed");
+    commit.modify_changed(DocId::Board, id, |slot| {
+        let Item::Board(BoardItem::Footprint(footprint)) = slot else { return };
+        footprint.embedded_fonts = embed;
+    })
+}
+
 fn selected_footprint(commit: &Commit, args: &Args) -> Result<Kiid, CommandError> {
     args.ids("selection")
         .iter()

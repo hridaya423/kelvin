@@ -2115,6 +2115,41 @@ fn the_pad_dialog_shows_a_pad_of_a_back_footprint_as_seen_from_the_front() {
 }
 
 #[test]
+fn the_pad_dialog_edits_the_inner_layers_of_a_front_inner_back_padstack_and_keeps_the_values_of_each_layer() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::layer::{F_CU, B_CU};
+    use kelvin_engine::pcb::padstack::{INNER_LAYERS, PadstackMode};
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let notify = |s: &mut State, name: &str| {
+        let form = s.palette.form.as_mut().unwrap();
+        (form.dialog.unwrap().changed)(form, name);
+    };
+    let size = |s: &State| s.palette.form.as_ref().unwrap().values()["size_x"].as_i64().unwrap();
+    let front = size(&s);
+    choose(&mut s, "padstack_mode", "front_inner_back");
+    notify(&mut s, "padstack_mode");
+    choose(&mut s, "edit_layer", "Inner Layers");
+    notify(&mut s, "edit_layer");
+    assert_eq!(size(&s), front, "a layer without its own values shows the front layer");
+    fill(&mut s, "size_x", "3");
+    choose(&mut s, "edit_layer", "F.Cu");
+    notify(&mut s, "edit_layer");
+    assert_eq!(size(&s), front, "the front layer shows its own size");
+    choose(&mut s, "edit_layer", "Inner Layers");
+    notify(&mut s, "edit_layer");
+    assert_eq!(size(&s), 3_000_000, "the inner layers show the size that was typed");
+    let sent = args(&s);
+    let id = sent["selection"][0].as_str().unwrap().to_owned();
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).unwrap();
+    assert_eq!(pad.padstack.mode, PadstackMode::FrontInnerBack);
+    assert_eq!((pad.padstack.copper_layer(INNER_LAYERS).shape.size.x, pad.padstack.copper_layer(F_CU).shape.size.x, pad.padstack.copper_layer(B_CU).shape.size.x), (3_000_000, front as i32, front as i32));
+}
+
+#[test]
 fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_step() {
     use super::model::ItemAction;
     for (kind, action, command) in [("footprint", ItemAction::FootprintProperties, "board.set_footprint_properties"), ("zone", ItemAction::ZoneProperties, "board.edit_zone")] {
@@ -2635,6 +2670,8 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
         _ => unreachable!(),
     };
     assert!(matches!(form.fields.iter().find(|f| f.def.name == "netclass").unwrap().input, Input::Choice(Some(1))), "the net class is a choice of the project classes");
+    assert_eq!(crate::dialogs::sch::assign_netclass::note(View::Schematic), "Note: complete netclass assignments can be edited in Schematic Setup > Project.");
+    assert_eq!(crate::dialogs::sch::assign_netclass::note(View::Board), "Note: complete netclass assignments can be edited in Board Setup > Project.");
     assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
     let proposed = text(form, "pattern");
     assert!(!proposed.is_empty() && !form.pool.is_empty());

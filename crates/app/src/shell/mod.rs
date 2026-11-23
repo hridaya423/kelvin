@@ -39,7 +39,7 @@ mod hud;
 pub(crate) mod icons;
 pub(crate) mod inspector;
 pub mod keymap;
-mod layers_panel;
+pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
@@ -490,7 +490,7 @@ pub struct State {
     pub imperial_unit: Units,
 }
 
-fn grid_nm(size: &str) -> i64 {
+pub(crate) fn grid_nm(size: &str) -> i64 {
     let (value, unit) = size.trim().split_once(' ').unwrap_or((size, "mm"));
     let value: f64 = value.parse().unwrap_or(0.0);
     (value * if unit == "mil" { 25_400.0 } else { 1e6 }).round() as i64
@@ -3315,6 +3315,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);
     }),
+    ("pad-padstack", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            let changed = form.dialog.map(|dialog| dialog.changed);
+            form.choose("padstack_mode", "front_inner_back");
+            changed.map(|changed| changed(form, "padstack_mode"));
+            form.choose("edit_layer", "Inner Layers");
+            changed.map(|changed| changed(form, "edit_layer"));
+        }
+    }),
     ("track-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 1, 0)),
     ("via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 0, 1)),
     ("track-via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 2, 2)),
@@ -3823,6 +3834,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-editing", crate::preferences::scenes::footprint_editing),
     ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
+    ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),

@@ -11,6 +11,7 @@ mod move_items;
 mod app_actions;
 mod arc_centers;
 mod merge_primitives;
+mod query;
 mod session;
 mod stackup;
 mod variants;
@@ -108,6 +109,7 @@ impl PcbHandler {
             "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),
             "kiapi.board.commands.KelvinMergePrimitives" => run(request, |_, request: bc::KelvinMergePrimitives| self.handle_merge_primitives(engine, &request)),
             "kiapi.board.commands.KelvinGetArcCenters" => run(request, |_, request: bc::KelvinGetArcCenters| self.handle_get_arc_centers(engine, &request)),
+            "kiapi.board.commands.KelvinQuery" => run(request, |_, request: bc::KelvinQuery| self.handle_query(engine, &request)),
             "kiapi.board.commands.KelvinRotateItems" => run(request, |client, request| self.handle_rotate_items(engine, client, &request)),
             "kiapi.board.commands.GetConnectedItems" => {
                 run(request, |_, request: bc::GetConnectedItems| self.handle_get_connected_items(engine, &request))

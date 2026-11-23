@@ -18,7 +18,7 @@ from ._shape import SHAPE_CIRCLE, SHAPE_RECT, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOU
 from ._shape_base import SHAPE_BASE
 from ._maps import MAP_STRING_STRING, NETCODES_MAP, NETNAMES_MAP, STRINGSET, netclasses_map, wxString
 from ._data_structs import ARC_MID, CLIPPER_Z_VALUE, D356_RECORD, EDA_SHAPE_HATCH_CACHE_DATA, FOOTPRINT_COURTYARD_CACHE_DATA, FP_UNIT_INFO, ISOLATED_ISLANDS, JOBFILE_PARAMS, LAYERS_CHECKED, RN_DYNAMIC_LINE, ZONE_LAYER_PROPERTIES
-from ._structs import DRILL_PRECISION, DRILL_SPAN, DRILL_TOOL, FP_3DMODEL, LAYER, TEMPLATE_FIELDNAME, TEXT_ITEM_INFO, UTILS_BOX3D
+from ._structs import DRILL_PRECISION, DRILL_SPAN, DRILL_TOOL, FP_3DMODEL, LAYER, TEMPLATE_FIELDNAME, TEXT_ITEM_INFO, UTILS_BOX3D, UTILS_STEP_MODEL
 from ._string import str_utf8_Map, string
 from ._swig import SwigPyIterator
 from ._utf8 import UTF8
@@ -32,8 +32,9 @@ from ._templates import TEMPLATES
 from ._plain import BASE_SET, HIGH_LIGHT_INFO, KIID_NIL_SET_RESET, VECTOR2I_EXTENDED_TYPE, CompareByUuid, _SwigNonDynamicMeta, cmp_drawings, cmp_pads, cmp_zones
 from ._plot import COLOR4D, PCB_PLOT_PARAMS
 from ._color import StructColors, colorRefs
-from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER
+from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER, PLOTTER
 from ._drill import EXCELLON_WRITER, GENDRILL_WRITER_BASE, GERBER_JOBFILE_WRITER, GERBER_WRITER, EXPORTER_VRML, IPC356D_WRITER, PLACE_FILE_EXPORTER
+from ._connectivity import CN_DISJOINT_NET_ENTRY, CONNECTIVITY_DATA
 from ._board import *
 from .plugins import *
 

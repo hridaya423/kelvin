@@ -7,7 +7,7 @@ use truck_meshalgo::prelude::*;
 use truck_stepio::r#in::alias::{Curve3D, Surface};
 use truck_topology::compress::{CompressedEdge, CompressedEdgeIndex, CompressedFace};
 
-use super::geometry::Builder;
+use super::geometry::{Builder, lift};
 use super::records::Entry;
 use super::super::step::{Compressed, Rgb};
 
@@ -180,6 +180,38 @@ impl Builder<'_> {
         assemble(surface, loops)
     }
 
+    fn boundary_loop(&self, pointer: usize, surface: &Surface) -> Option<Vec<Curve3D>> {
+        let entry = self.iges.entry(pointer).filter(|entry| entry.kind == 141)?;
+        let parameter_space_preferred = entry.int(1)? == 2;
+        let mut at = 4;
+        let mut curves = Vec::new();
+        for _ in 0..entry.count(3)? {
+            let (model, parameters) = (entry.pointer(at), entry.count(at + 2)?);
+            let flat: Vec<usize> = (0..parameters).map(|k| entry.pointer(at + 3 + k)).collect();
+            at += 3 + parameters;
+            if model != 0 && !(parameter_space_preferred && !flat.is_empty()) {
+                curves.extend(self.curve(model)?);
+            } else {
+                for pointer in flat {
+                    curves.extend(self.curve(pointer)?.iter().map(|curve| lift(curve, surface)));
+                }
+            }
+        }
+        Some(curves)
+    }
+
+    fn bounded(&self, entry: &Entry) -> Option<Compressed> {
+        let surface = self.surface(entry.pointer(1))?;
+        let mut loops = Vec::new();
+        for n in 0..entry.count(2)? {
+            loops.push(self.boundary_loop(entry.pointer(3 + n), &surface)?);
+        }
+        if loops.is_empty() {
+            loops.push(Self::natural_boundary(&surface)?);
+        }
+        assemble(surface, loops)
+    }
+
     fn face(&self, entry: &Entry) -> Option<Compressed> {
         let surface = self.surface(entry.pointer(0))?;
         let count = entry.count(1)?;
@@ -200,6 +232,9 @@ impl Builder<'_> {
                 510 => {
                     used.insert(entry.pointer(0));
                 }
+                143 => {
+                    used.insert(entry.pointer(1));
+                }
                 _ => {}
             }
         }
@@ -208,6 +243,7 @@ impl Builder<'_> {
             let (piece, surface) = match entry.kind {
                 144 => (self.trimmed(entry), entry.pointer(0)),
                 510 => (self.face(entry), entry.pointer(0)),
+                143 => (self.bounded(entry), entry.pointer(1)),
                 128 if entry.independent && !used.contains(&entry.de) => {
                     let piece = self.surface(entry.de).and_then(|surface| Self::natural_boundary(&surface).and_then(|boundary| assemble(surface, vec![boundary])));
                     (piece, entry.de)

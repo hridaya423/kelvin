@@ -80,19 +80,7 @@ class TEXT_ATTRIBUTES:
         return self._proto.keep_upright
 
 
-class PCB_TEXT(BOARD_ITEM):
-    _class_name = "PCB_TEXT"
-    _type = C.PCB_TEXT_T
-
-    def __init__(self, message=None, board=None):
-        if message is not None and not hasattr(message, "DESCRIPTOR"):
-            board, message = message, None
-        super().__init__(message, board)
-
-    @classmethod
-    def _new_message(cls):
-        return proto.BoardText()
-
+class EDA_TEXT:
     def GetText(self):
         return self._proto.text.text
 
@@ -136,13 +124,6 @@ class PCB_TEXT(BOARD_ITEM):
 
     def SetText(self, text):
         self._proto.text.text = text
-        self._touch()
-
-    def GetPosition(self):
-        return vector(self._proto.text.position)
-
-    def SetPosition(self, position):
-        set_vector(self._proto.text.position, position)
         self._touch()
 
     def GetTextAngle(self):
@@ -302,6 +283,113 @@ class PCB_TEXT(BOARD_ITEM):
 
     def HasTextVars(self):
         return "${" in self.GetText()
+
+    def GetAutoThickness(self):
+        return self.GetTextThickness() == 0
+
+    def GetEffectiveTextPenWidth(self, aDefaultPenWidth=0):
+        pen_width = self.GetTextThickness()
+        if pen_width <= 1:
+            pen_width = aDefaultPenWidth
+            if self.IsBold():
+                pen_width = KiROUND(self.GetTextWidth() / 5.0)
+            elif pen_width <= 1:
+                pen_width = KiROUND(self.GetTextWidth() / 8.0)
+        size = self.GetTextSize()
+        return min(pen_width, KiROUND(float(min(abs(size.x), abs(size.y))) * 0.25))
+
+    def GetTextThicknessProperty(self):
+        return self.GetEffectiveTextPenWidth() if self.GetAutoThickness() else self.GetTextThickness()
+
+    def GetFontName(self):
+        return self._proto.text.attributes.font_name
+
+    def GetFontProp(self):
+        return self._proto.text.attributes.font_name or "KiCad Font"
+
+    def IsDefaultFormatting(self):
+        return (
+            not self.IsMirrored()
+            and self.GetHorizJustify() == C.GR_TEXT_H_ALIGN_CENTER
+            and self.GetVertJustify() == C.GR_TEXT_V_ALIGN_CENTER
+            and self.GetAutoThickness()
+            and not self.IsItalic()
+            and not self.IsBold()
+            and not self.IsMultilineAllowed()
+            and not self.GetFontName()
+        )
+
+    def GetTextColor(self):
+        from ._color import COLOR4D
+
+        return COLOR4D.UNSPECIFIED
+
+    def GetTextStyleName(self):
+        return ("Normal", "Italic", "Bold", "Bold+Italic")[(1 if self.IsItalic() else 0) + (2 if self.IsBold() else 0)]
+
+    def HasHyperlink(self):
+        return bool(self._proto.text.hyperlink)
+
+    def GetHyperlink(self):
+        return self._proto.text.hyperlink
+
+    def GetDrawPos(self):
+        return self.GetTextPos()
+
+    @staticmethod
+    def MapHorizJustify(aHorizJustify):
+        return max(C.GR_TEXT_H_ALIGN_LEFT, min(C.GR_TEXT_H_ALIGN_RIGHT, aHorizJustify))
+
+    @staticmethod
+    def MapVertJustify(aVertJustify):
+        return max(C.GR_TEXT_V_ALIGN_TOP, min(C.GR_TEXT_V_ALIGN_BOTTOM, aVertJustify))
+
+    @staticmethod
+    def IsGotoPageHref(aHref, aDestination=None):
+        return aHref.startswith("#")
+
+    @staticmethod
+    def GotoPageHref(aDestination):
+        return "#" + aDestination
+
+    def Levenshtein(self, other):
+        first, second = self.GetText(), other.GetText()
+        m, n = len(first), len(second)
+        if n == 0 or m == 0:
+            return 0.0
+        distance = [[0] * (n + 1) for _ in range(m + 1)]
+        for i in range(m + 1):
+            distance[i][0] = i
+        for j in range(n + 1):
+            distance[0][j] = j
+        for i in range(1, m + 1):
+            for j in range(1, n + 1):
+                if first[i - 1] == second[j - 1]:
+                    distance[i][j] = distance[i - 1][j - 1]
+                else:
+                    distance[i][j] = min(distance[i - 1][j], distance[i][j - 1], distance[i - 1][j - 1]) + 1
+        return 1.0 - float(distance[m][n]) / max(m, n)
+
+
+class PCB_TEXT(EDA_TEXT, BOARD_ITEM):
+    _class_name = "PCB_TEXT"
+    _type = C.PCB_TEXT_T
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = message, None
+        super().__init__(message, board)
+
+    @classmethod
+    def _new_message(cls):
+        return proto.BoardText()
+
+    def GetPosition(self):
+        return vector(self._proto.text.position)
+
+    def SetPosition(self, position):
+        set_vector(self._proto.text.position, position)
+        self._touch()
 
 
 class PCB_FIELD(PCB_TEXT):

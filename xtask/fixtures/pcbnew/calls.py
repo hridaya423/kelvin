@@ -280,6 +280,18 @@ TEXT_GETTERS = [
     "Type",
     "GetClass",
     "GetBoundingBox",
+    "GetAutoThickness",
+    "GetEffectiveTextPenWidth",
+    ("GetEffectiveTextPenWidth", (300000,)),
+    "GetTextThicknessProperty",
+    "GetFontName",
+    "GetFontProp",
+    "IsDefaultFormatting",
+    "GetTextColor",
+    "GetTextStyleName",
+    "HasHyperlink",
+    "GetHyperlink",
+    "GetDrawPos",
 ]
 
 call("board.GetFileName", lambda: os.path.basename(board.GetFileName()))
@@ -518,6 +530,17 @@ for item in sample([item for item in drawings if item.GetClass() == "PCB_SHAPE" 
     for degrees in (0, 90, 180, 270):
         call(f"PCB_SHAPE[{uuid_of(item)}].GetCornersInSequence({degrees})", lambda: item.GetCornersInSequence(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T)))
 items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
+for value in (-1, 0, 1):
+    call(f"EDA_TEXT.MapHorizJustify({value})", lambda: pcbnew.EDA_TEXT.MapHorizJustify(value))
+    call(f"EDA_TEXT.MapVertJustify({value})", lambda: pcbnew.EDA_TEXT.MapVertJustify(value))
+for href in ("#3", "page", "", "#", "x#y"):
+    call(f"EDA_TEXT.IsGotoPageHref({href!r})", lambda: pcbnew.EDA_TEXT.IsGotoPageHref(href))
+for destination in ("2", "", "a b"):
+    call(f"EDA_TEXT.GotoPageHref({destination!r})", lambda: pcbnew.EDA_TEXT.GotoPageHref(destination))
+levenshtein_texts = sample([item for item in drawings if item.GetClass() == "PCB_TEXT"], uuid_of)
+for first in levenshtein_texts:
+    for second in levenshtein_texts:
+        call(f"PCB_TEXT[{uuid_of(first)}].Levenshtein({uuid_of(second)})", lambda: first.Levenshtein(second))
 DIMENSION_GETTERS = ["GetStart", "GetEnd", "GetPosition", "GetPrefix", "GetSuffix", "GetOverrideText", "GetOverrideTextEnabled", "GetPrecision", "GetUnitsMode", "GetUnitsFormat", "GetSuppressZeroes", "GetArrowLength", "GetLineThickness", "GetExtensionOffset", "GetKeepTextAligned", "GetTextPositionMode", "GetArrowDirection", "GetMeasuredValue", "GetValueText", "GetUnits", "GetText", "GetTextPos", "GetLayer", "GetTextThickness", "GetTextAngleDegrees"]
 dimensions = [item for item in drawings if item.GetClass().startswith("PCB_DIM_")]
 items_of(dimensions, "PCB_DIMENSION", DIMENSION_GETTERS)
@@ -991,6 +1014,19 @@ for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for ent
         call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
         call(f"edit.{label}.Clone", lambda: clone_state(picked))
 
+def swap_state(first, second):
+    uuids = [first.m_Uuid.AsString(), second.m_Uuid.AsString()]
+    first.SwapItemData(second)
+    swapped = [normalize(first.GetPosition()), normalize(second.GetPosition()), first.m_Uuid.AsString() == uuids[1], second.m_Uuid.AsString() == uuids[0], first.GetClass()]
+    first.SwapItemData(second)
+    return swapped + [first.m_Uuid.AsString() == uuids[0], second.m_Uuid.AsString() == uuids[1]]
+
+
+for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for entry in board.GetDrawings() if entry.GetClass() == "PCB_SHAPE"]), ("footprint", list(board.GetFootprints()))):
+    same_class = [entry for entry in pool if pool and entry.GetClass() == pool[0].GetClass()]
+    if len(same_class) >= 2:
+        call(f"edit.{label}.SwapItemData", lambda: swap_state(same_class[0], same_class[1]))
+
 for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("pad", list(board.GetPads())), ("footprint", list(board.GetFootprints()))):
     for item in sample([entry for entry in pool if label != "shape" or entry.GetClass() == "PCB_SHAPE"], uuid_of):
         for method in ("GetMaxError", "BoardLayerCount", "BoardCopperLayerCount", "BoardLayerSet", "GetFPRelativePosition", "GetParentAsString"):
@@ -1012,6 +1048,22 @@ if 1 <= zone_count <= 6:
     call("edit.zone_fill.Fill", fill_zones)
     call("edit.zone_fill.save", lambda: pcbnew.SaveBoard(ZONE_FILL_PATH, zone_fill["board"]))
     call("edit.zone_fill.digest", lambda: text_digest(ZONE_FILL_PATH))
+
+ZONE_SUBSET_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_subset.kicad_pcb")
+ZONE_SUBSET_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_subset_filled.kicad_pcb")
+if 2 <= zone_count <= 6:
+    zone_subset = {}
+
+    def fill_first_zone():
+        import shutil as _shutil
+
+        _shutil.copyfile(BOARD_PATH, ZONE_SUBSET_SOURCE)
+        zone_subset["board"] = pcbnew.LoadBoard(ZONE_SUBSET_SOURCE)
+        return pcbnew.ZONE_FILLER(zone_subset["board"]).Fill(list(zone_subset["board"].Zones())[:1])
+
+    call("edit.zone_subset.Fill", fill_first_zone)
+    call("edit.zone_subset.save", lambda: pcbnew.SaveBoard(ZONE_SUBSET_PATH, zone_subset["board"]))
+    call("edit.zone_subset.digest", lambda: text_digest(ZONE_SUBSET_PATH))
 
 call("edit.LoadBoard", load_reloaded)
 call("edit.reloaded.footprints", lambda: len(reloaded.GetFootprints()))

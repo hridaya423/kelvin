@@ -318,3 +318,33 @@ fn the_plugins_that_ask_for_a_toolbar_button_get_one_after_the_tools_and_the_oth
     assert!(x < more_x, "the plugin button stands before the More button");
     assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("board-plugin-1")), "a plugin that asks for no button has none");
 }
+
+#[test]
+fn a_plugin_with_an_icon_file_shows_the_picture_on_its_toolbar_button() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let directory = std::env::temp_dir().join(format!("kelvin-plugin-icon-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("icon.png");
+    image::RgbaImage::from_pixel(24, 24, image::Rgba([200, 40, 40, 255])).save(&file).unwrap();
+    let text = format!("[{{\"index\": 0, \"name\": \"Picture\", \"path\": \"{}\", \"icon\": \"icon.png\", \"show_toolbar_button\": true}}]", directory.join("plugin.py").to_string_lossy().replace('\\', "/"));
+    let icons = super::plugin_runner::parse_icons(&text);
+    assert_eq!(icons.len(), 1, "a relative icon name is taken from the folder of the plugin");
+    assert!(icons[0].1.ends_with("icon.png"));
+    let mut rt = runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        s.set_view(View::Board);
+        s.plugins.entries = super::plugin_runner::parse_entries(&text);
+        s.plugins.set_icons(icons);
+    });
+    for _ in 0..10 {
+        rt.frame(1.0 / 60.0);
+    }
+    rect_of(&rt, "board-plugin-0");
+    rt.update(|s: &mut State, _| assert!(s.plugins.icon(&s.plugins.entries[0].path).is_some(), "the picture of the file is decoded for the button"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

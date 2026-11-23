@@ -2887,6 +2887,11 @@ Produce PCB")),
         s.set_view(View::Board);
         let entry = |index: usize, name: &str| plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: true };
         s.plugins.entries = vec![entry(0, "Round Tracks"), entry(1, "Nudge R1")];
+        let file = std::env::temp_dir().join("kelvin-plugin-scene-icon.png");
+        let picture = image::RgbaImage::from_fn(24, 24, |x, y| if (x / 6 + y / 6) % 2 == 0 { image::Rgba([232, 120, 90, 255]) } else { image::Rgba([90, 140, 232, 255]) });
+        if picture.save(&file).is_ok() {
+            s.plugins.set_icons(vec![("Nudge R1".to_owned(), file)]);
+        }
     }),
     ("plugins-run", |s| {
         s.refresh_plugins();

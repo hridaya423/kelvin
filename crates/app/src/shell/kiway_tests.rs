@@ -254,3 +254,31 @@ fn the_get_item_mail_answers_the_reference_of_a_symbol_and_the_friendly_name_of_
     let unknown = kelvin_engine::kiid::Kiid::parse("11111111-2222-3333-4444-555555555555").unwrap();
     assert_eq!(ask(&mut s, unknown), unknown.to_string(), "an unknown identifier leaves the payload");
 }
+
+#[test]
+fn the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_library() {
+    use kelvin_engine::library::LibraryKind;
+    let Some(mut s) = opened(PIC, View::Schematic) else { return };
+    let libraries = s.engine.as_ref().unwrap().libraries();
+    let symbol_row = libraries.chooser_rows(LibraryKind::Symbol).next().expect("a symbol library").clone();
+    let footprint_row = libraries.chooser_rows(LibraryKind::Footprint).next().expect("a footprint library").clone();
+    let footprint_file = std::fs::read_dir(&footprint_row.path).unwrap().filter_map(Result::ok).map(|entry| entry.path()).find(|path| path.extension().is_some_and(|extension| extension == "kicad_mod")).expect("a footprint file");
+
+    let mut payload = symbol_row.path.to_string_lossy().into_owned();
+    s.express_mail(Frame::SymbolEditor, Mail::LibEdit, &mut payload);
+    assert_eq!(s.ui.view, View::Symbol, "the symbol editor shows");
+    assert!(s.symbol_editor.expanded.contains(&symbol_row.nickname), "the library is open in the tree");
+    let selected = format!("{:?}", s.symbol_editor.rows[s.symbol_editor.cursor]);
+    assert!(selected.starts_with("Library") && selected.contains(&format!("\"{}\"", symbol_row.nickname)), "the cursor is on the library: {selected}");
+
+    let toasts = s.ui.toasts.len();
+    let mut unknown = "C:/no/such/library.kicad_sym".to_owned();
+    s.express_mail(Frame::SymbolEditor, Mail::LibEdit, &mut unknown);
+    assert_eq!(s.ui.toasts.len(), toasts + 1, "an unknown library is reported");
+
+    let mut payload = footprint_file.to_string_lossy().into_owned();
+    s.express_mail(Frame::FootprintEditor, Mail::FpEdit, &mut payload);
+    assert_eq!(s.ui.view, View::Footprint, "the footprint editor shows");
+    let name = footprint_file.file_stem().unwrap().to_string_lossy();
+    assert_eq!(s.footprint_editor.open.as_deref(), Some(format!("{}:{name}", footprint_row.nickname).as_str()));
+}

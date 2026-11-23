@@ -155,9 +155,29 @@ pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Prev
     footprints_preview(&[(footprint, 0)], size)
 }
 
+pub fn footprint_preview_with_pin_functions(footprint: &Footprint, size: (u32, u32), pin_function: impl Fn(&str) -> Option<String>) -> Option<Preview> {
+    let mut shown = footprint.clone();
+    let mut nets = vec![String::new()];
+    for pad in &mut shown.pads {
+        let Some(function) = pin_function(&pad.number).filter(|function| !function.is_empty()) else { continue };
+        let code = nets.iter().position(|name| *name == function).unwrap_or_else(|| {
+            nets.push(function);
+            nets.len() - 1
+        });
+        pad.net = code as i32;
+    }
+    preview_of(vec![(shown, 0)], nets, size)
+}
+
 pub fn footprints_preview(footprints: &[(&Footprint, u8)], size: (u32, u32)) -> Option<Preview> {
+    preview_of(footprints.iter().map(|&(footprint, transparency)| (footprint.clone(), transparency)).collect(), Vec::new(), size)
+}
+
+fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
-    board.footprints.extend(footprints.iter().map(|(footprint, _)| (*footprint).clone()));
+    let transparencies: Vec<u8> = footprints.iter().map(|(_, transparency)| *transparency).collect();
+    board.footprints = footprints.into_iter().map(|(footprint, _)| footprint).collect();
+    board.nets = nets;
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let mut bbox: Option<Box2I> = None;
@@ -171,7 +191,7 @@ pub fn footprints_preview(footprints: &[(&Footprint, u8)], size: (u32, u32)) -> 
         }
     }
     let camera = fit(&bbox?, size)?;
-    let view = ViewOptions { forced_transparency: std::sync::Arc::new(footprints.iter().map(|&(_, transparency)| transparency).collect()), ..ViewOptions::default() };
+    let view = ViewOptions { forced_transparency: std::sync::Arc::new(transparencies), ..ViewOptions::default() };
     let scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }

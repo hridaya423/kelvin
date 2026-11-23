@@ -7,6 +7,11 @@ const BREP: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/
 const QUADRICS: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/quadrics.igs");
 const RING: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ring.igs");
 const BALL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ball.igs");
+const BARREL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/barrel.igs");
+const FAN: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/fan.igs");
+const SHEET: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/sheet.igs");
+const ELLIPSE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ellipse.igs");
+const SPLINE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/spline.igs");
 
 fn model(text: &str) -> S3dModel {
     load_text(text).expect("the model loads").get_model().expect("the model has meshes")
@@ -158,4 +163,73 @@ fn the_two_halves_of_a_torus_lie_on_the_surface_on_either_side_of_the_central_ci
         let expected = 2.0 * pi * (3.0 * pi + if outside { 2.0 } else { -2.0 });
         assert!((surface_area(half) - 2.0 * expected).abs() < 0.04 * expected, "{} {expected}", surface_area(half));
     }
+}
+
+#[test]
+fn a_surface_of_revolution_turns_its_arc_round_the_axis_and_a_tabulated_cylinder_lifts_its_arc_along_the_vector() {
+    let barrel = model(BARREL);
+    let band = coloured(&barrel, [1.0, 0.0, 0.0]);
+    assert!(band.positions.len() > 100, "{}", band.positions.len());
+    for position in &band.positions {
+        let radius = (position[0].powi(2) + position[1].powi(2) + (position[2] - 2.0).powi(2)).sqrt();
+        assert!((radius - 3.0).abs() < 0.02, "{position:?} {radius}");
+    }
+    let half = 40f32.to_radians();
+    assert!((surface_area(band) - 2.0 * 2.0 * std::f32::consts::PI * 3.0 * 3.0 * half.sin() * 2.0).abs() < 0.04 * surface_area(band), "{}", surface_area(band));
+    let fan = model(FAN);
+    let wall = coloured(&fan, [0.0, 1.0, 0.0]);
+    assert!(wall.positions.len() > 20, "{}", wall.positions.len());
+    for position in &wall.positions {
+        assert!((position[0].hypot(position[1]) - 3.0).abs() < 0.01 && position[1] >= -0.01 && (0.0..=2.0).contains(&position[2]), "{position:?}");
+    }
+    let expected = std::f32::consts::PI * 3.0 * 2.0;
+    assert!((surface_area(wall) - 2.0 * expected).abs() < 0.03 * expected, "{} {expected}", surface_area(wall));
+}
+
+#[test]
+fn a_ruled_surface_joins_the_points_of_its_two_lines_at_equal_parameters() {
+    let sheet = model(SHEET);
+    let patch = coloured(&sheet, [0.0, 0.0, 1.0]);
+    assert!(patch.positions.len() >= 4, "{}", patch.positions.len());
+    for position in &patch.positions {
+        let across = (position[1] + 3.0) / 6.0;
+        let expected = across * (2.0 - (position[0] + 4.0) * 3.0 / 8.0);
+        assert!((position[2] - expected).abs() < 0.01 && position[0].abs() <= 4.01 && position[1].abs() <= 3.01, "{position:?} {expected}");
+    }
+}
+
+#[test]
+fn a_conic_arc_of_form_one_is_a_rotated_ellipse_and_the_face_it_closes_with_its_chord_has_half_the_ellipse_area() {
+    let model = model(ELLIPSE);
+    let mesh = &model.meshes[0];
+    let (a, b, turn, centre) = (4.0_f64, 2.2_f64, 30.0_f64.to_radians(), [1.0_f64, 0.5]);
+    let mut area = 0.0_f64;
+    for position in &mesh.positions {
+        assert!((position[2] - 1.5).abs() < 1e-4, "{position:?}");
+        let offset = [f64::from(position[0]) - centre[0], f64::from(position[1]) - centre[1]];
+        let along = offset[0] * turn.cos() + offset[1] * turn.sin();
+        let across = -offset[0] * turn.sin() + offset[1] * turn.cos();
+        assert!((along / a).powi(2) + (across / b).powi(2) <= 1.0 + 1e-3 && across >= -1e-3, "{position:?}");
+    }
+    for triangle in mesh.face_idx.chunks(3) {
+        let [p, q, r] = [triangle[0], triangle[1], triangle[2]].map(|i| mesh.positions[i as usize]);
+        area += f64::from((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])).abs() / 2.0;
+    }
+    let expected = std::f64::consts::PI * a * b;
+    assert!((area - expected).abs() < 0.02 * expected, "{area} {expected}");
+}
+
+#[test]
+fn a_parametric_spline_of_two_cubic_segments_bounds_a_face_of_the_area_under_its_curve() {
+    let model = model(SPLINE);
+    let mesh = &model.meshes[0];
+    let mut area = 0.0_f64;
+    for position in &mesh.positions {
+        assert!((position[2] - 1.5).abs() < 1e-4 && position[1] >= -1e-3 && position[1] <= 2.01 && position[0].abs() <= 3.01, "{position:?}");
+    }
+    for triangle in mesh.face_idx.chunks(3) {
+        let [p, q, r] = [triangle[0], triangle[1], triangle[2]].map(|i| mesh.positions[i as usize]);
+        area += f64::from((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])).abs() / 2.0;
+    }
+    assert!((area - 2.0 * 7.75).abs() < 0.3, "{area}");
 }

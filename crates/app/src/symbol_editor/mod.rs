@@ -17,6 +17,7 @@ use kelvin_engine::core::Call;
 use kelvin_engine::core::design::SCHEMATIC_COPY;
 use kelvin_engine::library::symbol::pin_type_name;
 use kelvin_engine::library::LibraryKind;
+use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind, str_num_cmp_ignore_case};
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_render::Handle;
@@ -25,6 +26,7 @@ use rune::{El, TextEdit, Tx, el};
 use serde_json::json;
 
 use super::chrome::hovered;
+use super::confirm;
 use crate::theme::LayerPalette;
 use crate::theme::schematic::sheet_colors;
 use super::stage::{notice, slot};
@@ -165,6 +167,34 @@ impl State {
         if self.symbol_editor.open.is_some() {
             self.symbol_editor.schematic_symbol = Some(id);
         }
+    }
+
+    pub(crate) fn schematic_copy_reference(&self) -> Option<String> {
+        let design = self.engine.as_ref()?.design();
+        let doc = design.library(SCHEMATIC_COPY)?;
+        design.lib(doc).symbols.first()?.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone())
+    }
+
+    pub(crate) fn can_close_symbol_from_schematic(&mut self, proceed: impl FnOnce(&mut State) + 'static) {
+        let Some(id) = self.symbol_editor.schematic_symbol.filter(|_| self.symbol_editor.edited) else { return proceed(self) };
+        let message = format!("Save changes to '{}' before closing?", self.schematic_copy_reference().unwrap_or_default());
+        confirm::handle_unsaved_changes(
+            self,
+            &message,
+            move |s| {
+                s.save_symbol_to_schematic(id);
+                !s.symbol_editor.edited
+            },
+            move |s| {
+                if s.symbol_editor.edited {
+                    if let Some(engine) = s.engine.as_mut() {
+                        let _ = engine.open_schematic_symbol(id);
+                    }
+                    s.rebuild_symbol(false);
+                }
+                proceed(s);
+            },
+        );
     }
 
     fn save_symbol_to_schematic(&mut self, id: Kiid) {

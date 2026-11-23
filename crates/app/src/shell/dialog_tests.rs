@@ -1114,6 +1114,10 @@ fn remap_symbols_backs_up_the_project_and_reports_its_messages() {
     let messages: Vec<String> = s.last_output["messages"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap().to_owned()).collect();
     assert!(messages.first().is_some_and(|text| text.starts_with("Backing up file ")), "{messages:?}");
     assert_eq!(messages.last().map(String::as_str), Some("Symbol library table mapping complete!"));
+    assert!(!matches!(s.palette.form.as_ref().unwrap().outcome, crate::shell::palette::form::Outcome::Preview(_)), "the button is disabled after the remap, as `m_remapped` does");
+    let backups = std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count);
+    form::apply(&mut s);
+    assert_eq!(std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count), backups, "a second press backs nothing up again");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -1471,6 +1475,32 @@ fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
     assert_eq!(written.rows.len(), first + 1);
     let blocks = written.row("Extra").expect("the new row is written");
     assert_eq!((blocks.uri.as_str(), blocks.library_type.as_str()), ("${KIPRJMOD}/extra.kicad_blocks", "KiCad"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn migrate_libraries_of_a_design_block_row_asks_names_a_missing_library_and_a_type_that_no_plugin_reads() {
+    use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
+    let Some((directory, mut s)) = project_copy("design-block-migrate") else { return };
+    std::fs::create_dir_all(directory.join("old.blocks")).unwrap();
+    s.run(Action::ManageDesignBlockLibraries);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "old"), (URI, "${KIPRJMOD}/old.blocks"), (FORMAT, "Legacy")] {
+        edit_of(&mut s, row, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_select(row);
+    s.library_tables_migrate();
+    let asked = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
+    assert_eq!(asked.as_deref(), Some("Save 'old' as current KiCad format and replace entry in table?"));
+    s.library_tables_answer(true);
+    let status = s.library_tables.as_ref().unwrap().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Failed to save design block library file '") && status.ends_with("old.kicad_blocks'."), "{status}");
+    edit_of(&mut s, row, URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/gone.blocks"));
+    s.library_tables_migrate();
+    s.library_tables_answer(true);
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Library '${KIPRJMOD}/gone.blocks' not found."));
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -2411,6 +2441,28 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
 }
 
 #[test]
+fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::ChangeFootprints);
+    let controls = crate::dialogs::pcb::CHANGE_FOOTPRINTS.controls;
+    let browse = |name: &str| controls.iter().find(|control| control.def.name == name).and_then(|control| control.browse).expect("the field has a browse button");
+    for field in ["library_id", "footprint"] {
+        browse(field)(&mut s);
+        let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
+        assert_eq!(chooser.for_field, Some(field));
+        chooser.filter = rune::TextEdit::new("R_0603");
+        super::chooser::search_again(&mut s);
+        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+        super::chooser::pick(&mut s, Some(0));
+        assert!(s.chooser.is_none(), "the choice closes the chooser");
+        assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
+    }
+    let update = crate::dialogs::pcb::UPDATE_FOOTPRINTS.controls;
+    assert!(update.iter().any(|control| control.def.name == "library_id" && control.browse.is_some()));
+    assert!(update.iter().all(|control| control.def.name != "footprint"), "Update has no new footprint field");
+}
+
+#[test]
 fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_priorities_in_one_step() {
     let Some(mut s) = board() else { return };
     s.run(Action::ZoneManager);
@@ -3064,6 +3116,46 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
     assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "a search changes nothing");
     super::find_bar::close(&mut s);
     assert!(s.find_bar.is_none());
+}
+
+#[test]
+fn the_board_find_bar_keeps_ten_search_texts_recalls_them_and_restarts_from_the_first_hit() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    for text in ["R1", "R2", "C1", "R1"] {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history, ["R1", "C1", "R2"], "a text that is searched again moves to the top");
+    for at in 0..12 {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(format!("text {at}"));
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history.len(), 10, "the list keeps ten texts");
+    assert_eq!(s.find.pcb.history[0], "text 11");
+    assert!(super::find_bar::recall(&mut s, false, true));
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Up recalls the newest text");
+    super::find_bar::recall(&mut s, false, true);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 10");
+    super::find_bar::recall(&mut s, false, false);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Down goes back to the newer text");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    super::find_bar::search(&mut s, true);
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    super::find_bar::restart(&mut s);
+    assert!(find_words(&s).starts_with("1 of "), "Restart Search starts again at the first hit: {}", find_words(&s));
+}
+
+#[test]
+fn the_board_find_bar_has_a_switch_for_the_drc_markers() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.markers, "the dialog starts with the marker box ticked");
+    let bar = s.find_bar.as_mut().unwrap();
+    bar.options.markers = false;
+    let args = bar.args();
+    assert_eq!(args["markers"], false);
 }
 
 #[test]

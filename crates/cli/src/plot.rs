@@ -4,13 +4,14 @@ use kelvin_engine::jobs::Job;
 use kelvin_engine::pcb::export::Reporter;
 use kelvin_engine::pcb::plot::controller::{plot_controller_layers, ControllerPlot};
 use kelvin_engine::pcb::plot::jobs::{convert_layer_arg, get_board};
+use kelvin_engine::pcb::plot::script::run_script;
 use kelvin_engine::pcb::plot::{DxfOutlineMode, PlotParams};
 use kelvin_engine::plot::PlotFormat;
 
 use crate::cli::Outcome;
 
 const USAGE: &str = "usage: kelvin pcb plot --output FILE --layers LAYER[,LAYER...] [--single-layer] [--no-kicad-version] [--sheet-name NAME] [--sheet-path PATH] \
-                     [--color-mode on|off] [--variant NAME] [--set OPTION=VALUE]... BOARD";
+                     [--color-mode on|off] [--script FILE] [--variant NAME] [--set OPTION=VALUE]... BOARD";
 
 fn failure(message: String) -> Outcome {
     Outcome { code: 1, stderr: format!("{message}\n"), ..Outcome::default() }
@@ -72,7 +73,7 @@ fn set_option(opts: &mut PlotParams, name: &str, value: &str) -> Result<(), Stri
 }
 
 pub fn run(args: &[String]) -> Outcome {
-    let (mut output, mut layers, mut board) = (None, None, None);
+    let (mut output, mut layers, mut board, mut script) = (None, None, None, None);
     let (mut sheet_name, mut sheet_path, mut variant) = (String::new(), String::new(), String::new());
     let (mut single_layer, mut color_mode, mut kicad_version) = (false, None, true);
     let mut opts = PlotParams::default();
@@ -85,6 +86,7 @@ pub fn run(args: &[String]) -> Outcome {
             "--sheet-name" => value().map(|text| sheet_name = text),
             "--sheet-path" => value().map(|text| sheet_path = text),
             "--variant" => value().map(|text| variant = text),
+            "--script" => value().map(|text| script = Some(text)),
             "--color-mode" => value().and_then(|text| flag(&text.replace("on", "true").replace("off", "false")).map(|on| color_mode = Some(on))),
             "--single-layer" => {
                 single_layer = true;
@@ -113,6 +115,13 @@ pub fn run(args: &[String]) -> Outcome {
     let Some(loaded) = get_board(&board, &mut reporter) else { return failure(format!("cannot read {board}")) };
     let layers = convert_layer_arg(&layers, &loaded.board, &mut reporter);
     let request = ControllerPlot { layers: &layers, single_layer, sheet_name: &sheet_name, sheet_path: &sheet_path, color_mode, kicad_version };
+    if let Some(script) = script {
+        let ops = std::fs::read_to_string(&script).map_err(|error| error.to_string()).and_then(|text| serde_json::from_str::<Vec<serde_json::Value>>(&text).map_err(|error| error.to_string()));
+        return match ops.and_then(|ops| run_script(&loaded, &variant, &opts, &request, &ops, Path::new(&output))) {
+            Ok(results) => Outcome { stdout: serde_json::to_string(&results).unwrap_or_default(), ..Outcome::default() },
+            Err(message) => failure(message),
+        };
+    }
     match plot_controller_layers(&loaded, &variant, &opts, &request, Path::new(&output)) {
         Ok(()) => Outcome::default(),
         Err(message) => failure(message),

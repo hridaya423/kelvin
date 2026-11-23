@@ -158,4 +158,43 @@ mod tests {
         assert!(s.tools.active.is_some(), "the move tool runs on the selection");
         let _ = std::fs::remove_dir_all(&directory);
     }
+    #[test]
+    fn a_client_on_the_socket_runs_an_action_and_starts_the_move_tool_in_the_app() {
+        use kelvin_api::kiapi::board::commands as bc;
+        use kelvin_api::kiapi::common::ApiStatusCode;
+        use kelvin_api::kiapi::common::commands as cmd;
+        use kelvin_api::kiapi::common::types as ct;
+        use kelvin_api::nng::RequestClient;
+        use kelvin_api::server::{request_bytes, response_status_code};
+        let Some((directory, mut s)) = board_copy("api-socket-actions") else { return };
+        s.waker = Some(std::sync::Arc::new(|| {}));
+        s.ui.common.api_enable_server = true;
+        s.sync_api_server();
+        let Some(socket) = s.api_socket() else {
+            let _ = std::fs::remove_dir_all(&directory);
+            return;
+        };
+        let token = s.api_token().expect("the session has a token");
+        let path = std::path::PathBuf::from(socket.strip_prefix("ipc://").expect("an ipc url"));
+        let ask = |s: &mut crate::shell::State, bytes: Vec<u8>| {
+            let path = path.clone();
+            let client = std::thread::spawn(move || RequestClient::dial(&path).expect("the client connects").request(&bytes).expect("the server answers"));
+            while !client.is_finished() {
+                s.take_api();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            client.join().expect("the client ends")
+        };
+        let grid = crate::shell::tools::grid_shown(&s);
+        let reply = ask(&mut s, request_bytes(&token, "test", &cmd::RunAction { action: "common.Control.toggleGrid".to_owned() }));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        assert_eq!(crate::shell::tools::grid_shown(&s), !grid, "the action of the request ran in the app");
+        let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
+        let board = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypePcb as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename("pic_programmer.kicad_pcb".to_owned())) };
+        let reply = ask(&mut s, request_bytes(&token, "test", &bc::InteractiveMoveItems { board: Some(board), items: vec![ct::Kiid { value: footprint.to_string() }] }));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        assert!(s.selected.contains(&footprint), "the item of the request is selected");
+        assert!(s.tools.active.is_some(), "the move tool runs on it");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 }

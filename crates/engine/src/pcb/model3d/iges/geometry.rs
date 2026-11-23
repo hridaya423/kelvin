@@ -2,9 +2,9 @@
 // with truck in place of OpenCASCADE.
 
 use truck_meshalgo::prelude::*;
-use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve, Processor, RevolutedCurve, Sphere as TruckSphere, Torus};
+use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve, Processor, ExtrudedCurve, RevolutedCurve, Sphere as TruckSphere, Torus};
 use truck_stepio::r#in::alias::Sphere;
-use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
+use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface, SweptCurve};
 
 use super::records::{Entry, Iges};
 
@@ -94,6 +94,8 @@ impl Builder<'_> {
                 (length(sub(a, b)) > 1e-12).then(|| vec![Curve3D::Line(Line(to_point(a), to_point(b)))])
             }
             100 => self.arc(entry).map(|curve| vec![curve]),
+            104 if entry.form == 1 => self.ellipse(entry).map(|curve| vec![curve]),
+            112 => self.spline(entry).map(|curve| vec![curve]),
             126 => self.bspline_curve(entry).map(|curve| vec![curve]),
             106 => self.polyline(entry).map(|curve| vec![curve]),
             102 => {
@@ -119,7 +121,6 @@ impl Builder<'_> {
     }
 
     fn arc(&self, entry: &Entry) -> Option<Curve3D> {
-        let place = self.mover(entry);
         let z = entry.real(0)?;
         let (centre, start, end) = ([entry.real(1)?, entry.real(2)?], [entry.real(3)?, entry.real(4)?], [entry.real(5)?, entry.real(6)?]);
         let radius = (start[0] - centre[0]).hypot(start[1] - centre[1]);
@@ -127,21 +128,57 @@ impl Builder<'_> {
             return None;
         }
         let first = (start[1] - centre[1]).atan2(start[0] - centre[0]);
-        let mut last = (end[1] - centre[1]).atan2(end[0] - centre[0]);
+        let last = (end[1] - centre[1]).atan2(end[0] - centre[0]);
+        self.conic(entry, z, centre, [[1.0, 0.0], [0.0, 1.0]], [radius, radius], first, last)
+    }
+
+    fn ellipse(&self, entry: &Entry) -> Option<Curve3D> {
+        let [a, b, c, d, e, f] = [0, 1, 2, 3, 4, 5].map(|n| entry.real(n));
+        let (a, b, c, d, e, f) = (a?, b?, c?, d?, e?, f?);
+        let z = entry.real(6)?;
+        let (start, end) = ([entry.real(7)?, entry.real(8)?], [entry.real(9)?, entry.real(10)?]);
+        let (q00, q01, q11) = (a, b / 2.0, c);
+        let determinant = q00 * q11 - q01 * q01;
+        if determinant <= 1e-12 {
+            return None;
+        }
+        let centre = [-(q11 * d / 2.0 - q01 * e / 2.0) / determinant, -(q00 * e / 2.0 - q01 * d / 2.0) / determinant];
+        let k = -(f + (d * centre[0] + e * centre[1]) / 2.0);
+        let turn = 0.5 * (2.0 * q01).atan2(q00 - q11);
+        let (cos, sin) = (turn.cos(), turn.sin());
+        let lambda = |u: [f64; 2]| q00 * u[0] * u[0] + 2.0 * q01 * u[0] * u[1] + q11 * u[1] * u[1];
+        let axes = [[cos, sin], [-sin, cos]];
+        let radii = axes.map(|u| (k / lambda(u)).sqrt());
+        if !radii.iter().all(|radius| radius.is_finite() && *radius > 1e-12) {
+            return None;
+        }
+        let angle = |point: [f64; 2]| {
+            let offset = [point[0] - centre[0], point[1] - centre[1]];
+            let along = |u: [f64; 2], radius: f64| (offset[0] * u[0] + offset[1] * u[1]) / radius;
+            along(axes[1], radii[1]).atan2(along(axes[0], radii[0]))
+        };
+        self.conic(entry, z, centre, axes, radii, angle(start), angle(end))
+    }
+
+    fn conic(&self, entry: &Entry, z: f64, centre: [f64; 2], axes: [[f64; 2]; 2], radii: [f64; 2], first: f64, mut last: f64) -> Option<Curve3D> {
+        let place = self.mover(entry);
         if last <= first + 1e-12 {
             last += std::f64::consts::TAU;
         }
         let sweep = last - first;
         let segments = (sweep / ARC_SEGMENT - 1e-9).ceil().max(1.0) as usize;
         let step = sweep / segments as f64;
-        let mut points = vec![place([centre[0] + radius * first.cos(), centre[1] + radius * first.sin(), z])];
+        let at = |angle: f64, divisor: f64| {
+            let (u, v) = (radii[0] / divisor * angle.cos(), radii[1] / divisor * angle.sin());
+            place([centre[0] + u * axes[0][0] + v * axes[1][0], centre[1] + u * axes[0][1] + v * axes[1][1], z])
+        };
+        let mut points = vec![at(first, 1.0)];
         let mut weights = vec![1.0];
         for segment in 0..segments {
             let a = first + step * segment as f64;
-            let middle = radius / (step / 2.0).cos();
-            points.push(place([centre[0] + middle * (a + step / 2.0).cos(), centre[1] + middle * (a + step / 2.0).sin(), z]));
+            points.push(at(a + step / 2.0, (step / 2.0).cos()));
             weights.push((step / 2.0).cos());
-            points.push(place([centre[0] + radius * (a + step).cos(), centre[1] + radius * (a + step).sin(), z]));
+            points.push(at(a + step, 1.0));
             weights.push(1.0);
         }
         let mut knots = vec![0.0; 3];
@@ -150,6 +187,41 @@ impl Builder<'_> {
         }
         knots.extend([1.0; 3]);
         nurbs_curve(2, knots, &points, &weights)
+    }
+
+    fn spline(&self, entry: &Entry) -> Option<Curve3D> {
+        let place = self.mover(entry);
+        let (dimension, count) = (entry.count(2)?, entry.count(3)?);
+        if dimension != 3 || count == 0 {
+            return None;
+        }
+        let breaks: Option<Vec<f64>> = (0..=count).map(|i| entry.real(4 + i)).collect();
+        let breaks = breaks?;
+        let base = 4 + count + 1;
+        let span = breaks[count] - breaks[0];
+        if span <= 1e-12 || breaks.windows(2).any(|pair| pair[1] <= pair[0]) {
+            return None;
+        }
+        let mut points = Vec::new();
+        for segment in 0..count {
+            let h = breaks[segment + 1] - breaks[segment];
+            let coefficients: Option<Vec<f64>> = (0..12).map(|n| entry.real(base + 12 * segment + n)).collect();
+            let coefficients = coefficients?;
+            let bezier = |axis: usize| {
+                let [a, b, c, d] = [0, 1, 2, 3].map(|n| coefficients[4 * axis + n]);
+                [a, a + b * h / 3.0, a + 2.0 * b * h / 3.0 + c * h * h / 3.0, a + b * h + c * h * h + d * h * h * h]
+            };
+            let (x, y, z) = (bezier(0), bezier(1), bezier(2));
+            for n in usize::from(segment > 0)..4 {
+                points.push(place([x[n], y[n], z[n]]));
+            }
+        }
+        let mut knots = vec![0.0; 4];
+        for segment in 1..count {
+            knots.extend([(breaks[segment] - breaks[0]) / span; 3]);
+        }
+        knots.extend([1.0; 4]);
+        nurbs_curve(3, knots, &points, &vec![1.0; points.len()])
     }
 
     fn bspline_curve(&self, entry: &Entry) -> Option<Curve3D> {
@@ -202,6 +274,9 @@ impl Builder<'_> {
             194 => self.cone(entry),
             196 => self.sphere(entry),
             198 => self.torus(entry),
+            118 => self.ruled(entry),
+            120 => self.revolution(entry),
+            122 => self.tabulated(entry),
             _ => None,
         }
     }
@@ -256,6 +331,41 @@ impl Builder<'_> {
         Some(Surface::ElementarySurface(Box::new(ElementarySurface::ToroidalSurface(surface))))
     }
 
+    fn single_curve(&self, de: usize) -> Option<Curve3D> {
+        let mut curves = self.curve(de)?;
+        (curves.len() == 1).then(|| curves.remove(0))
+    }
+
+    fn revolution(&self, entry: &Entry) -> Option<Surface> {
+        let axis = self.single_curve(entry.pointer(0))?;
+        let (origin, axis) = (axis.front(), axis.back() - axis.front());
+        if axis.magnitude() < 1e-12 {
+            return None;
+        }
+        let generatrix = self.single_curve(entry.pointer(1))?;
+        let surface = Processor::new(RevolutedCurve::by_revolution(generatrix, origin, axis.normalize()));
+        Some(Surface::SweptCurve(Box::new(SweptCurve::RevolutedCurve(surface))))
+    }
+
+    fn tabulated(&self, entry: &Entry) -> Option<Surface> {
+        let directrix = self.single_curve(entry.pointer(0))?;
+        let end = to_point(point(entry, 1)?);
+        let generatrix = end - directrix.front();
+        if generatrix.magnitude() < 1e-12 {
+            return None;
+        }
+        Some(Surface::SweptCurve(Box::new(SweptCurve::ExtrudedCurve(ExtrudedCurve::by_extrusion(directrix, generatrix)))))
+    }
+
+    fn ruled(&self, entry: &Entry) -> Option<Surface> {
+        let first = homogeneous(&self.single_curve(entry.pointer(0))?)?;
+        let mut second = homogeneous(&self.single_curve(entry.pointer(1))?)?;
+        if entry.count(2)? == 1 {
+            second.invert();
+        }
+        Some(Surface::NurbsSurface(Box::new(NurbsSurface::new(BSplineSurface::homotopy(first, second)))))
+    }
+
     fn bspline_surface(&self, entry: &Entry) -> Option<Surface> {
         let place = self.mover(entry);
         let (last_u, last_v, degree_u, degree_v) = (entry.count(0)?, entry.count(1)?, entry.count(2)?, entry.count(3)?);
@@ -285,6 +395,16 @@ impl Builder<'_> {
         let Surface::NurbsSurface(clamped) = clamped else { return None };
         Some(clamped.non_rationalized().splitted_boundary().into_iter().map(|curve| Curve3D::NurbsCurve(NurbsCurve::new(curve))).collect())
     }
+}
+
+fn homogeneous(curve: &Curve3D) -> Option<BSplineCurve<Vector4>> {
+    let mut curve = match curve {
+        Curve3D::Line(line) => BSplineCurve::new(KnotVec::bezier_knot(1), vec![Vector4::new(line.0.x, line.0.y, line.0.z, 1.0), Vector4::new(line.1.x, line.1.y, line.1.z, 1.0)]),
+        Curve3D::NurbsCurve(curve) => curve.non_rationalized().clone(),
+        _ => return None,
+    };
+    curve.knot_normalize();
+    Some(curve)
 }
 
 fn nurbs_curve(degree: usize, knots: Vec<f64>, points: &[[f64; 3]], weights: &[f64]) -> Option<Curve3D> {

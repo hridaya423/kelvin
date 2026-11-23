@@ -102,6 +102,29 @@ pub fn repositories_in(dir: Option<&Path>) -> Vec<Repository> {
         .collect()
 }
 
+pub fn save_repositories(list: &[Repository]) -> Result<(), String> {
+    save_repositories_in(&settings_dir()?, list)
+}
+
+pub fn save_repositories_in(dir: &Path, list: &[Repository]) -> Result<(), String> {
+    let mut common = load(Some(dir));
+    let entries = list.iter().map(|entry| json!({ "name": entry.name, "path": entry.path, "authType": entry.auth_type, "username": entry.username, "ssh_path": entry.ssh_path, "active": entry.active }));
+    common.values.git_repositories = Value::Array(entries.collect());
+    common.try_save_to_file(Some(dir), false).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+pub fn repository_problem(list: &[Repository], index: Option<usize>, entry: &Repository) -> Option<&'static str> {
+    if entry.path.trim().is_empty() {
+        return Some("Enter the address of the repository.");
+    }
+    if entry.auth_type == "ssh" && entry.username.trim().is_empty() {
+        return Some("An SSH sign-in needs a user name.");
+    }
+    let taken = list.iter().enumerate().any(|(at, other)| Some(at) != index && other.path == entry.path.trim());
+    taken.then_some("The list has this address already.")
+}
+
 pub fn set_repository_login(address: &str, auth_type: &str, username: &str, ssh_path: &str) -> Result<(), String> {
     set_repository_login_in(&settings_dir()?, address, auth_type, username, ssh_path)
 }
@@ -159,6 +182,33 @@ mod tests {
         let listed = repositories_in(Some(&dir));
         assert_eq!(listed.iter().map(|entry| (entry.path.as_str(), entry.auth_type.as_str(), entry.username.as_str(), entry.ssh_path.as_str())).collect::<Vec<_>>(), [(address, "ssh", "git", "C:/Users/ada/.ssh/id_ecdsa"), ("https://example.com/x.git", "password", "ada", "")]);
         assert!(listed.iter().all(|entry| entry.active));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_list_of_repositories_takes_an_added_an_edited_and_a_deleted_entry() {
+        let dir = scratch("repository-list");
+        let entry = |path: &str, auth_type: &str, username: &str| Repository { name: path.into(), path: path.into(), auth_type: auth_type.into(), username: username.into(), ssh_path: String::new(), active: true };
+        let mut list = repositories_in(Some(&dir));
+        assert!(list.is_empty());
+        let first = entry("https://example.com/a.git", "password", "ada");
+        assert_eq!(repository_problem(&list, None, &first), None);
+        list.push(first);
+        list.push(entry("git@example.com:b.git", "ssh", "git"));
+        save_repositories_in(&dir, &list).unwrap();
+        assert_eq!(repositories_in(Some(&dir)), list);
+        assert_eq!(repository_problem(&list, None, &entry("https://example.com/a.git", "password", "x")), Some("The list has this address already."));
+        assert_eq!(repository_problem(&list, Some(0), &entry("https://example.com/a.git", "password", "x")), None, "an entry keeps its own address");
+        assert_eq!(repository_problem(&list, None, &entry("  ", "local", "")), Some("Enter the address of the repository."));
+        assert_eq!(repository_problem(&list, None, &entry("git@example.com:c.git", "ssh", " ")), Some("An SSH sign-in needs a user name."));
+        list[0].username = "grace".into();
+        list[1].active = false;
+        save_repositories_in(&dir, &list).unwrap();
+        assert_eq!(repositories_in(Some(&dir)), list);
+        list.remove(0);
+        save_repositories_in(&dir, &list).unwrap();
+        let read = repositories_in(Some(&dir));
+        assert_eq!(read.iter().map(|entry| (entry.path.as_str(), entry.active)).collect::<Vec<_>>(), [("git@example.com:b.git", false)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

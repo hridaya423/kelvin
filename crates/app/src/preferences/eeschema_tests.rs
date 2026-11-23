@@ -314,7 +314,10 @@ fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
     crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("50"));
     s.grid_form_ok();
     let at = s.preferences.as_ref().unwrap().number_of(File::Pcbnew, "window.grid.last_size_idx") as usize;
+    assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "50 mil", "the list names the grid in the unit of the editor");
+    s.preferences.as_mut().unwrap().grid_units = Units::Mm;
     assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "1.27 mm", "50 mils is the grid of 1.27 mm");
+    s.preferences.as_mut().unwrap().grid_units = Units::Mil;
     s.grid_list_select(at);
     s.grid_list_edit();
     assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");

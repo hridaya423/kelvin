@@ -556,6 +556,31 @@ pub(in crate::shell) fn is_sheet_tool(s: &State) -> bool {
     tools::sheet_drawing_kind(s).is_some()
 }
 
+pub(in crate::shell) fn is_other_tool(s: &State) -> bool {
+    matches!(s.tools.active, Some(tools::Active::Move(_) | tools::Active::Delete | tools::Active::Probe | tools::Active::HighlightNets | tools::Active::InspectPick(_)))
+}
+
+fn finishing(s: &State) -> bool {
+    tools::finishing_tool(s)
+}
+
+pub(super) fn tool_base_entries() -> Vec<Entry> {
+    use Kind::*;
+    let mut e = Vec::new();
+    push(&mut e, CancelTool, always, 1);
+    push(&mut e, Separator, always, 1);
+    push(&mut e, Separator, always, 1000);
+    push(&mut e, Zoom, always, 1000);
+    push(&mut e, Grid, always, 1000);
+    e
+}
+
+pub(super) fn symbol_tool_entries() -> Vec<Entry> {
+    let mut e = Vec::new();
+    push(&mut e, Kind::Action("common.Interactive.finish"), finishing, 2);
+    e
+}
+
 fn rule_area_tool(s: &State) -> bool {
     tools::sheet_drawing_kind(s) == Some(SheetDrawKind::RuleArea)
 }
@@ -797,13 +822,25 @@ fn single_symbol_idle_not_power(s: &State) -> bool {
 pub(super) fn point_editor_entries() -> Vec<Entry> {
     vec![
         Entry { kind: Kind::Action("eeschema.PointEditor.addCorner"), condition: add_corner, order: -1 },
-        Entry { kind: Kind::Action("eeschema.PointEditor.removeCorner"), condition: never, order: -1 },
+        Entry { kind: Kind::Action("eeschema.PointEditor.removeCorner"), condition: remove_corner, order: -1 },
         Entry { kind: Kind::Action("common.Interactive.cycleArcEditMode"), condition: arc_is_edited, order: -1 },
     ]
 }
 
 fn add_corner(s: &State) -> bool {
     count(s, 1) && s.shown_selection().first().is_some_and(|id| shape_of(s, *id).is_some_and(|kind| matches!(kind, ShapeKind::Poly)))
+}
+
+fn remove_corner(s: &State) -> bool {
+    count(s, 1) && s.shown_selection().first().is_some_and(|id| polyline_corners(s, *id).is_some_and(|corners| corners > 2)) && tools::corner_under_pointer(s).is_some()
+}
+
+fn polyline_corners(s: &State, id: Kiid) -> Option<usize> {
+    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    s.sheets.as_ref()?.screen(schematic).items.iter().find_map(|item| match item {
+        SchItem::Shape(shape) if shape.uuid == id && shape.kind == ShapeKind::Poly => Some(shape.points.len()),
+        _ => None,
+    })
 }
 
 fn arc_is_edited(s: &State) -> bool {
@@ -917,11 +954,11 @@ mod tests {
         tools::start_sheet_draw(&mut s, SheetDrawKind::Wire);
         assert!(is_wire_tool(&s));
         let names = |s: &State| declared(s, &super::super::wire_tool_menu()).join(" ");
-        assert_eq!(names(&s), "drawWires drawBuses undoLastSegment switchPosture - Unfold from Bus[] - placeJunction placeLabel placeClassLabel placeGlobalLabel placeHierarchicalLabel breakWire slice - SelectNode SelectConnection".replace(" Unfold from Bus[] -", ""), "the idle wire tool");
+        assert_eq!(names(&s), "cancel - drawWires drawBuses undoLastSegment switchPosture - placeJunction placeLabel placeClassLabel placeGlobalLabel placeHierarchicalLabel breakWire slice - SelectNode SelectConnection - Zoom Grid", "the idle wire tool");
         tools::sheet_draw_scene(&mut s, SheetDrawKind::Wire, &[(0, 0)], (1_000_000, 0), true);
-        assert_eq!(names(&s), "undoLastSegment switchPosture finish", "while a segment is drawn only the always entries and Finish stay");
+        assert_eq!(names(&s), "cancel - undoLastSegment switchPosture finish - Zoom Grid", "while a segment is drawn only Cancel, the always entries, Finish, Zoom and Grid stay");
         let rows = super::super::rows(&s);
-        assert_eq!(rows.len(), 3, "the menu that a right click opens has the same three rows");
+        assert_eq!(rows.len(), 8, "the menu that a right click opens has the same rows: {rows:?}", rows = rows.len());
     }
 
     #[test]
@@ -933,11 +970,39 @@ mod tests {
         let names = |s: &State| declared(s, &super::super::drawing_tool_menu()).join(" ");
         tools::start_sheet_draw(&mut s, SheetDrawKind::Label);
         assert!(is_sheet_tool(&s) && !is_wire_tool(&s));
-        assert_eq!(names(&s), "", "on the root sheet a label tool has no entry");
+        assert_eq!(names(&s), "cancel - Zoom Grid", "on the root sheet a label tool has the basic menu of every schematic tool");
         tools::start_sheet_draw(&mut s, SheetDrawKind::RuleArea);
-        assert_eq!(names(&s), "closeOutline deleteLastPoint");
+        assert_eq!(names(&s), "cancel - closeOutline deleteLastPoint - Zoom Grid");
         s.go_to_sheet(1);
-        assert_eq!(names(&s), "leaveSheet closeOutline deleteLastPoint", "below the root sheet Leave Sheet comes first");
+        assert_eq!(names(&s), "cancel - leaveSheet closeOutline deleteLastPoint - Zoom Grid", "below the root sheet Leave Sheet comes first");
+    }
+
+    #[test]
+    fn the_tools_outside_the_drawing_tools_open_the_basic_menu_of_a_schematic_tool_and_the_symbol_editor_tools_add_finish() {
+        let Some(project) = PROJECTS.iter().find(|project| Path::new(project).is_file()) else { return };
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        assert!(!is_other_tool(&s));
+        s.tools.active = Some(tools::Active::Delete);
+        assert!(is_other_tool(&s));
+        let rows = super::super::rows(&s);
+        let labels: Vec<&str> = rows
+            .iter()
+            .map(|row| match row {
+                Row::Item { label, .. } => label.as_str(),
+                Row::Submenu { title, .. } => title,
+                _ => "-",
+            })
+            .collect();
+        assert_eq!(labels, ["Cancel", "-", "Zoom", "Grid"], "the basic menu of SCH_TOOL_BASE: Cancel, a separator, Zoom and Grid");
+        s.tools.active = None;
+        s.set_view(View::Symbol);
+        let names = |s: &State| declared(s, &super::super::symbol_tool_menu()).join(" ");
+        tools::start_symbol_draw(&mut s, tools::SymbolDrawKind::Rectangle);
+        assert_eq!(names(&s), "cancel - Zoom Grid", "a new shape has not started: no Finish");
+        tools::symbol_draw_scene(&mut s, tools::SymbolDrawKind::Polyline, &[(0, 0), (1_000_000, 0)], (2_000_000, 0));
+        assert_eq!(names(&s), "cancel - finish - Zoom Grid", "a polyline with points can finish");
     }
 
     #[test]
@@ -976,6 +1041,37 @@ mod tests {
             break;
         }
         assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+    }
+
+    #[test]
+    fn a_polyline_offers_remove_corner_only_with_the_pointer_on_a_corner_and_the_action_removes_that_corner() {
+        let shape = Kiid::parse("dddddddd-0000-4000-8000-000000000001").unwrap();
+        let directory = std::env::temp_dir().join(format!("kelvin-corner-menu-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("t.kicad_sch");
+        std::fs::write(
+            &path,
+            "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols)              (polyline (pts (xy 0 0) (xy 30 0) (xy 30 20) (xy 0 20)) (stroke (width 0) (type default)) (fill (type none)) (uuid \"dddddddd-0000-4000-8000-000000000001\")) (embedded_fonts no))
+",
+        )
+        .unwrap();
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(&path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s.set_selection([shape].into_iter().collect());
+        s.canvases[crate::shell::SHEET].jump_to(([150_000.0, 100_000.0], 1.0e-4));
+        let names = |s: &State| declared(s, &schematic_menu()).join(" ");
+        s.ui.pointer = Some(tools::screen(&s, V2::new(150_000, 100_000)));
+        assert!(names(&s).contains("addCorner") && !names(&s).contains("removeCorner"), "pointer between corners: {}", names(&s));
+        s.ui.pointer = Some(tools::screen(&s, V2::new(300_000, 200_000)));
+        assert!(names(&s).contains("removeCorner"), "pointer on a corner: {}", names(&s));
+        s.run_kicad_action("eeschema.PointEditor.removeCorner");
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let left = s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
+            SchItem::Shape(found) if found.uuid == shape => Some(found.points.clone()),
+            _ => None,
+        });
+        assert_eq!(left, Some(vec![V2::new(0, 0), V2::new(300_000, 0), V2::new(0, 200_000)]));
     }
 
     #[test]

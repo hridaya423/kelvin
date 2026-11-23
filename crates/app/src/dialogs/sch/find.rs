@@ -34,7 +34,10 @@ pub struct Tool {
 pub struct PcbFind {
     pub hit: Option<(String, String)>,
     pub text: String,
+    pub history: Vec<String>,
 }
+
+pub const PCB_HISTORY: usize = 10;
 
 pub fn replace_and_find_next(s: &mut State) {
     if s.ui.eeschema.base.params.find_replace_find_string.is_empty() {

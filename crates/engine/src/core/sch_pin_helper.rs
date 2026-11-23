@@ -105,7 +105,7 @@ fn pin_helper(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
             "wire" => {
                 let end = position + V2::new(outward.x * grid, outward.y * grid);
-                for line in polyline(commit.design(), doc, LineLayer::Wire, &[position, end]) {
+                for line in polyline(commit.design(), doc, LineLayer::Wire, &[position, end], None) {
                     added.push(line.uuid);
                     commit.add(doc, Item::Sch(SchItem::Line(line)))?;
                 }

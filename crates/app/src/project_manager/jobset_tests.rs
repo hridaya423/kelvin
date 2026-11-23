@@ -200,6 +200,7 @@ fn the_options_of_the_schematic_jobs_carry_the_labels_and_the_sections_of_their_
     jobset::select(&mut s, 7);
     assert_eq!((section_of(&s, "fields_ordered"), section_of(&s, "keep_tabs")), (Some("Edit"), Some("Export")));
     assert_eq!(shape(&s, "ref_range_delimiter").0, "Range delimiter");
+    assert_eq!([shape(&s, "filter_string").0, shape(&s, "exclude_dnp").0, shape(&s, "sort_asc").0, shape(&s, "bom_preset_name").0], ["Filter", "Exclude 'DNP' symbols", "Sort ascending", "View presets"]);
     jobset::select(&mut s, 8);
     assert_eq!(shape(&s, "format").2, ["KiCad", "XML", "Allegro", "PADS", "CadStar", "OrcadPCB2", "SPICE", "SPICE Model"]);
     assert_eq!((section_of(&s, "spice.save_all_events"), shape(&s, "spice.save_all_dissipations").0), (Some("SPICE Options"), "Save all power dissipations".to_owned()));

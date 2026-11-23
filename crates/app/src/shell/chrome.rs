@@ -88,12 +88,21 @@ pub fn hovered(s: &State, id: List) -> Option<usize> {
     s.ui.hover.filter(|h| h.0 == id).map(|h| h.1)
 }
 
+pub fn stripe(s: &State, index: usize, otherwise: Color) -> Color {
+    if s.ui.common.appearance_grid_striping && index % 2 == 1 && otherwise == Color::TRANSPARENT { s.theme.c.ink.alpha(0.05) } else { otherwise }
+}
+
 pub fn toolbar_button(s: &super::State) -> f32 {
     s.ui.common.appearance_toolbar_icon_size as f32 + 4.0
 }
 
 pub fn tool_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, active: bool) -> El {
     glyph_button(c, key, glyph, size, size * 4.0 / 7.0, active)
+}
+
+pub fn picture_button(c: &Colors, key: String, picture: &rune::Pixels, size: f32, active: bool) -> El {
+    let side = size * 4.0 / 7.0;
+    button_face(c, key, size, active).child(el().w(side).h(side).pixels_fit(picture, rune::SurfaceFit::Fit))
 }
 
 pub fn action_button(c: &Colors, key: String, glyph: Option<&'static Icon>, label: &str, size: f32, active: bool) -> El {

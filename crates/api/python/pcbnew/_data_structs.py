@@ -1,4 +1,6 @@
-from ._geometry import VECTOR2I
+import copy
+
+from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I
 from ._lset import LSET
 from ._shape import SHAPE_POLY_SET
 from ._structs import SwigPyObject, _bool, _int, _Struct, _text
@@ -44,6 +46,8 @@ class _ObjectField:
     def _copy(self, value):
         if isinstance(value, VECTOR2I):
             return VECTOR2I(value.x, value.y)
+        if isinstance(value, (BOX2I, EDA_ANGLE, SHAPE_POLY_SET)):
+            return copy.deepcopy(value)
         if isinstance(value, LSET):
             return LSET(value)
         if isinstance(value, (intVector, base_seqVect)):

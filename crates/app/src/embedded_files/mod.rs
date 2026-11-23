@@ -3,7 +3,7 @@
 pub mod scenes;
 mod view;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::Call;
 use kelvin_engine::kiid::Kiid;
@@ -26,11 +26,39 @@ pub enum Target {
     BoardFootprint(Kiid),
 }
 
+#[derive(Clone)]
+pub enum Op {
+    Add(PathBuf),
+    Remove(String),
+}
+
 pub struct EmbeddedFilesDialog {
     pub target: Target,
     pub selected: Option<String>,
     pub status: Option<(String, bool)>,
     pub kit: Kit,
+    pub ops: Vec<Op>,
+    pub fonts: Option<bool>,
+}
+
+impl EmbeddedFilesDialog {
+    fn new(target: Target, kit: Kit) -> EmbeddedFilesDialog {
+        EmbeddedFilesDialog { target, selected: None, status: None, kit, ops: Vec::new(), fonts: None }
+    }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn extension_label(name: &str) -> &'static str {
+    match Path::new(name).extension().map(|extension| extension.to_string_lossy().to_uppercase()).as_deref() {
+        Some("STP" | "STPZ" | "STEP" | "WRL" | "WRZ") => "3D model",
+        Some("WOFF" | "WOFF2" | "TTF" | "OTF") => "Font",
+        Some("PDF") => "Datasheet",
+        Some("KICAD_WKS") => "Drawing sheet",
+        _ => "Other",
+    }
 }
 
 fn dialog(s: &mut State) -> &mut EmbeddedFilesDialog {
@@ -92,7 +120,7 @@ pub fn files_of(engine: &kelvin_engine::core::Engine, target: &Target) -> Vec<(S
 
 impl State {
     pub fn open_embedded_files_of(&mut self, target: Target) {
-        self.embedded_files = Some(Box::new(EmbeddedFilesDialog { target, selected: None, status: None, kit: kit(&self.theme.c) }));
+        self.embedded_files = Some(Box::new(EmbeddedFilesDialog::new(target, kit(&self.theme.c))));
     }
 
     pub fn open_embedded_files(&mut self) {
@@ -106,20 +134,20 @@ impl State {
                 return;
             }
         };
-        self.embedded_files = Some(Box::new(EmbeddedFilesDialog { target, selected: None, status: None, kit: kit(&self.theme.c) }));
+        self.embedded_files = Some(Box::new(EmbeddedFilesDialog::new(target, kit(&self.theme.c))));
         self.ui.palette_open = false;
     }
 
     pub fn open_footprint_embedded_files(&mut self, ids: &[String]) {
         let Some(id) = ids.iter().find_map(|id| Kiid::parse(id)) else { return };
-        self.embedded_files = Some(Box::new(EmbeddedFilesDialog { target: Target::BoardFootprint(id), selected: None, status: None, kit: kit(&self.theme.c) }));
+        self.embedded_files = Some(Box::new(EmbeddedFilesDialog::new(Target::BoardFootprint(id), kit(&self.theme.c))));
         self.palette.form = None;
         self.ui.palette_open = false;
     }
 
     pub fn open_document_embedded_files(&mut self) {
         let Some(document) = self.footprint_editor.open.clone() else { return };
-        self.embedded_files = Some(Box::new(EmbeddedFilesDialog { target: Target::Footprint(document), selected: None, status: None, kit: kit(&self.theme.c) }));
+        self.embedded_files = Some(Box::new(EmbeddedFilesDialog::new(Target::Footprint(document), kit(&self.theme.c))));
         self.kept_form = self.palette.form.take().map(Box::new);
         self.ui.palette_open = false;
     }
@@ -129,14 +157,46 @@ impl State {
         self.restore_kept_form();
     }
 
+    pub fn close_embedded_files_ok(&mut self) {
+        let Some(dialog) = self.embedded_files.take() else { return };
+        for op in &dialog.ops {
+            let call = match op {
+                Op::Add(path) => dialog.target.call("add", json!({ "file": path.to_string_lossy() })),
+                Op::Remove(name) => dialog.target.call("remove", json!({ "name": name })),
+            };
+            self.engine_call(call);
+        }
+        if let Some(embed) = dialog.fonts.filter(|embed| self.engine_embedded_fonts(&dialog.target) != Some(*embed)) {
+            self.apply_embedded_fonts(&dialog.target, embed);
+        }
+        self.restore_kept_form();
+    }
+
     pub fn embedded_file_list(&self) -> Vec<(String, &'static str)> {
         let (Some(dialog), Some(engine)) = (self.embedded_files.as_ref(), self.engine.as_ref()) else { return Vec::new() };
-        files_of(engine, &dialog.target)
+        let mut files = files_of(engine, &dialog.target);
+        for op in &dialog.ops {
+            match op {
+                Op::Remove(name) => files.retain(|(held, _)| held != name),
+                Op::Add(path) => {
+                    let name = file_name(path);
+                    if !files.iter().any(|(held, _)| *held == name) {
+                        files.push((name.clone(), extension_label(&name)));
+                    }
+                }
+            }
+        }
+        files
     }
 
     pub fn embedded_fonts(&self) -> Option<bool> {
-        let (dialog, engine) = (self.embedded_files.as_ref()?, self.engine.as_ref()?);
-        match &dialog.target {
+        let dialog = self.embedded_files.as_ref()?;
+        dialog.fonts.or_else(|| self.engine_embedded_fonts(&dialog.target))
+    }
+
+    fn engine_embedded_fonts(&self, target: &Target) -> Option<bool> {
+        let engine = self.engine.as_ref()?;
+        match target {
             Target::Board => engine.design().board.as_ref().map(|_| engine.design().pcb().embedded_fonts),
             Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_fonts),
             Target::Footprint(document) => engine.design().document(document).ok().map(|doc| engine.design().footprint(doc).embedded_fonts),
@@ -146,7 +206,11 @@ impl State {
     }
 
     pub fn embedded_files_set_fonts(&mut self, embed: bool) {
-        let (command, args) = match &dialog(self).target {
+        dialog(self).fonts = Some(embed);
+    }
+
+    fn apply_embedded_fonts(&mut self, target: &Target, embed: bool) {
+        let (command, args) = match target {
             Target::Board => ("board.set_embedded_fonts", json!({ "embed": embed })),
             Target::Schematic => ("sch.set_embedded_fonts", json!({ "embed": embed })),
             Target::Footprint(document) => ("footprint.set_embedded_fonts", json!({ "document": document, "embed": embed })),
@@ -161,23 +225,36 @@ impl State {
     }
 
     pub fn embedded_files_add(&mut self, path: &Path) {
-        let call = dialog(self).target.call("add", json!({ "file": path.to_string_lossy() }));
-        self.engine_call(call);
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
-        dialog(self).selected = name;
+        let name = file_name(path);
+        if !self.embedded_file_list().iter().any(|(held, _)| *held == name) {
+            dialog(self).ops.push(Op::Add(path.to_path_buf()));
+        }
+        dialog(self).selected = Some(name);
     }
 
     pub fn embedded_files_remove(&mut self) {
         let Some(name) = dialog(self).selected.take() else { return };
-        let call = dialog(self).target.call("remove", json!({ "name": name }));
-        self.engine_call(call);
+        let dialog = dialog(self);
+        match dialog.ops.iter().rposition(|op| matches!(op, Op::Add(path) if file_name(path) == name)) {
+            Some(at) => {
+                dialog.ops.remove(at);
+            }
+            None => dialog.ops.push(Op::Remove(name)),
+        }
     }
 
     pub fn embedded_files_extract(&mut self, path: &Path) {
         let Some(name) = dialog(self).selected.clone() else { return };
         let target = dialog(self).target.clone();
+        let staged = dialog(self).ops.iter().rev().find_map(|op| match op {
+            Op::Add(source) if file_name(source) == name => Some(source.clone()),
+            _ => None,
+        });
         let Some(engine) = self.engine.as_ref() else { return };
-        let result = match target {
+        let result = if let Some(source) = staged {
+            std::fs::copy(&source, path).map(|_| ()).map_err(|error| format!("Could not write '{}': {error}", path.display()))
+        } else {
+            match target {
             Target::Board => engine.extract_board_embedded_file(&name, path),
             Target::Schematic => engine.extract_schematic_embedded_file(&name, path),
             Target::Footprint(document) => engine.extract_footprint_embedded_file(&document, &name, path),
@@ -185,6 +262,7 @@ impl State {
             Target::Symbol(lib_id) => {
                 let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
                 engine.extract_symbol_embedded_file(library, symbol, &name, path)
+            }
             }
         };
         dialog(self).status = Some(match result {

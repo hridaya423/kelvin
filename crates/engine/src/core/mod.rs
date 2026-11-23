@@ -39,6 +39,7 @@ mod pcb_style;
 mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
+mod pcb_marker;
 mod pcb_origin;
 mod pcb_page;
 mod pcb_snap;

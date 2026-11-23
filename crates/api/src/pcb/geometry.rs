@@ -96,7 +96,8 @@ impl PcbHandler {
                 ItemId::FpZone { footprint, zone } => Some(zone_hit_point(&board.footprints[footprint as usize].zones[zone as usize], position, accuracy)),
                 ItemId::Point(index) => Some(point_hit_point(&board.points[index as usize], position, accuracy)),
                 ItemId::FpPoint { footprint, point } => Some(point_hit_point(&board.footprints[footprint as usize].points[point as usize], position, accuracy)),
-                ItemId::TableCell { .. } | ItemId::FpTableCell { .. } | ItemId::Group(_) | ItemId::FpGroup { .. } | ItemId::Generator(_) => None,
+                ItemId::Group(_) | ItemId::FpGroup { .. } => Some(false),
+                ItemId::TableCell { .. } | ItemId::FpTableCell { .. } | ItemId::Generator(_) => None,
             };
             Ok(hit)
         })??;

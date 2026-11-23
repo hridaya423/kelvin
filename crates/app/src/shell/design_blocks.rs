@@ -389,6 +389,14 @@ pub fn scene(s: &mut State) {
 pub fn properties_scene(s: &mut State) {
     scene(s);
     properties(s);
+    for (name, value) in [("Manufacturer", "Acme"), ("Voltage", "5 V"), ("Package", "DIP")] {
+        (crate::dialogs::pcb::DESIGN_BLOCK_PROPERTIES.buttons[0].press)(s);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("edit_name", name);
+            form.fill("edit_value", value);
+        }
+        crate::shell::palette::form::changed(s, "edit_name");
+    }
 }
 
 pub fn board_scene(s: &mut State) {
@@ -486,15 +494,41 @@ mod tests {
         assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Design Block Properties"));
         let values = form.values();
         assert_eq!((values["name"].as_str(), values["keywords"].as_str(), values["rows"].as_str(), values["field_name_0"].as_str(), values["field_value_0"].as_str()), (Some("Amp"), Some("gain"), Some("1"), Some("Gain"), Some("10")));
-        (form.dialog.unwrap().buttons[0].press)(&mut s);
-        let form = s.palette.form.as_mut().unwrap();
-        assert_eq!(form.values()["field_name_1"].as_str(), Some("Untitled Field"));
-        form.fill("field_name_1", "Gain");
-        form::check(&mut s);
+        assert_eq!((values["edit_name"].as_str(), values["edit_value"].as_str()), (Some("Gain"), Some("10")), "the first field is chosen and its cells are edited");
+        let press = |s: &mut State, label: &str| {
+            let press = s.palette.form.as_ref().and_then(|form| form.dialog).and_then(|dialog| dialog.buttons.iter().find(|button| button.label == label)).expect("the button exists").press;
+            press(s);
+        };
+        let edit = |s: &mut State, name: &'static str, value: &str| {
+            s.palette.form.as_mut().unwrap().fill(name, value);
+            form::changed(s, name);
+        };
+        press(&mut s, "Add Field");
+        let form = s.palette.form.as_ref().unwrap();
+        assert_eq!((form.values()["field_name_1"].as_str(), form.values()["edit_name"].as_str(), form.details.as_ref().and_then(|details| details.selected)), (Some("Untitled Field"), Some("Untitled Field"), Some(1)), "a new field is chosen");
+        edit(&mut s, "edit_name", "Gain");
         assert!(matches!(s.palette.form.as_ref().unwrap().outcome, form::Outcome::Invalid), "a duplicate name is refused");
+        edit(&mut s, "edit_name", "Supply");
+        edit(&mut s, "edit_value", "5 V");
+        press(&mut s, "Move Up");
+        let values = s.palette.form.as_ref().unwrap().values();
+        assert_eq!((values["field_name_0"].as_str(), values["field_name_1"].as_str(), values["edit_name"].as_str()), (Some("Supply"), Some("Gain"), Some("Supply")), "Move Up swaps the chosen row with the one above and keeps it chosen");
+        press(&mut s, "Move Up");
+        assert_eq!(s.palette.form.as_ref().unwrap().values()["field_name_0"].as_str(), Some("Supply"), "the first row stays first");
+        press(&mut s, "Move Down");
+        let values = s.palette.form.as_ref().unwrap().values();
+        assert_eq!((values["field_name_0"].as_str(), values["field_name_1"].as_str()), (Some("Gain"), Some("Supply")));
+        for _ in 0..20 {
+            press(&mut s, "Add Field");
+        }
+        assert_eq!(s.palette.form.as_ref().unwrap().values()["rows"].as_str(), Some("22"), "more than 12 fields fit");
+        s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(2);
+        form::changed(&mut s, "details");
+        for _ in 0..20 {
+            press(&mut s, "Delete Field");
+        }
         let form = s.palette.form.as_mut().unwrap();
-        form.fill("field_name_1", "Supply");
-        form.fill("field_value_1", "5 V");
+        assert_eq!(form.values()["rows"].as_str(), Some("2"), "Delete Field removes the chosen row each time: {:?}", form.values()["rows"]);
         form.fill("keywords", "gain amplifier");
         form::check(&mut s);
         form::apply(&mut s);

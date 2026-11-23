@@ -45,6 +45,17 @@ impl Details {
         Box::new(Details { title: title.to_owned(), groups: Vec::new(), selectable: false, selected: None, table: Some(Table { headers, rows }) })
     }
 
+    #[cfg(test)]
+    pub fn lines(&self) -> Vec<String> {
+        self.groups.first().map(|group| group.rows.iter().map(|row| row[1].clone()).collect()).unwrap_or_default()
+    }
+
+    pub fn set_line(&mut self, at: usize, line: String) {
+        if let Some(row) = self.groups.first_mut().and_then(|group| group.rows.get_mut(at)) {
+            row[1] = line;
+        }
+    }
+
     pub fn choosable_list(title: &str, name: String, lines: Vec<String>, selected: Option<usize>) -> Box<Details> {
         let mut details = Details::list(title, name, lines);
         details.selectable = true;
@@ -72,6 +83,11 @@ const DETAIL_LABEL_W: f32 = 72.0;
 fn select_row(s: &mut State, at: usize) {
     if let Some(details) = s.palette.form.as_mut().and_then(|form| form.details.as_deref_mut()) {
         details.selected = Some(at);
+    }
+    if let Some(form) = s.palette.form.as_mut()
+        && let Some(dialog) = form.dialog
+    {
+        (dialog.changed)(form, "details");
     }
 }
 

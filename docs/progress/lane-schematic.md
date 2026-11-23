@@ -988,3 +988,8 @@ Answered at 07:14, and done:
 2026-11-23 16:55 blocked row: Update Schematic from PCB :: the remaining unverified parts (swap steps, group order of a std::map, variant library symbol name) need a KiCad run of a back annotation, and kicad-cli has none; next row.
 2026-11-23 17:50 blocked row: Repeat Last Item (part 2a) :: KiCad repeats a stored copy of the item; Kelvin's `item.repeat` takes item ids, so a copy needs a rewrite of the command; paste and the clear at a file open are done; next row.
 2026-11-23 18:40 merged dev 5415e208a; cargo test -p kelvin-app passes; items done since 16:10: unit Swap/Duplicate prompt, engine autoplace options, cross-probe brightened focus item, Save All skips schematic copy, paste as repeat source, Swap Pins refusal tests, Override colours checkbox.
+2026-11-23 19:30 Import Symbols decides each conflict on its own row (test `an_import_conflict_is_decided_on_each_symbol_row`). Open rows with one real block each:
+- Rescue Symbols previews: the tick list of a form has no selected row and the form has one preview canvas; the two previews need a row cursor in `form_many.rs` and a second canvas slot.
+- Simulator live plot: `run_reply` builds traces from a finished `Simulation`; a live plot needs the partial vectors of `ngGet_Vec_Info` through the same pipeline during `bg_run`.
+- Pin Wire drag afterwards: KiCad starts the drag tool on the new wire ends and the pointer warps; that is interactive and has no headless check.
+- Stacked pin layout QA cases: the layout functions of `render/sch/pins.rs` are private to the painter; a port of the 891-line `test_pin_stacked_layout.cpp` needs them exposed first.

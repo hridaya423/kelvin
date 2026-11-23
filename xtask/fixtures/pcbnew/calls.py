@@ -3955,4 +3955,51 @@ call("up.optval_units", lambda: [pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, u).Opt
 call("up.strfrom", lambda: [pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM).StringFromValue(1500000, True), pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM).StringFromValue(1500000)])
 call("tb.set_types", lambda: (lambda t: [(t.SetTitle(v), t.GetTitle())[1] for v in (5, 1.5, None, True)])(pcbnew.TITLE_BLOCK()))
 
+FN_DIR = tempfile.mkdtemp(prefix="fn_", dir=os.environ.get("TMP"))
+for name in ("EnsureFileDirectoryExists", "MessageTextFromMinOptMax", "ResolveTextVars", "ResolveUriByEnvVars", "SearchHelpFileFullPath", "GetPlatformGetBitnessName", "GetVersionInfoData", "FocusOnItem", "InvokeCopperZonesEditor", "InvokeNonCopperZonesEditor", "InvokeRuleAreaEditor", "PlotDrawingSheet", "WriteDRCReport", "ExportSpecctraDSN", "ImportSpecctraSES", "ExportVRML"):
+    call("fn.doc." + name, lambda: getattr(pcbnew, name).__doc__)
+call("fn.bitness_args", lambda: pcbnew.GetPlatformGetBitnessName(1))
+call("fn.versioninfo_bad", lambda: pcbnew.GetVersionInfoData(5, 1, 1)[:100])
+for name, arguments in (("ensuredir", ("a/b/c.txt",)), ("ensuredir_empty", ("",)), ("ensuredir_two", ("e/c.txt", None))):
+    call("fn." + name, lambda: pcbnew.EnsureFileDirectoryExists(*arguments))
+call("fn.resolveuri_noproj", lambda: pcbnew.ResolveUriByEnvVars("${FN_TEST_VAR}/a"))
+call("fn.resolveuri_bad", lambda: pcbnew.ResolveUriByEnvVars(5, None))
+call("fn.resolveuri_bad2", lambda: pcbnew.ResolveUriByEnvVars("a", 5))
+for name, arguments in (("resolvetext", ("plain", None)), ("resolvetext_bad", (5, None)), ("resolvetext_few", ("a",))):
+    call("fn." + name, lambda: pcbnew.ResolveTextVars(*arguments))
+for name, arguments in (("helpfile", ("nonexistent_zzz.html", "en")), ("helpfile3", (None, "x")), ("helpfile5", ("", ""))):
+    call("fn." + name, lambda: pcbnew.SearchHelpFileFullPath(*arguments))
+for name, arguments in (("minoptmax", (None, None, 5)), ("minoptmax2", (pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM, 5)), ("minoptmax3", (pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM))):
+    call("fn." + name, lambda: pcbnew.MessageTextFromMinOptMax(*arguments))
+call("fn.focus", lambda: pcbnew.FocusOnItem(None))
+call("fn.focus2", lambda: pcbnew.FocusOnItem(None, pcbnew.F_Cu))
+call("fn.focus3", lambda: pcbnew.FocusOnItem(5))
+call("fn.invoke_cu_none", lambda: pcbnew.InvokeCopperZonesEditor())
+call("fn.plotds", lambda: pcbnew.PlotDrawingSheet(None, None, None, None, None, None, None, None))
+call("fn.plotds_few", lambda: pcbnew.PlotDrawingSheet())
+call("fn.drcreport_few", lambda: pcbnew.WriteDRCReport(board))
+call("fn.specctra_dsn", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/b.dsn"))
+call("fn.specctra_dsn_sha", lambda: hashlib.sha256(open(FN_DIR + "/b.dsn", "rb").read().replace(FN_DIR.encode(), b"DIR")).hexdigest())
+call("fn.specctra_dsn_crlf", lambda: open(FN_DIR + "/b.dsn", "rb").read().count(bytes([13, 10])))
+call("fn.specctra_dsn2", lambda: pcbnew.ExportSpecctraDSN(FN_DIR + "/c.dsn"))
+call("fn.specctra_dsn_bad", lambda: pcbnew.ExportSpecctraDSN(5, "x"))
+call("fn.specctra_dsn_nodir", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/nodir/c.dsn"))
+call("fn.specctra_ses", lambda: pcbnew.ImportSpecctraSES(board, FN_DIR + "/none.ses"))
+call("fn.specctra_ses_few", lambda: pcbnew.ImportSpecctraSES(FN_DIR + "/none.ses"))
+call("fn.vrml_few", lambda: pcbnew.ExportVRML(board, FN_DIR + "/o.wrl"))
+call("fn.vrml9", lambda: pcbnew.ExportVRML(FN_DIR + "/o.wrl", 1.0, True, True, True, False, "", 0.0, 0.0))
+call("fn.vrml_badbool", lambda: pcbnew.ExportVRML(FN_DIR + "/o.wrl", 1.0, 1, True, True, False, "", 0.0, 0.0))
+call("fn.vrml_baddouble", lambda: pcbnew.ExportVRML(FN_DIR + "/o.wrl", "a", True, True, True, False, "", 0.0, 0.0))
+SES_DIR = "D:/kelvin/oracle/specctra/ses"
+SES_FILES = [name for name in os.listdir(SES_DIR) if name.endswith("__" + os.path.basename(BOARD_PATH)[:-len(".kicad_pcb")] + ".ses")] if os.path.isdir(SES_DIR) else []
+SES = SES_DIR + "/" + SES_FILES[0] if SES_FILES else FN_DIR + "/none.ses"
+FN_STATE = lambda: [len(board.GetTracks()), [(f.GetReference(), f.GetPosition().x, f.GetPosition().y, f.GetOrientation().AsDegrees(), f.GetLayer()) for f in board.GetFootprints()][:5], sorted((t.GetPosition().x, t.GetPosition().y, t.GetDrill(), t.GetNetname()) for t in board.GetTracks() if t.Type() == pcbnew.PCB_VIA_T)]
+call("fn.ses_import", lambda: pcbnew.ImportSpecctraSES(board, SES))
+call("fn.ses_after", FN_STATE)
+call("fn.ses_import_dir", lambda: pcbnew.ImportSpecctraSES(board, FN_DIR))
+call("fn.ses_import_badfile", lambda: pcbnew.ImportSpecctraSES(board, FN_DIR + "/b.dsn"))
+call("fn.ses_import_bad", lambda: pcbnew.ImportSpecctraSES(5, SES))
+call("fn.dsn_after", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/after.dsn"))
+call("fn.dsn_after_sha", lambda: hashlib.sha256(open(FN_DIR + "/after.dsn", "rb").read().replace(FN_DIR.encode(), b"DIR")).hexdigest())
+
 print("DONE", len(results), flush=True)

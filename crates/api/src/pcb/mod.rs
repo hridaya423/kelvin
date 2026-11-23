@@ -10,6 +10,7 @@ mod items;
 mod move_items;
 mod app_actions;
 mod arc_centers;
+mod specctra;
 mod merge_primitives;
 mod session;
 mod stackup;
@@ -106,6 +107,8 @@ impl PcbHandler {
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
             "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),
+            "kiapi.board.commands.KelvinExportSpecctraDsn" => run(request, |_, request: bc::KelvinExportSpecctraDsn| self.handle_export_specctra_dsn(engine, &request)),
+            "kiapi.board.commands.KelvinImportSpecctraSession" => run(request, |_, request: bc::KelvinImportSpecctraSession| self.handle_import_specctra_session(engine, &request)),
             "kiapi.board.commands.KelvinMergePrimitives" => run(request, |_, request: bc::KelvinMergePrimitives| self.handle_merge_primitives(engine, &request)),
             "kiapi.board.commands.KelvinGetArcCenters" => run(request, |_, request: bc::KelvinGetArcCenters| self.handle_get_arc_centers(engine, &request)),
             "kiapi.board.commands.KelvinRotateItems" => run(request, |client, request| self.handle_rotate_items(engine, client, &request)),

@@ -610,3 +610,28 @@ message InteractiveMoveItems
 
   repeated kiapi.common.types.KIID items = 2;
 }
+
+// Kelvin extension, not in KiCad: the Specctra DSN text that DSN::ExportBoardToSpecctraFile writes for the board of the
+// document, with `path` as the name of the pcb.  The client writes the file.  Returns KelvinSpecctraDsnResponse.
+message KelvinExportSpecctraDsn
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  string path = 2;
+}
+
+message KelvinSpecctraDsnResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  string text = 2;
+}
+
+// Kelvin extension, not in KiCad: imports the text of a Specctra session file into the board of the document, as
+// ImportSpecctraSession does.  Returns Empty; a session that does not parse answers an invalid request.
+message KelvinImportSpecctraSession
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  string text = 2;
+}

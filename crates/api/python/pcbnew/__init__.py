@@ -35,6 +35,7 @@ from ._color import StructColors, colorRefs
 from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER
 from ._drill import EXCELLON_WRITER, GENDRILL_WRITER_BASE, GERBER_JOBFILE_WRITER, GERBER_WRITER, EXPORTER_VRML, IPC356D_WRITER, PLACE_FILE_EXPORTER
 from ._board import *
+from ._export_functions import *
 from .plugins import *
 
 _PLUGIN_GLOBALS = ("NOT_LOADED_WIZARDS", "PLUGIN_DIRECTORIES_SEARCH", "FULL_BACK_TRACE")

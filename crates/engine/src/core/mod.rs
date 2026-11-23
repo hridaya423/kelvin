@@ -16,6 +16,7 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
@@ -23,6 +24,7 @@ mod pcb_edit_attributes;
 mod pcb_global_teardrops;
 mod pcb_teardrops;
 mod pcb_group;
+mod pcb_pad_primitives;
 mod pcb_pad_properties;
 mod pcb_property;
 mod pcb_filter_selection;
@@ -131,6 +133,7 @@ mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
+pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
 mod pcb_zone_damage;
@@ -938,6 +941,11 @@ impl Engine {
     pub fn zone_template(&self, layer: crate::pcb::layer::PcbLayerId, rule_area: bool) -> Option<crate::pcb::zone::Zone> {
         let board = self.design.board.as_ref().map(|(_, board)| board)?;
         Some(pcb_zone_create::zone_template(self.project.as_ref(), board, layer, rule_area))
+    }
+
+    pub fn via_snap_position(&self, mouse: crate::geom::V2, helper: &crate::action::grid_helper::GridHelper, magnetic: ViaMagnetic) -> Option<crate::geom::V2> {
+        self.design.board.as_ref()?;
+        pcb_via::via_snap(&self.design, self.project.as_ref(), self.chosen_via_size(), mouse, helper, magnetic)
     }
 
     pub fn via_zone_nets(&self, at: crate::geom::V2) -> Vec<String> {

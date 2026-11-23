@@ -44,6 +44,18 @@ fn event(chord: &str) -> KeyEvent {
             "backspace" => key = Some(Key::Backspace),
             "insert" => key = Some(Key::Insert),
             "enter" => key = Some(Key::Enter),
+            "left" => key = Some(Key::Left),
+            "right" => key = Some(Key::Right),
+            "up" => key = Some(Key::Up),
+            "down" => key = Some(Key::Down),
+            "home" => key = Some(Key::Home),
+            "end" => key = Some(Key::End),
+            "pageup" => key = Some(Key::PageUp),
+            "pagedown" => key = Some(Key::PageDown),
+            "space" => key = Some(Key::Text(" ".to_owned())),
+            "minus" => key = Some(Key::Text("-".to_owned())),
+            "plus" => key = Some(Key::Text("+".to_owned())),
+            "comma" => key = Some(Key::Text(",".to_owned())),
             function if function.starts_with('f') && function.len() > 1 => key = Some(Key::Function(function[1..].parse().expect("a function key"))),
             text => key = Some(Key::Text(text.to_owned())),
         }
@@ -81,6 +93,52 @@ fn the_key_that_kicad_gives_an_action_of_the_board_and_footprint_editors_reaches
         let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), Area::Board).into_iter().map(|action| keymap.binding(action).id).collect();
         assert!(reached.contains(&id), "{id} on {chord} reaches {reached:?}");
     }
+}
+
+#[test]
+fn the_default_key_of_each_done_action_that_kicad_offers_in_the_gerber_and_3d_viewers_reaches_the_action_there() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity");
+    let kicad: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("kicad-reach.json")).expect("the KiCad reach file exists")).expect("the KiCad reach file is JSON");
+    let status = super::menu_reach_tests::ledger_status();
+    let keymap = Keymap::new(Preset::KiCad);
+    let mut missing = Vec::new();
+    let mut pressed = 0;
+    for (editor, area) in [("gerber", Area::Gerber), ("3d", Area::Viewer3d)] {
+        for (id, per_editor) in kicad.as_object().expect("an object of action ids") {
+            if per_editor.get(editor).and_then(|ways| ways.get("hotkey")).is_none() || status.get(id).is_none_or(|status| status != "done") {
+                continue;
+            }
+            let Some(chord) = find_action(id).and_then(|action| kicad_chord(action.get_default_hot_key())) else { continue };
+            pressed += 1;
+            let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), area).into_iter().map(|action| keymap.binding(action).id).collect();
+            if !reached.contains(&id.as_str()) {
+                missing.push(format!("{editor}: {id} on {chord} reaches {reached:?}"));
+            }
+        }
+    }
+    assert!(pressed >= 20, "{pressed} keys were pressed");
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
+
+#[test]
+fn the_key_f5_refreshes_every_editor_and_leaves_the_view_and_the_selection() {
+    let id = "common.Control.zoomRedraw";
+    let chord = kicad_chord(find_action(id).expect("KiCad has the action").get_default_hot_key()).expect("KiCad gives the action a key");
+    assert_eq!(chord, "f5");
+    let keymap = Keymap::new(Preset::KiCad);
+    for area in [Area::Board, Area::Schematic, Area::Symbol, Area::Gerber, Area::Viewer3d, Area::DrawingSheet] {
+        let reached: Vec<&str> = keymap.actions(&event(&chord), &Tx::default(), area).into_iter().map(|action| keymap.binding(action).id).collect();
+        assert!(reached.contains(&id), "{area:?} on {chord} reaches {reached:?}");
+    }
+    let Some(mut s) = loaded() else { return };
+    select(&mut s, &["R1"]);
+    let selected = s.selected.clone();
+    assert!(!selected.is_empty());
+    let view = (s.canvases[super::BOARD].center, s.canvases[super::BOARD].points_per_nm);
+    s.run(super::keymap::Action::V3dZoomRedraw);
+    assert_eq!(selected, s.selected, "the selection stays");
+    assert_eq!(view, (s.canvases[super::BOARD].center, s.canvases[super::BOARD].points_per_nm), "the view stays");
+    assert_eq!(s.ui.view, View::Board);
 }
 
 #[test]

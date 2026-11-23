@@ -2,6 +2,7 @@
 pub(crate) mod drawing_sheet_editor;
 mod export;
 pub(crate) mod board_files;
+mod background_jobs;
 mod board_outputs;
 pub mod job_specs;
 pub mod scene_dir;
@@ -39,7 +40,7 @@ mod hud;
 pub(crate) mod icons;
 pub(crate) mod inspector;
 pub mod keymap;
-mod layers_panel;
+pub(crate) mod layers_panel;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
@@ -421,6 +422,8 @@ pub struct State {
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
+    pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
+    pub background_list: bool,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
@@ -490,7 +493,7 @@ pub struct State {
     pub imperial_unit: Units,
 }
 
-fn grid_nm(size: &str) -> i64 {
+pub(crate) fn grid_nm(size: &str) -> i64 {
     let (value, unit) = size.trim().split_once(' ').unwrap_or((size, "mm"));
     let value: f64 = value.parse().unwrap_or(0.0);
     (value * if unit == "mil" { 25_400.0 } else { 1e6 }).round() as i64
@@ -642,6 +645,8 @@ impl State {
             paste_special: None,
             append_board_requested: false,
             save_board_requested: None,
+            background_jobs: Default::default(),
+            background_list: false,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -718,6 +723,7 @@ pub fn setup(s: &mut State, waker: Waker) {
     if let Some(path) = s.pending.take() {
         s.opening = open::spawn(path, s.look(), waker.clone());
     }
+    s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
     s.start_queued_gerbers();
 }
@@ -1638,6 +1644,7 @@ impl State {
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
+            Action::V3dZoomRedraw => self.refresh(self.ui.view == View::Board),
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
@@ -2282,6 +2289,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
+        .children(background_jobs::overlay(s))
         .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2578,6 +2586,7 @@ fn close_up_3d(s: &mut State) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("background-jobs", background_jobs::scene),
     ("nets", |s| {
         s.set_view(View::Board);
         s.appearance.tab = layers_panel::appearance::Tab::Nets;
@@ -3057,6 +3066,17 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::Command("common.Interactive.duplicate"));
         tools::moved(s, [980.0, 560.0], &mut Tx::default());
     }),
+    ("draw-via-track", |s| {
+        s.ui.view = View::Board;
+        tools::via_track_scene(s);
+    }),
+    ("rehatch", |s| {
+        s.ui.view = View::Board;
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_rectangle".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": [100_000_000, 60_000_000], "end": [125_000_000, 75_000_000], "width": 300_000 }) });
+        let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().pcb().drawings.last().map(|drawing| drawing.uuid())) else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: serde_json::json!({ "id": id.to_string(), "property": "Fill", "value": "Cross-hatch" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": 10_000_000, "dy": 8_000_000 }) });
+    }),
     ("offset-tool", |s| {
         s.ui.view = View::Board;
         select_footprints(s, &["U1"]);
@@ -3314,6 +3334,37 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("pad-properties", |s| {
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);
+    }),
+    ("pad-custom", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("shape", "custom_circle");
+            form.fill("primitives", "circle 0 0 0.5 0 0 filled; segment 0 0 2 0 0.2; poly 0.1 outline 0 0 1 0 0 1");
+        }
+    }),
+    ("pad-backdrill", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("backdrill", "both");
+            form.fill("top_backdrill_size", "1.4");
+            form.fill("bottom_backdrill_size", "1.3");
+            form.choose("top_post_machining", "counterbore");
+            form.fill("top_post_machining_size", "1.8");
+            form.fill("top_post_machining_depth", "0.3");
+        }
+    }),
+    ("pad-padstack", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            let changed = form.dialog.map(|dialog| dialog.changed);
+            form.choose("padstack_mode", "front_inner_back");
+            changed.map(|changed| changed(form, "padstack_mode"));
+            form.choose("edit_layer", "Inner Layers");
+            changed.map(|changed| changed(form, "edit_layer"));
+        }
     }),
     ("track-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 1, 0)),
     ("via-properties", |s| crate::dialogs::pcb::track_via_properties::scene(s, 0, 1)),
@@ -3823,6 +3874,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-editing", crate::preferences::scenes::footprint_editing),
     ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
+    ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
     ("preferences-footprint-display", crate::preferences::scenes::footprint_display),
@@ -4166,6 +4219,7 @@ impl State {
         std::mem::swap(&mut fresh.keymap, &mut self.keymap);
         std::mem::swap(&mut fresh.agents, &mut self.agents);
         std::mem::swap(&mut fresh.manager, &mut self.manager);
+        std::mem::swap(&mut fresh.background_jobs, &mut self.background_jobs);
         std::mem::swap(&mut fresh.palette, &mut self.palette);
         fresh.waker = self.waker.take();
         fresh.ui.layer_colors = self.ui.layer_colors;

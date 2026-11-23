@@ -1437,6 +1437,9 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
         }
         fields = fields.child(dialog_row(form, i, control.help, control.beside, c));
     }
+    if dialog.command == "netclass.assign" {
+        fields = fields.child(text(crate::dialogs::sch::assign_netclass::note(s.ui.view)).font(ty::LABEL).color(c.ink_muted).wrap());
+    }
     if dialog.report.is_empty() { fields } else { fields.shrink().min_h(0.0) }
 }
 

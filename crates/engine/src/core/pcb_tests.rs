@@ -1694,6 +1694,69 @@ fn set_pad_properties_edits_the_layers_of_a_front_inner_back_padstack_and_leaves
 }
 
 #[test]
+fn set_pad_properties_sets_the_backdrill_and_the_post_machining_of_the_hole() {
+    use crate::pcb::layer::PcbLayerId;
+    use crate::pcb::padstack::PostMachiningMode;
+    use crate::pcb::padstack_backdrill::BackdrillMode;
+    const THROUGH: &str = "cccccccc-0000-4000-8000-000000000097";
+    let pad = format!("(pad \"1\" thru_hole circle (at 0 0) (size 1.6 1.6) (drill 0.8) (layers \"*.Cu\" \"*.Mask\") (uuid \"{THROUGH}\"))");
+    let mut engine = board("pad-properties-drill", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([THROUGH]);
+        engine.apply_batch(&[call("board.set_pad_properties", args)])
+    };
+    let padstack = |engine: &Engine| engine.design().pcb().footprints[0].pads[0].padstack.clone();
+    edit(&mut engine, json!({ "backdrill": "both", "top_backdrill_size": 1_000_000, "top_backdrill_layer": "In2.Cu", "bottom_backdrill_size": 1_100_000, "top_post_machining": "countersink", "top_post_machining_size": 1_500_000, "top_post_machining_angle": 90, "bottom_post_machining": "counterbore", "bottom_post_machining_size": 1_400_000, "bottom_post_machining_depth": 300_000 })).unwrap();
+    let stack = padstack(&engine);
+    assert_eq!((stack.backdrill_mode(), stack.backdrill_size(true), stack.backdrill_size(false), stack.backdrill_end_layer(true)), (BackdrillMode::BackdrillBoth, Some(1_000_000), Some(1_100_000), PcbLayerId(6)));
+    assert_eq!((stack.front_post_machining.mode, stack.front_post_machining.size, stack.front_post_machining.angle), (Some(PostMachiningMode::Countersink), 1_500_000, 900));
+    assert_eq!((stack.back_post_machining.mode, stack.back_post_machining.depth), (Some(PostMachiningMode::Counterbore), 300_000));
+    edit(&mut engine, json!({ "backdrill": "bottom", "top_post_machining": "none" })).unwrap();
+    let stack = padstack(&engine);
+    assert_eq!((stack.backdrill_mode(), stack.backdrill_size(false), stack.front_post_machining.mode), (BackdrillMode::BackdrillBottom, Some(1_100_000), None));
+    assert!(edit(&mut engine, json!({ "backdrill": "top", "top_backdrill_layer": "F.Mask" })).is_err());
+    for _ in 0..2 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
+fn set_pad_properties_replaces_the_primitives_of_a_custom_pad_and_clears_them_for_other_shapes() {
+    use crate::pcb::layer::F_CU;
+    use crate::pcb::shape::ShapeType;
+    const SURFACE: &str = "cccccccc-0000-4000-8000-000000000099";
+    let pad = format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\") (uuid \"{SURFACE}\"))");
+    let mut engine = board("pad-properties-primitives", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([SURFACE]);
+        engine.apply_batch(&[call("board.set_pad_properties", args)])
+    };
+    let shapes = |engine: &Engine| engine.design().pcb().footprints[0].pads[0].padstack.copper_layer(F_CU).custom_shapes.iter().map(|primitive| primitive.shape.base.shape).collect::<Vec<_>>();
+    let list = json!([
+        { "type": "circle", "center": [0, 0], "end": [500_000, 0], "width": 0, "filled": true },
+        { "type": "polygon", "points": [[0, 0], [1_000_000, 0], [0, 1_000_000]], "width": 100_000, "filled": true },
+        { "type": "segment", "start": [0, 0], "end": [2_000_000, 0], "width": 200_000 },
+    ]);
+    edit(&mut engine, json!({ "shape": "custom_circle", "size_x": 1_000_000, "primitives": list })).unwrap();
+    assert_eq!(shapes(&engine), [ShapeType::Circle, ShapeType::Poly, ShapeType::Segment]);
+    edit(&mut engine, json!({ "number": "2" })).unwrap();
+    assert_eq!(shapes(&engine).len(), 3, "a custom pad keeps its primitives when none are given");
+    assert!(edit(&mut engine, json!({ "primitives": [{ "type": "polygon", "points": [[0, 0], [1, 1]] }] })).is_err());
+    assert!(edit(&mut engine, json!({ "primitives": [{ "type": "hexagon" }] })).is_err());
+    edit(&mut engine, json!({ "shape": "rectangle" })).unwrap();
+    assert!(shapes(&engine).is_empty(), "a pad that is not custom has no primitives");
+    for _ in 0..3 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique() {
     use crate::pcb::layer::{B_CU, F_CU, Lset};
     use crate::pcb::zone::PlacementSource;

@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/tools/pcb_selection_tool.cpp (selectPoint, GuessSelectionCandidates, hitTestDistance),
 // pcbnew/collectors.cpp (GENERAL_COLLECTOR::Inspect and Collect, with the guide of getCollectorsGuide) and
-// pcbnew/footprint.cpp (GetCoverageArea, CoverageRatio), for the board editor with every layer and element visible
-// and no high-contrast mode, where FilterCollectorForFootprints and pruneObscuredSelectionCandidates change nothing.
+// pcbnew/footprint.cpp (GetCoverageArea, CoverageRatio), for the board editor with every element visible, where
+// pruneObscuredSelectionCandidates changes nothing and no selection restricts FilterCollectorForFootprints.
 
 use serde_json::{Value as Json, json};
 
@@ -21,12 +21,13 @@ use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_hull::{bounding_hull, hit_test_accurate, polygon_area, transform_fp_texts_to_poly_set, transform_pads_to_poly_set};
 use crate::pcb::item::Drawing;
+use crate::pcb::footprint_layers::layer_bounding_box;
 use crate::pcb::item_bbox::{footprint_bbox, point_bbox};
 use crate::pcb::item_hit::{
     drawing_hit_point, footprint_hit_point, pad_hit_point, point_hit_point, text_hit_point, track_hit_point, zone_hit_for_corner,
     zone_hit_for_edge,
 };
-use crate::pcb::layer::{B_SILKS, F_SILKS, PCB_LAYER_ID_COUNT, PcbLayerId, UNDEFINED_LAYER};
+use crate::pcb::layer::{B_SILKS, F_SILKS, Lset, PCB_LAYER_ID_COUNT, PcbLayerId, UNDEFINED_LAYER};
 use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::pad_geom::PadEffectiveShape;
 use crate::pcb::shape::ShapeType;
@@ -39,7 +40,8 @@ use crate::pcb::zone::Zone;
 use super::args::{ArgDef, ArgKind, Args};
 use super::pcb_item::BoardRef;
 use super::pcb_property::layer_by_name;
-use super::pcb_select::{Candidate, ENTERED_DOC, FILTER_DOC, Scope};
+use super::design::Design;
+use super::pcb_select::{Candidate, ENTERED_DOC, FILTER_DOC, Scope, SelectionFilter, item_id};
 use super::queries::QueryDef;
 use super::{CommandError, Engine};
 
@@ -64,6 +66,13 @@ pub(super) const SELECT_POINT: QueryDef = QueryDef {
              footprint is larger than the view.",
         ),
         ArgDef::new("zone_fills", ArgKind::Bool, "Whether zone fills show, so that a click inside a fill hits the zone.").default("true"),
+        ArgDef::new("hidden_layers", ArgKind::Texts, "Layers that the view hides: their items are not selectable."),
+        ArgDef::new(
+            "high_contrast",
+            ArgKind::Bool,
+            "High-contrast mode: only items on the active layer are selectable, and a footprint needs a hit on it.",
+        )
+        .default("false"),
         ArgDef::new("on_drag", ArgKind::Bool, "The click starts a drag: locked items are left out.").default("false"),
         ArgDef::new("filter", ArgKind::Json, FILTER_DOC),
         ArgDef::new("entered_group", ArgKind::Id, ENTERED_DOC),
@@ -108,6 +117,13 @@ fn select_point(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         )),
         None => None,
     };
+    for name in args.texts("hidden_layers") {
+        let hidden = layer_by_name(board, name).ok_or_else(|| CommandError::argument("hidden_layers", format!("{name:?} is not a layer of the board")))?;
+        scope.hidden.set(hidden);
+    }
+    if args.bool("high_contrast") {
+        scope.contrast = Some(Lset::of(&[layer]));
+    }
     let guide = Guide { layer, pixel, accuracy: ki_round(5.0 * pixel), zone_fills: args.bool("zone_fills"), viewport };
     let mut untested = Vec::new();
     let mut collector = collect(&scope, &guide, position, &mut untested);
@@ -115,6 +131,7 @@ fn select_point(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     collector.retain(|candidate| scope.selectable(*candidate) && !(on_drag && scope.locked(*candidate)));
     collector.retain(|candidate| scope.passes(*candidate, false));
     scope.filter_for_hierarchy(&mut collector, false);
+    filter_collector_for_footprints(&scope, &mut collector, position);
     if collector.len() > 1
         && let Err(unported) = guess_selection_candidates(&scope, &guide, &mut collector, position)
     {
@@ -162,8 +179,19 @@ fn collect<'a>(scope: &Scope<'a>, guide: &Guide, position: V2, untested: &mut Ve
     primary
 }
 
-fn layer_visible(layer: PcbLayerId) -> bool {
-    (0..PCB_LAYER_ID_COUNT).contains(&layer.0)
+fn layer_visible(scope: &Scope, layer: PcbLayerId) -> bool {
+    (0..PCB_LAYER_ID_COUNT).contains(&layer.0) && !scope.hidden.contains(layer)
+}
+
+fn filter_collector_for_footprints(scope: &Scope, collector: &mut Vec<Candidate>, position: V2) {
+    let board = scope.board;
+    let layers = scope.contrast.unwrap_or_else(|| {
+        Lset::of(&(0..PCB_LAYER_ID_COUNT).map(PcbLayerId).collect::<Vec<_>>()).without(scope.hidden)
+    });
+    collector.retain(|candidate| {
+        let Candidate::Item(BoardRef::Footprint(footprint)) = candidate else { return true };
+        layers.contains(footprint.layer) || layer_bounding_box(board, footprint, layers).is_some_and(|bbox| bbox.contains(position))
+    });
 }
 
 fn filled_area_hit(zone: &Zone, layer: PcbLayerId, position: V2) -> bool {
@@ -178,28 +206,28 @@ fn inspect(scope: &Scope, guide: &Guide, candidate: Candidate, position: V2) -> 
     let accuracy = guide.accuracy;
     Some(match candidate {
         Candidate::Field(footprint, field) => {
-            field.text.base.visible && layer_visible(field.text.layer) && text_hit_point(board, Some(footprint), &field.text, position, accuracy)
+            field.text.base.visible && layer_visible(scope, field.text.layer) && text_hit_point(board, Some(footprint), &field.text, position, accuracy)
         }
-        Candidate::FpDrawing(footprint, drawing) => layer_visible(drawing.layer()) && drawing_hit_point(board, Some(footprint), drawing, position, accuracy)?,
+        Candidate::FpDrawing(footprint, drawing) => layer_visible(scope, drawing.layer()) && drawing_hit_point(board, Some(footprint), drawing, position, accuracy)?,
         Candidate::Pad(_, pad) => pad_hit_point(pad, position, accuracy, board.design.max_error),
         Candidate::Item(item) => match item {
             BoardRef::Footprint(footprint) => {
                 footprint_hit_point(board, footprint, position, accuracy)? && hit_test_accurate(board, footprint, position, accuracy)?
             }
             BoardRef::Track(track @ BoardTrack::Via(_)) => track_hit_point(track, position, accuracy),
-            BoardRef::Track(track @ BoardTrack::Track(segment)) => layer_visible(segment.layer) && track_hit_point(track, position, accuracy),
+            BoardRef::Track(track @ BoardTrack::Track(segment)) => layer_visible(scope, segment.layer) && track_hit_point(track, position, accuracy),
             BoardRef::Zone(zone) => {
                 zone_hit_for_corner(zone, position, accuracy * 2)
                     || zone_hit_for_edge(zone, position, accuracy)
-                    || (guide.zone_fills && zone.layers.seq().into_iter().any(|layer| layer_visible(layer) && filled_area_hit(zone, layer, position)))
+                    || (guide.zone_fills && zone.layers.seq().into_iter().any(|layer| layer_visible(scope, layer) && filled_area_hit(zone, layer, position)))
             }
             BoardRef::Drawing(drawing) => {
                 let accuracy = if matches!(drawing, Drawing::Dimension(_)) { ki_round(f64::from(accuracy) * 1.5) } else { accuracy };
-                layer_visible(drawing.layer()) && drawing_hit_point(board, None, drawing, position, accuracy)?
+                layer_visible(scope, drawing.layer()) && drawing_hit_point(board, None, drawing, position, accuracy)?
             }
-            BoardRef::Point(point) => layer_visible(point.layer) && point_hit_point(point, position, accuracy),
+            BoardRef::Point(point) => layer_visible(scope, point.layer) && point_hit_point(point, position, accuracy),
             BoardRef::Generator(generator) => {
-                if !layer_visible(generator.layer) {
+                if !layer_visible(scope, generator.layer) {
                     return Some(false);
                 }
                 let mut hit = false;
@@ -212,32 +240,6 @@ fn inspect(scope: &Scope, guide: &Guide, candidate: Candidate, position: V2) -> 
             BoardRef::Group(_) => false,
         },
     })
-}
-
-fn item_id(board: &Board, candidate: Candidate) -> ItemId {
-    let index = |found: Option<usize>| found.expect("a candidate is an item of the board") as u32;
-    let footprint_index = |footprint: &Footprint| index(board.footprints.iter().position(|item| std::ptr::eq(item, footprint)));
-    match candidate {
-        Candidate::Field(footprint, field) => {
-            ItemId::Field { footprint: footprint_index(footprint), field: index(footprint.fields.iter().position(|item| std::ptr::eq(item, field))) }
-        }
-        Candidate::Pad(footprint, pad) => {
-            ItemId::Pad { footprint: footprint_index(footprint), pad: index(footprint.pads.iter().position(|item| std::ptr::eq(item, pad))) }
-        }
-        Candidate::FpDrawing(footprint, drawing) => ItemId::FpDrawing {
-            footprint: footprint_index(footprint),
-            drawing: index(footprint.drawings.iter().position(|item| std::ptr::eq(item, drawing))),
-        },
-        Candidate::Item(item) => match item {
-            BoardRef::Footprint(footprint) => ItemId::Footprint(footprint_index(footprint)),
-            BoardRef::Drawing(drawing) => ItemId::Drawing(index(board.drawings.iter().position(|item| std::ptr::eq(item, drawing)))),
-            BoardRef::Track(track) => ItemId::Track(index(board.tracks.iter().position(|item| std::ptr::eq(item, track)))),
-            BoardRef::Zone(zone) => ItemId::Zone(index(board.zones.iter().position(|item| std::ptr::eq(item, zone)))),
-            BoardRef::Point(point) => ItemId::Point(index(board.points.iter().position(|item| std::ptr::eq(item, point)))),
-            BoardRef::Group(group) => ItemId::Group(index(board.groups.iter().position(|item| std::ptr::eq(item, group)))),
-            BoardRef::Generator(generator) => ItemId::Generator(index(board.generators.iter().position(|item| std::ptr::eq(item, generator)))),
-        },
-    }
 }
 
 fn single_layer_silk_type(candidate: Candidate) -> bool {
@@ -348,12 +350,39 @@ fn collide(shape: &Shape, position: V2, max_distance: i32) -> i32 {
     distance
 }
 
-fn text_distance(board: &Board, footprint: Option<&Footprint>, text: &Text, position: V2, max_distance: i32) -> i32 {
+fn text_glyph_distance(board: &Board, footprint: Option<&Footprint>, text: &Text, position: V2, max_distance: i32) -> Option<i32> {
     let mut distance = i32::MAX;
-    if effective_text_shape(board, footprint, text).collide_seg(&Seg::new(position, position), max_distance, Some(&mut distance), None) {
-        distance = (distance - max_distance / 2).clamp(0, distance);
+    effective_text_shape(board, footprint, text).collide_seg(&Seg::new(position, position), max_distance, Some(&mut distance), None).then_some(distance)
+}
+
+fn text_distance(board: &Board, footprint: Option<&Footprint>, text: &Text, position: V2, max_distance: i32) -> i32 {
+    text_glyph_distance(board, footprint, text, position, max_distance).map_or(i32::MAX, |distance| (distance - max_distance / 2).clamp(0, distance))
+}
+
+pub fn text_hits(board: &Board, position: V2, accuracy: i32, max_distance: i32) -> Vec<(ItemId, i32)> {
+    let mut found = Vec::new();
+    let mut test = |item: ItemId, footprint: Option<&Footprint>, text: &Text| {
+        if text_hit_point(board, footprint, text, position, accuracy) {
+            found.push((item, text_glyph_distance(board, footprint, text, position, max_distance).unwrap_or(i32::MAX)));
+        }
+    };
+    for (index, drawing) in board.drawings.iter().enumerate() {
+        if let Drawing::Text(text) = drawing {
+            test(ItemId::Drawing(index as u32), None, text);
+        }
     }
-    distance
+    for (f, footprint) in board.footprints.iter().enumerate() {
+        let fp = f as u32;
+        for (index, field) in footprint.fields.iter().enumerate().filter(|(_, field)| field.text.base.visible) {
+            test(ItemId::Field { footprint: fp, field: index as u32 }, Some(footprint), &field.text);
+        }
+        for (index, drawing) in footprint.drawings.iter().enumerate() {
+            if let Drawing::Text(text) = drawing {
+                test(ItemId::FpDrawing { footprint: fp, drawing: index as u32 }, Some(footprint), text);
+            }
+        }
+    }
+    found
 }
 
 fn pad_effective_shape(scope: &Scope, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> Shape {
@@ -536,4 +565,59 @@ fn coverage_ratio(scope: &Scope, footprint: &Footprint, collector: &[Candidate],
         return Some(1.0);
     }
     Some(ratio.min(1.0))
+}
+
+pub struct Coverage {
+    pub distance: Option<i32>,
+    pub area: Option<f64>,
+    pub ratio: Option<f64>,
+}
+
+fn candidate_of(board: &Board, item: ItemId) -> Option<Candidate<'_>> {
+    Some(match item {
+        ItemId::Footprint(f) => Candidate::Item(BoardRef::Footprint(board.footprints.get(f as usize)?)),
+        ItemId::Pad { footprint, pad } => {
+            let footprint = board.footprints.get(footprint as usize)?;
+            Candidate::Pad(footprint, footprint.pads.get(pad as usize)?)
+        }
+        ItemId::Field { footprint, field } => {
+            let footprint = board.footprints.get(footprint as usize)?;
+            Candidate::Field(footprint, footprint.fields.get(field as usize)?)
+        }
+        ItemId::FpDrawing { footprint, drawing } => {
+            let footprint = board.footprints.get(footprint as usize)?;
+            Candidate::FpDrawing(footprint, footprint.drawings.get(drawing as usize)?)
+        }
+        ItemId::Drawing(i) => Candidate::Item(BoardRef::Drawing(board.drawings.get(i as usize)?)),
+        ItemId::Track(i) => Candidate::Item(BoardRef::Track(board.tracks.get(i as usize)?)),
+        ItemId::Zone(i) => Candidate::Item(BoardRef::Zone(board.zones.get(i as usize)?)),
+        ItemId::Point(i) => Candidate::Item(BoardRef::Point(board.points.get(i as usize)?)),
+        ItemId::Group(i) => Candidate::Item(BoardRef::Group(board.groups.get(i as usize)?)),
+        ItemId::Generator(i) => Candidate::Item(BoardRef::Generator(board.generators.get(i as usize)?)),
+        _ => return None,
+    })
+}
+
+pub fn coverage(design: &Design, items: &[ItemId], position: V2, pixel: f64, viewport: Option<Box2I>) -> Vec<Coverage> {
+    let none = || items.iter().map(|_| Coverage { distance: None, area: None, ratio: None }).collect();
+    let accuracy = ki_round(f64::from(MAX_SLOP) * pixel);
+    let guide = Guide { layer: UNDEFINED_LAYER, pixel, accuracy, zone_fills: true, viewport };
+    let Ok(scope) = Scope::with_design(design, SelectionFilter::ALL, None) else { return none() };
+    let candidates: Vec<Option<Candidate>> = items.iter().map(|&item| candidate_of(scope.board, item)).collect();
+    let collector: Vec<Candidate> = candidates.iter().flatten().copied().collect();
+    candidates
+        .iter()
+        .map(|candidate| {
+            let Some(candidate) = *candidate else { return Coverage { distance: None, area: None, ratio: None } };
+            let ratio = match candidate {
+                Candidate::Item(BoardRef::Footprint(footprint)) => coverage_ratio(&scope, footprint, &collector, accuracy),
+                _ => None,
+            };
+            Coverage {
+                distance: hit_test_distance(&scope, &guide, candidate, position, accuracy),
+                area: coverage_area(&scope, candidate, accuracy),
+                ratio,
+            }
+        })
+        .collect()
 }

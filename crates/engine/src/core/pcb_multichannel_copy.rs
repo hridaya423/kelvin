@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::geom::V2;
-use crate::geom::shape::ShapeRef;
+use crate::geom::shape::{ErrorLoc, ShapeRef};
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
 use crate::pcb::expr::ExprBoard;
@@ -11,6 +12,8 @@ use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
 use crate::pcb::footprint_flip::flip_footprint;
 use crate::pcb::footprint_rotate::set_footprint_orientation;
+use crate::pcb::item_hit::track_hit_poly;
+use crate::pcb::shape_geom::geom_chain;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::{Lset, PcbLayerId};
 use crate::pcb::polyline::LineChain;
@@ -155,6 +158,26 @@ impl Env<'_> {
         if area.design_block.is_some() {
             return candidates.filter_map(|id| self.item(id)).collect();
         }
+        if area.scratch && area.source == PlacementSource::GroupPlacement {
+            let outline = self.expr.zone_outline(ItemId::Zone(area.zone as u32));
+            let max_error = self.expr.design.max_error;
+            return candidates
+                .filter(|id| {
+                    let Some(item) = self.item(*id) else { return false };
+                    if !zone.layers.and(id.layer_set(board)).any() {
+                        return false;
+                    }
+                    let mut shape = ShapePolySet::new();
+                    self.expr.transform_shape_to_polygon(*id, &mut shape, item_layer(&item), 0, max_error, ErrorLoc::Outside);
+                    if shape.is_empty() {
+                        return false;
+                    }
+                    shape.boolean_subtract(&outline);
+                    shape.is_empty()
+                })
+                .filter_map(|id| self.item(id))
+                .collect();
+        }
         matching_items(self.expr, &format!("A.enclosedByArea('{}')", zone.uuid), candidates).into_iter().filter_map(|id| self.item(id)).collect()
     }
 
@@ -174,6 +197,31 @@ impl Env<'_> {
             .chain(board.drawings.iter().enumerate().filter(|(_, drawing)| !is_copper_shape(drawing)).map(|(at, _)| ItemId::Drawing(at as u32)))
             .filter(|id| !self.item(*id).is_some_and(|item| self.skip.contains(&item.as_ref().uuid())));
         matching_items(self.expr, &format!("A.enclosedByArea('{}')", zone.uuid), candidates).into_iter().filter_map(|id| self.item(id)).collect()
+    }
+
+    fn generators_of(&self, ref_area: &RuleArea, target: &RuleArea) -> (Vec<usize>, Vec<usize>) {
+        let board = self.board();
+        if let Some(items) = &ref_area.design_block {
+            let reference = board.generators.iter().enumerate().filter(|(_, generator)| items.contains(&generator.uuid)).map(|(at, _)| at).collect();
+            let group = target.group.map(|group| board.groups[group].uuid).or_else(|| target.components.iter().next().and_then(|&at| parent_group(board, board.footprints[at].uuid)));
+            let members = group.and_then(|group| board.groups.iter().find(|candidate| candidate.uuid == group)).map(|group| group.members.as_slice()).unwrap_or_default();
+            let owned = board.generators.iter().enumerate().filter(|(_, generator)| members.contains(&generator.uuid)).map(|(at, _)| at).collect();
+            return (reference, owned);
+        }
+        let outline = |area: &RuleArea| geom_chain(&LineChain { closed: true, ..board.zones[area.zone].outline.first().cloned().unwrap_or_default() });
+        let (ref_outline, target_outline) = (outline(ref_area), outline(target));
+        let hits = |generator: &crate::pcb::generator::Generator, poly: &crate::geom::shape_line_chain::ShapeLineChain| {
+            generator.members.iter().filter_map(|member| board.tracks.iter().find(|track| track.uuid() == *member)).any(|track| track_hit_poly(board, track, poly, false))
+        };
+        let (mut reference, mut owned) = (Vec::new(), Vec::new());
+        for (at, generator) in board.generators.iter().enumerate() {
+            if hits(generator, &ref_outline) {
+                reference.push(at);
+            } else if hits(generator, &target_outline) {
+                owned.push(at);
+            }
+        }
+        (reference, owned)
     }
 
     fn listed_other_items(&self, ids: impl Iterator<Item = Kiid>) -> Vec<BoardItem> {
@@ -431,6 +479,35 @@ impl<'a> Context<'a> {
                 }
                 copied.groupable.push(copy_id);
                 plan.added.push(copy);
+            }
+            let (ref_generators, target_generators) = env.generators_of(ref_area, target);
+            for &at in &target_generators {
+                let generator = &board.generators[at];
+                plan.removed.extend(generator.members.iter().copied());
+                plan.removed.push(generator.uuid);
+            }
+            for &at in &ref_generators {
+                let generator = &board.generators[at];
+                if generator.locked && !options.include_locked {
+                    continue;
+                }
+                let mut members = Vec::new();
+                for member in &generator.members {
+                    let Some(track) = board.tracks.iter().find(|track| track.uuid() == *member) else { continue };
+                    let net = net_of(board, *member).unwrap_or(0);
+                    let copy = transformed(&BoardItem::Track(track.clone()), fixup_net(board, net, &compat.matching));
+                    members.push(copy.as_ref().uuid());
+                    plan.added.push(copy);
+                }
+                let mut clone = BoardItem::Generator(generator.clone());
+                reset_uuids(&mut clone);
+                rotate_item(&mut clone, ORIGIN, rot, self.max_error);
+                move_item(&mut clone, disp);
+                if let BoardItem::Generator(clone) = &mut clone {
+                    clone.members = members;
+                }
+                copied.groupable.push(clone.as_ref().uuid());
+                plan.added.push(clone);
             }
         }
 

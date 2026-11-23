@@ -44,9 +44,10 @@ static CONTROLS: [Control; 17] = [
     Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH), "Position Y", "Placement"),
 ];
 
-static BUTTONS: [Button; 2] = [Button { label: "Add Field", press: add_field }, Button { label: "Delete Field", press: delete_field }];
+static BUTTONS: [Button; 3] = [Button { label: "Add Field", press: add_field }, Button { label: "Delete Field", press: delete_field }, Button { label: "Choose Footprint", press: choose_footprint }];
 
-static ITEM_BUTTONS: [Button; 4] = [
+static ITEM_BUTTONS: [Button; 5] = [
+    Button { label: "Choose Footprint", press: choose_footprint },
     Button { label: "Add Field", press: add_field },
     Button { label: "Delete Field", press: delete_field },
     Button { label: "Move Up", press: move_up },
@@ -264,6 +265,15 @@ fn delete_field(s: &mut State) {
     reload(s, None);
 }
 
+fn choose_footprint(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref() else { return };
+    if text(&form.values(), "field") != "Footprint" {
+        s.toast("Not the Footprint field", "Choose the Footprint field, then choose a footprint for it.", false);
+        return;
+    }
+    crate::shell::chooser::open_for_field(s);
+}
+
 fn move_up(s: &mut State) {
     move_field(s, "up");
 }
@@ -367,4 +377,17 @@ pub fn scene_unit(s: &mut State) {
     });
     s.set_selection(symbol.into_iter().collect());
     open(s);
+}
+
+pub fn scene_footprint_chooser(s: &mut State) {
+    scene(s);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("field", "Footprint");
+        changed(form, "field");
+    }
+    choose_footprint(s);
+    if let Some(chooser) = s.chooser.as_mut() {
+        chooser.filter = rune::TextEdit::new("R_0603");
+    }
+    crate::shell::chooser::search_again(s);
 }

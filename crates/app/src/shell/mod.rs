@@ -96,7 +96,7 @@ mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
 mod props;
-mod chooser;
+pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
@@ -3219,6 +3219,7 @@ Produce PCB")),
     ("assign-netclass-board", crate::dialogs::sch::assign_netclass::scene_board),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("text-item-properties-unit", crate::dialogs::sch::field_properties::scene_unit),
+    ("text-item-properties-footprint", crate::dialogs::sch::field_properties::scene_footprint_chooser),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),

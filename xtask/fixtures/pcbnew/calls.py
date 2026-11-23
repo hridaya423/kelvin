@@ -594,7 +594,7 @@ def plot_file_state(path):
         streams = []
         for found in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
             try:
-                streams.append(zlib.decompress(found.group(1)))
+                streams.append(zlib.decompressobj().decompress(found.group(1)))
             except zlib.error:
                 streams.append(found.group(1))
         return [len(streams), hashlib.sha256(b"\n".join(streams)).hexdigest()]

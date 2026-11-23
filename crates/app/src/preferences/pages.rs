@@ -19,6 +19,7 @@ pub enum Maintenance {
     ClearDontShowAgain,
     ClearDialogState,
     ResetAll,
+    DetectPython,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -41,6 +42,7 @@ pub enum Row {
     Button(&'static str, Maintenance),
     LayerColors,
     GridList,
+    PythonStatus,
 }
 
 pub struct Page {
@@ -452,11 +454,13 @@ static GERBVIEW_GRIDS: [Row; 6] = [
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
-static PLUGINS: [Row; 4] = [
+static PLUGINS: [Row; 6] = [
     Row::Group("KiCad API"),
     Row::Check("Enable KiCad API", "api.enable_server"),
     Row::Group("Python Interpreter"),
     Row::Text("Path to Python interpreter", "api.interpreter_path"),
+    Row::Button("Detect Automatically", Maintenance::DetectPython),
+    Row::PythonStatus,
 ];
 
 static VIEWER3D_GENERAL: [Row; 10] = [
@@ -621,7 +625,7 @@ pub static PAGES: [Page; 29] = [
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::PythonStatus => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

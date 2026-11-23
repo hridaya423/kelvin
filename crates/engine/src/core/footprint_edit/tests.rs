@@ -109,6 +109,24 @@ fn library_operations_write_only_on_save() {
 }
 
 #[test]
+fn a_point_of_a_shape_in_an_open_library_footprint_moves_and_undoes() {
+    const LINE: &str = "dddddddd-0000-4000-8000-0000000000a1";
+    let text = format!(
+        "{} (fp_line (start 0 0) (end 2 0) (stroke (width 0.1) (type solid)) (layer \"F.SilkS\") (uuid \"{LINE}\")))",
+        &R[..R.len() - 1]
+    );
+    let (mut engine, _) = project_with("point-edit", &text);
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let points = engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap();
+    assert_eq!(points["points"], json!([[0, 0], [2_000_000, 0]]));
+    apply(&mut engine, "board_item.move_point", json!({ "id": LINE, "point": 1, "to": [3_000_000, 1_000_000] }));
+    let after = engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap();
+    assert_eq!(after["points"], json!([[0, 0], [3_000_000, 1_000_000]]));
+    engine.undo().unwrap();
+    assert_eq!(engine.query("board_item.edit_points", &json!({ "id": LINE })).unwrap()["points"], json!([[0, 0], [2_000_000, 0]]));
+}
+
+#[test]
 fn default_values_of_the_footprint_editor_reach_a_new_footprint() {
     let (mut engine, _) = project("defaults");
     let mut settings = crate::settings::footprint_editor_settings::new_footprint_editor_settings().values;

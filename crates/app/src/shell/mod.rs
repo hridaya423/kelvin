@@ -3393,6 +3393,24 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let arc = s.last_added.first().copied();
         s.set_selection(arc.into_iter().collect());
     }),
+    ("footprint-pad-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let pad = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).pads.iter().find(|pad| pad.number == "2").map(|pad| pad.uuid)
+        });
+        s.set_selection(pad.into_iter().collect());
+    }),
+    ("footprint-text-box-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_text_box".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-3_000_000, 1_200_000], "end": [3_000_000, 4_400_000], "text": "TO-92 pin 1 left" }) });
+        let text_box = s.last_added.first().copied();
+        s.set_selection(text_box.into_iter().collect());
+    }),
     ("footprint-rule-area", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);

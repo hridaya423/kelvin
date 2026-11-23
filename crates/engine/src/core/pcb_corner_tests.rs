@@ -197,3 +197,46 @@ fn the_vertex_list_of_a_zone_is_edited_whole_and_the_zone_loses_its_fill() {
     assert_eq!(corners(&engine), vec![mm(0, 0), mm(10, 0), mm(10, 10), mm(0, 10)]);
 }
 
+
+fn text_box(angle: i32) -> String {
+    format!(
+        "(gr_text_box \"Note\" (start 0 0) (end 10 5) (angle {angle}) (layer \"F.SilkS\") (effects (font (size 1 1) (thickness 0.15))) \
+         (stroke (width 0.2) (type solid)) (uuid \"{SHAPE}\"))"
+    )
+}
+
+fn drawn_text_box(engine: &Engine) -> crate::pcb::textbox::TextBox {
+    match &engine.design().pcb().drawings[0] {
+        Drawing::TextBox(text_box) => text_box.clone(),
+        _ => panic!("a text box"),
+    }
+}
+
+#[test]
+fn a_text_box_has_the_rectangle_handles_and_its_corner_stops_at_the_height_of_its_text() {
+    let mut engine = board("point-text-box", &text_box(0));
+    let points = engine.query("board_item.edit_points", &json!({ "id": SHAPE })).unwrap();
+    assert_eq!(points["points"].as_array().unwrap().len(), 6);
+    move_point(&mut engine, json!({ "point": 2, "to": [4_000_000, 6_000_000] }));
+    let moved = drawn_text_box(&engine);
+    assert_eq!((moved.shape.start, moved.shape.end), (mm(0, 0), mm(4, 6)));
+    move_point(&mut engine, json!({ "point": 2, "to": [2_000_000, 100_000] }));
+    let pinned = drawn_text_box(&engine);
+    let min = crate::pcb::item_bbox::textbox_min_size(engine.design().pcb(), None, &pinned);
+    assert!(min.y > 1_000_000 && min.y < 6_000_000 && min.x == 0, "the text and its margins need a height: {min:?}");
+    assert_eq!(pinned.shape.end, V2::new(2_000_000, min.y), "the corner stops where the text still fits");
+    move_point(&mut engine, json!({ "point": 4, "to": [3_000_000, 5_000_000] }));
+    let centred = drawn_text_box(&engine);
+    assert_eq!(centred.shape.start - pinned.shape.start, centred.text.pos - pinned.text.pos, "the text goes with the box");
+}
+
+#[test]
+fn a_text_box_turned_by_90_degrees_keeps_its_text_width_on_the_horizontal_axis() {
+    let mut engine = board("point-text-box-90", &text_box(90));
+    move_point(&mut engine, json!({ "point": 2, "to": [100_000, 4_000_000] }));
+    let pinned = drawn_text_box(&engine);
+    let min = crate::pcb::item_bbox::textbox_min_size(engine.design().pcb(), None, &pinned);
+    assert!(min.x > 1_000_000 && min.y == 0, "a turned text box needs width: {min:?}");
+    assert_eq!(pinned.shape.end.x - pinned.shape.start.x, min.x);
+    assert_eq!(pinned.shape.end.y, 4_000_000);
+}

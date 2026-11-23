@@ -62,7 +62,19 @@ fn nets(names: &[String], filter: &str, mixed: bool) -> Vec<Choice> {
     listed
 }
 
+fn fonts(filter: &str) -> Vec<Choice> {
+    let filter = filter.to_lowercase();
+    kelvin_engine::font::font_choices(true).into_iter().enumerate().filter(|(_, name)| name.to_lowercase().contains(&filter)).map(|(at, label)| Choice { value: at as i32, label, layer: false }).collect()
+}
+
+pub fn filtered(list: ChoiceList) -> bool {
+    matches!(list, ChoiceList::Nets | ChoiceList::SchematicFonts)
+}
+
 pub fn options(s: &State, list: ChoiceList, filter: &str, mixed: bool) -> Vec<Choice> {
+    if list == ChoiceList::SchematicFonts {
+        return fonts(filter);
+    }
     match (list, board(s)) {
         (ChoiceList::Fixed(entries), _) => entries.iter().map(|&(value, label)| Choice { value, label: label.to_owned(), layer: false }).collect(),
         (ChoiceList::Layers { copper }, Some(board)) => {
@@ -142,10 +154,10 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
     let Some(Popup::Choice { search, options, list, .. }) = &s.ui.inspect.popup else { return None };
     let list = *list;
     let count = options.len();
-    let filter = (list == ChoiceList::Nets).then(|| {
+    let filter = filtered(list).then(|| {
         text_input(search, ty::LABEL)
             .key("choose-search")
-            .label("Filter nets")
+            .label(if list == ChoiceList::Nets { "Filter nets" } else { "Filter fonts" })
             .single_line()
             .py(6.0)
             .px(space::ROW_PAD)
@@ -162,7 +174,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
     });
     let rows = col().key(LIST).growth(GrowthSpec::default()).virtual_rows(count, space::ROW_H, |_: &State, i| Cow::Owned(option_key(i)), option_row);
     let body = if count == 0 {
-        row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text("No net matches the filter.").font(ty::LABEL).color(c.ink_muted))
+        row().h(space::ROW_H).px(space::ROW_PAD).items_center().child(text(if list == ChoiceList::Nets { "No net matches the filter." } else { "No font matches the filter." }).font(ty::LABEL).color(c.ink_muted))
     } else {
         col().max_h(space::ROW_H * VISIBLE_ROWS).shrink().min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
@@ -181,7 +193,7 @@ pub fn view(s: &State, anchor: &str, c: &Colors) -> Option<El> {
         .child(body)
         .anchored_fit(anchor.to_owned(), rune::Side::Bottom, rune::Align::End, 4.0)
         .modal_tx(true, |s: &mut State, tx| s.cancel_edit(tx));
-    Some(if list == ChoiceList::Nets { popup } else { popup.focusable(true).autofocus().on_key(keys) })
+    Some(if filtered(list) { popup } else { popup.focusable(true).autofocus().on_key(keys) })
 }
 
 impl State {

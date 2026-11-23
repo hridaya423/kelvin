@@ -95,9 +95,10 @@ fn same_objects(preset: &Preset, shown: &[i32]) -> bool {
 
 pub fn current(s: &State) -> Option<String> {
     let shown = visible_objects(s);
-    let presets = all(s);
+    let mut presets = all(s);
+    presets.sort_by(|a, b| a.name.cmp(&b.name));
     let matches = |preset: &&Preset| preset.flip == s.appearance.flipped && same_objects(preset, &shown) && s.doc.layers.iter().all(|row| row.visible == shows(preset, layer_of(row.id)));
-    presets.iter().filter(|preset| !preset.builtin).find(matches).or_else(|| presets.iter().find(matches)).map(|preset| preset.name.clone())
+    presets.iter().find(matches).map(|preset| preset.name.clone())
 }
 
 pub fn mru(s: &State) -> Vec<String> {

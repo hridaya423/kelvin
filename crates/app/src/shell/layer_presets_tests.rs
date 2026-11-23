@@ -121,3 +121,16 @@ fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_
     assert_eq!(s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d().len(), 1);
     assert_eq!(viewports::mru(&s), ["Left half"]);
 }
+
+#[test]
+fn the_check_mark_goes_to_the_first_preset_in_the_order_of_the_names_whatever_its_kind() {
+    let Some(mut s) = opened() else { return };
+    presets::apply(&mut s, "Front Layers");
+    for name in ["Zzz copy", "Aaa copy"] {
+        s.appearance.preset_name = rune::TextEdit::new(name);
+        presets::save_current(&mut s);
+    }
+    assert_eq!(presets::current(&s).as_deref(), Some("Aaa copy"), "a user preset that sorts first wins");
+    presets::delete(&mut s, "Aaa copy");
+    assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"), "a built-in preset that sorts before a user preset wins");
+}

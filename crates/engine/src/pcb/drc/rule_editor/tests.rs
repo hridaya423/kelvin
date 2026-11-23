@@ -1346,3 +1346,15 @@ fn rule_loader_spatial_length_stays_structured() {
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].panel_type, P::AbsoluteLength);
 }
+
+#[test]
+fn kelvin_mode_saves_two_rules_of_one_name_and_condition_as_two_rules() {
+    use super::enums::Mode;
+    use super::rule_tree::RuleTree;
+    let text = "(version 1)\n(rule mains1\n    (condition \"A.hasNetclass('L') && B.hasNetclass('N')\")\n    (constraint clearance (min 4mm))\n)\n(rule mains1\n    (condition \"A.hasNetclass('L') && B.hasNetclass('N')\")\n    (constraint creepage (min 10mm))\n)\n";
+    let kelvin = RuleTree::load(DrcRuleLoader::new().load_with(text, Mode::Kelvin), Mode::Kelvin);
+    assert!(kelvin.merged_names().is_empty());
+    assert_eq!(count(&kelvin.text(None), "(rule mains1"), 2);
+    let kicad = RuleTree::load(DrcRuleLoader::new().load_with(text, Mode::KiCad), Mode::KiCad);
+    assert_eq!(count(&kicad.text(None), "(rule mains1"), 1);
+}

@@ -1963,4 +1963,22 @@ call("NETCODES_MAP.setitem", lambda: (lambda m: (m.__setitem__(NET_CODES[0], m[N
 call("NETCODES_MAP.find", lambda: (lambda m: [type(m.find(NET_CODES[0])).__name__, m.find(999999) == m.end(), [m.find(NET_CODES[0]).value()[0], type(m.find(NET_CODES[0]).value()[1]).__name__]])(board.GetNetsByNetcode()))
 call("NETCODES_MAP.new", lambda: [pcbnew.NETCODES_MAP().size(), repr(pcbnew.NETCODES_MAP())[:40]])
 
+def class_map():
+    return board.GetDesignSettings().m_NetSettings.GetNetclasses()
+
+
+call("netclasses_map.type", lambda: [type(class_map()).__name__, class_map().size(), len(class_map()), class_map().empty(), bool(class_map())])
+call("netclasses_map.keys", lambda: (lambda m: [[str(k) for k in m.keys()], [type(k).__name__ for k in m.keys()], [type(k).__name__ for k in list(m)]])(class_map()))
+call("netclasses_map.values", lambda: [type(v).__name__ for v in class_map().values()])
+call("netclasses_map.items", lambda: [(type(k).__name__, type(v).__name__) for k, v in class_map().items()])
+call("netclasses_map.getitem", lambda: [(str(k), class_map()[k].GetName()) for k in class_map().keys()])
+call("netclasses_map.missing", lambda: class_map()["no such class"])
+call("netclasses_map.contains", lambda: [("no such class" in class_map()), class_map().has_key("no such class"), class_map().count("no such class")] + [(str(k) in class_map(), class_map().count(str(k))) for k in class_map().keys()])
+call("netclasses_map.setitem", lambda: (lambda m: (m.__setitem__("x", board.GetDesignSettings().m_NetSettings.GetDefaultNetclass()), m.size(), type(m["x"]).__name__, m["x"].GetName())[1:])(pcbnew.netclasses_map()))
+call("netclasses_map.setitem_str", lambda: pcbnew.netclasses_map().__setitem__("x", "y"))
+call("netclasses_map.find", lambda: (lambda m: [type(m.find("no such class")).__name__, m.find("no such class") == m.end(), type(m.begin()).__name__])(class_map()))
+call("netclasses_map.new", lambda: [pcbnew.netclasses_map().size(), repr(pcbnew.netclasses_map())[:50]])
+call("netclasses_map.has", lambda: [hasattr(class_map(), name) for name in ("asdict", "begin", "clear", "count", "empty", "end", "erase", "find", "get_allocator", "has_key", "items", "iterator", "iteritems", "iterkeys", "itervalues", "key_iterator", "keys", "lower_bound", "rbegin", "rend", "size", "swap", "thisown", "upper_bound", "value_iterator", "values", "get", "update")])
+call("netclasses_map.has_class", lambda: [board.GetDesignSettings().m_NetSettings.HasNetclass(str(k)) for k in class_map().keys()])
+
 print("DONE", len(results), flush=True)

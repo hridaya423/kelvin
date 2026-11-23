@@ -55,6 +55,15 @@ impl ApiHost {
     pub fn socket(&self) -> &str {
         &self.socket
     }
+
+    fn server_for(&mut self, engine: &Engine) -> &mut ApiServer {
+        let session = engine.design().board.as_ref().map(|(path, _)| path.clone());
+        if self.server.is_none() || self.session != session {
+            self.server = Some(ApiServer::for_session(engine));
+            self.session = session;
+        }
+        self.server.as_mut().expect("the server was made above")
+    }
 }
 
 impl State {
@@ -92,6 +101,12 @@ impl State {
         self.api.as_ref().filter(|host| host.running()).map(|host| host.socket().to_owned())
     }
 
+    pub fn api_token(&mut self) -> Option<String> {
+        let host = self.api.as_mut()?;
+        let engine = self.engine.as_ref()?;
+        Some(host.server_for(engine).token().to_owned())
+    }
+
     pub fn take_api(&mut self) -> bool {
         let Some(host) = self.api.as_mut() else { return false };
         let requests: Vec<Request> = host.requests.try_iter().collect();
@@ -101,14 +116,9 @@ impl State {
         let mut idle = Engine::empty();
         let engine = self.engine.as_mut().unwrap_or(&mut idle);
         engine.host_app(|name| pcb_action_named(name).is_some());
-        let session = engine.design().board.as_ref().map(|(path, _)| path.clone());
-        if host.server.is_none() || host.session != session {
-            host.server = Some(ApiServer::for_session(engine));
-            host.session = session;
-        }
+        let server = host.server_for(engine);
         let before = engine.revision();
         let known_markers: std::collections::HashSet<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().map(|marker| marker.uuid).collect()).unwrap_or_default();
-        let server = host.server.as_mut().expect("the server was made above");
         for (bytes, reply) in requests {
             let _ = reply.send(server.handle_with(engine, &bytes));
         }

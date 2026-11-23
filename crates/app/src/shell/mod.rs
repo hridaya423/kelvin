@@ -1575,6 +1575,7 @@ impl State {
             Action::ClearSelection => tools::cancel(self),
             Action::Measure => tools::start_measure(self),
             Action::DrawMicrowaveLine => tools::start_microwave_line(self),
+            Action::SelectionTool if self.ui.view == View::Gerber => self.run_gerbview(Action::SelectionTool),
             Action::SelectionTool => tools::selection_tool(self),
             Action::SelectRect => tools::set_lasso_mode(self, false),
             Action::SelectLasso => tools::set_lasso_mode(self, true),

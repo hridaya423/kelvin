@@ -37,3 +37,7 @@ The scope `design-blocks` (7 open rows, weight 20) is yours, from lane schematic
 ## Scope move of 2026-11-23 05:55
 
 To lane board (`board-extra`): Tuning Pattern Properties. To lane schematic (`sch-extra`): the ERC of `electric.sch`.
+
+## Scope move of 2026-11-23 07:30
+
+The stream `ix-extra` is yours (9 open rows): six IPC API commands (`InjectDrcError`, `InteractiveMoveItems`, `RunAction`, `FlipItems`, `HitTest`, `SaveSelectionToString`; from lane schematic), the IPC API route of Python scripting (`kicad-python` against the API server, the plugin manager), the plugin runner of the IPC route and Refresh Plugins (from lane plugins). The Rust side of the API (`crates/api`, `xtask/src/kipy*`, `xtask/src/api.rs`) is yours again for these rows; the `pcbnew` package stays with lane plugins.

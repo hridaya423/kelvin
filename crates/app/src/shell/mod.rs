@@ -276,6 +276,7 @@ mod sheet_sync_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 pub(crate) mod confirm;
+mod confirm_html;
 #[cfg(test)]
 pub(crate) mod gap_list;
 #[cfg(test)]
@@ -1299,8 +1300,8 @@ impl State {
     fn apply_layout_summary(&mut self, applied: Result<Option<(String, usize)>, String>) {
         let output = std::mem::take(&mut self.last_output);
         let message = match &applied {
-            Err(error) => error.clone(),
-            Ok(_) if output["failures"].as_array().is_some_and(|failures| !failures.is_empty()) || output["skipped"].as_u64().unwrap_or(0) > 0 || output["groups"].as_u64().unwrap_or(0) > 1 => output["message"].as_str().unwrap_or_default().to_owned(),
+            Err(error) => confirm::html_lines(error),
+            Ok(_) if output["failures"].as_array().is_some_and(|failures| !failures.is_empty()) || output["skipped"].as_u64().unwrap_or(0) > 0 || output["groups"].as_u64().unwrap_or(0) > 1 => confirm::apply_layout_html(&output),
             Ok(_) => String::new(),
         };
         if let Ok(Some((description, count))) = &applied {

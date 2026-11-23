@@ -31,6 +31,26 @@ pub struct Knockout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Handle(pub u32);
 
+#[derive(Default)]
+pub struct Encoded {
+    prims: Vec<GpuPrim>,
+    tris: Vec<GpuTri>,
+    ends: Vec<(usize, usize)>,
+}
+
+impl Encoded {
+    pub fn push(&mut self, shape: &Shape) {
+        encode::encode(shape, 0, &mut self.prims, &mut self.tris);
+        self.ends.push((self.prims.len(), self.tris.len()));
+    }
+
+    fn part(&self, k: usize) -> (&[GpuPrim], &[GpuTri]) {
+        let (prims, tris) = self.ends[k];
+        let (prims_start, tris_start) = if k == 0 { (0, 0) } else { self.ends[k - 1] };
+        (&self.prims[prims_start..prims], &self.tris[tris_start..tris])
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Emphasis {
     #[default]
@@ -214,6 +234,10 @@ impl Scene {
     }
 
     pub fn insert(&mut self, layer: LayerId, shape: &Shape) -> Handle {
+        self.insert_encoded(layer, shape, None)
+    }
+
+    fn insert_encoded(&mut self, layer: LayerId, shape: &Shape, encoded: Option<(&Encoded, usize)>) -> Handle {
         let id = match self.free_slots.pop() {
             Some(id) => id,
             None => {
@@ -227,7 +251,16 @@ impl Scene {
                 id
             }
         };
-        self.encode(shape, id);
+        match encoded {
+            Some((encoded, k)) => {
+                let (prims, tris) = encoded.part(k);
+                self.scratch_prims.clear();
+                self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
+                self.scratch_tris.clear();
+                self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+            }
+            None => self.encode(shape, id),
+        }
         let target = &mut self.layers[layer.0 as usize];
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
@@ -242,6 +275,12 @@ impl Scene {
 
     pub fn insert_lod(&mut self, layer: LayerId, shape: &Shape, lod: f64, fade: f64) -> Handle {
         let handle = self.insert(layer, shape);
+        self.lods.write(handle.0, [lod as f32, fade as f32]);
+        handle
+    }
+
+    pub fn insert_lod_encoded(&mut self, layer: LayerId, shape: &Shape, encoded: &Encoded, k: usize, lod: f64, fade: f64) -> Handle {
+        let handle = self.insert_encoded(layer, shape, Some((encoded, k)));
         self.lods.write(handle.0, [lod as f32, fade as f32]);
         handle
     }

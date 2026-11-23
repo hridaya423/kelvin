@@ -5,12 +5,13 @@ mod headless;
 mod hit;
 pub mod library;
 pub mod model3d;
+mod parallel;
 pub mod pcb;
 mod renderer;
 mod scene;
 pub mod sch;
 
 pub use camera::Camera;
-pub use headless::{adapter_names, render_png, render_rgba};
-pub use renderer::{CompositeTarget, Renderer};
-pub use scene::{Corners, Emphasis, Handle, Image, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape};
+pub use headless::{adapter_names, render_png, render_rgba, render_timings};
+pub use renderer::{CompositeTarget, Overflow, Renderer};
+pub use scene::{Corners, Emphasis, Encoded, Handle, Image, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape};

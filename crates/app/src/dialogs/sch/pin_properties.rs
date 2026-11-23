@@ -5,9 +5,10 @@ use kelvin_engine::library::symbol::pin_type_name;
 use kelvin_engine::sch::lib_symbol::{LibItem, Pin, PinOrientation, PinShape};
 use serde_json::{Value, json};
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
+use crate::shell::palette::form_alternates::{AlternatesDraft, Alternate, SECTION, sync_from_fields};
 
 const TYPES: [&str; 12] = ["input", "output", "bidirectional", "tri_state", "passive", "free", "unspecified", "power_in", "power_out", "open_collector", "open_emitter", "no_connect"];
 const TYPE_LABELS: [&str; 12] = ["Input", "Output", "Bidirectional", "Tri-state", "Passive", "Free", "Unspecified", "Power input", "Power output", "Open collector", "Open emitter", "Unconnected"];
@@ -17,7 +18,7 @@ const ORIENTATIONS: [&str; 4] = ["right", "left", "up", "down"];
 const ORIENTATION_LABELS: [&str; 4] = ["Right", "Left", "Up", "Down"];
 const LENGTH: &str = "A length in nanometres.";
 
-static CONTROLS: [Control; 13] = [
+static CONTROLS: [Control; 19] = [
     Control::new(ArgDef::new("name", ArgKind::Text, ""), "Pin name", "Pin"),
     Control::new(ArgDef::new("number", ArgKind::Text, ""), "Pin number", "Pin"),
     Control::new(ArgDef::new("type", ArgKind::Text, "").values(&TYPES).default("\"input\""), "Electrical type", "Pin").choices(&TYPE_LABELS),
@@ -31,7 +32,38 @@ static CONTROLS: [Control; 13] = [
     Control::new(ArgDef::new("visible", ArgKind::Bool, "").default("true"), "Visible", "Options"),
     Control::new(ArgDef::new("all_units", ArgKind::Bool, "").default("false"), "Common to all units in symbol", "Options"),
     Control::new(ArgDef::new("all_body_styles", ArgKind::Bool, "").default("false"), "Common to all body styles (De Morgan)", "Options"),
+    Control::new(ArgDef::new("alt_name", ArgKind::Text, ""), "Alternate pin name", SECTION),
+    Control::new(ArgDef::new("alt_type", ArgKind::Text, "").values(&TYPES).default("\"input\""), "Electrical type", SECTION).choices(&TYPE_LABELS),
+    Control::new(ArgDef::new("alt_shape", ArgKind::Text, "").values(&SHAPES).default("\"line\""), "Graphic style", SECTION).choices(&SHAPE_LABELS),
+    Control::new(ArgDef::new("alt_row", ArgKind::Bool, "").default("false"), "Alternate selected", ""),
+    Control::new(ArgDef::new("multi_unit", ArgKind::Bool, "").default("false"), "Symbol has several units", ""),
+    Control::new(ArgDef::new("multi_body", ArgKind::Bool, "").default("false"), "Symbol has several body styles", ""),
 ];
+
+pub fn type_label(token: &str) -> &'static str {
+    TYPES.iter().position(|candidate| *candidate == token).map_or("", |at| TYPE_LABELS[at])
+}
+
+pub fn shape_label(token: &str) -> &'static str {
+    SHAPES.iter().position(|candidate| *candidate == token).map_or("", |at| SHAPE_LABELS[at])
+}
+
+fn pin_shown(values: &Values, name: &str) -> bool {
+    let on = |key: &str| values.get(key).and_then(Value::as_bool) == Some(true);
+    match name {
+        "alt_row" | "multi_unit" | "multi_body" => false,
+        "alt_name" | "alt_type" | "alt_shape" => on("alt_row"),
+        "all_units" => on("multi_unit"),
+        "all_body_styles" => on("multi_body"),
+        _ => true,
+    }
+}
+
+fn pin_changed(form: &mut Form, name: &str) {
+    if matches!(name, "alt_name" | "alt_type" | "alt_shape") {
+        sync_from_fields(form);
+    }
+}
 
 pub static PIN_PROPERTIES: Dialog = Dialog {
     report: "",
@@ -41,8 +73,8 @@ pub static PIN_PROPERTIES: Dialog = Dialog {
     controls: &CONTROLS,
     args,
     renamed: &[],
-    shown: |_, _| true,
-    changed: unchanged,
+    shown: pin_shown,
+    changed: pin_changed,
     key: title_key,
     check: no_check,
     apply: "OK",
@@ -115,6 +147,11 @@ fn load(s: &State, form: &mut Form) {
     form.toggle("visible", pin.visible);
     form.toggle("all_units", pin.unit == 0);
     form.toggle("all_body_styles", pin.body_style == 0);
+    let (multi_unit, multi_body) = s.symbol_view(&form.pool[0], &form.pool[1]).map_or((false, false), |view| (view.unit_count > 1, view.is_multi_body_style()));
+    form.toggle("multi_unit", multi_unit);
+    form.toggle("multi_body", multi_body);
+    let rows = pin.alternates.values().map(|alternate| Alternate { name: alternate.name.clone(), kind: pin_type_name(alternate.kind).to_owned(), shape: shape_token(alternate.shape).to_owned() }).collect();
+    form.alternates = Some(Box::new(AlternatesDraft { enabled: !multi_body, rows, selected: None }));
 }
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -134,6 +171,9 @@ fn args(values: &Values, form: &Form) -> Values {
         let common = values.get(all).and_then(Value::as_bool).unwrap_or(false);
         let held: i64 = if common { 0 } else { pooled(slot).parse().unwrap_or(1) };
         args.insert(name.to_owned(), json!(held));
+    }
+    if let Some(draft) = form.alternates.as_ref().filter(|draft| draft.enabled) {
+        args.insert("alternates".to_owned(), draft.json());
     }
     args
 }

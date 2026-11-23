@@ -459,6 +459,41 @@ fn the_right_click_menu_of_the_grid_in_the_status_bar_offers_edit_grids() {
 }
 
 #[test]
+fn the_drawing_sheet_editor_grids_page_lists_adds_and_saves_grids_of_its_own_file_and_has_the_rows_of_kicad() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    let labels: Vec<_> = PAGES[page].rows.iter().filter_map(Row::label).collect();
+    assert_eq!(labels, ["Current grid", "Grid 1 (Alt+1)", "Grid 2 (Alt+2)", "Override the grid of text", "Text", "Override the grid of graphics", "Graphics"], "no wire, connected-item or via override: the frame is not a schematic or a board");
+    let list = |s: &State| s.preferences.as_ref().unwrap().grid_names(File::DrawingSheetEditor);
+    let first = list(&s);
+    assert!(!first.is_empty(), "the list has the grids of the file");
+    let footprint_grids = s.ui.footprint_editor.base.window.inner.grid.grids.len();
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("3"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Sheet"));
+    s.grid_form_ok();
+    assert_eq!(list(&s).len(), first.len() + 1);
+    s.preferences_ok();
+    let saved: Vec<_> = s.ui.pl_editor.base.window.inner.grid.grids.iter().map(|grid| (grid.name.as_str(), grid.x.as_str())).collect();
+    assert!(saved.contains(&("Sheet", "3")), "{saved:?}");
+    assert_eq!(s.ui.footprint_editor.base.window.inner.grid.grids.len(), footprint_grids, "the other editors keep their list");
+}
+
+#[test]
+fn the_drawing_sheet_editor_colors_page_picks_the_theme_that_the_sheet_draws_with() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Drawing Sheet Editor").expect("the page exists");
+    s.preferences_page(page);
+    let palettes = s.layer_palettes();
+    let other = *palettes.iter().find(|palette| **palette != s.ui.layer_colors).expect("a second theme");
+    s.preferences_theme(other);
+    assert_eq!(s.ui.layer_colors, other, "the sheet reads the palette of the shared theme");
+}
+
+#[test]
 fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file() {
     let mut s = opened();
     s.preferences_pick(page(), row("Line drawing mode"), 2);

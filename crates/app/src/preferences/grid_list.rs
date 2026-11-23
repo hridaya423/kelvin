@@ -39,6 +39,7 @@ fn scale_of(file: File) -> IuScale {
     match file {
         File::Pcbnew | File::FootprintEditor => PCB_IU_SCALE,
         File::Gerbview => IuScale::new(1e5),
+        File::DrawingSheetEditor => IuScale::new(1e3),
         _ => SCH_IU_SCALE,
     }
 }

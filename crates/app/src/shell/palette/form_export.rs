@@ -91,6 +91,7 @@ impl Form {
             changed: None,
             import: None,
             table: None,
+            alternates: None,
             creating: None,
             cursor: None,
             rows: Vec::new(),

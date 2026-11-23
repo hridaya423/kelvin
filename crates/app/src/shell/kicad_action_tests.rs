@@ -135,7 +135,7 @@ fn the_key_f5_refreshes_every_editor_and_leaves_the_view_and_the_selection() {
     let selected = s.selected.clone();
     assert!(!selected.is_empty());
     let view = (s.canvases[super::BOARD].center, s.canvases[super::BOARD].points_per_nm);
-    s.run(super::keymap::Action::V3dZoomRedraw);
+    s.run(super::keymap::Action::ZoomRedraw);
     assert_eq!(selected, s.selected, "the selection stays");
     assert_eq!(view, (s.canvases[super::BOARD].center, s.canvases[super::BOARD].points_per_nm), "the view stays");
     assert_eq!(s.ui.view, View::Board);

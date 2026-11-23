@@ -16,6 +16,7 @@ mod item_properties;
 pub mod library;
 pub mod listing;
 mod board_save_as;
+mod sch_embedded;
 mod sch_save_as;
 mod pcb_align;
 mod pcb_commit;
@@ -39,6 +40,7 @@ mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_origin;
+mod pcb_page;
 mod pcb_snap;
 mod pcb_inspect;
 mod pcb_shape_edit;
@@ -64,7 +66,9 @@ mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
+pub mod footprint_wizard;
 mod pcb_array;
+mod pcb_array_numbering;
 mod pcb_pack;
 mod pcb_swap;
 mod pcb_specctra;
@@ -108,6 +112,7 @@ mod pcb_migrate_3d;
 mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
+mod pcb_footprint_embedded;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
@@ -184,6 +189,7 @@ mod sch_bom_tests;
 #[cfg(test)]
 mod sch_fields_table_tests;
 pub mod sch_find;
+mod sch_search;
 pub mod sch_import;
 pub mod sch_grid;
 pub mod sch_terminal;
@@ -244,7 +250,11 @@ mod pcb_generators_tests;
 #[cfg(test)]
 mod pcb_array_tests;
 #[cfg(test)]
+mod pcb_array_numbering_tests;
+#[cfg(test)]
 mod pcb_embedded_tests;
+#[cfg(test)]
+mod sch_embedded_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;
 #[cfg(test)]
@@ -275,6 +285,8 @@ mod pcb_collect_models_tests;
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
 mod sch_back_annotate_tests;
+#[cfg(test)]
+mod pcb_footprint_embedded_tests;
 #[cfg(test)]
 mod pcb_footprint_models_tests;
 #[cfg(test)]
@@ -1085,16 +1097,18 @@ impl Engine {
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         Ok((pickers, outputs, files))
     }
 
     fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
-        if let Some(project) = &self.project
+        if let Some(project) = self.project.as_mut()
             && pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }))
         {
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         pickers
     }
@@ -1122,6 +1136,12 @@ impl Engine {
     fn diff(&self, pickers: &[Picker]) -> Diff {
         let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
         diff(&self.design, project, pickers)
+    }
+}
+
+fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {
+    if project.resolve_drawing_sheets() {
+        design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
     }
 }
 

@@ -300,3 +300,21 @@ fn edit_grids_opens_the_grids_page_of_the_editor_of_the_view() {
     s.run(Action::EditGrids);
     assert!(s.preferences.is_none(), "the 3D viewer has no grid");
 }
+
+#[test]
+fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
+    use crate::shell::model::Units;
+    let mut s = State::blank();
+    s.doc.cursor.units = Units::Mil;
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("50"));
+    s.grid_form_ok();
+    let at = s.preferences.as_ref().unwrap().number_of(File::Pcbnew, "window.grid.last_size_idx") as usize;
+    assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "1.27 mm", "50 mils is the grid of 1.27 mm");
+    s.grid_list_select(at);
+    s.grid_list_edit();
+    assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");
+}

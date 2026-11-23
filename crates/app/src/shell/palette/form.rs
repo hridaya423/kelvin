@@ -17,7 +17,8 @@ pub use super::form_report::Details;
 use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
-use super::super::{State, View};
+use super::super::{PREVIEW, State, View};
+use kelvin_app::canvas::CANVAS_MARK;
 use crate::dialogs::{Dialog, Picker, Values};
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
@@ -606,6 +607,12 @@ impl Form {
                             .chain(COLOR_REFS.iter().map(|entry| Pick { value: format!("#{:02X}{:02X}{:02X}", entry.red, entry.green, entry.blue), label: entry.color_name.to_owned(), color: Some(display_color([f64::from(entry.red) / 255.0, f64::from(entry.green) / 255.0, f64::from(entry.blue) / 255.0, 1.0])) }))
                             .collect();
                     }
+                    Picker::DrawingSheets(none) => {
+                        field.pick_empty = none;
+                        let mut names: Vec<String> = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".kicad_wks")).collect();
+                        names.sort();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
@@ -688,14 +695,12 @@ impl Form {
         }
     }
 
-    #[cfg(test)]
     pub fn ticks(&self, name: &str) -> Vec<(&str, bool)> {
         let Some(field) = self.fields.iter().find(|f| f.def.name == name) else { return Vec::new() };
         let Input::Many(ticked) = &field.input else { return Vec::new() };
         field.picks.iter().zip(ticked).map(|(pick, on)| (pick.value.as_str(), *on)).collect()
     }
 
-    #[cfg(test)]
     pub fn tick(&mut self, name: &str, value: &str, on: bool) -> bool {
         let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) else { return false };
         let Input::Many(ticked) = &mut field.input else { return false };
@@ -816,6 +821,7 @@ pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
 }
 
 pub fn check(s: &mut State) {
+    crate::dialogs::page_settings::draw_preview(s);
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
     if form.export.is_some() {
         form_export::check(form, engine);
@@ -979,7 +985,14 @@ pub fn apply(s: &mut State) {
     {
         s.remember_footprint_import_directory(std::path::Path::new(file));
     }
+    let wizard = carried.command == "footprint.wizard";
+    if wizard {
+        s.last_output = Default::default();
+    }
     s.engine_call(call);
+    if wizard && let Some(lib_id) = s.last_output["footprint"].as_str().map(str::to_owned) {
+        s.open_library_footprint(lib_id, true);
+    }
     if let Some((shows_layer, layer)) = placed {
         select_placed(s, shows_layer.then_some(layer).flatten());
     }
@@ -1089,6 +1102,7 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
     }
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);
+    crate::dialogs::sch::change_symbols::sync_user_fields(s, name);
 }
 
 
@@ -1416,6 +1430,15 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         .children(error)
 }
 
+fn page_preview_height(dialog: &Dialog) -> f32 {
+    if crate::dialogs::page_settings::is_page_settings(dialog) { crate::dialogs::page_settings::PREVIEW_SIZE.1 as f32 + 16.0 } else { 0.0 }
+}
+
+fn page_preview(c: &Colors) -> El {
+    let (width, height) = crate::dialogs::page_settings::PREVIEW_SIZE;
+    row().key("page-settings-preview").w_full().h(height as f32 + 16.0).py(8.0).justify_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(rune::effect(CANVAS_MARK + PREVIEW as u32).w(width as f32).h(height as f32))
+}
+
 fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors) -> El {
     let values = form.values();
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).px(12.0).py(10.0).gap(8.0);
@@ -1538,7 +1561,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
     let below_h = below.as_ref().map_or(0.0, |(_, height)| *height);
     let fields = match form.dialog {
         Some(dialog) if dialog.controls.is_empty() && form.table.is_none() => col().key("arg-fields"),
-        Some(dialog) => dialog_fields(s, form, dialog, room, c),
+        Some(dialog) => dialog_fields(s, form, dialog, room - page_preview_height(dialog), c),
         None if reported => col().key("arg-fields"),
         None => {
             let fields = col().key("arg-fields").px(12.0).py(10.0).gap(14.0).children(form_export::output_field(form, c)).children((0..form.fields.len()).filter(|&i| form.export.as_ref().is_none_or(|e| (e.spec.shown)(&Value::Object(form.values()), form.fields[i].def.name)) && !(form.import.is_some() && form.fields[i].def.name == "document")).map(|i| field_view(form, i, c)));
@@ -1552,6 +1575,7 @@ pub fn view(s: &State, form: &Form, room: f32) -> El {
         .children(about)
         .child(el().h(0.5).fill(c.rule))
         .child(fields)
+        .children(form.dialog.filter(|dialog| crate::dialogs::page_settings::is_page_settings(dialog)).map(|_| page_preview(c)))
         .children(below.map(|(line, _)| row().px(12.0).py(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(line)))
         .children(report_panel(form, room, c))
         .children(empty)

@@ -355,7 +355,12 @@ fn conclude(s: &mut State, written: Result<(String, Vec<String>), String>, opens
                 s.ui.palette_open = true;
             }
         }
-        Err(message) => form.outcome = Outcome::Failed(plain(&message)),
+        Err(message) => {
+            form.outcome = Outcome::Failed(plain(&message));
+            if let Some(choices) = crate::shell::import::project_choices(&message) {
+                crate::shell::import::choose_project(s, choices);
+            }
+        }
     }
 }
 

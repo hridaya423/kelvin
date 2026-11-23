@@ -394,6 +394,12 @@ pub fn select_point_trimmed(s: &mut State, point: [f32; 2], mods: Modifiers, kee
     match picked.kept.len() {
         0 | 1 => {
             let ids: Vec<Kiid> = picked.kept.iter().map(|c| c.id).collect();
+            if let [id] = ids[..]
+                && !mods.any()
+                && super::autostart::start(s, point, id)
+            {
+                return;
+            }
             apply(s, &ids, mods);
         }
         _ => s.tools.select.clarify = Some(clarify::Menu::new(point, picked, mods)),

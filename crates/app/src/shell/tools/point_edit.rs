@@ -202,6 +202,10 @@ pub fn cycle_arc_edit_mode(s: &mut State) {
         2 => 1,
         _ => 0,
     };
+    set_arc_edit_mode(s, next);
+}
+
+pub fn set_arc_edit_mode(s: &mut State, next: i32) {
     match s.ui.view {
         View::Schematic => s.ui.eeschema.editing_arc_edit_mode = next,
         View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode = next,
@@ -390,6 +394,18 @@ mod tests {
     }
 
     #[test]
+    fn after_a_point_drag_the_edited_item_is_still_the_selection_and_keeps_its_handles() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let grid = i32::try_from(s.grid()).expect("the grid fits");
+        let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + grid * 32, origin.y + grid * 24] }));
+        drag_point_by(&mut s, id, 0, V2::new(grid * 2, grid * 2));
+        assert_eq!(s.selected, HashSet::from([id]), "the drag leaves the edited item as the only selected item");
+        assert!(!points(&s, id).is_empty(), "the handles of the item stay");
+    }
+
+    #[test]
     fn cancel_during_the_drag_puts_the_shape_back_and_only_one_selected_shape_has_handles() {
         let Some(mut s) = board_state() else { return };
         let origin = V2::new(60_000_000, 60_000_000);
@@ -522,6 +538,10 @@ mod tests {
         assert_ne!(kept[1], before[1]);
         cycle_arc_edit_mode(&mut s);
         assert_eq!(arc_edit_mode(&s), 0, "the cycle comes round");
+        for (action, mode) in [(crate::shell::keymap::Action::ArcKeepEndpoint, 1), (crate::shell::keymap::Action::ArcKeepRadius, 2), (crate::shell::keymap::Action::ArcKeepCenter, 0)] {
+            s.run(action);
+            assert_eq!(arc_edit_mode(&s), mode, "{action:?} sets its mode at once");
+        }
     }
 
     #[test]

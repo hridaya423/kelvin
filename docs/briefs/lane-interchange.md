@@ -29,3 +29,7 @@ Each importer scope has its section in `wave5.md`. The gate of each is `import-c
 5. **import-cadstar-pads**. The CADSTAR board loader passed `cargo check`; no gate has run.
 6. **ipc-api**. Brief `wave5.md`, section `ipc-api`. The crate `kelvin-api` with the KiCad API schema, prost code generation, the NNG request and reply transport, and the board item serializers was in work.
 7. **vcs**. Brief `wave5.md`, section `vcs`, progress `docs/progress/vcs.md`. On `dev`: the git commands, remotes, local history, 54 tests. Remaining, none deferred: `kigit_pcb_merge` and the schematic merge driver on the board and schematic models; the autosave saver registry and `EnforceSizeLimit`; KiCad's secret store on the Windows Credential Manager, only if a crate that is already in `Cargo.lock` gives the API; the UI under `crates/app/src/vcs/` (commit dialog, branch and remote dialogs, history pane, status marks) with one function for the project tree of lane `shell`; a gate `cargo xtask vcs` against real `git` output.
+
+## Scope move of 2026-11-23 02:03
+
+The scope `design-blocks` (7 open rows, weight 20) is yours, from lane schematic.

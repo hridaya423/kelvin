@@ -25,6 +25,7 @@ const fn length(name: &'static str, label: &'static str) -> Control {
 }
 
 static CONTROLS: [Control; 27] = [
+    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["specified", "defaults"]).default("\"specified\""), "Action", "Action").choices(&["Set to specified values", "Set to layer default values"]),
     scope("references", "Reference designators"),
     scope("values", "Values"),
     scope("other_fields", "Other footprint fields"),
@@ -38,7 +39,6 @@ static CONTROLS: [Control; 27] = [
     Control::new(ArgDef::new("filter_reference", ArgKind::Text, ""), "By parent reference designator", "Filter Items").help("A pattern with * and ?. Empty: every footprint."),
     Control::new(ArgDef::new("filter_footprint", ArgKind::Text, ""), "By parent footprint library link", "Filter Items").help("A pattern with * and ?. Empty: every footprint."),
     Control::new(ArgDef::new("selected_only", ArgKind::Bool, "").default("false"), "Selected items only", "Filter Items"),
-    Control::new(ArgDef::new("action", ArgKind::Text, "").values(&["specified", "defaults"]).default("\"specified\""), "Action", "Action").choices(&["Set to specified values", "Set to layer default values"]),
     Control::new(ArgDef::new("layer", ArgKind::Text, ""), "Layer", "Set to Specified Values").help("Type to narrow the list.").picker(Picker::Layer("No change")),
     length("line_width", "Line thickness"),
     length("text_width", "Text width"),

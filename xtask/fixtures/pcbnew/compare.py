@@ -19,6 +19,8 @@ SCRIPT_BYTES = open(CALLS, "rb").read()
 if os.path.basename(CALLS) in ("calls.py", "extra_only.py"):
     for lane_calls in sorted(glob.glob(os.path.join(HERE, "pyapi*_calls.py"))):
         SCRIPT_BYTES += open(lane_calls, "rb").read()
+if os.path.basename(CALLS) == "pyapi3_only.py":
+    SCRIPT_BYTES += open(os.path.join(HERE, "pyapi3_calls.py"), "rb").read()
 SCRIPT_NAME = os.path.splitext(os.path.basename(CALLS))[0]
 
 

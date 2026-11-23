@@ -295,6 +295,7 @@ use serde_json::json;
 pub use model::LayerId;
 pub use stage::canvases;
 pub use viewer3d::Viewer3dGpu;
+pub use viewer3d::preview::slot as footprint_3d_slot;
 
 use keymap::{Action, Keymap, Preset};
 use model::{Document, Units, length};
@@ -4129,6 +4130,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),
     ("footprint-assignment-filtered", crate::footprint_assignment::scenes::filtered),
     ("footprint-assignment-assigned", crate::footprint_assignment::scenes::assigned),
+    ("footprint-assignment-3d", crate::footprint_assignment::scenes::three_d),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),

@@ -64,6 +64,7 @@ pub struct Assign {
     pub status: String,
     pub message: Option<String>,
     pub drawn: bool,
+    pub tab3d: bool,
     pub ask: Option<Ask>,
     pub equ: Option<EquFiles>,
     pub reveal: bool,
@@ -177,6 +178,7 @@ impl State {
             status: String::new(),
             message: None,
             drawn: false,
+            tab3d: false,
             ask: None,
             equ: None,
             reveal: true,
@@ -334,8 +336,16 @@ impl State {
         self.fp_preview();
     }
 
+    pub fn fp_show_3d(&mut self, on: bool) {
+        tool(self).tab3d = on;
+        self.fp_preview();
+    }
+
     fn fp_preview(&mut self) {
         let id = self.assign.as_ref().and_then(|assign| assign.candidates.get(assign.chosen)).map(|row| row.id.clone());
+        if let Some(id) = id.as_ref().filter(|_| self.assign.as_ref().is_some_and(|assign| assign.tab3d)) {
+            self.start_footprint_3d(id);
+        }
         let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_FIT));
         let drawn = shown.is_some();
         if let Some(shown) = shown {

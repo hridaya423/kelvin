@@ -591,6 +591,7 @@ pub fn select_connection(s: &mut State) {
     let Some(Ok(answer)) = s.engine.as_ref().map(|engine| engine.query(query, &args)) else { return };
     let mut selection = s.selected.clone();
     selection.extend(answer[key].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)));
+    selection.extend(answer["pins"].as_array().into_iter().flatten().filter_map(|pin| Kiid::parse(pin["uuid"].as_str()?)));
     s.set_selection(selection);
 }
 

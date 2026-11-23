@@ -3502,6 +3502,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
+    ("context-symbol-units", palette::scenes::context_symbol_units),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();

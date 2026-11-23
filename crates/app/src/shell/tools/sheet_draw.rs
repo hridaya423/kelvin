@@ -60,6 +60,7 @@ pub enum Kind {
 pub struct Placing {
     pub lib_id: String,
     pub unit_of: Option<Kiid>,
+    pub unit: Option<i32>,
     pub block: bool,
     pub linked: bool,
     pub angle: i32,
@@ -871,7 +872,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
         return Some(Call { command: "design_block.place".into(), args: json!({ "block": placing.lib_id, "document": document, "at": nm(at) }) });
     }
     if let Some(id) = placing.unit_of {
-        return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at) }) });
+        return Some(Call { command: "symbol.place_unit".into(), args: json!({ "id": id.to_string(), "at": nm(at), "unit": placing.unit }) });
     }
     Some(Call {
         command: "symbol.place".into(),
@@ -949,26 +950,31 @@ pub fn start_block(s: &mut State, block: String, sheet: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, block: true, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: block, unit_of: None, unit: None, block: true, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_linked_block(s: &mut State, group: String) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, block: true, linked: true, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id: group, unit_of: None, unit: None, block: true, linked: true, angle: 0, mirror: "none" });
 }
 
 pub fn start_next_unit(s: &mut State) {
     let Some((id, lib_id)) = selected_symbol(s) else { return };
-    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: None, block: false, linked: false, angle: 0, mirror: "none" });
+}
+
+pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
+    let Some((_, lib_id)) = selected_symbol(s).filter(|(selected, _)| *selected == id) else { return };
+    start_with(s, Kind::Symbol, Placing { lib_id, unit_of: Some(id), unit: Some(unit), block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, power: bool) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, block: false, linked: false, angle: 0, mirror: "none" });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { lib_id, unit_of: None, unit: None, block: false, linked: false, angle: 0, mirror: "none" });
 }
 
 fn start_with(s: &mut State, kind: Kind, placing: Placing) {

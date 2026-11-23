@@ -373,3 +373,34 @@ fn the_corners_of_a_reference_image_scale_it_about_its_origin_and_the_origin_han
     assert!(clamped.scale < doubled.scale, "a corner dragged across the origin shrinks the image to its minimum: {}", clamped.scale);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_edge_handles_of_a_table_cell_set_the_width_of_its_column_and_the_height_of_its_row_and_undo_in_one_step() {
+    let mut engine = board("point-table-cell", "");
+    engine.apply_batch(&[call("board.add_table", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [60_000_000, 12_000_000] }))]).unwrap();
+    let table = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Table(table) => table.clone(),
+        other => panic!("not a table: {other:?}"),
+    };
+    let before = table(&engine);
+    let cell = before.cells[5].textbox.uuid.to_string();
+    let listed = engine.query("board_item.edit_points", &json!({ "id": cell })).unwrap();
+    let end = before.cells[5].textbox.shape.end;
+    let start = before.cells[5].textbox.shape.start;
+    assert_eq!(listed["points"], json!([[end.x, (start.y + end.y) / 2], [(start.x + end.x) / 2, end.y]]));
+    engine.apply_batch(&[call("board_item.move_point", json!({ "id": cell, "point": 0, "to": [end.x + 2_000_000, (start.y + end.y) / 2] }))]).unwrap();
+    let wider = table(&engine);
+    assert_eq!(wider.col_width(1), before.col_width(1) + 2_000_000);
+    assert_eq!(wider.row_height(1), before.row_height(1));
+    assert_eq!(wider.cells[6].textbox.shape.start.x, before.cells[6].textbox.shape.start.x + 2_000_000);
+    assert_eq!(wider.cells[5].textbox.shape.end.x, end.x + 2_000_000);
+    let moved = wider.cells[5].textbox.shape.end;
+    engine.apply_batch(&[call("board_item.move_point", json!({ "id": cell, "point": 1, "to": [(start.x + moved.x) / 2, moved.y - 1_000_000] }))]).unwrap();
+    let shorter = table(&engine);
+    assert_eq!(shorter.row_height(1), before.row_height(1) - 1_000_000);
+    assert_eq!(shorter.cells[9].textbox.shape.start.y, before.cells[9].textbox.shape.start.y - 1_000_000);
+    engine.undo().unwrap();
+    assert_eq!(table(&engine), wider);
+    engine.undo().unwrap();
+    assert_eq!(table(&engine), before);
+}

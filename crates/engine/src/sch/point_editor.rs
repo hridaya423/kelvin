@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_point_editor.cpp: the points and the update of a schematic shape, text box and sheet (RECTANGLE_POINT_EDIT_BEHAVIOR, TEXTBOX_POINT_EDIT_BEHAVIOR, SHEET_POINT_EDIT_BEHAVIOR with SCH_SHEET::GetMinWidth, GetMinHeight and Resize; the arc, circle, polygon and Bezier behaviours of common/tool/point_editor_behavior.cpp run with the schematic unit scale).
 
 use crate::geom::V2;
+use crate::geom::seg::Seg;
 use crate::pcb::point_editor::{ArcEditMode, EditPoints, Edited, build_for_poly_outline, make_shape_points, pin_edited_corner, update_shape};
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{ArcMidData, EdaShape, ShapeType};
@@ -56,6 +57,20 @@ pub fn move_point(shape: &mut Shape, edited: Edited, to: V2, mode: ArcEditMode) 
         }
     }
     true
+}
+
+pub fn rectangle_edge_drag(before: &Shape, after: &Shape, edited: Edited) -> Option<(Seg, V2)> {
+    let Edited::Line(side) = edited else { return None };
+    let (old_top_left, old_bot_right) = normalized_corners(before.start, before.end);
+    let (new_top_left, new_bot_right) = normalized_corners(after.start, after.end);
+    let (edge, move_vector) = match side {
+        RECT_TOP => (Seg::new(old_top_left, V2::new(old_bot_right.x, old_top_left.y)), V2::new(0, new_top_left.y - old_top_left.y)),
+        RECT_LEFT => (Seg::new(old_top_left, V2::new(old_top_left.x, old_bot_right.y)), V2::new(new_top_left.x - old_top_left.x, 0)),
+        RECT_BOT => (Seg::new(V2::new(old_top_left.x, old_bot_right.y), old_bot_right), V2::new(0, new_bot_right.y - old_bot_right.y)),
+        RECT_RIGHT => (Seg::new(V2::new(old_bot_right.x, old_top_left.y), old_bot_right), V2::new(new_bot_right.x - old_bot_right.x, 0)),
+        _ => return None,
+    };
+    (move_vector != V2::ZERO).then_some((edge, move_vector))
 }
 
 fn chain(points: &[V2]) -> LineChain {

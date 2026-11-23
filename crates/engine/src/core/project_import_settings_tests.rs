@@ -99,8 +99,8 @@ fn a_board_of_another_tool_replaces_the_board_of_an_existing_project_and_hands_i
     assert_eq!(result["format"], "PADS");
     assert_ne!(fs::read_to_string(project.with_extension("kicad_pcb")).unwrap(), board);
 
-    let refused = project_op("project.import_board", &json!({ "project": project, "input": project.with_extension("kicad_pcb") })).expect_err("a KiCad board has no loader");
-    assert!(refused.to_string().contains("No loader can read the specified file"), "{refused}");
+    let kicad = project_op("project.import_board", &json!({ "project": project, "input": project.with_extension("kicad_pcb") })).expect("a KiCad board has a loader, as in the reference tool");
+    assert_eq!(kicad["format"], "KiCad");
     let _ = fs::remove_dir_all(&directory);
 }
 

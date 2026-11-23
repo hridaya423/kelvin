@@ -348,6 +348,92 @@ class PCB_TEXT(BOARD_ITEM):
     def IsBold(self):
         return self._proto.text.attributes.bold
 
+    def GetTextSize(self):
+        return VECTOR2I(self._proto.text.attributes.size.x_nm, self._proto.text.attributes.size.y_nm)
+
+    def SetTextSize(self, size):
+        self._proto.text.attributes.size.x_nm = int(size.x)
+        self._proto.text.attributes.size.y_nm = int(size.y)
+        self._touch()
+
+    def SetTextWidth(self, width):
+        self._proto.text.attributes.size.x_nm = int(width)
+        self._touch()
+
+    def SetTextHeight(self, height):
+        self._proto.text.attributes.size.y_nm = int(height)
+        self._touch()
+
+    def SetTextThickness(self, thickness):
+        self._proto.text.attributes.stroke_width.value_nm = int(thickness)
+        self._touch()
+
+    def GetTextPos(self):
+        return self.GetPosition()
+
+    def SetTextPos(self, position):
+        self.SetPosition(position)
+
+    def SetTextX(self, x):
+        self._proto.text.position.x_nm = int(x)
+        self._touch()
+
+    def SetTextY(self, y):
+        self._proto.text.position.y_nm = int(y)
+        self._touch()
+
+    def Offset(self, offset):
+        self._proto.text.position.x_nm += int(offset.x)
+        self._proto.text.position.y_nm += int(offset.y)
+        self._touch()
+
+    def SetItalic(self, value):
+        self._proto.text.attributes.italic = bool(value)
+        self._touch()
+
+    def SetItalicFlag(self, value):
+        self.SetItalic(value)
+
+    def SetBold(self, value):
+        attributes = self._proto.text.attributes
+        value = bool(value)
+        if attributes.bold != value and attributes.font_name in ("", "KiCad Font"):
+            size = min(attributes.size.x_nm, attributes.size.y_nm)
+            if value:
+                self._stored_stroke = attributes.stroke_width.value_nm
+                attributes.stroke_width.value_nm = int(size / 5.0 + 0.5)
+            elif getattr(self, "_stored_stroke", 0):
+                attributes.stroke_width.value_nm = self._stored_stroke
+            else:
+                attributes.stroke_width.value_nm = int(size / 8.0 + 0.5)
+                self._stored_stroke = attributes.stroke_width.value_nm
+        attributes.bold = value
+        self._touch()
+
+    def SetBoldFlag(self, value):
+        self.SetBold(value)
+
+    def SetVisible(self, value):
+        self._proto.text.attributes.visible = bool(value)
+        self._touch()
+
+    def GetLineSpacing(self):
+        return self._proto.text.attributes.line_spacing
+
+    def SetLineSpacing(self, spacing):
+        self._proto.text.attributes.line_spacing = float(spacing)
+        self._touch()
+
+    def IsMultilineAllowed(self):
+        return self._proto.text.attributes.multiline
+
+    def SetMultilineAllowed(self, value):
+        self._proto.text.attributes.multiline = bool(value)
+        self._touch()
+
+    def HasTextVars(self):
+        return "${" in self.GetText()
+
 
 class PCB_FIELD(PCB_TEXT):
     _class_name = "PCB_FIELD"

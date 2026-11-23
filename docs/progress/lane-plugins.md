@@ -17,6 +17,15 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 11 (2026-11-23 00:30 by `date`): `BOARD_DESIGN_SETTINGS`
+
+- The class `BOARD_DESIGN_SETTINGS` is in `pcbnew` now (`_design.py`), with 93 of 131 members, `VIA_DIMENSION` and `DIFF_PAIR_DIMENSION`. Values come from the project file (`board.design_settings`: the lists, `defaults`) and the `setup` block of the board (via flags). `pcbnew-compare` on pic_programmer, interf_u, StickHub and One-Air-Max: 16,290 of 16,290 calls equal. Open in the class: the arrays `m_LineThickness`, `m_TextSize` (SWIG arrays), DRC severities, `m_DrcExclusions`, `GetStackupDescriptor`, `GetDefaultZoneSettings`, teardrop lists, meander settings, `LoadFromFile`, `CloneFrom`.
+
+### Report 10 (2026-11-22 23:35 by `date`): merge fix and the search pane
+
+- Merge fix (order of 22:46): `State::zoom_factors` and `State::zoom_preset` exist once, in `gerbview/zoom.rs`, for all views (`zoom_preset(index)` takes the index of the list). The zoom preset event of KiCad (entry 0 fits, entry n is factor n-1) is `State::zoom_to_preset` in `shell/view_events.rs` and calls it. `cargo check --workspace --all-targets` passes; the 14 zoom tests of `kelvin-app` pass.
+- Search (`common.Interactive.search`, Ctrl+G): engine query `board.search` (`core/pcb_search.rs`: Footprints, Zones, Nets, Text; matcher `CombinedMatcher`; 2 tests) and the pane `shell/search_pane.rs` (tabs, text, sort, row click with pan or zoom or net highlight, options; 5 tests). Snapshots judged: `D:/kelvin/snaps/plugins/search/search-pane.png`, `search-pane-zones.png` (first pass cut the columns; fixed widths for the short columns now). Row is `partial` in `docs/parity/04-actions-common.md` with its remainder.
+
 ### Report 9 (2026-11-22 21:40 by `date`): app-events rows
 - Done with tests: point editor of the board (`tools/point_edit.rs`, rectangle, circle, line, arc, polygon, zone; snapshot judged), `board.sync_selection` and `State::sync_board_selection` / `sync_schematic_selection` (SyncSelection, SyncSelectionWithNets), `shell/kiway.rs` (`express_mail`: cross-probe, selection, update, refresh, reload plugins, navigate to sheet), Click and Double-click actions (no running tool).
 - Gates: `pcbnew-compare --cache` on four boards `15786 calls, 15786 equal, 0 different, 0 missing` (compare13, 21:36), with the calls for zone fill, Duplicate, Clone and the BOARD_ITEM members. The five-plugin gate (plugins-final3, 3502 s) differs as before: IBOM, `extended_edge`, 35 arcs (ledger rows).

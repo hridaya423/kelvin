@@ -415,10 +415,15 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let kind = draw(s).map_or(GridHelperGrids::Current, |d| d.kind.grid());
     let (cursor, anchor) = grid::best_snap_on(s, world(s, point), snap_mods, &mut snapper, &|_| true, kind);
     let at = editor(s).mirror(s, cursor);
+    let via = draw(s).is_some_and(|d| d.kind == Kind::Via).then(|| grid::via_snap(s, editor(s).mirror(s, world(s, point)), mods)).flatten();
     let Some(d) = draw(s) else { return false };
     d.snapper = snapper;
     d.cursor = Some((cursor, anchor));
     d.end = constrained(d, at, mods);
+    if let Some(snapped) = via {
+        d.end = snapped;
+        d.cursor = Some((snapped, anchor));
+    }
     if d.kind == Kind::Arc {
         follow_arc(d);
     }
@@ -1020,6 +1025,23 @@ pub fn overlay(s: &State, d: &Draw) -> Vec<El> {
     out
 }
 
+pub fn via_track_scene(s: &mut State) {
+    start(s, Kind::Via);
+    let track = s.engine.as_ref().and_then(|engine| {
+        engine.design().board.as_ref().and_then(|(_, board)| {
+            board.tracks.iter().find_map(|track| match track {
+                kelvin_engine::pcb::track::BoardTrack::Track(track) if track.mid.is_none() && (track.end - track.start).euclidean_norm() > 6_000_000 => Some((track.start, track.end, track.width)),
+                _ => None,
+            })
+        })
+    });
+    let Some((a, b, width)) = track else { return };
+    let (middle, along) = (V2::new((a.x + b.x) / 2, (a.y + b.y) / 2), (b - a).euclidean_norm().max(1) as f64);
+    let aside = V2::new((-(b.y - a.y) as f64 / along * f64::from(width) / 4.0) as i32, ((b.x - a.x) as f64 / along * f64::from(width) / 4.0) as i32);
+    let point = screen(s, editor(s).mirror(s, middle + aside));
+    moved(s, point, Mods::default());
+}
+
 pub fn scene(s: &mut State, kind: Kind, state: &str) {
     if s.ui.view != View::Footprint {
         s.ui.view = View::Board;
@@ -1366,5 +1388,58 @@ mod tests {
         assert_eq!(vias(&s), before + 2);
         s.engine.as_mut().unwrap().undo().unwrap();
         assert_eq!(vias(&s), before + 1, "one undo step per via");
+    }
+
+    #[test]
+    fn a_via_clicked_beside_a_track_snaps_onto_it_takes_its_net_and_splits_it() {
+        use kelvin_engine::geom::seg::Seg;
+        use kelvin_engine::pcb::track::BoardTrack;
+        let Some(mut s) = board_state() else { return };
+        let count = |s: &State| {
+            let tracks = &s.engine.as_ref().unwrap().design().pcb().tracks;
+            (tracks.iter().filter(|track| matches!(track, BoardTrack::Via(_))).count(), tracks.iter().filter(|track| matches!(track, BoardTrack::Track(_))).count())
+        };
+        let candidates: Vec<(V2, V2, i32, i32)> = s
+            .engine
+            .as_ref()
+            .unwrap()
+            .design()
+            .pcb()
+            .tracks
+            .iter()
+            .filter_map(|track| match track {
+                BoardTrack::Track(track) if track.mid.is_none() && (track.end - track.start).euclidean_norm() > 6_000_000 => Some((track.start, track.end, track.width, track.net)),
+                _ => None,
+            })
+            .take(40)
+            .collect();
+        start(&mut s, Kind::Via);
+        let before = count(&s);
+        let mut placed = None;
+        for (start_at, end_at, width, net) in candidates {
+            let middle = V2::new((start_at.x + end_at.x) / 2, (start_at.y + end_at.y) / 2);
+            let along = (end_at - start_at).euclidean_norm().max(1) as f64;
+            let normal = V2::new((-(end_at.y - start_at.y) as f64 / along * f64::from(width) / 4.0) as i32, ((end_at.x - start_at.x) as f64 / along * f64::from(width) / 4.0) as i32);
+            let mouse = middle + normal;
+            let point = crate::shell::tools::screen(&s, mouse);
+            moved(&mut s, point, Mods::default());
+            let at = draw(&mut s).unwrap().end;
+            assert!(Seg::new(start_at, end_at).distance(at) <= 1, "the via follows the track: {at:?} beside {start_at:?} {end_at:?}");
+            click(&mut s, false);
+            if count(&s).0 > before.0 {
+                placed = Some((at, net));
+                break;
+            }
+        }
+        let (at, net) = placed.expect("a via fits on one of the tracks");
+        let after = count(&s);
+        assert_eq!(after.1, before.1 + 1, "the track is split at the via");
+        let via = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
+            BoardTrack::Via(via) if via.pos == at => Some(via.net),
+            _ => None,
+        });
+        assert_eq!(via, Some(net), "the via takes the net of the track");
+        s.engine.as_mut().unwrap().undo().unwrap();
+        assert_eq!(count(&s), before, "one undo step takes the via and the split back");
     }
 }

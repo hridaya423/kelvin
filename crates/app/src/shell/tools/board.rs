@@ -259,6 +259,13 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             }
         }
     }
+    if !host.footprint_editor && !mods.additive && !mods.subtractive && !mods.exclusive_or {
+        let selected = pcb.on_board(&s.selected);
+        if !selected.is_empty() {
+            let single = single_footprint_of(board, &selected);
+            hits.retain(|h| !matches!(h.item, ItemId::Footprint(f) if h.distance.is_infinite() && single != Some(f as usize)));
+        }
+    }
     for hit in &mut hits {
         let ItemId::Footprint(f) = hit.item else {
             hit.bounds = box_of(scene, &hit.handles).unwrap_or((at, at));
@@ -301,6 +308,24 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     }
     let units = units(s);
     Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
+}
+
+fn single_footprint_of(board: &Board, selected: &[Kiid]) -> Option<usize> {
+    let owner = |id: Kiid| {
+        (0..board.footprints.len()).find(|&f| {
+            let fields = (0..board.footprints[f].fields.len()).map(move |k| Painted::FpField(f, k));
+            footprint_parts(board, f).chain(fields).filter_map(engine_item).any(|item| item.uuid(board) == id)
+        })
+    };
+    let mut single = None;
+    for &id in selected {
+        let found = owner(id)?;
+        if single.is_some_and(|known| known != found) {
+            return None;
+        }
+        single = Some(found);
+    }
+    single
 }
 
 fn footprint_handles(pcb: &Pcb, board: &Board, f: usize) -> Vec<Handle> {

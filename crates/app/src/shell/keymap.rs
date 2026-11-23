@@ -48,6 +48,7 @@ pub enum Action {
     ToggleHierarchy,
     ToggleNetNavigator,
     ToggleNetInspector,
+    ToggleSearch,
     LayerPresetSwitcher,
     SchHighlightNet,
     SchHighlightNets,
@@ -202,6 +203,7 @@ pub enum Action {
     CopyWithReference,
     Skip,
     PositionRelative,
+    InteractiveOffset,
     CreateArray,
     OutsetItems,
     EditTextAndGraphics,
@@ -656,6 +658,7 @@ const ROWS: &[Row] = &[
     Row(Action::TogglePanels, "kelvin.Shell.panels", "Hide or show all panels", "View", Scope::Everywhere, "mod+backslash"),
     Row(Action::ToggleLayers, "pcbnew.Control.showLayersManager", "", "View", Scope::Board, "alt+l"),
     Row(Action::ToggleNetInspector, "pcbnew.Control.showNetInspector", "", "View", Scope::Board, ""),
+    Row(Action::ToggleSearch, "common.Interactive.search", "", "View", Scope::Board, "mod+g"),
     Row(Action::LayerPresetSwitcher, "kelvin.Shell.layerPresetSwitcher", "Switch layer preset", "View", Scope::Board, "ctrl+tab"),
     Row(Action::ToggleInspector, "common.Control.showProperties", "", "View", Scope::Everywhere, "alt+i"),
     Row(Action::Properties, "eeschema.InteractiveEdit.properties", "", "Edit", Scope::Schematic, "e"),
@@ -724,6 +727,7 @@ const ROWS: &[Row] = &[
     Row(Action::Redo, "common.Interactive.redo", "", "Edit", Scope::Everywhere, "mod+shift+z"),
     Row(Action::Save, "common.Control.save", "", "File", Scope::Everywhere, "mod+s"),
     Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Board, "mod+shift+s"),
+    Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Sheet, "mod+shift+s"),
     Row(Action::SaveCopy, "common.Control.saveCopy", "", "File", Scope::Board, ""),
     Row(Action::Revert, "common.Control.revert", "", "File", Scope::Everywhere, ""),
     Row(Action::ShowSymbolBrowser, "common.Control.showSymbolBrowser", "", "View", Scope::Everywhere, ""),
@@ -985,6 +989,7 @@ const ROWS: &[Row] = &[
     Row(Action::OpenPluginDirectory, "pcbnew.ScriptingTool.pluginsShowFolder", "", "Tools", Scope::Board, ""),
     Row(Action::RefreshPlugins, "common.API.pluginsReload", "", "Tools", Scope::Board, ""),
     Row(Action::PositionRelative, "pcbnew.PositionRelative.positionRelative", "", "Edit", Scope::Board, "shift+p"),
+    Row(Action::InteractiveOffset, "pcbnew.PositionRelative.interactiveOffsetTool", "", "Edit", Scope::Board, ""),
     Row(Action::MoveExact, "pcbnew.InteractiveEdit.moveExact", "", "Edit", Scope::Board, "shift+m"),
     Row(Action::MoveIndividually, "pcbnew.InteractiveMove.moveIndividually", "", "Edit", Scope::Board, "mod+m"),
     Row(Action::MoveWithReference, "pcbnew.InteractiveMove.moveWithReference", "", "Edit", Scope::Board, ""),
@@ -1113,7 +1118,7 @@ const ROWS: &[Row] = &[
     Row(Action::V3dCopyToClipboard, "3DViewer.Control.copyToClipboard", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dZoomInCenter, "common.Control.zoomInCenter", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dZoomOutCenter, "common.Control.zoomOutCenter", "", "3D", Scope::Viewer3d, ""),
-    Row(Action::V3dZoomRedraw, "common.Control.zoomRedraw", "", "3D", Scope::Viewer3d, ""),
+    Row(Action::V3dZoomRedraw, "common.Control.zoomRedraw", "", "View", Scope::Everywhere, "f5"),
     Row(Action::V3dNoGrid, "3DViewer.Control.noGrid", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dGrid10mm, "3DViewer.Control.show10mmGrid", "", "3D", Scope::Viewer3d, ""),
     Row(Action::V3dGrid5mm, "3DViewer.Control.show5mmGrid", "", "3D", Scope::Viewer3d, ""),
@@ -1467,13 +1472,14 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [&[&str]; 8] = [
+        const DOUBLE_BOUND: &[&[&str]] = &[
             &["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
             &["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             &["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
             &["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad", "pcbnew.EditorControl.EditFpInFpEditor", "pcbnew.TableEditor.editTable"],
             &["pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveRouter.AttemptFinish"],
             &["pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveRouter.CycleRouterMode"],
+            &["common.Control.saveAs", "eeschema.Simulation.saveWorkbookAs"],
             &["pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.InteractiveRouter.UndoLastSegment", "pcbnew.InteractiveDrawing.deleteLastPoint"],
             &["pcbnew.LengthTuner.Settings", "common.Control.libraryTreeSearch"],
         ];

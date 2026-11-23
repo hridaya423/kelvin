@@ -136,6 +136,9 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut args = source.args(id);
     args["to"] = json!([(f64::from(to.x) * nm).round() as i64, (f64::from(to.y) * nm).round() as i64]);
     args["arc_mode"] = json!(arc_mode_name(arc_edit_mode(s)));
+    if matches!(source, Source::Symbol { .. }) {
+        args["drag_pins"] = json!(s.ui.symbol_editor.drag_pins_along_with_edges);
+    }
     match target {
         Target::Point(index) => args["point"] = json!(index),
         Target::Line(index) => args["line"] = json!(index),
@@ -542,6 +545,34 @@ mod tests {
         s.tools.active = None;
         s.history_apply(false).expect("one undo");
         assert_eq!(points(&s), before);
+    }
+
+    #[test]
+    fn dragging_a_side_of_a_symbol_rectangle_takes_the_pins_on_it_along_unless_the_setting_is_off() {
+        let Some(mut s) = crate::shell::symbol_editor::tests::editor() else { return };
+        s.canvases[crate::shell::SYMBOL].set_viewport([1200.0, 800.0]);
+        s.open_library_symbol("Device:R".into(), true);
+        let id = s.symbol_editor.parts.iter().find(|part| part.label == "Rectangle").expect("Device:R has a body rectangle").id;
+        s.set_selection(HashSet::from([id]));
+        let source = source(&s).expect("the symbol editor has a source");
+        let pins = |s: &State| {
+            let items = s.engine.as_ref().unwrap().query("lib_symbol.items", &json!({ "library": "Device", "symbol": "R" })).unwrap();
+            items["items"].as_array().unwrap().iter().filter(|item| item["kind"] == "pin").map(|item| item["at"].clone()).collect::<Vec<_>>()
+        };
+        let grid = i32::try_from(s.grid() / 100).expect("the grid fits");
+        for (drag_pins, moved_pins) in [(true, 1), (false, 0)] {
+            s.ui.symbol_editor.drag_pins_along_with_edges = drag_pins;
+            let before = pins(&s);
+            let side = handles_of(&s, id, &source).into_iter().find_map(|(target, at)| (target == Target::Line(0)).then_some(at)).expect("the top side has a handle");
+            let (press, target) = (screen(&s, side), screen(&s, V2::new(side.x, side.y - grid * 2)));
+            assert!(begin(&mut s, press));
+            assert!(moved(&mut s, target, Mods::default()));
+            let after = pins(&s);
+            assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), moved_pins, "drag_pins {drag_pins}: {before:?} -> {after:?}");
+            s.tools.active = None;
+            s.history_apply(false).expect("one undo");
+            assert_eq!(pins(&s), before);
+        }
     }
 
     #[test]

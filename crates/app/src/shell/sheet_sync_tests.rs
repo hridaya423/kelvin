@@ -152,6 +152,32 @@ fn the_sync_dialog_lists_the_labels_and_the_pins_without_a_partner_and_its_butto
 }
 
 #[test]
+fn breaking_an_association_moves_the_pair_back_to_the_two_lists_and_a_template_pairs_them_again() {
+    let Some((mut s, sheet)) = with_sheet() else { return };
+    add_label(&mut s, "CLK", "input", 2_540_000);
+    add_label(&mut s, "DATA", "output", 5_080_000);
+    add_pin(&mut s, sheet, "CLK", "input");
+    add_pin(&mut s, sheet, "DATA", "output");
+    s.set_selection(std::iter::once(sheet).collect());
+    s.run(Action::SyncSheetPins);
+    let texts = |entries: &[sheet_sync::Entry]| entries.iter().map(|entry| entry.text.clone()).collect::<Vec<_>>();
+    assert_eq!((page(&s).labels.len(), page(&s).pins.len(), page(&s).matched.len()), (0, 0, 2));
+
+    sheet_sync::apply(&mut s, Change::BreakPairs);
+    assert_eq!(page(&s).matched.len(), 2, "no pair is chosen: nothing changes");
+    sheet_sync::toggle_pair(&mut s, 1);
+    sheet_sync::apply(&mut s, Change::BreakPairs);
+    assert_eq!((texts(&page(&s).labels), texts(&page(&s).pins), page(&s).matched.len()), (vec!["DATA".to_owned()], vec!["DATA".to_owned()], 1));
+    assert!(page(&s).pairs_on.is_empty());
+    assert_eq!(pins(&s).len(), 2, "the design does not change");
+
+    sheet_sync::toggle_label(&mut s, 0);
+    sheet_sync::toggle_pin(&mut s, 0);
+    sheet_sync::apply(&mut s, Change::UseLabelAsTemplate);
+    assert_eq!((page(&s).labels.len(), page(&s).pins.len(), page(&s).matched.len()), (0, 0, 2), "the pair is a pair again");
+}
+
+#[test]
 fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_names_its_file() {
     let Some((mut s, sheet)) = with_sheet() else { return };
     add_label(&mut s, "CLK", "input", 2_540_000);
@@ -160,4 +186,20 @@ fn the_sync_all_action_opens_a_page_for_each_sheet_of_the_schematic_and_a_page_n
     let power = dialog.pages.iter().find(|page| page.sheet == sheet).expect("the new sheet has a page");
     assert_eq!((power.name.as_str(), power.file.as_str()), ("Power", "power.kicad_sch"));
     assert!(dialog.pages.len() >= 1);
+}
+
+#[test]
+fn a_sheet_has_undefined_pins_until_each_pin_has_a_hierarchical_label_of_the_same_text() {
+    let Some((mut s, sheet)) = with_sheet() else { return };
+    let undefined = |s: &State| {
+        let design = s.engine.as_ref().unwrap().design();
+        super::sheets::sheet_has_undefined_pins(design.schematic(), s.sheets.as_ref().unwrap(), sheet)
+    };
+    assert!(!undefined(&s), "a sheet without pins has none undefined");
+    add_pin(&mut s, sheet, "CLK", "input");
+    assert!(undefined(&s));
+    add_label(&mut s, "clk", "input", 2_540_000);
+    assert!(undefined(&s), "the comparison is case sensitive");
+    add_label(&mut s, "CLK", "input", 5_080_000);
+    assert!(!undefined(&s));
 }

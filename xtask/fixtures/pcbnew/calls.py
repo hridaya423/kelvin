@@ -367,6 +367,22 @@ for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAn
     call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
 for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+for layer in [0, 2, 5, 7, 25, 29, 31, 33, 35, 36, 44]:
+    for name in ["GetLayerClass", "GetLineThickness", "GetTextSize", "GetTextThickness", "GetTextItalic", "GetTextUpright"]:
+        call(f"board.GetDesignSettings().{name}({layer})", lambda: getattr(board.GetDesignSettings(), name)(layer))
+for attribute in ["m_DimensionUnitsMode", "m_DimensionPrecision", "m_DimensionUnitsFormat", "m_DimensionTextPosition", "m_DimensionArrowLength", "m_DimensionExtensionOffset", "m_DimensionSuppressZeroes", "m_DimensionKeepTextAligned", "m_StyleFPFields", "m_StyleFPText", "m_StyleFPShapes", "m_StyleFPDimensions", "m_StyleFPBarcodes"]:
+    call(f"board.GetDesignSettings().{attribute}", lambda: int(getattr(board.GetDesignSettings(), attribute)))
+call("board.GetDesignSettings().GetDRCEpsilon()", lambda: board.GetDesignSettings().GetDRCEpsilon())
+for attribute in ["m_TentViasFront", "m_TentViasBack", "m_CoverViasFront", "m_CoverViasBack", "m_PlugViasFront", "m_PlugViasBack", "m_CapVias", "m_FillVias", "m_AllowSoldermaskBridgesInFPs", "m_HasStackup", "m_UseConnectedTrackWidth", "m_TempOverrideTrackWidth", "m_CurrentViaType"]:
+    call(f"board.GetDesignSettings().{attribute}", lambda: int(getattr(board.GetDesignSettings(), attribute)))
+call("board.GetDesignSettings().m_TrackWidthList", lambda: [int(width) for width in board.GetDesignSettings().m_TrackWidthList])
+call("board.GetDesignSettings().m_ViasDimensionsList", lambda: [(int(via.m_Diameter), int(via.m_Drill)) for via in board.GetDesignSettings().m_ViasDimensionsList])
+for name in ["GetCopperLayerCount", "UseNetClassTrack", "UseNetClassVia", "UseNetClassDiffPair", "GetTrackWidthIndex", "GetViaSizeIndex", "GetDiffPairIndex", "GetCustomTrackWidth", "GetCustomViaSize", "GetCustomViaDrill", "UseCustomTrackViaSize", "GetCustomDiffPairWidth", "GetCustomDiffPairGap", "GetCustomDiffPairViaGap", "GetCurrentTrackWidth", "GetCurrentViaSize", "GetCurrentViaDrill", "GetCurrentDiffPairWidth", "GetCurrentDiffPairGap"]:
+    call(f"board.GetDesignSettings().{name}()", lambda: getattr(board.GetDesignSettings(), name)())
+call("board.GetDesignSettings().SetViaSizeIndex.GetCurrentViaSize", lambda: (board.GetDesignSettings().SetViaSizeIndex(1), board.GetDesignSettings().GetViaSizeIndex(), board.GetDesignSettings().GetCurrentViaSize(), board.GetDesignSettings().GetCurrentViaDrill(), board.GetDesignSettings().UseNetClassVia())[1:])
+call("board.GetDesignSettings().SetTrackWidthIndex.GetCurrentTrackWidth", lambda: (board.GetDesignSettings().SetTrackWidthIndex(1), board.GetDesignSettings().GetTrackWidthIndex(), board.GetDesignSettings().GetCurrentTrackWidth(), board.GetDesignSettings().UseNetClassTrack())[1:])
+call("board.GetDesignSettings().SetCustomTrackWidth", lambda: (board.GetDesignSettings().SetCustomTrackWidth(300000), board.GetDesignSettings().UseCustomTrackViaSize(True), board.GetDesignSettings().GetCurrentTrackWidth(), board.GetDesignSettings().UseNetClassTrack())[2:])
+call("board.GetDesignSettings().SetDiffPairIndex", lambda: (board.GetDesignSettings().SetDiffPairIndex(1), board.GetDesignSettings().GetDiffPairIndex(), board.GetDesignSettings().GetCurrentDiffPairWidth(), board.GetDesignSettings().GetCurrentDiffPairGap(), board.GetDesignSettings().UseNetClassDiffPair())[1:])
 LAYER_SAMPLE = [0, 1, 2, 3, 4, 5, 6, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 51, 60, 61, 127]
 INT_LAYER_FUNCTIONS = ["IsValidLayer", "IsPcbLayer", "IsCopperLayer", "IsExternalCopperLayer", "IsInnerCopperLayer", "IsNonCopperLayer", "IsViaPadLayer", "IsHoleLayer", "IsSolderMaskLayer", "IsNetnameLayer", "IsZoneFillLayer", "IsPadCopperLayer", "IsViaCopperLayer", "IsClearanceLayer", "IsPointsLayer", "IsDCodeLayer"]
 for name in INT_LAYER_FUNCTIONS:
@@ -734,6 +750,26 @@ if text is not None:
     call("edit.text.Flip", lambda: text.Flip(text_centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
     for getter in ("GetPosition", "GetTextAngleDegrees", "GetLayer", "IsMirrored", "GetHorizJustify"):
         call(f"edit.text.after_flip.{getter}", lambda: getattr(text, getter)())
+    for getter in ("GetTextSize", "GetTextPos", "GetLineSpacing", "IsMultilineAllowed", "HasTextVars", "IsItalic", "IsBold", "IsVisible"):
+        call(f"edit.text.before_set.{getter}", lambda: getattr(text, getter)())
+    call("edit.text.SetTextSize", lambda: text.SetTextSize(pcbnew.VECTOR2I(1300000, 1100000)))
+    call("edit.text.SetTextThickness", lambda: text.SetTextThickness(170000))
+    call("edit.text.SetTextX", lambda: text.SetTextX(7000000))
+    call("edit.text.SetTextY", lambda: text.SetTextY(9000000))
+    call("edit.text.Offset", lambda: text.Offset(pcbnew.VECTOR2I(100000, -200000)))
+    call("edit.text.SetItalic", lambda: text.SetItalic(True))
+    call("edit.text.SetBold", lambda: text.SetBold(True))
+    call("edit.text.after_bold.GetTextThickness", lambda: text.GetTextThickness())
+    call("edit.text.SetBold.off", lambda: text.SetBold(False))
+    call("edit.text.after_unbold.GetTextThickness", lambda: text.GetTextThickness())
+    call("edit.text.SetBold.again", lambda: text.SetBold(True))
+    call("edit.text.SetVisible", lambda: text.SetVisible(False))
+    call("edit.text.SetLineSpacing", lambda: text.SetLineSpacing(1.25))
+    call("edit.text.SetMultilineAllowed", lambda: text.SetMultilineAllowed(True))
+    call("edit.text.SetTextWidth", lambda: text.SetTextWidth(1500000))
+    call("edit.text.SetTextHeight", lambda: text.SetTextHeight(1400000))
+    for getter in ("GetTextSize", "GetTextPos", "GetTextWidth", "GetTextHeight", "GetTextThickness", "GetLineSpacing", "IsMultilineAllowed", "IsItalic", "IsBold", "IsVisible", "GetPosition"):
+        call(f"edit.text.after_set.{getter}", lambda: getattr(text, getter)())
 
 shape = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_SHAPE"])
 if shape is not None:

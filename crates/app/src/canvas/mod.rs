@@ -271,7 +271,7 @@ pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canv
     rune::effect(CANVAS_MARK + index as u32)
         .w_full()
         .h_full()
-        .pointer_buttons([PointerButton::Middle])
+        .pointer_buttons([PointerButton::Middle, PointerButton::Secondary])
         .on_wheel(move |s: &mut S, e: WheelEvent, tx: &mut Tx| {
             let settings = scroll(s);
             let controller = settings.zoom;
@@ -291,9 +291,10 @@ pub fn slot_scrolling<S: 'static>(index: usize, access: fn(&mut S) -> &mut [Canv
             true
         })
         .on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
-            if tx.button() == PointerButton::Middle {
+            let button = tx.button();
+            if matches!(button, PointerButton::Middle | PointerButton::Secondary) {
                 let settings = scroll(s);
-                match settings.middle_drag {
+                match if button == PointerButton::Middle { settings.middle_drag } else { settings.right_drag } {
                     DragAction::Pan => access(s)[index].drag(d, tx.clock()),
                     DragAction::Zoom => access(s)[index].zoom_drag(d, settings.zoom_speed),
                     DragAction::Nothing => {}

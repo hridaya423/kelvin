@@ -28,7 +28,7 @@ def _iterator(items, position):
     return SwigPyIterator(items, position)
 
 
-_PROTOTYPES = "Wrong number or type of arguments for overloaded function '{name}'.\n  Possible C/C++ prototypes are:\n    {template}::{short}(std::less< wxString > const &)\n    {template}::{short}()\n    {template}::{short}({template} const &)\n"
+_PROTOTYPES = "Wrong number or type of arguments for overloaded function '{name}'.\n  Possible C/C++ prototypes are:\n    {template}::{short}(std::less< {key} > const &)\n    {template}::{short}()\n    {template}::{short}({template} const &)\n"
 
 
 class _SwigAssociative:
@@ -36,6 +36,8 @@ class _SwigAssociative:
     _name = ""
     _template = ""
     _short = ""
+    _key_name = "wxString"
+    _key_type = ""
 
     def __init__(self, *arguments):
         self._data = {}
@@ -47,7 +49,17 @@ class _SwigAssociative:
             self._data = dict(arguments[0]._data)
 
     def _prototypes(self):
-        return _PROTOTYPES.format(name="new_" + self._name, template=self._template, short=self._short)
+        return _PROTOTYPES.format(name="new_" + self._name, template=self._template, short=self._short, key=self._key_name)
+
+    def _key(self, key, method):
+        if self._key_name == "int":
+            if isinstance(key, bool) or not isinstance(key, int):
+                raise TypeError(f"in method '{self._name}_{method}', argument 2 of type '{self._key_type}'")
+            return key
+        return _text(key)
+
+    def _key_out(self, key):
+        return wxString._of(key) if self._key_name == "wxString" else key
 
     def _sorted_keys(self):
         return sorted(self._data)
@@ -69,7 +81,7 @@ class _SwigAssociative:
     __nonzero__ = __bool__
 
     def __contains__(self, key):
-        return _text(key) in self._data
+        return self._key(key, "__contains__") in self._data
 
     def __repr__(self):
         return f"<pcbnew.{self._name}; proxy of <Swig Object of type '{self._template} *' at 0x{id(self):x}> >"
@@ -89,7 +101,7 @@ class _SwigAssociative:
         self._data, other._data = other._data, self._data
 
     def count(self, key):
-        return 1 if _text(key) in self._data else 0
+        return 1 if self._key(key, "count") in self._data else 0
 
     def _entries(self):
         raise NotImplementedError
@@ -110,30 +122,26 @@ class _SwigAssociative:
         return _iterator(list(reversed(self._entries())), len(self._data))
 
     def find(self, key):
-        keys = self._sorted_keys()
-        text = _text(key)
-        if text in self._data:
-            position = keys.index(text)
-            return _iterator(self._entries(), position)
+        key = self._key(key, "find")
+        if key in self._data:
+            return _iterator(self._entries(), self._sorted_keys().index(key))
         return self.end()
 
     def lower_bound(self, key):
-        text = _text(key)
-        keys = self._sorted_keys()
-        position = sum(1 for item in keys if item < text)
+        key = self._key(key, "lower_bound")
+        position = sum(1 for item in self._sorted_keys() if item < key)
         return _iterator(self._entries(), position)
 
     def upper_bound(self, key):
-        text = _text(key)
-        keys = self._sorted_keys()
-        position = sum(1 for item in keys if item <= text)
+        key = self._key(key, "upper_bound")
+        position = sum(1 for item in self._sorted_keys() if item <= key)
         return _iterator(self._entries(), position)
 
     def _pop(self, key):
-        text = _text(key)
-        if text not in self._data:
+        key = self._key(key, "erase")
+        if key not in self._data:
             return 0
-        del self._data[text]
+        del self._data[key]
         return 1
 
     def _erase_at(self, iterator, last):
@@ -188,40 +196,45 @@ class STRINGSET(_SwigAssociative):
         return (self.lower_bound(key), self.upper_bound(key))
 
 
-class MAP_STRING_STRING(_SwigAssociative):
-    _name = "MAP_STRING_STRING"
-    _template = "std::map< wxString,wxString >"
-    _short = "map"
+class _SwigMap(_SwigAssociative):
+    def _value_in(self, value):
+        return value
+
+    def _value_get(self, value):
+        return value
+
+    def _value_out(self, value):
+        return value
 
     def _entries(self):
-        return [(wxString._of(key), wxString._of(self._data[key])) for key in self._sorted_keys()]
+        return [(self._key_out(key), self._value_out(self._data[key])) for key in self._sorted_keys()]
 
     def __iter__(self):
-        return iter([wxString._of(key) for key in self._sorted_keys()])
+        return iter([self._key_out(key) for key in self._sorted_keys()])
 
     def __getitem__(self, key):
         try:
-            return self._data[_text(key)]
+            return self._value_get(self._data[self._key(key, "__getitem__")])
         except KeyError:
             raise IndexError("key not found")
 
     def __setitem__(self, key, value):
-        self._data[_text(key)] = _text(value)
+        self._data[self._key(key, "__setitem__")] = self._value_in(value)
 
     def __delitem__(self, key):
         try:
-            del self._data[_text(key)]
+            del self._data[self._key(key, "__delitem__")]
         except KeyError:
             raise IndexError("key not found")
 
     def has_key(self, key):
-        return _text(key) in self._data
+        return self._key(key, "has_key") in self._data
 
     def keys(self):
-        return [wxString._of(key) for key in self._sorted_keys()]
+        return [self._key_out(key) for key in self._sorted_keys()]
 
     def values(self):
-        return [wxString._of(self._data[key]) for key in self._sorted_keys()]
+        return [self._value_out(self._data[key]) for key in self._sorted_keys()]
 
     def items(self):
         return self._entries()
@@ -252,3 +265,36 @@ class MAP_STRING_STRING(_SwigAssociative):
             self._erase_at(target, last)
             return None
         return self._pop(target)
+
+    @classmethod
+    def _from_pairs(cls, pairs):
+        instance = cls()
+        for key, value in pairs:
+            instance._data[instance._key(key, "__setitem__")] = value
+        return instance
+
+
+class MAP_STRING_STRING(_SwigMap):
+    _name = "MAP_STRING_STRING"
+    _template = "std::map< wxString,wxString >"
+    _short = "map"
+
+    def _value_in(self, value):
+        return _text(value)
+
+    def _value_out(self, value):
+        return wxString._of(value)
+
+
+class NETNAMES_MAP(_SwigMap):
+    _name = "NETNAMES_MAP"
+    _template = "std::map< wxString,NETINFO_ITEM * >"
+    _short = "map"
+
+
+class NETCODES_MAP(_SwigMap):
+    _name = "NETCODES_MAP"
+    _template = "std::map< int,NETINFO_ITEM * >"
+    _short = "map"
+    _key_name = "int"
+    _key_type = "std::map< int,NETINFO_ITEM * >::key_type"

@@ -30,6 +30,9 @@ wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "eb5ae6c9f77b1a005
 accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90" }
 accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90" }
 
+[patch."https://github.com/anomalyco/rune"]
+rune = { path = "vendor/rune" }
+
 [profile.dev]
 debug = false
 incremental = true

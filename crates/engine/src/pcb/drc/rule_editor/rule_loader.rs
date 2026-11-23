@@ -31,6 +31,7 @@ pub struct LoadedPanelEntry {
     pub original_rule_text: String,
     pub was_edited: bool,
     pub original_entry_count: i32,
+    pub source_rule: Option<usize>,
 }
 
 impl Default for LoadedPanelEntry {
@@ -46,6 +47,7 @@ impl Default for LoadedPanelEntry {
             original_rule_text: String::new(),
             was_edited: false,
             original_entry_count: 1,
+            source_rule: None,
         }
     }
 }
@@ -537,14 +539,19 @@ impl DrcRuleLoader {
         let mut seen: Vec<&str> = Vec::new();
         parsed_rules
             .iter()
-            .flat_map(|rule| {
+            .enumerate()
+            .flat_map(|(index, rule)| {
                 let occurrence = match mode {
                     Mode::KiCad => 0,
                     Mode::Kelvin => seen.iter().filter(|&&name| name == rule.name).count(),
                 };
                 seen.push(&rule.name);
                 let original_text = Self::extract_rule_text(rules_text, &rule.name, occurrence);
-                self.load_rule(rule, &original_text)
+                let mut entries = self.load_rule(rule, &original_text);
+                if mode == Mode::Kelvin {
+                    entries.iter_mut().for_each(|entry| entry.source_rule = Some(index));
+                }
+                entries
             })
             .collect()
     }

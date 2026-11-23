@@ -138,7 +138,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
         Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::SymbolPolygon | Action::SymbolTextBox | Action::SymbolAnchor | Action::PlaceText if s.ui.view == View::Symbol && s.symbol_editor.open.is_none() => Some("Open a symbol first."),
         Action::PlacePin | Action::SymbolRectangle | Action::SymbolCircle | Action::SymbolArc | Action::SymbolLines | Action::PlaceText if s.ui.view == View::Symbol && s.symbol_drawing_locked().is_some() => Some("The open symbol derives from another; its drawing is the parent's."),
         Action::Rotate | Action::RotateCw | Action::MirrorH | Action::MirrorV if s.shown_selection().is_empty() => Some("Select something first."),
-        Action::EditLibSymbol if s.ui.view == View::Symbol => Some("The open symbol is a library symbol."),
+        Action::EditLibSymbol if s.ui.view == View::Symbol && s.symbol_editor.schematic_symbol.is_none() => Some("The open symbol is a library symbol."),
         Action::EditLibSymbol if s.selected_library_symbol().is_none() => Some("Select a symbol first."),
         Action::GerbZoomPage if !s.gerbview.page_sheet => Some("Show the border and title block first."),
         Action::GroupEnter if s.selected_group().is_none() => Some("Select one group first."),

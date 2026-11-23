@@ -208,6 +208,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_symbol_field_rows::SYMBOL_FIELD_MOVE,
     super::sch_pin_alt::SYMBOL_PIN_ALT,
     super::sch_change_symbols::SYMBOL_UPDATE,
+    super::sch_symbol_editor::SYMBOL_UPDATE_FROM_EDITOR,
     CommandDef {
         name: "variant.add",
         title: "Add design variant",

@@ -57,6 +57,7 @@ pub struct PropertyGroup {
 pub enum ItemAction {
     UpdateFromLibrary,
     Change,
+    EditSymbol,
     EditLibrarySymbol,
     SimulationModel,
     FieldProperties,
@@ -90,6 +91,7 @@ impl ItemAction {
         match self {
             ItemAction::UpdateFromLibrary => "Update from library",
             ItemAction::Change => "Change symbol\u{2026}",
+            ItemAction::EditSymbol => "Edit symbol\u{2026}",
             ItemAction::EditLibrarySymbol => "Edit library symbol\u{2026}",
             ItemAction::SimulationModel => "Simulation model\u{2026}",
             ItemAction::FieldProperties => "Edit fields\u{2026}",
@@ -110,6 +112,7 @@ impl ItemAction {
         match self {
             ItemAction::UpdateFromLibrary => format!("Update {reference} from its library symbol, as Update Symbol from Library does."),
             ItemAction::Change => format!("Change {reference} to another library symbol, as Change Symbol does."),
+            ItemAction::EditSymbol => format!("Open the copy of the library symbol that the schematic holds for {reference} in the symbol editor, as Edit Symbol does; Save writes it back into the schematic."),
             ItemAction::EditLibrarySymbol => format!("Open the library symbol of {reference} in the symbol editor, as Edit Library Symbol does."),
             ItemAction::SimulationModel => format!("Edit the simulation model of {reference}: its device, type, parameters and pin assignments, or a model of a library file."),
             ItemAction::FieldProperties => format!("Edit one field of {reference}: its text, font, size, color, justification, orientation, position and visibility, as Text Item Properties does."),

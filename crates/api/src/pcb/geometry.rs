@@ -98,7 +98,9 @@ impl PcbHandler {
                 ItemId::FpPoint { footprint, point } => Some(point_hit_point(&board.footprints[footprint as usize].points[point as usize], position, accuracy)),
                 ItemId::Group(_) | ItemId::FpGroup { .. } => Some(false),
                 ItemId::TableCell { .. } | ItemId::FpTableCell { .. } => Some(expr.bounding_box(item).inflated_by(accuracy).contains(position)),
-                ItemId::Generator(_) => None,
+                ItemId::Generator(index) => Some(board.generators[index as usize].members.iter().any(|member| {
+                    board.tracks.iter().find(|track| track.uuid() == *member).is_some_and(|track| track_hit_point(track, position, accuracy))
+                })),
             };
             Ok(hit)
         })??;

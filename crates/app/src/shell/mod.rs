@@ -2868,6 +2868,9 @@ Produce PCB")),
     }),
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
+    ("point-editor-arc-keep-center", |s| tools::point_edit_arc_scene(s, 0)),
+    ("point-editor-arc-keep-endpoints", |s| tools::point_edit_arc_scene(s, 1)),
+    ("point-editor-arc-keep-radius", |s| tools::point_edit_arc_scene(s, 2)),
     ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
     ("point-editor-extension-snaps", tools::point_edit_extension_snap_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
@@ -2884,6 +2887,11 @@ Produce PCB")),
         s.set_view(View::Board);
         let entry = |index: usize, name: &str| plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: true };
         s.plugins.entries = vec![entry(0, "Round Tracks"), entry(1, "Nudge R1")];
+        let file = std::env::temp_dir().join("kelvin-plugin-scene-icon.png");
+        let picture = image::RgbaImage::from_fn(24, 24, |x, y| if (x / 6 + y / 6) % 2 == 0 { image::Rgba([232, 120, 90, 255]) } else { image::Rgba([90, 140, 232, 255]) });
+        if picture.save(&file).is_ok() {
+            s.plugins.set_icons(vec![("Nudge R1".to_owned(), file)]);
+        }
     }),
     ("plugins-run", |s| {
         s.refresh_plugins();
@@ -4358,6 +4366,7 @@ Produce PCB")),
     ("preferences-maintenance-confirm", crate::preferences::scenes::maintenance_confirm),
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
+    ("preferences-cross-probing", crate::preferences::scenes::cross_probing),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
     ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
     ("preferences-footprint-editing", crate::preferences::scenes::footprint_editing),

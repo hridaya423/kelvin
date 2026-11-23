@@ -375,6 +375,27 @@ pub fn extension_snap_scene(s: &mut State) {
     }
 }
 
+pub fn arc_scene(s: &mut State, mode: i32) {
+    s.set_view(View::Board);
+    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
+    let viewport = s.canvases[crate::shell::BOARD].viewport();
+    let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
+    s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
+    let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
+    let call = Call { command: "board.add_arc".into(), args: json!({ "layer": "F.SilkS", "center": at(0, 0), "start": at(12_000_000, 0), "end": at(0, 12_000_000), "clockwise": false }) };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    s.ui.pcbnew.editing_arc_edit_mode = mode;
+    let id = s.last_added[0];
+    s.set_selection(std::collections::HashSet::from([id]));
+    let Some(source) = source(s) else { return };
+    let Some((_, start)) = handles_of(s, id, &source).into_iter().find(|(target, _)| matches!(target, Target::Point(0))) else { return };
+    if begin(s, screen(s, start)) {
+        moved(s, screen(s, V2::new(start.x + 4_000_000, start.y - 5_000_000)), Mods::default());
+    }
+}
+
 pub fn polygon_scene(s: &mut State) {
     s.set_view(View::Board);
     let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };

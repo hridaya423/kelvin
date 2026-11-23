@@ -7,7 +7,7 @@ use crate::kiid::Kiid;
 use crate::libeval::layers::layer_name;
 use crate::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId};
 use crate::pcb::pad::{Pad, PadAttrib, PadProp};
-use crate::pcb::padstack::{DrillShape, PadShape, PadstackMode, UnconnectedLayerMode};
+use crate::pcb::padstack::{DrillShape, PadShape, PadstackMode, PostMachining, PostMachiningMode, UnconnectedLayerMode};
 use crate::pcb::trigo::EdaAngle;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -31,6 +31,19 @@ pub(super) const ARGS: &[ArgDef] = &[
         ArgDef::new("y", ArgKind::Integer, "The Y position on the board in nanometres. Only for one pad."),
         ArgDef::new("orientation", ArgKind::Number, "The orientation on the board in degrees."),
         ArgDef::new("padstack_mode", ArgKind::Text, EMPTY).values(&["normal", "front_inner_back", "custom"]),
+        ArgDef::new("backdrill", ArgKind::Text, EMPTY).values(&["none", "bottom", "top", "both"]),
+        ArgDef::new("top_backdrill_size", ArgKind::Integer, "The top backdrill size in nanometres."),
+        ArgDef::new("top_backdrill_layer", ArgKind::Text, "The copper layer that the top backdrill ends at."),
+        ArgDef::new("bottom_backdrill_size", ArgKind::Integer, "The bottom backdrill size in nanometres."),
+        ArgDef::new("bottom_backdrill_layer", ArgKind::Text, "The copper layer that the bottom backdrill ends at."),
+        ArgDef::new("top_post_machining", ArgKind::Text, EMPTY).values(&["none", "countersink", "counterbore"]),
+        ArgDef::new("top_post_machining_size", ArgKind::Integer, "The size of the top post-machining in nanometres."),
+        ArgDef::new("top_post_machining_depth", ArgKind::Integer, "The depth of a top counterbore in nanometres."),
+        ArgDef::new("top_post_machining_angle", ArgKind::Number, "The angle of a top countersink in degrees."),
+        ArgDef::new("bottom_post_machining", ArgKind::Text, EMPTY).values(&["none", "countersink", "counterbore"]),
+        ArgDef::new("bottom_post_machining_size", ArgKind::Integer, "The size of the bottom post-machining in nanometres."),
+        ArgDef::new("bottom_post_machining_depth", ArgKind::Integer, "The depth of a bottom counterbore in nanometres."),
+        ArgDef::new("bottom_post_machining_angle", ArgKind::Number, "The angle of a bottom countersink in degrees."),
         ArgDef::new("layers", ArgKind::Json, "The shape values of other copper layers than the edit layer: an object from a layer name to an object of the shape, size, trapezoid, corner, chamfer and offset arguments."),
         ArgDef::new("edit_layer", ArgKind::Text, "The copper layer that the shape, size, trapezoid, corner, chamfer and offset values apply to. Default F.Cu. Front, inner and back mode: F.Cu, B.Cu or an inner layer (the inner layers). Normal mode: always the whole pad."),
         ArgDef::new("shape", ArgKind::Text, EMPTY).values(&["circle", "oval", "rectangle", "trapezoid", "roundrect", "chamfered", "chamfered_rounded", "custom_circle", "custom_rectangle"]),
@@ -84,8 +97,7 @@ pub(super) const SET_PAD_PROPERTIES: CommandDef = CommandDef {
                   the pad to die length and delay, the copper and technical layers, the fabrication property, the clearance, \
                   solder mask and solder paste overrides (null clears an override), the connection to zones with its thermal \
                   values, and the teardrop values. An argument that is absent leaves the value as it is. The checks are those \
-                  of the dialog. Not ported: the custom pad primitives, the backdrill \
-                  and the post machining (the inspector holds the last two).",
+                  of the dialog. Not ported: the custom pad primitives.",
     args: ARGS,
     kicad_actions: &["pcbnew.InteractiveEdit.properties"],
     run: set_pad_properties,
@@ -290,6 +302,7 @@ impl Edit<'_> {
         if let Some(mode) = args.opt_text("zone_custom_shape") {
             pad.padstack.custom_shape_in_zone_convexhull = mode == "convex_hull";
         }
+        self.drill_machining(pad)?;
         self.teardrop(pad)?;
         for (new_layer, from) in created {
             if new_layer != layer && new_layer != from && !others.contains(&new_layer) {
@@ -389,6 +402,51 @@ impl Edit<'_> {
             }
         }
         Ok(size)
+    }
+
+    fn drill_machining(&self, pad: &mut Pad) -> Result<(), CommandError> {
+        let args = self.args;
+        if let Some(choice) = args.opt_text("backdrill") {
+            let (want_top, want_bottom) = match choice {
+                "top" => (true, false),
+                "bottom" => (false, true),
+                "both" => (true, true),
+                _ => (false, false),
+            };
+            for (side, top, wanted) in [("top", true, want_top), ("bottom", false, want_bottom)] {
+                if !wanted {
+                    pad.padstack.set_backdrill_size(top, None);
+                    continue;
+                }
+                let size = length(args, &format!("{side}_backdrill_size"))?.or_else(|| pad.padstack.backdrill_size(top)).unwrap_or(0);
+                pad.padstack.set_backdrill_size(top, Some(size));
+                if let Some(name) = args.opt_text(&format!("{side}_backdrill_layer")) {
+                    let layer = PcbLayerId::name_to_layer(name).filter(|layer| layer.is_copper()).ok_or_else(|| bad(&format!("{side}_backdrill_layer"), "expected a copper layer"))?;
+                    pad.padstack.set_backdrill_end_layer(top, layer);
+                }
+            }
+        }
+        for (side, front) in [("top", true), ("bottom", false)] {
+            let Some(choice) = args.opt_text(&format!("{side}_post_machining")) else { continue };
+            let old = if front { pad.padstack.front_post_machining } else { pad.padstack.back_post_machining };
+            let mode = match choice {
+                "countersink" => Some(PostMachiningMode::Countersink),
+                "counterbore" => Some(PostMachiningMode::Counterbore),
+                _ => None,
+            };
+            let mut machining = PostMachining { mode, size: length(args, &format!("{side}_post_machining_size"))?.unwrap_or(old.size), depth: 0, angle: 0 };
+            if mode == Some(PostMachiningMode::Countersink) {
+                machining.angle = args.opt_number(&format!("{side}_post_machining_angle")).map_or(old.angle, |degrees| (degrees * 10.0).round() as i32);
+            } else {
+                machining.depth = length(args, &format!("{side}_post_machining_depth"))?.unwrap_or(old.depth);
+            }
+            if front {
+                pad.padstack.front_post_machining = machining;
+            } else {
+                pad.padstack.back_post_machining = machining;
+            }
+        }
+        Ok(())
     }
 
     fn padstack(&self, pad: &mut Pad) -> Result<(PcbLayerId, Vec<(PcbLayerId, PcbLayerId)>), CommandError> {

@@ -11,7 +11,7 @@ pub mod export_dialog;
 pub mod models_panel;
 pub mod select_model;
 pub(crate) mod navlib;
-mod spnav;
+pub(crate) mod spnav;
 mod gpu;
 pub mod preview;
 mod raytrace;

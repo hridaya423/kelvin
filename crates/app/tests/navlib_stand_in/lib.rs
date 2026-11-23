@@ -1,5 +1,3 @@
-// A stand-in for the 3Dconnexion library (TDxNavLib): it exports the entry points of the navlib interface, keeps the accessors that a program registers with NlCreate, logs what the program writes, and plays a script of reads and writes through the accessors from a thread of its own, as the driver does when the cap of a Space mouse moves.
-
 #![allow(clippy::missing_safety_doc, dead_code)]
 
 #[path = "../../src/navlib/abi.rs"]
@@ -100,6 +98,7 @@ pub unsafe extern "C" fn StandInLog(buffer: *mut u8, capacity: usize) -> usize {
 pub extern "C" fn StandInReset() {
     LOG.lock().unwrap().clear();
     REGISTERED.lock().unwrap().clear();
+    SPNAV_EVENTS.lock().unwrap().clear();
 }
 
 #[unsafe(no_mangle)]
@@ -226,4 +225,47 @@ pub unsafe extern "C" fn StandInDrive(script: *const c_char) {
         }
         DONE.store(true, Ordering::SeqCst);
     });
+}
+
+static SPNAV_EVENTS: Mutex<Vec<[i32; 8]>> = Mutex::new(Vec::new());
+static SPNAV_OPEN: AtomicBool = AtomicBool::new(false);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn spnav_open() -> i32 {
+    SPNAV_OPEN.store(true, Ordering::SeqCst);
+    log("spnav_open".to_owned());
+    0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn spnav_close() -> i32 {
+    SPNAV_OPEN.store(false, Ordering::SeqCst);
+    log("spnav_close".to_owned());
+    0
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn spnav_poll_event(event: *mut i32) -> i32 {
+    let mut events = SPNAV_EVENTS.lock().unwrap();
+    if events.is_empty() {
+        return 0;
+    }
+    let next = events.remove(0);
+    unsafe { std::ptr::copy_nonoverlapping(next.as_ptr(), event, 8) };
+    1
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn StandInQueueMotion(x: i32, y: i32, z: i32, rx: i32, ry: i32, rz: i32) {
+    SPNAV_EVENTS.lock().unwrap().push([1, x, y, z, rx, ry, rz, 0]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn StandInQueueButton(button: i32, press: i32) {
+    SPNAV_EVENTS.lock().unwrap().push([2, press, button, 0, 0, 0, 0, 0]);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn StandInSpnavIsOpen() -> i32 {
+    i32::from(SPNAV_OPEN.load(Ordering::SeqCst))
 }

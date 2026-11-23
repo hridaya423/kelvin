@@ -2880,6 +2880,11 @@ Produce PCB")),
         s.ui.palette_open = true;
         s.ui.query = TextEdit::new("/Nudge");
     }),
+    ("plugins-toolbar", |s| {
+        s.set_view(View::Board);
+        let entry = |index: usize, name: &str| plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: true };
+        s.plugins.entries = vec![entry(0, "Round Tracks"), entry(1, "Nudge R1")];
+    }),
     ("plugins-run", |s| {
         s.refresh_plugins();
         s.run_plugin(0);

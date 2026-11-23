@@ -159,9 +159,17 @@ pub(in crate::core) const LIB_PIN_SET: CommandDef = CommandDef {
 pub(in crate::core) const LIB_PIN_REPEAT: CommandDef = CommandDef {
     name: "lib_pin.repeat",
     title: "Repeat pin",
-    description: "Adds a copy of a pin one pin step (100 mils) further along its side, with its name and number \
-                  incremented by one, as Repeat Last Item does after a pin.",
-    args: &[LIBRARY, SYMBOL, ArgDef::new("id", ArgKind::Id, "The pin to repeat.").required(), SYNCHRONIZED],
+    description: "Adds a copy of a pin one pin step (100 mils by default) further along its side, with its name and \
+                  number incremented by one (or by the label increment), as Repeat Last Item does after a pin.",
+    args: &[
+        LIBRARY,
+        SYMBOL,
+        ArgDef::new("id", ArgKind::Id, "The pin to repeat.").required(),
+        ArgDef::new("copy_id", ArgKind::Id, "The identifier of the new pin; left out, a new one is made."),
+        ArgDef::new("step", ArgKind::Integer, "The pitch of the repeated pins in nanometres, a multiple of 100.").default("2540000"),
+        ArgDef::new("increment", ArgKind::Integer, "The step of the last number of the name and of the number.").default("1"),
+        SYNCHRONIZED,
+    ],
     kicad_actions: &["eeschema.InteractiveEdit.repeatDrawItem"],
     run: lib_pin_repeat,
 };
@@ -407,16 +415,17 @@ fn lib_pin_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     };
     let synchronized = args.opt_bool("synchronized").unwrap_or_else(|| pins::synchronized_by_default(&edit.symbol));
     let mut pin = source.clone();
-    pin.uuid = Kiid::random();
-    let step = mils_to_iu(100.0);
+    pin.uuid = args.opt_id("copy_id").unwrap_or_else(Kiid::random);
+    let step = to_iu("step", args.int("step"))?;
+    let increment = args.int("increment");
     pin.position += match pin.orientation {
         PinOrientation::Right | PinOrientation::Left => V2::new(0, step),
         PinOrientation::Up | PinOrientation::Down => V2::new(step, 0),
     };
-    if let Some(name) = super::super::sch_repeat::increment_string(&pin.name, 1) {
+    if let Some(name) = super::super::sch_repeat::increment_string(&pin.name, increment) {
         pin.set_name(&name);
     }
-    if let Some(number) = super::super::sch_repeat::increment_string(&pin.number, 1) {
+    if let Some(number) = super::super::sch_repeat::increment_string(&pin.number, increment) {
         pin.set_number(&number);
     }
     if synchronized {

@@ -306,3 +306,26 @@ fn the_reorderable_list_answers_the_enabled_items_in_their_order_on_ok_and_none_
         assert_eq!(*got.borrow(), Some(expected));
     }
 }
+
+#[test]
+fn the_apply_layout_summary_opens_a_message_box_for_a_failure_a_skipped_item_or_several_groups_and_stays_quiet_for_one_clean_group() {
+    let outcome = |output: serde_json::Value, applied: Result<Option<(String, usize)>, String>| {
+        let mut s = State::blank();
+        s.last_output = output;
+        s.apply_layout_summary(applied);
+        shown_texts(&s).map(|shown| (shown.title, shown.message))
+    };
+    let clean = serde_json::json!({ "applied": 1, "groups": 1, "skipped": 0, "failures": [], "message": "Applied design block layout to 1 of 1 group(s)." });
+    assert_eq!(outcome(clean.clone(), Ok(Some(("Apply design block layout".into(), 3)))), None);
+    let several = serde_json::json!({ "applied": 2, "groups": 2, "skipped": 0, "failures": [], "message": "Applied design block layout to 2 of 2 group(s)." });
+    assert_eq!(
+        outcome(several, Ok(Some(("Apply design block layout".into(), 6)))),
+        Some(("Apply Design Block Layout".to_string(), "Applied design block layout to 2 of 2 group(s).".to_string()))
+    );
+    let failed = serde_json::json!({ "applied": 1, "groups": 2, "skipped": 0, "failures": [{ "group": "Left", "reason": "group is empty" }], "message": "Applied design block layout to 1 of 2 group(s).\nThe following groups could not be processed:\nLeft: group is empty" });
+    assert!(outcome(failed, Ok(None)).is_some_and(|(_, message)| message.ends_with("Left: group is empty")));
+    assert_eq!(
+        outcome(serde_json::Value::Null, Err("No groups with a linked design block are selected.".to_string())),
+        Some(("Apply Design Block Layout".to_string(), "No groups with a linked design block are selected.".to_string()))
+    );
+}

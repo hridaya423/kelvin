@@ -446,6 +446,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::sch_clipboard::CLIPBOARD_COPY,
     super::sch_copy_text::COPY_AS_TEXT,
     super::sch_wire_label::WIRE_LABEL_NAME,
+    super::sync::KICAD_NETLIST,
     QueryDef {
         name: "variants",
         title: "Show design variants",
@@ -510,6 +511,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::project_import_board::IMPORT_LAYERS,
     super::footprint_edit::EXPORT_FILE,
     super::symbol_edit::LIB_SYMBOL_TEXT,
+    super::symbol_edit::LIB_SYMBOL_FILE_SYMBOLS,
     super::symbol_edit::LIB_ITEM_COPY,
     super::symbol_edit::LIB_SYMBOL_ITEMS,
     super::symbol_edit::LIB_SHAPE_EDIT_POINTS,

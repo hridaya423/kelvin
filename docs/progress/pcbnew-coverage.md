@@ -33,7 +33,7 @@
 | EXPORTER_VRML | 0 | 1 | 1 methods |
 | FILE_LINE_READER | 0 | 3 | 3 methods |
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
-| FOOTPRINT | 57 | 195 | 138 methods |
+| FOOTPRINT | 85 | 195 | 110 methods |
 | FOOTPRINTS | 0 | 22 | 22 methods |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 73 of 180, class members 961 of 4077, functions 98 of 193, integers 870 of 870
+coverage: classes 73 of 180, class members 989 of 4077, functions 98 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

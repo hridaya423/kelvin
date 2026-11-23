@@ -324,6 +324,26 @@ Size must be between 0.001 mm and 250 mm"
     );
 }
 
+#[test]
+fn the_default_zone_properties_are_written_in_the_defaults_and_reach_the_next_zone() {
+    let Some((mut engine, pro, before)) = open_copy("pic_programmer", "zone-defaults") else { return };
+    let page = engine.query("setup", &json!({ "page": "board_defaults" })).unwrap();
+    assert_eq!((page["zone_min_clearance"].as_i64(), page["zone_pad_connection"].as_i64(), page["zone_remove_islands"].as_i64()), (Some(508_000), Some(1), Some(0)));
+    apply(&mut engine, "board_defaults.set", json!({ "zone_min_clearance": 300_000, "zone_pad_connection": 2, "zone_hatch_orientation": 45.0, "zone_fill_mode": 1 }));
+    let mut expected = design_settings(&before);
+    expected["defaults"]["zones"]["min_clearance"] = json!(0.3);
+    expected["defaults"]["zones"]["pad_connection"] = json!(2);
+    expected["defaults"]["zones"]["hatch_orientation"] = json!(45.0);
+    expected["defaults"]["zones"]["fill_mode"] = json!(1);
+    assert_eq!(design_settings(&saved(&mut engine, &pro)), expected);
+    let square = json!([[0, 0], [5_000_000, 0], [5_000_000, 5_000_000], [0, 5_000_000]]);
+    apply(&mut engine, "board.add_zone", json!({ "layer": "F.Cu", "points": square }));
+    let zone = engine.design().pcb().zones.last().unwrap().clone();
+    assert_eq!((zone.clearance, zone.fill_mode, zone.hatch_orientation), (300_000, crate::pcb::zone::ZoneFillMode::HatchPattern, 45.0));
+    let refused = Call { command: "board_defaults.set".to_string(), args: json!({ "zone_min_thickness": 1_000 }) };
+    assert!(engine.apply_batch(&[refused]).is_err(), "a minimum width below 0.025 mm is refused");
+}
+
 fn stackup_item<'a>(page: &'a Value, key: &str, value: Value) -> &'a Value {
     page["items"].as_array().unwrap().iter().find(|item| item[key] == value).unwrap_or_else(|| panic!("{key} {value}"))
 }

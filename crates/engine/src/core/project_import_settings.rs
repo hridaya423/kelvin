@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (BOARD::SetProject) for the settings that a loaded board hands to its project:
 // m_LegacyNetclassesLoaded moves the net classes and the pattern assignments to the net settings of the project, and
-// m_LegacyDesignSettingsLoaded keeps the design rules of the board in the board settings of the project.
+// m_LegacyDesignSettingsLoaded keeps the design rules of the board in the board settings of the project; and of
+// pcbnew/files.cpp (PCB_EDIT_FRAME::inferLegacyEdgeClearance), which gives a board without a copper edge clearance the half of its widest Edge.Cuts line.
 
 use std::fs;
 use std::path::Path;
@@ -8,6 +9,8 @@ use std::path::Path;
 use serde_json::json;
 
 use crate::pcb::board::Board;
+use crate::pcb::item::Drawing;
+use crate::pcb::layer::EDGE_CUTS;
 use crate::project::project_file::{NetClassPattern, ProjectFile};
 
 use super::project_import::{refused, write};
@@ -15,6 +18,18 @@ use super::setup::net_classes::project_net_class;
 use super::CommandError;
 
 const NM_PER_MM: f64 = 1e6;
+
+fn infer_legacy_edge_clearance(board: &Board) -> i32 {
+    let edge_shapes = board.drawings.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.drawings.iter()));
+    let widest = edge_shapes
+        .filter_map(|drawing| match drawing {
+            Drawing::Shape(shape) if shape.layer == EDGE_CUTS => Some(shape.base.width()),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(-1);
+    (widest / 2).max(0)
+}
 
 pub(super) fn store_loaded_settings(project_file: &Path, board: &mut Board) -> Result<(), CommandError> {
     let loaded = board.legacy.loaded_net_settings.take();
@@ -41,7 +56,7 @@ pub(super) fn store_loaded_settings(project_file: &Path, board: &mut Board) -> R
             ("min_hole_to_hole", legacy.hole_to_hole_min),
             ("min_microvia_diameter", legacy.micro_vias_min_size),
             ("min_microvia_drill", legacy.micro_vias_min_drill),
-            ("min_copper_edge_clearance", legacy.copper_edge_clearance),
+            ("min_copper_edge_clearance", legacy.copper_edge_clearance.or_else(|| Some(infer_legacy_edge_clearance(board)))),
             ("min_hole_clearance", legacy.hole_clearance),
         ];
         for (key, value) in rules {

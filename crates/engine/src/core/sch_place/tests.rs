@@ -32,6 +32,10 @@ fn run(engine: &mut Engine, command: &str, mut args: Value) -> Result<(), String
     engine.apply_batch(&[Call { command: command.to_string(), args }]).map(|_| ()).map_err(|error| format!("{error:?}"))
 }
 
+fn edit(engine: &mut Engine, command: &str, args: Value) {
+    engine.apply_batch(&[Call { command: command.to_string(), args }]).unwrap();
+}
+
 fn nm(iu: i32) -> i64 {
     i64::from(iu) * 100
 }
@@ -98,6 +102,36 @@ fn image_keeps_the_png_bytes() {
     let SchItem::Bitmap(bitmap) = added(&engine) else { panic!("an image") };
     assert_eq!((bitmap.position, bitmap.data, bitmap.ppi, bitmap.scale), (V2::new(G, 2 * G), png, 300, 1.0));
     assert!(run(&mut engine, "image.add", json!({ "file": "i.txt", "at": [0, 0] })).is_err());
+}
+
+#[test]
+fn turning_or_mirroring_an_image_turns_its_pixels_and_moves_it_about_the_point() {
+    let dir = dir("image-turn");
+    let mut engine = engine(&dir);
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_fn(3, 2, |x, y| image::Rgb([(x * 80) as u8, (y * 100) as u8, 9])).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    std::fs::write(dir.join("i.png"), png.into_inner()).unwrap();
+    run(&mut engine, "image.add", json!({ "file": "i.png", "at": [nm(10 * G), nm(20 * G)] })).unwrap();
+    let SchItem::Bitmap(before) = added(&engine) else { panic!("an image") };
+    let id = before.uuid.to_string();
+    let size = |bitmap: &crate::sch::items::Bitmap| crate::sch::bounding_box::png_size(&bitmap.data).map(|size| (size.x, size.y));
+    let pixel = |bitmap: &crate::sch::items::Bitmap, x: u32, y: u32| *image::load_from_memory(&bitmap.data).unwrap().to_rgb8().get_pixel(x, y);
+    assert_eq!(size(&before), Some((3, 2)));
+
+    edit(&mut engine, "item.rotate", json!({ "ids": [id.clone()], "clockwise": true }));
+    let SchItem::Bitmap(turned) = added(&engine) else { panic!("an image") };
+    assert_eq!(size(&turned), Some((2, 3)), "a quarter turn swaps the sides");
+    assert_eq!(turned.position, before.position, "an image turns about its own centre");
+    assert_eq!(pixel(&turned, 0, 0), pixel(&before, 2, 0), "KiCad's Rotate action passes the direction as the counterclockwise flag of the image, so a clockwise command turns the pixels counterclockwise");
+
+    edit(&mut engine, "item.mirror", json!({ "ids": [id.clone()], "flip": "left_right" }));
+    let SchItem::Bitmap(mirrored) = added(&engine) else { panic!("an image") };
+    assert_eq!(size(&mirrored), Some((2, 3)));
+    assert_eq!(pixel(&mirrored, 0, 0), pixel(&turned, 1, 0));
+
+    edit(&mut engine, "item.mirror", json!({ "ids": [id], "flip": "left_right" }));
+    let SchItem::Bitmap(restored) = added(&engine) else { panic!("an image") };
+    assert_eq!(pixel(&restored, 0, 0), pixel(&turned, 0, 0));
 }
 
 #[test]

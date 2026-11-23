@@ -17,6 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
+mod angle_item;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -330,6 +331,7 @@ fn on_cancel(s: &mut State) {
         return;
     }
     let clears_net_highlight = esc_clears_net_highlight(s);
+    let in_group = s.entered_group().is_some();
     match &mut s.tools.active {
         Some(Active::SymbolDraw(_)) => symbol_draw::cancel(s),
         Some(Active::SheetDraw(_)) => sheet_draw::cancel(s),
@@ -350,7 +352,7 @@ fn on_cancel(s: &mut State) {
         Some(_) => s.tools.active = None,
         None if s.tools.autoroute_card.is_some() => autoroute_card::close(s),
         None if !s.selected.is_empty() => s.set_selection(Default::default()),
-        None if s.sheets.as_ref().is_some_and(|x| x.entered.is_some()) => s.leave_group(false),
+        None if in_group => s.leave_group(false),
         None if clears_net_highlight && s.sheets.as_ref().is_some_and(|x| !x.highlighted.is_empty()) => super::sch_highlight::clear(s),
         None if clears_net_highlight => s.set_net(None),
         None => {}
@@ -506,6 +508,10 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
     pick::start(s, item, x, y, then);
 }
 
+pub fn start_pick_member(s: &mut State) {
+    pick::start_member(s);
+}
+
 #[cfg(test)]
 pub fn dynamic_ratsnest_lines(s: &State) -> usize {
     match &s.tools.active {
@@ -601,6 +607,10 @@ pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
 
 pub fn symbol_point_edit_scene(s: &mut State) {
     point_edit::symbol_scene(s);
+}
+
+pub fn polygon_point_edit_scene(s: &mut State) {
+    point_edit::polygon_scene(s);
 }
 
 pub fn point_edit_scene(s: &mut State) {
@@ -1398,4 +1408,7 @@ pub fn group_properties_scene(s: &mut State) {
     let member = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups[0].members.first().copied());
     s.set_selection(member.into_iter().collect());
     s.run(crate::shell::keymap::Action::GroupProperties);
+    if let Some(details) = s.palette.form.as_mut().and_then(|form| form.details.as_deref_mut()) {
+        details.selected = Some(1);
+    }
 }

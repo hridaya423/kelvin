@@ -232,3 +232,26 @@ fn delete_clears_the_text_of_a_selected_cell_and_rotate_turns_its_whole_table() 
     let turned = table(&s);
     assert_ne!(turned.cells[0].start, cleared.cells[0].start, "the cells of the table moved with the turn: {:?} against {:?}", turned.cells[0].start, cleared.cells[0].start);
 }
+
+#[test]
+fn a_move_of_a_selected_cell_carries_its_whole_table_and_undo_puts_it_back() {
+    let Some(mut s) = with_sheet_and_table() else { return };
+    let first_start = |s: &State| {
+        s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some((table.cells[0].start, table.cells[3].start)) } else { None }).expect("the table is drawn")
+    };
+    let (first, last) = first_start(&s);
+    let id = s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.cells[1].uuid) } else { None }).unwrap();
+    s.set_selection(std::iter::once(id).collect());
+    let grab = centre(&s, id);
+    s.ui.pointer = Some(super::screen(&s, grab));
+    s.run(Action::Move);
+    assert!(matches!(&s.tools.active, Some(super::Active::Move(_))), "Move starts on a selected cell");
+    let target = super::screen(&s, V2::new(grab.x + 2_540_000, grab.y + 5_080_000));
+    super::edit::moved(&mut s, target, rune::Mods::default());
+    super::edit::commit(&mut s);
+    let (moved_first, moved_last) = first_start(&s);
+    assert_eq!(moved_first - first, V2::new(2_540_000, 5_080_000), "the table follows the drag of one cell");
+    assert_eq!(moved_last - last, V2::new(2_540_000, 5_080_000), "every cell moves with the table");
+    s.history_apply(false).unwrap();
+    assert_eq!(first_start(&s), (first, last), "one undo step restores the table");
+}

@@ -17,6 +17,12 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, line readers, FILE_OUTPUTFORMATTER and the plain classes (split from "other SWIG classes"): done, `pcbnew-compare` 222459 calls, all equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, BOX2I distance, intersection and rotation members (split from "other SWIG classes"): done, `pcbnew-compare` 222071 calls, all equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, KIID, KIID_PATH, LIB_ID, EDA_IU_SCALE, EDA_ANGLE trigonometry and COLOR4D fields (split from "other SWIG classes"): done, `pcbnew-compare` 221787 calls, all equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, FOOTPRINT_VARIANT, KI_PARAM_ERROR, OUTPUTFORMATTER, STRING_FORMATTER, IO_ERROR and StructColors (split from "other SWIG classes"): done, `pcbnew-compare` 220335 calls, all equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, small data structs (11 classes: `ARC_MID`, `CLIPPER_Z_VALUE`, `ISOLATED_ISLANDS`, `ZONE_LAYER_PROPERTIES`, `LAYERS_CHECKED`, `FP_UNIT_INFO`, `EDA_SHAPE_HATCH_CACHE_DATA`, `JOBFILE_PARAMS`, `RN_DYNAMIC_LINE`, `FOOTPRINT_COURTYARD_CACHE_DATA`, `D356_RECORD`) (split from "other SWIG classes"): done, `pcbnew-compare` 219895 calls, all equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, `std::string` and `str_utf8_Map` (split from "other SWIG classes"): done, `pcbnew-compare` 219611 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, net maps, `netclasses_map` and `LSEQ` (split from "other SWIG classes"): done, `pcbnew-compare` 219387 calls, all new calls equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, map, set, string and small struct classes (12 classes, split from "other SWIG classes"): done, `pcbnew-compare` 219080 calls, all new calls equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, the `std::vector` and `std::deque` wrapper classes (split from "other SWIG classes"): done, `pcbnew-compare` 218316 calls, all new calls equal, unverified: four boards only.

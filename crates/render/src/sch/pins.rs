@@ -600,3 +600,38 @@ fn sign(v: f64) -> f64 {
         0.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_stacked_block_changes_side_with_the_transform_as_in_kicads_qa_case() {
+        let identity = Transform { x1: 1, y1: 0, x2: 0, y2: 1 };
+        let mirror_y = Transform { x1: -1, y1: 0, x2: 0, y2: 1 };
+        let mirror_x = Transform { x1: 1, y1: 0, x2: 0, y2: -1 };
+        let rot180 = Transform { x1: -1, y1: 0, x2: 0, y2: -1 };
+        use PinOrientation::{Down, Left, Right, Up};
+        let cases = [
+            (Right, identity, false),
+            (Left, identity, false),
+            (Up, identity, false),
+            (Down, identity, false),
+            (Right, mirror_y, false),
+            (Left, mirror_y, false),
+            (Up, mirror_y, true),
+            (Down, mirror_y, true),
+            (Right, mirror_x, true),
+            (Left, mirror_x, true),
+            (Up, mirror_x, false),
+            (Down, mirror_x, false),
+            (Right, rot180, true),
+            (Left, rot180, true),
+            (Up, rot180, true),
+            (Down, rot180, true),
+        ];
+        for (orientation, transform, expected) in cases {
+            assert_eq!(stacked_text_side_flipped(orientation, &transform), expected, "{orientation:?} {transform:?}");
+        }
+    }
+}

@@ -100,3 +100,23 @@ fn a_double_click_on_a_member_of_a_group_enters_the_group() {
     assert_eq!(f.s.entered_group(), Some(f.group));
     assert_eq!(f.s.selected, HashSet::from([f.first, f.second]));
 }
+
+#[test]
+fn a_group_that_is_selected_on_its_own_or_entered_gets_the_frame_of_kicads_painter_and_a_group_that_is_neither_gets_none() {
+    let Some(mut f) = fixture() else { return };
+    let frames = |s: &State| super::tools::overlay(s).len();
+    assert_eq!(frames(&f.s), 0, "no group is selected or entered");
+    f.s.set_selection(HashSet::from([f.group]));
+    assert_eq!(frames(&f.s), 1, "a selected group has the frame, and no tab because it has no name");
+    f.s.engine_call(Call { command: "board_group.set".into(), args: json!({ "id": f.group.to_string(), "name": "Power stage" }) });
+    f.s.zoom_to_selection(false);
+    assert_eq!(frames(&f.s), 2, "a named group that is wide enough for its name has the tab and the name");
+    f.s.run(Action::GroupEnter);
+    assert_eq!(f.s.selected, HashSet::from([f.first, f.second]));
+    assert_eq!(frames(&f.s), 2, "the entered group keeps its frame while its members are selected");
+    f.s.set_selection(HashSet::new());
+    assert_eq!(frames(&f.s), 2, "the frame does not depend on the selection while the group is entered");
+    f.s.run(Action::GroupLeave);
+    f.s.set_selection(HashSet::new());
+    assert_eq!(frames(&f.s), 0, "after leaving and clearing the selection the frame is gone");
+}

@@ -8,10 +8,12 @@ from kipy.proto.common.types import base_types_pb2  # noqa: F401
 
 _FILE = "kelvin/board_extension.proto"
 _PACKAGE = "kiapi.board.commands"
-_MESSAGE, _ENUM, _BOOL = (
+_MESSAGE, _ENUM, _BOOL, _INT32, _DOUBLE = (
     descriptor_pb2.FieldDescriptorProto.TYPE_MESSAGE,
     descriptor_pb2.FieldDescriptorProto.TYPE_ENUM,
     descriptor_pb2.FieldDescriptorProto.TYPE_BOOL,
+    descriptor_pb2.FieldDescriptorProto.TYPE_INT32,
+    descriptor_pb2.FieldDescriptorProto.TYPE_DOUBLE,
 )
 _OPTIONAL, _REPEATED = descriptor_pb2.FieldDescriptorProto.LABEL_OPTIONAL, descriptor_pb2.FieldDescriptorProto.LABEL_REPEATED
 
@@ -79,9 +81,20 @@ def _build():
         _field(response, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
         _field(response, "status", 2, _ENUM, ".kiapi.common.types.ItemRequestStatus")
         _field(response, "moved_items", 3, _MESSAGE, f".{_PACKAGE}.KelvinItemMoveResult", _REPEATED)
+        teardrop = proto.message_type.add()
+        teardrop.name = "KelvinPadTeardropSettings"
+        _field(teardrop, "mode", 1, _INT32, "")
+        _field(teardrop, "curved_edges", 2, _BOOL, "")
+        _field(teardrop, "allow_multiple_track_segments", 3, _BOOL, "")
+        _field(teardrop, "prefer_zone_connection", 4, _BOOL, "")
+        _field(teardrop, "max_length", 5, _MESSAGE, ".kiapi.common.types.Distance")
+        _field(teardrop, "max_width", 6, _MESSAGE, ".kiapi.common.types.Distance")
+        _field(teardrop, "best_length_ratio", 7, _DOUBLE, "")
+        _field(teardrop, "best_width_ratio", 8, _DOUBLE, "")
+        _field(teardrop, "max_track_width_ratio", 9, _DOUBLE, "")
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings = _build()

@@ -119,8 +119,8 @@ pub fn status(s: &State) -> El {
     let left = row()
         .gap(20.0)
         .items_center()
-        .children((s.ui.view != View::Board3d).then(|| field("Grid", format!("{grid} {unit}"), c)))
-        .children(drawn.then(|| live("Zoom", "00000%", &s.zoom, c)))
+        .children((s.ui.view != View::Board3d).then(|| field(s.tr("Grid"), format!("{grid} {unit}"), c)))
+        .children(drawn.then(|| live(s.tr("Zoom"), "00000%", &s.zoom, c)))
         .children(board.then(|| {
             row().gap(8.0)
                 .items_center()

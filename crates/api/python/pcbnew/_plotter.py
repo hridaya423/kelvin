@@ -7,6 +7,7 @@ import tempfile
 from . import _constants as C
 from ._layers import canonical_layer_name, is_copper_layer, copper_layers_in_order
 from ._plot import PCB_PLOT_PARAMS
+from ._plotter_object import PLOTTER
 
 FORBIDDEN_FILE_CHARACTERS = '<>:"/\\|?*%.'
 DEFAULT_EXTENSIONS = {
@@ -63,6 +64,9 @@ class PLOT_CONTROLLER:
         self._color_mode = False
         self._plotted = False
         self._sheet = ("", "")
+        self._plotter = None
+        self._ops = []
+        self._open_color = False
 
     def GetPlotOptions(self):
         return self._options
@@ -85,14 +89,22 @@ class PLOT_CONTROLLER:
     def SetColorMode(self, color_mode):
         if self._open:
             self._color_mode = bool(color_mode)
+            self._ops.append({"op": "@set_color_mode", "args": [self._color_mode]})
 
     def GetColorMode(self):
         return self._color_mode if self._open else False
 
     def GetPlotter(self):
-        raise NotImplementedError("PLOT_CONTROLLER.GetPlotter: Kelvin has no PLOTTER object in the Python package")
+        if not self._open or self._options.GetFormat() not in VECTOR_FORMATS:
+            return None
+        if self._plotter is None:
+            self._plotter = PLOTTER(self)
+        return self._plotter
 
     def ClosePlot(self):
+        if self._open and self._plotter is not None:
+            self._plotter._run(self._ops + [{"op": "@close", "args": []}], self._plot_file)
+        self._plotter = None
         self._open = False
         self._color_mode = False
 
@@ -112,6 +124,9 @@ class PLOT_CONTROLLER:
         self._open = True
         self._color_mode = not self._options.GetBlackAndWhite()
         self._plotted = False
+        self._plotter = None
+        self._ops = []
+        self._open_color = self._color_mode
         return True
 
     def PlotLayer(self):
@@ -127,12 +142,14 @@ class PLOT_CONTROLLER:
         if not layers:
             return False
         plot_format = self._options.GetFormat()
-        if plot_format == C.PLOT_FORMAT_GERBER:
-            _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file, layers[1:])
-        elif plot_format in VECTOR_FORMATS:
-            _plot_vector_layers(self._board, self._options, layers, self._plot_file, self._color_mode, single_layer, *self._sheet)
-        else:
-            raise NotImplementedError("PLOT_CONTROLLER plots Gerber, SVG, PDF, PostScript and DXF in the Kelvin package")
+        self._ops.append({"op": "@plot_layer", "args": [[int(layer) for layer in layers], single_layer]})
+        if self._plotter is None:
+            if plot_format == C.PLOT_FORMAT_GERBER:
+                _plot_gerber_layer(self._board, self._options, layers[0], self._plot_file, layers[1:])
+            elif plot_format in VECTOR_FORMATS:
+                _plot_vector_layers(self._board, self._options, layers, self._plot_file, self._color_mode, single_layer, *self._sheet)
+            else:
+                raise NotImplementedError("PLOT_CONTROLLER plots Gerber, SVG, PDF, PostScript and DXF in the Kelvin package")
         self._plotted = True
         return True
 
@@ -198,13 +215,7 @@ VECTOR_FLAGS = (
 VECTOR_NUMBERS = ("scale", "fine_scale_adjust_x", "fine_scale_adjust_y")
 
 
-def _plot_vector_layers(board, options, layers, target, color_mode, single_layer, sheet_name, sheet_path):
-    names = []
-    for layer in layers:
-        name = canonical_layer_name(layer)
-        if not name:
-            raise ValueError(f"no plot layer {layer}")
-        names.append(name)
+def _plot_arguments(options, names, color_mode, sheet_name, sheet_path):
     settings = [("format", VECTOR_FORMATS[options.GetFormat()])]
     settings += [(name, str(bool(getattr(options, "_" + name))).lower()) for name in VECTOR_FLAGS]
     settings += [(name, repr(getattr(options, "_" + name))) for name in VECTOR_NUMBERS]
@@ -217,17 +228,38 @@ def _plot_vector_layers(board, options, layers, target, color_mode, single_layer
     ]
     arguments = [_program(), "pcb", "plot", "--layers", ",".join(names), "--sheet-name", sheet_name, "--sheet-path", sheet_path]
     arguments += ["--color-mode", "on" if color_mode else "off", "--no-kicad-version"]
-    if single_layer:
-        arguments.append("--single-layer")
     for name, value in settings:
         arguments += ["--set", f"{name}={value}"]
+    return arguments
+
+
+def _layer_names(layers):
+    names = []
+    for layer in layers:
+        name = canonical_layer_name(layer)
+        if not name:
+            raise ValueError(f"no plot layer {layer}")
+        names.append(name)
+    return names
+
+
+def _run_plot(board, arguments, target, must_write=True):
     folder = tempfile.mkdtemp(prefix="pcbnew-plot-")
     try:
         produced = os.path.join(folder, os.path.basename(target))
-        arguments += ["--output", produced, board._export_path()]
-        result = subprocess.run(arguments, capture_output=True, text=True)
-        if result.returncode != 0 or not os.path.isfile(produced):
+        result = subprocess.run(arguments + ["--output", produced, board._export_path()], capture_output=True, text=True)
+        written = os.path.isfile(produced)
+        if result.returncode != 0 or (must_write and not written):
             raise RuntimeError(f"plot failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
-        shutil.move(produced, target)
+        if written:
+            shutil.move(produced, target)
+        return result.stdout
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def _plot_vector_layers(board, options, layers, target, color_mode, single_layer, sheet_name, sheet_path):
+    arguments = _plot_arguments(options, _layer_names(layers), color_mode, sheet_name, sheet_path)
+    if single_layer:
+        arguments.append("--single-layer")
+    _run_plot(board, arguments, target)

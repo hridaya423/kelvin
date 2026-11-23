@@ -97,6 +97,7 @@ pub struct Select {
     pub filter: filter::Filters,
     pub filter_open: bool,
     pub entered: Option<Kiid>,
+    pub autostart: Option<super::sheet_draw::Kind>,
 }
 
 impl Select {
@@ -312,8 +313,10 @@ pub fn lasso_key(s: &mut State, ev: &KeyEvent) -> bool {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2]) -> bool {
+    let hover = super::autostart::hover(s, point);
+    let hover_changed = std::mem::replace(&mut s.tools.select.autostart, hover) != hover;
     if s.tools.select.lasso.is_none() {
-        return false;
+        return hover_changed;
     }
     let at = world(s, point);
     if let Some(lasso) = s.tools.select.lasso.as_mut() {
@@ -806,6 +809,64 @@ mod tests {
             }
         }
         assert!(outside > 0, "some footprint has a box corner outside its hull");
+    }
+
+    #[test]
+    fn the_distance_of_a_footprint_is_the_distance_to_its_hull_and_nothing_beyond_the_slop() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+        let slop = 1000.0;
+        let mut inside = 0;
+        let mut beyond = 0;
+        for (f, footprint) in board.footprints.iter().enumerate() {
+            let Some((lo, hi)) = s.pcb.as_ref().unwrap().footprint_box(f, false) else { continue };
+            let Some(hull) = kelvin_engine::pcb::footprint_hull::bounding_hull(board, footprint) else { continue };
+            let (stepx, stepy) = ((hi.x - lo.x) / 8 + 1, (hi.y - lo.y) / 8 + 1);
+            let mut at = V2::new(lo.x, lo.y);
+            while at.y <= hi.y {
+                at.x = lo.x;
+                while at.x <= hi.x {
+                    let distance = board::footprint_hull_distance(board, footprint, at, slop).unwrap();
+                    if hull.collide_point(at, 0, None, None) {
+                        assert_eq!(distance, 0.0, "a point inside the hull is at distance 0");
+                        inside += 1;
+                    } else if distance > slop {
+                        assert_eq!(distance, f64::from(i32::MAX), "no collision within the slop keeps INT_MAX");
+                        beyond += 1;
+                    }
+                    at.x += stepx;
+                }
+                at.y += stepy;
+            }
+        }
+        assert!(inside > 0 && beyond > 0, "the grid has points inside and beyond ({inside}, {beyond})");
+    }
+
+    #[test]
+    fn a_footprint_is_hit_in_a_rectangle_only_where_one_of_its_items_on_the_layer_lies() {
+        use kelvin_engine::geom::box2::Box2I;
+        use kelvin_engine::pcb::footprint_layers::hit_test_on_layer_rect;
+        use kelvin_engine::pcb::layer::F_CU;
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+        let footprint = board.footprints.iter().find(|footprint| footprint.pads.iter().any(|pad| pad.padstack.layer_set.contains(F_CU))).expect("a footprint with a pad on F.Cu");
+        let pad = footprint.pads.iter().find(|pad| pad.padstack.layer_set.contains(F_CU)).unwrap();
+        let bbox = kelvin_engine::pcb::item_bbox::pad_bbox(pad, board.design.max_error);
+        let middle = bbox.center();
+        let near = bbox;
+        let far = Box2I::by_corners(V2::new(middle.x + 500_000_000, middle.y), V2::new(middle.x + 500_001_000, middle.y + 1000));
+        assert!(hit_test_on_layer_rect(board, footprint, near, F_CU), "a rectangle over a pad of the layer hits");
+        assert!(!hit_test_on_layer_rect(board, footprint, far, F_CU), "a rectangle far away does not");
     }
 
     #[test]

@@ -13,6 +13,7 @@ from . import _constants as C
 from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
+from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
 from ._design import BOARD_DESIGN_SETTINGS, DIFF_PAIR_DIMENSION, VIA_DIMENSION
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
@@ -121,7 +122,7 @@ class TITLE_BLOCK:
 LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
-class BOARD(items.BOARD_ITEM):
+class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     _class_name = "BOARD"
     _type = C.PCB_T
 
@@ -593,6 +594,51 @@ class BOARD(items.BOARD_ITEM):
 
     def GetBoundingBox(self):
         return self.ComputeBoundingBox()
+
+    def GetParent(self):
+        return None
+
+    def GetPosition(self):
+        return VECTOR2I(0, 0)
+
+    GetSortPosition = GetPosition
+
+    def GetX(self):
+        return 0
+
+    def GetY(self):
+        return 0
+
+    def GetFPRelativePosition(self):
+        return VECTOR2I(0, 0)
+
+    def GetCenter(self):
+        return self.GetBoundingBox().GetCenter()
+
+    GetFocusPosition = GetCenter
+
+    def GetLayer(self):
+        return C.F_Cu
+
+    def GetLayerSet(self):
+        return self.GetEnabledLayers()
+
+    def IsOnCopperLayer(self):
+        return True
+
+    def IsSideSpecific(self):
+        return True
+
+    def IsGroupableType(self):
+        return False
+
+    def IsIndexedInBoard(self):
+        return False
+
+    def GetTypeDesc(self):
+        return "UNDEFINED"
+
+    GetFriendlyName = GetTypeDesc
 
     def GetItemByUuid(self, uuid):
         text = uuid.AsString() if hasattr(uuid, "AsString") else uuid

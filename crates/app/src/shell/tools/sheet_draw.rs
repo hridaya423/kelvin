@@ -159,6 +159,7 @@ pub struct Draw {
     grid: i32,
     staged: Option<Call>,
     quit_on_draw: bool,
+    source_segment: Option<Kiid>,
 }
 
 const LINE_MODE_FREE: i32 = 0;
@@ -166,11 +167,11 @@ const LINE_MODE_45: i32 = 2;
 
 impl Draw {
     pub fn new(kind: Kind) -> Draw {
-        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false }
+        Draw { kind, segments: Vec::new(), cursor: None, placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode: 1, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false, source_segment: None }
     }
 
     pub fn rigged(kind: Kind, points: &[V2], cursor: V2, anchored: bool, mode: i32) -> Draw {
-        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false };
+        let mut draw = Draw { kind, segments: Vec::new(), cursor: Some((cursor, anchored)), placing: None, corners: Vec::new(), entry: 0, unfold: None, block: None, source: None, mode, posture: false, pins: Vec::new(), grid: 0, staged: None, quit_on_draw: false, source_segment: None };
         if kind.corners().is_some() {
             draw.corners = points.to_vec();
         } else if let Some(&first) = points.first() {
@@ -387,6 +388,13 @@ pub fn start_at(s: &mut State, kind: Kind, at: V2, quit_on_draw: bool) {
         d.quit_on_draw = quit_on_draw;
     }
     press(s, kind, at, &mut Tx::default());
+}
+
+pub fn start_at_line(s: &mut State, kind: Kind, at: V2, source: Kiid) {
+    start_at(s, kind, at, true);
+    if let Some(d) = draw(s) {
+        d.source_segment = Some(source);
+    }
 }
 
 pub fn start(s: &mut State, kind: Kind) {
@@ -1240,7 +1248,7 @@ pub(super) fn show_preview(s: &mut State, call: Call) {
 
 fn finish(s: &mut State) {
     let Some(d) = draw(s) else { return };
-    let (kind, mut points, quit) = (d.kind, d.points(), d.quit_on_draw);
+    let (kind, mut points, quit, source_segment) = (d.kind, d.points(), d.quit_on_draw, d.source_segment.take());
     let start = d.segments.first().map(|segment| segment.0);
     d.segments.clear();
     if let Some(unfold) = d.unfold.take() {
@@ -1259,7 +1267,11 @@ fn finish(s: &mut State) {
         return;
     }
     let points: Vec<[i64; 2]> = points.into_iter().map(nm).collect();
-    s.engine_call(Call { command: command.into(), args: json!({ "document": document, "points": points }) });
+    let mut args = json!({ "document": document, "points": points });
+    if let Some(source) = source_segment {
+        args["source"] = json!(source.to_string());
+    }
+    s.engine_call(Call { command: command.into(), args });
     if quit {
         s.tools.active = None;
     }

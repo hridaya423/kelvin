@@ -428,9 +428,13 @@ pub(super) fn scroll(s: &State) -> canvas::Scroll {
 }
 
 pub(super) fn slot(index: usize) -> El {
+    slot_with_cursor(index, Cursor::Crosshair)
+}
+
+fn slot_with_cursor(index: usize, cursor: Cursor) -> El {
     canvas::slot_scrolling(index, canvases, tools::primary, scroll)
         .key(format!("canvas{index}"))
-        .cursor(Cursor::Crosshair)
+        .cursor(cursor)
         .transition(motion::fade(motion::SLOW, motion::MODERATE_EXIT))
         .on_pointer_move_local(move |s: &mut State, e: PointerEvent, tx: &mut Tx| {
             if let Some(last) = s.ui.pointer.filter(|_| canvas::modifier_held(s.ui.common.input_motion_pan_modifier, &tx.mods())) {
@@ -527,7 +531,7 @@ pub fn view(s: &State) -> El {
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),
         (Opening::Ready, View::Footprint) => footprint_editor::stage(s),
         (Opening::Ready, View::Symbol) => symbol_editor::stage(s),
-        (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot(SHEET),
+        (Opening::Ready, View::Schematic) if s.sheets.is_some() => slot_with_cursor(SHEET, tools::autostart_cursor(s)),
         (Opening::Ready, View::Schematic) => notice(s, "notice", "This project has no schematic".into(), "Open its board with the switch at the top left.".into(), false),
         (Opening::Ready, View::Board) if s.board_drawn() => slot(BOARD),
         (Opening::Ready, View::Board) => notice(s, "notice", "This project has no board".into(), "Open its schematic with the switch at the top left.".into(), false),

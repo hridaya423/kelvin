@@ -1,6 +1,7 @@
 import uuid
 
 from ._items import *
+from ._lib_id import LIB_ID
 from ._transform import rotate_point
 
 
@@ -107,7 +108,9 @@ class FOOTPRINT(BOARD_ITEM):
             if not include_npth and pad.GetAttribute() == C.PAD_ATTRIB_NPTH:
                 continue
             numbers.add(pad.GetNumber())
-        return sorted(numbers)
+        from ._maps import wxString
+
+        return tuple(wxString._of(number) for number in sorted(numbers))
 
     def GetUniquePadCount(self, include_npth=False):
         return len(self.GetUniquePadNumbers(include_npth))
@@ -167,10 +170,10 @@ class FOOTPRINT(BOARD_ITEM):
         return self.GetValue()
 
     def GetName(self):
-        return self.GetFPID().GetLibItemName()
+        return str(self.GetFPID().GetLibItemName())
 
     def GetLibNickname(self):
-        return self.GetFPID().GetLibNickname()
+        return str(self.GetFPID().GetLibNickname())
 
     def GetClearanceOverrides(self, *_source):
         return self.GetLocalClearance()
@@ -305,7 +308,38 @@ class FOOTPRINT(BOARD_ITEM):
         return f"{identifier.library_nickname}:{identifier.entry_name}" if identifier.library_nickname else identifier.entry_name
 
     def GetFPID(self):
-        return LIB_ID(self._proto.definition.id)
+        return LIB_ID._from_message(self._proto.definition.id)
+
+    GetLIB_ID = GetFPID
+
+    def GetCenter(self):
+        return self.GetBoundingBox(False).GetCenter()
+
+    def GetSide(self):
+        return self.GetLayer()
+
+    def GetStackupMode(self):
+        return 0
+
+    def GetStackupLayers(self):
+        from ._lset import LSET
+
+        return LSET._from([C.F_Cu, C.B_Cu, C.In1_Cu])
+
+    def GetFileFormatVersionAtLoad(self):
+        return 0
+
+    def GetInitialComments(self):
+        return None
+
+    def GetLink(self):
+        return KIID("00000000-0000-0000-0000-000000000000")
+
+    def GetComponentClassAsString(self):
+        return ""
+
+    def GetFieldsShownText(self):
+        return {field.GetName(): field.GetShownText() for field in self._all_fields()}
 
     def GetOrientation(self):
         return EDA_ANGLE(self._proto.orientation.value_degrees)
@@ -447,7 +481,9 @@ class FOOTPRINT(BOARD_ITEM):
         self._touch()
 
     def GetPath(self):
-        return KIID_PATH(kiid.value for kiid in self._proto.symbol_path.path)
+        from ._vector import KIID_PATH
+
+        return KIID_PATH("".join("/" + kiid.value for kiid in self._proto.symbol_path.path))
 
     def GetSheetfile(self):
         return self._proto.symbol_sheet_filename
@@ -558,21 +594,3 @@ class FOOTPRINT(BOARD_ITEM):
         high_x = max(corner[0] for corner in corners)
         high_y = max(corner[1] for corner in corners)
         return BOX2I(VECTOR2I(KiROUND(position.x + low_x), KiROUND(position.y + low_y)), VECTOR2I(KiROUND(high_x - low_x), KiROUND(high_y - low_y)))
-
-
-class LIB_ID:
-    def __init__(self, message):
-        self._library = message.library_nickname
-        self._name = message.entry_name
-
-    def GetLibNickname(self):
-        return self._library
-
-    def GetLibItemName(self):
-        return self._name
-
-    def Format(self):
-        return f"{self._library}:{self._name}" if self._library else self._name
-
-    def __str__(self):
-        return self.Format()

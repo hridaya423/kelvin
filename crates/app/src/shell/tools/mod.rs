@@ -17,6 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
+mod group_frame;
 mod angle_item;
 mod board_prune;
 mod construction;
@@ -45,6 +46,8 @@ mod local_ratsnest;
 mod meander;
 mod microwave_line;
 mod footprint_place;
+#[cfg(test)]
+mod board_pick_tests;
 #[cfg(test)]
 mod microwave_tests;
 #[cfg(test)]
@@ -482,6 +485,10 @@ pub fn probing(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Probe))
 }
 
+pub fn autostart_cursor(s: &State) -> rune::Cursor {
+    autostart::cursor(s)
+}
+
 pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
 }
@@ -644,6 +651,10 @@ pub fn point_edit_extension_snap_scene(s: &mut State) {
     point_edit::extension_snap_scene(s);
 }
 
+pub fn point_edit_arc_scene(s: &mut State, mode: i32) {
+    point_edit::arc_scene(s, mode);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }
@@ -740,6 +751,10 @@ pub fn skippable(s: &State) -> bool {
 
 pub fn start_reference(s: &mut State, copy: bool) {
     reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
+}
+
+pub fn free_pad_scene(s: &mut State) {
+    edit::free_pad_scene(s);
 }
 
 pub fn individually_scene(s: &mut State) {
@@ -1329,6 +1344,7 @@ pub fn toggle_bounding_boxes(s: &mut State) {
 pub fn overlay(s: &State) -> Vec<El> {
     let mut out = tool_overlay(s);
     out.extend(bounding_boxes::overlay(s));
+    out.extend(group_frame::overlay(s));
     out
 }
 

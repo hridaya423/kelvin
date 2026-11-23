@@ -1,75 +1,75 @@
 | class | present | in KiCad | not yet present |
 | --- | --- | --- | --- |
-| ARC_MID | 0 | 4 | 4 methods |
+| ARC_MID | 4 | 4 | none |
 | ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
-| BOARD | 80 | 214 | 134 methods |
-| BOARD_CONNECTED_ITEM | 9 | 37 | 28 methods |
+| BOARD | 89 | 214 | 125 methods |
+| BOARD_CONNECTED_ITEM | 22 | 37 | 15 methods |
 | BOARD_DESIGN_SETTINGS | 93 | 131 | 38 methods |
-| BOARD_ITEM | 26 | 62 | 36 methods |
+| BOARD_ITEM | 35 | 62 | 27 methods |
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
-| BOX2I | 35 | 47 | 12 methods |
-| CLIPPER_Z_VALUE | 0 | 2 | 2 methods |
+| BOX2I | 47 | 47 | none |
+| CLIPPER_Z_VALUE | 2 | 2 | none |
 | CN_DISJOINT_NET_ENTRY | 0 | 5 | 5 methods |
-| COLOR4D | 31 | 36 | 5 methods |
+| COLOR4D | 36 | 36 | none |
 | CONNECTIVITY_DATA | 0 | 39 | 39 methods |
 | CompareByUuid | 0 | 0 | none |
-| D356_RECORD | 0 | 17 | 17 methods |
+| D356_RECORD | 17 | 17 | none |
 | DELETED_BOARD_ITEM | 0 | 2 | 2 methods |
 | DIFF_PAIR_DIMENSION | 3 | 3 | none |
 | DRAWINGS | 9 | 22 | 13 methods |
 | DRILL_PRECISION | 3 | 3 | none |
 | DRILL_SPAN | 9 | 9 | none |
 | DRILL_TOOL | 9 | 9 | none |
-| EDA_ANGLE | 22 | 26 | 4 methods |
+| EDA_ANGLE | 26 | 26 | none |
 | EDA_GROUP | 0 | 12 | 12 methods |
-| EDA_ITEM | 14 | 63 | 49 methods |
-| EDA_IU_SCALE | 4 | 9 | 5 methods |
-| EDA_SHAPE | 43 | 96 | 53 methods |
-| EDA_SHAPE_HATCH_CACHE_DATA | 0 | 2 | 2 methods |
+| EDA_ITEM | 30 | 63 | 33 methods |
+| EDA_IU_SCALE | 9 | 9 | none |
+| EDA_SHAPE | 44 | 96 | 52 methods |
+| EDA_SHAPE_HATCH_CACHE_DATA | 2 | 2 | none |
 | EDA_TEXT | 61 | 95 | 34 methods |
 | EXCELLON_WRITER | 5 | 5 | none |
-| EXPORTER_VRML | 0 | 1 | 1 methods |
-| FILE_LINE_READER | 0 | 3 | 3 methods |
+| EXPORTER_VRML | 1 | 1 | none |
+| FILE_LINE_READER | 3 | 3 | none |
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
-| FOOTPRINT | 85 | 195 | 110 methods |
+| FOOTPRINT | 94 | 195 | 101 methods |
 | FOOTPRINTS | 22 | 22 | none |
-| FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
+| FOOTPRINT_COURTYARD_CACHE_DATA | 4 | 4 | none |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
-| FOOTPRINT_VARIANT | 0 | 12 | 12 methods |
+| FOOTPRINT_VARIANT | 12 | 12 | none |
 | FP_3DMODEL | 6 | 6 | none |
 | FP_CACHE | 0 | 11 | 11 methods |
 | FP_CACHE_ENTRY | 0 | 3 | 3 methods |
-| FP_UNIT_INFO | 0 | 2 | 2 methods |
+| FP_UNIT_INFO | 2 | 2 | none |
 | FilePlugin | 0 | 0 | none |
 | FootprintWizardParameter | 9 | 9 | none |
 | FootprintWizardPlugin | 29 | 29 | none |
 | GAL_SET | 0 | 4 | 4 methods |
 | GENDRILL_WRITER_BASE | 14 | 14 | none |
 | GENERATORS | 22 | 22 | none |
-| GERBER_JOBFILE_WRITER | 0 | 3 | 3 methods |
+| GERBER_JOBFILE_WRITER | 3 | 3 | none |
 | GERBER_WRITER | 3 | 3 | none |
 | GROUPS | 22 | 22 | none |
 | HIGH_LIGHT_INFO | 0 | 0 | none |
 | HOLE_INFO | 0 | 31 | 31 methods |
 | INPUTSTREAM_LINE_READER | 0 | 0 | none |
-| IO_ERROR | 0 | 5 | 5 methods |
+| IO_ERROR | 5 | 5 | none |
 | IPC356D_WRITER | 1 | 2 | 1 methods |
-| ISOLATED_ISLANDS | 0 | 2 | 2 methods |
+| ISOLATED_ISLANDS | 2 | 2 | none |
 | ITEM_FIELD_CACHE_KEY | 0 | 2 | 2 methods |
 | ITEM_SELECTOR_LAYER_CACHE_KEY | 0 | 4 | 4 methods |
-| JOBFILE_PARAMS | 0 | 2 | 2 methods |
-| KIID | 2 | 14 | 12 methods |
+| JOBFILE_PARAMS | 2 | 2 | none |
+| KIID | 13 | 14 | 1 methods |
 | KIID_NIL_SET_RESET | 0 | 0 | none |
-| KIID_PATH | 1 | 3 | 2 methods |
+| KIID_PATH | 3 | 3 | none |
 | KIID_VECT_LIST | 22 | 22 | none |
-| KI_PARAM_ERROR | 0 | 1 | 1 methods |
+| KI_PARAM_ERROR | 1 | 1 | none |
 | KiCadPlugin | 3 | 3 | none |
 | LAYER | 9 | 9 | none |
-| LAYERS_CHECKED | 0 | 2 | 2 methods |
-| LIB_ID | 3 | 21 | 18 methods |
-| LINE_READER | 0 | 5 | 5 methods |
+| LAYERS_CHECKED | 2 | 2 | none |
+| LIB_ID | 21 | 21 | none |
+| LINE_READER | 5 | 5 | none |
 | LSEQ | 1 | 1 | none |
 | LSET | 17 | 48 | 31 methods |
 | MAP_STRING_STRING | 25 | 25 | none |
@@ -81,8 +81,8 @@
 | NETINFO_LIST | 4 | 10 | 6 methods |
 | NETNAMES_MAP | 25 | 25 | none |
 | NET_SETTINGS | 5 | 32 | 27 methods |
-| OUTPUTFORMATTER | 0 | 5 | 5 methods |
-| PAD | 91 | 234 | 143 methods |
+| OUTPUTFORMATTER | 5 | 5 | none |
+| PAD | 125 | 234 | 109 methods |
 | PADS | 9 | 22 | 13 methods |
 | PADSTACK | 6 | 85 | 79 methods |
 | PADS_VEC | 22 | 22 | none |
@@ -105,14 +105,14 @@
 | PCB_PLOT_PARAMS | 95 | 104 | 9 methods |
 | PCB_POINTS | 22 | 22 | none |
 | PCB_REFERENCE_IMAGE | 2 | 8 | 6 methods |
-| PCB_SHAPE | 3 | 20 | 17 methods |
+| PCB_SHAPE | 8 | 20 | 12 methods |
 | PCB_TABLE | 0 | 57 | 57 methods |
 | PCB_TARGET | 0 | 11 | 11 methods |
-| PCB_TEXT | 3 | 15 | 12 methods |
+| PCB_TEXT | 4 | 15 | 11 methods |
 | PCB_TEXTBOX | 4 | 25 | 21 methods |
-| PCB_TRACK | 20 | 34 | 14 methods |
-| PCB_VIA | 16 | 132 | 116 methods |
-| PLACE_FILE_EXPORTER | 0 | 7 | 7 methods |
+| PCB_TRACK | 24 | 34 | 10 methods |
+| PCB_VIA | 65 | 132 | 67 methods |
+| PLACE_FILE_EXPORTER | 7 | 7 | none |
 | PLOTTER | 0 | 74 | 74 methods |
 | PLOT_CONTROLLER | 13 | 13 | none |
 | PLOT_PARAMS | 0 | 2 | 2 methods |
@@ -122,7 +122,7 @@
 | PTR_PTR_LAYER_CACHE_KEY | 0 | 3 | 3 methods |
 | PYTHON_ACTION_PLUGINS | 2 | 2 | none |
 | PYTHON_FOOTPRINT_WIZARD_LIST | 2 | 2 | none |
-| RN_DYNAMIC_LINE | 0 | 3 | 3 methods |
+| RN_DYNAMIC_LINE | 3 | 3 | none |
 | SEG | 29 | 33 | 4 methods |
 | SETTINGS_MANAGER | 1 | 41 | 40 methods |
 | SHAPE | 1 | 22 | 21 methods |
@@ -137,9 +137,9 @@
 | SHAPE_SEGMENT | 1 | 11 | 10 methods |
 | SHAPE_SIMPLE | 0 | 9 | 9 methods |
 | STRINGSET | 19 | 19 | none |
-| STRING_FORMATTER | 0 | 4 | 4 methods |
+| STRING_FORMATTER | 4 | 4 | none |
 | STRING_LINE_READER | 0 | 0 | none |
-| StructColors | 0 | 6 | 6 methods |
+| StructColors | 6 | 6 | none |
 | SwigPyIterator | 9 | 9 | none |
 | TEMPLATES | 0 | 6 | 6 methods |
 | TEMPLATE_FIELDNAME | 3 | 5 | 2 methods |
@@ -161,11 +161,11 @@
 | VECTOR_VECTOR2I | 22 | 22 | none |
 | VIA_DIMENSION | 2 | 2 | none |
 | VIA_DIMENSION_Vector | 22 | 22 | none |
-| ZONE | 14 | 131 | 117 methods |
+| ZONE | 49 | 131 | 82 methods |
 | ZONES | 22 | 22 | none |
 | ZONE_FILLER | 3 | 4 | 1 methods |
-| ZONE_LAYER_PROPERTIES | 0 | 1 | 1 methods |
-| ZONE_SETTINGS | 0 | 57 | 57 methods |
+| ZONE_LAYER_PROPERTIES | 1 | 1 | none |
+| ZONE_SETTINGS | 34 | 57 | 23 methods |
 | _SwigNonDynamicMeta | 0 | 0 | none |
 | base_seqVect | 22 | 22 | none |
 | cmp_drawings | 0 | 0 | none |
@@ -173,18 +173,19 @@
 | cmp_zones | 0 | 0 | none |
 | intVector | 22 | 22 | none |
 | netclasses_map | 25 | 25 | none |
-| str_utf8_Map | 0 | 25 | 25 methods |
-| string | 0 | 29 | 29 methods |
+| str_utf8_Map | 25 | 25 | none |
+| string | 29 | 29 | none |
 | wxPoint | 2 | 4 | 2 methods |
 | wxPoint_Vector | 22 | 22 | none |
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 111 of 180, class members 1755 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 147 of 180, class members 2178 of 4077, functions 157 of 193, integers 870 of 870
 
-Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
+Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list
 - `PCB_VIA.GetWidth()`: called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`
+- `PCB_SHAPE.GetCorners() on a segment`: `pcb_shape.cpp:491` asserts `PCB_SHAPE::GetCorners: unimplemented for S_SEGMENT`; `read_calls.py` skips the member
 
 Calls that the package does not provide, with the reason (each raises `NotImplementedError`):
 - PLOT_CONTROLLER with a format other than Gerber: raises `NotImplementedError`: the package plots a Gerber layer through `kelvin pcb export gerbers`; PDF, SVG, DXF and PostScript need the other `pcb export` commands

@@ -152,7 +152,7 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
 }
 
 pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Preview> {
-    footprints_preview(&[footprint], size)
+    footprints_preview(&[(footprint, 0)], size)
 }
 
 pub fn footprint_preview_with_pin_functions(footprint: &Footprint, size: (u32, u32), pin_function: impl Fn(&str) -> Option<String>) -> Option<Preview> {
@@ -166,16 +166,17 @@ pub fn footprint_preview_with_pin_functions(footprint: &Footprint, size: (u32, u
         });
         pad.net = code as i32;
     }
-    preview_of(vec![shown], nets, size)
+    preview_of(vec![(shown, 0)], nets, size)
 }
 
-pub fn footprints_preview(footprints: &[&Footprint], size: (u32, u32)) -> Option<Preview> {
-    preview_of(footprints.iter().map(|footprint| (*footprint).clone()).collect(), Vec::new(), size)
+pub fn footprints_preview(footprints: &[(&Footprint, u8)], size: (u32, u32)) -> Option<Preview> {
+    preview_of(footprints.iter().map(|&(footprint, transparency)| (footprint.clone(), transparency)).collect(), Vec::new(), size)
 }
 
-fn preview_of(footprints: Vec<Footprint>, nets: Vec<String>, size: (u32, u32)) -> Option<Preview> {
+fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
-    board.footprints = footprints;
+    let transparencies: Vec<u8> = footprints.iter().map(|(_, transparency)| *transparency).collect();
+    board.footprints = footprints.into_iter().map(|(footprint, _)| footprint).collect();
     board.nets = nets;
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
@@ -190,7 +191,8 @@ fn preview_of(footprints: Vec<Footprint>, nets: Vec<String>, size: (u32, u32)) -
         }
     }
     let camera = fit(&bbox?, size)?;
-    let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    let view = ViewOptions { forced_transparency: std::sync::Arc::new(transparencies), ..ViewOptions::default() };
+    let scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }
 

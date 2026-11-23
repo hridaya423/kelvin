@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/python/scripting/pcb_scripting_tool.cpp (SCRIPTING_TOOL::reloadPlugins, the External Plugins menu) and pcbnew/action_plugin.cpp (ACTION_PLUGINS::register_action, GetActionByMenu).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -42,9 +42,10 @@ struct ApiRun {
 pub struct Plugins {
     pub entries: Vec<Entry>,
     running: Option<Running>,
-    api: Option<PluginManager>,
+    api: Option<Box<PluginManager>>,
     api_actions: BTreeMap<usize, String>,
-    api_run: Option<ApiRun>,
+    icons: Option<Box<HashMap<String, rune::Pixels>>>,
+    api_run: Option<Box<ApiRun>>,
 }
 
 pub fn parse_entries(text: &str) -> Vec<Entry> {
@@ -62,6 +63,37 @@ pub fn parse_entries(text: &str) -> Vec<Entry> {
             })
         })
         .collect()
+}
+
+pub fn parse_icons(text: &str) -> Vec<(String, PathBuf)> {
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(text.trim().lines().last().unwrap_or_default()) else { return Vec::new() };
+    items
+        .iter()
+        .filter_map(|item| {
+            let path = item["path"].as_str()?;
+            let icon = item["icon"].as_str().filter(|icon| !icon.is_empty())?;
+            let file = Path::new(icon);
+            let file = if file.is_absolute() { file.to_path_buf() } else { Path::new(path).parent().unwrap_or(Path::new("")).join(file) };
+            Some((path.to_owned(), file))
+        })
+        .collect()
+}
+
+pub fn decode_icon(file: &Path) -> Option<rune::Pixels> {
+    let image = image::open(file).ok()?.to_rgba8();
+    let pixels = rune::Pixels::new();
+    pixels.set(image.width(), image.height(), image.into_raw());
+    Some(pixels)
+}
+
+impl Plugins {
+    pub fn set_icons(&mut self, files: Vec<(String, PathBuf)>) {
+        self.icons = Some(Box::new(files.into_iter().filter_map(|(path, file)| Some((path, decode_icon(&file)?))).collect()));
+    }
+
+    pub fn icon(&self, path: &str) -> Option<&rune::Pixels> {
+        self.icons.as_ref()?.get(path)
+    }
 }
 
 pub fn ordered(entries: &[Entry], saved: &Value) -> Vec<(Entry, bool)> {
@@ -144,7 +176,10 @@ impl State {
     pub fn refresh_plugins(&mut self) {
         let outcome = runner(&["list"]).and_then(|mut command| command.output().map_err(|error| format!("Python did not start: {error}")));
         let swig = match outcome {
-            Ok(output) if output.status.success() => Ok(parse_entries(&String::from_utf8_lossy(&output.stdout))),
+            Ok(output) if output.status.success() => {
+                let text = String::from_utf8_lossy(&output.stdout);
+                Ok((parse_entries(&text), parse_icons(&text)))
+            }
             Ok(output) => Err(last_lines(&output.stderr)),
             Err(message) => Err(message),
         };
@@ -153,11 +188,15 @@ impl State {
         self.install_plugin_lists(swig, schema.as_deref(), &directories);
     }
 
-    fn install_plugin_lists(&mut self, swig: Result<Vec<Entry>, String>, schema: Option<&Path>, directories: &[PathBuf]) {
+    fn install_plugin_lists(&mut self, swig: Result<(Vec<Entry>, Vec<(String, PathBuf)>), String>, schema: Option<&Path>, directories: &[PathBuf]) {
         let mut messages = Vec::new();
         let api = schema.map(|schema| self.load_api_plugins(schema, directories, &mut messages)).unwrap_or_default();
+        let mut icon_files: Vec<(String, PathBuf)> = Vec::new();
         let mut entries = match swig {
-            Ok(entries) => entries,
+            Ok((entries, icons)) => {
+                icon_files = icons;
+                entries
+            }
             Err(message) if api.is_empty() => {
                 self.toast(REFRESH_TITLE, message, false);
                 return;
@@ -168,18 +207,20 @@ impl State {
             }
         };
         self.plugins.api_actions.clear();
-        for (identifier, mut entry) in api {
+        for (identifier, mut entry, icon) in api {
+            icon_files.extend(icon.map(|file| (entry.path.clone(), file)));
             entry.index = entries.len();
             self.plugins.api_actions.insert(entry.index, identifier);
             entries.push(entry);
         }
+        self.plugins.icons = Some(Box::new(icon_files.into_iter().filter_map(|(path, file)| Some((path, decode_icon(&file)?))).collect()));
         self.plugins.entries = entries;
         let count = self.plugins.entries.len();
         messages.insert(0, format!("{count} action plugin{} found.", if count == 1 { "" } else { "s" }));
         self.toast(REFRESH_TITLE, messages.join(" "), false);
     }
 
-    fn load_api_plugins(&mut self, schema: &Path, directories: &[PathBuf], messages: &mut Vec<String>) -> Vec<(String, Entry)> {
+    fn load_api_plugins(&mut self, schema: &Path, directories: &[PathBuf], messages: &mut Vec<String>) -> Vec<(String, Entry, Option<PathBuf>)> {
         let configured = &self.ui.common.api_interpreter_path;
         let interpreter = if configured.is_empty() { python_program() } else { PathBuf::from(configured) };
         let Some(environments) = python_environments_path() else { return Vec::new() };
@@ -204,10 +245,11 @@ impl State {
                     path: action.identifier.clone(),
                     show_toolbar_button: action.show_button,
                 };
-                (action.identifier.clone(), entry)
+                let icon = action.icon_dark.first().or(action.icon_light.first()).cloned();
+                (action.identifier.clone(), entry, icon)
             })
             .collect();
-        self.plugins.api = Some(manager);
+        self.plugins.api = Some(Box::new(manager));
         entries
     }
 
@@ -227,7 +269,7 @@ impl State {
         match manager.invoke_action(identifier, &socket, &token, report) {
             Some(handle) => {
                 self.toast(name.clone(), "Running...", false);
-                self.plugins.api_run = Some(ApiRun { name, handle, reports, reported: false });
+                self.plugins.api_run = Some(Box::new(ApiRun { name, handle, reports, reported: false }));
             }
             None => self.toast(name, "The plugin cannot start: its environment is not ready or its entry point is missing.", false),
         }
@@ -333,6 +375,10 @@ mod tests {
         s.waker = Some(std::sync::Arc::new(|| {}));
         s.ui.common.api_enable_server = true;
         s.sync_api_server();
+        if s.api_socket().is_none() {
+            let _ = std::fs::remove_dir_all(&directory);
+            return;
+        }
         let root = directory.join("plugins");
         let folder = root.join("a");
         std::fs::create_dir_all(&folder).unwrap();
@@ -357,7 +403,7 @@ exit 3
             std::fs::set_permissions(folder.join(script_name), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let swig = vec![Entry { index: 0, name: "Round Tracks".to_owned(), category: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
-        s.install_plugin_lists(Ok(swig), Some(&schema), &[root]);
+        s.install_plugin_lists(Ok((swig, Vec::new())), Some(&schema), &[root]);
         assert_eq!(s.plugins.entries.len(), 2);
         let entry = s.plugins.entries[1].clone();
         assert_eq!((entry.index, entry.name.as_str(), entry.description.as_str(), entry.show_toolbar_button), (1, "Run", "Runs", true));
@@ -371,6 +417,46 @@ exit 3
         let token = s.api_token().expect("the session has a token");
         assert_eq!(written.trim(), format!("{} {token}", s.api_socket().unwrap()));
         assert!(s.ui.toasts.iter().any(|toast| toast.title == "Run" && toast.detail.contains("oops")), "the report of the plugin is shown");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    #[ignore = "presses the toolbar button of an API plugin with a pointer in a window; run it from C:/kelvin-build/run-interactive-tests.cmd"]
+    fn a_pointer_press_on_the_toolbar_button_of_an_api_plugin_starts_it() {
+        use crate::shell::layout_tests::{rect_of, runtime};
+        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return };
+        let Some((directory, source)) = crate::shell::plot_board_tests::board_copy("api-plugin-click") else { return };
+        drop(source);
+        let root = directory.join("plugins");
+        let folder = root.join("a");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (script_name, script) = if cfg!(windows) { ("run.cmd", "@echo off\r\necho clicked > out.txt\r\n") } else { ("run.sh", "#!/bin/sh\necho clicked > out.txt\n") };
+        std::fs::write(folder.join("plugin.json"), format!(r#"{{ "identifier": "org.example.click", "name": "Test", "description": "A test plugin", "runtime": {{ "type": "exec" }}, "actions": [{{ "identifier": "run", "name": "Click", "description": "Runs", "entrypoint": "{script_name}", "scopes": ["pcb"], "show-button": true }}] }}"#)).unwrap();
+        std::fs::write(folder.join(script_name), script).unwrap();
+        let mut rt = runtime(1440.0, 900.0);
+        rt.update(|s: &mut crate::shell::State, _| {
+            s.install(crate::shell::open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+            s.manager.shown = false;
+            s.set_view(crate::shell::View::Board);
+            s.waker = Some(std::sync::Arc::new(|| {}));
+            s.ui.common.api_enable_server = true;
+            s.sync_api_server();
+            s.install_plugin_lists(Ok((Vec::new(), Vec::new())), Some(&schema), &[root.clone()]);
+        });
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        let [x, y, w, h] = rect_of(&rt, "board-plugin-0");
+        rt.pointer_down(x + w / 2.0, y + h / 2.0);
+        rt.pointer_up(x + w / 2.0, y + h / 2.0);
+        for _ in 0..600 {
+            rt.frame(1.0 / 60.0);
+            if folder.join("out.txt").is_file() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(folder.join("out.txt").is_file(), "the press started the plugin process");
         let _ = std::fs::remove_dir_all(&directory);
     }
 

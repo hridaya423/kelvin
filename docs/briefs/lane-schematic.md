@@ -43,3 +43,7 @@ The row "Legacy schematic import: the ERC of `electric.sch` equals `kicad-cli sc
 ## Scope move of 2026-11-23 07:30
 
 To lane interchange (`ix-extra`): the six IPC API commands. New in `sch-extra` (from lane output): the context menu of the schematic editor and Eeschema editing options; lane shell made the selection of a single symbol pin by its uuid (`05c341877`), which the pin entries need.
+
+## Scope move of 2026-11-23 12:56
+
+To lane board (`board-extra`): IPC API command `HitTest`. Rule 37 ruling of the orchestrator, 2026-11-23: the item that the violation `bus_to_net_conflict` names follows the heap-address order of a `std::map` in KiCad; that order cannot exist outside KiCad's program, so Kelvin keeps its stable order: deviation accepted, entry in `docs/deviations.md`, row `done`.

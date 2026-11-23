@@ -1,6 +1,6 @@
 use rune::{El, Icon, el, row};
 
-use super::chrome::{action_button, pill, tool_button};
+use super::chrome::{action_button, picture_button, pill, tool_button};
 use super::icons;
 use super::keymap::Action;
 use super::palette;
@@ -238,6 +238,19 @@ pub fn strip(s: &State) -> Option<El> {
             Slot::Spacer(width) => el().key(format!("board-tools-space-{i}")).w(width.max(0) as f32).h(1.0),
             Slot::Action(action) => button(action),
         });
+    }
+    let plugins: Vec<_> = if footprint { Vec::new() } else { super::plugin_runner::ordered(&s.plugins.entries, &s.ui.pcbnew.action_plugins).into_iter().filter(|(_, shown)| *shown).map(|(entry, _)| entry).collect() };
+    if !plugins.is_empty() {
+        items.push(el().key("board-tools-gap-plugins").w(1.0).h(16.0).mx(3.0).fill(c.edge));
+    }
+    for entry in plugins {
+        let index = entry.index;
+        let key = format!("board-plugin-{index}");
+        let face = match s.plugins.icon(&entry.path) {
+            Some(picture) => picture_button(c, key, picture, size, false),
+            None => tool_button(c, key, &icons::PLUGIN, size, false),
+        };
+        items.push(face.label(entry.name.clone()).help(entry.name).on_press(move |s: &mut State| s.run_plugin(index)));
     }
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push(el().key("board-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));

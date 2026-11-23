@@ -100,6 +100,7 @@ fn load(s: &State, form: &mut Form) {
     let Some(pending) = s.palette.import_layers.as_ref() else { return };
     let rows = pending.layers.len().min(ROWS);
     form.fill(COUNT, &rows.to_string());
+    form.toggle(KEEP, s.ui.pcbnew.import_keep_kicad_layer_names);
     let required: String = pending.layers.iter().take(rows).map(|layer| if layer["required"] == true { '1' } else { '0' }).collect();
     form.fill(REQUIRED, &required);
     for (at, layer) in pending.layers.iter().take(rows).enumerate() {

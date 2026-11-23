@@ -61,6 +61,7 @@ pub enum PlacementSource {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TeardropType {
     None,
+    Unspecified,
     ViaPad,
     TrackEnd,
 }

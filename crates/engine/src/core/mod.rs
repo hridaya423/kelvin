@@ -145,6 +145,7 @@ mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
+pub use pcb_select_point::{Coverage, coverage, text_hits};
 pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
@@ -338,6 +339,8 @@ mod sch_page_tests;
 mod sch_import_tests;
 #[cfg(test)]
 mod sch_global_edit_tests;
+#[cfg(test)]
+mod sch_source_segment_tests;
 #[cfg(test)]
 mod sch_import_graphics_tests;
 #[cfg(test)]

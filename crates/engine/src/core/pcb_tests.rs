@@ -427,7 +427,8 @@ fn net_sheet_and_ratsnest_queries() {
 }
 
 fn project_with_library() -> Engine {
-    let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!("kelvin-pcb-place-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     std::fs::create_dir_all(dir.join("test.pretty")).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}").unwrap();
     std::fs::write(
@@ -1028,6 +1029,22 @@ fn free_pads_let_the_position_of_a_pad_and_the_align_tool_move_the_pad_alone() {
     engine.undo().unwrap();
     engine.apply_batch(&[call("item.set", json!({ "id": PAD, "property": "Position X", "value": 12_000_000 }))]).unwrap();
     assert_eq!(the_footprint(&engine).pos, V2::new(13_000_000, 10_000_000), "with the setting off the footprint moves");
+}
+
+#[test]
+fn free_pads_let_distribute_move_a_middle_pad_alone_and_without_the_setting_it_refuses_the_pad() {
+    let ids = ["aaaaaaaa-0000-4000-8000-0000000000a1", "aaaaaaaa-0000-4000-8000-0000000000a2", "aaaaaaaa-0000-4000-8000-0000000000a3"];
+    let pads = [("1", -3, ids[0]), ("2", -2, ids[1]), ("3", 1, ids[2])]
+        .map(|(number, x, uuid)| format!("(pad \"{number}\" smd rect (at {x} 0) (size 1 1) (layers \"F.Cu\") (uuid \"{uuid}\"))"))
+        .concat();
+    let mut engine = board("free-pads-distribute", &footprint(&pads));
+    let distribute = call("board_item.distribute", json!({ "ids": ids, "axis": "horizontal", "spacing": "centers" }));
+    assert!(engine.apply_batch(std::slice::from_ref(&distribute)).is_err(), "the setting is off");
+    engine.set_free_pads(true);
+    engine.apply_batch(&[distribute]).unwrap();
+    let footprint = the_footprint(&engine);
+    assert_eq!(footprint.pos, V2::new(10_000_000, 10_000_000), "the footprint stays");
+    assert_eq!(footprint.pads.iter().map(|pad| pad.pos.x).collect::<Vec<_>>(), [7_000_000, 9_000_000, 11_000_000], "the middle pad moved to the middle between the two ends");
 }
 
 #[test]

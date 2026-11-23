@@ -213,7 +213,7 @@ mod library_open;
 mod web_help;
 mod language;
 mod plugin_directory;
-mod plugin_runner;
+pub(crate) mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
@@ -4125,6 +4125,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-origin", crate::preferences::scenes::footprint_origin),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
+    ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),

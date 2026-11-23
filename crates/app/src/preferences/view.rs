@@ -100,7 +100,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::Note(note) => text(*note).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Check(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Sketch(label, _) => {
             let on = p.flag(item, file);
-            let check = Checkbox::new(on).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(*label);
+            let check = Checkbox::new(on).disabled(p.greyed(page, index)).on_toggle(move |s: &mut State| s.preferences_toggle(page, index)).build(&p.kit).key(format!("preferences-check-{page}-{index}")).label(*label);
             row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(*label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0))
         }
         Row::Pick(label, path, options) => {

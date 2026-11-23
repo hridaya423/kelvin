@@ -170,6 +170,16 @@ static SPACEMOUSE: [Row; 7] = [
     Row::Check("Reverse zoom direction", "spacemouse.reverse_zoom"),
 ];
 
+static VERSION_CONTROL: [Row; 7] = [
+    Row::Check("Enable Git tracking", "git.enableGit"),
+    Row::Group("Remote Tracking"),
+    ranged_whole("Update interval", "git.updatInterval", "minutes", 0.0, 60.0),
+    Row::Group("Git Commit Data"),
+    Row::Check("Use default values", "git.useDefaultAuthor"),
+    Row::Text("Author name", "git.authorName"),
+    Row::Text("Author e-mail", "git.authorEmail"),
+];
+
 static MOUSE: [Row; 21] = [
     Row::Group("Pan and Zoom"),
     Row::Check("Center and warp cursor on zoom", "input.center_on_zoom"),
@@ -732,7 +742,7 @@ static TB_SCHEMATIC: [Row; 2] = toolbar_rows(ToolbarEditor::Schematic);
 static TB_GERBER: [Row; 2] = toolbar_rows(ToolbarEditor::Gerber);
 static TB_3D: [Row; 2] = toolbar_rows(ToolbarEditor::Viewer3d);
 
-pub static PAGES: [Page; 41] = [
+pub static PAGES: [Page; 42] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -774,6 +784,7 @@ pub static PAGES: [Page; 41] = [
     Page { group: "Schematic Editor", title: "Toolbars", file: File::Eeschema, rows: &TB_SCHEMATIC },
     Page { group: "Gerber Viewer", title: "Toolbars", file: File::Gerbview, rows: &TB_GERBER },
     Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
+    Page { group: "Common", title: "Version Control", file: File::Common, rows: &VERSION_CONTROL },
 ];
 
 impl Row {

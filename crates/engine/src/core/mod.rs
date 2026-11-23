@@ -213,6 +213,7 @@ mod sch_wire_label;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
+pub mod sch_swap_pins;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;

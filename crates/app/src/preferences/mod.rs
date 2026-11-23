@@ -78,6 +78,7 @@ pub struct Preferences {
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
     pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
+    pub api_socket: Option<String>,
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
     pub filter: TextEdit,
@@ -346,6 +347,7 @@ impl State {
             notice: None,
             confirm_reset: false,
             python_checked: std::cell::RefCell::new(None),
+            api_socket: self.api_socket(),
             edits: Vec::new(),
             text_items: Vec::new(),
             filter: TextEdit::new(""),
@@ -557,6 +559,7 @@ impl State {
         if preferences.touched[File::Common as usize] {
             self.ui.common = Box::new(preferences.common.values.clone());
             self.show_appearance();
+            self.sync_api_server();
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());

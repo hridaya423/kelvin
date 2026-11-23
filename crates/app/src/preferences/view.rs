@@ -141,6 +141,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
+        Row::ApiStatus => text(p.api_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);

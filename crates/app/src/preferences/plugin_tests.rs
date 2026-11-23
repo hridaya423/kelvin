@@ -98,3 +98,36 @@ fn ok_saves_the_interpreter_only_when_it_is_valid_or_empty() {
         let _ = std::fs::remove_dir_all(&folder);
     }
 }
+
+#[test]
+fn the_api_server_starts_with_the_box_names_its_socket_on_the_page_and_answers_a_client_through_the_session() {
+    use kelvin_api::nng::RequestClient;
+    let mut s = State::blank();
+    s.waker = Some(std::sync::Arc::new(|| {}));
+    s.ui.common.api_enable_server = true;
+    s.sync_api_server();
+    let socket = s.api_socket().expect("the server runs after the box is on");
+    s.open_preferences();
+    s.preferences_page(page());
+    let enable = row_of("api.enable_server");
+    if !s.preferences.as_ref().unwrap().flag(&PAGES[page()].rows[enable], File::Common) {
+        s.preferences_toggle(page(), enable);
+    }
+    assert_eq!(s.preferences.as_ref().unwrap().api_status(), format!("Listening at {socket}"));
+    s.preferences_toggle(page(), enable);
+    assert_eq!(s.preferences.as_ref().unwrap().api_status(), "", "the line is empty while the box is off");
+    s.preferences_toggle(page(), enable);
+
+    let path = std::path::PathBuf::from(socket.strip_prefix("ipc://").expect("an ipc url"));
+    let client = std::thread::spawn(move || RequestClient::dial(&path).expect("the client connects").request(b"not a request").expect("the server answers"));
+    while !client.is_finished() {
+        s.take_api();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let reply = client.join().expect("the client ends");
+    assert!(String::from_utf8_lossy(&reply).contains("request could not be parsed"), "the API server of the session answered");
+
+    s.ui.common.api_enable_server = false;
+    s.sync_api_server();
+    assert!(s.api_socket().is_none(), "with the box off the page names no socket");
+}

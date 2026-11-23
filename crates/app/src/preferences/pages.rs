@@ -46,6 +46,7 @@ pub enum Row {
     GridList,
     LayerNames,
     PythonStatus,
+    ApiStatus,
     ActionPlugins,
 }
 
@@ -470,9 +471,10 @@ static GERBVIEW_GRIDS: [Row; 6] = [
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
-static PLUGINS: [Row; 6] = [
+static PLUGINS: [Row; 7] = [
     Row::Group("KiCad API"),
     Row::Check("Enable KiCad API", "api.enable_server"),
+    Row::ApiStatus,
     Row::Group("Python Interpreter"),
     Row::Text("Path to Python interpreter", "api.interpreter_path"),
     Row::Button("Detect Automatically", Maintenance::DetectPython),
@@ -735,7 +737,7 @@ pub static PAGES: [Page; 36] = [
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ActionPlugins => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins => None,
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

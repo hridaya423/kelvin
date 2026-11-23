@@ -66,7 +66,7 @@ mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
-mod footprint_wizard;
+pub mod footprint_wizard;
 mod pcb_array;
 mod pcb_array_numbering;
 mod pcb_pack;
@@ -112,6 +112,7 @@ mod pcb_migrate_3d;
 mod project_import_sheet_tests;
 mod sch_back_annotate;
 mod sch_back_annotate_nets;
+mod pcb_footprint_embedded;
 mod pcb_footprint_models;
 mod pcb_zone_edit;
 mod pcb_swap_layers;
@@ -284,6 +285,8 @@ mod pcb_collect_models_tests;
 mod pcb_migrate_3d_tests;
 #[cfg(test)]
 mod sch_back_annotate_tests;
+#[cfg(test)]
+mod pcb_footprint_embedded_tests;
 #[cfg(test)]
 mod pcb_footprint_models_tests;
 #[cfg(test)]

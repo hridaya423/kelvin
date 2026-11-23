@@ -144,6 +144,7 @@ mod board_toolbar_tests;
 mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
+mod footprint_wizard_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -373,6 +374,7 @@ pub struct Ui {
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
+    pub hierarchy_collapsed: HashSet<String>,
     pub technical_open: bool,
     pub palette_open: bool,
     pub query: TextEdit,
@@ -598,6 +600,7 @@ impl State {
                 focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
+                hierarchy_collapsed: HashSet::new(),
                 technical_open: false,
                 palette_open: false,
                 query: TextEdit::new(""),
@@ -1013,6 +1016,7 @@ impl State {
     }
 
     fn show_sheet(&mut self) {
+        hierarchy::reveal_current(self);
         self.rebuild_sheet();
         self.fit(self.ui.view, false);
         self.doc.selection = None;
@@ -1272,6 +1276,7 @@ impl State {
         match self.ui.view {
             View::Symbol => self.expand_all_symbol_libraries(expand),
             View::Footprint => self.expand_all_footprint_libraries(expand),
+            View::Schematic => hierarchy::expand_all(self, expand),
             _ => {}
         }
     }
@@ -2377,6 +2382,21 @@ fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched:
     fill_dialog(s, action, typed, switched);
 }
 
+fn footprint_wizard_scene(s: &mut State, second_page: bool) {
+    s.show_footprint_editor();
+    s.run(Action::Command("pcbnew.ModuleEditor.createFootprint"));
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("wizard", "QFN");
+        if let Some(dialog) = form.dialog {
+            (dialog.changed)(form, "wizard");
+        }
+        if second_page {
+            form.fill("page", "1");
+        }
+    }
+    palette::form::check(s);
+}
+
 fn repeat_layout_scene(s: &mut State) {
     multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", true);
 }
@@ -2709,6 +2729,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.advanced.draw_bounding_boxes = true;
         s.run(Action::ToggleBoundingBoxes);
     }),
+    ("hierarchy-collapsed", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::CollapseAll);
+    }),
     ("sheet-bounding-boxes", |s| {
         s.set_view(View::Schematic);
         s.ui.advanced.draw_bounding_boxes = true;
@@ -2894,6 +2918,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         palette::form::check(s);
     }),
+    ("footprint-wizard", |s| footprint_wizard_scene(s, false)),
+    ("footprint-wizard-page-2", |s| footprint_wizard_scene(s, true)),
     ("footprint-checker", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);

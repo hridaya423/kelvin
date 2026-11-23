@@ -1,6 +1,9 @@
-use rune::{Color, Cursor, El, ScrollSpec, col, icon, row, spacer, text};
+use rune::{Color, Cursor, El, ScrollSpec, col, el, icon, row, spacer, text};
+
+use std::collections::HashSet;
 
 use super::palette::menu::{Menu, Pick, Row};
+use super::palette::Target;
 use super::chrome::{caps, face, glide, hovered, icon_button, pill, surface, weighted};
 use super::keymap::Action;
 use super::sheets::{SheetEntry, Sheets};
@@ -11,22 +14,77 @@ pub const WIDTH: f32 = 240.0;
 const INDENT: f32 = 12.0;
 const VISIBLE_ROWS: f32 = 14.0;
 
+fn is_inside(child: &str, parent: &str) -> bool {
+    child != parent && child.starts_with(&format!("{}/", parent.trim_end_matches('/')))
+}
+
+fn has_children(entries: &[SheetEntry], index: usize) -> bool {
+    entries.get(index + 1).is_some_and(|next| next.depth > entries[index].depth)
+}
+
+fn visible(entries: &[SheetEntry], collapsed: &HashSet<String>) -> Vec<usize> {
+    let mut hidden_below: Option<usize> = None;
+    let mut shown = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if hidden_below.is_some_and(|depth| entry.depth > depth) {
+            continue;
+        }
+        hidden_below = collapsed.contains(&entry.path).then_some(entry.depth);
+        shown.push(index);
+    }
+    shown
+}
+
+pub(super) fn expand_all(s: &mut State, expand: bool) {
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    s.ui.hierarchy_collapsed = if expand { HashSet::new() } else { (0..sheets.entries.len()).filter(|&index| has_children(&sheets.entries, index)).map(|index| sheets.entries[index].path.clone()).collect() };
+}
+
+pub(super) fn reveal_current(s: &mut State) {
+    let Some(sheets) = s.sheets.as_ref() else { return };
+    let current = &sheets.entries[sheets.current].path;
+    s.ui.hierarchy_collapsed.retain(|path| !is_inside(current, path));
+}
+
 pub(super) fn row_menu(s: &mut State, path: &str, at: [f32; 2]) {
     let has_board = s.engine.as_ref().is_some_and(|engine| engine.design().board.is_some());
-    let row = Row::Item {
+    let select = Row::Item {
         label: "Select on Board".to_owned(),
         keys: Vec::new(),
         pick: Pick::SelectSheetOnBoard(path.to_owned()),
         disabled: (!has_board).then_some("The project has no board"),
         checked: None,
     };
-    s.palette.menu = Some(Menu { at, rows: vec![row], open: None, open_sub: None, clear: None, anchor: None });
+    let all = |action: Action| Row::Item { label: s.action_name(action).to_owned(), keys: s.keymap.caps(action), pick: Pick::Run(Target::Command(action)), disabled: None, checked: None };
+    let rows = vec![select, Row::Separator, all(Action::ExpandAll), all(Action::CollapseAll)];
+    s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
-fn sheet_row(entry: &SheetEntry, index: usize, current: bool, c: &Colors) -> El {
+fn disclosure(index: usize, path: &str, has_children: bool, collapsed: bool, c: &Colors) -> El {
+    if !has_children {
+        return el().size(16.0, 16.0);
+    }
+    let path = path.to_owned();
+    el().key(format!("sheet-disclose{index}"))
+        .size(16.0, 16.0)
+        .center()
+        .radius(radius::TIP)
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .help(if collapsed { "Expand" } else { "Collapse" })
+        .on_press(move |s: &mut State| {
+            if !s.ui.hierarchy_collapsed.remove(&path) {
+                s.ui.hierarchy_collapsed.insert(path.clone());
+            }
+        })
+        .child(icon(if collapsed { &icons::FORWARD } else { &icons::CHEVRON_DOWN }, 14.0).color(c.ink_muted))
+}
+
+fn sheet_row(entries: &[SheetEntry], index: usize, current: bool, collapsed: &HashSet<String>, c: &Colors) -> El {
+    let entry = &entries[index];
     row().key(format!("sheet{index}"))
         .h(space::ROW_H)
-        .pl(8.0 + INDENT * entry.depth.min(6) as f32)
+        .pl(4.0 + INDENT * entry.depth.min(6) as f32)
         .pr(space::ROW_PAD)
         .gap(10.0)
         .items_center()
@@ -40,6 +98,7 @@ fn sheet_row(entry: &SheetEntry, index: usize, current: bool, c: &Colors) -> El 
             let path = entry.path.clone();
             move |s: &mut State, at, _| row_menu(s, &path, [at.x, at.y])
         })
+        .child(disclosure(index, &entry.path, has_children(entries, index), collapsed.contains(&entry.path), c))
         .child(weighted(&entry.name, ty::LABEL, ty::LABEL_STRONG, current, if current { c.ink } else { c.ink_muted }).grow(1.0).min_w(0.0))
         .child(text(entry.page.clone()).font(ty::FIGURE).color(c.ink_muted))
 }
@@ -73,9 +132,11 @@ fn header(s: &State, sheets: &Sheets, c: &Colors) -> El {
 pub fn view(s: &State, sheets: &Sheets) -> El {
     let c = &s.theme.c;
     let hover = hovered(s, List::Sheets);
-    let rows: Vec<El> = sheets.entries.iter().enumerate().map(|(i, e)| sheet_row(e, i, i == sheets.current, c)).collect();
-    let list = col().px(4.0).pb(4.0).child(glide(List::Sheets, hover, space::ROW_H, rows.len(), rows, c));
-    let list = if sheets.entries.len() as f32 > VISIBLE_ROWS { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { list };
+    let shown = visible(&sheets.entries, &s.ui.hierarchy_collapsed);
+    let rows: Vec<El> = shown.iter().map(|&i| sheet_row(&sheets.entries, i, i == sheets.current, &s.ui.hierarchy_collapsed, c)).collect();
+    let rows_len = rows.len();
+    let list = col().px(4.0).pb(4.0).child(glide(List::Sheets, hover, space::ROW_H, rows_len, rows, c));
+    let list = if rows_len as f32 > VISIBLE_ROWS { list.max_h(space::ROW_H * VISIBLE_ROWS).scroll(ScrollSpec { stick_bottom: false }) } else { list };
     surface(c)
         .key("hierarchy")
         .w(WIDTH)
@@ -105,4 +166,49 @@ pub fn collapsed(s: &State, sheets: &Sheets) -> El {
                 .child(text(entry.page.clone()).font(ty::FIGURE).color(c.ink_muted))
                 .child(caps(c, &s.keymap.caps(Action::ToggleHierarchy))),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::View;
+
+    const PROJECT: &str = "D:/kelvin/shell/projects/complex_hierarchy/complex_hierarchy.kicad_pro";
+
+    fn state() -> Option<State> {
+        let path = std::path::Path::new(PROJECT);
+        path.is_file().then_some(())?;
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        Some(s)
+    }
+
+    fn shown(s: &State) -> usize {
+        visible(&s.sheets.as_ref().unwrap().entries, &s.ui.hierarchy_collapsed).len()
+    }
+
+    #[test]
+    fn collapse_all_hides_the_children_expand_all_shows_them_and_going_to_a_sheet_reveals_it() {
+        let Some(mut s) = state() else { return };
+        let total = s.sheets.as_ref().unwrap().entries.len();
+        assert!(total > 1, "the project has a hierarchy: {total} sheets");
+        assert_eq!(shown(&s), total, "every sheet shows at first");
+        s.run(crate::shell::keymap::Action::CollapseAll);
+        assert_eq!(shown(&s), 1, "the root alone shows when everything is collapsed");
+        s.run(crate::shell::keymap::Action::ExpandAll);
+        assert_eq!(shown(&s), total);
+        s.run(crate::shell::keymap::Action::CollapseAll);
+        let deepest = (0..total).max_by_key(|&index| s.sheets.as_ref().unwrap().entries[index].depth).unwrap();
+        s.go_to_sheet(deepest);
+        assert!(shown(&s) > 1 && visible(&s.sheets.as_ref().unwrap().entries, &s.ui.hierarchy_collapsed).contains(&deepest), "the open sheet and its parents show");
+    }
+
+    #[test]
+    fn the_context_menu_of_a_sheet_row_offers_expand_all_and_collapse_all() {
+        let Some(mut s) = state() else { return };
+        row_menu(&mut s, "/", [10.0, 10.0]);
+        let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| match row { Row::Item { label, .. } => Some(label.clone()), _ => None }).collect();
+        assert_eq!(labels, ["Select on Board", "Expand All", "Collapse All"]);
+    }
 }

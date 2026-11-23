@@ -88,8 +88,8 @@
 | PADS_VEC | 0 | 22 | 22 methods |
 | PCB_ARC | 8 | 14 | 6 methods |
 | PCB_BARCODE | 1 | 50 | 49 methods |
-| PCB_DIMENSION_BASE | 0 | 61 | 61 methods |
-| PCB_DIM_ALIGNED | 1 | 14 | 13 methods |
+| PCB_DIMENSION_BASE | 49 | 61 | 12 methods |
+| PCB_DIM_ALIGNED | 5 | 14 | 9 methods |
 | PCB_DIM_CENTER | 1 | 4 | 3 methods |
 | PCB_DIM_LEADER | 1 | 7 | 6 methods |
 | PCB_DIM_ORTHOGONAL | 1 | 8 | 7 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 73 of 180, class members 836 of 4077, functions 98 of 193, integers 870 of 870
+coverage: classes 73 of 180, class members 889 of 4077, functions 98 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

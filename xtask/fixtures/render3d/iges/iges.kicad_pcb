@@ -206,6 +206,74 @@
 			)
 		)
 	)
+	(footprint "fixture:barrel"
+		(layer "F.Cu")
+		(uuid "204e0360-029b-5bff-be96-635fee7c31f5")
+		(at 14 60)
+		(attr through_hole)
+		(model "${KIPRJMOD}/barrel.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:fan"
+		(layer "F.Cu")
+		(uuid "8c4e9078-70da-5091-96cb-5928aa5628fb")
+		(at 38 60)
+		(attr through_hole)
+		(model "${KIPRJMOD}/fan.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:sheet"
+		(layer "F.Cu")
+		(uuid "403c8007-3ec0-527d-906e-81f5440d6b8a")
+		(at 62 60)
+		(attr through_hole)
+		(model "${KIPRJMOD}/sheet.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:blank"
+		(layer "F.Cu")
+		(uuid "a25f1250-2876-591a-aea7-f12a4a63045d")
+		(at 54 46)
+		(attr through_hole)
+		(model "${KIPRJMOD}/blank.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

@@ -16,7 +16,7 @@ use std::time::Duration;
 use kelvin_engine::sch::cvpcb::associate::{Assignments, Association, FilterOptions};
 use kelvin_engine::sch::cvpcb::footprints::FootprintList;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
-use kelvin_render::library::footprint_preview;
+use kelvin_render::library::footprint_preview_with_pin_functions;
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::json;
@@ -368,7 +368,9 @@ impl State {
         if let Some(id) = id.as_ref().filter(|_| self.assign.as_ref().is_some_and(|assign| assign.tab3d)) {
             self.start_footprint_3d(id);
         }
-        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview(&footprint, PREVIEW_FIT));
+        let component = self.assign.as_ref().and_then(|assign| assign.model.netlist.components.get(assign.cursor)).cloned();
+        let function = |pad: &str| component.as_ref().and_then(|component| component.net(pad)).map(|net| net.pin_function.clone());
+        let shown = id.zip(self.engine.as_ref()).and_then(|(id, engine)| engine.libraries().footprint(&id).ok()).and_then(|footprint| footprint_preview_with_pin_functions(&footprint, PREVIEW_FIT, function));
         let drawn = shown.is_some();
         if let Some(shown) = shown {
             let canvas = &mut self.canvases[PREVIEW];

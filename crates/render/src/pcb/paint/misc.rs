@@ -21,9 +21,17 @@ use crate::pcb::color::ItemClass;
 use crate::scene::Shape;
 use crate::pcb::layers::*;
 
+fn footprint_index(item: ItemId) -> Option<usize> {
+    match item {
+        ItemId::Footprint(f) | ItemId::FpPad(f, _) | ItemId::FpDrawing(f, _) | ItemId::FpField(f, _) | ItemId::FpZone(f, _) | ItemId::FpPoint(f, _) => Some(f),
+        _ => None,
+    }
+}
+
 pub fn paint_item(painter: &mut Painter, item: ItemId) -> (Vec<Prim>, u8) {
     let board = painter.st.board;
     painter.net_color = 0;
+    painter.transparency = footprint_index(item).and_then(|f| painter.st.forced_transparency.get(f)).copied().unwrap_or(0);
     match item {
         ItemId::Track(i) => match &board.tracks[i] {
             BoardTrack::Track(t) => {

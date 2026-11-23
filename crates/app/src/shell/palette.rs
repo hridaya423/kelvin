@@ -703,6 +703,29 @@ pub mod scenes {
         }
     }
 
+    fn footprint_editor_pad(s: &mut State) {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let pad = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).pads.iter().find(|pad| pad.number == "2").map(|pad| pad.uuid)
+        });
+        s.set_selection(pad.into_iter().collect());
+        super::menu::open(s, [720.0, 120.0]);
+    }
+
+    pub fn context_footprint_editor_pad(s: &mut State) {
+        footprint_editor_pad(s);
+    }
+
+    pub fn context_footprint_editor_zoom(s: &mut State) {
+        footprint_editor_pad(s);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zoom", .. }));
+        }
+    }
+
     pub fn context_zone(s: &mut State) {
         s.set_view(super::super::View::Board);
         let zone = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.zones.first().map(|z| z.uuid)));
@@ -767,6 +790,7 @@ pub mod scenes {
         if let Some(id) = id {
             s.selected.insert(id);
             s.edit_schematic_symbol();
+            s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" }));
         }
     }
 
@@ -815,6 +839,13 @@ pub mod scenes {
         let pin = s.symbol_editor.parts.iter().find(|p| p.label.starts_with("Pin 1")).map(|p| p.id);
         s.set_selection(pin.into_iter().collect());
         super::menu::open(s, [720.0, 420.0]);
+    }
+
+    pub fn symbol_context_zoom(s: &mut State) {
+        symbol_context_menu(s);
+        if let Some(menu) = s.palette.menu.as_mut() {
+            menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Zoom", .. }));
+        }
     }
 
     pub fn route_menu(s: &mut State) {

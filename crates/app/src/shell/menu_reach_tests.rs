@@ -8,6 +8,16 @@ const EDITORS: [View; 4] = [View::Board, View::Schematic, View::Symbol, View::Fo
 
 const EXCEPTIONS: [(&str, &str); 1] = [("pcbnew.EditorControl.rescueAutosave", "KiCad binds the action to no handler: the entry of the File menu does nothing there too")];
 
+fn kicad_never_offers(id: &str, kind: &str) -> bool {
+    match id {
+        "eeschema.EditorControl.editPageNumber" => kind != "Sheet",
+        "eeschema.InteractiveEdit.changeSymbol" | "eeschema.InteractiveEdit.updateSymbol" => kind != "Symbol",
+        "eeschema.InteractiveEdit.swapUnitLabels" => true,
+        "eeschema.InteractiveEdit.cleanupSheetPins" => kind == "Sheet",
+        _ => false,
+    }
+}
+
 pub(super) fn ledger_status() -> BTreeMap<String, String> {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/parity");
     let mut status = BTreeMap::new();
@@ -284,7 +294,7 @@ fn lacking_in_context_menus() -> Option<BTreeMap<String, String>> {
         for entry in kicad[editor]["entries"].as_array().expect("an array of entries") {
             let (Some(id), true) = (entry["action"].as_str(), entry["selection"].as_bool().unwrap_or(false)) else { continue };
             let types: Vec<&str> = entry["types"].as_array().map(|types| types.iter().filter_map(|token| token.as_str()).collect()).unwrap_or_default();
-            if (!types.is_empty() && !types.iter().any(|token| tokens.contains(token))) || status.get(id).is_none_or(|status| status != "done") || mine.contains(id) {
+            if (!types.is_empty() && !types.iter().any(|token| tokens.contains(token))) || status.get(id).is_none_or(|status| status != "done") || mine.contains(id) || (editor == "schematic" && kicad_never_offers(id, kind)) {
                 continue;
             }
             lacking.insert(format!("{editor}|{kind}|{id}"), format!("{}:{}", entry["file"].as_str().unwrap_or(""), entry["line"]));

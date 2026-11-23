@@ -188,6 +188,12 @@ impl Dialog {
         self
     }
 
+    pub fn checklist(mut self, items: Vec<String>) -> Dialog {
+        let marks = vec![true; items.len()];
+        self.list = Some(List { headers: Vec::new(), items: items.into_iter().map(|item| vec![item]).collect(), filter: TextEdit::new(""), cursor: None, sort: false, marks: Some(marks), filter_shown: false });
+        self
+    }
+
     pub fn cancel_means_cancel(mut self, cancel_means_cancel: bool) -> Dialog {
         self.cancel_means_cancel = cancel_means_cancel;
         self
@@ -225,7 +231,7 @@ pub(crate) fn answer(s: &mut State, reply: Reply) {
         None => (!dialog.options.is_empty() && reply == Reply::Ok).then_some(dialog.selected),
     };
     let marked = match &dialog.list {
-        Some(List { marks: Some(marks), .. }) if reply == Reply::Ok => (0..marks.len()).filter(|&index| marks[index]).collect(),
+        Some(List { marks: Some(marks), .. }) if reply != Reply::Cancel => (0..marks.len()).filter(|&index| marks[index]).collect(),
         _ => Vec::new(),
     };
     let text = dialog.entry.map(|entry| entry.edit.text.clone()).filter(|_| reply == Reply::Ok);

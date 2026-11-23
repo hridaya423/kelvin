@@ -9,6 +9,7 @@ use super::{Num, Param, Params, TEXT_SIZE, TEXT_THICKNESS, Units, WizardDef, fro
 
 pub(super) const CIRCULAR: WizardDef = WizardDef {
     name: "Circular Pad Array",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "Circular array of pads",
     parameters,
     check,

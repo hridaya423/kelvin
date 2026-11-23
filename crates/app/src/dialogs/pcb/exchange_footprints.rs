@@ -23,7 +23,26 @@ const OPTION_NAMES: [&str; 8] = [
     "reset_3d_models",
 ];
 
-static BUTTONS: [Button; 2] = [Button { label: "Check all update options", press: check_all }, Button { label: "Uncheck all update options", press: uncheck_all }];
+static UPDATE_BUTTONS: [Button; 3] = [
+    Button { label: "Check all update options", press: check_all },
+    Button { label: "Uncheck all update options", press: uncheck_all },
+    Button { label: "Library id...", press: choose_library_id },
+];
+
+static CHANGE_BUTTONS: [Button; 4] = [
+    Button { label: "Check all update options", press: check_all },
+    Button { label: "Uncheck all update options", press: uncheck_all },
+    Button { label: "Library id...", press: choose_library_id },
+    Button { label: "New footprint...", press: choose_new_footprint },
+];
+
+fn choose_library_id(s: &mut State) {
+    crate::shell::chooser::open_for_field(s, "library_id");
+}
+
+fn choose_new_footprint(s: &mut State) {
+    crate::shell::chooser::open_for_field(s, "footprint");
+}
 
 fn set_options(s: &mut State, on: bool) {
     if let Some(form) = s.palette.form.as_mut() {
@@ -101,7 +120,7 @@ pub static UPDATE_FOOTPRINTS: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "Update",
-    buttons: &BUTTONS,
+    buttons: &UPDATE_BUTTONS,
     default: None,
     modeless: true,
     selection: false,
@@ -122,7 +141,7 @@ pub static CHANGE_FOOTPRINTS: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "Change",
-    buttons: &BUTTONS,
+    buttons: &CHANGE_BUTTONS,
     default: None,
     modeless: true,
     selection: false,

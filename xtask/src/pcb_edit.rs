@@ -713,6 +713,24 @@ pub fn tables(args: &[&str]) -> ExitCode {
     let work_root = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("pcb-tables");
     let count = args.first().and_then(|value| value.parse::<usize>().ok()).unwrap_or(8);
     let at = [10_000_000, 20_000_000];
+    let _ = fs::create_dir_all(&work_root);
+    let shape_file = work_root.join("shape.txt");
+    if fs::write(&shape_file, "# a shape
+Unit=MM
+XScale=10
+YScale=2
+
+$COORD
+0 0.5
+0.5 1
+1 0.5
+0.5 0
+$ENDCOORD
+").is_err() {
+        println!("pcb-tables-oracle: the shape file is not written");
+        return ExitCode::FAILURE;
+    }
+    let shape_file = shape_file.to_string_lossy().replace('\\', "/");
     let variants = [
         ("board.add_board_characteristics", json!({ "layer": "Cmts.User", "at": at })),
         ("board.add_board_characteristics", json!({ "layer": "F.Silkscreen", "at": at, "units": "inch" })),
@@ -723,6 +741,9 @@ pub fn tables(args: &[&str]) -> ExitCode {
         ("board.add_microwave_stub", json!({ "at": at, "size": 500_000, "track_width": 200_000 })),
         ("board.add_microwave_stub_arc", json!({ "at": at, "radius": 1_000_000, "angle": 90.0 })),
         ("board.add_microwave_inductor", json!({ "start": [0, 0], "end": [5_000_000, 0], "length": 17_000_000, "name": "L1" })),
+        ("board.add_microwave_polygon", json!({ "at": at, "file": shape_file, "shape": "normal", "track_width": 200_000 })),
+        ("board.add_microwave_polygon", json!({ "at": at, "file": shape_file, "shape": "symmetrical", "track_width": 200_000 })),
+        ("board.add_microwave_polygon", json!({ "at": at, "file": shape_file, "shape": "mirrored", "track_width": 200_000 })),
     ];
     let (mut same, mut skipped, mut failures) = (0, 0, Vec::new());
     for (index, relative) in BOARDS.iter().take(count).enumerate() {

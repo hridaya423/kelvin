@@ -167,6 +167,28 @@ fn a_new_power_symbol_follows_the_preference_for_global_or_local_power_and_other
 }
 
 #[test]
+fn a_power_symbol_placed_as_local_after_a_global_one_gets_its_own_numbered_cache_entry() {
+    use crate::sch::lib_symbol::PowerKind;
+    let mut engine = engine(&dir("power-two-kinds"));
+    run(&mut engine, "symbol.place", json!({ "lib_id": "power:+5V", "at": [nm(10 * G), nm(10 * G)], "power_symbols": 1 })).unwrap();
+    run(&mut engine, "symbol.place", json!({ "lib_id": "power:+5V", "at": [nm(20 * G), nm(10 * G)], "power_symbols": 2 })).unwrap();
+    let design = engine.design();
+    let doc = design.documents()[0];
+    assert_eq!(design.lib_symbol(doc, "power:+5V").unwrap().power, PowerKind::Global, "the first entry keeps its kind");
+    assert_eq!(design.lib_symbol(doc, "+5V_1").map(|lib| lib.power), Some(PowerKind::Local), "the local one is a second entry");
+    let names: Vec<String> = design
+        .screen(doc)
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            crate::sch::screen::SchItem::Symbol(symbol) => Some(symbol.sch_symbol_library_name()),
+            _ => None,
+        })
+        .collect();
+    assert!(names.contains(&"power:+5V".to_string()) && names.contains(&"+5V_1".to_string()), "{names:?}");
+}
+
+#[test]
 fn a_symbol_placed_with_autoplace_off_keeps_the_field_positions_of_the_library() {
     let field_positions = |name: &str, autoplace: bool| {
         let mut engine = engine(&dir(name));

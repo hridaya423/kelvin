@@ -30,6 +30,7 @@ fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in
     assert!(matches!(s.tools.active, Some(Active::Move(_))), "the move tool runs");
     let point = super::tools::screen(&s, before + V2::new(0, 500_000));
     super::tools::moved(&mut s, point, &mut rune::Tx::default());
+    assert!(super::tools::pattern_preview_shown(&s), "the drag shows the pattern at the cursor before the click");
     super::tools::commit_move(&mut s);
     let moved = &s.engine.as_ref().unwrap().design().pcb().generators[0];
     assert_eq!(moved.pattern.origin.x, before.x, "the pattern slides along its line");

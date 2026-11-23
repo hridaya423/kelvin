@@ -1475,6 +1475,32 @@ fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
 }
 
 #[test]
+fn migrate_libraries_of_a_design_block_row_asks_names_a_missing_library_and_a_type_that_no_plugin_reads() {
+    use crate::library_tables::{FORMAT, NICKNAME, URI, edit_of};
+    let Some((directory, mut s)) = project_copy("design-block-migrate") else { return };
+    std::fs::create_dir_all(directory.join("old.blocks")).unwrap();
+    s.run(Action::ManageDesignBlockLibraries);
+    s.library_tables_tab(1);
+    s.library_tables_add();
+    let row = s.library_tables.as_ref().unwrap().selected.unwrap();
+    for (column, text) in [(NICKNAME, "old"), (URI, "${KIPRJMOD}/old.blocks"), (FORMAT, "Legacy")] {
+        edit_of(&mut s, row, column).clone_from(&rune::TextEdit::new(text));
+    }
+    s.library_tables_select(row);
+    s.library_tables_migrate();
+    let asked = s.library_tables.as_ref().unwrap().migration.as_ref().map(|migration| migration.question.clone());
+    assert_eq!(asked.as_deref(), Some("Save 'old' as current KiCad format and replace entry in table?"));
+    s.library_tables_answer(true);
+    let status = s.library_tables.as_ref().unwrap().status.clone().unwrap_or_default();
+    assert!(status.starts_with("Failed to save design block library file '") && status.ends_with("old.kicad_blocks'."), "{status}");
+    edit_of(&mut s, row, URI).clone_from(&rune::TextEdit::new("${KIPRJMOD}/gone.blocks"));
+    s.library_tables_migrate();
+    s.library_tables_answer(true);
+    assert_eq!(s.library_tables.as_ref().unwrap().status.as_deref(), Some("Library '${KIPRJMOD}/gone.blocks' not found."));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn configure_paths_lists_the_variables_that_the_library_tables_use() {
     let Some((directory, mut s)) = project_copy("configure-paths-tables") else { return };
     std::fs::write(directory.join("fp-lib-table"), "(fp_lib_table
@@ -2408,6 +2434,28 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
     (crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons[0].press)(&mut s);
     assert_eq!(args(&s)["remove_extra_texts"].as_bool(), Some(true), "Check all sets every option");
     assert!(s.engine.as_ref().unwrap().can_undo(), "the update is one undo step");
+}
+
+#[test]
+fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::ChangeFootprints);
+    let buttons = crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons;
+    let browse = |label: &str| buttons.iter().find(|button| button.label == label).expect("the dialog has the button").press;
+    for (label, field) in [("Library id...", "library_id"), ("New footprint...", "footprint")] {
+        browse(label)(&mut s);
+        let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
+        assert_eq!(chooser.for_field, Some(field));
+        chooser.filter = rune::TextEdit::new("R_0603");
+        super::chooser::search_again(&mut s);
+        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+        super::chooser::pick(&mut s, Some(0));
+        assert!(s.chooser.is_none(), "the choice closes the chooser");
+        assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
+    }
+    s.run(Action::UpdateFootprints);
+    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().any(|button| button.label == "Library id..."));
+    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().all(|button| button.label != "New footprint..."), "Update has no new footprint field");
 }
 
 #[test]

@@ -29,6 +29,8 @@ pub struct Move {
     grip: V2,
     shown: V2,
     eat_first_up: bool,
+    patterned: bool,
+    pub(super) pattern_preview: Option<super::meander::MovedPattern>,
     hover: bool,
     snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
@@ -188,6 +190,8 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         grip: if s.ui.view == View::Schematic { V2::ZERO } else { origin - mouse },
         shown: V2::ZERO,
         eat_first_up: !from_drag,
+        patterned: false,
+        pattern_preview: None,
         hover,
         snapper: Snapper::default(),
         cursor: None,
@@ -222,6 +226,8 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         grip: V2::ZERO,
         shown: V2::ZERO,
         eat_first_up: false,
+        patterned: false,
+        pattern_preview: None,
         hover: false,
         snapper: Snapper::default(),
         cursor: None,
@@ -288,6 +294,8 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         grip: V2::ZERO,
         shown: V2::ZERO,
         eat_first_up: false,
+        patterned: false,
+        pattern_preview: None,
         hover: false,
         snapper: Snapper::default(),
         cursor: None,
@@ -381,6 +389,8 @@ fn next_item(s: &mut State, m: Move) {
         grip: V2::ZERO,
         shown: V2::ZERO,
         eat_first_up: false,
+        patterned: false,
+        pattern_preview: None,
         hover: false,
         snapper: Snapper::default(),
         cursor: None,
@@ -478,14 +488,19 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let movement = cursor - m.origin;
     let by = movement - m.shown;
     m.shown = movement;
-    if by != V2::ZERO && m.keep_connections {
+    let (keep_connections, ids, handles) = (m.keep_connections, m.ids.clone(), m.handles.clone());
+    if by != V2::ZERO && keep_connections {
         preview_drag(s);
     } else if by != V2::ZERO {
-        let handles = m.handles.clone();
-        let index = editor(s).canvas();
-        let scene = &mut s.canvases[index].scene;
-        for h in handles {
-            scene.translate(h, by);
+        match lone_pattern(s, &ids) {
+            Some(generator) => preview_pattern(s, generator),
+            None => {
+                let index = editor(s).canvas();
+                let scene = &mut s.canvases[index].scene;
+                for h in handles {
+                    scene.translate(h, by);
+                }
+            }
         }
     }
     if by != V2::ZERO {
@@ -575,7 +590,20 @@ fn preview_drag(s: &mut State) {
     super::sheet_draw::show_preview(s, Call { command: "item.drag".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
 }
 
+fn preview_pattern(s: &mut State, generator: Kiid) {
+    let Some(Active::Move(m)) = &s.tools.active else { return };
+    let (dx, dy) = offset(s, m);
+    let shown = s.engine.as_mut().and_then(|engine| super::meander::moved_pattern(engine, generator, dx, dy));
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.patterned = true;
+        m.pattern_preview = shown;
+    }
+}
+
 fn restore(s: &mut State, m: &Move) {
+    if m.patterned {
+        return;
+    }
     if m.keep_connections {
         s.rebuild_sheet();
         return;
@@ -686,6 +714,7 @@ pub(super) fn commit(s: &mut State) {
 pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     let mut out = super::courtyard::overlay(s, &m.shades);
     out.extend(super::inline_drag::overlay(s, &m.dynamic_ratsnest));
+    out.extend(m.pattern_preview.iter().map(|moved| super::meander::moved_overlay(s, moved)));
     out.extend(grid::guides(s, &m.snapper));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));

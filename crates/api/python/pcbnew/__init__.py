@@ -8,6 +8,7 @@ from ._casts import *
 from ._lset import LSEQ, LSET
 from ._netclass import NET_SETTINGS, NETCLASS
 from ._zone_fill import ZONE_FILLER
+from ._zone_settings import ZONE_SETTINGS
 from ._seg import OPT_VECTOR2I, SEG
 from ._vector3 import VECTOR3D
 from ._units import *
@@ -21,7 +22,12 @@ from ._string import str_utf8_Map, string
 from ._swig import SwigPyIterator
 from ._utf8 import UTF8
 from ._variant import FOOTPRINT_VARIANT
-from ._formatter import IO_ERROR, KI_PARAM_ERROR, OUTPUTFORMATTER, STRING_FORMATTER
+from ._formatter import FILE_OUTPUTFORMATTER, IO_ERROR, KI_PARAM_ERROR, OUTPUTFORMATTER, STRING_FORMATTER
+from ._readers import FILE_LINE_READER, INPUTSTREAM_LINE_READER, LINE_READER, STRING_LINE_READER
+from ._cache_structs import FOOTPRINT_GEOMETRY_CACHE_DATA, HOLE_INFO, ITEM_FIELD_CACHE_KEY, ITEM_SELECTOR_LAYER_CACHE_KEY, PTR_LAYER_CACHE_KEY, PTR_PTR_CACHE_KEY, PTR_PTR_LAYER_CACHE_KEY
+from ._gal import GAL_SET, PLOT_PARAMS
+from ._templates import TEMPLATES
+from ._plain import BASE_SET, HIGH_LIGHT_INFO, KIID_NIL_SET_RESET, VECTOR2I_EXTENDED_TYPE, CompareByUuid, _SwigNonDynamicMeta, cmp_drawings, cmp_pads, cmp_zones
 from ._plot import COLOR4D, PCB_PLOT_PARAMS
 from ._color import StructColors, colorRefs
 from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER

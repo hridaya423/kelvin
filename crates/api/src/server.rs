@@ -13,6 +13,15 @@ use crate::utils::{pack_any, unpack_any};
 
 pub type ApiResult = Result<ApiResponse, ApiResponseStatus>;
 
+pub fn request_bytes<M: prost::Name>(token: &str, client_name: &str, message: &M) -> Vec<u8> {
+    let header = Some(crate::kiapi::common::ApiRequestHeader { kicad_token: token.to_string(), client_name: client_name.to_string() });
+    ApiRequest { header, message: Some(pack_any(message)) }.encode_to_vec()
+}
+
+pub fn response_status_code(bytes: &[u8]) -> Option<i32> {
+    ApiResponse::decode(bytes).ok()?.status.map(|status| status.status)
+}
+
 pub fn status(code: ApiStatusCode, message: impl Into<String>) -> ApiResponseStatus {
     ApiResponseStatus { status: code as i32, error_message: message.into() }
 }

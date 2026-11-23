@@ -17,6 +17,7 @@ use kelvin_engine::core::Call;
 use kelvin_engine::core::design::SCHEMATIC_COPY;
 use kelvin_engine::library::symbol::pin_type_name;
 use kelvin_engine::library::LibraryKind;
+use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::lib_symbol::{LibItem, LibSymbol, Pin, PowerKind, str_num_cmp_ignore_case};
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_render::Handle;
@@ -25,6 +26,7 @@ use rune::{El, TextEdit, Tx, el};
 use serde_json::json;
 
 use super::chrome::hovered;
+use super::confirm;
 use crate::theme::LayerPalette;
 use crate::theme::schematic::sheet_colors;
 use super::stage::{notice, slot};
@@ -53,7 +55,6 @@ pub struct SymbolEditor {
     pub rows: Vec<TreeRow>,
     pub open: Option<String>,
     pub schematic_symbol: Option<Kiid>,
-    pub reference: String,
     pub reveal: bool,
     pub unit: i32,
     pub body_style: i32,
@@ -116,9 +117,6 @@ pub struct FieldEdit {
 impl State {
     pub fn show_symbol_editor(&mut self) {
         if self.ui.view == View::Symbol {
-            if self.schematic_copy_changed() {
-                return self.can_close_symbol_from_schematic(State::show_symbol_editor);
-            }
             let back = self.symbol_editor.back.take().unwrap_or(View::Schematic);
             self.set_view(back);
             return;
@@ -168,40 +166,19 @@ impl State {
         self.open_library_symbol_at(format!("{SCHEMATIC_COPY}:{name}"), unit, body_style, true);
         if self.symbol_editor.open.is_some() {
             self.symbol_editor.schematic_symbol = Some(id);
-            self.symbol_editor.reference = self.schematic_symbol_reference(id);
         }
     }
 
-    fn schematic_symbol_reference(&self, id: Kiid) -> String {
-        let Some(schematic) = self.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()) else { return String::new() };
-        schematic
-            .screens
-            .iter()
-            .flat_map(|loaded| &loaded.screen.items)
-            .find_map(|item| match item {
-                SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Reference).map(|field| field.text.text.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
+    pub(crate) fn schematic_copy_reference(&self) -> Option<String> {
+        let design = self.engine.as_ref()?.design();
+        let doc = design.library(SCHEMATIC_COPY)?;
+        design.lib(doc).symbols.first()?.fields.iter().find(|field| field.id == FieldId::Reference).map(|field| field.text.text.clone())
     }
 
-    pub fn schematic_copy_changed(&self) -> bool {
-        self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited
-    }
-
-    pub fn close_schematic_copy(&mut self) {
-        let editor = &mut self.symbol_editor;
-        editor.schematic_symbol = None;
-        editor.reference.clear();
-        editor.open = None;
-        editor.edited = false;
-        editor.drawn = false;
-    }
-
-    pub fn can_close_symbol_from_schematic(&mut self, proceed: impl FnOnce(&mut State) + 'static) {
+    pub(crate) fn can_close_symbol_from_schematic(&mut self, proceed: impl FnOnce(&mut State) + 'static) {
         let Some(id) = self.symbol_editor.schematic_symbol.filter(|_| self.symbol_editor.edited) else { return proceed(self) };
-        let message = format!("Save changes to '{}' before closing?", self.symbol_editor.reference);
-        crate::shell::confirm::handle_unsaved_changes(
+        let message = format!("Save changes to '{}' before closing?", self.schematic_copy_reference().unwrap_or_default());
+        confirm::handle_unsaved_changes(
             self,
             &message,
             move |s| {
@@ -209,7 +186,12 @@ impl State {
                 !s.symbol_editor.edited
             },
             move |s| {
-                s.close_schematic_copy();
+                if s.symbol_editor.edited {
+                    if let Some(engine) = s.engine.as_mut() {
+                        let _ = engine.open_schematic_symbol(id);
+                    }
+                    s.rebuild_symbol(false);
+                }
                 proceed(s);
             },
         );

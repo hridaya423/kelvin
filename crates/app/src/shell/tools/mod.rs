@@ -22,7 +22,7 @@ mod angle_item;
 mod board_prune;
 mod construction;
 pub use construction::now_ms;
-mod bounding_boxes;
+pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
@@ -530,6 +530,10 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
     pick::start(s, item, x, y, then);
 }
 
+pub fn start_pick_area(s: &mut State) {
+    pick::start_area(s);
+}
+
 pub fn start_pick_member(s: &mut State) {
     pick::start_member(s);
 }
@@ -541,6 +545,11 @@ pub fn dynamic_ratsnest_lines(s: &State) -> usize {
         Some(Active::Move(m)) => m.dynamic_ratsnest.len(),
         _ => 0,
     }
+}
+
+#[cfg(test)]
+pub fn pattern_preview_shown(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Move(m)) if m.pattern_preview.is_some())
 }
 
 #[cfg(test)]
@@ -615,6 +624,14 @@ pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
     point_edit::set_arc_edit_mode(s, mode);
 }
 
+pub fn handle_under_pointer(s: &State, midpoint: bool) -> Option<(kelvin_engine::kiid::Kiid, usize, V2)> {
+    point_edit::handle_under_pointer(s, midpoint)
+}
+
+pub fn corner_under_pointer(s: &State) -> Option<V2> {
+    point_edit::corner_under_pointer(s)
+}
+
 pub fn cycle_arc_edit_mode(s: &mut State) {
     point_edit::cycle_arc_edit_mode(s);
 }
@@ -647,12 +664,20 @@ pub fn point_edit_snap_lines_scene(s: &mut State) {
     point_edit::snap_lines_scene(s);
 }
 
+pub fn point_edit_anchors_debug_scene(s: &mut State) {
+    point_edit::anchors_debug_scene(s);
+}
+
 pub fn point_edit_extension_snap_scene(s: &mut State) {
     point_edit::extension_snap_scene(s);
 }
 
 pub fn point_edit_arc_scene(s: &mut State, mode: i32) {
     point_edit::arc_scene(s, mode);
+}
+
+pub fn move_corner_scene(s: &mut State) {
+    point_edit::move_corner_scene(s);
 }
 
 pub fn point_edit_scene(s: &mut State) {
@@ -1339,6 +1364,10 @@ pub fn toggle_grid_overrides(s: &mut State) {
 
 pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
     bounding_boxes::boxes(s)
+}
+
+pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
+    bounding_boxes::hulls(s)
 }
 
 pub fn toggle_bounding_boxes(s: &mut State) {

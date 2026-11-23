@@ -119,7 +119,7 @@ pub fn status(s: &State) -> El {
     let left = row()
         .gap(20.0)
         .items_center()
-        .children((s.ui.view != View::Board3d).then(|| field(s.tr("Grid"), format!("{grid} {unit}"), c)))
+        .children((s.ui.view != View::Board3d).then(|| field(s.tr("Grid"), format!("{grid} {unit}"), c).key("status-grid").on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_grid_menu(s, [at.x, at.y]))))
         .children(drawn.then(|| live(s.tr("Zoom"), "00000%", &s.zoom, c)))
         .children(board.then(|| {
             row().gap(8.0)

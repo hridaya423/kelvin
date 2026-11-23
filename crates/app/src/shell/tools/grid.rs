@@ -123,8 +123,8 @@ pub fn via_snap(s: &State, mouse: V2, mods: Mods) -> Option<V2> {
     let step = grid_size(s, GridHelperGrids::Current) as f64 / editor.nm_per_iu();
     let manual_grid = if use_grid { V2D::new(step, step) } else { V2D::new(0.0, 0.0) };
     let helper = GridHelper { manual_grid, manual_origin: editor.grid_origin(s), manual_grid_snapping: use_grid, ..GridHelper::default() };
-    let settings = &s.ui.pcbnew;
-    let magnetic = ViaMagnetic { tracks: settings.editing_magnetic_tracks != NO_EFFECT, pads: settings.editing_magnetic_pads != NO_EFFECT, graphics: settings.editing_magnetic_graphics };
+    let (pads, tracks, graphics) = magnetic_settings(s);
+    let magnetic = ViaMagnetic { tracks: tracks != NO_EFFECT, pads: pads != NO_EFFECT, graphics };
     s.engine.as_ref()?.via_snap_position(mouse, &helper, magnetic)
 }
 
@@ -350,12 +350,22 @@ struct Magnetic {
 }
 
 pub const NO_EFFECT: i32 = 0;
+
+fn magnetic_settings(s: &State) -> (i32, i32, bool) {
+    if s.ui.view == View::Footprint {
+        let settings = &s.ui.footprint_editor;
+        (settings.editing_magnetic_pads, NO_EFFECT, settings.editing_magnetic_graphics)
+    } else {
+        let settings = &s.ui.pcbnew;
+        (settings.editing_magnetic_pads, settings.editing_magnetic_tracks, settings.editing_magnetic_graphics)
+    }
+}
 const CAPTURE_ALWAYS: i32 = 2;
 
 impl Magnetic {
     fn of(s: &State) -> Magnetic {
-        let settings = &s.ui.pcbnew;
-        Magnetic { pads: settings.editing_magnetic_pads == CAPTURE_ALWAYS, tracks: settings.editing_magnetic_tracks == CAPTURE_ALWAYS, graphics: settings.editing_magnetic_graphics }
+        let (pads, tracks, graphics) = magnetic_settings(s);
+        Magnetic { pads: pads == CAPTURE_ALWAYS, tracks: tracks == CAPTURE_ALWAYS, graphics }
     }
 }
 
@@ -506,7 +516,7 @@ fn anchor_debug(s: &State, snapper: &Snapper, shape: Shape) -> (Shape, Vec<El>) 
         labels.push(text(count.to_string()).key(format!("anchor-count-{x}-{y}")).font(ty::MICRO).color(color).pin(Some(p[0] + 6.0), Some(p[1] - 6.0), None, None));
     }
     let total = debug.anchors.len();
-    labels.push(text(format!("Current snap anchors: {total}")).key("anchor-total").font(ty::LABEL).color(s.theme.c.ink).pin(Some(20.0), Some(20.0), None, None));
+    labels.push(text(format!("Current snap anchors: {total}")).key("anchor-total").font(ty::LABEL).color(s.theme.c.ink).pin(Some(20.0), None, None, Some(48.0)));
     (shape, labels)
 }
 
@@ -541,6 +551,22 @@ mod tests {
         }
         s.set_view(View::Gerber);
         assert!(grid_snapping(&s), "a view without an editor grid keeps the default");
+    }
+
+    #[test]
+    fn the_footprint_editor_reads_its_own_magnetic_settings_and_the_board_editor_reads_its_own() {
+        use crate::shell::{State, View};
+        let mut s = State::blank();
+        s.ui.pcbnew.editing_magnetic_pads = NO_EFFECT;
+        s.ui.pcbnew.editing_magnetic_graphics = false;
+        s.ui.footprint_editor.editing_magnetic_pads = CAPTURE_ALWAYS;
+        s.ui.footprint_editor.editing_magnetic_graphics = true;
+        s.set_view(View::Footprint);
+        let footprint = Magnetic::of(&s);
+        assert!(footprint.pads && footprint.graphics && !footprint.tracks, "the footprint editor snaps by its own settings and has no tracks");
+        s.set_view(View::Board);
+        let board = Magnetic::of(&s);
+        assert!(!board.pads && !board.graphics, "the board editor keeps its own settings");
     }
 
     use std::path::Path;

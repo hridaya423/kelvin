@@ -158,6 +158,12 @@ pub fn expectations(engine: &Engine, snapshot: &Snapshot, token: &str) -> Vec<(S
     for group in board.groups.iter().filter(|group| !shared.contains(&group.uuid)).take(5) {
         out.push(("HitTest (a group is never hit)".to_string(), request(token, &hit(group.uuid, V2::new(0, 0), 1_000_000_000)), ok(token, &verdict(false))));
     }
+    for generator in board.generators.iter().filter(|generator| !shared.contains(&generator.uuid)).take(5) {
+        let Some(BoardTrack::Track(member)) = generator.members.first().and_then(|first| board.tracks.iter().find(|track| track.uuid() == *first)) else { continue };
+        let middle = V2::new((member.start.x + member.end.x) / 2, (member.start.y + member.end.y) / 2);
+        out.push(("HitTest (the middle of a member of a tuning pattern)".to_string(), request(token, &hit(generator.uuid, middle, 0)), ok(token, &verdict(true))));
+        out.push(("HitTest (far from a tuning pattern)".to_string(), request(token, &hit(generator.uuid, far, 0)), ok(token, &verdict(false))));
+    }
     out.push((
         "HitTest (unknown id)".to_string(),
         request(token, &hit(Kiid::random(), V2::new(0, 0), 0)),

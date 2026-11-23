@@ -698,6 +698,10 @@ impl Engine {
         self.free_pads = on;
     }
 
+    pub fn set_autoplace_options(&mut self, allow_rejustify: bool, align_to_grid: bool) {
+        self.design.autoplace_options = crate::sch::autoplace_fields::AutoplaceOptions { allow_rejustify, align_to_grid };
+    }
+
     pub fn hand_over_filled_board(&mut self, filled: Board, revision: u64) -> bool {
         let current = revision == self.revision;
         if current {
@@ -753,6 +757,10 @@ impl Engine {
 
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()
+    }
+
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
     }
 
     pub fn can_redo(&self) -> bool {

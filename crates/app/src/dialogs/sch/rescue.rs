@@ -33,7 +33,7 @@ pub static RESCUE_SYMBOLS: Dialog = Dialog {
 
 pub static REMAP_SYMBOLS: Dialog = Dialog {
     report: "Remap report",
-    idle: "This schematic currently uses the project symbol library list look up method for loading library symbols.  KiCad will attempt to map the existing symbols to use the new symbol library table.  Remapping will change some project files and schematics may not be compatible with older versions of KiCad.  All files that are changed will be backed up to the \"rescue-backup\" folder in the project folder should you need to revert any changes.",
+    idle: "This schematic currently uses the project symbol library list look up method for loading library symbols.  KiCad will attempt to map the existing symbols to use the new symbol library table.  Remapping will change some project files and schematics may not be compatible with older versions of KiCad.  All files that are changed will be backed up to the \"rescue-backup\" folder in the project folder should you need to revert any changes.  If you choose to skip this step, you will be responsible for manually remapping the symbols.",
     title: "Remap Symbols",
     command: "project.remap_symbols",
     controls: &[],
@@ -62,6 +62,12 @@ fn none_rescued(s: &mut State, values: &Values) {
     }
 }
 
+fn label(row: &Value) -> String {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    let instances: Vec<String> = row["instances"].as_array().into_iter().flatten().map(|instance| format!("{} {}", text(&instance["reference"]), text(&instance["value"])).trim_end().to_owned()).collect();
+    format!("{}\nInstances of this symbol ({} items): {}", text(&row["action"]), instances.len(), instances.join(", "))
+}
+
 pub fn open_rescue(s: &mut State) {
     let Some(answer) = s.engine.as_ref().and_then(|engine| engine.query("project.rescue_candidates", &Value::Null).ok()) else { return };
     let candidates = answer["candidates"].as_array().cloned().unwrap_or_default();
@@ -72,7 +78,7 @@ pub fn open_rescue(s: &mut State) {
     crate::dialogs::open(s, &RESCUE_SYMBOLS);
     let picks: Vec<Pick> = candidates
         .iter()
-        .map(|row| Pick { label: row["symbol"].as_str().unwrap_or_default().to_owned(), value: row["symbol"].as_str().unwrap_or_default().to_owned(), color: None })
+        .map(|row| Pick { label: label(row), value: row["symbol"].as_str().unwrap_or_default().to_owned(), color: None })
         .collect();
     let ticked = vec![true; picks.len()];
     if let Some(form) = s.palette.form.as_mut() {

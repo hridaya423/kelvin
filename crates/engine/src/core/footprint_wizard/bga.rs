@@ -9,6 +9,7 @@ use super::{Num, Param, Params, Units, WizardDef, from_mm, put_on_grid_mm, set_a
 
 pub(super) const BGA: WizardDef = WizardDef {
     name: "BGA",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "Ball Grid Array Footprint Wizard",
     parameters,
     check,

@@ -194,6 +194,9 @@ fn flip_items(
             checks.push(("FlipItems (restored track)", same_but_net(&BoardTrack::Track(before.clone()), &restored), format!("stored {restored:?}, expected {before:?}")));
         }
     }
+    let children = super::flip_children_script::run(send, shared, &header, token, board_uuid);
+    eprintln!("flip children: {} checks ({})", children.len(), children.iter().map(|(label, ..)| *label).collect::<Vec<_>>().join(", "));
+    checks.extend(children);
     if let Some(original) = segments.first() {
         let board = live();
         let Some(BoardTrack::Track(before)) = board.tracks.iter().find(|track| track.uuid() == original.uuid).cloned() else { return checks };

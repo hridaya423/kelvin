@@ -605,6 +605,18 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     def GetDelay(self):
         return 0.0
 
+    def GetLayerSet(self):
+        from ._lset import LSET
+
+        layer = self.GetLayer()
+        layers = {layer}
+        if self.HasSolderMask():
+            if layer == C.F_Cu:
+                layers.add(C.F_Mask)
+            elif layer == C.B_Cu:
+                layers.add(C.B_Mask)
+        return LSET._from(layers)
+
     def GetCenter(self):
         start, end = self.GetStart(), self.GetEnd()
         return VECTOR2I(KiROUND((start.x + end.x) / 2), KiROUND((start.y + end.y) / 2))
@@ -836,18 +848,34 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
         self._proto.pad_stack.drill.diameter.y_nm = int(drill)
         self._touch()
 
+    def IsTented(self, layer):
+        front = int(layer) in (C.F_Mask, C.F_Cu)
+        mode = self.GetFrontTentingMode() if front else self.GetBackTentingMode()
+        if mode:
+            return mode == 1
+        if self._board is not None:
+            settings = self._board.GetDesignSettings()
+            return settings.m_TentViasFront if front else settings.m_TentViasBack
+        return True
+
     def GetLayerSet(self):
         from ._layers import copper_layers_in_order
         from ._lset import LSET
 
-        if self.GetViaType() == C.VIATYPE_THROUGH:
-            return LSET._from(copper_layers_in_order(self._board.GetCopperLayerCount() if self._board is not None else 2))
         count = self._board.GetCopperLayerCount() if self._board is not None else 2
         stack = copper_layers_in_order(count)
-        top, bottom = self.TopLayer(), self.BottomLayer()
-        if top not in stack or bottom not in stack:
-            return LSET()
-        return LSET._from(stack[stack.index(top) : stack.index(bottom) + 1])
+        if self.GetViaType() == C.VIATYPE_THROUGH:
+            layers = set(stack)
+        else:
+            top, bottom = self.TopLayer(), self.BottomLayer()
+            if top not in stack or bottom not in stack:
+                return LSET()
+            layers = set(stack[stack.index(top) : stack.index(bottom) + 1])
+        if not self.IsTented(C.F_Mask) and C.F_Cu in layers:
+            layers.add(C.F_Mask)
+        if not self.IsTented(C.B_Mask) and C.B_Cu in layers:
+            layers.add(C.B_Mask)
+        return LSET._from(layers)
 
     def GetSecondaryDrillSize(self):
         return self._drill_size(1) if self._drill(1).diameter.x_nm > 0 else None
@@ -1277,8 +1305,11 @@ class ZONE(BOARD_CONNECTED_ITEM):
         return layer_from_proto(layers[0]) if len(layers) == 1 else C.UNDEFINED_LAYER
 
     def GetFirstLayer(self):
-        layers = self._proto.layers
-        return layer_from_proto(layers[0]) if len(layers) else C.UNDEFINED_LAYER
+        layers = self.GetLayerSet()
+        if not layers._layers:
+            return C.UNDEFINED_LAYER
+        ordered = layers.UIOrder()
+        return ordered[0] if len(ordered) else layers.Seq()[0]
 
     def IsOnLayer(self, layer):
         return self.GetLayerSet().Contains(layer)
@@ -1290,7 +1321,9 @@ class ZONE(BOARD_CONNECTED_ITEM):
         return self._proto.type == proto.ZoneType.ZT_RULE_AREA
 
     def GetNumCorners(self):
-        return sum(len(chain.nodes) for polygon in self._proto.outline.polygons for chain in [polygon.outline])
+        from ._shape import _chain
+
+        return sum(_chain(chain).PointCount() for polygon in self._proto.outline.polygons for chain in [polygon.outline, *polygon.holes])
 
     def GetPosition(self):
         outline = self._proto.outline.polygons

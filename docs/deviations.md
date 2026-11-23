@@ -205,15 +205,15 @@ Each lane edits only its own section, so that merges stay clean.
 
 ## Lane plugins
 
-### Python line readers and FILE_OUTPUTFORMATTER: a file that cannot be opened
+### Python line readers, FILE_OUTPUTFORMATTER, SafeReadFile, GAL_SET and PLOT_PARAMS: calls that end the process or open an assert dialog
 
 - Lane: plugins
 - Reason class: crashes
-- KiCad source: `common/richio.cpp` (`FILE_LINE_READER::FILE_LINE_READER`, `FILE_OUTPUTFORMATTER::FILE_OUTPUTFORMATTER`: `THROW_IO_ERROR`; `LINE_READER` limits: `THROW_IO_ERROR`)
-- KiCad does: the SWIG wrapper of pcbnew has no handler for the `IO_ERROR` of these constructors and of `ReadLine`. The Python process of KiCad ends at once (exit code 127 in the oracle) for a missing file, a directory, an empty name or a line over the limit.
-- Kelvin does: `FILE_LINE_READER`, `FILE_OUTPUTFORMATTER` and the line-length limits of `ReadLine` raise `RuntimeError` with KiCad's message.
+- KiCad source: `common/richio.cpp` (`FILE_LINE_READER::FILE_LINE_READER`, `FILE_OUTPUTFORMATTER::FILE_OUTPUTFORMATTER`, `SafeReadFile`: `THROW_IO_ERROR`; `LINE_READER` limits: `THROW_IO_ERROR`)
+- KiCad does: the SWIG wrapper of pcbnew has no handler for the `IO_ERROR` of these constructors and of `ReadLine`. The Python process of KiCad ends at once (exit code 127 in the oracle) for a missing file, a directory, an empty name or a line over the limit; `SafeReadFile` does the same for a missing file, a directory and an empty file. The same happens for a `GAL_SET` position outside the bitset (`std::out_of_range` in `set` and `Contains`). `PLOT_PARAMS.GetDXFPlotMode` runs `wxFAIL` and stops on an assert dialog in a debug build.
+- Kelvin does: `FILE_LINE_READER`, `FILE_OUTPUTFORMATTER`, `SafeReadFile` and the line-length limits of `ReadLine` raise `RuntimeError` with KiCad's message. `GAL_SET.set` and `GAL_SET.Contains` raise `IndexError` for a position outside the bitset. `PLOT_PARAMS.GetDXFPlotMode` returns FILLED, the value of KiCad's release build.
 - Why: a script that opens a missing file would end the whole interpreter and lose the script's unsaved state. No file differs: every call that KiCad survives gives the same result.
-- Test: `cargo xtask pcbnew-compare` holds every call of the two classes that the oracle survives (`LINE_READER.*`, `FILE_OUTPUTFORMATTER.*`); the crash cases cannot run in the oracle.
+- Test: `cargo xtask pcbnew-compare` holds every call of these classes that the oracle survives (`LINE_READER.*`, `FILE_OUTPUTFORMATTER.*`, `GAL_SET.*`, `PLOT_PARAMS.*`); the crash cases cannot run in the oracle.
 - Decided: 2026-11-23, lane plugins (proposed; the orchestrator confirms).
 
 ## Results that KiCad itself does not repeat

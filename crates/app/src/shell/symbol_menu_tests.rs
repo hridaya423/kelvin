@@ -319,3 +319,26 @@ fn assign_netclass_and_find_net_in_the_symbol_editor_do_nothing_as_in_kicad_wher
     }
     assert_eq!((s.ui.toasts.len(), s.selected.clone(), s.ui.palette_open), (toasts, selected, palette));
 }
+
+#[test]
+fn a_symbol_polyline_offers_create_corner_and_remove_corner_only_with_the_pointer_on_a_corner_and_the_actions_edit_its_points() {
+    use kelvin_engine::geom::V2;
+    use serde_json::json;
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Device:R".into(), true);
+    assert!(s.symbol_call("lib_shape.add", json!({ "kind": "polyline", "points": [[-5_000_000, -5_000_000], [-5_000_000, 5_000_000], [5_000_000, 5_000_000]] })));
+    s.set_selection(Default::default());
+    select_where(&mut s, &["Polyline"]);
+    s.canvases[crate::shell::SYMBOL].jump_to(([0.0, 0.0], 1.0e-4));
+    let corner = |label: &str| label_of(&format!("eeschema.PointEditor.{label}"));
+    s.ui.pointer = Some(super::tools::screen(&s, V2::new(-50_000, 0)));
+    assert!(shown(&s).contains(&corner("addCorner")) && !shown(&s).contains(&corner("removeCorner")), "{:?}", shown(&s));
+    s.ui.pointer = Some(super::tools::screen(&s, V2::new(50_000, 50_000)));
+    assert!(shown(&s).contains(&corner("removeCorner")), "{:?}", shown(&s));
+    s.run_kicad_action("eeschema.PointEditor.removeCorner");
+    assert!(s.symbol_editor.parts.iter().any(|part| part.label == "Polyline, 2 points"), "{:?}", s.symbol_editor.parts.iter().map(|part| &part.label).collect::<Vec<_>>());
+    select_where(&mut s, &["Polyline"]);
+    s.ui.pointer = Some(super::tools::screen(&s, V2::new(0, 0)));
+    s.run_kicad_action("eeschema.PointEditor.addCorner");
+    assert!(s.symbol_editor.parts.iter().any(|part| part.label == "Polyline, 3 points"), "{:?}", s.symbol_editor.parts.iter().map(|part| &part.label).collect::<Vec<_>>());
+}

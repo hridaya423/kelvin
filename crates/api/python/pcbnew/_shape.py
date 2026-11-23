@@ -1,16 +1,8 @@
 from . import _constants as C
+from ._arc import arc_polyline_points
 from ._geometry import VECTOR2I
-from ._seg import SEG
-
-
-class SHAPE:
-    _kind = C.SH_NULL
-
-    def Type(self):
-        return self._kind
-
-    def Cast(self):
-        return self
+from ._shape_base import SHAPE
+from ._shape_simple import SHAPE_CIRCLE, SHAPE_RECT, SHAPE_SEGMENT
 
 
 class SHAPE_LINE_CHAIN(SHAPE):
@@ -30,10 +22,14 @@ class SHAPE_LINE_CHAIN(SHAPE):
         return self._closed
 
     def Append(self, *arguments):
-        if len(arguments) == 1:
-            self._points.append(VECTOR2I(arguments[0].x, arguments[0].y))
+        if len(arguments) == 1 or isinstance(arguments[0], VECTOR2I):
+            point = VECTOR2I(arguments[0].x, arguments[0].y)
+            allow_duplication = len(arguments) > 1 and bool(arguments[1])
         else:
-            self._points.append(VECTOR2I(int(arguments[0]), int(arguments[1])))
+            point = VECTOR2I(int(arguments[0]), int(arguments[1]))
+            allow_duplication = len(arguments) > 2 and bool(arguments[2])
+        if not self._points or allow_duplication or self._points[-1] != point:
+            self._points.append(point)
 
     def SetClosed(self, closed):
         self._closed = bool(closed)
@@ -88,34 +84,6 @@ class SHAPE_POLY_SET(SHAPE):
         self._outlines = []
 
 
-class SHAPE_SEGMENT(SHAPE):
-    _kind = C.SH_SEGMENT
-
-    def __init__(self, a, b, width=0):
-        self._seg = SEG(a, b)
-        self._width = width
-
-    def GetSeg(self):
-        return self._seg
-
-    def GetWidth(self):
-        return self._width
-
-
-class SHAPE_CIRCLE(SHAPE):
-    _kind = C.SH_CIRCLE
-
-    def __init__(self, center, radius):
-        self._center = center
-        self._radius = radius
-
-    def GetCenter(self):
-        return self._center
-
-    def GetRadius(self):
-        return self._radius
-
-
 class SHAPE_COMPOUND(SHAPE):
     _kind = C.SH_COMPOUND
 
@@ -136,6 +104,13 @@ def _chain(message):
         if which == "point":
             points.append(VECTOR2I(node.point.x_nm, node.point.y_nm))
         elif which == "arc":
-            points.append(VECTOR2I(node.arc.start.x_nm, node.arc.start.y_nm))
-            points.append(VECTOR2I(node.arc.end.x_nm, node.arc.end.y_nm))
+            arc = node.arc
+            polyline = arc_polyline_points(
+                (arc.start.x_nm, arc.start.y_nm), (arc.mid.x_nm, arc.mid.y_nm), (arc.end.x_nm, arc.end.y_nm)
+            )
+            if points and (points[-1].x, points[-1].y) == polyline[0]:
+                polyline = polyline[1:]
+            points.extend(VECTOR2I(x, y) for x, y in polyline)
+    if message.closed and len(points) > 1 and (points[0].x, points[0].y) == (points[-1].x, points[-1].y):
+        points.pop()
     return SHAPE_LINE_CHAIN(points, message.closed)

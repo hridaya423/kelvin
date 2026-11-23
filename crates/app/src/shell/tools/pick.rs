@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/tool/picker_tool.cpp (PICKER_TOOL::Main: one click returns a point, snapped to the grid, or the item under the pointer) as the Select Point and Select Item buttons of pcbnew/dialogs/dialog_create_array.cpp and pcbnew/dialogs/dialog_position_relative.cpp: the dialog waits while the tool runs and takes the point or the position of the item.
+// Port of KiCad 10.0.8 common/tool/picker_tool.cpp (PICKER_TOOL::Main: one click returns a point, snapped to the grid, or the item under the pointer) as the Select Point and Select Item buttons of pcbnew/dialogs/dialog_create_array.cpp and pcbnew/dialogs/dialog_position_relative.cpp: the dialog waits while the tool runs and takes the point or the position of the item; and of pcbnew/tools/multichannel_tool.cpp (RepeatLayout: the picker of the reference rule area when the selection has not exactly one).
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -12,13 +12,14 @@ use crate::shell::State;
 use crate::shell::palette::form::{self, Form};
 
 pub struct Pick {
-    form: Box<Form>,
+    form: Option<Box<Form>>,
     item: bool,
     x: &'static str,
     y: &'static str,
     then: Option<(&'static str, &'static str)>,
     mark: Option<Anchor>,
     member: bool,
+    area: bool,
 }
 
 pub fn start(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
@@ -29,6 +30,14 @@ pub fn start_member(s: &mut State) {
     begin(s, true, "", "", None, true);
 }
 
+pub fn start_area(s: &mut State) {
+    if !super::editing(s) || s.tools.active.is_some() {
+        return;
+    }
+    s.tools.select.cancel();
+    s.tools.active = Some(Active::Pick(Box::new(Pick { form: None, item: true, x: "", y: "", then: None, mark: None, member: false, area: true })));
+}
+
 fn begin(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>, member: bool) {
     if !super::editing(s) || s.tools.active.is_some() {
         return;
@@ -36,7 +45,7 @@ fn begin(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Opti
     let Some(form) = s.palette.form.take() else { return };
     s.tools.select.cancel();
     s.ui.palette_open = false;
-    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Box::new(form), item, x, y, then, mark: None, member })));
+    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Some(Box::new(form)), item, x, y, then, mark: None, member, area: false })));
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -48,6 +57,12 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
     let Some(Active::Pick(pick)) = &s.tools.active else { return };
     let at = world(s, point);
+    if pick.area {
+        if let Some(id) = item_at(s, at).filter(|id| crate::dialogs::pcb::is_reference_area(s, *id)) {
+            finish_area(s, Some(id));
+        }
+        return;
+    }
     if pick.member {
         if let Some(id) = item_at(s, at) {
             finish_member(s, Some(id));
@@ -61,6 +76,9 @@ pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
 }
 
 pub fn cancel(s: &mut State) {
+    if matches!(&s.tools.active, Some(Active::Pick(pick)) if pick.area) {
+        return finish_area(s, None);
+    }
     if matches!(&s.tools.active, Some(Active::Pick(pick)) if pick.member) {
         return finish_member(s, None);
     }
@@ -68,7 +86,9 @@ pub fn cancel(s: &mut State) {
 }
 
 pub fn hint(pick: &Pick) -> &'static str {
-    if pick.member {
+    if pick.area {
+        "Select a reference Rule Area to copy from... · click a rule area · Esc cancels"
+    } else if pick.member {
         "Select Item · click an item to add it to the group · Esc returns to the dialog"
     } else if pick.item { "Select Item · click an item to use its position · Esc returns to the dialog" } else { "Select Point · click a point · Esc returns to the dialog" }
 }
@@ -144,9 +164,18 @@ fn item_position(s: &State, at: V2) -> Option<V2> {
     position_of(s, item_at(s, at)?)
 }
 
+fn finish_area(s: &mut State, id: Option<Kiid>) {
+    s.tools.active = None;
+    if let Some(id) = id {
+        s.set_selection(std::iter::once(id).collect());
+        s.run_kicad_action("pcbnew.Multichannel.repeatLayout");
+    }
+}
+
 fn finish_member(s: &mut State, id: Option<Kiid>) {
     let Some(Active::Pick(pick)) = s.tools.active.take() else { return };
-    s.palette.form = Some(*pick.form);
+    let Some(form) = pick.form else { return };
+    s.palette.form = Some(*form);
     s.ui.palette_open = true;
     if let Some(id) = id {
         crate::dialogs::pcb::group_properties::add_member(s, id);
@@ -162,7 +191,8 @@ pub(super) fn position_of(s: &State, id: Kiid) -> Option<V2> {
 
 fn finish(s: &mut State, at: Option<V2>) {
     let Some(Active::Pick(pick)) = s.tools.active.take() else { return };
-    let Pick { mut form, x, y, then, .. } = *pick;
+    let Pick { form, x, y, then, .. } = *pick;
+    let Some(mut form) = form else { return };
     if let Some(at) = at {
         form.fill_length(x, i64::from(at.x));
         form.fill_length(y, i64::from(at.y));

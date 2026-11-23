@@ -75,6 +75,7 @@ pub struct Preferences {
     pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
+    pub grid_units: crate::shell::model::Units,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
     pub plugin_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
@@ -103,6 +104,7 @@ pub struct BoardColors {
     pub editable: bool,
     pub layers: Vec<(i32, &'static str, Color4d)>,
     pub schematic: Vec<(i32, String, Color4d)>,
+    pub override_item_colors: bool,
     pub gerber: Vec<(i32, String, Color4d)>,
     pub footprint_editable: bool,
     pub footprint: Vec<(i32, &'static str, Color4d)>,
@@ -148,7 +150,7 @@ impl State {
         let footprint = crate::shell::layers_panel::colors::valid_layers()
             .map(|layer| (layer, board_layer_name(layer), footprint_theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
-        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
+        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, override_item_colors: self.sheets.as_ref().is_some_and(|sheets| sheets.override_item_colors), gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
     }
 
     pub(crate) fn choose_footprint_theme(&mut self) {
@@ -276,7 +278,7 @@ impl Preferences {
     }
 
     pub fn grid_names(&self, file: File) -> Vec<String> {
-        self.grid_list(file).iter().map(grid_list::label_of).collect()
+        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, file, self.grid_units)).collect()
     }
 
     fn grid_list(&self, file: File) -> Vec<kelvin_engine::settings::grid_settings::Grid> {
@@ -392,6 +394,7 @@ impl State {
             adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
+            grid_units: self.doc.cursor.units,
             plugin_entries: self.plugins.entries.clone(),
             plugin_selected: 0,
             grid_form: None,

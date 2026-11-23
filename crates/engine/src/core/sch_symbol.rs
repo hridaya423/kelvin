@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 use crate::kiid::Kiid;
 use crate::sch::annotate::{Reference, SymbolFilter, set_unit_selection, sheet_symbols, symbol_ref};
 use crate::sch::common::KiidPath;
+use crate::sch::connectivity::design::Design as Resolver;
 use crate::sch::screen::SchItem;
 use crate::sch::symbol::Symbol;
 use crate::sch::wires;
@@ -194,6 +195,21 @@ pub fn unplaced_units_of_symbol(design: &Design, id: Kiid) -> Option<BTreeSet<i3
     let sheet = current_sheet(design, doc)?;
     let unit_count = design.lib_symbol(doc, &symbol.sch_symbol_library_name())?.unit_count;
     Some(unplaced_units(design, symbol, &sheet.path, unit_count))
+}
+
+pub fn sheet_of_other_unit(design: &Design, id: Kiid, unit: i32) -> Option<String> {
+    let doc = design.documents().into_iter().find(|doc| matches!(doc, DocId::Screen(_)) && design.screen(*doc).items.iter().any(|item| item.uuid() == id))?;
+    let symbol = design.screen(doc).items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == id => Some(symbol),
+        _ => None,
+    })?;
+    let sheet = current_sheet(design, doc)?;
+    let other = find_symbol_by_ref_and_unit(design, &symbol_ref(symbol, &sheet.path), unit).filter(|other| other.symbol != id)?;
+    let schematic = design.schematic();
+    let index = schematic.hierarchy.iter().position(|path| path.path == other.sheet_path)?;
+    let resolver = Resolver::new(schematic, Vec::new(), design.text_vars.clone());
+    let name = resolver.path_human_readable(index, true, true);
+    Some(if name.is_empty() { "Root".to_owned() } else { name })
 }
 
 fn symbol_place_unit(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

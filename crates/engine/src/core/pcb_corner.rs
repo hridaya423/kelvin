@@ -13,13 +13,13 @@ use crate::geom::shape_arc::ShapeArc;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
 use crate::pcb::point_editor::{
-    ArcEditMode, EditPoints, Edited, barcode_constraint, build_for_poly_outline, make_barcode_points, make_pad_points, make_reference_image_points, make_shape_points, make_textbox_points, update_barcode, update_pad, update_reference_image, update_outline_from_points, update_shape, update_textbox,
+    ArcEditMode, EditPoints, Edited, barcode_constraint, build_for_poly_outline, make_barcode_points, make_pad_points, make_reference_image_points, make_shape_points, make_textbox_points, shape_45_degree_constrainer, update_barcode, update_pad, update_reference_image, update_outline_from_points, update_shape, update_textbox,
 };
 use crate::pcb::board::Board;
 use crate::pcb::item_bbox::textbox_min_size;
 use crate::pcb::layer::F_CU;
 use crate::pcb::pad::Pad;
-use crate::pcb::point_editor_dimension::{constrain_dimension_point, make_dimension_points, update_dimension};
+use crate::pcb::point_editor_dimension::{constrain_dimension_point, dimension_45_degree_constrainer, make_dimension_points, update_dimension};
 use crate::pcb::point_editor_group::{GroupEdit, apply_group_edit, group_box, make_group_points, shape_of, update_group};
 use crate::pcb::point_editor_table::{make_table_cell_points, update_table_cell};
 use crate::pcb::table::Table;
@@ -112,7 +112,7 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
 pub(super) const SET_VERTICES: CommandDef = CommandDef {
     name: "board_item.set_vertices",
     title: "Edit the vertices",
-    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item, an item of a footprint on the board and an outline that holds arcs are not edited; a polygon or a zone of an open library footprint is edited by the id of the child.",
+    description: "KiCad's Edit Vertices pane on a zone or a graphic polygon: every corner of the outlines and their                   holes, in the order of the pane's table (each outline, then its holes), goes to the coordinates                   given, and a zone loses its fill. The list holds one point for each corner that the item has. A                   locked item and an item of a footprint on the board are not edited; a corner that is a point of an arc turns the arc into corners; a polygon or a zone of an open library footprint is edited by the id of the child.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The zone or polygon of the board.").required(),
         ArgDef::new("vertices", ArgKind::Points, "One point [x, y] in nanometres for each corner, in the order of board_item.vertices.").required(),
@@ -408,7 +408,6 @@ fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let Some(mut outline) = outline_mut(&mut item) else {
         return Err(CommandError::Refused(format!("{id} is not a zone or a polygon")));
     };
-    outline.refuse_arcs()?;
     let given = args.points("vertices");
     let count = outline.vertices().len();
     if given.len() != count {
@@ -417,8 +416,11 @@ fn set_vertices(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let moved = given.iter().map(|&[x, y]| point_of("vertices", [x, y])).collect::<Result<Vec<V2>, _>>()?;
     let mut next = moved.into_iter();
     for (_, _, chain) in outline.contours() {
-        for corner in &mut chain.points {
-            *corner = next.next().expect("one point for each corner");
+        for index in 0..chain.points.len() {
+            let corner = next.next().expect("one point for each corner");
+            if chain.points[index] != corner {
+                chain.set_point(index as i32, corner);
+            }
         }
     }
     if let BoardItem::Zone(zone) = &mut item {
@@ -518,13 +520,21 @@ fn move_group_point(commit: &mut Commit, id: Kiid, shapes: Vec<(Kiid, Drawing)>,
     }
     points.set_position(edited, to);
     let edit: GroupEdit = update_group(&old_box, edited, &points);
+    let mut widths = std::mem::take(commit.group_widths());
     for (member, _) in shapes {
         modify_board(commit, member, |slot| {
             if let BoardItem::Drawing(drawing) = slot {
-                apply_group_edit(drawing, &edit);
+                let current = shape_of(drawing).map_or(0, |shape| shape.stroke.width);
+                let original = match widths.get(&member) {
+                    Some(&(kept, rounded)) if rounded == current => kept,
+                    _ => f64::from(current),
+                };
+                let kept = apply_group_edit(drawing, &edit, original);
+                widths.insert(member, (kept, shape_of(drawing).map_or(0, |shape| shape.stroke.width)));
             }
         })?;
     }
+    *commit.group_widths() = widths;
     Ok(())
 }
 
@@ -653,5 +663,15 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         })
         .collect();
     let outline = matches!(&item, BoardItem::Zone(_)) || matches!(&item, BoardItem::Drawing(Drawing::Shape(shape)) if shape.base.shape == ShapeType::Poly);
-    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline }))
+    let constrainers: Vec<Value> = (0..points.points.len())
+        .map(|index| {
+            let found = match &item {
+                BoardItem::Drawing(Drawing::Shape(shape)) => shape_45_degree_constrainer(&shape.base, &points, index),
+                BoardItem::Drawing(Drawing::Dimension(dimension)) => dimension_45_degree_constrainer(dimension, &points, index),
+                _ => None,
+            };
+            found.map_or(Value::Null, |p| json!([p.x, p.y]))
+        })
+        .collect();
+    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline, "constrainers": constrainers }))
 }

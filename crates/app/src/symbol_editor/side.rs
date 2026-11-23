@@ -36,19 +36,26 @@ fn stepper(s: &State, key: &'static str, label: String, count: i32, shown: i32, 
         .child(arrow(format!("{key}-next"), -std::f32::consts::FRAC_PI_2, 1, keys[1]))
 }
 
+fn title_text(s: &State, name: &str) -> String {
+    let editor = &s.symbol_editor;
+    if editor.schematic_symbol.is_none() {
+        return name.to_owned();
+    }
+    let reference = s.schematic_copy_reference().unwrap_or_else(|| name.to_owned());
+    format!("{}{reference} [from schematic]", if editor.edited { "*" } else { "" })
+}
+
 fn head(s: &State) -> El {
     let c = &s.theme.c;
     let editor = &s.symbol_editor;
     let lib_id = editor.open.as_deref().unwrap_or_default();
     let (library, name) = lib_id.split_once(':').unwrap_or(("", lib_id));
     let kind = [(!editor.parent.is_empty()).then(|| format!("derived from {}", editor.parent)), editor.power.map(str::to_owned)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
-    let from_schematic = editor.schematic_symbol.is_some();
-    let shown = if from_schematic { format!("{}{} [from schematic]", if editor.edited { "*" } else { "" }, editor.reference) } else { name.to_owned() };
     let title = row()
         .gap(8.0)
         .items_center()
-        .child(el().grow(1.0).min_w(0.0).child(text(shown).font(ty::BODY_STRONG).color(c.ink).truncate()));
-    let place = [(!from_schematic).then(|| library.to_owned()), (!kind.is_empty()).then_some(kind)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
+        .child(el().grow(1.0).min_w(0.0).child(text(title_text(s, name)).font(ty::BODY_STRONG).color(c.ink).truncate()));
+    let place = [(editor.schematic_symbol.is_none()).then(|| library.to_owned()), (!kind.is_empty()).then_some(kind)].into_iter().flatten().collect::<Vec<_>>().join(" \u{b7} ");
     let view = &editor.view;
     let unit = match view.unit_display_names.get(&editor.unit) {
         Some(name) => name.clone(),
@@ -66,7 +73,6 @@ fn save(s: &State) -> Option<El> {
     let c = &s.theme.c;
     let editor = &s.symbol_editor;
     let library = editor.open.as_deref()?.split_once(':')?.0;
-    let label = if editor.schematic_symbol.is_some() { "Save to schematic".to_owned() } else { format!("Save library {library}") };
     editor.edited.then(|| {
         row().key("sym-save")
             .h(space::ROW_H)
@@ -86,7 +92,7 @@ fn save(s: &State) -> Option<El> {
                     s.run(Action::Save);
                 }
             })
-            .child(el().grow(1.0).min_w(0.0).child(text(label).font(ty::LABEL_STRONG).color(c.accent_ink).truncate()))
+            .child(el().grow(1.0).min_w(0.0).child(text(if editor.schematic_symbol.is_some() { "Save to schematic".to_owned() } else { format!("Save library {library}") }).font(ty::LABEL_STRONG).color(c.accent_ink).truncate()))
             .child(keycaps(c, &s.keymap.caps(Action::Save), c.accent_ink, c.accent_ink.alpha(0.12)))
     })
 }

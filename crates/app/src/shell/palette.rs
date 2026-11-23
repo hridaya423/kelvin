@@ -679,6 +679,16 @@ pub mod scenes {
         super::menu::open(s, [720.0, 420.0]);
     }
 
+    pub fn show_context_menu_action(s: &mut State) {
+        use super::super::{SHEET, View, keymap::Action, tools};
+        s.set_view(View::Schematic);
+        let Some((lo, hi)) = s.sheets.as_ref().and_then(|sheets| sheets.bounds_of(&s.canvases[SHEET].scene, 0)) else { return };
+        let local = tools::screen(s, kelvin_engine::geom::V2::new((lo.x + hi.x) / 2, (lo.y + hi.y) / 2));
+        s.ui.pointer = Some(local);
+        s.ui.pointer_window = Some([local[0] + 40.0, local[1] + 30.0]);
+        s.run(Action::ShowContextMenu);
+    }
+
     pub fn context_select(s: &mut State) {
         s.set_view(super::super::View::Board);
         let track = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().and_then(|(_, board)| board.tracks.first().map(|track| track.uuid())));
@@ -790,13 +800,8 @@ pub mod scenes {
         if let Some(id) = id {
             s.selected.insert(id);
             s.edit_schematic_symbol();
+            s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" }));
         }
-    }
-
-    pub fn edit_symbol_copy_changed(s: &mut State) {
-        edit_symbol_copy(s);
-        s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" }));
-        s.show_symbol_editor();
     }
 
     pub fn probe_pin(s: &mut State) {

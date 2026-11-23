@@ -51,7 +51,12 @@ class _Field:
         instance.__dict__[self._slot] = self._convert(value)
 
 
-class _Struct:
+class _StructMeta(type):
+    def __dir__(cls):
+        return [name for name in super().__dir__() if name.startswith("__") or not name.startswith("_")]
+
+
+class _Struct(metaclass=_StructMeta):
     thisown = True
     _converters = {}
 
@@ -276,11 +281,28 @@ class DRILL_PRECISION(_Struct):
 
 
 class SwigPyObject:
+    __slots__ = ("__type_name__",)
+
     def __init__(self, type_name):
-        self._type_name = type_name
+        self.__type_name__ = type_name
+
+    def acquire(self):
+        return None
+
+    def append(self, next_object):
+        return None
+
+    def disown(self):
+        return None
+
+    def next(self):
+        return None
+
+    def own(self):
+        return False
 
     def __repr__(self):
-        return f"<Swig Object of type '{self._type_name}' at 0x{id(self):x}>"
+        return f"<Swig Object of type '{self.__type_name__}' at 0x{id(self):x}>"
 
 
 _B_CU = 2

@@ -34,6 +34,7 @@ pub enum Maintenance {
     ClearDialogState,
     ResetAll,
     DetectPython,
+    BrowsePython,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -496,12 +497,13 @@ static GERBVIEW_GRIDS: [Row; 6] = [
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
-static PLUGINS: [Row; 7] = [
+static PLUGINS: [Row; 8] = [
     Row::Group("KiCad API"),
     Row::Check("Enable KiCad API", "api.enable_server"),
     Row::ApiStatus,
     Row::Group("Python Interpreter"),
     Row::Text("Path to Python interpreter", "api.interpreter_path"),
+    Row::Button("Browse...", Maintenance::BrowsePython),
     Row::Button("Detect Automatically", Maintenance::DetectPython),
     Row::PythonStatus,
 ];

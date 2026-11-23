@@ -235,6 +235,27 @@ mod tests {
     }
 
     #[test]
+    fn a_design_block_row_is_written_in_the_row_layout_of_the_other_tables() {
+        let layout = |keyword: &str| format!("({keyword}
+	(version 7)
+	(lib (name \"Blocks\") (type \"KiCad\") (uri \"${{KIPRJMOD}}/Blocks.kicad_blocks\") (options \"\") (descr \"d\"))
+	(lib (name \"Off\") (type \"KiCad\") (uri \"C:/blocks\") (options \"\") (descr \"\") (disabled) (hidden))
+)
+");
+        for (keyword, table_type) in [("fp_lib_table", LibraryTableType::Footprint), ("sym_lib_table", LibraryTableType::Symbol), ("design_block_lib_table", LibraryTableType::DesignBlock)] {
+            let table = LibraryTable::parse(&layout(keyword)).unwrap();
+            assert_eq!(table.table_type, table_type);
+            assert_eq!(table.write(), layout(keyword));
+        }
+        let backslashes = LibraryTable::parse("(design_block_lib_table
+	(version 7)
+	(lib (name \"A\") (type \"KiCad\") (uri \"C:\\blocks\\a.kicad_blocks\") (options \"\") (descr \"\"))
+)
+").unwrap();
+        assert!(backslashes.write().contains("(uri \"C:/blocks/a.kicad_blocks\")"), "LIBRARY_TABLE::Format writes the uri with forward slashes");
+    }
+
+    #[test]
     fn options_and_uris_resolve() {
         let row = LibraryTable::parse(TABLE).unwrap().rows[1].clone();
         assert_eq!(row.options_map()["x"], "1");

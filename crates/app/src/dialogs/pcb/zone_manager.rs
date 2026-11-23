@@ -14,11 +14,13 @@ use crate::shell::palette::form::{Form, Input, Pick};
 
 const ROWS: usize = 100;
 const NAMES: [&str; ROWS] = ["zone_priority_0", "zone_priority_1", "zone_priority_2", "zone_priority_3", "zone_priority_4", "zone_priority_5", "zone_priority_6", "zone_priority_7", "zone_priority_8", "zone_priority_9", "zone_priority_10", "zone_priority_11", "zone_priority_12", "zone_priority_13", "zone_priority_14", "zone_priority_15", "zone_priority_16", "zone_priority_17", "zone_priority_18", "zone_priority_19", "zone_priority_20", "zone_priority_21", "zone_priority_22", "zone_priority_23", "zone_priority_24", "zone_priority_25", "zone_priority_26", "zone_priority_27", "zone_priority_28", "zone_priority_29", "zone_priority_30", "zone_priority_31", "zone_priority_32", "zone_priority_33", "zone_priority_34", "zone_priority_35", "zone_priority_36", "zone_priority_37", "zone_priority_38", "zone_priority_39", "zone_priority_40", "zone_priority_41", "zone_priority_42", "zone_priority_43", "zone_priority_44", "zone_priority_45", "zone_priority_46", "zone_priority_47", "zone_priority_48", "zone_priority_49", "zone_priority_50", "zone_priority_51", "zone_priority_52", "zone_priority_53", "zone_priority_54", "zone_priority_55", "zone_priority_56", "zone_priority_57", "zone_priority_58", "zone_priority_59", "zone_priority_60", "zone_priority_61", "zone_priority_62", "zone_priority_63", "zone_priority_64", "zone_priority_65", "zone_priority_66", "zone_priority_67", "zone_priority_68", "zone_priority_69", "zone_priority_70", "zone_priority_71", "zone_priority_72", "zone_priority_73", "zone_priority_74", "zone_priority_75", "zone_priority_76", "zone_priority_77", "zone_priority_78", "zone_priority_79", "zone_priority_80", "zone_priority_81", "zone_priority_82", "zone_priority_83", "zone_priority_84", "zone_priority_85", "zone_priority_86", "zone_priority_87", "zone_priority_88", "zone_priority_89", "zone_priority_90", "zone_priority_91", "zone_priority_92", "zone_priority_93", "zone_priority_94", "zone_priority_95", "zone_priority_96", "zone_priority_97", "zone_priority_98", "zone_priority_99"];
-const FIXED: usize = 1;
+const FIXED: usize = 3;
 const COUNT: usize = FIXED + ROWS;
 
 const fn controls() -> [Control; COUNT] {
     let mut controls = [Control::new(ArgDef::new("zone_count", ArgKind::Integer, ""), "", "Zones"); COUNT];
+    controls[1] = Control::new(ArgDef::new("zone_filter", ArgKind::Text, "Lists the zones whose name or net contains this text."), "Filter", "");
+    controls[2] = Control::new(ArgDef::new("zone_filter_on", ArgKind::Text, "").values(&["both", "name", "net"]).default("\"both\""), "Match", "").choices(&["Name and net", "Name", "Net"]);
     let mut at = 0;
     while at < ROWS {
         controls[FIXED + at] = Control::new(ArgDef::new(NAMES[at], ArgKind::Integer, "A whole number from 0. The zone with the higher number is filled first."), "", "Zones").zone(at);
@@ -81,13 +83,47 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
+fn zone_id(form: &Form, field: usize) -> Option<String> {
+    form.fields.get(field).and_then(|field| field.source.as_ref()).map(|source| source.value.clone())
+}
+
+fn visible(s: &State, form: &Form) -> Vec<usize> {
+    let values = form.values();
+    let needle = values.get("zone_filter").and_then(Value::as_str).unwrap_or_default().trim().to_lowercase();
+    if needle.is_empty() {
+        return form.rows.clone();
+    }
+    let on = values.get("zone_filter_on").and_then(Value::as_str).unwrap_or("both");
+    form.rows
+        .iter()
+        .copied()
+        .filter(|&at| {
+            let Some(facts) = zone_id(form, at).and_then(|id| facts(s, &id)) else { return false };
+            (on != "net" && facts.name.to_lowercase().contains(&needle)) || (on != "name" && facts.net.to_lowercase().contains(&needle))
+        })
+        .collect()
+}
+
+pub fn draw_preview(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(|dialog| std::ptr::eq(dialog, &ZONE_MANAGER))) else { return };
+    let Some(chosen) = form.cursor.and_then(|cursor| zone_id(form, cursor)).and_then(|id| kelvin_engine::kiid::Kiid::parse(&id)) else { return };
+    let Some(shown) = board(s).and_then(|board| kelvin_render::library::zone_preview(board, chosen, PREVIEW_SIZE)) else { return };
+    let canvas = &mut s.canvases[crate::shell::PREVIEW];
+    canvas.scene = shown.scene;
+    canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
+}
+
+const PREVIEW_SIZE: (u32, u32) = (420, 180);
+
 fn load(s: &State, form: &mut Form) {
     let Some(board) = board(s) else { return };
     let zones = manager_zones(board);
     form.fill("zone_count", &zones.len().to_string());
+    form.fill("zone_filter", "");
     for (at, zone) in zones.iter().enumerate() {
         form.fill(NAMES[at], &zone.priority.to_string());
     }
+    form.pool = zones.iter().map(|zone| format!("{}={}", zone.uuid, zone.priority)).collect();
     form.rows = sorted_rows(form);
     form.cursor = form.rows.first().copied();
 }
@@ -97,6 +133,9 @@ fn args(values: &Values, form: &Form) -> Values {
     for name in NAMES.iter().filter(|name| shown(values, name)) {
         let id = form.fields.iter().find(|field| field.def.name == *name).and_then(|field| field.source.as_ref()).map(|source| source.value.clone());
         if let (Some(id), Some(priority)) = (id, values.get(*name).filter(|value| value.is_u64())) {
+            if form.pool.contains(&format!("{id}={priority}")) {
+                continue;
+            }
             priorities.insert(id, priority.clone());
         }
     }
@@ -106,8 +145,16 @@ fn args(values: &Values, form: &Form) -> Values {
 }
 
 fn auto_assign(s: &mut State) {
-    s.engine_call(Call { command: "zone.auto_assign_priorities".into(), args: json!({}) });
-    crate::dialogs::open(s, &ZONE_MANAGER);
+    let Some(answer) = s.engine.as_ref().and_then(|engine| engine.query("zone.auto_assigned_priorities", &json!({})).ok()) else { return };
+    let Some(form) = s.palette.form.as_mut() else { return };
+    let named: Vec<(&'static str, String)> = form.fields.iter().filter_map(|field| Some((field.def.name, field.source.as_ref()?.value.clone()))).filter(|(name, _)| name.starts_with("zone_priority_")).collect();
+    for (name, id) in named {
+        if let Some(priority) = answer["priorities"][id.as_str()].as_u64() {
+            form.fill(name, &priority.to_string());
+        }
+    }
+    form.rows = sorted_rows(form);
+    crate::shell::palette::form::check(s);
 }
 
 fn refill(s: &mut State) {
@@ -141,8 +188,8 @@ pub fn facts(s: &State, uuid: &str) -> Option<Facts> {
     })
 }
 
-pub fn order(form: &Form) -> Vec<usize> {
-    form.rows.clone()
+pub fn order(s: &State, form: &Form) -> Vec<usize> {
+    visible(s, form)
 }
 
 fn sorted_rows(form: &Form) -> Vec<usize> {
@@ -171,28 +218,39 @@ pub fn select(s: &mut State, field: usize) {
     form.cursor = Some(field);
     let Some(id) = form.fields.get(field).and_then(|field| field.source.as_ref()).and_then(|source| kelvin_engine::kiid::Kiid::parse(&source.value)) else { return };
     s.set_selection(std::iter::once(id).collect());
+    draw_preview(s);
 }
 
-fn swap_priority(form: &mut Form, drag: usize, drop: usize) {
-    let (first, second) = (form.rows[drag], form.rows[drop]);
+fn swap_priority(form: &mut Form, first: usize, second: usize) {
     let (left, right) = (priority(&form.fields[first]).to_string(), priority(&form.fields[second]).to_string());
     form.fill(form.fields[first].def.name, &right);
     form.fill(form.fields[second].def.name, &left);
-    form.rows.swap(drag, drop);
+    let (at_first, at_second) = (form.rows.iter().position(|row| *row == first), form.rows.iter().position(|row| *row == second));
+    if let (Some(at_first), Some(at_second)) = (at_first, at_second) {
+        form.rows.swap(at_first, at_second);
+    }
 }
 
 pub fn move_selected(s: &mut State, movement: Move) {
+    let Some(form) = s.palette.form.as_ref() else { return };
+    let shown = visible(s, form);
+    let count = shown.len();
+    let Some(at) = form.cursor.and_then(|cursor| shown.iter().position(|row| *row == cursor)) else { return };
     let Some(form) = s.palette.form.as_mut() else { return };
-    let count = form.rows.len();
-    let Some(at) = form.cursor.and_then(|cursor| form.rows.iter().position(|row| *row == cursor)) else { return };
     match movement {
-        Move::Up if at >= 1 && count > 1 => swap_priority(form, at, at - 1),
-        Move::Down if at + 1 < count => swap_priority(form, at, at + 1),
-        Move::Top if at >= 1 && count > 1 => (1..=at).rev().for_each(|cur| swap_priority(form, cur, cur - 1)),
-        Move::Bottom if at + 1 < count => (at..count - 1).for_each(|cur| swap_priority(form, cur, cur + 1)),
+        Move::Up if at >= 1 && count > 1 => swap_priority(form, shown[at], shown[at - 1]),
+        Move::Down if at + 1 < count => swap_priority(form, shown[at], shown[at + 1]),
+        Move::Top if at >= 1 && count > 1 => (1..=at).rev().for_each(|cur| swap_priority(form, shown[at], shown[cur - 1])),
+        Move::Bottom if at + 1 < count => (at..count - 1).for_each(|cur| swap_priority(form, shown[at], shown[cur + 1])),
         _ => return,
     }
     crate::shell::palette::form::check(s);
+}
+
+pub fn cancelled(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(|dialog| std::ptr::eq(dialog, &ZONE_MANAGER))) else { return };
+    let depth = form.undo_depth;
+    while s.engine.as_ref().is_some_and(|engine| engine.undo_depth() > depth) && s.history_apply(false).is_ok() {}
 }
 
 fn properties(s: &mut State) {

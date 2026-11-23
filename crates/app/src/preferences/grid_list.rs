@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/panel_grid_settings.cpp (OnAddGrid, OnEditGrid, OnRemoveGrid, OnMoveGridUp, OnMoveGridDown, RebuildGridSizes) and common/dialogs/dialog_grid_settings.cpp (the grid form).
 
+use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE, SCH_IU_SCALE};
+use kelvin_engine::properties::units::message_text_from_value;
 use kelvin_engine::settings::grid_settings::Grid;
 use rune::TextEdit;
 use serde_json::Value;
@@ -7,6 +9,7 @@ use serde_json::Value;
 use super::pages::{File, PAGES};
 use super::{Preferences, panel};
 use crate::shell::State;
+use crate::shell::model::Units;
 use crate::shell::palette::form::{exact_length, length_nm};
 
 const LIST: &str = "window.grid.sizes";
@@ -32,14 +35,38 @@ pub struct GridForm {
     pub error: Option<String>,
 }
 
-pub fn shown_size(size: &str) -> String {
-    let size = size.trim();
-    if size.contains(' ') { size.to_owned() } else { format!("{size} mm") }
+fn scale_of(file: File) -> IuScale {
+    match file {
+        File::Pcbnew | File::FootprintEditor => PCB_IU_SCALE,
+        File::Gerbview => IuScale::new(1e5),
+        _ => SCH_IU_SCALE,
+    }
 }
 
-pub fn label_of(grid: &Grid) -> String {
-    let size = if grid.x == grid.y { shown_size(&grid.x) } else { format!("{} x {}", shown_size(&grid.x), shown_size(&grid.y)) };
-    if grid.name.is_empty() { size } else { format!("{}: {size}", grid.name) }
+fn message_text(grid: &Grid, scale: &IuScale, unit: EdaUnits) -> String {
+    let size = |size: &str| message_text_from_value(scale, unit, crate::shell::grid_nm(size) as f64 / 1e6 * scale.iu_per_mm, true, EdaDataType::Distance);
+    let (x, y) = (size(&grid.x), size(&grid.y));
+    if x == y { x } else { format!("{x} x {y}") }
+}
+
+fn user_unit(units: Units) -> EdaUnits {
+    match units {
+        Units::Mm => EdaUnits::Mm,
+        Units::Mil => EdaUnits::Mils,
+        Units::Inch => EdaUnits::Inch,
+    }
+}
+
+pub fn user_units_message_text(grid: &Grid, file: File, units: Units) -> String {
+    message_text(grid, &scale_of(file), user_unit(units))
+}
+
+pub fn label_of(grid: &Grid, file: File, units: Units) -> String {
+    let scale = scale_of(file);
+    let primary = user_unit(units);
+    let secondary = if units == Units::Mm { EdaUnits::Mils } else { EdaUnits::Mm };
+    let name = if grid.name.is_empty() { String::new() } else { format!("{}: ", grid.name) };
+    format!("{name}{} ({})", message_text(grid, &scale, primary), message_text(grid, &scale, secondary))
 }
 
 fn plain_millimetres(value: f64) -> String {
@@ -67,8 +94,8 @@ fn store(preferences: &mut Preferences, file: File, old: &[Grid], new: Vec<Grid>
     }
 }
 
-fn duplicate(list: &[Grid], grid: &Grid) -> Option<String> {
-    list.iter().find(|other| *other == grid).map(|other| format!("Grid size '{}' already exists.", label_of(other)))
+fn duplicate(list: &[Grid], grid: &Grid, file: File, units: Units) -> Option<String> {
+    list.iter().find(|other| *other == grid).map(|other| format!("Grid size '{}' already exists.", user_units_message_text(other, file, units)))
 }
 
 impl Preferences {
@@ -150,7 +177,7 @@ impl State {
             preferences.grid_form = None;
             return;
         }
-        if let Some(message) = duplicate(&old, &grid) {
+        if let Some(message) = duplicate(&old, &grid, file, units) {
             preferences.grid_form.as_mut().expect("the form is open").error = Some(message);
             return;
         }

@@ -32,9 +32,9 @@ pub enum Picker {
     Font(&'static str),
     Sheets(&'static str),
     Groups(&'static str),
+    ComponentClasses(&'static str),
     Footprints(&'static str),
     References,
-    Generators(&'static str),
     Lengths(&'static [i32]),
     Colors(&'static str),
     DrawingSheets(&'static str),
@@ -55,11 +55,12 @@ pub struct Control {
     pub three_state: bool,
     pub coord: CoordType,
     pub read_only: bool,
+    pub browse: Option<fn(&mut State)>,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false, coord: CoordType::NotACoord, read_only: false }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false, coord: CoordType::NotACoord, read_only: false, browse: None }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -76,6 +77,10 @@ impl Control {
 
     pub const fn picker(self, picker: Picker) -> Control {
         Control { picker, ..self }
+    }
+
+    pub const fn browse(self, press: fn(&mut State)) -> Control {
+        Control { browse: Some(press), ..self }
     }
 
     pub const fn read_only(self) -> Control {
@@ -185,6 +190,7 @@ pub(crate) fn show(s: &mut State, dialog: &'static Dialog, mut form: Form) {
         form.restore(saved);
     }
     (dialog.load)(s, &mut form);
+    form.undo_depth = s.engine.as_ref().map_or(0, |engine| engine.undo_depth());
     s.ui.palette_open = true;
     s.palette.form = Some(form);
     form::check(s);

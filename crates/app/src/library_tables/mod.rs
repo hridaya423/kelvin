@@ -7,7 +7,7 @@ mod view;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::library::migrate::{migrate_footprint_library, migrate_symbol_library};
+use kelvin_engine::library::migrate::{migrate_design_block_library, migrate_footprint_library, migrate_symbol_library};
 use kelvin_engine::design_block::library::TABLE_FILE_NAME as DESIGN_BLOCK_TABLE_FILE_NAME;
 use kelvin_engine::library::{LibraryKind, TABLE_ROW_TYPE};
 use kelvin_engine::project::env_vars::Environment;
@@ -384,7 +384,7 @@ impl State {
         let new = match tables.kind {
             TableKind::Symbol => old.with_extension("kicad_sym"),
             TableKind::Footprint => old.with_file_name(format!("{}.pretty", old.file_stem()?.to_string_lossy())),
-            TableKind::DesignBlock => return None,
+            TableKind::DesignBlock => old.with_file_name(format!("{}.{}", old.file_stem()?.to_string_lossy(), kelvin_engine::design_block::LIBRARY_EXTENSION)),
         };
         Some((old, new))
     }
@@ -395,7 +395,7 @@ impl State {
         let row = tables.selected.filter(|row| tables.side().is_some_and(|side| *row < side.entries.len()));
         let entry = row.and_then(|row| tables.side().map(|side| &side.entries[row]));
         let format = entry.map(|entry| entry.cells[FORMAT].text.trim().to_owned()).unwrap_or_default();
-        let live = [TABLE_ROW_TYPE, "KiCad"].contains(&format.as_str()) || kind == TableKind::DesignBlock || (kind == TableKind::Symbol && ["Database", "HTTP"].contains(&format.as_str()));
+        let live = [TABLE_ROW_TYPE, "KiCad"].contains(&format.as_str()) || (kind == TableKind::Symbol && ["Database", "HTTP"].contains(&format.as_str()));
         let (Some(row), Some(entry), false) = (row, entry, live) else {
             tables.migration = None;
             tables.status = Some("Select one or more rows containing libraries to save as current KiCad format.".to_owned());
@@ -453,7 +453,8 @@ impl State {
             if new.exists() {
                 let question = match tables.kind {
                     TableKind::Symbol => format!("File '{}' already exists. Do you want overwrite this file?", new.display()),
-                    TableKind::Footprint | TableKind::DesignBlock => format!("Folder '{}' already exists. Do you want overwrite any existing footprints?", new.display()),
+                    TableKind::Footprint => format!("Folder '{}' already exists. Do you want overwrite any existing footprints?", new.display()),
+                    TableKind::DesignBlock => format!("Folder '{}' already exists. Do you want overwrite any existing design blocks?", new.display()),
                 };
                 tables.migration = Some(Migration { row: migration.row, asking: Asking::Overwrite, question });
                 return;
@@ -462,7 +463,8 @@ impl State {
         let tables = panel(self);
         let migrated = match tables.kind {
             TableKind::Symbol => migrate_symbol_library(&old, &new),
-            TableKind::Footprint | TableKind::DesignBlock => migrate_footprint_library(&old, &new),
+            TableKind::Footprint => migrate_footprint_library(&old, &new),
+            TableKind::DesignBlock => migrate_design_block_library(&old, &new),
         };
         let uri = shortened(&new.to_string_lossy().replace('\\', "/"), &tables.substitutions);
         let tab = tables.tab;
@@ -479,8 +481,11 @@ impl State {
                 self.show_report(crate::report_dialog::Report::html("Report", migrated.messages));
             }
         } else {
-            let what = if tables.kind == TableKind::Symbol { "symbol" } else { "footprint" };
-            tables.status = Some(format!("Failed to save {what} library file '{}'. {}", new.display(), migrated.messages.join(" ")));
+            tables.status = Some(match tables.kind {
+                TableKind::Symbol => format!("Failed to save symbol library file '{}'. {}", new.display(), migrated.messages.join(" ")),
+                TableKind::Footprint => format!("Failed to save footprint library file '{}'. {}", new.display(), migrated.messages.join(" ")),
+                TableKind::DesignBlock => format!("Failed to save design block library file '{}'.", new.display()),
+            });
         }
     }
 

@@ -8,6 +8,7 @@ use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, edit_access
 use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem};
 
 use super::State;
+use super::confirm_html::{self, Block};
 use super::reorderable::Reorderable;
 use crate::theme::{Colors, kit, radius, space, text as ty};
 
@@ -91,7 +92,9 @@ pub struct Dialog {
     entry: Option<Entry>,
     list: Option<List>,
     reorder: Option<Reorderable>,
+    html: Option<Vec<Block>>,
     cancel_means_cancel: bool,
+    mark_required: bool,
     then: Box<dyn FnOnce(&mut State, Answer)>,
 }
 
@@ -132,7 +135,9 @@ impl Dialog {
             entry: None,
             list: None,
             reorder: None,
+            html: None,
             cancel_means_cancel: true,
+            mark_required: false,
             then: Box::new(then),
         }
     }
@@ -146,6 +151,13 @@ impl Dialog {
             (caption, _) => caption,
         };
         Dialog { icon: kind, ..Dialog::new(caption, message, then) }
+    }
+
+    pub fn html(mut self, html: &str) -> Dialog {
+        let blocks = confirm_html::parse(html);
+        self.message = confirm_html::plain(&blocks);
+        self.html = Some(blocks);
+        self
     }
 
     pub fn message(mut self, message: &str) -> Dialog {
@@ -188,9 +200,20 @@ impl Dialog {
         self
     }
 
+    pub fn checklist(mut self, items: Vec<String>) -> Dialog {
+        let marks = vec![true; items.len()];
+        self.list = Some(List { headers: Vec::new(), items: items.into_iter().map(|item| vec![item]).collect(), filter: TextEdit::new(""), cursor: None, sort: false, marks: Some(marks), filter_shown: false });
+        self.mark_required = true;
+        self
+    }
+
     pub fn cancel_means_cancel(mut self, cancel_means_cancel: bool) -> Dialog {
         self.cancel_means_cancel = cancel_means_cancel;
         self
+    }
+
+    fn nothing_marked(&self) -> bool {
+        self.mark_required && matches!(&self.list, Some(List { marks: Some(marks), .. }) if !marks.iter().any(|marked| *marked))
     }
 
     fn escape_reply(&self) -> Option<Reply> {
@@ -212,6 +235,9 @@ pub fn show(s: &mut State, dialog: Dialog) {
 }
 
 pub(crate) fn answer(s: &mut State, reply: Reply) {
+    if reply != Reply::Cancel && s.confirm.open.as_ref().is_some_and(|dialog| dialog.nothing_marked()) {
+        return;
+    }
     let Some(dialog) = s.confirm.open.take() else { return };
     let dialog = *dialog;
     let checked = dialog.check.as_ref().is_some_and(|check| check.checked);
@@ -225,7 +251,7 @@ pub(crate) fn answer(s: &mut State, reply: Reply) {
         None => (!dialog.options.is_empty() && reply == Reply::Ok).then_some(dialog.selected),
     };
     let marked = match &dialog.list {
-        Some(List { marks: Some(marks), .. }) if reply == Reply::Ok => (0..marks.len()).filter(|&index| marks[index]).collect(),
+        Some(List { marks: Some(marks), .. }) if reply != Reply::Cancel => (0..marks.len()).filter(|&index| marks[index]).collect(),
         _ => Vec::new(),
     };
     let text = dialog.entry.map(|entry| entry.edit.text.clone()).filter(|_| reply == Reply::Ok);
@@ -265,7 +291,32 @@ pub fn display_error_message(s: &mut State, text: &str, extra_info: &str) {
 }
 
 pub fn html_message_box(s: &mut State, title: &str, text: &str) {
-    show(s, Dialog::new(title, text, |_, _| {}));
+    show(s, Dialog::new(title, "", |_, _| {}).html(text));
+}
+
+pub fn html_lines(lines: &str) -> String {
+    lines.lines().map(|line| format!("<p>{}</p>", confirm_html::escape(line))).collect()
+}
+
+pub fn apply_layout_html(output: &serde_json::Value) -> String {
+    let count = |name: &str| output[name].as_u64().unwrap_or(0);
+    let mut html = format!("<p>Applied design block layout to {} of {} group(s).</p>", count("applied"), count("groups"));
+    if count("skipped") > 0 {
+        html += &format!("<p>Skipped {} selected item(s) that are not groups linked to a design block.</p>", count("skipped"));
+    }
+    let failures = output["failures"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if !failures.is_empty() {
+        html += "<p>The following groups could not be processed:</p><ul>";
+        for failure in failures {
+            let name = failure["group"].as_str().filter(|name| !name.is_empty()).unwrap_or("(unnamed group)");
+            html += &format!("<li><b>{}</b>: {}</li>", confirm_html::escape(name), confirm_html::escape(failure["reason"].as_str().unwrap_or_default()));
+        }
+        html += "</ul>";
+    }
+    if output["netless_copper"].as_bool().unwrap_or(false) {
+        html += "<p>Copied copper has no net assigned. Assign nets to connect it.</p>";
+    }
+    html
 }
 
 pub fn display_info_message(s: &mut State, message: &str, extra_info: &str) {
@@ -377,8 +428,12 @@ pub fn list_dialog(
 }
 
 pub fn select_many(s: &mut State, title: &str, headers: &[&str], items: Vec<Vec<String>>, then: impl FnOnce(&mut State, Option<Vec<usize>>) + 'static) {
-    let mut dialog = Dialog::new(title, "", move |s, a| then(s, (a.reply == Reply::Ok).then_some(a.marked))).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
-    let marks = vec![false; items.len()];
+    mark_many(s, title, "", headers, items, false, then);
+}
+
+pub fn mark_many(s: &mut State, title: &str, message: &str, headers: &[&str], items: Vec<Vec<String>>, marked: bool, then: impl FnOnce(&mut State, Option<Vec<usize>>) + 'static) {
+    let mut dialog = Dialog::new(title, message, move |s, a| then(s, (a.reply == Reply::Ok).then_some(a.marked))).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
+    let marks = vec![marked; items.len()];
     dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor: None, sort: false, marks: Some(marks), filter_shown: true });
     show(s, dialog);
 }
@@ -591,7 +646,9 @@ pub fn view(s: &State) -> Option<rune::El> {
     let k = &kit(c);
     let shown = shown_texts(s)?;
     let mut body = col().grow(1.0).gap(6.0);
-    if !shown.message.is_empty() {
+    if let Some(blocks) = &dialog.html {
+        body = body.child(confirm_html::view(c, blocks));
+    } else if !shown.message.is_empty() {
         body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
     }
     if let Some(list) = &dialog.list {
@@ -660,7 +717,7 @@ pub fn view(s: &State) -> Option<rune::El> {
     let buttons = dialog.buttons.iter().zip(shown.buttons).map(|((reply, _), label)| {
         let reply = *reply;
         let variant = if dialog.default == Some(reply) { ButtonVariant::Submit } else { ButtonVariant::Ghost };
-        Button::new(label).variant(variant).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
+        Button::new(label).variant(variant).disabled(reply != Reply::Cancel && dialog.nothing_marked()).on_press(move |s: &mut State| answer(s, reply)).build(k).key(format!("confirm-{reply:?}"))
     });
     let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()
@@ -718,7 +775,7 @@ pub fn scene(s: &mut State, kind: &str) {
         "html-message" => html_message_box(
             s,
             "Apply Design Block Layout",
-            "Applied design block layout to 1 of 2 group(s).\nSkipped 1 selected item(s) that are not groups linked to a design block.\nThe following groups could not be processed:\nLeft channel: design block has no saved PCB layout",
+            "<p>Applied design block layout to 1 of 2 group(s).</p><p>Skipped 1 selected item(s) that are not groups linked to a design block.</p><p>The following groups could not be processed:</p><ul><li><b>Left channel</b>: design block has no saved PCB layout</li><li><b>(unnamed group)</b>: group is empty</li></ul>",
         ),
         "select" => select_single_option(s, "Choose a layer", "Move the selection to:", &["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"], |_, _| {}),
         "do-not-show" => show(

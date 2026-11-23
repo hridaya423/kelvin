@@ -3001,4 +3001,798 @@ call("PLAIN_CLASSES.opaque_highlight", lambda: pcbnew.HIGH_LIGHT_INFO())
 call("PLAIN_CLASSES.members", lambda: [sorted(m for m in dir(getattr(pcbnew, n)) if not m.startswith("__")) for n in ("CompareByUuid", "BASE_SET", "HIGH_LIGHT_INFO", "cmp_pads")])
 call("PLAIN_CLASSES.meta", lambda: [pcbnew._SwigNonDynamicMeta.__mro__[1].__name__, [m for m in dir(pcbnew._SwigNonDynamicMeta) if not m.startswith("__")]])
 
+TPL_T = pcbnew.TEMPLATES
+TPL_F = pcbnew.TEMPLATE_FIELDNAME
+
+
+def tpl_make(*items):
+    templates = TPL_T()
+    for name, is_global, visible, url in items:
+        field = TPL_F(name)
+        field.m_Visible = visible
+        field.m_URL = url
+        templates.AddTemplateFieldName(field, is_global)
+    return templates
+
+
+def tpl_format(templates, is_global):
+    formatter = pcbnew.STRING_FORMATTER()
+    templates.Format(formatter, is_global)
+    return formatter.GetString()
+
+
+def tpl_both(templates):
+    return [tpl_format(templates, True), tpl_format(templates, False)]
+
+
+def tpl_parsed(text):
+    templates = TPL_T()
+    templates.AddTemplateFieldNames(text)
+    return tpl_both(templates)
+
+
+
+call("TEMPLATES.parse_0", lambda: tpl_parsed('(templatefields (field (name Foo)))'))
+call("TEMPLATES.parse_1", lambda: tpl_parsed('(templatefields (field (name Foo) visible))'))
+call("TEMPLATES.parse_2", lambda: tpl_parsed('(templatefields (field (name Foo) url))'))
+call("TEMPLATES.parse_3", lambda: tpl_parsed('(templatefields (field (name Foo) visible url))'))
+call("TEMPLATES.parse_4", lambda: tpl_parsed('(templatefields (field (name Foo) (visible)))'))
+call("TEMPLATES.parse_5", lambda: tpl_parsed('(templatefields (field (name Foo) (url) visible))'))
+call("TEMPLATES.parse_6", lambda: tpl_parsed('(templatefields (field (name Foo) (value Bar) visible))'))
+call("TEMPLATES.parse_7", lambda: tpl_parsed('(templatefields (field (name Foo) (value) visible))'))
+call("TEMPLATES.parse_8", lambda: tpl_parsed('(templatefields (field (name Foo) (value "B ar") url))'))
+call("TEMPLATES.parse_9", lambda: tpl_parsed('(templatefields (field (name "A b")))'))
+call("TEMPLATES.parse_10", lambda: tpl_parsed('(templatefields (field (name "")))'))
+call("TEMPLATES.parse_11", lambda: tpl_parsed('(templatefields (field (name name)))'))
+call("TEMPLATES.parse_12", lambda: tpl_parsed('(templatefields (field (name visible)))'))
+call("TEMPLATES.parse_13", lambda: tpl_parsed('(templatefields (field (name 12)))'))
+call("TEMPLATES.parse_14", lambda: tpl_parsed('(templatefields (field (name 1.5e3) visible))'))
+call("TEMPLATES.parse_15", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Bar) url))'))
+call("TEMPLATES.parse_16", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Foo) url))'))
+call("TEMPLATES.parse_17", lambda: tpl_parsed('(templatefields (field (name Reference)))'))
+call("TEMPLATES.parse_18", lambda: tpl_parsed('(templatefields (field (name VALUE)))'))
+call("TEMPLATES.parse_19", lambda: tpl_parsed('(templatefields (field (name footprint)))'))
+call("TEMPLATES.parse_20", lambda: tpl_parsed('(templatefields (field (name Datasheet)))'))
+call("TEMPLATES.parse_21", lambda: tpl_parsed('(templatefields (field (name Description)))'))
+call("TEMPLATES.parse_22", lambda: tpl_parsed('(templatefields (field (name Description2)))'))
+call("TEMPLATES.parse_23", lambda: tpl_parsed('(templatefields (Field (Name Foo)))'))
+call("TEMPLATES.parse_24", lambda: tpl_parsed('(TEMPLATEFIELDS (field (name Foo)))'))
+call("TEMPLATES.parse_25", lambda: tpl_parsed('(templatefields (field (name Foo) VISIBLE))'))
+call("TEMPLATES.parse_26", lambda: tpl_parsed('(templatefields (field (name Foo) bogus))'))
+call("TEMPLATES.parse_27", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Bar) bogus) (field (name Baz)))'))
+call("TEMPLATES.parse_28", lambda: tpl_parsed('(templatefields (field Foo))'))
+call("TEMPLATES.parse_29", lambda: tpl_parsed('(templatefields (field (name)))'))
+call("TEMPLATES.parse_30", lambda: tpl_parsed('(templatefields (field (name Foo Bar)))'))
+call("TEMPLATES.parse_31", lambda: tpl_parsed('(templatefields (field (name Foo)'))
+call("TEMPLATES.parse_32", lambda: tpl_parsed('(templatefields (field (name Foo))'))
+call("TEMPLATES.parse_33", lambda: tpl_parsed('(field (name Foo))'))
+call("TEMPLATES.parse_34", lambda: tpl_parsed('(field (name Foo)) (field (name Bar))'))
+call("TEMPLATES.parse_35", lambda: tpl_parsed('field (name Foo)'))
+call("TEMPLATES.parse_36", lambda: tpl_parsed('(templatefields) (field (name Foo))'))
+call("TEMPLATES.parse_37", lambda: tpl_parsed('(templatefields (field (name Foo))) (field (name Bar))'))
+call("TEMPLATES.parse_38", lambda: tpl_parsed('(templatefields (field (name Foo))))(field (name Bar))'))
+call("TEMPLATES.parse_39", lambda: tpl_parsed('(templatefields # comment\n (field (name Foo)))'))
+call("TEMPLATES.parse_40", lambda: tpl_parsed('(templatefields (field (name Foo#x)))'))
+call("TEMPLATES.parse_41", lambda: tpl_parsed('(templatefields (field (name Foo)) # tail'))
+call("TEMPLATES.parse_42", lambda: tpl_parsed('(templatefields\n(field\n(name Foo)\nvisible\n)\n)'))
+call("TEMPLATES.parse_43", lambda: tpl_parsed('(templatefields\t(field\t(name\tFoo)))'))
+call("TEMPLATES.parse_44", lambda: tpl_parsed('(templatefields (field (name "Fo\\"o")))'))
+call("TEMPLATES.parse_45", lambda: tpl_parsed('(templatefields (field (name "Fo\\\\o")))'))
+call("TEMPLATES.parse_46", lambda: tpl_parsed('(templatefields (field (name "Fo\\no")))'))
+call("TEMPLATES.parse_47", lambda: tpl_parsed('(templatefields (field (name "é")))'))
+call("TEMPLATES.parse_48", lambda: tpl_parsed('(templatefields (field (name é)))'))
+call("TEMPLATES.parse_49", lambda: tpl_parsed('(templatefields (field (name Foo) (visible) url))'))
+call("TEMPLATES.parse_50", lambda: tpl_parsed('(templatefields (field (name Foo) ( visible ) ))'))
+call("TEMPLATES.parse_51", lambda: tpl_parsed('()'))
+call("TEMPLATES.parse_52", lambda: tpl_parsed('('))
+call("TEMPLATES.parse_53", lambda: tpl_parsed(')'))
+call("TEMPLATES.parse_54", lambda: tpl_parsed(''))
+call("TEMPLATES.parse_55", lambda: tpl_parsed('   '))
+call("TEMPLATES.parse_56", lambda: tpl_parsed('(templatefields)'))
+call("TEMPLATES.parse_57", lambda: tpl_parsed('(templatefields (field))'))
+call("TEMPLATES.parse_58", lambda: tpl_parsed('(templatefields (field (name Foo) (value Bar) (value Baz) url))'))
+call("TEMPLATES.parse_59", lambda: tpl_parsed('(templatefields (field (name Foo)) (templatefields (field (name Bar))))'))
+call("TEMPLATES.parse_60", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Bar)))'))
+call("TEMPLATES.parse_61", lambda: tpl_parsed('(templatefields (field (name Foo)) 5 (field (name Bar)))'))
+call("TEMPLATES.parse_62", lambda: tpl_parsed('(templatefields (field (name Foo)) "x" (field (name Bar)))'))
+call("TEMPLATES.parse_63", lambda: tpl_parsed('(templatefields (field (name "Foo" )))'))
+call("TEMPLATES.parse_64", lambda: tpl_parsed("(templatefields (field (name 'Foo')))"))
+call("TEMPLATES.parse_65", lambda: tpl_parsed('(templatefields (field (name Foo\xa0Bar)))'))
+call("TEMPLATES.parse_66", lambda: tpl_parsed('(templatefields (field (name a"b)))'))
+call("TEMPLATES.parse_67", lambda: tpl_parsed('(templatefields (field (name "a"b)))'))
+call("TEMPLATES.parse_68", lambda: tpl_parsed('(templatefields (field (name Foo)(visible)))'))
+call("TEMPLATES.parse_69", lambda: tpl_parsed('(templatefields(field(name Foo)visible))'))
+call("TEMPLATES.parse_70", lambda: tpl_parsed('(templatefields (field (name -)))'))
+call("TEMPLATES.parse_71", lambda: tpl_parsed('(templatefields (field (name +1)))'))
+call("TEMPLATES.parse_72", lambda: tpl_parsed('(templatefields (field (name Foo) url url visible))'))
+call("TEMPLATES.parse_twice", lambda: (lambda t: (t.AddTemplateFieldNames("(templatefields (field (name Foo) url))"), t.AddTemplateFieldNames("(templatefields (field (name Foo)))"), tpl_both(t))[2])(TPL_T()))
+call("TEMPLATES.parse_after_add", lambda: (lambda t: (t.AddTemplateFieldNames("(templatefields (field (name Foo) url))"), tpl_both(t))[1])(tpl_make(("Foo", False, False, False), ("Bar", True, True, False))))
+call("TEMPLATES.fmt_empty", lambda: tpl_both(TPL_T()))
+call("TEMPLATES.fmt_global_local", lambda: tpl_both(tpl_make(("Foo", True, False, False), ("Bar", False, False, False))))
+call("TEMPLATES.fmt_flags", lambda: tpl_both(tpl_make(("Foo", True, True, True), ("Bar", True, True, False), ("Baz", True, False, True), ("Qux", True, False, False))))
+call("TEMPLATES.fmt_quoting", lambda: tpl_both(tpl_make(("A b", True, False, False), ("C\\d", True, False, False), ('E"f', True, False, False), ("G\nH", True, False, False), ("é", True, False, False))))
+call("TEMPLATES.fmt_overwrite", lambda: tpl_both(tpl_make(("Foo", True, False, False), ("Foo", True, True, True))))
+call("TEMPLATES.fmt_empty_name", lambda: tpl_both(tpl_make(("", True, False, False), ("Foo", True, False, False))))
+call("TEMPLATES.fmt_mandatory", lambda: tpl_both(tpl_make(("Reference", True, False, False), ("value", True, False, False), ("FOOTPRINT", False, False, False), ("Datasheet", False, False, False), ("Description", True, False, False), ("Description ", True, False, False))))
+call("TEMPLATES.fmt_printed_ret", lambda: (lambda f: [TPL_T().Format(f, True), f.GetString()])(pcbnew.STRING_FORMATTER()))
+call("TEMPLATES.fmt_appends", lambda: (lambda f: (TPL_T().Format(f, True), TPL_T().Format(f, False), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("TEMPLATES.fmt_args", lambda: TPL_T().Format(pcbnew.STRING_FORMATTER()))
+call("TEMPLATES.fmt_args_extra", lambda: TPL_T().Format(pcbnew.STRING_FORMATTER(), True, 1))
+call("TEMPLATES.fmt_int_flag", lambda: TPL_T().Format(pcbnew.STRING_FORMATTER(), 1))
+call("TEMPLATES.fmt_wrong_formatter", lambda: TPL_T().Format("x", True))
+call("TEMPLATES.fmt_to_file", lambda: (lambda p: (lambda f: (tpl_make(("Foo", True, True, False)).Format(f, True), f.Finish(), open(p, "rb").read())[2])(RD_O(p)))(rd_out("tpl")))
+call("TEMPLATES.getname_found", lambda: (lambda t: (lambda f: [type(f).__name__, f.m_Name, f.m_Visible, f.m_URL])(t.GetFieldName("Foo")))(tpl_make(("Foo", True, True, False))))
+call("TEMPLATES.getname_missing", lambda: tpl_make(("Foo", True, True, False)).GetFieldName("Bar"))
+call("TEMPLATES.getname_case", lambda: tpl_make(("Foo", True, True, False)).GetFieldName("foo"))
+call("TEMPLATES.getname_project_wins", lambda: (lambda f: [f.m_Visible, f.m_URL])(tpl_make(("Foo", True, True, False), ("Foo", False, False, True)).GetFieldName("Foo")))
+call("TEMPLATES.getname_local_only", lambda: tpl_make(("Foo", False, True, False)).GetFieldName("Foo").m_Visible)
+call("TEMPLATES.getname_copy", lambda: (lambda t: (setattr(t.GetFieldName("Foo"), "m_Visible", True), t.GetFieldName("Foo").m_Visible, tpl_both(t))[1:])(tpl_make(("Foo", True, False, False))))
+call("TEMPLATES.getname_int", lambda: tpl_make(("5", True, False, False)).GetFieldName(5) is not None)
+call("TEMPLATES.getname_none", lambda: tpl_make().GetFieldName(None))
+call("TEMPLATES.getname_noargs", lambda: tpl_make().GetFieldName())
+call("TEMPLATES.getname_after_add", lambda: (lambda t: (t.GetFieldName("Foo"), t.AddTemplateFieldName(TPL_F("Foo"), True), t.GetFieldName("Foo") is not None)[2])(TPL_T()))
+call("TEMPLATES.getname_after_delete", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(True), t.GetFieldName("Foo"))[1])(tpl_make(("Foo", True, False, False))))
+call("TEMPLATES.getname_after_delete_other", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(False), t.GetFieldName("Foo") is not None)[1])(tpl_make(("Foo", True, False, False))))
+call("TEMPLATES.delete_global", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(True), tpl_both(t))[1])(tpl_make(("Foo", True, False, False), ("Bar", False, False, False))))
+call("TEMPLATES.delete_local", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(False), tpl_both(t))[1])(tpl_make(("Foo", True, False, False), ("Bar", False, False, False))))
+call("TEMPLATES.delete_ret", lambda: TPL_T().DeleteAllFieldNameTemplates(True))
+call("TEMPLATES.delete_noargs", lambda: TPL_T().DeleteAllFieldNameTemplates())
+call("TEMPLATES.delete_int", lambda: TPL_T().DeleteAllFieldNameTemplates(1))
+call("TEMPLATES.add_ret", lambda: TPL_T().AddTemplateFieldName(TPL_F("a"), True))
+call("TEMPLATES.add_noglobal", lambda: TPL_T().AddTemplateFieldName(TPL_F("a")))
+call("TEMPLATES.add_wrong", lambda: TPL_T().AddTemplateFieldName("a", True))
+call("TEMPLATES.add_int", lambda: TPL_T().AddTemplateFieldName(TPL_F("a"), 1))
+call("TEMPLATES.add_copies", lambda: (lambda t, f: (t.AddTemplateFieldName(f, True), setattr(f, "m_Name", "zz"), tpl_both(t))[2])(TPL_T(), TPL_F("a")))
+call("TEMPLATES.names_noarg", lambda: TPL_T().AddTemplateFieldNames())
+call("TEMPLATES.names_int", lambda: TPL_T().AddTemplateFieldNames(5))
+call("TEMPLATES.names_two", lambda: TPL_T().AddTemplateFieldNames("a", True))
+call("TEMPLATES.names_ret", lambda: TPL_T().AddTemplateFieldNames("(templatefields)"))
+call("TEMPLATES.names_wx", lambda: (lambda t: (t.AddTemplateFieldNames(pcbnew.wxString()), tpl_both(t))[1])(TPL_T()))
+call("TEMPLATES.get_types", lambda: [type(TPL_T().GetTemplateFieldNames(b)).__name__ for b in (True, False)])
+call("TEMPLATES.get_noarg", lambda: type(TPL_T().GetTemplateFieldNames()).__name__)
+call("TEMPLATES.get_int", lambda: TPL_T().GetTemplateFieldNames(1))
+call("TEMPLATES.get_repr", lambda: repr(TPL_T().GetTemplateFieldNames(True)).split(" at ")[0])
+call("TEMPLATES.get_attrs", lambda: [m for m in dir(TPL_T().GetTemplateFieldNames(True)) if not m.startswith("__")])
+call("TEMPLATES.members", lambda: [hasattr(TPL_T(), n) for n in ("m_Fields", "m_Templates", "ParseFields", "thisown", "Format", "AddTemplateFieldName", "AddTemplateFieldNames", "DeleteAllFieldNameTemplates", "GetTemplateFieldNames", "GetFieldName")])
+call("TEMPLATES.class_members", lambda: sorted(m for m in dir(TPL_T) if not m.startswith("__")))
+call("TEMPLATES.eq", lambda: TPL_T() == TPL_T())
+call("TEMPLATES.ctor_args", lambda: TPL_T(1))
+call("TEMPLATES.ctor_copy", lambda: TPL_T(TPL_T()))
+call("TEMPLATES.repr", lambda: repr(TPL_T()).split(" at ")[0])
+call("TEMPLATES.thisown", lambda: TPL_T().thisown)
+
+CK_FOOTPRINT = list(board.GetFootprints())[0] if len(board.GetFootprints()) else board
+CK_ITEMS = [("footprint", CK_FOOTPRINT), ("board", board), ("net", board.GetNetInfo()), ("layer", pcbnew.F_Cu), ("vector", pcbnew.VECTOR2I(1, 2)), ("none", None), ("text", "x")]
+CK_TRACKS = list(board.GetTracks())
+if CK_TRACKS:
+    CK_ITEMS.append(("track", CK_TRACKS[0]))
+CK_VALUES = [("int", 5), ("true", True), ("false", False), ("float", 1.5), ("text", "x"), ("neg", -1), ("int32max", 2**31 - 1), ("int32over", 2**31), ("uint32over", 2**32), ("big", 2**40), ("huge", 2**64), ("vector", pcbnew.VECTOR2I(1, 2)), ("box", pcbnew.BOX2I(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(3, 4))), ("angle", pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T)), ("poly", pcbnew.SHAPE_POLY_SET())]
+
+
+def ck_state(value):
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+    name = type(value).__name__
+    if name == "VECTOR2I":
+        return ["V", value.x, value.y]
+    if name == "BOX2I":
+        return ["B", value.IsValid(), value.GetX(), value.GetY(), value.GetWidth(), value.GetHeight()]
+    if name == "EDA_ANGLE":
+        return ["A", value.AsDegrees()]
+    if name == "SHAPE_POLY_SET":
+        return ["P", value.OutlineCount()]
+    if hasattr(value, "GetClass") and hasattr(value, "m_Uuid"):
+        return ["I", value.GetClass(), None if value.GetClass() == "BOARD" else value.m_Uuid.AsString()]
+    return ["?", name]
+
+
+def ck_set(cls, member, value):
+    target = getattr(pcbnew, cls)()
+    setattr(target, member, value)
+    return ck_state(getattr(target, member))
+
+
+
+call("PTR_LAYER_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.PTR_LAYER_CACHE_KEY) if not m.startswith("__")))
+call("PTR_LAYER_CACHE_KEY.repr", lambda: repr(pcbnew.PTR_LAYER_CACHE_KEY()).split(" at ")[0])
+call("PTR_LAYER_CACHE_KEY.thisown", lambda: pcbnew.PTR_LAYER_CACHE_KEY().thisown)
+call("PTR_LAYER_CACHE_KEY.ctor_args", lambda: pcbnew.PTR_LAYER_CACHE_KEY(1))
+call("PTR_LAYER_CACHE_KEY.ctor_copy", lambda: pcbnew.PTR_LAYER_CACHE_KEY(pcbnew.PTR_LAYER_CACHE_KEY()))
+call("PTR_LAYER_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.PTR_LAYER_CACHE_KEY(), name)) for name in ['A', 'Layer']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_LAYER_CACHE_KEY.A.set_" + _label, lambda: ck_set('PTR_LAYER_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_LAYER_CACHE_KEY.Layer.set_" + _label, lambda: ck_set('PTR_LAYER_CACHE_KEY', 'Layer', _value))
+call("PTR_PTR_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.PTR_PTR_CACHE_KEY) if not m.startswith("__")))
+call("PTR_PTR_CACHE_KEY.repr", lambda: repr(pcbnew.PTR_PTR_CACHE_KEY()).split(" at ")[0])
+call("PTR_PTR_CACHE_KEY.thisown", lambda: pcbnew.PTR_PTR_CACHE_KEY().thisown)
+call("PTR_PTR_CACHE_KEY.ctor_args", lambda: pcbnew.PTR_PTR_CACHE_KEY(1))
+call("PTR_PTR_CACHE_KEY.ctor_copy", lambda: pcbnew.PTR_PTR_CACHE_KEY(pcbnew.PTR_PTR_CACHE_KEY()))
+call("PTR_PTR_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.PTR_PTR_CACHE_KEY(), name)) for name in ['A', 'B']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_CACHE_KEY.A.set_" + _label, lambda: ck_set('PTR_PTR_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_CACHE_KEY.B.set_" + _label, lambda: ck_set('PTR_PTR_CACHE_KEY', 'B', _value))
+call("PTR_PTR_LAYER_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.PTR_PTR_LAYER_CACHE_KEY) if not m.startswith("__")))
+call("PTR_PTR_LAYER_CACHE_KEY.repr", lambda: repr(pcbnew.PTR_PTR_LAYER_CACHE_KEY()).split(" at ")[0])
+call("PTR_PTR_LAYER_CACHE_KEY.thisown", lambda: pcbnew.PTR_PTR_LAYER_CACHE_KEY().thisown)
+call("PTR_PTR_LAYER_CACHE_KEY.ctor_args", lambda: pcbnew.PTR_PTR_LAYER_CACHE_KEY(1))
+call("PTR_PTR_LAYER_CACHE_KEY.ctor_copy", lambda: pcbnew.PTR_PTR_LAYER_CACHE_KEY(pcbnew.PTR_PTR_LAYER_CACHE_KEY()))
+call("PTR_PTR_LAYER_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.PTR_PTR_LAYER_CACHE_KEY(), name)) for name in ['A', 'B', 'Layer']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_LAYER_CACHE_KEY.A.set_" + _label, lambda: ck_set('PTR_PTR_LAYER_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_LAYER_CACHE_KEY.B.set_" + _label, lambda: ck_set('PTR_PTR_LAYER_CACHE_KEY', 'B', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_LAYER_CACHE_KEY.Layer.set_" + _label, lambda: ck_set('PTR_PTR_LAYER_CACHE_KEY', 'Layer', _value))
+call("ITEM_FIELD_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.ITEM_FIELD_CACHE_KEY) if not m.startswith("__")))
+call("ITEM_FIELD_CACHE_KEY.repr", lambda: repr(pcbnew.ITEM_FIELD_CACHE_KEY()).split(" at ")[0])
+call("ITEM_FIELD_CACHE_KEY.thisown", lambda: pcbnew.ITEM_FIELD_CACHE_KEY().thisown)
+call("ITEM_FIELD_CACHE_KEY.ctor_args", lambda: pcbnew.ITEM_FIELD_CACHE_KEY(1))
+call("ITEM_FIELD_CACHE_KEY.ctor_copy", lambda: pcbnew.ITEM_FIELD_CACHE_KEY(pcbnew.ITEM_FIELD_CACHE_KEY()))
+call("ITEM_FIELD_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.ITEM_FIELD_CACHE_KEY(), name)) for name in ['A', 'FieldHash']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_FIELD_CACHE_KEY.A.set_" + _label, lambda: ck_set('ITEM_FIELD_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_FIELD_CACHE_KEY.FieldHash.set_" + _label, lambda: ck_set('ITEM_FIELD_CACHE_KEY', 'FieldHash', _value))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY) if not m.startswith("__")))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.repr", lambda: repr(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()).split(" at ")[0])
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.thisown", lambda: pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY().thisown)
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.ctor_args", lambda: pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(1))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.ctor_copy", lambda: pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(), name)) for name in ['A', 'Selector', 'Constraint', 'Layer']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.A.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if True else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.Selector.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'Selector', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.Constraint.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'Constraint', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.Layer.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'Layer', _value))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.members", lambda: sorted(m for m in dir(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA) if not m.startswith("__")))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.repr", lambda: repr(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()).split(" at ")[0])
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.thisown", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA().thisown)
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.ctor_args", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(1))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.ctor_copy", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.defaults", lambda: [ck_state(getattr(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(), name)) for name in ['bounding_box', 'bounding_box_timestamp', 'hull', 'hull_timestamp', 'text_excluded_bbox', 'text_excluded_bbox_timestamp']])
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.bounding_box.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'bounding_box', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.bounding_box_timestamp.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'bounding_box_timestamp', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.hull.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'hull', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.hull_timestamp.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'hull_timestamp', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.text_excluded_bbox.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'text_excluded_bbox', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.text_excluded_bbox_timestamp.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'text_excluded_bbox_timestamp', _value))
+call("HOLE_INFO.members", lambda: sorted(m for m in dir(pcbnew.HOLE_INFO) if not m.startswith("__")))
+call("HOLE_INFO.repr", lambda: repr(pcbnew.HOLE_INFO()).split(" at ")[0])
+call("HOLE_INFO.thisown", lambda: pcbnew.HOLE_INFO().thisown)
+call("HOLE_INFO.ctor_args", lambda: pcbnew.HOLE_INFO(1))
+call("HOLE_INFO.ctor_copy", lambda: pcbnew.HOLE_INFO(pcbnew.HOLE_INFO()))
+call("HOLE_INFO.defaults", lambda: [ck_state(getattr(pcbnew.HOLE_INFO(), name)) for name in ['m_BackPostMachining', 'm_BackPostMachiningAngle', 'm_BackPostMachiningDepth', 'm_BackPostMachiningSize', 'm_DrillEnd', 'm_DrillStart', 'm_FrontPostMachining', 'm_FrontPostMachiningAngle', 'm_FrontPostMachiningDepth', 'm_FrontPostMachiningSize', 'm_HoleAttribute', 'm_Hole_Bot_Covered', 'm_Hole_Bot_Plugged', 'm_Hole_Bot_Tented', 'm_Hole_Bottom_Layer', 'm_Hole_Capped', 'm_Hole_Diameter', 'm_Hole_Filled', 'm_Hole_NotPlated', 'm_Hole_Orient', 'm_Hole_Pos', 'm_Hole_Shape', 'm_Hole_Size', 'm_Hole_Top_Covered', 'm_Hole_Top_Layer', 'm_Hole_Top_Plugged', 'm_Hole_Top_Tented', 'm_IsBackdrill', 'm_ItemParent', 'm_StubLength', 'm_Tool_Reference']])
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachining.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachining', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachiningAngle.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachiningAngle', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachiningDepth.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachiningDepth', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachiningSize.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachiningSize', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_DrillEnd.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_DrillEnd', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_DrillStart.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_DrillStart', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachining.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachining', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachiningAngle.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachiningAngle', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachiningDepth.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachiningDepth', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachiningSize.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachiningSize', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_HoleAttribute.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_HoleAttribute', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bot_Covered.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bot_Covered', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bot_Plugged.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bot_Plugged', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bot_Tented.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bot_Tented', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bottom_Layer.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bottom_Layer', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Capped.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Capped', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Diameter.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Diameter', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Filled.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Filled', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_NotPlated.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_NotPlated', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Orient.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Orient', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Pos.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Pos', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Shape.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Shape', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Size.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Size', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Covered.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Covered', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Layer.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Layer', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Plugged.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Plugged', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Tented.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Tented', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_IsBackdrill.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_IsBackdrill', _value))
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_ItemParent.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_ItemParent', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_StubLength.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_StubLength', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Tool_Reference.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Tool_Reference', _value))
+
+call("CACHE_KEYS.eq_default", lambda: [pcbnew.PTR_LAYER_CACHE_KEY() == pcbnew.PTR_LAYER_CACHE_KEY(), pcbnew.PTR_PTR_CACHE_KEY() == pcbnew.PTR_PTR_CACHE_KEY(), pcbnew.PTR_PTR_LAYER_CACHE_KEY() == pcbnew.PTR_PTR_LAYER_CACHE_KEY(), pcbnew.ITEM_FIELD_CACHE_KEY() == pcbnew.ITEM_FIELD_CACHE_KEY(), pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY() == pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()])
+call("CACHE_KEYS.ne_default", lambda: [pcbnew.PTR_LAYER_CACHE_KEY() != pcbnew.PTR_LAYER_CACHE_KEY(), pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY() != pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()])
+
+
+def ck_eq_layer():
+    a, b = pcbnew.PTR_LAYER_CACHE_KEY(), pcbnew.PTR_LAYER_CACHE_KEY()
+    a.Layer = 3
+    first = [a == b, a != b]
+    b.Layer = 3
+    return first + [a == b, a != b]
+
+
+call("CACHE_KEYS.eq_layer", ck_eq_layer)
+
+
+def ck_eq_item():
+    a, b = pcbnew.PTR_PTR_CACHE_KEY(), pcbnew.PTR_PTR_CACHE_KEY()
+    a.A = CK_FOOTPRINT
+    first = [a == b, a != b]
+    b.A = CK_FOOTPRINT
+    second = [a == b, a != b]
+    b.B = board
+    return first + second + [a == b, a != b]
+
+
+call("CACHE_KEYS.eq_item", ck_eq_item)
+
+
+def ck_eq_selector():
+    a, b = pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(), pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()
+    a.Selector = "x"
+    first = [a == b]
+    b.Selector = "x"
+    second = [a == b]
+    b.Constraint = 2
+    return first + second + [a == b]
+
+
+call("CACHE_KEYS.eq_selector", ck_eq_selector)
+call("CACHE_KEYS.eq_other", lambda: [pcbnew.PTR_LAYER_CACHE_KEY() == 5, pcbnew.PTR_LAYER_CACHE_KEY() != 5, pcbnew.PTR_LAYER_CACHE_KEY() == pcbnew.PTR_PTR_CACHE_KEY()])
+call("CACHE_KEYS.hash", lambda: hash(pcbnew.PTR_PTR_CACHE_KEY()))
+call("CACHE_KEYS.hash_item", lambda: hash(pcbnew.ITEM_FIELD_CACHE_KEY()))
+call("HOLE_INFO.eq", lambda: [pcbnew.HOLE_INFO() == pcbnew.HOLE_INFO(), pcbnew.HOLE_INFO() != pcbnew.HOLE_INFO(), pcbnew.HOLE_INFO() == 5])
+call("HOLE_INFO.hash", lambda: type(hash(pcbnew.HOLE_INFO())).__name__)
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.eq", lambda: [pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA() == pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()])
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.hash", lambda: type(hash(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA())).__name__)
+call("HOLE_INFO.stub_edges", lambda: [ck_set("HOLE_INFO", "m_StubLength", value) for value in (0, 2**31 - 1, -(2**31), 2**30)])
+
+
+def ck_vector_alias():
+    target = pcbnew.HOLE_INFO()
+    vector = pcbnew.VECTOR2I(1, 2)
+    target.m_Hole_Pos = vector
+    vector.x = 9
+    first = target.m_Hole_Pos.x
+    target.m_Hole_Pos.x = 4
+    return [first, target.m_Hole_Pos.x, vector.x]
+
+
+call("HOLE_INFO.pos_alias", ck_vector_alias)
+
+
+def ck_box_alias():
+    target = pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()
+    box = pcbnew.BOX2I(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(3, 4))
+    target.bounding_box = box
+    box.SetOrigin(pcbnew.VECTOR2I(9, 9))
+    first = target.bounding_box.GetX()
+    target.bounding_box.SetOrigin(pcbnew.VECTOR2I(7, 7))
+    return [first, target.bounding_box.GetX(), box.GetX()]
+
+
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.box_alias", ck_box_alias)
+
+
+def ck_angle_alias():
+    target = pcbnew.HOLE_INFO()
+    angle = pcbnew.EDA_ANGLE(270, pcbnew.DEGREES_T)
+    target.m_Hole_Orient = angle
+    angle.Normalize180()
+    first = target.m_Hole_Orient.AsDegrees()
+    target.m_Hole_Orient.Normalize180()
+    return [first, target.m_Hole_Orient.AsDegrees(), angle.AsDegrees()]
+
+
+call("HOLE_INFO.angle_alias", ck_angle_alias)
+
+
+def ck_hull_alias():
+    target = pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()
+    poly = pcbnew.SHAPE_POLY_SET()
+    poly.NewOutline()
+    target.hull = poly
+    first = target.hull.OutlineCount()
+    poly.NewOutline()
+    return [first, target.hull.OutlineCount(), poly.OutlineCount(), target.hull is poly]
+
+
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.hull_alias", ck_hull_alias)
+CK_GAL = pcbnew.GAL_SET
+CK_GAL_IDS = [value for value in range(261, 1095) if value in set(getattr(pcbnew, name) for name in dir(pcbnew) if name.startswith("LAYER_") and isinstance(getattr(pcbnew, name), int))] + [262 + 7, 700, 1094]
+
+
+def gal_ids(gal):
+    return [value for value in CK_GAL_IDS if gal.Contains(value)]
+
+
+call("GAL_SET.ctor", lambda: [type(CK_GAL()).__name__, gal_ids(CK_GAL())])
+call("GAL_SET.ctor_args", lambda: CK_GAL(1))
+call("GAL_SET.ctor_copy", lambda: gal_ids(CK_GAL(CK_GAL.DefaultVisible())))
+call("GAL_SET.ctor_none", lambda: CK_GAL(None))
+call("GAL_SET.ctor_wrong", lambda: CK_GAL(pcbnew.LSET()))
+call("GAL_SET.set_all", lambda: gal_ids(CK_GAL().set()))
+call("GAL_SET.set_type", lambda: type(CK_GAL().set()).__name__)
+call("GAL_SET.set_shared", lambda: (lambda g: (g.set(270, True), gal_ids(g.set(272, False)), g.Contains(272))[1:])(CK_GAL().set()))
+call("GAL_SET.set_position", lambda: gal_ids(CK_GAL().set(3)))
+call("GAL_SET.set_position_false", lambda: gal_ids(CK_GAL().set().set(264, False)))
+call("GAL_SET.set_position_one_arg_id", lambda: gal_ids(CK_GAL().set(pcbnew.LAYER_VIAS)))
+call("GAL_SET.set_id_true", lambda: gal_ids(CK_GAL().set(pcbnew.LAYER_VIAS, True)))
+call("GAL_SET.set_id_false", lambda: gal_ids(CK_GAL().set().set(pcbnew.LAYER_VIAS, False)))
+call("GAL_SET.set_id_default", lambda: gal_ids(CK_GAL().set(pcbnew.LAYER_VIAS, False)))
+call("GAL_SET.set_float", lambda: CK_GAL().set(1.5))
+call("GAL_SET.set_text", lambda: CK_GAL().set("a"))
+call("GAL_SET.set_flag_int", lambda: CK_GAL().set(pcbnew.LAYER_VIAS, 5))
+call("GAL_SET.set_three", lambda: CK_GAL().set(1, True, 3))
+call("GAL_SET.seq", lambda: [type(CK_GAL().Seq()).__name__, repr(CK_GAL().Seq()).split(" at ")[0]])
+call("GAL_SET.seq_args", lambda: CK_GAL().Seq(1))
+call("GAL_SET.default_visible", lambda: gal_ids(CK_GAL.DefaultVisible()))
+call("GAL_SET.default_visible_instance", lambda: type(CK_GAL().DefaultVisible()).__name__)
+call("GAL_SET.default_visible_fresh", lambda: (lambda g: (g.set(), gal_ids(CK_GAL.DefaultVisible()) == gal_ids(g))[1])(CK_GAL.DefaultVisible()))
+call("GAL_SET.default_visible_args", lambda: CK_GAL.DefaultVisible(1))
+call("GAL_SET.contains_all_ids", lambda: [CK_GAL.DefaultVisible().Contains(value) for value in CK_GAL_IDS])
+call("GAL_SET.contains_noargs", lambda: CK_GAL().Contains())
+call("GAL_SET.contains_text", lambda: CK_GAL().Contains("a"))
+call("GAL_SET.contains_float", lambda: CK_GAL().Contains(1.5))
+call("GAL_SET.eq", lambda: [CK_GAL() == CK_GAL(), CK_GAL().set() == CK_GAL().set()])
+call("GAL_SET.hash", lambda: type(hash(CK_GAL())).__name__)
+call("GAL_SET.members", lambda: sorted(m for m in dir(CK_GAL) if not m.startswith("__")))
+call("GAL_SET.repr", lambda: repr(CK_GAL()).split(" at ")[0])
+call("PLOT_PARAMS.new", lambda: type(pcbnew.PLOT_PARAMS()).__name__)
+call("PLOT_PARAMS.new_args", lambda: pcbnew.PLOT_PARAMS(1))
+call("PLOT_PARAMS.members", lambda: sorted(m for m in dir(pcbnew.PLOT_PARAMS) if not m.startswith("__")))
+call("PLOT_PARAMS.text_mode", lambda: pcbnew.PLOT_PARAMS().GetTextMode())
+call("PLOT_PARAMS.text_mode_args", lambda: pcbnew.PLOT_PARAMS().GetTextMode(1))
+call("PLOT_PARAMS.text_mode_class", lambda: pcbnew.PLOT_PARAMS.GetTextMode(pcbnew.PLOT_PARAMS()))
+call("PLOT_PARAMS.text_mode_type", lambda: type(pcbnew.PLOT_PARAMS().GetTextMode()).__name__)
+call("PLOT_PARAMS.eq", lambda: pcbnew.PLOT_PARAMS() == pcbnew.PLOT_PARAMS())
+call("PLOT_PARAMS.repr", lambda: repr(pcbnew.PLOT_PARAMS()).split(" at ")[0])
+
+def sr_file(name, data):
+    path = os.path.join(RD_DIR, "sr_" + name)
+    with open(path, "wb") as handle:
+        handle.write(data)
+    return path
+
+
+for _label, _data in (("plain", b"hello\nworld\n"), ("crlf", b"hello\r\nworld\r\n"), ("crcrlf", b"a\r\r\nb\r\r\n"), ("lone_cr", b"a\rb\n"), ("utf8", "éü\n".encode()), ("bom", b"\xef\xbb\xbfabc\n"), ("cp1252", b"caf\xe9\n"), ("utf16", "ab\n".encode("utf-16-le")), ("utf16_crlf", "a\r\nb".encode("utf-16-le")), ("one_byte", b"a"), ("two_bytes", b"ab"), ("newline_only", b"\n"), ("nul", b"a\x00b\n"), ("tab", b"a\tb\n"), ("long", b"x" * 100000 + b"\n"), ("ctrl_z", b"abc\x1adef\n")):
+    call("SafeReadFile." + _label, lambda: [type(pcbnew.SafeReadFile(sr_file(_label, _data), "r")).__name__, pcbnew.SafeReadFile(sr_file(_label, _data), "r")])
+call("SafeReadFile.mode_ignored", lambda: [pcbnew.SafeReadFile(sr_file("plain", b"x\r\ny"), mode) for mode in ("r", "rb", "rt", "w", "zz", "")])
+call("SafeReadFile.noargs", lambda: pcbnew.SafeReadFile())
+call("SafeReadFile.one_arg", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x")))
+call("SafeReadFile.three_args", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x"), "r", 1))
+call("SafeReadFile.mode_none", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x"), None))
+call("SafeReadFile.mode_int", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x"), 5))
+call("BOX2ISafe.vectors", lambda: pcbnew.BOX2ISafe(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(3, 4)))
+call("BOX2ISafe.noargs", lambda: pcbnew.BOX2ISafe())
+call("BOX2ISafe.one", lambda: pcbnew.BOX2ISafe(5))
+call("UpdateUserInterface.call", lambda: pcbnew.UpdateUserInterface())
+call("UpdateUserInterface.args", lambda: pcbnew.UpdateUserInterface(1))
+call("swig.repr_int", lambda: pcbnew._swig_repr(5))
+call("swig.repr_str", lambda: pcbnew._swig_repr("a"))
+call("swig.repr_list", lambda: pcbnew._swig_repr([]))
+call("swig.add_metaclass", lambda: callable(pcbnew._swig_add_metaclass(type)))
+call("swig.add_metaclass_use", lambda: (lambda cls: [cls.__name__, type(cls).__name__])(pcbnew._swig_add_metaclass(type)(type("Sample", (), {"x": 1}))))
+call("swig.nondyn_instance_callable", lambda: callable(pcbnew._swig_setattr_nondynamic_instance_variable(object.__setattr__)))
+call("swig.nondyn_class_callable", lambda: callable(pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)))
+call("swig.nondyn_class_new_attr", lambda: pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)(type("Sample", (), {"x": 1}), "y", 2))
+call("swig.nondyn_class_old_attr", lambda: (lambda cls: (pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)(cls, "x", 2), cls.x)[1])(type("Sample", (), {"x": 1})))
+call("swig.nondyn_class_property", lambda: pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)(type("Sample", (), {"x": 1}), "x", property(lambda self: 1)))
+call("swig.nondyn_instance_new_attr", lambda: pcbnew._swig_setattr_nondynamic_instance_variable(object.__setattr__)(type("Sample", (), {})(), "y", 2))
+call("swig.nondyn_instance_property", lambda: (lambda obj: (pcbnew._swig_setattr_nondynamic_instance_variable(object.__setattr__)(obj, "x", 5), obj._x)[1])(type("Sample", (), {"x": property(lambda self: self._x, lambda self, value: setattr(self, "_x", value)), "_x": 0})()))
+call("swig.meta_mro", lambda: [base.__name__ for base in pcbnew._SwigNonDynamicMeta.__mro__])
+
+SHV = pcbnew.VECTOR2I
+SHA = pcbnew.EDA_ANGLE
+SHR = pcbnew.SHAPE_RECT
+SHC = pcbnew.SHAPE_CIRCLE
+SHS = pcbnew.SHAPE_SEGMENT
+SH_RECTS = [lambda: SHR(), lambda: SHR(1, 2, 3, 4), lambda: SHR(-50, -20, 100, 40), lambda: SHR(0, 0, 100, 50), lambda: SHR(10, 10, 0, 0), lambda: SHR(5, 5, -3, -3), lambda: SHR(1000000, 2000000, 3000000, 1500000)]
+SH_CIRCLES = [lambda: SHC(), lambda: SHC(SHV(10, 20), 5), lambda: SHC(SHV(150, 25), 30), lambda: SHC(SHV(0, 0), 100), lambda: SHC(SHV(-5, -5), 0), lambda: SHC(SHV(50, 25), 5)]
+SH_SEGS = [lambda: SHS(), lambda: SHS(SHV(0, 0), SHV(100, 0), 10), lambda: SHS(SHV(0, 100), SHV(100, 100), 20), lambda: SHS(SHV(10, 10), SHV(20, 20), 4), lambda: SHS(SHV(0, 0), SHV(0, 0), 8), lambda: SHS(SHV(0, 0), SHV(30, 40), 0), lambda: SHS(SHV(100, 100), SHV(0, 0), 6)]
+SH_POINTS = [SHV(0, 0), SHV(5, 5), SHV(50, 25), SHV(200, 200), SHV(-10, -10), SHV(100, 50), SHV(101, 50), SHV(1, 1), SHV(150, 25), SHV(180, 25), SHV(50, 100), SHV(50, 111)]
+SH_ANGLES = [0, 90, 180, 270, -90, 45, 33.3, 450, 720.5, 1]
+SH_CENTERS = [SHV(0, 0), SHV(10, 10), SHV(-30, 70)]
+
+def sh_state(s):
+    box = s.BBox()
+    box10 = s.BBox(10)
+    return [type(s).__name__, s.Type(), s.TypeName(), s.Format(), s.Format(False), s.GetStart().x, s.GetStart().y, s.GetEnd().x, s.GetEnd().y, s.GetWidth(), s.IsNull(), s.IsSolid(), s.Centre().x, s.Centre().y, s.HasIndexableSubshapes(), s.GetIndexableSubshapeCount(), [box.GetX(), box.GetY(), box.GetWidth(), box.GetHeight()], [box10.GetX(), box10.GetY(), box10.GetWidth(), box10.GetHeight()]]
+
+def sh_pool():
+    return [("R%d" % i, make) for i, make in enumerate(SH_RECTS)] + [("C%d" % i, make) for i, make in enumerate(SH_CIRCLES)] + [("S%d" % i, make) for i, make in enumerate(SH_SEGS)]
+
+def sh_loc(a, b, clearance):
+    loc = SHV()
+    res = a.Collide(b, clearance, None, loc)
+    return [res, loc.x, loc.y]
+
+def sh_mtv(a, b, clearance):
+    mtv = SHV(-999, -999)
+    res = a.Collide(b, clearance, mtv)
+    return [res, mtv.x, mtv.y]
+
+def sh_nearest(a, b):
+    p, q = SHV(-7, -7), SHV(-8, -8)
+    res = a.NearestPoints(b, p, q)
+    return [res, p.x, p.y, q.x, q.y]
+
+for name, make in sh_pool():
+    call("shape.state." + name, lambda: sh_state(make()))
+    for deg in SH_ANGLES:
+        for ci, center in enumerate(SH_CENTERS):
+            call("shape.rotate.%s.%s.%d" % (name, deg, ci), lambda: (lambda s: (s.Rotate(SHA(deg), center), sh_state(s))[1])(make()))
+        call("shape.rotate_origin.%s.%s" % (name, deg), lambda: (lambda s: (s.Rotate(SHA(deg)), sh_state(s))[1])(make()))
+    call("shape.move." + name, lambda: (lambda s: (s.Move(SHV(7, -9)), sh_state(s))[1])(make()))
+    call("shape.clone." + name, lambda: (lambda c: [type(c).__name__, c.Format(), c.Type(), hasattr(c, "GetRadius"), hasattr(c, "Move")])(make().Clone()))
+    call("shape.cast." + name, lambda: type(make().Cast()).__name__)
+    call("shape.setwidth." + name, lambda: (lambda s: (s.SetWidth(9), s.GetWidth(), s.Format())[1:])(make()))
+    call("shape.setwidth_bad." + name, lambda: make().SetWidth("a"))
+    for clearance in (-3, 0, 3, 100):
+        call("shape.bbox.%s.%d" % (name, clearance), lambda: (lambda b: [b.GetX(), b.GetY(), b.GetWidth(), b.GetHeight()])(make().BBox(clearance)))
+    call("shape.bbox_bad." + name, lambda: make().BBox("a"))
+    if name.startswith("S"):
+        continue
+    call("shape.distance." + name, lambda: [[make().Distance(p), make().SquaredDistance(p), make().SquaredDistance(p, True), make().PointInside(p), make().PointInside(p, 3), make().PointInside(p, 0, True)] for p in SH_POINTS])
+    for err in (1, 10, 1000):
+        for loc in (pcbnew.ERROR_INSIDE, pcbnew.ERROR_OUTSIDE):
+            call("shape.polygon.%s.%d.%d" % (name, err, loc), lambda: (lambda p: (make().TransformToPolygon(p, err, loc), p.OutlineCount(), [(p.Outline(i).PointCount(), [(p.Outline(i).CPoint(j).x, p.Outline(i).CPoint(j).y) for j in range(p.Outline(i).PointCount())]) for i in range(p.OutlineCount())])[1:])(pcbnew.SHAPE_POLY_SET()))
+
+for name, make in sh_pool():
+    call("shape.collide_point." + name, lambda: [[make().Collide(p, c) for c in (0, 2)] for p in SH_POINTS] if name.startswith("S") else None)
+
+SH_SEG_ARGS = [pcbnew.SEG(-10, 25, 10, 25), pcbnew.SEG(-10, 25, -5, 25), pcbnew.SEG(-10, 60, 150, 60), pcbnew.SEG(10, 10, 20, 20), pcbnew.SEG(0, 25, 100, 25), pcbnew.SEG(0, 25, 200, 25), pcbnew.SEG(0, 0, 100, 0), pcbnew.SEG(5, 5, 5, 5), pcbnew.SEG(0, 140, 100, 140)]
+for name, make in sh_pool():
+    for si, seg in enumerate(SH_SEG_ARGS):
+        for clearance in (0, 6, 30):
+            call("shape.collide_seg2.%s.%d.%d" % (name, si, clearance), lambda: [make().Collide(seg, clearance), sh_loc(make(), seg, clearance)])
+    for pi, point in enumerate(SH_POINTS):
+        for clearance in (0, 2, 30):
+            call("shape.collide_pt2.%s.%d.%d" % (name, pi, clearance), lambda: [make().Collide(point, clearance), sh_loc(make(), point, clearance)] if name.startswith("S") else make().Collide(point, clearance))
+
+for name_a, make_a in sh_pool():
+    for name_b, make_b in sh_pool():
+        if name_a.startswith("C"):
+            call("shape.collide_cx.%s.%s" % (name_a, name_b), lambda: make_a().Collide(make_b(), 0))
+            continue
+        for clearance in (0, 5, 40):
+            call("shape.collide.%s.%s.%d" % (name_a, name_b, clearance), lambda: [make_a().Collide(make_b(), clearance), sh_loc(make_a(), make_b(), clearance)])
+        call("shape.clearance.%s.%s" % (name_a, name_b), lambda: make_a().GetClearance(make_b()))
+        call("shape.nearest.%s.%s" % (name_a, name_b), lambda: sh_nearest(make_a(), make_b()))
+        if (name_a.startswith("R") or name_a.startswith("S")) and name_b.startswith("C") and not name_a.startswith("RR"):
+            for clearance in (0, 5, 40):
+                call("shape.mtv.%s.%s.%d" % (name_a, name_b, clearance), lambda: sh_mtv(make_a(), make_b(), clearance))
+
+for name, make in [(n, m) for n, m in sh_pool() if n.startswith("C")]:
+    for name_b, make_b in sh_pool():
+        call("shape.nearest_c.%s.%s" % (name, name_b), lambda: sh_nearest(make(), make_b()))
+        call("shape.clearance_c.%s.%s" % (name, name_b), lambda: make().GetClearance(make_b()))
+
+SH_CHAINS = {}
+def sh_chain(points, closed):
+    chain = pcbnew.SHAPE_LINE_CHAIN()
+    for x, y in points:
+        chain.Append(x, y)
+    chain.SetClosed(closed)
+    return chain
+SH_CHAIN_SPECS = [("tri", [(0, 0), (100, 0), (50, 80)], True), ("open", [(0, 0), (100, 0), (100, 100)], False), ("quad", [(20, 20), (60, 20), (60, 60), (20, 60)], True), ("far", [(500, 500), (600, 500), (600, 600)], True), ("dup", [(0, 0), (0, 0), (10, 10)], False)]
+for name, make in sh_pool():
+    for cname, points, closed in SH_CHAIN_SPECS:
+        for clearance in (0, 5, 40):
+            call("shape.chain_collide.%s.%s.%d" % (name, cname, clearance), lambda: [make().Collide(sh_chain(points, closed), clearance), sh_loc(make(), sh_chain(points, closed), clearance)])
+        call("shape.chain_nearest.%s.%s" % (name, cname), lambda: sh_nearest(make(), sh_chain(points, closed)))
+        call("shape.chain_clearance.%s.%s" % (name, cname), lambda: make().GetClearance(sh_chain(points, closed)))
+for cname, points, closed in SH_CHAIN_SPECS:
+    call("shape.chain_state." + cname, lambda: [sh_chain(points, closed).PointCount(), sh_chain(points, closed).IsClosed(), [sh_chain(points, closed).CPoint(i).x for i in range(sh_chain(points, closed).PointCount())]])
+
+call("shape.rect_ctor", lambda: [sh_state(SHR(pcbnew.BOX2I(SHV(1, 2), SHV(3, 4)))), sh_state(SHR(SHV(1, 2), 3, 4)), sh_state(SHR(SHV(1, 2), SHV(5, 7))), sh_state(SHR(SHR(1, 2, 3, 4)))])
+for label, factory in (("float", lambda: SHR(1.5, 2, 3, 4)), ("big", lambda: SHR(1, 2, 2 ** 31, 4)), ("none", lambda: SHR(None)), ("two", lambda: SHR(1, 2)), ("three", lambda: SHR(1, 2, 3)), ("str", lambda: SHR("a")), ("five", lambda: SHR(1, 2, 3, 4, 5)), ("neg_big", lambda: SHR(-2 ** 31 - 1, 2, 3, 4)), ("bool", lambda: sh_state(SHR(True, False, True, True)))):
+    call("shape.rect_ctor_" + label, factory)
+call("shape.circle_ctor", lambda: [sh_state(SHC(SHV(10, 20), 5)), sh_state(SHC(SHC(SHV(10, 20), 5))), sh_state(SHC(SHV(10, 20), -5))])
+for label, factory in (("one", lambda: SHC(SHV(1, 2))), ("float", lambda: SHC(SHV(1, 2), 1.5)), ("tuple", lambda: SHC((1, 2), 3)), ("three", lambda: SHC(SHV(1, 2), 3, 4)), ("none", lambda: SHC(None)), ("big", lambda: SHC(SHV(1, 2), 2 ** 31))):
+    call("shape.circle_ctor_" + label, factory)
+call("shape.segment_ctor", lambda: [sh_state(SHS(SHV(1, 2), SHV(10, 20), 4)), sh_state(SHS(SHV(1, 2), SHV(10, 20))), sh_state(SHS(pcbnew.SEG(1, 2, 10, 20), 4)), sh_state(SHS(pcbnew.SEG(1, 2, 10, 20)))])
+for label, factory in (("one", lambda: SHS(SHV(1, 2))), ("float", lambda: SHS(SHV(1, 2), SHV(3, 4), 1.5)), ("four", lambda: SHS(SHV(1, 2), SHV(3, 4), 5, 6)), ("none", lambda: SHS(None)), ("seg_three", lambda: SHS(pcbnew.SEG(1, 2, 3, 4), 5, 6))):
+    call("shape.segment_ctor_" + label, factory)
+
+call("shape.rect_members", lambda: [[(lambda r: [r.GetPosition().x, r.GetPosition().y, r.GetSize().x, r.GetSize().y, r.GetWidth(), r.GetHeight(), r.GetRadius(), r.Diagonal(), r.MajorDimension(), r.MinorDimension()])(make()) for make in SH_RECTS]])
+for off in (-60, -5, 0, 5, 1000):
+    call("shape.rect_inflated.%d" % off, lambda: [[(lambda r: [r.Format(), type(r).__name__])(make().GetInflated(off)) for make in SH_RECTS]])
+call("shape.rect_inflated_radius", lambda: (lambda r: (r.SetRadius(3), r.GetInflated(5).GetRadius(), r.GetInflated(5).Format())[1:])(SHR(1, 2, 30, 40)))
+call("shape.rect_inflated_bad", lambda: SHR().GetInflated("a"))
+call("shape.rect_setradius", lambda: [(lambda r: (r.SetRadius(v), r.GetRadius(), r.Format())[1:])(SHR(1, 2, 30, 40)) for v in (0, 7, -3)])
+call("shape.rect_setradius_bad", lambda: SHR().SetRadius(1.5))
+call("shape.rect_normalize", lambda: [(lambda r: (r.Normalize(), r.Format())[1])(SHR(x, y, w, h)) for x, y, w, h in ((10, 20, -3, -4), (10, 20, 3, -4), (10, 20, -3, 4), (10, 20, 3, 4))])
+call("shape.rect_outline", lambda: [(lambda o: [type(o).__name__, o.PointCount(), [(o.CPoint(i).x, o.CPoint(i).y) for i in range(o.PointCount())], o.IsClosed()])(make().Outline()) for make in SH_RECTS])
+call("shape.rect_radius_ops", lambda: (lambda r: (r.SetRadius(5), r.Move(SHV(1, 1)), r.Rotate(SHA(90)), r.Format())[3])(SHR(1, 2, 30, 40)))
+
+call("shape.circle_members", lambda: [[(lambda c: [c.GetCenter().x, c.GetCenter().y, c.GetRadius(), type(c.GetCircle()).__name__])(make()) for make in SH_CIRCLES]])
+call("shape.circle_set", lambda: (lambda c: (c.SetRadius(9), c.SetCenter(SHV(1, 1)), sh_state(c))[2])(SHC(SHV(10, 20), 5)))
+call("shape.circle_set_bad", lambda: SHC().SetCenter(5))
+call("shape.circle_set_bad2", lambda: SHC().SetRadius("a"))
+
+call("shape.segment_members", lambda: [[(lambda s: [s.GetSeg().A.x, s.GetSeg().B.y, s.GetTotalLength(), s.GetCenter().x, s.GetCenter().y, s.GetAngle().AsDegrees(), s.Is45Degree(), s.Is45Degree(SHA(2)), s.Is45Degree(SHA(0)), s.Is45Degree(SHA(30)), s.Is45Degree(SHA(-1))])(make()) for make in SH_SEGS]])
+call("shape.segment_is45", lambda: [SHS(SHV(0, 0), SHV(x, y), 1).Is45Degree() for x, y in ((10, 0), (0, 10), (10, 10), (10, -10), (-10, 10), (-10, -10), (10, 3), (10, 5), (10, 9), (10, 11), (3, 10), (100, 99), (100, 101), (-10, 0), (0, -10))])
+call("shape.segment_setseg", lambda: (lambda s: (s.SetSeg(pcbnew.SEG(5, 5, 6, 6)), sh_state(s))[1])(SHS(SHV(0, 0), SHV(1, 1), 4)))
+call("shape.segment_setseg_bad", lambda: SHS().SetSeg(5))
+call("shape.segment_alias", lambda: (lambda s: (s.GetSeg().A.__setattr__("x", 77), s.Format())[1])(SHS(SHV(0, 0), SHV(1, 1), 4)))
+call("shape.segment_alias2", lambda: (lambda s: (lambda g: (s.Move(SHV(5, 5)), g.A.x, g.B.y)[1:])(s.GetSeg()))(SHS(SHV(0, 0), SHV(1, 1), 4)))
+for size, center, deg in (((100, 40), (50, 50), 30), ((40, 100), (50, 50), 0), ((40, 40), (50, 50), 45), ((100, 40), (0, 0), 90), ((0, 0), (0, 0), 0), ((101, 40), (3, 3), 12.5), ((40, 100), (50, 50), 270)):
+    call("shape.segment_bysize.%s.%s.%s" % (size, center, deg), lambda: sh_state(SHS.BySizeAndCenter(SHV(*size), SHV(*center), SHA(deg))))
+call("shape.segment_bysize_inst", lambda: sh_state(SHS().BySizeAndCenter(SHV(100, 40), SHV(50, 50), SHA(30))))
+call("shape.segment_bysize_bad", lambda: SHS.BySizeAndCenter(1, 2, 3))
+
+call("shape.base_new", lambda: pcbnew.SHAPE())
+call("shape.base_types", lambda: [sh_state(pcbnew.SHAPE_BASE(k)) if False else (pcbnew.SHAPE_BASE(k).Type(), pcbnew.SHAPE_BASE(k).TypeName(), pcbnew.SHAPE_BASE(k).HasIndexableSubshapes(), pcbnew.SHAPE_BASE(k).GetIndexableSubshapeCount()) for k in range(-1, 11)])
+call("shape.base_new0", lambda: pcbnew.SHAPE_BASE())
+call("shape.base_new_bad", lambda: pcbnew.SHAPE_BASE("a"))
+call("shape.min_precision", lambda: [pcbnew.SHAPE.MIN_PRECISION_IU, SHR.MIN_PRECISION_IU, SHR().MIN_PRECISION_IU])
+call("shape.thisown", lambda: [SHR().thisown, SHC().thisown, SHS().thisown])
+call("shape.collide_bad", lambda: [SHR().Collide(5, 0), SHR().Collide("a")])
+call("shape.collide_noargs", lambda: SHR().Collide())
+call("shape.collide_rect_point", lambda: SHR().Collide(SHV(1, 1)))
+call("shape.collide_circle_point", lambda: SHC().Collide(SHV(1, 1)))
+call("shape.collide_circle_shape", lambda: SHC().Collide(SHC(), 0))
+call("shape.collide_actual_int", lambda: SHR().Collide(SHC(), 0, 5))
+call("shape.collide_loc_bad", lambda: SHR().Collide(SHC(), 0, None, 5))
+call("shape.collide_clear_bad", lambda: SHR().Collide(SHC(), "a"))
+call("shape.collide_clear_float", lambda: SHR().Collide(SHC(), 1.5))
+call("shape.collide_toomany", lambda: SHR().Collide(SHC(), 0, None, SHV(), 5))
+call("shape.nearest_bad", lambda: SHR().NearestPoints(5, SHV(), SHV()))
+call("shape.nearest_bad2", lambda: SHR().NearestPoints(SHC(), 5, SHV()))
+call("shape.nearest_bad3", lambda: SHR().NearestPoints(SHC(), SHV(), 5))
+call("shape.distance_bad", lambda: SHR().Distance(5))
+call("shape.inside_bad", lambda: SHR().PointInside(5))
+call("shape.parse", lambda: SHR().Parse(None))
+call("shape.getindexable", lambda: SHR().GetIndexableSubshapes([]))
+call("shape.format_bad", lambda: SHR().Format("a"))
+call("shape.format_false", lambda: [SHR().Format(False), SHR().Format(0), SHC().Format(0), SHS().Format(0)])
+call("shape.rotate_bad", lambda: [SHR().Rotate(90)])
+call("shape.rotate_noargs", lambda: SHR().Rotate())
+call("shape.rotate_badcenter", lambda: SHR().Rotate(SHA(90), 5))
+call("shape.move_bad", lambda: SHR().Move(5))
+call("shape.move_noargs", lambda: SHR().Move())
+call("shape.dir", lambda: [sorted(n for n in dir(cls) if not n.startswith("_")) for cls in (pcbnew.SHAPE_BASE, pcbnew.SHAPE, SHR, SHC, SHS)])
+call("shape.casts", lambda: [[type(getattr(pcbnew, "Cast_to_" + n)(make())).__name__ for n in ("SHAPE_RECT", "SHAPE_CIRCLE", "SHAPE_SEGMENT")] for make in (lambda: SHR(), lambda: SHC(), lambda: SHS())])
+call("shape.eq", lambda: [SHR() == SHR(), SHC() == SHC(), (lambda r: r == r)(SHR())])
+
+LSL = pcbnew.LSET
+LSL_MKBITS = [pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.In2_Cu, pcbnew.B_Cu, pcbnew.F_SilkS, pcbnew.B_SilkS, pcbnew.F_Mask, pcbnew.Edge_Cuts, pcbnew.User_1, pcbnew.User_2, pcbnew.F_Fab, pcbnew.B_CrtYd]
+
+def lsl_from(bits):
+    s = LSL()
+    s.ParseHex(format(sum(1 << b for b in bits), "x"))
+    return s
+
+def lsl_st(s):
+    return [s.FmtHex(), list(s.Seq())]
+
+def lsl_mk():
+    return lsl_from(LSL_MKBITS)
+
+for name in ("AllBoardTechMask", "AllNonCuMask", "AllTechMask", "BackAssembly", "BackBoardTechMask", "BackMask", "BackTechMask", "FrontAssembly", "FrontBoardTechMask", "FrontMask", "FrontTechMask", "PhysicalLayersMask", "SideSpecificMask", "UserMask", "AllCuMask", "AllLayersMask", "ExternalCuMask", "InternalCuMask"):
+    call("lset.static." + name, lambda: [lsl_st(getattr(LSL, name)()), type(getattr(LSL, name)()).__name__, getattr(LSL, name)() is getattr(LSL, name)()])
+    call("lset.static_inst." + name, lambda: lsl_st(getattr(lsl_mk(), name)()))
+    call("lset.static_args." + name, lambda: getattr(LSL, name)(1))
+for count in (0, 1, 2, 3, 4, 5, 6, 30, 31, 32, 33, -1):
+    call("lset.allcu.%d" % count, lambda: lsl_st(LSL.AllCuMask(count)))
+for count in (0, 1, 5, 45, 46, 60, 100, -1):
+    call("lset.userdefined.%d" % count, lambda: lsl_st(LSL.UserDefinedLayersMask(count)))
+call("lset.userdefined.default", lambda: lsl_st(LSL.UserDefinedLayersMask()))
+call("lset.userdefined.float", lambda: LSL.UserDefinedLayersMask(1.5))
+call("lset.mk", lambda: lsl_st(lsl_mk()))
+call("lset.clear_copper", lambda: (lambda s: (s.ClearCopperLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.clear_copper_ret", lambda: (lambda s: (type(s.ClearCopperLayers()).__name__, s.ClearCopperLayers() is s))(lsl_mk()))
+call("lset.clear_noncopper", lambda: (lambda s: (s.ClearNonCopperLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.clear_user", lambda: (lambda s: (s.ClearUserDefinedLayers(), lsl_st(s))[1])(lsl_mk()))
+for count in (0, 2, 4, 6, 8, 32, -1, 60):
+    call("lset.flip.%d" % count, lambda: (lambda s: (s.FlipStandardLayers(count), lsl_st(s))[1])(lsl_mk()))
+call("lset.flip.default", lambda: (lambda s: (s.FlipStandardLayers(), lsl_st(s))[1])(lsl_mk()))
+call("lset.flip.ret", lambda: (lambda s: s.FlipStandardLayers() is s)(lsl_mk()))
+call("lset.flip.all", lambda: (lambda s: (s.FlipStandardLayers(32), lsl_st(s))[1])(LSL.AllLayersMask()))
+call("lset.flip.inner", lambda: (lambda s: (s.FlipStandardLayers(6), lsl_st(s))[1])(lsl_from([pcbnew.In1_Cu, pcbnew.In3_Cu, pcbnew.F_Cu, pcbnew.User_1])))
+call("lset.extract", lambda: [LSL().ExtractLayer(), lsl_from([pcbnew.F_Cu]).ExtractLayer(), lsl_from([pcbnew.User_5]).ExtractLayer(), lsl_from([pcbnew.F_Cu, pcbnew.B_Cu]).ExtractLayer(), type(lsl_from([pcbnew.F_Cu]).ExtractLayer()).__name__])
+for a, b, c in ((0, 2, 0), (0, 2, 4), (2, 0, 1), (4, 8, 6), (4, 8, 10), (4, 8, 7), (4, 2, 6), (0, 2, 5), (5, 8, 6), (-1, 2, 1), (2, 2, 2), (8, 4, 6), (4, 2, 62), (0, 2, 63), (4, 2, 100), (4, 2, 1000000)):
+    call("lset.isbetween.%d.%d.%d" % (a, b, c), lambda: LSL.IsBetween(a, b, c))
+call("lset.isbetween.inst", lambda: lsl_mk().IsBetween(0, 2, 4))
+call("lset.isbetween.str", lambda: LSL.IsBetween("a", 2, 4))
+call("lset.isbetween.few", lambda: LSL.IsBetween(0, 2))
+for a, b, c in ((0, 2, 4), (0, 4, 4), (4, 0, 4), (4, 8, 4), (4, 8, 6), (2, 4, 4), (2, 4, 6), (2, 2, 2), (4, 4, 6), (0, 0, 2)):
+    call("lset.layercount.%d.%d.%d" % (a, b, c), lambda: LSL.LayerCount(a, b, c))
+call("lset.fmtbin", lambda: [lsl_mk().FmtBin(), LSL().FmtBin(), LSL.AllLayersMask().FmtBin()])
+call("lset.fmt_types", lambda: [type(lsl_mk().FmtBin()).__name__, type(lsl_mk().FmtHex()).__name__])
+for text in ("0", "1", "ff", "FF", "xyz", "", " 1", "1 ", "0x1", "1_2", "1_00000000", "00000000_00000000_00000000_00000000", "000000000000000000000000000000000", "1f", "fffffffff", "_", "1__2", "g", "00000001_0000000f", "0000000f_00000000_00000000_ffffffff"):
+    call("lset.parsehex." + text.replace(" ", "SP"), lambda: (lambda s: [s.ParseHex(text), lsl_st(s)])(LSL()))
+call("lset.parsehex.nonempty", lambda: (lambda s: [s.ParseHex("1"), lsl_st(s)])(lsl_mk()))
+call("lset.parsehex.type", lambda: type(LSL().ParseHex("1")).__name__)
+call("lset.parsehex.bad", lambda: LSL().ParseHex(5))
+call("lset.parsehex.none", lambda: LSL().ParseHex(None))
+call("lset.parsehex.noargs", lambda: LSL().ParseHex())
+call("lset.runonlayers.py", lambda: lsl_mk().RunOnLayers(lambda layer: None))
+call("lset.runonlayers.none", lambda: lsl_mk().RunOnLayers(None))
+call("lset.runonlayers.noargs", lambda: lsl_mk().RunOnLayers())
+call("lset.runonlayers.int", lambda: lsl_mk().RunOnLayers(5))
+for method in ("addLayer", "removeLayer"):
+    for layer in (0, 2, 4, 5, 127, 128, 1000, "a", None):
+        call("lset.%s.%s" % (method, layer), lambda: (lambda s: (type(getattr(s, method)(layer)).__name__, getattr(s, method)(layer) is s, lsl_st(s)))(lsl_mk()))
+for method in ("addLayerSet", "removeLayerSet"):
+    call("lset.%s.all" % method, lambda: (lambda s: (getattr(s, method)(LSL.AllCuMask()) is s, lsl_st(s)))(lsl_mk()))
+    call("lset.%s.none" % method, lambda: getattr(lsl_mk(), method)(None))
+    call("lset.%s.int" % method, lambda: getattr(lsl_mk(), method)(5))
+    call("lset.%s.self" % method, lambda: (lambda s: (getattr(s, method)(s), lsl_st(s)))(lsl_mk()))
+for method in ("AddLayer", "RemoveLayer"):
+    for layer in (0, 4, 127, 128, "a"):
+        call("lset.%s.%s" % (method, layer), lambda: (lambda s: (type(getattr(s, method)(layer)).__name__, lsl_st(s)))(lsl_mk()))
+for method in ("AddLayerSet", "RemoveLayerSet"):
+    call("lset.%s.all" % method, lambda: (lambda s: (type(getattr(s, method)(LSL.AllCuMask())).__name__, lsl_st(s)))(lsl_mk()))
+call("lset.ctor.empty", lambda: lsl_st(LSL()))
+call("lset.ctor.base_set", lambda: LSL(pcbnew.BASE_SET()))
+call("lset.ctor.list_str", lambda: LSL(["a"]))
+call("lset.ctor.lset", lambda: lsl_st(LSL(LSL.AllCuMask())))
+call("lset.ctor.lseq", lambda: lsl_st(LSL(pcbnew.LSEQ())))
+call("lset.ctor.vec", lambda: (lambda v: (v.push_back(3), v.push_back(5), lsl_st(LSL(v)))[2])(pcbnew.base_seqVect()))
+call("lset.ctor.int", lambda: LSL(5))
+call("lset.ctor.none", lambda: LSL(None))
+call("lset.ctor.str", lambda: LSL("a"))
+call("lset.ctor.two", lambda: LSL(1, 2))
+call("lset.hash", lambda: [type(hash(LSL())).__name__, hash(LSL()) == hash(LSL())])
+call("lset.eq", lambda: [LSL() == LSL(), LSL() == lsl_mk(), lsl_mk() == lsl_mk(), LSL() != LSL(), LSL() == 5, LSL() == None])
+call("lset.lt", lambda: [LSL() < LSL(), LSL() < lsl_mk(), lsl_mk() < LSL()])
+call("lset.le", lambda: LSL() <= LSL())
+call("lset.and", lambda: LSL() & LSL())
+call("lset.or", lambda: LSL() | LSL())
+call("lset.len", lambda: len(LSL()))
+call("lset.iter", lambda: list(LSL()))
+call("lset.bool", lambda: bool(LSL()))
+call("lset.count", lambda: LSL().count())
+call("lset.thisown", lambda: LSL().thisown)
+call("lset.seq_arg", lambda: list(lsl_mk().Seq(pcbnew.LSEQ())))
+call("lset.seq_arg_list", lambda: list(lsl_mk().Seq([pcbnew.F_Cu])))
+call("lset.seq_arg_none", lambda: lsl_mk().Seq(None))
+for sel in (None, -1, 0, 2, 4, 5, 6, 40, 63, 127, 128, "a"):
+    call("lset.top2bottom.%s" % sel, lambda: list(lsl_mk().SeqStackupTop2Bottom(sel)) if sel is not None else list(lsl_mk().SeqStackupTop2Bottom()))
+call("lset.forplotting", lambda: [list(lsl_mk().SeqStackupForPlotting()), list(LSL().SeqStackupForPlotting()), list(LSL.AllLayersMask().SeqStackupForPlotting())])
+call("lset.top2bottom.all", lambda: list(LSL.AllLayersMask().SeqStackupTop2Bottom()))
+call("lset.top2bottom.empty", lambda: [list(LSL().SeqStackupTop2Bottom()), list(LSL().SeqStackupTop2Bottom(0))])
+call("lset.orders.all", lambda: [list(LSL.AllLayersMask().UIOrder()), list(LSL.AllLayersMask().CuStack()), list(LSL.AllLayersMask().TechAndUserUIOrder())])
+call("lset.static_alias", lambda: (lambda a: (a.AddLayer(5), lsl_st(LSL.UserMask()))[1])(LSL.UserMask()))
+call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()))[1])(LSL.AllCuMask()))
+
 print("DONE", len(results), flush=True)

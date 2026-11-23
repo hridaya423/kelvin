@@ -168,6 +168,19 @@ impl State {
         }
     }
 
+    fn point_editor_corner(&mut self, id: &str) {
+        let [selected] = self.shown_selection()[..] else { return };
+        let adding = id == "eeschema.PointEditor.addCorner";
+        let at = if adding { self.ui.pointer.map(|pointer| tools::world(self, pointer)) } else { tools::corner_under_pointer(self) };
+        let Some(at) = at else { return };
+        let args = json!({ "id": selected.to_string(), "at": [i64::from(at.x) * 100, i64::from(at.y) * 100] });
+        if self.ui.view == View::Symbol {
+            self.symbol_call(if adding { "lib_shape.add_corner" } else { "lib_shape.remove_corner" }, args);
+            return;
+        }
+        self.engine_call(Call { command: if adding { "shape.add_corner" } else { "shape.remove_corner" }.into(), args });
+    }
+
     pub fn run_named_action(&mut self, command_id: &str) -> Result<(), ()> {
         let Some(action) = super::keymap::action_named(command_id) else { return Ok(()) };
         if super::modal_open(self) {
@@ -184,12 +197,18 @@ impl State {
         if id == "common.Interactive.duplicate" && self.ui.view == View::Symbol {
             return self.symbol_duplicate();
         }
+        if matches!(self.ui.view, View::Schematic | View::Symbol) && matches!(id, "eeschema.PointEditor.addCorner" | "eeschema.PointEditor.removeCorner") {
+            return self.point_editor_corner(id);
+        }
         if self.ui.view == View::Schematic {
             match id {
                 "eeschema.InteractiveEdit.swapPins" => return self.swap_pins(),
                 "eeschema.InteractiveEdit.swapPinLabels" => return self.swap_pin_labels(),
                 _ => {}
             }
+        }
+        if id == "pcbnew.Multichannel.repeatLayout" && self.ui.view == View::Board && crate::dialogs::pcb::repeat_layout_needs_reference(self) {
+            return tools::start_pick_area(self);
         }
         if let Some(reason) = disabled(self, id) {
             self.toast(reason, "", false);
@@ -199,6 +218,7 @@ impl State {
             "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable" => return self.select_table_cells(id),
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.editVertices" => return self.toggle_vertex_pane(),
+            "pcbnew.InteractiveEdit.moveCorner" | "pcbnew.InteractiveEdit.moveMidpoint" => return crate::dialogs::pcb::move_point::open(self, id.ends_with("Midpoint")),
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
             "common.Interactive.duplicate" if matches!(self.ui.view, View::Board | View::Footprint | View::Schematic) => return tools::duplicate(self),
             "pcbnew.GlobalEdit.updateFootprint" => return self.run(Action::UpdateFootprints),

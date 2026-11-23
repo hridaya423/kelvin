@@ -57,6 +57,11 @@ struct Stroke {
     layer: i32,
 }
 
+pub(super) struct MovedPattern {
+    old: Vec<Stroke>,
+    new: Vec<Stroke>,
+}
+
 struct Pattern {
     strokes: Vec<Stroke>,
     status: TuningStatus,
@@ -302,6 +307,47 @@ fn preview(engine: &mut Engine, call: Call) -> Result<Pattern, String> {
         .map_err(|failure| failure.error.to_string())
 }
 
+pub(super) fn moved_pattern(engine: &mut Engine, generator: Kiid, dx: i64, dy: i64) -> Option<MovedPattern> {
+    let board = engine.design().pcb();
+    let members = &board.generators.iter().find(|candidate| candidate.uuid == generator)?.members;
+    let old = board.tracks.iter().filter_map(|track| match track {
+        BoardTrack::Track(track) if members.contains(&track.uuid) => Some(stroke(track)),
+        _ => None,
+    });
+    let old: Vec<Stroke> = old.collect();
+    let call = Call { command: "board.move_tuning_pattern".into(), args: json!({ "id": generator.to_string(), "dx": dx, "dy": dy }) };
+    let (_, new) = engine
+        .preview_batch_with(&[call], |design, diff| {
+            let changed: HashSet<&String> = diff.added.iter().chain(&diff.modified).map(|change| &change.id).collect();
+            design.pcb().tracks.iter().filter_map(|track| match track {
+                BoardTrack::Track(track) if changed.contains(&track.uuid.to_string()) => Some(stroke(track)),
+                _ => None,
+            }).collect::<Vec<Stroke>>()
+        })
+        .ok()?;
+    Some(MovedPattern { old, new })
+}
+
+pub(super) fn moved_overlay(s: &State, moved: &MovedPattern) -> El {
+    let c = &s.theme.c;
+    let scale = super::canvas(s).points_per_nm as f32;
+    let mut shape = Shape::new();
+    for part in &moved.old {
+        shape = stroke_line(s, shape, part, part.width as f32 * scale + 2.0, c.ground);
+    }
+    for part in &moved.new {
+        shape = stroke_line(s, shape, part, part.width as f32 * scale + 8.0, rune::Color { a: 0.22, ..c.accent });
+    }
+    for part in &moved.new {
+        shape = stroke_line(s, shape, part, part.width as f32 * scale, s.layer_color(super::super::model::LayerId(part.layer as u8)));
+    }
+    canvas(shape).key("tune-move").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+}
+
+fn stroke_line(s: &State, shape: Shape, stroke: &Stroke, width: f32, color: rune::Color) -> Shape {
+    shape.stroke_with(stroke.points.iter().map(|&p| screen(s, editor(s).mirror(s, p))).collect::<Vec<_>>(), false, width.max(1.0), LineCap::Round, color)
+}
+
 fn refresh(s: &mut State) {
     let Some((mode, Some((track, at)), to)) = state_of(s).map(|m| (m.mode, m.picked, m.cursor)) else { return };
     let masked = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| {
@@ -381,9 +427,7 @@ pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
     let to_screen = |p: V2| screen(s, editor(s).mirror(s, p));
     let mut out = Vec::new();
     let mut shape = Shape::new();
-    let line = |shape: Shape, stroke: &Stroke, width: f32, color: rune::Color| {
-        shape.stroke_with(stroke.points.iter().map(|&p| to_screen(p)).collect::<Vec<_>>(), false, width.max(1.0), LineCap::Round, color)
-    };
+    let line = |shape: Shape, stroke: &Stroke, width: f32, color: rune::Color| stroke_line(s, shape, stroke, width, color);
     if m.picked.is_none() {
         let hovered = m.hover.and_then(|id| {
             let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
@@ -477,8 +521,37 @@ pub fn place_patterns(s: &mut State, count: usize) {
     }
 }
 
+fn scene_drag(s: &mut State) {
+    place_patterns(s, 1);
+    let Some(generator) = s.engine.as_ref().and_then(|engine| engine.design().pcb().generators.first().cloned()) else { return };
+    let origin = generator.pattern.origin;
+    let canvas = &mut s.canvases[super::super::BOARD];
+    canvas.center = [f64::from(origin.x), f64::from(origin.y)];
+    canvas.points_per_nm = 700.0 / 24_000_000.0;
+    s.set_selection(generator.members.iter().take(1).copied().collect());
+    s.ui.pointer = Some(screen(s, origin));
+    s.run(Action::Move);
+    super::edit::moved(s, screen(s, origin + V2::new(4_000_000, 4_000_000)), Mods::default());
+}
+
+fn scene_click(s: &mut State) {
+    place_patterns(s, 1);
+    let Some(generator) = s.engine.as_ref().and_then(|engine| engine.design().pcb().generators.first().cloned()) else { return };
+    let Some(BoardTrack::Track(member)) = s.engine.as_ref().and_then(|engine| engine.design().pcb().tracks.iter().find(|track| track.uuid() == generator.members[0]).cloned()) else { return };
+    let middle = V2::new((member.start.x + member.end.x) / 2, (member.start.y + member.end.y) / 2);
+    let canvas = &mut s.canvases[super::super::BOARD];
+    canvas.center = [f64::from(generator.pattern.origin.x), f64::from(generator.pattern.origin.y)];
+    canvas.points_per_nm = 700.0 / 24_000_000.0;
+    super::select::select_point(s, screen(s, middle), super::select::Modifiers::default());
+}
+
 pub fn scene(s: &mut State, state: &str) {
     s.ui.view = super::super::View::Board;
+    match state {
+        "drag" => return scene_drag(s),
+        "click" => return scene_click(s),
+        _ => {}
+    }
     let (mode, state) = match state.split_once('-') {
         Some(("pair", rest)) => (Mode::DiffPair, rest),
         Some(("skew", rest)) => (Mode::DiffPairSkew, rest),

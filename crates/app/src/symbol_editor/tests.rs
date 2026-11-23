@@ -984,6 +984,27 @@ fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_o
 }
 
 #[test]
+fn an_import_conflict_is_decided_on_each_symbol_row() {
+    use crate::shell::confirm;
+    let Some(mut s) = editor() else { return };
+    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    if !file.is_file() {
+        return;
+    }
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file.clone());
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file);
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    assert!(s.confirm.is_open(), "the symbols that exist already open the conflict list");
+    confirm::mark_rows(&mut s, Some(0), false);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    let toast = s.ui.toasts.last().expect("the import says what it did");
+    assert_eq!(toast.detail, "Skipped 1 symbol(s).", "the one conflict row was left unmarked");
+}
+
+#[test]
 fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_the_label_increment_of_the_settings() {
     use crate::shell::keymap::Action;
     let Some(mut s) = editor() else { return };
@@ -1135,61 +1156,87 @@ fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_s
 }
 
 #[test]
-fn leaving_the_symbol_editor_with_a_changed_schematic_copy_asks_to_save_it_to_the_schematic_by_its_reference() {
-    use crate::shell::confirm::{Reply, answer, shown_texts};
+fn save_all_leaves_the_schematic_copy_alone_because_only_save_to_schematic_writes_it() {
     use crate::shell::keymap::Action;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = editor() else { return };
+    s.set_view(View::Schematic);
+    let id = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some(symbol.uuid),
+            _ => None,
+        })
+        .unwrap();
+    s.selected.insert(id);
+    s.run(Action::EditWithSymbolEditor);
+    assert!(s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" })));
+    s.run(Action::SaveAll);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Nothing to save"));
+    assert!(s.symbol_editor.edited, "Save All does not take the edited mark off the schematic copy");
+}
+
+#[test]
+fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks_to_save_it_first() {
+    use crate::shell::confirm::{self, Reply};
+    use crate::shell::keymap::Action;
+    use kelvin_engine::sch::field::FieldId;
     use kelvin_engine::sch::screen::SchItem;
     use serde_json::json;
     let Some(mut s) = editor() else { return };
     s.set_view(View::Schematic);
-    let (id, reference) = {
+    let id = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         schematic
             .screens
             .iter()
             .flat_map(|loaded| &loaded.screen.items)
             .find_map(|item| match item {
-                SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some((symbol.uuid, symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Reference).unwrap().text.text.clone())),
+                SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some(symbol.uuid),
                 _ => None,
             })
             .unwrap()
     };
     let value = |s: &State| {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
-        schematic
-            .screens
-            .iter()
-            .flat_map(|loaded| &loaded.screen.items)
-            .find_map(|item| match item {
-                SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Value).map(|field| field.text.text.clone()),
-                _ => None,
-            })
-            .unwrap()
+        schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.id == FieldId::Value).map(|field| field.text.text.clone()),
+            _ => None,
+        })
     };
     let before = value(&s);
+    s.manager.shown = false;
     s.selected.insert(id);
     s.run(Action::EditWithSymbolEditor);
-    assert_eq!(s.symbol_editor.reference, reference);
-    s.show_symbol_editor();
-    assert_eq!(s.ui.view, View::Schematic, "an unchanged copy closes without a question");
-    s.selected.insert(id);
-    s.run(Action::EditWithSymbolEditor);
+    assert!(s.schematic_copy_reference().is_some_and(|reference| !reference.is_empty()), "the copy has a reference");
+    s.run(Action::QuitEditor);
+    assert!(s.manager.shown && !s.confirm.is_open(), "an unchanged copy closes at once");
+    s.manager.shown = false;
     assert!(s.symbol_call("lib_field.set", json!({ "field": "Value", "text": "EDITED" })));
-    s.show_symbol_editor();
-    assert_eq!(s.ui.view, View::Symbol, "the editor waits for the answer");
-    assert_eq!(shown_texts(&s).unwrap().message, format!("Save changes to '{reference}' before closing?"));
-    answer(&mut s, Reply::Cancel);
-    assert_eq!((s.ui.view, s.symbol_editor.schematic_symbol), (View::Symbol, Some(id)), "Cancel keeps the copy open");
-    assert_eq!(value(&s), before);
-    s.show_symbol_editor();
-    answer(&mut s, Reply::No);
-    assert_eq!((s.ui.view, s.symbol_editor.schematic_symbol), (View::Schematic, None), "Discard closes the copy");
+    assert!(s.symbol_editor.edited);
+    s.run(Action::QuitEditor);
+    assert!(s.confirm.is_open() && !s.manager.shown, "a changed copy asks first");
+    confirm::answer(&mut s, Reply::Cancel);
+    assert!(!s.manager.shown && s.symbol_editor.edited, "cancel keeps the editor and the change");
+    s.run(Action::QuitEditor);
+    confirm::answer(&mut s, Reply::No);
+    assert!(s.manager.shown && !s.symbol_editor.edited, "discard closes and drops the change");
     assert_eq!(value(&s), before, "the schematic keeps its symbol");
-    s.selected.insert(id);
-    s.run(Action::EditWithSymbolEditor);
-    assert!(s.symbol_call("lib_field.set", json!({ "field": "Value", "text": "EDITED" })));
-    s.show_symbol_editor();
-    answer(&mut s, Reply::Yes);
-    assert_eq!((s.ui.view, s.symbol_editor.schematic_symbol), (View::Schematic, None), "Save writes to the schematic and closes the copy");
-    assert_eq!(value(&s), "EDITED");
+    s.manager.shown = false;
+    assert!(s.symbol_call("lib_field.set", json!({ "field": "Value", "text": "SAVED" })));
+    s.run(Action::QuitEditor);
+    confirm::answer(&mut s, Reply::Yes);
+    assert_eq!(value(&s).as_deref(), Some("SAVED"), "the schematic takes the change");
+    assert!(s.confirm.is_open() && !s.manager.shown, "the schematic is changed now, so the close asks about the project next");
+    confirm::answer(&mut s, Reply::No);
+    assert!(s.manager.shown);
 }

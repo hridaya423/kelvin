@@ -13,8 +13,8 @@ mod footprint_checker;
 mod footprint_wizard;
 mod footprint_properties;
 mod get_footprint;
-mod generators;
 mod grid_origin;
+pub mod move_point;
 pub mod design_block_properties;
 pub mod group_properties;
 mod import_graphics;
@@ -59,7 +59,6 @@ pub use edit_tracks_and_vias::EDIT_TRACKS_AND_VIAS;
 pub use footprint_checker::FOOTPRINT_CHECKER;
 pub use footprint_wizard::FOOTPRINT_WIZARD;
 pub use footprint_properties::FOOTPRINT_PROPERTIES;
-pub use generators::GENERATORS;
 pub use design_block_properties::DESIGN_BLOCK_PROPERTIES;
 pub use group_properties::GROUP_PROPERTIES;
 pub use get_footprint::GET_FOOTPRINT;
@@ -79,7 +78,7 @@ pub use renumber_pads::RENUMBER_PADS;
 pub use router_settings::{ROUTER_SETTINGS, fill as fill_router_settings};
 pub use rule_area_properties::RULE_AREA_PROPERTIES;
 pub use imported_layers::IMPORTED_LAYERS;
-pub use multichannel::{REPEAT_LAYOUT, why_not as repeat_layout_why_not};
+pub use multichannel::{REPEAT_LAYOUT, is_reference_area, needs_reference as repeat_layout_needs_reference, why_not as repeat_layout_why_not};
 pub use multichannel_generate::{GENERATE_RULE_AREAS, why_not as generate_rule_areas_why_not};
 pub use swap_layers::SWAP_LAYERS;
 pub use table_properties::{TABLE_PROPERTIES, syntax_help as table_syntax_help};
@@ -132,7 +131,6 @@ pub static DIALOGS: &[&Dialog] = &[
     &CLEANUP_TRACKS_AND_VIAS,
     &POSITION_RELATIVE,
     &IMPORT_GRAPHICS,
-    &GENERATORS,
     &TABLE_PROPERTIES,
     &REANNOTATE,
     &FOOTPRINT_ASSOCIATIONS,

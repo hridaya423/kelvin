@@ -205,6 +205,10 @@ class EDA_ITEM:
     _type = C.NOT_USED
     _class_name = "EDA_ITEM"
 
+    @classmethod
+    def ClassOf(cls, item):
+        return item is not None and item.Type() == cls._type
+
     def __init__(self, message=None, board=None):
         self._proto = message if message is not None else self._new_message()
         self._board = board
@@ -454,6 +458,12 @@ class BOARD_ITEM(EDA_ITEM):
 
 class BOARD_CONNECTED_ITEM(BOARD_ITEM):
     _class_name = "BOARD_CONNECTED_ITEM"
+
+    @classmethod
+    def ClassOf(cls, item):
+        if cls is BOARD_CONNECTED_ITEM:
+            return item is not None and item.Type() in (C.PCB_PAD_T, C.PCB_TRACE_T, C.PCB_ARC_T, C.PCB_VIA_T, C.PCB_ZONE_T, C.PCB_SHAPE_T)
+        return item is not None and item.Type() == cls._type
 
     def _net_message(self):
         return self._proto.net

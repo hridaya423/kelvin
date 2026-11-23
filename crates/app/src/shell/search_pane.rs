@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/widgets/search_pane.cpp, search_pane_tab.cpp and pcbnew/widgets/search_handlers.cpp (the pane: a tab for each handler, the search text, the sort of a column, the row that selects its item and pans or zooms to it) over the engine query board.search.
+// Port of KiCad 10.0.8 common/widgets/search_pane.cpp, search_pane_tab.cpp, pcbnew/widgets/search_handlers.cpp and eeschema/widgets/sch_search_pane.cpp, search_handlers.cpp (the pane: a tab for each handler, the search text, the sort of a column, the row that selects its item, on its sheet in the schematic, and pans or zooms to it) over the engine queries board.search and schematic.search.
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, spacer, text};
+use kelvin_engine::settings::app_settings_params::AppSettingsParams;
 use rune_kit::TextInput;
 use serde_json::{Value, json};
 
@@ -17,7 +18,6 @@ use super::{State, View, icons};
 use crate::theme::Colors;
 use crate::theme::{motion, radius, space, text as ty};
 
-pub const WIDTH: f32 = 730.0;
 const ROW_H: f32 = space::ROW_H;
 const LIST_H: f32 = ROW_H * 14.0;
 const FIELD: &str = "search-pane-text";
@@ -26,15 +26,38 @@ const ZOOM_NONE: i32 = 0;
 const ZOOM_PAN: i32 = 1;
 const ZOOM_ZOOM: i32 = 2;
 
-pub const TABS: [(&str, &str); 4] = [("Footprints", "footprints"), ("Zones", "zones"), ("Nets", "nets"), ("Text", "text")];
+const BOARD_TABS: [(&str, &str); 4] = [("Footprints", "footprints"), ("Zones", "zones"), ("Nets", "nets"), ("Text", "text")];
+const SHEET_TABS: [(&str, &str); 5] = [("Symbols", "symbols"), ("Power", "power"), ("Text", "text"), ("Labels", "labels"), ("Groups", "groups")];
+
+pub fn tabs_of(view: View) -> &'static [(&'static str, &'static str)] {
+    if view == View::Schematic { &SHEET_TABS } else { &BOARD_TABS }
+}
+
+fn panel_width(view: View) -> f32 {
+    if view == View::Schematic { 1000.0 } else { 730.0 }
+}
+
+fn params(s: &State) -> &AppSettingsParams {
+    if s.ui.view == View::Schematic { &s.ui.eeschema.base.params } else { &s.ui.pcbnew.base.params }
+}
+
+fn params_mut(s: &mut State) -> &mut AppSettingsParams {
+    if s.ui.view == View::Schematic { &mut s.ui.eeschema.base.params } else { &mut s.ui.pcbnew.base.params }
+}
+
+pub fn shown(s: &State, view: View) -> bool {
+    s.search_pane.as_ref().is_some_and(|pane| pane.view == view)
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hit {
     pub id: String,
+    pub sheet: String,
     pub cells: Vec<String>,
 }
 
 pub struct SearchPane {
+    pub view: View,
     pub tab: usize,
     pub query: TextEdit,
     pub columns: Vec<String>,
@@ -46,22 +69,27 @@ pub struct SearchPane {
 
 impl Default for SearchPane {
     fn default() -> SearchPane {
-        SearchPane { tab: 0, query: TextEdit::default(), columns: Vec::new(), rows: Vec::new(), sort: None, ascending: true, selected: None }
+        SearchPane { view: View::Board, tab: 0, query: TextEdit::default(), columns: Vec::new(), rows: Vec::new(), sort: None, ascending: true, selected: None }
     }
 }
 
-fn width(tab: usize, column: usize) -> Option<f32> {
-    let widths: &[Option<f32>] = match tab {
-        0 => &[Some(84.0), None, Some(84.0), Some(96.0), Some(96.0), None, None],
-        1 => &[None, None, Some(84.0), Some(56.0), Some(96.0), Some(96.0), Some(112.0)],
-        2 => &[None, None],
+fn width(view: View, tab: usize, column: usize) -> Option<f32> {
+    let widths: &[Option<f32>] = match (view, tab) {
+        (View::Schematic, 0) => &[Some(64.0), None, None, Some(40.0), Some(76.0), Some(76.0), Some(52.0), Some(52.0), Some(62.0), Some(84.0), Some(34.0), None, None],
+        (View::Schematic, 1) => &[Some(84.0), None, Some(40.0), Some(76.0), Some(76.0)],
+        (View::Schematic, 2) => &[Some(80.0), None, Some(40.0), Some(76.0), Some(76.0)],
+        (View::Schematic, 3) => &[Some(100.0), None, Some(40.0), Some(76.0), Some(76.0)],
+        (View::Schematic, _) => &[None, Some(40.0), Some(76.0), Some(76.0)],
+        (_, 0) => &[Some(84.0), None, Some(84.0), Some(96.0), Some(96.0), None, None],
+        (_, 1) => &[None, None, Some(84.0), Some(56.0), Some(96.0), Some(96.0), Some(112.0)],
+        (_, 2) => &[None, None],
         _ => &[Some(72.0), None, Some(84.0), Some(96.0), Some(96.0)],
     };
     widths.get(column).copied().flatten()
 }
 
-fn slot(tab: usize, column: usize) -> El {
-    match width(tab, column) {
+fn slot(view: View, tab: usize, column: usize) -> El {
+    match width(view, tab, column) {
         Some(points) => el().w(points).min_w(0.0),
         None => el().grow(1.0).min_w(0.0),
     }
@@ -93,6 +121,7 @@ fn read(reply: &Value) -> (Vec<String>, Vec<Hit>) {
         .flatten()
         .map(|hit| Hit {
             id: hit["id"].as_str().unwrap_or_default().to_owned(),
+            sheet: hit["sheet"].as_str().unwrap_or_default().to_owned(),
             cells: hit["cells"].as_array().into_iter().flatten().map(|cell| cell.as_str().unwrap_or_default().to_owned()).collect(),
         })
         .collect();
@@ -100,17 +129,17 @@ fn read(reply: &Value) -> (Vec<String>, Vec<Hit>) {
 }
 
 pub fn refresh(s: &mut State) {
-    let Some(pane) = s.search_pane.as_ref() else { return };
+    let Some(pane) = s.search_pane.as_ref().filter(|pane| pane.view == s.ui.view) else { return };
     let Some(engine) = s.engine.as_ref() else { return };
-    let params = &s.ui.pcbnew.base.params;
+    let params = params(s);
     let args = json!({
-        "tab": TABS[pane.tab].1,
+        "tab": tabs_of(pane.view)[pane.tab].1,
         "query": pane.query.text.trim(),
         "units": unit_name(s.doc.cursor.units),
         "search_hidden_fields": params.search_pane_search_hidden_fields,
         "search_metadata": params.search_pane_search_metadata,
     });
-    let Ok(reply) = engine.query("board.search", &args) else { return };
+    let Ok(reply) = engine.query(if pane.view == View::Schematic { "schematic.search" } else { "board.search" }, &args) else { return };
     let (columns, rows) = read(&reply);
     if let Some(pane) = s.search_pane.as_mut() {
         pane.columns = columns;
@@ -121,13 +150,14 @@ pub fn refresh(s: &mut State) {
 }
 
 pub fn toggle(s: &mut State) {
-    if s.search_pane.take().is_some() {
+    if s.search_pane.take().is_some_and(|pane| pane.view == s.ui.view) {
         return;
     }
-    if s.ui.view != View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none()) {
+    let has = |engine: &kelvin_engine::core::Engine| if s.ui.view == View::Schematic { engine.design().schematic.is_some() } else { engine.design().board.is_some() };
+    if !matches!(s.ui.view, View::Board | View::Schematic) || s.engine.as_ref().is_none_or(|engine| !has(engine)) {
         return;
     }
-    s.search_pane = Some(Box::default());
+    s.search_pane = Some(Box::new(SearchPane { view: s.ui.view, ..SearchPane::default() }));
     refresh(s);
 }
 
@@ -163,15 +193,23 @@ pub fn pick(s: &mut State, at: usize) {
     let Some(pane) = s.search_pane.as_mut() else { return };
     let Some(hit) = pane.rows.get(at).cloned() else { return };
     pane.selected = Some(at);
-    if TABS[pane.tab].1 == "nets" {
+    let (view, tab) = (pane.view, tabs_of(pane.view)[pane.tab].1);
+    if view == View::Board && tab == "nets" {
         s.set_net(hit.id.parse().ok());
         return;
     }
     let Some(id) = Kiid::parse(&hit.id) else { return };
+    if view == View::Schematic {
+        let sheet = s.sheets.as_ref().and_then(|sheets| sheets.entries.iter().position(|entry| entry.path == hit.sheet));
+        if let Some(index) = sheet {
+            s.go_to_sheet(index);
+        }
+    }
     s.set_selection(HashSet::from([id]));
     let Some((lo, hi)) = s.selection_bounds() else { return };
-    match s.ui.pcbnew.base.params.search_pane_selection_zoom {
+    match params(s).search_pane_selection_zoom {
         ZOOM_ZOOM => s.zoom_to_area(lo, hi),
+        ZOOM_PAN if view == View::Schematic => s.focus_on_selection(),
         ZOOM_PAN => {
             let canvas = &mut s.canvases[super::BOARD];
             canvas.jump_to(([(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], canvas.points_per_nm));
@@ -181,7 +219,7 @@ pub fn pick(s: &mut State, at: usize) {
 }
 
 fn set_zoom(s: &mut State, mode: i32) {
-    let params = &mut s.ui.pcbnew.base.params;
+    let params = params_mut(s);
     params.search_pane_selection_zoom = if params.search_pane_selection_zoom == mode { ZOOM_NONE } else { mode };
 }
 
@@ -190,7 +228,7 @@ fn cell(s: &State, pane: &SearchPane, hit: &Hit, column: usize, selected: bool) 
     let words = hit.cells.get(column).cloned().unwrap_or_default();
     let ink = if selected || column == 0 { c.ink } else { c.ink_muted };
     let label = text(words).font(if selected { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).truncate();
-    slot(pane.tab, column).child(label)
+    slot(pane.view, pane.tab, column).child(label)
 }
 
 fn line(s: &State, position: usize) -> El {
@@ -258,7 +296,7 @@ fn chip(key: String, label: &'static str, on: bool, c: &Colors) -> El {
 fn tabs(s: &State, pane: &SearchPane) -> El {
     let c = &s.theme.c;
     let mut line = row().h(28.0).px(8.0).gap(4.0).items_center();
-    for (index, (label, _)) in TABS.iter().enumerate() {
+    for (index, (label, _)) in tabs_of(pane.view).iter().enumerate() {
         line = line.child(chip(format!("search-pane-tab-{index}"), label, pane.tab == index, c).on_press(move |s: &mut State| set_tab(s, index)));
     }
     line
@@ -266,7 +304,7 @@ fn tabs(s: &State, pane: &SearchPane) -> El {
 
 fn options(s: &State, pane: &SearchPane) -> El {
     let c = &s.theme.c;
-    let params = &s.ui.pcbnew.base.params;
+    let params = params(s);
     let input = TextInput::new(&pane.query)
         .width(None)
         .label("Search")
@@ -287,12 +325,12 @@ fn options(s: &State, pane: &SearchPane) -> El {
         .child(chip("search-pane-zoom".into(), "Zoom to Selection", params.search_pane_selection_zoom == ZOOM_ZOOM, c).on_press(|s: &mut State| set_zoom(s, ZOOM_ZOOM)))
         .child(chip("search-pane-pan".into(), "Pan to Selection", params.search_pane_selection_zoom == ZOOM_PAN, c).on_press(|s: &mut State| set_zoom(s, ZOOM_PAN)))
         .child(chip("search-pane-hidden".into(), "Hidden Fields", params.search_pane_search_hidden_fields, c).on_press(|s: &mut State| {
-            let params = &mut s.ui.pcbnew.base.params;
+            let params = params_mut(s);
             params.search_pane_search_hidden_fields = !params.search_pane_search_hidden_fields;
             refresh(s);
         }))
         .child(chip("search-pane-metadata".into(), "Metadata", params.search_pane_search_metadata, c).on_press(|s: &mut State| {
-            let params = &mut s.ui.pcbnew.base.params;
+            let params = params_mut(s);
             params.search_pane_search_metadata = !params.search_pane_search_metadata;
             refresh(s);
         }))
@@ -304,32 +342,33 @@ fn columns(s: &State, pane: &SearchPane) -> El {
     for (index, name) in pane.columns.iter().enumerate() {
         let arrow = if pane.sort == Some(index) { if pane.ascending { " \u{25b4}" } else { " \u{25be}" } } else { "" };
         let label = text(format!("{name}{arrow}")).font(ty::LABEL_STRONG).color(if pane.sort == Some(index) { c.ink } else { c.ink_muted }).truncate();
-        line = line.child(slot(pane.tab, index).key(format!("search-pane-sort-{index}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, index)).child(label));
+        line = line.child(slot(pane.view, pane.tab, index).key(format!("search-pane-sort-{index}")).cursor(Cursor::Pointer).on_press(move |s: &mut State| sort_by(s, index)).child(label));
     }
     line
 }
 
 pub fn view(s: &State) -> Option<El> {
-    let pane = s.search_pane.as_ref()?;
+    let pane = s.search_pane.as_ref().filter(|pane| pane.view == s.ui.view)?;
     let c = &s.theme.c;
+    let width = panel_width(pane.view);
     let rows = col().key("search-pane-rows").growth(GrowthSpec::default()).virtual_rows(pane.rows.len(), ROW_H, line_key, line);
     let list = if pane.rows.is_empty() {
         row().h(ROW_H * 2.0).px(12.0).items_center().child(text("Nothing matches.").font(ty::LABEL).color(c.ink_muted))
     } else {
-        col().key("search-pane-list").w(WIDTH - 8.0).h(LIST_H.min(ROW_H * pane.rows.len() as f32)).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+        col().key("search-pane-list").w(width - 8.0).h(LIST_H.min(ROW_H * pane.rows.len() as f32)).scroll(ScrollSpec { stick_bottom: false }).child(rows)
     };
     Some(
         surface(c)
             .key("search-pane")
-            .w(WIDTH)
+            .w(width)
             .clip_rounded(radius::PANEL)
             .motion(motion::MODERATE)
             .child(face(col(), "search-pane-face").child(header(s, pane)).child(tabs(s, pane)).child(options(s, pane)).child(columns(s, pane)).child(list).pb(4.0)),
     )
 }
 
-pub fn scene(s: &mut State, tab: usize) {
-    s.set_view(View::Board);
+pub fn scene(s: &mut State, view: View, tab: usize) {
+    s.set_view(view);
     toggle(s);
     if tab > 0 {
         set_tab(s, tab);

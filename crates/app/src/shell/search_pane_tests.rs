@@ -50,7 +50,11 @@ fn the_text_filters_the_rows_and_a_tab_lists_the_zones_nets_or_texts() {
     search(&mut s, "");
     assert_eq!(cells(&s, 0)[0], "No Net");
     search_pane::set_tab(&mut s, 3);
+    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Name", "Class"], "the Ratsnest tab lists nets");
+    search_pane::set_tab(&mut s, 4);
     assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Type", "Text", "Layer", "X", "Y"]);
+    search_pane::set_tab(&mut s, 5);
+    assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Type", "Name", "X", "Y"]);
     search_pane::set_tab(&mut s, 1);
     assert_eq!(s.search_pane.as_ref().unwrap().columns[0], "Name");
 }

@@ -484,6 +484,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::PIN_MAP_SET,
     super::setup::BUS_ALIASES_SET,
     super::setup::BOM_PRESETS,
+    super::setup::NET_COLOR,
     super::setup::VIEWPORTS_3D,
     super::setup::LAYER_PRESETS,
     super::setup::VIEWPORTS_2D,

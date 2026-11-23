@@ -12,7 +12,7 @@ use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, get_item_grid, pad_anch
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::vector2d::V2D;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_QUADRANT};
+use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_ON_ELEMENT, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::expr::item::{ItemId, find_by_uuid};
 use kelvin_engine::pcb::layer::PcbLayerId;
@@ -20,7 +20,7 @@ use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
 use rune::{Color, El, LineCap, Mods, Shape, canvas};
 
-use super::super::State;
+use super::super::{State, View};
 use super::{board, per_point, screen};
 
 const SNAP_SIZE: f64 = 25.0;
@@ -167,9 +167,45 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
         }
         _ => {
             snapper.lines.set_snap_line_end(None);
-            (nearest_grid, None)
+            match on_element(s, at, use_grid, keep) {
+                Some(pos) => (pos, Some(Anchor { pos, types: PT_ON_ELEMENT })),
+                None => (nearest_grid, None),
+            }
         }
     }
+}
+
+fn on_element(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<V2> {
+    if use_grid || s.ui.view != View::Board {
+        return None;
+    }
+    let active = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone())?;
+    let magnetic = Magnetic::of(s);
+    let world = board::mirror(s, at);
+    let skip: Vec<String> = s.selected.iter().filter(|id| !keep(**id)).map(Kiid::to_string).collect();
+    let grid = s.grid();
+    let mut args = serde_json::json!({
+        "point": [world.x, world.y],
+        "layers": [active],
+        "pixel": per_point(s),
+        "grid": [grid, grid],
+        "grid_origin": [super::editor(s).grid_origin(s).x, super::editor(s).grid_origin(s).y],
+        "use_grid": false,
+        "grid_snapping": false,
+        "magnetic_pads": magnetic.pads,
+        "magnetic_tracks": magnetic.tracks,
+        "magnetic_graphics": magnetic.graphics,
+        "all_layers": s.snap_all_layers(),
+    });
+    if !skip.is_empty() {
+        args["skip"] = serde_json::json!(skip);
+    }
+    let answer = s.engine.as_ref()?.query("board.snap", &args).ok()?;
+    if answer["snapped"] != "element" {
+        return None;
+    }
+    let [x, y] = [0, 1].map(|k| answer["point"][k].as_i64().unwrap_or(0) as i32);
+    Some(board::mirror(s, V2::new(x, y)))
 }
 
 pub fn board_anchors(s: &State, lo: V2, hi: V2, keep: &dyn Fn(Kiid) -> bool) -> Vec<Anchor> {
@@ -311,6 +347,9 @@ pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
         shape = shape.stroke_with(ring(icon, size / 4.0), false, 1.0, LineCap::Butt, color);
         shape = line(shape, [icon[0] - size / 2.0, icon[1]], [icon[0] + size / 2.0, icon[1]]);
         shape = line(shape, [icon[0], icon[1] - size / 2.0], [icon[0], icon[1] + size / 2.0]);
+    } else if anchor.types & PT_ON_ELEMENT != 0 {
+        shape = node(shape, [icon[0] + size / 4.0, icon[1]]);
+        shape = line(shape, [icon[0] - size / 2.0, icon[1]], [icon[0] + size / 2.0, icon[1]]);
     } else if anchor.types & PT_QUADRANT != 0 {
         let quad = [icon[0], icon[1] - (size / 2.0 - node_radius)];
         let radius = size - node_radius * 2.0;

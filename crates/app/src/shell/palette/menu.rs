@@ -351,6 +351,7 @@ pub enum Pick {
     Check(crate::shell::checks::CheckPick),
     CancelTool,
     Layer(crate::shell::layers_panel::layer_menu::LayerPick),
+    Net(crate::shell::layers_panel::nets::NetPick),
     ZoomPreset(usize),
     ZonePriority(&'static str),
     SelectSheetOnBoard(String),
@@ -832,6 +833,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
+        Pick::Net(choice) => crate::shell::layers_panel::nets::pick(s, *choice),
         Pick::ZoomPreset(index) => s.zoom_preset(*index),
         Pick::ZonePriority(direction) => {
             if let Some(zone) = tools::selected_zone(s) {

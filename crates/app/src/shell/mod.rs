@@ -3999,6 +3999,10 @@ Produce PCB")),
     ("sheet-sync", sheet_sync::scene),
     ("sheet-sync-placing", tools::sheet_pin_template_scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
+    ("sheet-pin-font-list", |s| {
+        sheets::scene_inside(s, false);
+        s.begin_edit("Font", &mut rune::Tx::default());
+    }),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sch-table-properties", |s| {
         sheets::scene_inside(s, true);

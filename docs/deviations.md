@@ -125,18 +125,6 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: a job with a set size is written and rendered as in KiCad. An unset job that the person saves without a change of the size is written unset, as in KiCad before the dialog. Edge: if the person types exactly 1920 or 1080 in a field of an unset job, that field stays unset.
 - Decided: 2026-11-21, lane output proposed it (`docs/progress/project-manager.md`), accepted with the row. Ruling of 2026-11-22 05:46: use winit's current monitor if it needs no dependency and no Rune patch; else leave the size unset. Kelvin took the second way.
 
-### Report Bug: the entry stays disabled
-
-- Lane: output
-- Reason class: cannot exist outside KiCad (the command files a bug of the KiCad project)
-- KiCad source: `common/tool/common_control.cpp` lines 412 to 429 (`COMMON_CONTROL::ReportBug`)
-- KiCad does: opens the default browser on the bug tracker of the KiCad project, with a report template that holds the version text.
-- Kelvin does: lists `Report Bug` in the Help menu as a disabled entry with a reason (`shell/palette/menubar.rs`, `shell/palette/enable.rs`). Nothing opens.
-- Why: a bug of Kelvin sent to the tracker of the KiCad project reaches the wrong people and costs them time. Kelvin has no tracker address yet.
-- Test: `shell::view_action_tests::help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_the_help_menu_runs_them` (Report Bug is the disabled entry of the Help menu).
-- Outputs: no file, number or order changes.
-- Decided: 2026-11-23, the orchestrator (relay of 04:43). The entry becomes live with one address in `shell/web_help.rs` when Kelvin has a tracker.
-
 ## Lane shell
 
 ### Import of a PADS Logic schematic with the extension `.asc`

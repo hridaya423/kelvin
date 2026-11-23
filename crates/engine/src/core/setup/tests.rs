@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::super::{Call, Engine};
+use crate::project::project_file::ProjectFile;
 
 fn corpus(project: &str) -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
@@ -27,7 +28,10 @@ fn open_copy(project: &str, name: &str) -> Option<(Engine, PathBuf, String)> {
         }
     }
     let pro = pro.unwrap();
-    let text = std::fs::read_to_string(&pro).unwrap();
+    let mut file = ProjectFile::parse(&std::fs::read_to_string(&pro).unwrap()).unwrap();
+    file.apply_defaults(true, true);
+    let text = file.write();
+    std::fs::write(&pro, &text).unwrap();
     Some((Engine::open(&pro).unwrap(), pro, text))
 }
 

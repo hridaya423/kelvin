@@ -3042,7 +3042,7 @@ Produce PCB")),
     ("zone-manager", |s| {
         overlapping_zones(s);
         s.run(Action::ZoneManager);
-        let rows = s.palette.form.as_ref().map(|form| crate::dialogs::pcb::zone_manager::order(form)).unwrap_or_default();
+        let rows = s.palette.form.as_ref().map(|form| crate::dialogs::pcb::zone_manager::order(s, form)).unwrap_or_default();
         if let Some(&row) = rows.get(1) {
             crate::dialogs::pcb::zone_manager::select(s, row);
         }

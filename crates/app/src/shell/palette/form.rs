@@ -859,6 +859,7 @@ pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
 
 pub fn check(s: &mut State) {
     crate::dialogs::page_settings::draw_preview(s);
+    crate::dialogs::pcb::zone_manager::draw_preview(s);
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
     if form.export.is_some() {
         form_export::check(form, engine);
@@ -1522,10 +1523,6 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).px(12.0).py(10.0).gap(8.0);
     fields = fields.children(form_table::grid(form, c));
     let mut section = "";
-    let zones = crate::dialogs::pcb::zone_manager::order(form);
-    if !zones.is_empty() {
-        fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
-    }
     for (i, control) in dialog.controls.iter().enumerate() {
         if control.zone.is_some() || !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
             continue;
@@ -1537,6 +1534,13 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
             }
         }
         fields = fields.child(dialog_row(form, i, control.help, control.beside, control.browse, c));
+    }
+    let zones = crate::dialogs::pcb::zone_manager::order(s, form);
+    if !form.rows.is_empty() {
+        fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
+        if form.cursor.is_some() {
+            fields = fields.child(super::form_zone::preview(c));
+        }
     }
     if dialog.command == "netclass.assign" {
         fields = fields.child(text(crate::dialogs::sch::assign_netclass::note(s.ui.view)).font(ty::LABEL).color(c.ink_muted).wrap());

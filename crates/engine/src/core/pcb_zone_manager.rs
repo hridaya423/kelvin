@@ -6,12 +6,13 @@ use crate::kiid::Kiid;
 use crate::pcb::zone::Zone;
 use crate::pcb::zone_utils::auto_assign_zone_priorities;
 
-use super::CommandError;
 use super::args::Args;
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
 
 pub(super) const AUTO_ASSIGN_PRIORITIES: CommandDef = CommandDef {
     name: "zone.auto_assign_priorities",
@@ -25,6 +26,24 @@ pub(super) const AUTO_ASSIGN_PRIORITIES: CommandDef = CommandDef {
     kicad_actions: &[],
     run: auto_assign_priorities,
 };
+
+pub(super) const AUTO_ASSIGNED_PRIORITIES: QueryDef = QueryDef {
+    name: "zone.auto_assigned_priorities",
+    title: "Auto-assigned zone priorities",
+    description: "Returns the priority of each board zone as the Auto-Assign button of KiCad's zone manager would set it,                   without changing the board: the zone manager shows the result and applies it at OK.",
+    args: &[],
+    run: auto_assigned_priorities,
+};
+
+fn auto_assigned_priorities(engine: &Engine, _args: &Args) -> Result<serde_json::Value, CommandError> {
+    let Some((_, board)) = &engine.design().board else {
+        return Err(CommandError::Refused("the project has no board".to_string()));
+    };
+    let mut assigned = board.clone();
+    let changed = auto_assign_zone_priorities(&mut assigned);
+    let priorities: serde_json::Map<String, serde_json::Value> = assigned.zones.iter().map(|zone| (zone.uuid.to_string(), json!(zone.priority))).collect();
+    Ok(json!({ "changed": changed, "priorities": priorities }))
+}
 
 fn auto_assign_priorities(commit: &mut Commit, _args: &Args) -> Result<(), CommandError> {
     let Some((_, board)) = &commit.design().board else {
@@ -87,6 +106,19 @@ mod tests {
 
     fn priority(engine: &Engine, uuid: &str) -> u32 {
         engine.design().pcb().zones.iter().find(|zone| zone.uuid.to_string() == uuid).unwrap().priority
+    }
+
+    #[test]
+    fn the_auto_assigned_priorities_query_returns_the_result_and_changes_nothing() {
+        let mut vias: Vec<(i32, i32, &str)> = (0..5).map(|i| (7 + i, 10, "NetA")).collect();
+        vias.push((10, 7, "NetB"));
+        let engine = nested("auto-priority-query", 20, ("NetA", "NetB"), F_CU, &vias);
+        let revision = engine.revision();
+        let answer = engine.query("zone.auto_assigned_priorities", &json!({})).unwrap();
+        assert_eq!(answer["changed"], true);
+        assert!(answer["priorities"][ZONE_A].as_u64() > answer["priorities"][ZONE_B].as_u64());
+        assert_eq!((priority(&engine, ZONE_A), priority(&engine, ZONE_B)), (0, 0));
+        assert_eq!(engine.revision(), revision);
     }
 
     #[test]

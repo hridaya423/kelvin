@@ -301,7 +301,7 @@ impl Draft {
             rows.push(field_row(c, "Color", color_field(c, k, &class.schematic_color, selected, true), None));
             rows.push(field_row(c, "Line Style", style, None));
         } else {
-            let board_profiles: Vec<String> = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| read_tuning_profiles(&project.file).into_iter().map(|profile| profile.profile_name).collect()).unwrap_or_default();
+            let board_profiles = profile_names(s);
             let choices = tuning_profile_choices(&board_profiles, &class.tuning_profile.text);
             let current = if class.tuning_profile.text.is_empty() { NO_PROFILE } else { class.tuning_profile.text.as_str() };
             let profile = Select::new("netclass-tuning", &choices)
@@ -388,6 +388,11 @@ fn field_row(c: &Colors, label: &str, field: El, units: Option<&str>) -> El {
     labelled_at(c, label, FORM_LABEL_W, field, units)
 }
 
+fn profile_names(s: &State) -> Vec<String> {
+    let edited = s.setup.as_ref().and_then(|d| d.pages.iter().find_map(|page| if let Body::Profiles(draft) = &page.body { Some(draft.names()) } else { None }));
+    edited.unwrap_or_else(|| s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| read_tuning_profiles(&project.file).into_iter().map(|profile| profile.profile_name).collect()).unwrap_or_default())
+}
+
 fn dialog_menu(s: &State) -> Option<&str> {
     s.setup.as_ref().and_then(|d| d.menu.as_deref())
 }
@@ -461,6 +466,22 @@ mod tests {
         assert_eq!(tuning_profile_choices(&board, ""), ["(none)", "90 ohm", "100 ohm"]);
         assert_eq!(tuning_profile_choices(&board, "100 ohm"), ["(none)", "90 ohm", "100 ohm"]);
         assert_eq!(tuning_profile_choices(&board, "50 ohm"), ["(none)", "90 ohm", "100 ohm", "50 ohm"], "a class that names a missing profile keeps the name until the user chooses another");
+    }
+
+    #[test]
+    fn the_tuning_profile_choice_lists_the_unsaved_profiles_of_the_tuning_profiles_page_of_the_same_dialog() {
+        use crate::shell::{View, open};
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        crate::setup::scene_tuning_profiles(&mut s);
+        let dialog = s.setup.as_mut().unwrap();
+        dialog.current = dialog.page_index("Net Classes");
+        assert!(profile_names(&s).contains(&"DDR4 data".to_owned()), "a profile that the page adds is a choice before OK: {:?}", profile_names(&s));
     }
 
     #[test]

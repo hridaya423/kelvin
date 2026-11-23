@@ -713,7 +713,7 @@ fn place(s: &mut State, kind: Kind, at: V2, tx: &mut Tx) {
     if let Some(mut call) = place_call(s, at) {
         let placed = matches!(call.command.as_str(), "symbol.place" | "symbol.place_unit").then(Kiid::random);
         if let Some(id) = placed {
-            call.args["new_id"] = json!(id.to_string());
+            call.args[if call.command == "symbol.place" { "id" } else { "new_id" }] = json!(id.to_string());
         }
         s.engine_call(call);
         after_placement(s, placed);

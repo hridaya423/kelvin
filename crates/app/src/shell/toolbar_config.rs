@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 common/tool/ui/toolbar_configuration.cpp and common/tool/action_toolbar.cpp (ACTION_TOOLBAR::RebuildToolbar: the strip of each editor reads its configuration).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::eda_3d_viewer_settings::new_eda_3d_viewer_settings;
@@ -76,29 +76,39 @@ impl Toolbars {
             app_settings(new_gerbview_settings).base.params.appearance_custom_toolbars,
             app_settings(new_eda_3d_viewer_settings).base.params.appearance_custom_toolbars,
         ];
-        let Some(dir) = directory() else { return toolbars };
-        for editor in EDITORS {
-            let mut file = ToolbarSettings::new(editor.file());
-            if file.load(&dir).is_ok() {
-                toolbars.stored[editor as usize] = file.stored_config(editor.loc());
-            }
+        if let Some(dir) = directory() {
+            toolbars.load_stored(&dir);
         }
         toolbars
+    }
+
+    pub(super) fn load_stored(&mut self, dir: &Path) {
+        for editor in EDITORS {
+            let mut file = ToolbarSettings::new(editor.file());
+            if file.load(dir).is_ok() {
+                self.stored[editor as usize] = file.stored_config(editor.loc());
+            }
+        }
     }
 
     pub fn save(&self, editor: ToolbarEditor) {
         if session_only() {
             return;
         }
-        let Some(dir) = directory() else { return };
-        let _ = std::fs::create_dir_all(&dir);
+        if let Some(dir) = directory() {
+            self.save_to(&dir, editor);
+        }
+    }
+
+    pub(super) fn save_to(&self, dir: &Path, editor: ToolbarEditor) {
+        let _ = std::fs::create_dir_all(dir);
         let mut file = ToolbarSettings::new(editor.file());
-        let _ = file.load(&dir);
+        let _ = file.load(dir);
         match &self.stored[editor as usize] {
             Some(config) => file.set_stored_config(editor.loc(), config),
             None => file.remove_stored_config(editor.loc()),
         }
-        file.save(&dir);
+        file.save(dir);
     }
 
     pub fn custom(&self, editor: ToolbarEditor) -> bool {

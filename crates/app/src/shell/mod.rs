@@ -422,7 +422,7 @@ pub struct Ui {
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
-    pub toolbars: toolbar_config::Toolbars,
+    pub toolbars: Box<toolbar_config::Toolbars>,
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
@@ -490,7 +490,7 @@ pub struct State {
     pub confirm: confirm::Confirm,
     pub focus_items: Vec<Kiid>,
     pub sheet_sync: Option<sheet_sync::Dialog>,
-    pub ds: Option<drawing_sheet_editor::Editor>,
+    pub ds: Option<Box<drawing_sheet_editor::Editor>>,
     pub viewer3d: Box<viewer3d::Viewer3d>,
     pub rule_editor: Option<Box<crate::setup::rule_editor::RuleEditor>>,
     pub fields_table: Option<Box<crate::fields_table::FieldsTable>>,
@@ -535,7 +535,7 @@ pub struct State {
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
     pub console: Option<Box<console::Console>>,
-    pub auto_repeat: auto_repeat::AutoRepeat,
+    pub auto_repeat: Box<auto_repeat::AutoRepeat>,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
@@ -571,7 +571,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
-    s.ui.toolbars = toolbar_config::Toolbars::load();
+    s.ui.toolbars = Box::new(toolbar_config::Toolbars::load());
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
@@ -666,7 +666,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
-                toolbars: toolbar_config::Toolbars::default(),
+                toolbars: Box::default(),
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),

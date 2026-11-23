@@ -245,3 +245,41 @@ fn the_import_of_an_eagle_board_writes_no_view_into_the_local_settings() {
     }
     let _ = fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_geda_project_file_lists_its_schematics_and_names_the_board_of_the_layout_folder() {
+    let directory = private_directory("geda-prj");
+    let schematics = directory.join("project");
+    fs::create_dir_all(&schematics).expect("the schematic folder is created");
+    fs::create_dir_all(directory.join("layout")).expect("the layout folder is created");
+    for (relative, target) in [("eeschema/io/geda/bezier_test.sch", "project/a.sch"), ("eeschema/io/geda/bus_test.sch", "project/b.sch"), ("pcbnew/io/geda/minimal_test.pcb", "layout/main_board.pcb")] {
+        fs::copy(reference(relative), directory.join(target)).expect("the sample is copied");
+    }
+    let file = schematics.join("design.prj");
+    fs::write(&file, "# a comment\n; another\nschematics a.sch ./b.sch missing.sch   # the pages\noutput-name main_board\n").expect("the project file is written");
+    let project = directory.join("target/imported.kicad_pro");
+    fs::create_dir_all(project.parent().unwrap()).expect("the target folder is created");
+    let result = project_op("project.import", &json!({ "format": "geda", "input": file, "path": project, "create_folder": false, "sch_id": "" })).expect("the project import works");
+    let files = result["schematics"].as_array().expect("the schematic files are listed");
+    assert!(files.len() >= 2, "the second listed page becomes a sub-sheet of the first: {result}");
+    assert!(project.with_extension("kicad_sch").is_file(), "{result}");
+    assert!(project.with_extension("kicad_pcb").is_file(), "the board of output-name in the layout folder is imported: {result}");
+
+    fs::write(&file, "schematics a.sch\n").expect("the project file is written");
+    fs::remove_file(directory.join("layout/main_board.pcb")).expect("the board is removed");
+    let other = directory.join("target2/imported.kicad_pro");
+    fs::create_dir_all(other.parent().unwrap()).expect("the target folder is created");
+    let result = project_op("project.import", &json!({ "format": "geda", "input": file, "path": other, "create_folder": false, "sch_id": "" })).expect("the project import works");
+    assert!(result["board"].is_null(), "without a board file nothing is asked and no board is made: {result}");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn an_easyeda_pro_board_with_teardrops_imports_them_as_filled_unspecified_teardrop_zones() {
+    let (directory, project, result) = imported("easyedapro", "easyedapro-teardrops", "pcbnew/plugins/easyedapro/ProProject_Yuzuki Chameleon_2023-09-02.epro", "0e8ed464f1274d2b83c480e6d5501db7");
+    let board = project.with_extension("kicad_pcb");
+    assert!(board.is_file(), "{result}");
+    let text = fs::read_to_string(&board).expect("the board is read");
+    assert!(text.contains("(type track_end)"), "the teardrop areas are written with the type of an unspecified teardrop");
+    let _ = fs::remove_dir_all(&directory);
+}

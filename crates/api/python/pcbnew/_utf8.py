@@ -39,7 +39,21 @@ class UTF8:
                 text = argument
             else:
                 raise TypeError("in method 'new_UTF8', argument 1 of type 'std::string const &'\n" + _CONSTRUCTORS)
-        self._text = text.split("\0", 1)[0]
+        self._cell = [text.split("\0", 1)[0]]
+
+    @property
+    def _text(self):
+        return self._cell[0]
+
+    @_text.setter
+    def _text(self, value):
+        self._cell[0] = value
+
+    @classmethod
+    def _ref(cls, cell):
+        instance = cls.__new__(cls)
+        instance._cell = cell
+        return instance
 
     def _bytes(self):
         return self._text.encode("utf-8")

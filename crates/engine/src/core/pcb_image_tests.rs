@@ -49,6 +49,15 @@ fn a_jpeg_file_is_kept_by_the_board_as_a_png_of_the_same_size() {
     let kept = crate::sch::items::base64_decode(&image.data).unwrap();
     let header = crate::drawing_sheet::PngHeader::read(&kept).expect("the board keeps a PNG");
     assert_eq!((header.width, header.height), (4, 2));
+    assert_eq!(image.scale, 1.0, "the density 1:1 of the encoder is a shape ratio, not a resolution");
+    let mut dense = jpeg.clone();
+    dense[13] = 1;
+    dense[14..16].copy_from_slice(&150u16.to_be_bytes());
+    dense[16..18].copy_from_slice(&150u16.to_be_bytes());
+    std::fs::write(dir.join("dense.jpg"), &dense).unwrap();
+    engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "file": "dense.jpg" }))]).unwrap();
+    let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
+    assert_eq!(image.scale, 2.0, "a JPEG of 150 PPI is twice as large as the 300 PPI of the kept PNG");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

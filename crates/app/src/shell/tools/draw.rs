@@ -1487,6 +1487,20 @@ mod tests {
     }
 
     #[test]
+    fn a_via_beside_the_outline_of_an_unfilled_copper_polygon_snaps_onto_its_nearest_side_and_not_from_inside() {
+        let Some(mut s) = board_state() else { return };
+        let mm = |value: i32| value * 1_000_000;
+        s.engine_apply(Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.Cu", "points": [[mm(60), mm(60)], [mm(70), mm(60)], [mm(65), mm(70)]], "width": 0 }) }).expect("the polygon is added");
+        let id = s.last_added.first().copied().expect("the polygon has an id");
+        s.engine_apply(Call { command: "item.set".into(), args: json!({ "id": id.to_string(), "property": "Fill", "value": 0 }) }).expect("the fill is switched off");
+        s.ui.pcbnew.editing_magnetic_graphics = true;
+        let near = grid::via_snap(&s, V2::new(mm(65), mm(60) + 150_000), Mods::default()).expect("a pointer beside a side snaps onto it");
+        assert_eq!(near.y, mm(60), "the via lands on the bottom side of the outline: {near:?}");
+        assert_eq!(grid::via_snap(&s, V2::new(mm(65), mm(64)), Mods::default()), None, "inside an unfilled polygon, away from its sides, nothing snaps");
+        assert_eq!(grid::via_snap(&s, V2::new(mm(65), mm(60) + 150_000), Mods { shift: true, ..Mods::default() }), None, "Shift lifts the snap");
+    }
+
+    #[test]
     fn a_via_clicked_beside_a_track_snaps_onto_it_takes_its_net_and_splits_it() {
         use kelvin_engine::geom::seg::Seg;
         use kelvin_engine::pcb::track::BoardTrack;

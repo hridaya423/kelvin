@@ -146,6 +146,14 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::TextItems => text_items(p, c),
         Row::Toolbars(editor) => toolbars(p, c, *editor),
         Row::ActionPlugins => super::action_plugins::view(p, c),
+        Row::Adapter => {
+            let chips = p.adapter_choices().into_iter().enumerate().map(|(n, (name, choice))| {
+                let on = choice == p.adapter;
+                chip(format!("preferences-adapter-{n}"), name, on, c).on_press(move |s: &mut State| s.preferences_adapter(choice.clone()))
+            });
+            let note = text("Takes effect the next time Kelvin starts. A variable WGPU_ADAPTER_NAME or WGPU_POWER_PREF in the environment wins.").font(ty::LABEL).color(c.ink_muted).wrap().min_w(0.0);
+            col().child(labelled(c, "Graphics adapter", row().role("radiogroup").label("Graphics adapter").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(chips))).child(note.px(space::ROW_PAD)).pb(8.0)
+        }
         Row::ApiStatus => text(p.api_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {

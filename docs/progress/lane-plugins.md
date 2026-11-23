@@ -17,6 +17,14 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Reports
 
+### Report 12 (2026-11-23 02:00 by `date`): more `pcbnew` members, kiway commands, refreshPreview
+
+- `dev` (49 commits) merged at 00:50; `cargo check --workspace --all-targets` passes. The order of 22:46 (one `zoom_factors`, one `zoom_preset`) is done.
+- `common.Control.refreshPreview` is `done` (test `offset_tests::a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position`). The kiway commands `$CONFIG`, `$CUSTOM_RULES`, `$DRC`, `$ERC` work (test in `kiway_tests.rs`).
+- Package `pcbnew`, `pcbnew-compare` on the four boards: 17,943 of 17,943 calls equal (was 16,430). New: ten `BOARD` members (user layer count, node count, press-fit and castellated counts, track and via lists, chaining epsilon, unique zone name), `PAD.GetProperty` (read from the unknown field 16 of the pinned `kipy` `Pad`), `PCB_DIMENSION_BASE` (49 of 61 members, text and measured value included), `ClassOf` on the item classes, 52 `PAD` members (three drills, local clearance, mask, paste, zone connection, thermal, pin function and type, unconnected layer mode). Coverage: classes 73 of 180, class members 961 of 4,077.
+- unverified: no corpus board has a pad property other than none; only two aligned dimensions (`interf_u`) exist in the four boards; the oracle cannot call `SetLocalThermalGapOverride` with an integer (TypeError), the package accepts it.
+- Failing test that is not mine: `import_board_tests::the_menu_entry_of_the_non_kicad_board_runs_a_form_and_replaces_the_board_of_the_project_in_two_formats` (fails on `dev` after the merge; first task of its owner lane).
+
 ### Report 11 (2026-11-23 00:30 by `date`): `BOARD_DESIGN_SETTINGS`
 
 - The class `BOARD_DESIGN_SETTINGS` is in `pcbnew` now (`_design.py`), with 93 of 131 members, `VIA_DIMENSION` and `DIFF_PAIR_DIMENSION`. Values come from the project file (`board.design_settings`: the lists, `defaults`) and the `setup` block of the board (via flags). `pcbnew-compare` on pic_programmer, interf_u, StickHub and One-Air-Max: 16,290 of 16,290 calls equal. Open in the class: the arrays `m_LineThickness`, `m_TextSize` (SWIG arrays), DRC severities, `m_DrcExclusions`, `GetStackupDescriptor`, `GetDefaultZoneSettings`, teardrop lists, meander settings, `LoadFromFile`, `CloneFrom`.

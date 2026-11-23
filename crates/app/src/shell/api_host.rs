@@ -61,7 +61,7 @@ impl State {
         let want = self.ui.common.api_enable_server;
         match (&self.api, want, self.waker.clone()) {
             (Some(host), _, _) => host.enabled.store(want, Ordering::Relaxed),
-            (None, true, Some(waker)) => self.api = ApiHost::start(waker),
+            (None, true, Some(waker)) => self.api = ApiHost::start(waker).map(Box::new),
             _ => {}
         }
     }

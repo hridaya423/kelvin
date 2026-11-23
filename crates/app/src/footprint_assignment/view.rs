@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, FileDialogOptions, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::{Ask, Assign, EquFiles, TITLE};
@@ -308,6 +308,15 @@ fn small(a: &Assign, key: String, title: &'static str, enabled: bool, press: imp
     Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&a.kit).key(key)
 }
 
+fn browse_equ(_: &mut State, tx: &mut Tx) {
+    let options = FileDialogOptions { title: "Footprint Association File".into(), ..FileDialogOptions::default() };
+    tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| {
+        if let Ok(Some(path)) = result {
+            s.fp_equ_add_path(&path);
+        }
+    });
+}
+
 fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
     let last = equ.files.len().saturating_sub(1);
     let rows = equ.files.iter().enumerate().map(|(at, file)| {
@@ -317,6 +326,7 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
             .gap(6.0)
             .items_center()
             .child(text(file.clone()).font(ty::LABEL).color(c.ink).truncate().min_w(0.0).grow(1.0))
+            .child(small(a, format!("fp-equ-edit-{at}"), "Edit", true, move |s: &mut State| s.fp_equ_edit(at)))
             .child(small(a, format!("fp-equ-up-{at}"), "Up", at > 0, move |s: &mut State| s.fp_equ_move(at, false)))
             .child(small(a, format!("fp-equ-down-{at}"), "Down", at < last, move |s: &mut State| s.fp_equ_move(at, true)))
             .child(small(a, format!("fp-equ-remove-{at}"), "Remove", true, move |s: &mut State| s.fp_equ_remove(at)))
@@ -338,6 +348,9 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
         .build(&a.kit)
         .key("fp-equ-input")
         .autofocus();
+    let table = equ.substitutions.iter().map(|(name, value)| {
+        row().h(ROW_H).px(12.0).gap(12.0).items_center().child(text(name.clone()).font(ty::LABEL).color(c.ink).w(190.0)).child(text(value.clone()).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).grow(1.0))
+    });
     let empty = equ.files.is_empty().then(|| text("The project names no association file.").font(ty::LABEL).color(c.ink_muted));
     col().key("fp-equ-pane")
         .grow(1.0)
@@ -345,7 +358,18 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
         .child(group_label(c, "Footprint association files"))
         .child(col().px(12.0).pb(8.0).gap(4.0).child(text("Files are read in this order. ${KIPRJMOD} is the project folder.").font(ty::LABEL).color(c.ink_muted).wrap()).children(empty))
         .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
-        .child(row().px(12.0).py(8.0).gap(6.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(el().grow(1.0).min_w(0.0).child(input)).child(small(a, "fp-equ-add".to_owned(), "Add", !equ.input.text.trim().is_empty(), |s: &mut State| s.fp_equ_add())))
+        .child(group_label(c, "Available path substitutions"))
+        .child(col().pb(8.0).children(table))
+        .child(
+            row().px(12.0)
+                .py(8.0)
+                .gap(6.0)
+                .items_center()
+                .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+                .child(el().grow(1.0).min_w(0.0).child(input))
+                .child(Button::new("Browse...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(browse_equ).build(&a.kit).key("fp-equ-browse"))
+                .child(small(a, "fp-equ-add".to_owned(), "Add", !equ.input.text.trim().is_empty(), |s: &mut State| s.fp_equ_add())),
+        )
 }
 
 fn footprints(s: &State, a: &Assign, body: f32) -> El {

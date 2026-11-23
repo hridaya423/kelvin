@@ -75,11 +75,11 @@ blocked row: **Print** (`dialog_print_generic`): sets :: needs a printer and a p
 blocked row: **Tuning Pattern Properties** (`dialog_t :: the Target Delay field needs the tuning profile engine of lane board (target delay from the length-time model)
 blocked row: Project manager: Project import of non-K :: the local-settings leftovers (`pcbnew/files.cpp:802-810`) need an importer that sets them; none exists and no oracle shows them
 blocked row: Legacy schematic import: the ERC of `ele :: the 5 differing items are in the scope of the checks lane (the schematic ERC row `01-cli.md`)
-blocked row: **Plugin options** (`dialog_plugin_o :: belongs to the deferred Python scripting row (orchestrator decision 2026-11-21); no plugin exists to take options
-blocked row: **Printer list** (`panel_printer_list :: the list of system printers; the session has none and no print dialog to host it
-blocked row: **Produce pcb** (`dialog_produce_pcb :: needs the network (manufacturer list and upload); no scene and no test reach the network
-blocked row: **Report** (`dialog_HTML_reporter): se :: no static labels; the reporter is the message panel of each dialog that uses it, and no oracle exists for a GUI-only panel
-blocked row: **Report** (`dialog_book_reporter): se :: same as the HTML reporter; it needs the book (multi-sheet) plot run of the Print row
+blocked row: **Plugin options** (`dialog_plugin_optio :: belongs to the deferred Python scripting row (orchestrator decision 2026-11-21); no plugin exists to take options
+blocked row: **Printer list** (`panel_printer_list`): :: the list of system printers; the session has none and no print dialog to host it
+blocked row: **Produce pcb** (`dialog_produce_pcb`):  :: needs the network (manufacturer list and upload); no scene and no test reach the network
+blocked row: **Report** (`dialog_HTML_reporter`): set :: no static labels; the reporter is the message panel of each dialog that uses it, and no oracle exists for a GUI-only panel
+blocked row: **Report** (`dialog_book_reporter`): set :: same as the HTML reporter; it needs the book (multi-sheet) plot run of the Print row
 blocked row: Git secret store: the Credential Manager :: the 2 tests write to the Credential Manager of the user (desktop session); the user runs `C:/kelvin-build/run-interactive-tests.cmd`
 blocked row: Database library: drivers other than the :: no Excel, SQL Server or PostgreSQL source and no data source name to test against
 - 2026-11-23 05:30, built (workspace check ok, comments 0): `dev` merged; my duplicate board viewports dropped (dev's `viewports_2d.set` and Viewports section kept; my `viewports.set`, `project/viewports.rs`, two tests and `viewport_name` removed). Done since the last note: rows `Image editor` (command `image.edit`, Image Properties dialog on E), gEDA and EasyEDA picture imports, and the net colours of `Appearance controls` (command `net_color.set`; swatch, picker and right-press menu on the Nets tab; picture `D:/kelvin/snaps/interchange-layers/net-colors.png`). Rule noted: `git grep` the feature on `dev` before a row.

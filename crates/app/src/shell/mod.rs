@@ -423,7 +423,7 @@ pub struct State {
     pub net_navigator: Option<Box<net_navigator::NetNavigator>>,
     pub net_inspector: Option<Box<net_inspector::NetInspector>>,
     pub search_pane: Option<Box<search_pane::SearchPane>>,
-    pub pcb: Option<Pcb>,
+    pub pcb: Option<Box<Pcb>>,
     pub canvases: Vec<Canvas>,
     pub opening: Opening,
     pub selected: HashSet<Kiid>,
@@ -786,7 +786,7 @@ impl State {
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
-            self.pcb = Some(pcb);
+            self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
@@ -990,7 +990,7 @@ impl State {
         let canvas = &mut self.canvases[BOARD];
         let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
-        self.pcb = Some(pcb);
+        self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         self.read_layer_alphas();
         self.mark_board();

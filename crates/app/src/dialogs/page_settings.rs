@@ -2,11 +2,13 @@
 
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::drawing_sheet::Clock;
+use kelvin_engine::project::drawing_sheet::DrawingSheet;
+use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::sch::screen::{PageInfo, PageType, TitleBlock};
 use kelvin_render::library::page_preview;
 use serde_json::{Value, json};
 
-use super::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use super::{Button, Control, Dialog, Picker, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::{PREVIEW, State};
 use crate::shell::palette::form::{self, Form};
 
@@ -54,43 +56,44 @@ const fn text_field(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Text, "").default("\"\""), label, "Title Block Parameters")
 }
 
-const fn base() -> [Control; 17] {
-    let mut controls = [text_field("title", "Title"); 17];
+const fn base() -> [Control; 18] {
+    let mut controls = [text_field("title", "Title"); 18];
     controls[0] = Control::new(ArgDef::new("paper", ArgKind::Text, "").values(&PAPERS).default("\"A4\""), "Paper", "Paper").choices(&PAPER_LABELS);
     controls[1] = Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&["landscape", "portrait"]).default("\"landscape\""), "Orientation", "Paper").choices(&["Landscape", "Portrait"]);
     controls[2] = Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH).default("0"), "Width", "Custom paper size");
     controls[3] = Control::new(ArgDef::new("height", ArgKind::Integer, LENGTH).default("0"), "Height", "Custom paper size");
-    controls[4] = text_field("title", "Title");
-    controls[5] = text_field("date", "Issue Date");
-    controls[6] = text_field("revision", "Revision");
-    controls[7] = text_field("company", "Company");
+    controls[4] = Control::new(ArgDef::new("drawing_sheet", ArgKind::Text, "").default("\"\""), "Drawing sheet file", "Drawing Sheet").picker(Picker::DrawingSheets("Default drawing sheet")).help("A .kicad_wks file of the project folder.");
+    controls[5] = text_field("title", "Title");
+    controls[6] = text_field("date", "Issue Date");
+    controls[7] = text_field("revision", "Revision");
+    controls[8] = text_field("company", "Company");
     let mut number = 0;
     while number < 9 {
-        controls[8 + number] = text_field(COMMENTS[number], COMMENT_LABELS[number]);
+        controls[9 + number] = text_field(COMMENTS[number], COMMENT_LABELS[number]);
         number += 1;
     }
     controls
 }
 
-const fn with_exports() -> [Control; 31] {
-    let mut controls = [text_field("title", "Title"); 31];
+const fn with_exports() -> [Control; 32] {
+    let mut controls = [text_field("title", "Title"); 32];
     let base = base();
     let mut at = 0;
-    while at < 17 {
+    while at < 18 {
         controls[at] = base[at];
         at += 1;
     }
     let mut export = 0;
     while export < 14 {
         let (name, label) = EXPORTS[export];
-        controls[17 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
+        controls[18 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
         export += 1;
     }
     controls
 }
 
-static BOARD_CONTROLS: [Control; 17] = base();
-static SCHEMATIC_CONTROLS: [Control; 31] = with_exports();
+static BOARD_CONTROLS: [Control; 18] = base();
+static SCHEMATIC_CONTROLS: [Control; 32] = with_exports();
 
 static BUTTONS: [Button; 1] = [Button { label: "Set the issue date to today (<<<)", press: date_today }];
 
@@ -142,6 +145,7 @@ fn args(values: &Values, form: &Form) -> Values {
     } else {
         args.insert("portrait".into(), json!(values.get("orientation").and_then(Value::as_str) == Some("portrait")));
     }
+    args.insert("drawing_sheet".into(), json!(values.get("drawing_sheet").and_then(Value::as_str).unwrap_or_default()));
     for name in ["title", "date", "revision", "company"].into_iter().chain(COMMENTS) {
         args.insert(name.into(), json!(values.get(name).and_then(Value::as_str).unwrap_or_default()));
     }
@@ -178,6 +182,7 @@ fn load_schematic(s: &State, form: &mut Form) {
     let (page, block) = (&screen.page, &screen.title_block);
     fill_page(form, page.kind.name(), page.portrait, page.width_mils, page.height_mils);
     fill_title_block(form, &block.title, &block.date, &block.revision, &block.company, &block.comments);
+    form.fill("drawing_sheet", &engine.project.as_ref().map(|project| project.file.schematic_drawing_sheet_file()).unwrap_or_default());
 }
 
 fn load_board(s: &State, form: &mut Form) {
@@ -185,6 +190,7 @@ fn load_board(s: &State, form: &mut Form) {
     let (page, block) = (&board.page, &board.title_block);
     fill_page(form, page.type_name(), page.portrait, page.width_mils, page.height_mils);
     fill_title_block(form, &block.title, &block.date, &block.revision, &block.company, &block.comments);
+    form.fill("drawing_sheet", &s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.board_drawing_sheet_file()).unwrap_or_default());
 }
 
 pub const PREVIEW_SIZE: (u32, u32) = (420, 260);
@@ -205,7 +211,9 @@ pub fn draw_preview(s: &mut State) {
     }
     page.set_portrait(text("orientation") == "portrait");
     let block = TitleBlock { title: text("title"), date: text("date"), revision: text("revision"), company: text("company"), comments: COMMENTS.map(text) };
-    let Some(shown) = page_preview(&page, &block, PREVIEW_SIZE) else { return };
+    let sheet = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.drawing_sheet_path(&text("drawing_sheet")));
+    let drawing_sheet = read_drawing_sheet(sheet.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
+    let Some(shown) = page_preview(&page, &block, drawing_sheet, PREVIEW_SIZE) else { return };
     let canvas = &mut s.canvases[PREVIEW];
     canvas.scene = shown.scene;
     canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));

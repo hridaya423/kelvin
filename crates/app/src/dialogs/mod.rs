@@ -36,6 +36,7 @@ pub enum Picker {
     Generators(&'static str),
     Lengths(&'static [i32]),
     Colors(&'static str),
+    DrawingSheets(&'static str),
 }
 
 #[derive(Clone, Copy)]

@@ -1086,16 +1086,18 @@ impl Engine {
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         Ok((pickers, outputs, files))
     }
 
     fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
-        if let Some(project) = &self.project
+        if let Some(project) = self.project.as_mut()
             && pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }))
         {
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         pickers
     }
@@ -1123,6 +1125,12 @@ impl Engine {
     fn diff(&self, pickers: &[Picker]) -> Diff {
         let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
         diff(&self.design, project, pickers)
+    }
+}
+
+fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {
+    if project.resolve_drawing_sheets() {
+        design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
     }
 }
 

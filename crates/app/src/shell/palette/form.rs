@@ -607,6 +607,12 @@ impl Form {
                             .chain(COLOR_REFS.iter().map(|entry| Pick { value: format!("#{:02X}{:02X}{:02X}", entry.red, entry.green, entry.blue), label: entry.color_name.to_owned(), color: Some(display_color([f64::from(entry.red) / 255.0, f64::from(entry.green) / 255.0, f64::from(entry.blue) / 255.0, 1.0])) }))
                             .collect();
                     }
+                    Picker::DrawingSheets(none) => {
+                        field.pick_empty = none;
+                        let mut names: Vec<String> = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".kicad_wks")).collect();
+                        names.sort();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();

@@ -1676,6 +1676,7 @@ impl State {
             Action::UnfoldBus => chooser::open_unfold(self),
             Action::PlaceDesignBlock => chooser::open_blocks(self, false),
             Action::PlaceLinkedDesignBlock => design_blocks::place_linked(self),
+            Action::EditDesignBlockProperties => palette::open_form(self, "design_block.set_properties"),
             Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
             Action::DrawBezier if self.ui.view == View::Symbol => tools::start_symbol_draw(self, tools::SymbolDrawKind::Bezier),
             Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),

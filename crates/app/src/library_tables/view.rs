@@ -72,7 +72,8 @@ fn toolbar(p: &LibraryTables, c: &Colors) -> El {
 
 fn add_existing(s: &mut State, tx: &mut Tx) {
     let Some(p) = s.library_tables.as_ref() else { return };
-    let options = FileDialogOptions { title: "Add Existing Library".into(), directory: None, ..Default::default() };
+    let title = if p.kind == TableKind::DesignBlock { "Select KiCad Library" } else { "Add Existing Library" };
+    let options = FileDialogOptions { title: title.into(), directory: None, ..Default::default() };
     if p.kind == TableKind::Symbol {
         tx.open_file(options.filter("KiCad symbol libraries", &["kicad_sym"]).filter("Legacy symbol libraries", &["lib"]), answer);
     } else {

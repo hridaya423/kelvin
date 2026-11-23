@@ -41,3 +41,7 @@ More rows in the stream `views-extra` (7 open rows): the four panels of the DRC 
 ## Scope move of 2026-11-23 07:30
 
 Toolbar customization (`panel_toolbar_customization`) is yours, in the stream `views-extra` (from lane output): the toolbars become a model that the user edits, in each editor.
+
+## Scope move of 2026-11-23 08:02
+
+To lane shell (`app-tools`): Mouse settings: the right button drag action, and Setup rules: syntax colouring and line numbers. Both need the Rune change that lane shell makes.

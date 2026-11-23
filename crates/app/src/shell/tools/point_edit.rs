@@ -357,6 +357,30 @@ pub fn scene(s: &mut State) {
     }
 }
 
+pub fn anchors_debug_scene(s: &mut State) {
+    s.set_view(View::Board);
+    s.ui.advanced.enable_snap_anchors_debug = true;
+    let Some(track) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.tracks.iter().find_map(|item| match item {
+        kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(track.start),
+        _ => None,
+    })) else { return };
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
+    let viewport = s.canvases[crate::shell::BOARD].viewport();
+    let zoom = if viewport[0] > 0.0 { viewport[0] / 30_000_000.0 } else { 2e-5 };
+    s.canvases[crate::shell::BOARD].jump_to(([f64::from(track.x), f64::from(track.y)], zoom));
+    let at = |x: i32, y: i32| json!([track.x + x, track.y + y]);
+    let rectangle = Call { command: "board.add_rectangle".into(), args: json!({ "layer": layer, "start": [track.x, track.y], "end": [track.x + 6_000_000, track.y + 5_000_000] }) };
+    let polygon = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-8_000_000, -6_000_000), at(-2_000_000, -6_000_000), at(-2_000_000, -1_000_000), at(-8_000_000, -1_000_000)] }) };
+    if s.engine_apply(rectangle).is_err() || s.engine_apply(polygon).is_err() {
+        return;
+    }
+    s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
+    let Some((_, corner)) = handles(s).into_iter().find(|(target, _)| *target == Target::Point(2)) else { return };
+    if begin(s, screen(s, corner)) {
+        moved(s, screen(s, V2::new(track.x - 150_000, track.y - 100_000)), Mods { cmd: true, ..Mods::default() });
+    }
+}
+
 pub fn snap_lines_scene(s: &mut State) {
     polygon_scene(s);
     s.ui.pcbnew.editing_pcb_angle_snap_mode = 1;

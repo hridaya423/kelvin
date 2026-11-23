@@ -1185,6 +1185,7 @@ impl State {
             })
             .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
+        engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()

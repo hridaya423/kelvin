@@ -10,6 +10,7 @@ const BALL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/
 const BARREL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/barrel.igs");
 const FAN: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/fan.igs");
 const SHEET: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/sheet.igs");
+const ELLIPSE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ellipse.igs");
 
 fn model(text: &str) -> S3dModel {
     load_text(text).expect("the model loads").get_model().expect("the model has meshes")
@@ -194,4 +195,25 @@ fn a_ruled_surface_joins_the_points_of_its_two_lines_at_equal_parameters() {
         let expected = across * (2.0 - (position[0] + 4.0) * 3.0 / 8.0);
         assert!((position[2] - expected).abs() < 0.01 && position[0].abs() <= 4.01 && position[1].abs() <= 3.01, "{position:?} {expected}");
     }
+}
+
+#[test]
+fn a_conic_arc_of_form_one_is_a_rotated_ellipse_and_the_face_it_closes_with_its_chord_has_half_the_ellipse_area() {
+    let model = model(ELLIPSE);
+    let mesh = &model.meshes[0];
+    let (a, b, turn, centre) = (4.0_f64, 2.2_f64, 30.0_f64.to_radians(), [1.0_f64, 0.5]);
+    let mut area = 0.0_f64;
+    for position in &mesh.positions {
+        assert!((position[2] - 1.5).abs() < 1e-4, "{position:?}");
+        let offset = [f64::from(position[0]) - centre[0], f64::from(position[1]) - centre[1]];
+        let along = offset[0] * turn.cos() + offset[1] * turn.sin();
+        let across = -offset[0] * turn.sin() + offset[1] * turn.cos();
+        assert!((along / a).powi(2) + (across / b).powi(2) <= 1.0 + 1e-3 && across >= -1e-3, "{position:?}");
+    }
+    for triangle in mesh.face_idx.chunks(3) {
+        let [p, q, r] = [triangle[0], triangle[1], triangle[2]].map(|i| mesh.positions[i as usize]);
+        area += f64::from((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])).abs() / 2.0;
+    }
+    let expected = std::f64::consts::PI * a * b;
+    assert!((area - expected).abs() < 0.02 * expected, "{area} {expected}");
 }

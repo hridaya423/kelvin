@@ -47,7 +47,7 @@ impl EmbeddedFilesDialog {
     }
 }
 
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -66,7 +66,7 @@ fn dialog(s: &mut State) -> &mut EmbeddedFilesDialog {
 }
 
 impl Target {
-    fn call(&self, verb: &str, mut args: serde_json::Value) -> Call {
+    pub(crate) fn call(&self, verb: &str, mut args: serde_json::Value) -> Call {
         let command = match self {
             Target::Board => format!("board.{verb}_embedded_file"),
             Target::Schematic => format!("sch.{verb}_embedded_file"),

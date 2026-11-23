@@ -70,25 +70,20 @@ class BOARD_READS:
         sign, complement = self._dp_suffix(net.GetNetname())
         return self.FindNet(complement) if sign else None
 
-    def GetVariantNamesForUI(self):
-        return [DEFAULT_VARIANT_NAME]
-
-    def HasVariant(self, name):
-        return False
-
-    def GetVariantDescription(self, name):
-        return ""
-
     def GetProperties(self):
+        if "_properties" in self.__dict__:
+            return self._properties
         try:
             with open(self._session.filename, encoding="utf-8") as handle:
                 text = handle.read()
         except (OSError, AttributeError):
-            return {}
+            text = ""
+        from ._maps import MAP_STRING_STRING
+
         found = {}
         for key, value in PROPERTY_LINE.findall(text):
             found[unquote(key)] = unquote(value)
-        return dict(sorted(found.items()))
+        return MAP_STRING_STRING._from_pairs(sorted(found.items()))
 
 
 MANDATORY_LAYERS = {C.B_Cu, C.F_Cu, C.B_CrtYd, C.F_CrtYd, C.Edge_Cuts, C.Margin}

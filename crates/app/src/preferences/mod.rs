@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod action_plugins;
+mod data_sources;
+mod field_names;
 pub(crate) mod adapter;
 mod grid_list;
 mod layer_names;
@@ -88,6 +90,8 @@ pub struct Preferences {
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
     pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
+    pub data_sources: std::cell::RefCell<Option<Vec<String>>>,
+    pub field_names: field_names::Draft,
     pub api_socket: Option<String>,
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
@@ -418,6 +422,8 @@ impl State {
             notice: None,
             confirm_reset: false,
             python_checked: std::cell::RefCell::new(None),
+            data_sources: std::cell::RefCell::new(None),
+            field_names: field_names::Draft::default(),
             api_socket: self.api_socket(),
             edits: Vec::new(),
             text_items: Vec::new(),
@@ -428,6 +434,7 @@ impl State {
         };
         preferences.edits = preferences.edits_of();
         preferences.text_items = preferences.text_items_of();
+        preferences.field_names = preferences.field_names_of();
         preferences.interpreter_before = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
         self.preferences = Some(Box::new(preferences));
         self.draw_color_preview();
@@ -573,6 +580,9 @@ impl State {
     }
 
     pub fn preferences_ok(&mut self) {
+        if self.preferences_ask_white_space() {
+            return;
+        }
         let Some(mut preferences) = self.preferences.take() else { return };
         if !preferences.invalid.is_empty() {
             self.preferences = Some(preferences);
@@ -637,6 +647,9 @@ impl State {
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());
+            if let Some(engine) = self.engine.as_mut() {
+                engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
+            }
         }
         if preferences.touched[File::Pcbnew as usize] {
             self.ui.pcbnew = Box::new(preferences.pcbnew.values.clone());

@@ -10,6 +10,7 @@ SHAPE_TARGETS = ("SHAPE_ARC", "SHAPE_CIRCLE", "SHAPE_COMPOUND", "SHAPE_LINE_CHAI
 
 def _caster(cls):
     def cast(item):
+        item = getattr(item, "_target", item)
         return item if cls is not None and isinstance(item, cls) else None
 
     return cast

@@ -179,6 +179,16 @@ class Session:
         command.error_outside = error_outside
         return self.send(command, KelvinMergePrimitivesResponse).merged
 
+    def query(self, name, **arguments):
+        import json
+
+        from ._kelvin import KelvinQuery, KelvinQueryResponse
+
+        command = KelvinQuery()
+        command.name = name
+        command.arguments = json.dumps(arguments)
+        return json.loads(self.send(command, KelvinQueryResponse).result)
+
     def arc_centers(self):
         from ._kelvin import KelvinArcCentersResponse, KelvinGetArcCenters
 

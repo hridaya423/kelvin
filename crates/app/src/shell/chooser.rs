@@ -5,17 +5,18 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::library::search::{SearchHit, search};
 use kelvin_engine::library::{LibraryKind, LibraryManager};
-use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
+use kelvin_engine::sch::lib_symbol::{PowerKind, str_num_cmp_ignore_case};
+use kelvin_engine::sch::screen::SchItem;
 use kelvin_render::library::{board_preview, footprint_preview, schematic_preview, symbol_preview};
 use rune::{Cursor, El, Key, TextEdit, col, edit_access, el, icon, row, spacer, text, text_input};
-use rune_kit::glyphs;
+use rune_kit::{Button, ButtonVariant, Checkbox, glyphs};
 use serde_json::json;
 
 use super::palette::form::sheet_of;
 use super::{PREVIEW, State, View, tools};
 use kelvin_app::canvas::CANVAS_MARK;
 use crate::theme::schematic::sheet_colors;
-use crate::theme::{motion, radius, space, text as ty};
+use crate::theme::{kit, motion, radius, space, text as ty};
 
 const FILTER: &str = "chooser-filter";
 const LIMIT: usize = 40;
@@ -41,6 +42,10 @@ pub struct Chooser {
     pub tab3d: bool,
     pub expanded: Vec<String>,
     pub columns: Option<super::chooser_columns::ColumnsForm>,
+    pub keep: bool,
+    pub all_units: bool,
+    pub symbol_status: String,
+    pub footprint_status: &'static str,
 }
 
 pub struct Blocks {
@@ -57,11 +62,19 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "" }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
         self.hits.get(self.cursor)
+    }
+
+    fn symbols(&self) -> bool {
+        !self.footprints && self.blocks.is_none() && self.unfold.is_none()
+    }
+
+    fn grouped(&self) -> bool {
+        self.symbols() && self.filter.text.trim().is_empty()
     }
 
     fn browsing(&self) -> bool {
@@ -194,16 +207,60 @@ pub fn search_again(s: &mut State) {
         chooser.hits = browse(engine.libraries(), &chooser.expanded);
         chooser.total = chooser.hits.len();
     } else if text.is_empty() {
-        chooser.hits.clear();
-        chooser.total = 0;
+        chooser.hits = grouped_hits(engine, &s.tools.symbol_history, chooser.power);
+        chooser.total = chooser.hits.len();
     } else {
         let kind = if chooser.footprints { LibraryKind::Footprint } else { LibraryKind::Symbol };
         let result = search(engine.libraries(), kind, &text, LIMIT, None);
         chooser.hits = result.hits;
         chooser.total = result.total;
     }
-    chooser.cursor = 0;
+    chooser.cursor = chooser.hits.iter().position(|hit| !hit.lib_id.is_empty()).unwrap_or(0);
     refresh_preview(s);
+}
+
+const RECENT: &str = "-- Recently Used --";
+const PLACED: &str = "-- Already Placed --";
+
+fn symbol_hit(libraries: &LibraryManager, lib_id: &str, power: bool) -> Option<SearchHit> {
+    let lib = libraries.symbol(lib_id).ok().filter(|lib| (lib.power != PowerKind::Normal) == power)?;
+    let (library, name) = lib_id.split_once(':')?;
+    let description = lib.field_by_name("Description").map(|field| field.text.text.clone()).unwrap_or_default();
+    Some(SearchHit { lib_id: lib_id.to_owned(), library: library.to_owned(), name: name.to_owned(), description, keywords: lib.keywords.clone(), score: 0, exact: false, pins: 0 })
+}
+
+fn placed_ids(design: &kelvin_engine::core::Design) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for doc in design.documents() {
+        if !matches!(doc, kelvin_engine::core::DocId::Screen(_)) {
+            continue;
+        }
+        for item in &design.screen(doc).items {
+            if let SchItem::Symbol(symbol) = item {
+                let id = symbol.lib_id.format();
+                if !found.contains(&id) {
+                    found.push(id);
+                }
+            }
+        }
+    }
+    found
+}
+
+fn grouped_hits(engine: &kelvin_engine::core::Engine, history: &[String], power: bool) -> Vec<SearchHit> {
+    let libraries = engine.libraries();
+    let recent: Vec<SearchHit> = history.iter().filter_map(|id| symbol_hit(libraries, id, power)).collect();
+    let mut placed: Vec<SearchHit> = placed_ids(engine.design()).iter().filter_map(|id| symbol_hit(libraries, id, power)).collect();
+    placed.sort_by(|a, b| a.name.cmp(&b.name));
+    let header = |title: &str| SearchHit { lib_id: String::new(), library: String::new(), name: title.to_owned(), description: String::new(), keywords: String::new(), score: 0, exact: false, pins: 0 };
+    let mut hits = Vec::new();
+    for (title, members) in [(RECENT, recent), (PLACED, placed)] {
+        if !members.is_empty() {
+            hits.push(header(title));
+            hits.extend(members);
+        }
+    }
+    hits
 }
 
 fn browse(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
@@ -336,8 +393,22 @@ fn refresh_preview(s: &mut State) {
     let overriding = s.override_item_colors();
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let appearance = &s.ui.eeschema;
-    let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().symbol(&lib_id).ok());
+    let loaded = lib_id.clone().zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().symbol(&lib_id).ok());
     let footprint = loaded.as_ref().and_then(|lib| lib.field_by_name("Footprint")).map(|field| field.text.text.clone()).unwrap_or_default();
+    let symbol_status = match (&lib_id, &loaded) {
+        (None, _) => "No symbol selected".to_owned(),
+        (Some(lib_id), None) => {
+            let (library, name) = lib_id.split_once(':').unwrap_or(("", lib_id));
+            format!("Error loading symbol {name} from library '{library}'.")
+        }
+        _ => String::new(),
+    };
+    let footprint_status = match (&loaded, footprint.is_empty()) {
+        (None, _) => "",
+        (_, true) => "No footprint specified",
+        _ if s.engine.as_ref().is_some_and(|engine| engine.libraries().footprint(&footprint).is_err()) => "Invalid footprint specified",
+        _ => "",
+    };
     let shown = loaded.and_then(|lib| {
         symbol_preview(&lib, 1, 1, (PREVIEW_W as u32, PREVIEW_H as u32), |render| {
             render.apply_appearance(appearance);
@@ -354,6 +425,8 @@ fn refresh_preview(s: &mut State) {
     if let Some(chooser) = s.chooser.as_mut() {
         chooser.footprint = footprint;
         chooser.drawn = drawn;
+        chooser.symbol_status = symbol_status;
+        chooser.footprint_status = footprint_status;
     }
 }
 
@@ -364,7 +437,14 @@ pub fn close(s: &mut State) {
 fn step(s: &mut State, by: i32) {
     if let Some(chooser) = s.chooser.as_mut() {
         let last = chooser.hits.len().saturating_sub(1) as i32;
-        chooser.cursor = (chooser.cursor as i32 + by).clamp(0, last) as usize;
+        let heading = |at: i32| chooser.grouped() && chooser.hits.get(at as usize).is_some_and(|hit| hit.lib_id.is_empty());
+        let mut at = (chooser.cursor as i32 + by).clamp(0, last);
+        while heading(at) && (0..=last).contains(&(at + by.signum())) {
+            at += by.signum();
+        }
+        if !heading(at) {
+            chooser.cursor = at as usize;
+        }
     }
     refresh_preview(s);
 }
@@ -375,6 +455,9 @@ pub fn pick(s: &mut State, index: Option<usize>) {
         chooser.cursor = index;
     }
     let Some(lib_id) = chooser.hit().map(|hit| hit.lib_id.clone()) else { return };
+    if lib_id.is_empty() && chooser.grouped() {
+        return;
+    }
     if lib_id.is_empty() && chooser.footprints {
         let nickname = chooser.hit().map(|hit| hit.name.clone()).unwrap_or_default();
         toggle_library(s, &nickname);
@@ -394,12 +477,17 @@ pub fn pick(s: &mut State, index: Option<usize>) {
     }
     let (power, unfold) = (chooser.power, chooser.unfold.as_ref().map(|unfold| (unfold.bus, unfold.at)));
     let block = chooser.blocks.as_ref().map(|blocks| blocks.sheet);
+    let (keep, all_units) = (chooser.keep, chooser.all_units);
     s.chooser = None;
     match (unfold, block) {
         (Some((bus, at)), _) => tools::start_unfold(s, bus, lib_id, at),
         (_, Some(_)) if s.ui.view == View::Board => tools::start_board_block(s, lib_id, false),
         (_, Some(sheet)) => tools::start_block(s, lib_id, sheet),
-        _ => tools::start_symbol_place(s, lib_id, power),
+        _ => {
+            s.tools.symbol_history.retain(|id| *id != lib_id);
+            s.tools.symbol_history.insert(0, lib_id.clone());
+            tools::start_symbol_place_chosen(s, lib_id, power, keep, all_units);
+        }
     }
 }
 
@@ -410,6 +498,7 @@ fn rows(s: &State, chooser: &Chooser) -> El {
     let with_description = columns.iter().any(|name| name == "Description");
     let list = chooser.hits.iter().enumerate().skip(first).take(SHOWN).map(|(i, hit)| {
         let lit = i == chooser.cursor;
+        let header = hit.lib_id.is_empty() && chooser.grouped();
         let library = chooser.browsing() && hit.lib_id.is_empty();
         let member = chooser.browsing() && !library;
         let base = row()
@@ -424,11 +513,14 @@ fn rows(s: &State, chooser: &Chooser) -> El {
             .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
             .on_press(move |s: &mut State| pick(s, Some(i)));
         let base = if chooser.browsing() { base.on_secondary_press(|s: &mut State, at, _| super::palette::menu::open_tree_menu(s, [at.x, at.y], None, None)) } else { base };
+        if header {
+            return base.cursor(Cursor::Default).child(el().grow(1.0).min_w(0.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink_muted).truncate()));
+        }
         if library {
             let chevron = icon(if hit.pins == 1 { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted);
             return base.child(chevron).child(el().grow(1.0).min_w(0.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()));
         }
-        base.pl(if member { 28.0 } else { 8.0 })
+        base.pl(if member || chooser.grouped() { 28.0 } else { 8.0 })
             .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(text(hit.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate()))
             .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { hit.description.clone() } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
@@ -438,6 +530,25 @@ fn rows(s: &State, chooser: &Chooser) -> El {
         if with_description { header.child(el().grow(1.0).min_w(0.0).child(text("Description").font(ty::LABEL).color(c.ink_muted))) } else { header.child(el().grow(1.0)) }
     });
     col().key("chooser-rows").gap(2.0).children(header).children(list)
+}
+
+fn buttons(s: &State, chooser: &Chooser) -> El {
+    let k = kit(&s.theme.c);
+    let keep = Checkbox::new(chooser.keep).label("Place repeated copies").on_toggle(|s: &mut State| flip(s, true)).build(&k).key("chooser-keep").help("Keep the symbol selected for subsequent clicks.");
+    let units = Checkbox::new(chooser.all_units).label("Place all units").on_toggle(|s: &mut State| flip(s, false)).build(&k).key("chooser-all-units").help("Sequentially place all units of the symbol.");
+    let cancel = Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| close(s)).build(&k).key("chooser-cancel");
+    let ok = Button::new("OK").variant(ButtonVariant::Submit).disabled(chooser.hit().is_none_or(|hit| hit.lib_id.is_empty())).on_press(|s: &mut State| pick(s, None)).build(&k).key("chooser-ok");
+    row().key("chooser-buttons").h(space::CONTROL).px(8.0).gap(24.0).items_center().child(keep).child(units).child(spacer()).child(cancel).child(ok)
+}
+
+pub fn flip(s: &mut State, keep: bool) {
+    if let Some(chooser) = s.chooser.as_mut() {
+        if keep {
+            chooser.keep = !chooser.keep;
+        } else {
+            chooser.all_units = !chooser.all_units;
+        }
+    }
 }
 
 fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &crate::theme::Colors) -> El {
@@ -510,7 +621,8 @@ fn preview(s: &State, chooser: &Chooser) -> El {
             details = details.child(line("Footprint", chooser.footprint.clone()));
         }
     }
-    details
+    let status = if chooser.symbols() { [chooser.symbol_status.as_str(), chooser.footprint_status].into_iter().filter(|note| !note.is_empty()).collect::<Vec<_>>() } else { Vec::new() };
+    details.children(status.into_iter().map(|note| text(note.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap()))
 }
 
 fn detail(s: &State, chooser: &Chooser) -> El {
@@ -569,9 +681,10 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         (_, Some(blocks), _) if blocks.sheet => "Draw sheet from design block",
         (_, Some(_), _) => "Place design block",
         (None, None, _) if chooser.footprints => if chooser.for_field.is_some() { "Choose footprint" } else { "Place footprint" },
-        (None, None, true) => "Place power symbol",
-        (None, None, false) => "Place symbol",
+        (None, None, true) => "Choose Power Symbol",
+        (None, None, false) => "Choose Symbol",
     };
+    let title = if chooser.symbols() { format!("{title} ({} items loaded)", s.engine.as_ref().map_or(0, |engine| engine.libraries().loaded_symbol_count())) } else { title.to_owned() };
     let field = row().h(space::CONTROL).px(8.0).gap(8.0).items_center().radius(radius::ROW).fill(c.well).child(icon(&glyphs::SEARCH, 14.0).color(c.ink_muted)).child(input);
     let sheet = col()
         .key("chooser")
@@ -583,7 +696,7 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         .border(0.5, c.edge)
         .shadow(24.0, 64.0, c.shadow)
         .role("dialog")
-        .label(title)
+        .label(title.clone())
         .child(row().h(space::CONTROL).px(8.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
         .children(chooser.columns.is_none().then_some(field))
         .child(if let Some(form) = &chooser.columns {
@@ -592,7 +705,8 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
             col().gap(0.0).child(rows(s, chooser)).child(detail(s, chooser))
         } else {
             row().gap(16.0).items_start().min_h(BODY_MIN_H).child(col().grow(1.0).min_w(0.0).child(rows(s, chooser)).child(detail(s, chooser))).child(preview(s, chooser))
-        });
+        })
+        .children(chooser.symbols().then(|| buttons(s, chooser)));
     Some(
         el().key("chooser-scrim")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

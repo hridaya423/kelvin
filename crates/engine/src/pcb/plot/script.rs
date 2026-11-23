@@ -5,12 +5,17 @@ use std::path::Path;
 
 use serde_json::{json, Value};
 
+use crate::font::attributes::TextAttributes;
+use crate::font::geometry::Angle;
 use crate::font::{HAlign, Metrics, VAlign};
+use crate::geom::box2::Box2I;
 use crate::geom::eda_angle::EdaAngle;
+use crate::geom::shape_line_chain::ShapeLineChain;
+use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::{V2, V2D};
 use crate::pcb::export::DateTime;
 use crate::pcb::layer::PcbLayerId;
-use crate::plot::{FillT, PlotFormat, Plotter, TextSpec};
+use crate::plot::{FillT, PlotFormat, PlotTextMode, Plotter, TextSpec};
 use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 use crate::settings::color_settings::ColorSettings;
@@ -49,6 +54,55 @@ fn point_d(value: &Value) -> Result<V2D, String> {
 
 fn points(value: &Value) -> Result<Vec<V2>, String> {
     value.as_array().ok_or_else(|| format!("{value} is not a list"))?.iter().map(point).collect()
+}
+
+fn box2i(value: &Value) -> Result<Box2I, String> {
+    let parts = value.as_array().filter(|parts| parts.len() == 4).ok_or_else(|| format!("{value} is not a box"))?;
+    Ok(Box2I::from_size(V2::new(integer(&parts[0])?, integer(&parts[1])?), V2::new(integer(&parts[2])?, integer(&parts[3])?)))
+}
+
+fn poly_set(value: &Value) -> Result<ShapePolySet, String> {
+    let mut set = ShapePolySet::default();
+    for polygon in value.as_array().ok_or_else(|| format!("{value} is not a polygon set"))? {
+        let parts = polygon.as_array().filter(|parts| parts.len() == 2).ok_or_else(|| format!("{polygon} is not a polygon"))?;
+        let outline = set.add_outline(&ShapeLineChain::from_points(&points(&parts[0])?, true));
+        for hole in parts[1].as_array().ok_or_else(|| format!("{} is not a hole list", parts[1]))? {
+            set.add_hole(&ShapeLineChain::from_points(&points(hole)?, true), outline);
+        }
+    }
+    Ok(set)
+}
+
+fn h_align(value: i32) -> HAlign {
+    match value {
+        -1 => HAlign::Left,
+        0 => HAlign::Center,
+        _ => HAlign::Right,
+    }
+}
+
+fn v_align(value: i32) -> VAlign {
+    match value {
+        -1 => VAlign::Top,
+        0 => VAlign::Center,
+        _ => VAlign::Bottom,
+    }
+}
+
+fn text_attributes(value: &Value) -> Result<TextAttributes, String> {
+    let parts = value.as_array().filter(|parts| parts.len() == 9).ok_or_else(|| format!("{value} is not a set of text attributes"))?;
+    Ok(TextAttributes {
+        angle: Angle::from_degrees(number(&parts[0])?),
+        size: point(&parts[1])?,
+        halign: h_align(integer(&parts[2])?),
+        valign: v_align(integer(&parts[3])?),
+        stroke_width: integer(&parts[4])?,
+        italic: flag(&parts[5])?,
+        bold: flag(&parts[6])?,
+        mirrored: flag(&parts[7])?,
+        multiline: flag(&parts[8])?,
+        ..TextAttributes::default()
+    })
 }
 
 fn color(value: &Value) -> Result<Color4d, String> {
@@ -159,16 +213,8 @@ pub fn plotter_op(out: &mut dyn Plotter, name: &str, args: &[Value]) -> Result<V
         "FlashRegularPolygon" => out.flash_regular_polygon(point(arg(0)?)?, integer(arg(1)?)?, integer(arg(2)?)?, angle(arg(3)?)?, None),
         "Marker" => out.marker(point(arg(0)?)?, integer(arg(1)?)?, integer(arg(2)?)? as u32),
         "Text" => {
-            let h_justify = match integer(arg(5)?)? {
-                -1 => HAlign::Left,
-                0 => HAlign::Center,
-                _ => HAlign::Right,
-            };
-            let v_justify = match integer(arg(6)?)? {
-                -1 => VAlign::Top,
-                0 => VAlign::Center,
-                _ => VAlign::Bottom,
-            };
+            let h_justify = h_align(integer(arg(5)?)?);
+            let v_justify = v_align(integer(arg(6)?)?);
             let spec = TextSpec {
                 orient: angle(arg(3)?)?,
                 size: point(arg(4)?)?,
@@ -183,6 +229,24 @@ pub fn plotter_op(out: &mut dyn Plotter, name: &str, args: &[Value]) -> Result<V
             };
             out.text(point(arg(0)?)?, &color(arg(1)?)?, text(arg(2)?)?, &spec, None)
         }
+        "AddLineToHeader" => out.add_line_to_header(text(arg(0)?)?),
+        "ClearHeaderLinesList" => out.base_mut().header_extra_lines.clear(),
+        "Bookmark" => out.bookmark(box2i(arg(0)?)?, text(arg(1)?)?, text(arg(2)?)?),
+        "HyperlinkBox" => out.hyperlink_box(box2i(arg(0)?)?, text(arg(1)?)?),
+        "StartBlock" => out.start_block(None),
+        "EndBlock" => out.end_block(None),
+        "SetTextMode" => out.set_text_mode(match integer(arg(0)?)? {
+            0 => PlotTextMode::Stroke,
+            1 => PlotTextMode::Native,
+            2 => PlotTextMode::Phantom,
+            _ => PlotTextMode::Default,
+        }),
+        "SetSvgCoordinatesFormat" => out.set_svg_coordinates_format(integer(arg(0)?)?.max(0) as usize),
+        "SetGerberCoordinatesFormat" => out.set_gerber_coordinates_format(integer(arg(0)?)?, flag(arg(1)?)?),
+        "SetViewport" => out.set_viewport(point(arg(0)?)?, number(arg(1)?)?, number(arg(2)?)?, flag(arg(3)?)?),
+        "ThickPoly" => out.thick_poly(&poly_set(arg(0)?)?, integer(arg(1)?)?, None),
+        "FlashPadCustom" => out.flash_pad_custom(point(arg(0)?)?, point(arg(1)?)?, angle(arg(2)?)?, &poly_set(arg(3)?)?, None),
+        "PlotText" => out.plot_text(point(arg(0)?)?, &color(arg(1)?)?, text(arg(2)?)?, &text_attributes(arg(3)?)?, None, &Metrics::DEFAULT, None),
         other => return Err(format!("the plotter has no method {other}")),
     }
     Ok(Value::Null)

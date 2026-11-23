@@ -153,6 +153,11 @@ impl LibraryManager {
         self.load_all_counting(kind, &AtomicUsize::new(0));
     }
 
+    pub fn loaded_symbol_count(&self) -> usize {
+        let cache = self.symbols.lock().expect("a library load does not panic");
+        cache.values().filter_map(|entry| entry.result.as_ref().ok()).map(|library| library.infos.len()).sum()
+    }
+
     pub fn load_count(&self, kind: LibraryKind) -> usize {
         self.chooser_rows(kind).count()
     }

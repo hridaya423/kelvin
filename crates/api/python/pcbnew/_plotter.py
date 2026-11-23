@@ -7,7 +7,7 @@ import tempfile
 from . import _constants as C
 from ._layers import canonical_layer_name, is_copper_layer, copper_layers_in_order
 from ._plot import PCB_PLOT_PARAMS
-from ._plotter_object import PLOTTER
+from ._plotter_object import _INTERNAL, PLOTTER
 
 FORBIDDEN_FILE_CHARACTERS = '<>:"/\\|?*%.'
 DEFAULT_EXTENSIONS = {
@@ -98,7 +98,7 @@ class PLOT_CONTROLLER:
         if not self._open or self._options.GetFormat() not in VECTOR_FORMATS:
             return None
         if self._plotter is None:
-            self._plotter = PLOTTER(self)
+            self._plotter = PLOTTER(_INTERNAL, self)
         return self._plotter
 
     def ClosePlot(self):

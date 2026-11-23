@@ -156,6 +156,8 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),
         Row::Toolbars(editor) => toolbars(p, c, *editor),
+        Row::DataSources => super::data_sources::view(p, c),
+        Row::FieldNames => super::field_names::view(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
         Row::Adapter => {
             let chips = p.adapter_choices().into_iter().enumerate().map(|(n, (name, choice))| {

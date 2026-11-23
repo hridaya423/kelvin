@@ -115,7 +115,12 @@ Written 2026-11-21 13:25 for the relay (order of 11:16, item 4). One line each: 
 
 ## For the orchestrator
 
-container slot free
+triage 2026-11-23: (a) 2 rows/4 (the two courtyard speed rows of 06-drc.md), (b) 1 row/8 (ERC dialog), (c) 6 rows/15 (rule editor `mains1` difference; `pcb drc` zone-fill last digit; 3 generator rows: 268 of 379 patterns differ after the rebuild; differential pair on the 45 degree diagonal: needs one KiCad 10 run, doable in the container), (d) 0 rows/0
+
+container slot held (checks) 20:05: 5 recordings of prefixes of `simple_shove1` (to find the first event where Kelvin's shove differs); "container slot free" follows the minute the last ends.
+
+2026-11-23 20:00 (checks) PNS logs: 10 recorded, 10 of the 12 planned cases (2 dropped: `drag_free1`, `via_toggle1`: not replayable by KiCad's own player); no container runs; the images `kelvin-pns-recorder:1` and the pulled KiCad image stay on drive C until the row is verified.
+STATE (checks, 20:00, head after the merge of `dev`): done and committed: PNS fixtures `xtask/fixtures/pns` (`cargo xtask pns-regressions`: 10/10 pass, STRICT 9/10); deviation row for the net name; ERC cross-probe options; pcbnew design settings members (gate 183,3xx calls, only the 2 old bbox differences of `issue22826`). OPEN: (1) router row: `simple_shove1` strict (28 items from Kelvin against 38, same 13 removed; cause not found, the log holds only the final state); (2) pcbnew row: `GetBiggestClearanceValue` gives 1,000,000 in KiCad on all 3 boards (DRC engine constraints, not the 4 settings) and is not ported; BOARD 91 of 214 members. NEXT: pick from `python C:/kelvin-build/next-rows.py checks`; gate numbers above.
 
 2026-11-23 19:09 PNS logs (checks): recorded with pcbnew 10.0.8 in the pinned image (`kicad/kicad@sha256:3f4a01786dfbe803a65f345c3342b765db9add913f5e9448f8356793714ddc34` plus `xvfb xdotool imagemagick tesseract-ocr` from the Debian mirror, approved 17:37, committed to the local image `kelvin-pns-recorder:1`; every recording ran with `--network none`, `--memory 4g`, `--rm`; no container runs now). 10 logs are in `xtask/fixtures/pns/`; `cargo xtask pns-regressions`: 10/10 pass, STRICT 9/10 equal. Open: `simple_shove1` (shove of a track without a net: 28 items against 38, same 13 removed ids). The cause of the strict failures of the first set was in KiCad itself: 10.0.8 writes `net NAME` and its player reads `wxAtoi`; recorded as a deviation. `drag_free1` and `via_toggle1` are dropped (the log does not hold the free-angle mode or the layer switch). The images stay on drive C (about 5 GB) until the row is verified; I remove them with `docker image rm` then, or on your order.
 

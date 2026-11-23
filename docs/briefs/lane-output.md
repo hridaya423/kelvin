@@ -46,6 +46,6 @@ The scopes `pcb-io` and `pcb-io-2` (17 open rows, weight 41) come from lane boar
 
 The stream `app-files` is yours (15 open rows from lane shell's `app-wire`): New, Open, Save As, Save a Copy, the three drop events, the two library browsers, Get Involved, Donate, Report Bug, unit handling, origin transforms, background jobs.
 
-## Scope move of 2026-11-23 02:05
+## Scope move of 2026-11-23 02:03
 
 The scopes `router-board` and `footprint-assignment` (from lane board) and `text-vars` (from lane schematic) are yours: 10 open rows, weight 21.

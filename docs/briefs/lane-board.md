@@ -32,6 +32,6 @@ kicad-10-router-logs is merged and finished; `docs/progress/router-logs.md` says
 
 The scopes `pcb-io` and `pcb-io-2` (17 open rows, weight 41) go to lane output: its queue was at 13 rows.
 
-## Scope move of 2026-11-23 02:05
+## Scope move of 2026-11-23 02:03
 
 The scopes `router-board` and `footprint-assignment` (9 open rows, weight 13) go to lane output: its queue was at 9 rows.

@@ -3436,6 +3436,14 @@ Produce PCB")),
         let text_box = s.last_added.first().copied();
         s.set_selection(text_box.into_iter().collect());
     }),
+    ("footprint-dimension-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_dimension_aligned".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 2_800_000 }) });
+        let dimension = s.last_added.first().copied();
+        s.set_selection(dimension.into_iter().collect());
+    }),
     ("footprint-rule-area", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -4294,6 +4302,8 @@ Produce PCB")),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
     ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
     ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
+    ("preferences-footprint-colors", crate::preferences::scenes::footprint_colors),
+    ("preferences-gerber-colors", crate::preferences::scenes::gerber_colors),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4433,6 +4443,7 @@ Produce PCB")),
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
     ("print-board", print_board::scenes::open),
+    ("print-board-scale", print_board::scenes::custom_scale),
     ("print-schematic", print_sch::scenes::open),
     ("autosave-recovery", crate::autosave::scenes::recovery),
     ("plot-board-pdf", plot_board::scenes::pdf),

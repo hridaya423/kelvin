@@ -99,8 +99,18 @@ pub(crate) fn valid_schematic_layers() -> impl Iterator<Item = i32> {
     (SCH_LAYER_ID_START..SCH_LAYER_ID_END).filter(move |layer| !excluded.contains(layer))
 }
 
+pub(crate) fn valid_gerber_layers() -> impl Iterator<Item = i32> {
+    (GERBVIEW_LAYER_ID_START..GERBVIEW_LAYER_ID_START + GERBER_DRAWLAYERS_COUNT).chain(LAYER_DCODES..GERBVIEW_LAYER_ID_END)
+}
+
 fn namespace_of(layer: i32) -> &'static str {
-    if (SCH_LAYER_ID_START..SCH_LAYER_ID_END).contains(&layer) { "schematic" } else { "board" }
+    if (SCH_LAYER_ID_START..SCH_LAYER_ID_END).contains(&layer) {
+        "schematic"
+    } else if (GERBVIEW_LAYER_ID_START..GERBVIEW_LAYER_ID_END).contains(&layer) {
+        "gerbview"
+    } else {
+        "board"
+    }
 }
 
 fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
@@ -109,7 +119,7 @@ fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     let settings = manager.add_new_color_settings(USER);
     settings.values.set_name("User");
     settings.values.read_only = false;
-    for layer in valid_layers().chain(valid_schematic_layers()) {
+    for layer in valid_layers().chain(valid_schematic_layers()).chain(valid_gerber_layers()) {
         if let Some(color) = current.get(&layer) {
             settings.values.set_color(layer, color.clone());
         }
@@ -126,6 +136,7 @@ pub fn restore_user_theme(before: Option<&Theme>) {
             manager.get_color_settings(USER).values.colors = (**theme).clone();
             let _ = manager.save_color_settings(USER, "board");
             let _ = manager.save_color_settings(USER, "schematic");
+            let _ = manager.save_color_settings(USER, "gerbview");
         }
         None => {
             let _ = std::fs::remove_file(manager.color_settings_path().join(format!("{USER}.json")));
@@ -191,6 +202,7 @@ impl State {
                 self.ui.user_theme = Some(theme);
                 self.show_layers();
                 self.rebuild_sheet();
+                self.sync_gerber_theme();
                 self.refresh_preference_colors();
             }
             None => self.toast("Layer colours", "The colour theme could not be written.", false),
@@ -222,12 +234,14 @@ impl State {
             None => self.ui.layer_colors.board().theme(),
         };
         current.extend(sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()));
+        current.extend(self.gerbview.theme.clone());
         match create_user_theme(&current) {
             Some(theme) => {
                 self.ui.user_theme = Some(theme);
                 self.ui.layer_colors = LayerPalette::User;
                 self.show_layers();
                 self.rebuild_sheet();
+                self.sync_gerber_theme();
                 self.refresh_preference_colors();
                 self.toast("Layer colours", "User. Double click a layer's swatch to change its colour.", false);
             }

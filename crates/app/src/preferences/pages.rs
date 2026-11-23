@@ -43,6 +43,8 @@ pub enum Row {
     Button(&'static str, Maintenance),
     LayerColors,
     SchematicColors,
+    GerberColors,
+    FootprintColors,
     GridList,
     LayerNames,
     PythonStatus,
@@ -379,9 +381,15 @@ static FP_GRIDS: [Row; 13] = [
 
 static PCB_COLORS: [Row; 1] = [Row::LayerColors];
 static SCH_COLORS: [Row; 1] = [Row::SchematicColors];
-static EDITOR_THEME: [Row; 2] = [
+static GERBER_THEME: [Row; 3] = [
     Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
-    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here."),
+    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. The swatches edit the user theme of the PCB editor."),
+    Row::GerberColors,
+];
+static EDITOR_THEME: [Row; 3] = [
+    Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
+    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. The swatches edit the user theme of the PCB editor."),
+    Row::FootprintColors,
 ];
 
 static PCB_ORIGIN: [Row; 5] = [
@@ -731,13 +739,13 @@ pub static PAGES: [Page; 36] = [
     Page { group: "PCB Editor", title: "Action Plugins", file: File::Pcbnew, rows: &PCB_PLUGINS },
     Page { group: "Colors", title: "Schematic Editor", file: File::Eeschema, rows: &SCH_COLORS },
     Page { group: "Colors", title: "Footprint Editor", file: File::FootprintEditor, rows: &EDITOR_THEME },
-    Page { group: "Colors", title: "Gerber Viewer", file: File::Gerbview, rows: &EDITOR_THEME },
+    Page { group: "Colors", title: "Gerber Viewer", file: File::Gerbview, rows: &GERBER_THEME },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins => None,
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

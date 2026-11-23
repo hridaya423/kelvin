@@ -83,8 +83,8 @@ fn the_footprint_editor_and_gerber_viewer_pages_choose_kicad_classic_for_their_p
     let theme_row = |page: usize| PAGES[page].rows.iter().position(|row| matches!(row, super::pages::Row::Name("Colour theme", "appearance.color_theme", _))).expect("the page has the theme choice");
     let footprint = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Footprint Editor").expect("a Footprint Editor colour page");
     let gerber = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Gerber Viewer").expect("a Gerber Viewer colour page");
-    let classic = crate::shell::gerbview::background(LayerPalette::Kelvin, true);
-    assert_ne!(classic, crate::shell::gerbview::background(LayerPalette::Kelvin, false), "the classic theme has its own gerber background");
+    let classic = crate::shell::gerbview::background(LayerPalette::Kelvin, true, &crate::shell::gerbview::effective_theme(true, LayerPalette::Kelvin, None));
+    assert_ne!(classic, crate::shell::gerbview::background(LayerPalette::Kelvin, false, &crate::shell::gerbview::effective_theme(false, LayerPalette::Kelvin, None)), "the classic theme has its own gerber background");
     s.preferences_page(footprint);
     s.preferences_name(footprint, theme_row(footprint), "_builtin_classic");
     s.preferences_page(gerber);
@@ -93,4 +93,39 @@ fn the_footprint_editor_and_gerber_viewer_pages_choose_kicad_classic_for_their_p
     assert_eq!(s.ui.footprint_editor.base.params.appearance_color_theme, "_builtin_classic");
     assert_eq!(s.gerbview.settings.base.params.appearance_color_theme, "_builtin_classic");
     assert_eq!(s.ui.layer_colors, LayerPalette::Kelvin, "the PCB editor keeps its theme");
+}
+
+#[test]
+fn the_gerber_page_lists_the_viewer_colours_and_a_colour_of_the_user_theme_reaches_the_viewer() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let gerber = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Gerber Viewer").expect("a Gerber Viewer colour page");
+    s.preferences_page(gerber);
+    let names: Vec<String> = s.preferences.as_ref().unwrap().colors.gerber.iter().map(|(_, name, _)| name.clone()).collect();
+    assert!(names.contains(&"Graphic Layer 1".to_owned()) && names.contains(&"Background".to_owned()) && names.contains(&"DCodes".to_owned()), "{names:?}");
+    let green = Color4d::new(0.1, 0.8, 0.2, 1.0);
+    let mut own = HashMap::new();
+    own.insert(LAYER_GERBVIEW_BACKGROUND, green.clone());
+    own.insert(GERBVIEW_LAYER_ID_START, green.clone());
+    s.ui.layer_colors = LayerPalette::User;
+    s.ui.user_theme = Some(Arc::new(own));
+    s.sync_gerber_theme();
+    assert_eq!(s.gerbview.theme_color(LAYER_GERBVIEW_BACKGROUND), green);
+    assert_eq!(s.gerbview.layer_color(0), green, "the first graphic layer takes the colour of the user theme");
+    assert_ne!(s.gerbview.layer_color(1), green, "the other layers keep the default");
+    s.press_swatch(GERBVIEW_LAYER_ID_START);
+    assert!(s.ui.layer_picker.is_some(), "an editable theme opens the picker for a gerber layer");
+}
+
+#[test]
+fn the_footprint_editor_page_lists_the_copper_labels_and_the_objects_that_kicad_lists_for_it() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let footprint = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Footprint Editor").expect("a Footprint Editor colour page");
+    s.preferences_page(footprint);
+    let listed: Vec<(i32, &str)> = s.preferences.as_ref().unwrap().colors.footprint_layers().into_iter().map(|(layer, name, _)| (layer, name)).collect();
+    let names: Vec<&str> = listed.iter().map(|(_, name)| *name).collect();
+    assert_eq!(&names[..3], ["F.Cu", "Internal Layers", "B.Cu"]);
+    assert!(listed.iter().skip(3).all(|(layer, _)| (GAL_LAYER_ID_START..GAL_LAYER_ID_END).contains(layer) && ![LAYER_VIAS, LAYER_VIA_HOLES, LAYER_PAD_PLATEDHOLES].contains(layer)), "{names:?}");
+    assert!(names.len() > 10, "{names:?}");
 }

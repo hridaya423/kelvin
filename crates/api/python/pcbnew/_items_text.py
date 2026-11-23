@@ -1,8 +1,9 @@
 import math
 from ._items import *
+from ._eda_shape import EDA_SHAPE
 
 
-class PCB_SHAPE(BOARD_CONNECTED_ITEM):
+class PCB_SHAPE(EDA_SHAPE, BOARD_CONNECTED_ITEM):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
 
@@ -14,139 +15,6 @@ class PCB_SHAPE(BOARD_CONNECTED_ITEM):
     @classmethod
     def _new_message(cls):
         return proto.BoardGraphicShape()
-
-    def GetShape(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        return {
-            "segment": C.SHAPE_T_SEGMENT,
-            "rectangle": C.SHAPE_T_RECT,
-            "arc": C.SHAPE_T_ARC,
-            "circle": C.SHAPE_T_CIRCLE,
-            "polygon": C.SHAPE_T_POLY,
-            "bezier": C.SHAPE_T_BEZIER,
-        }.get(which, C.SHAPE_T_UNDEFINED)
-
-    def GetWidth(self):
-        return max(self._proto.shape.attributes.stroke.width.value_nm, 0)
-
-    def GetStart(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "segment":
-            return vector(self._proto.shape.segment.start)
-        if which == "rectangle":
-            return vector(self._proto.shape.rectangle.top_left)
-        if which == "arc":
-            return vector(self._proto.shape.arc.start)
-        if which == "circle":
-            return vector(self._proto.shape.circle.center)
-        if which == "bezier":
-            return vector(self._proto.shape.bezier.start)
-        return VECTOR2I(0, 0)
-
-    def GetEnd(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "segment":
-            return vector(self._proto.shape.segment.end)
-        if which == "rectangle":
-            return vector(self._proto.shape.rectangle.bottom_right)
-        if which == "arc":
-            return vector(self._proto.shape.arc.end)
-        if which == "circle":
-            return vector(self._proto.shape.circle.radius_point)
-        if which == "bezier":
-            return vector(self._proto.shape.bezier.end)
-        return VECTOR2I(0, 0)
-
-    def GetPosition(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "arc":
-            return self.GetCenter()
-        if which == "polygon":
-            polygons = self.GetPolyShape()
-            if polygons.OutlineCount() and polygons.Outline(0).PointCount():
-                point = polygons.Outline(0).CPoint(0)
-                return VECTOR2I(point.x, point.y)
-            return VECTOR2I(0, 0)
-        return self.GetStart()
-
-    def GetStartX(self):
-        return self.GetStart().x
-
-    def GetStartY(self):
-        return self.GetStart().y
-
-    def GetEndX(self):
-        return self.GetEnd().x
-
-    def GetEndY(self):
-        return self.GetEnd().y
-
-    def IsFilled(self):
-        return self._proto.shape.attributes.fill.fill_type == base.GraphicFillType.GFT_FILLED
-
-    IsSolidFill = IsFilled
-
-    def _arc_points(self):
-        arc = self._proto.shape.arc
-        return (arc.start.x_nm, arc.start.y_nm), (arc.mid.x_nm, arc.mid.y_nm), (arc.end.x_nm, arc.end.y_nm)
-
-    def GetArcMid(self):
-        return vector(self._proto.shape.arc.mid)
-
-    def GetCenter(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "arc":
-            stored = self._board._stored_arc_center(self) if self._board is not None else None
-            return VECTOR2I(*(stored or calc_arc_center(*self._arc_points())))
-        if which == "circle":
-            return vector(self._proto.shape.circle.center)
-        return self.GetStart()
-
-    def GetRadius(self):
-        which = self._proto.shape.WhichOneof("geometry")
-        if which == "arc":
-            center, start = self.GetCenter(), self.GetStart()
-            return euclidean_norm(start.x - center.x, start.y - center.y, True)
-        if which == "circle":
-            center, point = self.GetStart(), self.GetEnd()
-            return euclidean_norm(point.x - center.x, point.y - center.y, True)
-        return 0
-
-    def _calc_arc_angles(self):
-        center = self.GetCenter()
-        start = self.GetStart()
-        end = self.GetEnd()
-        start_angle = vector_angle_degrees(start.x - center.x, start.y - center.y)
-        end_angle = vector_angle_degrees(end.x - center.x, end.y - center.y)
-        if end_angle == start_angle:
-            end_angle = start_angle + 360.0
-        while end_angle < start_angle:
-            end_angle += 360.0
-        return start_angle, end_angle
-
-    def GetArcAngle(self):
-        start_angle, end_angle = self._calc_arc_angles()
-        return EDA_ANGLE(end_angle - start_angle)
-
-    GetAngle = GetArcAngle
-
-    def GetArcAngleStart(self):
-        return EDA_ANGLE(self._calc_arc_angles()[0])
-
-    def GetBezierC1(self):
-        return vector(self._proto.shape.bezier.control1)
-
-    def GetBezierC2(self):
-        return vector(self._proto.shape.bezier.control2)
-
-    def GetRectCorners(self):
-        start, end = self.GetStart(), self.GetEnd()
-        return [start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y)]
-
-    def GetPolyShape(self):
-        from ._shape import SHAPE_POLY_SET
-
-        return SHAPE_POLY_SET._from_message(self._proto.shape.polygon.polygons)
 
     def GetParentFootprint(self):
         parent = getattr(self, "_parent", None)

@@ -12,7 +12,7 @@
 | BOX2I | 35 | 47 | 12 methods |
 | CLIPPER_Z_VALUE | 0 | 2 | 2 methods |
 | CN_DISJOINT_NET_ENTRY | 0 | 5 | 5 methods |
-| COLOR4D | 0 | 36 | 36 methods |
+| COLOR4D | 31 | 36 | 5 methods |
 | CONNECTIVITY_DATA | 0 | 39 | 39 methods |
 | CompareByUuid | 0 | 0 | none |
 | D356_RECORD | 0 | 17 | 17 methods |
@@ -123,7 +123,7 @@
 | PYTHON_ACTION_PLUGINS | 2 | 2 | none |
 | PYTHON_FOOTPRINT_WIZARD_LIST | 2 | 2 | none |
 | RN_DYNAMIC_LINE | 0 | 3 | 3 methods |
-| SEG | 0 | 33 | 33 methods |
+| SEG | 29 | 33 | 4 methods |
 | SETTINGS_MANAGER | 1 | 41 | 40 methods |
 | SHAPE | 1 | 22 | 21 methods |
 | SHAPE_ARC | 0 | 26 | 26 methods |
@@ -155,7 +155,7 @@
 | VECTOR2I | 11 | 13 | 2 methods |
 | VECTOR2I_EXTENDED_TYPE | 0 | 0 | none |
 | VECTOR2L | 11 | 15 | 4 methods |
-| VECTOR3D | 0 | 12 | 12 methods |
+| VECTOR3D | 7 | 12 | 5 methods |
 | VECTOR_FP_3DMODEL | 0 | 22 | 22 methods |
 | VECTOR_SHAPEPTR | 0 | 22 | 22 methods |
 | VECTOR_VECTOR2I | 0 | 22 | 22 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 73 of 180, class members 989 of 4077, functions 119 of 193, integers 870 of 870
+coverage: classes 74 of 180, class members 1056 of 4077, functions 119 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

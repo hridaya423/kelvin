@@ -657,7 +657,7 @@ impl State {
             (false, "_builtin_classic") => LayerPalette::KiCadClassic,
             (false, _) => LayerPalette::KiCad,
         };
-        let colors = sheet_colors(palette, &self.theme.c);
+        let colors = sheet_colors(palette, &self.theme.c, self.ui.user_theme.as_deref());
         let appearance = &self.ui.eeschema;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {

@@ -66,8 +66,8 @@ fn tree(p: &Preferences, c: &Colors) -> El {
     col().w(TREE_W).px(8.0).pt(8.0).gap(2.0).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(row().pb(6.0).child(search.grow(1.0).min_w(0.0))).child(pages.pb(8.0))
 }
 
-fn labelled(c: &Colors, label: &'static str, control: El) -> El {
-    row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().child(text(label).font(ty::LABEL).color(c.ink).wrap())).child(control)
+fn labelled(c: &Colors, label: impl AsRef<str>, control: El) -> El {
+    row().gap(12.0).items_start().px(space::ROW_PAD).min_h(OPTION_H).child(row().min_h(OPTION_H).items_center().w(LABEL_W).shrink().child(text(label.as_ref().to_owned()).font(ty::LABEL).color(c.ink).wrap())).child(control)
 }
 
 fn option(c: &Colors, (page, index): (usize, usize), value: i64, label: &str, on: bool) -> El {
@@ -136,7 +136,9 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             col().gap(6.0).items_start().px(space::ROW_PAD).py(2.0).child(button).children(confirm)
         }
         Row::LayerColors => layer_colors(p, c),
+        Row::SchematicColors => schematic_colors(p, c),
         Row::GridList => grid_list(p, c),
+        Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
@@ -213,6 +215,56 @@ fn grid_list(p: &Preferences, c: &Colors) -> El {
     col().gap(4.0).child(col().key("preferences-grid-list").gap(1.0).px(space::ROW_PAD).max_h(170.0).scroll(ScrollSpec { stick_bottom: false }).children(items)).child(actions).children(form)
 }
 
+fn layer_names(p: &Preferences, c: &Colors) -> El {
+    let names = p.layer_name_list();
+    let selected = p.layer_name_selected.min(names.len().saturating_sub(1));
+    let items = names.into_iter().enumerate().map(|(index, (layer, name))| {
+        let on = index == selected;
+        let shown = format!("{layer}: {name}");
+        row()
+            .key(format!("preferences-layer-name-{index}"))
+            .h(ROW_H)
+            .px(12.0)
+            .items_center()
+            .radius(radius::ROW)
+            .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("option")
+            .checked(on)
+            .label(shown.clone())
+            .child(text(shown).font(ty::LABEL).color(c.ink))
+            .on_press(move |s: &mut State| s.layer_name_select(index))
+    });
+    let button = |key: &str, label: &str, on_press: fn(&mut State)| chip(format!("preferences-layer-name-{key}"), label.to_owned(), false, c).on_press(on_press);
+    let actions = row()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .flex_wrap()
+        .child(button("add", "Add", State::layer_name_add))
+        .child(button("edit", "Edit", State::layer_name_edit))
+        .child(button("remove", "Remove", State::layer_name_remove));
+    let form = p.layer_name_form.as_ref().map(|form| layer_name_form(p, form, c));
+    let empty = p.layer_name_list().is_empty().then(|| text("No user layer has a name.").font(ty::LABEL).color(c.ink_muted).px(12.0));
+    col().gap(4.0).child(col().key("preferences-layer-names").gap(1.0).px(space::ROW_PAD).max_h(220.0).scroll(ScrollSpec { stick_bottom: false }).children(items).children(empty)).child(actions).children(form)
+}
+
+fn layer_name_form(p: &Preferences, form: &super::layer_names::LayerNameForm, c: &Colors) -> El {
+    let input = |edit: &rune::TextEdit, label: &'static str, key: &'static str, on_edit: fn(&mut State) -> &mut rune::TextEdit| {
+        TextInput::new(edit).width(Some(FIELD_W)).label(label).text_style(ty::LABEL).height(28.0).on_edit(on_edit).build(&p.kit).key(key)
+    };
+    col()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .py(8.0)
+        .child(group_label(c, if form.editing.is_some() { "Edit layer name" } else { "Add layer name" }))
+        .child(labelled(c, "Layer (1 to 45)", input(&form.layer, "Layer", "preferences-layer-name-layer", super::layer_names::layer_of_form)))
+        .child(labelled(c, "Name", input(&form.name, "Name", "preferences-layer-name-name", super::layer_names::name_of_form)))
+        .children(form.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
+        .child(row().gap(6.0).child(chip("preferences-layer-name-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_ok())).child(chip("preferences-layer-name-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_cancel())))
+}
+
 fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> El {
     let input = |edit: &rune::TextEdit, label: &'static str, key: &'static str, on_edit: fn(&mut State) -> &mut rune::TextEdit| {
         TextInput::new(edit).width(Some(FIELD_W)).label(label).text_style(ty::LABEL).height(28.0).on_edit(on_edit).build(&p.kit).key(key)
@@ -231,28 +283,41 @@ fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> 
         .child(row().gap(6.0).child(chip("preferences-grid-form-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.grid_form_ok())).child(chip("preferences-grid-form-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.grid_form_cancel())))
 }
 
-fn layer_colors(p: &Preferences, c: &Colors) -> El {
+fn theme_controls(p: &Preferences, c: &Colors) -> (El, El, Option<El>) {
     let themes = p.colors.palettes.iter().map(|&palette| {
         chip(format!("preferences-theme-{}", palette.name()), palette.name().to_owned(), palette == p.colors.current, c).on_press(move |s: &mut State| s.preferences_theme(palette))
     });
+    let themes = labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0);
     let actions = row().gap(6.0).px(space::ROW_PAD).py(4.0)
         .child(chip("preferences-new-theme".to_owned(), "New Theme".to_owned(), false, c).on_press(|s: &mut State| s.new_color_theme()))
         .child(chip("preferences-open-theme-folder".to_owned(), "Open Theme Folder".to_owned(), false, c).on_press(|s: &mut State| s.open_theme_folder()));
     let note = (!p.colors.editable).then(|| text("This theme is read-only. New Theme makes a copy that you can edit.").font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD));
-    let swatches = p.colors.layers.iter().map(|(layer, name, color)| {
-        let (layer, name) = (*layer, *name);
-        let swatch = color::swatch(&color, 24.0, c)
-            .key(crate::shell::layers_panel::colors::swatch_key(layer))
-            .cursor(Cursor::Pointer)
-            .focusable(true)
-            .role("button")
-            .label(name)
-            .help("Change colour")
-            .on_press(move |s: &mut State| s.press_swatch(layer));
-        labelled(c, name, swatch)
-    });
+    (themes, actions, note)
+}
+
+fn layer_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {
+    let swatch = color::swatch(color, 24.0, c)
+        .key(crate::shell::layers_panel::colors::swatch_key(layer))
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("button")
+        .label(name.to_owned())
+        .help("Change colour")
+        .on_press(move |s: &mut State| s.press_swatch(layer));
+    labelled(c, name, swatch)
+}
+
+fn schematic_colors(p: &Preferences, c: &Colors) -> El {
+    let (themes, actions, note) = theme_controls(p, c);
+    let swatches = p.colors.schematic.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
+    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+}
+
+fn layer_colors(p: &Preferences, c: &Colors) -> El {
+    let (themes, actions, note) = theme_controls(p, c);
+    let swatches = p.colors.layers.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
     let preview = row().key("preferences-color-preview").w_full().h(COLOR_PREVIEW_SIZE.1 as f32).radius(radius::ROW).justify_center().child(rune::effect(CANVAS_MARK + PREVIEW as u32).w(COLOR_PREVIEW_SIZE.0 as f32).h_full());
-    col().gap(2.0).child(group_label(c, "Preview").mt(10.0)).child(preview).child(group_label(c, "Theme").mt(10.0)).child(labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0)).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+    col().gap(2.0).child(group_label(c, "Preview").mt(10.0)).child(preview).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn swatch_key((page, index): (usize, usize)) -> String {

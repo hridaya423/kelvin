@@ -19,7 +19,7 @@ mod print_board;
 mod print_sch;
 mod agent;
 mod attach;
-mod checks;
+pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 mod gerbview;
@@ -449,6 +449,7 @@ pub struct State {
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
+    pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
@@ -680,6 +681,7 @@ impl State {
             vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
+            report: None,
             connecting: None,
             waker: None,
             pending: None,
@@ -838,7 +840,7 @@ impl State {
     pub(crate) fn look(&self) -> Look {
         let viewport = self.canvases[BOARD].viewport();
         Look {
-            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
+            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
@@ -1042,7 +1044,7 @@ impl State {
             sheets.drawing_sheet = engine.design().drawing_sheet.clone();
             sheets.drawing_sheet_file = file;
         }
-        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
+        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -2476,6 +2478,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(confirm::view(s))
+        .children(crate::report_dialog::view(s))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -2802,6 +2805,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.appearance.net_display_open = true;
         layers_panel::nets::pick_ratsnest(s, 1);
     }),
+    ("report-html", crate::report_dialog::scenes::html),
+    ("report-book", crate::report_dialog::scenes::book),
     ("layer-menu", |s| {
         s.set_view(View::Board);
         layers_panel::layer_menu::open(s, [110.0, 172.0]);
@@ -2823,6 +2828,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
+    ("point-editor-extension-snaps", tools::point_edit_extension_snap_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
     ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
@@ -2910,6 +2916,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
+    ("net-colors-many", |s| s.net_colors_many_scene()),
     ("net-colors-shape", |s| s.net_colors_shape_scene()),
     ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
@@ -3489,6 +3496,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
+    ("tune-settings-delay", tools::tuning_settings_delay_scene),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
     ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
@@ -4219,6 +4227,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
+    ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
     ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
@@ -4239,6 +4248,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
     ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
+    ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4419,6 +4429,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),
+    ("rule-editor-net-selector", crate::setup::rule_editor::scenes::net_selector),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),

@@ -3,8 +3,8 @@ use rune::TextEdit;
 use super::pages::{File, Maintenance, PAGES, Row};
 use crate::shell::State;
 
-const PACKAGES: usize = 27;
-const MAINTENANCE: usize = 28;
+const PACKAGES: usize = 28;
+const MAINTENANCE: usize = 29;
 
 fn opened(page: usize) -> State {
     let mut s = State::blank();

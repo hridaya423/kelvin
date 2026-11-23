@@ -33,8 +33,10 @@ struct Tri {
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> emphasis: array<u32>;
 @group(0) @binding(2) var<storage, read> lods: array<vec2<f32>>;
+@group(0) @binding(3) var<storage, read> tints: array<u32>;
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
+@group(1) @binding(2) var<storage, read> palette: array<vec4<f32>>;
 
 const KIND_SEGMENT: u32 = 1u;
 const KIND_EDGE: u32 = 2u;
@@ -179,12 +181,14 @@ struct PrimOut {
     @location(3) @interpolate(flat) b: vec4<f32>,
     @location(4) @interpolate(flat) c: vec4<f32>,
     @location(5) @interpolate(flat) d: vec4<f32>,
+    @location(6) @interpolate(flat) tint: u32,
 };
 
 fn culled() -> PrimOut {
     var out: PrimOut;
     out.pos = CULLED;
     out.kind = 0u;
+    out.tint = 0u;
     out.tone = vec2<f32>(0.0);
     out.a = vec4<f32>(0.0);
     out.b = vec4<f32>(0.0);
@@ -396,6 +400,7 @@ fn prim_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32)
     }
     out.kind = p.kind;
     out.tone = tone(p.shape);
+    out.tint = tints[p.shape];
     return out;
 }
 
@@ -482,8 +487,7 @@ fn emit(c: f32, tone: vec2<f32>) -> vec4<f32> {
     return vec4<f32>(cov, lit, cov, lit);
 }
 
-@fragment
-fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
+fn prim_cover(i: PrimOut) -> f32 {
     let d = i.pos.xy - view.anchor;
     var c = 0.0;
     switch i.kind & 255u {
@@ -493,10 +497,24 @@ fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
         case 6u: { c = cross_coverage(i, d); }
         default: { c = rect_coverage(i, d); }
     }
+    return c;
+}
+
+@fragment
+fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
+    let c = prim_cover(i);
     if c <= 0.0 {
         discard;
     }
     return emit(c, i.tone);
+}
+
+@fragment
+fn prim_tint_fragment(i: PrimOut) -> @location(0) vec4<f32> {
+    if i.tint == 0u || i.tone.x <= 0.0 || prim_cover(i) <= 0.0 {
+        discard;
+    }
+    return palette[i.tint];
 }
 
 struct TriOut {
@@ -506,6 +524,7 @@ struct TriOut {
     @location(2) @interpolate(flat) e0: vec4<f32>,
     @location(3) @interpolate(flat) e1: vec4<f32>,
     @location(4) @interpolate(flat) e2: vec4<f32>,
+    @location(5) @interpolate(flat) tint: u32,
 };
 
 fn edge_line(a: vec2<i32>, b: vec2<i32>, far: bool, sign: f32) -> vec4<f32> {
@@ -531,6 +550,7 @@ fn tri_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
     let area = cross2(q1 - q0, q2 - q0);
     out.edges = t.edges;
     out.tone = tone(t.shape);
+    out.tint = tints[t.shape];
     if area == 0.0 {
         out.pos = CULLED;
         return out;
@@ -551,8 +571,7 @@ fn edge_coverage(e: vec4<f32>, d: vec2<f32>) -> f32 {
     return clamp(0.5 + dot(d, e.xy) - e.z, 0.0, 1.0);
 }
 
-@fragment
-fn tri_fragment(i: TriOut) -> @location(0) vec4<f32> {
+fn tri_cover(i: TriOut) -> f32 {
     let d = i.pos.xy - view.anchor;
     var c = 1.0;
     if (i.edges & 1u) != 0u {
@@ -564,8 +583,22 @@ fn tri_fragment(i: TriOut) -> @location(0) vec4<f32> {
     if (i.edges & 4u) != 0u {
         c = min(c, edge_coverage(i.e2, d));
     }
+    return c;
+}
+
+@fragment
+fn tri_fragment(i: TriOut) -> @location(0) vec4<f32> {
+    let c = tri_cover(i);
     if c <= 0.0 {
         discard;
     }
     return emit(c, i.tone);
+}
+
+@fragment
+fn tri_tint_fragment(i: TriOut) -> @location(0) vec4<f32> {
+    if i.tint == 0u || i.tone.x <= 0.0 || tri_cover(i) <= 0.0 {
+        discard;
+    }
+    return palette[i.tint];
 }

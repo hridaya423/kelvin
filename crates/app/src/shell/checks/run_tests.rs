@@ -248,3 +248,20 @@ fn find_next_marker_goes_on_after_the_last_found_marker_and_not_after_the_select
     s.run(Action::FindNextMarker);
     assert_eq!(s.ui.selected_violation, Some(order[1].3), "the walk follows the last found marker, as m_afterItem does in KiCad");
 }
+
+#[test]
+fn the_zone_refill_of_a_run_happens_on_the_check_thread_and_a_changed_board_drops_it() {
+    use kelvin_engine::core::Call;
+    let mut s = opened();
+    s.checks.refill_zones = true;
+    s.run(Action::RunDrc);
+    assert_eq!(history_len(&s), 0, "the call returns before the fill is made: the fill belongs to the check thread");
+    finish(&mut s);
+    assert_eq!(history_len(&s), 1, "the finished run puts the fills into the board as one step");
+
+    s.run(Action::RunDrc);
+    s.engine.as_mut().unwrap().apply_batch(&[Call { command: "zone.unfill".into(), args: json!({}) }]).unwrap();
+    assert_eq!(history_len(&s), 2);
+    finish(&mut s);
+    assert_eq!(history_len(&s), 2, "an edit during the run makes the fills stale and they are not kept");
+}

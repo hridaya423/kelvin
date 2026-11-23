@@ -874,3 +874,18 @@ fn a_footprint_wizard_with_a_parameter_in_error_builds_nothing_and_lists_the_err
     let unknown = refused(&mut engine, "footprint.wizard", json!({ "wizard": "SOIC", "library": "Test", "values": { "Pads/nothing": "1" } }));
     assert!(unknown.contains("has no parameter"), "{unknown}");
 }
+
+#[test]
+fn a_named_user_layer_of_the_footprint_editor_settings_is_enabled_and_carries_its_name_in_the_holder_board() {
+    use crate::pcb::footprint_editor::{EditorDesignSettings, holder_board};
+    use crate::pcb::layer::PcbLayerId;
+    let seventh = PcbLayerId::name_to_layer("User.7").unwrap();
+    let mut settings = EditorDesignSettings::defaults();
+    settings.user_layer_count = 0;
+    let plain = holder_board(&Footprint::new(), None, &settings);
+    assert!(!plain.enabled_layers.contains(seventh), "no count and no name leave User.7 off");
+    settings.user_layer_names.insert("User.7".to_string(), "Notes".to_string());
+    let named = holder_board(&Footprint::new(), None, &settings);
+    assert!(named.enabled_layers.contains(seventh), "a named layer is enabled beyond the count");
+    assert_eq!(named.layers[seventh.0 as usize].user_name, "Notes");
+}

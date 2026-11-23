@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::json;
+use crate::pcb::layer::Lset;
 use crate::settings::layer_settings_utils::{VISIBILITY_LAYERS, render_layer_from_visibility_string};
 use super::project_file::ProjectFileError;
 
@@ -211,6 +212,15 @@ impl LocalSettings {
         };
         for (key, value) in members {
             self.set(&format!("board.{key}"), value);
+        }
+    }
+
+    pub fn set_legacy_view(&mut self, layers: Option<Lset>, items: Option<&BTreeSet<i32>>) {
+        if let Some(layers) = layers {
+            self.set("board.visible_layers", Value::String(layers.fmt_hex()));
+        }
+        if let Some(items) = items {
+            self.set("board.visible_items", serde_json::json!(visible_items_names(items)));
         }
     }
 

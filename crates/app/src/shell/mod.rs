@@ -1255,7 +1255,8 @@ impl State {
 
     fn save_all(&mut self) {
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            return self.save();
+            self.save();
+            return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {
             return;
@@ -1318,12 +1319,15 @@ impl State {
         );
     }
 
-    fn save(&mut self) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    pub(super) fn save(&mut self) -> bool {
+        let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save().map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         match saved.and_then(|files| Ok(files.into_iter().chain(local?).collect::<Vec<_>>())) {
-            Ok(files) if files.is_empty() => self.toast("Nothing to save", "No document changed since the last save.", false),
+            Ok(files) if files.is_empty() => {
+                self.toast("Nothing to save", "No document changed since the last save.", false);
+                true
+            }
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
@@ -1331,8 +1335,12 @@ impl State {
                 self.autosave_saved();
                 self.vcs_refresh();
                 crate::project_manager::saved(self);
+                true
             }
-            Err(error) => self.toast("Not saved", error.to_string(), false),
+            Err(error) => {
+                self.toast("Not saved", error.to_string(), false);
+                false
+            }
         }
     }
 
@@ -1673,7 +1681,9 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => self.save(),
+            Action::Save => {
+                self.save();
+            }
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),

@@ -86,6 +86,19 @@ fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     Some(Arc::new(settings.values.colors.clone()))
 }
 
+pub fn restore_user_theme(before: Option<&Theme>) {
+    let Some(mut manager) = manager() else { return };
+    match before {
+        Some(theme) => {
+            manager.get_color_settings(USER).values.colors = (**theme).clone();
+            let _ = manager.save_color_settings(USER, "board");
+        }
+        None => {
+            let _ = std::fs::remove_file(manager.color_settings_path().join(format!("{USER}.json")));
+        }
+    }
+}
+
 fn store_color(layer: i32, color: Color4d) -> Option<Theme> {
     let mut manager = manager()?;
     manager.get_color_settings(USER).values.set_color(layer, color);

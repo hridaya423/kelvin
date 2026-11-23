@@ -434,6 +434,18 @@ impl State {
         self.start_check(Checker::Design, progress, result);
     }
 
+    pub(in crate::shell) fn list_injected_markers(&mut self, injected: Vec<(kelvin_engine::kiid::Kiid, kelvin_engine::pcb::drc::report::Violation)>) {
+        let units = self.report_units().0;
+        let Some(engine) = self.engine.as_ref() else { return };
+        let texts: Vec<Vec<String>> = injected.iter().map(|(_, violation)| DrcInput::new(engine).map(|input| input.item_texts(units, &violation.items)).unwrap_or_default()).collect();
+        let finished = self.checks.drc.get_or_insert_with(|| Finished { markers: DrcMarkers::empty(), seconds: 0.0, cancelled: false });
+        for ((_, violation), texts) in injected.iter().zip(&texts) {
+            finished.markers.inject(violation, texts);
+        }
+        self.sync_checks();
+        self.show_markers();
+    }
+
     fn keep_refilled_zones(&mut self, filled: Board, revision: u64) {
         let handed = self.engine.as_mut().is_some_and(|engine| engine.hand_over_filled_board(filled, revision));
         if handed {

@@ -267,3 +267,29 @@ fn common_checker_excludemarker_runs_on_the_selected_erc_marker_in_the_schematic
     assert!(s.checks.erc.as_ref().unwrap().markers.markers.iter().any(|m| m.node.is_excluded()));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn an_injected_marker_is_listed_on_the_violations_page_with_the_text_of_its_item() {
+    use kelvin_engine::pcb::drc::code::DrcCode;
+    use kelvin_engine::pcb::drc::report::{MarkerLayer, Violation};
+    use kelvin_engine::pcb::layer::PcbLayerId;
+    use kelvin_engine::settings::layer_ids::LAYER_DRC_ERROR;
+    let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("inject-drc") else { return };
+    let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
+    let mut marker = Violation::new(DrcCode::GenericError, vec![footprint], kelvin_engine::geom::V2::new(1_000_000, 2_000_000), MarkerLayer::Board(PcbLayerId(LAYER_DRC_ERROR)));
+    marker.message = "Injected by a plugin".to_owned();
+    let uuid = s.engine.as_mut().unwrap().inject_drc_marker(marker);
+    let injected = s.engine.as_mut().unwrap().take_injected_drc_markers();
+    assert_eq!(injected.len(), 1);
+    assert_eq!(injected[0].0, uuid);
+    s.list_injected_markers(injected);
+    let drc = s.checks.drc.as_ref().expect("the list exists without a run");
+    assert_eq!((drc.markers.markers.len(), drc.markers.errors, drc.markers.warnings), (1, 1, 0));
+    let node = &drc.markers.markers[0].node;
+    assert_eq!(node.text, "Error: Injected by a plugin");
+    assert_eq!(node.items.len(), 1);
+    assert!(!node.items[0].1.is_empty(), "the item has the description of the footprint");
+    s.show_checker(Checker::Design);
+    assert_eq!(s.doc.violations.len(), 1);
+    let _ = std::fs::remove_dir_all(&directory);
+}

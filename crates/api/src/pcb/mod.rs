@@ -5,6 +5,7 @@ mod document;
 mod embedded;
 mod flip;
 mod geometry;
+mod inject_drc;
 mod info;
 mod items;
 mod move_items;
@@ -36,7 +37,6 @@ pub use items::{drawing_type, resolve_item, ItemRef};
 const NOT_PORTED: &[&str] = &[
     "kiapi.common.commands.RunAction",
     "kiapi.board.commands.InteractiveMoveItems",
-    "kiapi.board.commands.InjectDrcError",
 ];
 
 pub struct PcbHandler {
@@ -105,6 +105,7 @@ impl PcbHandler {
             "kiapi.common.commands.CopyVariant" => run(request, |_, request| self.handle_copy_variant(engine, &request)),
             "kiapi.common.commands.SetVariantDescription" => run(request, |_, request| self.handle_set_variant_description(engine, &request)),
             "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
+            "kiapi.board.commands.InjectDrcError" => run(request, |_, request| self.handle_inject_drc_error(engine, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
             "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),

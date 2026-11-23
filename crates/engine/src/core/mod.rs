@@ -562,6 +562,7 @@ pub struct Engine {
     free_pads: bool,
     pending_fill: Option<Board>,
     courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
+    injected_markers: Vec<(Kiid, crate::pcb::drc::report::Violation)>,
 }
 
 impl Engine {
@@ -583,6 +584,7 @@ impl Engine {
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            injected_markers: Vec::new(),
         }
     }
 
@@ -670,6 +672,7 @@ impl Engine {
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            injected_markers: Vec::new(),
         })
     }
 
@@ -708,6 +711,20 @@ impl Engine {
 
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn inject_drc_marker(&mut self, marker: crate::pcb::drc::report::Violation) -> Kiid {
+        let uuid = Kiid::random();
+        self.injected_markers.push((uuid, marker));
+        uuid
+    }
+
+    pub fn injected_drc_markers(&self) -> &[(Kiid, crate::pcb::drc::report::Violation)] {
+        &self.injected_markers
+    }
+
+    pub fn take_injected_drc_markers(&mut self) -> Vec<(Kiid, crate::pcb::drc::report::Violation)> {
+        std::mem::take(&mut self.injected_markers)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -1235,6 +1252,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            injected_markers: Vec::new(),
     }
 }
 

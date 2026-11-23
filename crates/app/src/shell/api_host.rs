@@ -89,9 +89,13 @@ impl State {
             let _ = reply.send(server.handle_with(engine, &bytes));
         }
         let changed = engine.revision() != before;
+        let injected = engine.take_injected_drc_markers();
         if changed {
             self.show_layers();
             self.rebuild_sheet();
+        }
+        if !injected.is_empty() {
+            self.list_injected_markers(injected);
         }
         true
     }

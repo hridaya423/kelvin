@@ -338,6 +338,7 @@ pub const GERBER: usize = 2;
 pub const FOOTPRINT: usize = 3;
 pub const SYMBOL: usize = 4;
 pub const PREVIEW: usize = 5;
+pub const PREVIEW_FOOTPRINT: usize = 6;
 const HEADLESS_OPEN_AT: f64 = 0.3;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
@@ -695,7 +696,7 @@ impl State {
             net_inspector: None,
             search_pane: None,
             pcb: None,
-            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
+            canvases: vec![empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas(), empty_canvas()],
             opening: Opening::Empty,
             selected: HashSet::new(),
             selection_order: Vec::new(),
@@ -4152,6 +4153,8 @@ Produce PCB")),
     ("board-design-block-ghost", design_blocks::board_ghost_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
+    ("sheet-chooser-tree", |s| chooser::tree_scene(s, "Device")),
+    ("sheet-chooser-footprint", |s| chooser::scene(s, "NE555P", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
     ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),
     ("sheet-tool-symbol", |s| chooser::place_scene(s, "Device:R", (1_905_000, 1_397_000))),

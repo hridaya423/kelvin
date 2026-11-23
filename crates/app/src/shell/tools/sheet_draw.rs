@@ -1728,6 +1728,13 @@ mod tests {
         assert_eq!(copies.len(), base + 3, "repeated copies keep the symbol on the cursor");
         assert!(copies.iter().filter(|symbol| symbol.position.y == 508_000).all(|symbol| symbol.unit == 1), "without all units each copy is unit 1");
         assert!(draw(&mut s).is_some_and(|d| d.placing.is_some()));
+        chooser::scene(&mut s, "", false);
+        let library = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id.is_empty() && hit.library == "Device").expect("the library tree lists the Device library");
+        chooser::pick(&mut s, Some(library));
+        assert!(s.chooser.as_ref().unwrap().hits.iter().any(|hit| hit.lib_id == "Device:R"), "a pick on a library opens it");
+        let library = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id.is_empty() && hit.library == "Device").unwrap();
+        chooser::pick(&mut s, Some(library));
+        assert!(!s.chooser.as_ref().unwrap().hits.iter().any(|hit| hit.lib_id == "Device:R"), "a second pick closes it");
     }
 
     #[test]

@@ -328,6 +328,15 @@ fn trim_zeros(number: &str) -> String {
     if number.contains('.') { number.trim_end_matches('0').trim_end_matches('.').to_owned() } else { number.to_owned() }
 }
 
+pub(crate) fn delay_ps(raw: &str) -> Option<i64> {
+    let mut evaluator = NumericEvaluator::new(EdaUnits::Ps);
+    if !evaluator.process(raw) {
+        return None;
+    }
+    let value: f64 = evaluator.result().parse().ok()?;
+    value.is_finite().then(|| value.round() as i64)
+}
+
 pub(crate) fn length_nm(raw: &str, units: Units) -> Option<i64> {
     let (eda, scale) = match units {
         Units::Mm => (EdaUnits::Mm, 1e6),

@@ -116,8 +116,8 @@ Written 2026-11-21 13:25 for the relay (order of 11:16, item 4). One line each: 
 ## For the orchestrator
 
 2026-11-23 07:34 blocked: two open rows remain and neither can advance without an input that this lane lacks.
-blocked row: Spacemouse: the 3D viewer reads the d :: this machine has no Spacemouse driver and no device; a test needs a recorded device event that does not exist
-blocked row: Zone filler: the 5 zones whose fill d :: cause of the 1 or 2 nm vertex difference not found after the checks in zones.md; the oracle gives no values of the middle steps of the offset chain; closes only with a new KiCad trace or a user-accepted tolerance of 2 nm per vertex
+blocked row: Spacemouse: the 3D viewer reads the devi :: this machine has no Spacemouse driver and no device; a test needs a recorded device event that does not exist
+blocked row: Zone filler: the 5 zones whose fill diff :: cause of the 1 or 2 nm vertex difference not found after the checks in zones.md; the oracle gives no values of the middle steps of the offset chain; closes only with a new KiCad trace or a user-accepted tolerance of 2 nm per vertex
 
 - 07:34 (2026-11-23): the two dev test failures of `4e94ff8b9` are cured in `23c81cb63`: `State.api` is `Option<Box<ApiHost>>` (the stack test passes with the limit of 28,864 unchanged), and the interpreter path row of the API page moved to index 4 when the status row came in at index 2 (the test writes `edits[17][4]`). `cargo test -p kelvin-app`: 1,270 passed, 0 failed, 13 ignored. `cargo xtask comments` 0 forbidden, `cargo check --workspace --all-targets` passes. The footprint editor now has its own theme file `user_footprints` (row `Color settings: swatches and the user theme of the footprint editor and the gerber viewer` is `done`, with an `unverified:` note for the `_footprints` suffix split). Pruned `target-checks` (6.8 GB of superseded deps) and emptied `tmp-checks` (2 MB left); drive C 66 GB free.
 

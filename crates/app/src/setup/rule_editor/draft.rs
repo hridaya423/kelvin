@@ -61,6 +61,24 @@ pub struct RowDraft {
     pub target: ObjectTarget,
     pub kind: ConditionType,
     pub value: TextEdit,
+    kept: Vec<(ConditionType, String)>,
+}
+
+impl RowDraft {
+    pub fn new(op: BoolOperator, target: ObjectTarget, kind: ConditionType, value: TextEdit) -> RowDraft {
+        RowDraft { op, target, kind, value, kept: Vec::new() }
+    }
+
+    pub fn choose(&mut self, kind: ConditionType) {
+        if kind == self.kind {
+            return;
+        }
+        self.kept.retain(|(k, _)| *k != self.kind);
+        self.kept.push((self.kind, std::mem::take(&mut self.value.text)));
+        let value = self.kept.iter().find(|(k, _)| *k == kind).map(|(_, text)| text.clone()).unwrap_or_default();
+        self.kind = kind;
+        self.value = TextEdit::new(value);
+    }
 }
 
 #[derive(Clone)]
@@ -86,7 +104,7 @@ impl Draft {
         let layer = selector.selection_of(&base.layers, &base.layer_source);
         let rows = parse_condition(&base.rule_condition)
             .into_iter()
-            .map(|row| RowDraft { op: row.op, target: row.target, kind: row.kind, value: TextEdit::new(&row.value) })
+            .map(|row| RowDraft::new(row.op, row.target, row.kind, TextEdit::new(&row.value)))
             .collect();
         Draft {
             id,

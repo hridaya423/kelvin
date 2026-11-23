@@ -15,6 +15,7 @@ use crate::pcb::plot::PlotParams;
 use crate::pcb::setup::DesignSettings;
 use crate::pcb::connectivity::{ConnectivityData, build_connectivity};
 use crate::sch::annotate::AnnotationSettings;
+use crate::sch::autoplace_fields::AutoplaceOptions;
 use crate::sch::bounding_box::DrawingSettings;
 use crate::sch::refdes_tracker::RefDesTracker;
 use crate::project::drawing_sheet::DrawingSheet;
@@ -204,10 +205,12 @@ pub struct Design {
     connectivity: Option<ConnectivityData>,
     pub library_footprints: Vec<LibraryFootprint>,
     pub footprint_editor: crate::pcb::footprint_editor::EditorState,
+    pub(super) group_widths: BTreeMap<Kiid, (f64, i32)>,
     pub library_manager: LibraryManager,
     pub annotation: AnnotationSettings,
     pub refdes_tracker: RefDesTracker,
     pub drawing: DrawingSettings,
+    pub autoplace_options: AutoplaceOptions,
     pub text_vars: BTreeMap<String, String>,
     pub drc_rules: Option<String>,
     pub bus_aliases: BTreeMap<String, Vec<String>>,
@@ -239,10 +242,12 @@ impl Design {
             connectivity,
             library_footprints: Vec::new(),
             footprint_editor: Default::default(),
+            group_widths: BTreeMap::new(),
             library_manager,
             annotation: AnnotationSettings::default(),
             refdes_tracker: RefDesTracker::default(),
             drawing: DrawingSettings::default(),
+            autoplace_options: AutoplaceOptions::default(),
             text_vars: BTreeMap::new(),
             net_settings: None,
             drc_rules: None,

@@ -22,7 +22,7 @@ mod angle_item;
 mod board_prune;
 mod construction;
 pub use construction::now_ms;
-mod bounding_boxes;
+pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
@@ -930,6 +930,10 @@ pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
 }
 
+pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {
+    sheet_draw::start_placing_shape(s, lib_id, false, Some(unit), Some(body_style));
+}
+
 pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {
     sheet_draw::put_cursor(s, V2::new(at.0, at.1));
 }
@@ -1356,6 +1360,10 @@ pub fn toggle_grid_overrides(s: &mut State) {
 
 pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
     bounding_boxes::boxes(s)
+}
+
+pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
+    bounding_boxes::hulls(s)
 }
 
 pub fn toggle_bounding_boxes(s: &mut State) {

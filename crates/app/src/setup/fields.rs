@@ -205,7 +205,11 @@ fn parse_margin(input: &str, units: EdaUnits) -> (Option<i64>, Option<f64>) {
 }
 
 pub fn input(k: &Kit, edit: &TextEdit, key: String, invalid: bool, width: f32, on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static) -> El {
-    TextInput::new(edit).width(Some(width)).invalid(invalid).label(key.clone()).on_edit(on_edit).build(k).key(key)
+    input_enabled(k, edit, key, invalid, width, true, on_edit)
+}
+
+pub fn input_enabled(k: &Kit, edit: &TextEdit, key: String, invalid: bool, width: f32, enabled: bool, on_edit: impl for<'a> Fn(&'a mut State) -> &'a mut TextEdit + 'static) -> El {
+    TextInput::new(edit).width(Some(width)).invalid(invalid).disabled(!enabled).label(key.clone()).on_edit(on_edit).build(k).key(key)
 }
 
 pub fn labelled(c: &Colors, label: &str, field: El, units: Option<&str>) -> El {

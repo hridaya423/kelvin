@@ -173,7 +173,7 @@ pub struct JobSpec {
 }
 
 pub struct Extras {
-    pub remember: fn(&Engine, &Value, &Path) -> Call,
+    pub remember: fn(&Engine, &Value, &Path) -> Option<Call>,
     pub movable: &'static [&'static str],
     pub below: fn(&State, &Colors) -> Option<(El, f32)>,
 }
@@ -610,21 +610,6 @@ impl Form {
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.reference().to_owned(), color: None }).collect();
                     }
-                    Picker::Generators(none) => {
-                        field.pick_empty = none;
-                        field.by_label = true;
-                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
-                        let labels: Vec<String> = board.into_iter().flat_map(|board| board.generators.iter()).map(|generator| format!("{}  \u{b7}  {}", generator.name, kelvin_engine::font::strings::unescape_string(&generator.pattern.last_net_name))).collect();
-                        field.picks = board
-                            .into_iter()
-                            .flat_map(|board| board.generators.iter())
-                            .zip(&labels)
-                            .map(|(generator, label)| {
-                                let repeated = labels.iter().filter(|other| *other == label).count() > 1;
-                                Pick { label: if repeated { format!("{label}  \u{b7}  {}", &generator.uuid.to_string()[..8]) } else { label.clone() }, value: generator.uuid.to_string(), color: None }
-                            })
-                            .collect();
-                    }
                     Picker::Lengths(presets) => {
                         let mut values: Vec<i32> = presets.iter().copied().chain(s.palette.recent_lengths.get(control.def.name).into_iter().flatten().copied()).collect();
                         values.sort_unstable();
@@ -882,6 +867,10 @@ pub fn check(s: &mut State) {
     }
     if let Some((i, message)) = form.refusal() {
         form.fields[i].error = Some(message);
+        form.outcome = Outcome::Invalid;
+        return;
+    }
+    if form.dialog.is_some_and(|dialog| dialog.command == "project.remap_symbols") && !form.messages.is_empty() {
         form.outcome = Outcome::Invalid;
         return;
     }

@@ -1114,6 +1114,10 @@ fn remap_symbols_backs_up_the_project_and_reports_its_messages() {
     let messages: Vec<String> = s.last_output["messages"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap().to_owned()).collect();
     assert!(messages.first().is_some_and(|text| text.starts_with("Backing up file ")), "{messages:?}");
     assert_eq!(messages.last().map(String::as_str), Some("Symbol library table mapping complete!"));
+    assert!(!matches!(s.palette.form.as_ref().unwrap().outcome, crate::shell::palette::form::Outcome::Preview(_)), "the button is disabled after the remap, as `m_remapped` does");
+    let backups = std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count);
+    form::apply(&mut s);
+    assert_eq!(std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count), backups, "a second press backs nothing up again");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -2936,36 +2940,6 @@ fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_er
     form::apply(&mut s);
     assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "csv")), "the CSV placement files are written");
     let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
-    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
-    if !path.is_file() {
-        return;
-    }
-    let mut empty = board().expect("pic_programmer");
-    empty.run(Action::GeneratorsManager);
-    assert!(empty.palette.form.is_none(), "a board without generators opens no dialog");
-    assert_eq!(empty.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.run(Action::GeneratorsManager);
-    let form = s.palette.form.as_ref().expect("the generators dialog opens");
-    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Generator Objects"));
-    let generators = s.engine.as_ref().unwrap().design().pcb().generators.len();
-    let field = form.fields.iter().find(|f| f.def.name == "generator").expect("the generator list");
-    assert!(generators > 0);
-    assert_eq!(field.picks.len(), generators, "one row for each generator");
-    assert_eq!(args(&s), json!({}), "Rebuild all passes no ids");
-    let id = field.picks[0].value.clone();
-    s.palette.form.as_mut().unwrap().fill("generator", &id);
-    for button in 0..2 {
-        s.ui.toasts.clear();
-        (crate::dialogs::pcb::GENERATORS.buttons[button].press)(&mut s);
-        assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
-        assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
-    }
 }
 
 #[test]

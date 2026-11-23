@@ -1,3 +1,4 @@
+use kelvin_engine::pcb::layer::PcbLayerId;
 use rune::TextEdit;
 use serde_json::Value;
 
@@ -314,6 +315,9 @@ fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
     s.grid_form_ok();
     let at = s.preferences.as_ref().unwrap().number_of(File::Pcbnew, "window.grid.last_size_idx") as usize;
     assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "50.00 mils (1.2700 mm)", "50 mils is the grid of 1.27 mm, listed in the unit of the editor with the other unit in brackets");
+    s.preferences.as_mut().unwrap().grid_units = Units::Mm;
+    assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "1.2700 mm (50.00 mils)", "the list follows the unit of the editor");
+    s.preferences.as_mut().unwrap().grid_units = Units::Mil;
     s.grid_list_select(at);
     s.grid_list_edit();
     assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");
@@ -389,31 +393,28 @@ fn the_user_layer_names_page_of_the_footprint_editor_adds_edits_and_removes_name
     s.preferences_page(page);
     let count = PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, "design_settings.user_layer_count", _))).expect("the count row exists");
     let names = |s: &State| s.preferences.as_ref().unwrap().layer_name_list();
-    let fill = |s: &mut State, layer: &str, name: &str| {
-        let form = s.preferences.as_mut().unwrap().layer_name_form.as_mut().expect("the form is open");
-        form.layer = TextEdit::new(layer);
-        form.name = TextEdit::new(name);
+    let fill = |s: &mut State, layer: u32, name: &str| {
+        s.layer_name_pick(PcbLayerId::name_to_layer(&format!("User.{layer}")).expect("a user layer"));
+        s.preferences.as_mut().unwrap().layer_name_form.as_mut().expect("the form is open").name = TextEdit::new(name);
     };
     assert!(names(&s).is_empty(), "KiCad starts with no name");
     s.layer_name_add();
-    assert_eq!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().unwrap().layer.text, "1", "the first free layer is offered");
-    fill(&mut s, "7", "Notes");
+    assert_eq!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().unwrap().layer.name(), "User.1", "the first free layer is offered");
+    fill(&mut s, 7, "Notes");
     s.layer_name_ok();
     assert_eq!(names(&s), vec![("User.7".to_owned(), "Notes".to_owned())]);
     s.layer_name_add();
-    fill(&mut s, "8", "Notes");
+    fill(&mut s, 8, "Notes");
     s.layer_name_ok();
     let error = s.preferences.as_ref().unwrap().layer_name_form.as_ref().and_then(|form| form.error.clone());
     assert_eq!(error.as_deref(), Some("Layer name Notes already in use."), "a name stays with one layer");
-    fill(&mut s, "7", "Assembly");
+    fill(&mut s, 7, "Assembly");
     s.layer_name_ok();
     assert_eq!(names(&s), vec![("User.1".to_owned(), "Assembly".to_owned()), ("User.7".to_owned(), "Notes".to_owned())], "a layer that has a name goes to the next free layer");
     assert_eq!(names(&s).len(), 2);
     s.layer_name_select(0);
     s.layer_name_edit();
-    fill(&mut s, "99", "Bad");
-    s.layer_name_ok();
-    assert!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().and_then(|form| form.error.as_ref()).is_some(), "a layer outside User.1 to User.45 is refused");
+    assert_eq!(s.preferences.as_ref().unwrap().layer_name_form.as_ref().unwrap().layer.name(), "User.1", "an edit opens on the layer of the row");
     s.layer_name_cancel();
     s.layer_name_select(1);
     s.layer_name_remove();
@@ -422,4 +423,14 @@ fn the_user_layer_names_page_of_the_footprint_editor_adds_edits_and_removes_name
     s.preferences_ok();
     assert_eq!(s.ui.footprint_editor.design_settings_user_layer_count, 2);
     assert_eq!(s.ui.footprint_editor.design_settings_default_footprint_layer_names.len(), 1);
+}
+
+#[test]
+fn the_right_click_menu_of_the_grid_in_the_status_bar_offers_edit_grids() {
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::menu::{Pick, Row as MenuRow};
+    let mut s = State::blank();
+    crate::shell::palette::menu::open_grid_menu(&mut s, [10.0, 10.0]);
+    let rows = &s.palette.menu.as_ref().unwrap().rows;
+    assert!(matches!(rows.as_slice(), [MenuRow::Item { label, pick: Pick::Run(crate::shell::palette::Target::Command(Action::EditGrids)), .. }] if label == "Edit Grids..."));
 }

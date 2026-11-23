@@ -173,9 +173,12 @@ impl State {
         let adding = id == "eeschema.PointEditor.addCorner";
         let at = if adding { self.ui.pointer.map(|pointer| tools::world(self, pointer)) } else { tools::corner_under_pointer(self) };
         let Some(at) = at else { return };
-        let command = if adding { "shape.add_corner" } else { "shape.remove_corner" };
         let args = json!({ "id": selected.to_string(), "at": [i64::from(at.x) * 100, i64::from(at.y) * 100] });
-        self.engine_call(Call { command: command.into(), args });
+        if self.ui.view == View::Symbol {
+            self.symbol_call(if adding { "lib_shape.add_corner" } else { "lib_shape.remove_corner" }, args);
+            return;
+        }
+        self.engine_call(Call { command: if adding { "shape.add_corner" } else { "shape.remove_corner" }.into(), args });
     }
 
     pub(super) fn run_kicad_action(&mut self, id: &'static str) {
@@ -185,11 +188,13 @@ impl State {
         if id == "common.Interactive.duplicate" && self.ui.view == View::Symbol {
             return self.symbol_duplicate();
         }
+        if matches!(self.ui.view, View::Schematic | View::Symbol) && matches!(id, "eeschema.PointEditor.addCorner" | "eeschema.PointEditor.removeCorner") {
+            return self.point_editor_corner(id);
+        }
         if self.ui.view == View::Schematic {
             match id {
                 "eeschema.InteractiveEdit.swapPins" => return self.swap_pins(),
                 "eeschema.InteractiveEdit.swapPinLabels" => return self.swap_pin_labels(),
-                "eeschema.PointEditor.addCorner" | "eeschema.PointEditor.removeCorner" => return self.point_editor_corner(id),
                 _ => {}
             }
         }

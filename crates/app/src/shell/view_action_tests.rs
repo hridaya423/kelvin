@@ -366,8 +366,10 @@ fn draw_bounding_boxes_toggles_only_with_the_advanced_key_and_boxes_the_visible_
     assert!(s.ui.bounding_boxes);
     let shown = super::tools::bounding_boxes(&s);
     assert!(shown.len() > 100, "the boxes of the visible items and footprints: {}", shown.len());
+    let hulls = super::tools::bounding_hulls(&s);
+    assert!(!hulls.is_empty() && hulls.iter().all(|(points, color)| points.len() >= 3 && color.r == 0.0 && color.g == 1.0 && color.b == 1.0), "each painted footprint draws its bounding hull in cyan: {}", hulls.len());
     s.run(Action::ToggleBoundingBoxes);
-    assert!(super::tools::bounding_boxes(&s).is_empty(), "a second press hides them");
+    assert!(super::tools::bounding_boxes(&s).is_empty() && super::tools::bounding_hulls(&s).is_empty(), "a second press hides them");
 }
 
 #[test]
@@ -429,6 +431,10 @@ fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets
     s.selected.insert(id);
     let red = super::tools::bounding_boxes(&s).iter().filter(|(_, color)| color.r == 1.0).count();
     assert!(red >= 1, "the selected item takes the red of KiCad, with the pins and fields of a symbol");
+    s.canvases[super::SHEET].points_per_nm = 4.0e-5;
+    assert!((super::tools::bounding_boxes::line_width(&s) - 3.048).abs() < 1e-3, "3 mils at the zoom of the sheet");
+    s.canvases[super::SHEET].points_per_nm = 1.0e-6;
+    assert_eq!(super::tools::bounding_boxes::line_width(&s), 1.0, "a thin box keeps one pixel");
 }
 
 #[test]

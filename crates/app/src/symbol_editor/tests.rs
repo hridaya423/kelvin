@@ -984,6 +984,27 @@ fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_o
 }
 
 #[test]
+fn an_import_conflict_is_decided_on_each_symbol_row() {
+    use crate::shell::confirm;
+    let Some(mut s) = editor() else { return };
+    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    if !file.is_file() {
+        return;
+    }
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file.clone());
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file);
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    assert!(s.confirm.is_open(), "the symbols that exist already open the conflict list");
+    confirm::mark_rows(&mut s, Some(0), false);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    let toast = s.ui.toasts.last().expect("the import says what it did");
+    assert_eq!(toast.detail, "Skipped 1 symbol(s).", "the one conflict row was left unmarked");
+}
+
+#[test]
 fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_the_label_increment_of_the_settings() {
     use crate::shell::keymap::Action;
     let Some(mut s) = editor() else { return };
@@ -1132,6 +1153,36 @@ fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_s
     assert_eq!(shown_value(&s), "EDITED");
     assert!(!s.symbol_editor.edited, "the save clears the edited mark");
     assert_eq!(s.symbol_editor.schematic_symbol, Some(id), "the editor keeps the schematic copy open");
+}
+
+#[test]
+fn save_all_leaves_the_schematic_copy_alone_because_only_save_to_schematic_writes_it() {
+    use crate::shell::keymap::Action;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = editor() else { return };
+    s.set_view(View::Schematic);
+    let id = s
+        .engine
+        .as_ref()
+        .unwrap()
+        .design()
+        .schematic
+        .as_ref()
+        .unwrap()
+        .screens
+        .iter()
+        .flat_map(|loaded| &loaded.screen.items)
+        .find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some(symbol.uuid),
+            _ => None,
+        })
+        .unwrap();
+    s.selected.insert(id);
+    s.run(Action::EditWithSymbolEditor);
+    assert!(s.symbol_call("lib_field.set", serde_json::json!({ "field": "Value", "text": "EDITED" })));
+    s.run(Action::SaveAll);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Nothing to save"));
+    assert!(s.symbol_editor.edited, "Save All does not take the edited mark off the schematic copy");
 }
 
 #[test]

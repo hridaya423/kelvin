@@ -976,6 +976,24 @@ fn the_point_editor_moves_a_corner_and_a_side_of_a_symbol_rectangle_and_one_undo
 }
 
 #[test]
+fn the_point_editor_adds_a_corner_to_a_symbol_polyline_on_its_nearest_segment_and_removes_one_with_more_than_two() {
+    let mut engine = Engine::open(&project("shape-corners")).unwrap();
+    apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U" }));
+    apply(&mut engine, "lib_shape.add", json!({ "library": "Lib", "symbol": "U", "kind": "polyline", "points": [[0, 0], [1016000, 0], [1016000, 1016000]] }));
+    let id = items(&engine, "U")["items"].as_array().unwrap().iter().find(|item| item["kind"] == "shape").unwrap()["id"].as_str().unwrap().to_owned();
+    let corners = |engine: &Engine| engine.query("lib_shape.edit_points", &json!({ "library": "Lib", "symbol": "U", "id": id })).unwrap()["points"].clone();
+    apply(&mut engine, "lib_shape.add_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [1016000, 508000] }));
+    assert_eq!(corners(&engine), json!([[0, 0], [1016000, 0], [1016000, 508000], [1016000, 1016000]]));
+    apply(&mut engine, "lib_shape.remove_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [1016000, 0] }));
+    assert_eq!(corners(&engine), json!([[0, 0], [1016000, 508000], [1016000, 1016000]]));
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(corners(&engine), json!([[0, 0], [1016000, 0], [1016000, 1016000]]));
+    apply(&mut engine, "lib_shape.remove_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [0, 0] }));
+    assert!(refused(&mut engine, "lib_shape.remove_corner", json!({ "library": "Lib", "symbol": "U", "id": id, "at": [1016000, 0] })).contains("the fewest"));
+}
+
+#[test]
 fn dragging_a_side_of_a_symbol_rectangle_takes_the_pins_on_it_along_and_leaves_the_corner_pins() {
     let mut engine = Engine::open(&project("shape-drag-pins")).unwrap();
     apply(&mut engine, "lib_symbol.create", json!({ "library": "Lib", "name": "U" }));

@@ -35,7 +35,6 @@ pub enum Picker {
     ComponentClasses(&'static str),
     Footprints(&'static str),
     References,
-    Generators(&'static str),
     Lengths(&'static [i32]),
     Colors(&'static str),
     DrawingSheets(&'static str),

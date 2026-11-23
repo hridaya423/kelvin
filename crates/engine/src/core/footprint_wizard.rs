@@ -14,7 +14,10 @@ mod pads;
 mod params;
 mod qfn;
 mod qfp;
+mod qr_encoder;
+mod qrcode;
 mod rowed;
+mod scrollwheel;
 mod touch;
 mod zip;
 #[cfg(test)]
@@ -34,7 +37,7 @@ pub struct WizardDef {
     pub build: fn(&Params, &mut Draw),
 }
 
-pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &micromatch::MICROMATCH, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &touch::MUTUALCAP, &touch::SLIDER, &zip::ZIP, &zip::ZOIC, &barcode::USS39];
+pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &micromatch::MICROMATCH, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &touch::MUTUALCAP, &touch::SLIDER, &zip::ZIP, &zip::ZOIC, &barcode::USS39, &scrollwheel::SCROLLWHEEL, &qrcode::QRCODE];
 
 pub const WIZARD_COUNT: usize = WIZARDS.len();
 
@@ -134,6 +137,9 @@ impl WizardDef {
         }
         let mut draw = Draw::new(footprint);
         (self.build)(params, &mut draw);
+        if let Some(error) = draw.error {
+            return Built { footprint: None, messages: format!("{messages}\n{error}\n") };
+        }
         Built { footprint: Some(draw.footprint), messages }
     }
 }

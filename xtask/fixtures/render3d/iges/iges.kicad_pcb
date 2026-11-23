@@ -257,6 +257,108 @@
 			)
 		)
 	)
+	(footprint "fixture:blank"
+		(layer "F.Cu")
+		(uuid "a25f1250-2876-591a-aea7-f12a4a63045d")
+		(at 54 46)
+		(attr through_hole)
+		(model "${KIPRJMOD}/blank.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:ellipse"
+		(layer "F.Cu")
+		(uuid "d5c5dc01-4bc8-5b0c-8ee5-230881d026be")
+		(at 38 36)
+		(attr through_hole)
+		(model "${KIPRJMOD}/ellipse.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:spline"
+		(layer "F.Cu")
+		(uuid "edb401ac-57bf-5eea-b4fa-c287dfd9ada8")
+		(at 22 34)
+		(attr through_hole)
+		(model "${KIPRJMOD}/spline.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:sweep"
+		(layer "F.Cu")
+		(uuid "70d1104f-fbd4-587c-bc61-472684d5616c")
+		(at 34 16)
+		(attr through_hole)
+		(model "${KIPRJMOD}/sweep.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:bounded"
+		(layer "F.Cu")
+		(uuid "f583744c-1da1-5629-a81c-8d38b239ee59")
+		(at 66 10)
+		(attr through_hole)
+		(model "${KIPRJMOD}/bounded.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:bounded_model"
+		(layer "F.Cu")
+		(uuid "ef95176c-36b7-5515-ba17-9bf02e2ac593")
+		(at 36 52)
+		(attr through_hole)
+		(model "${KIPRJMOD}/bounded_model.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

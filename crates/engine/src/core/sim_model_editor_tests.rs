@@ -33,11 +33,15 @@ fn symbol(lib: &str, id: &str, reference: &str, value: &str, x: f64, sim: &[(&st
 }
 
 fn engine(name: &str) -> (Engine, std::path::PathBuf) {
+    engine_with_value(name, "1k")
+}
+
+fn engine_with_value(name: &str, r_value: &str) -> (Engine, std::path::PathBuf) {
     let dir = std::env::temp_dir().join(format!("kelvin-sim-model-editor-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("t.kicad_sch");
-    let items = [symbol("R", R1, "R1", "1k", 25.4, &[]), symbol("Q", Q1, "Q1", "Q", 50.8, &[])];
+    let items = [symbol("R", R1, "R1", r_value, 25.4, &[]), symbol("Q", Q1, "Q1", "Q", 50.8, &[])];
     std::fs::write(
         &file,
         format!(
@@ -336,4 +340,25 @@ fn an_expression_typed_in_the_value_of_a_passive_keeps_its_type_until_it_is_eval
     let evaluated = edit(&engine, R1, &typed["session"], json!({ "op": "evaluate_params" }));
     assert_eq!(field(&evaluated["session"], "Value").as_deref(), Some("2.7k"));
     assert_eq!(group_param(&evaluated["view"], "r")["value"], "2.7k");
+}
+
+#[test]
+fn turning_off_the_value_storage_of_an_inferred_passive_restores_its_value_text_as_it_was_and_keeping_it_writes_the_edited_value() {
+    let value_after = |edit_param: bool, stored: bool| {
+        let (mut engine, _) = engine_with_value("restore", "4.7K");
+        let opened = open(&engine, R1);
+        assert_eq!(opened["view"]["stored_in_value"], true);
+        let mut session = opened["session"].clone();
+        if edit_param {
+            session = edit(&engine, R1, &session, json!({ "op": "set_param", "name": "r", "value": "2.2k" }))["session"].clone();
+        }
+        if !stored {
+            session = edit(&engine, R1, &session, json!({ "op": "set_stored_in_value", "on": false }))["session"].clone();
+        }
+        engine.apply_batch(&[Call { command: "sim.set_model".to_string(), args: json!({ "id": R1, "session": session }) }]).unwrap();
+        symbol_fields(&engine, R1).into_iter().find(|(name, _, _)| name == "Value").map(|(_, text, _)| text)
+    };
+    assert_eq!(value_after(false, false).as_deref(), Some("4.7K"), "cleared at once");
+    assert_eq!(value_after(true, false).as_deref(), Some("4.7K"), "cleared after an edit of the parameter");
+    assert_eq!(value_after(true, true).as_deref(), Some("2.2k"), "kept: the edited value");
 }

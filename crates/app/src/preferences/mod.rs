@@ -104,6 +104,7 @@ pub struct BoardColors {
     pub editable: bool,
     pub layers: Vec<(i32, &'static str, Color4d)>,
     pub schematic: Vec<(i32, String, Color4d)>,
+    pub override_item_colors: bool,
     pub gerber: Vec<(i32, String, Color4d)>,
     pub footprint_editable: bool,
     pub footprint: Vec<(i32, &'static str, Color4d)>,
@@ -149,7 +150,7 @@ impl State {
         let footprint = crate::shell::layers_panel::colors::valid_layers()
             .map(|layer| (layer, board_layer_name(layer), footprint_theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
-        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
+        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, override_item_colors: self.sheets.as_ref().is_some_and(|sheets| sheets.override_item_colors), gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
     }
 
     pub(crate) fn choose_footprint_theme(&mut self) {

@@ -28,6 +28,7 @@ pub struct Draw {
     line_thickness: f64,
     transforms: Vec<Matrix>,
     transform: Matrix,
+    pub(super) error: Option<String>,
 }
 
 fn compose(matrices: &[Matrix]) -> Matrix {
@@ -47,7 +48,7 @@ fn compose(matrices: &[Matrix]) -> Matrix {
 
 impl Draw {
     pub(super) fn new(footprint: Footprint) -> Draw {
-        Draw { footprint, layer: F_SILKS, line_thickness: DEFAULT_LINE_THICKNESS, transforms: Vec::new(), transform: IDENTITY }
+        Draw { footprint, layer: F_SILKS, line_thickness: DEFAULT_LINE_THICKNESS, transforms: Vec::new(), transform: IDENTITY, error: None }
     }
 
     fn push_transform(&mut self, mat: Matrix) {
@@ -145,6 +146,20 @@ impl Draw {
         let start = self.transform_point(x, y);
         let (width, end) = if filled { (r, self.transform_point(x, y + r / 2.0)) } else { (self.line_thickness, self.transform_point(x, y + r)) };
         self.add_shape(ShapeType::Circle, width, start, end);
+    }
+
+    pub(super) fn arc(&mut self, cx: f64, cy: f64, sx: f64, sy: f64, angle_degrees: f64) {
+        let mut item = Shape::new(ShapeType::Arc);
+        item.base.stroke.width = self.line_thickness as i32;
+        let center = self.transform_point(cx, cy);
+        let start = self.transform_point(sx, sy);
+        item.set_layer(self.layer);
+        let cmp = |value: f64| value.partial_cmp(&0.0).map_or(0, |order| order as i32);
+        let angle = if cmp(self.transform[0]) != cmp(self.transform[4]) { -angle_degrees } else { angle_degrees };
+        item.base.arc_center = center;
+        item.base.start = start;
+        item.base.set_arc_angle_and_end(EdaAngle(angle), true);
+        self.footprint.drawings.push(Drawing::Shape(item));
     }
 
     pub(super) fn hline(&mut self, x: f64, y: f64, length: f64) {

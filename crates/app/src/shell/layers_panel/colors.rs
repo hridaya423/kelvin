@@ -247,6 +247,9 @@ impl State {
         let on = sheets.override_item_colors;
         store_override_item_colors(on);
         self.rebuild_sheet();
+        if self.preferences.is_some() {
+            self.refresh_preference_colors();
+        }
         self.toast("Override individual item colors", if on { "On. The colours of the theme replace the colours of single items." } else { "Off. Items keep their own colours." }, false);
     }
 

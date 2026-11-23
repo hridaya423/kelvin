@@ -202,7 +202,9 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         col().key("file-list").padding(4.0).role("tree").label("Project files").child(glide(List::Files, hovered(s, List::Files), space::ROW_H, count, [rows], c)).scroll(ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).grow(1.0)
     };
     let launchers = row()
-        .h(space::CONTROL + 8.0)
+        .min_h(space::CONTROL + 8.0)
+        .py(4.0)
+        .flex_wrap()
         .pl(16.0)
         .pr(8.0)
         .gap(8.0)
@@ -212,7 +214,8 @@ fn files_pane(s: &State, files: &Files, height: f32) -> El {
         .child(launcher(s, Action::ManagerSymbolEditor, "Edit global and/or project symbol libraries", c))
         .child(launcher(s, Action::EditPcb, "Edit the project PCB design", c))
         .child(launcher(s, Action::ManagerFootprintEditor, "Edit global and/or project PCB footprint libraries", c))
-        .child(launcher(s, Action::ViewGerber, "Preview Gerber files", c));
+        .child(launcher(s, Action::ViewGerber, "Preview Gerber files", c))
+        .child(launcher(s, Action::EditDrawingSheet, "Edit drawing sheet borders and title blocks for use in schematics and PCB designs", c));
     face(col(), "pane-files").key("pane-files").h(height).child(header).child(launchers).child(body)
 }
 

@@ -69,6 +69,16 @@ fn the_page_follows_the_box_and_the_path_and_detect_automatically_fills_the_path
 }
 
 #[test]
+fn the_browse_choice_of_an_interpreter_fills_the_field_and_the_setting() {
+    let mut s = opened();
+    let path = row_of("api.interpreter_path");
+    s.preferences_set_interpreter("C:/tools/python3.exe".to_owned());
+    assert_eq!(interpreter(&s), "C:/tools/python3.exe");
+    assert_eq!(s.preferences.as_ref().unwrap().edits[page()][path].text, "C:/tools/python3.exe", "the field shows the chosen file");
+    assert!(PAGES[page()].rows.iter().any(|row| matches!(row, Row::Button("Browse...", Maintenance::BrowsePython))));
+}
+
+#[test]
 fn ok_saves_the_interpreter_only_when_it_is_valid_or_empty() {
     let typed = |s: &mut State, text: &str| {
         let path = row_of("api.interpreter_path");

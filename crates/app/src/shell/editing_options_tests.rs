@@ -234,3 +234,15 @@ fn hovering_two_lines_activates_their_extensions_and_the_crossing_of_the_extensi
     best_snap_at(&s, V2::new(-297_000_000, -300_000_000), gridless, &mut off, &|_| true, kelvin_engine::action::grid_helper::GridHelperGrids::Current, 0);
     assert!(!off.construction.has_active_construction(), "with ExtensionSnapActivateOnHover off the hover proposes nothing");
 }
+
+#[test]
+fn an_edit_hands_the_autoplace_options_of_the_editor_to_the_engine() {
+    let Some(mut s) = board() else { return };
+    s.set_view(super::View::Schematic);
+    s.ui.eeschema.autoplace_fields_allow_rejustify = false;
+    s.ui.eeschema.autoplace_fields_align_to_grid = false;
+    let document = super::palette::form::sheet_of(&s).0.expect("the sheet has a document");
+    s.engine_call(kelvin_engine::core::Call { command: "symbol.place".into(), args: serde_json::json!({ "document": document, "lib_id": "Amplifier_Operational:LM358", "at": [127_000_000, 127_000_000], "annotate": true }) });
+    let options = s.engine.as_ref().unwrap().design().autoplace_options;
+    assert!(!options.allow_rejustify && !options.align_to_grid);
+}

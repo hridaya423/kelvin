@@ -126,7 +126,12 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::Button(label, kind) => {
             let kind = *kind;
             let asking = kind == Maintenance::ResetAll && p.confirm_reset;
-            let button = chip(format!("preferences-maintain-{page}-{index}"), (*label).to_owned(), asking, c).on_press(move |s: &mut State| s.preferences_maintain(kind));
+            let button = chip(format!("preferences-maintain-{page}-{index}"), (*label).to_owned(), asking, c);
+            let button = if kind == Maintenance::BrowsePython {
+                button.on_press_tx(|_: &mut State, tx| super::plugin_status::browse_python(tx))
+            } else {
+                button.on_press(move |s: &mut State| s.preferences_maintain(kind))
+            };
             let confirm = asking.then(|| {
                 row().gap(8.0)
                     .items_center()
@@ -315,7 +320,9 @@ fn layer_name_form(p: &Preferences, form: &super::layer_names::LayerNameForm, c:
         .px(space::ROW_PAD)
         .py(8.0)
         .child(group_label(c, if form.editing.is_some() { "Edit layer name" } else { "Add layer name" }))
-        .child(labelled(c, "Layer (1 to 45)", input(&form.layer, "Layer", "preferences-layer-name-layer", super::layer_names::layer_of_form)))
+        .child(labelled(c, "Layer", row().role("radiogroup").label("Layer").flex_wrap().gap(4.0).grow(1.0).min_w(0.0).children(super::layer_names::user_layers().into_iter().map(|layer| {
+            chip(format!("preferences-layer-name-layer-{}", layer.name()), layer.name(), layer == form.layer, c).on_press(move |s: &mut State| s.layer_name_pick(layer))
+        }))))
         .child(labelled(c, "Name", input(&form.name, "Name", "preferences-layer-name-name", super::layer_names::name_of_form)))
         .children(form.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
         .child(row().gap(6.0).child(chip("preferences-layer-name-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_ok())).child(chip("preferences-layer-name-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_cancel())))
@@ -366,7 +373,10 @@ fn layer_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {
 fn schematic_colors(p: &Preferences, c: &Colors) -> El {
     let (themes, actions, note) = theme_controls(p, c);
     let swatches = p.colors.schematic.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
-    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+    let label = "Override individual item colors";
+    let check = Checkbox::new(p.colors.override_item_colors).on_toggle(|s: &mut State| s.toggle_override_item_colors()).build(&p.kit).key("preferences-override-item-colors").label(label);
+    let override_colors = row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0));
+    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(override_colors).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn footprint_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {

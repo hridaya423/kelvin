@@ -153,3 +153,19 @@ fn the_footprint_editor_reads_its_own_theme_file_once_the_page_chooses_it() {
     s.press_footprint_swatch(F_CU);
     assert!(s.ui.layer_picker.is_some(), "the user theme opens the picker");
 }
+
+#[test]
+fn the_override_item_colors_checkbox_of_the_schematic_colors_page_follows_the_setting_of_the_sheets() {
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.open_preferences();
+    s.preferences_page(page());
+    assert!(!s.preferences.as_ref().unwrap().colors.override_item_colors);
+    s.toggle_override_item_colors();
+    assert!(s.sheets.as_ref().unwrap().override_item_colors, "the toggle reaches the sheets");
+    assert!(s.preferences.as_ref().unwrap().colors.override_item_colors, "the page shows the new state");
+}

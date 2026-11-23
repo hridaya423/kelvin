@@ -17,6 +17,7 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Kiway mails: assign footprints and get item (`MAIL_ASSIGN_FOOTPRINTS`, `MAIL_SCH_GET_ITEM`, split from the kiway row): done, tests `kiway_tests::the_assign_footprints_mail_sets_the_footprint_of_each_named_symbol_and_skips_unknown_references` and `kiway_tests::the_get_item_mail_answers_the_reference_of_a_symbol_and_the_friendly_name_of_other_items`.
 - 2026-11-23 Python scripting: pcbnew package, type, layer and string functions (21 functions, split from "other SWIG functions"): done, `pcbnew-compare` 24435 of 24435 calls equal, unverified: four boards only.
 - 2026-11-23 the six plot-area zoom rows (`zoomInHorizontally`, `zoomOutHorizontally`, `zoomInVertically`, `zoomOutVertically`, `undoZoom`, `redoZoom`): done, test `simulator_tests::the_plot_zoom_actions_zoom_one_axis_about_the_centre_and_undo_and_redo_walk_the_zoom_stack`, snapshot `simulator-zoom.png` judged.
 - 2026-11-23 Point editor: graphic lines and images (new row, split from `activatePointEditor`): done, tests `sch_point_editor::tests::the_point_editor_drags_an_end_of_a_graphic_line_and_the_graphic_line_that_ends_there` and `the_point_editor_scales_an_image_from_its_origin_stops_at_the_origin_and_moves_the_origin`, snapshots `sheet-image-point-editor.png`, `sheet-line-point-editor.png` judged.

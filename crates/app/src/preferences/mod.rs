@@ -527,6 +527,9 @@ impl State {
         }
         if preferences.touched[File::FootprintEditor as usize] {
             *self.ui.footprint_editor = preferences.footprint_editor.values.clone();
+            if let Some(engine) = self.engine.as_mut() {
+                engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
+            }
         }
         if preferences.touched[File::DrawingSheetEditor as usize] {
             *self.ui.pl_editor = preferences.pl_editor.values.clone();

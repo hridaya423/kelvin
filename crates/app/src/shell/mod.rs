@@ -777,6 +777,7 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
+        opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         self.engine = Some(opened.engine);
         self.viewer3d = Box::default();
         self.sheets = opened.sheets;
@@ -4081,6 +4082,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
+    ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),

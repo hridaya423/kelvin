@@ -113,7 +113,7 @@ mod tests {
         let mut s = State::blank();
         s.set_view(View::Board);
         static CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        s.auto_repeat = AutoRepeat { last: LastKey::default(), down: |_| Some(CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2) };
+        s.auto_repeat = Box::new(AutoRepeat { last: LastKey::default(), down: |_| Some(CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2) });
         let press = rune::KeyEvent { key: Key::Text("j".to_owned()), mods: rune::Mods::default() };
         let mut tx = rune::Tx::default();
         assert!(!on_key(&mut s, &press, &mut tx), "the first press reaches the key map, which has no action for it");

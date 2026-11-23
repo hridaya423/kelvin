@@ -1130,7 +1130,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     assert!(s.preferences.as_ref().unwrap().matches().is_none(), "a page in the list clears the search");
     let cursors = |s: &State| s.preferences.as_ref().unwrap().common.values.appearance_use_custom_cursors;
     let custom = cursors(&s);
-    s.preferences_toggle(0, 14);
+    s.preferences_toggle(0, 15);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
     s.preferences_page(7);
     s.preferences_toggle(7, 4);

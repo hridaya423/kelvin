@@ -33,6 +33,7 @@ fn options(arguments: &[&str]) -> Result<Options, String> {
         match *argument {
             "--cache" => parsed.cache = Some(PathBuf::from(remaining.next().ok_or("--cache needs a folder")?)),
             "--plugins" => parsed.calls = Some("plugin_calls.py"),
+            "--read" => parsed.calls = Some("read_calls.py"),
             board => parsed.boards.push(PathBuf::from(board)),
         }
     }
@@ -56,7 +57,7 @@ pub fn gate(arguments: &[&str]) -> ExitCode {
             command.arg("--calls").arg(calls);
         }
         command.arg(&kelvin).arg(&oracle).args(&options.boards).envs(environment).env("TMP", &work).env("TEMP", &work);
-        if options.calls.is_some() {
+        if options.calls == Some("plugin_calls.py") {
             let folder = env::var_os("KELVIN_PLUGIN_FIXTURES").map_or_else(|| PathBuf::from(PLUGIN_FIXTURES), PathBuf::from);
             let list = fs::read_to_string(PLUGIN_LIST).map_err(|error| format!("{PLUGIN_LIST}: {error}"))?;
             for line in list.lines().filter(|line| !line.starts_with('#')) {

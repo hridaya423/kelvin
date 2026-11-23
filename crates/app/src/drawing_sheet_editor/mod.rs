@@ -57,7 +57,7 @@ pub fn open_new(s: &mut State) {
 fn install(s: &mut State, engine: Engine, path: &Path) {
     s.doc.project = engine.design().drawing_sheet_doc().path.file_stem().map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
     s.engine = Some(engine);
-    s.ds = Some(Editor {
+    s.ds = Some(Box::new(Editor {
         path: path.to_path_buf(),
         handles: Vec::new(),
         page: V2::ZERO,
@@ -74,7 +74,7 @@ fn install(s: &mut State, engine: Engine, path: &Path) {
         append_path: TextEdit::new(""),
         tools: tools::Tools::new(),
         save_as_requested: false,
-    });
+    }));
     s.opening = Opening::Ready;
     rebuild(s);
     auto_layout(s);

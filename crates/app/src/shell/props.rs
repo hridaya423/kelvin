@@ -39,6 +39,7 @@ pub enum ChoiceList {
     Layers { copper: bool },
     Sides,
     Nets,
+    SchematicFonts,
 }
 
 pub struct Picked<'a> {
@@ -235,7 +236,11 @@ fn sheet_pin_rows(pin: &kelvin_engine::sch::sheet::SheetPin) -> Vec<Property> {
     vec![
         Property { name: PIN_NAME.into(), value: PropValue::Text(unescape_string(&pin.text.text)), edit: Edit::Field },
         Property { name: PIN_SHAPE.into(), value: PropValue::Text(label), edit: Edit::Choice { list: ChoiceList::Fixed(shapes), current: Some(shape) } },
-        Property { name: PIN_FONT.into(), value: PropValue::Text(if pin.text.font.is_empty() { "Default Font".to_owned() } else { pin.text.font.clone() }), edit: Edit::Field },
+        Property {
+            name: PIN_FONT.into(),
+            value: PropValue::Text(if pin.text.font.is_empty() { "Default Font".to_owned() } else { pin.text.font.clone() }),
+            edit: Edit::Choice { list: ChoiceList::SchematicFonts, current: kelvin_engine::font::font_choices(true).iter().position(|name| *name == if pin.text.font.is_empty() { "Default Font" } else { pin.text.font.as_str() }).map(|at| at as i32) },
+        },
         Property { name: PIN_TEXT_SIZE.into(), value: PropValue::Distance { iu: i64::from(pin.text.size.y), schematic: true, area: false }, edit: Edit::Field },
         Property { name: PIN_BOLD.into(), value: PropValue::Flag(pin.text.bold), edit: Edit::Toggle },
         Property { name: PIN_ITALIC.into(), value: PropValue::Flag(pin.text.italic), edit: Edit::Toggle },

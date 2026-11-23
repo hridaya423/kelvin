@@ -15,7 +15,7 @@ use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE
 use kelvin_engine::properties::units::{get_text, string_from_value};
 use rune::{Align, Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, icon, row, spacer, text, text_input};
 
-pub use edit::Draft;
+pub use edit::{Draft, Popup};
 pub use scenes::{long_sheet_path, scene};
 
 use super::chrome::{face, group_label, icon_button, surface};

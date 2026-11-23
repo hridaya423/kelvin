@@ -417,6 +417,16 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
+2026-11-23 02:36 the rows of 02:04 are worked, 14 closed as `done` since 01:00 (with `unverified:` notes where no oracle or snapshot proves the whole row): Rebuild All, Rebuild Selected and Update All Tuning Patterns; `genStartEdit` (the Move tool moves a pattern when the selection lies in one; test `shell::tuning_move_tests`); Text variables (the merge of the two resolvers goes to polish); Footprint viewer (3D tab in the Assign Footprints preview); Manage Footprint Association Files, Config equfiles (Browse, Edit, path substitutions) and Footprint Assignment Conflicts (nothing to port); the job rows `pcb_drc`, `sch_erc` and the jobset dispatcher (the remaining differences are rows of the DRC and ERC engines, and KiCad's own changing order).
+
+blocked: `Print...` (common.Control.print): remainder 1, the item class filter of the plotter, is a polish-phase item (rule 40); remainder 2, the system printer, needs the desktop session (rule 31).
+
+blocked: `.kicad_pro` defaults (08-formats.md): the table of about 156 params has no oracle (no KiCad command saves a project file, and the template `resources/project_template/kicad.kicad_pro` holds none of them), and a file that lacks a param loads with KiCad's default in KiCad and in Kelvin, so no output changes; polish phase.
+
+blocked: `Donate`, `Get Involved`, `Report Bug` (04-actions-common.md): the user names the project page.
+
+blocked: `Remote symbol panel` (12-programs.md): the web view is a window of the desktop session (rule 31); the part that needs no window is done.
+
 2026-11-23 02:00 the embedded file rows (Embedded Files, Remove File, Extract File) are `done`: one dialog edits the files of the board, the schematic, a library footprint, a library symbol and a footprint on the board (button `Embedded Files` of Footprint Properties), with the `Embed fonts` check box for board and schematic. I set the key of `pcbnew.EditorControl.EditLibFpInFpEditor` (`mod+shift+e`, Board scope, `keymap.rs`) in this head, so the reach test passes in full; the row belongs to another lane, and the change is one string. Open rows now: Print (system print dialog, plotter filter), `.kicad_pro` defaults (no oracle), Donate, Get Involved and Report Bug (the user names the project page), `pcb_drc` and `sch_erc` jobs and Jobsets (lane checks), remote symbol panel (web view).
 
 2026-11-23 01:20 head merged with `dev` (`1afd5c1f`); the reach test lists only `board|hotkey|pcbnew.EditorControl.EditLibFpInFpEditor` and `footprint|hotkey|...` now: that row (Ctrl+Shift+E, `02-actions-pcb.md:69`) is not mine and lacks its key. New, Open and Save As rows are `done` with their keys (Ctrl+N, Ctrl+O, Ctrl+Shift+S) and File menu entries in the board and schematic editors; `DOUBLE_BOUND` lists the simulator and footprint editor actions that share Ctrl+N and Ctrl+Shift+S in KiCad's other frames.

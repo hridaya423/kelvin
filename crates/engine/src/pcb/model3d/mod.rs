@@ -12,6 +12,7 @@ pub mod placement;
 pub mod resolver;
 pub mod s3d_model;
 pub mod sg;
+mod sg_build;
 mod sg_cache;
 pub mod step;
 pub mod substitution;
@@ -19,6 +20,7 @@ pub mod substitution;
 mod tests;
 pub mod viewer;
 pub mod vrml;
+mod x3d;
 
 use std::path::Path;
 
@@ -46,7 +48,8 @@ impl PluginManager {
     pub fn load_3d_model(&mut self, path: &Path) -> Option<sg::Scene> {
         let ext = path.extension()?.to_string_lossy().into_owned();
         match ext.to_lowercase().as_str() {
-            "wrl" | "wrz" => vrml::load_vrml(path),
+            "x3d" if ext == "x3d" || ext == "X3D" => x3d::load_x3d(path),
+            "wrl" | "wrz" | "x3d" => vrml::load_vrml(path),
             "idf" if ext == "idf" || ext == "IDF" => idf::load_idf_outline(path, &mut self.idf_color),
             "emn" if ext == "emn" || ext == "EMN" => idf::load_idf_board(path, &mut self.idf_color),
             "stp" | "step" => step::load_step(path).ok(),

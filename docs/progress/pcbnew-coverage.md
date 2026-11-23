@@ -37,7 +37,7 @@
 | FOOTPRINTS | 22 | 22 | none |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 4 | 4 | none |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
-| FOOTPRINT_VARIANT | 0 | 12 | 12 methods |
+| FOOTPRINT_VARIANT | 12 | 12 | none |
 | FP_3DMODEL | 6 | 6 | none |
 | FP_CACHE | 0 | 11 | 11 methods |
 | FP_CACHE_ENTRY | 0 | 3 | 3 methods |
@@ -54,7 +54,7 @@
 | HIGH_LIGHT_INFO | 0 | 0 | none |
 | HOLE_INFO | 0 | 31 | 31 methods |
 | INPUTSTREAM_LINE_READER | 0 | 0 | none |
-| IO_ERROR | 0 | 5 | 5 methods |
+| IO_ERROR | 5 | 5 | none |
 | IPC356D_WRITER | 1 | 2 | 1 methods |
 | ISOLATED_ISLANDS | 2 | 2 | none |
 | ITEM_FIELD_CACHE_KEY | 0 | 2 | 2 methods |
@@ -64,7 +64,7 @@
 | KIID_NIL_SET_RESET | 0 | 0 | none |
 | KIID_PATH | 1 | 3 | 2 methods |
 | KIID_VECT_LIST | 22 | 22 | none |
-| KI_PARAM_ERROR | 0 | 1 | 1 methods |
+| KI_PARAM_ERROR | 1 | 1 | none |
 | KiCadPlugin | 3 | 3 | none |
 | LAYER | 9 | 9 | none |
 | LAYERS_CHECKED | 2 | 2 | none |
@@ -81,7 +81,7 @@
 | NETINFO_LIST | 4 | 10 | 6 methods |
 | NETNAMES_MAP | 25 | 25 | none |
 | NET_SETTINGS | 5 | 32 | 27 methods |
-| OUTPUTFORMATTER | 0 | 5 | 5 methods |
+| OUTPUTFORMATTER | 5 | 5 | none |
 | PAD | 91 | 234 | 143 methods |
 | PADS | 9 | 22 | 13 methods |
 | PADSTACK | 6 | 85 | 79 methods |
@@ -137,9 +137,9 @@
 | SHAPE_SEGMENT | 1 | 11 | 10 methods |
 | SHAPE_SIMPLE | 0 | 9 | 9 methods |
 | STRINGSET | 19 | 19 | none |
-| STRING_FORMATTER | 0 | 4 | 4 methods |
+| STRING_FORMATTER | 4 | 4 | none |
 | STRING_LINE_READER | 0 | 0 | none |
-| StructColors | 0 | 6 | 6 methods |
+| StructColors | 6 | 6 | none |
 | SwigPyIterator | 9 | 9 | none |
 | TEMPLATES | 0 | 6 | 6 methods |
 | TEMPLATE_FIELDNAME | 3 | 5 | 2 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 124 of 180, class members 1850 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 129 of 180, class members 1883 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

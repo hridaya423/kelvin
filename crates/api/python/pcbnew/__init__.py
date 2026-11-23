@@ -20,6 +20,8 @@ from ._structs import DRILL_PRECISION, DRILL_SPAN, DRILL_TOOL, FP_3DMODEL, LAYER
 from ._string import str_utf8_Map, string
 from ._swig import SwigPyIterator
 from ._utf8 import UTF8
+from ._variant import FOOTPRINT_VARIANT
+from ._formatter import IO_ERROR, KI_PARAM_ERROR, OUTPUTFORMATTER, STRING_FORMATTER
 from ._plot import COLOR4D, PCB_PLOT_PARAMS
 from ._color import StructColors, colorRefs
 from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER

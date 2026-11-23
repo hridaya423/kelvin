@@ -267,7 +267,7 @@ mod footprint_chooser_tests;
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
-mod design_blocks;
+pub(crate) mod design_blocks;
 mod board_strip;
 pub(crate) mod toolbar_config;
 mod board_display;

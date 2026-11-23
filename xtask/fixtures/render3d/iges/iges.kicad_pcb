@@ -189,6 +189,23 @@
 			)
 		)
 	)
+	(footprint "fixture:ring"
+		(layer "F.Cu")
+		(uuid "1fb0678f-a328-5f58-b40b-e0cb43d3f8e3")
+		(at 72 46)
+		(attr through_hole)
+		(model "${KIPRJMOD}/ring.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

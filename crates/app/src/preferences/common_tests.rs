@@ -291,44 +291,48 @@ fn alternating_row_colors_stripe_the_odd_rows_of_a_table_after_ok_and_leave_a_ma
     assert_eq!(stripe(&s, 3, s.theme.c.accent_wash), s.theme.c.accent_wash, "a selected row keeps its colour");
 }
 
-const VERSION_CONTROL: usize = 45;
 
 fn prefs(s: &State) -> &super::Preferences {
     s.preferences.as_ref().unwrap()
 }
 
+fn version_control_page() -> usize {
+    super::pages::page_index("Version Control")
+}
+
 fn version_control_row(label: &str) -> usize {
-    PAGES[VERSION_CONTROL].rows.iter().position(|row| row.label() == Some(label)).unwrap_or_else(|| panic!("the Version Control page has no row {label}"))
+    PAGES[version_control_page()].rows.iter().position(|row| row.label() == Some(label)).unwrap_or_else(|| panic!("the Version Control page has no row {label}"))
 }
 
 #[test]
 fn the_version_control_page_has_the_five_controls_of_kicad_with_their_defaults_and_greying() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(VERSION_CONTROL);
-    assert_eq!((PAGES[VERSION_CONTROL].group, PAGES[VERSION_CONTROL].title), ("Common", "Version Control"));
-    let controls = PAGES[VERSION_CONTROL].rows.iter().filter(|row| !matches!(row, Row::Group(_) | Row::Note(_))).count();
+    let version_control = version_control_page();
+    s.preferences_page(version_control);
+    assert_eq!((PAGES[version_control].group, PAGES[version_control].title), ("Common", "Version Control"));
+    let controls = PAGES[version_control].rows.iter().filter(|row| !matches!(row, Row::Group(_) | Row::Note(_))).count();
     assert_eq!(controls, 5, "Enable Git tracking, Update interval, Use default values, Author name, Author e-mail");
     let (enable, interval, default, name, email) = (version_control_row("Enable Git tracking"), version_control_row("Update interval"), version_control_row("Use default values"), version_control_row("Author name"), version_control_row("Author e-mail"));
     assert_eq!(prefs(&s).number_of(File::Common, "git.enableGit"), 1, "Git tracking starts on");
     assert_eq!(prefs(&s).number_of(File::Common, "git.updatInterval"), 5, "the interval starts at 5 minutes");
     assert_eq!(prefs(&s).number_of(File::Common, "git.useDefaultAuthor"), 1, "the default author starts on");
-    assert!(prefs(&s).greyed(VERSION_CONTROL, name) && prefs(&s).greyed(VERSION_CONTROL, email), "the author fields are greyed while the default is used");
-    assert!(!prefs(&s).greyed(VERSION_CONTROL, interval) && !prefs(&s).greyed(VERSION_CONTROL, default));
+    assert!(prefs(&s).greyed(version_control, name) && prefs(&s).greyed(version_control, email), "the author fields are greyed while the default is used");
+    assert!(!prefs(&s).greyed(version_control, interval) && !prefs(&s).greyed(version_control, default));
 
-    s.preferences_toggle(VERSION_CONTROL, default);
-    assert!(!prefs(&s).greyed(VERSION_CONTROL, name), "the author fields open when the default is off");
-    s.preferences.as_mut().unwrap().edits[VERSION_CONTROL][name] = TextEdit::new("Ada Lovelace");
-    s.preferences_edited(VERSION_CONTROL, name);
-    s.preferences.as_mut().unwrap().edits[VERSION_CONTROL][email] = TextEdit::new("ada@example.com");
-    s.preferences_edited(VERSION_CONTROL, email);
-    s.preferences.as_mut().unwrap().edits[VERSION_CONTROL][interval] = TextEdit::new("90");
-    s.preferences_edited(VERSION_CONTROL, interval);
+    s.preferences_toggle(version_control, default);
+    assert!(!prefs(&s).greyed(version_control, name), "the author fields open when the default is off");
+    s.preferences.as_mut().unwrap().edits[version_control][name] = TextEdit::new("Ada Lovelace");
+    s.preferences_edited(version_control, name);
+    s.preferences.as_mut().unwrap().edits[version_control][email] = TextEdit::new("ada@example.com");
+    s.preferences_edited(version_control, email);
+    s.preferences.as_mut().unwrap().edits[version_control][interval] = TextEdit::new("90");
+    s.preferences_edited(version_control, interval);
     assert_eq!(prefs(&s).number_of(File::Common, "git.updatInterval"), 60, "the interval stops at 60 as the spin box of KiCad does");
     let text = |s: &State, path: &str| prefs(s).json(File::Common, path).and_then(Value::as_str).unwrap_or_default().to_owned();
     assert_eq!((text(&s, "git.authorName"), text(&s, "git.authorEmail")), ("Ada Lovelace".to_owned(), "ada@example.com".to_owned()));
 
-    s.preferences_toggle(VERSION_CONTROL, enable);
+    s.preferences_toggle(version_control, enable);
     assert_eq!(prefs(&s).number_of(File::Common, "git.enableGit"), 0);
-    assert!(prefs(&s).greyed(VERSION_CONTROL, interval) && prefs(&s).greyed(VERSION_CONTROL, default) && prefs(&s).greyed(VERSION_CONTROL, name), "every other control greys with Git tracking off");
+    assert!(prefs(&s).greyed(version_control, interval) && prefs(&s).greyed(version_control, default) && prefs(&s).greyed(version_control, name), "every other control greys with Git tracking off");
 }

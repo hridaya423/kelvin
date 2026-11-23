@@ -815,6 +815,10 @@ pub static PAGES: [Page; 46] = [
     Page { group: "Common", title: "Version Control", file: File::Common, rows: &VERSION_CONTROL },
 ];
 
+pub fn page_index(title: &str) -> usize {
+    PAGES.iter().position(|page| page.title == title).unwrap_or_else(|| panic!("no page {title}"))
+}
+
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {

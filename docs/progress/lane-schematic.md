@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+12:00 Context menu and Toolbar actions of the symbol editor rows done: the reach list `reach-open.txt` is empty and its ratchet test passes (the criterion of the relay); the remainders are `unverified:`.
+
 11:40 Default hotkeys of the symbol editor row done: the key test lets a key reach several candidates (End is FinishInteractive and CursorDblClick), UNBOUND is empty.
 
 11:20 Schematic table cell editing row done (the nine commands and Edit Table work, tested); the canvas context menu of a cell is `unverified:`.

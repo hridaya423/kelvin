@@ -5,6 +5,7 @@ const BOX: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/b
 const PLATE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/plate.igs");
 const BREP: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/brep.igs");
 const QUADRICS: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/quadrics.igs");
+const RING: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ring.igs");
 const BALL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ball.igs");
 
 fn model(text: &str) -> S3dModel {
@@ -130,4 +131,31 @@ fn a_spherical_zone_has_the_radius_of_the_sphere_at_every_point_and_spans_its_la
     }).sum();
     let expected = 2.0 * std::f32::consts::PI * 3.0 * 3.5;
     assert!((area - 2.0 * expected).abs() < 0.03 * expected, "{area} {expected}");
+}
+
+fn surface_area(mesh: &crate::pcb::model3d::s3d_model::SMesh) -> f32 {
+    mesh.face_idx.chunks(3).map(|t| {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| mesh.positions[i as usize]);
+        let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        (cross[0].powi(2) + cross[1].powi(2) + cross[2].powi(2)).sqrt() / 2.0
+    }).sum()
+}
+
+#[test]
+fn the_two_halves_of_a_torus_lie_on_the_surface_on_either_side_of_the_central_circle() {
+    let model = model(RING);
+    for (colour, outside) in [([1.0, 0.0, 0.0], true), ([0.0, 0.0, 1.0], false)] {
+        let half = coloured(&model, colour);
+        assert!(half.positions.len() > 100, "{}", half.positions.len());
+        for position in &half.positions {
+            let ring = position[0].hypot(position[1]);
+            let distance = ((ring - 3.0).powi(2) + (position[2] - 2.0).powi(2)).sqrt();
+            assert!((distance - 1.0).abs() < 0.02, "{position:?} {distance}");
+            assert!(if outside { ring >= 2.99 } else { ring <= 3.01 }, "{position:?}");
+        }
+        let pi = std::f32::consts::PI;
+        let expected = 2.0 * pi * (3.0 * pi + if outside { 2.0 } else { -2.0 });
+        assert!((surface_area(half) - 2.0 * expected).abs() < 0.04 * expected, "{} {expected}", surface_area(half));
+    }
 }

@@ -10,6 +10,7 @@ use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::V2;
 
 const SLABS_PER_PERIOD: f64 = 24.0;
+const V_CELLS_PER_PERIOD: f64 = 48.0;
 const U_UNITS: f64 = 1e6;
 const V_UNITS: f64 = 1e5;
 const AREA_AGREEMENT: f64 = 0.02;
@@ -24,21 +25,30 @@ fn straight_in_v(surface: &Surface) -> bool {
     matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::CylindricalSurface(_) | ElementarySurface::ConicalSurface(_)))
 }
 
-fn unwrapped(surface: &Surface, points: &[Point3], period: f64, limit: f64) -> Option<Vec<Uv>> {
+pub fn round_in_v(surface: &Surface) -> bool {
+    matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::ToroidalSurface(_)))
+}
+
+fn unwrapped(surface: &Surface, points: &[Point3], period: f64, v_period: Option<f64>, limit: f64) -> Option<Vec<Uv>> {
     let mut parameters: Vec<Uv> = Vec::with_capacity(points.len());
     let mut hint = None;
     for &point in points {
-        let (raw, v) = project(surface, point, hint)?;
-        if surface.subs(raw, v).distance(point) > limit {
+        let (raw, raw_v) = project(surface, point, hint)?;
+        if surface.subs(raw, raw_v).distance(point) > limit {
             return None;
         }
-        hint = Some((raw, v));
+        hint = Some((raw, raw_v));
         let u = parameters.last().map_or(raw, |&(previous, _)| raw + period * ((previous - raw) / period).round());
+        let v = match (v_period, parameters.last()) {
+            (Some(round), Some(&(_, previous))) => raw_v + round * ((previous - raw_v) / round).round(),
+            _ => raw_v,
+        };
         parameters.push((u, v));
     }
     let (first, last) = (parameters.first()?, parameters.last()?);
     let turns = (first.0 - last.0) / period;
-    ((turns - turns.round()).abs() * period < CLOSURE).then_some(parameters)
+    let v_closed = v_period.is_none_or(|round| ((first.1 - last.1) / round).round() == 0.0);
+    (v_closed && (turns - turns.round()).abs() * period < CLOSURE).then_some(parameters)
 }
 
 fn signed_area(polygon: &[Uv]) -> f64 {
@@ -98,14 +108,15 @@ struct Parameters {
 fn parameter_polygon(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Parameters> {
     let face = &piece.faces[0];
     let surface = &face.surface;
-    let period = surface.u_period().filter(|_| straight_in_v(surface))?;
+    let period = surface.u_period().filter(|_| straight_in_v(surface) || round_in_v(surface))?;
+    let v_period = surface.v_period().filter(|_| round_in_v(surface));
     let [wire] = face.boundaries.as_slice() else { return None };
     let mut points = boundary_points(piece, tolerance, wire)?;
     points.dedup_by(|a, b| a.distance(*b) < COINCIDENT);
     if points.len() < 3 {
         return None;
     }
-    Some(Parameters { polygon: unwrapped(surface, &points, period, limit)?, u_slab: period / SLABS_PER_PERIOD, v_slab: None })
+    Some(Parameters { polygon: unwrapped(surface, &points, period, v_period, limit)?, u_slab: period / SLABS_PER_PERIOD, v_slab: v_period.map(|round| round / V_CELLS_PER_PERIOD) })
 }
 
 fn domain_polygon(piece: &Compressed, tolerance: f64) -> Option<Parameters> {
@@ -144,7 +155,7 @@ fn u_span(polygon: &[Uv]) -> f64 {
 }
 
 pub fn winds_round(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
-    parameter_polygon(piece, tolerance, limit).is_some_and(|parameters| u_span(&parameters.polygon) > parameters.u_slab * SLABS_PER_PERIOD)
+    straight_in_v(&piece.faces[0].surface) && parameter_polygon(piece, tolerance, limit).is_some_and(|parameters| u_span(&parameters.polygon) > parameters.u_slab * SLABS_PER_PERIOD)
 }
 
 pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {

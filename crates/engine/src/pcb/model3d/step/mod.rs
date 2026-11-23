@@ -29,7 +29,7 @@ pub(in crate::pcb::model3d) use clamp::clamp_surface;
 use colours::Colours;
 pub(in crate::pcb::model3d) use colours::Rgb;
 use fill::fill;
-use unroll::{unroll, winds_round};
+use unroll::{round_in_v, unroll, winds_round};
 use guard::Guard;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -350,9 +350,11 @@ pub(in crate::pcb::model3d) fn mesh_piece(piece: &mut Compressed, extent: &Exten
     });
     let face_extent = Extent::of(&*piece, true);
     let inside = |(positions, _): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE);
+    let bulges = round_in_v(&piece.faces[0].surface);
+    let unrolled_inside = |(positions, triangles): &(Vec<[f64; 3]>, Vec<[usize; 3]>)| extent.holds(positions) && (bulges || face_extent.encloses(positions, tolerance * BOUNDARY_LIMIT_PER_TOLERANCE)) && !triangles.is_empty();
     let unrolled = || unroll(&*piece, tolerance, boundary_limit).map(|unrolled| (unrolled.positions, unrolled.triangles));
     let filled = || fill(&*piece, tolerance).map(|filled| (filled.positions, filled.triangles));
-    meshed.filter(inside).or_else(|| unrolled().filter(inside)).or_else(|| filled().filter(inside))
+    meshed.filter(inside).or_else(|| unrolled().filter(unrolled_inside)).or_else(|| filled().filter(inside))
 }
 
 fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &Guard, shell_id: u64, shell: &ShellHolder, scale: f64, meshes: &mut Meshes) -> Result<(), StepError> {

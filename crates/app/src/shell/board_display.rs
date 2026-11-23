@@ -310,7 +310,7 @@ impl State {
 
     pub fn net_colors_scene(&mut self) {
         self.ratsnest_scene(false);
-        self.assign_net_colors();
+        self.assign_net_colors(false);
     }
 
     pub fn net_colors_highlight_scene(&mut self) {
@@ -322,7 +322,13 @@ impl State {
     pub fn net_colors_all_scene(&mut self) {
         self.set_view(View::Board);
         self.appearance.net_color_mode = ratsnest::NetColorMode::All;
-        self.assign_net_colors();
+        self.assign_net_colors(false);
+    }
+
+    pub fn net_colors_many_scene(&mut self) {
+        self.set_view(View::Board);
+        self.appearance.net_color_mode = ratsnest::NetColorMode::All;
+        self.assign_net_colors(true);
     }
 
     pub fn net_colors_shape_scene(&mut self) {
@@ -340,13 +346,21 @@ impl State {
             self.set_selection(Default::default());
         }
         self.appearance.net_color_mode = ratsnest::NetColorMode::All;
-        self.assign_net_colors();
+        self.assign_net_colors(false);
     }
 
-    fn assign_net_colors(&mut self) {
+    fn assign_net_colors(&mut self, distinct: bool) {
         const PALETTE: [&str; 6] = ["rgb(230, 60, 60)", "rgb(60, 180, 90)", "rgb(70, 130, 240)", "rgb(240, 180, 40)", "rgb(190, 90, 220)", "rgb(40, 200, 210)"];
+        let color = |at: usize| -> String {
+            if !distinct {
+                return PALETTE[at % PALETTE.len()].to_owned();
+            }
+            let hue = (at as f64 * 0.618_033_988_75).fract() * 6.0;
+            let channel = |shift: f64| ((((hue + shift) % 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0) * 0.75 + 0.25) * 255.0;
+            format!("rgb({}, {}, {})", channel(0.0).round(), channel(4.0).round(), channel(2.0).round())
+        };
         let colors: serde_json::Map<String, serde_json::Value> =
-            self.doc.nets.iter().filter(|net| net.code > 0 && !net.name.is_empty()).enumerate().map(|(at, net)| (net.name.clone(), PALETTE[at % PALETTE.len()].into())).collect();
+            self.doc.nets.iter().filter(|net| net.code > 0 && !net.name.is_empty()).enumerate().map(|(at, net)| (net.name.clone(), color(at).into())).collect();
         if let Some(project) = self.engine.as_mut().and_then(|engine| engine.project.as_mut()) {
             project.file.set("net_settings.net_colors", serde_json::Value::Object(colors));
         }

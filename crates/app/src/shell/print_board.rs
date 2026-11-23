@@ -26,6 +26,8 @@ const SPEC: ExportSpec = ExportSpec {
         ("print_page_per_layer", "Print one page per layer"),
         ("as_item_checkboxes", "Print according to objects tab of appearance manager"),
         ("send_to_printer", "Send the PDF to the system printer"),
+        ("printer_name", "Printer"),
+        ("print_output_file", "Print to file"),
         ("mirror", "Print mirrored"),
         ("black_and_white", "Output mode"),
         ("drill_shape", "Drill marks"),
@@ -42,6 +44,7 @@ const SPEC: ExportSpec = ExportSpec {
 pub(super) fn shown(values: &Value, name: &str) -> bool {
     match name {
         "layers" | "print_edges_on_all_pages" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" | "print_scale" => true,
+        "printer_name" | "print_output_file" => values["send_to_printer"].as_bool() == Some(true),
         "custom_scale" => values["print_scale"].as_str() == Some("custom"),
         "background_color" | "color_theme" => values["black_and_white"].as_str() != Some("Black and white"),
         _ => false,
@@ -72,19 +75,30 @@ pub(super) fn prepared(args: &Value) -> Value {
     args
 }
 
-fn send_to_printer(pdf: &Path) -> Result<(), String> {
+const PRINT_SCRIPT: &str = include_str!("print_to_printer.ps1");
+
+fn send_to_printer(pdf: &Path, printer: &str, output_file: &str) -> Result<(), String> {
     let mut command = if cfg!(target_os = "windows") {
+        let script = pdf.with_extension("print.ps1");
+        std::fs::write(&script, PRINT_SCRIPT).map_err(|error| format!("The print script was not written: {error}."))?;
         let mut command = std::process::Command::new("powershell");
-        command.args(["-NoProfile", "-Command", "Start-Process -FilePath $env:KELVIN_PRINT_FILE -Verb Print"]).env("KELVIN_PRINT_FILE", pdf);
+        command.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"]).arg(script).env("KELVIN_PRINT_FILE", pdf).env("KELVIN_PRINTER", printer).env("KELVIN_PRINT_OUTPUT", output_file);
         command
     } else {
         let mut command = std::process::Command::new("lp");
+        if !printer.is_empty() {
+            command.args(["-d", printer]);
+        }
         command.arg(pdf);
         command
     };
-    match command.status() {
-        Ok(status) if status.success() => Ok(()),
-        Ok(status) => Err(format!("The print command of the system ended with {status}.")),
+    let result = command.output();
+    if cfg!(target_os = "windows") {
+        let _ = std::fs::remove_file(pdf.with_extension("print.ps1"));
+    }
+    match result {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => Err(format!("The print command of the system failed: {}", String::from_utf8_lossy(&output.stderr).lines().next().unwrap_or("no message"))),
         Err(error) => Err(format!("The print command of the system did not start: {error}.")),
     }
 }
@@ -96,9 +110,11 @@ fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> 
     }
     let stem = engine.design().board.as_ref().and_then(|(path, _)| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
     let pdf = directory.join(format!("{stem}.pdf"));
+    let text = |name: &str| args[name].as_str().unwrap_or_default().to_owned();
+    let (printer, output_file) = (text("printer_name"), text("print_output_file"));
     Ok(Box::new(move || {
         let written = task()?;
-        send_to_printer(&pdf)?;
+        send_to_printer(&pdf, &printer, &output_file)?;
         Ok(written)
     }))
 }

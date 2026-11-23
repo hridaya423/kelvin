@@ -984,6 +984,27 @@ fn import_symbol_lists_the_symbols_of_a_file_with_marks_and_imports_the_marked_o
 }
 
 #[test]
+fn an_import_conflict_is_decided_on_each_symbol_row() {
+    use crate::shell::confirm;
+    let Some(mut s) = editor() else { return };
+    let file = std::path::PathBuf::from("D:/kelvin/ref/kicad/qa/data/eeschema/spice_netlists/tlines/Transmission_Line.kicad_sym");
+    if !file.is_file() {
+        return;
+    }
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file.clone());
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    s.choose_symbols_to_import("Amplifier_Operational".into(), file);
+    confirm::mark_rows(&mut s, None, true);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    assert!(s.confirm.is_open(), "the symbols that exist already open the conflict list");
+    confirm::mark_rows(&mut s, Some(0), false);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    let toast = s.ui.toasts.last().expect("the import says what it did");
+    assert_eq!(toast.detail, "Skipped 1 symbol(s).", "the one conflict row was left unmarked");
+}
+
+#[test]
 fn repeat_last_item_in_the_symbol_editor_copies_the_last_pin_by_the_pitch_and_the_label_increment_of_the_settings() {
     use crate::shell::keymap::Action;
     let Some(mut s) = editor() else { return };

@@ -132,7 +132,7 @@ impl Zones {
             .gap(8.0)
             .child(text("Default Properties for New Zones").font(ty::MICRO).color(c.ink_muted))
             .child(corner)
-            .child(length("Radius:", "zone_corner_radius", &self.radius, |z| &mut z.radius.edit))
+            .children((self.corner != 0).then(|| length("Radius:", "zone_corner_radius", &self.radius, |z| &mut z.radius.edit)))
             .child(length("Clearance:", "zone_min_clearance", &self.clearance, |z| &mut z.clearance.edit))
             .child(length("Minimum width:", "zone_min_thickness", &self.min_width, |z| &mut z.min_width.edit))
             .child(connection)
@@ -145,7 +145,7 @@ impl Zones {
             .child(plain("Smoothing effort:", "zone_hatch_smoothing_level", &self.smoothing_effort.edit, |z| &mut z.smoothing_effort.edit, None))
             .child(plain("Smoothing amount:", "zone_hatch_smoothing_value", &self.smoothing_amount.edit, |z| &mut z.smoothing_amount.edit, None))
             .child(islands)
-            .child(plain("Area limit:", "zone_min_island_area", &self.island_area.edit, |z| &mut z.island_area.edit, Some("mm\u{b2}")))
+            .children((self.islands == 2).then(|| plain("Area limit:", "zone_min_island_area", &self.island_area.edit, |z| &mut z.island_area.edit, Some("mm\u{b2}"))))
             .child(outline)
             .child(length("Outline hatch pitch:", "zone_border_hatch_pitch", &self.outline_pitch, |z| &mut z.outline_pitch.edit))
     }

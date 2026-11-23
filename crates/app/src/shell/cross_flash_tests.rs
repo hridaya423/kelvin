@@ -51,11 +51,11 @@ fn a_selection_mail_flashes_the_selection_with_the_setting_of_the_editor_that_ge
     s.ui.eeschema.base.params.cross_probing_center_on_items = false;
     s.ui.eeschema.base.params.cross_probing_flash_selection = false;
     s.ui.pcbnew.base.params.cross_probing_flash_selection = true;
-    s.sync_schematic_selection(&spec);
+    s.sync_schematic_selection(&spec, false);
     assert!(!s.selected.is_empty());
     assert!(!s.cross_flash_running(), "the schematic editor has the flash off, whatever the board editor has");
     s.ui.eeschema.base.params.cross_probing_flash_selection = true;
-    s.sync_schematic_selection(&spec);
+    s.sync_schematic_selection(&spec, false);
     assert!(s.cross_flash_running(), "the flash starts without the view centering on the items");
 
     s.cross_flash = None;

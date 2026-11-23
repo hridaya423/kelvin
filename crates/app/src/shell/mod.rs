@@ -25,6 +25,8 @@ pub(crate) mod chrome;
 pub(crate) mod gerbview;
 mod api_host;
 mod groups;
+mod auto_repeat;
+mod console;
 mod find_bar;
 mod reorderable;
 mod repeat;
@@ -90,6 +92,8 @@ mod settings_events_tests;
 mod view_events_tests;
 #[cfg(test)]
 mod click_tests;
+#[cfg(test)]
+mod right_drag_tests;
 #[cfg(test)]
 mod kiway_tests;
 #[cfg(test)]
@@ -530,6 +534,8 @@ pub struct State {
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
+    pub console: Option<Box<console::Console>>,
+    pub auto_repeat: auto_repeat::AutoRepeat,
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
@@ -767,6 +773,8 @@ impl State {
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
+            console: None,
+            auto_repeat: Default::default(),
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
             imperial_unit: Units::Inch,
@@ -987,6 +995,7 @@ impl State {
                 fresh.forward = std::mem::take(&mut old.forward);
             }
             fresh.markers = std::mem::take(&mut old.markers);
+            fresh.status_text = old.status_text.take();
             fresh.bus_members = old.bus_members;
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
@@ -2016,6 +2025,7 @@ impl State {
             Action::PluginContentManager => self.open_pcm(),
             Action::OpenPluginDirectory => self.open_plugin_directory(),
             Action::RefreshPlugins => self.refresh_plugins(),
+            Action::ShowPythonConsole => self.toggle_python_console(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::EditGrids => self.edit_grids(),
@@ -2095,7 +2105,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
-            Action::EditWithSymbolEditor => self.edit_library_symbol(),
+            Action::EditWithSymbolEditor => self.edit_schematic_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -2233,6 +2243,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return true;
     }
     let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    s.auto_repeat.released();
+    if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
+        return true;
+    }
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -2267,7 +2281,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
@@ -2446,6 +2460,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
         .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
+        .children(console::view(s))
         .children(vertex_pane::overlay(s))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
@@ -3229,6 +3244,7 @@ Produce PCB")),
     ("symbol-import-graphics-follow", |s| import_sheet::symbol_scene(s, true)),
     ("increment", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U1")], &["sheets"])),
     ("increment-error", |s| sch_dialog_scene(s, Action::IncrementAnnotations, &[("first", "U")], &[])),
+    ("python-console", console::scene),
     ("find-replace", |s| find_replace_scene(s, "BAT43", "idle")),
     ("find-replace-found", |s| find_replace_scene(s, "BAT43", "found")),
     ("find-replace-done", |s| find_replace_scene(s, "BAT43", "all")),
@@ -3417,6 +3433,18 @@ Produce PCB")),
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("table-cell-point-editor", tools::table_cell_point_editor_scene),
+    ("group-point-editor", |s| {
+        s.set_view(View::Board);
+        let mut ids = Vec::new();
+        for (start, end) in [([100_000_000, 60_000_000], [125_000_000, 60_000_000]), ([100_000_000, 75_000_000], [125_000_000, 75_000_000]), ([100_000_000, 60_000_000], [112_000_000, 78_000_000])] {
+            s.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": start, "end": end, "width": 400_000 }) });
+            ids.extend(s.last_added.first().map(|id| id.to_string()));
+        }
+        s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: serde_json::json!({ "ids": ids }) });
+        let group = s.last_added.first().copied();
+        s.set_selection(group.into_iter().collect());
+    }),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
@@ -3671,6 +3699,9 @@ Produce PCB")),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-pins", palette::scenes::context_pins),
+    ("probe-pin", palette::scenes::probe_pin),
+    ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {

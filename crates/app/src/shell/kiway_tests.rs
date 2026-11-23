@@ -75,7 +75,8 @@ fn the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_fil
         s.set_selection(std::collections::HashSet::new());
         let mut field = format!("$PART: \"{}\" {complement} \"1\"", component.reference.to_lowercase());
         s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut field);
-        assert!(s.selected.contains(&component.symbols[0].id), "{complement} with the reference in lower case picks the symbol");
+        let selected = if complement == "$PAD:" { s.pin_of(&component.reference, "1").map_or(component.symbols[0].id, |(pin, _)| pin) } else { component.symbols[0].id };
+        assert!(s.selected.contains(&selected), "{complement} with the reference in lower case picks the symbol or the pin");
     }
 
     let file = {
@@ -290,4 +291,69 @@ fn the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_l
     assert!(!s.footprint_editor.expanded.contains(&"NoSuchLibrary".to_owned()), "a library that the table lost leaves the footprint tree");
     assert!(!s.symbol_editor.expanded.contains(&"NoSuchLibrary".to_owned()), "a library that the table lost leaves the symbol tree");
     assert!(s.footprint_editor.expanded.contains(&footprint_row.nickname), "the other libraries stay open");
+}
+
+#[test]
+fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_found() {
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let (component, number) = s.doc.components.iter().find_map(|component| s.pin_of(&component.reference, "1").map(|_| (component.clone(), "1"))).expect("a symbol with a pin 1");
+    let (pin, sheet) = s.pin_of(&component.reference, number).unwrap();
+    let status = |s: &State| s.sheets.as_ref().unwrap().status_text.clone().unwrap();
+
+    let mut probe = format!(r#"$PART: "{}" $PAD: "{number}""#, component.reference);
+    s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut probe);
+    assert_eq!(s.sheets.as_ref().unwrap().current, sheet);
+    assert_eq!(s.selected, std::iter::once(pin).collect());
+    assert_eq!(status(&s), format!("{} pin {number} found", component.reference));
+
+    let mut missing = format!(r#"$PART: "{}" $PAD: "no such pin""#, component.reference);
+    s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut missing);
+    assert_eq!(status(&s), format!("{} found but pin no such pin not found", component.reference));
+    assert!(s.selected.contains(&component.symbols[0].id), "the symbol stays the target when its pin is missing");
+
+    let mut absent = r#"$PART: "ZZ99" $PAD: "1""#.to_owned();
+    s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut absent);
+    assert_eq!(status(&s), "ZZ99 not found");
+    assert!(s.selected.is_empty());
+
+    let mut whole = format!(r#"$PART: "{}""#, component.reference);
+    s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut whole);
+    assert_eq!(status(&s), format!("{} found", component.reference));
+
+    s.set_selection(std::collections::HashSet::new());
+    let mut selection = format!("$SELECT: 0,P{}/{number}", component.reference);
+    s.express_mail(Frame::Schematic, Mail::Selection, &mut selection);
+    assert_eq!(s.selected, std::iter::once(pin).collect());
+}
+
+#[test]
+fn a_select_mail_in_mode_one_moves_the_view_to_the_first_item_and_a_lone_pin_centres_the_view() {
+    let in_view = |s: &State, at: [f64; 2]| {
+        let canvas = &s.canvases[super::SHEET];
+        let [width, height] = canvas.viewport();
+        (at[0] - canvas.center[0]).abs() < f64::from(width) / canvas.points_per_nm / 2.0 && (at[1] - canvas.center[1]).abs() < f64::from(height) / canvas.points_per_nm / 2.0
+    };
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
+    let (pin, _) = s.pin_of(&component.reference, "1").unwrap();
+    s.ui.eeschema.base.params.cross_probing_center_on_items = true;
+    s.ui.eeschema.base.params.cross_probing_zoom_to_fit = false;
+    let far = [1.0e12, 1.0e12];
+    s.go_to_sheet(component.symbols[0].sheet);
+    {
+        let scale = s.canvases[super::SHEET].points_per_nm;
+        s.canvases[super::SHEET].jump_to((far, scale));
+    }
+    let mut selection = format!("$SELECT: 1,P{}/1", component.reference);
+    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
+    let at = s.focus_position(pin).expect("the pin has a position");
+    assert!(in_view(&s, at), "mode 1 moves the view to the pin");
+
+    {
+        let scale = s.canvases[super::SHEET].points_per_nm;
+        s.canvases[super::SHEET].jump_to((far, scale));
+    }
+    let mut selection = format!("$SELECT: 0,P{}/1", component.reference);
+    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
+    assert!(in_view(&s, at), "a selection that holds only a pin centres on the pin");
 }

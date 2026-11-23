@@ -101,10 +101,10 @@ fn layout(form: &mut Form) {
     for (slot, name) in NAMES.iter().enumerate() {
         let Some(field) = form.fields.iter_mut().find(|field| field.def.name == *name) else { continue };
         let Some(param) = params.list.get(slot) else {
-            field.label = "";
+            field.label = String::new();
             continue;
         };
-        field.label = label_of(param);
+        field.label = label_of(param).to_owned();
         field.hint = (!param.hint.is_empty()).then(|| param.hint.to_owned());
         field.input = if param.units == Units::Bool { Input::Toggle(Some(param.truth())) } else { Input::Text(TextEdit::new(&param.raw)) };
     }

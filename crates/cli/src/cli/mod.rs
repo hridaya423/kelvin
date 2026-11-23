@@ -299,7 +299,7 @@ pub fn execute(argv: &[String]) -> Outcome {
     }
 }
 
-fn finish(mut out: Outcome, job: &Job) -> Outcome {
+pub fn finish(mut out: Outcome, job: &Job) -> Outcome {
     if let Job::JobsetRun(jobset) = job {
         out.code = jobset_run::run(jobset, &mut out);
         return out;

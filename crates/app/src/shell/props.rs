@@ -286,7 +286,7 @@ fn has_alternates(item: &Picked) -> bool {
 pub fn item_actions(items: &[Picked]) -> Vec<ItemAction> {
     match items {
         [one] if matches!(one.item, ItemRef::SchSymbol(_)) => {
-            let mut actions = vec![ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties];
+            let mut actions = vec![ItemAction::UpdateFromLibrary, ItemAction::Change, ItemAction::EditSymbol, ItemAction::EditLibrarySymbol, ItemAction::SimulationModel, ItemAction::FieldProperties];
             actions.extend(has_alternates(one).then_some(ItemAction::PinAlternates));
             actions
         }

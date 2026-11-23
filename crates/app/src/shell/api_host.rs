@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use kelvin_api::nng::{RequestServer, default_socket_path};
 use kelvin_api::server::ApiServer;
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{AppRequest, Engine};
 
 use rune::Waker;
 
-use super::State;
+use super::keymap::{Action, pcb_action_named};
+use super::{State, View};
 
 type Request = (Vec<u8>, Sender<Vec<u8>>);
 
@@ -54,9 +55,39 @@ impl ApiHost {
     pub fn socket(&self) -> &str {
         &self.socket
     }
+
+    fn server_for(&mut self, engine: &Engine) -> &mut ApiServer {
+        let session = engine.design().board.as_ref().map(|(path, _)| path.clone());
+        if self.server.is_none() || self.session != session {
+            self.server = Some(ApiServer::for_session(engine));
+            self.session = session;
+        }
+        self.server.as_mut().expect("the server was made above")
+    }
 }
 
 impl State {
+    fn run_app_request(&mut self, request: AppRequest) {
+        match request {
+            AppRequest::RunAction(name) => {
+                if let Some(action) = pcb_action_named(&name) {
+                    self.set_view(View::Board);
+                    self.run(action);
+                }
+            }
+            AppRequest::MoveItems(ids) => {
+                self.set_view(View::Board);
+                self.set_selection(ids.into_iter().collect());
+                if self.ui.pointer.is_none()
+                    && let Some((low, high)) = self.selection_bounds()
+                {
+                    self.ui.pointer = Some(super::tools::screen(self, kelvin_engine::geom::V2::new((low.x + high.x) / 2, (low.y + high.y) / 2)));
+                }
+                self.run(Action::Move);
+            }
+        }
+    }
+
     pub fn sync_api_server(&mut self) {
         let want = self.ui.common.api_enable_server;
         match (&self.api, want, self.waker.clone()) {
@@ -70,6 +101,12 @@ impl State {
         self.api.as_ref().filter(|host| host.running()).map(|host| host.socket().to_owned())
     }
 
+    pub fn api_token(&mut self) -> Option<String> {
+        let host = self.api.as_mut()?;
+        let engine = self.engine.as_ref()?;
+        Some(host.server_for(engine).token().to_owned())
+    }
+
     pub fn take_api(&mut self) -> bool {
         let Some(host) = self.api.as_mut() else { return false };
         let requests: Vec<Request> = host.requests.try_iter().collect();
@@ -78,21 +115,47 @@ impl State {
         }
         let mut idle = Engine::empty();
         let engine = self.engine.as_mut().unwrap_or(&mut idle);
-        let session = engine.design().board.as_ref().map(|(path, _)| path.clone());
-        if host.server.is_none() || host.session != session {
-            host.server = Some(ApiServer::for_session(engine));
-            host.session = session;
-        }
+        engine.host_app(|name| pcb_action_named(name).is_some());
+        let server = host.server_for(engine);
         let before = engine.revision();
-        let server = host.server.as_mut().expect("the server was made above");
+        let known_markers: std::collections::HashSet<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().map(|marker| marker.uuid).collect()).unwrap_or_default();
         for (bytes, reply) in requests {
             let _ = reply.send(server.handle_with(engine, &bytes));
         }
         let changed = engine.revision() != before;
+        let injected: Vec<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().filter(|marker| !known_markers.contains(&marker.uuid)).cloned().collect()).unwrap_or_default();
+        let requests = engine.take_app_requests();
         if changed {
             self.show_layers();
             self.rebuild_sheet();
         }
+        if !injected.is_empty() {
+            self.list_injected_markers(injected);
+        }
+        for request in requests {
+            self.run_app_request(request);
+        }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use kelvin_engine::core::AppRequest;
+
+    use crate::shell::plot_board_tests::board_copy;
+
+    #[test]
+    fn run_action_runs_the_action_of_the_name_and_interactive_move_starts_the_move_tool_on_the_items() {
+        let Some((directory, mut s)) = board_copy("api-actions") else { return };
+        let grid = crate::shell::tools::grid_shown(&s);
+        s.run_app_request(AppRequest::RunAction("common.Control.toggleGrid".to_owned()));
+        assert_eq!(crate::shell::tools::grid_shown(&s), !grid, "the action of the name ran");
+        let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
+        assert!(s.tools.active.is_none());
+        s.run_app_request(AppRequest::MoveItems(vec![footprint]));
+        assert!(s.selected.contains(&footprint), "the item is selected, with the symbol that belongs to it");
+        assert!(s.tools.active.is_some(), "the move tool runs on the selection");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }

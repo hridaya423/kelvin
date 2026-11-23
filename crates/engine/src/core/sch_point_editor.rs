@@ -8,7 +8,8 @@ use crate::pcb::point_editor::{EditPoints, Edited};
 use crate::sch::point_editor;
 use crate::sch::screen::SchItem;
 use crate::geom::V2;
-use crate::sch::items::{Bitmap, Line, LineLayer};
+use crate::sch::items::{Bitmap, Line, LineLayer, Table};
+use crate::sch::point_editor_table::{move_table_cell_point, table_cell_points};
 use crate::sch::sheet::Sheet;
 use crate::sch::shape::{Shape, ShapeKind};
 use crate::sch::text::TextBox;
@@ -65,9 +66,21 @@ enum Target {
     Shape(Shape),
     TextBox(TextBox),
     Sheet(Sheet),
+    TableCell(Table, usize),
+}
+
+fn table_cell_target(design: &super::design::Design, id: Kiid) -> Option<(DocId, Target)> {
+    let Err(CommandError::InsideItem { parent, .. }) = design.find_one(id) else { return None };
+    let (doc @ DocId::Screen(_), _) = design.find_one(parent).ok()? else { return None };
+    let Some(SchItem::Table(table)) = design.screen(doc).items.iter().find(|item| item.uuid() == parent) else { return None };
+    let cell = table.cells.iter().position(|cell| cell.uuid == id)?;
+    Some((doc, Target::TableCell(table.clone(), cell)))
 }
 
 fn sheet_target(design: &super::design::Design, id: Kiid) -> Result<(DocId, Target), CommandError> {
+    if let Some(found) = table_cell_target(design, id) {
+        return Ok(found);
+    }
     let (doc, _) = design.find_one(id)?;
     let found = match doc {
         DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id),
@@ -92,6 +105,7 @@ fn item_edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError>
         Target::Shape(shape) => point_editor::edit_points(&shape),
         Target::TextBox(text_box) => point_editor::text_box_points(&text_box),
         Target::Sheet(sheet) => point_editor::sheet_points(&sheet),
+        Target::TableCell(table, cell) => table_cell_points(&table, cell),
     }))
 }
 
@@ -118,8 +132,12 @@ fn item_move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
             let min_size = sch_draw::text_box_min_size(commit.design(), doc, &text_box);
             point_editor::move_text_box_point(&mut text_box, edited, to, min_size).then_some(Target::TextBox(text_box))
         }
+        Target::TableCell(mut table, cell) => move_table_cell_point(&mut table, cell, edited, to).then_some(Target::TableCell(table, cell)),
     };
     let Some(moved) = moved else { return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}"))) };
+    if let Target::TableCell(table, _) = moved {
+        return commit.modify(doc, table.uuid, |item| *item = Item::Sch(SchItem::Table(table)));
+    }
     commit.modify(doc, id, |item| match (item, moved) {
         (Item::Sch(SchItem::Line(old)), Target::Line(line)) => *old = line,
         (Item::Sch(SchItem::Bitmap(old)), Target::Bitmap(bitmap)) => *old = bitmap,

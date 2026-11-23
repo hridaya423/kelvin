@@ -88,6 +88,59 @@ def _unknown_varint(message, number):
     return found
 
 
+def _unknown_message(message, number, cls):
+    data = message.SerializeToString()
+    position = 0
+    found = cls()
+    while position < len(data):
+        tag, position = _varint(data, position)
+        kind = tag & 7
+        if kind == 0:
+            _, position = _varint(data, position)
+        elif kind == 1:
+            position += 8
+        elif kind == 2:
+            size, position = _varint(data, position)
+            if tag >> 3 == number:
+                found.ParseFromString(data[position : position + size])
+            position += size
+        elif kind == 5:
+            position += 4
+        else:
+            break
+    return found
+
+
+def _distance(value_nm):
+    return base.Distance(value_nm=value_nm)
+
+
+DEFAULT_COPPER_SETTINGS = proto.CopperZoneSettings(
+    connection=proto.ZoneConnectionSettings(
+        zone_connection=proto.ZoneConnectionStyle.ZCS_THERMAL,
+        thermal_spokes=proto.ThermalSpokeSettings(width=_distance(500000), gap=_distance(500000)),
+    ),
+    min_island_area=10000000000000,
+    hatch_settings=proto.HatchFillSettings(
+        thickness=_distance(1000000),
+        gap=_distance(1500000),
+        hatch_smoothing_ratio=0.1,
+        hatch_hole_min_area_ratio=0.15,
+        border_mode=proto.ZoneHatchFillBorderMode.ZHFBM_USE_HATCH_THICKNESS,
+    ),
+)
+
+
+def _chain_area(chain):
+    points = [(node.point.x_nm, node.point.y_nm) for node in chain.nodes]
+    area = 0.0
+    previous = points[-1] if points else (0, 0)
+    for point in points:
+        area += (float(previous[0]) + point[0]) * (float(previous[1]) - point[1])
+        previous = point
+    return abs(area * 0.5)
+
+
 def _append_varint(message, number, value):
     out = bytearray()
     for item in (number << 3, value):
@@ -111,7 +164,7 @@ VIA_TYPES_TO_PROTO = {
 }
 
 
-def _read_zone_min_thickness(path):
+def _read_zone_file_values(path):
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
@@ -119,9 +172,13 @@ def _read_zone_min_thickness(path):
         return {}
     values = {}
     for match in re.finditer(r'\(zone\s.*?\(uuid "([^"]+)"\)(.*?)\(polygon', text, re.DOTALL):
+        entry = values.setdefault(match.group(1), {})
         thickness = re.search(r"\(min_thickness\s+(-?[0-9.]+)\)", match.group(2))
         if thickness:
-            values[match.group(1)] = int(round(float(thickness.group(1)) * 1e6))
+            entry["min_thickness"] = int(round(float(thickness.group(1)) * 1e6))
+        level = re.search(r"\(hatch_smoothing_level\s+(-?[0-9]+)\)", match.group(2))
+        if level:
+            entry["hatch_smoothing_level"] = int(level.group(1))
     return values
 
 
@@ -1325,18 +1382,153 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def GetMinThickness(self):
         if self._proto.WhichOneof("settings") == "rule_area_settings":
-            return self._rule_area_min_thickness()
+            return self._file_values().get("min_thickness", 0)
         return self._proto.copper_settings.min_thickness.value_nm
 
-    def _rule_area_min_thickness(self):
+    def _file_values(self):
         session = getattr(self._board, "_session", None)
         if session is None or not session.filename:
-            return 0
-        values = self._board._cache.setdefault("rule_area_min_thickness", _read_zone_min_thickness(session.filename))
-        return values.get(self.m_Uuid.AsString(), 0)
+            return {}
+        values = self._board._cache.setdefault("zone_file_values", _read_zone_file_values(session.filename))
+        return values.get(self.m_Uuid.AsString(), {})
 
     def GetLocalClearance(self):
         return self._proto.copper_settings.clearance.value_nm
+
+    def _copper(self):
+        if self._proto.WhichOneof("settings") == "copper_settings":
+            return self._proto.copper_settings
+        return DEFAULT_COPPER_SETTINGS
+
+    def _hatch(self):
+        return self._copper().hatch_settings
+
+    def _keepout(self, name, default):
+        if self._proto.WhichOneof("settings") == "rule_area_settings":
+            return getattr(self._proto.rule_area_settings, name)
+        return default
+
+    def _rule_area(self):
+        return self._proto.rule_area_settings
+
+    def GetBorderHatchPitch(self):
+        return self._proto.border.pitch.value_nm
+
+    def GetDefaultHatchPitch(self):
+        return 500000
+
+    def GetHatchStyle(self):
+        return max(0, self._proto.border.style - 1)
+
+    def GetFillMode(self):
+        return 1 if self._copper().fill_mode == proto.ZoneFillMode.ZFM_HATCHED else 0
+
+    def GetHatchThickness(self):
+        return self._hatch().thickness.value_nm
+
+    def GetHatchGap(self):
+        return self._hatch().gap.value_nm
+
+    def GetHatchOrientation(self):
+        return EDA_ANGLE(self._hatch().orientation.value_degrees)
+
+    def GetHatchSmoothingValue(self):
+        return self._hatch().hatch_smoothing_ratio
+
+    def GetHatchSmoothingLevel(self):
+        return self._file_values().get("hatch_smoothing_level", 0)
+
+    def GetHatchHoleMinArea(self):
+        return self._hatch().hatch_hole_min_area_ratio
+
+    def GetHatchBorderAlgorithm(self):
+        return 1 if self._hatch().border_mode == proto.ZoneHatchFillBorderMode.ZHFBM_USE_HATCH_THICKNESS else 0
+
+    def GetIslandRemovalMode(self):
+        return max(0, self._copper().island_mode - 1)
+
+    def GetMinIslandArea(self):
+        return self._copper().min_island_area
+
+    def GetPadConnection(self):
+        return ZONE_CONNECTIONS.get(self._copper().connection.zone_connection, C.ZONE_CONNECTION_INHERITED)
+
+    def GetThermalReliefGap(self):
+        return self._copper().connection.thermal_spokes.gap.value_nm
+
+    def GetThermalReliefSpokeWidth(self):
+        return self._copper().connection.thermal_spokes.width.value_nm
+
+    def GetCornerSmoothingType(self):
+        return max(0, _unknown_varint(self._copper(), 11) - 1)
+
+    def GetCornerRadius(self):
+        return _unknown_message(self._copper(), 12, base.Distance).value_nm
+
+    def GetDoNotAllowZoneFills(self):
+        return self._keepout("keepout_copper", False)
+
+    def GetDoNotAllowVias(self):
+        return self._keepout("keepout_vias", True)
+
+    def GetDoNotAllowTracks(self):
+        return self._keepout("keepout_tracks", True)
+
+    def GetDoNotAllowPads(self):
+        return self._keepout("keepout_pads", True)
+
+    def GetDoNotAllowFootprints(self):
+        return self._keepout("keepout_footprints", False)
+
+    def HasKeepoutParametersSet(self):
+        return self.GetDoNotAllowZoneFills() or self.GetDoNotAllowVias() or self.GetDoNotAllowTracks() or self.GetDoNotAllowPads() or self.GetDoNotAllowFootprints()
+
+    def GetPlacementAreaEnabled(self):
+        return self._rule_area().placement_enabled
+
+    def GetPlacementAreaSource(self):
+        return self._rule_area().placement_source
+
+    def GetPlacementAreaSourceType(self):
+        return max(0, self._rule_area().placement_source_type - 1)
+
+    def IsTeardropArea(self):
+        return self._proto.type == proto.ZoneType.ZT_TEARDROP
+
+    def IsConflicting(self):
+        return False
+
+    def GetLocalFlags(self):
+        return 0
+
+    def GetOutlineArea(self):
+        return 0.0
+
+    def GetFilledArea(self):
+        total = 0.0
+        for fill in sorted(self._proto.filled_polygons, key=lambda fill: layer_from_proto(fill.layer)):
+            area = 0.0
+            for polygon in fill.shapes.polygons:
+                area += _chain_area(polygon.outline)
+                for hole in polygon.holes:
+                    area -= _chain_area(hole)
+            total += area
+        return total
+
+    def GetFilledPolysList(self, layer):
+        from ._shape import SHAPE_POLY_SET
+
+        for fill in self._proto.filled_polygons:
+            if layer_from_proto(fill.layer) == layer:
+                return SHAPE_POLY_SET._from_message(fill.shapes.polygons)
+        return SHAPE_POLY_SET()
+
+    def HasFilledPolysForLayer(self, layer):
+        return any(layer_from_proto(fill.layer) == layer and len(fill.shapes.polygons) for fill in self._proto.filled_polygons)
+
+    def GetCornerPosition(self, index):
+        nodes = [node for polygon in self._proto.outline.polygons for node in polygon.outline.nodes]
+        return vector(nodes[index].point)
 
 
 

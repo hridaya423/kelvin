@@ -45,3 +45,11 @@ The stream `ix-extra` is yours (9 open rows): six IPC API commands (`InjectDrcEr
 ## Scope move of 2026-11-23 16:58
 
 Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon as its 100"; "i want to make sure 100% means like fully 100% is done"). 100 % means: every row is `done`; no row has an `unverified: ` note (its full gate ran on the whole corpus and passed, or its interactive test ran); the row list is complete against KiCad's own lists. Order of work in a lane: feature rows, then the set-aside rows (speed rows, database drivers, the 5 zone fills as an exact port, the Board painter layer), then the `unverified: ` list. The one exception: a Space mouse row closes with `unverified: no 3Dconnexion device`. No route round the session boundary (rule 31). Yours: the two database driver rows, then the list check of the file format plugins and the IPC API.
+
+## Scope move of 2026-11-23 18:34
+
+Yours (stream `ix-extra`), from the list check of the dialog classes by lane views: Restore Project from Local History; Git commit; Git switch branch; Generate Database Connection; Preferences page Common > Version Control. Each is a port of the KiCad dialog and closes verified by its control list (the relay's ruling of 17:02): control list, choices and defaults compared with the source, a judged snapshot, a test that opens it, changes the fields, applies and checks the written file.
+
+## Scope move of 2026-11-23 19:56
+
+To lane board (it had no row): the four open rows Legacy schematic writer, Legacy symbol library writer, 3D model loader X3D, gEDA footprint library delete (stream `board-extra` now), and the whole stream `dialogs-pcb` (its `unverified: ` rows). Do not work on them. Yours stay: `vcs`, `import-*`, `design-blocks`, `ix-extra`.

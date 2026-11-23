@@ -179,7 +179,7 @@ fn the_embedded_files_page_sends_the_embed_fonts_flag_of_the_file_kind_only_when
     for (kind, command) in [(Kind::Schematic, "sch.set_embedded_fonts"), (Kind::Board, "board.set_embedded_fonts")] {
         let mut pages = pages(&engine, kind, EdaUnits::Mm);
         let at = index(&pages, "Embedded Files");
-        assert_eq!(pages[at].group, "Embedded Files");
+        assert_eq!(pages[at].group, if kind == Kind::Board { "Board Data" } else { "Schematic Data" }, "KiCad files the page under Board Data and Schematic Data");
         assert!(pages[at].call(EdaUnits::Mm).unwrap().is_none());
         pages[at].body = Body::Embedded(super::embedded::Draft::load(&json!({ "embed": true })));
         let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();

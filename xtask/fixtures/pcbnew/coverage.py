@@ -55,7 +55,7 @@ for name in surface["functions"]:
         total_present += 1
 functions_present = sum(1 for name in surface["functions"] if hasattr(pcbnew, name))
 integers_present = sum(1 for name in surface["integers"] if hasattr(pcbnew, name))
-detail = "--detail" in sys.argv
+detail = True
 print("| class | present | in KiCad | not yet present |")
 print("| --- | --- | --- | --- |")
 for name, present, total, missing in rows:
@@ -63,6 +63,24 @@ for name, present, total, missing in rows:
         print(f"| {name} | {present} | {total} | none |")
     else:
         print(f"| {name} | {present} | {total} | {missing if detail else str(total - present) + ' methods'} |")
+constants_missing = sorted(name for name in surface.get("constants", {}) if not hasattr(pcbnew, name))
+hierarchy = []
+for name, entry in sorted(surface["classes"].items()):
+    value = getattr(pcbnew, name, None)
+    if value is None:
+        continue
+    wanted = {base for base in entry["bases"] if base != "object"}
+    have = {klass.__name__ for klass in value.__mro__}
+    lacking = sorted(wanted - have)
+    if lacking:
+        hierarchy.append(f"{name} lacks the base {', '.join(lacking)}")
+print()
+print("Names of KiCad's `dir(pcbnew)` that the package lacks:")
+print(f"- classes ({len(surface['classes']) - classes_present}): " + ", ".join(sorted(name for name in surface["classes"] if not hasattr(pcbnew, name))))
+print(f"- functions ({len(surface['functions']) - functions_present}): " + ", ".join(sorted(name for name in surface["functions"] if not hasattr(pcbnew, name))))
+print(f"- constants other than integers ({len(constants_missing)}): " + ", ".join(constants_missing))
+print(f"- base classes that a present class lacks ({len(hierarchy)}): " + "; ".join(hierarchy))
+print()
 print(f"coverage: classes {classes_present} of {len(surface['classes'])}, class members {total_present - functions_present} of {total_members - len(surface['functions'])}, functions {functions_present} of {len(surface['functions'])}, integers {integers_present} of {len(surface['integers'])}")
 
 print()

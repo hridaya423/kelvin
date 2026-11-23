@@ -26,6 +26,7 @@ pub struct Timing {
     pub ui_gpu_ms: f32,
     pub encode_cpu_ms: f32,
     pub readings: u64,
+    pub clipped: Option<kelvin_render::Overflow>,
 }
 
 #[derive(Clone, Copy, Debug)]

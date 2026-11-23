@@ -24,6 +24,7 @@ pub fn disabled(s: &State, target: &Target) -> Option<&'static str> {
     let engine = s.engine.as_ref();
     let sheets = s.sheets.as_ref();
     match action {
+        Action::EditAdvancedConfig if !crate::advanced_config_dialog::enabled() => Some("Set the environment variable KICAD_EDIT_ADVANCED_CFG to 1 to turn this command on."),
         Action::Undo | Action::Redo | Action::Save | Action::SelectAll | Action::Delete | Action::RunErc | Action::RunDrc if !open => Some("Open a project first."),
         Action::Revert if !open => Some("Open a project first."),
         Action::ShowDatasheet if s.datasheet().is_none() => Some(if s.ui.view == View::Footprint { "Open a footprint first." } else { "Select a symbol first." }),

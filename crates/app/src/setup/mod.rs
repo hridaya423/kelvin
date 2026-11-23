@@ -190,7 +190,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Design Rules", "Component Classes", "component_classes", "Component classes", "component_classes.set"),
             ("Design Rules", "Custom Rules", "custom_rules", "Custom rules", "custom_rules.set"),
             ("Design Rules", "Violation Severity", "board_severities", "Violation severities", "drc_severities.set"),
-            ("Embedded Files", "Embedded Files", "embedded_files", "", "board.set_embedded_fonts"),
+            ("Board Data", "Embedded Files", "embedded_files", "", "board.set_embedded_fonts"),
         ],
         Kind::Schematic => vec![
             ("General", "Formatting", "schematic_formatting", "Formatting preferences", "schematic_formatting.set"),
@@ -202,7 +202,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Project", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
             ("Project", "Bus Alias Definitions", "bus_aliases", "Bus alias definitions", "bus_aliases.set"),
             ("Project", "Text Variables", "text_variables", "Text variables", "text_variables.set"),
-            ("Embedded Files", "Embedded Files", "embedded_files", "", "sch.set_embedded_fonts"),
+            ("Schematic Data", "Embedded Files", "embedded_files", "", "sch.set_embedded_fonts"),
         ],
     }
 }

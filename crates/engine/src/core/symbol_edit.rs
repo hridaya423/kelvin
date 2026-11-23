@@ -107,6 +107,7 @@ pub(super) const LIB_SYMBOL_CREATE: CommandDef = CommandDef {
         ArgDef::new("keep_datasheet", ArgKind::Bool, "A derived symbol keeps its parent's datasheet.").default("false"),
         ArgDef::new("transfer_user_fields", ArgKind::Bool, "A derived symbol takes its parent's user fields.").default("false"),
         ArgDef::new("keep_user_field_content", ArgKind::Bool, "Transferred user fields keep their text.").default("false"),
+        ArgDef::new("overwrite", ArgKind::Bool, "Replaces a symbol of this name, as the Overwrite answer of KiCad's New Symbol does.").default("false"),
     ],
     kicad_actions: &["eeschema.SymbolLibraryControl.newSymbol", "eeschema.SymbolLibraryControl.deriveFromExistingSymbol"],
     run: lib_symbol_create,
@@ -310,7 +311,7 @@ fn lib_symbol_create(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     if props.name.is_empty() {
         return Err(CommandError::argument("name", "Symbol must have a name.".to_string()));
     }
-    if symbol_name_in_use(lib, &props.name) {
+    if !args.bool("overwrite") && symbol_name_in_use(lib, &props.name) {
         return Err(CommandError::Refused(format!("Symbol '{}' already exists in library '{}'.", args.text("name"), args.text("library"))));
     }
     let parent = match args.opt_text("parent").filter(|parent| !parent.is_empty()) {
@@ -338,6 +339,10 @@ fn lib_symbol_create(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     props.keep_content_user_fields = args.bool("keep_user_field_content");
     let mut symbol = create_symbol(&props, parent.as_ref());
     symbol.lib_id.lib_nickname = args.text("library").to_string();
+    let replaced: Vec<String> = commit.design().lib(doc).symbols.iter().filter(|other| other.name != props.name && unescaped_eq(&other.name, &props.name)).map(|other| other.name.clone()).collect();
+    for name in replaced {
+        commit.set_library_symbol(doc, &name, None);
+    }
     commit.set_library_symbol(doc, &props.name.clone(), Some(symbol));
     Ok(())
 }

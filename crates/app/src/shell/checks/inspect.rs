@@ -359,6 +359,7 @@ impl State {
                         both
                     }
                 };
+                let overriding = self.override_item_colors();
                 let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
                 let appearance = &self.ui.eeschema;
                 let unit = if *unit == 0 { 1 } else { *unit };
@@ -366,6 +367,7 @@ impl State {
                 symbol_preview(&shown, unit, body_style, size, |render| {
                     render.apply_appearance(appearance);
                     render.layer_colors = colors.into_iter().collect();
+                    render.override_item_colors = overriding;
                 })
             }
             VisualSubject::Footprint { board, library } => {

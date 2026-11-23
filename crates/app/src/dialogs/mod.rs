@@ -38,6 +38,7 @@ pub enum Picker {
     Lengths(&'static [i32]),
     Colors(&'static str),
     DrawingSheets(&'static str),
+    LibrarySymbols(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -190,6 +191,7 @@ pub(crate) fn show(s: &mut State, dialog: &'static Dialog, mut form: Form) {
         form.restore(saved);
     }
     (dialog.load)(s, &mut form);
+    form.undo_depth = s.engine.as_ref().map_or(0, |engine| engine.undo_depth());
     s.ui.palette_open = true;
     s.palette.form = Some(form);
     form::check(s);

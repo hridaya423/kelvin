@@ -23,6 +23,8 @@ impl File {
             ToolbarEditor::Schematic => File::Eeschema,
             ToolbarEditor::Gerber => File::Gerbview,
             ToolbarEditor::Viewer3d => File::Viewer3d,
+            ToolbarEditor::SymbolEditor => File::SymbolEditor,
+            ToolbarEditor::DrawingSheetEditor => File::DrawingSheetEditor,
         }
     }
 }
@@ -61,6 +63,7 @@ pub enum Row {
     SchematicColors,
     GerberColors,
     FootprintColors,
+    SheetColors,
     GridList,
     LayerNames,
     PythonStatus,
@@ -306,7 +309,7 @@ static SYM_DISPLAY: [Row; 13] = [
 
 static SYM_COLORS: [Row; 2] = [
     Row::Check("Use schematic editor color theme", "use_eeschema_color_settings"),
-    Row::Name("Use theme", "appearance.color_theme", &[("_builtin_default", "KiCad Default"), ("_builtin_classic", "KiCad Classic")]),
+    Row::Name("Use theme", "appearance.color_theme", &[("_builtin_default", "KiCad Default"), ("_builtin_classic", "KiCad Classic"), ("_user", "User")]),
 ];
 
 static SYM_EDITING: [Row; 11] = [
@@ -410,6 +413,11 @@ static EDITOR_THEME: [Row; 3] = [
     Row::FootprintColors,
 ];
 
+static DS_COLORS: [Row; 2] = [
+    Row::Note("The Drawing Sheet Editor draws with the colour theme of the PCB editor. The swatches of that theme are on the PCB Editor page."),
+    Row::SheetColors,
+];
+
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
     Row::Pick("Origin", "pcb_display.origin_mode", &[(0, "Page origin"), (1, "Drill/place file origin"), (2, "Grid origin")]),
@@ -495,6 +503,20 @@ static GERBVIEW_GRIDS: [Row; 6] = [
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
+];
+
+static DS_GRIDS: [Row; 11] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
+    Row::Group("Fast Grid Switching"),
+    Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
+    Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
+    Row::Group("Grid Overrides"),
+    Row::Check("Override the grid of text", "window.grid.override_text"),
+    Row::Grid("Text", "window.grid.override_text_idx"),
+    Row::Check("Override the grid of graphics", "window.grid.override_graphics"),
+    Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
 static PLUGINS: [Row; 8] = [
@@ -731,8 +753,10 @@ static TB_FOOTPRINT: [Row; 2] = toolbar_rows(ToolbarEditor::Footprint);
 static TB_SCHEMATIC: [Row; 2] = toolbar_rows(ToolbarEditor::Schematic);
 static TB_GERBER: [Row; 2] = toolbar_rows(ToolbarEditor::Gerber);
 static TB_3D: [Row; 2] = toolbar_rows(ToolbarEditor::Viewer3d);
+static TB_SYMBOL: [Row; 2] = toolbar_rows(ToolbarEditor::SymbolEditor);
+static TB_SHEET: [Row; 2] = toolbar_rows(ToolbarEditor::DrawingSheetEditor);
 
-pub static PAGES: [Page; 41] = [
+pub static PAGES: [Page; 45] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -761,6 +785,8 @@ pub static PAGES: [Page; 41] = [
     Page { group: "Footprint Editor", title: "Default Values", file: File::FootprintEditor, rows: FP_DEFAULTS },
     Page { group: "Footprint Editor", title: "User Layer Names", file: File::FootprintEditor, rows: &FP_LAYER_NAMES },
     Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
+    Page { group: "Drawing Sheet Editor", title: "Grids", file: File::DrawingSheetEditor, rows: &DS_GRIDS },
+    Page { group: "Colors", title: "Drawing Sheet Editor", file: File::DrawingSheetEditor, rows: &DS_COLORS },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
     Page { group: "Colors", title: "PCB Editor", file: File::Pcbnew, rows: &PCB_COLORS },
@@ -774,12 +800,14 @@ pub static PAGES: [Page; 41] = [
     Page { group: "Schematic Editor", title: "Toolbars", file: File::Eeschema, rows: &TB_SCHEMATIC },
     Page { group: "Gerber Viewer", title: "Toolbars", file: File::Gerbview, rows: &TB_GERBER },
     Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
+    Page { group: "Symbol Editor", title: "Toolbars", file: File::SymbolEditor, rows: &TB_SYMBOL },
+    Page { group: "Drawing Sheet Editor", title: "Toolbars", file: File::DrawingSheetEditor, rows: &TB_SHEET },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) => None,
             Row::Adapter => Some("Graphics adapter"),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),

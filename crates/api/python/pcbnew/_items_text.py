@@ -157,7 +157,7 @@ class EDA_TEXT:
                     shape.attributes.stroke.width.value_nm,
                 )
             )
-        return SHAPE_COMPOUND(shapes)
+        return SHAPE_COMPOUND._from(shapes)
 
     def SetText(self, text):
         self._proto.text.text = text

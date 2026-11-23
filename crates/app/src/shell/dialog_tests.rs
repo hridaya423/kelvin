@@ -2507,7 +2507,7 @@ fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_prioritie
     assert!(rows[0].contains("\u{b7}"), "a row names the zone, its net and its layers: {}", rows[0]);
     let loaded = args(&s);
     let priorities = loaded["priorities"].as_object().expect("the priorities are an object");
-    assert_eq!(priorities.len(), zones);
+    assert!(priorities.is_empty(), "OK without a change sends no priority");
     fill(&mut s, "zone_priority_0", "7");
     let sent = args(&s);
     assert!(sent["priorities"].as_object().unwrap().values().any(|priority| priority == 7), "{sent}");
@@ -2836,7 +2836,31 @@ fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draw
     }).collect::<Vec<_>>();
     assert_eq!(before.len(), after.len());
     let sent = args(&s);
-    assert_eq!(sent["priorities"].as_object().map(|map| map.len()), Some(total), "OK sends the staged priorities of every zone");
+    let changed = sent["priorities"].as_object().map(|map| map.len()).unwrap_or(0);
+    assert!(changed > 0 && changed <= total, "OK sends the staged priorities that differ from the board: {changed} of {total}");
+}
+
+#[test]
+fn cancel_in_the_zone_manager_undoes_the_properties_edited_while_it_was_open_and_ok_keeps_them() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    let priority_of = |s: &State, id: &str| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.zones.iter().find(|zone| zone.uuid.to_string() == id).map(|zone| zone.priority).unwrap();
+    s.run(Action::ZoneManager);
+    let first = crate::dialogs::pcb::zone_manager::order(&s, s.palette.form.as_ref().unwrap())[0];
+    let id = s.palette.form.as_ref().unwrap().fields[first].source.as_ref().unwrap().value.clone();
+    let before = priority_of(&s, &id);
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": before + 7 }) });
+    assert_eq!(priority_of(&s, &id), before + 7, "the inspector edit applies at once: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
+    form::close(&mut s);
+    assert_eq!(priority_of(&s, &id), before, "Cancel undoes the edit made while the manager was open");
+    s.run(Action::ZoneManager);
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": before + 7 }) });
+    (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
+    assert_eq!(priority_of(&s, &id), before + 7, "OK keeps the edit");
 }
 
 #[test]
@@ -3799,4 +3823,25 @@ fn produce_pcb_shows_the_six_labels_of_its_base_class_and_no_other_control() {
         shown.message,
         "Select Manufacturer\nfrom %s\nDetails: %s\nSend project directly\nSends production files to manufacturer from KiCad\nProduce PCB"
     );
+}
+
+#[test]
+fn the_pin_numbers_and_pin_names_of_a_placed_symbol_are_rows_of_its_inspector_and_change_only_that_symbol() {
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = schematic() else { return };
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find(|item| matches!(item, SchItem::Symbol(sym) if sym.fields.iter().any(|f| f.text.text == "DB9-FEMAL"))).map(SchItem::uuid).unwrap()
+    };
+    s.set_selection(std::collections::HashSet::from([symbol]));
+    let shown = |s: &State, name: &str| s.inspected(name).map(|p| p.value.clone());
+    assert_eq!(shown(&s, "Pin numbers"), Some(PropValue::Flag(true)));
+    let names = shown(&s, "Pin names");
+    assert!(names.is_some());
+    let mut tx = rune::Tx::default();
+    s.begin_edit("Pin numbers", &mut tx);
+    assert_eq!(shown(&s, "Pin numbers"), Some(PropValue::Flag(false)));
+    assert_eq!(shown(&s, "Pin names"), names, "the other setting stays");
+    assert!(s.engine.as_ref().unwrap().can_undo(), "one undo step");
 }

@@ -187,4 +187,32 @@ mod tests {
         assert_eq!(shown.message, "This project file contains multiple PCB+Schematic combinations.
 Choose which one should be imported to KiCad.");
     }
+
+    #[test]
+    fn the_whole_path_of_a_project_with_several_schematics_refuses_lists_and_imports_the_chosen_one() {
+        let source = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew/plugins/easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip");
+        if !source.is_file() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("kelvin-import-choose-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("p.kicad_pro"), "{}
+").unwrap();
+        std::fs::write(dir.join("p.kicad_sch"), "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))
+").unwrap();
+        let mut s = crate::shell::State::blank();
+        s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
+        s.set_view(crate::shell::View::Schematic);
+        s.import_non_kicad_schematic();
+        s.palette.form.as_mut().and_then(|form| form.export.as_mut()).expect("the import form is open").path = rune::TextEdit::new(source.to_string_lossy().into_owned());
+        crate::shell::palette::form::check(&mut s);
+        crate::shell::palette::form::enter(&mut s);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the refusal opens the list of the combinations");
+        assert!(shown.message.starts_with("This project file contains multiple PCB+Schematic combinations."), "{}", shown.message);
+        crate::shell::confirm::pick_list_row(&mut s, 0);
+        crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::Ok);
+        assert!(dir.join("p.kicad_pcb").is_file() || std::fs::read_dir(&dir).unwrap().count() > 2, "the second run imported the chosen combination");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

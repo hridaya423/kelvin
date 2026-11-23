@@ -466,4 +466,7 @@ fn show_context_menu_opens_the_menu_of_the_item_under_the_pointer_at_its_window_
     let menu = s.palette.menu.as_ref().expect("the menu opens");
     assert_eq!(menu.at, [local[0] + 300.0, local[1] + 80.0], "the menu stands at the window point of the pointer");
     assert!(!s.shown_selection().is_empty(), "the right-mouse-button action selects the item under the pointer first");
+    s.palette.menu = None;
+    assert!(super::on_key(&mut s, &rune::KeyEvent { key: rune::Key::ContextMenu, mods: rune::Mods::default() }, &mut rune::Tx::default()), "the Menu key is taken");
+    assert!(s.palette.menu.is_some(), "the Menu key opens the same menu");
 }

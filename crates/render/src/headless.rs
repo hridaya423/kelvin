@@ -76,6 +76,84 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
     rgba
 }
 
+pub fn render_timings(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize) -> Vec<(f64, f64, Option<f64>, f64, Option<f64>)> {
+    let (device, queue) = headless_device();
+    let mut renderer = Renderer::new(&device);
+    renderer.upload(&device, &queue, scene);
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("kelvin timing"),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: TARGET_FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+    let stamps = device.features().contains(wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS);
+    let queries = device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("kelvin timing"), ty: wgpu::QueryType::Timestamp, count: 3 });
+    let resolve = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin timing"), size: 24, usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+    let read = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin timing"), size: 24, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let period = f64::from(queue.get_timestamp_period());
+    (0..frames)
+        .map(|_| {
+            let started = std::time::Instant::now();
+            let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin timing") });
+            if stamps {
+                encoder.write_timestamp(&queries, 0);
+            }
+            renderer.render_layers(&device, &queue, &mut encoder, scene, camera, size);
+            if stamps {
+                encoder.write_timestamp(&queries, 2);
+            }
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("kelvin timing"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let target = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
+                renderer.composite(&device, &queue, &mut pass, target, [0.0, 0.0, size.0 as f32, size.1 as f32]);
+            }
+            if stamps {
+                encoder.write_timestamp(&queries, 1);
+                encoder.resolve_query_set(&queries, 0..3, &resolve, 0);
+                encoder.copy_buffer_to_buffer(&resolve, 0, &read, 0, 24);
+            }
+            let encoded = started.elapsed().as_secs_f64() * 1e3;
+            queue.submit([encoder.finish()]);
+            let submitted = started.elapsed().as_secs_f64() * 1e3;
+            device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the timed frame");
+            let wall = started.elapsed().as_secs_f64() * 1e3;
+            let ticks = stamps.then(|| {
+                let slice = read.slice(..);
+                slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the timestamps"));
+                device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("timestamps map");
+                let ticks: [u64; 3] = {
+                    let mapped = slice.get_mapped_range().expect("read the timestamps");
+                    let tick = |k: usize| u64::from_le_bytes(mapped[k * 8..k * 8 + 8].try_into().expect("tick"));
+                    [tick(0), tick(1), tick(2)]
+                };
+                read.unmap();
+                ticks
+            });
+            let ms = |from: u64, to: u64| to.saturating_sub(from) as f64 * period / 1e6;
+            let gpu = ticks.map(|k| ms(k[0], k[1]));
+            let scene_ms = ticks.map(|k| ms(k[0], k[2]));
+            (encoded, wall, gpu, submitted, scene_ms)
+        })
+        .collect()
+}
+
 pub fn adapter_names() -> Vec<String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::all(), ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let mut names: Vec<String> = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
@@ -119,7 +197,7 @@ pub(crate) fn headless_device() -> (wgpu::Device, wgpu::Queue) {
     for (index, adapter) in candidates.iter().enumerate() {
         let request = wgpu::DeviceDescriptor {
             label: Some("kelvin headless"),
-            required_features: wgpu::Features::empty(),
+            required_features: adapter.features() & (wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS),
             required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
             experimental_features: Default::default(),
             memory_hints: wgpu::MemoryHints::MemoryUsage,

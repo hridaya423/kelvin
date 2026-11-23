@@ -253,3 +253,39 @@ fn readers_of_a_footprint_library_never_see_it_missing_while_a_writer_churns_it(
     assert!(!missing.load(std::sync::atomic::Ordering::Relaxed));
     assert!(saved.load(std::sync::atomic::Ordering::Relaxed) > 0, "the writer churned the library");
 }
+
+#[test]
+fn library_table_rows_of_the_other_plugin_types_read_through_their_plugins() {
+    let reference = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data");
+    let sources = [
+        ("Sparks", "Eagle", reference.join("pcbnew/plugins/eagle/lbr/SparkFun-GPS.lbr")),
+        ("Esp", "Altium Designer", reference.join("pcbnew/plugins/altium/pcblib/Tracks.v6.PcbLib")),
+    ];
+    let project = Project::new("plugins");
+    let mut table = String::from("(fp_lib_table\n\t(version 7)\n");
+    for (nickname, library_type, path) in &sources {
+        table.push_str(&format!("\t(lib (name \"{nickname}\") (type \"{library_type}\") (uri \"{}\") (options \"\") (descr \"\"))\n", path.to_string_lossy().replace('\\', "/")));
+    }
+    table.push_str(")\n");
+    std::fs::write(project.dir.join("fp-lib-table"), table).unwrap();
+    let manager = project.manager();
+    for (nickname, _, _) in &sources {
+        let library = manager.footprint_library(nickname).unwrap_or_else(|error| panic!("{nickname}: {error}"));
+        assert!(!library.infos.is_empty(), "{nickname} lists footprints");
+        let first = library.infos[0].name.clone();
+        let footprint = manager.footprint(&format!("{nickname}:{first}")).unwrap();
+        assert_eq!(footprint.fpid.format(), format!("{nickname}:{first}"));
+    }
+
+    std::fs::write(
+        project.dir.join("sym-lib-table"),
+        format!(
+            "(sym_lib_table\n\t(version 7)\n\t(lib (name \"Mount\") (type \"Altium\") (uri \"{}\") (options \"\") (descr \"\"))\n)\n",
+            reference.join("eeschema/plugins/altium/issue22943/mounting_holes.SchLib").to_string_lossy().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+    let library = project.manager().symbol_library("Mount").unwrap();
+    assert!(!library.infos.is_empty());
+    assert!(matches!(project.manager().symbol_library("Mount").unwrap().symbol(&library.infos[0].name), Ok(_)));
+}

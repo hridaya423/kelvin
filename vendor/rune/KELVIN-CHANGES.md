@@ -23,6 +23,7 @@ Every other Rune crate still comes from the pinned revision. Nothing goes to the
 | `src/runtime/input/gesture.rs` | `Runtime::hold_button`: the second half of `button_down`, as a method. | `secondary_down` starts the same held press. |
 | `src/runtime/input/secondary.rs` | `secondary_down` holds a press for an element that opted in to `Secondary` and has `on_drag`; `secondary_up` releases it, and `on_secondary_press` fires only when the press did not move. | KiCad opens the context menu on the release of a right click that did not drag, and pans or zooms when it did. |
 | `src/el/text.rs` | `El::no_wrap`: a multi-line text field keeps its lines whole. | The line number gutter of the Setup rules editor lines up with the lines. |
+| `src/el/tx.rs`, `src/runtime/frame.rs`, `src/runtime/input/action.rs`, `src/runtime/input/titlebar.rs`, `src/window/lifecycle.rs` | `Tx::warp_pointer(point)`: the host moves the OS pointer to the window point with `Window::set_cursor_position` after the handler. | Mouse settings: Center and warp cursor on zoom, and the cursor keys, move the pointer as KiCad's `WarpMouse` does. |
 | `src/window.rs` | `present_mode`: the environment variable `RUNE_PRESENT_MODE` (`fifo`, `mailbox`, `immediate`, `auto-vsync`, `auto-no-vsync`) picks the present mode of the surface when the surface supports it. | A 60 Hz display cannot show more than 60 frames per second with `AutoVsync` (row Rendering: present mode). |
 
 Not changed, because Rune has it already: the repeat flag of a key event is `Tx::key_repeat()`, and styled spans in the text

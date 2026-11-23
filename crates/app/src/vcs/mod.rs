@@ -4,6 +4,8 @@
 
 mod panel;
 pub mod scenes;
+#[cfg(test)]
+mod tests_dialogs;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -39,7 +41,9 @@ pub struct Snapshot {
     pub hash: String,
     pub title: String,
     pub when: String,
+    pub iso: String,
     pub files: u64,
+    pub changed_files: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +128,7 @@ pub struct Vcs {
     pub amend: bool,
     pub toggled: BTreeMap<String, bool>,
     pub new_branch: TextEdit,
+    pub selected_snapshot: Option<String>,
     pub remote_url: TextEdit,
     pub remote_user: TextEdit,
     pub remote_kind: Option<usize>,
@@ -176,6 +181,7 @@ impl Default for Vcs {
             amend: false,
             toggled: BTreeMap::new(),
             new_branch: TextEdit::new(""),
+            selected_snapshot: None,
             remote_url: TextEdit::new(""),
             remote_user: TextEdit::new(""),
             remote_kind: None,
@@ -202,7 +208,28 @@ impl Info {
     }
 }
 
+impl Snapshot {
+    pub fn details(&self) -> String {
+        let mut text = format!("{}
+{}
+{}", self.title, self.iso, self.hash);
+        if !self.changed_files.is_empty() {
+            text.push_str("
+
+");
+            text.push_str(&self.changed_files.join("
+"));
+        }
+        text
+    }
+}
+
 impl Vcs {
+    pub fn selected_snapshot(&self) -> Option<&Snapshot> {
+        let hash = self.selected_snapshot.as_ref()?;
+        self.info.as_ref()?.snapshots.iter().find(|snapshot| &snapshot.hash == hash)
+    }
+
     pub fn checked(&self, change: &Change) -> bool {
         self.toggled.get(&change.path).copied().unwrap_or(change.staged)
     }
@@ -343,7 +370,9 @@ fn load(project: &VcsProject, amend: bool) -> Result<Info, String> {
             hash: text(snapshot, "hash"),
             title: text(snapshot, "summary"),
             when: when(snapshot["date"].as_i64().unwrap_or(0), now, &text(snapshot, "date_text")),
+            iso: text(snapshot, "iso_text"),
             files: snapshot["files_changed"].as_u64().unwrap_or(0),
+            changed_files: snapshot["changed_files"].as_array().into_iter().flatten().filter_map(|file| file.as_str().map(str::to_owned)).collect(),
         })
         .collect();
     let last_commit = last.as_ref().and_then(|log| log["commits"].get(0));
@@ -715,6 +744,10 @@ impl State {
         match section {
             Section::Remote if !self.vcs.remote_ready => self.vcs_prepare_remote(),
             Section::Preferences => self.vcs_prepare_preferences(),
+            Section::Branches if self.vcs.new_branch.text.is_empty() => {
+                let current = self.vcs.info.as_ref().map(|info| info.branch.clone()).unwrap_or_default();
+                self.vcs.new_branch = TextEdit::new(current);
+            }
             _ => {}
         }
         self.vcs.open = true;
@@ -772,7 +805,7 @@ impl State {
             return;
         }
         self.vcs.outcome = None;
-        self.vcs.new_branch = TextEdit::new("");
+        self.vcs.new_branch = TextEdit::new(name.clone());
         self.vcs_spawn(Some(busy), move |project| {
             let result = call(project, "vcs.branch", json!({ "name": name })).and_then(|_| call(project, "vcs.switch", json!({ "name": name })));
             match result {

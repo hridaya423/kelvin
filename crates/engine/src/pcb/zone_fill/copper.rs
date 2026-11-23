@@ -146,7 +146,6 @@ impl Filler<'_, '_> {
         let mut holes = ShapePolySet::new();
         let mut processed_pads: HashSet<PadKnockoutKey> = HashSet::new();
         let mut processed_vias: HashSet<ViaKnockoutKey> = HashSet::new();
-        fill.cache_triangulation(false, false);
         for (f, fp) in board.footprints.iter().enumerate() {
             for (p, pad) in fp.pads.iter().enumerate() {
                 let item = ItemId::Pad { footprint: f as u32, pad: p as u32 };

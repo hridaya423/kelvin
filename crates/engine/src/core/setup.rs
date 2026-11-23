@@ -17,7 +17,7 @@ mod layer_presets;
 mod viewports_2d;
 mod buses;
 mod field_names;
-mod pin_map;
+pub(crate) mod pin_map;
 mod rules;
 mod sch_annotation;
 mod sch_formatting;
@@ -459,7 +459,7 @@ pub fn schematic_severities(file: &ProjectFile) -> Vec<Value> {
     rows
 }
 
-fn severity_name(severity: i32) -> &'static str {
+pub(crate) fn severity_name(severity: i32) -> &'static str {
     match severity {
         RPT_SEVERITY_IGNORE => "ignore",
         crate::jobs::RPT_SEVERITY_WARNING => "warning",

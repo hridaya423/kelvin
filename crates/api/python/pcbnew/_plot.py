@@ -1,6 +1,7 @@
 import re
 
 from . import _constants as C
+from ._color import COLOR4D
 from ._layers import is_copper_layer
 from ._lset import LSEQ, LSET
 
@@ -46,14 +47,6 @@ BOOLEAN_TOKENS = {
 }
 IGNORED_BOOLEAN_TOKENS = ("svguseinch", "plotinvisibletext")
 IGNORED_INTEGER_TOKENS = ("mode", "hpglpennumber", "hpglpenspeed", "hpglpenoverlay")
-
-
-class COLOR4D:
-    def __init__(self, r=0.0, g=0.0, b=0.0, a=1.0):
-        self.r, self.g, self.b, self.a = r, g, b, a
-
-    def __eq__(self, other):
-        return isinstance(other, COLOR4D) and (self.r, self.g, self.b, self.a) == (other.r, other.g, other.b, other.a)
 
 
 COLOR4D_UNSPECIFIED = (0.0, 0.0, 0.0, 0.0)

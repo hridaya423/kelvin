@@ -29,6 +29,12 @@ def normalize(value):
     if name == "BOX2I":
         origin, size = value.GetOrigin(), value.GetSize()
         return ["B", value.IsValid(), origin.x, origin.y, size.x, size.y]
+    if name == "SEG":
+        return ["SEG", normalize(value.A), normalize(value.B)]
+    if name == "VECTOR3D":
+        return ["V3", repr(value.x), repr(value.y), repr(value.z)]
+    if name == "COLOR4D":
+        return ["C4", repr(value.r), repr(value.g), repr(value.b), repr(value.a)]
     if name == "EDA_ANGLE":
         return ["A", repr(value.AsDegrees())]
     if name == "KIID":
@@ -515,7 +521,7 @@ for name, net in nets[:SAMPLE]:
 
 import hashlib
 
-VOLATILE_PREFIXES = ("%TF.GenerationSoftware", "%TF.CreationDate", "G04 #@! TF.GenerationSoftware", "G04 #@! TF.CreationDate", "G04 Created by KiCad")
+VOLATILE_PREFIXES = ("%TF.GenerationSoftware", "%TF.CreationDate", "G04 #@! TF.GenerationSoftware", "G04 #@! TF.CreationDate", "G04 Created by KiCad", "<title>SVG Image created as", "%%CreationDate")
 BOARD_FOLDER = os.path.dirname(os.path.abspath(BOARD_PATH))
 
 
@@ -523,11 +529,43 @@ def relative(path):
     return os.path.relpath(path, BOARD_FOLDER).replace("\\", "/") if path else path
 
 
+def dxf_without_layer_names(lines):
+    out = []
+    index = 0
+    while index + 1 < len(lines):
+        code, value = lines[index].strip(), lines[index + 1]
+        index += 2
+        if code == "420":
+            continue
+        if code == "62":
+            value = "62"
+        if code == "8" or (code == "2" and out and out[-1] == "AcDbLayerTableRecord"):
+            value = "layer"
+        out.append(code)
+        out.append(value)
+    return out
+
+
 def plot_file_state(path):
     if not os.path.isfile(path):
         return None
+    if path.endswith(".pdf"):
+        import re
+        import zlib
+
+        with open(path, "rb") as handle:
+            data = handle.read()
+        streams = []
+        for found in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+            try:
+                streams.append(zlib.decompress(found.group(1)))
+            except zlib.error:
+                streams.append(found.group(1))
+        return [len(streams), hashlib.sha256(b"\n".join(streams)).hexdigest()]
     with open(path, "rb") as handle:
         lines = handle.read().decode("utf-8").replace("\r\n", "\n").split("\n")
+    if path.endswith(".dxf"):
+        lines = dxf_without_layer_names(lines)
     kept = [line for line in lines if not line.startswith(VOLATILE_PREFIXES)]
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
 
@@ -554,16 +592,19 @@ PLOT_LAYERS = (
 )
 
 
-def plot_one(layer, suffix, configure=None, directory="plots"):
+def plot_one(layer, suffix, configure=None, directory="plots", plot_format=pcbnew.PLOT_FORMAT_GERBER, color=None, layers=None):
     plotter = pcbnew.PLOT_CONTROLLER(board)
     options = plotter.GetPlotOptions()
     options.SetOutputDirectory(directory)
     if configure:
         configure(options)
     plotter.SetLayer(layer)
-    opened = plotter.OpenPlotfile(suffix, pcbnew.PLOT_FORMAT_GERBER, "sheet")
+    opened = plotter.OpenPlotfile(suffix, plot_format, "sheet")
     state = [opened, plotter.IsPlotOpen(), relative(plotter.GetPlotFileName()), relative(plotter.GetPlotDirName())]
-    state.append(plotter.PlotLayer())
+    if color is not None:
+        plotter.SetColorMode(color)
+        state.append(plotter.GetColorMode())
+    state.append(plotter.PlotLayers(layers) if layers is not None else plotter.PlotLayer())
     plotter.ClosePlot()
     state.append(plotter.IsPlotOpen())
     state.append(plot_file_state(plotter.GetPlotFileName()))
@@ -584,6 +625,30 @@ call("plotctl.gerber.no_macros", lambda: plot_one(pcbnew.F_Cu, "nomacro", lambda
 call("plotctl.gerber.subtract_mask", lambda: plot_one(pcbnew.F_SilkS, "submask", lambda options: options.SetSubtractMaskFromSilk(True), "variants"))
 call("plotctl.gerber.suffix_sanitized", lambda: plot_one(pcbnew.F_Cu, "  a/b.c:d  ", None, "variants"))
 call("plotctl.gerber.empty_suffix", lambda: plot_one(pcbnew.F_Cu, "", None, "variants"))
+def seq(layers):
+    result = pcbnew.LSEQ()
+    for layer in layers:
+        result.push_back(layer)
+    return result
+
+
+VECTOR_FORMATS = (("svg", pcbnew.PLOT_FORMAT_SVG), ("ps", pcbnew.PLOT_FORMAT_POST), ("pdf", pcbnew.PLOT_FORMAT_PDF), ("dxf", pcbnew.PLOT_FORMAT_DXF))
+for kind, plot_format in VECTOR_FORMATS:
+    for layer, suffix in PLOT_LAYERS[:4]:
+        call(f"plotctl.{kind}.{suffix}", lambda: plot_one(layer, suffix, None, kind, plot_format))
+    call(f"plotctl.{kind}.common", lambda: plot_one(pcbnew.F_SilkS, "common", None, kind, plot_format, None, seq([pcbnew.F_SilkS, pcbnew.Edge_Cuts])))
+    if kind != "svg":
+        call(f"plotctl.{kind}.no_refs_values", lambda: plot_one(pcbnew.F_SilkS, "norefs", lambda options: (options.SetPlotReference(False), options.SetPlotValue(False)), kind, plot_format))
+    call(f"plotctl.{kind}.drill_none", lambda: plot_one(pcbnew.F_Cu, "drill", lambda options: options.SetDrillMarksType(pcbnew.DRILL_MARKS_NO_DRILL_SHAPE), kind, plot_format))
+    call(f"plotctl.{kind}.drill_full", lambda: plot_one(pcbnew.F_Cu, "drillfull", lambda options: options.SetDrillMarksType(pcbnew.DRILL_MARKS_FULL_DRILL_SHAPE), kind, plot_format))
+    call(f"plotctl.{kind}.subtract_mask", lambda: plot_one(pcbnew.F_SilkS, "submask", lambda options: options.SetSubtractMaskFromSilk(True), kind, plot_format))
+    call(f"plotctl.{kind}.black", lambda: plot_one(pcbnew.F_Cu, "black", None, kind, plot_format, False))
+for kind, plot_format in VECTOR_FORMATS[:3]:
+    call(f"plotctl.{kind}.mirror", lambda: plot_one(pcbnew.F_Cu, "mirror", lambda options: options.SetMirror(True), kind, plot_format))
+    call(f"plotctl.{kind}.negative", lambda: plot_one(pcbnew.F_Cu, "negative", lambda options: options.SetNegative(True), kind, plot_format))
+call("plotctl.ps.a4", lambda: plot_one(pcbnew.F_Cu, "a4", lambda options: options.SetA4Output(True), "ps", pcbnew.PLOT_FORMAT_POST))
+call("plotctl.dxf.mm", lambda: plot_one(pcbnew.F_Cu, "mm", lambda options: options.SetDXFPlotUnits(pcbnew.DXF_UNITS_MM), "dxf", pcbnew.PLOT_FORMAT_DXF))
+call("plotctl.dxf.no_polygon", lambda: plot_one(pcbnew.F_Cu, "nopoly", lambda options: options.SetDXFPlotPolygonMode(False), "dxf", pcbnew.PLOT_FORMAT_DXF))
 call("plotctl.gerber.no_directory", lambda: plot_one(pcbnew.F_Cu, "rootdir", None, ""))
 
 import re
@@ -1244,5 +1309,218 @@ call("plot.set.SetLayerSelection", lambda: (fresh_options.SetLayerSelection(sele
 call("plot.set.SetPlotOnAllLayersSequence", lambda: (fresh_options.SetPlotOnAllLayersSequence(pcbnew.LSEQ()), list(fresh_options.GetPlotOnAllLayersSequence()))[1])
 call("plot.board.SetPlotOptions", lambda: (board.SetPlotOptions(fresh_options), board.GetPlotOptions().GetFormat())[1])
 call("plot.board.GetPlotOptions.same", lambda: board.GetPlotOptions().IsSameAs(fresh_options))
+
+TYPE_IDS = [-1, 0] + list(range(1, 106))
+for type_id in TYPE_IDS:
+    for function in ("BaseType", "IsNullType", "IsInstantiableType", "IsEeschemaType", "IsPcbnewType", "IsGerbviewType", "IsPageLayoutEditorType", "IsMiscType", "IsTypeCorrect"):
+        call(f"typeinfo.{function}({type_id})", lambda: getattr(pcbnew, function)(type_id))
+for layer in list(range(0, 64)) + [126, 127, 128, 129, 261, 262]:
+    call(f"LayerName({layer})", lambda: pcbnew.LayerName(layer))
+    call(f"GetNetnameLayer({layer})", lambda: pcbnew.GetNetnameLayer(layer))
+for layer in range(-2, 64):
+    call(f"Map3DLayerToPCBLayer({layer})", lambda: pcbnew.Map3DLayerToPCBLayer(layer))
+    call(f"MapPCBLayerTo3DLayer({layer})", lambda: pcbnew.MapPCBLayerTo3DLayer(layer))
+    call(f"BoardLayerFromLegacyId({layer})", lambda: pcbnew.BoardLayerFromLegacyId(layer))
+for shape_type in range(0, 12):
+    call(f"SHAPE_TYPE_asString({shape_type})", lambda: pcbnew.SHAPE_TYPE_asString(shape_type))
+for flags in [0, 1, 5, 8, 16, 2048, 4096, 131072, 1 << 20, 1 << 28, 0xFFFFFFF, 1536]:
+    call(f"EDAItemFlagsToString({flags})", lambda: pcbnew.EDAItemFlagsToString(flags))
+for name, extension in [("foo", "txt"), ("foo.txt", "txt"), ("foo.TXT", "txt"), ("foo.", "txt"), ("Schematic_1.1", "kicad_sch"), ("", "pdf"), ("a.b.pdf", "pdf")]:
+    call(f"EnsureFileExtension({name!r},{extension!r})", lambda: pcbnew.EnsureFileExtension(name, extension))
+for text in ["abc", "héllo", ""]:
+    call(f"IsUTF8({text!r})", lambda: pcbnew.IsUTF8(text))
+for text in ["${REFERENCE}", "${}", "Foo", "${A B}", "x${A}", "${A}x", "${_a1}"]:
+    call(f"IsGeneratedField({text!r})", lambda: pcbnew.IsGeneratedField(text))
+for ref in ["", "R1", "a<b&c", "\"q\" 'x'"]:
+    call(f"DescribeRef({ref!r})", lambda: pcbnew.DescribeRef(ref))
+call("NilUuid", lambda: pcbnew.NilUuid())
+
+V2 = pcbnew.VECTOR2I
+SEG_CASES = [
+    ((0, 0), (10, 10)),
+    ((0, 10), (10, 0)),
+    ((0, 0), (10, 0)),
+    ((5, 0), (20, 0)),
+    ((10, 0), (10, 10)),
+    ((3, 3), (3, 3)),
+    ((-1000000, -2000000), (3000000, 1500000)),
+    ((-500000, 2500000), (2500000, -2500000)),
+    ((0, 5), (10, 5)),
+    ((1, 1), (7, 4)),
+    ((2, 2), (9, 5)),
+]
+POINT_CASES = [(0, 0), (5, 5), (10, 0), (-3, 7), (3, 3), (1234567, -7654321), (10, 10), (4, 9)]
+for index, ((ax, ay), (bx, by)) in enumerate(SEG_CASES):
+    def seg(index=index, ax=ax, ay=ay, bx=bx, by=by):
+        return pcbnew.SEG(V2(ax, ay), V2(bx, by))
+    label = f"SEG[{index}]"
+    for method in ("Length", "SquaredLength", "Center", "Reversed", "Index"):
+        call(f"{label}.{method}", lambda: getattr(seg(), method)())
+    call(f"{label}.ctor4", lambda: pcbnew.SEG(ax, ay, bx, by))
+    call(f"{label}.ctor3.Index", lambda: pcbnew.SEG(V2(ax, ay), V2(bx, by), 7).Index())
+    call(f"{label}.Reverse", lambda: (lambda s: (s.Reverse(), s)[1])(seg()))
+    call(f"{label}.eq", lambda: seg() == pcbnew.SEG(V2(ax, ay), V2(bx, by)))
+    call(f"{label}.ne", lambda: seg() != pcbnew.SEG(V2(bx, by), V2(ax, ay)))
+    for px, py in POINT_CASES:
+        point = f"{label}.P({px},{py})"
+        for method in ("Side", "TCoef", "LineProject", "LineDistance", "NearestPoint", "ReflectPoint", "SquaredDistance", "Distance", "Contains", "PerpendicularSeg", "ParallelSeg"):
+            call(f"{point}.{method}", lambda: getattr(seg(), method)(V2(px, py)))
+        call(f"{point}.LineDistance.side", lambda: seg().LineDistance(V2(px, py), True))
+    for slope, offset in ((1.0, 0.0), (-1.0, 10.0), (0.0, 5.0), (0.5, 1.0), (2.0, -3.0)):
+        call(f"{label}.IntersectsLine({slope},{offset})", lambda: (lambda target: (seg().IntersectsLine(slope, offset, target), target))(V2(-9, -9)))
+    for other_index, ((cx, cy), (dx, dy)) in enumerate(SEG_CASES):
+        pair = f"{label}x{other_index}"
+        def other(cx=cx, cy=cy, dx=dx, dy=dy):
+            return pcbnew.SEG(V2(cx, cy), V2(dx, dy))
+        for method in ("Intersects", "NearestPoint", "SquaredDistance", "Distance", "Contains", "Overlaps", "Collinear", "Angle", "ApproxCollinear", "ApproxParallel", "ApproxPerpendicular"):
+            call(f"{pair}.{method}", lambda: getattr(seg(), method)(other()))
+        call(f"{pair}.ApproxCollinear.5", lambda: seg().ApproxCollinear(other(), 5))
+        for clearance in (-1, 0, 3, 1000000):
+            call(f"{pair}.Collide({clearance})", lambda: seg().Collide(other(), clearance))
+
+C4 = pcbnew.COLOR4D
+COLOR_CASES = [(0.2, 0.4, 0.8, 1.0), (0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0, 1.0), (0.5, 0.5, 0.5, 0.5), (1.0, 0.0, 0.0, 1.0), (0.1, 0.9, 0.3, 0.25), (0.75, 0.25, 0.6, 0.0), (0.3333, 0.6667, 0.0431, 0.7)]
+call("COLOR4D.default", lambda: C4())
+call("COLOR4D.WHITE", lambda: C4.WHITE)
+call("COLOR4D.BLACK", lambda: C4.BLACK)
+call("COLOR4D.CLEAR", lambda: C4.CLEAR)
+call("COLOR4D.UNSPECIFIED", lambda: C4.UNSPECIFIED)
+for text in ["#ff8000", "#FF800080", "#336699", " #336699 ", "#12", "red", "rgb(10,20,30)", "rgba(10,20,30,0.5)", "rgb(10,20)", "rgb(300,0,0)", "#zzzzzz", "", "#abcdef01"]:
+    if text in ("#ff8000", "#FF800080", "#336699", " #336699 ", "rgb(10,20,30)", "rgba(10,20,30,0.5)", "#abcdef01", "rgb(300,0,0)"):
+        call(f"COLOR4D.ctor({text!r})", lambda: C4(text))
+    call(f"COLOR4D.SetFromHexString({text!r})", lambda: (lambda c: (c.SetFromHexString(text), c))(C4()))
+    call(f"COLOR4D.SetFromWxString({text!r})", lambda: (lambda c: (c.SetFromWxString(text), c))(C4()))
+for index, values in enumerate(COLOR_CASES):
+    def color(values=values):
+        return C4(*values)
+    label = f"COLOR4D[{index}]"
+    call(f"{label}.ctor", lambda: color())
+    for method in ("ToHexString", "ToCSSString", "GetBrightness", "RelativeLuminance", "Inverted"):
+        call(f"{label}.{method}", lambda: getattr(color(), method)())
+    for method in ("Invert", "Desaturate"):
+        call(f"{label}.{method}", lambda: (lambda c: (getattr(c, method)(), c))(color()))
+    for factor in (0.0, 0.3, 1.0):
+        for method in ("Brightened", "Darkened", "WithAlpha"):
+            call(f"{label}.{method}({factor})", lambda: getattr(color(), method)(factor))
+        for method in ("Brighten", "Darken", "Saturate"):
+            call(f"{label}.{method}({factor})", lambda: (lambda c: (getattr(c, method)(factor), c))(color()))
+        call(f"{label}.Mix.WHITE({factor})", lambda: color().Mix(C4.WHITE, factor))
+    for other_index, other_values in enumerate(COLOR_CASES):
+        def other(other_values=other_values):
+            return C4(*other_values)
+        for method in ("Distance", "Compare", "LegacyMix"):
+            call(f"{label}x{other_index}.{method}", lambda: getattr(color(), method)(other()))
+        call(f"{label}x{other_index}.ContrastRatio", lambda: C4.ContrastRatio(color(), other()))
+        call(f"{label}x{other_index}.Mix.0.6", lambda: color().Mix(other(), 0.6))
+for hue, saturation, lightness in [(0.0, 1.0, 0.5), (120.0, 0.5, 0.5), (240.0, 0.25, 0.75), (359.0, 1.0, 0.1), (60.0, 0.0, 0.5), (30.0, 0.8, 0.9), (400.0, 0.5, 0.5), (200.0, 0.3, 1.0)]:
+    call(f"COLOR4D.FromHSL({hue},{saturation},{lightness})", lambda: (lambda c: (c.FromHSL(hue, saturation, lightness), c))(C4()))
+    call(f"COLOR4D.FromHSV({hue},{saturation},{lightness})", lambda: (lambda c: (c.FromHSV(hue, saturation, lightness), c))(C4()))
+for red, green, blue, alpha in [(10, 20, 30, 0.5), (-5, 300, 128, 2.0), (255, 255, 255, 1.0), (0, 0, 0, 0.0), (1, 2, 3, 0.123456)]:
+    call(f"COLOR4D.FromCSSRGBA({red},{green},{blue},{alpha})", lambda: (lambda c: (c.FromCSSRGBA(red, green, blue, alpha), c))(C4()))
+for red, green, blue in [(10, 20, 30), (0, 0, 0), (255, 255, 255), (100, 150, 200), (73, 0, 0), (200, 200, 10), (255, 0, 255)]:
+    call(f"COLOR4D.FindNearestLegacyColor({red},{green},{blue})", lambda: C4.FindNearestLegacyColor(red, green, blue))
+
+V3 = pcbnew.VECTOR3D
+VECTOR3_CASES = [(0, 0, 0), (1, 2, 3), (4, -5, 6), (3, 0, 4), (0.5, -0.25, 8.125), (-1e6, 2e-3, 7)]
+call("VECTOR3D.default", lambda: V3())
+for index, values in enumerate(VECTOR3_CASES):
+    label = f"VECTOR3D[{index}]"
+    call(f"{label}.ctor", lambda: V3(*values))
+    call(f"{label}.Get", lambda: V3(*values).Get())
+    call(f"{label}.EuclideanNorm", lambda: V3(*values).EuclideanNorm())
+    call(f"{label}.SetAll", lambda: (lambda v: (v.SetAll(2.5), v))(V3(*values)))
+    call(f"{label}.Set", lambda: (lambda v: (v.Set(7, 8, 9), v))(V3(*values)))
+    if values != (0, 0, 0):
+        call(f"{label}.Normalize", lambda: (lambda v: (v.Normalize(), v))(V3(*values)))
+    for other_index, other_values in enumerate(VECTOR3_CASES):
+        call(f"{label}x{other_index}.Cross", lambda: V3(*values).Cross(V3(*other_values)))
+        call(f"{label}x{other_index}.eq", lambda: V3(*values) == V3(*other_values))
+        call(f"{label}x{other_index}.ne", lambda: V3(*values) != V3(*other_values))
+
+UNIT_SCALES = ["pcbIUScale", "schIUScale", "unityScale", "drawSheetIUScale", "gerbIUScale"]
+UNIT_VALUES = [0, 1, -1, 25400, 1234567, 0.5, 3.14159265, 1e-7, 7]
+UNIT_TEXTS = ["", "0", "1.5", "-1.5", "+2", "1,5", "1.2.3", ".5", "5.", "-", "10mm", "10 MM", "2.54cm", "5um", "5µm", "100mil", "10thou", "1in", "1oz", "90deg", "3.14rad", "10ps", "10fs", "5ps/in", "5ps/cm", "5ps/mm", "  7 mm  ", "abc", "1e5", "5 psx"]
+UNIT_SMALL_TEXTS = ["", "0", "1", "1.5", "-1.5", ".5", "10mm", "5um", "100mil", "abc", "1.2.3"]
+for scale_name in UNIT_SCALES:
+    scale = getattr(pcbnew, scale_name)
+    for attribute in ("IU_PER_MM", "IU_PER_MILS", "IU_PER_PS", "IU_PER_PS_PER_MM", "MM_PER_IU"):
+        call(f"{scale_name}.{attribute}", lambda: getattr(scale, attribute))
+    for value in (0, 1, -1, 7, 1234, -1234, 100000, 2147483):
+        for method in ("IUTomm", "IUToMils", "MilsToIU"):
+            call(f"{scale_name}.{method}({value})", lambda: getattr(scale, method)(value))
+    for value in (0.0, 0.5, -0.5, 1.5, 0.0254, -2.54, 123.456):
+        call(f"{scale_name}.mmToIU({value})", lambda: scale.mmToIU(value))
+    for data_type in range(6):
+        call(f"GetScaleForInternalUnitType({scale_name},{data_type})", lambda: pcbnew.GetScaleForInternalUnitType(scale, data_type))
+        for value in (0, 1, -1, 1234567, 25400, 3):
+            call(f"FormatInternalUnits({scale_name},{value},{data_type})", lambda: pcbnew.FormatInternalUnits(scale, value, data_type))
+    call(f"FormatInternalUnits({scale_name},vec)", lambda: pcbnew.FormatInternalUnits(scale, pcbnew.VECTOR2I(1500000, -2540)))
+    for unit in range(13):
+        for value in UNIT_VALUES:
+            call(f"ToUserUnit({scale_name},{unit},{value})", lambda: pcbnew.ToUserUnit(scale, unit, value))
+            call(f"FromUserUnit({scale_name},{unit},{value})", lambda: pcbnew.FromUserUnit(scale, unit, value))
+            for data_type in range(6):
+                for add in ((False,) if data_type == 3 else (False, True)):
+                    call(f"StringFromValue({scale_name},{unit},{value},{add},{data_type})", lambda: pcbnew.StringFromValue(scale, unit, value, add, data_type))
+                    call(f"MessageTextFromValue({scale_name},{unit},{value},{add},{data_type})", lambda: pcbnew.MessageTextFromValue(scale, unit, value, add, data_type))
+        for text in UNIT_TEXTS:
+            for data_type in (0, 3, 4):
+                call(f"DoubleValueFromString({scale_name},{unit},{text!r},{data_type})", lambda: pcbnew.DoubleValueFromString(scale, unit, text, data_type))
+                call(f"ValueFromString({scale_name},{unit},{text!r},{data_type})", lambda: pcbnew.ValueFromString(scale, unit, text, data_type))
+        provider = pcbnew.UNITS_PROVIDER(scale, unit)
+        label = f"UNITS_PROVIDER({scale_name},{unit})"
+        call(f"{label}.GetUserUnits", lambda: provider.GetUserUnits())
+        call(f"{label}.GetIuScale", lambda: provider.GetIuScale().IU_PER_MM)
+        call(f"{label}.GetTypeFromUnits", lambda: provider.GetTypeFromUnits(unit))
+        for data_type in range(6):
+            call(f"{label}.GetUnitsFromType({data_type})", lambda: provider.GetUnitsFromType(data_type))
+            for value in (0, 1, -1, 25400, 0.5, 3.14159):
+                call(f"{label}.StringFromValue({value},{data_type})", lambda: provider.StringFromValue(value, False, data_type))
+                if data_type != 3:
+                    call(f"{label}.StringFromValue.label({value},{data_type})", lambda: provider.StringFromValue(value, True, data_type))
+                    call(f"{label}.MessageTextFromValue({value},{data_type})", lambda: provider.MessageTextFromValue(value, True, data_type))
+                    call(f"{label}.MessageTextFromUnscaledValue({value},{data_type})", lambda: provider.MessageTextFromUnscaledValue(value, True, data_type))
+                call(f"{label}.MessageTextFromValue.bare({value},{data_type})", lambda: provider.MessageTextFromValue(value, False, data_type))
+            if data_type in (0, 3, 4, 5):
+                for text in UNIT_SMALL_TEXTS:
+                    call(f"{label}.ValueFromString({text!r},{data_type})", lambda: provider.ValueFromString(text, data_type))
+        for text in UNIT_TEXTS:
+            call(f"{label}.AngleValueFromString({text!r})", lambda: provider.AngleValueFromString(text))
+        for degrees in (0, 90, 45.5, -10, 123.456):
+            call(f"{label}.StringFromValue.angle({degrees})", lambda: provider.StringFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), True))
+            call(f"{label}.MessageTextFromValue.angle({degrees})", lambda: provider.MessageTextFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), False))
+        provider.SetUserUnits(1)
+        call(f"{label}.SetUserUnits", lambda: provider.GetUserUnits())
+for unit in range(13):
+    for data_type in (0, 1, 2, 4, 5):
+        call(f"GetText({unit},{data_type})", lambda: pcbnew.GetText(unit, data_type))
+        call(f"GetLabel({unit},{data_type})", lambda: pcbnew.GetLabel(unit, data_type))
+    call(f"GetText({unit})", lambda: pcbnew.GetText(unit))
+    call(f"GetLabel({unit})", lambda: pcbnew.GetLabel(unit))
+for text in UNIT_TEXTS:
+    call(f"DoubleValueFromString({text!r})", lambda: pcbnew.DoubleValueFromString(text))
+    call(f"ValueFromString({text!r})", lambda: pcbnew.ValueFromString(text))
+    call(f"FetchUnitsFromString({text!r})", lambda: pcbnew.FetchUnitsFromString(text))
+for degrees in (0, 90, 45.5, 1234, -10, 1e-7, 123456789.123456789, 0.1):
+    call(f"FormatAngle({degrees})", lambda: pcbnew.FormatAngle(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T)))
+for degrees in (0, 90, 45.5, -10, 0.04, 123.456):
+    for add in (False, True):
+        call(f"MessageTextFromValue.angle({degrees},{add})", lambda: pcbnew.MessageTextFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), add))
+call("GetUserUnits", lambda: pcbnew.GetUserUnits())
+call("GetLanguage", lambda: pcbnew.GetLanguage())
+for field in range(-1, 12):
+    for translate in (False, True):
+        call(f"GetDefaultFieldName({field},{translate})", lambda: pcbnew.GetDefaultFieldName(field, translate))
+    call(f"GetCanonicalFieldName({field})", lambda: pcbnew.GetCanonicalFieldName(field))
+for index in (0, 1, 42, -3, 1000):
+    call(f"GetUserFieldName({index})", lambda: pcbnew.GetUserFieldName(index, False))
+FIELD_NAMES = ["Reference", "reference", "REFERENCE", "Value", "value", "Manufacturer", "MANUFACTURER", "manufacturer", "", "Sheetname", "sheetname", "Description", "DESCRIPTION", "Datasheet", "Footprint", "Intersheetrefs"]
+for first in FIELD_NAMES:
+    for second in FIELD_NAMES:
+        call(f"FieldNamesAreDuplicates({first!r},{second!r})", lambda: pcbnew.FieldNamesAreDuplicates(first, second))
+for number in (-5, -1, 0, 1, 5, 2, 3):
+    call(f"ToHAlignment({number})", lambda: pcbnew.ToHAlignment(number))
+    call(f"GetFlippedAlignment({number})", lambda: pcbnew.GetFlippedAlignment(number))
+call("JoinExtensions", lambda: pcbnew.JoinExtensions(["a", "b"]))
 
 print("DONE", len(results), flush=True)

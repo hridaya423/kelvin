@@ -22,7 +22,8 @@ mod attach;
 pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
-mod gerbview;
+pub(crate) mod gerbview;
+mod api_host;
 mod groups;
 mod find_bar;
 mod reorderable;
@@ -95,6 +96,7 @@ mod kiway_tests;
 mod sync_selection_tests;
 mod props;
 mod chooser;
+pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
 mod board_save;
@@ -445,12 +447,14 @@ pub struct State {
     pub zoom: LiveText,
     pub agents: attach::Agents,
     pub checks: checks::Checks,
+    pub api: Option<api_host::ApiHost>,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
+    library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
@@ -495,6 +499,7 @@ pub struct State {
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub embedded_files: Option<Box<crate::embedded_files::EmbeddedFilesDialog>>,
+    pub database_settings: Option<Box<crate::database_settings::DatabaseSettingsDialog>>,
     pub syntax_help: Option<Box<crate::syntax_help::SyntaxHelp>>,
     pub image_converter: Option<Box<crate::image_converter::ImageConverter>>,
     pub image_converter_settings: crate::image_converter::Settings,
@@ -676,12 +681,14 @@ impl State {
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
+            api: None,
             autoplace_run: None,
             vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
             report: None,
             connecting: None,
+            library_load: None,
             waker: None,
             pending: None,
             clipboard: None,
@@ -726,6 +733,7 @@ impl State {
             footprint_cache: None,
             board_statistics: None,
             embedded_files: None,
+            database_settings: None,
             syntax_help: None,
             image_converter: None,
             image_converter_settings: crate::image_converter::Settings::default(),
@@ -770,6 +778,7 @@ pub fn setup(s: &mut State, waker: Waker) {
     }
     s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
+    s.sync_api_server();
     s.start_queued_gerbers();
 }
 
@@ -838,7 +847,7 @@ impl State {
     pub(crate) fn look(&self) -> Look {
         let viewport = self.canvases[BOARD].viewport();
         Look {
-            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
+            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
@@ -1042,7 +1051,7 @@ impl State {
             sheets.drawing_sheet = engine.design().drawing_sheet.clone();
             sheets.drawing_sheet_file = file;
         }
-        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
+        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -1338,6 +1347,9 @@ impl State {
     }
 
     fn expand_all_libraries(&mut self, expand: bool) {
+        if chooser::expand_all(self, expand) {
+            return;
+        }
         match self.ui.view {
             View::Symbol => self.expand_all_symbol_libraries(expand),
             View::Footprint => self.expand_all_footprint_libraries(expand),
@@ -2007,6 +2019,9 @@ impl State {
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
+            Action::RescueSymbols => crate::dialogs::sch::open_rescue(self),
+            Action::ToggleOverrideItemColors => self.toggle_override_item_colors(),
+            Action::RemapSymbols => crate::dialogs::open(self, &crate::dialogs::sch::REMAP_SYMBOLS),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::About => palette::about::open(self),
@@ -2209,7 +2224,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     if !s.ui.palette_open && !modal && tools::on_key(s, ev, tx) {
         return true;
     }
@@ -2219,7 +2234,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    let idle = s.tools.active.is_none();
     s.run(a);
+    if idle {
+        tools::prime(s, tx);
+    }
     true
 }
 
@@ -2232,7 +2251,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_connected();
+    let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
@@ -2240,7 +2259,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
@@ -2449,6 +2468,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.simulator.as_ref().filter(|simulator| simulator.expanded).map(|_| crate::simulator::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(palette::menu::view(s, cx.layout_size("shell").unwrap_or([1440.0, window_h]), s.palette.menu.as_ref().and_then(|menu| menu.anchor).and_then(|key| cx.layout(key))).filter(|_| simulator_over))
         .children(s.embedded_files.as_ref().map(|p| crate::embedded_files::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.database_settings.as_ref().map(|p| crate::database_settings::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.board_statistics.as_ref().map(|p| crate::board_statistics::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.syntax_help.as_ref().map(|p| crate::syntax_help::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.image_converter.as_ref().map(|p| crate::image_converter::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2825,6 +2845,8 @@ Produce PCB")),
     }),
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
+    ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
+    ("point-editor-extension-snaps", tools::point_edit_extension_snap_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
     ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
@@ -2912,6 +2934,11 @@ Produce PCB")),
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
+    ("net-colors-many", |s| s.net_colors_many_scene()),
+    ("toolbar-icons-large", |s| {
+        s.set_view(View::Board);
+        s.ui.common.appearance_toolbar_icon_size = 32;
+    }),
     ("net-colors-shape", |s| s.net_colors_shape_scene()),
     ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
@@ -2926,6 +2953,11 @@ Produce PCB")),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
     ("search-pane", |s| search_pane::scene(s, View::Board, 0)),
     ("search-pane-zones", |s| search_pane::scene(s, View::Board, 1)),
+    ("search-pane-drills", |s| {
+        search_pane::scene(s, View::Board, 6);
+        search_pane::click(s, 0, search_pane::Click::Replace);
+        search_pane::click(s, 2, search_pane::Click::Toggle);
+    }),
     ("search-pane-symbols", |s| search_pane::scene(s, View::Schematic, 0)),
     ("search-pane-labels", |s| search_pane::scene(s, View::Schematic, 3)),
     ("footprint-3d-models", |s| {
@@ -3355,6 +3387,13 @@ Produce PCB")),
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("paste-image-carry", |s| {
+        s.ui.view = View::Board;
+        let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
+        s.ui.pointer = Some([720.0, 420.0]);
+        s.paste_content("", Some(kelvin_engine::sch::items::base64_encode(&png)));
+        tools::moved(s, [720.0, 420.0], &mut Tx::default());
+    }),
     ("table-cells-selected", tools::table_cells_scene),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
@@ -3378,6 +3417,24 @@ Produce PCB")),
         s.engine_call(kelvin_engine::core::Call { command: "board.add_arc".into(), args: serde_json::json!({ "document": document, "layer": "F.SilkS", "center": [0, 0], "start": [4_000_000, 0], "end": [0, 4_000_000], "clockwise": false }) });
         let arc = s.last_added.first().copied();
         s.set_selection(arc.into_iter().collect());
+    }),
+    ("footprint-pad-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let pad = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).pads.iter().find(|pad| pad.number == "2").map(|pad| pad.uuid)
+        });
+        s.set_selection(pad.into_iter().collect());
+    }),
+    ("footprint-text-box-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_text_box".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-3_000_000, 1_200_000], "end": [3_000_000, 4_400_000], "text": "TO-92 pin 1 left" }) });
+        let text_box = s.last_added.first().copied();
+        s.set_selection(text_box.into_iter().collect());
     }),
     ("footprint-rule-area", |s| {
         s.show_footprint_editor();
@@ -3479,6 +3536,7 @@ Produce PCB")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
+    ("tune-settings-delay", tools::tuning_settings_delay_scene),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
     ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
@@ -3616,6 +3674,13 @@ Produce PCB")),
         s.run(Action::SymbolNewSymbol);
     }),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
+    ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
+    ("remap-symbols", |s| s.run(Action::RemapSymbols)),
+    ("item-colors-own", |s| s.set_view(View::Schematic)),
+    ("item-colors-theme", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::ToggleOverrideItemColors);
+    }),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
@@ -4207,6 +4272,8 @@ Produce PCB")),
     ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
+    ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
+    ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),
@@ -4226,6 +4293,7 @@ Produce PCB")),
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
     ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
+    ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4264,6 +4332,8 @@ Produce PCB")),
     ("syntax-help-bus", crate::syntax_help::scenes::bus),
     ("board-statistics", crate::board_statistics::scenes::open),
     ("embedded-files", crate::embedded_files::scenes::open),
+    ("database-settings", crate::database_settings::scenes::open),
+    ("database-settings-unreachable", crate::database_settings::scenes::unreachable),
     ("footprint-embedded-files", crate::embedded_files::scenes::footprint),
     ("board-statistics-options", crate::board_statistics::scenes::options),
     ("image-converter", crate::image_converter::scenes::open),
@@ -4337,6 +4407,7 @@ Produce PCB")),
     ("simulator-fixed-scale", crate::simulator::scenes::fixed_scale),
     ("simulator-wheel", crate::simulator::scenes::wheel),
     ("simulator-zoom", crate::simulator::scenes::zoom),
+    ("kiway-lib-edit", kiway::lib_edit_scene),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),
@@ -4404,6 +4475,7 @@ Produce PCB")),
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),
+    ("rule-editor-net-selector", crate::setup::rule_editor::scenes::net_selector),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),

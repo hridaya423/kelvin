@@ -24,8 +24,11 @@ use crate::project::Project;
 use crate::sch::annotate;
 use crate::sch::eeschema_helpers::{LoadedSchematic, same_file};
 use crate::sch::hierarchy::{Schematic, compare_page_num, project_top_level_sheets};
-use crate::sch::netlist::with_loaded;
+use crate::sch::items::LineLayer;
+use crate::sch::label::LabelKind;
 use crate::sch::netlist::xml::{GNL_ALL, GNL_OPT_KICAD, XmlExporter};
+use crate::sch::netlist::{new_design, with_loaded};
+use crate::sch::screen::SchItem;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -112,7 +115,7 @@ fn kicad_netlist(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     Ok(json!({ "text": netlist_text(design, engine.project.as_ref())? }))
 }
 
-fn netlist_text(design: &Design, project: Option<&Project>) -> Result<String, CommandError> {
+fn loaded_schematic(design: &Design, project: Option<&Project>) -> Result<LoadedSchematic, CommandError> {
     let Some(schematic) = design.schematic.clone() else {
         return Err(CommandError::Refused("the project has no schematic".to_string()));
     };
@@ -120,8 +123,70 @@ fn netlist_text(design: &Design, project: Option<&Project>) -> Result<String, Co
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
     let project_file = project.map(|project| project.file.clone());
-    let loaded = LoadedSchematic { schematic, top_names, hierarchy, project: project_file, project_dir: design.dir.clone() };
+    Ok(LoadedSchematic { schematic, top_names, hierarchy, project: project_file, project_dir: design.dir.clone() })
+}
+
+fn netlist_text(design: &Design, project: Option<&Project>) -> Result<String, CommandError> {
+    let loaded = loaded_schematic(design, project)?;
     with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr())).map_err(CommandError::Refused)
+}
+
+pub(super) const ITEM_NAME: QueryDef = QueryDef {
+    name: "schematic.item_name",
+    title: "Name of a schematic item",
+    description: "Returns the name that the MAIL_SCH_GET_ITEM mail of KiCad's schematic editor answers for the item with the                   given identifier: the reference of a symbol (with the unit letter of a multi-unit symbol), the shown                   name of a sheet, and the friendly name of any other item. The output holds the name, or null when no                   sheet of the hierarchy has the item.",
+    args: &[ArgDef::new("id", ArgKind::Id, "The identifier of the item.")],
+    run: item_name,
+};
+
+fn friendly_name(item: &SchItem) -> &'static str {
+    match item {
+        SchItem::Symbol(_) | SchItem::Sheet(_) => "",
+        SchItem::Bitmap(_) => "Bitmap",
+        SchItem::Junction(_) => "Junction",
+        SchItem::NoConnect(_) => "No-Connect Flag",
+        SchItem::BusEntry(_) => "Wire Entry",
+        SchItem::Line(line) => match line.layer {
+            LineLayer::Wire => "Wire",
+            LineLayer::Bus => "Bus",
+            LineLayer::Notes => "Graphic Line",
+        },
+        SchItem::Shape(_) => "Graphic",
+        SchItem::RuleArea(_) => "Rule Area",
+        SchItem::Text(_) => "Text",
+        SchItem::Label(label) => match label.kind {
+            LabelKind::Local => "Label",
+            LabelKind::Global => "Global Label",
+            LabelKind::Hierarchical => "Hierarchical Label",
+            LabelKind::Directive => "Directive Label",
+        },
+        SchItem::TextBox(_) => "Text Box",
+        SchItem::Table(_) => "Table",
+        SchItem::Group(_) => "Group",
+    }
+}
+
+fn item_name(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let id = args.id("id");
+    let loaded = loaded_schematic(engine.design(), engine.project.as_ref())?;
+    let design = new_design(&loaded);
+    for (sheet, path) in loaded.schematic.hierarchy.iter().enumerate() {
+        let screen = &loaded.schematic.screens[path.screen].screen;
+        for item in &screen.items {
+            let name = match item {
+                SchItem::Symbol(symbol) if symbol.uuid == id => Some(design.symbol_ref(path.screen, symbol, sheet, true)),
+                SchItem::Symbol(symbol) if symbol.pins.iter().any(|pin| pin.uuid == id) => Some("Pin".to_string()),
+                SchItem::Sheet(item) if item.uuid == id => Some(design.field_shown_text(item.name(), sheet)),
+                SchItem::Sheet(item) if item.pins.iter().any(|pin| pin.uuid == id) => Some("Sheet Pin".to_string()),
+                item if item.uuid() == id => Some(friendly_name(item).to_string()),
+                _ => None,
+            };
+            if let Some(name) = name {
+                return Ok(json!({ "name": name }));
+            }
+        }
+    }
+    Ok(json!({ "name": null }))
 }
 
 fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {

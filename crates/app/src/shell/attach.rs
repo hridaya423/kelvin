@@ -237,7 +237,7 @@ impl State {
 
     pub fn ghost(&mut self) -> bool {
         let (Some(pending), Some(engine), Some(sheets)) = (&self.agents.pending, self.engine.as_mut(), &self.sheets) else { return false };
-        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
+        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
         let built = engine.preview_batch_with(&pending.calls, |design, _| design.schematic.as_ref().map(|schematic| sheets.scene_of(schematic, colors, &self.ui.eeschema)));
         let Ok((_, Some(mut built))) = built else { return false };
         built.scene.dim_normal = true;

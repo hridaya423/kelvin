@@ -17,6 +17,7 @@ use crate::project::env_vars::stock_data_dir;
 use crate::project::user_settings_dir;
 use crate::settings::color4d::Color4d;
 use crate::settings::color_settings::ColorSettings;
+use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES};
 use crate::settings::pcbnew_settings::new_pcbnew_settings;
 use crate::settings::settings_manager::SettingsManager;
 
@@ -179,8 +180,10 @@ pub fn plot_job_to_plot_opts(opts: &mut PlotParams, job: &PlotJob, layers: &[Pcb
     opts.use_aux_origin = plot.use_drill_origin;
     opts.plot_drawing_sheet = plot.plot_drawing_sheet;
     opts.subtract_mask_from_silk = plot.subtract_solder_mask_from_silk;
-    opts.plot_reference = plot.plot_ref_des;
-    opts.plot_value = plot.plot_footprint_values;
+    opts.hidden_items = plot.hidden_items.clone();
+    opts.plot_reference = plot.plot_ref_des && !opts.is_item_hidden(LAYER_FP_REFERENCES);
+    opts.plot_value = plot.plot_footprint_values && !opts.is_item_hidden(LAYER_FP_VALUES);
+    opts.plot_fp_text = !opts.is_item_hidden(LAYER_FP_TEXT);
     opts.sketch_pads_on_fab_layers = plot.sketch_pads_on_fab_layers;
     opts.hide_dnp_fps_on_fab_layers = plot.hide_dnp_fps_on_fab_layers;
     opts.sketch_dnp_fps_on_fab_layers = plot.sketch_dnp_fps_on_fab_layers;

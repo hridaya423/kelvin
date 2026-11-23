@@ -215,6 +215,12 @@ mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_swap_pins;
+mod sch_remap;
+mod sch_rescue;
+#[cfg(test)]
+mod sch_rescue_tests;
+#[cfg(test)]
+mod sch_remap_tests;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
@@ -554,6 +560,7 @@ pub struct Engine {
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
+    pending_fill: Option<Board>,
     courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
 }
 
@@ -574,6 +581,7 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            pending_fill: None,
             courtyard_cache: Default::default(),
         }
     }
@@ -660,12 +668,21 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            pending_fill: None,
             courtyard_cache: Default::default(),
         })
     }
 
     pub fn set_free_pads(&mut self, on: bool) {
         self.free_pads = on;
+    }
+
+    pub fn hand_over_filled_board(&mut self, filled: Board, revision: u64) -> bool {
+        let current = revision == self.revision;
+        if current {
+            self.pending_fill = Some(filled);
+        }
+        current
     }
 
     pub fn set_autoplace_hooks(&mut self, hooks: ar_autoplacer::AutoplaceHooks) {
@@ -883,6 +900,7 @@ impl Engine {
             if let Some(schematic) = &self.design.schematic {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
+            project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written = Some(project.path.clone());
         }
@@ -1110,7 +1128,7 @@ impl Engine {
 
     fn run(&mut self, calls: &[Call], typed: typed_items::Typed) -> Result<(Vec<Picker>, Vec<Value>, Vec<crate::design_block::FileOp>), BatchError> {
         let current_track_width = self.route_sizes().chosen_track_width();
-        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads);
+        let mut commit = Commit::new(&mut self.design, self.project.as_ref()).with_typed(typed).with_autoplace_hooks(self.autoplace_hooks.clone()).with_current_track_width(current_track_width).with_free_pads(self.free_pads).with_pending_fill(self.pending_fill.take());
         for (index, call) in calls.iter().enumerate() {
             let result = match typed_items::run(&mut commit, &call.command, &call.args) {
                 Some(result) => result,
@@ -1215,6 +1233,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
             free_pads: false,
+            pending_fill: None,
             courtyard_cache: Default::default(),
     }
 }

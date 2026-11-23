@@ -1,0 +1,96 @@
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::layer_ids::*;
+use kelvin_render::LayerId;
+
+use super::pages::PAGES;
+use crate::shell::{SHEET, State, View, open};
+use crate::theme::LayerPalette;
+use crate::theme::schematic::sheet_colors;
+
+const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+
+fn page() -> usize {
+    PAGES.iter().position(|page| page.group == "Colors" && page.title == "Schematic Editor").expect("the Colors group has a Schematic Editor page")
+}
+
+fn wire_of(s: &State) -> Color4d {
+    sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref()).into_iter().find(|(layer, _)| *layer == LAYER_WIRE).expect("the theme has a wire colour").1
+}
+
+fn layer_colors(s: &State) -> Vec<String> {
+    let scene = &s.canvases[SHEET].scene;
+    (0..scene.layer_count() as u32).map(|layer| format!("{:?}", scene.layer_style(LayerId(layer)).color)).collect()
+}
+
+#[test]
+fn the_schematic_colors_page_lists_the_layers_of_the_theme_and_a_user_colour_reaches_the_wires_of_the_sheet() {
+    let mut s = State::blank();
+    s.open_preferences();
+    s.preferences_page(page());
+    let colors = &s.preferences.as_ref().unwrap().colors;
+    let names: Vec<&str> = colors.schematic.iter().map(|(_, name, _)| name.as_str()).collect();
+    assert!(names.contains(&"Wires") && names.contains(&"Junctions") && names.contains(&"Background"), "the schematic layers are listed: {names:?}");
+    assert!(!colors.schematic.iter().any(|(layer, _, _)| [LAYER_NOTES_BACKGROUND, LAYER_DANGLING, LAYER_NET_COLOR_HIGHLIGHT, LAYER_GROUP].contains(layer)), "the four layers that KiCad excludes are not listed");
+    let before = colors.schematic.iter().find(|(layer, _, _)| *layer == LAYER_WIRE).unwrap().2.clone();
+    let other = [LayerPalette::Kelvin, LayerPalette::KiCad, LayerPalette::KiCadClassic].into_iter().find(|palette| *palette != s.ui.layer_colors && sheet_colors(*palette, &s.theme.c, None).into_iter().find(|(layer, _)| *layer == LAYER_WIRE).unwrap().1 != before).unwrap();
+    s.preferences_theme(other);
+    let kelvin = s.preferences.as_ref().unwrap().colors.schematic.iter().find(|(layer, _, _)| *layer == LAYER_WIRE).unwrap().2.clone();
+    assert_ne!(before, kelvin, "a theme choice changes the swatches of the schematic page");
+    s.press_swatch(LAYER_WIRE);
+    assert!(s.ui.layer_picker.is_none(), "a read-only theme opens no picker");
+
+    let red = Color4d::new(0.9, 0.1, 0.2, 1.0);
+    let mut own = HashMap::new();
+    own.insert(LAYER_WIRE, red.clone());
+    s.ui.layer_colors = LayerPalette::User;
+    s.ui.user_theme = Some(Arc::new(own));
+    assert_eq!(wire_of(&s), red, "the user theme gives the wire colour of the sheet");
+    assert_eq!(sheet_colors(LayerPalette::User, &s.theme.c, None).into_iter().find(|(layer, _)| *layer == LAYER_WIRE).unwrap().1, sheet_colors(LayerPalette::KiCad, &s.theme.c, None).into_iter().find(|(layer, _)| *layer == LAYER_WIRE).unwrap().1, "a user theme without a wire colour keeps the default");
+    s.press_swatch(LAYER_WIRE);
+    let picker = s.ui.layer_picker.as_ref().expect("an editable theme opens the picker for a schematic layer");
+    assert_eq!(picker.color(), red);
+}
+
+#[test]
+fn a_colour_of_the_user_theme_reaches_the_wire_layer_of_the_painted_sheet() {
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.set_view(View::Schematic);
+    s.ui.layer_colors = LayerPalette::KiCad;
+    s.rebuild_sheet();
+    let before = layer_colors(&s);
+    let mut own = HashMap::new();
+    own.insert(LAYER_WIRE, Color4d::new(0.9, 0.1, 0.2, 1.0));
+    s.ui.layer_colors = LayerPalette::User;
+    s.ui.user_theme = Some(Arc::new(own));
+    s.rebuild_sheet();
+    let after = layer_colors(&s);
+    assert_eq!(before.len(), after.len());
+    assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), 1, "one layer of the scene (the wires) takes the new colour");
+}
+
+#[test]
+fn the_footprint_editor_and_gerber_viewer_pages_choose_kicad_classic_for_their_program_only() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let theme_row = |page: usize| PAGES[page].rows.iter().position(|row| matches!(row, super::pages::Row::Name("Colour theme", "appearance.color_theme", _))).expect("the page has the theme choice");
+    let footprint = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Footprint Editor").expect("a Footprint Editor colour page");
+    let gerber = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Gerber Viewer").expect("a Gerber Viewer colour page");
+    let classic = crate::shell::gerbview::background(LayerPalette::Kelvin, true);
+    assert_ne!(classic, crate::shell::gerbview::background(LayerPalette::Kelvin, false), "the classic theme has its own gerber background");
+    s.preferences_page(footprint);
+    s.preferences_name(footprint, theme_row(footprint), "_builtin_classic");
+    s.preferences_page(gerber);
+    s.preferences_name(gerber, theme_row(gerber), "_builtin_classic");
+    s.preferences_ok();
+    assert_eq!(s.ui.footprint_editor.base.params.appearance_color_theme, "_builtin_classic");
+    assert_eq!(s.gerbview.settings.base.params.appearance_color_theme, "_builtin_classic");
+    assert_eq!(s.ui.layer_colors, LayerPalette::Kelvin, "the PCB editor keeps its theme");
+}

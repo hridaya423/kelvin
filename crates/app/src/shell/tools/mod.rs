@@ -19,6 +19,7 @@ mod point_edit;
 mod autostart;
 mod angle_item;
 mod board_prune;
+mod construction;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -161,6 +162,7 @@ pub struct Tools {
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     sheet_file_requested: Option<bool>,
+    pub press: Option<Drag>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -218,6 +220,9 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    if matches!(d.phase, Phase::Down) {
+        s.tools.press = Some(*d);
+    }
     dispatch(s, ToolEvent::Primary(*d), tx);
 }
 
@@ -630,6 +635,14 @@ pub fn polygon_point_edit_scene(s: &mut State) {
     point_edit::polygon_scene(s);
 }
 
+pub fn point_edit_snap_lines_scene(s: &mut State) {
+    point_edit::snap_lines_scene(s);
+}
+
+pub fn point_edit_extension_snap_scene(s: &mut State) {
+    point_edit::extension_snap_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }
@@ -816,12 +829,35 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn prime(s: &mut State, tx: &mut Tx) {
+    if !s.ui.common.input_immediate_actions {
+        return;
+    }
+    let Some(point) = s.ui.pointer else { return };
+    match s.tools.active {
+        Some(Active::Draw(_)) => draw::prime(s, point, tx),
+        Some(Active::Route(_)) => route::prime(s, point, tx.mods()),
+        _ => {}
+    }
+}
+
 pub fn click_at_cursor(s: &mut State, double: bool) {
     let Some(point) = s.ui.pointer else { return };
     if s.tools.active.is_some() {
-        return;
+        return click_running_tool(s, point, double);
     }
     select::click(s, point, double);
+}
+
+fn click_running_tool(s: &mut State, point: [f32; 2], double: bool) {
+    let Some(template) = s.tools.press else { return };
+    for clicks in 1..=if double { 2 } else { 1 } {
+        for phase in [Phase::Down, Phase::Up] {
+            let mut d = template;
+            (d.phase, d.x, d.y, d.start_x, d.start_y, d.dx, d.dy, d.clicks) = (phase, point[0], point[1], point[0], point[1], 0.0, 0.0, clicks);
+            dispatch(s, ToolEvent::Primary(d), &mut Tx::default());
+        }
+    }
 }
 
 pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {
@@ -1141,6 +1177,10 @@ pub fn tuning_settings_settled(s: &mut State, settings: serde_json::Value) {
 
 pub fn tuning_settings_scene(s: &mut State, target: bool) {
     meander::settings_scene(s, target);
+}
+
+pub fn tuning_settings_delay_scene(s: &mut State) {
+    meander::delay_scene(s);
 }
 
 pub fn tuning_tool(s: &State) -> bool {

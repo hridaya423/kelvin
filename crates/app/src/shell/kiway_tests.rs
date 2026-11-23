@@ -186,3 +186,108 @@ fn the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_cha
     assert_eq!(before.iter().map(|(reference, value, _)| (reference, value)).collect::<Vec<_>>(), after.iter().map(|(reference, value, _)| (reference, value)).collect::<Vec<_>>(), "references and values stay");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_assign_footprints_mail_sets_the_footprint_of_each_named_symbol_and_skips_unknown_references() {
+    let Some((directory, mut s)) = super::dialog_tests::project_copy("assign-mail") else { return };
+    let footprints = |s: &State| {
+        let answer = s.engine.as_ref().unwrap().query("footprint.assignments", &serde_json::json!({})).unwrap();
+        answer["components"].as_array().unwrap().iter().map(|component| (component["reference"].as_str().unwrap().to_owned(), component["footprint"].as_str().unwrap().to_owned())).collect::<Vec<_>>()
+    };
+    let before = footprints(&s);
+    let (first, second) = (before[0].0.clone(), before[1].0.clone());
+    assert!(!before[0].1.is_empty() && !before[1].1.is_empty(), "the demo has footprints to replace");
+
+    let mut payload = format!("(cvpcb_netlist (ref \"{first}\" (fpid \"Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal\")) (ref \"NOSUCH99\" (fpid \"A:B\")) (ref \"{second}\" (fpid)))");
+    s.express_mail(Frame::Schematic, Mail::AssignFootprints, &mut payload);
+    let after = footprints(&s);
+    assert_eq!(after[0].1, "Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal");
+    assert_eq!(after[1].1, "", "an empty fpid clears the footprint");
+    assert_eq!(before[2..], after[2..], "no other symbol changes");
+
+    let mut broken = "(cvpcb_netlist (ref".to_owned();
+    s.express_mail(Frame::Schematic, Mail::AssignFootprints, &mut broken);
+    let mut wrong_root = format!("(netlist (ref \"{first}\" (fpid \"A:B\")))");
+    s.express_mail(Frame::Schematic, Mail::AssignFootprints, &mut wrong_root);
+    assert_eq!(footprints(&s), after, "a payload that is not a cvpcb netlist changes nothing");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_get_item_mail_answers_the_reference_of_a_symbol_and_the_friendly_name_of_other_items() {
+    use kelvin_engine::sch::items::LineLayer;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let schematic = s.engine.as_ref().unwrap().design().schematic.clone().unwrap();
+    let path = &schematic.hierarchy[0];
+    let screen = &schematic.screens[path.screen].screen;
+    let mut ask = |s: &mut State, id: kelvin_engine::kiid::Kiid| {
+        let mut payload = id.to_string();
+        s.express_mail(Frame::Schematic, Mail::SchGetItem, &mut payload);
+        payload
+    };
+    let (mut symbols, mut sheets, mut wires, mut junctions) = (0, 0, 0, 0);
+    for item in &screen.items {
+        let answer = ask(&mut s, item.uuid());
+        match item {
+            SchItem::Symbol(symbol) => {
+                let reference = symbol.instance(&path.path).expect("an instance for the sheet").reference.clone();
+                assert!(answer.starts_with(&reference), "{answer} starts with {reference}");
+                symbols += 1;
+            }
+            SchItem::Sheet(sheet) => {
+                assert_eq!(answer, sheet.name());
+                sheets += 1;
+            }
+            SchItem::Line(line) if line.layer == LineLayer::Wire => {
+                assert_eq!(answer, "Wire");
+                wires += 1;
+            }
+            SchItem::Junction(_) => {
+                assert_eq!(answer, "Junction");
+                junctions += 1;
+            }
+            _ => {}
+        }
+    }
+    assert!(symbols > 0 && sheets > 0 && wires > 0 && junctions > 0, "the demo has every kind: {symbols} {sheets} {wires} {junctions}");
+    let unknown = kelvin_engine::kiid::Kiid::parse("11111111-2222-3333-4444-555555555555").unwrap();
+    assert_eq!(ask(&mut s, unknown), unknown.to_string(), "an unknown identifier leaves the payload");
+}
+
+#[test]
+fn the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_library() {
+    use kelvin_engine::library::LibraryKind;
+    let Some(mut s) = opened(PIC, View::Schematic) else { return };
+    let libraries = s.engine.as_ref().unwrap().libraries();
+    let symbol_row = libraries.chooser_rows(LibraryKind::Symbol).next().expect("a symbol library").clone();
+    let footprint_row = libraries.chooser_rows(LibraryKind::Footprint).next().expect("a footprint library").clone();
+    let footprint_file = std::fs::read_dir(&footprint_row.path).unwrap().filter_map(Result::ok).map(|entry| entry.path()).find(|path| path.extension().is_some_and(|extension| extension == "kicad_mod")).expect("a footprint file");
+
+    let mut payload = symbol_row.path.to_string_lossy().into_owned();
+    s.express_mail(Frame::SymbolEditor, Mail::LibEdit, &mut payload);
+    assert_eq!(s.ui.view, View::Symbol, "the symbol editor shows");
+    assert!(s.symbol_editor.expanded.contains(&symbol_row.nickname), "the library is open in the tree");
+    let selected = format!("{:?}", s.symbol_editor.rows[s.symbol_editor.cursor]);
+    assert!(selected.starts_with("Library") && selected.contains(&format!("\"{}\"", symbol_row.nickname)), "the cursor is on the library: {selected}");
+
+    let toasts = s.ui.toasts.len();
+    let mut unknown = "C:/no/such/library.kicad_sym".to_owned();
+    s.express_mail(Frame::SymbolEditor, Mail::LibEdit, &mut unknown);
+    assert_eq!(s.ui.toasts.len(), toasts + 1, "an unknown library is reported");
+
+    let mut payload = footprint_file.to_string_lossy().into_owned();
+    s.express_mail(Frame::FootprintEditor, Mail::FpEdit, &mut payload);
+    assert_eq!(s.ui.view, View::Footprint, "the footprint editor shows");
+    let name = footprint_file.file_stem().unwrap().to_string_lossy();
+    assert_eq!(s.footprint_editor.open.as_deref(), Some(format!("{}:{name}", footprint_row.nickname).as_str()));
+
+    s.footprint_editor.expanded.push("NoSuchLibrary".to_owned());
+    s.symbol_editor.expanded.push("NoSuchLibrary".to_owned());
+    let mut empty = String::new();
+    s.express_mail(Frame::FootprintEditor, Mail::ReloadLib, &mut empty);
+    s.express_mail(Frame::SymbolEditor, Mail::ReloadLib, &mut empty);
+    assert!(!s.footprint_editor.expanded.contains(&"NoSuchLibrary".to_owned()), "a library that the table lost leaves the footprint tree");
+    assert!(!s.symbol_editor.expanded.contains(&"NoSuchLibrary".to_owned()), "a library that the table lost leaves the symbol tree");
+    assert!(s.footprint_editor.expanded.contains(&footprint_row.nickname), "the other libraries stay open");
+}

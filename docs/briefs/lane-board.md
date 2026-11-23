@@ -39,3 +39,7 @@ The scopes `router-board` and `footprint-assignment` (9 open rows, weight 13) go
 ## Scope move of 2026-11-23 03:55
 
 To lane schematic (`sch-extra`): the four image converter rows and the action row Update Schematic from PCB. To lane views (`views-extra`): ten footprint editor rows (the Embedded Files page of Footprint Properties, the footprint viewer, the 3D model page, Automatic zoom, Display next and previous footprint, Export > View as PNG, Footprint Generators, the field defaults page, the Pad Table; from lane board). You keep the context menu and the toolbar of the footprint editor, Compare Footprint with Library, `pcb-edit` and `shapes`.
+
+## Scope move of 2026-11-23 05:55
+
+The stream `board-extra` is yours (6 open rows): the three router rows (PNS regression logs, Length and delay calculation with the tuning profiles, the differential pair on the 45 degree diagonal; from lane checks), Tuning Pattern Properties (its Target Delay field needs the length and delay row; from lane interchange), `common.Control.activatePointEditor` and the `pcbnew` package edit calls (from lane plugins).

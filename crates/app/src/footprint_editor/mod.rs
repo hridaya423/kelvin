@@ -23,6 +23,7 @@ use super::palette::menubar;
 use super::pcb::Pcb;
 use super::stage::{notice, slot};
 use super::{FOOTPRINT, List, State, View};
+use crate::theme::LayerPalette;
 use crate::theme::{motion, radius, space, text as ty};
 
 mod libraries;
@@ -148,13 +149,18 @@ impl State {
     }
 
     pub fn expand_all_footprint_libraries(&mut self, expand: bool) {
-        let Some(engine) = &self.engine else { return };
-        let fe = &mut self.footprint_editor;
-        fe.expanded.clear();
         if expand {
-            let libraries = engine.libraries();
-            fe.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
+            crate::shell::library_load::start(self, crate::shell::library_load::Then::FootprintEditor);
+            return;
         }
+        self.footprint_editor.expanded.clear();
+        self.footprint_rows();
+    }
+
+    pub(crate) fn expanded_all_footprint_libraries(&mut self) {
+        let Some(engine) = &self.engine else { return };
+        let libraries = engine.libraries();
+        self.footprint_editor.expanded = libraries.chooser_rows(LibraryKind::Footprint).map(|library| library.nickname.clone()).filter(|nickname| libraries.footprint_library(nickname).is_ok()).collect();
         self.footprint_rows();
     }
 
@@ -398,7 +404,8 @@ impl State {
         let original = design.library_footprint(doc).on_disk.as_ref().map(|(_, saved)| saved);
         let mut board = holder_board(design.footprint(doc), original, &design.footprint_editor.settings);
         board.design.grid_origin = self.footprint_editor.grid_origin;
-        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), display: self.footprint_display_options(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, ..ViewOptions::default() };
+        let classic = self.ui.footprint_editor.base.params.appearance_color_theme == "_builtin_classic";
+        let view = ViewOptions { palette: if classic { LayerPalette::KiCadClassic.board() } else { self.ui.layer_colors.board() }, theme: if classic { None } else { self.board_theme() }, display: self.footprint_display_options(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, ..ViewOptions::default() };
         let canvas = &mut self.canvases[FOOTPRINT];
         let (pcb, scene) = Pcb::new(&board, view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;

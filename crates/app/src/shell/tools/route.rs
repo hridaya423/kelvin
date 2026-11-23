@@ -810,6 +810,11 @@ fn begin(s: &mut State) {
     step(s, "route.start", json!({ "at": at(s, cursor), "layer": layer, "via": via, "mode": mode, "diff_pair": diff_pair }));
 }
 
+pub fn prime(s: &mut State, point: [f32; 2], mods: Mods) {
+    moved(s, point, mods);
+    begin(s);
+}
+
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let mut snapper = route(s).map(|r| r.snapper.clone()).unwrap_or_default();
     let kind = if route(s).is_some_and(|r| r.placing_via) { GridHelperGrids::Vias } else { GridHelperGrids::Wires };

@@ -55,6 +55,19 @@ impl ApiServer {
         ApiServer { token: Kiid::random().to_string(), engine, common: CommonHandler::new(), pcb, sch }
     }
 
+    pub fn for_session(engine: &Engine) -> ApiServer {
+        let pcb = engine.design().board.is_some().then(PcbHandler::new);
+        let sch = engine.design().schematic.is_some().then(SchHandler::new);
+        ApiServer { token: Kiid::random().to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch }
+    }
+
+    pub fn handle_with(&mut self, engine: &mut Engine, bytes: &[u8]) -> Vec<u8> {
+        std::mem::swap(&mut self.engine, engine);
+        let reply = self.handle(bytes);
+        std::mem::swap(&mut self.engine, engine);
+        reply
+    }
+
     pub fn token(&self) -> &str {
         &self.token
     }

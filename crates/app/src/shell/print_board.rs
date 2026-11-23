@@ -24,6 +24,8 @@ const SPEC: ExportSpec = ExportSpec {
         ("layers", "Include Layers"),
         ("print_edges_on_all_pages", "Print board edges on all pages"),
         ("print_page_per_layer", "Print one page per layer"),
+        ("as_item_checkboxes", "Print according to objects tab of appearance manager"),
+        ("send_to_printer", "Send the PDF to the system printer"),
         ("mirror", "Print mirrored"),
         ("black_and_white", "Output mode"),
         ("drill_shape", "Drill marks"),
@@ -39,7 +41,7 @@ const SPEC: ExportSpec = ExportSpec {
 
 pub(super) fn shown(values: &Value, name: &str) -> bool {
     match name {
-        "layers" | "print_edges_on_all_pages" | "print_page_per_layer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" | "print_scale" => true,
+        "layers" | "print_edges_on_all_pages" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" | "print_scale" => true,
         "custom_scale" => values["print_scale"].as_str() == Some("custom"),
         "background_color" | "color_theme" => values["black_and_white"].as_str() != Some("Black and white"),
         _ => false,
@@ -70,8 +72,35 @@ pub(super) fn prepared(args: &Value) -> Value {
     args
 }
 
+fn send_to_printer(pdf: &Path) -> Result<(), String> {
+    let mut command = if cfg!(target_os = "windows") {
+        let mut command = std::process::Command::new("powershell");
+        command.args(["-NoProfile", "-Command", "Start-Process -FilePath $env:KELVIN_PRINT_FILE -Verb Print"]).env("KELVIN_PRINT_FILE", pdf);
+        command
+    } else {
+        let mut command = std::process::Command::new("lp");
+        command.arg(pdf);
+        command
+    };
+    match command.status() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("The print command of the system ended with {status}.")),
+        Err(error) => Err(format!("The print command of the system did not start: {error}.")),
+    }
+}
+
 fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
-    plot_board::run(engine, &prepared(args), directory)
+    let task = plot_board::run(engine, &prepared(args), directory)?;
+    if args["send_to_printer"].as_bool() != Some(true) {
+        return Ok(task);
+    }
+    let stem = engine.design().board.as_ref().and_then(|(path, _)| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let pdf = directory.join(format!("{stem}.pdf"));
+    Ok(Box::new(move || {
+        let written = task()?;
+        send_to_printer(&pdf)?;
+        Ok(written)
+    }))
 }
 
 fn preview(engine: &Engine, args: &Value) -> Vec<String> {
@@ -84,7 +113,8 @@ impl State {
             self.toast("Print", "The project has no board.", false);
             return;
         };
-        if let Some(engine) = self.engine.as_ref() {
+        if let Some(engine) = self.engine.as_mut() {
+            super::layers_panel::sync_visible_items(engine, &self.appearance);
             plot_board::board_defaults(&mut form, engine);
         }
         self.ui.palette_open = true;

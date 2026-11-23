@@ -157,10 +157,16 @@ pub fn start(s: &mut State) {
     }
     let args = arguments(&s.manager.cloning, &target);
     let (send, done) = channel();
+    let folder = target.to_string_lossy().into_owned();
     s.manager.cloning.error = None;
     s.manager.cloning.job = Some(Job { target, done });
+    let monitor = s.background_jobs.clone();
+    let background = monitor.create("Cloning repository");
+    background.report(&folder);
     let work = move || {
-        let _ = send.send(vcs_call(None, "vcs.clone", &args).map_err(|error| error.to_string()));
+        let result = vcs_call(None, "vcs.clone", &args).map_err(|error| error.to_string());
+        monitor.remove(&background);
+        let _ = send.send(result);
     };
     if rune::is_headless() || cfg!(test) {
         work();

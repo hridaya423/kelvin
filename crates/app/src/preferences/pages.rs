@@ -19,6 +19,7 @@ pub enum Maintenance {
     ClearDontShowAgain,
     ClearDialogState,
     ResetAll,
+    DetectPython,
 }
 
 pub type Options = &'static [(i64, &'static str)];
@@ -39,6 +40,9 @@ pub enum Row {
     Text(&'static str, &'static str),
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
+    LayerColors,
+    GridList,
+    PythonStatus,
 }
 
 pub struct Page {
@@ -345,7 +349,10 @@ static FP_ORIGIN: [Row; 3] = [
     Row::Check("Y axis increases up", "origin_invert_y_axis"),
 ];
 
-static FP_GRIDS: [Row; 10] = [
+static FP_GRIDS: [Row; 13] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -357,6 +364,8 @@ static FP_GRIDS: [Row; 10] = [
     Row::Check("Override the grid of graphics", "window.grid.override_graphics"),
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
+
+static PCB_COLORS: [Row; 1] = [Row::LayerColors];
 
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
@@ -398,7 +407,10 @@ static SIMULATOR: [Row; 9] = [
     Row::Preset("Reset to Trackpad Defaults", SIM_TRACKPAD_DEFAULTS),
 ];
 
-static PCB_GRIDS: [Row; 14] = [
+static PCB_GRIDS: [Row; 17] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -415,7 +427,10 @@ static PCB_GRIDS: [Row; 14] = [
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
-static SCH_GRIDS: [Row; 12] = [
+static SCH_GRIDS: [Row; 15] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
@@ -430,17 +445,22 @@ static SCH_GRIDS: [Row; 12] = [
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
-static GERBVIEW_GRIDS: [Row; 3] = [
+static GERBVIEW_GRIDS: [Row; 6] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
     Row::Group("Fast Grid Switching"),
     Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
-static PLUGINS: [Row; 4] = [
+static PLUGINS: [Row; 6] = [
     Row::Group("KiCad API"),
     Row::Check("Enable KiCad API", "api.enable_server"),
     Row::Group("Python Interpreter"),
     Row::Text("Path to Python interpreter", "api.interpreter_path"),
+    Row::Button("Detect Automatically", Maintenance::DetectPython),
+    Row::PythonStatus,
 ];
 
 static VIEWER3D_GENERAL: [Row; 10] = [
@@ -570,7 +590,7 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 28] = [
+pub static PAGES: [Page; 29] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -599,12 +619,13 @@ pub static PAGES: [Page; 28] = [
     Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },
+    Page { group: "Colors", title: "PCB Editor", file: File::Pcbnew, rows: &PCB_COLORS },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::PythonStatus => None,
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

@@ -1,5 +1,6 @@
 mod autosave;
 mod board_statistics;
+mod embedded_files;
 mod syntax_help;
 mod bom_dialog;
 mod image_converter;

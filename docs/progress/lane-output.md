@@ -417,6 +417,10 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
+2026-11-23 01:20 head merged with `dev` (`1afd5c1f`); the reach test lists only `board|hotkey|pcbnew.EditorControl.EditLibFpInFpEditor` and `footprint|hotkey|...` now: that row (Ctrl+Shift+E, `02-actions-pcb.md:69`) is not mine and lacks its key. New, Open and Save As rows are `done` with their keys (Ctrl+N, Ctrl+O, Ctrl+Shift+S) and File menu entries in the board and schematic editors; `DOUBLE_BOUND` lists the simulator and footprint editor actions that share Ctrl+N and Ctrl+Shift+S in KiCad's other frames.
+
+2026-11-23 00:30 merged `dev` (`f55b4471`) into head `110e47769`; `cargo check --workspace --all-targets` passes. `DOUBLE_BOUND` in `keymap.rs` is a slice now. New this slice: Save As in the schematic editor, background jobs monitor, upgrade rows and New/Open closed (decisions in the rows).
+
 2026-11-22 23:50 merged `dev` (`ab2193110`): `shell/origin.rs` keeps one origin function, `display_origin_transforms` (board; footprint editor with its own axes and the aux or grid origin of its board). My `view_origin_transforms` and `footprint_origin_transforms` are gone; the inspector (`Doc.origin`, `props.rs` `shown`) and the status bar call it. Drop events: `.pretty` folder (dev) and `.kicad_mod`, `.kicad_sch`, image, graphics files (lane output) go through one `dropped_file` match. `cargo check -p kelvin-app --all-targets` passes; origin, board_display, inspector and drop tests pass.
 
 2026-11-22 20:06 blocked: every open row of the scopes waits on another lane, on the user, or on a decision of the polish phase.

@@ -1,0 +1,69 @@
+use kelvin_engine::core::Call;
+use serde_json::json;
+
+use crate::shell::{State, View};
+
+pub fn open(s: &mut State) {
+    s.set_view(View::Board);
+    let dir = std::env::temp_dir().join(format!("kelvin-embedded-scene-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    for (name, size) in [("pic_programmer_datasheet.pdf", 12_000usize), ("lm7805.step", 40_000), ("notes.txt", 300)] {
+        let path = dir.join(name);
+        let _ = std::fs::write(&path, vec![0x6b_u8; size]);
+        s.engine_call(Call { command: "board.add_embedded_file".into(), args: json!({ "file": path.to_string_lossy() }) });
+    }
+    s.open_embedded_files();
+    s.embedded_files_select("lm7805.step");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shell::keymap::Action;
+
+    #[test]
+    fn the_dialog_lists_adds_extracts_and_removes_the_files_of_the_board_and_of_the_schematic() {
+        let project = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !project.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(project, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.run(Action::EmbeddedFiles);
+        assert!(s.embedded_files.is_some());
+        let dir = std::env::temp_dir().join(format!("kelvin-embedded-dialog-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.pdf"), b"datasheet bytes").unwrap();
+        s.embedded_files_add(&dir.join("a.pdf"));
+        assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
+        assert_eq!(s.embedded_files.as_ref().unwrap().selected.as_deref(), Some("a.pdf"), "the added file is selected");
+        s.embedded_files_extract(&dir.join("out.pdf"));
+        assert_eq!(std::fs::read(dir.join("out.pdf")).unwrap(), b"datasheet bytes");
+        s.embedded_files_remove();
+        assert!(s.embedded_file_list().is_empty());
+
+        s.close_embedded_files();
+        s.set_view(View::Schematic);
+        s.run(Action::EmbeddedFiles);
+        s.embedded_files_add(&dir.join("a.pdf"));
+        assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
+        assert!(s.engine.as_ref().unwrap().design().pcb().embedded_files.is_empty(), "the schematic list is separate");
+
+        s.close_embedded_files();
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        if s.footprint_editor.board.is_some() {
+            s.run(Action::EmbeddedFiles);
+            assert!(s.embedded_files.as_ref().is_some_and(|dialog| matches!(dialog.target, crate::embedded_files::Target::Footprint(_))));
+            s.embedded_files_add(&dir.join("a.pdf"));
+            assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
+            s.embedded_files_extract(&dir.join("fp.pdf"));
+            assert_eq!(std::fs::read(dir.join("fp.pdf")).unwrap(), b"datasheet bytes");
+            s.embedded_files_remove();
+            assert!(s.embedded_file_list().is_empty());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -74,6 +74,8 @@ pub enum Action {
     Undo,
     Redo,
     Save,
+    New,
+    Open,
     SaveAs,
     SaveCopy,
     ZoomFit,
@@ -134,6 +136,7 @@ pub enum Action {
     InspectConstraints,
     DiffFootprint,
     BoardStatistics,
+    EmbeddedFiles,
     ShowBusSyntaxHelp,
     UpdatePcbFromSchematic,
     UpdateSchematicFromPcb,
@@ -730,8 +733,15 @@ const ROWS: &[Row] = &[
     Row(Action::Undo, "common.Interactive.undo", "", "Edit", Scope::Everywhere, "mod+z"),
     Row(Action::Redo, "common.Interactive.redo", "", "Edit", Scope::Everywhere, "mod+shift+z"),
     Row(Action::Save, "common.Control.save", "", "File", Scope::Everywhere, "mod+s"),
+    Row(Action::New, "common.Control.new", "", "File", Scope::Board, "mod+n"),
+    Row(Action::New, "common.Control.new", "", "File", Scope::Sheet, "mod+n"),
+    Row(Action::Open, "common.Control.open", "", "File", Scope::Board, "mod+o"),
+    Row(Action::Open, "common.Control.open", "", "File", Scope::Sheet, "mod+o"),
     Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Board, "mod+shift+s"),
+    Row(Action::SaveAs, "common.Control.saveAs", "", "File", Scope::Sheet, "mod+shift+s"),
     Row(Action::SaveCopy, "common.Control.saveCopy", "", "File", Scope::Board, ""),
+    Row(Action::EmbeddedFiles, "common.Embed.embededFile", "", "File", Scope::Board, ""),
+    Row(Action::EmbeddedFiles, "common.Embed.embededFile", "", "File", Scope::Sheet, ""),
     Row(Action::Revert, "common.Control.revert", "", "File", Scope::Everywhere, ""),
     Row(Action::ShowSymbolBrowser, "common.Control.showSymbolBrowser", "", "View", Scope::Everywhere, ""),
     Row(Action::ShowFootprintBrowser, "common.Control.showFootprintBrowser", "", "View", Scope::Everywhere, ""),
@@ -1180,7 +1190,7 @@ const ROWS: &[Row] = &[
     Row(Action::ExportFootprint, "pcbnew.ModuleEditor.exportFootprint", "", "File", Scope::Board, ""),
     Row(Action::InsertFootprint, "pcbnew.ModuleEditor.saveFootprintToBoard", "", "File", Scope::Board, ""),
     Row(Action::SymbolEditor, "common.Control.showSymbolEditor", "", "View", Scope::Everywhere, ""),
-    Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
+    Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, "mod+shift+e"),
     Row(Action::EditLibSymbol, "eeschema.EditorControl.editLibSymbolWithSymbolEditor", "", "Edit", Scope::Schematic, "mod+shift+e"),
     Row(Action::PlacePin, "eeschema.SymbolDrawing.placeSymbolPin", "", "Draw", Scope::Symbol, "p"),
     Row(Action::SymbolPreviousUnit, "eeschema.EditorControl.previousUnit", "", "View", Scope::Symbol, ""),
@@ -1479,13 +1489,15 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [&[&str]; 8] = [
+        const DOUBLE_BOUND: &[&[&str]] = &[
             &["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
             &["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             &["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],
             &["pcbnew.InteractiveRouter.ContinueFromEnd", "pcbnew.PadTool.explodePad", "pcbnew.PadTool.recombinePad", "pcbnew.EditorControl.EditFpInFpEditor", "pcbnew.TableEditor.editTable"],
             &["pcbnew.InteractiveEdit.flip", "pcbnew.InteractiveRouter.AttemptFinish"],
             &["pcbnew.InteractiveEdit.rotateCw", "pcbnew.InteractiveRouter.CycleRouterMode"],
+            &["common.Control.saveAs", "eeschema.Simulation.saveWorkbookAs"],
+            &["common.Control.new", "pcbnew.ModuleEditor.newFootprint", "eeschema.Simulation.newAnalysisTab"],
             &["pcbnew.InteractiveSelection.unrouteSegment", "pcbnew.InteractiveRouter.UndoLastSegment", "pcbnew.InteractiveDrawing.deleteLastPoint"],
             &["pcbnew.LengthTuner.Settings", "common.Control.libraryTreeSearch"],
         ];

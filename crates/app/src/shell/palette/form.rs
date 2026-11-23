@@ -688,14 +688,12 @@ impl Form {
         }
     }
 
-    #[cfg(test)]
     pub fn ticks(&self, name: &str) -> Vec<(&str, bool)> {
         let Some(field) = self.fields.iter().find(|f| f.def.name == name) else { return Vec::new() };
         let Input::Many(ticked) = &field.input else { return Vec::new() };
         field.picks.iter().zip(ticked).map(|(pick, on)| (pick.value.as_str(), *on)).collect()
     }
 
-    #[cfg(test)]
     pub fn tick(&mut self, name: &str, value: &str, on: bool) -> bool {
         let Some(field) = self.fields.iter_mut().find(|f| f.def.name == name) else { return false };
         let Input::Many(ticked) = &mut field.input else { return false };
@@ -1089,6 +1087,7 @@ pub(crate) fn changed(s: &mut State, name: &'static str) {
     }
     check(s);
     crate::dialogs::sch::assign_netclass::sync_highlight(s);
+    crate::dialogs::sch::change_symbols::sync_user_fields(s, name);
 }
 
 
@@ -1436,6 +1435,9 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
             }
         }
         fields = fields.child(dialog_row(form, i, control.help, control.beside, c));
+    }
+    if dialog.command == "netclass.assign" {
+        fields = fields.child(text(crate::dialogs::sch::assign_netclass::note(s.ui.view)).font(ty::LABEL).color(c.ink_muted).wrap());
     }
     if dialog.report.is_empty() { fields } else { fields.shrink().min_h(0.0) }
 }

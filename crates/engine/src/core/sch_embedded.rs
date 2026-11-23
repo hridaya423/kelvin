@@ -1,0 +1,82 @@
+// Port of KiCad 10.0.8 common/tool/embed_tool.cpp (EMBED_TOOL::AddFile, RemoveFile, ExtractFile) and common/embedded_files.cpp (EMBEDDED_FILES::AddFile from a disk file, RemoveFile) for the embedded files of the schematic.
+
+use std::path::Path;
+
+use crate::import::common::embedded_files::{compress_and_encode, decompress_and_decode};
+use crate::pcb::embedded::EmbeddedFileType as BoardFileType;
+use crate::sch::embedded::{EmbeddedFile, EmbeddedFileType};
+
+use super::args::{ArgDef, ArgKind, Args};
+use super::commands::CommandDef;
+use super::commit::Commit;
+use super::pcb_embedded::type_of_extension;
+use super::{CommandError, Engine};
+
+pub const ADD_EMBEDDED_FILE: CommandDef = CommandDef {
+    name: "sch.add_embedded_file",
+    title: "Embed a file in the schematic",
+    description: "Reads a file, compresses it and adds it to the embedded files of the schematic under its file name. The type comes from \
+                  the extension as for board.add_embedded_file. A file with the same name stays as it is.",
+    args: &[ArgDef::new("file", ArgKind::Text, "The file, absolute or relative to the project directory.").required()],
+    kicad_actions: &[],
+    run: add_embedded_file,
+};
+
+pub const REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
+    name: "sch.remove_embedded_file",
+    title: "Remove an embedded file from the schematic",
+    description: "Removes the embedded file of that name from the schematic. A name that no file has changes nothing.",
+    args: &[ArgDef::new("name", ArgKind::Text, "The name of the embedded file.").required()],
+    kicad_actions: &[],
+    run: remove_embedded_file,
+};
+
+fn file_type(name: &str) -> EmbeddedFileType {
+    match type_of_extension(name) {
+        BoardFileType::Datasheet => EmbeddedFileType::Datasheet,
+        BoardFileType::Font => EmbeddedFileType::Font,
+        BoardFileType::Model => EmbeddedFileType::Model,
+        BoardFileType::Worksheet => EmbeddedFileType::Worksheet,
+        BoardFileType::Other => EmbeddedFileType::Other,
+    }
+}
+
+fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if commit.design().schematic.is_none() {
+        return Err(CommandError::Refused("the design has no schematic".to_string()));
+    }
+    let given = Path::new(args.text("file"));
+    let path = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
+    let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
+    let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
+    let file = EmbeddedFile { kind: file_type(&name), name: name.clone(), compressed_encoded_data, data_hash };
+    commit.edit_schematic_embedded_files(|files| {
+        files.0.entry(name).or_insert(file);
+    });
+    Ok(())
+}
+
+fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if commit.design().schematic.is_none() {
+        return Err(CommandError::Refused("the design has no schematic".to_string()));
+    }
+    let name = args.text("name").to_string();
+    commit.edit_schematic_embedded_files(|files| {
+        files.0.remove(&name);
+    });
+    Ok(())
+}
+
+impl Engine {
+    pub fn extract_schematic_embedded_file(&self, name: &str, path: &Path) -> Result<(), String> {
+        let schematic = self.design.schematic.as_ref().ok_or("The design has no schematic.")?;
+        let file = schematic.embedded_files.0.get(name).ok_or_else(|| format!("The schematic has no embedded file '{name}'."))?;
+        let (data, _) = decompress_and_decode(&file.compressed_encoded_data, &file.data_hash, true)
+            .ok_or_else(|| format!("The embedded file '{name}' does not decompress."))?;
+        crate::settings::json_settings::atomic_write(path, &data).map_err(|error| format!("{}: {error}", path.display()))
+    }
+}

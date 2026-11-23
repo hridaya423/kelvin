@@ -1440,8 +1440,12 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
     let Some(mut s) = schematic() else { return };
     crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
     let all = args(&s);
-    assert_eq!(all["fields"], json!(["Footprint", "Datasheet", "Description"]));
-    assert_eq!(all["user_fields"], json!(true));
+    let listed = s.palette.form.as_ref().unwrap().ticks("user_field_names").into_iter().map(|(name, on)| (name.to_owned(), on)).collect::<Vec<_>>();
+    let mut expected = vec!["Footprint".to_owned(), "Datasheet".to_owned(), "Description".to_owned()];
+    expected.extend(listed.iter().map(|(name, _)| name.clone()));
+    assert_eq!(all["fields"], json!(expected));
+    assert!(listed.iter().all(|(_, on)| *on), "a field of the list is ticked when the dialog opens");
+    assert!(all.get("user_fields").is_none());
     assert_eq!(all["reset_text"], json!(true));
     assert_eq!(all["remove_extra"], json!(false));
     assert!(all.get("reference").is_none() && all.get("ids").is_none());
@@ -1451,10 +1455,10 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
     assert_eq!(args(&s)["reference"], json!("R*"));
     assert_ne!(footer(&s), everything, "the match narrows the preview");
     toggle(&mut s, "field_value", true);
-    toggle(&mut s, "user_fields", false);
+    s.palette.form.as_mut().unwrap().tick_all("user_field_names", false);
     let narrowed = args(&s);
     assert_eq!(narrowed["fields"], json!(["Value", "Footprint", "Datasheet", "Description"]));
-    assert_eq!(narrowed["user_fields"], json!(false));
+    assert!(narrowed.get("user_fields").is_none());
     (UPDATE_SYMBOLS.buttons[0].press)(&mut s);
     assert_eq!(args(&s)["remove_extra"], json!(true));
     assert_eq!(args(&s)["reset_custom_power"], json!(true));
@@ -1465,6 +1469,46 @@ fn update_symbols_sends_the_scope_the_fields_and_the_options_and_change_symbols_
     assert_eq!(footer(&s), "missing New library identifier");
     fill(&mut s, "new_lib_id", "Device:R_Small");
     assert_eq!(args(&s)["new_lib_id"], json!("Device:R_Small"));
+}
+
+#[test]
+fn update_symbols_lists_the_user_fields_of_the_matches_keeps_the_ticks_and_sends_the_ticked_names() {
+    let Some(mut s) = schematic() else { return };
+    let symbol = {
+        use kelvin_engine::sch::screen::SchItem;
+        let design = s.engine.as_ref().unwrap().design();
+        design
+            .schematic()
+            .screens
+            .iter()
+            .flat_map(|loaded| loaded.screen.items.iter())
+            .find_map(|item| match item {
+                SchItem::Symbol(sym) if !sym.prefix.starts_with('#') => Some(sym.uuid),
+                _ => None,
+            })
+            .expect("the schematic has a symbol")
+    };
+    for name in ["Supplier", "MPN"] {
+        s.engine_call(kelvin_engine::core::Call { command: "symbol.field_add".into(), args: json!({ "id": symbol.to_string(), "name": name }) });
+    }
+    crate::dialogs::open(&mut s, &UPDATE_SYMBOLS);
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.ticks("user_field_names"), [("MPN", true), ("Supplier", true)], "the list is sorted and every field is ticked");
+    assert_eq!(args(&s)["fields"], json!(["Footprint", "Datasheet", "Description", "MPN", "Supplier"]));
+
+    s.palette.form.as_mut().unwrap().tick("user_field_names", "Supplier", false);
+    assert_eq!(args(&s)["fields"], json!(["Footprint", "Datasheet", "Description", "MPN"]));
+    choose(&mut s, "scope", "reference");
+    form::changed(&mut s, "scope");
+    fill(&mut s, "reference", "*");
+    form::changed(&mut s, "reference");
+    assert_eq!(s.palette.form.as_ref().unwrap().ticks("user_field_names"), [("MPN", true), ("Supplier", false)], "a field that was not ticked stays unticked when the match changes");
+    fill(&mut s, "reference", "NOSUCH*");
+    form::changed(&mut s, "reference");
+    assert!(s.palette.form.as_ref().unwrap().ticks("user_field_names").is_empty(), "no match, no field");
+    fill(&mut s, "reference", "*");
+    form::changed(&mut s, "reference");
+    assert_eq!(s.palette.form.as_ref().unwrap().ticks("user_field_names"), [("MPN", true), ("Supplier", true)], "an empty list ticks what comes back, as the allChecked of KiCad does");
 }
 
 #[test]
@@ -2115,6 +2159,107 @@ fn the_pad_dialog_shows_a_pad_of_a_back_footprint_as_seen_from_the_front() {
 }
 
 #[test]
+fn the_pad_dialog_edits_the_inner_layers_of_a_front_inner_back_padstack_and_keeps_the_values_of_each_layer() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::layer::{F_CU, B_CU};
+    use kelvin_engine::pcb::padstack::{INNER_LAYERS, PadstackMode};
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let notify = |s: &mut State, name: &str| {
+        let form = s.palette.form.as_mut().unwrap();
+        (form.dialog.unwrap().changed)(form, name);
+    };
+    let size = |s: &State| s.palette.form.as_ref().unwrap().values()["size_x"].as_i64().unwrap();
+    let front = size(&s);
+    choose(&mut s, "padstack_mode", "front_inner_back");
+    notify(&mut s, "padstack_mode");
+    choose(&mut s, "edit_layer", "Inner Layers");
+    notify(&mut s, "edit_layer");
+    assert_eq!(size(&s), front, "a layer without its own values shows the front layer");
+    fill(&mut s, "size_x", "3");
+    choose(&mut s, "edit_layer", "F.Cu");
+    notify(&mut s, "edit_layer");
+    assert_eq!(size(&s), front, "the front layer shows its own size");
+    choose(&mut s, "edit_layer", "Inner Layers");
+    notify(&mut s, "edit_layer");
+    assert_eq!(size(&s), 3_000_000, "the inner layers show the size that was typed");
+    let sent = args(&s);
+    let id = sent["selection"][0].as_str().unwrap().to_owned();
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).unwrap();
+    assert_eq!(pad.padstack.mode, PadstackMode::FrontInnerBack);
+    assert_eq!((pad.padstack.copper_layer(INNER_LAYERS).shape.size.x, pad.padstack.copper_layer(F_CU).shape.size.x, pad.padstack.copper_layer(B_CU).shape.size.x), (3_000_000, front as i32, front as i32));
+}
+
+#[test]
+fn the_pad_dialog_sets_the_backdrill_and_the_post_machining_of_a_round_hole() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::padstack::PostMachiningMode;
+    use kelvin_engine::pcb::padstack_backdrill::BackdrillMode;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let visible = |s: &State, name: &str| {
+        let form = s.palette.form.as_ref().unwrap();
+        (form.dialog.unwrap().shown)(&form.values(), name)
+    };
+    assert!(visible(&s, "backdrill") && !visible(&s, "bottom_backdrill_size"), "the sizes show after a backdrill is chosen");
+    choose(&mut s, "backdrill", "bottom");
+    assert!(visible(&s, "bottom_backdrill_size") && !visible(&s, "top_backdrill_size"));
+    fill(&mut s, "bottom_backdrill_size", "0.9");
+    choose(&mut s, "top_post_machining", "counterbore");
+    fill(&mut s, "top_post_machining_size", "1.6");
+    fill(&mut s, "top_post_machining_depth", "0.3");
+    assert!(visible(&s, "top_post_machining_depth") && !visible(&s, "top_post_machining_angle"));
+    choose(&mut s, "hole_shape", "oblong");
+    assert!(!visible(&s, "backdrill"), "an oblong hole has no backdrill");
+    choose(&mut s, "hole_shape", "round");
+    let sent = args(&s);
+    let id = sent["selection"][0].as_str().unwrap().to_owned();
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: sent });
+    let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+    let stack = &board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).unwrap().padstack;
+    assert_eq!((stack.backdrill_mode(), stack.backdrill_size(false)), (BackdrillMode::BackdrillBottom, Some(900_000)));
+    assert_eq!((stack.front_post_machining.mode, stack.front_post_machining.size, stack.front_post_machining.depth), (Some(PostMachiningMode::Counterbore), 1_600_000, 300_000));
+}
+
+#[test]
+fn the_pad_dialog_edits_the_primitives_of_a_custom_pad_as_a_line_of_text() {
+    use super::model::ItemAction;
+    use kelvin_engine::pcb::layer::F_CU;
+    use kelvin_engine::pcb::shape::ShapeType;
+    let Some(mut s) = board() else { return };
+    super::inspector::scene(&mut s, "pad", false);
+    s.item_action(ItemAction::PadProperties);
+    let visible = |s: &State, name: &str| {
+        let form = s.palette.form.as_ref().unwrap();
+        (form.dialog.unwrap().shown)(&form.values(), name)
+    };
+    assert!(!visible(&s, "primitives"), "a rounded rectangle has no primitives");
+    choose(&mut s, "shape", "custom_circle");
+    assert!(visible(&s, "primitives"));
+    fill(&mut s, "primitives", "circle 0 0 0.5 0 0 filled; segment 0 0 2 0 0.2; poly 0.1 outline 0 0 1 0 0 1");
+    assert!(s.palette.form.as_ref().is_some_and(|form| (form.dialog.unwrap().check)(&form.values()).is_none()));
+    let sent = args(&s);
+    let id = sent["selection"][0].as_str().unwrap().to_owned();
+    s.engine_call(kelvin_engine::core::Call { command: "board.set_pad_properties".into(), args: sent });
+    let shapes = |s: &State| {
+        let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
+        let pad = board.footprints.iter().flat_map(|f| &f.pads).find(|p| p.uuid.to_string() == id).unwrap().clone();
+        pad.padstack.copper_layer(F_CU).custom_shapes.iter().map(|primitive| primitive.shape.base.shape).collect::<Vec<_>>()
+    };
+    assert_eq!(shapes(&s), [ShapeType::Circle, ShapeType::Segment, ShapeType::Poly]);
+    s.palette.form = None;
+    s.item_action(ItemAction::PadProperties);
+    let shown = s.palette.form.as_ref().unwrap().values()["primitives"].as_str().unwrap().to_owned();
+    assert_eq!(shown, "circle 0 0 0.5 0 0 filled; segment 0 0 2 0 0.2; poly 0.1 outline 0 0 1 0 0 1", "the dialog gives the primitives back as typed");
+    fill(&mut s, "primitives", "circle 0 0 0.5");
+    assert!(s.palette.form.as_ref().is_some_and(|form| (form.dialog.unwrap().check)(&form.values()).is_some()), "a wrong entry is named");
+}
+
+#[test]
 fn the_footprint_and_zone_dialogs_send_back_the_loaded_values_without_an_undo_step() {
     use super::model::ItemAction;
     for (kind, action, command) in [("footprint", ItemAction::FootprintProperties, "board.set_footprint_properties"), ("zone", ItemAction::ZoneProperties, "board.edit_zone")] {
@@ -2635,6 +2780,8 @@ fn assign_netclass_proposes_the_pattern_lists_the_matching_nets_and_assigns_the_
         _ => unreachable!(),
     };
     assert!(matches!(form.fields.iter().find(|f| f.def.name == "netclass").unwrap().input, Input::Choice(Some(1))), "the net class is a choice of the project classes");
+    assert_eq!(crate::dialogs::sch::assign_netclass::note(View::Schematic), "Note: complete netclass assignments can be edited in Schematic Setup > Project.");
+    assert_eq!(crate::dialogs::sch::assign_netclass::note(View::Board), "Note: complete netclass assignments can be edited in Board Setup > Project.");
     assert_eq!(form.values().get("netclass"), Some(&json!("Power")));
     let proposed = text(form, "pattern");
     assert!(!proposed.is_empty() && !form.pool.is_empty());

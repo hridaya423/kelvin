@@ -3370,6 +3370,16 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             report.page = report.pages.len().saturating_sub(1);
         }
     }),
+    ("compare-footprint", |s| {
+        s.set_view(View::Board);
+        let Some(engine) = s.engine.as_ref() else { return };
+        let Some(id) = engine.design().pcb().footprints.iter().map(|footprint| footprint.uuid).find(|&id| engine.footprint_diff_pair(id).is_some()) else { return };
+        s.selected = std::iter::once(id).collect();
+        s.diff_selected_footprint();
+        if let Some(report) = s.checks.inspection.as_mut() {
+            report.page = report.pages.len().saturating_sub(1);
+        }
+    }),
     ("bare", |s| s.ui.panels = false),
     ("ds-grid", |s| {
         let grid = &mut s.ui.pl_editor.base.window.inner.grid;

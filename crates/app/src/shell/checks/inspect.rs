@@ -6,7 +6,8 @@ use kelvin_engine::pcb::drc::inspection::{InspectKind, Inspector};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::lib_symbol::LibSymbol;
 use kelvin_engine::sch::screen::SchItem;
-use kelvin_render::library::symbol_preview;
+use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_render::library::{footprints_preview, symbol_preview};
 use serde_json::{Value, json};
 
 use super::super::model::Units;
@@ -25,13 +26,25 @@ pub enum Shown {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum VisualSubject {
+    Symbol { schematic: LibSymbol, library: LibSymbol, unit: i32, body_style: i32 },
+    Footprint { board: Box<Footprint>, library: Box<Footprint> },
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct VisualDiff {
-    pub schematic: LibSymbol,
-    pub library: LibSymbol,
-    pub unit: i32,
-    pub body_style: i32,
+    pub subject: VisualSubject,
     pub shown: Shown,
     pub drawn: bool,
+}
+
+impl VisualDiff {
+    pub fn first_label(&self) -> &'static str {
+        match self.subject {
+            VisualSubject::Symbol { .. } => "Schematic",
+            VisualSubject::Footprint { .. } => "Board",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -253,6 +266,16 @@ impl State {
     pub fn diff_footprint(&mut self, footprint: Kiid, marker: Option<u32>) {
         let args = self.frame_args(json!({ "item": footprint.to_string() }), false);
         self.show_inspection(Checker::Design, COMPARE_FOOTPRINT, "board.diff_footprint", args, marker);
+        let visual = self.engine.as_ref().and_then(|engine| engine.footprint_diff_pair(footprint)).map(|(board, library)| VisualDiff {
+            subject: VisualSubject::Footprint { board: Box::new(board), library: Box::new(library) },
+            shown: Shown::Both,
+            drawn: false,
+        });
+        if let Some(report) = self.checks.inspection.as_mut().filter(|_| visual.is_some()) {
+            report.pages.push(InspectPage { title: "Visual".to_owned(), blocks: Vec::new(), layers: Vec::new() });
+            report.visual = visual;
+        }
+        self.refresh_visual_diff();
     }
 
     pub fn diff_selected_footprint(&mut self) {
@@ -283,23 +306,33 @@ impl State {
 
     fn refresh_visual_diff(&mut self) {
         let Some(visual) = self.checks.inspection.as_ref().and_then(|report| report.visual.clone()) else { return };
-        let shown = match visual.shown {
-            Shown::Schematic => visual.schematic.clone(),
-            Shown::Library => visual.library.clone(),
-            Shown::Both => {
-                let mut both = visual.schematic.clone();
-                both.items.extend(visual.library.items.iter().cloned());
-                both
+        let size = (VISUAL_W as u32, VISUAL_H as u32);
+        let preview = match &visual.subject {
+            VisualSubject::Symbol { schematic, library, unit, body_style } => {
+                let shown = match visual.shown {
+                    Shown::Schematic => schematic.clone(),
+                    Shown::Library => library.clone(),
+                    Shown::Both => {
+                        let mut both = schematic.clone();
+                        both.items.extend(library.items.iter().cloned());
+                        both
+                    }
+                };
+                let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
+                let appearance = &self.ui.eeschema;
+                let unit = if *unit == 0 { 1 } else { *unit };
+                let body_style = if *body_style == 0 { 1 } else { *body_style };
+                symbol_preview(&shown, unit, body_style, size, |render| {
+                    render.apply_appearance(appearance);
+                    render.layer_colors = colors.into_iter().collect();
+                })
             }
+            VisualSubject::Footprint { board, library } => match visual.shown {
+                Shown::Schematic => footprints_preview(&[&**board], size),
+                Shown::Library => footprints_preview(&[&**library], size),
+                Shown::Both => footprints_preview(&[&**board, &**library], size),
+            },
         };
-        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
-        let appearance = &self.ui.eeschema;
-        let unit = if visual.unit == 0 { 1 } else { visual.unit };
-        let body_style = if visual.body_style == 0 { 1 } else { visual.body_style };
-        let preview = symbol_preview(&shown, unit, body_style, (VISUAL_W as u32, VISUAL_H as u32), |render| {
-            render.apply_appearance(appearance);
-            render.layer_colors = colors.into_iter().collect();
-        });
         let drawn = preview.is_some();
         if let Some(preview) = preview {
             let canvas = &mut self.canvases[PREVIEW];
@@ -339,7 +372,7 @@ fn visual_of(engine: &kelvin_engine::core::Engine, id: Kiid) -> Option<VisualDif
         })
         .collect();
     let library = engine.libraries().symbol(&format!("{}:{}", symbol.lib_id.lib_nickname, symbol.lib_id.item_name)).ok()?;
-    Some(VisualDiff { schematic: placed, library, unit: symbol.unit, body_style: symbol.body_style, shown: Shown::Both, drawn: false })
+    Some(VisualDiff { subject: VisualSubject::Symbol { schematic: placed, library, unit: symbol.unit, body_style: symbol.body_style }, shown: Shown::Both, drawn: false })
 }
 
 #[cfg(test)]

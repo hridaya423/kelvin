@@ -3867,8 +3867,7 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolUpdateFields);
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("fields", "Description, Datasheet");
-            form.toggle("reset_positions", false);
+            form.tick("fields", "Reference", false);
         }
     }),
     ("draw-menu", palette::scenes::draw_menu),

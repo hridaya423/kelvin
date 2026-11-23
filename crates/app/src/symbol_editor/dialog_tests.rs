@@ -122,3 +122,52 @@ fn new_symbol_asks_before_it_replaces_a_symbol_of_the_same_name_and_overwrite_wr
     assert!(text.contains("(symbol \"24c16\""));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+fn field_text(file: &str, symbol: &str, field: &str) -> Option<String> {
+    let at = file.find(&format!("(symbol \"{symbol}\"\n"))?;
+    let block = &file[at..at + file[at..].find("\n\t(symbol \"").unwrap_or(file.len() - at)];
+    let from = block.find(&format!("(property \"{field}\" \""))? + format!("(property \"{field}\" \"").len();
+    Some(block[from..from + block[from..].find('"')?].to_owned())
+}
+
+#[test]
+fn update_symbol_fields_lists_the_fields_of_the_symbol_and_its_parent_and_writes_only_the_ticked_ones() {
+    let Some((mut s, directory)) = copied_editor("update-fields") else { return };
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
+    s.open_library_symbol("pic_programmer:DERIVED".into(), true);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().fields[1].text = rune::TextEdit::new("OWN VALUE");
+    s.lib_properties.as_mut().unwrap().fields[4].text = rune::TextEdit::new("Own description");
+    s.lib_properties_ok();
+    s.run(Action::SymbolUpdateFields);
+    let open = s.palette.form.as_mut().expect("a derived symbol opens the dialog");
+    assert_eq!(open.values()["parent"], "24C16", "the parent is shown, read only");
+    let listed: Vec<(String, bool)> = open.ticks("fields").into_iter().map(|(name, on)| (name.to_owned(), on)).collect();
+    assert_eq!(listed.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["Reference", "Value", "Footprint", "Datasheet", "Description"], "the five mandatory fields lead the list");
+    assert!(listed.iter().all(|(_, on)| *on), "every field starts ticked");
+    open.tick_all("fields", false);
+    assert!(open.tick("fields", "Value", true));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    s.run(Action::SaveAll);
+    let file = written(&directory);
+    assert_eq!(field_text(&file, "DERIVED", "Value").as_deref(), Some("24C16"), "the ticked field takes the parent's text");
+    assert_eq!(field_text(&file, "DERIVED", "Description").as_deref(), Some("Own description"), "the field that is not ticked stays");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn update_symbol_fields_with_nothing_ticked_changes_nothing() {
+    let Some((mut s, directory)) = copied_editor("update-fields-none") else { return };
+    s.apply_symbol_call("lib_symbol.create", serde_json::json!({ "library": "pic_programmer", "name": "DERIVED", "parent": "24C16" })).unwrap();
+    s.open_library_symbol("pic_programmer:DERIVED".into(), true);
+    s.open_lib_properties();
+    s.lib_properties.as_mut().unwrap().fields[4].text = rune::TextEdit::new("Own description");
+    s.lib_properties_ok();
+    s.run(Action::SymbolUpdateFields);
+    s.palette.form.as_mut().unwrap().tick_all("fields", false);
+    form::apply(&mut s);
+    s.run(Action::SaveAll);
+    assert_eq!(field_text(&written(&directory), "DERIVED", "Description").as_deref(), Some("Own description"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

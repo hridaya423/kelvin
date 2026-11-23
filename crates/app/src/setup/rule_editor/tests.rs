@@ -239,6 +239,30 @@ fn a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_conditi
 }
 
 #[test]
+fn the_selectors_of_a_condition_row_list_the_nets_the_net_classes_and_the_rule_areas_of_the_board() {
+    use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
+    let Some(mut s) = board() else { return };
+    s.open_rule_editor();
+    let choices = &editor(&mut s).choices;
+    assert!(choices.nets.iter().any(|net| net == "GND") && choices.nets.len() > 10, "the nets of the board: {:?}", choices.nets.len());
+    let sorted: Vec<String> = { let mut copy = choices.nets.clone(); copy.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase())); copy };
+    assert_eq!(choices.nets, sorted);
+    assert_eq!(choices.netclasses.first().map(String::as_str), Some("Default"));
+    let node = editor(&mut s).tree.node_of(ConstraintName::MinimumClearance).unwrap();
+    s.select_rule_target(Some(Target::Node(node)));
+    s.add_rule();
+    let draft = draft_mut(&mut s);
+    draft.name = edit("on_gnd");
+    draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Net, value: edit("GND") }];
+    if let Fields::Numeric { value, .. } = &mut draft.fields {
+        *value = edit("0.23");
+    }
+    s.save_rule();
+    assert!(editor(&mut s).fault.is_none());
+    assert!(rule_text(&s).contains("A.NetName == 'GND'"), "{}", rule_text(&s));
+}
+
+#[test]
 fn a_value_that_is_not_a_number_is_refused_with_a_message_and_nothing_is_written() {
     let Some(mut s) = board() else { return };
     s.open_rule_editor();
@@ -374,6 +398,37 @@ fn every_numeric_panel_has_its_bitmap_with_the_field_inside_it() {
         assert_eq!([side(16), side(20)], found.size, "{name:?}");
         assert!(0 <= found.x_start && found.x_start < found.x_end && (found.x_start as u32) < found.size[0], "{name:?}");
         assert!(0 < found.y_center && (found.y_center as u32) < found.size[1], "{name:?}");
+    }
+}
+
+fn empty() -> super::draft::Value {
+    super::draft::Value { edit: TextEdit::new("") }
+}
+
+#[test]
+fn every_other_panel_has_its_bitmap_with_its_fields_at_the_positions_of_kicad() {
+    use super::bitmaps::panel;
+    use kelvin_engine::pcb::drc::rule_editor::constraint_data::ViaStyleType;
+    let kinds = [
+        Fields::AbsoluteLength { opt: empty(), tolerance: empty(), time_domain: false },
+        Fields::MatchedLength { opt: empty(), tolerance: empty(), max_skew: empty(), within_diff_pairs: false },
+        Fields::TextHeight { height: empty(), thickness: empty() },
+        Fields::RoutingWidth { opt: empty(), tolerance: empty() },
+        Fields::DiffPair { opt_width: empty(), width_tolerance: empty(), opt_gap: empty(), gap_tolerance: empty(), max_uncoupled: empty() },
+        Fields::ViaStyle { min_diameter: empty(), max_diameter: empty(), min_hole: empty(), max_hole: empty(), via_type: ViaStyleType::Any },
+        Fields::ViasUnderSmd { disallow: [false; 4] },
+        Fields::Orientation { allowed: [true; 4], all: true },
+        Fields::PermittedLayers { top: true, bottom: true },
+        Fields::Bool { value: false },
+    ];
+    for fields in kinds {
+        let found = panel(&fields).expect("a panel with a bitmap");
+        assert_eq!(&found.image[..8], b"\x89PNG\r\n\x1a\n");
+        let side = |at: usize| u32::from_be_bytes(found.image[at..at + 4].try_into().unwrap());
+        assert_eq!([side(16), side(20)], found.size);
+        assert!(found.text.iter().all(|slot| slot.x_start < slot.x_end));
+        assert_eq!(found.text.len(), super::view::text_field_count(&fields));
+        assert_eq!(found.checks.len(), super::view::check_box_count(&fields));
     }
 }
 

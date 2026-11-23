@@ -42,7 +42,7 @@ pub fn symbol_display(s: &mut State) {
 }
 
 pub fn symbol_colors(s: &mut State) {
-    page(s, 29);
+    page(s, 31);
 }
 
 pub fn symbol_editing(s: &mut State) {
@@ -121,7 +121,7 @@ pub fn simulator(s: &mut State) {
 }
 
 pub fn packages(s: &mut State) {
-    page(s, 27);
+    page(s, 28);
 }
 
 pub fn footprint_display(s: &mut State) {
@@ -129,20 +129,20 @@ pub fn footprint_display(s: &mut State) {
 }
 
 pub fn drawing_sheet_display(s: &mut State) {
-    page(s, 26);
+    page(s, 27);
 }
 
 pub fn maintenance(s: &mut State) {
-    page(s, 28);
+    page(s, 29);
 }
 
 pub fn maintenance_cleared(s: &mut State) {
-    page(s, 28);
+    page(s, 29);
     s.preferences_maintain(Maintenance::ClearFileHistory);
 }
 
 pub fn maintenance_confirm(s: &mut State) {
-    page(s, 28);
+    page(s, 29);
     s.preferences_maintain(Maintenance::ResetAll);
 }
 
@@ -159,7 +159,7 @@ pub fn footprint_grids(s: &mut State) {
 }
 
 pub fn pcb_colors(s: &mut State) {
-    page(s, 29);
+    page(s, 30);
 }
 
 pub fn grid_list(s: &mut State) {
@@ -170,6 +170,20 @@ pub fn grid_list(s: &mut State) {
 
 pub fn footprint_defaults(s: &mut State) {
     page(s, 25);
+}
+
+pub fn footprint_layer_names(s: &mut State) {
+    page(s, 26);
+    for (layer, name) in [("1", "Assembly notes"), ("7", "Test points")] {
+        s.layer_name_add();
+        if let Some(form) = s.preferences.as_mut().and_then(|p| p.layer_name_form.as_mut()) {
+            form.layer = rune::TextEdit::new(layer);
+            form.name = rune::TextEdit::new(name);
+        }
+        s.layer_name_ok();
+    }
+    s.layer_name_select(1);
+    s.layer_name_edit();
 }
 
 pub fn footprint_text_items(s: &mut State) {
@@ -189,4 +203,24 @@ pub fn action_plugins(s: &mut State) {
     let page = super::pages::PAGES.iter().position(|page| page.title == "Action Plugins").expect("an Action Plugins page");
     s.preferences_page(page);
     s.plugin_select(1);
+}
+
+pub fn schematic_colors(s: &mut State) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Colors" && page.title == "Schematic Editor").expect("a Schematic Editor colour page");
+    s.preferences_page(page);
+}
+
+fn colors_page(s: &mut State, title: &str) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Colors" && page.title == title).expect("a colour page");
+    s.preferences_page(page);
+}
+
+pub fn footprint_colors(s: &mut State) {
+    colors_page(s, "Footprint Editor");
+}
+
+pub fn gerber_colors(s: &mut State) {
+    colors_page(s, "Gerber Viewer");
 }

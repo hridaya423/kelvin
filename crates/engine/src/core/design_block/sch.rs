@@ -62,6 +62,8 @@ pub(super) const PLACE_AS_SHEET: CommandDef = CommandDef {
         ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
         ArgDef::new("name", ArgKind::Text, "The sheet name; left out, the block name made unique on the page."),
         ArgDef::new("file", ArgKind::Text, "The sheet file relative to the document's directory; left out, the block's file name."),
+        ArgDef::new("border_color", ArgKind::Text, "The border colour as #rrggbb, #rrggbbaa or default."),
+        ArgDef::new("background_color", ArgKind::Text, "The background colour as #rrggbb, #rrggbbaa or default."),
         ArgDef::new("place_as_group", ArgKind::Bool, "Put the sheet in a group linked to the block.").default("true"),
         ArgDef::new("keep_annotations", ArgKind::Bool, "Keep the references that the block's symbols have.").default("false"),
         ArgDef::new("auto_annotate", ArgKind::Bool, "Annotate the symbols of the sheet, as the automatic annotation setting does.").default("true"),
@@ -430,6 +432,8 @@ fn place_as_sheet(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         at: args.point("at"),
         size: args.point("size"),
         fields: &block.fields,
+        border_color: super::super::sch_global_edit::parse_color(args, "border_color")?,
+        background_color: super::super::sch_global_edit::parse_color(args, "background_color")?,
     };
     let (sheet_id, current) = sch_import::draw_sheet_from_file(commit, &sheet, Source::Block(&id))?;
     sch_import::annotate_placed(commit, doc, &current, &[sheet_id], placement.auto_annotate && !placement.keep_annotations, true)?;

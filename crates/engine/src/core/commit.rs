@@ -159,6 +159,7 @@ pub struct Commit<'a> {
     autoplace_hooks: super::ar_autoplacer::AutoplaceHooks,
     current_track_width: Option<i32>,
     free_pads: bool,
+    pending_fill: Option<crate::pcb::board::Board>,
 }
 
 pub(super) struct Finished {
@@ -170,7 +171,7 @@ pub(super) struct Finished {
 
 impl<'a> Commit<'a> {
     pub(super) fn new(design: &'a mut Design, project: Option<&'a Project>) -> Commit<'a> {
-        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None, free_pads: false }
+        Commit { design, project, edited: None, pickers: Vec::new(), outputs: Vec::new(), files: Vec::new(), typed: None, teardrop_anchors: None, track_links: Default::default(), skip_teardrops: false, records_changes_only: false, autoplace_hooks: Default::default(), current_track_width: None, free_pads: false, pending_fill: None }
     }
 
     pub(super) fn with_autoplace_hooks(mut self, hooks: super::ar_autoplacer::AutoplaceHooks) -> Commit<'a> {
@@ -186,6 +187,15 @@ impl<'a> Commit<'a> {
     pub(super) fn with_free_pads(mut self, on: bool) -> Commit<'a> {
         self.free_pads = on;
         self
+    }
+
+    pub(super) fn with_pending_fill(mut self, filled: Option<crate::pcb::board::Board>) -> Commit<'a> {
+        self.pending_fill = filled;
+        self
+    }
+
+    pub(super) fn take_pending_fill(&mut self) -> Option<crate::pcb::board::Board> {
+        self.pending_fill.take()
     }
 
     pub(super) fn free_pads(&self) -> bool {

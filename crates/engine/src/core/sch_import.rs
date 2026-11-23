@@ -15,7 +15,7 @@ use crate::kiid::Kiid;
 use crate::library::LibraryKind;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::sch::annotate::{SymbolFilter, clear_annotation};
-use crate::sch::common::{KiidPath, LibId};
+use crate::sch::common::{Color, KiidPath, LibId};
 use crate::sch::hierarchy::{LoadedScreen, Schematic, SheetPath, TopLevel, normalize};
 use crate::sch::items::Group;
 use crate::sch::screen::{SchItem, Screen};
@@ -83,6 +83,8 @@ pub(super) const SHEET_ADD_FROM_FILE: CommandDef = CommandDef {
         ArgDef::new("size", ArgKind::Point, "The width and height in nanometres.").required(),
         ArgDef::new("name", ArgKind::Text, "The sheet name; left out, the source file's name without its extension."),
         ArgDef::new("file", ArgKind::Text, "The sheet file relative to the document's directory; left out, the source's name."),
+        ArgDef::new("border_color", ArgKind::Text, "The border colour as #rrggbb, #rrggbbaa or default."),
+        ArgDef::new("background_color", ArgKind::Text, "The background colour as #rrggbb, #rrggbbaa or default."),
         KEEP_ANNOTATIONS,
         AUTO_ANNOTATE,
         CONTINUE_LOAD,
@@ -449,6 +451,8 @@ pub(super) struct FileSheet<'a> {
     pub at: [i64; 2],
     pub size: [i64; 2],
     pub fields: &'a [(String, String)],
+    pub border_color: Option<Color>,
+    pub background_color: Option<Color>,
 }
 
 pub(super) fn load_existing_sheet(commit: &mut Commit, doc: DocId, file: &Path) -> Result<(), CommandError> {
@@ -491,7 +495,13 @@ pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, sourc
     let design = commit.design();
     let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
     replace_duplicate_ids(&mut loaded.items, &taken);
-    let new_sheet = sch_create::new_sheet(design, doc, &sheet.name, &file_name, position, size, sheet.fields);
+    let mut new_sheet = sch_create::new_sheet(design, doc, &sheet.name, &file_name, position, size, sheet.fields);
+    if let Some(color) = sheet.border_color {
+        new_sheet.border_color = color;
+    }
+    if let Some(color) = sheet.background_color {
+        new_sheet.background_color = color;
+    }
     let sheet_id = new_sheet.uuid;
     commit.stage_files(vec![FileOp::Write { path: absolute.clone(), text }]);
     commit.new_screen(absolute, loaded);
@@ -528,6 +538,8 @@ fn sheet_add_from_file(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
         at: args.point("at"),
         size: args.point("size"),
         fields: &[],
+        border_color: super::sch_global_edit::parse_color(args, "border_color")?,
+        background_color: super::sch_global_edit::parse_color(args, "background_color")?,
     };
     let (sheet_id, current) = draw_sheet_from_file(commit, &sheet, Source::File { continue_load: args.bool("continue_load") })?;
     if args.bool("auto_annotate") && !args.bool("keep_annotations") {

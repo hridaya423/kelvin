@@ -17,6 +17,12 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, class `EDA_TEXT` reads (split from "other SWIG classes"): done, `pcbnew-compare` 216760 of 216760 calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, class `EDA_SHAPE` reads (split from "other SWIG classes"): done, `pcbnew-compare` 215779 of 215779 calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, small headless functions (split from "other SWIG functions"): done, `pcbnew-compare` 213675 of 213675 calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, units, field name and alignment functions and classes `EDA_IU_SCALE`, `UNITS_PROVIDER` (split from "other SWIG functions"): done, `pcbnew-compare` 213547 of 213547 calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, classes `COLOR4D` and `VECTOR3D` (split from "other SWIG classes"): done, `pcbnew-compare` 40115 of 40115 calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, class `SEG` (split from "other SWIG classes"): done, `pcbnew-compare` 37063 of 37063 calls equal, unverified: four boards only.
 - 2026-11-23 Embedded kiface / kiway plugin architecture: done, ten tests in `shell::kiway_tests`; `Mail::ReloadLib` added; the mails without a sender in Kelvin are named in the ledger row.
 - 2026-11-23 Kiway mails: library edit (`MAIL_LIB_EDIT`, `MAIL_FP_EDIT`, split from the kiway row): done, test `kiway_tests::the_library_edit_mails_open_the_library_in_the_editor_and_refuse_an_unknown_library`, snapshot `kiway-lib-edit.png` judged.
 - 2026-11-23 Kiway mails: assign footprints and get item (`MAIL_ASSIGN_FOOTPRINTS`, `MAIL_SCH_GET_ITEM`, split from the kiway row): done, tests `kiway_tests::the_assign_footprints_mail_sets_the_footprint_of_each_named_symbol_and_skips_unknown_references` and `kiway_tests::the_get_item_mail_answers_the_reference_of_a_symbol_and_the_friendly_name_of_other_items`.

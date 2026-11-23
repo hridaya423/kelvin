@@ -520,6 +520,16 @@ message KelvinRotateItems
   bool set_orientation = 5;
 }
 
+// Kelvin extension, not in KiCad: fills only the given zones, as ZONE_FILLER::Fill( zones ) of the Python module
+// does (the RefillZones command of the API answers UNIMPLEMENTED for a list of zones).  The other zones keep their
+// fills.  Returns Empty.
+message KelvinFillZones
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  repeated kiapi.common.types.KIID zones = 2;
+}
+
 // Kelvin extension, not in KiCad: the stored centre of every arc shape of the board, including the arcs inside
 // footprints.  The ArcShape message of the API carries three points, and the centre that a client computes from
 // them can differ by a nanometre from the centre that the file stores.  Returns KelvinArcCentersResponse.

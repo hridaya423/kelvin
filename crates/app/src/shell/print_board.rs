@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::print::{MAX_SCALE, MIN_SCALE};
 use serde_json::{Value, json};
 
 use kelvin_engine::project::user_settings_dir;
@@ -23,20 +24,25 @@ const SPEC: ExportSpec = ExportSpec {
         ("layers", "Include Layers"),
         ("print_edges_on_all_pages", "Print board edges on all pages"),
         ("print_page_per_layer", "Print one page per layer"),
+        ("as_item_checkboxes", "Print according to objects tab of appearance manager"),
+        ("send_to_printer", "Send the PDF to the system printer"),
         ("mirror", "Print mirrored"),
         ("black_and_white", "Output mode"),
         ("drill_shape", "Drill marks"),
         ("plot_drawing_sheet", "Print drawing sheet"),
         ("background_color", "Print background color"),
         ("color_theme", "Use a different color theme for printing"),
+        ("print_scale", "Scale"),
+        ("custom_scale", "Custom scale"),
     ],
-    choices: &[("black_and_white", &["Color", "Black and white"]), ("drill_shape", &["No drill mark", "Small mark", "Real drill"])],
+    choices: &[("black_and_white", &["Color", "Black and white"]), ("drill_shape", &["No drill mark", "Small mark", "Real drill"]), ("print_scale", &["Fit to page", "1:1", "Custom"])],
     ..plot_board::SPEC
 };
 
 pub(super) fn shown(values: &Value, name: &str) -> bool {
     match name {
-        "layers" | "print_edges_on_all_pages" | "print_page_per_layer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" => true,
+        "layers" | "print_edges_on_all_pages" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" | "print_scale" => true,
+        "custom_scale" => values["print_scale"].as_str() == Some("custom"),
         "background_color" | "color_theme" => values["black_and_white"].as_str() != Some("Black and white"),
         _ => false,
     }
@@ -50,8 +56,14 @@ fn options(engine: &Engine) -> Vec<JobOption> {
     options
 }
 
-fn prepared(args: &Value) -> Value {
+pub(super) fn prepared(args: &Value) -> Value {
     let mut args = args.clone();
+    let custom = args["custom_scale"].as_f64().unwrap_or(1.0).clamp(MIN_SCALE, MAX_SCALE);
+    args["scale"] = match args["print_scale"].as_str() {
+        Some("0") => json!("0"),
+        Some("custom") => json!(custom.to_string()),
+        _ => json!("1"),
+    };
     let on = |name: &str| args[name].as_bool() == Some(true);
     let (edges, page_per_layer) = (on("print_edges_on_all_pages"), on("print_page_per_layer"));
     args["single_file"] = json!(page_per_layer);
@@ -60,8 +72,35 @@ fn prepared(args: &Value) -> Value {
     args
 }
 
+fn send_to_printer(pdf: &Path) -> Result<(), String> {
+    let mut command = if cfg!(target_os = "windows") {
+        let mut command = std::process::Command::new("powershell");
+        command.args(["-NoProfile", "-Command", "Start-Process -FilePath $env:KELVIN_PRINT_FILE -Verb Print"]).env("KELVIN_PRINT_FILE", pdf);
+        command
+    } else {
+        let mut command = std::process::Command::new("lp");
+        command.arg(pdf);
+        command
+    };
+    match command.status() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("The print command of the system ended with {status}.")),
+        Err(error) => Err(format!("The print command of the system did not start: {error}.")),
+    }
+}
+
 fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Task, String> {
-    plot_board::run(engine, &prepared(args), directory)
+    let task = plot_board::run(engine, &prepared(args), directory)?;
+    if args["send_to_printer"].as_bool() != Some(true) {
+        return Ok(task);
+    }
+    let stem = engine.design().board.as_ref().and_then(|(path, _)| path.file_stem()).map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+    let pdf = directory.join(format!("{stem}.pdf"));
+    Ok(Box::new(move || {
+        let written = task()?;
+        send_to_printer(&pdf)?;
+        Ok(written)
+    }))
 }
 
 fn preview(engine: &Engine, args: &Value) -> Vec<String> {
@@ -74,7 +113,8 @@ impl State {
             self.toast("Print", "The project has no board.", false);
             return;
         };
-        if let Some(engine) = self.engine.as_ref() {
+        if let Some(engine) = self.engine.as_mut() {
+            super::layers_panel::sync_visible_items(engine, &self.appearance);
             plot_board::board_defaults(&mut form, engine);
         }
         self.ui.palette_open = true;
@@ -89,5 +129,13 @@ pub mod scenes {
     pub fn open(s: &mut State) {
         s.set_view(View::Board);
         s.print_board();
+    }
+
+    pub fn custom_scale(s: &mut State) {
+        open(s);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("print_scale", "custom");
+            form.fill_number("custom_scale", 0.5);
+        }
     }
 }

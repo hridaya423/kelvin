@@ -153,6 +153,14 @@ fn text_field_mut(fields: &mut Fields, index: usize) -> &mut TextEdit {
     }
 }
 
+pub(super) fn text_field_count(fields: &Fields) -> usize {
+    text_fields(fields, "").len()
+}
+
+pub(super) fn check_box_count(fields: &Fields) -> usize {
+    check_boxes(fields).len()
+}
+
 fn check_boxes(fields: &Fields) -> Vec<(&'static str, bool)> {
     match fields {
         Fields::AbsoluteLength { time_domain, .. } => vec![("Time domain (ps)", *time_domain)],
@@ -218,9 +226,32 @@ fn overlay_panel(c: &Colors, e: &RuleEditor, d: &Draft, overlay: &Overlay, input
         .children(unit)
 }
 
+fn panel_overlay(e: &RuleEditor, d: &Draft, panel: &bitmaps::Panel, placed: Vec<El>) -> El {
+    let image = e.images.load(panel.image);
+    if rune::is_headless() {
+        let _ = image.wait();
+    }
+    let reach = |slots: &[bitmaps::Slot]| slots.iter().map(|slot| slot.x_end + 90).max().unwrap_or(0);
+    let low = |slots: &[bitmaps::Slot]| slots.iter().map(|slot| slot.y_center + 20).max().unwrap_or(0);
+    let combo = panel.combo.as_ref().map(|slot| std::slice::from_ref(slot)).unwrap_or(&[]);
+    let width = (panel.size[0] as i32).max(reach(panel.checks)).max(reach(combo));
+    let height = (panel.size[1] as i32).max(low(panel.checks)).max(low(panel.text)).max(low(combo));
+    el().key(format!("rule-overlay-{}", d.id))
+        .w(width as f32)
+        .h(height as f32)
+        .child(el().w(panel.size[0] as f32).h(panel.size[1] as f32).pixels(image.pixels()).pin(Some(0.0), Some(0.0), None, None))
+        .children(placed)
+}
+
+fn at_slot(item: El, slot: &bitmaps::Slot, height: f32) -> El {
+    item.pin(Some(slot.x_start as f32), Some(slot.y_center as f32 - height / 2.0), None, None)
+}
+
 fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El {
     let k = &e.kit;
     let mut body = col().gap(10.0);
+    let panel = bitmaps::panel(&d.fields);
+    let mut placed: Vec<El> = Vec::new();
     let overlay = matches!(d.fields, Fields::Numeric { .. }).then(|| bitmaps::overlay(d.panel)).flatten();
     for (index, (label, edit, unit)) in text_fields(&d.fields, d.title.as_str()).into_iter().enumerate() {
         let units = match unit {
@@ -233,8 +264,9 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>)
                 Fields::Numeric { integer, .. } => !matches!(validate_numeric_text(&edit.text, false, *integer), NumericCtrlState::Valid),
                 _ => !wx_to_double(&edit.text).1,
             };
+        let slot_width = panel.as_ref().and_then(|panel| panel.text.get(index)).map(|slot| (slot.x_end - slot.x_start) as f32);
         let input = TextInput::new(&edit)
-            .width(Some(overlay.as_ref().map_or(INPUT_W, |overlay| (overlay.x_end - overlay.x_start) as f32)))
+            .width(Some(slot_width.or(overlay.as_ref().map(|overlay| (overlay.x_end - overlay.x_start) as f32)).unwrap_or(INPUT_W)))
             .label(label.clone())
             .invalid(invalid)
             .disabled(d.read_only)
@@ -243,6 +275,17 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>)
             .on_submit(|s: &mut State, _| s.save_rule())
             .build(k)
             .key(format!("rule-field-{index}"));
+        if let Some(slot) = panel.as_ref().and_then(|panel| panel.text.get(index)) {
+            let top = slot.y_center as f32 - OVERLAY_INPUT_H / 2.0;
+            if !slot.prefix.is_empty() {
+                placed.push(text(slot.prefix).font(ty::LABEL).color(c.ink_muted).pin(Some(slot.x_start as f32 - 16.0), Some(top + 6.0), None, None));
+            }
+            if let Some(units) = units {
+                placed.push(text(units).font(ty::LABEL).color(c.ink_muted).pin(Some(slot.x_end as f32 + OVERLAY_UNIT_GAP), Some(top + 6.0), None, None));
+            }
+            placed.push(at_slot(input, slot, OVERLAY_INPUT_H));
+            continue;
+        }
         body = match &overlay {
             Some(overlay) => body.child(overlay_panel(c, e, d, overlay, input, units)),
             None => body.child(labelled(c, &label, input, units)),
@@ -251,26 +294,38 @@ fn constraint_fields(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>)
     if let Fields::ViaStyle { via_type, .. } = &d.fields {
         let current = VIA_TYPES.iter().find(|(_, t)| t == via_type).map_or("Any", |(name, _)| name);
         let names: Vec<&str> = VIA_TYPES.iter().map(|(name, _)| *name).collect();
-        let select = choice(e, "rule-via-type".into(), &names, current, INPUT_W + 40.0, "Via type", d.read_only, layer, |s, index| {
+        let combo_width = panel.as_ref().and_then(|panel| panel.combo.as_ref()).map_or(INPUT_W + 40.0, |slot| (slot.x_end - slot.x_start) as f32);
+        let select = choice(e, "rule-via-type".into(), &names, current, combo_width, "Via type", d.read_only, layer, |s, index| {
             if let Fields::ViaStyle { via_type, .. } = &mut draft_mut(s).fields {
                 *via_type = VIA_TYPES[index].1;
             }
         });
-        body = body.child(labelled(c, "Via type", select, None));
+        match panel.as_ref().and_then(|panel| panel.combo.as_ref()) {
+            Some(slot) => {
+                placed.push(text(slot.prefix).font(ty::LABEL).color(c.ink_muted).pin(Some(slot.x_start as f32 - 64.0), Some(slot.y_center as f32 - 8.0), None, None));
+                placed.push(at_slot(select, slot, OVERLAY_INPUT_H));
+            }
+            None => body = body.child(labelled(c, "Via type", select, None)),
+        }
     }
     for (index, (label, checked)) in check_boxes(&d.fields).into_iter().enumerate() {
         let units = e.units;
-        body = body.child(
-            Checkbox::new(checked)
-                .label(label)
-                .disabled(d.read_only)
-                .on_toggle(move |s: &mut State| {
-                    toggle_check(&mut draft_mut(s).fields, index, units);
-                    edited(s);
-                })
-                .build(k)
-                .key(format!("rule-check-{index}")),
-        );
+        let check = Checkbox::new(checked)
+            .label(label)
+            .disabled(d.read_only)
+            .on_toggle(move |s: &mut State| {
+                toggle_check(&mut draft_mut(s).fields, index, units);
+                edited(s);
+            })
+            .build(k)
+            .key(format!("rule-check-{index}"));
+        match panel.as_ref().and_then(|panel| panel.checks.get(index)) {
+            Some(slot) => placed.push(at_slot(check, slot, 24.0)),
+            None => body = body.child(check),
+        }
+    }
+    if let Some(panel) = &panel {
+        body = body.child(panel_overlay(e, d, panel, placed));
     }
     if let Fields::Custom { text: rule_text } = &d.fields {
         body = body.child(
@@ -309,27 +364,21 @@ fn condition_row(e: &RuleEditor, d: &Draft, index: usize, r: &RowDraft, layer: &
         row.kind = ConditionType::ALL[pick];
         row.value = TextEdit::new("");
     }));
-    let placeholder = match r.kind {
-        ConditionType::Net => Some("Net name"),
-        ConditionType::Netclass => Some("Netclass name"),
-        ConditionType::WithinArea => Some("Rule area name"),
+    let listed = match r.kind {
+        ConditionType::Net => Some(&e.choices.nets),
+        ConditionType::Netclass => Some(&e.choices.netclasses),
+        ConditionType::WithinArea => Some(&e.choices.areas),
         ConditionType::Any | ConditionType::Custom => None,
     };
-    if let Some(placeholder) = placeholder {
-        line = line.child(
-            TextInput::new(&r.value)
-                .width(None)
-                .placeholder(placeholder)
-                .label(r.kind.label())
-                .disabled(d.read_only)
-                .on_edit(move |s: &mut State| &mut draft_mut(s).rows[index].value)
-                .on_change(|s: &mut State, _| edited(s))
-                .build(k)
-                .key(format!("rule-cond-value-{index}"))
-                .grow(1.0)
-                .min_w(64.0)
-                .max_w(240.0),
-        );
+    if let Some(listed) = listed {
+        let mut names: Vec<&str> = listed.iter().map(String::as_str).collect();
+        if !r.value.text.is_empty() && !names.contains(&r.value.text.as_str()) {
+            names.insert(0, r.value.text.as_str());
+        }
+        let owned: Vec<String> = names.iter().map(|name| (*name).to_owned()).collect();
+        line = line.child(choice(e, format!("rule-cond-value-{index}"), &names, &r.value.text, 240.0, r.kind.label(), d.read_only, layer, move |s, pick| {
+            draft_mut(s).rows[index].value = TextEdit::new(owned[pick].clone());
+        }));
     }
     if d.rows.len() > 1 && !d.read_only {
         line = line.child(spacer()).child(

@@ -151,18 +151,16 @@ impl Dimension {
         *height = (if hx * cy - hy * cx > 0.0 { -norm } else { norm }) as i32;
     }
 
-    pub fn update(&mut self) {
+    pub fn crossbar(&self) -> Option<(V2, V2)> {
         match self.kind {
             DimensionKind::Aligned { height, .. } => {
                 let dimension = self.end - self.start;
-                let measured = vector_norm(dimension);
                 let extension =
                     if height > 0 { V2 { x: -dimension.y, y: dimension.x } } else { V2 { x: dimension.y, y: -dimension.x } };
                 let distance = scale(resize(extension, height), height.signum());
-                self.update_aligned_text(self.start + distance, self.end + distance, measured);
+                Some((self.start + distance, self.end + distance))
             }
             DimensionKind::Orthogonal { height, vertical, .. } => {
-                let measurement = if vertical { self.end.y - self.start.y } else { self.end.x - self.start.x };
                 let extension = if vertical { V2 { x: height, y: 0 } } else { V2 { x: 0, y: height } };
                 let crossbar_start = self.start + scale(resize(extension, height), height.signum());
                 let crossbar_end = if vertical {
@@ -170,6 +168,51 @@ impl Dimension {
                 } else {
                     V2 { x: self.end.x, y: crossbar_start.y }
                 };
+                Some((crossbar_start, crossbar_end))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn knee(&self) -> Option<V2> {
+        match self.kind {
+            DimensionKind::Radial { leader_length } => Some(self.end + resize(self.end - self.start, leader_length)),
+            _ => None,
+        }
+    }
+
+    pub fn set_height(&mut self, new_height: i32) {
+        if let DimensionKind::Aligned { height, .. } | DimensionKind::Orthogonal { height, .. } = &mut self.kind {
+            *height = new_height;
+        }
+    }
+
+    pub fn set_leader_length(&mut self, length: i32) {
+        if let DimensionKind::Radial { leader_length } = &mut self.kind {
+            *leader_length = length;
+        }
+    }
+
+    pub fn set_vertical(&mut self, is_vertical: bool) {
+        if let DimensionKind::Orthogonal { vertical, .. } = &mut self.kind {
+            *vertical = is_vertical;
+        }
+    }
+
+    pub fn set_text_position_manual(&mut self) {
+        self.text_position = TEXT_POSITION_MANUAL;
+    }
+
+    pub fn update(&mut self) {
+        match self.kind {
+            DimensionKind::Aligned { .. } => {
+                let measured = vector_norm(self.end - self.start);
+                let (crossbar_start, crossbar_end) = self.crossbar().expect("an aligned dimension has a crossbar");
+                self.update_aligned_text(crossbar_start, crossbar_end, measured);
+            }
+            DimensionKind::Orthogonal { vertical, .. } => {
+                let measurement = if vertical { self.end.y - self.start.y } else { self.end.x - self.start.x };
+                let (crossbar_start, crossbar_end) = self.crossbar().expect("an orthogonal dimension has a crossbar");
                 self.update_aligned_text(crossbar_start, crossbar_end, measurement.abs());
             }
             DimensionKind::Leader { .. } => self.update_base_text(0),
@@ -177,10 +220,10 @@ impl Dimension {
                 self.text.base.pos = self.start;
                 self.update_base_text(0);
             }
-            DimensionKind::Radial { leader_length } => {
+            DimensionKind::Radial { .. } => {
                 let measured = vector_norm(self.end - self.start);
                 if self.keep_text_aligned {
-                    let knee = self.end + resize(self.end - self.start, leader_length);
+                    let knee = self.knee().expect("a radial dimension has a knee");
                     let line = self.text.base.pos - knee;
                     let mut angle = (ANGLE_360 - EdaAngle::from_vector(line.x as f64, line.y as f64)).normalized();
                     if angle > ANGLE_90 && angle <= ANGLE_270 {

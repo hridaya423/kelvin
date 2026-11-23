@@ -57,3 +57,7 @@ The stream `app-menus` is yours (12 open rows from lane shell, weight 27): the c
 ## Scope move of 2026-11-23 05:55
 
 The row "Python scripting: pcbnew package, plot and export classes" (`PLOT_CONTROLLER`, `PCB_PLOT_PARAMS`) is yours, in the stream `board-plot` (from lane plugins).
+
+## Scope move of 2026-11-23 07:30
+
+To lane schematic (`sch-extra`): the context menu of the schematic editor and Eeschema editing options. To lane views (`views-extra`): Toolbar customization.

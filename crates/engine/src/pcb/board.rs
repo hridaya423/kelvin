@@ -521,6 +521,8 @@ impl Parser<'_> {
             copper.push(layer);
         }
         let mut enabled = Lset::EMPTY;
+        let mut visible = Lset::EMPTY;
+        let mut any_hidden = false;
         let count = copper.len();
         for (index, layer) in copper.iter_mut().enumerate() {
             layer.number = if index == 0 {
@@ -534,6 +536,11 @@ impl Parser<'_> {
         for layer in copper {
             let id = PcbLayerId(layer.number);
             enabled.set(id);
+            if layer.descr.visible {
+                visible.set(id);
+            } else {
+                any_hidden = true;
+            }
             self.layer_indices.insert(layer.descr.name.clone(), id);
             self.layer_masks.insert(layer.descr.name.clone(), Lset::of(&[id]));
             self.board_mut().layers[id.0 as usize] = layer.descr;
@@ -554,6 +561,11 @@ impl Parser<'_> {
                 }
             };
             enabled.set(id);
+            if layer.descr.visible {
+                visible.set(id);
+            } else {
+                any_hidden = true;
+            }
             self.board_mut().layers[id.0 as usize] = layer.descr;
             if self.next()? == Tok::Left {
                 pending = Some(self.parse_layer()?);
@@ -563,6 +575,9 @@ impl Parser<'_> {
             return Err(self.lx.error(format!("{count} is not a valid layer count")));
         }
         self.board_mut().set_enabled_layers(enabled);
+        if any_hidden {
+            self.board_mut().legacy.visible_layers = Some(visible);
+        }
         Ok(())
     }
 

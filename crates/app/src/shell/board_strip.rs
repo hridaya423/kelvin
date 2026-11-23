@@ -1,6 +1,6 @@
 use rune::{El, Icon, el, row};
 
-use super::chrome::{icon_button, pill};
+use super::chrome::{pill, tool_button};
 use super::icons;
 use super::keymap::Action;
 use super::palette;
@@ -8,7 +8,6 @@ use super::tools;
 use super::{State, View};
 use crate::theme::space;
 
-const BUTTON: f32 = 28.0;
 pub const WIDTH: f32 = 471.0;
 
 pub(super) const GROUPS: [&[Action]; 4] = [
@@ -209,13 +208,14 @@ fn glyph(action: Action) -> &'static Icon {
 }
 
 pub fn strip(s: &State) -> Option<El> {
+    let size = super::chrome::toolbar_button(s);
     let footprint = s.ui.view == View::Footprint && s.footprint_editor.open.is_some();
     if !footprint && (s.ui.view != View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none())) {
         return None;
     }
     let c = &s.theme.c;
     let running = tools::board_tool(s);
-    let select = icon_button(c, "board-tool-select".into(), &icons::POINTER, BUTTON, running.is_none())
+    let select = tool_button(c, "board-tool-select".into(), &icons::POINTER, size, running.is_none())
         .label("Select")
         .help("Select")
         .help_keys(s.keymap.caps(Action::ClearSelection))
@@ -223,7 +223,7 @@ pub fn strip(s: &State) -> Option<El> {
     let button = |action: Action| {
         let name = s.keymap.binding(action).name.clone();
         let shown = s.action_name(action);
-        icon_button(c, format!("board-tool-{name}"), glyph(action), BUTTON, running == Some(action))
+        tool_button(c, format!("board-tool-{name}"), glyph(action), size, running == Some(action))
             .label(shown.clone())
             .help(shown)
             .help_keys(s.keymap.caps(action))
@@ -238,7 +238,7 @@ pub fn strip(s: &State) -> Option<El> {
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push(el().key("board-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));
     items.push(
-        icon_button(c, MORE.into(), &icons::MORE, BUTTON, open)
+        tool_button(c, MORE.into(), &icons::MORE, size, open)
             .label("More tools")
             .help("More tools")
             .on_press(move |s: &mut State| palette::menu::toggle_flyout(s, MORE, if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] })),
@@ -251,7 +251,7 @@ pub fn row_of(s: &State) -> Option<El> {
 }
 
 pub fn crowds_right_column(s: &State, window_w: f32) -> bool {
-    strip(s).is_some() && (window_w + WIDTH) / 2.0 + 8.0 > window_w - space::EDGE - super::inspector::WIDTH
+    strip(s).is_some() && (window_w + WIDTH * super::chrome::toolbar_button(s) / 28.0) / 2.0 + 8.0 > window_w - space::EDGE - super::inspector::WIDTH
 }
 
 pub const BOTTOM: f32 = space::TOOL_STRIP_TOP + space::CONTROL;

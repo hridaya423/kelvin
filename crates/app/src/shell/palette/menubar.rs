@@ -829,6 +829,7 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::SymbolSyncedPins => Some(s.synced_pins_on()),
         Action::LibraryTreeToggle => Some(s.ui.library_tree_open),
         Action::HighContrastToggle if s.ui.view == View::Gerber => s.gerbview_checked(action),
+        Action::FootprintAutoZoom => Some(s.ui.pcbnew.footprint_viewer_autozoom),
         Action::SelectionTool if s.ui.view == View::Gerber => s.gerbview_checked(Action::GerbMeasure).map(|measuring| !measuring),
         Action::CursorSmallCrosshairs => super::super::tools::window(s).map(|window| window.cursor.cross_hair_mode == 0),
         Action::CursorFullCrosshairs => super::super::tools::window(s).map(|window| window.cursor.cross_hair_mode == 1),
@@ -1012,7 +1013,7 @@ fn walk(s: &State, q: &str, path: &str, items: &'static [Item], hits: &mut Vec<H
         }
         let label = format!("{path}{}", s.tr(menu_label));
         let Some((score, matched)) = fuzzy(q, &label) else { continue };
-        let target = if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
+        let target = if matches!(item, ViewAsPng) { Target::Command(Action::FootprintExportView) } else if name.is_empty() { Target::Menu(menu_label) } else { target_of(s, name).unwrap_or(Target::Menu(name)) };
         let disabled = disabled(s, &target);
         let meta = match (&target, disabled) {
             (_, Some(reason)) => reason.to_owned(),

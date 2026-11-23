@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_footprint_properties.cpp (the board editor's Footprint Properties: position, side, attributes, clearances and zone connection).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::pcb::footprint::{FP_BOARD_ONLY, FP_SMD, FP_THROUGH_HOLE, Footprint};
 use kelvin_engine::pcb::layer::B_CU;
 use serde_json::{Value, json};
@@ -15,8 +16,8 @@ use crate::shell::palette::form_report::Details;
 const OVERRIDE: &str = "Empty: the value of the board setup.";
 
 static CONTROLS: [Control; 16] = [
-    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH), "Position X", "Footprint"),
-    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH), "Position Y", "Footprint"),
+    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH), "Position X", "Footprint").coord(CoordType::AbsX),
+    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH), "Position Y", "Footprint").coord(CoordType::AbsY),
     Control::new(ArgDef::new("orientation", ArgKind::Number, ANGLE), "Orientation", "Footprint"),
     Control::new(ArgDef::new("side", ArgKind::Text, "").values(&["front", "back"]), "Side", "Footprint").choices(&["Front", "Back"]),
     Control::new(ArgDef::new("locked", ArgKind::Bool, "").default("false"), "Locked", "Footprint").help("A locked footprint cannot be moved or oriented on the canvas, and is selected only when the selection filter allows locked items."),

@@ -212,6 +212,8 @@ mod board_display_tests;
 mod cross_probing_tests;
 mod cross_flash;
 #[cfg(test)]
+mod dialog_origin_tests;
+#[cfg(test)]
 mod cross_flash_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;

@@ -7,18 +7,18 @@ use super::super::chrome::{caps, face, glide, hovered, icon_button, pill, surfac
 use super::super::keymap::Action;
 use super::super::stage::{notice, slot};
 use super::super::{GERBER, List, State, icons};
-use super::layer_color;
+use super::Gerbview;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 300.0;
 
-fn color(slot: usize) -> Color {
-    let c = layer_color(slot);
+fn color(g: &Gerbview, slot: usize) -> Color {
+    let c = g.layer_color(slot);
     Color { r: rune::color::srgb_decode(c.r as f32), g: rune::color::srgb_decode(c.g as f32), b: rune::color::srgb_decode(c.b as f32), a: 1.0 }
 }
 
-fn swatch(slot: usize, visible: bool) -> El {
-    el().size(10.0, 10.0).radius(3.0).fill(color(slot)).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
+fn swatch(g: &Gerbview, slot: usize, visible: bool) -> El {
+    el().size(10.0, 10.0).radius(3.0).fill(color(g, slot)).opacity(if visible { 1.0 } else { 0.35 }).motion(motion::FAST)
 }
 
 fn layer_row(s: &State, slot: usize) -> El {
@@ -49,7 +49,7 @@ fn layer_row(s: &State, slot: usize) -> El {
         .cursor(Cursor::Pointer)
         .help(g.files[file].name.clone())
         .on_press(move |s: &mut State| s.activate_gerber_slot(slot))
-        .child(el().w(16.0).center().child(swatch(slot, visible)))
+        .child(el().w(16.0).center().child(swatch(g, slot, visible)))
         .child(el().grow(1.0).min_w(0.0).child(text(g.name(slot)).font(if active { ty::LABEL_STRONG } else { ty::LABEL }).color(ink).truncate()))
         .child(eye)
 }
@@ -188,7 +188,7 @@ pub fn collapsed(s: &State) -> El {
                 .gap(8.0)
                 .items_center()
                 .child(icon(&icons::LAYERS, 16.0).color(c.ink_muted))
-                .child(swatch(active, true))
+                .child(swatch(&s.gerbview, active, true))
                 .child(text(s.gerbview.name(active)).font(ty::LABEL_STRONG).color(c.ink))
                 .child(caps(c, &s.keymap.caps(Action::GerbToggleLayers))),
         )

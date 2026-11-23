@@ -52,6 +52,7 @@ pub struct Snapper {
     pub item: Option<Anchor>,
     pub lines: SnapLineManager,
     pub construction: ConstructionManager,
+    pub clones: Vec<(Kiid, serde_json::Value)>,
 }
 
 pub fn snap_line_directions(mode: i32) -> &'static [V2] {
@@ -151,7 +152,7 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
         snapper.construction.set_timeout_ms(u64::from(s.ui.advanced.extension_snap_timeout_ms));
         snapper.construction.tick(now_ms);
         if nearest.is_some_and(|anchor| anchor.distance(at) <= snap_in) || snapper.construction.has_active_construction() {
-            built = engine_anchor(s, at, &snapper.construction.get_construction_items(), use_grid, keep);
+            built = engine_anchor(s, at, &snapper.construction.get_construction_items(), &snapper.clones, use_grid, keep);
             if let Some(constructed) = built.as_ref().filter(|built| built.constructed)
                 && nearest.is_none_or(|anchor| constructed.anchor.distance(at) < anchor.distance(at))
             {
@@ -237,9 +238,18 @@ fn snap_args(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> 
     Some(args)
 }
 
-fn engine_anchor(s: &State, at: V2, items: &[ConstructionItem], use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<Built> {
+fn engine_anchor(s: &State, at: V2, items: &[ConstructionItem], clones: &[(Kiid, serde_json::Value)], use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<Built> {
     let mut args = snap_args(s, at, use_grid, keep)?;
-    args["construction"] = items.iter().map(|entry| serde_json::json!({ "id": entry.item.to_string(), "extension_only": entry.extension_only })).collect();
+    args["construction"] = items
+        .iter()
+        .map(|entry| {
+            let mut item = serde_json::json!({ "id": entry.item.to_string(), "extension_only": entry.extension_only });
+            if let Some((_, geometry)) = clones.iter().find(|(id, _)| *id == entry.item) {
+                item["geometry"] = geometry.clone();
+            }
+            item
+        })
+        .collect();
     let answer = s.engine.as_ref()?.query("board.snap", &args).ok()?;
     if answer["snapped"] != "anchor" {
         return None;
@@ -442,7 +452,7 @@ pub fn guides(s: &State, snapper: &Snapper) -> Option<El> {
             shape.line(at(start), at(start + DASH), width, LineCap::Butt, color)
         })
     });
-    let shape = construction::draw(s, &snapper.construction.get_construction_items(), shape, color);
+    let shape = construction::draw(s, &snapper.construction.get_construction_items(), &snapper.clones, shape, color);
     Some(canvas(shape).key("snap-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
 }
 

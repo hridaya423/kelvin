@@ -1167,6 +1167,10 @@ pub fn tuning_settings_scene(s: &mut State, target: bool) {
     meander::settings_scene(s, target);
 }
 
+pub fn tuning_settings_delay_scene(s: &mut State) {
+    meander::delay_scene(s);
+}
+
 pub fn tuning_tool(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Meander(_)))
 }

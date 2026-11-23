@@ -9,11 +9,14 @@ use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::expr::item::find_by_uuid;
 use kelvin_engine::pcb::layer::PcbLayerId;
-use kelvin_engine::pcb::shape::ShapeType;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
 use rune::{Color, LineCap, Shape};
+use serde_json::{Value, json};
 
 use super::super::State;
+use super::grid::Snapper;
 use super::{board, screen};
 
 const DASH: f32 = 8.0;
@@ -98,15 +101,65 @@ fn cross(s: &State, at: V2, color: Color, shape: Shape) -> Shape {
     shape.line([p[0], p[1] - 5.0], [p[0], p[1] + 5.0], 1.0, LineCap::Butt, color)
 }
 
-pub fn draw(s: &State, items: &[ConstructionItem], mut shape: Shape, color: Color) -> Shape {
+struct Geometry {
+    kind: ShapeType,
+    start: V2,
+    end: V2,
+    center: V2,
+    mid: V2,
+    radius: f64,
+}
+
+fn geometry_of(b: &Board, entry: &ConstructionItem, clones: &[(Kiid, Value)]) -> Option<Geometry> {
+    if let Some((_, geometry)) = clones.iter().find(|(id, _)| *id == entry.item) {
+        let point = |name: &str| Some(V2::new(i32::try_from(geometry[name][0].as_i64()?).ok()?, i32::try_from(geometry[name][1].as_i64()?).ok()?));
+        let kind = match geometry["kind"].as_str()? {
+            "segment" => ShapeType::Segment,
+            "arc" => ShapeType::Arc,
+            "circle" => ShapeType::Circle,
+            _ => ShapeType::Rectangle,
+        };
+        let (start, center) = (point("start")?, point("center")?);
+        return Some(Geometry { kind, start, end: point("end")?, center, mid: point("mid")?, radius: f64::from(center.x - start.x).hypot(f64::from(center.y - start.y)) });
+    }
+    let found = find_by_uuid(b, &entry.item)?;
+    let ItemRef::PcbShape(item) = found.view(b) else { return None };
+    let drawing = &item.base;
+    let arc = drawing.shape == ShapeType::Arc;
+    let center = match drawing.shape {
+        ShapeType::Arc => drawing.arc_center,
+        ShapeType::Rectangle => V2::new(drawing.start.x + (drawing.end.x - drawing.start.x) / 2, drawing.start.y + (drawing.end.y - drawing.start.y) / 2),
+        _ => drawing.start,
+    };
+    Some(Geometry { kind: drawing.shape, start: drawing.start, end: drawing.end, center, mid: if arc { drawing.arc_mid() } else { drawing.start }, radius: if arc { f64::from(drawing.radius()) } else { 0.0 } })
+}
+
+pub fn clone_geometry(shape: &EdaShape) -> Option<Value> {
+    let kind = match shape.shape {
+        ShapeType::Segment => "segment",
+        ShapeType::Arc => "arc",
+        ShapeType::Circle => "circle",
+        ShapeType::Rectangle => "rectangle",
+        _ => return None,
+    };
+    let (start, end) = (shape.start, shape.end);
+    let arc = shape.shape == ShapeType::Arc;
+    let center = match shape.shape {
+        ShapeType::Arc => shape.arc_center,
+        ShapeType::Rectangle => V2::new(start.x + (end.x - start.x) / 2, start.y + (end.y - start.y) / 2),
+        _ => start,
+    };
+    let mid = if arc { shape.arc_mid() } else { start };
+    Some(json!({ "kind": kind, "start": [start.x, start.y], "end": [end.x, end.y], "center": [center.x, center.y], "mid": [mid.x, mid.y] }))
+}
+
+pub fn draw(s: &State, items: &[ConstructionItem], clones: &[(Kiid, Value)], mut shape: Shape, color: Color) -> Shape {
     let Some(host) = board::host(s) else { return shape };
     let b = host.board;
     for entry in items {
-        let Some(found) = find_by_uuid(b, &entry.item) else { continue };
-        let ItemRef::PcbShape(item) = found.view(b) else { continue };
-        let drawing = &item.base;
-        let (start, end) = (drawing.start, drawing.end);
-        match drawing.shape {
+        let Some(found) = geometry_of(b, entry, clones) else { continue };
+        let (start, end, center, radius) = (found.start, found.end, found.center, found.radius);
+        match found.kind {
             ShapeType::Segment if entry.extension_only => {
                 let along = end - start;
                 shape = ray(shape, start, start - along, 1.0, color, s);
@@ -117,9 +170,8 @@ pub fn draw(s: &State, items: &[ConstructionItem], mut shape: Shape, color: Colo
                 shape = ray(shape, end, start, 1.0, color, s);
             }
             ShapeType::Arc => {
-                let (center, radius) = (drawing.arc_center, drawing.radius());
                 let angle_of = |p: V2| f64::from(p.y - center.y).atan2(f64::from(p.x - center.x));
-                let mid = drawing.arc_mid();
+                let mid = found.mid;
                 let (to_mid, to_start) = (V2::new(mid.x - center.x, mid.y - center.y), V2::new(start.x - center.x, start.y - center.y));
                 let direction = if i64::from(to_start.x) * i64::from(to_mid.y) - i64::from(to_start.y) * i64::from(to_mid.x) > 0 { 1.0 } else { -1.0 };
                 let sweep = if entry.extension_only {
@@ -129,13 +181,26 @@ pub fn draw(s: &State, items: &[ConstructionItem], mut shape: Shape, color: Colo
                     std::f64::consts::TAU * direction
                 };
                 let from = if entry.extension_only { angle_of(end) } else { angle_of(start) };
-                shape = dashed(shape, &arc_points(center, f64::from(radius), from, sweep, s), 1.0, color);
+                shape = dashed(shape, &arc_points(center, radius, from, sweep, s), 1.0, color);
                 shape = cross(s, center, color, shape);
             }
             ShapeType::Circle => shape = cross(s, start, color, shape),
-            ShapeType::Rectangle => shape = cross(s, V2::new(start.x + (end.x - start.x) / 2, start.y + (end.y - start.y) / 2), color, shape),
+            ShapeType::Rectangle => shape = cross(s, center, color, shape),
             _ => {}
         }
     }
     shape
+}
+
+pub fn propose_clone(s: &State, id: Kiid, snapper: &mut Snapper) {
+    if !s.ui.advanced.enable_extension_snaps {
+        return;
+    }
+    let Some(host) = board::host(s) else { return };
+    let Some(found) = find_by_uuid(host.board, &id) else { return };
+    let ItemRef::PcbShape(item) = found.view(host.board) else { return };
+    let Some(geometry) = clone_geometry(&item.base) else { return };
+    let clone = Kiid::random();
+    snapper.clones.push((clone, geometry));
+    snapper.construction.propose_construction_items(vec![ConstructionItem { item: clone, extension_only: false }], true, now_ms());
 }

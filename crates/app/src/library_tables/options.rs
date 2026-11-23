@@ -7,7 +7,7 @@ use kelvin_engine::project::library_table::{format_options, parse_options};
 use rune::{Cursor, El, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
-use super::{FORMAT, LibraryTables, NICKNAME, OPTIONS, TableKind, panel};
+use super::{FORMAT, LibraryTables, NICKNAME, OPTIONS, TableKind, URI, panel};
 use crate::shell::State;
 use crate::shell::chrome::{caps, group_label};
 use crate::theme::{Colors, motion, radius, text as ty};
@@ -56,6 +56,16 @@ pub fn option_edit(s: &mut State, row: usize, column: usize) -> &mut rune::TextE
 
 impl State {
     pub fn library_tables_edit_options(&mut self) {
+        let database = {
+            let tables = panel(self);
+            let selected = tables.selected.and_then(|row| tables.side()?.entries.get(row));
+            selected.filter(|entry| tables.kind == TableKind::Symbol && entry.cells[FORMAT].text.trim() == "Database").map(|entry| entry.cells[URI].text.trim().to_owned())
+        };
+        if let Some(uri) = database {
+            let path = std::path::PathBuf::from(super::environment(self).expand(&uri, false));
+            self.open_database_settings(&path);
+            return;
+        }
         let tables = panel(self);
         let row = tables.selected.filter(|row| tables.side().is_some_and(|side| *row < side.entries.len()));
         let Some((row, entry)) = row.and_then(|row| Some((row, tables.side()?.entries.get(row)?))) else { return };

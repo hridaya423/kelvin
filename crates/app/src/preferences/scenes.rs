@@ -172,6 +172,16 @@ pub fn footprint_defaults(s: &mut State) {
     page(s, 25);
 }
 
+pub fn footprint_text_items(s: &mut State) {
+    page(s, 25);
+    s.preferences_text_item_layer(0, "F.Fab");
+    s.preferences_text_item_add();
+    s.preferences.as_mut().unwrap().text_items[1] = TextEdit::new("${DATASHEET}");
+    s.preferences_text_item_edited(1);
+    s.preferences_text_item_layer(1, "B.Fab");
+    s.preferences.as_mut().unwrap().filter = TextEdit::new("default text items");
+}
+
 pub fn action_plugins(s: &mut State) {
     let entry = |index: usize, name: &str, description: &str, show: bool| crate::shell::plugin_runner::Entry { index, name: name.into(), category: "Modify PCB".into(), description: description.into(), path: format!("scripting/plugins/{name}.py"), show_toolbar_button: show };
     s.plugins.entries = vec![entry(0, "Round Tracks", "Rounds the corners of tracks", true), entry(1, "Place Fiducials", "Adds three fiducials near the corners", false), entry(2, "Panelize", "Makes a panel of the board", false)];

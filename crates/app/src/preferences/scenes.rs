@@ -179,6 +179,10 @@ fn titled(s: &mut State, group: &str, title: &str) {
     s.preferences_page(index);
 }
 
+pub fn sheet_toolbars(s: &mut State) {
+    titled(s, "Drawing Sheet Editor", "Toolbars");
+}
+
 pub fn hotkeys(s: &mut State) {
     titled(s, "Common", "Hotkeys");
 }

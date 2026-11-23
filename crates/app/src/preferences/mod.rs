@@ -5,6 +5,7 @@ mod grid_list;
 mod layer_names;
 pub(crate) mod plugin_status;
 mod text_items;
+mod toolbars;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -13,6 +14,8 @@ mod common_tests;
 mod eeschema_tests;
 #[cfg(test)]
 mod program_tests;
+#[cfg(test)]
+mod toolbar_tests;
 #[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]
@@ -82,6 +85,7 @@ pub struct Preferences {
     pub api_socket: Option<String>,
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
+    pub toolbar: toolbars::Toolbar,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -378,6 +382,7 @@ impl State {
             api_socket: self.api_socket(),
             edits: Vec::new(),
             text_items: Vec::new(),
+            toolbar: toolbars::Toolbar::of(self),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
@@ -575,6 +580,7 @@ impl State {
     }
 
     fn apply_preferences(&mut self, preferences: &Preferences) {
+        self.apply_toolbar_preferences(preferences);
         if !preferences.changed_viewer3d.is_empty() {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
         }

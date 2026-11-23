@@ -6,6 +6,8 @@ use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
 use super::pages::{FP_LAYERS, Maintenance, PAGES, Row};
 use super::text_items::text_item_of;
+use super::toolbars::toolbar_filter_of;
+use crate::shell::toolbar_config::ToolbarEditor;
 use super::{COLOR_PREVIEW_SIZE, Preferences, TITLE, edit_of, filter_of};
 use kelvin_app::canvas::CANVAS_MARK;
 use crate::shell::{PREVIEW, State};
@@ -142,6 +144,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::GridList => grid_list(p, c),
         Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),
+        Row::Toolbars(editor) => toolbars(p, c, *editor),
         Row::ActionPlugins => super::action_plugins::view(p, c),
         Row::ApiStatus => text(p.api_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
@@ -158,6 +161,48 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             labelled(c, label, swatch)
         }
     }
+}
+
+fn toolbars(p: &Preferences, c: &Colors, editor: ToolbarEditor) -> El {
+    let items = p.toolbar_items(editor);
+    let selected = p.toolbar.selected;
+    let list = items.into_iter().enumerate().map(|(index, name)| {
+        let on = selected == Some(index);
+        row()
+            .key(format!("preferences-toolbar-item-{index}"))
+            .h(ROW_H)
+            .px(12.0)
+            .items_center()
+            .radius(radius::ROW)
+            .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("option")
+            .checked(on)
+            .label(name.clone())
+            .child(text(name).font(ty::LABEL).color(c.ink))
+            .on_press(move |s: &mut State| s.preferences_toolbar_select(index))
+    });
+    let button = |key: &str, label: &str, on_press: fn(&mut State, ToolbarEditor)| chip(format!("preferences-toolbar-{key}"), label.to_owned(), false, c).on_press(move |s: &mut State| on_press(s, editor));
+    let actions = row()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .flex_wrap()
+        .child(button("up", "Move up", |s, e| s.preferences_toolbar_move(e, true)))
+        .child(button("down", "Move down", |s, e| s.preferences_toolbar_move(e, false)))
+        .child(button("delete", "Delete", State::preferences_toolbar_delete))
+        .child(button("separator", "Insert separator", State::preferences_toolbar_separator))
+        .child(button("spacer", "Insert spacer", State::preferences_toolbar_spacer))
+        .child(button("reset", "Reset to defaults", State::preferences_toolbar_reset));
+    let filter = TextInput::new(&p.toolbar.filter).width(Some(TEXT_W)).label("Filter actions").placeholder(" Filter actions").text_style(ty::LABEL).height(28.0).on_edit(toolbar_filter_of).build(&p.kit).key("preferences-toolbar-filter");
+    let hits = p.toolbar.hits(editor).into_iter().map(|(id, name)| chip(format!("preferences-toolbar-add-{id}"), name.to_owned(), false, c).on_press(move |s: &mut State| s.preferences_toolbar_add(editor, id)));
+    col()
+        .gap(6.0)
+        .child(col().key("preferences-toolbar-list").gap(1.0).px(space::ROW_PAD).max_h(220.0).scroll(ScrollSpec { stick_bottom: false }).children(list))
+        .child(actions)
+        .child(row().px(space::ROW_PAD).child(filter))
+        .child(row().key("preferences-toolbar-hits").flex_wrap().gap(6.0).px(space::ROW_PAD).children(hits))
 }
 
 fn text_items(p: &Preferences, c: &Colors) -> El {

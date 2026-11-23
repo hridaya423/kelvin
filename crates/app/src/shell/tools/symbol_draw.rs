@@ -207,15 +207,19 @@ pub(super) fn finish(s: &mut State, tx: &mut Tx) {
     match (kind, points.as_slice()) {
         (Kind::Text, [at, ..]) => {
             s.open_symbol_form("lib_text.add", tx);
+            let size = i64::from(s.ui.symbol_editor.defaults_text_size) * 25_400;
             if let Some(form) = s.palette.form.as_mut() {
                 form.preset_point("at", library(*at));
+                form.fill_length("size", size);
             }
         }
         (Kind::TextBox, [start, end]) => {
             s.open_symbol_form("lib_text_box.add", tx);
+            let size = i64::from(s.ui.symbol_editor.defaults_text_size) * 25_400;
             if let Some(form) = s.palette.form.as_mut() {
                 form.preset_point("start", library(*start));
                 form.preset_point("end", library(*end));
+                form.fill_length("size", size);
             }
         }
         (Kind::Text | Kind::TextBox, _) => {}
@@ -260,6 +264,9 @@ pub(super) fn commit(s: &mut State, kind: Kind, mut points: Vec<V2>) {
         }
     };
     if done {
+        if kind == Kind::Pin {
+            s.symbol_editor.last_pin = Some(id);
+        }
         s.select_symbol_part(id);
     }
 }

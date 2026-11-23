@@ -1130,8 +1130,19 @@ impl State {
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
         let auto_fill = self.ui.pcbnew.editing_auto_fill_zones;
+        let sent: Vec<Call> = calls
+            .iter()
+            .map(|call| match call.command.as_str() {
+                "item.rotate" | "field.set" if !self.ui.eeschema.autoplace_fields_enable => {
+                    let mut args = call.args.clone();
+                    args["autoplace_fields"] = false.into();
+                    Call { command: call.command.clone(), args }
+                }
+                _ => call.clone(),
+            })
+            .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
-        let mut applied = if append_undo { engine.apply_appending(calls) } else { engine.apply_batch(calls) };
+        let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()
             && applied.as_ref().is_ok_and(|applied| !applied.diff.is_empty())

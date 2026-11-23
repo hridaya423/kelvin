@@ -36,6 +36,9 @@ pub struct Appearance {
     pub presets_open: bool,
     pub mru: Vec<String>,
     pub preset_name: rune::TextEdit,
+    pub viewports_open: bool,
+    pub viewport_name: rune::TextEdit,
+    pub viewport_mru: Vec<String>,
     pub switcher: Option<super::presets::Switcher>,
 }
 
@@ -56,6 +59,9 @@ impl Default for Appearance {
             presets_open: false,
             mru: Vec::new(),
             preset_name: rune::TextEdit::new(""),
+            viewports_open: false,
+            viewport_name: rune::TextEdit::new(""),
+            viewport_mru: Vec::new(),
             switcher: None,
         }
     }

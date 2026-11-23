@@ -744,6 +744,26 @@ fn layer_presets_write_kicads_keys_sorted_by_name_drop_unknown_render_layers_and
 }
 
 #[test]
+fn viewports_2d_write_kicads_rectangle_keys_sorted_by_name_and_keep_the_first_of_a_name() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "viewports-2d") else { return };
+    assert!(engine.project.as_ref().unwrap().file.viewports_2d().is_empty());
+    let list = json!([
+        { "name": "Right", "x": 150000000.0, "y": 20000000.0, "w": 40000000.0, "h": 30000000.0 },
+        { "name": "Left", "x": 1.0, "y": 2.0, "w": 3.0, "h": 4.0 },
+        { "name": "Right", "x": 9.0, "y": 9.0, "w": 9.0, "h": 9.0 }
+    ]);
+    apply(&mut engine, "viewports_2d.set", json!({ "viewports": list }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let written = file["board"]["viewports"].as_array().unwrap();
+    assert_eq!(written.iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Left", "Right"]);
+    assert_eq!(written[1], json!({ "name": "Right", "x": 150000000.0, "y": 20000000.0, "w": 40000000.0, "h": 30000000.0 }));
+    assert_eq!(written[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["h", "name", "w", "x", "y"]);
+    let error = engine.apply_batch(&[Call { command: "viewports_2d.set".into(), args: json!({ "viewports": [{ "x": 1.0 }] }) }]).unwrap_err();
+    assert!(error.error.to_string().starts_with("argument `viewports`: is a list of objects"));
+    assert_eq!(engine.project.as_ref().unwrap().file.viewports_2d().len(), 2);
+}
+
+#[test]
 fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists_the_matches() {
     use crate::core::design::DocId;
     use crate::sch::screen::SchItem;

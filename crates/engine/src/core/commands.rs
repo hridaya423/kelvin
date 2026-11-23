@@ -482,6 +482,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::BOM_PRESETS,
     super::setup::VIEWPORTS_3D,
     super::setup::LAYER_PRESETS,
+    super::setup::VIEWPORTS_2D,
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
     super::pcb_autoroute::AUTOROUTE_SELECTED,
     super::pcb_zone_tools::MERGE,

@@ -1522,5 +1522,18 @@ for number in (-5, -1, 0, 1, 5, 2, 3):
     call(f"ToHAlignment({number})", lambda: pcbnew.ToHAlignment(number))
     call(f"GetFlippedAlignment({number})", lambda: pcbnew.GetFlippedAlignment(number))
 call("JoinExtensions", lambda: pcbnew.JoinExtensions(["a", "b"]))
+for connection in range(-2, 8):
+    call(f"PrintZoneConnection({connection})", lambda: pcbnew.PrintZoneConnection(connection))
+for layer in (0, 1, 5, 31, 50, 261, 300, 1000, 2147483647):
+    call(f"ToLAYER_ID({layer})", lambda: pcbnew.ToLAYER_ID(layer))
+for layer in (261, 262, 300, 500, 1094, 1095):
+    call(f"ToGalLayer({layer})", lambda: pcbnew.ToGalLayer(layer))
+call("IsActionRunning", lambda: pcbnew.IsActionRunning())
+call("WarnUserIfOperatingSystemUnsupported", lambda: pcbnew.WarnUserIfOperatingSystemUnsupported())
+call("SetOpenGLInfo", lambda: pcbnew.SetOpenGLInfo("renderer", "vendor", "version"))
+call("SetOpenGLBackendInfo", lambda: pcbnew.SetOpenGLBackendInfo("backend"))
+call("wxGetDefaultPyEncoding", lambda: pcbnew.wxGetDefaultPyEncoding())
+call("wxSetDefaultPyEncoding", lambda: (pcbnew.wxSetDefaultPyEncoding("utf-8"), pcbnew.wxGetDefaultPyEncoding()))
+call("GetCurrentSelection", lambda: len(list(pcbnew.GetCurrentSelection())))
 
 print("DONE", len(results), flush=True)

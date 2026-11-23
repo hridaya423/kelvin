@@ -1,7 +1,7 @@
 import re
 
 from . import _constants as C
-from ._items import KIID
+from ._items import DRAWINGS, KIID
 from ._layer_ids import IsCopperLayer, IsViaPadLayer
 from ._layer_tables import LAYER_NAMES, LEGACY_LAYERS, MAP_3D_TO_PCB, MAP_PCB_TO_3D
 
@@ -383,3 +383,54 @@ def JoinExtensions(aExts):
 
 def GetLanguage():
     return ""
+
+
+_ZONE_CONNECTION_TEXT = {
+    C.ZONE_CONNECTION_NONE: "none",
+    C.ZONE_CONNECTION_THERMAL: "thermal reliefs",
+    C.ZONE_CONNECTION_FULL: "solid",
+    C.ZONE_CONNECTION_THT_THERMAL: "thermal reliefs for PTH",
+}
+
+
+def PrintZoneConnection(aConnection):
+    return _ZONE_CONNECTION_TEXT.get(aConnection, "inherited")
+
+
+def ToLAYER_ID(aLayer):
+    return C.B_Cu if aLayer == 2147483647 else aLayer
+
+
+def ToGalLayer(aInteger):
+    return aInteger
+
+
+def IsActionRunning():
+    return False
+
+
+def WarnUserIfOperatingSystemUnsupported():
+    return False
+
+
+def SetOpenGLInfo(aRenderer, aVendor, aVersion):
+    return None
+
+
+def SetOpenGLBackendInfo(aBackend):
+    return None
+
+
+_default_py_encoding = ["ascii"]
+
+
+def wxGetDefaultPyEncoding():
+    return _default_py_encoding[0]
+
+
+def wxSetDefaultPyEncoding(encoding):
+    _default_py_encoding[0] = encoding
+
+
+def GetCurrentSelection():
+    return DRAWINGS([])

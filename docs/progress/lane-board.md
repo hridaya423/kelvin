@@ -53,7 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
-2026-11-23 10:20 blocked: every open row is moved to another lane by an order or needs a KiCad 10 run that no program on this machine can make
+2026-11-23 10:16 blocked: every open row is moved to another lane by an order or needs a KiCad 10 run that no program on this machine can make
 blocked row: Router: PNS regression logs compared wit :: moved to lane checks by the order of 08:01; no KiCad router binary and no router command in `kicad-cli`, so no KiCad 10 log can be recorded
 blocked row: **Bitmap2cmp panel** (`bitmap2cmp_panel` :: moved to lane schematic by the order of 03:55 (the queue still lists it); no KiCad oracle for the converter
 blocked row: Router: differential pair to a target on :: moved to lane checks by the order of 08:01; needs a KiCad 10 router run that no program on this machine can make

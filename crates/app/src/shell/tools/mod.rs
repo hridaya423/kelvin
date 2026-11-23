@@ -923,6 +923,10 @@ pub fn draw_scene(s: &mut State, kind: &str, state: &str) {
     draw::scene(s, kind, state);
 }
 
+pub fn via_track_scene(s: &mut State) {
+    draw::via_track_scene(s);
+}
+
 pub fn import_scene(s: &mut State, state: &str) {
     draw_import::scene(s, state);
 }

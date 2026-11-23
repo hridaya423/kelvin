@@ -3525,6 +3525,10 @@ Produce PCB")),
         s.set_view(View::Schematic);
         crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
     }),
+    ("board-page-fit", |s| {
+        s.set_view(View::Board);
+        s.zoom_to_area(V2::ZERO, V2::new(297_000_000, 210_000_000));
+    }),
     ("page-settings-board", |s| {
         s.set_view(View::Board);
         crate::dialogs::open(s, &crate::dialogs::page_settings::BOARD);

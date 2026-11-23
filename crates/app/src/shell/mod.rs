@@ -3994,6 +3994,7 @@ Produce PCB")),
     ("board-setup-classes", crate::setup::scene_component_classes),
     ("board-setup-layers", |s| setup_page(s, Action::BoardSetup, "Board Editor Layers")),
     ("board-setup-rules", |s| setup_page(s, Action::BoardSetup, "Custom Rules")),
+    ("board-setup-rules-complete", crate::setup::scene_rules_complete),
     ("board-setup-defaults", |s| setup_page(s, Action::BoardSetup, "Defaults")),
     ("board-setup-stackup", |s| setup_page(s, Action::BoardSetup, "Physical Stackup")),
     ("board-setup-stackup-color", |s| {

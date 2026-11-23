@@ -59,6 +59,37 @@ const FUNCTIONS: &[(&str, Func, bool)] = &[
     ("hascomponentclass", has_component_class, false),
 ];
 
+pub const SIGNATURES: &[&str] = &[
+    "existsOnLayer('x')",
+    "isPlated()",
+    "insideCourtyard('x') DEPRECATED",
+    "insideFrontCourtyard('x') DEPRECATED",
+    "insideBackCourtyard('x') DEPRECATED",
+    "intersectsCourtyard('x')",
+    "intersectsFrontCourtyard('x')",
+    "intersectsBackCourtyard('x')",
+    "insideArea('x') DEPRECATED",
+    "intersectsArea('x')",
+    "intersectsKeepout('x')",
+    "enclosedByArea('x')",
+    "isMicroVia()",
+    "isBlindVia()",
+    "isBuriedVia()",
+    "isBlindBuriedVia()",
+    "memberOf('x') DEPRECATED",
+    "memberOfGroup('x')",
+    "memberOfFootprint('x')",
+    "memberOfSheet('x')",
+    "memberOfSheetOrChildren('x')",
+    "fromTo('x','y')",
+    "isCoupledDiffPair()",
+    "inDiffPair('x')",
+    "getField('x')",
+    "hasNetclass('x')",
+    "hasExactNetclass('x')",
+    "hasComponentClass('x')",
+];
+
 pub fn get(lower_name: &str) -> Option<FuncCall<PcbExpr>> {
     FUNCTIONS.iter().find(|(name, _, _)| *name == lower_name).map(|&(_, func, _)| {
         Arc::new(move |ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>| func(ctx, vref)) as FuncCall<PcbExpr>

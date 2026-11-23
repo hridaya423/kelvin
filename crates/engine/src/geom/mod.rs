@@ -33,6 +33,7 @@ pub mod shape;
 pub mod shape_arc;
 pub mod shape_circle;
 pub mod shape_collisions;
+pub mod shape_file_io;
 pub mod shape_compound;
 pub mod shape_index;
 pub mod shape_index_list;

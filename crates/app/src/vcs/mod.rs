@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::{VcsProject, vcs_call};
-use kelvin_engine::vcs::{ConnType, GitPreferences, conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
+use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -134,6 +134,7 @@ pub struct Vcs {
     pub remote_ready: bool,
     pub last_fetch: Instant,
     pub prefs: GitPreferences,
+    pub repositories: Vec<Repository>,
     pub pref_name: TextEdit,
     pub pref_email: TextEdit,
     pub pref_interval: TextEdit,
@@ -171,6 +172,7 @@ impl Default for Vcs {
             remote_ready: false,
             last_fetch: Instant::now(),
             prefs: GitPreferences { enable_git: true, update_interval: 5, use_default_author: true, author_name: String::new(), author_email: String::new() },
+            repositories: Vec::new(),
             pref_name: TextEdit::new(""),
             pref_email: TextEdit::new(""),
             pref_interval: TextEdit::new(""),
@@ -599,6 +601,7 @@ impl State {
         self.vcs.pref_email = TextEdit::new(email);
         self.vcs.pref_interval = TextEdit::new(prefs.update_interval.to_string());
         self.vcs.prefs = prefs;
+        self.vcs.repositories = repositories();
     }
 
     pub fn vcs_set_prefs(&mut self, change: impl FnOnce(&mut GitPreferences)) {

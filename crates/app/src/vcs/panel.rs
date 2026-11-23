@@ -2,7 +2,7 @@
 // kicad/local_history_pane.cpp: their fields, labels and checks, laid out as Kelvin's version control panel.
 
 use rune::{Cursor, El, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
-use kelvin_engine::vcs::UPDATE_INTERVAL_MAX;
+use kelvin_engine::vcs::{Repository, UPDATE_INTERVAL_MAX};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, SegmentedControl, Switch, TextArea, TextInput};
 use serde_json::json;
 
@@ -632,8 +632,30 @@ fn preferences(s: &State, k: &Kit, c: &Colors) -> El {
             .child(rule(c))
             .child(default_author)
             .child(labelled("Author name", name, c))
-            .child(labelled("Author e-mail", email, c)),
+            .child(labelled("Author e-mail", email, c))
+            .child(rule(c))
+            .child(text("Repositories").font(ty::LABEL_STRONG).color(c.ink))
+            .child(repositories(&v.repositories, c)),
     )
+}
+
+fn repositories(list: &[Repository], c: &Colors) -> El {
+    if list.is_empty() {
+        return quiet("No repository has a saved sign-in yet.", c);
+    }
+    let rows = list.iter().enumerate().map(|(index, repository)| {
+        let login = match repository.auth_type.as_str() {
+            "ssh" if repository.ssh_path.is_empty() => format!("SSH, {}", repository.username),
+            "ssh" => format!("SSH, {}, key {}", repository.username, repository.ssh_path),
+            "password" => format!("Password, {}", repository.username),
+            _ => "Local".to_owned(),
+        };
+        col().gap(2.0)
+            .key(format!("vcs-repository-{index}"))
+            .child(text(repository.name.clone()).font(ty::LABEL).color(c.ink))
+            .child(quiet(login, c))
+    });
+    col().gap(8.0).children(rows)
 }
 
 fn git_off(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {

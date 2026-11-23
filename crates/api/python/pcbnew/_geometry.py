@@ -185,11 +185,24 @@ class VECTOR2I:
         return self._make(-self.y, self.x)
 
     def Resize(self, length):
-        norm = math.hypot(self.x, self.y)
-        if norm == 0:
+        if self.x == 0 and self.y == 0:
             return self._make(0, 0)
-        scaled = length / norm
-        return self._make(KiROUND(self.x * scaled), KiROUND(self.y * scaled))
+        length = int(length)
+        if abs(self.x) == abs(self.y):
+            new_x = new_y = abs(length) * math.sqrt(0.5)
+        else:
+            from ._seg import _rescale
+
+            x_squared = self.x * self.x
+            y_squared = self.y * self.y
+            length_squared = x_squared + y_squared
+            new_length_squared = length * length
+            new_x = math.sqrt(_rescale(new_length_squared, x_squared, length_squared))
+            new_y = math.sqrt(_rescale(new_length_squared, y_squared, length_squared))
+        direction = (length > 0) - (length < 0)
+        x = -KiROUND(new_x) if self.x < 0 else KiROUND(new_x)
+        y = -KiROUND(new_y) if self.y < 0 else KiROUND(new_y)
+        return self._make(x * direction, y * direction)
 
     def Format(self):
         return f"VECTOR2<int>({self.x}, {self.y})"

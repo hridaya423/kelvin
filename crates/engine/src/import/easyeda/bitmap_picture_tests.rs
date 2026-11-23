@@ -101,3 +101,22 @@ fn a_picture_of_a_sheet_that_is_not_svg_becomes_an_image_centred_on_its_box_that
 
     assert!(sheet_bitmap(b"not a picture", size, V2D::new(0.0, 0.0), size).is_none());
 }
+
+#[test]
+fn the_density_of_a_jpeg_sets_the_resolution_of_the_image_as_wx_hands_it_to_updateppi() {
+    use image::codecs::jpeg::{JpegEncoder, PixelDensity, PixelDensityUnit};
+    let size = V2D::new(20.0, 10.0);
+    let picture = RgbImage::from_fn(8, 8, |x, y| image::Rgb([(x * 30) as u8, (y * 30) as u8, 90]));
+    let ppi_of = |density: PixelDensity| {
+        let jpeg = encoded(|bytes| {
+            let mut encoder = JpegEncoder::new_with_quality(bytes, 90);
+            encoder.set_pixel_density(density);
+            encoder.encode_image(&picture).expect("the JPEG is written");
+        });
+        let SchItem::Bitmap(bitmap) = sheet_bitmap(&jpeg, size, V2D::new(0.0, 0.0), size).expect("the picture is read") else { panic!("an image") };
+        bitmap.ppi
+    };
+    assert_eq!(ppi_of(PixelDensity { density: (150, 150), unit: PixelDensityUnit::Inches }), 150);
+    assert_eq!(ppi_of(PixelDensity { density: (59, 59), unit: PixelDensityUnit::Centimeters }), 150);
+    assert_eq!(ppi_of(PixelDensity { density: (1, 1), unit: PixelDensityUnit::PixelAspectRatio }), 300, "a JPEG without a unit keeps the default");
+}

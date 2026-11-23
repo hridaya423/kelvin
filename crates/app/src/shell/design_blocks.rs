@@ -187,6 +187,11 @@ fn update(s: &mut State, command: &str) {
     open_command(s, command, &presets);
 }
 
+fn properties(s: &mut State) {
+    let Some(id) = s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone()) else { return };
+    crate::dialogs::pcb::design_block_properties::open(s, &id);
+}
+
 fn act_on_block(s: &mut State, command: &str) {
     let Some(id) = s.design_blocks.as_ref().and_then(|panel| panel.block()).map(|block| block.id.clone()) else { return };
     open_command(s, command, &[("block", id)]);
@@ -332,7 +337,7 @@ fn actions(s: &State, panel: &Panel) -> El {
             ]
         })
         .child(pair(
-            button(s, "properties", "Properties", chosen, |s| act_on_block(s, "design_block.set_properties")),
+            button(s, "properties", "Properties", chosen, properties),
             button(s, "delete", "Delete", chosen, |s| act_on_block(s, "design_block.delete")),
         ))
         .child(sized_button(s, "new-library", "New library", true, WIDE_W, |s| open_command(s, "design_block.create_library", &[])))
@@ -379,6 +384,11 @@ pub fn scene(s: &mut State) {
     if let Some(id) = first {
         select(s, &id);
     }
+}
+
+pub fn properties_scene(s: &mut State) {
+    scene(s);
+    properties(s);
 }
 
 pub fn board_scene(s: &mut State) {
@@ -460,6 +470,36 @@ mod tests {
         assert!(s.design_blocks.as_ref().unwrap().selected.is_none());
         s.run(Action::ToggleDesignBlocks);
         assert!(s.design_blocks.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_properties_dialog_loads_the_block_edits_its_default_fields_and_refuses_a_duplicate_name() {
+        let (dir, mut s) = project("the_properties");
+        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
+        call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": "Amp", "description": "An amplifier", "keywords": "gain", "fields": [["Gain", "10"]] }));
+        s.run(Action::ToggleDesignBlocks);
+        select(&mut s, "Blocks:Amp");
+        super::properties(&mut s);
+        let form = s.palette.form.as_ref().expect("the dialog opens");
+        assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Design Block Properties"));
+        let values = form.values();
+        assert_eq!((values["name"].as_str(), values["keywords"].as_str(), values["rows"].as_str(), values["field_name_0"].as_str(), values["field_value_0"].as_str()), (Some("Amp"), Some("gain"), Some("1"), Some("Gain"), Some("10")));
+        (form.dialog.unwrap().buttons[0].press)(&mut s);
+        let form = s.palette.form.as_mut().unwrap();
+        assert_eq!(form.values()["field_name_1"].as_str(), Some("Untitled Field"));
+        form.fill("field_name_1", "Gain");
+        form::check(&mut s);
+        assert!(matches!(s.palette.form.as_ref().unwrap().outcome, form::Outcome::Invalid), "a duplicate name is refused");
+        let form = s.palette.form.as_mut().unwrap();
+        form.fill("field_name_1", "Supply");
+        form.fill("field_value_1", "5 V");
+        form.fill("keywords", "gain amplifier");
+        form::check(&mut s);
+        form::apply(&mut s);
+        let info = s.engine.as_ref().unwrap().query("design_block.info", &json!({ "block": "Blocks:Amp" })).expect("the block is read");
+        assert_eq!((info["keywords"].as_str(), info["fields"].clone()), (Some("gain amplifier"), json!([["Gain", "10"], ["Supply", "5 V"]])));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

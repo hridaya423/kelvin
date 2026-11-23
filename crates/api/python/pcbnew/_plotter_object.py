@@ -1,0 +1,184 @@
+import json
+import os
+import tempfile
+
+
+def _json(value):
+    if isinstance(value, (list, tuple)):
+        return [_json(item) for item in value]
+    if hasattr(value, "AsDegrees"):
+        return value.AsDegrees()
+    if hasattr(value, "r") and hasattr(value, "a"):
+        return [value.r, value.g, value.b, value.a]
+    if hasattr(value, "x") and hasattr(value, "y"):
+        return [value.x, value.y]
+    return value
+
+
+def _pen(plume):
+    return plume if isinstance(plume, str) else chr(plume)
+
+
+class PLOTTER:
+    def __init__(self, controller):
+        self._controller = controller
+
+    def _record(self, name, *args):
+        self._controller._ops.append({"op": name, "args": [_json(arg) for arg in args]})
+
+    def _run(self, ops, target=None):
+        from ._plotter import _layer_names, _plot_arguments, _run_plot
+
+        controller = self._controller
+        arguments = _plot_arguments(controller._options, _layer_names([controller._layer]), controller._open_color, *controller._sheet)
+        handle = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        with handle:
+            json.dump(ops, handle)
+        try:
+            output = _run_plot(controller._board, arguments + ["--script", handle.name], target or controller._plot_file, must_write=False)
+        finally:
+            os.unlink(handle.name)
+        return json.loads(output)
+
+    def _query(self, name, *args):
+        ops = self._controller._ops + [{"op": name, "args": [_json(arg) for arg in args]}]
+        return self._run(ops)[-1]
+
+    def StartPlot(self, page_number):
+        self._record("StartPlot", page_number)
+        return True
+
+    def EndPlot(self):
+        self._record("EndPlot")
+        return True
+
+    def SetNegative(self, negative):
+        self._record("SetNegative", bool(negative))
+
+    def SetColorMode(self, color_mode):
+        self._record("SetColorMode", bool(color_mode))
+
+    def GetColorMode(self):
+        return self._query("GetColorMode")
+
+    def SetPlotMirrored(self, mirror):
+        self._record("SetPlotMirrored", bool(mirror))
+
+    def GetPlotMirrored(self):
+        return self._query("GetPlotMirrored")
+
+    def SetCurrentLineWidth(self, width, data=None):
+        self._record("SetCurrentLineWidth", width)
+
+    def GetCurrentLineWidth(self):
+        return self._query("GetCurrentLineWidth")
+
+    def SetColor(self, color):
+        self._record("SetColor", color)
+
+    def SetDash(self, line_width, line_style):
+        self._record("SetDash", line_width, int(line_style))
+
+    def SetCreator(self, creator):
+        self._record("SetCreator", creator)
+
+    def SetTitle(self, title):
+        self._record("SetTitle", title)
+
+    def SetAuthor(self, author):
+        self._record("SetAuthor", author)
+
+    def SetSubject(self, subject):
+        self._record("SetSubject", subject)
+
+    def GetPlotterType(self):
+        return self._query("GetPlotterType")
+
+    def GetIUsPerDecimil(self):
+        return self._query("GetIUsPerDecimil")
+
+    def GetPlotterArcLowDef(self):
+        return self._query("GetPlotterArcLowDef")
+
+    def GetPlotterArcHighDef(self):
+        return self._query("GetPlotterArcHighDef")
+
+    def GetPlotOffsetUserUnits(self):
+        from ._geometry import VECTOR2I
+
+        return VECTOR2I(*self._query("GetPlotOffsetUserUnits"))
+
+    def SetLayerPolarity(self, positive):
+        self._record("SetLayerPolarity", bool(positive))
+
+    def Rect(self, p1, p2, fill, width, corner_radius=0):
+        self._record("Rect", p1, p2, int(fill), width, corner_radius)
+
+    def Circle(self, pos, diametre, fill, width):
+        self._record("Circle", pos, diametre, int(fill), width)
+
+    def Arc(self, *arguments):
+        self._record("Arc3" if len(arguments) == 5 else "Arc", *arguments)
+
+    def BezierCurve(self, start, control1, control2, end, tolerance, line_thickness):
+        self._record("BezierCurve", start, control1, control2, end, tolerance, line_thickness)
+
+    def PenTo(self, pos, plume):
+        self._record("PenTo", pos, _pen(plume))
+
+    def MoveTo(self, pos):
+        self._record("MoveTo", pos)
+
+    def LineTo(self, pos):
+        self._record("LineTo", pos)
+
+    def FinishTo(self, pos):
+        self._record("FinishTo", pos)
+
+    def PenFinish(self):
+        self._record("PenFinish")
+
+    def PlotPoly(self, corners, fill, width=0, data=None):
+        self._record("PlotPoly", list(corners), int(fill), width)
+
+    def ThickSegment(self, start, end, width, data=None):
+        self._record("ThickSegment", start, end, width)
+
+    def ThickArc(self, centre, start_angle, angle, radius, width, data=None):
+        self._record("ThickArc", centre, start_angle, angle, radius, width)
+
+    def ThickRect(self, p1, p2, width, data=None):
+        self._record("ThickRect", p1, p2, width)
+
+    def ThickCircle(self, pos, diametre, width, data=None):
+        self._record("ThickCircle", pos, diametre, width)
+
+    def FilledCircle(self, pos, diametre, data=None):
+        self._record("FilledCircle", pos, diametre)
+
+    def ThickOval(self, pos, size, orient, width, data=None):
+        self._record("ThickOval", pos, size, orient, width)
+
+    def FlashPadCircle(self, pos, diameter, data=None):
+        self._record("FlashPadCircle", pos, diameter)
+
+    def FlashPadOval(self, pos, size, orient, data=None):
+        self._record("FlashPadOval", pos, size, orient)
+
+    def FlashPadRect(self, pos, size, orient, data=None):
+        self._record("FlashPadRect", pos, size, orient)
+
+    def FlashPadRoundRect(self, pos, size, corner_radius, orient, data=None):
+        self._record("FlashPadRoundRect", pos, size, corner_radius, orient)
+
+    def FlashPadTrapez(self, pos, corners, orient, data=None):
+        self._record("FlashPadTrapez", pos, list(corners), orient)
+
+    def FlashRegularPolygon(self, pos, diameter, corner_count, orient, data=None):
+        self._record("FlashRegularPolygon", pos, diameter, corner_count, orient)
+
+    def Marker(self, position, diametre, shape_id):
+        self._record("Marker", position, diametre, shape_id)
+
+    def Text(self, pos, color, text, orient, size, h_justify, v_justify, pen_width, italic, bold, multiline, font=None, metrics=None, data=None):
+        self._record("Text", pos, color, text, orient, size, int(h_justify), int(v_justify), pen_width, bool(italic), bool(bold), bool(multiline))

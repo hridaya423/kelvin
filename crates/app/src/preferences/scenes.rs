@@ -59,6 +59,11 @@ pub fn pcb_display(s: &mut State) {
     page(s, 11);
 }
 
+pub fn cross_probing(s: &mut State) {
+    page(s, 11);
+    s.preferences.as_mut().expect("open").filter = TextEdit::new("cross-probed");
+}
+
 pub fn pcb_origin(s: &mut State) {
     page(s, 12);
 }

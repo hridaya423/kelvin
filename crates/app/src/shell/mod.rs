@@ -2868,6 +2868,9 @@ Produce PCB")),
     }),
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
+    ("point-editor-arc-keep-center", |s| tools::point_edit_arc_scene(s, 0)),
+    ("point-editor-arc-keep-endpoints", |s| tools::point_edit_arc_scene(s, 1)),
+    ("point-editor-arc-keep-radius", |s| tools::point_edit_arc_scene(s, 2)),
     ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
     ("point-editor-extension-snaps", tools::point_edit_extension_snap_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
@@ -2884,6 +2887,11 @@ Produce PCB")),
         s.set_view(View::Board);
         let entry = |index: usize, name: &str| plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: true };
         s.plugins.entries = vec![entry(0, "Round Tracks"), entry(1, "Nudge R1")];
+        let file = std::env::temp_dir().join("kelvin-plugin-scene-icon.png");
+        let picture = image::RgbaImage::from_fn(24, 24, |x, y| if (x / 6 + y / 6) % 2 == 0 { image::Rgba([232, 120, 90, 255]) } else { image::Rgba([90, 140, 232, 255]) });
+        if picture.save(&file).is_ok() {
+            s.plugins.set_icons(vec![("Nudge R1".to_owned(), file)]);
+        }
     }),
     ("plugins-run", |s| {
         s.refresh_plugins();
@@ -2972,6 +2980,7 @@ Produce PCB")),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("move-individually", |s| tools::individually_scene(s)),
+    ("move-free-pad", tools::free_pad_scene),
     ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
@@ -3521,6 +3530,10 @@ Produce PCB")),
         s.set_view(View::Schematic);
         crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
     }),
+    ("board-page-fit", |s| {
+        s.set_view(View::Board);
+        s.zoom_to_area(V2::ZERO, V2::new(297_000_000, 210_000_000));
+    }),
     ("page-settings-board", |s| {
         s.set_view(View::Board);
         crate::dialogs::open(s, &crate::dialogs::page_settings::BOARD);
@@ -3631,6 +3644,10 @@ Produce PCB")),
             report.page = report.pages.len().saturating_sub(1);
         }
     }),
+    ("compare-footprint-blend", |s| {
+        SCENES.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
+        s.set_visual_blend(25);
+    }),
     ("bare", |s| s.ui.panels = false),
     ("ds-grid", |s| {
         let grid = &mut s.ui.pl_editor.base.window.inner.grid;
@@ -3702,6 +3719,8 @@ Produce PCB")),
     ("context-select", palette::scenes::context_select),
     ("context-footprint", palette::scenes::context_footprint),
     ("context-zone", palette::scenes::context_zone),
+    ("context-footprint-editor-pad", palette::scenes::context_footprint_editor_pad),
+    ("context-footprint-editor-zoom", palette::scenes::context_footprint_editor_zoom),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
     ("context-pins", palette::scenes::context_pins),
@@ -3709,6 +3728,7 @@ Produce PCB")),
     ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
+    ("symbol-context-zoom", palette::scenes::symbol_context_zoom),
     ("symbol-actions-flyout", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
@@ -4358,6 +4378,7 @@ Produce PCB")),
     ("preferences-maintenance-confirm", crate::preferences::scenes::maintenance_confirm),
     ("preferences-search", crate::preferences::scenes::search),
     ("preferences-pcb-display", crate::preferences::scenes::pcb_display),
+    ("preferences-cross-probing", crate::preferences::scenes::cross_probing),
     ("preferences-pcb-origin", crate::preferences::scenes::pcb_origin),
     ("preferences-pcb-grids", crate::preferences::scenes::pcb_grids),
     ("preferences-footprint-editing", crate::preferences::scenes::footprint_editing),

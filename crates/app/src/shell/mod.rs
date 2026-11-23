@@ -3793,6 +3793,22 @@ Produce PCB")),
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
+    ("footprint-dialog-display-origin", |s| {
+        s.set_view(View::Board);
+        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.ui.pcbnew.pcb_display_origin_mode = 2;
+        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+        select_footprints(s, &["U1"]);
+        crate::dialogs::open(s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    }),
+    ("footprint-editor-display-origin", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.ui.footprint_editor.origin_invert_x_axis = true;
+        s.ui.footprint_editor.origin_invert_y_axis = true;
+        s.ui.pointer = Some([700.0, 400.0]);
+        s.update_readouts();
+    }),
     ("inspect-via-display-origin", |s| {
         s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
         s.ui.pcbnew.pcb_display_origin_mode = 2;

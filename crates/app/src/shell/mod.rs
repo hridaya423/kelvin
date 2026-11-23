@@ -2234,7 +2234,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    let idle = s.tools.active.is_none();
     s.run(a);
+    if idle {
+        tools::prime(s, tx);
+    }
     true
 }
 
@@ -2931,6 +2935,10 @@ Produce PCB")),
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
     ("net-colors-many", |s| s.net_colors_many_scene()),
+    ("toolbar-icons-large", |s| {
+        s.set_view(View::Board);
+        s.ui.common.appearance_toolbar_icon_size = 32;
+    }),
     ("net-colors-shape", |s| s.net_colors_shape_scene()),
     ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),

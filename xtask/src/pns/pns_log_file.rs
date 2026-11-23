@@ -5,6 +5,7 @@ use std::fs;
 use std::iter::Peekable;
 use std::path::Path;
 
+use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::seg::Seg;
 use kelvin_engine::geom::shape_segment::ShapeSegment;
 use kelvin_engine::geom::V2;
@@ -40,6 +41,7 @@ pub struct PnsLogFile {
     event_lines: Vec<String>,
     parsed_items: Vec<Item>,
     removed_ids: BTreeSet<Kiid>,
+    pub view_area: Option<Box2I>,
 }
 
 fn wx_atoi(token: Option<&str>) -> i32 {
@@ -304,6 +306,13 @@ impl PnsLogFile {
             event_lines: Vec::new(),
             parsed_items: Vec::new(),
             removed_ids: BTreeSet::new(),
+            view_area: fs::read_to_string(with_ext("view")).ok().and_then(|text| {
+                let v: Vec<i32> = text.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+                match v.as_slice() {
+                    [x0, y0, x1, y1] => Some(Box2I::from_size(V2::new(*x0, *y0), V2::new(x1 - x0, y1 - y0))),
+                    _ => None,
+                }
+            }),
         };
 
         for line in read(&with_ext("log"))?.lines() {

@@ -59,6 +59,7 @@ shove_p04|SHOVE|1|route|x|simple_shove1
 shove_p07|SHOVE|1|route|x|simple_shove1
 shove_p10|SHOVE|1|route|x|simple_shove1
 shove_p14|SHOVE|1|route|x|simple_shove1
+shove_p15|SHOVE|1|route|x|simple_shove1
 shove_p16|SHOVE|1|route|x|simple_shove1
 shove_p17|SHOVE|1|route|x|simple_shove1
 shove_p18|SHOVE|1|route|x|simple_shove1
@@ -215,6 +216,13 @@ click_mm() { move_mm "$1" "$2"; xdotool click 1; sleep 0.3; }
 save_log() {
     local dir=$1 name=$2
     import -window root "$WORK/before-save-$name.png"
+    python3 - "$WORK/map.txt" "$dir/pns.view" << 'PY'
+import sys
+sx, ox, sy, oy = [float(v) for v in open(sys.argv[1]).read().split()]
+left, top, right, bottom = 340, 132, 1641, 1022
+open(sys.argv[2], "w").write("%d %d %d %d
+" % (round((left - ox) / sx * 1e6), round((top - oy) / sy * 1e6), round((right - ox) / sx * 1e6), round((bottom - oy) / sy * 1e6)))
+PY
     xdotool key 0
     sleep 2
     xdotool type --delay 40 "$dir/pns"

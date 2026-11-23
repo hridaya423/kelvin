@@ -6,7 +6,7 @@ use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::pcb::drc::describe::{item_description, item_map};
 use serde_json::json;
 
-use crate::dialogs::{Control, Dialog, Values, no_check, no_close, title_key, unchanged};
+use crate::dialogs::{Button, Control, Dialog, Values, no_check, no_close, title_key, unchanged};
 use crate::shell::State;
 use crate::shell::model::Units;
 use crate::shell::palette::form::Form;
@@ -31,7 +31,7 @@ pub static GROUP_PROPERTIES: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "OK",
-    buttons: &[],
+    buttons: &[Button { label: "Add Item...", press: |s| s.start_pick_member() }, Button { label: "Remove Item", press: remove_member }],
     default: None,
     modeless: false,
     selection: false,
@@ -61,15 +61,79 @@ fn load(s: &State, form: &mut Form) {
     form.fill("name", &group.name);
     form.fill("library_link", group.lib_id.as_deref().unwrap_or_default());
     form.toggle("locked", group.locked);
+    form.ids.truncate(1);
+    form.ids.extend(group.members.iter().map(ToString::to_string));
+    show_members(s, form, None);
+}
+
+fn described(s: &State, form: &Form) -> Vec<(Kiid, String)> {
+    let Some(engine) = s.engine.as_ref() else { return Vec::new() };
+    let board = engine.design().pcb();
     let units = match s.doc.cursor.units {
         Units::Mm => EdaUnits::Mm,
         Units::Mil => EdaUnits::Mils,
         Units::Inch => EdaUnits::Inch,
     };
     let items = item_map(board);
-    let members: Vec<String> = group.members.iter().filter_map(|member| items.get(member)).map(|item| item_description(board, *item, units)).collect();
-    let count = members.len();
-    form.details = Some(Details::list("Group members", format!("{count} {}", if count == 1 { "member" } else { "members" }), members));
+    form.ids.iter().skip(1).filter_map(|id| Kiid::parse(id)).filter_map(|member| items.get(&member).map(|item| (member, item_description(board, *item, units)))).collect()
+}
+
+fn show_members(s: &State, form: &mut Form, selected: Option<usize>) {
+    let lines: Vec<String> = described(s, form).into_iter().map(|(_, line)| line).collect();
+    let count = lines.len();
+    form.details = Some(Details::choosable_list("Group members", format!("{count} {}", if count == 1 { "member" } else { "members" }), lines, selected));
+}
+
+fn contains_group(s: &State, holder: Kiid, wanted: Kiid) -> bool {
+    let Some(engine) = s.engine.as_ref() else { return false };
+    let board = engine.design().pcb();
+    let mut pending = vec![holder];
+    let mut seen = Vec::new();
+    while let Some(current) = pending.pop() {
+        if seen.contains(&current) {
+            continue;
+        }
+        seen.push(current);
+        let Some(group) = board.groups.iter().find(|group| group.uuid == current) else { continue };
+        if group.members.contains(&wanted) {
+            return true;
+        }
+        pending.extend(group.members.iter().copied());
+    }
+    false
+}
+
+pub fn add_member(s: &mut State, item: Kiid) {
+    let Some(form) = s.palette.form.as_ref() else { return };
+    let Some(group) = form.ids.first().and_then(|id| Kiid::parse(id)) else { return };
+    if form.ids.iter().skip(1).any(|id| Kiid::parse(id) == Some(item)) {
+        return;
+    }
+    if item == group {
+        s.toast(GROUP_PROPERTIES.title, "A group cannot contain itself.", false);
+        return;
+    }
+    if contains_group(s, item, group) {
+        s.toast(GROUP_PROPERTIES.title, "Cannot add this group because it already contains the current group.", false);
+        return;
+    }
+    let Some(mut form) = s.palette.form.take() else { return };
+    form.ids.push(item.to_string());
+    let at = described(s, &form).iter().position(|(member, _)| *member == item);
+    show_members(s, &mut form, at);
+    s.palette.form = Some(form);
+}
+
+fn remove_member(s: &mut State) {
+    let Some(mut form) = s.palette.form.take() else { return };
+    let selected = form.details.as_deref().and_then(|details| details.selected);
+    if let Some(at) = selected
+        && let Some((member, _)) = described(s, &form).into_iter().nth(at)
+    {
+        form.ids.retain(|id| Kiid::parse(id) != Some(member));
+        show_members(s, &mut form, None);
+    }
+    s.palette.form = Some(form);
 }
 
 fn args(values: &Values, form: &Form) -> Values {
@@ -80,6 +144,7 @@ fn args(values: &Values, form: &Form) -> Values {
     for name in ["name", "library_link"] {
         args.insert(name.to_owned(), values.get(name).cloned().unwrap_or_else(|| json!("")));
     }
+    args.insert("members".to_owned(), json!(form.ids.iter().skip(1).collect::<Vec<_>>()));
     if let Some(locked) = values.get("locked") {
         args.insert("locked".to_owned(), locked.clone());
     }

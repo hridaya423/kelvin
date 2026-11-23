@@ -1219,6 +1219,10 @@ impl State {
         tools::start_pick(self, item, x, y, then);
     }
 
+    pub(crate) fn start_pick_member(&mut self) {
+        tools::start_pick_member(self);
+    }
+
     pub(crate) fn start_move_at_origin(&mut self) {
         tools::start_move_at_origin(self);
     }
@@ -1459,6 +1463,7 @@ impl State {
             Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::ToggleSearch => search_pane::toggle(self),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
+            Action::ViewportSwitcher => layers_panel::viewports::open_switcher(self),
             Action::V3dPresetSwitcher => self.open_switcher_3d(false),
             Action::V3dViewportSwitcher => self.open_switcher_3d(true),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
@@ -2835,6 +2840,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
+    ("layer-viewports", |s| layers_panel::viewports::scene(s, false)),
+    ("layer-viewport-switcher", |s| layers_panel::viewports::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
     ("search-pane", |s| search_pane::scene(s, View::Board, 0)),
@@ -3086,6 +3093,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("assign-netclass-wide", crate::dialogs::sch::assign_netclass::scene_wide),
     ("assign-netclass-board", crate::dialogs::sch::assign_netclass::scene_board),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
+    ("text-item-properties-unit", crate::dialogs::sch::field_properties::scene_unit),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),

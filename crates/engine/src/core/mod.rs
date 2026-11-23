@@ -66,6 +66,7 @@ mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
+mod footprint_wizard;
 mod pcb_array;
 mod pcb_array_numbering;
 mod pcb_pack;

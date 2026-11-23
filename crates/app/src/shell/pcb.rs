@@ -770,6 +770,11 @@ fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
         let held: Vec<ItemId> = groups.descendants(group).into_iter().filter_map(|member| picks.get(&member)).flat_map(|(_, items)| items.iter().copied()).collect();
         picks.entry(group).or_insert_with(|| (next, Vec::new())).1.extend(held);
     }
+    for generator in &board.generators {
+        let next = picks.len();
+        let held: Vec<ItemId> = generator.members.iter().filter_map(|member| picks.get(member)).flat_map(|(_, items)| items.iter().copied()).collect();
+        picks.entry(generator.uuid).or_insert_with(|| (next, Vec::new())).1.extend(held);
+    }
     picks
 }
 

@@ -54,6 +54,12 @@ pub struct Draft {
     notice: Option<String>,
 }
 
+impl Draft {
+    pub fn names(&self) -> Vec<String> {
+        self.profiles.iter().map(|profile| profile.name.text.clone()).filter(|name| !name.is_empty()).collect()
+    }
+}
+
 fn draft(s: &mut State) -> &mut Draft {
     match body_mut(s) {
         Body::Profiles(d) => d,

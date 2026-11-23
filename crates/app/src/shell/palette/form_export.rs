@@ -197,7 +197,7 @@ pub(in crate::shell) fn remembered(s: &State) -> Option<Call> {
     let form = s.palette.form.as_ref()?;
     let export = form.export.as_ref()?;
     let extras = export.spec.job?.extras?;
-    Some((extras.remember)(s.engine.as_ref()?, &Value::Object(form.values()), Path::new(export.path.text.trim())))
+    (extras.remember)(s.engine.as_ref()?, &Value::Object(form.values()), Path::new(export.path.text.trim()))
 }
 
 pub fn run(s: &mut State) {
@@ -207,6 +207,9 @@ pub fn run(s: &mut State) {
     }
     if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).is_some_and(|export| export.running.is_some()) {
         return;
+    }
+    if s.palette.form.as_ref().and_then(|form| form.export.as_ref()).and_then(|export| export.spec.job).is_some_and(|job| job.name == "sch.netlist") {
+        s.netlist_remember_edits();
     }
     if let Some(call) = remembered(s)
         && let Err(message) = s.engine_apply(call)

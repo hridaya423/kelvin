@@ -201,7 +201,7 @@ fn notice(engine: &Engine) -> Option<String> {
     super::plot::unsaved(engine).then(|| "Unsaved changes are not in the plot: save first.".to_owned())
 }
 
-const EXTRAS: Extras = Extras { remember, movable: &["layers_to_include_on_all_layers"], below: run_drc_line };
+const EXTRAS: Extras = Extras { remember: |engine, values, path| Some(remember(engine, values, path)), movable: &["layers_to_include_on_all_layers"], below: run_drc_line };
 
 const REMEMBERED: [&str; 26] = [
     "format",

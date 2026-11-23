@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/widgets/symbol_preview_widget.cpp and pcbnew/widgets/footprint_preview_widget.cpp and pcbnew/dialogs/panel_pcbnew_color_settings.cpp (g_previewBoard, zoomFitPreview) and common/dialogs/dialog_page_settings.cpp (UpdateDrawingSheetExample): the
+// Port of KiCad 10.0.8 eeschema/widgets/symbol_preview_widget.cpp and pcbnew/widgets/footprint_preview_widget.cpp and pcbnew/dialogs/panel_pcbnew_color_settings.cpp (g_previewBoard, zoomFitPreview) and common/dialogs/dialog_page_settings.cpp (UpdateDrawingSheetExample) and pcbnew/zone_manager/zone_preview_canvas.cpp (the board edges with the chosen zone): the
 // scene of one library symbol and of one library footprint, with the camera that frames it.
 
 use std::collections::HashSet;
@@ -196,10 +196,34 @@ fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, size: (u32, u
     Some(Preview { scene, camera })
 }
 
+pub fn zone_preview(board: &Board, chosen: Kiid, size: (u32, u32)) -> Option<Preview> {
+    let zone = board.zones.iter().find(|zone| zone.uuid == chosen)?;
+    let mut shown = Board {
+        layers: board.layers.clone(),
+        enabled_layers: board.enabled_layers,
+        copper_layer_count: board.copper_layer_count,
+        design: board.design.clone(),
+        nets: board.nets.clone(),
+        drawings: board.drawings.iter().filter(|drawing| drawing.layer() == kelvin_engine::pcb::layer::EDGE_CUTS).cloned().collect(),
+        zones: vec![zone.clone()],
+        ..Board::default()
+    };
+    let connectivity = build_connectivity(&mut shown);
+    let inputs = Inputs::from_connectivity(&shown, &connectivity);
+    let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&shown, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);
+    let camera = fit(&bbox, size)?;
+    let scene = BoardScene::build(&shown, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    Some(Preview { scene, camera })
+}
+
 const COLOR_PREVIEW_BOARD: &str = include_str!("color_preview_board.kicad_pcb");
 
 pub fn color_preview(view: ViewOptions, size: (u32, u32)) -> Option<Preview> {
     let mut board = kelvin_engine::pcb::parse_board(COLOR_PREVIEW_BOARD).ok()?;
+    board.page.set_width_mils(6000.0);
+    board.page.set_height_mils(5000.0);
+    board.title_block.title = "Color Preview".to_owned();
+    let view = ViewOptions { drawing_sheet: kelvin_engine::project::read_drawing_sheet(None).ok().map(std::sync::Arc::new), ..view };
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&board, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);

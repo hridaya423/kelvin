@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 kicad/dialogs/dialog_copyfiles_job_settings.cpp and kicad/dialogs/dialog_executecommand_job_settings.cpp (TransferDataToWindow, TransferDataFromWindow, populateEnvironReadOnlyTable, onVarGridDClick) over the job of a jobset.
-// Forced by Rune: the command is a plain multi-line text area, without the syntax highlighting and the variable completion of the code editor control of wxWidgets.
+// Forced by Rune: the command is a plain multi-line text area, without the syntax highlighting of the code editor control of wxWidgets; its variable completion is a row of buttons below the area.
 
 mod view;
 
@@ -52,6 +52,7 @@ pub struct JobSettings {
     pub record_output: bool,
     pub output_focused: bool,
     pub variables: Vec<(String, String)>,
+    pub names: Vec<String>,
     pub error: Option<String>,
     pub kit: Kit,
 }
@@ -64,19 +65,38 @@ fn predefined() -> Vec<String> {
     ["KIPRJMOD".to_owned(), versioned_env_var_name("SYMBOL_DIR"), versioned_env_var_name("3DMODEL_DIR"), versioned_env_var_name("FOOTPRINT_DIR"), versioned_env_var_name("TEMPLATE_DIR"), "KICAD_USER_TEMPLATE_DIR".to_owned(), "KICAD_PTEMPLATES".to_owned(), versioned_env_var_name("3RD_PARTY")].into()
 }
 
-fn variable_table(s: &State, command: &str) -> Vec<(String, String)> {
-    let environment = environment(s);
+fn completion_names(s: &State) -> BTreeSet<String> {
     let project: Option<&Path> = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.path.as_path());
-    let text_variables: BTreeMap<String, String> = project.map(|path| project_path_variables(path, &BTreeMap::new())).unwrap_or_default();
-    let mut unique: BTreeSet<String> = predefined().into_iter().collect();
+    let mut names: BTreeSet<String> = predefined().into_iter().collect();
     let own: Vec<String> = project
         .and_then(|path| std::fs::read_to_string(path.with_extension("kicad_pro")).ok())
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
         .and_then(|file| file.get("text_variables")?.as_object().map(|entries| entries.keys().cloned().collect()))
         .unwrap_or_default();
-    unique.extend(own);
+    names.extend(own);
+    names.insert(OUTPUT_TMP_PATH_VAR_NAME.to_owned());
+    names
+}
+
+pub fn completions(command: &TextEdit, names: &[String]) -> Vec<(String, usize)> {
+    let (start, end) = command.range();
+    let Some(before) = command.text.get(..start).filter(|_| start == end) else { return Vec::new() };
+    let word = before.rfind(|c: char| !(c.is_alphanumeric() || c == '_')).map_or(0, |at| at + 1);
+    if !before[..word].ends_with("${") {
+        return Vec::new();
+    }
+    let partial = before[word..].to_lowercase();
+    let mut found: Vec<(String, usize)> = names.iter().filter(|name| name.to_lowercase().contains(&partial)).map(|name| (name.clone(), word)).collect();
+    found.sort_by_key(|(name, _)| name.to_lowercase());
+    found
+}
+
+fn variable_table(s: &State, command: &str) -> Vec<(String, String)> {
+    let environment = environment(s);
+    let project: Option<&Path> = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.path.as_path());
+    let text_variables: BTreeMap<String, String> = project.map(|path| project_path_variables(path, &BTreeMap::new())).unwrap_or_default();
+    let mut unique = completion_names(s);
     variables_of(command, &mut unique);
-    unique.insert(OUTPUT_TMP_PATH_VAR_NAME.to_owned());
     unique.insert("KIPRJMOD".to_owned());
     unique
         .into_iter()
@@ -109,6 +129,7 @@ impl State {
             record_output: true,
             output_focused: false,
             variables: Vec::new(),
+            names: Vec::new(),
             error: None,
             kit: kit(&self.theme.c),
         };
@@ -130,6 +151,7 @@ impl State {
         }
         if form.kind == Kind::Execute {
             form.variables = variable_table(self, &form.command.text);
+            form.names = completion_names(self).into_iter().collect();
         }
         self.job_settings = Some(Box::new(form));
         self.ui.palette_open = false;
@@ -157,8 +179,15 @@ impl State {
         let form = panel(self);
         let Some((token, _)) = form.variables.get(row).cloned() else { return };
         let target = if form.output_focused && form.record_output { &mut form.output } else { &mut form.command };
-        let text = format!("{}{token}", target.text);
-        target.replace_text(&text);
+        target.insert(&token);
+    }
+
+    pub fn job_settings_complete(&mut self, start: usize, name: &str) {
+        let command = &mut panel(self).command;
+        let (_, caret) = command.range();
+        let closed = command.text[caret..].starts_with('}');
+        command.set_selection(start, caret);
+        command.insert(&if closed { name.to_owned() } else { format!("{name}}}") });
     }
 
     pub fn job_settings_ok(&mut self) {

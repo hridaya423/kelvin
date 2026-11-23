@@ -38,6 +38,18 @@ impl State {
         self.zoom_window().map_or(1.0, |(canvas, iu_per_mm, _)| zoom_factor(self.canvases[canvas].points_per_nm, iu_per_mm))
     }
 
+    pub fn zoom_step_factor(&self, zoom_in: bool) -> f64 {
+        let factors = self.zoom_factors();
+        let current = self.zoom_indicator();
+        let wanted = if zoom_in { current * 1.3 } else { current / 1.3 };
+        let index = if zoom_in {
+            factors.iter().position(|&factor| factor >= wanted).or(factors.len().checked_sub(1))
+        } else {
+            factors.iter().rposition(|&factor| factor <= wanted).or(Some(0).filter(|_| !factors.is_empty()))
+        };
+        index.map_or(wanted / current, |index| factors[index] / current)
+    }
+
     pub fn zoom_preset(&mut self, index: usize) {
         let Some((canvas, iu_per_mm, factors)) = self.zoom_window() else { return };
         let Some(&factor) = factors.get(index) else { return };

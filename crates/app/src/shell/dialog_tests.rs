@@ -2153,9 +2153,29 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
     assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
     assert!(form.details.is_some(), "the dialog lists the missing models");
     assert_eq!(args(&s), json!({}));
-    fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
+    use crate::dialogs::pcb::migrate_3d_models::{Missing, show_rows};
+    let rows = [
+        Missing { name: "a.wrl".into(), candidates: vec![("a.step".into(), "C:/m/a.step".into()), ("a2.step".into(), "C:/m/a2.step".into())] },
+        Missing { name: "b.wrl".into(), candidates: vec![("b.step".into(), "C:/m/b.step".into())] },
+        Missing { name: "c.wrl".into(), candidates: Vec::new() },
+    ];
+    show_rows(s.palette.form.as_mut().unwrap(), &rows);
+    let line = |s: &State, at: usize| s.palette.form.as_ref().unwrap().details.as_ref().map(|details| details.lines()[at].clone()).unwrap();
+    assert_eq!(args(&s), json!({}), "no choice sends the first candidates");
+    assert!(line(&s, 2).ends_with("no candidate"));
     fill(&mut s, "search_directory", "C:/m");
-    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a.step" } }));
+    fill(&mut s, "choice", "a.wrl\tC:/m/a2.step");
+    form::changed(&mut s, "choice");
+    assert!(line(&s, 0).ends_with("a2.step"), "{}", line(&s, 0));
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(1);
+    form::changed(&mut s, "details");
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == "choice").unwrap().picks.iter().all(|pick| pick.value.starts_with("b.wrl\t")), "the candidates of the chosen row are offered");
+    s.migrate_3d_external_file("D:/x/own.step");
+    assert!(line(&s, 1).contains("own.step") && line(&s, 1).contains("user-selected"), "{}", line(&s, 1));
+    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a2.step", "b.wrl": "D:/x/own.step" } }), "one choice for each row");
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(0);
+    form::changed(&mut s, "details");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("choice").and_then(|value| value.as_str()), Some("a.wrl\tC:/m/a2.step"), "going back to a row shows its choice");
 }
 
 #[test]
@@ -2727,7 +2747,7 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.run(Action::ZoneManager);
-    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s.palette.form.as_ref().unwrap());
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s, s.palette.form.as_ref().unwrap());
     let priorities = |s: &State| -> Vec<String> {
         let form = s.palette.form.as_ref().unwrap();
         order(s).iter().map(|at| match &form.fields[*at].input {
@@ -2757,6 +2777,53 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
     let fourth = board.zones.iter().find(|zone| zone.uuid.to_string() == third).expect("the zone is on the board");
     assert_eq!(fourth.priority, 2, "the zone that moved up from row 4 took the number of the row");
+}
+
+#[test]
+fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draws_the_chosen_zone() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.run(Action::ZoneManager);
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s, s.palette.form.as_ref().unwrap());
+    let total = order(&s).len();
+    assert!(total >= 3, "the board has several zones");
+    let id = |s: &State, at: usize| s.palette.form.as_ref().unwrap().fields[at].source.as_ref().unwrap().value.clone();
+    let first = order(&s)[0];
+    let facts = crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, first)).unwrap();
+    let net = facts.net.clone();
+    assert!(!net.is_empty(), "the zone of the first row has a net");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", &net.to_uppercase());
+    let shown = order(&s);
+    assert!(!shown.is_empty() && shown.len() <= total && shown.contains(&first), "the net filter ignores the case and keeps the zone");
+    assert!(shown.iter().all(|&at| crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, at)).unwrap().net.to_lowercase().contains(&net.to_lowercase())));
+    choose(&mut s, "zone_filter_on", "name");
+    let by_name = order(&s);
+    assert!(by_name.iter().all(|&at| crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, at)).unwrap().name.to_lowercase().contains(&net.to_lowercase())), "Name matches the names only");
+    choose(&mut s, "zone_filter_on", "both");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", "no zone has this text");
+    assert!(order(&s).is_empty(), "nothing matches");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", "");
+    assert_eq!(order(&s).len(), total, "an empty filter lists every zone");
+    crate::dialogs::pcb::zone_manager::select(&mut s, first);
+    let revision = s.engine.as_ref().unwrap().revision();
+    let before = s.palette.form.as_ref().unwrap().fields.iter().filter(|field| field.def.name.starts_with("zone_priority_")).map(|field| match &field.input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => String::new(),
+    }).collect::<Vec<_>>();
+    (crate::dialogs::pcb::ZONE_MANAGER.buttons[1].press)(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "Auto-assign waits for OK");
+    assert!(s.palette.form.is_some(), "the manager stays open");
+    let after = s.palette.form.as_ref().unwrap().fields.iter().filter(|field| field.def.name.starts_with("zone_priority_")).map(|field| match &field.input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => String::new(),
+    }).collect::<Vec<_>>();
+    assert_eq!(before.len(), after.len());
+    let sent = args(&s);
+    assert_eq!(sent["priorities"].as_object().map(|map| map.len()), Some(total), "OK sends the staged priorities of every zone");
 }
 
 #[test]
@@ -3624,11 +3691,12 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
     };
 
     s.set_selection(Default::default());
-    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_some(), "without a reference area the action says why it cannot run");
-
-    let reference = zone(&s, "Test1");
-    s.set_selection([reference.uuid].into_iter().collect());
     s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "without a reference area the action starts the picker");
+    let reference = zone(&s, "Test1");
+    super::tools::pick_click(&mut s, reference.outline[0].points[0]);
+    assert!(s.tools.active.is_none(), "the click on a rule area ends the picker");
+    assert_eq!(s.shown_selection(), vec![reference.uuid], "the picked area is the selection");
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.name, "board.repeat_layout");
     let row = form.fields.iter().find(|field| field.def.name == "area_0").expect("a row for the target area");

@@ -1,7 +1,14 @@
+import re
+
 from . import _constants as C
 from ._geometry import VECTOR2I
 
 DEFAULT_VARIANT_NAME = "< Default >"
+PROPERTY_LINE = re.compile(r'^\t\(property "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"\)\s*$', re.MULTILINE)
+
+
+def unquote(text):
+    return re.sub(r"\\(.)", lambda found: "\n" if found.group(1) == "n" else found.group(1), text)
 
 
 def int32(value):
@@ -50,7 +57,15 @@ class BOARD_READS:
         return ""
 
     def GetProperties(self):
-        return {}
+        try:
+            with open(self._session.filename, encoding="utf-8") as handle:
+                text = handle.read()
+        except (OSError, AttributeError):
+            return {}
+        found = {}
+        for key, value in PROPERTY_LINE.findall(text):
+            found[unquote(key)] = unquote(value)
+        return dict(sorted(found.items()))
 
 
 MANDATORY_LAYERS = {C.B_Cu, C.F_Cu, C.B_CrtYd, C.F_CrtYd, C.Edge_Cuts, C.Margin}

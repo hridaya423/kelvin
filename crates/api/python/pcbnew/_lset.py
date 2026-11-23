@@ -82,10 +82,17 @@ class LSET:
     def Seq(self, *_order):
         return LSEQ(sorted(self._layers))
 
-    UIOrder = Seq
-
     def CuStack(self):
-        return LSEQ(layer for layer in sorted(self._layers) if is_copper_layer(layer))
+        stack = [C.F_Cu, *range(C.In1_Cu, C.In30_Cu + 1, 2), C.B_Cu]
+        return LSEQ(layer for layer in stack if layer in self._layers)
+
+    def TechAndUserUIOrder(self):
+        listed = [C.F_Adhes, C.B_Adhes, C.F_Paste, C.B_Paste, C.F_SilkS, C.B_SilkS, C.F_Mask, C.B_Mask, C.Dwgs_User, C.Cmts_User, C.Eco1_User, C.Eco2_User, C.Edge_Cuts, C.Margin, C.F_CrtYd, C.B_CrtYd, C.F_Fab, C.B_Fab]
+        extra = [layer for layer in sorted(self._layers) if layer >= C.User_1 and not is_copper_layer(layer)]
+        return LSEQ([layer for layer in listed if layer in self._layers] + extra)
+
+    def UIOrder(self):
+        return LSEQ(list(self.CuStack()) + list(self.TechAndUserUIOrder()))
 
     def LayerCount(self):
         return len(self._layers)

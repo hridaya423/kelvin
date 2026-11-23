@@ -10,6 +10,7 @@ use super::{Num, Param, Params, TEXT_SIZE, Units, WizardDef, from_mm, put_on_gri
 
 pub(super) const SDIP: WizardDef = WizardDef {
     name: "S-DIP",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "Single/Dual Inline Package Footprint Wizard",
     parameters: sdip_parameters,
     check,
@@ -19,6 +20,7 @@ pub(super) const SDIP: WizardDef = WizardDef {
 
 pub(super) const SOIC: WizardDef = WizardDef {
     name: "SOIC",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "SOIC, MSOP, SSOP, TSSOP, etc, footprint wizard",
     parameters: soic_parameters,
     check,

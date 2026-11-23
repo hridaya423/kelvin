@@ -11,6 +11,7 @@ use super::{Num, Param, Params, TEXT_SIZE, Units, WizardDef, from_mm, set_attrib
 
 pub(super) const MUTUALCAP: WizardDef = WizardDef {
     name: "Mutualcap Touch Button",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "Wizard for Mutual Capacitance Touch Buttons.",
     parameters: mutualcap_parameters,
     check: |_| {},
@@ -20,6 +21,7 @@ pub(super) const MUTUALCAP: WizardDef = WizardDef {
 
 pub(super) const SLIDER: WizardDef = WizardDef {
     name: "Touch Slider",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "Capacitive Touch Slider wizard",
     parameters: slider_parameters,
     check: |_| {},

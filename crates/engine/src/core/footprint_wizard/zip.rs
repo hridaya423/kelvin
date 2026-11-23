@@ -10,6 +10,7 @@ use super::{Num, Param, Params, TEXT_SIZE, Units, WizardDef, from_mm, put_on_gri
 
 pub(super) const ZIP: WizardDef = WizardDef {
     name: "ZIP",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "N lines Zip Package Footprint Wizard",
     parameters: zip_parameters,
     check: |_| {},
@@ -19,6 +20,7 @@ pub(super) const ZIP: WizardDef = WizardDef {
 
 pub(super) const ZOIC: WizardDef = WizardDef {
     name: "ZOIC",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "ZOIC, etc, Footprint Wizard",
     parameters: zoic_parameters,
     check: |_| {},

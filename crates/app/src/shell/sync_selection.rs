@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use kelvin_engine::font::strings::{EscapeContext, escape_string, unescape_string};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::screen::SchItem;
+use kelvin_engine::sch::wires::symbol_pins;
 use serde_json::json;
 
 use super::tools::Active;
@@ -40,18 +41,23 @@ impl State {
         let any = !ids.is_empty();
         self.set_selection(ids);
         if any {
-            self.frame_probed(View::Board);
+            self.frame_probed(View::Board, None);
         }
     }
 
-    pub fn sync_schematic_selection(&mut self, spec: &str) {
+    pub fn sync_schematic_selection(&mut self, spec: &str, focus_first: bool) {
         let parts: Vec<&str> = spec.split(',').collect();
         let wanted: HashSet<String> = parts.iter().filter_map(|part| part.strip_prefix('F')).map(unescape_string).collect();
         let mut found: Vec<(Kiid, usize)> = self.doc.components.iter().filter(|component| wanted.contains(&component.reference)).flat_map(|component| component.symbols.iter().map(|symbol| (symbol.id, symbol.sheet))).collect();
+        let first_pin = parts.first().and_then(|part| part.strip_prefix('P')).and_then(|data| {
+            let (reference, number) = data.split_once('/').unwrap_or((data, ""));
+            self.pin_of(&unescape_string(reference), &unescape_string(number))
+        });
         for data in parts.iter().filter_map(|part| part.strip_prefix('P')) {
             let (reference, number) = data.split_once('/').unwrap_or((data, ""));
             found.extend(self.pin_of(&unescape_string(reference), &unescape_string(number)));
         }
+        let first_symbols: Vec<Kiid> = parts.first().and_then(|part| part.strip_prefix('F')).map(unescape_string).into_iter().flat_map(|reference| self.doc.components.iter().filter(move |component| component.reference == reference)).flat_map(|component| component.symbols.iter().map(|symbol| symbol.id)).collect();
         let Some(current) = self.sheets.as_ref().map(|sheets| sheets.current) else { return };
         let count = |sheet: usize| found.iter().filter(|(_, on)| *on == sheet).count();
         let target = if count(current) > 0 { Some(current) } else { found.iter().map(|(_, sheet)| *sheet).max_by_key(|&sheet| (count(sheet), std::cmp::Reverse(sheet))) };
@@ -61,7 +67,23 @@ impl State {
         };
         self.go_to_sheet(target);
         self.set_selection(found.iter().filter(|(_, sheet)| *sheet == target).map(|(id, _)| *id).collect());
-        self.frame_probed(View::Schematic);
+        let focus = focus_first.then(|| first_pin.filter(|(_, sheet)| *sheet == target).map(|(id, _)| id).or_else(|| found.iter().find(|(id, sheet)| *sheet == target && first_symbols.contains(id)).map(|(id, _)| *id))).flatten();
+        self.frame_probed(View::Schematic, focus);
+    }
+
+    pub(super) fn focus_position(&self, id: Kiid) -> Option<[f64; 2]> {
+        let sheets = self.sheets.as_ref()?;
+        let schematic = self.engine.as_ref()?.design().schematic.as_ref()?;
+        let screen = sheets.screen(schematic);
+        screen.items.iter().find_map(|item| {
+            let SchItem::Symbol(symbol) = item else { return None };
+            let at = if symbol.uuid == id {
+                symbol.position
+            } else {
+                symbol_pins(symbol, screen.lib_symbols.get(&symbol.sch_symbol_library_name())).into_iter().find(|pin| pin.uuid == id)?.position
+            };
+            Some([f64::from(at.x), f64::from(at.y)])
+        })
     }
 
     pub fn pin_of(&self, reference: &str, number: &str) -> Option<(Kiid, usize)> {
@@ -93,22 +115,31 @@ impl State {
             Some(number) => format!("P{}/{}", escape_string(&named, EscapeContext::Ipc), escape_string(number, EscapeContext::Ipc)),
             None => footprint_spec(&named),
         };
-        self.sync_schematic_selection(&spec);
+        self.sync_schematic_selection(&spec, false);
     }
 
-    fn frame_probed(&mut self, view: View) {
+    fn frame_probed(&mut self, view: View, focus: Option<Kiid>) {
         if self.ui.view != view {
             self.probe_other = true;
             return;
         }
         let (center, zoom) = self.probe_settings();
+        let focus_at = focus.and_then(|id| self.focus_position(id));
+        let pin_at = if self.selection_bounds().is_none() { self.selected.iter().find_map(|id| self.focus_position(*id)) } else { None };
         if center && zoom {
             self.cross_probe(false);
+            if let Some(at) = focus_at.or(pin_at) {
+                self.start_cross_flash();
+                self.focus_on_location(at);
+            }
             return;
         }
         self.start_cross_flash();
         if center {
-            self.focus_on_selection();
+            match focus_at.or(pin_at) {
+                Some(at) => self.focus_on_location(at),
+                None => self.focus_on_selection(),
+            }
         }
     }
 
@@ -120,7 +151,7 @@ impl State {
 
     pub fn mail_to_schematic(&mut self, payload: &str) {
         if let Some(mail) = parse(payload) {
-            self.sync_schematic_selection(&mail.spec);
+            self.sync_schematic_selection(&mail.spec, mail.with_nets);
         }
     }
 }

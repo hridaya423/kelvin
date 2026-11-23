@@ -325,3 +325,35 @@ fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_fou
     s.express_mail(Frame::Schematic, Mail::Selection, &mut selection);
     assert_eq!(s.selected, std::iter::once(pin).collect());
 }
+
+#[test]
+fn a_select_mail_in_mode_one_moves_the_view_to_the_first_item_and_a_lone_pin_centres_the_view() {
+    let in_view = |s: &State, at: [f64; 2]| {
+        let canvas = &s.canvases[super::SHEET];
+        let [width, height] = canvas.viewport();
+        (at[0] - canvas.center[0]).abs() < f64::from(width) / canvas.points_per_nm / 2.0 && (at[1] - canvas.center[1]).abs() < f64::from(height) / canvas.points_per_nm / 2.0
+    };
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
+    let (pin, _) = s.pin_of(&component.reference, "1").unwrap();
+    s.ui.eeschema.base.params.cross_probing_center_on_items = true;
+    s.ui.eeschema.base.params.cross_probing_zoom_to_fit = false;
+    let far = [1.0e12, 1.0e12];
+    s.go_to_sheet(component.symbols[0].sheet);
+    {
+        let scale = s.canvases[super::SHEET].points_per_nm;
+        s.canvases[super::SHEET].jump_to((far, scale));
+    }
+    let mut selection = format!("$SELECT: 1,P{}/1", component.reference);
+    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
+    let at = s.focus_position(pin).expect("the pin has a position");
+    assert!(in_view(&s, at), "mode 1 moves the view to the pin");
+
+    {
+        let scale = s.canvases[super::SHEET].points_per_nm;
+        s.canvases[super::SHEET].jump_to((far, scale));
+    }
+    let mut selection = format!("$SELECT: 0,P{}/1", component.reference);
+    s.express_mail(Frame::Schematic, Mail::SelectionForce, &mut selection);
+    assert!(in_view(&s, at), "a selection that holds only a pin centres on the pin");
+}

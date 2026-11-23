@@ -1,8 +1,16 @@
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PRELUDE_RANGES = ((0, 143), (638, 672), (758, 775))
 lines = open(os.path.join(HERE, "calls.py"), encoding="utf-8").read().splitlines(True)
-exec(compile("".join("".join(lines[start:end]) + "\n" for start, end in PRELUDE_RANGES), "calls.py", "exec"))
+
+
+def first(prefix, start=0):
+    return next(index for index in range(start, len(lines)) if lines[index].startswith(prefix))
+
+
+hashing = first("import hashlib")
+drawing = first("def draw_one")
+ranges = ((0, first("FOOTPRINT_GETTERS = [")), (hashing, first("    return [len(lines), len(kept)", hashing) + 1), (drawing, first("MM = ", drawing) + 1))
+exec(compile("".join("".join(lines[start:end]) + "\n" for start, end in ranges), "calls.py", "exec"))
 exec(compile(open(os.path.join(HERE, "extra_calls.py"), encoding="utf-8").read(), "extra_calls.py", "exec"))
 print("DONE", len(results), flush=True)

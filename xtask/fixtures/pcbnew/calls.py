@@ -3798,4 +3798,6 @@ call("lset.orders.all", lambda: [list(LSL.AllLayersMask().UIOrder()), list(LSL.A
 call("lset.static_alias", lambda: (lambda a: (a.AddLayer(5), lsl_st(LSL.UserMask()))[1])(LSL.UserMask()))
 call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()))[1])(LSL.AllCuMask()))
 
+exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "extra_calls.py"), encoding="utf-8").read(), "extra_calls.py", "exec"))
+
 print("DONE", len(results), flush=True)

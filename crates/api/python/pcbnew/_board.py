@@ -14,6 +14,7 @@ from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
 from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
+from ._connectivity import CONNECTIVITY_DATA
 from ._design import BOARD_DESIGN_SETTINGS, DIFF_PAIR_DIMENSION, VIA_DIMENSION
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
@@ -727,6 +728,9 @@ class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
 
     def BuildConnectivity(self, *_arguments):
         return True
+
+    def GetConnectivity(self):
+        return CONNECTIVITY_DATA._for(self)
 
     def IsLayerEnabled(self, layer):
         return int(layer) in {int(item) for item in self.GetEnabledLayers().Seq()}

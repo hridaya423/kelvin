@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-23 09:50, row `Autoplacer in the app` `done` in the ledger: its remainder (progress panel with Cancel, refresh overlay) was in the code since 2026-11-22 (`b59b0053f`, `eb7ecff67`) with tests and a judged snapshot; only the row text was stale.
 - 2026-11-23 09:40, row `Edit Corners...` `done`: floating corner pane with X and Y cells that follows the selection and applies each cell alone (`shell/vertex_pane.rs`; Board and Footprint views). unverified: outlines with arcs are still refused; no oracle (KiCad has no CLI for the pane). `cargo test -p kelvin-app` 1,158 passed; menu_reach_tests pass.
 - 2026-11-23 08:55, row `Footprint Properties` `done`: items 1 (pick lists, check lists) and 2 (values across Fields and 3D Models) were already in the code with tests (commit `24bd58083`; `the_values_typed_in_the_dialog_survive_the_fields_and_3d_models_pages`); the ledger remainder was stale. Item 3 (validator) closed in `982a73c99`. unverified: no second snapshot of the Fields page since 2026-11-21.
 - 2026-11-23 08:40, Footprint Properties: item 3 of the remainder done (every edited field cell is checked as `FIELD_VALIDATOR`, datasheet and footprint messages added). Items 1 (pick lists, check lists) and 2 (form values across Fields and 3D Models) remain; row stays `partial`.

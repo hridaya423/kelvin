@@ -189,3 +189,36 @@ fn text_item_properties_offers_the_unit_with_the_reference_of_a_multi_unit_symbo
     });
     assert_eq!(now, Some(other), "OK sets the unit of the symbol");
 }
+
+#[test]
+fn the_footprint_button_of_text_item_properties_opens_the_chooser_and_the_choice_fills_the_footprint_field() {
+    let Some((mut s, id)) = schematic() else { return };
+    s.item_action(ItemAction::FieldProperties);
+    let dialog = s.palette.form.as_ref().and_then(|form| form.dialog).expect("the dialog opens");
+    let button = dialog.buttons.iter().find(|button| button.label == "Choose Footprint").expect("the form has the button");
+    (button.press)(&mut s);
+    assert!(s.chooser.is_none(), "another field than Footprint does not open the chooser");
+    {
+        let form = s.palette.form.as_mut().unwrap();
+        form.choose("field", "Footprint");
+        (dialog.changed)(form, "field");
+    }
+    (button.press)(&mut s);
+    let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
+    assert!(chooser.footprints && chooser.for_field);
+    chooser.filter = rune::TextEdit::new("R_0603");
+    super::chooser::search_again(&mut s);
+    let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+    super::chooser::pick(&mut s, Some(0));
+    assert!(s.chooser.is_none(), "the choice closes the chooser");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("text"), Some(&json!(chosen)), "the text of the field is the chosen footprint");
+    form::check(&mut s);
+    form::apply(&mut s);
+    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+    let screen = s.sheets.as_ref().unwrap().screen(schematic);
+    let footprint = screen.items.iter().find_map(|item| match item {
+        SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.name == "Footprint").map(|field| field.text.text.clone()),
+        _ => None,
+    });
+    assert_eq!(footprint, Some(chosen), "OK stores it in the Footprint field of the symbol");
+}

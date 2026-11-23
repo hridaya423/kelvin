@@ -65,57 +65,89 @@ fn set_new_uuid(item: &mut SchItem) {
     }
 }
 
+struct Repeat {
+    doc: DocId,
+    delta: crate::geom::V2,
+    increment: i64,
+    annotate: bool,
+    current: Option<crate::sch::hierarchy::SheetPath>,
+}
+
+fn repeat_item(commit: &mut Commit, repeat: &Repeat, id: Kiid) -> Result<Kiid, CommandError> {
+    let screen = commit.design().screen(repeat.doc);
+    let mut item = screen.items.iter().find(|item| item.uuid() == id).cloned().ok_or(CommandError::UnknownItem(id))?;
+    if let SchItem::Group(group) = &mut item {
+        let members = std::mem::take(&mut group.members);
+        let copies = members.into_iter().map(|member| repeat_item(commit, repeat, member)).collect::<Result<Vec<_>, _>>()?;
+        let SchItem::Group(group) = &mut item else { unreachable!("the item is a group") };
+        group.members = copies;
+        set_new_uuid(&mut item);
+        let copy = item.uuid();
+        commit.add(repeat.doc, Item::Sch(item))?;
+        return Ok(copy);
+    }
+    set_new_uuid(&mut item);
+    if let SchItem::Label(label) = &mut item
+        && let Some(text) = increment_string(&label.text.text, repeat.increment)
+    {
+        label.text.text = text;
+    }
+    let annotated = match (&mut item, &repeat.current) {
+        (SchItem::Symbol(symbol), Some(_)) if repeat.annotate => {
+            annotate::clear_annotation(symbol, None, false);
+            true
+        }
+        _ => false,
+    };
+    sch_item::move_item(&mut item, repeat.delta);
+    let copy = item.uuid();
+    let sheet = matches!(item, SchItem::Sheet(_));
+    commit.add(repeat.doc, Item::Sch(item))?;
+    if sheet {
+        super::sch_create::add_new_symbol_instances(commit, copy)?;
+    }
+    if let Some(current) = repeat.current.as_ref().filter(|_| annotated) {
+        let settings = commit.design().annotation;
+        let options = AnnotateOptions {
+            scope: AnnotateScope::Selection,
+            order: settings.sort_order,
+            method: settings.method,
+            start_number: settings.start_number,
+            recursive: true,
+            reset: false,
+            regroup: false,
+            filter: SymbolFilter::NonPower,
+        };
+        annotate_symbols(commit, current, &[copy], &[], options)?;
+    }
+    Ok(copy)
+}
+
 fn item_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = selection(commit, args.ids("ids"))?;
     let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
-    let increment = args.int("increment");
     let DocId::Screen(screen) = doc else { unreachable!("a selection is on a screen") };
     let current = commit.design().schematic().hierarchy.iter().find(|path| path.screen == screen).cloned();
-    let mut copies = Vec::new();
+    let repeat = Repeat { doc, delta, increment: args.int("increment"), annotate: args.bool("annotate"), current };
+    let mut ids = Vec::new();
     for target in targets {
         let Target::Item(id) = target else {
             return Err(CommandError::argument("ids", "a sheet pin is not repeated by this command".to_string()));
         };
-        let screen = commit.design().screen(doc);
-        let mut item = screen.items.iter().find(|item| item.uuid() == id).cloned().ok_or(CommandError::UnknownItem(id))?;
-        if matches!(item, SchItem::Group(_)) {
-            return Err(CommandError::argument("ids", format!("{id} is a {}, which this command does not repeat", sch_item::kind(&item))));
-        }
-        set_new_uuid(&mut item);
-        if let SchItem::Label(label) = &mut item
-            && let Some(text) = increment_string(&label.text.text, increment)
-        {
-            label.text.text = text;
-        }
-        let annotated = match (&mut item, &current) {
-            (SchItem::Symbol(symbol), Some(_)) if args.bool("annotate") => {
-                annotate::clear_annotation(symbol, None, false);
-                true
-            }
-            _ => false,
-        };
-        sch_item::move_item(&mut item, delta);
-        let copy = item.uuid();
-        copies.push(Target::Item(copy));
-        let sheet = matches!(item, SchItem::Sheet(_));
-        commit.add(doc, Item::Sch(item))?;
-        if sheet {
-            super::sch_create::add_new_symbol_instances(commit, copy)?;
-        }
-        if let Some(current) = current.as_ref().filter(|_| annotated) {
-            let settings = commit.design().annotation;
-            let options = AnnotateOptions {
-                scope: AnnotateScope::Selection,
-                order: settings.sort_order,
-                method: settings.method,
-                start_number: settings.start_number,
-                recursive: true,
-                reset: false,
-                regroup: false,
-                filter: SymbolFilter::NonPower,
-            };
-            annotate_symbols(commit, current, &[copy], &[], options)?;
-        }
+        ids.push(id);
+    }
+    let grouped: std::collections::HashSet<Kiid> = ids
+        .iter()
+        .filter_map(|id| commit.design().screen(doc).items.iter().find(|item| item.uuid() == *id))
+        .filter_map(|item| match item {
+            SchItem::Group(group) => Some(group.members.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let mut copies = Vec::new();
+    for id in ids.into_iter().filter(|id| !grouped.contains(id)) {
+        copies.push(Target::Item(repeat_item(commit, &repeat, id)?));
     }
     clean_up_selection(commit, doc, &copies)
 }

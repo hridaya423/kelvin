@@ -739,6 +739,31 @@ fn viewports_3d_write_kicads_matrix_keys_sorted_by_name_and_keep_the_first_of_a_
 }
 
 #[test]
+fn layer_presets_write_kicads_keys_sorted_by_name_drop_unknown_render_layers_and_keep_the_first_of_a_name() {
+    use crate::project::project_file::LayerPreset;
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "layer-presets") else { return };
+    assert!(engine.project.as_ref().unwrap().file.layer_presets().is_empty());
+    let list = json!([
+        { "name": "Zed", "activeLayer": -2, "flipBoard": true, "layers": [0, 31], "renderLayers": ["tracks", "no_such_layer"] },
+        { "name": "Alpha", "activeLayer": 0, "flipBoard": false, "layers": [], "renderLayers": [] },
+        { "name": "Zed", "activeLayer": 3, "flipBoard": false, "layers": [3], "renderLayers": [] }
+    ]);
+    apply(&mut engine, "layer_presets.set", json!({ "presets": list }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let written = file["board"]["layer_presets"].as_array().unwrap();
+    assert_eq!(written.iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Alpha", "Zed"]);
+    assert_eq!(written[1]["renderLayers"], json!(["tracks"]), "a name that KiCad has no visibility layer for is not written");
+    assert_eq!(written[1]["layers"], json!([0, 31]));
+    assert_eq!(written[1]["flipBoard"], true);
+    assert_eq!(written[1].as_object().unwrap().keys().collect::<Vec<_>>(), ["activeLayer", "flipBoard", "layers", "name", "renderLayers"]);
+    let read = engine.project.as_ref().unwrap().file.layer_presets();
+    assert_eq!(read[1], LayerPreset { name: "Zed".into(), active_layer: -2, flip_board: true, layers: vec![0, 31], render_layers: vec!["tracks".into()] });
+    let error = engine.apply_batch(&[Call { command: "layer_presets.set".into(), args: json!({ "presets": [{ "layers": 1 }] }) }]).unwrap_err();
+    assert!(error.error.to_string().starts_with("argument `presets`: is a list of objects"));
+    assert_eq!(engine.project.as_ref().unwrap().file.layer_presets().len(), 2);
+}
+
+#[test]
 fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists_the_matches() {
     use crate::core::design::DocId;
     use crate::sch::screen::SchItem;

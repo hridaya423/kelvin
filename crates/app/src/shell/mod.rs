@@ -3283,6 +3283,10 @@ Produce PCB")),
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("old-skool-via-color", |s| board_display::via_color_scene(s, true)),
+    ("old-skool-via-color-off", |s| board_display::via_color_scene(s, false)),
+    ("force-show-fields", |s| board_display::force_show_fields_scene(s, true)),
+    ("force-show-fields-off", |s| board_display::force_show_fields_scene(s, false)),
     ("board-display-origin", |s| {
         s.ui.view = View::Board;
         s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });

@@ -12,6 +12,8 @@ pub mod models_panel;
 pub mod select_model;
 #[cfg(test)]
 pub(crate) mod navlib;
+#[cfg(test)]
+mod spnav;
 mod gpu;
 pub mod preview;
 mod raytrace;

@@ -285,3 +285,24 @@ fn the_list_answers_the_index_of_the_chosen_item_on_ok_and_none_on_cancel() {
     answer(&mut s, Reply::Ok);
     assert_eq!(*got.borrow(), Some(None), "OK with nothing chosen answers none");
 }
+
+#[test]
+fn the_reorderable_list_answers_the_enabled_items_in_their_order_on_ok_and_none_on_cancel() {
+    for (reply, expected) in [(Reply::Ok, Some(vec!["Name".to_string(), "Description".to_string(), "Footprint".to_string()])), (Reply::Cancel, None)] {
+        let mut s = State::blank();
+        let got = Rc::new(RefCell::new(None));
+        let sink = got.clone();
+        let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+        ask_reorderable(&mut s, "Select Columns", &names(&["Name", "Description", "Footprint"]), &names(&["Name", "Description"]), move |_, enabled| *sink.borrow_mut() = Some(enabled));
+        reorder(&mut s, |lists| {
+            lists.selected_available = 0;
+            lists.on_add_item()
+        });
+        reorder(&mut s, |lists| {
+            lists.selected_enabled = 1;
+            lists.on_move_down()
+        });
+        answer(&mut s, reply);
+        assert_eq!(*got.borrow(), Some(expected));
+    }
+}

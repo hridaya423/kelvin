@@ -27,3 +27,7 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - checks | DRC engine: Interactive courtyard clearance (live during move) | result correct; time open: the query is not cached over the moves, about 0.5 s a move in the debug build on boards of 1,100 to 1,500 footprints
 - checks | DRC engine: cache the courtyard conflicts over the moves of the move tool | result equal to a fresh engine on 3 corpus boards (test `the_cached_conflicts_equal_those_of_a_fresh_engine_on_the_boards_of_the_corpus`); time not measured in the release profile
 - checks | **Electrical Rules Checker** (`dialog_erc`) | snapshot verdict open; the Show all errors choice has no KiCad oracle
+- output | Render PCB Job Options | the dialog does not use a second display (Rune has no display query)
+- output | Draw Bounding Boxes | the board boxes are the bounds of the painted handles, not `GetBoundingBox` of each item; the margins can differ by the stroke width
+- output | View Selected Footprint | Kelvin has one window, so the viewer is a pane of the Assign Footprints window
+- output | Atomic save and file lock | the temp file of a save has not the name `.kicad-save-*` of KiCad (the write goes through the one writer `atomic_write`; no result differs)

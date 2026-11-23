@@ -86,3 +86,18 @@ fn the_board_page_settings_take_a_custom_size_and_the_date_button_writes_today()
     assert!((board.page.width_mils - 3937.007874).abs() < 1e-3 && (board.page.height_mils - 2000.0).abs() < 1e-3);
     assert_eq!(board.title_block.date, date);
 }
+
+#[test]
+fn the_preview_of_the_page_settings_follows_the_paper_and_the_orientation() {
+    use super::PREVIEW;
+    let Some(mut s) = project(View::Schematic) else { return };
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    choose(&mut s, "paper", "A4");
+    choose(&mut s, "orientation", "landscape");
+    let landscape = s.canvases[PREVIEW].destination();
+    choose(&mut s, "orientation", "portrait");
+    let portrait = s.canvases[PREVIEW].destination();
+    assert!(portrait.1 < landscape.1, "a portrait page is fitted by its height in a wide well, so it needs a smaller zoom");
+    choose(&mut s, "paper", "A0");
+    assert!(s.canvases[PREVIEW].destination().1 < portrait.1 / 3.0, "A0 is four times the area of A4, so its fit zoom is less than a third of the A4 one");
+}

@@ -1,0 +1,2 @@
+FROM rust:1-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends unixodbc unixodbc-dev odbc-postgresql odbc-mariadb odbcinst && rm -rf /var/lib/apt/lists/*

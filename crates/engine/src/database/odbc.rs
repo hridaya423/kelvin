@@ -1,8 +1,9 @@
 // Port of KiCad 10.0.8 common/database/database_connection.cpp, the nanodbc calls: `connection`, `catalog::find_tables`,
 // `catalog::find_columns`, `statement`, `result` and `get_info`.
-// Forced by ODBC: the platform ODBC manager (`odbc32`) is called through hand-written declarations of the functions that
-// nanodbc uses. Kelvin writes no data source and changes no ODBC setting. Only the Windows manager is bound: other
-// platforms refuse an ODBC source with a message.
+// Forced by ODBC: the ODBC manager of the platform is loaded at run time and called through hand-written declarations of
+// the functions that nanodbc uses (with its Unicode option on, as KiCad builds it: the wide calls, two bytes per
+// character). The manager is `odbc32.dll` on Windows and unixODBC on Linux and macOS (the same library names as the
+// KiCad packages). Kelvin writes no data source and changes no ODBC setting.
 // Forced by the drivers: the Microsoft Access text driver stops the process when two threads use it at the same time, so
 // one lock covers every call of the manager.
 
@@ -10,51 +11,15 @@ use std::collections::BTreeMap;
 
 pub type Row = BTreeMap<String, String>;
 
-#[cfg(windows)]
-pub use windows::OdbcBackend;
+pub use manager::OdbcBackend;
 
 #[cfg(all(test, windows))]
-pub use windows::create_database_file;
+pub use manager::create_database_file;
 
-#[cfg(not(windows))]
-pub use other::OdbcBackend;
-
-#[cfg(not(windows))]
-mod other {
-    use super::Row;
-
-    #[derive(Debug)]
-    pub struct OdbcBackend;
-
-    impl OdbcBackend {
-        pub fn connect(_: &str, _: &str, _: &str, _: &str, _: i32) -> Result<OdbcBackend, String> {
-            Err("This build of Kelvin has no binding to the ODBC manager of this platform".to_string())
-        }
-
-        pub fn find_table(&self, _: &str) -> Result<Option<(String, String)>, String> {
-            Err(String::new())
-        }
-
-        pub fn columns(&self, _: &str) -> Result<Vec<(String, i32)>, String> {
-            Err(String::new())
-        }
-
-        pub fn quote_char(&self) -> Option<char> {
-            let _lock = locked();
-            None
-        }
-
-        pub fn query(&self, _: &str, _: Option<&str>) -> Result<Vec<Row>, String> {
-            Err(String::new())
-        }
-    }
-}
-
-#[cfg(windows)]
-mod windows {
+mod manager {
     use std::ffi::c_void;
     use std::ptr::{null, null_mut};
-    use std::sync::{Mutex, MutexGuard};
+    use std::sync::{Mutex, MutexGuard, OnceLock};
 
     use super::Row;
     use crate::database::format_double;
@@ -89,8 +54,40 @@ mod windows {
     const SQL_DRIVER_NOPROMPT: u16 = 0;
     const SQL_IDENTIFIER_QUOTE_CHAR: u16 = 29;
 
-    #[link(name = "odbc32")]
-    unsafe extern "system" {
+    #[cfg(windows)]
+    const LIBRARIES: &[&str] = &["odbc32.dll"];
+    #[cfg(target_os = "macos")]
+    const LIBRARIES: &[&str] = &["libodbc.2.dylib", "libodbc.dylib", "/opt/homebrew/lib/libodbc.2.dylib", "/usr/local/lib/libodbc.2.dylib"];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    const LIBRARIES: &[&str] = &["libodbc.so.2", "libodbc.so.1", "libodbc.so"];
+
+    macro_rules! odbc_api {
+        ($(fn $name:ident($($argument:ident: $kind:ty),*) -> $result:ty;)*) => {
+            #[allow(non_snake_case)]
+            struct Api {
+                _library: libloading::Library,
+                $($name: unsafe extern "system" fn($($kind),*) -> $result,)*
+            }
+
+            impl Api {
+                #[allow(non_snake_case)]
+                fn open(library: libloading::Library) -> Result<Api, String> {
+                    $(let $name = *unsafe { library.get::<unsafe extern "system" fn($($kind),*) -> $result>(concat!(stringify!($name), "\0").as_bytes()) }
+                        .map_err(|error| format!("The ODBC manager lacks {}: {error}", stringify!($name)))?;)*
+                    Ok(Api { $($name,)* _library: library })
+                }
+            }
+
+            $(
+                #[allow(non_snake_case)]
+                unsafe fn $name($($argument: $kind),*) -> $result {
+                    unsafe { (api().$name)($($argument),*) }
+                }
+            )*
+        };
+    }
+
+    odbc_api! {
         fn SQLAllocHandle(handle_type: i16, input: Handle, output: *mut Handle) -> i16;
         fn SQLFreeHandle(handle_type: i16, handle: Handle) -> i16;
         fn SQLSetEnvAttr(env: Handle, attribute: i32, value: *mut c_void, length: i32) -> i16;
@@ -111,6 +108,31 @@ mod windows {
         fn SQLColumnsW(statement: Handle, catalog: *const u16, catalog_length: i16, schema: *const u16, schema_length: i16, table: *const u16, table_length: i16, column: *const u16, column_length: i16) -> i16;
         fn SQLGetInfoW(dbc: Handle, info_type: u16, value: *mut c_void, buffer_length: i16, length: *mut i16) -> i16;
         fn SQLGetDiagRecW(handle_type: i16, handle: Handle, record: i16, state: *mut u16, native: *mut i32, message: *mut u16, message_max: i16, message_length: *mut i16) -> i16;
+    }
+
+    static API: OnceLock<Result<Api, String>> = OnceLock::new();
+
+    fn load() -> Result<Api, String> {
+        let mut failures = Vec::new();
+        for name in LIBRARIES {
+            #[cfg(windows)]
+            let opened = unsafe { libloading::os::windows::Library::load_with_flags(name, 0x0000_0800).map(libloading::Library::from) };
+            #[cfg(not(windows))]
+            let opened = unsafe { libloading::Library::new(name) };
+            match opened {
+                Ok(library) => return Api::open(library),
+                Err(error) => failures.push(format!("{name}: {error}")),
+            }
+        }
+        Err(format!("No ODBC manager was found ({}). Install unixODBC to use an ODBC data source", failures.join("; ")))
+    }
+
+    fn manager() -> Result<&'static Api, String> {
+        API.get_or_init(load).as_ref().map_err(String::clone)
+    }
+
+    fn api() -> &'static Api {
+        manager().expect("a handle exists only after the manager loaded")
     }
 
     #[cfg(test)]
@@ -280,6 +302,7 @@ mod windows {
 
     impl OdbcBackend {
         pub fn connect(connection_string: &str, dsn: &str, user: &str, password: &str, timeout: i32) -> Result<OdbcBackend, String> {
+            manager()?;
             let _lock = locked();
             let mut env = null_mut();
             let code = unsafe { SQLAllocHandle(SQL_HANDLE_ENV, null_mut(), &mut env) };

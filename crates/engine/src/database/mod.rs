@@ -6,7 +6,7 @@ pub mod sch_io_database;
 mod tests;
 #[cfg(all(test, windows))]
 mod tests_odbc;
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests_odbc_files;
 
 use std::fmt;

@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use kelvin_engine::core::{VcsProject, vcs_call};
-use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
+use kelvin_engine::vcs::{ConnType, GitPreferences, Repository, repositories, repository_problem, save_repositories, conn_type, flags, git_enabled, git_preferences, integration_disabled, is_private_key_encrypted, set_git_preferences, set_integration_disabled};
 use rune::TextEdit;
 use serde_json::{Value, json};
 
@@ -135,11 +135,25 @@ pub struct Vcs {
     pub last_fetch: Instant,
     pub prefs: GitPreferences,
     pub repositories: Vec<Repository>,
+    pub repository_form: Option<Box<RepositoryForm>>,
     pub pref_name: TextEdit,
     pub pref_email: TextEdit,
     pub pref_interval: TextEdit,
     job: Option<Receiver<Done>>,
 }
+
+#[derive(Clone, Debug)]
+pub struct RepositoryForm {
+    pub index: Option<usize>,
+    pub name: TextEdit,
+    pub path: TextEdit,
+    pub kind: usize,
+    pub username: TextEdit,
+    pub key_path: TextEdit,
+    pub problem: Option<&'static str>,
+}
+
+pub const REPOSITORY_KINDS: [&str; 3] = ["password", "ssh", "local"];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct KeyState {
@@ -173,6 +187,7 @@ impl Default for Vcs {
             last_fetch: Instant::now(),
             prefs: GitPreferences { enable_git: true, update_interval: 5, use_default_author: true, author_name: String::new(), author_email: String::new() },
             repositories: Vec::new(),
+            repository_form: None,
             pref_name: TextEdit::new(""),
             pref_email: TextEdit::new(""),
             pref_interval: TextEdit::new(""),
@@ -604,6 +619,82 @@ impl State {
         self.vcs.repositories = repositories();
     }
 
+    pub fn vcs_repository_form(&mut self, index: Option<usize>) {
+        let entry = index.and_then(|at| self.vcs.repositories.get(at)).cloned().unwrap_or_default();
+        let kind = REPOSITORY_KINDS.iter().position(|kind| *kind == entry.auth_type).unwrap_or(0);
+        self.vcs.repository_form = Some(Box::new(RepositoryForm {
+            index,
+            name: TextEdit::new(entry.name),
+            path: TextEdit::new(entry.path),
+            kind,
+            username: TextEdit::new(entry.username),
+            key_path: TextEdit::new(entry.ssh_path),
+            problem: None,
+        }));
+    }
+
+    fn vcs_store_repositories(&mut self, list: Vec<Repository>) -> bool {
+        match save_repositories(&list) {
+            Ok(()) => {
+                self.vcs.repositories = list;
+                true
+            }
+            Err(error) => {
+                self.vcs.outcome = Some(Outcome { ok: false, text: format!("The repositories were not saved: {error}"), force_push: false });
+                false
+            }
+        }
+    }
+
+    pub fn vcs_repository_save(&mut self) {
+        let Some(form) = self.vcs.repository_form.as_ref() else { return };
+        let path = form.path.text.trim().to_owned();
+        let name = form.name.text.trim();
+        let auth_type = REPOSITORY_KINDS[form.kind.min(REPOSITORY_KINDS.len() - 1)];
+        let own = form.index.and_then(|at| self.vcs.repositories.get(at));
+        let entry = Repository {
+            name: if name.is_empty() { path.clone() } else { name.to_owned() },
+            path,
+            auth_type: auth_type.to_owned(),
+            username: if auth_type == "local" { String::new() } else { form.username.text.trim().to_owned() },
+            ssh_path: if auth_type == "ssh" { form.key_path.text.trim().to_owned() } else { String::new() },
+            active: own.is_none_or(|own| own.active),
+        };
+        let index = form.index;
+        if let Some(problem) = repository_problem(&self.vcs.repositories, index, &entry) {
+            if let Some(form) = self.vcs.repository_form.as_mut() {
+                form.problem = Some(problem);
+            }
+            return;
+        }
+        let mut list = self.vcs.repositories.clone();
+        match index {
+            Some(at) if at < list.len() => list[at] = entry,
+            _ => list.push(entry),
+        }
+        if self.vcs_store_repositories(list) {
+            self.vcs.repository_form = None;
+        }
+    }
+
+    pub fn vcs_repository_remove(&mut self, index: usize) {
+        let mut list = self.vcs.repositories.clone();
+        if index >= list.len() {
+            return;
+        }
+        list.remove(index);
+        if self.vcs_store_repositories(list) {
+            self.vcs.repository_form = None;
+        }
+    }
+
+    pub fn vcs_repository_toggle_active(&mut self, index: usize) {
+        let mut list = self.vcs.repositories.clone();
+        let Some(entry) = list.get_mut(index) else { return };
+        entry.active = !entry.active;
+        self.vcs_store_repositories(list);
+    }
+
     pub fn vcs_set_prefs(&mut self, change: impl FnOnce(&mut GitPreferences)) {
         let mut next = self.vcs.prefs.clone();
         change(&mut next);
@@ -788,7 +879,7 @@ fn open_on(s: &mut State, section: Section) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Info, KeyState, Vcs, author_parts, when};
+    use super::{Info, KeyState, Repository, Vcs, author_parts, when};
     use rune::TextEdit;
 
     #[test]
@@ -863,5 +954,29 @@ mod tests {
         assert_eq!(author_parts("Ada Lovelace <ada@example.com>"), ("Ada Lovelace".into(), "ada@example.com".into()));
         assert_eq!(author_parts("Ada"), (String::new(), String::new()));
         assert_eq!(author_parts("Ada >x< y"), ("Ada >x".into(), String::new()));
+    }
+
+    #[test]
+    fn the_repository_form_loads_an_entry_checks_it_and_keeps_the_form_when_the_list_is_not_saved() {
+        let mut s = crate::shell::State::blank();
+        s.vcs.repositories = vec![
+            Repository { name: "Board".into(), path: "git@example.com:team/board.git".into(), auth_type: "ssh".into(), username: "git".into(), ssh_path: "C:/keys/id".into(), active: true },
+            Repository { name: "Parts".into(), path: "https://example.com/parts.git".into(), auth_type: "password".into(), username: "ada".into(), ssh_path: String::new(), active: true },
+        ];
+        s.vcs_repository_form(Some(0));
+        let form = s.vcs.repository_form.as_ref().expect("the form opens");
+        assert_eq!((form.name.text.as_str(), form.path.text.as_str(), form.kind, form.username.text.as_str(), form.key_path.text.as_str()), ("Board", "git@example.com:team/board.git", 1, "git", "C:/keys/id"));
+        s.vcs_repository_form(None);
+        s.vcs.repository_form.as_mut().unwrap().path = TextEdit::new("https://example.com/parts.git");
+        s.vcs_repository_save();
+        assert_eq!(s.vcs.repository_form.as_ref().and_then(|form| form.problem), Some("The list has this address already."));
+        s.vcs.repository_form.as_mut().unwrap().path = TextEdit::new("https://example.com/new.git");
+        s.vcs_repository_save();
+        assert!(s.vcs.repository_form.is_some(), "a list that is not written leaves the form open");
+        assert!(s.vcs.outcome.as_ref().is_some_and(|outcome| !outcome.ok && outcome.text.starts_with("The repositories were not saved")));
+        assert_eq!(s.vcs.repositories.len(), 2, "the list shows what is on disk");
+        s.vcs_repository_remove(1);
+        s.vcs_repository_toggle_active(0);
+        assert!(s.vcs.repositories.iter().all(|repository| repository.active), "a change that is not written is not shown");
     }
 }

@@ -20,9 +20,9 @@ pub(super) const BOARD_FIND: CommandDef = CommandDef {
     title: "Find",
     description: "Lists the hits of a text search on the board in the order of KiCad's Find dialog: for each footprint, one \
                   hit when its reference designator, its value, one of its texts or one of its fields matches, then the \
-                  texts of the board, then the zone names, then the net names. A hidden field matches only with \
-                  search_all_fields. Each hit has its kind (footprint, text, zone or net), its id (net: the net code) and \
-                  the text that matched. The DRC markers are not searched.",
+                  texts of the board, then the zone names, then the messages of the DRC markers, then the net names. A hidden field \
+                  matches only with search_all_fields. Each hit has its kind (footprint, text, zone, marker or net), its id \
+                  (net: the net code) and the text that matched; a marker hit also has its position.",
     args: &[
         ArgDef::new("find", ArgKind::Text, "The text to find.").required(),
         ArgDef::new("mode", ArgKind::Text, "How the text matches: anywhere, as a whole word, or as a wildcard pattern of the whole text with * and ?.")
@@ -33,6 +33,7 @@ pub(super) const BOARD_FIND: CommandDef = CommandDef {
         ArgDef::new("references", ArgKind::Bool, "Search the reference designators of the footprints.").default("true"),
         ArgDef::new("values", ArgKind::Bool, "Search the values of the footprints.").default("true"),
         ArgDef::new("texts", ArgKind::Bool, "Search the other texts: footprint texts and fields, board texts and zone names.").default("true"),
+        ArgDef::new("markers", ArgKind::Bool, "Search the messages of the DRC markers of the board.").default("true"),
         ArgDef::new("nets", ArgKind::Bool, "Search the net names.").default("true"),
     ],
     kicad_actions: &["common.Interactive.find"],
@@ -110,6 +111,13 @@ fn find(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 if search.matches(&zone.name) {
                     hits.push(hit("zone", zone.uuid.to_string(), zone.name.clone()));
                 }
+            }
+        }
+    }
+    if args.bool("markers") {
+        for marker in &board.markers {
+            if search.matches(&marker.message) {
+                hits.push(json!({ "kind": "marker", "id": marker.uuid.to_string(), "text": marker.message, "position": [marker.position.x, marker.position.y] }));
             }
         }
     }

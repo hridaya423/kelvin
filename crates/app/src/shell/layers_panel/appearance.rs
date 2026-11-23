@@ -167,6 +167,19 @@ fn opacity_field(o: &mut Opacity, layer: i32) -> Option<&mut f64> {
     }
 }
 
+pub fn sync_visible_items(engine: &mut Engine, appearance: &Appearance) {
+    let Some(project) = engine.project.as_mut() else { return };
+    let visible: BTreeSet<i32> = VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|&layer| appearance.visible(layer)).collect();
+    if project.local_settings.is_none() && visible.len() == VISIBILITY_LAYERS.len() {
+        return;
+    }
+    let file_name = format!("{}.kicad_prl", project.name);
+    let local = project.local_settings.get_or_insert_with(|| LocalSettings::new_default(&file_name));
+    let mut board = local.board();
+    board.visible_items = visible_items_names(&visible);
+    local.set_board(&board);
+}
+
 pub fn save_local(engine: &mut Engine, appearance: &Appearance, layers: &[LayerRow], active: i32) -> Result<Option<PathBuf>, String> {
     let Some(project) = engine.project.as_mut() else { return Ok(None) };
     let existed = project.local_settings.is_some();

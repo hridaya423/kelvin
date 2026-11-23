@@ -123,16 +123,18 @@ fn the_inspector_of_a_sheet_pin_shows_the_fields_of_its_dialog_and_edits_the_pin
     assert_eq!((pin.text.text.as_str(), pin.shape, pin.text.size.y), ("RESET", LabelShape::Output, 20_000));
     assert_eq!(shown_of(&s, "Font"), Some(crate::shell::model::PropValue::Text("Default Font".into())));
     s.begin_edit("Font", &mut tx);
-    s.ui.inspect.field = TextEdit::new("Arial");
-    s.ui.inspect.field.focused = true;
-    assert!(s.commit_edit(&mut tx), "{:?}", s.ui.inspect.error);
+    let Some(crate::shell::inspector::Popup::Choice { options, index, .. }) = &s.ui.inspect.popup else { panic!("the Font row opens a list of fonts") };
+    let labels: Vec<&str> = options.iter().map(|choice| choice.label.as_str()).collect();
+    assert_eq!((&labels[..2], *index), (&["Default Font", "KiCad Font"][..], 0), "the list starts with the two fonts of KiCad and marks the font of the pin");
+    let kicad = options[1].value;
+    s.choose(kicad, &mut tx);
     s.begin_edit("Bold", &mut tx);
     s.begin_edit("Italic", &mut tx);
     let styled = {
         let design = s.engine.as_ref().unwrap().design();
         design.schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Sheet(sheet) = item { sheet.pins.iter().find(|pin| pin.uuid == pin_id).cloned() } else { None }).expect("the pin stays")
     };
-    assert_eq!((styled.text.font.as_str(), styled.text.bold, styled.text.italic), ("Arial", true, true));
+    assert_eq!((styled.text.font.as_str(), styled.text.bold, styled.text.italic), ("KiCad Font", true, true));
     assert_eq!(shown_of(&s, "Bold"), Some(crate::shell::model::PropValue::Flag(true)));
     s.begin_edit("Bold", &mut tx);
     assert_eq!(shown_of(&s, "Bold"), Some(crate::shell::model::PropValue::Flag(false)), "a second press clears it");
@@ -231,4 +233,27 @@ fn delete_clears_the_text_of_a_selected_cell_and_rotate_turns_its_whole_table() 
     s.run(Action::Rotate);
     let turned = table(&s);
     assert_ne!(turned.cells[0].start, cleared.cells[0].start, "the cells of the table moved with the turn: {:?} against {:?}", turned.cells[0].start, cleared.cells[0].start);
+}
+
+#[test]
+fn a_move_of_a_selected_cell_carries_its_whole_table_and_undo_puts_it_back() {
+    let Some(mut s) = with_sheet_and_table() else { return };
+    let first_start = |s: &State| {
+        s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some((table.cells[0].start, table.cells[3].start)) } else { None }).expect("the table is drawn")
+    };
+    let (first, last) = first_start(&s);
+    let id = s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).find_map(|item| if let SchItem::Table(table) = item { Some(table.cells[1].uuid) } else { None }).unwrap();
+    s.set_selection(std::iter::once(id).collect());
+    let grab = centre(&s, id);
+    s.ui.pointer = Some(super::screen(&s, grab));
+    s.run(Action::Move);
+    assert!(matches!(&s.tools.active, Some(super::Active::Move(_))), "Move starts on a selected cell");
+    let target = super::screen(&s, V2::new(grab.x + 2_540_000, grab.y + 5_080_000));
+    super::edit::moved(&mut s, target, rune::Mods::default());
+    super::edit::commit(&mut s);
+    let (moved_first, moved_last) = first_start(&s);
+    assert_eq!(moved_first - first, V2::new(2_540_000, 5_080_000), "the table follows the drag of one cell");
+    assert_eq!(moved_last - last, V2::new(2_540_000, 5_080_000), "every cell moves with the table");
+    s.history_apply(false).unwrap();
+    assert_eq!(first_start(&s), (first, last), "one undo step restores the table");
 }

@@ -1,9 +1,13 @@
 // Port of KiCad 10.0.8 pcbnew/python/scripting/pcb_scripting_tool.cpp (SCRIPTING_TOOL::reloadPlugins, the External Plugins menu) and pcbnew/action_plugin.cpp (ACTION_PLUGINS::register_action, GetActionByMenu).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
+use std::thread::JoinHandle;
 
+use kelvin_api::plugin::{PluginActionScope, PluginManager, plugin_directories as api_plugin_directories, python_environments_path};
 use kelvin_engine::project::env_vars::stock_data_dir;
 use kelvin_engine::project::platform::user_document_path;
 use serde_json::Value;
@@ -27,10 +31,20 @@ struct Running {
     receiver: Receiver<Result<(), String>>,
 }
 
+struct ApiRun {
+    name: String,
+    handle: JoinHandle<()>,
+    reports: Receiver<String>,
+    reported: bool,
+}
+
 #[derive(Default)]
 pub struct Plugins {
     pub entries: Vec<Entry>,
     running: Option<Running>,
+    api: Option<Box<PluginManager>>,
+    api_actions: BTreeMap<usize, String>,
+    api_run: Option<Box<ApiRun>>,
 }
 
 pub fn parse_entries(text: &str) -> Vec<Entry> {
@@ -129,19 +143,102 @@ fn last_lines(text: &[u8]) -> String {
 impl State {
     pub fn refresh_plugins(&mut self) {
         let outcome = runner(&["list"]).and_then(|mut command| command.output().map_err(|error| format!("Python did not start: {error}")));
-        match outcome {
-            Ok(output) if output.status.success() => {
-                self.plugins.entries = parse_entries(&String::from_utf8_lossy(&output.stdout));
-                let count = self.plugins.entries.len();
-                self.toast(REFRESH_TITLE, format!("{count} action plugin{} found.", if count == 1 { "" } else { "s" }), false);
+        let swig = match outcome {
+            Ok(output) if output.status.success() => Ok(parse_entries(&String::from_utf8_lossy(&output.stdout))),
+            Ok(output) => Err(last_lines(&output.stderr)),
+            Err(message) => Err(message),
+        };
+        let schema = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file());
+        let directories = api_plugin_directories(stock_data_dir().map(|stock| stock.join("plugins")).filter(|path| path.is_dir()));
+        self.install_plugin_lists(swig, schema.as_deref(), &directories);
+    }
+
+    fn install_plugin_lists(&mut self, swig: Result<Vec<Entry>, String>, schema: Option<&Path>, directories: &[PathBuf]) {
+        let mut messages = Vec::new();
+        let api = schema.map(|schema| self.load_api_plugins(schema, directories, &mut messages)).unwrap_or_default();
+        let mut entries = match swig {
+            Ok(entries) => entries,
+            Err(message) if api.is_empty() => {
+                self.toast(REFRESH_TITLE, message, false);
+                return;
             }
-            Ok(output) => self.toast(REFRESH_TITLE, last_lines(&output.stderr), false),
-            Err(message) => self.toast(REFRESH_TITLE, message, false),
+            Err(message) => {
+                messages.push(message);
+                Vec::new()
+            }
+        };
+        self.plugins.api_actions.clear();
+        for (identifier, mut entry) in api {
+            entry.index = entries.len();
+            self.plugins.api_actions.insert(entry.index, identifier);
+            entries.push(entry);
+        }
+        self.plugins.entries = entries;
+        let count = self.plugins.entries.len();
+        messages.insert(0, format!("{count} action plugin{} found.", if count == 1 { "" } else { "s" }));
+        self.toast(REFRESH_TITLE, messages.join(" "), false);
+    }
+
+    fn load_api_plugins(&mut self, schema: &Path, directories: &[PathBuf], messages: &mut Vec<String>) -> Vec<(String, Entry)> {
+        let configured = &self.ui.common.api_interpreter_path;
+        let interpreter = if configured.is_empty() { python_program() } else { PathBuf::from(configured) };
+        let Some(environments) = python_environments_path() else { return Vec::new() };
+        let mut manager = match PluginManager::new(schema, &interpreter, &environments) {
+            Ok(manager) => manager,
+            Err(error) => {
+                messages.push(format!("The schema of the plugin files did not load: {error:?}."));
+                return Vec::new();
+            }
+        };
+        messages.extend(manager.reload_plugins(directories));
+        drop(manager.start_jobs());
+        let entries = manager
+            .get_actions_for_scope(PluginActionScope::Pcb)
+            .into_iter()
+            .map(|action| {
+                let entry = Entry {
+                    index: 0,
+                    name: action.name.clone(),
+                    category: String::new(),
+                    description: action.description.clone(),
+                    path: action.identifier.clone(),
+                    show_toolbar_button: action.show_button,
+                };
+                (action.identifier.clone(), entry)
+            })
+            .collect();
+        self.plugins.api = Some(Box::new(manager));
+        entries
+    }
+
+    fn run_api_plugin(&mut self, index: usize, identifier: &str) {
+        let name = self.plugins.entries.iter().find(|entry| entry.index == index).map(|entry| entry.name.clone()).unwrap_or_default();
+        if self.plugins.api_run.is_some() || self.plugins.running.is_some() {
+            self.toast(name, "Another plugin is running.", false);
+            return;
+        }
+        let (Some(socket), Some(token)) = (self.api_socket(), self.api_token()) else {
+            self.toast(name, "The API server is off: turn it on in the preferences of the plugins.", false);
+            return;
+        };
+        let (sender, reports) = channel();
+        let report = Arc::new(move |message: String| drop(sender.send(message)));
+        let Some(manager) = self.plugins.api.as_ref() else { return };
+        match manager.invoke_action(identifier, &socket, &token, report) {
+            Some(handle) => {
+                self.toast(name.clone(), "Running...", false);
+                self.plugins.api_run = Some(Box::new(ApiRun { name, handle, reports, reported: false }));
+            }
+            None => self.toast(name, "The plugin cannot start: its environment is not ready or its entry point is missing.", false),
         }
     }
 
     pub fn run_plugin(&mut self, index: usize) {
         let Some(entry) = self.plugins.entries.iter().find(|entry| entry.index == index).cloned() else { return };
+        if let Some(identifier) = self.plugins.api_actions.get(&index).cloned() {
+            self.run_api_plugin(index, &identifier);
+            return;
+        }
         if self.plugins.running.is_some() {
             self.toast(entry.name, "Another plugin is running.", false);
             return;
@@ -184,6 +281,23 @@ impl State {
     }
 
     pub fn take_plugin_run(&mut self) -> bool {
+        if let Some(run) = self.plugins.api_run.as_mut() {
+            let messages: Vec<String> = run.reports.try_iter().collect();
+            let finished = run.handle.is_finished();
+            let name = run.name.clone();
+            run.reported |= !messages.is_empty();
+            let silent = !run.reported;
+            for message in &messages {
+                self.toast(name.clone(), message.clone(), false);
+            }
+            if finished {
+                self.plugins.api_run = None;
+                if silent {
+                    self.toast(name, "Finished.", false);
+                }
+            }
+            return finished || !messages.is_empty();
+        }
         let Some(running) = self.plugins.running.as_ref() else { return false };
         let Ok(outcome) = running.receiver.try_recv() else { return false };
         let Running { name, .. } = self.plugins.running.take().expect("a plugin runs");
@@ -210,6 +324,58 @@ mod tests {
         assert_eq!(entries[0], Entry { index: 0, name: "Round Tracks".to_owned(), category: "Modify PCB".to_owned(), description: "Rounds corners".to_owned(), path: String::new(), show_toolbar_button: false });
         assert_eq!(entries[1].category, "");
         assert!(parse_entries("not json").is_empty());
+    }
+
+    #[test]
+    fn an_api_plugin_is_listed_after_the_swig_plugins_and_runs_with_the_socket_and_the_token_of_the_session() {
+        let Some(schema) = stock_data_dir().map(|stock| stock.join("schemas").join("api.v1.schema.json")).filter(|schema| schema.is_file()) else { return };
+        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("api-plugin") else { return };
+        s.waker = Some(std::sync::Arc::new(|| {}));
+        s.ui.common.api_enable_server = true;
+        s.sync_api_server();
+        if s.api_socket().is_none() {
+            let _ = std::fs::remove_dir_all(&directory);
+            return;
+        }
+        let root = directory.join("plugins");
+        let folder = root.join("a");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (script_name, script) = if cfg!(windows) {
+            ("run.cmd", "@echo off
+echo %KICAD_API_SOCKET% %KICAD_API_TOKEN% > out.txt
+echo oops 1>&2
+exit /b 3
+")
+        } else {
+            ("run.sh", "#!/bin/sh
+echo \"$KICAD_API_SOCKET $KICAD_API_TOKEN\" > out.txt
+echo oops >&2
+exit 3
+")
+        };
+        std::fs::write(folder.join("plugin.json"), format!(r#"{{ "identifier": "org.example.exec", "name": "Test", "description": "A test plugin", "runtime": {{ "type": "exec" }}, "actions": [{{ "identifier": "run", "name": "Run", "description": "Runs", "entrypoint": "{script_name}", "scopes": ["pcb"], "show-button": true }}] }}"#)).unwrap();
+        std::fs::write(folder.join(script_name), script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(folder.join(script_name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let swig = vec![Entry { index: 0, name: "Round Tracks".to_owned(), category: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
+        s.install_plugin_lists(Ok(swig), Some(&schema), &[root]);
+        assert_eq!(s.plugins.entries.len(), 2);
+        let entry = s.plugins.entries[1].clone();
+        assert_eq!((entry.index, entry.name.as_str(), entry.description.as_str(), entry.show_toolbar_button), (1, "Run", "Runs", true));
+        s.run_plugin(1);
+        assert!(s.plugins.api_run.is_some(), "the plugin process runs");
+        while s.plugins.api_run.is_some() {
+            s.take_plugin_run();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let written = std::fs::read_to_string(folder.join("out.txt")).expect("the script wrote its output");
+        let token = s.api_token().expect("the session has a token");
+        assert_eq!(written.trim(), format!("{} {token}", s.api_socket().unwrap()));
+        assert!(s.ui.toasts.iter().any(|toast| toast.title == "Run" && toast.detail.contains("oops")), "the report of the plugin is shown");
+        let _ = std::fs::remove_dir_all(&directory);
     }
 
     #[test]

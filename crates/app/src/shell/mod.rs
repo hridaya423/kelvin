@@ -126,6 +126,8 @@ mod unconnected_tests;
 #[cfg(test)]
 mod inline_drag_tests;
 #[cfg(test)]
+mod tuning_move_tests;
+#[cfg(test)]
 mod move_variants_tests;
 #[cfg(test)]
 mod delete_tool_tests;

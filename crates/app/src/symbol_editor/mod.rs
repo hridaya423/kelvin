@@ -198,7 +198,8 @@ impl State {
     }
 
     fn save_symbol_to_schematic(&mut self, id: Kiid) {
-        let call = Call { command: "symbol.update_from_editor".to_owned(), args: json!({ "symbol": id.to_string() }) };
+        let sheet_path = self.sheets.as_ref().and_then(|sheets| sheets.entries.get(sheets.current)).map(|entry| entry.path.clone());
+        let call = Call { command: "symbol.update_from_editor".to_owned(), args: json!({ "symbol": id.to_string(), "sheet_path": sheet_path }) };
         match self.engine_apply(call) {
             Ok(applied) => {
                 if let Some(engine) = self.engine.as_mut()

@@ -1471,6 +1471,10 @@ pub(super) fn kicad_hotkeys_of(bound: Vec<BoundAction<'static>>) -> UserHotkeys 
     UserHotkeys { keys, bound }
 }
 
+pub(super) fn action_named(id: &str) -> Option<Action> {
+    ROWS.iter().find(|row| !id.is_empty() && row.1 == id).map(|row| row.0)
+}
+
 pub fn pcb_action_named(id: &str) -> Option<Action> {
     let of_board = id.starts_with("pcbnew.") || id.starts_with("common.");
     ROWS.iter().find(|row| of_board && row.1 == id).map(|row| row.0)

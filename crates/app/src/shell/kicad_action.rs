@@ -181,6 +181,15 @@ impl State {
         self.engine_call(Call { command: if adding { "shape.add_corner" } else { "shape.remove_corner" }.into(), args });
     }
 
+    pub fn run_named_action(&mut self, command_id: &str) -> Result<(), ()> {
+        let Some(action) = super::keymap::action_named(command_id) else { return Ok(()) };
+        if super::modal_open(self) {
+            return Err(());
+        }
+        self.run(action);
+        Ok(())
+    }
+
     pub(super) fn run_kicad_action(&mut self, id: &'static str) {
         if id == "common.Interactive.duplicate" && self.ui.view == View::Schematic {
             return tools::duplicate(self);

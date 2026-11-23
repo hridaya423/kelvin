@@ -29,7 +29,10 @@ pub(super) const SYMBOL_UPDATE_FROM_EDITOR: CommandDef = CommandDef {
                   entry), the pins follow it, and the fields take the text, the style and the position of the edited fields. \
                   The reference of the sheet path of the symbol takes the edited reference. A pin alternate that the new library \
                   symbol lacks clears. The output lists the ids of the changed symbols.",
-    args: &[ArgDef::new("symbol", ArgKind::Id, "The schematic symbol that the symbol editor opened.").required()],
+    args: &[
+        ArgDef::new("symbol", ArgKind::Id, "The schematic symbol that the symbol editor opened.").required(),
+        ArgDef::new("sheet_path", ArgKind::Text, "The current sheet path of the schematic editor, such as /uuid/uuid (`GetCurrentSheet`); the first path that shows the symbol's sheet when it is absent or shows another sheet."),
+    ],
     kicad_actions: &[],
     run: symbol_update_from_editor,
 };
@@ -123,7 +126,11 @@ fn symbol_update_from_editor(commit: &mut Commit, args: &Args) -> Result<(), Com
         return Err(CommandError::Refused("The symbol editor holds no copy of this symbol.".to_string()));
     };
     let principal_doc = commit.find(id)?;
-    let principal_path = sheet_paths(design, principal_doc).first().cloned();
+    let current = args
+        .opt_text("sheet_path")
+        .map(KiidPath::parse)
+        .filter(|path| design.schematic().hierarchy.iter().any(|entry| entry.path == *path && DocId::Screen(entry.screen) == principal_doc));
+    let principal_path = current.or_else(|| sheet_paths(design, principal_doc).first().cloned());
     let principal_ref = match (design.screen(principal_doc).items.iter().find(|item| item.uuid() == id), &principal_path) {
         (Some(SchItem::Symbol(symbol)), Some(path)) => Some(symbol_ref(symbol, path)).filter(|reference| !reference.ends_with('?')),
         _ => None,

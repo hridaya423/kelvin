@@ -7,7 +7,7 @@ use kelvin_engine::core::{ArgDef, ArgKind, Call, Engine};
 use kelvin_engine::jobs::{ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, Job};
 use kelvin_engine::pcb::footprint_bbox::BoardVisibility;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
-use kelvin_engine::pcb::plot::jobs::run_with_text_mode;
+use kelvin_engine::pcb::plot::jobs::{run_print_pdf, run_with_text_mode};
 use kelvin_engine::pcb::plot::layers::{seq_stackup_for_plotting, ui_order};
 use kelvin_engine::pcb::plot::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use kelvin_engine::pcb::plot::{FULL_DRILL_SHAPE, SMALL_DRILL_SHAPE};
@@ -370,7 +370,6 @@ pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Tas
             let mut job = ExportPcbPdf::default();
             job.read_params(&settings).map_err(error)?;
             (job.plot.filename, job.plot.variant, job.base.output_path) = (filename, variant, output_path);
-            job.plot.hidden_items = hidden_items;
             Job::ExportPcbPdf(job)
         }
         "svg" => {
@@ -404,7 +403,11 @@ pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Tas
     let text_mode = text_mode(args);
     Ok(Box::new(move || {
         let started = job_run::started();
-        let outcome = run_with_text_mode(&job, text_mode).ok_or("This format is not plotted here.")?;
+        let outcome = match &job {
+            Job::ExportPcbPdf(pdf) => Some(run_print_pdf(pdf, &hidden_items)),
+            _ => run_with_text_mode(&job, text_mode),
+        }
+        .ok_or("This format is not plotted here.")?;
         job_run::finish(outcome, &directory, started, single.then_some(output.as_path()))
     }))
 }

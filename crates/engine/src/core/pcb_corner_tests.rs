@@ -450,3 +450,33 @@ fn the_handles_of_a_group_of_shapes_move_it_by_its_centre_and_scale_its_shapes_a
     engine.undo().unwrap();
     assert_eq!(lines(&engine), original);
 }
+
+fn zone_with_an_arc_side() -> String {
+    format!(
+        "(zone (net 0) (net_name \"\") (layer \"F.Cu\") (uuid \"{ZONE}\") (hatch edge 0.5) (connect_pads (clearance 0.5)) \
+         (min_thickness 0.25) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) \
+         (polygon (pts (xy 0 0) (xy 10 0) (arc (start 10 0) (mid 15 5) (end 10 10)) (xy 0 10))))"
+    )
+}
+
+fn arc_count(engine: &Engine) -> usize {
+    engine.design().pcb().zones[0].outline[0].arcs.len()
+}
+
+#[test]
+fn a_corner_edit_of_an_outline_with_an_arc_keeps_the_arc_unless_it_moves_a_point_of_the_arc() {
+    let mut engine = board("corner-vertices-arc", &zone_with_an_arc_side());
+    assert_eq!(arc_count(&engine), 1, "the zone has one arc");
+    let listed = engine.query("board_item.vertices", &json!({ "id": ZONE })).unwrap();
+    let vertices: Vec<[i64; 2]> = serde_json::from_value(listed["vertices"].clone()).unwrap();
+    assert!(vertices.len() > 4, "the pane lists the points that the arc is cut into: {}", vertices.len());
+    let mut moved = vertices.clone();
+    moved[0] = [-2_000_000, 0];
+    engine.apply_batch(&[call("board_item.set_vertices", json!({ "id": ZONE, "vertices": moved }))]).unwrap();
+    assert_eq!(arc_count(&engine), 1, "a corner that is no point of the arc leaves the arc as it is");
+    assert_eq!(corners(&engine)[0], V2::new(-2_000_000, 0));
+    let mut moved = vertices.clone();
+    moved[3] = [moved[3][0] + 100_000, moved[3][1] + 100_000];
+    engine.apply_batch(&[call("board_item.set_vertices", json!({ "id": ZONE, "vertices": moved }))]).unwrap();
+    assert_eq!(arc_count(&engine), 0, "a point of the arc that moves turns the arc into corners, as SHAPE_LINE_CHAIN::SetPoint does");
+}

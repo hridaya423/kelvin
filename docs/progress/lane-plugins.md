@@ -17,6 +17,12 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, map, set, string and small struct classes (12 classes, split from "other SWIG classes"): done, `pcbnew-compare` 219080 calls, all new calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, the `std::vector` and `std::deque` wrapper classes (split from "other SWIG classes"): done, `pcbnew-compare` 218316 calls, all new calls equal, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, `colorRefs`, `StructColors` and `new_clone` (split from "other SWIG functions"): done, unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, other SWIG functions: done (the 36 that remain are written in the row with the reason), unverified: four boards only.
+- 2026-11-23 Python scripting: pcbnew package, path and text variable functions (split from "other SWIG functions"): done, `pcbnew-compare` 217552 calls, all new calls equal, unverified: four boards only.
+- 2026-11-23 note for lane output: after the merge of `dev` `3329f5be2`, `pcbnew-compare` shows 11 different calls, all `plotctl.dxf.*` and `plotctl.pdf.*` (DXF common and subtract-mask sizes, PDF hashes); the plot rows are not mine.
 - 2026-11-23 Python scripting: pcbnew package, class `EDA_TEXT` reads (split from "other SWIG classes"): done, `pcbnew-compare` 216760 of 216760 calls equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, class `EDA_SHAPE` reads (split from "other SWIG classes"): done, `pcbnew-compare` 215779 of 215779 calls equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, small headless functions (split from "other SWIG functions"): done, `pcbnew-compare` 213675 of 213675 calls equal, unverified: four boards only.

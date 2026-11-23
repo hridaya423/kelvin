@@ -53,13 +53,7 @@ class GENDRILL_WRITER_BASE:
 
     def _arguments(self, generate_map):
         arguments = ["--format", self._format]
-        aux = self._board.GetDesignSettings().GetAuxOrigin()
-        if self._offset.x == 0 and self._offset.y == 0:
-            arguments += ["--drill-origin", "absolute"]
-        elif self._offset.x == aux.x and self._offset.y == aux.y:
-            arguments += ["--drill-origin", "plot"]
-        else:
-            raise NotImplementedError("drill offsets other than zero and the auxiliary origin are not available in the Kelvin package")
+        arguments += ["--drill-offset", f"{self._offset.x},{self._offset.y}"]
         if generate_map:
             arguments += ["--generate-map", "--map-format", MAP_FORMATS[self._map_format]]
         return arguments
@@ -68,7 +62,7 @@ class GENDRILL_WRITER_BASE:
         source = self._board._export_path()
         folder = tempfile.mkdtemp(prefix="pcbnew-drill-")
         try:
-            command = [_program(), "pcb", "export", "drill"] + arguments + ["--output", folder, source]
+            command = [_program(), "pcb", "drill"] + arguments + ["--output", folder, source]
             result = subprocess.run(command, capture_output=True, text=True)
             if result.returncode != 0:
                 raise RuntimeError(f"drill export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")
@@ -88,7 +82,7 @@ class GENDRILL_WRITER_BASE:
         source = self._board._export_path()
         folder = tempfile.mkdtemp(prefix="pcbnew-drill-")
         try:
-            command = [_program(), "pcb", "export", "drill"] + self._arguments(False) + ["--generate-report", "--report-path", full_file_name, "--output", folder, source]
+            command = [_program(), "pcb", "drill"] + self._arguments(False) + ["--generate-report", "--report-path", full_file_name, "--output", folder, source]
             result = subprocess.run(command, capture_output=True, text=True)
             return result.returncode == 0
         finally:
@@ -151,7 +145,7 @@ class GERBER_WRITER(GENDRILL_WRITER_BASE):
 
     def _arguments(self, generate_map):
         if self._precision is None:
-            raise NotImplementedError("GERBER_WRITER without SetFormat uses 4.4 coordinates, which the Kelvin package does not write; call SetFormat(5) or SetFormat(6)")
+            return super()._arguments(generate_map) + ["--gerber-format-unset"]
         return super()._arguments(generate_map) + ["--gerber-precision", str(self._precision)]
 
     def CreateDrillandMapFilesSet(self, plot_directory, generate_drill, generate_map, generate_tenting, reporter=None):

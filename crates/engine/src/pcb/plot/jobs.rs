@@ -18,6 +18,7 @@ use crate::pcb::export::{BoardFile, DateTime, Reporter, Severity};
 use crate::pcb::layer::*;
 use crate::pcb::units::mm_to_iu;
 use crate::plot::PlotTextMode;
+use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES};
 use crate::pcb::footprint_bbox::BoardVisibility;
 use crate::project::drawing_sheet::DrawingSheet;
 use crate::project::local_settings::LocalSettings;
@@ -29,7 +30,7 @@ use super::layers::{plot_board_layers, seq_stackup_for_plotting, ui_order, PlotB
 use super::params::PlotParams;
 use super::pcb_plotter::{plot, plot_job_to_plot_opts, PlotJob, PlotNames};
 use super::pcbplot::{build_plot_file_name, gerber_protel_extension};
-use super::start::{start_plot_board, PlotPage};
+use super::start::{start_plot_board, PlotPage, KICAD_VERSION};
 
 pub fn run(job: &Job) -> Option<JobOutcome> {
     run_with_text_mode(job, PlotTextMode::Default)
@@ -40,7 +41,7 @@ pub fn run_with_text_mode(job: &Job, text_mode: PlotTextMode) -> Option<JobOutco
     let code = match job {
         Job::ExportPcbSvg(job) => job_export_svg(job, &mut reporter),
         Job::ExportPcbDxf(job) => job_export_dxf(job, text_mode, &mut reporter),
-        Job::ExportPcbPdf(job) => job_export_pdf(job, &mut reporter),
+        Job::ExportPcbPdf(job) => job_export_pdf(job, &[], &mut reporter),
         Job::ExportPcbPs(job) => job_export_ps(job, &mut reporter),
         Job::ExportPcbGerbers(job) => job_export_gerbers(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format == PosFormat::Gerber => job_export_pos_gerber(job, &mut reporter),
@@ -58,6 +59,7 @@ pub struct LoadedBoard {
     pub visibility: BoardVisibility,
     pub connectivity: ConnectivityData,
     pub fab_line_width: i32,
+    pub hidden_items: Vec<i32>,
 }
 
 impl LoadedBoard {
@@ -71,6 +73,8 @@ impl LoadedBoard {
             connectivity: &self.connectivity,
             variant,
             fab_line_width: self.fab_line_width,
+            hidden_items: &self.hidden_items,
+            kicad_version: Some(KICAD_VERSION),
         }
     }
 
@@ -121,7 +125,7 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
                 .ok()
                 .and_then(|text| LocalSettings::parse(&text).ok())
                 .map_or_else(BoardVisibility::default, |settings| BoardVisibility::from_local_settings(&settings));
-            Some(LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, fab_line_width })
+            Some(LoadedBoard { board, file: board_file, project, drawing_sheet, visibility, connectivity, fab_line_width, hidden_items: Vec::new() })
         }
         Err(error) => {
             reporter.report(format!("Failed to load board: {error}\n"), Severity::Error);
@@ -304,7 +308,13 @@ fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Re
     OK
 }
 
-fn job_export_pdf(job: &ExportPcbPdf, reporter: &mut Reporter) -> i32 {
+pub fn run_print_pdf(job: &ExportPcbPdf, hidden_items: &[i32]) -> JobOutcome {
+    let mut reporter = Reporter::default();
+    let code = job_export_pdf(job, hidden_items, &mut reporter);
+    JobOutcome { code, reporter }
+}
+
+fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     let plot_all_layers_one_file = job.pdf_gen_mode == PdfGenMode::AllLayersOneFile;
@@ -315,6 +325,10 @@ fn job_export_pdf(job: &ExportPcbPdf, reporter: &mut Reporter) -> i32 {
     let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, output_is_single, "pdf", reporter);
     let mut plot_opts = PlotParams::default();
     plot_job_to_plot_opts(&mut plot_opts, &PlotJob::Pdf(job), &layers, &common_layers, reporter);
+    plot_opts.plot_reference &= !hidden_items.contains(&LAYER_FP_REFERENCES);
+    plot_opts.plot_value &= !hidden_items.contains(&LAYER_FP_VALUES);
+    plot_opts.plot_fp_text = !hidden_items.contains(&LAYER_FP_TEXT);
+    loaded.hidden_items = hidden_items.to_vec();
     if !ensure_path_exists(&out_path, output_is_single) {
         return output_directory_failed(reporter);
     }
@@ -531,6 +545,7 @@ fn do_fp_export_svg(job: &FpExportSvg, footprint: &Footprint, out_path: &Path, l
         visibility: BoardVisibility::default(),
         connectivity,
         fab_line_width: project_fab_line_width(None),
+        hidden_items: Vec::new(),
     };
     if !plot(&mut loaded, "", &mut plot_opts, &output_file, layers, &[], true, &PlotNames::default(), reporter) {
         reporter.report("Error creating svg file\n", Severity::Error);

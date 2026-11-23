@@ -622,6 +622,14 @@ pub fn select_sheet_on_board(s: &mut State, path: &str) {
 }
 
 pub fn table_cells_scene(s: &mut State) {
+    table_scene(s, |columns| vec![0, 1, columns, columns + 1]);
+}
+
+pub fn table_cell_point_editor_scene(s: &mut State) {
+    table_scene(s, |columns| vec![columns + 1]);
+}
+
+fn table_scene(s: &mut State, picks: impl FnOnce(usize) -> Vec<usize>) {
     s.set_view(View::Board);
     let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
     s.engine_call(kelvin_engine::core::Call { command: "board.add_table".into(), args: serde_json::json!({ "layer": layer, "start": [60_000_000, 120_000_000], "end": [150_000_000, 140_000_000] }) });
@@ -632,7 +640,7 @@ pub fn table_cells_scene(s: &mut State) {
         kelvin_engine::pcb::item::Drawing::Table(found) => usize::try_from(found.col_count).unwrap_or(1).max(1),
         _ => 1,
     };
-    let picked: HashSet<Kiid> = [0, 1, columns, columns + 1].into_iter().filter_map(|k| cells.get(k).copied()).collect();
+    let picked: HashSet<Kiid> = picks(columns).into_iter().filter_map(|k| cells.get(k).copied()).collect();
     s.set_selection(picked);
 }
 

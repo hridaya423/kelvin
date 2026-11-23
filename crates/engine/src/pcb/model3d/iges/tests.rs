@@ -5,6 +5,7 @@ const BOX: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/b
 const PLATE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/plate.igs");
 const BREP: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/brep.igs");
 const QUADRICS: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/quadrics.igs");
+const BALL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ball.igs");
 
 fn model(text: &str) -> S3dModel {
     load_text(text).expect("the model loads").get_model().expect("the model has meshes")
@@ -106,4 +107,27 @@ fn the_unit_flag_of_the_global_section_gives_millimetres_per_unit() {
 #[test]
 fn a_file_that_is_not_iges_gives_a_syntax_error() {
     assert_eq!(load_text("not an iges file\n").err(), Some(StepError::Syntax));
+}
+
+#[test]
+fn a_spherical_zone_has_the_radius_of_the_sphere_at_every_point_and_spans_its_latitudes() {
+    let model = model(BALL);
+    let zone = coloured(&model, [1.0, 0.0, 0.0]);
+    assert!(zone.positions.len() > 40, "{}", zone.positions.len());
+    let (mut low, mut high) = (f32::MAX, f32::MIN);
+    for position in &zone.positions {
+        let radius = (position[0].powi(2) + position[1].powi(2) + (position[2] - 3.5).powi(2)).sqrt();
+        assert!((radius - 3.0).abs() < 0.02, "{position:?} {radius}");
+        low = low.min(position[2]);
+        high = high.max(position[2]);
+    }
+    assert!((low - 2.0).abs() < 0.01 && (high - 5.5).abs() < 0.01, "{low} {high}");
+    let area: f32 = zone.face_idx.chunks(3).map(|t| {
+        let [a, b, c] = [t[0], t[1], t[2]].map(|i| zone.positions[i as usize]);
+        let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        (cross[0].powi(2) + cross[1].powi(2) + cross[2].powi(2)).sqrt() / 2.0
+    }).sum();
+    let expected = 2.0 * std::f32::consts::PI * 3.0 * 3.5;
+    assert!((area - 2.0 * expected).abs() < 0.03 * expected, "{area} {expected}");
 }

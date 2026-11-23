@@ -2056,4 +2056,61 @@ call("str_utf8_Map.alias", lambda: (lambda m: [m["a"] is m["a"], m["a"] == m["a"
 call("str_utf8_Map.swap", lambda: (lambda a, b: (a.swap(b), a.size(), b.size())[1:])(utf_map(), UM()))
 call("str_utf8_Map.has", lambda: [hasattr(UM(), name) for name in ("asdict", "begin", "clear", "count", "empty", "end", "erase", "find", "get_allocator", "has_key", "items", "iterator", "iteritems", "iterkeys", "itervalues", "key_iterator", "keys", "lower_bound", "rbegin", "rend", "size", "swap", "thisown", "upper_bound", "value_iterator", "values", "get", "update")])
 
+def field_state(owner, names):
+    def describe(value):
+        if value is None or isinstance(value, (bool, int, str)):
+            return [type(value).__name__, value]
+        if hasattr(value, "x") and hasattr(value, "y"):
+            return [type(value).__name__, value.x, value.y]
+        return [type(value).__name__]
+
+    return [[name] + describe(getattr(owner, name)) for name in names]
+
+
+DATA_FIELDS = {
+    "ARC_MID": ("center", "end", "mid", "start"),
+    "CLIPPER_Z_VALUE": ("m_FirstArcIdx", "m_SecondArcIdx"),
+    "ISOLATED_ISLANDS": ("m_IsolatedOutlines", "m_SingleConnectionOutlines"),
+    "ZONE_LAYER_PROPERTIES": ("hatching_offset",),
+    "LAYERS_CHECKED": ("has_error", "layers"),
+    "FP_UNIT_INFO": ("m_pins", "m_unitName"),
+    "EDA_SHAPE_HATCH_CACHE_DATA": ("hatchLines", "hatching"),
+    "JOBFILE_PARAMS": ("m_GerberFileList", "m_LayerId"),
+    "RN_DYNAMIC_LINE": ("a", "b", "netCode"),
+    "FOOTPRINT_COURTYARD_CACHE_DATA": ("back", "back_hash", "front", "front_hash"),
+    "D356_RECORD": ("access", "drill", "end_layer", "hole", "mechanical", "midpoint", "netname", "pin", "refdes", "rotation", "smd", "soldermask", "start_layer", "x_location", "x_size", "y_location", "y_size"),
+}
+for data_class, data_names in DATA_FIELDS.items():
+    call(f"{data_class}.new", lambda: field_state(getattr(pcbnew, data_class)(), data_names))
+    call(f"{data_class}.eq", lambda: [getattr(pcbnew, data_class)() == getattr(pcbnew, data_class)(), getattr(pcbnew, data_class)() != getattr(pcbnew, data_class)()])
+    call(f"{data_class}.has", lambda: [hasattr(getattr(pcbnew, data_class)(), name) for name in data_names + ("thisown", "foo")])
+    call(f"{data_class}.new_arg", lambda: getattr(pcbnew, data_class)(1, 2, 3))
+call("ARC_MID.set", lambda: (lambda o: (setattr(o, "center", pcbnew.VECTOR2I(1, 2)), setattr(o, "mid", pcbnew.VECTOR2I(3, 4)), field_state(o, DATA_FIELDS["ARC_MID"]))[2])(pcbnew.ARC_MID()))
+call("ARC_MID.set_wxpoint", lambda: setattr(pcbnew.ARC_MID(), "center", pcbnew.wxPoint(1, 2)))
+call("ARC_MID.set_tuple", lambda: setattr(pcbnew.ARC_MID(), "center", (1, 2)))
+call("ARC_MID.set_int", lambda: setattr(pcbnew.ARC_MID(), "center", 1))
+call("ARC_MID.alias", lambda: (lambda o: (o.center.__setattr__("x", 5), o.center.x)[1])(pcbnew.ARC_MID()))
+call("ARC_MID.set_copy", lambda: (lambda o, v: (setattr(o, "mid", v), v.__setattr__("x", 9), o.mid.x)[2])(pcbnew.ARC_MID(), pcbnew.VECTOR2I(1, 2)))
+call("ISOLATED_ISLANDS.set", lambda: (lambda o: (setattr(o, "m_IsolatedOutlines", pcbnew.intVector([1, 2])), list(o.m_IsolatedOutlines))[1])(pcbnew.ISOLATED_ISLANDS()))
+call("ISOLATED_ISLANDS.set_list", lambda: setattr(pcbnew.ISOLATED_ISLANDS(), "m_IsolatedOutlines", [1, 2]))
+call("ISOLATED_ISLANDS.alias", lambda: (lambda o: (o.m_IsolatedOutlines.append(3), list(o.m_IsolatedOutlines))[1])(pcbnew.ISOLATED_ISLANDS()))
+call("LAYERS_CHECKED.set", lambda: (lambda o: (setattr(o, "has_error", True), setattr(o, "layers", pcbnew.LSET.AllCuMask()), [o.has_error, len(o.layers.Seq())])[2])(pcbnew.LAYERS_CHECKED()))
+call("LAYERS_CHECKED.set_error_int", lambda: setattr(pcbnew.LAYERS_CHECKED(), "has_error", 1))
+call("LAYERS_CHECKED.set_layers_int", lambda: setattr(pcbnew.LAYERS_CHECKED(), "layers", 1))
+call("LAYERS_CHECKED.new_layer", lambda: (lambda o: [o.has_error, [int(x) for x in o.layers.Seq()]])(pcbnew.LAYERS_CHECKED(pcbnew.F_Cu)))
+call("LAYERS_CHECKED.new_lset", lambda: pcbnew.LAYERS_CHECKED(pcbnew.LSET.AllCuMask()))
+call("FP_UNIT_INFO.set", lambda: (lambda o: (setattr(o, "m_unitName", "u"), o.m_unitName)[1])(pcbnew.FP_UNIT_INFO()))
+call("FP_UNIT_INFO.set_int", lambda: (lambda o: (setattr(o, "m_unitName", 1), o.m_unitName)[1])(pcbnew.FP_UNIT_INFO()))
+call("JOBFILE_PARAMS.set_list", lambda: setattr(pcbnew.JOBFILE_PARAMS(), "m_GerberFileList", ["a", "b"]))
+call("JOBFILE_PARAMS.alias", lambda: (lambda o: (o.m_LayerId.append(3), list(o.m_LayerId))[1])(pcbnew.JOBFILE_PARAMS()))
+call("JOBFILE_PARAMS.list_type", lambda: type(pcbnew.JOBFILE_PARAMS().m_GerberFileList).__name__)
+call("RN_DYNAMIC_LINE.set", lambda: (lambda o: (setattr(o, "netCode", 5), setattr(o, "a", pcbnew.VECTOR2I(1, 2)), field_state(o, DATA_FIELDS["RN_DYNAMIC_LINE"]))[2])(pcbnew.RN_DYNAMIC_LINE()))
+call("RN_DYNAMIC_LINE.set_str", lambda: setattr(pcbnew.RN_DYNAMIC_LINE(), "netCode", "a"))
+call("D356_RECORD.set", lambda: (lambda o: (setattr(o, "refdes", "R1"), setattr(o, "x_location", 5), setattr(o, "hole", True), setattr(o, "netname", 1), field_state(o, DATA_FIELDS["D356_RECORD"]))[4])(pcbnew.D356_RECORD()))
+call("D356_RECORD.set_bool_int", lambda: setattr(pcbnew.D356_RECORD(), "hole", 1))
+call("D356_RECORD.set_big", lambda: setattr(pcbnew.D356_RECORD(), "x_location", 2**40))
+call("D356_RECORD.set_float", lambda: setattr(pcbnew.D356_RECORD(), "x_location", 1.5))
+call("EDA_SHAPE_HATCH_CACHE_DATA.alias", lambda: (lambda o: (o.hatching.NewOutline(), o.hatching.OutlineCount())[1])(pcbnew.EDA_SHAPE_HATCH_CACHE_DATA()))
+call("EDA_SHAPE_HATCH_CACHE_DATA.hatching_type", lambda: (lambda o: (type(o.hatching).__name__, o.hatching.OutlineCount()))(pcbnew.EDA_SHAPE_HATCH_CACHE_DATA()))
+
 print("DONE", len(results), flush=True)

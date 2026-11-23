@@ -60,7 +60,7 @@ impl EditPoints {
         self.lines.push(EditLine { origin, end, has_center_point: true });
     }
 
-    fn add_indicator_line(&mut self, origin: usize, end: usize) {
+    pub(crate) fn add_indicator_line(&mut self, origin: usize, end: usize) {
         self.lines.push(EditLine { origin, end, has_center_point: false });
     }
 

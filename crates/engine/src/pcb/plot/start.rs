@@ -28,7 +28,7 @@ use super::layers::PlotBoard;
 use super::params::{DxfOutlineMode, PlotParams};
 use super::pcbplot::add_gerber_x2_attribute;
 
-const KICAD_VERSION: &str = "10.0.8";
+pub(super) const KICAD_VERSION: &str = "10.0.8";
 
 pub fn gerber_plotter(date: &DateTime) -> GerberPlotter {
     let mut plotter = GerberPlotter::default();
@@ -120,7 +120,7 @@ fn plot_board_drawing_sheet(plotter: &mut dyn Plotter, ctx: &PlotBoard, page: &P
         ..ProjectVars::default()
     };
     context.clock = Clock::utc_now();
-    context.kicad_version = Some(KICAD_VERSION.to_string());
+    context.kicad_version = ctx.kicad_version.map(str::to_string);
     let page_type = PageSizeType::from_name(board.page.type_name()).unwrap_or(PageSizeType::A4);
     let page_info = if page_type == PageSizeType::User {
         ds::PageInfo { page_type, width_mils: board.page.width_mils, height_mils: board.page.height_mils, portrait: board.page.portrait }

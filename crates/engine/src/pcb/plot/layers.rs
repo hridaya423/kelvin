@@ -69,6 +69,7 @@ pub struct PlotBoard<'a> {
     pub variant: &'a str,
     pub fab_line_width: i32,
     pub hidden_items: &'a [i32],
+    pub kicad_version: Option<&'a str>,
 }
 
 impl PlotBoard<'_> {

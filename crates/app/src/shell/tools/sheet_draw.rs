@@ -757,10 +757,14 @@ fn finish_corners(s: &mut State, tx: &mut Tx) {
             return;
         }
         s.open_symbol_form("sheet.add", tx);
+        let colors = [("border_color", s.ui.eeschema.drawing_default_sheet_border_color.clone()), ("background_color", s.ui.eeschema.drawing_default_sheet_background_color.clone())];
         let dir = s.engine.as_ref().map(|engine| engine.design().dir.clone()).unwrap_or_default();
         if let Some(form) = s.palette.form.as_mut() {
             form.preset_point("at", nm(lo));
             form.preset_point("size", nm(size));
+            for (name, color) in colors {
+                form.fill(name, &crate::dialogs::sch::field_properties::color_text(kelvin_engine::sch::common::Color { r: color.r, g: color.g, b: color.b, a: color.a }));
+            }
             form.import = Some(Box::new(crate::shell::palette::form_import::ImportDraft::for_sheet_files(dir)));
         }
         return;
@@ -849,6 +853,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     let document = sheet_of(s).0?;
     let annotate = s.ui.eeschema.annotation_automatic;
     let power_symbols = s.ui.eeschema.drawing_new_power_symbols;
+    let autoplace = s.ui.eeschema.autoplace_fields_enable;
     let placing = draw(s)?.placing.as_ref()?;
     if placing.linked {
         return Some(Call { command: "design_block.place_linked".into(), args: json!({ "group": placing.lib_id, "at": nm(at) }) });
@@ -861,7 +866,7 @@ fn place_call(s: &mut State, at: V2) -> Option<Call> {
     }
     Some(Call {
         command: "symbol.place".into(),
-        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "power_symbols": power_symbols }),
+        args: json!({ "document": document, "lib_id": placing.lib_id, "at": nm(at), "angle": placing.angle, "mirror": placing.mirror, "annotate": annotate, "autoplace": autoplace, "power_symbols": power_symbols }),
     })
 }
 
@@ -1571,6 +1576,7 @@ mod tests {
         let mut s = State::blank();
         s.install(crate::shell::open::open(&dir.join("p.kicad_pro"), s.look(), None).unwrap());
         s.set_view(View::Schematic);
+        s.ui.eeschema.drawing_default_sheet_border_color = kelvin_engine::settings::color4d::Color4d { r: 0.0, g: 1.0, b: 0.0, a: 1.0, m_text: None };
         start(&mut s, Kind::Sheet);
         draw(&mut s).unwrap().corners = vec![v(25_400, 25_400), v(76_200, 50_800)];
         finish_corners(&mut s, &mut rune::Tx::default());
@@ -1585,6 +1591,8 @@ mod tests {
         assert!(s.palette.form.is_none(), "the form applied");
         let sheet = items(&s).into_iter().find_map(|item| if let SchItem::Sheet(sheet) = item { Some(sheet) } else { None }).expect("the sheet is drawn");
         assert_eq!((sheet.name(), sheet.file_name(), sheet.instances[0].page_number.as_str()), ("Power", "power.kicad_sch", "7A"));
+        assert_eq!((sheet.border_color.g, sheet.border_color.a), (1.0, 1.0), "the border takes the colour of the editing options");
+        assert_eq!(sheet.background_color, kelvin_engine::sch::common::Color::UNSPECIFIED, "the background stays the default");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

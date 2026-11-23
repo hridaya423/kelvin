@@ -131,3 +131,18 @@ fn a_new_power_symbol_follows_the_preference_for_global_or_local_power_and_other
     assert!(!keywords.contains("global power"), "the keywords follow: {keywords}");
     assert_eq!(placed("plain-local", "Device:R", 2).0, PowerKind::Normal, "a symbol that is no power symbol never becomes one");
 }
+
+#[test]
+fn a_symbol_placed_with_autoplace_off_keeps_the_field_positions_of_the_library() {
+    let field_positions = |name: &str, autoplace: bool| {
+        let mut engine = engine(&dir(name));
+        run(&mut engine, "symbol.place", json!({ "lib_id": "Device:R", "at": [nm(10 * G), nm(10 * G)], "autoplace": autoplace })).unwrap();
+        let design = engine.design();
+        let doc = design.documents()[0];
+        design.screen(doc).items.iter().find_map(|item| match item {
+            crate::sch::screen::SchItem::Symbol(symbol) => Some(symbol.fields.iter().map(|field| (field.text.pos.x, field.text.pos.y)).collect::<Vec<_>>()),
+            _ => None,
+        }).unwrap()
+    };
+    assert_ne!(field_positions("autoplace-on", true), field_positions("autoplace-off", false));
+}

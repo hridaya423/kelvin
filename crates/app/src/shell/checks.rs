@@ -553,6 +553,18 @@ pub fn scene(s: &mut State, name: &str) {
                 }
             }
         }
+        "refill" => {
+            s.set_view(super::View::Board);
+            s.checks.refill_zones = true;
+            s.run(Action::RunDrc);
+            let fill_started = |s: &State| s.checks.running.as_ref().is_some_and(|running| running.progress.message().ends_with("zone fills..."));
+            for _ in 0..1000 {
+                if fill_started(s) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
         "drc" => {
             s.set_view(super::View::Board);
             s.run(Action::RunDrc);

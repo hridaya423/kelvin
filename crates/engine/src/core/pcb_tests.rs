@@ -1724,6 +1724,39 @@ fn set_pad_properties_sets_the_backdrill_and_the_post_machining_of_the_hole() {
 }
 
 #[test]
+fn set_pad_properties_replaces_the_primitives_of_a_custom_pad_and_clears_them_for_other_shapes() {
+    use crate::pcb::layer::F_CU;
+    use crate::pcb::shape::ShapeType;
+    const SURFACE: &str = "cccccccc-0000-4000-8000-000000000099";
+    let pad = format!("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\") (uuid \"{SURFACE}\"))");
+    let mut engine = board("pad-properties-primitives", &footprint(&pad));
+    let before = engine.design().render(DocId::Board);
+    let edit = |engine: &mut Engine, args: Value| {
+        let mut args = args;
+        args["selection"] = json!([SURFACE]);
+        engine.apply_batch(&[call("board.set_pad_properties", args)])
+    };
+    let shapes = |engine: &Engine| engine.design().pcb().footprints[0].pads[0].padstack.copper_layer(F_CU).custom_shapes.iter().map(|primitive| primitive.shape.base.shape).collect::<Vec<_>>();
+    let list = json!([
+        { "type": "circle", "center": [0, 0], "end": [500_000, 0], "width": 0, "filled": true },
+        { "type": "polygon", "points": [[0, 0], [1_000_000, 0], [0, 1_000_000]], "width": 100_000, "filled": true },
+        { "type": "segment", "start": [0, 0], "end": [2_000_000, 0], "width": 200_000 },
+    ]);
+    edit(&mut engine, json!({ "shape": "custom_circle", "size_x": 1_000_000, "primitives": list })).unwrap();
+    assert_eq!(shapes(&engine), [ShapeType::Circle, ShapeType::Poly, ShapeType::Segment]);
+    edit(&mut engine, json!({ "number": "2" })).unwrap();
+    assert_eq!(shapes(&engine).len(), 3, "a custom pad keeps its primitives when none are given");
+    assert!(edit(&mut engine, json!({ "primitives": [{ "type": "polygon", "points": [[0, 0], [1, 1]] }] })).is_err());
+    assert!(edit(&mut engine, json!({ "primitives": [{ "type": "hexagon" }] })).is_err());
+    edit(&mut engine, json!({ "shape": "rectangle" })).unwrap();
+    assert!(shapes(&engine).is_empty(), "a pad that is not custom has no primitives");
+    for _ in 0..3 {
+        engine.undo().unwrap();
+    }
+    assert_eq!(engine.design().render(DocId::Board), before);
+}
+
+#[test]
 fn edit_zone_sets_the_keepout_and_placement_of_a_rule_area_and_keeps_its_name_unique() {
     use crate::pcb::layer::{B_CU, F_CU, Lset};
     use crate::pcb::zone::PlacementSource;

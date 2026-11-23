@@ -71,7 +71,7 @@
 | LIB_ID | 21 | 21 | none |
 | LINE_READER | 5 | 5 | none |
 | LSEQ | 1 | 1 | none |
-| LSET | 17 | 48 | 31 methods |
+| LSET | 18 | 48 | 30 methods |
 | MAP_STRING_STRING | 25 | 25 | none |
 | MARKERS | 22 | 22 | none |
 | MARKER_BASE | 0 | 23 | 23 methods |
@@ -125,16 +125,16 @@
 | RN_DYNAMIC_LINE | 3 | 3 | none |
 | SEG | 29 | 33 | 4 methods |
 | SETTINGS_MANAGER | 1 | 41 | 40 methods |
-| SHAPE | 1 | 22 | 21 methods |
+| SHAPE | 22 | 22 | none |
 | SHAPE_ARC | 0 | 26 | 26 methods |
-| SHAPE_BASE | 0 | 5 | 5 methods |
-| SHAPE_CIRCLE | 2 | 9 | 7 methods |
-| SHAPE_COMPOUND | 2 | 12 | 10 methods |
-| SHAPE_LINE_CHAIN | 5 | 61 | 56 methods |
+| SHAPE_BASE | 5 | 5 | none |
+| SHAPE_CIRCLE | 9 | 9 | none |
+| SHAPE_COMPOUND | 8 | 12 | 4 methods |
+| SHAPE_LINE_CHAIN | 10 | 61 | 51 methods |
 | SHAPE_LINE_CHAIN_BASE | 0 | 11 | 11 methods |
-| SHAPE_POLY_SET | 8 | 95 | 87 methods |
-| SHAPE_RECT | 0 | 15 | 15 methods |
-| SHAPE_SEGMENT | 1 | 11 | 10 methods |
+| SHAPE_POLY_SET | 14 | 95 | 81 methods |
+| SHAPE_RECT | 15 | 15 | none |
+| SHAPE_SEGMENT | 11 | 11 | none |
 | SHAPE_SIMPLE | 0 | 9 | 9 methods |
 | STRINGSET | 19 | 19 | none |
 | STRING_FORMATTER | 4 | 4 | none |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 157 of 180, class members 2240 of 4077, functions 164 of 193, integers 870 of 870
+coverage: classes 159 of 180, class members 2316 of 4077, functions 164 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

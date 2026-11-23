@@ -516,7 +516,7 @@ fn anchor_debug(s: &State, snapper: &Snapper, shape: Shape) -> (Shape, Vec<El>) 
         labels.push(text(count.to_string()).key(format!("anchor-count-{x}-{y}")).font(ty::MICRO).color(color).pin(Some(p[0] + 6.0), Some(p[1] - 6.0), None, None));
     }
     let total = debug.anchors.len();
-    labels.push(text(format!("Current snap anchors: {total}")).key("anchor-total").font(ty::LABEL).color(s.theme.c.ink).pin(Some(20.0), Some(20.0), None, None));
+    labels.push(text(format!("Current snap anchors: {total}")).key("anchor-total").font(ty::LABEL).color(s.theme.c.ink).pin(Some(20.0), None, None, Some(48.0)));
     (shape, labels)
 }
 

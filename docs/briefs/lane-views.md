@@ -45,3 +45,7 @@ Toolbar customization (`panel_toolbar_customization`) is yours, in the stream `v
 ## Scope move of 2026-11-23 08:02
 
 To lane shell (`app-tools`): Mouse settings: the right button drag action, and Setup rules: syntax colouring and line numbers. Both need the Rune change that lane shell makes.
+
+## Scope move of 2026-11-23 16:58
+
+Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon as its 100"; "i want to make sure 100% means like fully 100% is done"). 100 % means: every row is `done`; no row has an `unverified: ` note (its full gate ran on the whole corpus and passed, or its interactive test ran); the row list is complete against KiCad's own lists. Order of work in a lane: feature rows, then the set-aside rows (speed rows, database drivers, the 5 zone fills as an exact port, the Board painter layer), then the `unverified: ` list. The one exception: a Space mouse row closes with `unverified: no 3Dconnexion device`. No route round the session boundary (rule 31). Yours (stream `views-extra`, from lanes shell and output): the three Space mouse rows. Port KiCad's navlib code once; load the 3Dconnexion library at run time when it is present; test with a stand-in library that makes the driver's calls. Then the list check of the dialog classes and the preference pages.

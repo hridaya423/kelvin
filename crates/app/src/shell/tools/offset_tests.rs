@@ -68,3 +68,23 @@ fn a_dialog_left_with_the_measured_vector_moves_nothing() {
     super::super::palette::form::apply(&mut s);
     assert_eq!(position(&s, "U1"), before);
 }
+
+#[test]
+fn a_cursor_key_refreshes_the_preview_of_the_running_tool_to_the_new_cursor_position() {
+    let Some(mut s) = board() else { return };
+    s.canvases[super::super::BOARD].set_viewport([1200.0, 800.0]);
+    s.ui.pointer = Some([600.0, 400.0]);
+    s.run(Action::Measure);
+    measure::click(&mut s, [600.0, 400.0], Mods::default());
+    let grid = i32::try_from(s.grid()).expect("the grid fits");
+    let ends = |s: &State| match &s.tools.active {
+        Some(Active::Measure(measure)) => measure.ends(),
+        _ => panic!("the measure tool runs"),
+    };
+    s.run(Action::CursorStep(1, 0, false));
+    let (origin, end) = ends(&s);
+    assert_eq!((end.x - origin.x, end.y - origin.y), (grid, 0), "one key press moves the free end of the ruler one grid step");
+    s.run(Action::CursorStep(0, 1, true));
+    let (origin, end) = ends(&s);
+    assert_eq!((end.x - origin.x, end.y - origin.y), (grid, 10 * grid), "Control moves it ten steps, and the ruler follows without a mouse move");
+}

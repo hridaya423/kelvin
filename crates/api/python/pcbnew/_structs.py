@@ -37,20 +37,31 @@ def _float(owner, field):
     return convert
 
 
+class _Field:
+    def __init__(self, name, convert):
+        self._slot = "_" + name
+        self._convert = convert
+
+    def __get__(self, instance, owner=None):
+        if instance is None:
+            return self
+        return instance.__dict__[self._slot]
+
+    def __set__(self, instance, value):
+        instance.__dict__[self._slot] = self._convert(value)
+
+
 class _Struct:
     thisown = True
-    _owner = ""
     _converters = {}
 
-    def __setattr__(self, name, value):
-        converter = self._converters.get(name)
-        if converter is not None:
-            value = converter(value)
-        object.__setattr__(self, name, value)
+    def __init_subclass__(cls, **keywords):
+        super().__init_subclass__(**keywords)
+        for name, convert in cls._converters.items():
+            setattr(cls, name, _Field(name, convert))
 
 
 class TEXT_ITEM_INFO(_Struct):
-    _owner = "TEXT_ITEM_INFO"
     _converters = {
         "m_Text": _text,
         "m_Visible": _bool("TEXT_ITEM_INFO", "m_Visible"),
@@ -82,7 +93,6 @@ class TEXT_ITEM_INFO(_Struct):
 
 
 class TEMPLATE_FIELDNAME(_Struct):
-    _owner = "TEMPLATE_FIELDNAME"
     _converters = {
         "m_Name": _text,
         "m_Visible": _bool("TEMPLATE_FIELDNAME", "m_Visible"),
@@ -114,7 +124,6 @@ _LAYER_TYPE_NUMBERS = {name: number for number, name in _LAYER_TYPE_NAMES.items(
 
 
 class LAYER(_Struct):
-    _owner = "LAYER"
     _converters = {
         "m_name": _text,
         "m_userName": _text,
@@ -172,7 +181,6 @@ class _Vector3Field:
 
 
 class FP_3DMODEL(_Struct):
-    _owner = "FP_3DMODEL"
     _converters = {
         "m_Filename": _text,
         "m_Opacity": _float("FP_3DMODEL", "m_Opacity"),
@@ -245,7 +253,6 @@ def _optional_int(owner, field):
 
 
 class DRILL_PRECISION(_Struct):
-    _owner = "DRILL_PRECISION"
     _converters = {
         "m_Lhs": _int("DRILL_PRECISION", "m_Lhs"),
         "m_Rhs": _int("DRILL_PRECISION", "m_Rhs"),
@@ -290,7 +297,6 @@ def _copper_layer_lower_than(layer_a, layer_b):
 
 
 class DRILL_SPAN(_Struct):
-    _owner = "DRILL_SPAN"
     _converters = {
         "m_StartLayer": _int("DRILL_SPAN", "m_StartLayer", "PCB_LAYER_ID"),
         "m_EndLayer": _int("DRILL_SPAN", "m_EndLayer", "PCB_LAYER_ID"),
@@ -349,7 +355,6 @@ class DRILL_SPAN(_Struct):
 
 
 class DRILL_TOOL(_Struct):
-    _owner = "DRILL_TOOL"
     _converters = {
         "m_Diameter": _int("DRILL_TOOL", "m_Diameter"),
         "m_TotalCount": _int("DRILL_TOOL", "m_TotalCount"),

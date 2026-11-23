@@ -98,7 +98,10 @@ pub struct LibraryDoc {
     pub file: PathBuf,
     pub lib: SymbolLib,
     pub table_row: Option<PathBuf>,
+    pub schematic_symbol: Option<Kiid>,
 }
+
+pub const SCHEMATIC_COPY: &str = "Schematic Copy";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum List {
@@ -268,12 +271,12 @@ impl Design {
         }
         let path = self.symbol_library_file(nickname)?;
         let lib = read_library(&path)?;
-        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: path, lib, table_row: None });
+        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: path, lib, table_row: None, schematic_symbol: None });
         Ok(DocId::SymbolLib(self.libraries.len() - 1))
     }
 
     pub fn library(&self, nickname: &str) -> Option<DocId> {
-        let open = self.libraries.iter().position(|doc| doc.nickname == nickname && !doc.file.as_os_str().is_empty());
+        let open = self.libraries.iter().position(|doc| doc.nickname == nickname && (!doc.file.as_os_str().is_empty() || doc.schematic_symbol.is_some()));
         open.map(DocId::SymbolLib)
     }
 
@@ -292,8 +295,22 @@ impl Design {
     }
 
     pub(super) fn push_library(&mut self, nickname: &str, lib: SymbolLib, table_row: Option<PathBuf>) -> usize {
-        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: PathBuf::new(), lib, table_row });
+        self.libraries.push(LibraryDoc { nickname: nickname.to_string(), file: PathBuf::new(), lib, table_row, schematic_symbol: None });
         self.libraries.len() - 1
+    }
+
+    pub(super) fn set_schematic_copy(&mut self, symbol: Kiid, lib: SymbolLib) -> usize {
+        match self.libraries.iter().position(|doc| doc.schematic_symbol.is_some()) {
+            Some(index) => {
+                self.libraries[index].lib = lib;
+                self.libraries[index].schematic_symbol = Some(symbol);
+                index
+            }
+            None => {
+                self.libraries.push(LibraryDoc { nickname: SCHEMATIC_COPY.to_string(), file: PathBuf::new(), lib, table_row: None, schematic_symbol: Some(symbol) });
+                self.libraries.len() - 1
+            }
+        }
     }
 
     pub(super) fn swap_library_file(&mut self, index: usize, file: PathBuf) -> PathBuf {

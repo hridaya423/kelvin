@@ -11,6 +11,7 @@ from ._zone_fill import ZONE_FILLER
 from ._seg import OPT_VECTOR2I, SEG
 from ._vector3 import VECTOR3D
 from ._units import *
+from ._paths import ExpandEnvVarSubstitutions, ExpandPathVariables, ExpandTextVars, GetGeneratedFieldDisplayName, ResolveProjectPath
 from ._shape import SHAPE_CIRCLE, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
 from ._swig import SwigPyIterator
 from ._plot import COLOR4D, PCB_PLOT_PARAMS

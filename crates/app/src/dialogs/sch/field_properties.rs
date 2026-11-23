@@ -271,7 +271,7 @@ fn choose_footprint(s: &mut State) {
         s.toast("Not the Footprint field", "Choose the Footprint field, then choose a footprint for it.", false);
         return;
     }
-    crate::shell::chooser::open_for_field(s);
+    crate::shell::chooser::open_for_field(s, "text");
 }
 
 fn move_up(s: &mut State) {

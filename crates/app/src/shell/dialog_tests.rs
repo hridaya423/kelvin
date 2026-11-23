@@ -2437,6 +2437,28 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
 }
 
 #[test]
+fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::ChangeFootprints);
+    let buttons = crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons;
+    let browse = |label: &str| buttons.iter().find(|button| button.label == label).expect("the dialog has the button").press;
+    for (label, field) in [("Library id...", "library_id"), ("New footprint...", "footprint")] {
+        browse(label)(&mut s);
+        let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
+        assert_eq!(chooser.for_field, Some(field));
+        chooser.filter = rune::TextEdit::new("R_0603");
+        super::chooser::search_again(&mut s);
+        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+        super::chooser::pick(&mut s, Some(0));
+        assert!(s.chooser.is_none(), "the choice closes the chooser");
+        assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
+    }
+    s.run(Action::UpdateFootprints);
+    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().any(|button| button.label == "Library id..."));
+    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().all(|button| button.label != "New footprint..."), "Update has no new footprint field");
+}
+
+#[test]
 fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_priorities_in_one_step() {
     let Some(mut s) = board() else { return };
     s.run(Action::ZoneManager);

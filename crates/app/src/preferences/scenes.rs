@@ -173,8 +173,26 @@ pub fn grid_list(s: &mut State) {
     s.grid_list_edit();
 }
 
+fn titled(s: &mut State, group: &str, title: &str) {
+    s.open_preferences();
+    let index = super::pages::PAGES.iter().position(|page| page.group == group && page.title == title).unwrap_or_else(|| panic!("no page {group} > {title}"));
+    s.preferences_page(index);
+}
+
 pub fn footprint_defaults(s: &mut State) {
-    page(s, 25);
+    titled(s, "Footprint Editor", "Graphics Defaults");
+}
+
+pub fn footprint_field_defaults(s: &mut State) {
+    titled(s, "Footprint Editor", "Footprint Defaults");
+}
+
+pub fn drawing_sheet_grids(s: &mut State) {
+    titled(s, "Drawing Sheet Editor", "Grids");
+}
+
+pub fn drawing_sheet_colors(s: &mut State) {
+    titled(s, "Drawing Sheet Editor", "Colors");
 }
 
 pub fn footprint_layer_names(s: &mut State) {
@@ -192,7 +210,7 @@ pub fn footprint_layer_names(s: &mut State) {
 }
 
 pub fn footprint_text_items(s: &mut State) {
-    page(s, 25);
+    titled(s, "Footprint Editor", "Footprint Defaults");
     s.preferences_text_item_layer(0, "F.Fab");
     s.preferences_text_item_add();
     s.preferences.as_mut().unwrap().text_items[1] = TextEdit::new("${DATASHEET}");

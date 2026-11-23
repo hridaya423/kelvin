@@ -88,9 +88,9 @@ pub struct LibraryTables {
 impl LibraryTables {
     pub fn title(&self) -> &'static str {
         match self.kind {
-            TableKind::Symbol => "Manage Symbol Libraries",
-            TableKind::Footprint => "Manage Footprint Libraries",
-            TableKind::DesignBlock => "Manage Design Block Libraries",
+            TableKind::Symbol => "Symbol Libraries",
+            TableKind::Footprint => "Footprint Libraries",
+            TableKind::DesignBlock => "Design Block Libraries",
         }
     }
 

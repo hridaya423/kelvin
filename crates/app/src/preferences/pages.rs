@@ -67,6 +67,8 @@ pub enum Row {
     ApiStatus,
     ActionPlugins,
     Adapter,
+    Hotkeys,
+    AdvancedConfig,
 }
 
 pub struct Page {
@@ -410,6 +412,25 @@ static EDITOR_THEME: [Row; 3] = [
     Row::FootprintColors,
 ];
 
+static DS_GRIDS: [Row; 10] = [
+    Row::Group("Grids"),
+    Row::GridList,
+    Row::Grid("Current grid", "window.grid.last_size_idx"),
+    Row::Group("Fast Grid Switching"),
+    Row::Grid("Grid 1 (Alt+1)", "window.grid.fast_grid_1"),
+    Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
+    Row::Group("Grid Overrides"),
+    Row::Check("Override the grid of text", "window.grid.override_text"),
+    Row::Grid("Text", "window.grid.override_text_idx"),
+    Row::Check("Override the grid of graphics", "window.grid.override_graphics"),
+];
+
+static HOTKEYS: [Row; 1] = [Row::Hotkeys];
+
+static ADVANCED: [Row; 1] = [Row::AdvancedConfig];
+
+static DS_COLORS: [Row; 1] = [Row::Name("Color theme", "appearance.color_theme", &[("_builtin_default", "KiCad Default"), ("_builtin_classic", "KiCad Classic"), ("_user", "User")])];
+
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
     Row::Pick("Origin", "pcb_display.origin_mode", &[(0, "Page origin"), (1, "Drill/place file origin"), (2, "Grid origin")]),
@@ -672,7 +693,7 @@ const USER_LAYER_COUNTS: Options = &[(0, "0"), (1, "1"), (2, "2"), (3, "3"), (4,
 
 static FP_LAYER_NAMES: [Row; 2] = [Row::Pick("User layers", "design_settings.user_layer_count", USER_LAYER_COUNTS), Row::LayerNames];
 
-static FP_DEFAULTS: &[Row] = &[
+static FP_GRAPHICS_DEFAULTS: &[Row] = &[
     Row::Group("Default Properties for New Graphic Items"),
     Row::Group("Silk Layers"),
     fp_line("Line thickness", "design_settings.silk_line_width"),
@@ -711,6 +732,9 @@ static FP_DEFAULTS: &[Row] = &[
     Row::Check("Keep text aligned", "design_settings.dimensions.keep_text_aligned"),
     Row::Number { label: "Arrow length", path: "design_settings.dimensions.arrow_length", unit: "mm", scale: 1e-6, whole: false, range: None },
     Row::Number { label: "Extension line offset", path: "design_settings.dimensions.extension_offset", unit: "mm", scale: 1e-6, whole: false, range: None },
+];
+
+static FP_FIELD_DEFAULTS: &[Row] = &[
     Row::Group("Default Field Properties for New Footprints"),
     Row::Text("Reference designator", "design_settings.default_footprint_text_items.0.0"),
     Row::Check("Show reference designator", "design_settings.default_footprint_text_items.0.1"),
@@ -732,7 +756,7 @@ static TB_SCHEMATIC: [Row; 2] = toolbar_rows(ToolbarEditor::Schematic);
 static TB_GERBER: [Row; 2] = toolbar_rows(ToolbarEditor::Gerber);
 static TB_3D: [Row; 2] = toolbar_rows(ToolbarEditor::Viewer3d);
 
-pub static PAGES: [Page; 41] = [
+pub static PAGES: [Page; 46] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -758,7 +782,7 @@ pub static PAGES: [Page; 41] = [
     Page { group: "Footprint Editor", title: "Editing Options", file: File::FootprintEditor, rows: &FP_EDITING },
     Page { group: "Footprint Editor", title: "Origin & Axes", file: File::FootprintEditor, rows: &FP_ORIGIN },
     Page { group: "Footprint Editor", title: "Grids", file: File::FootprintEditor, rows: &FP_GRIDS },
-    Page { group: "Footprint Editor", title: "Default Values", file: File::FootprintEditor, rows: FP_DEFAULTS },
+    Page { group: "Footprint Editor", title: "Graphics Defaults", file: File::FootprintEditor, rows: FP_GRAPHICS_DEFAULTS },
     Page { group: "Footprint Editor", title: "User Layer Names", file: File::FootprintEditor, rows: &FP_LAYER_NAMES },
     Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
@@ -774,12 +798,17 @@ pub static PAGES: [Page; 41] = [
     Page { group: "Schematic Editor", title: "Toolbars", file: File::Eeschema, rows: &TB_SCHEMATIC },
     Page { group: "Gerber Viewer", title: "Toolbars", file: File::Gerbview, rows: &TB_GERBER },
     Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
+    Page { group: "Footprint Editor", title: "Footprint Defaults", file: File::FootprintEditor, rows: FP_FIELD_DEFAULTS },
+    Page { group: "Drawing Sheet Editor", title: "Grids", file: File::DrawingSheetEditor, rows: &DS_GRIDS },
+    Page { group: "Drawing Sheet Editor", title: "Colors", file: File::DrawingSheetEditor, rows: &DS_COLORS },
+    Page { group: "Common", title: "Hotkeys", file: File::Common, rows: &HOTKEYS },
+    Page { group: "Program", title: "Advanced Configuration", file: File::Common, rows: &ADVANCED },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) | Row::Hotkeys | Row::AdvancedConfig => None,
             Row::Adapter => Some("Graphics adapter"),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),

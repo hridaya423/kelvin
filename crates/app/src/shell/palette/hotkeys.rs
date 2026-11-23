@@ -14,9 +14,28 @@ const ROW_H: f32 = space::ROW_H;
 const KEY_W: f32 = 132.0;
 const COMMAND_W: f32 = 300.0;
 const CAPTURE: &str = "hotkey-capture";
+const PAGE_LIST_H: f32 = 340.0;
+
+fn on_page(s: &State) -> bool {
+    s.preferences.as_ref().is_some_and(|p| p.hotkeys.is_some())
+}
 
 fn editor(s: &mut State) -> Option<&mut Editor> {
-    s.palette.hotkeys.as_mut()
+    if on_page(s) { s.preferences.as_mut().and_then(|p| p.hotkeys.as_mut()) } else { s.palette.hotkeys.as_mut() }
+}
+
+fn current(s: &State) -> Option<&Editor> {
+    if on_page(s) { s.preferences.as_ref().and_then(|p| p.hotkeys.as_ref()) } else { s.palette.hotkeys.as_ref() }
+}
+
+fn filter_of(s: &mut State) -> &mut TextEdit {
+    if on_page(s) {
+        return &mut s.preferences.as_mut().and_then(|p| p.hotkeys.as_mut()).expect("the page holds the editor").filter;
+    }
+    match s.palette.hotkeys.as_mut() {
+        Some(e) => &mut e.filter,
+        None => &mut s.palette.spare,
+    }
 }
 
 pub fn open(s: &mut State) {
@@ -129,7 +148,7 @@ fn header(s: &State, c: &Colors) -> El {
         .px(12.0)
         .gap(8.0)
         .items_center()
-        .child(text("Hotkeys").font(ty::BODY_STRONG).color(c.ink))
+        .child(text("Hotkey List").font(ty::BODY_STRONG).color(c.ink))
         .child(spacer())
         .child(row().role("radiogroup").label("Keymap preset").gap(4.0).child(pick(Preset::Kelvin)).child(pick(Preset::KiCad)))
         .child(caps(c, &["Esc".into()]).ml(8.0))
@@ -144,10 +163,7 @@ fn filter(e: &Editor, c: &Colors) -> El {
         .grow(1.0)
         .placeholder("Type filter text", c.ink_muted)
         .caret(c.accent, c.accent_wash)
-        .on_edit(edit_access(|s: &mut State| match s.palette.hotkeys.as_mut() {
-            Some(e) => &mut e.filter,
-            None => &mut s.palette.spare,
-        }))
+        .on_edit(edit_access(filter_of))
         .on_input_change(|s: &mut State, _| {
             if let Some(e) = editor(s) {
                 e.update_shown_items();
@@ -204,7 +220,7 @@ fn columns_head(c: &Colors) -> El {
 
 fn line(s: &State, index: usize) -> El {
     let c = &s.theme.c;
-    let Some(e) = &s.palette.hotkeys else { return el() };
+    let Some(e) = current(s) else { return el() };
     match e.shown[index] {
         Line::Section(i) => row().h(ROW_H).px(8.0).items_end().pb(4.0).child(text(e.section_name(i).to_owned()).font(ty::MICRO).color(c.ink_muted)),
         Line::Hotkey(i, j) => {
@@ -251,7 +267,7 @@ fn list(e: &Editor, room: f32) -> El {
             count,
             ROW_H,
             |s: &State, i| {
-                s.palette.hotkeys.as_ref().map_or_else(|| "hk-gone".into(), |e| match e.shown[i] {
+                current(s).map_or_else(|| "hk-gone".into(), |e| match e.shown[i] {
                     Line::Section(k) => format!("hs-{k}").into(),
                     Line::Hotkey(k, j) => row_key(Some((k, j))).into(),
                 })
@@ -377,6 +393,52 @@ fn footer(e: &Editor, c: &Colors) -> El {
         .child(button("hk-save", "Save", true, c).on_press(save))
 }
 
+fn escape(s: &mut State, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    match ev.key {
+        Key::Escape if current(s).is_some_and(|e| e.capture.is_some() || e.conflict.is_some()) => {
+            if let Some(e) = editor(s) {
+                e.capture = None;
+                e.conflict = None;
+            }
+            tx.focus("hotkey-filter", false);
+            true
+        }
+        _ => false,
+    }
+}
+
+pub fn page(e: &Editor, c: &Colors) -> El {
+    let middle = match (&e.capture, conflict(e, c)) {
+        (Some(_), _) => prompt(e, c),
+        (None, Some(conflict)) => conflict,
+        (None, None) => row_actions(e, c),
+    };
+    let notice = e.notice.clone().map(|n| text(n).font(ty::LABEL).color(c.warning).max_lines(2).grow(1.0).min_w(0.0));
+    let buttons = row().gap(6.0).items_center().flex_wrap()
+        .child(button("hk-undo-all", "Undo All Changes", false, c).on_press(|s: &mut State| {
+            if let Some(e) = editor(s) {
+                e.reset_all(false);
+            }
+        }))
+        .child(button("hk-reset-all", "Reset to Defaults", false, c).on_press(|s: &mut State| {
+            if let Some(e) = editor(s) {
+                e.reset_all(true);
+            }
+        }))
+        .child(button("hk-import", "Import Hotkeys\u{2026}", false, c).on_press_tx(import))
+        .child(button("hk-export", "Export Hotkeys\u{2026}", false, c).on_press_tx(export))
+        .children(notice);
+    col().key("hotkeys-page")
+        .w_full()
+        .gap(6.0)
+        .on_key(escape)
+        .child(filter(e, c))
+        .child(columns_head(c))
+        .child(list(e, PAGE_LIST_H))
+        .child(el().px(12.0).child(middle))
+        .child(el().px(12.0).child(buttons))
+}
+
 pub fn view(s: &State, e: &Editor, window_h: f32) -> El {
     let c = &s.theme.c;
     let preset_note = match s.keymap.preset {
@@ -391,17 +453,7 @@ pub fn view(s: &State, e: &Editor, window_h: f32) -> El {
     };
     col().key("hotkeys")
         .w_full()
-        .on_key(|s: &mut State, ev, tx| match ev.key {
-            Key::Escape if s.palette.hotkeys.as_ref().is_some_and(|e| e.capture.is_some() || e.conflict.is_some()) => {
-                if let Some(e) = editor(s) {
-                    e.capture = None;
-                    e.conflict = None;
-                }
-                tx.focus("hotkey-filter", false);
-                true
-            }
-            _ => false,
-        })
+        .on_key(escape)
         .child(header(s, c))
         .child(el().px(12.0).pb(8.0).child(text(preset_note).font(ty::LABEL).color(c.ink_muted)))
         .child(filter(e, c))

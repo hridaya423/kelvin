@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod action_plugins;
+mod advanced_config;
 pub(crate) mod adapter;
 mod grid_list;
 mod layer_names;
@@ -11,6 +12,8 @@ mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
 mod common_tests;
+#[cfg(test)]
+mod dialogs_extra_tests;
 #[cfg(test)]
 mod eeschema_tests;
 #[cfg(test)]
@@ -91,6 +94,8 @@ pub struct Preferences {
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
     pub toolbar: toolbars::Toolbar,
+    pub hotkeys: Option<crate::shell::keymap::editor::Editor>,
+    pub advanced: Option<advanced_config::Advanced>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -288,6 +293,7 @@ impl Preferences {
             File::SymbolEditor => &self.symbol_editor.values.base.window.inner.grid.grids,
             File::Gerbview => &self.gerbview.values.base.window.inner.grid.grids,
             File::FootprintEditor => &self.footprint_editor.values.base.window.inner.grid.grids,
+            File::DrawingSheetEditor => &self.pl_editor.values.base.window.inner.grid.grids,
             _ => return Vec::new(),
         };
         grids.clone()
@@ -359,6 +365,11 @@ fn save_viewer3d_options(preferences: &Preferences, dir: &std::path::Path) {
     file.save_to_file(Some(dir), false);
 }
 
+pub(crate) fn save_hotkeys(preferences: &mut Preferences, dir: &std::path::Path) -> bool {
+    let Some(editor) = preferences.hotkeys.as_mut() else { return false };
+    std::fs::create_dir_all(dir).is_ok() && editor.write(&dir.join("user.hotkeys")).is_ok()
+}
+
 fn panel(s: &mut State) -> &mut Preferences {
     s.preferences.as_mut().expect("Preferences is open")
 }
@@ -410,6 +421,8 @@ impl State {
             edits: Vec::new(),
             text_items: Vec::new(),
             toolbar: toolbars::Toolbar::of(self),
+            hotkeys: None,
+            advanced: None,
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
@@ -455,6 +468,15 @@ impl State {
         preferences.confirm_reset = false;
         preferences.reveal = true;
         preferences.filter = TextEdit::new("");
+        if PAGES[page].rows.iter().any(|row| matches!(row, Row::AdvancedConfig)) {
+            preferences.open_advanced();
+        }
+        if preferences.hotkeys.is_none() && PAGES[page].rows.iter().any(|row| matches!(row, Row::Hotkeys)) {
+            let mut editor = crate::shell::keymap::editor::Editor::new();
+            editor.translations = self.translations.clone();
+            editor.update_shown_items();
+            self.preferences.as_mut().expect("Preferences is open").hotkeys = Some(editor);
+        }
     }
 
     pub fn take_preferences_reveal(&mut self, tx: &mut rune::Tx) {
@@ -571,9 +593,11 @@ impl State {
             let before = preferences.interpreter_before.clone();
             preferences.put(File::Common, plugin_status::PATH, Value::String(before));
         }
+        let mut hotkeys_written = false;
         if !session_only()
             && let Some(dir) = user_settings_dir()
         {
+            hotkeys_written = save_hotkeys(&mut preferences, &dir);
             if preferences.touched[File::Common as usize] {
                 preferences.common.values.fill_session_values();
                 preferences.common.save_to_file(Some(&dir), false);
@@ -603,6 +627,9 @@ impl State {
                 save_viewer3d_options(&preferences, &dir);
             }
             preferences.save_adapter(&dir);
+        }
+        if hotkeys_written {
+            self.keymap = crate::shell::keymap::Keymap::new(self.keymap.preset);
         }
         self.apply_preferences(&preferences);
     }

@@ -96,6 +96,11 @@ pub fn tool_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, act
     glyph_button(c, key, glyph, size, size * 4.0 / 7.0, active)
 }
 
+pub fn picture_button(c: &Colors, key: String, picture: &rune::Pixels, size: f32, active: bool) -> El {
+    let side = size * 4.0 / 7.0;
+    button_face(c, key, size, active).child(el().w(side).h(side).pixels_fit(picture, rune::SurfaceFit::Fit))
+}
+
 pub fn action_button(c: &Colors, key: String, glyph: Option<&'static Icon>, label: &str, size: f32, active: bool) -> El {
     match glyph {
         Some(glyph) => tool_button(c, key, glyph, size, active),

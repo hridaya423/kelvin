@@ -4,7 +4,7 @@ use crate::geom::V2;
 use crate::pcb::item::Drawing;
 
 use super::Engine;
-use super::pcb_tests::{board, call, line, line_id};
+use super::pcb_tests::{board, call, footprint, line, line_id};
 
 const ZONE: &str = "eeeeeeee-0000-4000-8000-000000000020";
 
@@ -344,4 +344,109 @@ fn the_corners_of_a_barcode_resize_it_and_a_square_code_stays_square_while_a_tur
     engine.apply_batch(&[call("board.edit_barcode", json!({ "id": id, "orientation": 30 }))]).unwrap();
     let listed = engine.query("board_item.edit_points", &json!({ "id": id }));
     assert!(listed.is_err(), "a barcode that is not turned by a multiple of 90 degrees has no handles");
+}
+
+#[test]
+fn the_corners_of_a_reference_image_scale_it_about_its_origin_and_the_origin_handle_moves_it() {
+    let mut engine = board("point-reference-image", &footprint(""));
+    let dir = engine.design().dir.clone();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ref.png"), super::pcb_image_tests::png_header(40, 20)).unwrap();
+    engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "at": [0, 0], "file": "ref.png" }))]).unwrap();
+    let image = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::ReferenceImage(image) => image.clone(),
+        other => panic!("not a reference image: {other:?}"),
+    };
+    let listed = handles(&engine);
+    assert_eq!((listed.len(), listed[4]), (5, V2::ZERO));
+    let corner = listed[2];
+    drag(&mut engine, 2, [corner.x as i64 * 2, corner.y as i64 * 2]);
+    let doubled = image(&engine);
+    assert!((doubled.scale - 2.0).abs() < 1e-3, "{}", doubled.scale);
+    assert_eq!(doubled.pos, V2::ZERO);
+    drag(&mut engine, 4, [1_000_000, 500_000]);
+    let moved = image(&engine);
+    assert_eq!((moved.transform_origin_offset, moved.pos), (V2::new(1_000_000, 500_000), V2::ZERO));
+    let top_left = handles(&engine)[0];
+    drag(&mut engine, 0, [top_left.x as i64 * -9, top_left.y as i64 * -9]);
+    let clamped = image(&engine);
+    assert!(clamped.scale < doubled.scale, "a corner dragged across the origin shrinks the image to its minimum: {}", clamped.scale);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_edge_handles_of_a_table_cell_set_the_width_of_its_column_and_the_height_of_its_row_and_undo_in_one_step() {
+    let mut engine = board("point-table-cell", "");
+    engine.apply_batch(&[call("board.add_table", json!({ "layer": "F.SilkS", "start": [0, 0], "end": [60_000_000, 12_000_000] }))]).unwrap();
+    let table = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::Table(table) => table.clone(),
+        other => panic!("not a table: {other:?}"),
+    };
+    let before = table(&engine);
+    let cell = before.cells[5].textbox.uuid.to_string();
+    let listed = engine.query("board_item.edit_points", &json!({ "id": cell })).unwrap();
+    let end = before.cells[5].textbox.shape.end;
+    let start = before.cells[5].textbox.shape.start;
+    assert_eq!(listed["points"], json!([[end.x, (start.y + end.y) / 2], [(start.x + end.x) / 2, end.y]]));
+    engine.apply_batch(&[call("board_item.move_point", json!({ "id": cell, "point": 0, "to": [end.x + 2_000_000, (start.y + end.y) / 2] }))]).unwrap();
+    let wider = table(&engine);
+    assert_eq!(wider.col_width(1), before.col_width(1) + 2_000_000);
+    assert_eq!(wider.row_height(1), before.row_height(1));
+    assert_eq!(wider.cells[6].textbox.shape.start.x, before.cells[6].textbox.shape.start.x + 2_000_000);
+    assert_eq!(wider.cells[5].textbox.shape.end.x, end.x + 2_000_000);
+    let moved = wider.cells[5].textbox.shape.end;
+    engine.apply_batch(&[call("board_item.move_point", json!({ "id": cell, "point": 1, "to": [(start.x + moved.x) / 2, moved.y - 1_000_000] }))]).unwrap();
+    let shorter = table(&engine);
+    assert_eq!(shorter.row_height(1), before.row_height(1) - 1_000_000);
+    assert_eq!(shorter.cells[9].textbox.shape.start.y, before.cells[9].textbox.shape.start.y - 1_000_000);
+    engine.undo().unwrap();
+    assert_eq!(table(&engine), wider);
+    engine.undo().unwrap();
+    assert_eq!(table(&engine), before);
+}
+
+#[test]
+fn the_handles_of_a_group_of_shapes_move_it_by_its_centre_and_scale_its_shapes_and_widths_about_the_centre() {
+    use crate::pcb::shape::ShapeType;
+    let mut engine = board("point-group", &format!("{}\n{}", line(1, 0.0, 10.0, 0.0), line(2, 0.0, 10.0, 10.0)));
+    engine.apply_batch(&[call("board_item.group", json!({ "ids": [line_id(1), line_id(2)] }))]).unwrap();
+    let group = engine.design().pcb().groups.last().unwrap().uuid.to_string();
+    let lines = |engine: &Engine| -> Vec<(V2, V2, i32)> {
+        engine
+            .design()
+            .pcb()
+            .drawings
+            .iter()
+            .filter_map(|drawing| match drawing {
+                Drawing::Shape(shape) if shape.base.shape == ShapeType::Segment => Some((shape.base.start, shape.base.end, shape.base.stroke.width)),
+                _ => None,
+            })
+            .collect()
+    };
+    let listed = engine.query("board_item.edit_points", &json!({ "id": group })).unwrap();
+    let points: Vec<V2> = listed["points"].as_array().unwrap().iter().map(|point| V2::new(point[0].as_i64().unwrap() as i32, point[1].as_i64().unwrap() as i32)).collect();
+    assert_eq!((points.len(), listed["lines"].as_array().unwrap().len()), (5, 4));
+    assert!(listed["lines"].as_array().unwrap().iter().all(|line| line["center"].is_null()), "the sides only indicate");
+    let (top_left, bot_right, centre) = (points[0], points[2], points[4]);
+    assert_eq!((top_left, bot_right), (V2::new(-100_000, -100_000), V2::new(10_100_000, 10_100_000)));
+    let original = lines(&engine);
+    let drag = |engine: &mut Engine, point: i64, to: V2| {
+        engine.apply_batch(&[call("board_item.move_point", json!({ "id": group, "point": point, "to": [to.x, to.y] }))]).unwrap();
+    };
+    drag(&mut engine, 4, V2::new(centre.x + 5_000_000, centre.y));
+    let moved = lines(&engine);
+    assert!(moved.iter().zip(&original).all(|(now, before)| now.0 == before.0 + V2::new(5_000_000, 0) && now.1 == before.1 + V2::new(5_000_000, 0) && now.2 == before.2));
+    engine.undo().unwrap();
+    drag(&mut engine, 2, V2::new(bot_right.x + 10_200_000, bot_right.y + 10_200_000));
+    let scaled = lines(&engine);
+    for (now, before) in scaled.iter().zip(&original) {
+        let about = |p: V2| V2::new(centre.x + (p.x - centre.x) * 2, centre.y + (p.y - centre.y) * 2);
+        assert_eq!((now.0, now.1, now.2), (about(before.0), about(before.1), before.2 * 2));
+    }
+    drag(&mut engine, 0, V2::new(centre.x + 9_000_000, centre.y + 9_000_000));
+    let floor = lines(&engine);
+    assert!(floor.iter().all(|line| line.2 >= 1 && line.2 < original[0].2), "a corner dragged across the centre shrinks the group to the minimum scale");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(lines(&engine), original);
 }

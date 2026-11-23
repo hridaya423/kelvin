@@ -243,9 +243,8 @@ Use Manage {title} Libraries to edit the configuration.");
             "$NET:" if params.cross_probing_auto_highlight => self.highlight_schematic_net(text.unwrap_or("")),
             "$PART:" if params.cross_probing_on_selection => {
                 if let Some(reference) = text {
-                    let wanted = reference.to_lowercase();
-                    let named = self.doc.components.iter().find(|component| component.reference.to_lowercase() == wanted).map_or(reference, |component| component.reference.as_str()).to_owned();
-                    self.sync_schematic_selection(&super::sync_selection::footprint_spec(&named));
+                    let pad = line.split_once("$PAD:").and_then(|(_, rest)| rest.trim_start_matches([' ', '"']).split(|c: char| c == '"' || c.is_control()).next()).filter(|number| !number.is_empty());
+                    self.probe_symbol_or_pin(reference, pad);
                 }
             }
             _ => {}

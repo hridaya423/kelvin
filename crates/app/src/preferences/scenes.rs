@@ -196,6 +196,19 @@ pub fn footprint_text_items(s: &mut State) {
     s.preferences.as_mut().unwrap().filter = TextEdit::new("default text items");
 }
 
+pub fn toolbars(s: &mut State) {
+    use crate::shell::toolbar_config::ToolbarEditor;
+    let index = super::pages::PAGES.iter().position(|page| page.rows.iter().any(|row| matches!(row, super::pages::Row::Toolbars(ToolbarEditor::Board)))).expect("the PCB editor has a Toolbars page");
+    page(s, index);
+    s.preferences_toolbar_select(3);
+    s.preferences_toolbar_add(ToolbarEditor::Board, "pcbnew.InteractiveDrawing.via");
+    s.preferences_toolbar_spacer(ToolbarEditor::Board);
+    s.preferences_toolbar_select(0);
+    s.preferences_toolbar_delete(ToolbarEditor::Board);
+    s.preferences_toolbar_select(5);
+    s.preferences.as_mut().unwrap().toolbar.filter = TextEdit::new("zone");
+}
+
 pub fn action_plugins(s: &mut State) {
     let entry = |index: usize, name: &str, description: &str, show: bool| crate::shell::plugin_runner::Entry { index, name: name.into(), category: "Modify PCB".into(), description: description.into(), path: format!("scripting/plugins/{name}.py"), show_toolbar_button: show };
     s.plugins.entries = vec![entry(0, "Round Tracks", "Rounds the corners of tracks", true), entry(1, "Place Fiducials", "Adds three fiducials near the corners", false), entry(2, "Panelize", "Makes a panel of the board", false)];

@@ -141,6 +141,31 @@ impl DrcMarkers {
         }
     }
 
+    pub fn empty() -> DrcMarkers {
+        DrcMarkers {
+            markers: Vec::new(),
+            limits: Vec::new(),
+            footprint_tests_run: false,
+            errors: 0,
+            errors_overflowed: false,
+            warnings: 0,
+            warnings_overflowed: false,
+            exclusions: 0,
+            ignored: Vec::new(),
+        }
+    }
+
+    pub fn inject(&mut self, violation: &Violation, item_texts: &[String]) {
+        let severity = if violation.code == DrcCode::GenericWarning { RPT_SEVERITY_WARNING } else { RPT_SEVERITY_ERROR };
+        let mut node = MarkerNode::new(violation.serialize(), severity, severity, violation.error_message());
+        for (&uuid, text) in violation.items.iter().zip(item_texts).take(4) {
+            node.add_item(uuid, text);
+        }
+        node.set_comment(false, "");
+        self.markers.push(DrcMarker { node, code: violation.code, position: violation.position, path: None, page: DrcPage::Violations, rule: None, follows_test: false });
+        self.recount();
+    }
+
     pub fn apply_settings(&mut self, exclusions: &BTreeMap<String, String>, severities: &BTreeMap<DrcCode, Severity>) -> bool {
         let before = self.clone();
         let exclusions: BTreeMap<String, String> = exclusions

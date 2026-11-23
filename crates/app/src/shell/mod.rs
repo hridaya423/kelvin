@@ -99,7 +99,7 @@ mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;
 mod props;
-mod chooser;
+pub(crate) mod chooser;
 pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
@@ -150,6 +150,8 @@ mod kicad_action_tests;
 mod footprint_menu_tests;
 #[cfg(test)]
 mod board_toolbar_tests;
+#[cfg(test)]
+mod toolbar_strip_tests;
 #[cfg(test)]
 mod sheet_toolbar_tests;
 #[cfg(test)]
@@ -262,6 +264,7 @@ mod chooser_columns_tests;
 mod route_autoroute_tests;
 mod design_blocks;
 mod board_strip;
+pub(crate) mod toolbar_config;
 mod board_display;
 pub mod origin;
 mod sheet_pin;
@@ -419,6 +422,7 @@ pub struct Ui {
     pub grid: [usize; 3],
     pub inspect: inspector::Draft,
     pub common: Box<CommonSettings>,
+    pub toolbars: toolbar_config::Toolbars,
     pub eeschema: Box<EeschemaSettings>,
     pub pcbnew: Box<PcbnewSettings>,
     pub symbol_editor: Box<SymbolEditorSettings>,
@@ -567,6 +571,7 @@ pub fn init() -> State {
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
+    s.ui.toolbars = toolbar_config::Toolbars::load();
     s.ui.eeschema = Box::new(crate::dialogs::app_settings(new_eeschema_settings));
     s.ui.pcbnew = Box::new(crate::dialogs::app_settings(new_pcbnew_settings));
     s.appearance.set_visible(kelvin_engine::settings::layer_ids::LAYER_RATSNEST, s.ui.pcbnew.pcb_display_ratsnest_global);
@@ -661,6 +666,7 @@ impl State {
                 grid: [BOARD_GRID, SCHEMATIC_GRID, usize::try_from(crate::dialogs::app_settings(new_gerbview_settings).base.window.inner.grid.last_size_idx).unwrap_or(0)],
                 inspect: inspector::Draft::default(),
                 common: Box::default(),
+                toolbars: toolbar_config::Toolbars::default(),
                 eeschema: Box::default(),
                 pcbnew: Box::default(),
                 symbol_editor: Box::default(),
@@ -989,6 +995,7 @@ impl State {
                 fresh.forward = std::mem::take(&mut old.forward);
             }
             fresh.markers = std::mem::take(&mut old.markers);
+            fresh.status_text = old.status_text.take();
             fresh.bus_members = old.bus_members;
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
@@ -2098,7 +2105,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
-            Action::EditWithSymbolEditor => self.edit_library_symbol(),
+            Action::EditWithSymbolEditor => self.edit_schematic_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -3004,6 +3011,10 @@ Produce PCB")),
         (crate::dialogs::pcb::CLEANUP_TRACKS_AND_VIAS.buttons[0].press)(s);
     }),
     ("toast-long-title", |s| s.toast("Update or change footprints from the library", "2 items changed.", true)),
+    ("hotkey-feedback", |s| {
+        s.ui.common.input_hotkey_feedback = true;
+        s.run(Action::MagneticSnapAllLayers);
+    }),
     ("zone-manager", |s| {
         overlapping_zones(s);
         s.run(Action::ZoneManager);
@@ -3222,6 +3233,7 @@ Produce PCB")),
     ("assign-netclass-board", crate::dialogs::sch::assign_netclass::scene_board),
     ("text-item-properties", crate::dialogs::sch::field_properties::scene),
     ("text-item-properties-unit", crate::dialogs::sch::field_properties::scene_unit),
+    ("text-item-properties-footprint", crate::dialogs::sch::field_properties::scene_footprint_chooser),
     ("migrate-buses", crate::dialogs::sch::bus_migration::scene),
     ("pin-alternates", crate::dialogs::sch::pin_alternates::scene),
     ("migrate-buses-accepted", crate::dialogs::sch::bus_migration::scene_accepted),
@@ -3404,6 +3416,15 @@ Produce PCB")),
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("reference-image-point-editor", |s| {
+        s.set_view(View::Board);
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: serde_json::json!({ "layer": "F.Fab", "at": [93_000_000, 52_000_000], "file": "D:/kelvin/snaps/board/microwave-polygon-file.png" }) });
+        let image = s.last_added.first().copied();
+        if let Some(id) = image {
+            s.engine_call(kelvin_engine::core::Call { command: "image.edit".into(), args: serde_json::json!({ "ids": [id.to_string()], "scale": 0.25 }) });
+        }
+        s.set_selection(image.into_iter().collect());
+    }),
     ("paste-image-carry", |s| {
         s.ui.view = View::Board;
         let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
@@ -3412,6 +3433,18 @@ Produce PCB")),
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("table-cell-point-editor", tools::table_cell_point_editor_scene),
+    ("group-point-editor", |s| {
+        s.set_view(View::Board);
+        let mut ids = Vec::new();
+        for (start, end) in [([100_000_000, 60_000_000], [125_000_000, 60_000_000]), ([100_000_000, 75_000_000], [125_000_000, 75_000_000]), ([100_000_000, 60_000_000], [112_000_000, 78_000_000])] {
+            s.engine_call(kelvin_engine::core::Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": start, "end": end, "width": 400_000 }) });
+            ids.extend(s.last_added.first().map(|id| id.to_string()));
+        }
+        s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: serde_json::json!({ "ids": ids }) });
+        let group = s.last_added.first().copied();
+        s.set_selection(group.into_iter().collect());
+    }),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
@@ -3666,6 +3699,9 @@ Produce PCB")),
     ("context-zone", palette::scenes::context_zone),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-pins", palette::scenes::context_pins),
+    ("probe-pin", palette::scenes::probe_pin),
+    ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {
@@ -3811,6 +3847,7 @@ Produce PCB")),
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("inspect-sheet-path", inspector::long_sheet_path),
     ("sheet-fields-dialog", |s| {
         inspector::scene(s, "sheet", false);
         for _ in 0..2 {
@@ -3993,6 +4030,10 @@ Produce PCB")),
     ("sheet-sync", sheet_sync::scene),
     ("sheet-sync-placing", tools::sheet_pin_template_scene),
     ("sheet-pin-selected", |s| sheets::scene_inside(s, false)),
+    ("sheet-pin-font-list", |s| {
+        sheets::scene_inside(s, false);
+        s.begin_edit("Font", &mut rune::Tx::default());
+    }),
     ("table-cell-selected", |s| sheets::scene_inside(s, true)),
     ("sch-table-properties", |s| {
         sheets::scene_inside(s, true);
@@ -4299,6 +4340,7 @@ Produce PCB")),
     ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
     ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
     ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
+    ("preferences-toolbars", crate::preferences::scenes::toolbars),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),

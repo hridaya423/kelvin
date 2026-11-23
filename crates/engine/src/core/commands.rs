@@ -16,7 +16,7 @@ use super::{
     pcb_embedded, sch_embedded, pcb_modify_lines, pcb_marker, pcb_origin, pcb_outset, pcb_page, pcb_pack, pcb_polygon_boolean, pcb_property, pcb_route, pcb_shape_edit, pcb_swap, pcb_text,
     pcb_append, pcb_microwave, pcb_repair, pcb_point, pcb_table_cells, pcb_table_create, pcb_table_edit, pcb_track, pcb_unroute, pcb_via, pcb_zone_create, pcb_zone_derived, project_ipc2581, sch_align, sch_annotate, sch_clipboard, sch_create, sch_cvpcb, sch_delete, sch_draw, sch_import_graphics, sch_move_to_sheet,
     sch_edit, sch_fields, sch_find, sch_global_edit, sch_increment, sch_item, sch_justify, sch_label, sch_properties, sch_repeat, sch_sheet,
-    sch_remap, sch_rescue, sch_swap, sch_swap_labels, sch_swap_pins, sch_symbol, symbol_edit, sync, variants,
+    sch_pin_helper, sch_remap, sch_rescue, sch_swap, sch_swap_labels, sch_swap_pins, sch_symbol, symbol_edit, sync, variants,
 };
 
 pub struct CommandDef {
@@ -139,6 +139,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_swap::ITEM_SWAP,
     sch_swap_labels::PIN_SWAP_LABELS,
     sch_swap_labels::SYMBOL_SWAP_UNIT_LABELS,
+    sch_pin_helper::PIN_HELPER,
     sch_swap_pins::PIN_SWAP_PINS,
     sch_rescue::PROJECT_RESCUE_SYMBOLS,
     sch_remap::PROJECT_REMAP_SYMBOLS,
@@ -207,6 +208,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_symbol_field_rows::SYMBOL_FIELD_MOVE,
     super::sch_pin_alt::SYMBOL_PIN_ALT,
     super::sch_change_symbols::SYMBOL_UPDATE,
+    super::sch_symbol_editor::SYMBOL_UPDATE_FROM_EDITOR,
     CommandDef {
         name: "variant.add",
         title: "Add design variant",

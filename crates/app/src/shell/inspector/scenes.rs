@@ -100,3 +100,17 @@ pub fn scene(s: &mut State, kind: &str, edit: bool) {
         s.commit_edit(&mut tx);
     }
 }
+
+pub fn long_sheet_path(s: &mut State) {
+    scene(s, "sheet", false);
+    s.item_action(super::super::model::ItemAction::FieldProperties);
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("field", "Sheetname");
+        if let Some(dialog) = form.dialog {
+            (dialog.changed)(form, "field");
+        }
+        form.fill("text", "A sheet name that is too long for the column of the inspector");
+    }
+    super::super::palette::form::check(s);
+    super::super::palette::form::apply(s);
+}

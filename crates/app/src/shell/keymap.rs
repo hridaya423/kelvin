@@ -1360,6 +1360,7 @@ const ROWS: &[Row] = &[
     Row(Action::Command("pcbnew.InteractiveEdit.duplicateIncrementPads"), "pcbnew.InteractiveEdit.duplicateIncrementPads", "", "Edit", Scope::Board, "mod+shift+d"),
     Row(Action::Command("pcbnew.InteractiveEdit.swap"), "pcbnew.InteractiveEdit.swap", "", "Edit", Scope::Board, "alt+s"),
     Row(Action::Command("eeschema.InteractiveEdit.swapPins"), "eeschema.InteractiveEdit.swapPins", "", "Edit", Scope::Schematic, ""),
+    Row(Action::Command("eeschema.InteractiveEdit.swapPinLabels"), "eeschema.InteractiveEdit.swapPinLabels", "", "Edit", Scope::Schematic, ""),
     Row(Action::Command("pcbnew.InteractiveEdit.packAndMoveFootprints"), "pcbnew.InteractiveEdit.packAndMoveFootprints", "", "Edit", Scope::Board, "p"),
     Row(Action::Command("pcbnew.InteractiveSelection.SelectConnection"), "pcbnew.InteractiveSelection.SelectConnection", "", "Select", Scope::Board, "u"),
     Row(Action::Command("pcbnew.InteractiveSelection.unrouteSegment"), "pcbnew.InteractiveSelection.unrouteSegment", "", "Route", Scope::Board, "backspace"),
@@ -1463,6 +1464,11 @@ pub(super) fn kicad_hotkeys_of(bound: Vec<BoundAction<'static>>) -> UserHotkeys 
         }
     }
     UserHotkeys { keys, bound }
+}
+
+pub fn pcb_action_named(id: &str) -> Option<Action> {
+    let of_board = id.starts_with("pcbnew.") || id.starts_with("common.");
+    ROWS.iter().find(|row| of_board && row.1 == id).map(|row| row.0)
 }
 
 pub fn kicad_caps(name: &str) -> Vec<String> {

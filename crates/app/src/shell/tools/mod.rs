@@ -1078,6 +1078,10 @@ pub fn table_cells_scene(s: &mut State) {
     select::table_cells_scene(s);
 }
 
+pub fn table_cell_point_editor_scene(s: &mut State) {
+    select::table_cell_point_editor_scene(s);
+}
+
 pub fn draw_action(s: &mut State, a: Action) -> bool {
     draw::action(s, a)
 }

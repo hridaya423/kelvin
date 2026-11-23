@@ -575,7 +575,6 @@ impl<'a> Commit<'a> {
                 | Picker::BoardVariants { .. }
                 | Picker::BoardEmbeddedFiles { .. }
                 | Picker::BoardMarkers { .. }
-            | Picker::BoardMarkers { .. }
                 | Picker::SchEmbeddedFiles { .. }
                 | Picker::DrawingSheet { .. }
                 | Picker::Target { .. }

@@ -71,7 +71,14 @@ fn load(s: &State, form: &mut Form) {
         field.set_choices(&labels, (!labels.is_empty()).then_some(0));
     }
     form.pool = entries.iter().map(Value::to_string).collect();
-    form.details = Some(Details::list("Buses that need migration", format!("{} {}", entries.len(), if entries.len() == 1 { "bus" } else { "buses" }), labels.iter().zip(&entries).map(|(label, entry)| format!("{label}  \u{2192}  {}", entry["proposals"][0].as_str().unwrap_or_default())).collect()));
+    let rows = entries
+        .iter()
+        .map(|entry| {
+            let conflicting: Vec<&str> = entry["labels"].as_array().into_iter().flatten().filter_map(|label| label["text"].as_str()).collect();
+            [entry["path"].as_str().unwrap_or_default().to_owned(), conflicting.join(", "), entry["proposals"][0].as_str().unwrap_or_default().to_owned(), "Needs migration".to_owned()]
+        })
+        .collect();
+    form.details = Some(Details::table("Buses that need migration", ["Sheet", "Conflicting Labels", "New Label", "Status"], rows));
     changed(form, "entry");
 }
 

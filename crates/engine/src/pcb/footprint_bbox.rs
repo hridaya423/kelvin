@@ -201,7 +201,7 @@ pub fn footprint_bbox(board: &Board, visibility: &BoardVisibility, footprint: &F
     bbox
 }
 
-fn reference_image_bbox(image: &ReferenceImage) -> Box2I {
+pub fn reference_image_bbox(image: &ReferenceImage) -> Box2I {
     let data = base64_decode(&image.data).unwrap_or_default();
     let pixels = png_size(&data).unwrap_or(V2::ZERO);
     let scaling = 25_400_000.0 / png_ppi(&data) as f64 * image.scale;

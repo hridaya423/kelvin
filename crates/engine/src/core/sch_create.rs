@@ -312,7 +312,7 @@ fn lib_pin_name(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> Opt
     lib_pin_of(symbol, lib, pin_uuid).map(|pin| pin.name.clone())
 }
 
-fn pin_outward(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> V2 {
+pub(super) fn pin_outward(symbol: &Symbol, lib: Option<&LibSymbol>, pin_uuid: Kiid) -> V2 {
     let Some(pin) = lib_pin_of(symbol, lib, pin_uuid) else { return V2::ZERO };
     let toward_body = match pin.orientation {
         PinOrientation::Right => V2::new(1, 0),
@@ -687,7 +687,7 @@ fn wire_connect(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn parse_shape(name: &str) -> LabelShape {
+pub(super) fn parse_shape(name: &str) -> LabelShape {
     match name {
         "output" => LabelShape::Output,
         "bidirectional" => LabelShape::Bidi,
@@ -710,7 +710,7 @@ fn parse_spin(name: &str) -> SpinStyle {
     }
 }
 
-fn spin_for(outward: V2) -> SpinStyle {
+pub(super) fn spin_for(outward: V2) -> SpinStyle {
     match (outward.x.signum(), outward.y.signum()) {
         (-1, _) => SpinStyle::Left,
         (_, -1) => SpinStyle::Up,

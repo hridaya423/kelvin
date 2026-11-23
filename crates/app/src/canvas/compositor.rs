@@ -113,6 +113,9 @@ impl<S: 'static> CanvasCompositor<S> {
             let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
             canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
             renderer.sync(device, queue, &mut canvas.scene);
+            if let Some(overflow) = renderer.overflow.take() {
+                canvas.timing.clipped = Some(overflow);
+            }
             renderer.render_layers(device, queue, f.encoder, &canvas.scene, &canvas.camera(scale), size);
         }
         if let Some(t) = &gpu.timer {

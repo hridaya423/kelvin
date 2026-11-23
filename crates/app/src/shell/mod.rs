@@ -1807,7 +1807,7 @@ impl State {
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
-                let factor = if a == Action::ZoomIn { 1.3 } else { 1.0 / 1.3 };
+                let factor = self.zoom_step_factor(a == Action::ZoomIn);
                 let pointer = self.ui.pointer.map(|point| [f64::from(point[0]), f64::from(point[1])]);
                 let canvas = &mut self.canvases[view];
                 let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
@@ -4615,6 +4615,7 @@ Produce PCB")),
     ("export-odb", board_files::scenes::odb),
     ("export-netlist", netlist::scenes::open),
     ("export-netlist-spice", netlist::scenes::spice),
+    ("export-netlist-plugin", netlist::scenes::plugin),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-3d-model", export_3d::scenes::open),

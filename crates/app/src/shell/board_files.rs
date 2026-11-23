@@ -47,7 +47,7 @@ const IPC_JOB: JobSpec = JobSpec {
     extras: Some(&IPC_EXTRAS),
 };
 
-static IPC_EXTRAS: Extras = Extras { remember: ipc_remember, movable: &[], below: |_, _| None };
+static IPC_EXTRAS: Extras = Extras { remember: |engine, values, path| Some(ipc_remember(engine, values, path)), movable: &[], below: |_, _| None };
 
 fn ipc_shown(values: &Value, name: &str) -> bool {
     let part = |part: &str| values[part].as_str().is_some_and(|value| !value.is_empty() && value != NO_FIELD);

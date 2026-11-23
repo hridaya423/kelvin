@@ -173,7 +173,7 @@ pub struct JobSpec {
 }
 
 pub struct Extras {
-    pub remember: fn(&Engine, &Value, &Path) -> Call,
+    pub remember: fn(&Engine, &Value, &Path) -> Option<Call>,
     pub movable: &'static [&'static str],
     pub below: fn(&State, &Colors) -> Option<(El, f32)>,
 }

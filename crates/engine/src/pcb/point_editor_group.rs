@@ -59,15 +59,20 @@ pub fn update_group(old_box: &Box2I, edited: Edited, points: &EditPoints) -> Gro
     GroupEdit::Scale { about: old_center, scale: if scale < MIN_SCALE { MIN_SCALE } else { scale } }
 }
 
-pub fn apply_group_edit(drawing: &mut Drawing, edit: &GroupEdit) {
-    let Drawing::Shape(shape) = drawing else { return };
+pub fn apply_group_edit(drawing: &mut Drawing, edit: &GroupEdit, original_width: f64) -> f64 {
+    let Drawing::Shape(shape) = drawing else { return original_width };
     match *edit {
-        GroupEdit::Move(delta) => shape.base.move_by(delta),
+        GroupEdit::Move(delta) => {
+            shape.base.move_by(delta);
+            original_width
+        }
         GroupEdit::Scale { about, scale } => {
             shape.base.move_by(V2::new(-about.x, -about.y));
             shape.base.scale(scale);
             shape.base.move_by(about);
-            shape.base.stroke.width = ki_round(f64::from(shape.base.stroke.width) * scale);
+            let width = original_width * scale;
+            shape.base.stroke.width = ki_round(width);
+            width
         }
     }
 }

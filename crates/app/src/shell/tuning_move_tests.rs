@@ -40,3 +40,30 @@ fn dragging_a_track_of_a_tuning_pattern_with_the_move_tool_slides_the_pattern_in
     assert_eq!(s.engine.as_ref().unwrap().design().pcb().generators[0].pattern.origin, before, "the drag is one undo step");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_click_on_a_track_of_a_tuning_pattern_selects_the_whole_pattern_as_kicads_selection_tool_does() {
+    let source = Path::new(BOARD);
+    if !source.is_file() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("kelvin-tuning-click-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let copy = dir.join("issue17971.kicad_pcb");
+    std::fs::copy(source, &copy).unwrap();
+    let mut s = State::blank();
+    s.install(open::open(&copy, s.look(), None).unwrap());
+    s.ui.view = View::Board;
+    let (pattern, middle) = {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        let generator = &board.generators[0];
+        let member = board.tracks.iter().find(|track| track.uuid() == generator.members[0]).unwrap();
+        let kelvin_engine::pcb::track::BoardTrack::Track(track) = member else { panic!("a member is a segment") };
+        (generator.uuid, V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2))
+    };
+    let point = super::tools::screen(&s, middle);
+    super::tools::select::select_point(&mut s, point, super::tools::select::Modifiers::default());
+    assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), vec![pattern], "the pattern is selected, not its track");
+    let _ = std::fs::remove_dir_all(&dir);
+}

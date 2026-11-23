@@ -162,20 +162,28 @@ fn board_menu() -> Vec<Entry> {
     e
 }
 
-fn wire_tool_menu() -> Vec<Entry> {
+fn tool_base_menu(own: Vec<Entry>) -> Vec<Entry> {
     let mut e = Vec::new();
-    for entry in sch_tools::wire_tool_entries() {
+    for entry in sch_tools::tool_base_entries().into_iter().chain(own) {
         add_entry(&mut e, entry);
     }
     e
 }
 
+fn wire_tool_menu() -> Vec<Entry> {
+    tool_base_menu(sch_tools::wire_tool_entries())
+}
+
 fn drawing_tool_menu() -> Vec<Entry> {
-    let mut e = Vec::new();
-    for entry in sch_tools::drawing_tool_entries() {
-        add_entry(&mut e, entry);
-    }
-    e
+    tool_base_menu(sch_tools::drawing_tool_entries())
+}
+
+fn other_tool_menu() -> Vec<Entry> {
+    tool_base_menu(Vec::new())
+}
+
+fn symbol_tool_menu() -> Vec<Entry> {
+    tool_base_menu(sch_tools::symbol_tool_entries())
 }
 
 fn schematic_menu() -> Vec<Entry> {
@@ -264,6 +272,14 @@ fn symbol_arc_edited(s: &State) -> bool {
     one(s) && symbol_selected(s).first().is_some_and(|p| p.label == "Arc")
 }
 
+fn symbol_polyline_edited(s: &State) -> bool {
+    one(s) && symbol_selected(s).first().is_some_and(|p| p.label.starts_with("Polyline"))
+}
+
+fn symbol_polyline_corner(s: &State) -> bool {
+    symbol_polyline_edited(s) && symbol_selected(s).first().is_some_and(|p| p.anchors.len() > 2) && tools::corner_under_pointer(s).is_some()
+}
+
 fn symbol_stacked_pins(s: &State) -> bool {
     let pins = symbol_selected(s);
     let position = |p: &crate::shell::symbol_editor::Part| p.anchors.first().map(|a| a.pos);
@@ -299,6 +315,8 @@ fn symbol_menu() -> Vec<Entry> {
     for name in ["eeschema.PinEditing.pushPinLength", "eeschema.PinEditing.pushPinNameSize", "eeschema.PinEditing.pushPinNumSize"] {
         add(&mut e, Action(name), symbol_one_pin_edit, 250);
     }
+    add(&mut e, Action("eeschema.PointEditor.addCorner"), symbol_polyline_edited, 52);
+    add(&mut e, Action("eeschema.PointEditor.removeCorner"), symbol_polyline_corner, 52);
     add(&mut e, Action("common.Interactive.cycleArcEditMode"), symbol_arc_edited, 52);
     add(&mut e, Action("eeschema.InteractiveMove.move"), symbol_edit_selection, 150);
     add(&mut e, Action("eeschema.AlignToGrid"), symbol_edit_selection, 150);
@@ -733,6 +751,11 @@ pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path
     s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
+pub(crate) fn open_grid_menu(s: &mut State, at: [f32; 2]) {
+    let row = Row::Item { label: s.tr("Edit Grids...").to_owned(), keys: Vec::new(), pick: Pick::Run(Target::Command(Action::EditGrids)), disabled: None, checked: None };
+    s.palette.menu = Some(Menu { at, rows: vec![row], open: None, open_sub: None, clear: None, anchor: None });
+}
+
 fn zoom_rows(s: &State) -> Vec<Row> {
     let zoom = s.zoom_indicator();
     s.zoom_factors()
@@ -767,7 +790,9 @@ pub fn rows(s: &State) -> Vec<Row> {
     let entries = match s.ui.view {
         View::Schematic if sch_tools::is_wire_tool(s) => wire_tool_menu(),
         View::Schematic if sch_tools::is_sheet_tool(s) => drawing_tool_menu(),
+        View::Schematic if sch_tools::is_other_tool(s) => other_tool_menu(),
         View::Schematic => schematic_menu(),
+        View::Symbol if tools::any_active(s) => symbol_tool_menu(),
         View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
         View::Board | View::Footprint if tools::drawing_tool(s) => draw_menu(),
@@ -845,7 +870,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
         Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
         Pick::PinLibrary(kind, nickname, pinned) => s.set_library_pinned(*kind, nickname, *pinned),
-        Pick::SymbolUnit(id, unit) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_unit".into(), args: serde_json::json!({ "id": id.to_string(), "unit": unit }) }),
+        Pick::SymbolUnit(id, unit) => sch_tools::select_unit(s, *id, *unit),
         Pick::SymbolBodyStyle(id, body_style) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_body_style".into(), args: serde_json::json!({ "id": id.to_string(), "body_style": body_style }) }),
         Pick::PlaceUnit(id, unit) => tools::start_unit_of(s, *id, *unit),
         Pick::PinAlt(id, number, alt) => s.engine_call(kelvin_engine::core::Call { command: "symbol.pin_alt".into(), args: serde_json::json!({ "id": id.to_string(), "number": number, "alt": alt }) }),

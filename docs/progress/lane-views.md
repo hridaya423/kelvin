@@ -118,6 +118,9 @@ After the check, `git -C D:/kelvin/ref/kicad status --short --ignored` printed n
 
 Newest first (rule 17 of `docs/briefs/lanes.md`).
 
+- 2026-11-23 14:46, "Orchestrator order of 11:58: IGES, Footprint Viewer, Embedded Files, striping, presets", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`.
+  Done and run: IGES surfaces 196, 198, 118, 120, 122, the ellipse form of the conic arc 104, the parametric spline 112 and the blank status, each with a fixture that equals KiCad on six pictures (`render3d-compare-models iges`, 0.00 % coverage difference, colour difference 1.1 at most); the separate Footprint Viewer with its lists, filters, Add to Board, pin functions in the assignment preview and the session pinned libraries; Embedded Files staged until OK; alternating row colours in four tables (`chrome::stripe`); built-in layer presets with the default objects and `m_lastBuiltinPreset`. Merged `dev` `7617460d3` (conflict in `crates/render/src/library.rs`: `preview_of` takes the forced transparency of each footprint). `cargo test -p kelvin-app --bin kelvin-app` 1,337 passed, 0 failed, 15 ignored; `cargo check --workspace --all-targets` passes; `cargo xtask comments` 0. Judged snapshots: `D:/kelvin/snaps/views/symbol-pin-table-striped.png`, `footprint-viewer-3d.png`. Not done and why: the folder tree of Select 3D Model (the chooser is the native one), other named colour themes of the drawing sheet editor (the palette is an enum with one user slot), plugin exporters of Export Netlist (the form system has no notebook pages; the commands run external Python), the IGES assemblies 308, 408 and 402 (no oracle behaviour known), the pointer order of the Net Navigator subgraphs (not reproducible).
+
 - 2026-11-22 21:25, "Prototype mode: symbol Shape Properties, Footprint Editor display page, Syntax help", model `claude-sonnet-5-5`, branch `t3/resume-views-lane`.
   Rule 40. Done and run (tests plus judged snapshots `dialogs-sch/lib-shape-properties.png`, `ui-layers/gal-footprint-display.png`, `dialogs-sch/inspect-label-syntax.png`): engine `lib_shape.set` and the symbol editor Shape Properties dialog (E on a selected shape: line, fill, private, common to all units and body styles; row `done`); Preferences > Footprint Editor > Display Options (grid and cursor rows over `fpedit.json`); `Syntax help...` for schematic text, labels, sheet pins, text boxes and the schematic table form. Open: Drawing Sheet Editor GAL page (the editor draws no grid from `window.grid`); Edit Symbol from the schematic cache (the symbol editor needs a load from the schematic and a write back into it). Merged `dev` at 20:27; workspace check green.
 
@@ -525,6 +528,11 @@ Each remainder below is a row of its own in `docs/parity/*.md` since the remaind
 - Edit Text and Graphic Properties items 1 to 3 (swatches, three-state boxes, unit binders): these need the form system of lane shell.
 
 ## For the orchestrator
+
+2026-11-23 14:46 blocked: the two rows that `next-rows.py views` lists cannot close in this lane; the order of 11:58 is carried out and the `unverified:` rows that remain need a design change that no test of mine can reach (see the report of 14:46).
+
+blocked row: **Symbol Properties** (`dialog_symbol_pr :: item 4 is the work of lane schematic, which owns `Edit Symbol`
+blocked row: 3D viewer: Space mouse and NavLib input :: the vendor library is not linkable here and a run with a device is an interactive test for the user
 
 2026-11-23 11:35 blocked: the three rows that `next-rows.py views` lists cannot close in this lane; every `unverified:` row of my streams that a test or a gate can reach is closed or narrowed (rule editor `issue20480` cured, gate 54 same 0 different; `cargo te` 2,644 passed; `cargo test -p kelvin-app` 1,304 passed, 1 failed: the load flake `plugin_runner::...an_api_plugin_is_listed...` of lane plugins, which passes alone).
 

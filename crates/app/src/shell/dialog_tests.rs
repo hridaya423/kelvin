@@ -1114,6 +1114,10 @@ fn remap_symbols_backs_up_the_project_and_reports_its_messages() {
     let messages: Vec<String> = s.last_output["messages"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap().to_owned()).collect();
     assert!(messages.first().is_some_and(|text| text.starts_with("Backing up file ")), "{messages:?}");
     assert_eq!(messages.last().map(String::as_str), Some("Symbol library table mapping complete!"));
+    assert!(!matches!(s.palette.form.as_ref().unwrap().outcome, crate::shell::palette::form::Outcome::Preview(_)), "the button is disabled after the remap, as `m_remapped` does");
+    let backups = std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count);
+    form::apply(&mut s);
+    assert_eq!(std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count), backups, "a second press backs nothing up again");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -2149,9 +2153,29 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
     assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
     assert!(form.details.is_some(), "the dialog lists the missing models");
     assert_eq!(args(&s), json!({}));
-    fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
+    use crate::dialogs::pcb::migrate_3d_models::{Missing, show_rows};
+    let rows = [
+        Missing { name: "a.wrl".into(), candidates: vec![("a.step".into(), "C:/m/a.step".into()), ("a2.step".into(), "C:/m/a2.step".into())] },
+        Missing { name: "b.wrl".into(), candidates: vec![("b.step".into(), "C:/m/b.step".into())] },
+        Missing { name: "c.wrl".into(), candidates: Vec::new() },
+    ];
+    show_rows(s.palette.form.as_mut().unwrap(), &rows);
+    let line = |s: &State, at: usize| s.palette.form.as_ref().unwrap().details.as_ref().map(|details| details.lines()[at].clone()).unwrap();
+    assert_eq!(args(&s), json!({}), "no choice sends the first candidates");
+    assert!(line(&s, 2).ends_with("no candidate"));
     fill(&mut s, "search_directory", "C:/m");
-    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a.step" } }));
+    fill(&mut s, "choice", "a.wrl\tC:/m/a2.step");
+    form::changed(&mut s, "choice");
+    assert!(line(&s, 0).ends_with("a2.step"), "{}", line(&s, 0));
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(1);
+    form::changed(&mut s, "details");
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == "choice").unwrap().picks.iter().all(|pick| pick.value.starts_with("b.wrl\t")), "the candidates of the chosen row are offered");
+    s.migrate_3d_external_file("D:/x/own.step");
+    assert!(line(&s, 1).contains("own.step") && line(&s, 1).contains("user-selected"), "{}", line(&s, 1));
+    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a2.step", "b.wrl": "D:/x/own.step" } }), "one choice for each row");
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(0);
+    form::changed(&mut s, "details");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("choice").and_then(|value| value.as_str()), Some("a.wrl\tC:/m/a2.step"), "going back to a row shows its choice");
 }
 
 #[test]
@@ -2437,6 +2461,28 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
 }
 
 #[test]
+fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::ChangeFootprints);
+    let controls = crate::dialogs::pcb::CHANGE_FOOTPRINTS.controls;
+    let browse = |name: &str| controls.iter().find(|control| control.def.name == name).and_then(|control| control.browse).expect("the field has a browse button");
+    for field in ["library_id", "footprint"] {
+        browse(field)(&mut s);
+        let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
+        assert_eq!(chooser.for_field, Some(field));
+        chooser.filter = rune::TextEdit::new("R_0603");
+        super::chooser::search_again(&mut s);
+        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+        super::chooser::pick(&mut s, Some(0));
+        assert!(s.chooser.is_none(), "the choice closes the chooser");
+        assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
+    }
+    let update = crate::dialogs::pcb::UPDATE_FOOTPRINTS.controls;
+    assert!(update.iter().any(|control| control.def.name == "library_id" && control.browse.is_some()));
+    assert!(update.iter().all(|control| control.def.name != "footprint"), "Update has no new footprint field");
+}
+
+#[test]
 fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_priorities_in_one_step() {
     let Some(mut s) = board() else { return };
     s.run(Action::ZoneManager);
@@ -2701,7 +2747,7 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.run(Action::ZoneManager);
-    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s.palette.form.as_ref().unwrap());
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s, s.palette.form.as_ref().unwrap());
     let priorities = |s: &State| -> Vec<String> {
         let form = s.palette.form.as_ref().unwrap();
         order(s).iter().map(|at| match &form.fields[*at].input {
@@ -2731,6 +2777,53 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
     let fourth = board.zones.iter().find(|zone| zone.uuid.to_string() == third).expect("the zone is on the board");
     assert_eq!(fourth.priority, 2, "the zone that moved up from row 4 took the number of the row");
+}
+
+#[test]
+fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draws_the_chosen_zone() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.run(Action::ZoneManager);
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s, s.palette.form.as_ref().unwrap());
+    let total = order(&s).len();
+    assert!(total >= 3, "the board has several zones");
+    let id = |s: &State, at: usize| s.palette.form.as_ref().unwrap().fields[at].source.as_ref().unwrap().value.clone();
+    let first = order(&s)[0];
+    let facts = crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, first)).unwrap();
+    let net = facts.net.clone();
+    assert!(!net.is_empty(), "the zone of the first row has a net");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", &net.to_uppercase());
+    let shown = order(&s);
+    assert!(!shown.is_empty() && shown.len() <= total && shown.contains(&first), "the net filter ignores the case and keeps the zone");
+    assert!(shown.iter().all(|&at| crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, at)).unwrap().net.to_lowercase().contains(&net.to_lowercase())));
+    choose(&mut s, "zone_filter_on", "name");
+    let by_name = order(&s);
+    assert!(by_name.iter().all(|&at| crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, at)).unwrap().name.to_lowercase().contains(&net.to_lowercase())), "Name matches the names only");
+    choose(&mut s, "zone_filter_on", "both");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", "no zone has this text");
+    assert!(order(&s).is_empty(), "nothing matches");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", "");
+    assert_eq!(order(&s).len(), total, "an empty filter lists every zone");
+    crate::dialogs::pcb::zone_manager::select(&mut s, first);
+    let revision = s.engine.as_ref().unwrap().revision();
+    let before = s.palette.form.as_ref().unwrap().fields.iter().filter(|field| field.def.name.starts_with("zone_priority_")).map(|field| match &field.input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => String::new(),
+    }).collect::<Vec<_>>();
+    (crate::dialogs::pcb::ZONE_MANAGER.buttons[1].press)(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "Auto-assign waits for OK");
+    assert!(s.palette.form.is_some(), "the manager stays open");
+    let after = s.palette.form.as_ref().unwrap().fields.iter().filter(|field| field.def.name.starts_with("zone_priority_")).map(|field| match &field.input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => String::new(),
+    }).collect::<Vec<_>>();
+    assert_eq!(before.len(), after.len());
+    let sent = args(&s);
+    assert_eq!(sent["priorities"].as_object().map(|map| map.len()), Some(total), "OK sends the staged priorities of every zone");
 }
 
 #[test]
@@ -2834,36 +2927,6 @@ fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_er
     form::apply(&mut s);
     assert!(std::fs::read_dir(&out).unwrap().filter_map(Result::ok).any(|e| e.path().extension().is_some_and(|x| x == "csv")), "the CSV placement files are written");
     let _ = std::fs::remove_dir_all(&directory);
-}
-
-#[test]
-fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
-    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
-    if !path.is_file() {
-        return;
-    }
-    let mut empty = board().expect("pic_programmer");
-    empty.run(Action::GeneratorsManager);
-    assert!(empty.palette.form.is_none(), "a board without generators opens no dialog");
-    assert_eq!(empty.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.run(Action::GeneratorsManager);
-    let form = s.palette.form.as_ref().expect("the generators dialog opens");
-    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Generator Objects"));
-    let generators = s.engine.as_ref().unwrap().design().pcb().generators.len();
-    let field = form.fields.iter().find(|f| f.def.name == "generator").expect("the generator list");
-    assert!(generators > 0);
-    assert_eq!(field.picks.len(), generators, "one row for each generator");
-    assert_eq!(args(&s), json!({}), "Rebuild all passes no ids");
-    let id = field.picks[0].value.clone();
-    s.palette.form.as_mut().unwrap().fill("generator", &id);
-    for button in 0..2 {
-        s.ui.toasts.clear();
-        (crate::dialogs::pcb::GENERATORS.buttons[button].press)(&mut s);
-        assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
-        assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
-    }
 }
 
 #[test]
@@ -3093,6 +3156,46 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
 }
 
 #[test]
+fn the_board_find_bar_keeps_ten_search_texts_recalls_them_and_restarts_from_the_first_hit() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    for text in ["R1", "R2", "C1", "R1"] {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history, ["R1", "C1", "R2"], "a text that is searched again moves to the top");
+    for at in 0..12 {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(format!("text {at}"));
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history.len(), 10, "the list keeps ten texts");
+    assert_eq!(s.find.pcb.history[0], "text 11");
+    assert!(super::find_bar::recall(&mut s, false, true));
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Up recalls the newest text");
+    super::find_bar::recall(&mut s, false, true);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 10");
+    super::find_bar::recall(&mut s, false, false);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Down goes back to the newer text");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    super::find_bar::search(&mut s, true);
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    super::find_bar::restart(&mut s);
+    assert!(find_words(&s).starts_with("1 of "), "Restart Search starts again at the first hit: {}", find_words(&s));
+}
+
+#[test]
+fn the_board_find_bar_has_a_switch_for_the_drc_markers() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.markers, "the dialog starts with the marker box ticked");
+    let bar = s.find_bar.as_mut().unwrap();
+    bar.options.markers = false;
+    let args = bar.args();
+    assert_eq!(args["markers"], false);
+}
+
+#[test]
 fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1"]);
@@ -3143,6 +3246,52 @@ fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_
     assert!(items.iter().filter_map(|id| Kiid::parse(id)).all(|id| s.selected.contains(&id)), "the items of the marker are selected");
     let center = s.canvases[super::FOOTPRINT].center;
     assert!((center[0] - at[0] as f64).abs() < 40_000_000.0 && (center[1] - at[1] as f64).abs() < 40_000_000.0, "the view moved toward the marker: {center:?} for {at:?}");
+}
+
+#[test]
+fn the_footprint_checker_excludes_and_deletes_markers_and_lists_the_items_of_each() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let press = |s: &mut State, label: &str| {
+        let press = s.palette.form.as_ref().and_then(|form| form.dialog).and_then(|dialog| dialog.buttons.iter().find(|button| button.label == label)).expect("the button exists").press;
+        press(s);
+    };
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let checker = form.checker.as_ref().expect("the checker keeps its markers");
+    let total = form.messages.len();
+    assert!(total >= 1, "{:?}", form.messages);
+    assert!(checker.descriptions.iter().any(|(_, lines)| !lines.is_empty()), "a marker lists the descriptions of its items");
+    press(&mut s, "Delete Marker");
+    assert_eq!(s.palette.form.as_ref().unwrap().messages.len(), total, "no marker is chosen, so none is deleted");
+    let (message, at, items) = s.palette.form.as_ref().unwrap().targets.first().cloned().unwrap();
+    s.palette.form.as_mut().unwrap().checker.as_mut().unwrap().selected = Some(message.clone());
+    s.go_to_marker(at, &items);
+    press(&mut s, "Exclude Marker");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.checker.as_ref().unwrap().excluded, vec![message.clone()]);
+    assert!(super::palette::form_report::shown_messages(form).iter().any(|(_, shown)| *shown == message), "All lists the excluded marker too");
+    s.palette.form.as_mut().unwrap().filter = 1;
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(super::palette::form_report::shown_messages(form).is_empty(), "Errors hides an excluded marker");
+    s.palette.form.as_mut().unwrap().filter = 3;
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(super::palette::form_report::shown_messages(form).iter().map(|(_, shown)| shown.clone()).collect::<Vec<_>>(), vec![message.clone()], "the Exclusions filter lists only the excluded marker");
+    press(&mut s, "Exclude Marker");
+    assert!(s.palette.form.as_ref().unwrap().checker.as_ref().unwrap().excluded.is_empty(), "a second press takes the exclusion back");
+    press(&mut s, "Delete Marker");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.messages.len(), total - 1);
+    assert!(form.targets.iter().all(|(shown, _, _)| *shown != message));
+    assert!(s.selected.is_empty(), "deleting a marker clears the selection");
+    press(&mut s, "Delete All Markers");
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.messages.is_empty() && form.targets.is_empty());
+    form::apply(&mut s);
+    assert_eq!(s.palette.form.as_ref().unwrap().messages.len(), total, "Check Footprint runs the checks again");
 }
 
 #[test]
@@ -3512,11 +3661,12 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
     };
 
     s.set_selection(Default::default());
-    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_some(), "without a reference area the action says why it cannot run");
-
-    let reference = zone(&s, "Test1");
-    s.set_selection([reference.uuid].into_iter().collect());
     s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "without a reference area the action starts the picker");
+    let reference = zone(&s, "Test1");
+    super::tools::pick_click(&mut s, reference.outline[0].points[0]);
+    assert!(s.tools.active.is_none(), "the click on a rule area ends the picker");
+    assert_eq!(s.shown_selection(), vec![reference.uuid], "the picked area is the selection");
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.name, "board.repeat_layout");
     let row = form.fields.iter().find(|field| field.def.name == "area_0").expect("a row for the target area");

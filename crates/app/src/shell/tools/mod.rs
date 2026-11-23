@@ -22,7 +22,7 @@ mod angle_item;
 mod board_prune;
 mod construction;
 pub use construction::now_ms;
-mod bounding_boxes;
+pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
@@ -530,6 +530,10 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
     pick::start(s, item, x, y, then);
 }
 
+pub fn start_pick_area(s: &mut State) {
+    pick::start_area(s);
+}
+
 pub fn start_pick_member(s: &mut State) {
     pick::start_member(s);
 }
@@ -618,6 +622,10 @@ pub fn arc_edit_mode(s: &State) -> i32 {
 
 pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
     point_edit::set_arc_edit_mode(s, mode);
+}
+
+pub fn corner_under_pointer(s: &State) -> Option<V2> {
+    point_edit::corner_under_pointer(s)
 }
 
 pub fn cycle_arc_edit_mode(s: &mut State) {
@@ -912,6 +920,10 @@ pub fn selected_sheet_symbol(s: &State) -> bool {
 
 pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
+}
+
+pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {
+    sheet_draw::start_placing_shape(s, lib_id, false, Some(unit), Some(body_style));
 }
 
 pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {

@@ -205,7 +205,7 @@ fn the_footprint_button_of_text_item_properties_opens_the_chooser_and_the_choice
     }
     (button.press)(&mut s);
     let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
-    assert!(chooser.footprints && chooser.for_field);
+    assert!(chooser.footprints && chooser.for_field == Some("text"));
     chooser.filter = rune::TextEdit::new("R_0603");
     super::chooser::search_again(&mut s);
     let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };

@@ -9,6 +9,7 @@ use super::{Num, Param, Params, TEXT_SIZE, Units, WizardDef, from_mm, put_on_gri
 
 pub(super) const QFP: WizardDef = WizardDef {
     name: "QFP",
+    reference_prefix: super::REFERENCE_PREFIX,
     description: "Quad Flat Package (QFP) footprint wizard",
     parameters,
     check: |_| {},

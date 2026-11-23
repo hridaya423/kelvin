@@ -3,6 +3,7 @@
 use kelvin_engine::core::Call;
 use kelvin_engine::pcb::layer::{B_CRTYD, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_MASK, F_SILKS, Lset, PcbLayerId};
 use kelvin_engine::project::project_file::LayerPreset;
+use kelvin_engine::settings::layer_ids::{LAYER_BOARD_OUTLINE_AREA, LAYER_DRC_EXCLUSION};
 use kelvin_engine::settings::layer_settings_utils::{VISIBILITY_LAYERS, render_layer_from_visibility_string};
 use rune::{Cursor, El, Key, KeyEvent, Tx, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
@@ -38,9 +39,13 @@ pub struct Switcher {
     pub selected: usize,
 }
 
+fn default_visible_objects() -> Vec<i32> {
+    VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|layer| ![LAYER_DRC_EXCLUSION, LAYER_BOARD_OUTLINE_AREA].contains(layer)).collect()
+}
+
 fn builtins() -> Vec<Preset> {
     let edge = Lset::of(&[EDGE_CUTS]);
-    let built = |name: &str, visible: Visible, active: Option<PcbLayerId>, flip: bool| Preset { name: name.to_owned(), visible, active, flip, objects: None, builtin: true };
+    let built = |name: &str, visible: Visible, active: Option<PcbLayerId>, flip: bool| Preset { name: name.to_owned(), visible, active, flip, objects: Some(default_visible_objects()), builtin: true };
     vec![
         built("No Layers", Visible::Only(Lset::EMPTY), None, false),
         built("All Layers", Visible::Every, None, false),
@@ -110,7 +115,13 @@ pub fn mru(s: &State) -> Vec<String> {
 }
 
 pub fn apply(s: &mut State, name: &str) {
-    let Some(preset) = all(s).into_iter().find(|preset| preset.name == name) else { return };
+    let presets = all(s);
+    let Some(preset) = presets.iter().find(|preset| preset.name == name).cloned() else { return };
+    let selected = current(s).or_else(|| s.appearance.mru.first().cloned());
+    if selected.is_none_or(|selected| presets.iter().any(|known| known.name == selected && known.builtin)) {
+        s.appearance.last_builtin_objects = Some(visible_objects(s));
+    }
+    let objects = if preset.builtin { s.appearance.last_builtin_objects.clone().or(preset.objects.clone()) } else { preset.objects.clone() };
     let before = s.doc.active_layer;
     for layer in &mut s.doc.layers {
         layer.visible = shows(&preset, layer_of(layer.id));
@@ -124,7 +135,7 @@ pub fn apply(s: &mut State, name: &str) {
         s.doc.active_layer = id;
     }
     s.show_layers();
-    if let Some(objects) = &preset.objects {
+    if let Some(objects) = &objects {
         for &(_, layer) in &VISIBILITY_LAYERS {
             s.appearance.set_visible(layer, objects.contains(&layer));
         }

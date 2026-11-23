@@ -278,6 +278,10 @@ impl<'a> Commit<'a> {
         self.design
     }
 
+    pub(super) fn group_widths(&mut self) -> &mut std::collections::BTreeMap<Kiid, (f64, i32)> {
+        &mut self.design.group_widths
+    }
+
     pub fn edit_board_settings(&mut self, change: impl FnOnce(&mut BoardSettings) -> Result<(), CommandError>) -> Result<(), CommandError> {
         if self.design.board.is_none() {
             return Err(CommandError::Refused("the design has no board".to_string()));

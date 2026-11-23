@@ -25,6 +25,35 @@ pub fn as_png(bytes: Vec<u8>) -> Option<Vec<u8>> {
     Some(png.into_inner())
 }
 
+pub fn jfif_ppi(bytes: &[u8]) -> Option<i32> {
+    if !bytes.starts_with(&[0xff, 0xd8]) {
+        return None;
+    }
+    let mut at = 2;
+    while at + 4 <= bytes.len() && bytes[at] == 0xff {
+        let marker = bytes[at + 1];
+        let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
+        if marker == 0xe0 && bytes.get(at + 4..at + 9) == Some(b"JFIF\0") && length >= 16 && at + 2 + length <= bytes.len() {
+            let unit = bytes[at + 11];
+            let x_density = i32::from(u16::from_be_bytes([bytes[at + 12], bytes[at + 13]]));
+            return match unit {
+                1 if x_density > 1 => Some(x_density),
+                2 if x_density > 1 => Some(super::format::ki_round(f64::from(x_density) * 2.54)),
+                _ => None,
+            };
+        }
+        if marker == 0xda {
+            return None;
+        }
+        at += 2 + length;
+    }
+    None
+}
+
+pub fn picture_ppi(original_density: Option<i32>, png: &[u8]) -> i32 {
+    original_density.unwrap_or_else(|| super::items::png_ppi(png))
+}
+
 fn physical_dimensions_chunk(data: &[u8]) -> Option<&[u8]> {
     let mut at = SIGNATURE_LENGTH;
     while at + 8 <= data.len() {

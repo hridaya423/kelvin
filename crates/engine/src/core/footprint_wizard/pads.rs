@@ -172,6 +172,23 @@ impl PadArray {
         }
     }
 
+    pub(super) fn staggered_z_grid(&self, dc: &mut Draw, pad_count: i64, line_count: i64, line_pitch: f64, pad_pitch: f64, stagger: f64) {
+        let pin1_pos_x = 0.0 - ((pad_pitch * (pad_count.div_euclid(2) - 1) as f64) + stagger) / 2.0;
+        let pin1_pos_y = 0.0 - line_pitch * (line_count - 1) as f64 / 2.0;
+        let mut line = 0;
+        for padnum in 0..pad_count {
+            let pos_x = if line % 2 == 0 { pin1_pos_x + (padnum.div_euclid(2) as f64 * pad_pitch) } else { pin1_pos_x + stagger + (padnum.div_euclid(2) as f64 * pad_pitch) };
+            let pos_y = pin1_pos_y + (line_pitch * line as f64);
+            let pos = dc.transform_point(pos_x, pos_y);
+            let pad = self.pad_at(padnum == 0, pos);
+            dc.footprint.pads.push(self.named(pad, || (self.first_pad_num + padnum).to_string()));
+            line += 1;
+            if line >= line_count {
+                line = 0;
+            }
+        }
+    }
+
     pub(super) fn custom(&self, dc: &mut Draw, positions: &[[f64; 2]]) {
         for (index, position) in positions.iter().enumerate() {
             let pos = dc.transform_point(position[0], position[1]);

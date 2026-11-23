@@ -13,6 +13,7 @@ fn opened() -> Option<State> {
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
     s.set_view(View::Board);
+    s.appearance.hidden = std::collections::HashSet::from([kelvin_engine::settings::layer_ids::LAYER_DRC_EXCLUSION, kelvin_engine::settings::layer_ids::LAYER_BOARD_OUTLINE_AREA]);
     Some(s)
 }
 
@@ -133,4 +134,25 @@ fn the_check_mark_goes_to_the_first_preset_in_the_order_of_the_names_whatever_it
     assert_eq!(presets::current(&s).as_deref(), Some("Aaa copy"), "a user preset that sorts first wins");
     presets::delete(&mut s, "Aaa copy");
     assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"), "a built-in preset that sorts before a user preset wins");
+}
+
+#[test]
+fn a_built_in_preset_matches_only_with_the_default_objects_and_applies_the_objects_of_the_last_built_in_choice() {
+    use kelvin_engine::settings::layer_ids::{LAYER_PADS, LAYER_ZONES};
+    let Some(mut s) = opened() else { return };
+    presets::apply(&mut s, "Front Layers");
+    assert_eq!(presets::current(&s).as_deref(), Some("Front Layers"));
+    s.appearance.set_visible(LAYER_PADS, false);
+    assert_eq!(presets::current(&s), None, "a built-in preset carries the default objects: hiding the pads matches no preset");
+    presets::apply(&mut s, "Back Layers");
+    assert!(!s.appearance.visible(LAYER_PADS), "the objects of the last built-in choice are kept");
+    s.appearance.set_visible(LAYER_ZONES, false);
+    s.appearance.preset_name = rune::TextEdit::new("Mine");
+    presets::save_current(&mut s);
+    presets::apply(&mut s, "Front Layers");
+    assert!(s.appearance.visible(LAYER_ZONES) && !s.appearance.visible(LAYER_PADS), "the preset chosen after a user preset takes the objects stored before it");
+    presets::apply(&mut s, "Mine");
+    assert!(!s.appearance.visible(LAYER_ZONES), "a user preset applies its own objects");
+    presets::apply(&mut s, "All Layers");
+    assert!(s.appearance.visible(LAYER_ZONES) && !s.appearance.visible(LAYER_PADS), "the objects of the user preset do not become the stored ones");
 }

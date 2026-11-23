@@ -68,7 +68,7 @@ impl State {
 
     pub fn emphasize(&mut self) {
         if let Some(sheets) = &self.sheets {
-            sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected);
+            sheets.emphasize(&mut self.canvases[SHEET].scene, &self.selected, &self.focus_items);
         }
         let mut brightened = self.selected.clone();
         brightened.extend(super::tools::brightened(self));

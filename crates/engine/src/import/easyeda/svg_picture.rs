@@ -14,7 +14,7 @@ use crate::kiid::Kiid;
 use crate::sch::bitmap_base::as_png;
 use crate::sch::bounding_box::png_size;
 use crate::sch::format::IU_PER_MM;
-use crate::sch::items::{png_ppi, Bitmap};
+use crate::sch::items::Bitmap;
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
 use crate::sch::transform::{line_mirror, line_rotate, shape_mirror, shape_move, shape_rotate};
@@ -61,9 +61,10 @@ pub fn sheet_items(data: &[u8], size: V2D, offset: V2D) -> Vec<SchItem> {
 }
 
 pub fn sheet_bitmap(data: &[u8], size: V2D, start: V2D, scaled_size: V2D) -> Option<SchItem> {
+    let density = crate::sch::bitmap_base::jfif_ppi(data);
     let data = as_png(data.to_vec())?;
     let pixels = png_size(&data)?;
-    let ppi = png_ppi(&data);
+    let ppi = crate::sch::bitmap_base::picture_ppi(density, &data);
     let image_width = f64::from(pixels.x) * 254_000.0 / f64::from(ppi);
     let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data, ppi, transform_origin_offset: V2::ZERO };
     bitmap.set_image_scale(scale_size(size.x) / image_width);

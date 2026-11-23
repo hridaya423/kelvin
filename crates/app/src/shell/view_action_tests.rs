@@ -429,6 +429,10 @@ fn draw_bounding_boxes_boxes_the_items_of_the_schematic_and_a_selected_item_gets
     s.selected.insert(id);
     let red = super::tools::bounding_boxes(&s).iter().filter(|(_, color)| color.r == 1.0).count();
     assert!(red >= 1, "the selected item takes the red of KiCad, with the pins and fields of a symbol");
+    s.canvases[super::SHEET].points_per_nm = 4.0e-5;
+    assert!((super::tools::bounding_boxes::line_width(&s) - 3.048).abs() < 1e-3, "3 mils at the zoom of the sheet");
+    s.canvases[super::SHEET].points_per_nm = 1.0e-6;
+    assert_eq!(super::tools::bounding_boxes::line_width(&s), 1.0, "a thin box keeps one pixel");
 }
 
 #[test]

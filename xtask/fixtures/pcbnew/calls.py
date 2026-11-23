@@ -31,6 +31,10 @@ def normalize(value):
         return ["B", value.IsValid(), origin.x, origin.y, size.x, size.y]
     if name == "SEG":
         return ["SEG", normalize(value.A), normalize(value.B)]
+    if name == "VECTOR3D":
+        return ["V3", repr(value.x), repr(value.y), repr(value.z)]
+    if name == "COLOR4D":
+        return ["C4", repr(value.r), repr(value.g), repr(value.b), repr(value.a)]
     if name == "EDA_ANGLE":
         return ["A", repr(value.AsDegrees())]
     if name == "KIID":
@@ -1314,5 +1318,64 @@ for index, ((ax, ay), (bx, by)) in enumerate(SEG_CASES):
         call(f"{pair}.ApproxCollinear.5", lambda: seg().ApproxCollinear(other(), 5))
         for clearance in (-1, 0, 3, 1000000):
             call(f"{pair}.Collide({clearance})", lambda: seg().Collide(other(), clearance))
+
+C4 = pcbnew.COLOR4D
+COLOR_CASES = [(0.2, 0.4, 0.8, 1.0), (0.0, 0.0, 0.0, 1.0), (1.0, 1.0, 1.0, 1.0), (0.5, 0.5, 0.5, 0.5), (1.0, 0.0, 0.0, 1.0), (0.1, 0.9, 0.3, 0.25), (0.75, 0.25, 0.6, 0.0), (0.3333, 0.6667, 0.0431, 0.7)]
+call("COLOR4D.default", lambda: C4())
+call("COLOR4D.WHITE", lambda: C4.WHITE)
+call("COLOR4D.BLACK", lambda: C4.BLACK)
+call("COLOR4D.CLEAR", lambda: C4.CLEAR)
+call("COLOR4D.UNSPECIFIED", lambda: C4.UNSPECIFIED)
+for text in ["#ff8000", "#FF800080", "#336699", " #336699 ", "#12", "red", "rgb(10,20,30)", "rgba(10,20,30,0.5)", "rgb(10,20)", "rgb(300,0,0)", "#zzzzzz", "", "#abcdef01"]:
+    if text in ("#ff8000", "#FF800080", "#336699", " #336699 ", "rgb(10,20,30)", "rgba(10,20,30,0.5)", "#abcdef01", "rgb(300,0,0)"):
+        call(f"COLOR4D.ctor({text!r})", lambda: C4(text))
+    call(f"COLOR4D.SetFromHexString({text!r})", lambda: (lambda c: (c.SetFromHexString(text), c))(C4()))
+    call(f"COLOR4D.SetFromWxString({text!r})", lambda: (lambda c: (c.SetFromWxString(text), c))(C4()))
+for index, values in enumerate(COLOR_CASES):
+    def color(values=values):
+        return C4(*values)
+    label = f"COLOR4D[{index}]"
+    call(f"{label}.ctor", lambda: color())
+    for method in ("ToHexString", "ToCSSString", "GetBrightness", "RelativeLuminance", "Inverted"):
+        call(f"{label}.{method}", lambda: getattr(color(), method)())
+    for method in ("Invert", "Desaturate"):
+        call(f"{label}.{method}", lambda: (lambda c: (getattr(c, method)(), c))(color()))
+    for factor in (0.0, 0.3, 1.0):
+        for method in ("Brightened", "Darkened", "WithAlpha"):
+            call(f"{label}.{method}({factor})", lambda: getattr(color(), method)(factor))
+        for method in ("Brighten", "Darken", "Saturate"):
+            call(f"{label}.{method}({factor})", lambda: (lambda c: (getattr(c, method)(factor), c))(color()))
+        call(f"{label}.Mix.WHITE({factor})", lambda: color().Mix(C4.WHITE, factor))
+    for other_index, other_values in enumerate(COLOR_CASES):
+        def other(other_values=other_values):
+            return C4(*other_values)
+        for method in ("Distance", "Compare", "LegacyMix"):
+            call(f"{label}x{other_index}.{method}", lambda: getattr(color(), method)(other()))
+        call(f"{label}x{other_index}.ContrastRatio", lambda: C4.ContrastRatio(color(), other()))
+        call(f"{label}x{other_index}.Mix.0.6", lambda: color().Mix(other(), 0.6))
+for hue, saturation, lightness in [(0.0, 1.0, 0.5), (120.0, 0.5, 0.5), (240.0, 0.25, 0.75), (359.0, 1.0, 0.1), (60.0, 0.0, 0.5), (30.0, 0.8, 0.9), (400.0, 0.5, 0.5), (200.0, 0.3, 1.0)]:
+    call(f"COLOR4D.FromHSL({hue},{saturation},{lightness})", lambda: (lambda c: (c.FromHSL(hue, saturation, lightness), c))(C4()))
+    call(f"COLOR4D.FromHSV({hue},{saturation},{lightness})", lambda: (lambda c: (c.FromHSV(hue, saturation, lightness), c))(C4()))
+for red, green, blue, alpha in [(10, 20, 30, 0.5), (-5, 300, 128, 2.0), (255, 255, 255, 1.0), (0, 0, 0, 0.0), (1, 2, 3, 0.123456)]:
+    call(f"COLOR4D.FromCSSRGBA({red},{green},{blue},{alpha})", lambda: (lambda c: (c.FromCSSRGBA(red, green, blue, alpha), c))(C4()))
+for red, green, blue in [(10, 20, 30), (0, 0, 0), (255, 255, 255), (100, 150, 200), (73, 0, 0), (200, 200, 10), (255, 0, 255)]:
+    call(f"COLOR4D.FindNearestLegacyColor({red},{green},{blue})", lambda: C4.FindNearestLegacyColor(red, green, blue))
+
+V3 = pcbnew.VECTOR3D
+VECTOR3_CASES = [(0, 0, 0), (1, 2, 3), (4, -5, 6), (3, 0, 4), (0.5, -0.25, 8.125), (-1e6, 2e-3, 7)]
+call("VECTOR3D.default", lambda: V3())
+for index, values in enumerate(VECTOR3_CASES):
+    label = f"VECTOR3D[{index}]"
+    call(f"{label}.ctor", lambda: V3(*values))
+    call(f"{label}.Get", lambda: V3(*values).Get())
+    call(f"{label}.EuclideanNorm", lambda: V3(*values).EuclideanNorm())
+    call(f"{label}.SetAll", lambda: (lambda v: (v.SetAll(2.5), v))(V3(*values)))
+    call(f"{label}.Set", lambda: (lambda v: (v.Set(7, 8, 9), v))(V3(*values)))
+    if values != (0, 0, 0):
+        call(f"{label}.Normalize", lambda: (lambda v: (v.Normalize(), v))(V3(*values)))
+    for other_index, other_values in enumerate(VECTOR3_CASES):
+        call(f"{label}x{other_index}.Cross", lambda: V3(*values).Cross(V3(*other_values)))
+        call(f"{label}x{other_index}.eq", lambda: V3(*values) == V3(*other_values))
+        call(f"{label}x{other_index}.ne", lambda: V3(*values) != V3(*other_values))
 
 print("DONE", len(results), flush=True)

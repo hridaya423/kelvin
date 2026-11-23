@@ -169,6 +169,8 @@ mod field_properties_tests;
 #[cfg(test)]
 mod bus_migration_tests;
 #[cfg(test)]
+mod bus_migration_view_tests;
+#[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
@@ -450,6 +452,7 @@ pub struct State {
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
+    datasheet_choice: Option<std::path::PathBuf>,
     save_board_requested: Option<bool>,
     keep_view: Option<View>,
     first_frame: bool,
@@ -669,6 +672,7 @@ impl State {
             clipboard: None,
             paste_special: None,
             append_board_requested: false,
+            datasheet_choice: None,
             save_board_requested: None,
             background_jobs: Default::default(),
             background_list: false,
@@ -1185,6 +1189,7 @@ impl State {
             })
             .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
+        engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
         let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()
@@ -1290,7 +1295,8 @@ impl State {
 
     fn save_all(&mut self) {
         if !matches!(self.ui.view, View::Symbol | View::Footprint) {
-            return self.save();
+            self.save();
+            return;
         }
         if self.ui.view == View::Symbol && !self.commit_symbol_field() {
             return;
@@ -1353,12 +1359,15 @@ impl State {
         );
     }
 
-    fn save(&mut self) {
-        let Some(engine) = self.engine.as_mut() else { return };
+    pub(super) fn save(&mut self) -> bool {
+        let Some(engine) = self.engine.as_mut() else { return false };
         let saved = engine.save().map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
         match saved.and_then(|files| Ok(files.into_iter().chain(local?).collect::<Vec<_>>())) {
-            Ok(files) if files.is_empty() => self.toast("Nothing to save", "No document changed since the last save.", false),
+            Ok(files) if files.is_empty() => {
+                self.toast("Nothing to save", "No document changed since the last save.", false);
+                true
+            }
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
@@ -1366,8 +1375,12 @@ impl State {
                 self.autosave_saved();
                 self.vcs_refresh();
                 crate::project_manager::saved(self);
+                true
             }
-            Err(error) => self.toast("Not saved", error.to_string(), false),
+            Err(error) => {
+                self.toast("Not saved", error.to_string(), false);
+                false
+            }
         }
     }
 
@@ -1717,7 +1730,9 @@ impl State {
             Action::Redo => self.history(true),
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
-            Action::Save => self.save(),
+            Action::Save => {
+                self.save();
+            }
             Action::New => self.run(Action::NewProject),
             Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
@@ -2191,7 +2206,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2748,6 +2763,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("point-editor-angles", tools::polygon_point_edit_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("symbol-point-editor", tools::symbol_point_edit_scene),
     ("sheet-resize-editor", tools::hierarchical_sheet_point_edit_scene),
@@ -3427,6 +3443,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         drawing_sheet_editor::scene(s, "Line");
     }),
     ("ds-item", |s| drawing_sheet_editor::scene(s, "Text")),
+    ("ds-user-theme", |s| drawing_sheet_editor::scene(s, "user-theme")),
     ("ds-line", |s| drawing_sheet_editor::scene(s, "Line")),
     ("ds-rect", |s| drawing_sheet_editor::scene(s, "Rectangle")),
     ("ds-polygon", |s| drawing_sheet_editor::scene(s, "Imported Shape")),
@@ -3652,6 +3669,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("schematic-setup", |s| s.run(Action::SchematicSetup)),
     ("schematic-setup-netclasses", |s| setup_page(s, Action::SchematicSetup, "Net Classes")),
     ("schematic-setup-textvars", |s| setup_page(s, Action::SchematicSetup, "Text Variables")),
+    ("schematic-setup-embedded", |s| {
+        let file = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().join("pic_programmer.kicad_pro"));
+        if let Some(file) = file {
+            let _ = s.engine_apply(Call { command: "sch.add_embedded_file".into(), args: serde_json::json!({ "file": file.to_string_lossy() }) });
+        }
+        setup_page(s, Action::SchematicSetup, "Embedded Files")
+    }),
     ("board-setup-maskpaste", |s| setup_page(s, Action::BoardSetup, "Solder Mask/Paste")),
     ("board-setup-teardrops", |s| setup_page(s, Action::BoardSetup, "Teardrops")),
     ("board-setup-tuning", |s| setup_page(s, Action::BoardSetup, "Length-tuning Patterns")),

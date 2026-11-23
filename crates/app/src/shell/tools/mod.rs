@@ -17,6 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
+mod angle_item;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -606,6 +607,10 @@ pub fn hierarchical_sheet_point_edit_scene(s: &mut State) {
 
 pub fn symbol_point_edit_scene(s: &mut State) {
     point_edit::symbol_scene(s);
+}
+
+pub fn polygon_point_edit_scene(s: &mut State) {
+    point_edit::polygon_scene(s);
 }
 
 pub fn point_edit_scene(s: &mut State) {

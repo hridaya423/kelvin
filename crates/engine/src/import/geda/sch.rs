@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::geom::V2;
+use crate::geom::shape::FlipDirection;
 use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::sch::common::{Fill, FillType, HAlign, KiidPath, LineStyle, Stroke, VAlign};
@@ -706,7 +707,7 @@ impl SchIoGeda {
                 data = std::fs::read(&image_file).ok();
             }
         }
-        let Some(data) = data else { return };
+        let Some(data) = data.and_then(crate::sch::bitmap_base::as_png) else { return };
         let Some(pixels) = crate::sch::bounding_box::png_size(&data) else { return };
         let (x, y, w, h) = (x as i32, y as i32, w as i32, h as i32);
         let center = self.to_kicad(x + w / 2, y + h / 2);
@@ -717,7 +718,14 @@ impl SchIoGeda {
         if image_width > 0.0 {
             bitmap.set_image_scale(f64::from(target_width) / image_width);
         }
-        let _ = (mirror, angle);
+        if mirror != 0 {
+            bitmap.mirror(center.x, FlipDirection::LeftRight);
+        }
+        let mut turned = angle;
+        while turned > 0 {
+            bitmap.rotate(center, false);
+            turned -= 90;
+        }
         self.max_y = self.max_y.max(y + h);
         self.screen.items.push(SchItem::Bitmap(bitmap));
     }

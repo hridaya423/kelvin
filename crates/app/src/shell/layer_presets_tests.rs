@@ -135,7 +135,7 @@ fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_
     let Some(mut s) = opened() else { return };
     s.canvases[BOARD].set_viewport([1000.0, 600.0]);
     s.canvases[BOARD].jump_to(([50_000_000.0, 40_000_000.0], 1e-5));
-    s.appearance.viewport_name = rune::TextEdit::new("Left half");
+    s.appearance.viewports.name = rune::TextEdit::new("Left half");
     viewports::save_current(&mut s);
     let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.viewports_2d();
     assert_eq!(stored.len(), 1);
@@ -144,7 +144,7 @@ fn viewports_save_the_view_rectangle_apply_it_again_and_shift_tab_lists_them_in_
     }
 
     s.canvases[BOARD].jump_to(([90_000_000.0, 70_000_000.0], 2e-5));
-    s.appearance.viewport_name = rune::TextEdit::new("Pad");
+    s.appearance.viewports.name = rune::TextEdit::new("Pad");
     viewports::save_current(&mut s);
     viewports::apply(&mut s, "Left half");
     assert!((s.canvases[BOARD].center[0] - 50_000_000.0).abs() < 1.0 && (s.canvases[BOARD].center[1] - 40_000_000.0).abs() < 1.0);

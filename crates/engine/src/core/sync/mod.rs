@@ -35,7 +35,8 @@ use super::pcb_item::{BoardItem, move_item};
 use super::pcb_pack::spread_footprints;
 use super::pcb_text::text_defaults;
 use super::sch_annotate::all_references;
-use super::CommandError;
+use super::queries::QueryDef;
+use super::{CommandError, Engine};
 
 pub(super) use exchange_footprints::EXCHANGE_FOOTPRINTS;
 pub use board_netlist_updater::{ReportRow, Severity, UpdateOptions};
@@ -95,7 +96,23 @@ pub(super) fn schematic_netlist(design: &Design, project: Option<&Project>) -> R
     netlist_of_schematic(design, project)
 }
 
-fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
+pub(super) const KICAD_NETLIST: QueryDef = QueryDef {
+    name: "schematic.kicad_netlist",
+    title: "Netlist of the open schematic",
+    description: "Returns the KiCad netlist of the open schematic as text, as the MAIL_SCH_GET_NETLIST mail of KiCad's schematic                   editor does (NETLIST_EXPORTER_KICAD with GNL_ALL and GNL_OPT_KICAD). With check_annotation the schematic must                   be fully annotated, as the mail demands when its payload is not empty.",
+    args: &[ArgDef::new("check_annotation", ArgKind::Bool, "Refuse a schematic that is not fully annotated.").default("false")],
+    run: kicad_netlist,
+};
+
+fn kicad_netlist(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let design = engine.design();
+    if args.bool("check_annotation") {
+        schematic_netlist(design, engine.project.as_ref())?;
+    }
+    Ok(json!({ "text": netlist_text(design, engine.project.as_ref())? }))
+}
+
+fn netlist_text(design: &Design, project: Option<&Project>) -> Result<String, CommandError> {
     let Some(schematic) = design.schematic.clone() else {
         return Err(CommandError::Refused("the project has no schematic".to_string()));
     };
@@ -104,8 +121,11 @@ fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Ne
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
     let project_file = project.map(|project| project.file.clone());
     let loaded = LoadedSchematic { schematic, top_names, hierarchy, project: project_file, project_dir: design.dir.clone() };
-    let text = with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr()))
-        .map_err(CommandError::Refused)?;
+    with_loaded(&loaded, |netlist| Ok(XmlExporter::new(netlist).make_root(GNL_ALL | GNL_OPT_KICAD).to_sexpr())).map_err(CommandError::Refused)
+}
+
+fn netlist_of_schematic(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {
+    let text = netlist_text(design, project)?;
     let mut netlist = parse_netlist(&text).map_err(|error| CommandError::Refused(error.to_string()))?;
     netlist.sort_by_reference();
     Ok(netlist)

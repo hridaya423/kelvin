@@ -75,25 +75,27 @@ const fn base() -> [Control; 18] {
     controls
 }
 
-const fn with_exports() -> [Control; 32] {
-    let mut controls = [text_field("title", "Title"); 32];
+const fn with_exports() -> [Control; 34] {
+    let mut controls = [text_field("title", "Title"); 34];
     let base = base();
-    let mut at = 0;
-    while at < 18 {
-        controls[at] = base[at];
-        at += 1;
+    let mut index = 0;
+    while index < 18 {
+        controls[index + 2] = base[index];
+        index += 1;
     }
+    controls[0] = Control::new(ArgDef::new("sheet_count", ArgKind::Text, "").default("\"\""), "Number of sheets", "Sheet").read_only();
+    controls[1] = Control::new(ArgDef::new("sheet_number", ArgKind::Text, "").default("\"\""), "Sheet number", "Sheet").read_only();
     let mut export = 0;
     while export < 14 {
         let (name, label) = EXPORTS[export];
-        controls[18 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
+        controls[20 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
         export += 1;
     }
     controls
 }
 
 static BOARD_CONTROLS: [Control; 18] = base();
-static SCHEMATIC_CONTROLS: [Control; 32] = with_exports();
+static SCHEMATIC_CONTROLS: [Control; 34] = with_exports();
 
 static BUTTONS: [Button; 1] = [Button { label: "Set the issue date to today (<<<)", press: date_today }];
 
@@ -183,6 +185,8 @@ fn load_schematic(s: &State, form: &mut Form) {
     fill_page(form, page.kind.name(), page.portrait, page.width_mils, page.height_mils);
     fill_title_block(form, &block.title, &block.date, &block.revision, &block.company, &block.comments);
     form.fill("drawing_sheet", &engine.project.as_ref().map(|project| project.file.schematic_drawing_sheet_file()).unwrap_or_default());
+    form.fill("sheet_count", &schematic.hierarchy.len().to_string());
+    form.fill("sheet_number", &schematic.hierarchy.get(sheets.current).map_or(1, |path| path.virtual_page_number).to_string());
 }
 
 fn load_board(s: &State, form: &mut Form) {

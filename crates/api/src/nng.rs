@@ -3,6 +3,7 @@
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const NNG_PROTO_REQ0: u16 = 0x30;
@@ -17,21 +18,44 @@ pub type Callback = dyn FnMut(&[u8]) -> Vec<u8> + Send;
 pub struct RequestServer {
     listener: platform::Listener,
     path: PathBuf,
+    stopped: Arc<AtomicBool>,
+}
+
+#[derive(Clone)]
+pub struct StopHandle {
+    stopped: Arc<AtomicBool>,
+    path: PathBuf,
+}
+
+impl StopHandle {
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Relaxed);
+        drop(platform::dial(&self.path));
+    }
 }
 
 impl RequestServer {
     pub fn bind(path: &Path) -> io::Result<RequestServer> {
-        Ok(RequestServer { listener: platform::Listener::bind(path)?, path: path.to_path_buf() })
+        Ok(RequestServer { listener: platform::Listener::bind(path)?, path: path.to_path_buf(), stopped: Arc::new(AtomicBool::new(false)) })
     }
 
     pub fn socket_url(&self) -> String {
         format!("ipc://{}", self.path.display())
     }
 
+    pub fn stop_handle(&self) -> StopHandle {
+        StopHandle { stopped: Arc::clone(&self.stopped), path: self.path.clone() }
+    }
+
     pub fn run(mut self, callback: Box<Callback>) -> io::Result<()> {
         let callback = Arc::new(Mutex::new(callback));
         loop {
             let stream = self.listener.accept()?;
+            if self.stopped.load(Ordering::Relaxed) {
+                drop(stream);
+                drop(std::fs::remove_file(&self.path));
+                return Ok(());
+            }
             let callback = Arc::clone(&callback);
             std::thread::spawn(move || {
                 let _ = serve_pipe(stream, &callback);

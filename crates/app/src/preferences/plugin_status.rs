@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{TryRecvError, channel};
 
 use kelvin_engine::settings::session_values::find_python_interpreter;
 use serde_json::Value;
@@ -33,12 +34,19 @@ pub fn valid_interpreter(interpreter: &str) -> bool {
     python_version(interpreter).is_some()
 }
 
-pub fn status(enabled: bool, interpreter: &str) -> String {
+fn quick_status(enabled: bool, interpreter: &str) -> Option<String> {
     if !enabled {
-        return "KiCad API is not enabled; external Python plugins will not be available".to_owned();
+        return Some("KiCad API is not enabled; external Python plugins will not be available".to_owned());
     }
     if !Path::new(interpreter).is_file() {
-        return "No valid Python interpreter chosen; external Python plugins will not be available".to_owned();
+        return Some("No valid Python interpreter chosen; external Python plugins will not be available".to_owned());
+    }
+    None
+}
+
+pub fn status(enabled: bool, interpreter: &str) -> String {
+    if let Some(message) = quick_status(enabled, interpreter) {
+        return message;
     }
     match python_version(interpreter) {
         Some(version) => format!("Found {version}"),
@@ -61,17 +69,52 @@ impl Preferences {
         let interpreter = self.json(file, PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
         let mut cache = self.python_checked.borrow_mut();
         match cache.as_ref() {
-            Some((was_enabled, was_interpreter, message)) if *was_enabled == enabled && *was_interpreter == interpreter => message.clone(),
-            _ => {
-                let message = status(enabled, &interpreter);
-                *cache = Some((enabled, interpreter, message.clone()));
-                message
-            }
+            Some((was_enabled, was_interpreter, message)) if *was_enabled == enabled && *was_interpreter == interpreter => return message.clone(),
+            _ => {}
+        }
+        if let Some(message) = quick_status(enabled, &interpreter) {
+            *cache = Some((enabled, interpreter, message.clone()));
+            return message;
+        }
+        let mut pending = self.python_pending.borrow_mut();
+        if pending.as_ref().is_none_or(|(key, _)| *key != (enabled, interpreter.clone())) {
+            let (sender, receiver) = channel();
+            let path = interpreter.clone();
+            std::thread::spawn(move || drop(sender.send(status(true, &path))));
+            *pending = Some(((enabled, interpreter), receiver));
+        }
+        "Checking the Python interpreter...".to_owned()
+    }
+
+    pub fn interpreter_valid(&self, interpreter: &str) -> bool {
+        match self.python_checked.borrow().as_ref() {
+            Some((true, checked, message)) if checked == interpreter => message.starts_with("Found "),
+            _ => valid_interpreter(interpreter),
         }
     }
 }
 
 impl State {
+    pub fn take_python_check(&mut self) -> bool {
+        let Some(preferences) = self.preferences.as_ref() else { return false };
+        let mut pending = preferences.python_pending.borrow_mut();
+        let Some((key, receiver)) = pending.as_ref() else { return false };
+        let received = if rune::is_headless() { receiver.recv().map_err(|_| TryRecvError::Disconnected) } else { receiver.try_recv() };
+        match received {
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                *pending = None;
+                false
+            }
+            Ok(message) => {
+                let (enabled, interpreter) = key.clone();
+                *preferences.python_checked.borrow_mut() = Some((enabled, interpreter, message));
+                *pending = None;
+                true
+            }
+        }
+    }
+
     pub fn preferences_detect_python(&mut self) {
         let found = find_python_interpreter();
         if !found.is_empty() {

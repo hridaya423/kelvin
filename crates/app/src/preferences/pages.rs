@@ -497,8 +497,9 @@ static GERBVIEW_GRIDS: [Row; 6] = [
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
-static PLUGINS: [Row; 8] = [
+static PLUGINS: [Row; 9] = [
     Row::Group("KiCad API"),
+    Row::Note("When the KiCad API is enabled, plugins and other software running on this computer can connect to KiCad."),
     Row::Check("Enable KiCad API", "api.enable_server"),
     Row::ApiStatus,
     Row::Group("Python Interpreter"),

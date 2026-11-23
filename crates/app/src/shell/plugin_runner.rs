@@ -106,6 +106,15 @@ impl Plugins {
         self.api.as_ref().and_then(|manager| manager.get_action(path)).is_some_and(|(plugin, _)| plugin.runtime == PluginRuntimeType::Python)
     }
 
+    pub fn interpreter_changed(&mut self, interpreter: &Path) -> bool {
+        let Some(manager) = self.api.as_mut() else { return false };
+        let queued = manager.handle_python_interpreter_changed(interpreter);
+        if queued {
+            drop(manager.start_jobs());
+        }
+        queued
+    }
+
     pub fn recreate_environment(&mut self, path: &str) -> bool {
         let Some(manager) = self.api.as_mut() else { return false };
         let Some(identifier) = manager.get_action(path).filter(|(plugin, _)| plugin.runtime == PluginRuntimeType::Python).map(|(plugin, _)| plugin.identifier.clone()) else { return false };

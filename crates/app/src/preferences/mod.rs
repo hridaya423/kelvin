@@ -91,6 +91,7 @@ pub struct Preferences {
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
     pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
+    pub python_pending: std::cell::RefCell<Option<((bool, String), std::sync::mpsc::Receiver<String>)>>,
     pub api_socket: Option<String>,
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
@@ -414,6 +415,7 @@ impl State {
             notice: None,
             confirm_reset: false,
             python_checked: std::cell::RefCell::new(None),
+            python_pending: std::cell::RefCell::new(None),
             api_socket: self.api_socket(),
             edits: Vec::new(),
             text_items: Vec::new(),
@@ -575,9 +577,13 @@ impl State {
             return;
         }
         let interpreter = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
-        if !interpreter.is_empty() && interpreter != preferences.interpreter_before && !plugin_status::valid_interpreter(&interpreter) {
-            let before = preferences.interpreter_before.clone();
-            preferences.put(File::Common, plugin_status::PATH, Value::String(before));
+        if !interpreter.is_empty() && interpreter != preferences.interpreter_before {
+            if preferences.interpreter_valid(&interpreter) {
+                self.plugins.interpreter_changed(std::path::Path::new(&interpreter));
+            } else {
+                let before = preferences.interpreter_before.clone();
+                preferences.put(File::Common, plugin_status::PATH, Value::String(before));
+            }
         }
         if !session_only()
             && let Some(dir) = user_settings_dir()

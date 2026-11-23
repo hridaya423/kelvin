@@ -14,6 +14,7 @@ from . import _constants as C
 from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
+from ._board_extra import BOARD_EXTRA
 from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
 from ._connectivity import CONNECTIVITY_DATA
 from ._design import BOARD_DESIGN_SETTINGS, DIFF_PAIR_DIMENSION, VIA_DIMENSION
@@ -203,7 +204,7 @@ class TITLE_BLOCK:
 LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
-class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
+class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     _class_name = "BOARD"
     _type = C.PCB_T
 
@@ -543,22 +544,6 @@ class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     def IsLayerVisible(self, layer):
         return self.IsLayerEnabled(layer) and int(layer) in {int(item) for item in self.GetVisibleLayers().Seq()}
 
-    def SetVisibleAlls(self):
-        self._visible_layers = None
-        self._hidden_elements = set()
-
-    def IsElementVisible(self, element):
-        return int(element) not in getattr(self, "_hidden_elements", set())
-
-    def SetElementVisibility(self, element, visible):
-        hidden = getattr(self, "_hidden_elements", None)
-        if hidden is None:
-            hidden = self._hidden_elements = set()
-        if visible:
-            hidden.discard(int(element))
-        else:
-            hidden.add(int(element))
-
     def IsFootprintLayerVisible(self, layer):
         if int(layer) == C.F_Cu:
             return self.IsElementVisible(C.LAYER_FOOTPRINTS_FR)
@@ -603,9 +588,6 @@ class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     def GetCurrentNetClassName(self):
         return ""
 
-    def GetCurrentVariant(self):
-        return ""
-
     def IsFootprintHolder(self):
         return False
 
@@ -621,14 +603,10 @@ class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         found = re.search(r"\(" + name + r"\s+\"?([^\")\s]+)", head)
         return found.group(1) if found else None
 
-    def GetFileFormatVersionAtLoad(self):
-        version = self._file_header("version")
-        return int(version) if version and version.isdigit() else 0
-
-    def GetGenerator(self):
-        return self._file_header("generator") or ""
-
     def GetLayerName(self, layer):
+        named = self.__dict__.get("_layer_names", {})
+        if int(layer) in named and self.IsLayerEnabled(layer):
+            return named[int(layer)] or canonical_layer_name(layer)
         if self._session is None:
             return canonical_layer_name(layer)
         from ._layers import layer_to_proto
@@ -834,6 +812,9 @@ class BOARD(BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
 
     def GetLayerType(self, layer):
         layer = int(layer)
+        typed = self.__dict__.get("_layer_type_changes", {})
+        if self.IsLayerEnabled(layer) and layer in typed:
+            return typed[layer]
         if self.IsLayerEnabled(layer) and layer in self._layer_types():
             return self._layer_types()[layer]
         if layer >= C.User_1 and not layer_ids.IsCopperLayer(layer):

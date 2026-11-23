@@ -2763,4 +2763,132 @@ call("BOX2I_NEW.ctor_normalize", lambda: [box_state(box_make(*r)) for r in ((10,
 call("BOX2I_NEW.intersect_big", lambda: box_state(box_make(-2147483648, -2147483648, 2147483647, 2147483647).Intersect(box_make(0, 0, 2147483647, 2147483647))))
 call("BOX2I_NEW.ctor_origin_only", lambda: box_state(BOXB(BOXV(3, 4))))
 
+import tempfile
+
+RD_DIR = tempfile.mkdtemp(prefix="kelvin_rd_")
+RD_S = pcbnew.STRING_LINE_READER
+RD_F = pcbnew.FILE_LINE_READER
+RD_O = pcbnew.FILE_OUTPUTFORMATTER
+
+
+def rd_write(name, data):
+    path = os.path.join(RD_DIR, name)
+    with open(path, "wb") as handle:
+        handle.write(data)
+    return path
+
+
+def rd_state(reader):
+    return [reader.Line(), reader.Length(), reader.LineNumber(), reader.GetSource()]
+
+
+def rd_out(name):
+    path = os.path.join(RD_DIR, "o_" + name)
+    for leftover in os.listdir(RD_DIR):
+        if leftover.startswith("o_" + name):
+            os.remove(os.path.join(RD_DIR, leftover))
+    return path
+
+
+def rd_listing(name):
+    return sorted(leftover.split(".kicad-save-")[0] + (".kicad-save" if ".kicad-save-" in leftover else "") for leftover in os.listdir(RD_DIR) if leftover.startswith("o_" + name))
+
+
+RD_P1 = rd_write("a.txt", b"line1\nline2\r\nline3")
+RD_P2 = rd_write("b.txt", b"")
+RD_P3 = rd_write("c.txt", b"\n\n")
+RD_P4 = rd_write("d.txt", "é\nü\n".encode())
+call("LINE_READER.s_new", lambda: rd_state(RD_S("a\nbb\n\nccc", "src")))
+call("LINE_READER.s_new_types", lambda: [type(x).__name__ for x in rd_state(RD_S("a", "src"))])
+call("LINE_READER.s_read", lambda: (lambda r: [(r.ReadLine(), rd_state(r)) for _ in range(6)])(RD_S("a\nbb\n\nccc", "src")))
+call("LINE_READER.s_read_types", lambda: (lambda r: [type(r.ReadLine()).__name__, type(r.ReadLine()).__name__])(RD_S("a", "src")))
+call("LINE_READER.s_empty", lambda: (lambda r: [(r.ReadLine(), rd_state(r)) for _ in range(3)])(RD_S("", "src")))
+call("LINE_READER.s_crlf", lambda: (lambda r: [r.ReadLine() for _ in range(3)])(RD_S("a\r\nb\r\n", "src")))
+call("LINE_READER.s_utf8", lambda: (lambda r: [r.ReadLine(), rd_state(r)])(RD_S("é\nü", "src")))
+call("LINE_READER.s_nul", lambda: (lambda r: [r.ReadLine(), rd_state(r)])(RD_S("a\0b\nc", "src")))
+call("LINE_READER.s_source_wx", lambda: RD_S("a", pcbnew.wxString()).GetSource())
+call("LINE_READER.s_source_int", lambda: RD_S("a", 5).GetSource())
+call("LINE_READER.s_source_none", lambda: RD_S("a", None).GetSource())
+call("LINE_READER.s_str_int", lambda: RD_S(5, "s"))
+call("LINE_READER.s_str_bytes", lambda: RD_S(b"a\nb", "s"))
+call("LINE_READER.s_one", lambda: RD_S("a"))
+call("LINE_READER.s_three", lambda: RD_S("a", "b", "c"))
+call("LINE_READER.s_copy", lambda: (lambda r: (r.ReadLine(), (lambda c: [c.ReadLine(), rd_state(c), rd_state(r)])(RD_S(r)))[1])(RD_S("a\nb\nc", "s")))
+call("LINE_READER.s_ctor_none", lambda: RD_S())
+call("LINE_READER.s_read_args", lambda: RD_S("a", "s").ReadLine(1))
+call("LINE_READER.s_ret_alias", lambda: (lambda r: (lambda a: (r.ReadLine(), a, r.Line()))(r.Line()))(RD_S("abc\nd", "s")))
+call("LINE_READER.s_methods", lambda: [hasattr(RD_S("a", "s"), n) for n in ("GetSource", "Length", "Line", "LineNumber", "ReadLine", "Rewind", "CurPos", "FileLength", "thisown", "foo")])
+call("LINE_READER.s_eq", lambda: RD_S("a", "s") == RD_S("a", "s"))
+call("LINE_READER.s_thisown", lambda: RD_S("a", "s").thisown)
+call("LINE_READER.s_inherit", lambda: [isinstance(RD_S("a", "s"), pcbnew.LINE_READER), type(RD_S("a", "s")).__mro__[1].__name__])
+call("LINE_READER.l_abstract", lambda: pcbnew.LINE_READER())
+call("LINE_READER.l_abstract_arg", lambda: pcbnew.LINE_READER(5))
+call("LINE_READER.l_members", lambda: [hasattr(pcbnew.LINE_READER, n) for n in ("GetSource", "Length", "Line", "LineNumber", "ReadLine", "Rewind", "thisown")])
+call("LINE_READER.f_new", lambda: [x if i != 3 else x == RD_P1 for i, x in enumerate(rd_state(RD_F(RD_P1)))])
+call("LINE_READER.f_read", lambda: (lambda r: [(r.ReadLine(), rd_state(r)[1:3]) for _ in range(5)])(RD_F(RD_P1)))
+call("LINE_READER.f_empty", lambda: (lambda r: [(r.ReadLine(), rd_state(r)[1:3]) for _ in range(3)])(RD_F(RD_P2)))
+call("LINE_READER.f_blank", lambda: (lambda r: [(r.ReadLine(), rd_state(r)[1:3]) for _ in range(4)])(RD_F(RD_P3)))
+call("LINE_READER.f_utf8", lambda: (lambda r: [r.ReadLine(), r.ReadLine()])(RD_F(RD_P4)))
+call("LINE_READER.f_start", lambda: (lambda r: (r.ReadLine(), r.LineNumber())[1])(RD_F(RD_P1, 10)))
+call("LINE_READER.f_start_state", lambda: rd_state(RD_F(RD_P1, 10))[:3])
+call("LINE_READER.f_max_ok", lambda: (lambda r: (r.ReadLine(), r.Length()))(RD_F(RD_P1, 0, 6)))
+call("LINE_READER.f_max_ok7", lambda: (lambda r: (r.ReadLine(), r.Length()))(RD_F(RD_P1, 0, 7)))
+call("LINE_READER.f_curpos", lambda: (lambda r: [r.CurPos(), r.ReadLine(), r.CurPos(), r.ReadLine(), r.CurPos(), r.ReadLine(), r.CurPos(), r.ReadLine(), r.CurPos()])(RD_F(RD_P1)))
+call("LINE_READER.f_filelength", lambda: [RD_F(p).FileLength() for p in (RD_P1, RD_P2, RD_P3, RD_P4)])
+call("LINE_READER.f_filelength_rewinds", lambda: (lambda r: [r.ReadLine(), r.FileLength(), r.CurPos(), r.ReadLine(), r.LineNumber()])(RD_F(RD_P1)))
+call("LINE_READER.f_rewind", lambda: (lambda r: [r.ReadLine(), r.ReadLine(), r.Rewind(), r.LineNumber(), r.CurPos(), r.ReadLine(), r.LineNumber()])(RD_F(RD_P1)))
+call("LINE_READER.f_rewind_start", lambda: (lambda r: [r.ReadLine(), r.Rewind(), r.LineNumber()])(RD_F(RD_P1, 10)))
+call("LINE_READER.f_neg_start", lambda: RD_F(RD_P1, -1))
+call("LINE_READER.f_big_start", lambda: RD_F(RD_P1, 2**32))
+call("LINE_READER.f_neg_max", lambda: RD_F(RD_P1, 0, -1))
+call("LINE_READER.f_float", lambda: RD_F(RD_P1, 1.5))
+call("LINE_READER.f_four", lambda: RD_F(RD_P1, 0, 1, 2))
+call("LINE_READER.f_noarg", lambda: RD_F())
+call("LINE_READER.f_inherit", lambda: [isinstance(RD_F(RD_P1), pcbnew.LINE_READER), type(RD_F(RD_P1)).__mro__[1].__name__])
+call("LINE_READER.f_methods", lambda: [hasattr(RD_F(RD_P1), n) for n in ("GetSource", "Length", "Line", "LineNumber", "ReadLine", "Rewind", "CurPos", "FileLength", "thisown", "foo")])
+call("LINE_READER.f_line_after_eof", lambda: (lambda r: [r.ReadLine() for _ in range(5)] + [r.Line(), r.Length()])(RD_F(RD_P1)))
+call("LINE_READER.f_ret_types", lambda: (lambda r: [type(r.CurPos()).__name__, type(r.FileLength()).__name__, type(r.Rewind()).__name__])(RD_F(RD_P1)))
+call("LINE_READER.f_rewind_arg", lambda: RD_F(RD_P1).Rewind(1))
+call("LINE_READER.f_two_readers", lambda: (lambda a, b: [a.ReadLine(), b.ReadLine()])(RD_F(RD_P1), RD_F(RD_P1)))
+call("LINE_READER.i_new", lambda: type(pcbnew.INPUTSTREAM_LINE_READER(None, "s")).__name__)
+call("LINE_READER.i_new_str", lambda: pcbnew.INPUTSTREAM_LINE_READER("a", "s"))
+call("LINE_READER.i_new_one", lambda: pcbnew.INPUTSTREAM_LINE_READER(None))
+call("LINE_READER.i_new_three", lambda: pcbnew.INPUTSTREAM_LINE_READER(None, "s", 1))
+call("LINE_READER.i_new_int", lambda: pcbnew.INPUTSTREAM_LINE_READER(5, "s"))
+call("LINE_READER.i_new_obj", lambda: pcbnew.INPUTSTREAM_LINE_READER(RD_F(RD_P1), "s"))
+call("LINE_READER.i_source", lambda: pcbnew.INPUTSTREAM_LINE_READER(None, "s").GetSource())
+call("FILE_OUTPUTFORMATTER.new", lambda: (lambda p: (lambda f: (rd_listing("a"), type(f).__name__))(RD_O(p)))(rd_out("a")))
+call("FILE_OUTPUTFORMATTER.two_args", lambda: RD_O(rd_out("b"), "wt"))
+call("FILE_OUTPUTFORMATTER.two_args_wx", lambda: RD_O(rd_out("c"), pcbnew.wxString("wt")))
+call("FILE_OUTPUTFORMATTER.two_args_int", lambda: RD_O(rd_out("d"), 5))
+call("FILE_OUTPUTFORMATTER.noarg", lambda: RD_O())
+call("FILE_OUTPUTFORMATTER.path_bytes", lambda: (lambda p: (lambda f: (f.Print("x"), f.Finish(), open(p, "rb").read()))(RD_O(p.encode())))(rd_out("e")))
+call("FILE_OUTPUTFORMATTER.path_wx", lambda: (lambda p: (lambda f: (f.Print("x"), f.Finish(), open(p, "rb").read()))(RD_O(pcbnew.wxString(p))))(rd_out("f")))
+call("FILE_OUTPUTFORMATTER.print_finish", lambda: (lambda p: (lambda f: (f.Print(0, "(a b)\n"), f.Print("x %% y"), f.Finish(), open(p, "rb").read()))(RD_O(p)))(rd_out("g")))
+call("FILE_OUTPUTFORMATTER.print_count", lambda: (lambda p: RD_O(p).Print(2, "hello"))(rd_out("h")))
+call("FILE_OUTPUTFORMATTER.finish_ret", lambda: (lambda p: RD_O(p).Finish())(rd_out("i")))
+call("FILE_OUTPUTFORMATTER.finish_file_empty", lambda: (lambda p: (RD_O(p).Finish(), os.path.getsize(p))[1])(rd_out("j")))
+call("FILE_OUTPUTFORMATTER.no_finish", lambda: (lambda p: (lambda f: (f.Print("abc"), os.path.exists(p), rd_listing("l")))(RD_O(p)))(rd_out("l")))
+call("FILE_OUTPUTFORMATTER.no_finish_after_del", lambda: (lambda p: ((lambda f: f.Print("abc"))(RD_O(p)), os.path.exists(p), rd_listing("m")))(rd_out("m")))
+call("FILE_OUTPUTFORMATTER.overwrite", lambda: (lambda p: (open(p, "wb").write(b"old"), (lambda f: (f.Print("new"), f.Finish()))(RD_O(p)), open(p, "rb").read())[2])(rd_out("n")))
+call("FILE_OUTPUTFORMATTER.newline", lambda: (lambda p: (lambda f: (f.Print("a\nb"), f.Finish(), open(p, "rb").read()))(RD_O(p)))(rd_out("o")))
+call("FILE_OUTPUTFORMATTER.quotes", lambda: (lambda p: (lambda f: [f.Quotes(t) for t in ("a", "a b", "a\nb")])(RD_O(p)))(rd_out("p")))
+call("FILE_OUTPUTFORMATTER.quotechar", lambda: (lambda p: RD_O(p).GetQuoteChar("a b"))(rd_out("q")))
+call("FILE_OUTPUTFORMATTER.inherit", lambda: (lambda p: [isinstance(RD_O(p), pcbnew.OUTPUTFORMATTER), type(RD_O(p)).__mro__[1].__name__])(rd_out("r")))
+call("FILE_OUTPUTFORMATTER.has", lambda: (lambda p: [hasattr(RD_O(p), n) for n in ("Print", "Finish", "GetQuoteChar", "Quotes", "Quotew", "GetString", "Clear", "StripUseless", "MutableString", "thisown")])(rd_out("s")))
+call("FILE_OUTPUTFORMATTER.print_utf8", lambda: (lambda p: (lambda f: (f.Print("é"), f.Finish(), open(p, "rb").read()))(RD_O(p)))(rd_out("t")))
+call("FILE_OUTPUTFORMATTER.print_big", lambda: (lambda p: (lambda f: (f.Print("x" * 5000), f.Finish(), os.path.getsize(p)))(RD_O(p)))(rd_out("u")))
+call("FILE_OUTPUTFORMATTER.print_nest", lambda: (lambda p: (lambda f: (f.Print(3, "x"), f.Finish(), open(p, "rb").read()))(RD_O(p)))(rd_out("v")))
+call("FILE_OUTPUTFORMATTER.print_neg", lambda: (lambda p: (lambda f: (f.Print(-1, "x"), f.Finish(), open(p, "rb").read()))(RD_O(p)))(rd_out("w")))
+call("FILE_OUTPUTFORMATTER.print_noargs", lambda: RD_O(rd_out("x")).Print())
+call("FILE_OUTPUTFORMATTER.print_int", lambda: RD_O(rd_out("y")).Print(5))
+call("FILE_OUTPUTFORMATTER.print_one_ret", lambda: RD_O(rd_out("z")).Print("a"))
+call("PLAIN_CLASSES.ctor", lambda: [type(getattr(pcbnew, n)()).__name__ for n in ("CompareByUuid", "KIID_NIL_SET_RESET", "VECTOR2I_EXTENDED_TYPE", "cmp_drawings", "cmp_pads", "cmp_zones")])
+call("PLAIN_CLASSES.repr", lambda: [repr(getattr(pcbnew, n)()).split(" at ")[0] for n in ("CompareByUuid", "KIID_NIL_SET_RESET", "VECTOR2I_EXTENDED_TYPE", "cmp_drawings", "cmp_pads", "cmp_zones")])
+call("PLAIN_CLASSES.thisown", lambda: [getattr(pcbnew, n)().thisown for n in ("CompareByUuid", "KIID_NIL_SET_RESET", "VECTOR2I_EXTENDED_TYPE", "cmp_drawings", "cmp_pads", "cmp_zones")])
+call("PLAIN_CLASSES.opaque_base_set", lambda: pcbnew.BASE_SET())
+call("PLAIN_CLASSES.opaque_highlight", lambda: pcbnew.HIGH_LIGHT_INFO())
+call("PLAIN_CLASSES.members", lambda: [sorted(m for m in dir(getattr(pcbnew, n)) if not m.startswith("__")) for n in ("CompareByUuid", "BASE_SET", "HIGH_LIGHT_INFO", "cmp_pads")])
+call("PLAIN_CLASSES.meta", lambda: [pcbnew._SwigNonDynamicMeta.__mro__[1].__name__, [m for m in dir(pcbnew._SwigNonDynamicMeta) if not m.startswith("__")]])
+
 print("DONE", len(results), flush=True)

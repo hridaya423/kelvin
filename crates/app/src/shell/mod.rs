@@ -151,6 +151,8 @@ mod autoplace_tests;
 #[cfg(test)]
 mod kicad_action_tests;
 #[cfg(test)]
+mod navlib_command_tests;
+#[cfg(test)]
 mod footprint_menu_tests;
 #[cfg(test)]
 mod board_toolbar_tests;
@@ -187,6 +189,8 @@ mod bus_migration_view_tests;
 mod footprint_iterate_tests;
 #[cfg(test)]
 mod pin_alternates_tests;
+#[cfg(test)]
+mod update_from_pcb_tests;
 #[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
@@ -266,7 +270,7 @@ mod footprint_chooser_tests;
 mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
-mod design_blocks;
+pub(crate) mod design_blocks;
 mod board_strip;
 pub(crate) mod toolbar_config;
 mod board_display;
@@ -288,7 +292,7 @@ mod stage;
 mod toasts;
 pub(crate) mod tools;
 #[path = "../viewer3d/mod.rs"]
-mod viewer3d;
+pub(crate) mod viewer3d;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -470,6 +474,7 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
+    pub navlib: crate::navlib::Navlib,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
     pending: Option<PathBuf>,
@@ -534,6 +539,7 @@ pub struct State {
     pub preferences: Option<Box<crate::preferences::Preferences>>,
     pub library_tables: Option<Box<crate::library_tables::LibraryTables>>,
     pub configure_paths: Option<Box<crate::configure_paths::ConfigurePaths>>,
+    pub edit_advanced_config: Option<Box<crate::advanced_config_dialog::EditAdvancedConfig>>,
     pub bom_dialog: Option<Box<crate::bom_dialog::BomDialog>>,
     pub sim_model_dialog: Option<Box<crate::sim_model_dialog::SimModelDialog>>,
     pub statistics_options: crate::board_statistics::Options,
@@ -714,6 +720,7 @@ impl State {
             connecting: None,
             library_load: None,
             waker: None,
+            navlib: crate::navlib::Navlib::default(),
             pending: None,
             clipboard: None,
             pointer_warp: None,
@@ -778,6 +785,7 @@ impl State {
             preferences: None,
             library_tables: None,
             configure_paths: None,
+            edit_advanced_config: None,
             bom_dialog: None,
             sim_model_dialog: None,
             statistics_options: crate::board_statistics::Options::default(),
@@ -1671,6 +1679,7 @@ impl State {
             Action::UnfoldBus => chooser::open_unfold(self),
             Action::PlaceDesignBlock => chooser::open_blocks(self, false),
             Action::PlaceLinkedDesignBlock => design_blocks::place_linked(self),
+            Action::EditDesignBlockProperties => palette::open_form(self, "design_block.set_properties"),
             Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
             Action::DrawBezier if self.ui.view == View::Symbol => tools::start_symbol_draw(self, tools::SymbolDrawKind::Bezier),
             Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),
@@ -1772,6 +1781,7 @@ impl State {
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
             Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
+            Action::ReportBug => self.report_bug(),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
@@ -2059,6 +2069,7 @@ impl State {
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ManageDesignBlockLibraries => self.open_library_tables(crate::library_tables::TableKind::DesignBlock),
             Action::ConfigurePaths => self.open_configure_paths(),
+            Action::EditAdvancedConfig => self.open_edit_advanced_config(),
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
@@ -2261,7 +2272,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = modal_open(s);
     s.auto_repeat.released();
     if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
         return true;
@@ -2305,7 +2316,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
-    let gerbers = s.take_gerbers(tx) | s.track_measure();
+    let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
@@ -2541,6 +2552,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.footprint_viewer.as_ref().map(|_| crate::footprint_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.symbol_viewer.as_ref().map(|_| crate::symbol_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.edit_advanced_config.as_ref().map(|p| crate::advanced_config_dialog::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -3840,6 +3852,15 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
     }),
+    ("new-symbol-derived", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.run(Action::SymbolNewSymbol);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("parent", "LM358");
+        }
+        crate::shell::palette::form::changed(s, "parent");
+    }),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),
@@ -3860,6 +3881,28 @@ Produce PCB")),
             s.run(Action::Properties);
         }
     }),
+    ("pin-properties-alternates", |s| {
+        use crate::shell::palette::form_alternates::{add, select};
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        let pin = s.symbol_view("Device", "R").ok().and_then(|view| view.items.iter().find_map(|item| match item {
+            kelvin_engine::sch::lib_symbol::LibItem::Pin(pin) if pin.unit == 1 => Some(pin.uuid),
+            _ => None,
+        }));
+        if let Some(pin) = pin {
+            s.set_selection([pin].into_iter().collect());
+            s.run(Action::Properties);
+            for (name, kind) in [("SDA", "bidirectional"), ("MOSI", "output")] {
+                add(s);
+                if let Some(form) = s.palette.form.as_mut() {
+                    form.fill("alt_name", name);
+                    form.choose("alt_type", kind);
+                }
+                crate::shell::palette::form::changed(s, "alt_name");
+            }
+            select(s, 0);
+        }
+    }),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
@@ -3871,8 +3914,7 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolUpdateFields);
         if let Some(form) = s.palette.form.as_mut() {
-            form.fill("fields", "Description, Datasheet");
-            form.toggle("reset_positions", false);
+            form.tick("fields", "Reference", false);
         }
     }),
     ("draw-menu", palette::scenes::draw_menu),
@@ -4492,6 +4534,8 @@ Produce PCB")),
     ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
     ("preferences-footprint-colors", crate::preferences::scenes::footprint_colors),
     ("preferences-gerber-colors", crate::preferences::scenes::gerber_colors),
+    ("preferences-sheet-colors", crate::preferences::scenes::sheet_colors),
+    ("preferences-sheet-grids", crate::preferences::scenes::sheet_grids),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4514,6 +4558,8 @@ Produce PCB")),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
+    ("edit-advanced-config", crate::advanced_config_dialog::scenes::open),
+    ("edit-advanced-config-filtered", crate::advanced_config_dialog::scenes::changed),
     ("bom-dialog", crate::bom_dialog::scenes::open),
     ("bom-dialog-run", crate::bom_dialog::scenes::run),
     ("bom-dialog-missing", crate::bom_dialog::scenes::missing),
@@ -4735,6 +4781,8 @@ Produce PCB")),
     ("vcs-clean", crate::vcs::scenes::clean),
     ("vcs-amend", crate::vcs::scenes::amend),
     ("vcs-branches", crate::vcs::scenes::branches),
+    ("vcs-branches-chosen", crate::vcs::scenes::branches_chosen),
+    ("vcs-history-selected", crate::vcs::scenes::history_selected),
     ("vcs-remote", crate::vcs::scenes::remote),
     ("vcs-remote-https", crate::vcs::scenes::remote_https),
     ("vcs-remote-https-user-missing", crate::vcs::scenes::remote_https_user_missing),
@@ -4769,6 +4817,7 @@ Produce PCB")),
     ("symbol-library-fields-related", crate::lib_fields::scenes::related),
     ("symbol-library-fields-edited", crate::lib_fields::scenes::edited),
     ("symbol-library-fields-field", crate::lib_fields::scenes::field),
+    ("symbol-library-fields-grouped", crate::lib_fields::scenes::grouped),
     ("symbol-library-references", crate::lib_links::scenes::open),
     ("symbol-library-references-orphans", crate::lib_links::scenes::orphans),
     ("symbol-library-references-edited", crate::lib_links::scenes::edited),
@@ -4856,6 +4905,10 @@ Produce PCB")),
         s.item_action(model::ItemAction::PadProperties);
     }),
 ];
+
+pub(crate) fn modal_open(s: &State) -> bool {
+    s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.edit_advanced_config.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some()
+}
 
 fn setup_page(s: &mut State, action: Action, title: &str) {
     if action == Action::SchematicSetup {

@@ -114,7 +114,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::Name(label, path, names) => {
             let now = p.json(file, path).and_then(serde_json::Value::as_str).unwrap_or_default();
-            let chips = names.iter().map(|(value, name)| {
+            let chips = names.iter().filter(|(value, _)| *value != "_user" || p.colors.palettes.contains(&crate::theme::LayerPalette::User)).map(|(value, name)| {
                 let value: &'static str = value;
                 chip(format!("preferences-{page}-{index}-{value}"), (*name).to_owned(), value == now, c).on_press(move |s: &mut State| s.preferences_name(page, index, value))
             });
@@ -146,6 +146,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::SchematicColors => schematic_colors(p, c),
         Row::GerberColors => gerber_colors(p, c),
         Row::FootprintColors => footprint_colors(p, c),
+        Row::SheetColors => theme_controls(p, c).0,
         Row::GridList => grid_list(p, c),
         Row::LayerNames => layer_names(p, c),
         Row::TextItems => text_items(p, c),

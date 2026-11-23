@@ -70,21 +70,25 @@ fn user_theme_file_is_read() -> bool {
 }
 
 pub fn load_override_item_colors() -> bool {
-    if !user_theme_file_is_read() {
-        return false;
-    }
-    let Some(mut manager) = manager() else { return false };
+    user_theme_file_is_read() && manager().is_some_and(|mut manager| read_override_item_colors(&mut manager))
+}
+
+pub(crate) fn read_override_item_colors(manager: &mut SettingsManager) -> bool {
     manager.color_settings_path().join(format!("{USER}.json")).exists() && manager.get_color_settings(USER).values.override_sch_item_colors
 }
 
 fn store_override_item_colors(on: bool) {
-    if !user_theme_file_is_read() {
-        return;
+    if user_theme_file_is_read()
+        && let Some(mut manager) = manager()
+    {
+        write_override_item_colors(&mut manager, on);
     }
-    let Some(mut manager) = manager() else { return };
+}
+
+pub(crate) fn write_override_item_colors(manager: &mut SettingsManager, on: bool) {
     if manager.color_settings_path().join(format!("{USER}.json")).exists() {
         manager.get_color_settings(USER).values.override_sch_item_colors = on;
-        let _ = manager.save_color_settings(USER, "board");
+        let _ = manager.save_color_settings(USER, "schematic");
     }
 }
 
@@ -239,6 +243,10 @@ impl State {
             }
             None => self.toast("Layer colours", "The colour theme could not be written.", false),
         }
+    }
+
+    pub fn override_item_colors(&self) -> bool {
+        self.sheets.as_ref().is_some_and(|sheets| sheets.override_item_colors)
     }
 
     pub fn toggle_override_item_colors(&mut self) {

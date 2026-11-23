@@ -10,8 +10,8 @@ mod export;
 pub mod export_dialog;
 pub mod models_panel;
 pub mod select_model;
-#[cfg(test)]
-mod navlib;
+pub(crate) mod navlib;
+pub(crate) mod spnav;
 mod gpu;
 pub mod preview;
 mod raytrace;
@@ -828,5 +828,37 @@ mod tests {
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
         let built = build(board, engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
+    }
+
+    #[test]
+    fn reload_board_builds_the_3d_view_again_from_the_board_in_memory_even_when_nothing_is_stale() {
+        use crate::shell::{State, View, open};
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board3d);
+        let wait = |s: &mut State| {
+            let started = std::time::Instant::now();
+            while s.viewer3d.running.is_some() {
+                assert!(started.elapsed().as_secs() < 240, "the 3D view was not built in time");
+                s.take_3d_build(f64::MAX);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        s.start_3d_build(false);
+        wait(&mut s);
+        assert!(s.viewer3d.built.is_some() && !s.viewer3d.stale);
+        let first = s.viewer3d.generation;
+        s.start_3d_build(false);
+        assert!(s.viewer3d.running.is_none(), "a built view that is not stale starts no build");
+        s.run(Action::V3dReload);
+        assert!(s.viewer3d.running.is_some(), "Reload board starts a build at once");
+        s.run(Action::V3dReload);
+        wait(&mut s);
+        assert_eq!(s.viewer3d.generation, first + 1, "a second press while the build runs starts no second build");
+        assert!(s.viewer3d.built.is_some());
     }
 }

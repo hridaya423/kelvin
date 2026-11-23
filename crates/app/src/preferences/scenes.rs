@@ -250,3 +250,13 @@ pub fn footprint_colors(s: &mut State) {
 pub fn gerber_colors(s: &mut State) {
     colors_page(s, "Gerber Viewer");
 }
+
+pub fn sheet_colors(s: &mut State) {
+    colors_page(s, "Drawing Sheet Editor");
+}
+
+pub fn sheet_grids(s: &mut State) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Grids").expect("a Drawing Sheet Editor Grids page");
+    s.preferences_page(page);
+}

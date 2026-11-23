@@ -38,3 +38,14 @@ pub fn field(s: &mut State) {
     super::table(s).new_field = TextEdit::new("Manufacturer");
     s.lib_fields_add(&mut tx);
 }
+
+pub fn grouped(s: &mut State) {
+    open_on_symbol(s, false);
+    super::table(s).filter = TextEdit::new("LM3*");
+    s.lib_fields_filter();
+    if let Some(column) = super::table(s).columns.iter().position(|column| column.name == "Reference") {
+        s.lib_fields_group_by(column);
+    }
+    s.lib_fields_grouping();
+    s.lib_fields_expand(0);
+}

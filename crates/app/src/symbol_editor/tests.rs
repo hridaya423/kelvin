@@ -276,6 +276,71 @@ fn the_library_fields_table_edits_cells_adds_a_field_and_one_undo_takes_all_of_i
 }
 
 #[test]
+fn the_library_fields_table_groups_symbols_by_a_field_shows_mixed_values_and_one_edit_reaches_every_member() {
+    use crate::lib_fields::{MIXED, Step, table};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.run(crate::shell::keymap::Action::SymbolLibraryFieldsTable);
+    table(&mut s).filter = TextEdit::new("LM3*");
+    s.lib_fields_filter();
+    let t = table(&mut s);
+    let matching = t.shown_rows.len();
+    assert!(matching > 2, "the filter keeps several symbols, {matching}");
+    let column = |t: &crate::lib_fields::LibFields, name: &str| t.columns.iter().position(|column| column.name == name).unwrap();
+    let (reference, value, keywords, name) = (column(t, "Reference"), column(t, "Value"), column(t, "Keywords"), column(t, "Symbol Name"));
+    s.lib_fields_group_by(reference);
+    assert_eq!(table(&mut s).shown_rows.len(), matching, "without the grouping switch nothing is grouped");
+    s.lib_fields_grouping();
+    let t = table(&mut s);
+    assert_eq!(t.shown_rows.len(), 1, "every symbol has the same reference, so one group remains");
+    assert_eq!(t.targets(0).len(), matching);
+    assert_eq!(t.shown_cell(0, value), MIXED);
+    assert_eq!(t.shown_cell(0, reference), "U");
+    assert!(t.shown_cell(0, name).contains(','), "the group row lists its symbol names");
+    s.lib_fields_expand(0);
+    assert_eq!(table(&mut s).shown_rows.len(), matching + 1, "expanding lists each member under its group row");
+    let mut tx = rune::Tx::default();
+    s.lib_fields_begin(0, keywords, Some("grouped edit"), &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    s.lib_fields_begin(0, value, None, &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    let t = table(&mut s);
+    assert!(t.targets(0).iter().all(|member| t.rows[*member].cells[keywords] == "grouped edit"), "the edit reached every member");
+    assert!(t.targets(0).iter().all(|member| t.rows[*member].cells[value] != MIXED), "an edit that changes nothing leaves the mixed values alone");
+    assert!(!t.is_group(1), "a member row under the group row stands for itself");
+    s.lib_fields_ok();
+    let answer = s.engine.as_ref().unwrap().query("symbol_library.fields_table", &serde_json::json!({ "library": "Amplifier_Operational" })).unwrap();
+    let written = answer["rows"].as_array().unwrap().iter().filter(|row| row["values"]["Keywords"] == "grouped edit").count();
+    assert_eq!(written, matching, "the library holds the edit on exactly the grouped symbols");
+}
+
+#[test]
+fn a_change_of_scope_in_the_library_fields_table_keeps_the_edits_that_are_not_applied() {
+    use crate::lib_fields::{Scope, Step, table};
+    let Some(mut s) = editor() else { return };
+    s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+    s.run(crate::shell::keymap::Action::SymbolLibraryFieldsTable);
+    let mut tx = rune::Tx::default();
+    table(&mut s).new_field = TextEdit::new("Manufacturer");
+    s.lib_fields_add(&mut tx);
+    let column = |t: &crate::lib_fields::LibFields, name: &str| t.columns.iter().position(|column| column.name == name).unwrap();
+    let (keywords, maker) = (column(table(&mut s), "Keywords"), column(table(&mut s), "Manufacturer"));
+    let row = table(&mut s).rows.iter().position(|row| row.symbol == "LM358").unwrap();
+    let shown = table(&mut s).shown_rows.iter().position(|at| *at == row).unwrap();
+    s.lib_fields_begin(shown, keywords, Some("kept across scopes"), &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    s.lib_fields_begin(shown, maker, Some("Texas Instruments"), &mut tx);
+    s.lib_fields_commit(Step::Stay, &mut tx);
+    let other = if table(&mut s).scope == Scope::Whole { Scope::Related } else { Scope::Whole };
+    s.lib_fields_scope(other);
+    let t = table(&mut s);
+    let row = t.rows.iter().find(|row| row.symbol == "LM358").unwrap();
+    let (keywords, maker) = (column(t, "Keywords"), column(t, "Manufacturer"));
+    assert_eq!((row.cells[keywords].as_str(), row.cells[maker].as_str()), ("kept across scopes", "Texas Instruments"));
+    assert!(t.dirty());
+}
+
+#[test]
 fn the_text_box_tool_opens_its_form_between_two_corners_and_the_anchor_tool_moves_the_anchor() {
     use super::super::tools::{self, SymbolDrawKind};
     let Some(mut s) = editor() else { return };

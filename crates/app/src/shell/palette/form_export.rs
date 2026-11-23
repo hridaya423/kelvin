@@ -91,6 +91,7 @@ impl Form {
             changed: None,
             import: None,
             table: None,
+            alternates: None,
             creating: None,
             cursor: None,
             rows: Vec::new(),
@@ -98,6 +99,7 @@ impl Form {
             details: None,
             targets: Vec::new(),
             checker: None,
+            undo_depth: 0,
             export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, suffix: None, running: None })),
         };
         for (name, value) in spec.initial {

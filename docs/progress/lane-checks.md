@@ -115,6 +115,10 @@ Written 2026-11-21 13:25 for the relay (order of 11:16, item 4). One line each: 
 
 ## For the orchestrator
 
+container slot free
+
+2026-11-23 19:09 PNS logs (checks): recorded with pcbnew 10.0.8 in the pinned image (`kicad/kicad@sha256:3f4a01786dfbe803a65f345c3342b765db9add913f5e9448f8356793714ddc34` plus `xvfb xdotool imagemagick tesseract-ocr` from the Debian mirror, approved 17:37, committed to the local image `kelvin-pns-recorder:1`; every recording ran with `--network none`, `--memory 4g`, `--rm`; no container runs now). 10 logs are in `xtask/fixtures/pns/`; `cargo xtask pns-regressions`: 10/10 pass, STRICT 9/10 equal. Open: `simple_shove1` (shove of a track without a net: 28 items against 38, same 13 removed ids). The cause of the strict failures of the first set was in KiCad itself: 10.0.8 writes `net NAME` and its player reads `wxAtoi`; recorded as a deviation. `drag_free1` and `via_toggle1` are dropped (the log does not hold the free-angle mode or the layer switch). The images stay on drive C (about 5 GB) until the row is verified; I remove them with `docker image rm` then, or on your order.
+
 2026-11-23 09:48 blocked: the three open rows need an input that an agent process cannot produce; the router rows (2) of the relay of 08:01 and the unverified gates are done.
 blocked row: Router: PNS regression logs compared wit :: needs logs that a KiCad 10 build records with its own window (rule 31: no window on the desktop of the user); the user records them, then `cargo xtask pns-regressions`
 blocked row: Spacemouse: the 3D viewer reads the devi :: no Spacemouse device or driver on this machine; a test needs a recorded device event

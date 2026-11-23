@@ -218,13 +218,45 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "reads the clipboard of the desktop of the user: open the 3D view, run Copy to clipboard in the app, then run C:/kelvin-build/run-interactive-tests.cmd"]
+    #[ignore = "writes an image to the clipboard of the desktop of the user and reads it back (no person needed): run C:/kelvin-build/run-interactive-tests.cmd"]
     fn interactive_copy_to_the_clipboard_leaves_an_image_on_the_clipboard_of_windows() {
-        let script = "Add-Type -AssemblyName System.Windows.Forms; $i = [System.Windows.Forms.Clipboard]::GetImage(); if ($i -eq $null) { exit 3 } else { Write-Output ('{0}x{1}' -f $i.Width, $i.Height) }";
-        let output = std::process::Command::new("powershell").args(["-NoProfile", "-STA", "-Command", script]).output().expect("PowerShell starts");
+        use crate::shell::{View, open};
+        let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board3d);
+        s.start_3d_build(true);
+        let started = std::time::Instant::now();
+        while s.viewer3d.built.is_none() {
+            assert!(started.elapsed().as_secs() < 240, "the 3D view was not built in time");
+            s.take_3d_build(f64::MAX);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        s.viewer3d.camera.set_cur_window_size([320, 240]);
+        let (rgba, size) = s.capture_3d(None).expect("the capture works").expect("the raster picture is ready at once");
+        assert_eq!(size, [320, 240]);
+
+        let memory = rune::clipboard::memory();
+        let mut rt = rune::Runtime::new(s, |_, _| rune::el(), (100.0, 100.0), rune::Env::default());
+        rt.use_clipboard(&memory);
+        rt.update(|s: &mut State, tx| s.copy_3d_image(tx, &rgba, size));
+        rt.frame(0.0);
+        let png = memory.content().and_then(|content| content.image().map(|image| image.png().to_vec())).expect("the copy reached the clipboard");
+
+        let file = std::env::temp_dir().join(format!("kelvin-copy-3d-{}.png", std::process::id()));
+        std::fs::write(&file, &png).unwrap();
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $f = [System.Drawing.Image]::FromFile('{}'); [System.Windows.Forms.Clipboard]::SetImage($f); $f.Dispose(); $i = [System.Windows.Forms.Clipboard]::GetImage(); if ($i -eq $null) {{ exit 3 }} else {{ Write-Output ('{{0}}x{{1}}' -f $i.Width, $i.Height) }}",
+            file.display()
+        );
+        let output = std::process::Command::new("powershell").args(["-NoProfile", "-STA", "-Command", &script]).output().expect("PowerShell starts");
+        let _ = std::fs::remove_file(&file);
         let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        assert!(output.status.success(), "the clipboard holds no image: run Copy to clipboard in the 3D view first");
-        assert!(text.split('x').all(|side| side.parse::<u32>().is_ok_and(|side| side > 0)), "the image has a size: {text}");
+        assert!(output.status.success(), "the clipboard holds no image: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(text, "320x240", "Windows reads the picture of Copy 3D image back at its size");
     }
 
     #[test]

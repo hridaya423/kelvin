@@ -335,6 +335,29 @@ fn the_symbol_editor_colors_page_writes_the_use_schematic_colors_switch_and_the_
     let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
     assert_eq!(doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(false));
     assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_builtin_classic"));
+    let directory = std::env::temp_dir().join(format!("kelvin-sym-colors-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    assert!(s.preferences.as_mut().unwrap().symbol_editor.save_to_file(Some(&directory), true));
+    let written = std::fs::read_to_string(directory.join("symbol_editor.json")).unwrap();
+    assert!(written.contains("\"use_eeschema_color_settings\": false") && written.contains("\"color_theme\": \"_builtin_classic\""), "{written}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_symbol_editor_colors_page_offers_the_user_theme_only_when_the_user_has_one() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Symbol Editor").unwrap();
+    s.preferences_page(page);
+    let offered = |s: &State| s.preferences.as_ref().unwrap().colors.palettes.contains(&crate::theme::LayerPalette::User);
+    assert!(!offered(&s), "a user without a theme of their own sees two themes");
+    s.ui.user_theme = Some(Default::default());
+    s.refresh_preference_colors();
+    assert!(offered(&s), "the theme of the user is offered");
+    s.preferences_toggle(page, 0);
+    s.preferences_name(page, 1, "_user");
+    let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
+    assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_user"));
 }
 
 #[test]
@@ -433,4 +456,65 @@ fn the_right_click_menu_of_the_grid_in_the_status_bar_offers_edit_grids() {
     crate::shell::palette::menu::open_grid_menu(&mut s, [10.0, 10.0]);
     let rows = &s.palette.menu.as_ref().unwrap().rows;
     assert!(matches!(rows.as_slice(), [MenuRow::Item { label, pick: Pick::Run(crate::shell::palette::Target::Command(Action::EditGrids)), .. }] if label == "Edit Grids..."));
+}
+
+#[test]
+fn the_drawing_sheet_editor_grids_page_lists_adds_and_saves_grids_of_its_own_file_and_has_the_rows_of_kicad() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Drawing Sheet Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    let labels: Vec<_> = PAGES[page].rows.iter().filter_map(Row::label).collect();
+    assert_eq!(labels, ["Current grid", "Grid 1 (Alt+1)", "Grid 2 (Alt+2)", "Override the grid of text", "Text", "Override the grid of graphics", "Graphics"], "no wire, connected-item or via override: the frame is not a schematic or a board");
+    let list = |s: &State| s.preferences.as_ref().unwrap().grid_names(File::DrawingSheetEditor);
+    let first = list(&s);
+    assert!(!first.is_empty(), "the list has the grids of the file");
+    let footprint_grids = s.ui.footprint_editor.base.window.inner.grid.grids.len();
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("3"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Sheet"));
+    s.grid_form_ok();
+    assert_eq!(list(&s).len(), first.len() + 1);
+    s.preferences_ok();
+    let saved: Vec<_> = s.ui.pl_editor.base.window.inner.grid.grids.iter().map(|grid| (grid.name.as_str(), grid.x.as_str())).collect();
+    assert!(saved.contains(&("Sheet", "3")), "{saved:?}");
+    assert_eq!(s.ui.footprint_editor.base.window.inner.grid.grids.len(), footprint_grids, "the other editors keep their list");
+}
+
+#[test]
+fn the_drawing_sheet_editor_colors_page_picks_the_theme_that_the_sheet_draws_with() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Drawing Sheet Editor").expect("the page exists");
+    s.preferences_page(page);
+    let palettes = s.layer_palettes();
+    let other = *palettes.iter().find(|palette| **palette != s.ui.layer_colors).expect("a second theme");
+    s.preferences_theme(other);
+    assert_eq!(s.ui.layer_colors, other, "the sheet reads the palette of the shared theme");
+}
+
+#[test]
+fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file() {
+    let mut s = opened();
+    s.preferences_pick(page(), row("Line drawing mode"), 2);
+    s.preferences_pick(page(), row("Arc editing mode"), 1);
+    s.preferences_pick(page(), row("Power Symbols"), 2);
+    flips(&mut s, "Mouse drag performs Drag (G) operation", "input.drag_is_move", false);
+    flips(&mut s, "Automatically start wires on unconnected pins", "drawing.auto_start_wires", true);
+    flips(&mut s, "Allow unconstrained pin swaps", "input.allow_unconstrained_pin_swaps", true);
+    typed(&mut s, "Horizontal pitch", "150");
+    typed(&mut s, "Label increment", "3");
+    let directory = std::env::temp_dir().join(format!("kelvin-editing-options-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    assert!(s.preferences.as_mut().unwrap().eeschema.save_to_file(Some(&directory), true));
+    let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("eeschema.json")).unwrap()).unwrap();
+    assert_eq!(written["drawing"]["line_mode"], 2);
+    assert_eq!(written["editing"]["arc_edit_mode"], 1);
+    assert_eq!(written["drawing"]["new_power_symbols"], 2);
+    assert_eq!(written["input"]["drag_is_move"], true);
+    assert_eq!(written["drawing"]["auto_start_wires"], false, "the box starts on, so the flip turns it off");
+    assert_eq!(written["input"]["allow_unconstrained_pin_swaps"], true);
+    assert_eq!(written["drawing"]["default_repeat_offset_x"], 150);
+    assert_eq!(written["drawing"]["repeat_label_increment"], 3);
+    let _ = std::fs::remove_dir_all(&directory);
 }

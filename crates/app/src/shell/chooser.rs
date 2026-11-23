@@ -273,6 +273,7 @@ fn toggle_library(s: &mut State, nickname: &str) {
 }
 
 pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
+    let overriding = s.override_item_colors();
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let appearance = &s.ui.eeschema;
     let on_board = s.ui.view == View::Board;
@@ -286,6 +287,7 @@ pub(super) fn draw_block_preview(s: &mut State, block: Option<String>) -> bool {
         schematic_preview(&file, size, |render| {
             render.apply_appearance(appearance);
             render.layer_colors = colors.into_iter().collect();
+            render.override_item_colors = overriding;
         })
     });
     let drawn = shown.is_some();
@@ -331,6 +333,7 @@ fn refresh_preview(s: &mut State) {
         }
         return;
     }
+    let overriding = s.override_item_colors();
     let colors = sheet_colors(s.ui.layer_colors, &s.theme.c, s.ui.user_theme.as_deref());
     let appearance = &s.ui.eeschema;
     let loaded = lib_id.zip(s.engine.as_ref()).and_then(|(lib_id, engine)| engine.libraries().symbol(&lib_id).ok());
@@ -339,6 +342,7 @@ fn refresh_preview(s: &mut State) {
         symbol_preview(&lib, 1, 1, (PREVIEW_W as u32, PREVIEW_H as u32), |render| {
             render.apply_appearance(appearance);
             render.layer_colors = colors.into_iter().collect();
+            render.override_item_colors = overriding;
         })
     });
     let drawn = shown.is_some();

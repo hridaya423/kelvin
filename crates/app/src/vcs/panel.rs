@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/git/dialog_git_commit.cpp, dialog_git_switch.cpp and dialog_git_repository.cpp and
 // kicad/local_history_pane.cpp: their fields, labels and checks, laid out as Kelvin's version control panel.
 
-use rune::{Cursor, El, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
+use rune::{Cursor, El, TextEdit, GrowthSpec, ScrollSpec, col, el, icon, row, spacer, text};
 use kelvin_engine::vcs::{Repository, UPDATE_INTERVAL_MAX};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, SegmentedControl, Switch, TextArea, TextInput};
 use serde_json::json;
@@ -305,46 +305,70 @@ fn changes(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
         )
 }
 
-fn snapshot_row(s: &State, snapshot: &Snapshot, index: usize, k: &Kit, c: &Colors) -> El {
+fn snapshot_row(s: &State, snapshot: &Snapshot, index: usize, c: &Colors) -> El {
     let hash = snapshot.hash.clone();
-    let files = match snapshot.files {
-        1 => "1 file".to_owned(),
-        n => format!("{n} files"),
-    };
-    row().key(format!("vcs-snapshot-{index}"))
+    let count = if snapshot.files == 0 { "-".to_owned() } else { snapshot.files.to_string() };
+    let selected = s.vcs.selected_snapshot.as_deref() == Some(snapshot.hash.as_str());
+    let r = row().key(format!("vcs-snapshot-{index}"))
         .h(space::CONTROL)
-        .px(PAD)
+        .mx(4.0)
+        .px(PAD - 4.0)
         .gap(8.0)
         .items_center()
+        .radius(radius::ROW)
+        .hover(c.hover)
+        .press(c.active)
+        .cursor(Cursor::Pointer)
+        .on_press(move |s: &mut State| s.vcs.selected_snapshot = Some(hash.clone()))
         .child(
             col().grow(1.0)
                 .min_w(0.0)
                 .child(text(snapshot.title.clone()).font(ty::LABEL).color(if snapshot.title.starts_with("Autosave") { c.ink_muted } else { c.ink }).truncate().help_when_truncated(snapshot.title.clone()))
-                .child(text(format!("{} \u{b7} {files}", snapshot.when)).font(ty::FIGURE).color(c.ink_muted)),
+                .child(text(snapshot.when.clone()).font(ty::FIGURE).color(c.ink_muted)),
         )
-        .child(
-            Button::new("Restore")
-                .variant(ButtonVariant::Ghost)
-                .disabled(s.vcs.busy.is_some() || s.doc.dirty)
-                .help(if s.doc.dirty { SAVE_FIRST } else { "Restore project files from local history" })
-                .on_press(move |s: &mut State| s.vcs_run("vcs.history_restore", json!({ "hash": hash }), "Restoring the snapshot"))
-                .build(k),
-        )
+        .child(text(count).font(ty::FIGURE).color(c.ink_muted));
+    if selected { r.fill(c.accent_wash) } else { r }
 }
 
 fn history(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
     let body = if info.snapshots.is_empty() {
         col().px(PAD).pb(PAD).child(quiet("No snapshots yet. Kelvin takes one each time the project is saved.", c))
     } else {
-        let rows = col().children(info.snapshots.iter().enumerate().map(|(i, snapshot)| snapshot_row(s, snapshot, i, k, c)));
+        let rows = col().children(info.snapshots.iter().enumerate().map(|(i, snapshot)| snapshot_row(s, snapshot, i, c)));
         let tall = info.snapshots.len() as f32 > VISIBLE_SNAPSHOTS;
-        col().pb(4.0).child(if tall { rows.max_h(space::CONTROL * VISIBLE_SNAPSHOTS).scroll(ScrollSpec { stick_bottom: false }) } else { rows })
+        let list = if tall { rows.max_h(space::CONTROL * VISIBLE_SNAPSHOTS).scroll(ScrollSpec { stick_bottom: false }) } else { rows };
+        let selected = s.vcs.selected_snapshot();
+        let details = col().key("vcs-snapshot-details")
+            .px(8.0)
+            .py(6.0)
+            .min_h(space::CONTROL * 2.0)
+            .max_h(space::CONTROL * 3.0)
+            .radius(radius::ROW)
+            .fill(c.well)
+            .border(0.5, c.edge)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(text(selected.map_or_else(String::new, Snapshot::details)).font(ty::FIGURE).color(c.ink).wrap());
+        let hash = selected.map(|snapshot| snapshot.hash.clone());
+        let restore = Button::new("Restore")
+            .variant(ButtonVariant::Outline)
+            .disabled(hash.is_none() || s.vcs.busy.is_some() || s.doc.dirty)
+            .help(if s.doc.dirty { SAVE_FIRST } else { "Restore project files from the selected snapshot" })
+            .on_press(move |s: &mut State| {
+                if let Some(hash) = hash.clone() {
+                    s.vcs_run("vcs.history_restore", json!({ "hash": hash }), "Restoring the snapshot");
+                }
+            })
+            .build(k)
+            .key("vcs-restore");
+        col().pb(4.0)
+            .child(row().px(PAD).h(space::ROW_H).items_center().child(text("Time and action").font(ty::MICRO).color(c.ink_muted)).child(spacer()).child(text("Count").font(ty::MICRO).color(c.ink_muted)))
+            .child(list)
+            .child(col().px(PAD).pt(8.0).gap(8.0).child(details).child(row().child(spacer()).child(restore)))
     };
     col().child(section_label(c, "Local history")).child(body)
 }
 
 fn branch_row(s: &State, info: &Info, branch: &Branch, index: usize, c: &Colors) -> El {
-    let dirty = s.doc.dirty;
     let busy = s.vcs.busy.is_some();
     let current = branch.name == info.branch;
     let tag = match (current, branch.remote) {
@@ -367,16 +391,13 @@ fn branch_row(s: &State, info: &Info, branch: &Branch, index: usize, c: &Colors)
                 .child(text(detail.clone()).font(ty::LABEL).color(c.ink_muted).truncate().help_when_truncated(detail)),
         )
         .children(tag.map(|tag| text(tag).font(ty::LABEL).color(c.ink_muted)));
-    if !current {
-        let name = branch.name.clone();
-        r = r.hover(c.hover).press(c.active).cursor(if dirty || busy { Cursor::NotAllowed } else { Cursor::Pointer }).help(if dirty {
-            SAVE_FIRST.to_owned()
-        } else {
-            format!("Switch to branch {}", branch.name)
-        });
-        if !dirty && !busy {
-            r = r.on_press(move |s: &mut State| s.vcs_switch(name.clone()));
-        }
+    let name = branch.name.clone();
+    r = r.hover(c.hover).press(c.active).cursor(Cursor::Pointer).help(format!("Use {} as the branch name", branch.name));
+    if !busy {
+        r = r.on_press(move |s: &mut State| s.vcs.new_branch = TextEdit::new(name.clone()));
+    }
+    if s.vcs.new_branch.text.trim() == branch.name {
+        r = r.fill(c.accent_wash);
     }
     r
 }

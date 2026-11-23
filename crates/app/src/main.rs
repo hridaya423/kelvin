@@ -1,4 +1,5 @@
 mod autosave;
+mod navlib;
 mod report_dialog;
 mod board_statistics;
 mod embedded_files;
@@ -15,6 +16,7 @@ mod remote_panel;
 mod remote_symbols;
 mod render_job;
 mod sim_model_dialog;
+mod advanced_config_dialog;
 mod configure_paths;
 mod footprint_assignment;
 mod footprint_viewer;

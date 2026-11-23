@@ -17,6 +17,10 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 Python scripting: pcbnew package, small classes (coordinate properties, `wxRect`, `SEG`, `TITLE_BLOCK`, `NETINFO_LIST`, `UNITS_PROVIDER`, `TEMPLATE_FIELDNAME`, `PCB_PLOT_PARAMS`, and others): done, `pcbnew-compare` 248707 calls, all equal, unverified: four boards only.
+- 2026-11-23 18:36 handoff to lane pyapi: I committed `SHAPE_COMPOUND` (`AddShape`, `Empty`, `Shapes`, `UniqueSubshape`, bounding box, move, rotate, collisions through `collide_shapes` and `compound_collide_seg` in `_shape_ops.py`) and the `SEG` and `VECTOR*` properties before the handover; I build nothing more on the five py-extra rows.
+- 2026-11-23 Python scripting: pcbnew package, the non-integer constants of `dir(pcbnew)` (69 names): done, all 90 recorded constants equal KiCad's by value. The list check of 17:00 added ten `not started` rows to `docs/parity/12-programs.md` for the 123 missing top-level names and 1,345 missing class members.
+- 2026-11-23 Python scripting: pcbnew package, class `LSET` (split from "other SWIG classes"): done, `pcbnew-compare` 247579 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, SHAPE_BASE, SHAPE, SHAPE_RECT, SHAPE_CIRCLE and SHAPE_SEGMENT (split from "other SWIG classes"): done, `pcbnew-compare` 246643 calls, all equal, unverified: four boards only; rounded rectangles and the polygon forms of `SHAPE_SEGMENT` raise `NotImplementedError`.
 - 2026-11-23 Python scripting: pcbnew package, SafeReadFile, BOX2ISafe, UpdateUserInterface and the SWIG helper functions (split from "other SWIG classes"): done, `pcbnew-compare` 226659 calls, all equal, unverified: four boards only.
 - 2026-11-23 Python scripting: pcbnew package, cache keys, HOLE_INFO, FOOTPRINT_GEOMETRY_CACHE_DATA, TEMPLATES, GAL_SET and PLOT_PARAMS (split from "other SWIG classes"): done, `pcbnew-compare` 226499 calls, all equal, unverified: four boards only.

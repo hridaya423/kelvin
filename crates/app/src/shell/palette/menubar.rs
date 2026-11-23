@@ -1226,7 +1226,7 @@ mod gerber_menu_tests {
         assert!(gerber_own.is_empty(), "entries of the viewer that no command runs: {gerber_own:?}");
         crate::shell::gap_list::check(
             "entries of the menu bar of the Gerber viewer that no command runs (palette/menubar.rs)",
-            &["common.SuiteControl.reportBug"],
+            &[],
             &inert,
         );
     }

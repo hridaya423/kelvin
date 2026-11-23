@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes, PcbSelectionVisibilityRatio, EnableLibWithText, EnableLibDir, EnablePcbDesignBlocks, EnableExtensionSnaps, ExtensionSnapTimeoutMs, ExtensionSnapActivateOnHover, ImportSkipLayerMapping and EnableSnapAnchorsDebug; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
+// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes, PcbSelectionVisibilityRatio, EnableLibWithText, EnableLibDir, EnablePcbDesignBlocks, EnableExtensionSnaps, ExtensionSnapTimeoutMs, ExtensionSnapActivateOnHover, ImportSkipLayerMapping, EnableSnapAnchorsDebug and 3DConnexionDriver; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
 
 use std::path::Path;
 
@@ -19,15 +19,16 @@ pub struct AdvancedConfig {
     pub extension_snap_activate_on_hover: bool,
     pub enable_snap_anchors_debug: bool,
     pub import_skip_layer_mapping: bool,
+    pub use_3d_connexion_driver: bool,
 }
 
 impl Default for AdvancedConfig {
     fn default() -> AdvancedConfig {
-        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0, enable_lib_with_text: false, enable_lib_dir: false, enable_pcb_design_blocks: true, enable_extension_snaps: true, extension_snap_timeout_ms: 500, extension_snap_activate_on_hover: true, import_skip_layer_mapping: false, enable_snap_anchors_debug: false }
+        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0, enable_lib_with_text: false, enable_lib_dir: false, enable_pcb_design_blocks: true, enable_extension_snaps: true, extension_snap_timeout_ms: 500, extension_snap_activate_on_hover: true, import_skip_layer_mapping: false, enable_snap_anchors_debug: false, use_3d_connexion_driver: true }
     }
 }
 
-fn root_entries(text: &str) -> impl Iterator<Item = (&str, &str)> {
+pub(super) fn root_entries(text: &str) -> impl Iterator<Item = (&str, &str)> {
     text.lines()
         .map(str::trim)
         .take_while(|line| !line.starts_with('['))
@@ -57,6 +58,7 @@ impl AdvancedConfig {
             extension_snap_activate_on_hover: read_bool("ExtensionSnapActivateOnHover", defaults.extension_snap_activate_on_hover),
             enable_snap_anchors_debug: read_bool("EnableSnapAnchorsDebug", defaults.enable_snap_anchors_debug),
             import_skip_layer_mapping: read_bool("ImportSkipLayerMapping", defaults.import_skip_layer_mapping),
+            use_3d_connexion_driver: read_bool("3DConnexionDriver", defaults.use_3d_connexion_driver),
         }
     }
 
@@ -78,6 +80,13 @@ mod tests {
         assert_eq!(AdvancedConfig::load(None), AdvancedConfig::default());
         assert_eq!(AdvancedConfig::load(Some(Path::new("D:/kelvin/no-such-folder"))), AdvancedConfig::default());
         assert_eq!(AdvancedConfig::parse("# nothing\nHyperZoom=1\n"), AdvancedConfig::default());
+    }
+
+    #[test]
+    fn the_3dconnexion_driver_is_on_unless_the_file_turns_it_off() {
+        assert!(AdvancedConfig::default().use_3d_connexion_driver);
+        assert!(!AdvancedConfig::parse("3DConnexionDriver=0
+").use_3d_connexion_driver);
     }
 
     #[test]

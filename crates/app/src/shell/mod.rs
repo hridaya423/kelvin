@@ -79,6 +79,7 @@ mod simulator_tests;
 mod assign_tests;
 #[cfg(test)]
 mod footprint_viewer_tests;
+mod symbol_viewer_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;
@@ -276,6 +277,7 @@ mod sheet_sync_tests;
 mod sheet_strip;
 pub(crate) mod view_strip;
 pub(crate) mod confirm;
+mod confirm_html;
 #[cfg(test)]
 pub(crate) mod gap_list;
 #[cfg(test)]
@@ -473,6 +475,7 @@ pub struct State {
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
+    pub(crate) migrate_3d_file_requested: bool,
     datasheet_choice: Option<std::path::PathBuf>,
     save_board_requested: Option<bool>,
     keep_view: Option<View>,
@@ -508,6 +511,7 @@ pub struct State {
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
     pub footprint_viewer: Option<Box<crate::footprint_viewer::Viewer>>,
+    pub symbol_viewer: Option<Box<crate::symbol_viewer::Viewer>>,
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub embedded_files: Option<Box<crate::embedded_files::EmbeddedFilesDialog>>,
@@ -712,6 +716,7 @@ impl State {
             clipboard: None,
             paste_special: None,
             append_board_requested: false,
+            migrate_3d_file_requested: false,
             datasheet_choice: None,
             save_board_requested: None,
             background_jobs: Default::default(),
@@ -749,6 +754,7 @@ impl State {
             simulator: None,
             assign: None,
             footprint_viewer: None,
+            symbol_viewer: None,
             footprint_cache: None,
             board_statistics: None,
             embedded_files: None,
@@ -796,7 +802,7 @@ pub fn setup(s: &mut State, waker: Waker) {
         }
     }
     if let Some(path) = s.pending.take() {
-        s.opening = open::spawn(path, s.look(), waker.clone());
+        s.open_project(path, waker.clone());
     }
     s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
@@ -827,6 +833,7 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
+        self.repeat_items.clear();
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         self.engine = Some(opened.engine);
         self.viewer3d = Box::default();
@@ -852,7 +859,6 @@ impl State {
         self.vcs_refresh();
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
-        self.autosave_check_after_open();
     }
 
     pub fn reopen(&mut self) {
@@ -1237,6 +1243,7 @@ impl State {
             .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
+        engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);
         let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()
@@ -1299,8 +1306,8 @@ impl State {
     fn apply_layout_summary(&mut self, applied: Result<Option<(String, usize)>, String>) {
         let output = std::mem::take(&mut self.last_output);
         let message = match &applied {
-            Err(error) => error.clone(),
-            Ok(_) if output["failures"].as_array().is_some_and(|failures| !failures.is_empty()) || output["skipped"].as_u64().unwrap_or(0) > 0 || output["groups"].as_u64().unwrap_or(0) > 1 => output["message"].as_str().unwrap_or_default().to_owned(),
+            Err(error) => confirm::html_lines(error),
+            Ok(_) if output["failures"].as_array().is_some_and(|failures| !failures.is_empty()) || output["skipped"].as_u64().unwrap_or(0) > 0 || output["groups"].as_u64().unwrap_or(0) > 1 => confirm::apply_layout_html(&output),
             Ok(_) => String::new(),
         };
         if let Ok(Some((description, count))) = &applied {
@@ -1350,7 +1357,8 @@ impl State {
         }
         let symbols = self.ui.view == View::Symbol;
         let Some(engine) = self.engine.as_mut() else { return };
-        let docs: Vec<DocId> = engine.modified().iter().copied().filter(|doc| if symbols { matches!(doc, DocId::SymbolLib(_)) } else { matches!(doc, DocId::Footprint(_)) }).collect();
+        let copy = engine.design().library(kelvin_engine::core::design::SCHEMATIC_COPY);
+        let docs: Vec<DocId> = engine.modified().iter().copied().filter(|doc| Some(*doc) != copy).filter(|doc| if symbols { matches!(doc, DocId::SymbolLib(_)) } else { matches!(doc, DocId::Footprint(_)) }).collect();
         let mut written = Vec::new();
         for doc in docs {
             if !symbols && engine.design().library_footprint(doc).board_origin.is_some() {
@@ -1659,6 +1667,7 @@ impl State {
             Action::DragKeep => tools::start_drag(self),
             Action::UnfoldBus => chooser::open_unfold(self),
             Action::PlaceDesignBlock => chooser::open_blocks(self, false),
+            Action::PlaceLinkedDesignBlock => design_blocks::place_linked(self),
             Action::DrawSheetFromBlock => chooser::open_blocks(self, true),
             Action::DrawBezier if self.ui.view == View::Symbol => tools::start_symbol_draw(self, tools::SymbolDrawKind::Bezier),
             Action::DrawBezier => tools::start_sheet_draw(self, tools::SheetDrawKind::Bezier),
@@ -1793,7 +1802,7 @@ impl State {
             Action::SaveCopy => self.request_save_board(true),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
-            Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
+            Action::ShowSymbolBrowser if self.engine.is_some() => self.open_symbol_viewer(),
             Action::ShowFootprintBrowser if self.engine.is_some() => self.open_footprint_viewer(),
             Action::FootprintExportView if self.ui.view == View::Footprint => self.footprint_editor.view_png_requested = true,
             Action::FootprintExportView => self.toast("Export View as PNG", "Open a footprint in the footprint editor first.", false),
@@ -2245,7 +2254,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     s.auto_repeat.released();
     if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
         return true;
@@ -2278,7 +2287,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2305,6 +2314,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.reveal_library_row(tx);
     s.reveal_assignment(tx);
     s.reveal_footprint_viewer(tx);
+    s.reveal_symbol_viewer(tx);
+    s.reveal_select_model(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -2510,10 +2521,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::select_model::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::switcher::view(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.footprint_viewer.as_ref().map(|_| crate::footprint_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.symbol_viewer.as_ref().map(|_| crate::symbol_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -3010,9 +3023,29 @@ Produce PCB")),
         let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
         s.open_footprint_models(&ids);
     }),
+    ("select-3d-model", |s| {
+        inspector::scene(s, "footprint", false);
+        s.item_action(model::ItemAction::FootprintProperties);
+        let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
+        s.open_footprint_models(&ids);
+        viewer3d::select_model::scene(s);
+    }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),
     ("migrate-3d-models", |s| dialog_scene(s, Action::Migrate3DModels, &[], &[])),
+    ("migrate-3d-models-rows", |s| {
+        use crate::dialogs::pcb::migrate_3d_models::{Missing, show_rows};
+        dialog_scene(s, Action::Migrate3DModels, &[], &[]);
+        let rows = [
+            Missing { name: "R_0805.wrl".into(), candidates: vec![("R_0805_2012Metric.step   -   0.93".into(), "C:/m/R_0805_2012Metric.step".into()), ("R_0603_1608Metric.step   -   0.71".into(), "C:/m/R_0603_1608Metric.step".into())] },
+            Missing { name: "LED_D5.0mm.wrl".into(), candidates: vec![("LED_D5.0mm.step   -   1.00".into(), "C:/m/LED_D5.0mm.step".into())] },
+            Missing { name: "Mystery.wrl".into(), candidates: Vec::new() },
+        ];
+        if let Some(form) = s.palette.form.as_mut() {
+            show_rows(form, &rows);
+        }
+        s.migrate_3d_external_file("D:/models/my_led.step");
+    }),
     ("update-footprints-report", |s| {
         dialog_scene(s, Action::UpdateFootprints, &[], &[]);
         palette::form::apply(s);
@@ -4495,6 +4528,7 @@ Produce PCB")),
     ("destination-relative", crate::destination_dialog::scenes::relative),
     ("job-copy-files", crate::job_settings::scenes::copy),
     ("job-execute", crate::job_settings::scenes::execute),
+    ("job-execute-complete", crate::job_settings::scenes::execute_completing),
     ("check-job-drc", crate::check_job::scenes::drc),
     ("check-job-erc", crate::check_job::scenes::erc),
     ("check-job-stats", crate::check_job::scenes::stats),
@@ -4521,6 +4555,9 @@ Produce PCB")),
     ("footprint-viewer", crate::footprint_viewer::scenes::open),
     ("footprint-viewer-filtered", crate::footprint_viewer::scenes::filtered),
     ("footprint-viewer-3d", crate::footprint_viewer::scenes::three_d),
+    ("symbol-viewer", crate::symbol_viewer::scenes::open),
+    ("symbol-viewer-filtered", crate::symbol_viewer::scenes::filtered),
+    ("symbol-viewer-units", crate::symbol_viewer::scenes::units),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
     ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),
@@ -4583,6 +4620,7 @@ Produce PCB")),
     ("print-board-scale", print_board::scenes::custom_scale),
     ("print-schematic", print_sch::scenes::open),
     ("autosave-recovery", crate::autosave::scenes::recovery),
+    ("autosave-recovery-none", crate::autosave::scenes::recovery_none_checked),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
@@ -4720,7 +4758,6 @@ Produce PCB")),
     ("footprint-cleanup-graphics", crate::fp_fields::scenes::cleanup),
     ("footprint-edit-text-graphics", crate::fp_fields::scenes::edit_text_graphics),
     ("repeat-multichannel-layout", repeat_layout_scene),
-    ("repeat-layout-pick", |s| multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", false)),
     ("paste-special", paste_special_scene),
     ("generate-multichannel-rule-areas", generate_rule_areas_scene),
     ("board-footprint-fields", |s| board_fields_scene(s, false)),
@@ -4827,7 +4864,7 @@ impl State {
         *self = fresh;
         let Some(path) = path else { return };
         match self.waker.clone() {
-            Some(waker) => self.opening = open::spawn(path, self.look(), waker),
+            Some(waker) => self.open_project(path, waker),
             None => self.pending = Some(path),
         }
     }

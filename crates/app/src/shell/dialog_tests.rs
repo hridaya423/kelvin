@@ -2153,9 +2153,29 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
     assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
     assert!(form.details.is_some(), "the dialog lists the missing models");
     assert_eq!(args(&s), json!({}));
-    fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
+    use crate::dialogs::pcb::migrate_3d_models::{Missing, show_rows};
+    let rows = [
+        Missing { name: "a.wrl".into(), candidates: vec![("a.step".into(), "C:/m/a.step".into()), ("a2.step".into(), "C:/m/a2.step".into())] },
+        Missing { name: "b.wrl".into(), candidates: vec![("b.step".into(), "C:/m/b.step".into())] },
+        Missing { name: "c.wrl".into(), candidates: Vec::new() },
+    ];
+    show_rows(s.palette.form.as_mut().unwrap(), &rows);
+    let line = |s: &State, at: usize| s.palette.form.as_ref().unwrap().details.as_ref().map(|details| details.lines()[at].clone()).unwrap();
+    assert_eq!(args(&s), json!({}), "no choice sends the first candidates");
+    assert!(line(&s, 2).ends_with("no candidate"));
     fill(&mut s, "search_directory", "C:/m");
-    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a.step" } }));
+    fill(&mut s, "choice", "a.wrl\tC:/m/a2.step");
+    form::changed(&mut s, "choice");
+    assert!(line(&s, 0).ends_with("a2.step"), "{}", line(&s, 0));
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(1);
+    form::changed(&mut s, "details");
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == "choice").unwrap().picks.iter().all(|pick| pick.value.starts_with("b.wrl\t")), "the candidates of the chosen row are offered");
+    s.migrate_3d_external_file("D:/x/own.step");
+    assert!(line(&s, 1).contains("own.step") && line(&s, 1).contains("user-selected"), "{}", line(&s, 1));
+    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a2.step", "b.wrl": "D:/x/own.step" } }), "one choice for each row");
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(0);
+    form::changed(&mut s, "details");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("choice").and_then(|value| value.as_str()), Some("a.wrl\tC:/m/a2.step"), "going back to a row shows its choice");
 }
 
 #[test]
@@ -2474,7 +2494,7 @@ fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_prioritie
     assert!(rows[0].contains("\u{b7}"), "a row names the zone, its net and its layers: {}", rows[0]);
     let loaded = args(&s);
     let priorities = loaded["priorities"].as_object().expect("the priorities are an object");
-    assert_eq!(priorities.len(), zones);
+    assert!(priorities.is_empty(), "OK without a change sends no priority");
     fill(&mut s, "zone_priority_0", "7");
     let sent = args(&s);
     assert!(sent["priorities"].as_object().unwrap().values().any(|priority| priority == 7), "{sent}");
@@ -2803,7 +2823,8 @@ fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draw
     }).collect::<Vec<_>>();
     assert_eq!(before.len(), after.len());
     let sent = args(&s);
-    assert_eq!(sent["priorities"].as_object().map(|map| map.len()), Some(total), "OK sends the staged priorities of every zone");
+    let changed = sent["priorities"].as_object().map(|map| map.len()).unwrap_or(0);
+    assert!(changed > 0 && changed <= total, "OK sends the staged priorities that differ from the board: {changed} of {total}");
 }
 
 #[test]
@@ -2819,12 +2840,12 @@ fn cancel_in_the_zone_manager_undoes_the_properties_edited_while_it_was_open_and
     let first = crate::dialogs::pcb::zone_manager::order(&s, s.palette.form.as_ref().unwrap())[0];
     let id = s.palette.form.as_ref().unwrap().fields[first].source.as_ref().unwrap().value.clone();
     let before = priority_of(&s, &id);
-    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": (before + 7).to_string() }) });
-    assert_eq!(priority_of(&s, &id), before + 7, "the inspector edit applies at once");
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": before + 7 }) });
+    assert_eq!(priority_of(&s, &id), before + 7, "the inspector edit applies at once: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
     form::close(&mut s);
     assert_eq!(priority_of(&s, &id), before, "Cancel undoes the edit made while the manager was open");
     s.run(Action::ZoneManager);
-    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": (before + 7).to_string() }) });
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": before + 7 }) });
     (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
     assert_eq!(priority_of(&s, &id), before + 7, "OK keeps the edit");
 }
@@ -3664,22 +3685,12 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
     };
 
     s.set_selection(Default::default());
-    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_none(), "the action is enabled without a reference area");
     s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
-    assert!(matches!(s.tools.active, Some(super::tools::Active::PickArea)), "without a reference area the action asks for one on the canvas");
-    assert_eq!(super::tools::status(&s).as_deref(), Some(super::tools::area_pick::PROMPT));
-    let target = zone(&s, "Test1");
-    let at = s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|candidate| candidate.uuid == target.uuid).unwrap().outline[0].points[0];
-    let inside = super::tools::screen(&s, at);
-    super::tools::area_pick::click(&mut s, inside);
-    assert!(s.tools.active.is_none(), "a click on a placement rule area ends the picker");
-    assert!(s.palette.form.is_some(), "the dialog opens for the picked area");
-    s.palette.form = None;
-    s.set_selection(Default::default());
-
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "without a reference area the action starts the picker");
     let reference = zone(&s, "Test1");
-    s.set_selection([reference.uuid].into_iter().collect());
-    s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    super::tools::pick_click(&mut s, reference.outline[0].points[0]);
+    assert!(s.tools.active.is_none(), "the click on a rule area ends the picker");
+    assert_eq!(s.shown_selection(), vec![reference.uuid], "the picked area is the selection");
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.name, "board.repeat_layout");
     let row = form.fields.iter().find(|field| field.def.name == "area_0").expect("a row for the target area");

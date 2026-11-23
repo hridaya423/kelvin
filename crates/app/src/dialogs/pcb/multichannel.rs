@@ -80,7 +80,12 @@ fn listed_areas(s: &State) -> Vec<Value> {
 }
 
 fn selected_reference(s: &State, areas: &[Value]) -> Vec<String> {
-    let selected = s.shown_selection();
+    let mut selected = s.shown_selection();
+    if let Some(engine) = s.engine.as_ref() {
+        let groups = &engine.design().pcb().groups;
+        let members: Vec<_> = groups.iter().filter(|group| selected.contains(&group.uuid)).flat_map(|group| group.members.iter().copied()).collect();
+        selected.extend(members);
+    }
     areas.iter().filter_map(|area| area["id"].as_str()).filter(|id| selected.iter().any(|picked| picked.to_string() == *id)).map(str::to_owned).collect()
 }
 
@@ -88,9 +93,19 @@ pub fn needs_reference(s: &State) -> bool {
     selected_reference(s, &listed_areas(s)).len() != 1
 }
 
+pub fn is_reference_area(s: &State, id: kelvin_engine::kiid::Kiid) -> bool {
+    listed_areas(s).iter().any(|area| area["id"].as_str() == Some(id.to_string().as_str()))
+}
+
 pub fn why_not(s: &State) -> Option<&'static str> {
     let areas = listed_areas(s);
-    (!needs_reference(s) && areas.len() < 2).then_some(NO_TARGETS)
+    if selected_reference(s, &areas).len() != 1 {
+        None
+    } else if areas.len() < 2 {
+        Some(NO_TARGETS)
+    } else {
+        None
+    }
 }
 
 fn load(s: &State, form: &mut Form) {

@@ -373,7 +373,10 @@ fn layer_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {
 fn schematic_colors(p: &Preferences, c: &Colors) -> El {
     let (themes, actions, note) = theme_controls(p, c);
     let swatches = p.colors.schematic.iter().map(|(layer, name, color)| layer_swatch(*layer, name, color, c));
-    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+    let label = "Override individual item colors";
+    let check = Checkbox::new(p.colors.override_item_colors).on_toggle(|s: &mut State| s.toggle_override_item_colors()).build(&p.kit).key("preferences-override-item-colors").label(label);
+    let override_colors = row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0));
+    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(override_colors).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn footprint_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {

@@ -11,6 +11,9 @@ const BARREL: &str = include_str!("../../../../../../xtask/fixtures/render3d/ige
 const FAN: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/fan.igs");
 const SHEET: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/sheet.igs");
 const ELLIPSE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ellipse.igs");
+const SWEEP: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/sweep.igs");
+const BOUNDED: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/bounded.igs");
+const BOUNDED_MODEL: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/bounded_model.igs");
 const SPLINE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/spline.igs");
 
 fn model(text: &str) -> S3dModel {
@@ -232,4 +235,54 @@ fn a_parametric_spline_of_two_cubic_segments_bounds_a_face_of_the_area_under_its
         area += f64::from((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])).abs() / 2.0;
     }
     assert!((area - 2.0 * 7.75).abs() < 0.3, "{area}");
+}
+
+#[test]
+fn a_trim_on_a_swept_surface_with_a_curved_generatrix_that_winds_over_half_a_turn_keeps_the_patch_between_its_edges() {
+    let model = model(SWEEP);
+    let mesh = &model.meshes[0];
+    let (big, small, lo, hi, first, last) = (4.0_f64, 1.5_f64, -1.0_f64, 2.2_f64, 0.6_f64, 4.2_f64);
+    for position in &mesh.positions {
+        let (x, y, z) = (f64::from(position[0]), f64::from(position[1]), f64::from(position[2]));
+        let ring = x.hypot(y);
+        assert!(((ring - big).hypot(z) - small).abs() < 1e-2, "{position:?} lies on the tube");
+        let turn = y.atan2(x).rem_euclid(std::f64::consts::TAU);
+        assert!(turn >= first - 1e-2 && turn <= last + 1e-2, "{position:?} turns {turn}");
+        let around = z.atan2(ring - big);
+        assert!(around >= lo - 1e-2 && around <= hi + 1e-2, "{position:?} is at {around} round the tube");
+    }
+    let mut area = 0.0_f64;
+    for triangle in mesh.face_idx.chunks(3) {
+        let [p, q, r] = [triangle[0], triangle[1], triangle[2]].map(|i| mesh.positions[i as usize].map(f64::from));
+        let (u, v) = ([q[0] - p[0], q[1] - p[1], q[2] - p[2]], [r[0] - p[0], r[1] - p[1], r[2] - p[2]]);
+        let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        area += (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt() / 2.0;
+    }
+    let expected = 2.0 * small * (last - first) * (big * (hi - lo) + small * (hi.sin() - lo.sin()));
+    assert!((area - expected).abs() < 0.03 * expected, "{area} {expected}");
+}
+
+fn model_area(model: &S3dModel) -> f64 {
+    let mesh = &model.meshes[0];
+    mesh.face_idx
+        .chunks(3)
+        .map(|triangle| {
+            let [p, q, r] = [triangle[0], triangle[1], triangle[2]].map(|i| mesh.positions[i as usize].map(f64::from));
+            let (u, v) = ([q[0] - p[0], q[1] - p[1], q[2] - p[2]], [r[0] - p[0], r[1] - p[1], r[2] - p[2]]);
+            let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt() / 2.0
+        })
+        .sum()
+}
+
+#[test]
+fn a_bounded_surface_keeps_the_part_of_its_surface_inside_the_boundary_with_or_without_curves_in_parameter_space() {
+    let expected = 2.0 * 0.33 * 1000.0_f64.sqrt();
+    for (name, text) in [("with parameter space curves", BOUNDED), ("with model space curves only", BOUNDED_MODEL)] {
+        let model = model(text);
+        assert_eq!(model.meshes.len(), 1, "{name}");
+        assert_eq!(colours(&model), [[0.0, 1.0, 0.0]], "{name}: the colour of the bounded surface entity");
+        let area = model_area(&model);
+        assert!((area - expected).abs() < 0.02 * expected, "{name}: {area} {expected}");
+    }
 }

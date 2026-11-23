@@ -89,7 +89,7 @@ fn flipped(align: HAlign) -> HAlign {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct AutoplaceOptions {
     pub allow_rejustify: bool,
     pub align_to_grid: bool,

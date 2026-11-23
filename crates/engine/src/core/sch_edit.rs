@@ -450,12 +450,12 @@ fn autoplace_symbol(work: &mut Work, id: Kiid) {
     if !symbol.fields_autoplaced {
         return;
     }
-    autoplace(work, &mut symbol, AutoplaceAlgo::Auto, AutoplaceOptions::default());
+    autoplace(work, &mut symbol, AutoplaceAlgo::Auto, work.design.autoplace_options);
     work.put(SchItem::Symbol(symbol));
 }
 
 pub(super) fn autoplace_placed_symbol(design: &Design, doc: DocId, symbol: &mut Symbol) {
-    autoplace(&Work::new(design, doc), symbol, AutoplaceAlgo::Auto, AutoplaceOptions::default());
+    autoplace(&Work::new(design, doc), symbol, AutoplaceAlgo::Auto, design.autoplace_options);
 }
 
 pub(super) fn autoplace_placed_label(design: &Design, doc: DocId, label: &mut Label) {

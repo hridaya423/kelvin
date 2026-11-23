@@ -22,7 +22,7 @@ mod angle_item;
 mod board_prune;
 mod construction;
 pub use construction::now_ms;
-mod bounding_boxes;
+pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
@@ -33,7 +33,6 @@ mod draw_table;
 mod pair_card;
 mod break_card;
 mod inspect_pick;
-pub(in crate::shell) mod area_pick;
 mod via_card;
 mod via_net_card;
 mod size_card;
@@ -144,7 +143,6 @@ pub enum Active {
     HighlightNets,
     LocalRatsnest,
     InspectPick(inspect_pick::InspectPick),
-    PickArea,
     Origin(&'static str),
     ZoomArea,
     PointEdit(point_edit::PointEdit),
@@ -281,7 +279,6 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::PointEdit(_)) => point_edit::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
-        Some(Active::PickArea) => area_pick::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -337,7 +334,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Probe) => probe::moved(s, point),
         Some(Active::PointEdit(_)) => point_edit::moved(s, point, tx.mods()),
-        Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::PickArea | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
+        Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed && !cursor_view::visible(s) {
@@ -531,6 +528,10 @@ pub fn drill_origin_click(s: &mut State, at: V2) {
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
     pick::start(s, item, x, y, then);
+}
+
+pub fn start_pick_area(s: &mut State) {
+    pick::start_area(s);
 }
 
 pub fn start_pick_member(s: &mut State) {
@@ -919,6 +920,10 @@ pub fn selected_sheet_symbol(s: &State) -> bool {
 
 pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
+}
+
+pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {
+    sheet_draw::start_placing_shape(s, lib_id, false, Some(unit), Some(body_style));
 }
 
 pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {
@@ -1349,6 +1354,10 @@ pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
     bounding_boxes::boxes(s)
 }
 
+pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
+    bounding_boxes::hulls(s)
+}
+
 pub fn toggle_bounding_boxes(s: &mut State) {
     bounding_boxes::toggle(s);
 }
@@ -1374,7 +1383,7 @@ fn tool_overlay(s: &State) -> Vec<El> {
         Some(Active::Pick(p)) => pick::overlay(s, p),
         Some(Active::Block(b)) => block::overlay(s, b),
         Some(Active::Reference(r)) => reference::overlay(s, r),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::PickArea | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
         Some(Active::PointEdit(_)) => point_edit::overlay(s),
         None => select::overlay(s),
     }
@@ -1470,7 +1479,6 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         Some(Active::InspectPick(p)) => return Some(inspect_pick::hint(p).to_owned()),
-        Some(Active::PickArea) => return Some(area_pick::PROMPT.to_owned()),
         Some(Active::PointEdit(_)) => return Some("Point editor · drag to the new place · Esc puts the point back".to_owned()),
         Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
         Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),

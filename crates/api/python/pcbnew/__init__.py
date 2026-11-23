@@ -14,7 +14,8 @@ from ._vector3 import VECTOR3D
 from ._units import *
 from ._vector import FOOTPRINTS, GENERATORS, GROUPS, KIID_PATH, KIID_VECT_LIST, LSEQ, MARKERS, PADS_VEC, PCB_FIELD_VEC, PCB_FIELDS, PCB_POINTS, TRACKS_VEC, VECTOR_FP_3DMODEL, VECTOR_SHAPEPTR, VECTOR_VECTOR2I, VIA_DIMENSION_Vector, ZONES, base_seqVect, intVector, wxPoint_Vector
 from ._paths import ExpandEnvVarSubstitutions, ExpandPathVariables, ExpandTextVars, GetGeneratedFieldDisplayName, ResolveProjectPath
-from ._shape import SHAPE_CIRCLE, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
+from ._shape import SHAPE_CIRCLE, SHAPE_RECT, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
+from ._shape_base import SHAPE_BASE
 from ._maps import MAP_STRING_STRING, NETCODES_MAP, NETNAMES_MAP, STRINGSET, netclasses_map, wxString
 from ._data_structs import ARC_MID, CLIPPER_Z_VALUE, D356_RECORD, EDA_SHAPE_HATCH_CACHE_DATA, FOOTPRINT_COURTYARD_CACHE_DATA, FP_UNIT_INFO, ISOLATED_ISLANDS, JOBFILE_PARAMS, LAYERS_CHECKED, RN_DYNAMIC_LINE, ZONE_LAYER_PROPERTIES
 from ._structs import DRILL_PRECISION, DRILL_SPAN, DRILL_TOOL, FP_3DMODEL, LAYER, TEMPLATE_FIELDNAME, TEXT_ITEM_INFO, UTILS_BOX3D
@@ -26,6 +27,7 @@ from ._formatter import FILE_OUTPUTFORMATTER, IO_ERROR, KI_PARAM_ERROR, OUTPUTFO
 from ._readers import FILE_LINE_READER, INPUTSTREAM_LINE_READER, LINE_READER, STRING_LINE_READER
 from ._cache_structs import FOOTPRINT_GEOMETRY_CACHE_DATA, HOLE_INFO, ITEM_FIELD_CACHE_KEY, ITEM_SELECTOR_LAYER_CACHE_KEY, PTR_LAYER_CACHE_KEY, PTR_PTR_CACHE_KEY, PTR_PTR_LAYER_CACHE_KEY
 from ._gal import GAL_SET, PLOT_PARAMS
+from ._misc_functions import BOX2ISafe, SafeReadFile, UpdateUserInterface, _swig_add_metaclass, _swig_repr, _swig_setattr_nondynamic_class_variable, _swig_setattr_nondynamic_instance_variable
 from ._templates import TEMPLATES
 from ._plain import BASE_SET, HIGH_LIGHT_INFO, KIID_NIL_SET_RESET, VECTOR2I_EXTENDED_TYPE, CompareByUuid, _SwigNonDynamicMeta, cmp_drawings, cmp_pads, cmp_zones
 from ._plot import COLOR4D, PCB_PLOT_PARAMS

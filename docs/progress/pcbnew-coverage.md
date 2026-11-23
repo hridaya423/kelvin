@@ -12,7 +12,7 @@
 | BOX2I | 35 | 47 | 12 methods |
 | CLIPPER_Z_VALUE | 2 | 2 | none |
 | CN_DISJOINT_NET_ENTRY | 0 | 5 | 5 methods |
-| COLOR4D | 31 | 36 | 5 methods |
+| COLOR4D | 36 | 36 | none |
 | CONNECTIVITY_DATA | 0 | 39 | 39 methods |
 | CompareByUuid | 0 | 0 | none |
 | D356_RECORD | 17 | 17 | none |
@@ -22,10 +22,10 @@
 | DRILL_PRECISION | 3 | 3 | none |
 | DRILL_SPAN | 9 | 9 | none |
 | DRILL_TOOL | 9 | 9 | none |
-| EDA_ANGLE | 22 | 26 | 4 methods |
+| EDA_ANGLE | 26 | 26 | none |
 | EDA_GROUP | 0 | 12 | 12 methods |
 | EDA_ITEM | 14 | 63 | 49 methods |
-| EDA_IU_SCALE | 4 | 9 | 5 methods |
+| EDA_IU_SCALE | 9 | 9 | none |
 | EDA_SHAPE | 43 | 96 | 53 methods |
 | EDA_SHAPE_HATCH_CACHE_DATA | 2 | 2 | none |
 | EDA_TEXT | 61 | 95 | 34 methods |
@@ -60,15 +60,15 @@
 | ITEM_FIELD_CACHE_KEY | 0 | 2 | 2 methods |
 | ITEM_SELECTOR_LAYER_CACHE_KEY | 0 | 4 | 4 methods |
 | JOBFILE_PARAMS | 2 | 2 | none |
-| KIID | 2 | 14 | 12 methods |
+| KIID | 13 | 14 | 1 methods |
 | KIID_NIL_SET_RESET | 0 | 0 | none |
-| KIID_PATH | 1 | 3 | 2 methods |
+| KIID_PATH | 3 | 3 | none |
 | KIID_VECT_LIST | 22 | 22 | none |
 | KI_PARAM_ERROR | 1 | 1 | none |
 | KiCadPlugin | 3 | 3 | none |
 | LAYER | 9 | 9 | none |
 | LAYERS_CHECKED | 2 | 2 | none |
-| LIB_ID | 3 | 21 | 18 methods |
+| LIB_ID | 21 | 21 | none |
 | LINE_READER | 0 | 5 | 5 methods |
 | LSEQ | 1 | 1 | none |
 | LSET | 17 | 48 | 31 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 132 of 180, class members 2031 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 132 of 180, class members 2076 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

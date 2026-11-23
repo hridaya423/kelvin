@@ -7,6 +7,7 @@ from kipy.proto.board import board_types_pb2 as proto
 from kipy.proto.common.commands import editor_commands_pb2 as editor_commands
 from kipy.proto.common.types import base_types_pb2 as base
 
+from ._kiid import KIID
 from ._session import Session
 
 from . import _constants as C
@@ -211,54 +212,6 @@ class PADS(ItemList):
     pass
 
 
-class KIID_PATH:
-    def __init__(self, values=()):
-        self._values = list(values)
-
-    def AsString(self):
-        return "".join("/" + value for value in self._values)
-
-    def __str__(self):
-        return self.AsString()
-
-    def __len__(self):
-        return len(self._values)
-
-    def __iter__(self):
-        return iter(KIID(value) for value in self._values)
-
-    def __eq__(self, other):
-        return self._values == other._values
-
-    def empty(self):
-        return not self._values
-
-    def size(self):
-        return len(self._values)
-
-
-class KIID:
-    def __init__(self, text=""):
-        self._text = text
-
-    def AsString(self):
-        return self._text
-
-    AsLegacyTimestampString = AsString
-
-    def __eq__(self, other):
-        return isinstance(other, KIID) and self._text == other._text
-
-    def __hash__(self):
-        return hash(self._text)
-
-    def __str__(self):
-        return self._text
-
-    def __repr__(self):
-        return f"KIID({self._text!r})"
-
-
 def vector(message):
     return VECTOR2I(message.x_nm, message.y_nm)
 
@@ -295,7 +248,7 @@ class EDA_ITEM:
 
     @property
     def m_Uuid(self):
-        return KIID(self._proto.id.value if hasattr(self._proto, "id") else "")
+        return KIID(self._proto.id.value) if getattr(self._proto, "id", None) is not None and self._proto.id.value else KIID._unset()
 
     def GetUUID(self):
         return self.m_Uuid
@@ -637,7 +590,7 @@ class NETINFO_ITEM(BOARD_ITEM):
 
     @property
     def m_Uuid(self):
-        return KIID("")
+        return KIID._unset()
 
 
 class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):

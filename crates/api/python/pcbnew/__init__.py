@@ -11,7 +11,7 @@ from ._zone_fill import ZONE_FILLER
 from ._seg import OPT_VECTOR2I, SEG
 from ._vector3 import VECTOR3D
 from ._units import *
-from ._vector import FOOTPRINTS, GENERATORS, GROUPS, KIID_VECT_LIST, LSEQ, MARKERS, PADS_VEC, PCB_FIELD_VEC, PCB_FIELDS, PCB_POINTS, TRACKS_VEC, VECTOR_FP_3DMODEL, VECTOR_SHAPEPTR, VECTOR_VECTOR2I, VIA_DIMENSION_Vector, ZONES, base_seqVect, intVector, wxPoint_Vector
+from ._vector import FOOTPRINTS, GENERATORS, GROUPS, KIID_PATH, KIID_VECT_LIST, LSEQ, MARKERS, PADS_VEC, PCB_FIELD_VEC, PCB_FIELDS, PCB_POINTS, TRACKS_VEC, VECTOR_FP_3DMODEL, VECTOR_SHAPEPTR, VECTOR_VECTOR2I, VIA_DIMENSION_Vector, ZONES, base_seqVect, intVector, wxPoint_Vector
 from ._paths import ExpandEnvVarSubstitutions, ExpandPathVariables, ExpandTextVars, GetGeneratedFieldDisplayName, ResolveProjectPath
 from ._shape import SHAPE_CIRCLE, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
 from ._maps import MAP_STRING_STRING, NETCODES_MAP, NETNAMES_MAP, STRINGSET, netclasses_map, wxString

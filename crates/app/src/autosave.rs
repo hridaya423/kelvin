@@ -8,8 +8,11 @@ use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::common_settings::new_common_settings;
 use kelvin_engine::vcs::{HistoryConfig, HistoryFileData, HistoryManager, LocalHistory};
 
+use rune::Waker;
+
 use crate::shell::State;
 use crate::shell::confirm::{Dialog, Icon, Reply, show};
+use crate::shell::open;
 
 const RECOVERED_EXTENSIONS: [&str; 2] = ["kicad_sch", "kicad_pcb"];
 
@@ -159,11 +162,20 @@ impl State {
         self.autosave.due = None;
     }
 
-    pub fn autosave_check_after_open(&mut self) {
-        let Some(engine) = self.engine.as_ref() else { return };
-        let manager = HistoryManager::new(LocalHistory::with_config(&engine.design().dir, HistoryConfig::load()));
+    pub fn open_project(&mut self, path: PathBuf, waker: Waker) {
+        let directory = if path.is_dir() { path.clone() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
+        self.check_autosave(&directory, move |s, cancelled| {
+            if !cancelled {
+                s.opening = open::spawn(path, s.look(), waker);
+            }
+        });
+    }
+
+    pub fn check_autosave(&mut self, directory: &Path, then: impl FnOnce(&mut State, bool) + 'static) {
+        let manager = HistoryManager::new(LocalHistory::with_config(directory, HistoryConfig::load()));
         let stale = manager.find_stale_autosave_files(&RECOVERED_EXTENSIONS);
         if stale.is_empty() {
+            then(self, false);
             return;
         }
         let rows = rows(&stale);
@@ -181,9 +193,7 @@ impl State {
             if let Some(failure) = failures.first() {
                 s.toast("Auto-Save Recovery", failure, false);
             }
-            if answer.reply == Reply::Yes {
-                s.reopen();
-            }
+            then(s, answer.reply == Reply::Cancel);
         })
         .icon(Icon::Question)
         .buttons(&[(Reply::Yes, "Restore Auto-saved"), (Reply::No, "Keep Current"), (Reply::Ok, "Keep Both"), (Reply::Cancel, "Cancel Open")], Some(Reply::Yes))
@@ -203,15 +213,23 @@ pub mod scenes {
         let Ok(mut text) = std::fs::read_to_string(&source) else { return };
         text.push_str(" ");
         if std::fs::write(&autosave, text).is_ok() {
-            s.autosave_check_after_open();
+            s.check_autosave(&directory, |_, _| {});
             let _ = std::fs::remove_file(&autosave);
         }
+    }
+
+    pub fn recovery_none_checked(s: &mut State) {
+        recovery(s);
+        crate::shell::confirm::mark_rows(s, None, false);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use crate::shell::confirm::{Reply, answer};
     use crate::shell::{View, open};
 
@@ -282,12 +300,15 @@ mod tests {
         assert!(autosave.is_file(), "the autosave file stands beside the schematic");
         drop(s);
 
-        let mut s = opened(&directory);
-        s.autosave_check_after_open();
-        assert!(s.confirm.is_open(), "the editor offers the newer auto-saved copy");
+        let mut s = State::blank();
+        let ended = Rc::new(Cell::new(None));
+        let seen = ended.clone();
+        s.check_autosave(&directory, move |_, cancelled| seen.set(Some(cancelled)));
+        assert!(s.confirm.is_open() && ended.get().is_none(), "the dialog comes before the editor loads the file");
         answer(&mut s, Reply::Yes);
         assert!(!autosave.exists());
         assert!(std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap().contains("Edited before the crash"));
+        assert_eq!(ended.get(), Some(false), "the open goes on after the restore");
         let _ = std::fs::remove_dir_all(&directory);
     }
 
@@ -303,12 +324,36 @@ mod tests {
         text.push(' ');
         std::thread::sleep(std::time::Duration::from_millis(1100));
         std::fs::write(&autosave, text).unwrap();
-        let mut s = opened(&directory);
-        s.autosave_check_after_open();
+        let mut s = State::blank();
+        s.check_autosave(&directory, |_, _| {});
         assert!(s.confirm.is_open());
         crate::shell::confirm::mark_rows(&mut s, Some(0), false);
         answer(&mut s, Reply::No);
-        assert!(autosave.exists(), "the unchecked file is left alone by Keep Current");
+        assert!(s.confirm.is_open(), "with no row checked the three actions do nothing");
+        answer(&mut s, Reply::Cancel);
+        assert!(autosave.exists(), "the unchecked file is left alone by the choices");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn cancel_open_ends_the_open_and_a_directory_without_autosave_files_opens_at_once() {
+        let directory = scratch("cancel");
+        let source = directory.join("a.kicad_sch");
+        let autosave = directory.join("_autosave-a.kicad_sch");
+        std::fs::write(&source, "old").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(&autosave, "new").unwrap();
+        let mut s = State::blank();
+        let ended = Rc::new(Cell::new(None));
+        let seen = ended.clone();
+        s.check_autosave(&directory, move |_, cancelled| seen.set(Some(cancelled)));
+        answer(&mut s, Reply::Cancel);
+        assert_eq!((ended.get(), autosave.exists(), std::fs::read_to_string(&source).unwrap()), (Some(true), true, "old".to_owned()));
+        std::fs::remove_file(&autosave).unwrap();
+        let seen = ended.clone();
+        s.check_autosave(&directory, move |_, cancelled| seen.set(Some(cancelled)));
+        assert!(!s.confirm.is_open());
+        assert_eq!(ended.get(), Some(false));
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

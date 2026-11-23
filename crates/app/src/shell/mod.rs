@@ -802,7 +802,7 @@ pub fn setup(s: &mut State, waker: Waker) {
         }
     }
     if let Some(path) = s.pending.take() {
-        s.opening = open::spawn(path, s.look(), waker.clone());
+        s.open_project(path, waker.clone());
     }
     s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
@@ -859,7 +859,6 @@ impl State {
         self.vcs_refresh();
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
-        self.autosave_check_after_open();
     }
 
     pub fn reopen(&mut self) {
@@ -2730,12 +2729,17 @@ pub(crate) fn rule_area_scene(s: &mut State, placement: bool) {
     let corner = |dx: i32, dy: i32| json!([at.x + dx, at.y + dy]);
     let points = json!([corner(-6_000_000, -6_000_000), corner(6_000_000, -6_000_000), corner(6_000_000, 6_000_000), corner(-6_000_000, 6_000_000)]);
     s.engine_call(Call { command: "board.add_rule_area".into(), args: json!({ "layer": "F.Cu", "points": points, "name": "Keepout" }) });
+    if placement {
+        let assignment = json!({ "component_class": "Power", "conditions": [{ "type": "REFERENCE", "primary": "U1" }] });
+        s.engine_call(Call { command: "component_classes.set".into(), args: json!({ "assignments": [assignment] }) });
+    }
     let Some(area) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, board)| board.zones.iter().rev().find(|zone| zone.is_rule_area).map(|zone| zone.uuid)) else { return };
     s.set_selection(std::iter::once(area).collect());
     s.zoom_to_selection(false);
     s.item_action(model::ItemAction::RuleAreaProperties);
     if let (true, Some(form)) = (placement, s.palette.form.as_mut()) {
-        form.choose("placement", "sheet");
+        form.choose("placement", "component_class");
+        form.fill("component_class", "Power");
         let dialog = form.dialog.expect("a dialog form");
         (dialog.changed)(form, "placement");
         palette::form::check(s);
@@ -2887,11 +2891,13 @@ Produce PCB")),
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("move-corner-to", tools::move_corner_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("point-editor-arc-keep-center", |s| tools::point_edit_arc_scene(s, 0)),
     ("point-editor-arc-keep-endpoints", |s| tools::point_edit_arc_scene(s, 1)),
     ("point-editor-arc-keep-radius", |s| tools::point_edit_arc_scene(s, 2)),
     ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
+    ("point-editor-anchors-debug", tools::point_edit_anchors_debug_scene),
     ("point-editor-extension-snaps", tools::point_edit_extension_snap_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
@@ -3776,6 +3782,7 @@ Produce PCB")),
     ("hotkeys-capture", palette::hotkeys::scene_capture),
     ("hotkeys-changed", palette::hotkeys::scene_changed),
     ("context-menu", palette::scenes::context_menu),
+    ("show-context-menu", palette::scenes::show_context_menu_action),
     ("context-zoom", palette::scenes::context_zoom),
     ("context-select", palette::scenes::context_select),
     ("context-footprint", palette::scenes::context_footprint),
@@ -3995,6 +4002,7 @@ Produce PCB")),
     ("board-setup-classes", crate::setup::scene_component_classes),
     ("board-setup-layers", |s| setup_page(s, Action::BoardSetup, "Board Editor Layers")),
     ("board-setup-rules", |s| setup_page(s, Action::BoardSetup, "Custom Rules")),
+    ("board-setup-rules-complete", crate::setup::scene_rules_complete),
     ("board-setup-defaults", |s| setup_page(s, Action::BoardSetup, "Defaults")),
     ("board-setup-stackup", |s| setup_page(s, Action::BoardSetup, "Physical Stackup")),
     ("board-setup-stackup-color", |s| {
@@ -4621,6 +4629,7 @@ Produce PCB")),
     ("print-board-scale", print_board::scenes::custom_scale),
     ("print-schematic", print_sch::scenes::open),
     ("autosave-recovery", crate::autosave::scenes::recovery),
+    ("autosave-recovery-none", crate::autosave::scenes::recovery_none_checked),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
@@ -4864,7 +4873,7 @@ impl State {
         *self = fresh;
         let Some(path) = path else { return };
         match self.waker.clone() {
-            Some(waker) => self.opening = open::spawn(path, self.look(), waker),
+            Some(waker) => self.open_project(path, waker),
             None => self.pending = Some(path),
         }
     }

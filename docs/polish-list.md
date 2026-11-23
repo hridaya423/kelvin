@@ -9,3 +9,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Design blocks: Linked design blocks | snapshot verdict open
 - interchange | Apply Design Block Layout | snapshot verdict open
 - interchange | Design Block Properties | snapshot verdict open
+- interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)

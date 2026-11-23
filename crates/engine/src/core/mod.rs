@@ -913,6 +913,13 @@ impl Engine {
         Ok(tool)
     }
 
+    pub fn route_allows_drc_violations(&mut self) -> bool {
+        if let Some(pending) = &self.route.settings {
+            return pending.allow_drc_violations();
+        }
+        self.route.tool.as_mut().is_some_and(|tool| tool.settings().allow_drc_violations())
+    }
+
     pub fn route_settings(&mut self) -> Result<serde_json::Value, CommandError> {
         Ok(route_steps::settings_json(self.route_tool()?))
     }

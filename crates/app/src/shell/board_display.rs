@@ -400,3 +400,15 @@ pub fn force_show_fields_scene(s: &mut State, on: bool) {
     s.set_selection(std::collections::HashSet::from([id]));
     s.zoom_to_area(low, high);
 }
+
+pub fn via_color_scene(s: &mut State, on: bool) {
+    s.set_view(View::Board);
+    let Some((low, high)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| {
+        let fp = b.footprints.iter().find(|fp| fp.pads.len() >= 6)?;
+        Some((V2::new(fp.pos.x - 9_000_000, fp.pos.y - 7_000_000), V2::new(fp.pos.x + 9_000_000, fp.pos.y + 7_000_000)))
+    }) else { return };
+    s.ui.pcbnew.pcb_display_pad_use_via_color_for_normal_th_padstacks = on;
+    s.apply_board_display();
+    s.zoom_to_area(low, high);
+}
+

@@ -1,9 +1,10 @@
 use rune::{El, Icon, col, el, row};
 
 use super::tools::{self, SheetDrawKind as DrawKind};
-use super::chrome::{pill, tool_button};
+use super::chrome::{action_button, pill, tool_button};
 use super::icons;
 use super::keymap::Action;
+use super::toolbar_config::{self, Slot, ToolbarEditor};
 use super::{State, View};
 use crate::theme::space;
 
@@ -116,20 +117,23 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
         .help("Select")
         .help_keys(s.keymap.caps(Action::ClearSelection))
         .on_press(|s: &mut State| tools::selection_tool(s));
-    let button = |kind: DrawKind| {
-        let action = kind.action();
+    let button = |action: Action| {
+        let kind = GROUPS.iter().flat_map(|group| group.iter()).copied().find(|kind| kind.action() == action);
         let name = s.keymap.binding(action).name.clone();
         let shown = s.action_name(action);
-        tool_button(c, format!("sch-tool-{name}"), glyph(kind), size, running == Some(kind))
+        action_button(c, format!("sch-tool-{name}"), kind.map(glyph), &shown, size, kind.is_some() && running == kind)
             .label(shown.clone())
             .help(shown)
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };
     let mut items = vec![(false, select)];
-    for (i, group) in GROUPS.iter().enumerate() {
-        items.push((true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)));
-        items.extend(group.iter().map(|&kind| (false, button(kind))));
+    for (i, slot) in toolbar_config::slots(s, ToolbarEditor::Schematic).into_iter().enumerate() {
+        items.push(match slot {
+            Slot::Gap => (true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)),
+            Slot::Spacer(width) => (false, el().key(format!("sch-tools-space-{i}")).w(width.max(0) as f32).h(1.0)),
+            Slot::Action(action) => (false, button(action)),
+        });
     }
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push((true, el().key("sch-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge)));

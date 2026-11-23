@@ -125,6 +125,7 @@ pub fn overlay(s: &State) -> Option<El> {
             Tab::Objects | Tab::Nets => format!("object{layer}"),
         },
         Host::Net(code) => format!("net-row-{code}"),
+        Host::Class(at) => format!("netclass-row-{}", super::nets::class_names(s).get(at)?),
         _ => return None,
     };
     Some(color::view(picker, &s.theme.c).anchored_fit(row, Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))

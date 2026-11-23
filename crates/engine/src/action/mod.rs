@@ -1,4 +1,5 @@
 pub mod action_manager;
+pub mod construction_manager;
 pub mod grid_helper;
 pub mod hotkey_store;
 pub mod hotkeys_basic;

@@ -49,6 +49,7 @@ pub struct SubItem {
 pub struct Sheets {
     pub settings: SchematicSettings,
     pub drawing_sheet: DrawingSheet,
+    pub drawing_sheet_file: Option<std::path::PathBuf>,
     pub entries: Vec<SheetEntry>,
     pub current: usize,
     pub back: Vec<usize>,
@@ -96,6 +97,7 @@ impl Sheets {
         Sheets {
             settings,
             drawing_sheet,
+            drawing_sheet_file: project.and_then(|p| p.schematic_drawing_sheet_file.clone()),
             entries,
             current: 0,
             back: Vec::new(),

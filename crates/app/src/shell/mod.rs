@@ -989,7 +989,8 @@ impl State {
         let design = engine.design();
         let Some(_) = &design.board else { return false };
         let name = design.name(DocId::Board);
-        diff.added.iter().chain(&diff.removed).chain(&diff.modified).any(|change| change.document == name)
+        let project = engine.project.as_ref().and_then(|project| project.path.file_name()).map(|name| name.to_string_lossy().into_owned());
+        diff.added.iter().chain(&diff.removed).chain(&diff.modified).any(|change| change.document == name || project.as_deref() == Some(change.document.as_str()))
     }
 
     fn sheet_paths(&self) -> Vec<String> {
@@ -1005,6 +1006,11 @@ impl State {
             return;
         }
         sheets.zoom = self.canvases[SHEET].points_per_nm;
+        let file = engine.project.as_ref().and_then(|project| project.schematic_drawing_sheet_file.clone());
+        if file != sheets.drawing_sheet_file {
+            sheets.drawing_sheet = engine.design().drawing_sheet.clone();
+            sheets.drawing_sheet_file = file;
+        }
         self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }

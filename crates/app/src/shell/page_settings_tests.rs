@@ -101,3 +101,41 @@ fn the_preview_of_the_page_settings_follows_the_paper_and_the_orientation() {
     choose(&mut s, "paper", "A0");
     assert!(s.canvases[PREVIEW].destination().1 < portrait.1 / 3.0, "A0 is four times the area of A4, so its fit zoom is less than a third of the A4 one");
 }
+
+#[test]
+fn a_drawing_sheet_file_chosen_in_the_dialog_is_the_drawing_sheet_of_the_project_after_ok_and_the_empty_choice_resets_it() {
+    let Some(mut s) = project(View::Board) else { return };
+    let file = std::env::temp_dir().join(format!("kelvin-own-sheet-{}.kicad_wks", std::process::id()));
+    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    let name = file.to_string_lossy().replace('\\', "/");
+    crate::dialogs::open(&mut s, &BOARD);
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["drawing_sheet"], json!(""));
+    fill(&mut s, "drawing_sheet", &name);
+    form::apply(&mut s);
+    let project = s.engine.as_ref().unwrap().project.as_ref().unwrap();
+    assert_eq!(project.file.board_drawing_sheet_file(), name);
+    assert_eq!(project.board_drawing_sheet_file.as_deref(), Some(file.as_path()));
+    crate::dialogs::open(&mut s, &BOARD);
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["drawing_sheet"], json!(name), "the dialog opens with the file of the project");
+    fill(&mut s, "drawing_sheet", "");
+    form::apply(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().project.as_ref().unwrap().board_drawing_sheet_file, None);
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn a_drawing_sheet_file_chosen_in_the_schematic_dialog_draws_the_sheet_of_the_editor() {
+    let Some(mut s) = project(View::Schematic) else { return };
+    let file = std::env::temp_dir().join(format!("kelvin-own-sch-sheet-{}.kicad_wks", std::process::id()));
+    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    let before = s.sheets.as_ref().unwrap().drawing_sheet.items.len();
+    assert!(before > 1);
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    fill(&mut s, "drawing_sheet", &file.to_string_lossy().replace('\\', "/"));
+    form::apply(&mut s);
+    assert_eq!(s.sheets.as_ref().unwrap().drawing_sheet.items.len(), 1, "the editor draws the empty sheet of the file");
+    s.engine.as_mut().unwrap().undo().unwrap();
+    s.rebuild_sheet();
+    assert_eq!(s.sheets.as_ref().unwrap().drawing_sheet.items.len(), before, "the undo returns the sheet of the project");
+    let _ = std::fs::remove_file(&file);
+}

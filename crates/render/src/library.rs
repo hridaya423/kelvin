@@ -56,7 +56,7 @@ pub fn schematic_preview(file: &std::path::Path, size: (u32, u32), style: impl F
     Some(Preview { scene: built.scene, camera })
 }
 
-pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, size: (u32, u32)) -> Option<Preview> {
+pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, drawing_sheet: DrawingSheet, size: (u32, u32)) -> Option<Preview> {
     let mut screen = Screen::new();
     screen.page = page.clone();
     screen.title_block = title_block.clone();
@@ -73,7 +73,8 @@ pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, size: (u32, u32))
         variants: Default::default(),
     };
     schematic.refresh_hierarchy();
-    let context = SheetContext::new(&schematic, 0, &[]);
+    let mut context = SheetContext::new(&schematic, 0, &[]);
+    context.drawing_sheet = drawing_sheet;
     let schematic_settings = SchematicSettings::default();
     let connectivity = Connectivity::defaults(&schematic_settings);
     let mut settings = SchRenderSettings::editor(&schematic_settings);

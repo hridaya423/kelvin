@@ -28,6 +28,7 @@ pub mod lib_symbol;
 pub mod line_hop;
 pub mod plot;
 pub mod point_editor;
+pub mod point_editor_table;
 mod lib_write;
 pub mod netlist;
 pub mod pin_numbers;

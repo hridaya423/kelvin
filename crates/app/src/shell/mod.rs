@@ -3419,6 +3419,7 @@ Produce PCB")),
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
     ("table-cells-selected", tools::table_cells_scene),
+    ("table-cell-point-editor", tools::table_cell_point_editor_scene),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
         let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.zones.first().map(|zone| zone.uuid)) else { return };
@@ -3674,6 +3675,7 @@ Produce PCB")),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
     ("context-pins", palette::scenes::context_pins),
+    ("probe-pin", palette::scenes::probe_pin),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {

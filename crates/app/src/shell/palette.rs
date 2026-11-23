@@ -574,11 +574,11 @@ pub fn view(s: &State, window_h: f32) -> El {
         (Some(editor), _) => (hotkeys::view(s, editor, window_h), "Hotkeys", hotkeys::WIDTH, window_h * 0.08),
         (None, Some(form)) if form.dialog.is_some() || form.export.is_some() => {
             let top = window_h * DIALOG_TOP;
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.dialog.map_or(form.title, |d| d.title), WIDTH, top)
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.dialog.map_or(form.title, |d| d.title)), WIDTH, top)
         }
         (None, Some(form)) => {
             let top = (window_h * 0.12).max(window_h * 0.5 - 220.0);
-            (form::view(s, form, window_h - top - DIALOG_CHROME_H), form.title, WIDTH, top)
+            (form::view(s, form, window_h - top - DIALOG_CHROME_H), s.tr(form.title), WIDTH, top)
         }
         (None, None) => (list(s), "Command palette", WIDTH, (window_h * 0.12).max(window_h * 0.5 - 220.0)),
     };
@@ -754,6 +754,13 @@ pub mod scenes {
         if let Some(menu) = s.palette.menu.as_mut() {
             menu.open = menu.rows.iter().position(|r| matches!(r, super::menu::Row::Submenu { title: "Symbol Unit", .. }));
         }
+    }
+
+    pub fn probe_pin(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let reference = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).map(|component| component.reference.clone()).unwrap_or_default();
+        let mut mail = format!(r#"$PART: "{reference}" $PAD: "1""#);
+        s.express_mail(crate::shell::kiway::Frame::Schematic, crate::shell::kiway::Mail::CrossProbe, &mut mail);
     }
 
     pub fn context_pins(s: &mut State) {

@@ -221,3 +221,27 @@ fn a_covered_cell_that_holds_text_is_empty_in_the_saved_file_after_table_edit() 
     assert!(cells[2].contains("(table_cell \"t2\""), "{}", cells[2]);
     assert_eq!(saved.matches("rgb(").count() + saved.matches("stale").count(), 0);
 }
+
+#[test]
+fn the_edge_handles_of_a_schematic_table_cell_set_the_width_of_its_column_and_the_height_of_its_row_and_undo_in_one_step() {
+    let (mut engine, before) = lettered_table("sch-table-point");
+    let cell = before.cells[5].uuid.to_string();
+    let (start, end) = (before.cells[5].start, before.cells[5].end);
+    let nm = |value: i32| i64::from(value) * 100;
+    let listed = engine.query("sch_item.edit_points", &json!({ "id": cell })).unwrap();
+    assert_eq!(listed["points"], json!([[nm(end.x), nm(end.y - (end.y - start.y) / 2)], [nm(end.x - (end.x - start.x) / 2), nm(end.y)]]));
+    engine.apply_batch(&[call("sch_item.move_point", json!({ "id": cell, "point": 0, "to": [nm(end.x + 20_000), nm(end.y - (end.y - start.y) / 2)] }))]).unwrap();
+    let wider = tables(&engine).pop().unwrap();
+    assert_eq!(wider.column_width(1), before.column_width(1) + 20_000);
+    assert_eq!(wider.row_height(1), before.row_height(1));
+    assert_eq!(wider.cells[6].start.x, before.cells[6].start.x + 20_000);
+    let moved = wider.cells[5].end;
+    engine.apply_batch(&[call("sch_item.move_point", json!({ "id": cell, "point": 1, "to": [nm(moved.x - (moved.x - start.x) / 2), nm(moved.y - 10_000)] }))]).unwrap();
+    let shorter = tables(&engine).pop().unwrap();
+    assert_eq!(shorter.row_height(1), before.row_height(1) - 10_000);
+    assert_eq!(shorter.cells[9].start.y, before.cells[9].start.y - 10_000);
+    engine.undo().unwrap();
+    assert_eq!(tables(&engine).pop().unwrap(), wider);
+    engine.undo().unwrap();
+    assert_eq!(tables(&engine).pop().unwrap(), before);
+}

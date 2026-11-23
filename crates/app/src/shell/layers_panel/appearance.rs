@@ -34,6 +34,7 @@ pub struct Appearance {
     pub ratsnest_mode: super::super::ratsnest::Mode,
     pub net_color_mode: super::super::ratsnest::NetColorMode,
     pub presets_open: bool,
+    pub viewports_open: bool,
     pub mru: Vec<String>,
     pub switcher: Option<super::presets::Switcher>,
 }
@@ -53,6 +54,7 @@ impl Default for Appearance {
             ratsnest_mode: super::super::ratsnest::Mode::default(),
             net_color_mode: super::super::ratsnest::NetColorMode::default(),
             presets_open: false,
+            viewports_open: false,
             mru: Vec::new(),
             switcher: None,
         }

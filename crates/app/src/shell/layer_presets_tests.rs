@@ -85,3 +85,31 @@ fn escape_closes_the_switcher_without_a_change() {
     assert!(s.appearance.switcher.is_none());
     assert_eq!(presets::current(&s), before);
 }
+
+#[test]
+fn a_viewport_saves_the_visible_rectangle_under_a_name_and_applying_it_brings_the_view_back_and_deleting_removes_it() {
+    let Some(mut s) = opened() else { return };
+    s.canvases[super::BOARD].set_viewport([1000.0, 600.0]);
+    s.canvases[super::BOARD].jump_to(([120_000_000.0, 80_000_000.0], 0.00001));
+    s.viewport_name = rune::TextEdit::new("  Power stage ");
+    s.save_viewport();
+    let stored = |s: &State| kelvin_engine::project::viewports::viewports(&s.engine.as_ref().unwrap().project.as_ref().unwrap().file);
+    let [saved] = stored(&s).try_into().expect("one viewport");
+    assert_eq!(saved.name, "Power stage");
+    assert_eq!((saved.x, saved.y, saved.w, saved.h), (120_000_000.0 - 50_000_000.0, 80_000_000.0 - 30_000_000.0, 100_000_000.0, 60_000_000.0));
+    assert!(s.viewport_name.text.is_empty(), "the name field empties after a save");
+
+    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 0.00005));
+    s.apply_viewport("Power stage");
+    let (centre, points_per_nm) = s.canvases[super::BOARD].destination();
+    assert_eq!(centre, [120_000_000.0, 80_000_000.0]);
+    assert!((points_per_nm - 0.00001).abs() < 1e-12);
+
+    s.canvases[super::BOARD].jump_to(([0.0, 0.0], 0.00002));
+    s.viewport_name = rune::TextEdit::new("Power stage");
+    s.save_viewport();
+    assert_eq!(stored(&s).len(), 1, "the same name overwrites");
+    assert!((stored(&s)[0].w - 50_000_000.0).abs() < 1.0);
+    s.delete_viewport("Power stage");
+    assert!(stored(&s).is_empty());
+}

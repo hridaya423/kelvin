@@ -412,6 +412,7 @@ pub struct State {
     pub last_net: Option<i32>,
     pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
+    pub viewport_name: rune::TextEdit,
     probe_other: bool,
     pub cursor: LiveText,
     pub zoom: LiveText,
@@ -628,6 +629,7 @@ impl State {
             last_net: None,
             current_net: None,
             net_filter: TextEdit::new(""),
+            viewport_name: TextEdit::new(""),
             probe_other: false,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
@@ -3159,6 +3161,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
+    ("viewports", layers_panel::viewports::scene),
     ("image-properties", tools::image_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("footprint-context-menu", |s| {

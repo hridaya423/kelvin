@@ -719,6 +719,26 @@ fn viewports_3d_write_kicads_matrix_keys_sorted_by_name_and_keep_the_first_of_a_
 }
 
 #[test]
+fn board_viewports_write_name_and_rectangle_sorted_by_name_and_keep_the_first_of_a_name() {
+    use crate::project::viewports::{Viewport, viewports};
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "viewports") else { return };
+    assert!(viewports(&engine.project.as_ref().unwrap().file).is_empty());
+    let zoomed = Viewport { name: "Zoomed".into(), x: 100_000_000.0, y: 50_000_000.0, w: 20_000_000.0, h: 12_500_000.0 };
+    let whole = Viewport { name: "Board".into(), x: -5.0, y: -6.5, w: 300.0, h: 200.0 };
+    apply(&mut engine, "viewports.set", json!({ "viewports": [zoomed.to_json(), whole.to_json(), { "name": "Zoomed", "x": 1.0 }] }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    let written = file["board"]["viewports"].as_array().unwrap();
+    assert_eq!(written.iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Board", "Zoomed"]);
+    assert_eq!((written[1]["x"].as_f64(), written[1]["w"].as_f64()), (Some(100_000_000.0), Some(20_000_000.0)));
+    assert_eq!(written[0].as_object().unwrap().len(), 5);
+    assert_eq!(viewports(&engine.project.as_ref().unwrap().file), vec![whole, zoomed]);
+    let error = engine.apply_batch(&[Call { command: "viewports.set".into(), args: json!({ "viewports": [{ "x": 1.0 }] }) }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `viewports`: is a list of objects with a name and a rectangle");
+    engine.undo().unwrap();
+    assert!(viewports(&engine.project.as_ref().unwrap().file).is_empty());
+}
+
+#[test]
 fn the_assign_netclass_query_proposes_the_pattern_of_the_selected_nets_and_lists_the_matches() {
     use crate::core::design::DocId;
     use crate::sch::screen::SchItem;

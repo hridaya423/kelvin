@@ -19,6 +19,7 @@ use crate::pcb::board::Board;
 use crate::pcb::item_bbox::textbox_min_size;
 use crate::pcb::layer::F_CU;
 use crate::pcb::pad::Pad;
+use crate::pcb::point_editor_dimension::{constrain_dimension_point, make_dimension_points, update_dimension};
 use crate::pcb::textbox::TextBox;
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{PolySet, ShapeType};
@@ -437,6 +438,7 @@ fn make_points(item: &BoardItem, max_error: i32) -> Option<EditPoints> {
         BoardItem::Drawing(Drawing::Shape(shape)) => Some(make_shape_points(&shape.base, max_error)),
         BoardItem::Zone(zone) => Some(build_for_poly_outline(zone.outline.iter())),
         BoardItem::Drawing(Drawing::TextBox(textbox)) => make_textbox_points(textbox, max_error),
+        BoardItem::Drawing(Drawing::Dimension(dimension)) => Some(make_dimension_points(dimension)),
         _ => None,
     }
 }
@@ -494,6 +496,10 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if !points.has(edited) {
         return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
     }
+    let to = match &item {
+        BoardItem::Drawing(Drawing::Dimension(dimension)) => constrain_dimension_point(dimension, edited, to),
+        _ => to,
+    };
     points.set_position(edited, to);
     match &mut item {
         BoardItem::Drawing(Drawing::Shape(shape)) => update_shape(&mut shape.base, edited, &mut points, to, arc_mode(args.text("arc_mode")), max_error, mils_to_iu(1.0)),
@@ -501,6 +507,7 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             zone.un_fill();
             update_outline_from_points(zone.outline.iter_mut(), &points);
         }
+        BoardItem::Drawing(Drawing::Dimension(dimension)) => update_dimension(dimension, edited, to),
         BoardItem::Drawing(Drawing::TextBox(textbox)) => {
             let min_size = textbox_min_size_of(commit.design(), library, textbox);
             update_textbox(textbox, edited, &mut points, max_error, min_size, mils_to_iu(1.0));

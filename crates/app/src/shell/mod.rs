@@ -1218,7 +1218,7 @@ impl State {
         let sent: Vec<Call> = calls
             .iter()
             .map(|call| match call.command.as_str() {
-                "item.rotate" | "field.set" if !self.ui.eeschema.autoplace_fields_enable => {
+                "item.rotate" | "field.set" | "symbol.set_unit" if !self.ui.eeschema.autoplace_fields_enable => {
                     let mut args = call.args.clone();
                     args["autoplace_fields"] = false.into();
                     Call { command: call.command.clone(), args }

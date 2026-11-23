@@ -243,3 +243,139 @@ fn inject_drc_error_puts_a_generic_marker_on_the_board_and_answers_its_id() {
     assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
     let _ = fs::remove_dir_all(&directory);
 }
+
+fn flip(server: &mut ApiServer, file: &str, ids: &[kelvin_engine::kiid::Kiid], direction: bc::BoardFlipDirection) -> ApiResponse {
+    let header = Some(ct::ItemHeader { document: Some(board_document(file)), container: None, field_mask: None });
+    let items = ids.iter().map(|id| ct::Kiid { value: id.to_string() }).collect();
+    send(server, &bc::FlipItems { header, items, direction: direction as i32 })
+}
+
+#[test]
+fn flip_items_flips_a_pad_about_its_own_position_and_a_second_flip_restores_it() {
+    use kelvin_engine::pcb::pad::PadAttrib;
+    let directory = pic_programmer_copy("flip-pad");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    let (footprint, pad) = server
+        .engine
+        .design()
+        .board
+        .as_ref()
+        .expect("a board")
+        .1
+        .footprints
+        .iter()
+        .find_map(|footprint| footprint.pads.iter().find(|pad| pad.attribute == PadAttrib::Smd).map(|pad| (footprint.uuid, pad.uuid)))
+        .expect("pic_programmer has an SMD pad");
+    let pad_of = |server: &ApiServer| {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        board.footprints.iter().find(|candidate| candidate.uuid == footprint).expect("the footprint stays").pads.iter().find(|candidate| candidate.uuid == pad).expect("the pad stays").clone()
+    };
+    let before = pad_of(&server);
+    let response = flip(&mut server, "pic_programmer.kicad_pcb", &[pad], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    let answer = unpack_any::<bc::FlipItemsResponse>(&response.message.expect("a message")).expect("a flip response");
+    assert_eq!(answer.flipped_items.len(), 1);
+    assert_eq!(answer.flipped_items[0].status.as_ref().expect("a status").code, cmd::ItemStatusCode::IscOk as i32);
+    assert!(answer.flipped_items[0].item.is_some(), "the flipped pad comes back");
+    let once = pad_of(&server);
+    assert_eq!(once.pos, before.pos, "the pad flips about its own position");
+    assert_ne!(format!("{once:?}"), format!("{before:?}"), "the pad is on the other side now");
+    let response = flip(&mut server, "pic_programmer.kicad_pcb", &[pad], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    assert_eq!(format!("{:?}", pad_of(&server)), format!("{before:?}"), "two flips restore the pad");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn flip_items_flips_the_members_of_a_group_about_the_centre_of_the_group() {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
+    let directory = std::env::temp_dir().join(format!("kelvin-api-flip-group-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the folder is made");
+    for name in ["groups_load_save.kicad_pcb", "groups_load_save.kicad_pro"] {
+        fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+    }
+    let mut server = ApiServer::new(Engine::open(&directory.join("groups_load_save.kicad_pcb")).expect("the board opens"));
+    let group = server.engine.design().board.as_ref().expect("a board").1.groups[0].uuid;
+    let members = |server: &ApiServer| {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        format!("{:?}{:?}{:?}{:?}", board.footprints, board.tracks, board.drawings, board.zones)
+    };
+    let before = members(&server);
+    let response = flip(&mut server, "groups_load_save.kicad_pcb", &[group], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    let answer = unpack_any::<bc::FlipItemsResponse>(&response.message.expect("a message")).expect("a flip response");
+    assert_eq!(answer.flipped_items[0].status.as_ref().expect("a status").code, cmd::ItemStatusCode::IscOk as i32);
+    assert_ne!(members(&server), before, "the members of the group changed");
+    let response = flip(&mut server, "groups_load_save.kicad_pcb", &[group], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    assert_eq!(members(&server), before, "two flips about the same centre restore the members");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance() {
+    use kelvin_engine::pcb::footprint_bbox::reference_image_bbox;
+    use kelvin_engine::pcb::item::Drawing;
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
+    let directory = std::env::temp_dir().join(format!("kelvin-api-hit-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the folder is made");
+    for name in ["api_kitchen_sink.kicad_pcb", "api_kitchen_sink.kicad_pro"] {
+        fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+    }
+    let mut server = ApiServer::new(Engine::open(&directory.join("api_kitchen_sink.kicad_pcb")).expect("the board opens"));
+    let (cell, cell_box, image, image_centre) = {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        let (max_error, cell) = (board.design.max_error, board.drawings.iter().find_map(|drawing| if let Drawing::Table(table) = drawing { table.cells.first() } else { None }).expect("the board has a table"));
+        let image = board.drawings.iter().find_map(|drawing| if let Drawing::ReferenceImage(image) = drawing { Some(image) } else { None }).expect("the board has a reference image");
+        (cell.textbox.uuid, cell.textbox.shape.bounding_box(max_error), image.uuid, reference_image_bbox(image).centre())
+    };
+    let hit = |server: &mut ApiServer, id: kelvin_engine::kiid::Kiid, at: V2, tolerance: i32| {
+        let header = Some(ct::ItemHeader { document: Some(board_document("api_kitchen_sink.kicad_pcb")), container: None, field_mask: None });
+        let request = cmd::HitTest { header, id: Some(ct::Kiid { value: id.to_string() }), position: Some(ct::Vector2 { x_nm: i64::from(at.x), y_nm: i64::from(at.y) }), tolerance };
+        let response = send(server, &request);
+        (status_of(&response), response.message.and_then(|message| unpack_any::<cmd::HitTestResponse>(&message)).map(|answer| answer.result))
+    };
+    let (hit_result, no_hit) = (Some(cmd::HitTestResult::HtrHit as i32), Some(cmd::HitTestResult::HtrNoHit as i32));
+    let ok = ApiStatusCode::AsOk as i32;
+    assert_eq!(hit(&mut server, cell, cell_box.centre(), 0), (ok, hit_result), "the middle of the cell");
+    let outside = V2::new(cell_box.right() + 1_000_000, cell_box.centre().y);
+    assert_eq!(hit(&mut server, cell, outside, 0), (ok, no_hit), "a millimetre right of the cell");
+    assert_eq!(hit(&mut server, cell, outside, 1_500_000), (ok, hit_result), "the tolerance reaches it");
+    assert_eq!(hit(&mut server, image, image_centre, 0), (ok, hit_result), "the middle of the image");
+    assert_eq!(hit(&mut server, image, V2::new(image_centre.x + 1_000_000_000, image_centre.y), 0), (ok, no_hit), "far from the image");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn save_selection_to_string_of_a_table_cell_id_writes_the_whole_table_as_kicad_selects_the_table() {
+    use kelvin_engine::pcb::item::Drawing;
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
+    let directory = std::env::temp_dir().join(format!("kelvin-api-selection-table-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the folder is made");
+    for name in ["api_kitchen_sink.kicad_pcb", "api_kitchen_sink.kicad_pro"] {
+        fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+    }
+    let mut server = ApiServer::new(Engine::open(&directory.join("api_kitchen_sink.kicad_pcb")).expect("the board opens"));
+    let (table, cell, cells) = {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        let table = board.drawings.iter().find_map(|drawing| if let Drawing::Table(table) = drawing { Some(table) } else { None }).expect("the board has a table");
+        assert!(table.cells.len() > 1, "the table has more than one cell");
+        (table.uuid, table.cells[0].textbox.uuid, table.cells.len())
+    };
+    let header = Some(ct::ItemHeader { document: Some(board_document("api_kitchen_sink.kicad_pcb")), container: None, field_mask: None });
+    let added = send(&mut server, &cmd::AddToSelection { header: header.clone(), items: vec![ct::Kiid { value: cell.to_string() }] });
+    assert_eq!(status_of(&added), ApiStatusCode::AsOk as i32);
+    let selection = unpack_any::<cmd::SelectionResponse>(&added.message.expect("a message")).expect("a selection response");
+    assert_eq!(selection.items.len(), 1, "the table is selected once");
+    let saved = send(&mut server, &cmd::SaveSelectionToString {});
+    let text = unpack_any::<cmd::SavedSelectionResponse>(&saved.message.expect("a message")).expect("a saved selection").contents;
+    assert_eq!(text.matches("(table_cell ").count(), cells, "every cell is written");
+    assert!(text.contains(&table.to_string()), "the table is written");
+    let removed = send(&mut server, &cmd::RemoveFromSelection { header, items: vec![ct::Kiid { value: cell.to_string() }] });
+    let selection = unpack_any::<cmd::SelectionResponse>(&removed.message.expect("a message")).expect("a selection response");
+    assert!(selection.items.is_empty(), "the cell id removes the table");
+    let _ = fs::remove_dir_all(&directory);
+}

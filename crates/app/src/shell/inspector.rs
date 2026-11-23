@@ -15,8 +15,8 @@ use kelvin_engine::libeval::units::{EdaDataType, EdaUnits, IuScale, PCB_IU_SCALE
 use kelvin_engine::properties::units::{get_text, string_from_value};
 use rune::{Align, Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Side, Tx, col, el, icon, row, spacer, text, text_input};
 
-pub use edit::Draft;
-pub use scenes::scene;
+pub use edit::{Draft, Popup};
+pub use scenes::{long_sheet_path, scene};
 
 use super::chrome::{face, group_label, icon_button, surface};
 use super::keymap::Action;
@@ -88,6 +88,7 @@ fn switch(on: Option<bool>, c: &Colors) -> El {
 
 fn value(s: &State, p: &Property, ink: Color, c: &Colors) -> El {
     match &p.value {
+        PropValue::Text(t) if p.name == super::props::HIERARCHICAL_PATH => plain(t, ink).truncate_head(),
         PropValue::Text(t) => plain(t, ink),
         PropValue::Distance { iu, schematic, area } => {
             let scale = if *schematic { &SCH_IU_SCALE } else { &PCB_IU_SCALE };

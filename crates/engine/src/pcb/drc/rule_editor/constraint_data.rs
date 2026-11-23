@@ -18,6 +18,7 @@ pub struct BaseConstraintData {
     pub original_rule_text: String,
     pub was_edited: bool,
     pub original_entry_count: i32,
+    pub source_rule: Option<usize>,
     pub severity: Severity,
 }
 
@@ -35,6 +36,7 @@ impl Default for BaseConstraintData {
             original_rule_text: String::new(),
             was_edited: false,
             original_entry_count: 1,
+            source_rule: None,
             severity: Severity::Undefined,
         }
     }

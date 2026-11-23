@@ -83,10 +83,10 @@ impl DrcRuleSaver {
         let mut result = "(version 1)\n".to_string();
 
         let mut grouped_entries: Vec<Vec<&LoadedPanelEntry>> = Vec::new();
-        let mut group_index: HashMap<(&str, &str, &str), usize> = HashMap::new();
+        let mut group_index: HashMap<(&str, &str, &str, Option<usize>), usize> = HashMap::new();
 
         for entry in entries {
-            let key = (entry.rule_name.as_str(), entry.condition.as_str(), entry.layer_source.as_str());
+            let key = (entry.rule_name.as_str(), entry.condition.as_str(), entry.layer_source.as_str(), entry.source_rule);
             match group_index.get(&key) {
                 Some(&index) => grouped_entries[index].push(entry),
                 None => {

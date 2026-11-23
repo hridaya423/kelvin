@@ -20,6 +20,9 @@ use crate::pcb::item_bbox::textbox_min_size;
 use crate::pcb::layer::F_CU;
 use crate::pcb::pad::Pad;
 use crate::pcb::point_editor_dimension::{constrain_dimension_point, make_dimension_points, update_dimension};
+use crate::pcb::point_editor_group::{GroupEdit, apply_group_edit, group_box, make_group_points, shape_of, update_group};
+use crate::pcb::point_editor_table::{make_table_cell_points, update_table_cell};
+use crate::pcb::table::Table;
 use crate::pcb::textbox::TextBox;
 use crate::pcb::polyline::{LineChain, SHAPE_IS_PT};
 use crate::pcb::shape::{PolySet, ShapeType};
@@ -476,10 +479,80 @@ fn max_error_of(design: &super::design::Design, library: Option<DocId>) -> i32 {
     }
 }
 
+fn table_cell_of(design: &super::design::Design, id: Kiid) -> Option<(Table, usize)> {
+    let (_, board) = design.board.as_ref()?;
+    board.drawings.iter().find_map(|drawing| match drawing {
+        Drawing::Table(table) => table.cells.iter().position(|cell| cell.textbox.uuid == id).map(|at| (table.clone(), at)),
+        _ => None,
+    })
+}
+
+fn group_shapes(design: &super::design::Design, id: Kiid) -> Option<Vec<(Kiid, Drawing)>> {
+    let Ok((DocId::Board, slot)) = design.find_one(id) else { return None };
+    let Item::Board(BoardItem::Group(group)) = design.get(DocId::Board, slot) else { return None };
+    let members: Option<Vec<(Kiid, Drawing)>> = group
+        .members
+        .iter()
+        .map(|member| {
+            let (doc, slot) = design.find_one(*member).ok()?;
+            match design.get(doc, slot) {
+                Item::Board(BoardItem::Drawing(drawing)) if shape_of(&drawing).is_some() => Some((*member, drawing)),
+                _ => None,
+            }
+        })
+        .collect();
+    members.filter(|members| !members.is_empty())
+}
+
+fn group_bounding_box(design: &super::design::Design, shapes: &[(Kiid, Drawing)]) -> crate::geom::box2::Box2I {
+    let max_error = design.pcb().design.max_error;
+    group_box(shapes.iter().filter_map(|(_, drawing)| shape_of(drawing).map(|shape| shape.bounding_box(max_error))))
+}
+
+fn move_group_point(commit: &mut Commit, id: Kiid, shapes: Vec<(Kiid, Drawing)>, edited: Edited, to: V2) -> Result<(), CommandError> {
+    edited_item(commit, id)?;
+    let old_box = group_bounding_box(commit.design(), &shapes);
+    let mut points = make_group_points(&old_box);
+    if !points.has(edited) {
+        return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
+    }
+    points.set_position(edited, to);
+    let edit: GroupEdit = update_group(&old_box, edited, &points);
+    for (member, _) in shapes {
+        modify_board(commit, member, |slot| {
+            if let BoardItem::Drawing(drawing) = slot {
+                apply_group_edit(drawing, &edit);
+            }
+        })?;
+    }
+    Ok(())
+}
+
+fn move_table_cell_point(commit: &mut Commit, mut table: Table, cell: usize, edited: Edited, to: V2) -> Result<(), CommandError> {
+    let id = table.cells[cell].textbox.uuid;
+    if table.locked {
+        return Err(CommandError::Refused(format!("{id} is locked. Unlock it to edit its points.")));
+    }
+    let Some(points) = make_table_cell_points(&table, cell) else {
+        return Err(CommandError::Refused(format!("{id} is a cell whose point editing is not ported")));
+    };
+    if !points.has(edited) {
+        return Err(CommandError::argument("point", format!("{id} has no movable handle {edited:?}")));
+    }
+    update_table_cell(&mut table, cell, edited, to);
+    super::pcb_table_cells::replace_table(commit, table)
+}
+
 fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let to = point(args, "to")?;
     let edited = edited_handle(args)?;
+    if let Some((table, cell)) = table_cell_of(commit.design(), id) {
+        return move_table_cell_point(commit, table, cell, edited, to);
+    }
+    if let Some(shapes) = group_shapes(commit.design(), id) {
+        return move_group_point(commit, id, shapes, edited, to);
+    }
     if let Some((doc, pad)) = library_pad(commit.design(), id) {
         return move_pad_point(commit, doc, pad, edited, to);
     }
@@ -549,6 +622,18 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     if let Some((doc, pad)) = library_pad(design, id) {
         let points = make_pad_points(&pad, F_CU, design.footprint(doc).locked);
         return Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": [] }));
+    }
+    if let Some((table, cell)) = table_cell_of(design, id) {
+        let Some(points) = make_table_cell_points(&table, cell) else {
+            return Err(CommandError::Refused(format!("{id} is a cell whose point editing is not ported")));
+        };
+        return Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": [] }));
+    }
+    if let Some(shapes) = group_shapes(design, id) {
+        let bbox = group_bounding_box(design, &shapes);
+        let points = make_group_points(&bbox);
+        let lines: Vec<Value> = points.lines.iter().map(|line| json!({ "origin": line.origin, "end": line.end, "center": Value::Null })).collect();
+        return Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines }));
     }
     let item = read_item(design, id)?;
     if let BoardItem::Generator(generator) = &item {

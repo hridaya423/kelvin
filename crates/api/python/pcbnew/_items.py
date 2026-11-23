@@ -13,6 +13,7 @@ from . import _constants as C
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
+from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
 PAD_SHAPES = {
@@ -51,7 +52,6 @@ ZONE_CONNECTIONS = {1: C.ZONE_CONNECTION_INHERITED, 2: C.ZONE_CONNECTION_NONE, 3
 ZONE_CONNECTIONS_TO_PROTO = {value: key for key, value in ZONE_CONNECTIONS.items()}
 UNCONNECTED_MODES = {1: C.UNCONNECTED_LAYER_MODE_KEEP_ALL, 2: C.UNCONNECTED_LAYER_MODE_REMOVE_ALL, 3: C.UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END, 4: C.UNCONNECTED_LAYER_MODE_START_END_ONLY}
 UNCONNECTED_MODES_TO_PROTO = {value: key for key, value in UNCONNECTED_MODES.items()}
-DRILL_SHAPES_TO_PROTO = {C.PAD_DRILL_SHAPE_CIRCLE: 1, C.PAD_DRILL_SHAPE_OBLONG: 2, C.PAD_DRILL_SHAPE_UNDEFINED: 3}
 
 
 def _varint(data, position):
@@ -88,6 +88,59 @@ def _unknown_varint(message, number):
     return found
 
 
+def _unknown_message(message, number, cls):
+    data = message.SerializeToString()
+    position = 0
+    found = cls()
+    while position < len(data):
+        tag, position = _varint(data, position)
+        kind = tag & 7
+        if kind == 0:
+            _, position = _varint(data, position)
+        elif kind == 1:
+            position += 8
+        elif kind == 2:
+            size, position = _varint(data, position)
+            if tag >> 3 == number:
+                found.ParseFromString(data[position : position + size])
+            position += size
+        elif kind == 5:
+            position += 4
+        else:
+            break
+    return found
+
+
+def _distance(value_nm):
+    return base.Distance(value_nm=value_nm)
+
+
+DEFAULT_COPPER_SETTINGS = proto.CopperZoneSettings(
+    connection=proto.ZoneConnectionSettings(
+        zone_connection=proto.ZoneConnectionStyle.ZCS_THERMAL,
+        thermal_spokes=proto.ThermalSpokeSettings(width=_distance(500000), gap=_distance(500000)),
+    ),
+    min_island_area=10000000000000,
+    hatch_settings=proto.HatchFillSettings(
+        thickness=_distance(1000000),
+        gap=_distance(1500000),
+        hatch_smoothing_ratio=0.1,
+        hatch_hole_min_area_ratio=0.15,
+        border_mode=proto.ZoneHatchFillBorderMode.ZHFBM_USE_HATCH_THICKNESS,
+    ),
+)
+
+
+def _chain_area(chain):
+    points = [(node.point.x_nm, node.point.y_nm) for node in chain.nodes]
+    area = 0.0
+    previous = points[-1] if points else (0, 0)
+    for point in points:
+        area += (float(previous[0]) + point[0]) * (float(previous[1]) - point[1])
+        previous = point
+    return abs(area * 0.5)
+
+
 def _append_varint(message, number, value):
     out = bytearray()
     for item in (number << 3, value):
@@ -111,7 +164,7 @@ VIA_TYPES_TO_PROTO = {
 }
 
 
-def _read_zone_min_thickness(path):
+def _read_zone_file_values(path):
     try:
         with open(path, encoding="utf-8") as handle:
             text = handle.read()
@@ -119,9 +172,13 @@ def _read_zone_min_thickness(path):
         return {}
     values = {}
     for match in re.finditer(r'\(zone\s.*?\(uuid "([^"]+)"\)(.*?)\(polygon', text, re.DOTALL):
+        entry = values.setdefault(match.group(1), {})
         thickness = re.search(r"\(min_thickness\s+(-?[0-9.]+)\)", match.group(2))
         if thickness:
-            values[match.group(1)] = int(round(float(thickness.group(1)) * 1e6))
+            entry["min_thickness"] = int(round(float(thickness.group(1)) * 1e6))
+        level = re.search(r"\(hatch_smoothing_level\s+(-?[0-9]+)\)", match.group(2))
+        if level:
+            entry["hatch_smoothing_level"] = int(level.group(1))
     return values
 
 
@@ -166,6 +223,9 @@ class KIID_PATH:
 
     def __len__(self):
         return len(self._values)
+
+    def __iter__(self):
+        return iter(KIID(value) for value in self._values)
 
     def __eq__(self, other):
         return self._values == other._values
@@ -580,9 +640,13 @@ class NETINFO_ITEM(BOARD_ITEM):
         return KIID("")
 
 
-class PCB_TRACK(BOARD_CONNECTED_ITEM):
+class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_TRACK"
     _type = C.PCB_TRACE_T
+    _mask_field = 9
+
+    def GetDelay(self):
+        return 0.0
 
     def __init__(self, message=None, board=None):
         if message is not None and not hasattr(message, "DESCRIPTOR"):
@@ -682,6 +746,7 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM):
 class PCB_ARC(PCB_TRACK):
     _class_name = "PCB_ARC"
     _type = C.PCB_ARC_T
+    _mask_field = 10
 
     @classmethod
     def _new_message(cls):
@@ -727,9 +792,10 @@ class PCB_ARC(PCB_TRACK):
         return EDA_ANGLE(normalize_degrees(vector_angle_degrees(end.x - center.x, end.y - center.y)))
 
 
-class PCB_VIA(PCB_TRACK):
+class PCB_VIA(PADSTACK_READS, PCB_TRACK):
     _class_name = "PCB_VIA"
     _type = C.PCB_VIA_T
+    _mask_field = 0
     _position_field = "position"
 
     @classmethod
@@ -790,6 +856,21 @@ class PCB_VIA(PCB_TRACK):
             return LSET()
         return LSET._from(stack[stack.index(top) : stack.index(bottom) + 1])
 
+    def GetSecondaryDrillSize(self):
+        return self._drill_size(1) if self._drill(1).diameter.x_nm > 0 else None
+
+    def GetTertiaryDrillSize(self):
+        return self._drill_size(2) if self._drill(2).diameter.x_nm > 0 else None
+
+    def GetSolderMaskExpansion(self):
+        return self._outer(True).solder_mask_settings.solder_mask_margin.value_nm
+
+    def GetIsFree(self):
+        return bool(_unknown_varint(self._proto, 10))
+
+    def GetIsNotFree(self):
+        return not self.GetIsFree()
+
     def GetViaType(self):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
 
@@ -844,7 +925,7 @@ class PADSTACK:
         return self._pad.GetLayerSet()
 
 
-class PAD(BOARD_CONNECTED_ITEM):
+class PAD(BOARD_CONNECTED_ITEM, PAD_READS, PADSTACK_READS):
     _class_name = "PAD"
     _type = C.PCB_PAD_T
     _position_field = "position"
@@ -888,8 +969,9 @@ class PAD(BOARD_CONNECTED_ITEM):
     def GetRoundRectCornerRadius(self, layer=None):
         entry = self._entry(layer)
         if entry is None:
-            return 0
-        return KiROUND(min(entry.size.x_nm, entry.size.y_nm) * entry.corner_rounding_ratio)
+            return 0 if layer is not None else 0.0
+        radius = KiROUND(min(entry.size.x_nm, entry.size.y_nm) * entry.corner_rounding_ratio)
+        return radius if layer is not None else float(radius)
 
     def GetChamferRectRatio(self, layer=None):
         entry = self._entry(layer)
@@ -985,122 +1067,6 @@ class PAD(BOARD_CONNECTED_ITEM):
     def SetDrillSize(self, size):
         set_vector(self._proto.pad_stack.drill.diameter, size)
         self._touch()
-
-    def _drill(self, rank):
-        stack = self._proto.pad_stack
-        return {0: stack.drill, 1: stack.secondary_drill, 2: stack.tertiary_drill}[rank]
-
-    def _drill_size(self, rank):
-        drill = self._drill(rank)
-        return VECTOR2I(drill.diameter.x_nm, drill.diameter.y_nm)
-
-    def _set_drill_size(self, rank, size):
-        set_vector(self._drill(rank).diameter, size)
-        self._touch()
-
-    def _drill_shape(self, rank):
-        return {proto.DrillShape.DS_CIRCLE: C.PAD_DRILL_SHAPE_CIRCLE, proto.DrillShape.DS_OBLONG: C.PAD_DRILL_SHAPE_OBLONG}.get(self._drill(rank).shape, C.PAD_DRILL_SHAPE_UNDEFINED)
-
-    def _set_drill_shape(self, rank, shape):
-        self._drill(rank).shape = DRILL_SHAPES_TO_PROTO[int(shape)]
-        self._touch()
-
-    def _drill_layer(self, rank, name):
-        stack = self._proto.pad_stack
-        field = ("drill", "secondary_drill", "tertiary_drill")[rank]
-        if rank and not stack.HasField(field):
-            return C.UNDEFINED_LAYER
-        return layer_from_proto(getattr(self._drill(rank), name))
-
-    def _set_drill_layer(self, rank, name, layer):
-        setattr(self._drill(rank), name, layer_to_proto(int(layer)))
-        self._touch()
-
-    def GetPrimaryDrillSize(self):
-        return self._drill_size(0)
-
-    def SetPrimaryDrillSize(self, size):
-        self._set_drill_size(0, size)
-
-    def GetPrimaryDrillSizeX(self):
-        return self._drill(0).diameter.x_nm
-
-    def GetPrimaryDrillSizeY(self):
-        return self._drill(0).diameter.y_nm
-
-    def SetPrimaryDrillSizeX(self, value):
-        self._drill(0).diameter.x_nm = int(value)
-        self._touch()
-
-    def SetPrimaryDrillSizeY(self, value):
-        self._drill(0).diameter.y_nm = int(value)
-        self._touch()
-
-    def GetPrimaryDrillShape(self):
-        return self._drill_shape(0)
-
-    def SetPrimaryDrillShape(self, shape):
-        self._set_drill_shape(0, shape)
-
-    def GetPrimaryDrillStartLayer(self):
-        return self._drill_layer(0, "start_layer")
-
-    def GetPrimaryDrillEndLayer(self):
-        return self._drill_layer(0, "end_layer")
-
-    def SetPrimaryDrillStartLayer(self, layer):
-        self._set_drill_layer(0, "start_layer", layer)
-
-    def SetPrimaryDrillEndLayer(self, layer):
-        self._set_drill_layer(0, "end_layer", layer)
-
-    def GetSecondaryDrillSize(self):
-        return self._drill_size(1)
-
-    def SetSecondaryDrillSize(self, size):
-        self._set_drill_size(1, size)
-
-    def GetSecondaryDrillSizeX(self):
-        return self._drill(1).diameter.x_nm
-
-    def GetSecondaryDrillSizeY(self):
-        return self._drill(1).diameter.y_nm
-
-    def GetSecondaryDrillShape(self):
-        return self._drill_shape(1)
-
-    def SetSecondaryDrillShape(self, shape):
-        self._set_drill_shape(1, shape)
-
-    def GetSecondaryDrillStartLayer(self):
-        return self._drill_layer(1, "start_layer")
-
-    def GetSecondaryDrillEndLayer(self):
-        return self._drill_layer(1, "end_layer")
-
-    def GetTertiaryDrillSize(self):
-        return self._drill_size(2)
-
-    def SetTertiaryDrillSize(self, size):
-        self._set_drill_size(2, size)
-
-    def GetTertiaryDrillSizeX(self):
-        return self._drill(2).diameter.x_nm
-
-    def GetTertiaryDrillSizeY(self):
-        return self._drill(2).diameter.y_nm
-
-    def GetTertiaryDrillShape(self):
-        return self._drill_shape(2)
-
-    def SetTertiaryDrillShape(self, shape):
-        self._set_drill_shape(2, shape)
-
-    def GetTertiaryDrillStartLayer(self):
-        return self._drill_layer(2, "start_layer")
-
-    def GetTertiaryDrillEndLayer(self):
-        return self._drill_layer(2, "end_layer")
 
     def GetLocalClearance(self, *_source):
         return self._proto.copper_clearance_override.value_nm if self._proto.HasField("copper_clearance_override") else None
@@ -1325,18 +1291,153 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def GetMinThickness(self):
         if self._proto.WhichOneof("settings") == "rule_area_settings":
-            return self._rule_area_min_thickness()
+            return self._file_values().get("min_thickness", 0)
         return self._proto.copper_settings.min_thickness.value_nm
 
-    def _rule_area_min_thickness(self):
+    def _file_values(self):
         session = getattr(self._board, "_session", None)
         if session is None or not session.filename:
-            return 0
-        values = self._board._cache.setdefault("rule_area_min_thickness", _read_zone_min_thickness(session.filename))
-        return values.get(self.m_Uuid.AsString(), 0)
+            return {}
+        values = self._board._cache.setdefault("zone_file_values", _read_zone_file_values(session.filename))
+        return values.get(self.m_Uuid.AsString(), {})
 
     def GetLocalClearance(self):
         return self._proto.copper_settings.clearance.value_nm
+
+    def _copper(self):
+        if self._proto.WhichOneof("settings") == "copper_settings":
+            return self._proto.copper_settings
+        return DEFAULT_COPPER_SETTINGS
+
+    def _hatch(self):
+        return self._copper().hatch_settings
+
+    def _keepout(self, name, default):
+        if self._proto.WhichOneof("settings") == "rule_area_settings":
+            return getattr(self._proto.rule_area_settings, name)
+        return default
+
+    def _rule_area(self):
+        return self._proto.rule_area_settings
+
+    def GetBorderHatchPitch(self):
+        return self._proto.border.pitch.value_nm
+
+    def GetDefaultHatchPitch(self):
+        return 500000
+
+    def GetHatchStyle(self):
+        return max(0, self._proto.border.style - 1)
+
+    def GetFillMode(self):
+        return 1 if self._copper().fill_mode == proto.ZoneFillMode.ZFM_HATCHED else 0
+
+    def GetHatchThickness(self):
+        return self._hatch().thickness.value_nm
+
+    def GetHatchGap(self):
+        return self._hatch().gap.value_nm
+
+    def GetHatchOrientation(self):
+        return EDA_ANGLE(self._hatch().orientation.value_degrees)
+
+    def GetHatchSmoothingValue(self):
+        return self._hatch().hatch_smoothing_ratio
+
+    def GetHatchSmoothingLevel(self):
+        return self._file_values().get("hatch_smoothing_level", 0)
+
+    def GetHatchHoleMinArea(self):
+        return self._hatch().hatch_hole_min_area_ratio
+
+    def GetHatchBorderAlgorithm(self):
+        return 1 if self._hatch().border_mode == proto.ZoneHatchFillBorderMode.ZHFBM_USE_HATCH_THICKNESS else 0
+
+    def GetIslandRemovalMode(self):
+        return max(0, self._copper().island_mode - 1)
+
+    def GetMinIslandArea(self):
+        return self._copper().min_island_area
+
+    def GetPadConnection(self):
+        return ZONE_CONNECTIONS.get(self._copper().connection.zone_connection, C.ZONE_CONNECTION_INHERITED)
+
+    def GetThermalReliefGap(self):
+        return self._copper().connection.thermal_spokes.gap.value_nm
+
+    def GetThermalReliefSpokeWidth(self):
+        return self._copper().connection.thermal_spokes.width.value_nm
+
+    def GetCornerSmoothingType(self):
+        return max(0, _unknown_varint(self._copper(), 11) - 1)
+
+    def GetCornerRadius(self):
+        return _unknown_message(self._copper(), 12, base.Distance).value_nm
+
+    def GetDoNotAllowZoneFills(self):
+        return self._keepout("keepout_copper", False)
+
+    def GetDoNotAllowVias(self):
+        return self._keepout("keepout_vias", True)
+
+    def GetDoNotAllowTracks(self):
+        return self._keepout("keepout_tracks", True)
+
+    def GetDoNotAllowPads(self):
+        return self._keepout("keepout_pads", True)
+
+    def GetDoNotAllowFootprints(self):
+        return self._keepout("keepout_footprints", False)
+
+    def HasKeepoutParametersSet(self):
+        return self.GetDoNotAllowZoneFills() or self.GetDoNotAllowVias() or self.GetDoNotAllowTracks() or self.GetDoNotAllowPads() or self.GetDoNotAllowFootprints()
+
+    def GetPlacementAreaEnabled(self):
+        return self._rule_area().placement_enabled
+
+    def GetPlacementAreaSource(self):
+        return self._rule_area().placement_source
+
+    def GetPlacementAreaSourceType(self):
+        return max(0, self._rule_area().placement_source_type - 1)
+
+    def IsTeardropArea(self):
+        return self._proto.type == proto.ZoneType.ZT_TEARDROP
+
+    def IsConflicting(self):
+        return False
+
+    def GetLocalFlags(self):
+        return 0
+
+    def GetOutlineArea(self):
+        return 0.0
+
+    def GetFilledArea(self):
+        total = 0.0
+        for fill in sorted(self._proto.filled_polygons, key=lambda fill: layer_from_proto(fill.layer)):
+            area = 0.0
+            for polygon in fill.shapes.polygons:
+                area += _chain_area(polygon.outline)
+                for hole in polygon.holes:
+                    area -= _chain_area(hole)
+            total += area
+        return total
+
+    def GetFilledPolysList(self, layer):
+        from ._shape import SHAPE_POLY_SET
+
+        for fill in self._proto.filled_polygons:
+            if layer_from_proto(fill.layer) == layer:
+                return SHAPE_POLY_SET._from_message(fill.shapes.polygons)
+        return SHAPE_POLY_SET()
+
+    def HasFilledPolysForLayer(self, layer):
+        return any(layer_from_proto(fill.layer) == layer and len(fill.shapes.polygons) for fill in self._proto.filled_polygons)
+
+    def GetCornerPosition(self, index):
+        nodes = [node for polygon in self._proto.outline.polygons for node in polygon.outline.nodes]
+        return vector(nodes[index].point)
 
 
 

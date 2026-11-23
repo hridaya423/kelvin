@@ -1,5 +1,5 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_render_job.cpp (TransferDataToWindow, TransferDataFromWindow and the choice lists) over the job of a jobset.
-// Forced by Rune: the fields of an unset job start at 1920 by 1080 because Rune gives the app no query for the display size; the job keeps the size unset until the person changes it.
+// Forced by Rune: Rune gives the app no query for the display size, so the fields of an unset job take the size of the primary display from the operating system (1920 by 1080 where the app cannot ask); KiCad takes the display of the dialog's window. The job keeps the size unset until the person changes it.
 
 mod view;
 
@@ -26,7 +26,19 @@ pub const FORMATS: [(&str, RenderFormat); 2] = [("PNG", RenderFormat::Png), ("JP
 pub const BACKGROUNDS: [(&str, RenderBackground); 3] = [("Default", RenderBackground::Default), ("Transparent", RenderBackground::Transparent), ("Opaque", RenderBackground::Opaque)];
 pub const SIDES: [(&str, RenderSide); 6] = [("Top", RenderSide::Top), ("Bottom", RenderSide::Bottom), ("Left", RenderSide::Left), ("Right", RenderSide::Right), ("Front", RenderSide::Front), ("Back", RenderSide::Back)];
 pub const PRESETS: [&str; 3] = ["Default", "Follow PCB Editor", "Follow PCB Plot Settings"];
-const DEFAULT_SIZE: (i32, i32) = (1920, 1080);
+const FALLBACK_SIZE: (i32, i32) = (1920, 1080);
+
+#[cfg(windows)]
+fn display_size() -> (i32, i32) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    let (width, height) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    if width > 0 && height > 0 { (width, height) } else { FALLBACK_SIZE }
+}
+
+#[cfg(not(windows))]
+fn display_size() -> (i32, i32) {
+    FALLBACK_SIZE
+}
 
 pub struct Field {
     pub label: &'static str,
@@ -107,7 +119,8 @@ impl State {
         } else {
             presets.iter().skip(PRESETS.len()).position(|name| *name == job.appearance_preset).map_or(0, |at| at + PRESETS.len())
         };
-        let (width, height) = (if job.width == 0 { DEFAULT_SIZE.0 } else { job.width }, if job.height == 0 { DEFAULT_SIZE.1 } else { job.height });
+        let display = display_size();
+        let (width, height) = (if job.width == 0 { display.0 } else { job.width }, if job.height == 0 { display.1 } else { job.height });
         let numbers = [
             f64::from(width), f64::from(height), job.zoom,
             job.pivot_x, job.pivot_y, job.pivot_z,
@@ -185,8 +198,9 @@ impl State {
         job.anti_alias = form.anti_alias;
         job.post_process = form.post_process;
         let kept = |at: usize, default: i32| if form.unset_size[at] && numbers[at] as i32 == default { 0 } else { numbers[at] as i32 };
-        job.width = kept(WIDTH, DEFAULT_SIZE.0);
-        job.height = kept(HEIGHT, DEFAULT_SIZE.1);
+        let display = display_size();
+        job.width = kept(WIDTH, display.0);
+        job.height = kept(HEIGHT, display.1);
         (job.pivot_x, job.pivot_y, job.pivot_z) = (numbers[PIVOT], numbers[PIVOT + 1], numbers[PIVOT + 2]);
         (job.pan_x, job.pan_y, job.pan_z) = (numbers[PAN], numbers[PAN + 1], numbers[PAN + 2]);
         (job.rotation_x, job.rotation_y, job.rotation_z) = (numbers[ROTATION], numbers[ROTATION + 1], numbers[ROTATION + 2]);

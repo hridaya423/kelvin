@@ -240,7 +240,7 @@ impl State {
                 let options = choose::options(self, list, "", mixed);
                 let index = options.iter().position(|o| Some(o.value) == current).unwrap_or(0);
                 let mut search = TextEdit::new("");
-                search.focused = list == ChoiceList::Nets;
+                search.focused = choose::filtered(list);
                 self.ui.inspect.popup = Some(Popup::Choice { list, mixed, search, index, options });
                 tx.scroll_into_view(choose::option_key(index));
             }
@@ -296,7 +296,8 @@ impl State {
         let Some(name) = self.ui.inspect.row.clone() else { return };
         let ids = self.ui.inspect.ids.clone();
         self.ui.inspect.popup = None;
-        let result = if self.is_pin_row(&ids) { self.write_pin(&name, &ids, "", Some(value)) } else { self.write(&name, &ids, |_| Ok(Value::Enum(value))) };
+        let font = (name == props::PIN_FONT).then(|| kelvin_engine::font::font_choices(true).get(value as usize).cloned().unwrap_or_default());
+        let result = if self.is_pin_row(&ids) { self.write_pin(&name, &ids, font.as_deref().unwrap_or(""), Some(value)) } else { self.write(&name, &ids, |_| Ok(Value::Enum(value))) };
         self.settle(&name, result, tx);
         tx.focus(cell_key(&name), tx.by_keys());
     }

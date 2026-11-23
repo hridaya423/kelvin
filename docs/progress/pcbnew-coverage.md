@@ -6,7 +6,7 @@
 | BOARD | 80 | 214 | 134 methods |
 | BOARD_CONNECTED_ITEM | 9 | 37 | 28 methods |
 | BOARD_DESIGN_SETTINGS | 93 | 131 | 38 methods |
-| BOARD_ITEM | 25 | 62 | 37 methods |
+| BOARD_ITEM | 26 | 62 | 36 methods |
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
 | BOX2I | 35 | 47 | 12 methods |
@@ -19,9 +19,9 @@
 | DELETED_BOARD_ITEM | 0 | 2 | 2 methods |
 | DIFF_PAIR_DIMENSION | 3 | 3 | none |
 | DRAWINGS | 9 | 22 | 13 methods |
-| DRILL_PRECISION | 0 | 3 | 3 methods |
-| DRILL_SPAN | 0 | 9 | 9 methods |
-| DRILL_TOOL | 0 | 9 | 9 methods |
+| DRILL_PRECISION | 3 | 3 | none |
+| DRILL_SPAN | 9 | 9 | none |
+| DRILL_TOOL | 9 | 9 | none |
 | EDA_ANGLE | 22 | 26 | 4 methods |
 | EDA_GROUP | 0 | 12 | 12 methods |
 | EDA_ITEM | 14 | 63 | 49 methods |
@@ -38,7 +38,7 @@
 | FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
 | FOOTPRINT_VARIANT | 0 | 12 | 12 methods |
-| FP_3DMODEL | 0 | 6 | 6 methods |
+| FP_3DMODEL | 6 | 6 | none |
 | FP_CACHE | 0 | 11 | 11 methods |
 | FP_CACHE_ENTRY | 0 | 3 | 3 methods |
 | FP_UNIT_INFO | 0 | 2 | 2 methods |
@@ -66,20 +66,20 @@
 | KIID_VECT_LIST | 22 | 22 | none |
 | KI_PARAM_ERROR | 0 | 1 | 1 methods |
 | KiCadPlugin | 3 | 3 | none |
-| LAYER | 0 | 9 | 9 methods |
+| LAYER | 9 | 9 | none |
 | LAYERS_CHECKED | 0 | 2 | 2 methods |
 | LIB_ID | 3 | 21 | 18 methods |
 | LINE_READER | 0 | 5 | 5 methods |
-| LSEQ | 0 | 1 | 1 methods |
+| LSEQ | 1 | 1 | none |
 | LSET | 17 | 48 | 31 methods |
-| MAP_STRING_STRING | 0 | 25 | 25 methods |
+| MAP_STRING_STRING | 25 | 25 | none |
 | MARKERS | 22 | 22 | none |
 | MARKER_BASE | 0 | 23 | 23 methods |
 | NETCLASS | 33 | 105 | 72 methods |
-| NETCODES_MAP | 0 | 25 | 25 methods |
+| NETCODES_MAP | 25 | 25 | none |
 | NETINFO_ITEM | 11 | 18 | 7 methods |
 | NETINFO_LIST | 4 | 10 | 6 methods |
-| NETNAMES_MAP | 9 | 25 | 16 methods |
+| NETNAMES_MAP | 25 | 25 | none |
 | NET_SETTINGS | 5 | 32 | 27 methods |
 | OUTPUTFORMATTER | 0 | 5 | 5 methods |
 | PAD | 91 | 234 | 143 methods |
@@ -136,21 +136,21 @@
 | SHAPE_RECT | 0 | 15 | 15 methods |
 | SHAPE_SEGMENT | 1 | 11 | 10 methods |
 | SHAPE_SIMPLE | 0 | 9 | 9 methods |
-| STRINGSET | 0 | 19 | 19 methods |
+| STRINGSET | 19 | 19 | none |
 | STRING_FORMATTER | 0 | 4 | 4 methods |
 | STRING_LINE_READER | 0 | 0 | none |
 | StructColors | 0 | 6 | 6 methods |
-| SwigPyIterator | 1 | 9 | 8 methods |
+| SwigPyIterator | 9 | 9 | none |
 | TEMPLATES | 0 | 6 | 6 methods |
-| TEMPLATE_FIELDNAME | 0 | 5 | 5 methods |
+| TEMPLATE_FIELDNAME | 3 | 5 | 2 methods |
 | TEXT_ATTRIBUTES | 11 | 17 | 6 methods |
-| TEXT_ITEM_INFO | 0 | 3 | 3 methods |
+| TEXT_ITEM_INFO | 3 | 3 | none |
 | TITLE_BLOCK | 11 | 17 | 6 methods |
 | TRACKS | 9 | 22 | 13 methods |
 | TRACKS_VEC | 22 | 22 | none |
 | UNITS_PROVIDER | 11 | 16 | 5 methods |
-| UTF8 | 0 | 17 | 17 methods |
-| UTILS_BOX3D | 0 | 4 | 4 methods |
+| UTF8 | 17 | 17 | none |
+| UTILS_BOX3D | 4 | 4 | none |
 | UTILS_STEP_MODEL | 0 | 5 | 5 methods |
 | VECTOR2I | 11 | 13 | 2 methods |
 | VECTOR2I_EXTENDED_TYPE | 0 | 0 | none |
@@ -172,7 +172,7 @@
 | cmp_pads | 0 | 0 | none |
 | cmp_zones | 0 | 0 | none |
 | intVector | 22 | 22 | none |
-| netclasses_map | 0 | 25 | 25 methods |
+| netclasses_map | 25 | 25 | none |
 | str_utf8_Map | 0 | 25 | 25 methods |
 | string | 0 | 29 | 29 methods |
 | wxPoint | 2 | 4 | 2 methods |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 97 of 180, class members 1572 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 111 of 180, class members 1755 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

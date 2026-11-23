@@ -1083,5 +1083,53 @@ fn edit_with_symbol_editor_runs_on_ctrl_e_and_opens_the_selected_symbol_in_the_s
     s.selected.insert(symbol.0);
     s.run(Action::EditWithSymbolEditor);
     assert_eq!(s.ui.view, View::Symbol);
+    assert_eq!(s.symbol_editor.schematic_symbol, Some(symbol.0), "Edit with Symbol Editor opens the schematic copy of the symbol");
+    assert!(s.symbol_editor.open.as_deref().is_some_and(|open| open.starts_with("Schematic Copy:")));
+    s.run(Action::EditLibSymbol);
+    assert_eq!(s.symbol_editor.schematic_symbol, None, "Edit Library Symbol in the symbol editor opens the library symbol of the schematic copy");
     assert_eq!(s.symbol_editor.open.as_deref(), Some(symbol.1.as_str()));
+}
+
+#[test]
+fn edit_symbol_opens_the_schematic_copy_and_save_writes_the_edit_back_into_the_schematic_symbol() {
+    use crate::shell::keymap::Action;
+    use kelvin_engine::sch::screen::SchItem;
+    use serde_json::json;
+    let Some(mut s) = editor() else { return };
+    s.set_view(View::Schematic);
+    let (id, value) = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        schematic
+            .screens
+            .iter()
+            .flat_map(|loaded| &loaded.screen.items)
+            .find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some((symbol.uuid, symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Value).unwrap().text.text.clone())),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let shown_value = |s: &State| {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        schematic
+            .screens
+            .iter()
+            .flat_map(|loaded| &loaded.screen.items)
+            .find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.uuid == id => symbol.fields.iter().find(|field| field.id == kelvin_engine::sch::field::FieldId::Value).map(|field| field.text.text.clone()),
+                _ => None,
+            })
+            .unwrap()
+    };
+    s.selected.insert(id);
+    s.run(Action::EditWithSymbolEditor);
+    assert_eq!(s.symbol_editor.schematic_symbol, Some(id));
+    assert!(s.symbol_editor.drawn, "the schematic copy is drawn");
+    assert!(s.symbol_call("lib_field.set", json!({ "field": "Value", "text": "EDITED" })));
+    assert!(s.symbol_editor.edited, "the copy is edited");
+    assert_eq!(shown_value(&s), value, "the schematic keeps its symbol until the save");
+    s.save_open_symbol();
+    assert_eq!(shown_value(&s), "EDITED");
+    assert!(!s.symbol_editor.edited, "the save clears the edited mark");
+    assert_eq!(s.symbol_editor.schematic_symbol, Some(id), "the editor keeps the schematic copy open");
 }

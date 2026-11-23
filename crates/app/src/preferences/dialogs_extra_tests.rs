@@ -56,10 +56,10 @@ fn the_drawing_sheet_display_page_is_the_gal_options_and_writes_each_of_them_to_
     let window = &file["window"];
     assert_eq!(window["grid"]["style"], 2);
     assert_eq!(window["grid"]["line_width"], 2.5);
-    assert_eq!(window["grid"]["min_spacing"], 40);
+    assert_eq!(window["grid"]["min_spacing"], 40.0);
     assert_eq!(window["grid"]["snap"], 1);
     assert_eq!(window["cursor"]["cross_hair_mode"], 2);
-    assert_eq!(window["cursor"]["always_show_cursor"], true);
+    assert_eq!(window["cursor"]["always_show_cursor"], false, "the box starts ticked and the toggle clears it");
     s.preferences_ok();
     assert_eq!(s.ui.pl_editor.base.window.inner.grid.style, 2, "OK hands the values to the running editor");
 }
@@ -142,5 +142,41 @@ fn the_hotkeys_page_is_not_built_until_it_is_opened() {
     assert!(s.preferences.as_ref().unwrap().hotkeys.is_none());
     s.preferences_page(page_of("Common", "Hotkeys"));
     assert!(s.preferences.as_ref().unwrap().hotkeys.is_some());
+}
+
+#[test]
+fn the_advanced_configuration_dialog_lists_the_89_keys_filters_edits_toggles_resets_and_writes_the_file() {
+    use kelvin_engine::project::advanced_entries::ENTRIES;
+    let dir = std::env::temp_dir().join(format!("kelvin-advanced-dialog-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kicad_advanced"), "# my notes\nDrawBoundingBoxes=0\n").unwrap();
+    let mut s = State::blank();
+    s.open_edit_advanced_config();
+    s.edit_advanced_config.as_mut().unwrap().directory = Some(dir.clone());
+    assert_eq!(s.edit_advanced_config.as_ref().unwrap().shown().len(), 89);
+    s.edit_advanced_config.as_mut().unwrap().filter = TextEdit::new("drcsliver");
+    let shown = s.edit_advanced_config.as_ref().unwrap().shown();
+    assert!(!shown.is_empty() && shown.iter().all(|&index| ENTRIES[index].key.starts_with("DRCSliver")), "the filter reads the key without case");
+    let at = |key: &str| ENTRIES.iter().position(|entry| entry.key == key).unwrap();
+    let (epsilon, boxes) = (at("DRCEpsilon"), at("DrawBoundingBoxes"));
+    assert!(!s.edit_advanced_config.as_ref().unwrap().extant(boxes));
+    s.advanced_config_toggle(boxes);
+    assert!(s.ui.advanced.draw_bounding_boxes, "a click on a bool saves the file and the running program reads it");
+    assert!(s.edit_advanced_config.as_ref().unwrap().extant(boxes));
+    s.edit_advanced_config.as_mut().unwrap().edits[epsilon] = TextEdit::new("0.002");
+    s.advanced_config_ok();
+    assert!(s.edit_advanced_config.is_none());
+    let file = std::fs::read_to_string(dir.join("kicad_advanced")).unwrap();
+    let lines: Vec<&str> = file.lines().collect();
+    assert_eq!(lines[0], "# my notes");
+    assert!(lines.contains(&"DrawBoundingBoxes=1"), "{file}");
+    assert!(lines.contains(&"DRCEpsilon=0.002"), "{file}");
+    assert_eq!(lines.iter().filter(|line| line.starts_with("DrawBoundingBoxes=")).count(), 1, "a key is written once");
+    s.open_edit_advanced_config();
+    s.edit_advanced_config.as_mut().unwrap().directory = Some(dir.clone());
+    s.advanced_config_reset(boxes);
+    assert!(!s.edit_advanced_config.as_ref().unwrap().extant(boxes));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 

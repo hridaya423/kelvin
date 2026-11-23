@@ -179,6 +179,10 @@ fn titled(s: &mut State, group: &str, title: &str) {
     s.preferences_page(index);
 }
 
+pub fn hotkeys(s: &mut State) {
+    titled(s, "Common", "Hotkeys");
+}
+
 pub fn footprint_defaults(s: &mut State) {
     titled(s, "Footprint Editor", "Graphics Defaults");
 }

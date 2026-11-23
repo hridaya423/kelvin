@@ -118,6 +118,20 @@ pub fn preferences(s: &mut State) {
     ];
 }
 
+pub fn repository_edit(s: &mut State) {
+    preferences(s);
+    s.vcs_repository_form(Some(0));
+}
+
+pub fn repository_add_problem(s: &mut State) {
+    preferences(s);
+    s.vcs_repository_form(None);
+    if let Some(form) = s.vcs.repository_form.as_mut() {
+        form.path = TextEdit::new("https://example.com/team/shared-parts.git");
+    }
+    s.vcs_repository_save();
+}
+
 pub fn preferences_own_author(s: &mut State) {
     open(s, Section::Preferences);
     s.vcs.prefs.use_default_author = false;

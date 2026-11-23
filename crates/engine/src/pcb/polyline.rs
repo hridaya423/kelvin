@@ -210,6 +210,39 @@ impl LineChain {
         self.arcs[self.arc_index(index) as usize].start == self.points[index]
     }
 
+    pub fn set_point(&mut self, index: i32, pos: V2) {
+        let count = self.point_count() as i32;
+        let index = if index < 0 { index + count } else if index >= count { index - count } else { index } as usize;
+        self.points[index] = pos;
+        if self.shapes[index].0 != SHAPE_IS_PT {
+            self.convert_arc(self.shapes[index].0);
+        }
+        if self.shapes[index].1 != SHAPE_IS_PT {
+            self.convert_arc(self.shapes[index].1);
+        }
+    }
+
+    fn convert_arc(&mut self, arc_index: isize) {
+        let arc_index = if arc_index < 0 { arc_index + self.arcs.len() as isize } else { arc_index };
+        if arc_index >= self.arcs.len() as isize {
+            return;
+        }
+        for shape in &mut self.shapes {
+            for slot in [&mut shape.0, &mut shape.1] {
+                if *slot == arc_index {
+                    *slot = SHAPE_IS_PT;
+                }
+                if *slot > arc_index {
+                    *slot -= 1;
+                }
+            }
+            if shape.1 != SHAPE_IS_PT && shape.0 == SHAPE_IS_PT {
+                std::mem::swap(&mut shape.0, &mut shape.1);
+            }
+        }
+        self.arcs.remove(arc_index as usize);
+    }
+
     pub fn append(&mut self, point: V2) {
         if self.points.last() != Some(&point) {
             self.points.push(point);

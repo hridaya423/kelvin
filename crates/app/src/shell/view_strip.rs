@@ -1,17 +1,16 @@
 use rune::{El, Icon, el, row};
 
-use super::chrome::{icon_button, pill};
+use super::chrome::{pill, tool_button, toolbar_button};
 use super::keymap::Action;
 use super::palette::{Target, disabled, menubar};
 use super::State;
 use crate::theme::space;
 
-const BUTTON: f32 = 28.0;
-
 pub type Group = &'static [Action];
 
 pub fn strip(s: &State, key: &'static str, groups: &[Group], glyph: fn(Action) -> &'static Icon) -> El {
     let c = &s.theme.c;
+    let size = toolbar_button(s);
     let mut items = Vec::new();
     for (i, group) in groups.iter().enumerate() {
         if i > 0 {
@@ -22,7 +21,7 @@ pub fn strip(s: &State, key: &'static str, groups: &[Group], glyph: fn(Action) -
             let name = binding.name.clone();
             let off = disabled(s, &Target::Command(action));
             let on = menubar::checked(s, action) == Some(true);
-            let mut button = icon_button(c, format!("{key}-{}", binding.id), glyph(action), BUTTON, on).label(name.clone());
+            let mut button = tool_button(c, format!("{key}-{}", binding.id), glyph(action), size, on).label(name.clone());
             button = match off {
                 Some(reason) => button.disabled(true).help(reason).opacity(0.4),
                 None => button.help(name).help_keys(s.keymap.caps(action)).on_press(move |s: &mut State| s.run(action)),

@@ -88,7 +88,19 @@ pub fn hovered(s: &State, id: List) -> Option<usize> {
     s.ui.hover.filter(|h| h.0 == id).map(|h| h.1)
 }
 
+pub fn toolbar_button(s: &super::State) -> f32 {
+    s.ui.common.appearance_toolbar_icon_size as f32 + 4.0
+}
+
+pub fn tool_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, active: bool) -> El {
+    glyph_button(c, key, glyph, size, size * 4.0 / 7.0, active)
+}
+
 pub fn icon_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, active: bool) -> El {
+    glyph_button(c, key, glyph, size, 16.0, active)
+}
+
+fn glyph_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, glyph_size: f32, active: bool) -> El {
     let r = if size >= space::CONTROL { radius::ROW } else { radius::TIP };
     el().key(key)
         .size(size, size)
@@ -99,7 +111,7 @@ pub fn icon_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, act
         .press(c.active)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
-        .child(icon(glyph, 16.0).color(if active { c.ink } else { c.ink_muted }))
+        .child(icon(glyph, glyph_size).color(if active { c.ink } else { c.ink_muted }))
 }
 
 pub fn group_label(c: &Colors, title: &str) -> El {

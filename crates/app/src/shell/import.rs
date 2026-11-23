@@ -60,6 +60,29 @@ fn choose_words(words: String) -> String {
     }
 }
 
+pub(super) fn project_choices(message: &str) -> Option<Vec<Vec<String>>> {
+    let (_, choices) = message.split_once("combinations. Enter the id of the one to import in Schematic id: ")?;
+    choices
+        .split("), ")
+        .map(|choice| {
+            let (id, name) = choice.trim_end_matches(')').split_once(" (")?;
+            Some(vec![id.to_owned(), name.to_owned()])
+        })
+        .collect()
+}
+
+pub(super) fn choose_project(s: &mut State, choices: Vec<Vec<String>>) {
+    let ids: Vec<String> = choices.iter().map(|choice| choice[0].clone()).collect();
+    let dialog = super::confirm::list_dialog("Import Non-KiCad Schematic", &["Schematic id", "Name"], choices, "", false, move |s, chosen| {
+        let Some(id) = chosen.and_then(|at| ids.get(at)) else { return };
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("sch_id", id);
+        }
+        super::palette::form::enter(s);
+    });
+    super::confirm::show(s, dialog.hide_filter().message("This project file contains multiple PCB+Schematic combinations.\nChoose which one should be imported to KiCad."));
+}
+
 fn run(engine: &Engine, args: &Value, source: &Path) -> Result<(Vec<String>, Vec<String>), String> {
     let project = engine.project.as_ref().ok_or("Open a project first.")?.path.clone();
     let source = std::path::absolute(source).map_err(|error| error.to_string())?;
@@ -123,6 +146,12 @@ pub mod scenes {
         enter_path(s, "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
     }
 
+    pub fn choose(s: &mut State) {
+        open(s);
+        let choices = [["a1b2c3", "Main board"], ["d4e5f6", "Power supply"], ["g7h8i9", "Sensor module"]].map(|pair| pair.map(str::to_owned).to_vec()).to_vec();
+        super::choose_project(s, choices);
+    }
+
     pub fn report(s: &mut State) {
         enter_path(s, "D:/kelvin/ref/kicad/qa/data/eeschema/plugins/altium/issue22943/1_cover.SchDoc");
     }
@@ -135,7 +164,7 @@ pub mod scenes {
 
 #[cfg(test)]
 mod tests {
-    use super::choose_words;
+    use super::{choose_project, choose_words, project_choices};
 
     #[test]
     fn the_refusal_of_a_project_with_several_schematics_names_the_field_that_takes_the_id() {
@@ -144,5 +173,18 @@ mod tests {
         assert!(words.starts_with("This project file contains multiple PCB and schematic combinations."), "{words}");
         assert!(words.ends_with("Schematic id: a1 (Main), b2 (Power)"), "{words}");
         assert_eq!(choose_words("No loader".to_owned()), "No loader");
+    }
+
+    #[test]
+    fn the_refusal_gives_the_ids_and_names_of_the_combinations_and_the_list_dialog_asks_with_the_words_of_kicad() {
+        let words = choose_words("The project holds several schematics; set sch_id to one of: a1 (Main), b2 (Power)".to_owned());
+        let choices = project_choices(&words).expect("the refusal names the combinations");
+        assert_eq!(choices, [["a1", "Main"], ["b2", "Power"]].map(|pair| pair.map(str::to_owned).to_vec()));
+        assert_eq!(project_choices("No loader"), None);
+        let mut s = crate::shell::State::blank();
+        choose_project(&mut s, choices);
+        let shown = crate::shell::confirm::shown_texts(&s).expect("the dialog is open");
+        assert_eq!(shown.message, "This project file contains multiple PCB+Schematic combinations.
+Choose which one should be imported to KiCad.");
     }
 }

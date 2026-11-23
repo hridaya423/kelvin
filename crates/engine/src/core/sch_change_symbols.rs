@@ -22,7 +22,9 @@ use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
-use super::sch_create::{cached_lib_symbol, read_back, sheet_paths};
+use super::queries::QueryDef;
+use super::sch_create::{cached_lib_symbol, library_symbol, read_back, sheet_paths};
+use super::Engine;
 use super::sch_edit::autoplace_placed_symbol;
 
 pub(super) const SYMBOL_UPDATE: CommandDef = CommandDef {
@@ -77,6 +79,50 @@ pub(super) const SYMBOL_UPDATE: CommandDef = CommandDef {
     ],
     run: symbol_update,
 };
+
+pub(super) const UPDATE_SYMBOL_FIELDS: QueryDef = QueryDef {
+    name: "schematic.update_symbol_fields",
+    title: "Fields that Update Symbols lists",
+    description: "Lists the names that the field list of KiCad's Update Symbols from Library and Change Symbols dialogs \
+                  holds below the mandatory fields: the public user fields of the matched symbols and, for an update, of \
+                  their library symbols, or, for a change (new_lib_id given), of the new library symbol. Give at most one \
+                  match: ids, reference, value, or lib_id; without one every symbol matches. Returns the names in the \
+                  order of the dialog.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "Match these symbols."),
+        ArgDef::new("reference", ArgKind::Text, "Match the symbols whose reference on a sheet path fits this pattern."),
+        ArgDef::new("value", ArgKind::Text, "Match the symbols whose value fits this pattern."),
+        ArgDef::new("lib_id", ArgKind::Text, "Match the symbols of this library identifier, as LIBRARY:NAME."),
+        ArgDef::new("new_lib_id", ArgKind::Text, "The library symbol of a change, as LIBRARY:NAME."),
+    ],
+    run: update_symbol_fields,
+};
+
+fn update_symbol_fields(engine: &Engine, args: &Args) -> Result<serde_json::Value, CommandError> {
+    let design = engine.design();
+    let new_lib_id = args.opt_text("new_lib_id");
+    let criterion = criterion(args, false)?;
+    let mut names: BTreeSet<String> = BTreeSet::new();
+    let listed = |fields: &[Field], names: &mut BTreeSet<String>| names.extend(fields.iter().filter(|field| !field.id.is_mandatory() && !field.private).map(Field::display_name));
+    for symbol in matching_symbols(design, &criterion, None) {
+        let target = symbol_at(design, symbol.doc, symbol.id);
+        listed(&target.fields, &mut names);
+        if new_lib_id.is_none()
+            && target.lib_id.is_valid()
+            && let Ok(lib) = library_symbol(design, &target.lib_id)
+        {
+            listed(&lib.fields, &mut names);
+        }
+    }
+    if let Some(text) = new_lib_id
+        && let Ok(id) = LibId::parse(text)
+        && id.is_valid()
+        && let Ok(lib) = library_symbol(design, &id)
+    {
+        listed(&lib.fields, &mut names);
+    }
+    Ok(json!({ "names": names }))
+}
 
 enum Criterion<'a> {
     All,

@@ -76,13 +76,28 @@ fn the_board_page_settings_take_a_custom_size_and_the_date_button_writes_today()
     assert_eq!(s.palette.form.as_ref().unwrap().values()["paper"], json!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.page.type_name()));
     choose(&mut s, "paper", "User");
     fill(&mut s, "width", "100");
-    fill(&mut s, "height", "50");
+    fill(&mut s, "height", "2000mil");
     (BOARD.buttons[0].press)(&mut s);
     let date = s.palette.form.as_ref().unwrap().values()["date"].as_str().unwrap().to_owned();
     assert_eq!(date.len(), 10);
     form::apply(&mut s);
     let (_, board) = s.engine.as_ref().unwrap().design().board.as_ref().unwrap();
     assert_eq!((board.page.type_name(), board.page.portrait), ("User", false));
-    assert!((board.page.width_mils - 3937.007874).abs() < 1e-3 && (board.page.height_mils - 1968.503937).abs() < 1e-3);
+    assert!((board.page.width_mils - 3937.007874).abs() < 1e-3 && (board.page.height_mils - 2000.0).abs() < 1e-3);
     assert_eq!(board.title_block.date, date);
+}
+
+#[test]
+fn the_preview_of_the_page_settings_follows_the_paper_and_the_orientation() {
+    use super::PREVIEW;
+    let Some(mut s) = project(View::Schematic) else { return };
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    choose(&mut s, "paper", "A4");
+    choose(&mut s, "orientation", "landscape");
+    let landscape = s.canvases[PREVIEW].destination();
+    choose(&mut s, "orientation", "portrait");
+    let portrait = s.canvases[PREVIEW].destination();
+    assert!(portrait.1 < landscape.1, "a portrait page is fitted by its height in a wide well, so it needs a smaller zoom");
+    choose(&mut s, "paper", "A0");
+    assert!(s.canvases[PREVIEW].destination().1 < portrait.1 / 3.0, "A0 is four times the area of A4, so its fit zoom is less than a third of the A4 one");
 }

@@ -66,6 +66,7 @@ mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
+mod footprint_wizard;
 mod pcb_array;
 mod pcb_array_numbering;
 mod pcb_pack;
@@ -188,6 +189,7 @@ mod sch_bom_tests;
 #[cfg(test)]
 mod sch_fields_table_tests;
 pub mod sch_find;
+mod sch_search;
 pub mod sch_import;
 pub mod sch_grid;
 pub mod sch_terminal;

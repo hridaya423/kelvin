@@ -16,6 +16,7 @@ mod draw;
 mod drill_origin;
 mod zoom_area;
 mod point_edit;
+mod autostart;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -398,6 +399,18 @@ fn on_tool_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return select::lasso_key(s, ev);
     }
     symbol_draw::on_key(s, &ev.key, tx) || sheet_draw::on_key(s, &ev.key)
+}
+
+pub fn finishing_tool(s: &State) -> bool {
+    match &s.tools.active {
+        Some(Active::SymbolDraw(d)) => d.finishable(),
+        Some(Active::SheetDraw(d)) => d.drawing(),
+        _ => false,
+    }
+}
+
+pub fn finish_interactive(s: &mut State) {
+    let _ = symbol_draw::on_key(s, &rune::Key::End, &mut Tx::default()) || sheet_draw::on_key(s, &rune::Key::End);
 }
 
 pub fn start_measure(s: &mut State) {

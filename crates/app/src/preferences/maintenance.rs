@@ -28,6 +28,7 @@ impl State {
             Maintenance::ClearDontShowAgain => self.reset_dont_show_again("\"Don't show again\" dialogs reset."),
             Maintenance::ClearDialogState => self.reset_dont_show_again("All dialogs reset to defaults."),
             Maintenance::ResetAll => panel(self).confirm_reset = true,
+            Maintenance::DetectPython => self.preferences_detect_python(),
         }
     }
 

@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::pages::{File, PAGES};
 use super::{Preferences, panel};
 use crate::shell::State;
+use crate::shell::palette::form::{exact_length, length_nm};
 
 const LIST: &str = "window.grid.sizes";
 const INDEX_PATHS: [&str; 8] = [
@@ -39,10 +40,6 @@ pub fn shown_size(size: &str) -> String {
 pub fn label_of(grid: &Grid) -> String {
     let size = if grid.x == grid.y { shown_size(&grid.x) } else { format!("{} x {}", shown_size(&grid.x), shown_size(&grid.y)) };
     if grid.name.is_empty() { size } else { format!("{}: {size}", grid.name) }
-}
-
-fn millimetres(size: &str) -> f64 {
-    crate::shell::grid_nm(size) as f64 / 1e6
 }
 
 fn plain_millimetres(value: f64) -> String {
@@ -106,11 +103,12 @@ impl State {
     }
 
     pub fn grid_list_edit(&mut self) {
+        let units = self.doc.cursor.units;
         let preferences = panel(self);
         let list = preferences.grid_list(preferences.grid_file());
         let Some(grid) = list.get(preferences.grid_selected) else { return };
         let linked = grid.x == grid.y;
-        let millimetres = |size: &str| plain_millimetres(millimetres(size));
+        let millimetres = |size: &str| exact_length(crate::shell::grid_nm(size), units);
         preferences.grid_form = Some(GridForm {
             editing: Some(preferences.grid_selected),
             name: TextEdit::new(grid.name.clone()),
@@ -131,10 +129,11 @@ impl State {
     }
 
     pub fn grid_form_ok(&mut self) {
+        let units = self.doc.cursor.units;
         let preferences = panel(self);
         let file = preferences.grid_file();
         let Some(form) = preferences.grid_form.as_mut() else { return };
-        let parse = |text: &str| text.trim().parse::<f64>().ok().filter(|value| (MIN_MM..=MAX_MM).contains(value));
+        let parse = |text: &str| length_nm(text.trim(), units).map(|nm| nm as f64 / 1e6).filter(|value| (MIN_MM..=MAX_MM).contains(value));
         let Some(x) = parse(&form.x.text) else {
             form.error = Some("Grid size X out of range.".to_owned());
             return;

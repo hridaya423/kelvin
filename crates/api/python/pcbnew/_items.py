@@ -32,6 +32,63 @@ PAD_ATTRIBUTES = {
     proto.PadType.PT_NPTH: C.PAD_ATTRIB_NPTH,
 }
 PAD_ATTRIBUTES_TO_PROTO = {value: key for key, value in PAD_ATTRIBUTES.items()}
+FAB_PROPERTY_FIELD = 16
+PAD_PROPERTIES = {
+    1: C.PAD_PROP_NONE,
+    2: C.PAD_PROP_BGA,
+    3: C.PAD_PROP_FIDUCIAL_GLBL,
+    4: C.PAD_PROP_FIDUCIAL_LOCAL,
+    5: C.PAD_PROP_TESTPOINT,
+    6: C.PAD_PROP_HEATSINK,
+    7: C.PAD_PROP_CASTELLATED,
+    8: C.PAD_PROP_MECHANICAL,
+    9: C.PAD_PROP_PRESSFIT,
+}
+PAD_PROPERTIES_TO_PROTO = {value: key for key, value in PAD_PROPERTIES.items()}
+
+
+def _varint(data, position):
+    value = shift = 0
+    while True:
+        byte = data[position]
+        position += 1
+        value |= (byte & 0x7F) << shift
+        shift += 7
+        if not byte & 0x80:
+            return value, position
+
+
+def _unknown_varint(message, number):
+    data = message.SerializeToString()
+    position = 0
+    found = 0
+    while position < len(data):
+        tag, position = _varint(data, position)
+        kind = tag & 7
+        if kind == 0:
+            value, position = _varint(data, position)
+            if tag >> 3 == number:
+                found = value
+        elif kind == 1:
+            position += 8
+        elif kind == 2:
+            size, position = _varint(data, position)
+            position += size
+        elif kind == 5:
+            position += 4
+        else:
+            break
+    return found
+
+
+def _append_varint(message, number, value):
+    out = bytearray()
+    for item in (number << 3, value):
+        while item > 0x7F:
+            out.append((item & 0x7F) | 0x80)
+            item >>= 7
+        out.append(item)
+    message.MergeFromString(bytes(out))
 VIA_TYPES = {
     proto.ViaType.VT_THROUGH: C.VIATYPE_THROUGH,
     proto.ViaType.VT_BLIND_BURIED: C.VIATYPE_BLIND,
@@ -147,6 +204,10 @@ def set_vector(message, value):
 class EDA_ITEM:
     _type = C.NOT_USED
     _class_name = "EDA_ITEM"
+
+    @classmethod
+    def ClassOf(cls, item):
+        return item is not None and item.Type() == cls._type
 
     def __init__(self, message=None, board=None):
         self._proto = message if message is not None else self._new_message()
@@ -397,6 +458,12 @@ class BOARD_ITEM(EDA_ITEM):
 
 class BOARD_CONNECTED_ITEM(BOARD_ITEM):
     _class_name = "BOARD_CONNECTED_ITEM"
+
+    @classmethod
+    def ClassOf(cls, item):
+        if cls is BOARD_CONNECTED_ITEM:
+            return item is not None and item.Type() in (C.PCB_PAD_T, C.PCB_TRACE_T, C.PCB_ARC_T, C.PCB_VIA_T, C.PCB_ZONE_T, C.PCB_SHAPE_T)
+        return item is not None and item.Type() == cls._type
 
     def _net_message(self):
         return self._proto.net
@@ -898,6 +965,13 @@ class PAD(BOARD_CONNECTED_ITEM):
 
     def SetAttribute(self, attribute):
         self._proto.type = PAD_ATTRIBUTES_TO_PROTO[attribute]
+        self._touch()
+
+    def GetProperty(self):
+        return PAD_PROPERTIES.get(_unknown_varint(self._proto, FAB_PROPERTY_FIELD), C.PAD_PROP_NONE)
+
+    def SetProperty(self, value):
+        _append_varint(self._proto, FAB_PROPERTY_FIELD, PAD_PROPERTIES_TO_PROTO[int(value)])
         self._touch()
 
     def GetOrientation(self):

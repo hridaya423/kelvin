@@ -86,3 +86,28 @@ fn the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_fil
     s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut net);
     assert!(s.sheets.as_ref().unwrap().highlighted.is_empty());
 }
+
+#[test]
+fn the_command_mails_open_the_library_tables_the_rules_page_and_start_the_checks() {
+    let Some(mut s) = opened(PIC, View::Board) else { return };
+    let mut config = "$CONFIG".to_owned();
+    s.express_mail(Frame::Board, Mail::CrossProbe, &mut config);
+    assert_eq!(s.library_tables.as_ref().map(|tables| tables.kind), Some(crate::library_tables::TableKind::Footprint));
+    s.library_tables = None;
+    let mut rules = "$CUSTOM_RULES".to_owned();
+    s.express_mail(Frame::Board, Mail::CrossProbe, &mut rules);
+    let setup = s.setup.as_ref().expect("the board setup opens");
+    assert_eq!(setup.current, setup.page_index("Custom Rules"));
+    let mut drc = "$DRC".to_owned();
+    s.express_mail(Frame::Board, Mail::CrossProbe, &mut drc);
+    assert!(s.checks.running.is_some(), "the design rules check runs");
+    s.checks.running = None;
+
+    s.set_view(View::Schematic);
+    let mut config = "$CONFIG".to_owned();
+    s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut config);
+    assert_eq!(s.library_tables.as_ref().map(|tables| tables.kind), Some(crate::library_tables::TableKind::Symbol));
+    let mut erc = "$ERC".to_owned();
+    s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut erc);
+    assert!(s.checks.running.is_some(), "the electrical rules check runs");
+}

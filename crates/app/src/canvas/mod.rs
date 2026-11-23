@@ -1,3 +1,4 @@
+mod auto_pan;
 mod compositor;
 mod timer;
 mod wheel;
@@ -6,6 +7,7 @@ use kelvin_engine::geom::V2;
 use kelvin_render::{Camera, Scene};
 use rune::{Drag, El, MagnifyEvent, Phase, PointerButton, Spring, Tx, WheelEvent};
 
+pub use auto_pan::auto_pan_vector;
 pub use compositor::{CanvasCompositor, slot_rect};
 pub use wheel::{DragAction, Gesture, Scroll, ZoomController, modifier_held};
 
@@ -48,6 +50,8 @@ pub struct Canvas {
     fit: Option<(V2, V2, Insets)>,
     wheel: Option<(f64, bool)>,
     zoom_drag: Option<f64>,
+    auto_pan: [f64; 2],
+    auto_panned_at: Option<f64>,
 }
 
 pub type Insets = [f64; 4];
@@ -68,6 +72,8 @@ impl Canvas {
             fit: None,
             wheel: None,
             zoom_drag: None,
+            auto_pan: [0.0; 2],
+            auto_panned_at: None,
         }
     }
 
@@ -143,6 +149,17 @@ impl Canvas {
         self.center = [fixed[0] - offset[0] / self.points_per_nm, fixed[1] - offset[1] / self.points_per_nm];
     }
 
+    pub fn zoom_target(&self, point: Option<[f64; 2]>, factor: f64, center_on_point: bool) -> ([f64; 2], f64) {
+        let points_per_nm = (self.points_per_nm * factor).clamp(MIN_POINTS_PER_NM, MAX_POINTS_PER_NM);
+        let Some(point) = point else { return (self.center, points_per_nm) };
+        let fixed = self.world_at(point);
+        if center_on_point {
+            return (fixed, points_per_nm);
+        }
+        let offset = [self.mirror_x() * (point[0] - self.viewport[0] / 2.0), point[1] - self.viewport[1] / 2.0];
+        ([fixed[0] - offset[0] / points_per_nm, fixed[1] - offset[1] / points_per_nm], points_per_nm)
+    }
+
     pub fn zoom_by_rotation(&mut self, point: [f64; 2], rotation: i32, controller: ZoomController, clock: f64) {
         let previous = self.wheel.map(|(at, positive)| (((clock - at) * 1000.0) as i64, positive));
         self.wheel = Some((clock, rotation > 0));
@@ -200,9 +217,10 @@ impl Canvas {
         }
     }
 
-    pub(crate) fn step(&mut self, clock: f64) -> bool {
+    pub fn step(&mut self, clock: f64) -> bool {
         let flying = self.fly(clock);
-        self.coast(clock) || flying
+        let panning = self.auto_pan_step(clock);
+        self.coast(clock) || flying || panning
     }
 
     fn fly(&mut self, clock: f64) -> bool {

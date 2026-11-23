@@ -43,6 +43,7 @@ pub(super) const ITEM_ROTATE: CommandDef = CommandDef {
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The items or sheet pins to rotate, all on one sheet.").required(),
         ArgDef::new("clockwise", ArgKind::Bool, "Turn clockwise; false turns counterclockwise.").default("false"),
+        ArgDef::new("autoplace_fields", ArgKind::Bool, "Place the fields of the turned symbols again: the editing option Automatically place symbol fields.").default("true"),
     ],
     kicad_actions: &["eeschema.InteractiveEdit.rotateCCW", "eeschema.InteractiveEdit.rotateCW"],
     run: item_rotate,
@@ -165,7 +166,7 @@ impl<'a> Work<'a> {
         Work::at(design, screen_index, sheet)
     }
 
-    fn on_sheet(design: &'a Design, sheet: usize) -> Work<'a> {
+    pub(super) fn on_sheet(design: &'a Design, sheet: usize) -> Work<'a> {
         let screen_index = design.schematic().hierarchy[sheet].screen;
         Work::at(design, screen_index, Some(sheet))
     }
@@ -648,7 +649,7 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             }
         }
     }
-    for symbol in symbols {
+    for symbol in symbols.into_iter().filter(|_| args.bool("autoplace_fields")) {
         autoplace_symbol(&mut work, symbol);
     }
     let edited = std::mem::take(&mut work.edited);

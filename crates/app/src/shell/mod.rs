@@ -1235,6 +1235,7 @@ impl State {
             .collect();
         let Some(engine) = self.engine.as_mut() else { return Ok(None) };
         engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
+        engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);
         let mut applied = if append_undo { engine.apply_appending(&sent) } else { engine.apply_batch(&sent) };
         if auto_fill
             && !engine.dirty_zones().is_empty()

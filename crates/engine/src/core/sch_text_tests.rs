@@ -173,11 +173,34 @@ fn placed_fields(name: &str, args: serde_json::Value) -> Vec<(V2, HAlign)> {
     if !args.is_null() {
         run(&mut engine, "item.autoplace_fields", args);
     }
-    items(&engine)
+    visible_fields(&engine)
+}
+
+fn visible_fields(engine: &Engine) -> Vec<(V2, HAlign)> {
+    items(engine)
         .into_iter()
         .filter_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol) } else { None })
         .flat_map(|symbol| symbol.fields.into_iter().filter(|field| field.text.visible && !field.text.text.is_empty()).map(|field| (field.text.pos, field.text.h_align)).collect::<Vec<_>>())
         .collect()
+}
+
+fn rotated_fields(name: &str, allow_rejustify: bool, align_to_grid: bool) -> Vec<(V2, HAlign)> {
+    let placed = symbol("R", A, "R1", 1, (50.8, 101.6), &[("1", PIN_1), ("2", PIN_2)]).replace("(dnp no)", "(dnp no) (fields_autoplaced yes)");
+    let mut engine = engine(name, &resistor_lib(), &[placed]);
+    engine.set_autoplace_options(allow_rejustify, align_to_grid);
+    for _ in 0..2 {
+        run(&mut engine, "item.rotate", json!({ "ids": [A] }));
+    }
+    visible_fields(&engine)
+}
+
+#[test]
+fn the_automatic_autoplace_of_a_rotation_follows_the_options_that_the_engine_was_given() {
+    let stock = rotated_fields("rotate-stock", true, true);
+    let free = rotated_fields("rotate-free", true, false);
+    let kept = rotated_fields("rotate-kept", false, true);
+    assert_ne!(stock.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), free.iter().map(|(pos, _)| *pos).collect::<Vec<_>>(), "without the grid the fields take other positions");
+    assert_ne!(stock.iter().map(|(_, align)| *align).collect::<Vec<_>>(), kept.iter().map(|(_, align)| *align).collect::<Vec<_>>(), "without the new justification the fields keep theirs");
 }
 
 #[test]

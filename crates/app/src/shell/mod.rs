@@ -2797,6 +2797,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.appearance.net_display_open = true;
         layers_panel::nets::pick_ratsnest(s, 1);
     }),
+    ("produce-pcb", |s| confirm::html_message_box(s, "Produce PCB", "Select Manufacturer
+from %s
+Details: %s
+Send project directly
+Sends production files to manufacturer from KiCad
+Produce PCB")),
     ("report-html", crate::report_dialog::scenes::html),
     ("report-book", crate::report_dialog::scenes::book),
     ("layer-menu", |s| {

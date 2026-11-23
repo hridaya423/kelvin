@@ -126,3 +126,25 @@ fn the_painter_takes_the_selection_and_highlight_settings_of_the_display_options
     assert_eq!((render.draw_selected_children, render.selection_fill_shapes, render.highlight_netclass_colors), (false, true, true));
     assert_eq!((render.highlight_netclass_colors_thickness_mils, render.highlight_netclass_colors_alpha), (21, 0.25));
 }
+
+#[test]
+fn a_symbol_excluded_from_the_simulation_draws_its_mark_only_with_the_display_option() {
+    use std::collections::HashSet;
+
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = opened() else { return };
+    let symbol = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        screen.items.iter().find_map(|item| if let SchItem::Symbol(symbol) = item { Some(symbol.uuid) } else { None }).expect("the sheet has a symbol")
+    };
+    s.set_selection(HashSet::from([symbol]));
+    s.begin_edit("Exclude From Simulation", &mut rune::Tx::default());
+    s.set_selection(HashSet::new());
+    s.ui.eeschema.appearance_mark_sim_exclusions = false;
+    s.rebuild_sheet();
+    let without = drawn(&s);
+    s.ui.eeschema.appearance_mark_sim_exclusions = true;
+    s.rebuild_sheet();
+    assert!(drawn(&s) > without, "the mark of the excluded symbol shows with the option ({without} -> {})", drawn(&s));
+}

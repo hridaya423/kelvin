@@ -210,6 +210,9 @@ mod plugin_runner;
 mod board_display_tests;
 #[cfg(test)]
 mod cross_probing_tests;
+mod cross_flash;
+#[cfg(test)]
+mod cross_flash_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
 #[cfg(test)]
@@ -417,6 +420,7 @@ pub struct State {
     pub current_net: Option<i32>,
     pub net_filter: rune::TextEdit,
     probe_other: bool,
+    cross_flash: Option<cross_flash::CrossFlash>,
     pub cursor: LiveText,
     pub zoom: LiveText,
     pub agents: attach::Agents,
@@ -635,6 +639,7 @@ impl State {
             current_net: None,
             net_filter: TextEdit::new(""),
             probe_other: false,
+            cross_flash: None,
             cursor: LiveText::new(""),
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
@@ -2109,6 +2114,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
+    let flashed = s.tick_cross_flash(now);
     let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
@@ -2128,7 +2134,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || gerbers || before != s.ui.toasts.len() || inspected
+    opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {

@@ -222,12 +222,12 @@ fn a_custom_rule_is_saved_as_typed_and_a_rule_with_a_condition_keeps_its_conditi
     s.add_rule();
     let draft = draft_mut(&mut s);
     draft.name = edit("pads_only");
-    draft.rows = vec![RowDraft {
-        op: kelvin_engine::pcb::drc::rule_editor::condition::BoolOperator::And,
-        target: kelvin_engine::pcb::drc::rule_editor::condition::ObjectTarget::ObjectA,
-        kind: kelvin_engine::pcb::drc::rule_editor::condition::ConditionType::Custom,
-        value: edit("A.Type == 'Pad'"),
-    }];
+    draft.rows = vec![RowDraft::new(
+        kelvin_engine::pcb::drc::rule_editor::condition::BoolOperator::And,
+        kelvin_engine::pcb::drc::rule_editor::condition::ObjectTarget::ObjectA,
+        kelvin_engine::pcb::drc::rule_editor::condition::ConditionType::Custom,
+        edit("A.Type == 'Pad'"),
+    )];
     if let Fields::Numeric { value, .. } = &mut draft.fields {
         *value = edit("0.23");
     }
@@ -253,7 +253,7 @@ fn the_selectors_of_a_condition_row_list_the_nets_the_net_classes_and_the_rule_a
     s.add_rule();
     let draft = draft_mut(&mut s);
     draft.name = edit("on_gnd");
-    draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Net, value: edit("GND") }];
+    draft.rows = vec![RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::Net, edit("GND"))];
     if let Fields::Numeric { value, .. } = &mut draft.fields {
         *value = edit("0.23");
     }
@@ -463,11 +463,26 @@ fn the_area_selector_lists_the_named_rule_areas_of_the_board_and_a_pick_writes_t
     s.add_rule();
     let draft = draft_mut(&mut s);
     draft.name = edit("in_area");
-    draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::WithinArea, value: edit("Keepout A") }];
+    draft.rows = vec![RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::WithinArea, edit("Keepout A"))];
     if let Fields::Numeric { value, .. } = &mut draft.fields {
         *value = edit("0.23");
     }
     s.save_rule();
     assert!(editor(&mut s).fault.is_none());
     assert!(rule_text(&s).contains("A.intersectsArea('Keepout A')"), "{}", rule_text(&s));
+}
+
+#[test]
+fn a_condition_row_keeps_the_value_of_each_kind_while_the_kind_changes() {
+    use kelvin_engine::pcb::drc::rule_editor::condition::{BoolOperator, ConditionType, ObjectTarget};
+    let mut row = RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::Net, edit("GND"));
+    row.choose(ConditionType::Netclass);
+    assert_eq!(row.value.text, "");
+    row.value = edit("Power");
+    row.choose(ConditionType::Custom);
+    assert_eq!(row.value.text, "");
+    row.choose(ConditionType::Net);
+    assert_eq!(row.value.text, "GND");
+    row.choose(ConditionType::Netclass);
+    assert_eq!(row.value.text, "Power");
 }

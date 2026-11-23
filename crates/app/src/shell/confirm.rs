@@ -8,6 +8,7 @@ use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, edit_access
 use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem};
 
 use super::State;
+use super::confirm_html::{self, Block};
 use super::reorderable::Reorderable;
 use crate::theme::{Colors, kit, radius, space, text as ty};
 
@@ -91,6 +92,7 @@ pub struct Dialog {
     entry: Option<Entry>,
     list: Option<List>,
     reorder: Option<Reorderable>,
+    html: Option<Vec<Block>>,
     cancel_means_cancel: bool,
     then: Box<dyn FnOnce(&mut State, Answer)>,
 }
@@ -132,6 +134,7 @@ impl Dialog {
             entry: None,
             list: None,
             reorder: None,
+            html: None,
             cancel_means_cancel: true,
             then: Box::new(then),
         }
@@ -146,6 +149,13 @@ impl Dialog {
             (caption, _) => caption,
         };
         Dialog { icon: kind, ..Dialog::new(caption, message, then) }
+    }
+
+    pub fn html(mut self, html: &str) -> Dialog {
+        let blocks = confirm_html::parse(html);
+        self.message = confirm_html::plain(&blocks);
+        self.html = Some(blocks);
+        self
     }
 
     pub fn message(mut self, message: &str) -> Dialog {
@@ -271,7 +281,32 @@ pub fn display_error_message(s: &mut State, text: &str, extra_info: &str) {
 }
 
 pub fn html_message_box(s: &mut State, title: &str, text: &str) {
-    show(s, Dialog::new(title, text, |_, _| {}));
+    show(s, Dialog::new(title, "", |_, _| {}).html(text));
+}
+
+pub fn html_lines(lines: &str) -> String {
+    lines.lines().map(|line| format!("<p>{}</p>", confirm_html::escape(line))).collect()
+}
+
+pub fn apply_layout_html(output: &serde_json::Value) -> String {
+    let count = |name: &str| output[name].as_u64().unwrap_or(0);
+    let mut html = format!("<p>Applied design block layout to {} of {} group(s).</p>", count("applied"), count("groups"));
+    if count("skipped") > 0 {
+        html += &format!("<p>Skipped {} selected item(s) that are not groups linked to a design block.</p>", count("skipped"));
+    }
+    let failures = output["failures"].as_array().map(Vec::as_slice).unwrap_or_default();
+    if !failures.is_empty() {
+        html += "<p>The following groups could not be processed:</p><ul>";
+        for failure in failures {
+            let name = failure["group"].as_str().filter(|name| !name.is_empty()).unwrap_or("(unnamed group)");
+            html += &format!("<li><b>{}</b>: {}</li>", confirm_html::escape(name), confirm_html::escape(failure["reason"].as_str().unwrap_or_default()));
+        }
+        html += "</ul>";
+    }
+    if output["netless_copper"].as_bool().unwrap_or(false) {
+        html += "<p>Copied copper has no net assigned. Assign nets to connect it.</p>";
+    }
+    html
 }
 
 pub fn display_info_message(s: &mut State, message: &str, extra_info: &str) {
@@ -597,7 +632,9 @@ pub fn view(s: &State) -> Option<rune::El> {
     let k = &kit(c);
     let shown = shown_texts(s)?;
     let mut body = col().grow(1.0).gap(6.0);
-    if !shown.message.is_empty() {
+    if let Some(blocks) = &dialog.html {
+        body = body.child(confirm_html::view(c, blocks));
+    } else if !shown.message.is_empty() {
         body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
     }
     if let Some(list) = &dialog.list {
@@ -724,7 +761,7 @@ pub fn scene(s: &mut State, kind: &str) {
         "html-message" => html_message_box(
             s,
             "Apply Design Block Layout",
-            "Applied design block layout to 1 of 2 group(s).\nSkipped 1 selected item(s) that are not groups linked to a design block.\nThe following groups could not be processed:\nLeft channel: design block has no saved PCB layout",
+            "<p>Applied design block layout to 1 of 2 group(s).</p><p>Skipped 1 selected item(s) that are not groups linked to a design block.</p><p>The following groups could not be processed:</p><ul><li><b>Left channel</b>: design block has no saved PCB layout</li><li><b>(unnamed group)</b>: group is empty</li></ul>",
         ),
         "select" => select_single_option(s, "Choose a layer", "Move the selection to:", &["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"], |_, _| {}),
         "do-not-show" => show(

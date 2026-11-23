@@ -22,7 +22,7 @@ mod angle_item;
 mod board_prune;
 mod construction;
 pub use construction::now_ms;
-mod bounding_boxes;
+pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
@@ -528,6 +528,10 @@ pub fn drill_origin_click(s: &mut State, at: V2) {
 
 pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
     pick::start(s, item, x, y, then);
+}
+
+pub fn start_pick_area(s: &mut State) {
+    pick::start_area(s);
 }
 
 pub fn start_pick_member(s: &mut State) {
@@ -1348,6 +1352,10 @@ pub fn toggle_grid_overrides(s: &mut State) {
 
 pub fn bounding_boxes(s: &State) -> Vec<((V2, V2), rune::Color)> {
     bounding_boxes::boxes(s)
+}
+
+pub fn bounding_hulls(s: &State) -> Vec<(Vec<kelvin_engine::geom::V2>, rune::Color)> {
+    bounding_boxes::hulls(s)
 }
 
 pub fn toggle_bounding_boxes(s: &mut State) {

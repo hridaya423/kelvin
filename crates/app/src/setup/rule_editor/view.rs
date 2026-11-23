@@ -360,9 +360,7 @@ fn condition_row(e: &RuleEditor, d: &Draft, index: usize, r: &RowDraft, layer: &
         }));
     }
     line = line.child(choice(e, format!("rule-cond-kind-{index}"), &kinds, r.kind.label(), 132.0, "Condition", d.read_only, layer, move |s, pick| {
-        let row = &mut draft_mut(s).rows[index];
-        row.kind = ConditionType::ALL[pick];
-        row.value = TextEdit::new("");
+        draft_mut(s).rows[index].choose(ConditionType::ALL[pick]);
     }));
     let listed = match r.kind {
         ConditionType::Net => Some(&e.choices.nets),
@@ -416,7 +414,7 @@ fn conditions(c: &Colors, e: &RuleEditor, d: &Draft, layer: &mut Vec<El>) -> El 
             .variant(ButtonVariant::Ghost)
             .help("Add another condition")
             .on_press(|s: &mut State| {
-                draft_mut(s).rows.push(RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Any, value: TextEdit::new("") });
+                draft_mut(s).rows.push(RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::Any, TextEdit::new("")));
                 edited(s);
             })
             .build(&e.kit)

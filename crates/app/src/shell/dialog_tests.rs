@@ -2153,9 +2153,29 @@ fn migrate_3d_models_lists_the_missing_models_and_sends_the_chosen_pair_and_the_
     assert_eq!(form.dialog.expect("a dialog form").apply, "Replace Models");
     assert!(form.details.is_some(), "the dialog lists the missing models");
     assert_eq!(args(&s), json!({}));
-    fill(&mut s, "choice", "a.wrl\tC:/m/a.step");
+    use crate::dialogs::pcb::migrate_3d_models::{Missing, show_rows};
+    let rows = [
+        Missing { name: "a.wrl".into(), candidates: vec![("a.step".into(), "C:/m/a.step".into()), ("a2.step".into(), "C:/m/a2.step".into())] },
+        Missing { name: "b.wrl".into(), candidates: vec![("b.step".into(), "C:/m/b.step".into())] },
+        Missing { name: "c.wrl".into(), candidates: Vec::new() },
+    ];
+    show_rows(s.palette.form.as_mut().unwrap(), &rows);
+    let line = |s: &State, at: usize| s.palette.form.as_ref().unwrap().details.as_ref().map(|details| details.lines()[at].clone()).unwrap();
+    assert_eq!(args(&s), json!({}), "no choice sends the first candidates");
+    assert!(line(&s, 2).ends_with("no candidate"));
     fill(&mut s, "search_directory", "C:/m");
-    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a.step" } }));
+    fill(&mut s, "choice", "a.wrl\tC:/m/a2.step");
+    form::changed(&mut s, "choice");
+    assert!(line(&s, 0).ends_with("a2.step"), "{}", line(&s, 0));
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(1);
+    form::changed(&mut s, "details");
+    assert!(s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == "choice").unwrap().picks.iter().all(|pick| pick.value.starts_with("b.wrl\t")), "the candidates of the chosen row are offered");
+    s.migrate_3d_external_file("D:/x/own.step");
+    assert!(line(&s, 1).contains("own.step") && line(&s, 1).contains("user-selected"), "{}", line(&s, 1));
+    assert_eq!(args(&s), json!({ "directories": ["C:/m"], "choices": { "a.wrl": "C:/m/a2.step", "b.wrl": "D:/x/own.step" } }), "one choice for each row");
+    s.palette.form.as_mut().unwrap().details.as_mut().unwrap().selected = Some(0);
+    form::changed(&mut s, "details");
+    assert_eq!(s.palette.form.as_ref().unwrap().values().get("choice").and_then(|value| value.as_str()), Some("a.wrl\tC:/m/a2.step"), "going back to a row shows its choice");
 }
 
 #[test]
@@ -2910,36 +2930,6 @@ fn the_fab_forms_write_gerber_layers_drill_files_and_placement_files_and_name_er
 }
 
 #[test]
-fn the_generators_dialog_lists_the_tuning_patterns_and_the_rebuild_buttons_run_the_engine_command() {
-    let path = Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/issue22536.kicad_pcb");
-    if !path.is_file() {
-        return;
-    }
-    let mut empty = board().expect("pic_programmer");
-    empty.run(Action::GeneratorsManager);
-    assert!(empty.palette.form.is_none(), "a board without generators opens no dialog");
-    assert_eq!(empty.ui.toasts.last().map(|t| t.detail.as_str()), Some("The board has no generators."));
-    let mut s = State::blank();
-    s.install(open::open(path, s.look(), None).unwrap());
-    s.run(Action::GeneratorsManager);
-    let form = s.palette.form.as_ref().expect("the generators dialog opens");
-    assert_eq!(form.dialog.map(|dialog| dialog.title), Some("Generator Objects"));
-    let generators = s.engine.as_ref().unwrap().design().pcb().generators.len();
-    let field = form.fields.iter().find(|f| f.def.name == "generator").expect("the generator list");
-    assert!(generators > 0);
-    assert_eq!(field.picks.len(), generators, "one row for each generator");
-    assert_eq!(args(&s), json!({}), "Rebuild all passes no ids");
-    let id = field.picks[0].value.clone();
-    s.palette.form.as_mut().unwrap().fill("generator", &id);
-    for button in 0..2 {
-        s.ui.toasts.clear();
-        (crate::dialogs::pcb::GENERATORS.buttons[button].press)(&mut s);
-        assert!(!s.ui.toasts.is_empty(), "button {button} calls the engine");
-        assert!(s.ui.toasts.iter().all(|toast| toast.title != "Not done"), "button {button} rebuilds without an error: {:?}", s.ui.toasts.last().map(|t| t.detail.clone()));
-    }
-}
-
-#[test]
 fn the_jobset_panel_adds_orders_removes_and_saves_the_jobs_of_a_jobset_file() {
     use crate::project_manager::{Pane, jobset};
     use kelvin_engine::jobs::jobset::Jobset;
@@ -3671,11 +3661,12 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
     };
 
     s.set_selection(Default::default());
-    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_some(), "without a reference area the action says why it cannot run");
-
-    let reference = zone(&s, "Test1");
-    s.set_selection([reference.uuid].into_iter().collect());
     s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "without a reference area the action starts the picker");
+    let reference = zone(&s, "Test1");
+    super::tools::pick_click(&mut s, reference.outline[0].points[0]);
+    assert!(s.tools.active.is_none(), "the click on a rule area ends the picker");
+    assert_eq!(s.shown_selection(), vec![reference.uuid], "the picked area is the selection");
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.name, "board.repeat_layout");
     let row = form.fields.iter().find(|field| field.def.name == "area_0").expect("a row for the target area");

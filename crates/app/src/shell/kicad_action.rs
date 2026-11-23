@@ -198,6 +198,9 @@ impl State {
                 _ => {}
             }
         }
+        if id == "pcbnew.Multichannel.repeatLayout" && self.ui.view == View::Board && crate::dialogs::pcb::repeat_layout_needs_reference(self) {
+            return tools::start_pick_area(self);
+        }
         if let Some(reason) = disabled(self, id) {
             self.toast(reason, "", false);
             return;

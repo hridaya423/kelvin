@@ -10,6 +10,7 @@ FILE_KEYS = {
     "m_SolderPasteMargin": "pad_to_paste_clearance",
 }
 RATIO_KEY = "pad_to_paste_clearance_ratio"
+NO_PROJECT_ANNULAR_WIDTH = 100000
 
 
 SCALED_RULES = {
@@ -217,12 +218,14 @@ class BOARD_DESIGN_SETTINGS:
                     object.__setattr__(self, name, VECTOR2I(_nanometres(match.group(1)), _nanometres(match.group(2))))
         rules = {}
         settings = {}
+        project_loaded = False
         if path:
             project = os.path.splitext(path)[0] + ".kicad_pro"
             try:
                 with open(project, encoding="utf-8") as handle:
                     settings = json.load(handle).get("board", {}).get("design_settings", {})
                     rules = settings.get("rules", {})
+                    project_loaded = True
             except (OSError, ValueError, AttributeError):
                 settings = {}
                 rules = {}
@@ -252,6 +255,11 @@ class BOARD_DESIGN_SETTINGS:
         values["m_MinResolvedSpokes"] = spokes if isinstance(spokes, int) and 0 <= spokes <= 99 else 2
         use_height = rules.get("use_height_for_length_calcs")
         values["m_UseHeightForLengthCalcs"] = use_height if isinstance(use_height, bool) else True
+        if not project_loaded:
+            values["m_ViasMinAnnularWidth"] = NO_PROJECT_ANNULAR_WIDTH
+            values["m_DimensionUnitsFormat"] = 0
+            for layer_class in values["_classes"].values():
+                layer_class["upright"] = False
         for attribute, value in values.items():
             object.__setattr__(self, attribute, value)
             self._original[attribute] = value

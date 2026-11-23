@@ -5,7 +5,7 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::model3d::resolver::FilenameResolver;
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::pcb::footprint::Model3d;
-use rune::{El, FileDialogOptions, Key, TextEdit, Tx, col, el, row, spacer, text};
+use rune::{El, Key, TextEdit, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Kit, Select, SelectAppearance, TextInput};
 use serde_json::json;
 
@@ -38,8 +38,9 @@ pub struct ModelsPanel {
     pub(crate) rows: Vec<ModelRow>,
     selected: usize,
     browse: Option<Browse>,
-    directory: String,
+    pub(super) directory: String,
     directories_open: bool,
+    pub(crate) select: Option<Box<super::select_model::SelectModel>>,
 }
 
 #[derive(Clone, Copy)]
@@ -117,6 +118,11 @@ impl ModelsPanel {
     }
 
     #[cfg(test)]
+    pub(crate) fn request_browse(&mut self, browse: Browse) {
+        self.browse = Some(browse);
+    }
+
+    #[cfg(test)]
     pub(crate) fn directory(&self) -> &str {
         &self.directory
     }
@@ -148,6 +154,7 @@ impl State {
             browse: None,
             directory: String::new(),
             directories_open: false,
+            select: None,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.palette.form = None;
@@ -167,6 +174,7 @@ impl State {
             browse: None,
             directory: String::new(),
             directories_open: false,
+            select: None,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.kept_form = self.palette.form.take().map(Box::new);
@@ -179,11 +187,19 @@ impl State {
 
     pub(super) fn refresh_models_preview(&mut self) {
         let Some(panel) = self.viewer3d.models_panel.as_ref() else { return };
-        let (Some(key), false) = (self.models_preview_key(), self.viewer3d.preview.building()) else { return };
+        if self.viewer3d.preview.building() {
+            return;
+        }
+        let (key, models) = if panel.select.is_some() {
+            let Some((key, model)) = self.select_model_preview_model() else { return };
+            (key, vec![model])
+        } else {
+            let (Some(key), Some(models)) = (self.models_preview_key(), panel.models()) else { return };
+            (key, models)
+        };
         if self.viewer3d.preview.covers(&key) {
             return;
         }
-        let Some(models) = panel.models() else { return };
         let found = match &panel.document {
             Some(_) => self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()),
             None => self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.uuid == panel.footprint)),
@@ -218,21 +234,10 @@ impl State {
         self.restore_kept_form();
     }
 
-    pub fn take_models_browse(&mut self, tx: &mut Tx) -> bool {
+    pub fn take_models_browse(&mut self, _tx: &mut Tx) -> bool {
         let Some(browse) = self.viewer3d.models_panel.as_mut().and_then(|panel| panel.browse.take()) else { return false };
-        let directory = self.viewer3d.models_panel.as_ref().map(|panel| std::path::PathBuf::from(&panel.directory)).filter(|directory| directory.is_dir());
-        let options = FileDialogOptions { title: "Select 3D Model".into(), directory, ..FileDialogOptions::default() }.filter("3D models", &["wrl", "wrz", "stp", "step", "stpz", "igs", "iges"]);
-        tx.open_file(options, move |s: &mut State, result, _| match result {
-            Ok(Some(path)) => {
-                if let (Some(panel), Some(parent)) = (s.viewer3d.models_panel.as_mut(), path.parent()) {
-                    panel.directory = parent.to_string_lossy().into_owned();
-                }
-                let shortened = s.shorten_model_path(&path.to_string_lossy());
-                s.footprint_models_chosen(browse, &shortened);
-            }
-            Ok(None) => {}
-            Err(error) => s.toast("No file dialog", error.to_string(), false),
-        });
+        let directory = self.viewer3d.models_panel.as_ref().map(|panel| panel.directory.clone()).unwrap_or_default();
+        self.open_select_model(browse, &directory);
         true
     }
 

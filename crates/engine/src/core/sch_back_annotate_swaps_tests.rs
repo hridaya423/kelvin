@@ -257,3 +257,23 @@ fn the_pin_swap_command_swaps_the_pins_of_a_symbol_only_when_the_preference_is_o
     let one = engine.apply_batch(&[call("pin.swap_pins", json!({ "pins": [ids[0]], "allow_unconstrained_pin_swaps": true }))]).unwrap_err();
     assert!(one.error.to_string().contains("at least two pins"), "{}", one.error);
 }
+
+#[test]
+fn the_pin_swap_command_refuses_a_symbol_of_another_project_and_a_symbol_of_two_sheet_paths() {
+    let symbol = placed("Device:R", "R1", 1, 50, 20, &["1", "2"]);
+    let own_path = format!("(path \"/{SHEET}\" (reference \"R1\") (unit 1))");
+    assert!(symbol.contains(&own_path), "{symbol}");
+    let cases = [
+        ("other-project", symbol.replace("(project \"t\"", "(project \"other\""), "symbols shared across other projects (other)"),
+        ("two-paths", symbol.replace(&own_path, &format!("{own_path} (path \"/{SHEET}/bbbbbbbb-0000-4000-8000-000000000001\" (reference \"R1\") (unit 1))")), "symbols used by multiple sheet instances"),
+    ];
+    for (name, text, expected) in cases {
+        let mut engine = open(name, RESISTOR, &text, &[]);
+        let before = pin_positions(&engine, "Device:R");
+        let ids = pin_ids(&engine);
+        let refused = engine.apply_batch(&[call("pin.swap_pins", json!({ "pins": ids, "allow_unconstrained_pin_swaps": true }))]).unwrap_err();
+        let message = refused.error.to_string();
+        assert!(message.contains(expected) && message.ends_with("Duplicate the sheet to edit pins independently."), "{name}: {message}");
+        assert_eq!(pin_positions(&engine, "Device:R"), before, "{name}: a refused swap changes nothing");
+    }
+}

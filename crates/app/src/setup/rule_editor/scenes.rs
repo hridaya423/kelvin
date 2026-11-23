@@ -30,7 +30,7 @@ pub fn net_selector(s: &mut State) {
     if let Some(Target::Rule(id)) = s.rule_editor.as_ref().and_then(|e| e.selected)
         && let Some(draft) = editor(s).drafts.get_mut(&id)
     {
-        draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Net, value: TextEdit::new("GND") }];
+        draft.rows = vec![RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::Net, TextEdit::new("GND"))];
     }
     editor(s).menu = Some("rule-cond-value-0".to_owned());
 }
@@ -60,7 +60,7 @@ pub fn matches(s: &mut State) {
         if let Some(Target::Rule(id)) = s.rule_editor.as_ref().and_then(|e| e.selected)
             && let Some(draft) = editor(s).drafts.get_mut(&id)
         {
-            draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Custom, value: TextEdit::new("A.Type == 'Pad'") }];
+            draft.rows = vec![RowDraft::new(BoolOperator::And, ObjectTarget::ObjectA, ConditionType::Custom, TextEdit::new("A.Type == 'Pad'"))];
         }
     }
     s.show_matches();

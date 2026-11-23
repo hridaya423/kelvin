@@ -166,6 +166,7 @@ impl State {
     fn send(&mut self, tx: Transaction) -> Result<(), String> {
         let Some(engine) = self.engine.as_mut() else { return Ok(()) };
         engine.set_free_pads(self.ui.pcbnew.editing_allow_free_pads);
+        engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);
         let applied = engine.apply(tx).map_err(|error| refused(&error.error))?;
         if !applied.diff.is_empty() {
             let board = self.touches_board(&applied.diff);

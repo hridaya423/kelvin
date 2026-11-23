@@ -323,7 +323,11 @@ fn the_apply_layout_summary_opens_a_message_box_for_a_failure_a_skipped_item_or_
         Some(("Apply Design Block Layout".to_string(), "Applied design block layout to 2 of 2 group(s).".to_string()))
     );
     let failed = serde_json::json!({ "applied": 1, "groups": 2, "skipped": 0, "failures": [{ "group": "Left", "reason": "group is empty" }], "message": "Applied design block layout to 1 of 2 group(s).\nThe following groups could not be processed:\nLeft: group is empty" });
-    assert!(outcome(failed, Ok(None)).is_some_and(|(_, message)| message.ends_with("Left: group is empty")));
+    assert_eq!(
+        outcome(failed, Ok(None)).map(|(_, message)| message),
+        Some(["Applied design block layout to 1 of 2 group(s).", "The following groups could not be processed:", "\u{2022} Left: group is empty"].join("\n")),
+        "the failures are a bulleted list"
+    );
     assert_eq!(
         outcome(serde_json::Value::Null, Err("No groups with a linked design block are selected.".to_string())),
         Some(("Apply Design Block Layout".to_string(), "No groups with a linked design block are selected.".to_string()))

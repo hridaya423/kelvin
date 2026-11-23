@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_global_edit_tracks_and_vias.cpp (the board editor's Set Track and Via Properties).
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::pcb::via_protection;
 use serde_json::{Value, json};
 
 use super::LENGTH;
@@ -17,7 +18,7 @@ const fn length(name: &'static str, label: &'static str, section: &'static str) 
     Control::new(ArgDef::new(name, ArgKind::Integer, LENGTH), label, section).help(EMPTY)
 }
 
-static CONTROLS: [Control; 17] = [
+static CONTROLS: [Control; 18] = [
     scope("tracks", "Tracks"),
     scope("through_vias", "Through vias"),
     scope("micro_vias", "Microvias"),
@@ -36,6 +37,7 @@ static CONTROLS: [Control; 17] = [
     Control::new(ArgDef::new("annular_rings", ArgKind::Text, "").values(&["keep_all", "remove_unused_except_start_and_end", "remove_all_unused", "start_and_end_only"]), "Via annular rings", "Set to Specified Values")
         .choices(&["Keep all", "Remove unused, keep start and end", "Remove all unused", "Start and end only"])
         .help("None chosen: leave unchanged."),
+    Control::new(ArgDef::new("protection", ArgKind::Text, "").values(&via_protection::KEYS), "Via protection features", "Set to Specified Values").choices(&via_protection::LABELS).help("None chosen: leave unchanged."),
     Control::new(ArgDef::new("layer", ArgKind::Text, ""), "Layer", "Set to Specified Values").help("Moves the tracks. Type to narrow the list.").picker(Picker::Copper("No change")),
 ];
 
@@ -55,14 +57,14 @@ pub static EDIT_TRACKS_AND_VIAS: Dialog = Dialog {
     buttons: &[],
     default: None,
     modeless: false,
-    selection: true,
+    selection: false,
     load: no_load,
     closed: no_close,
 };
 
 fn shown(values: &Values, name: &str) -> bool {
     match name {
-        "track_width" | "via_diameter" | "via_drill" | "annular_rings" | "layer" => values.get("action").and_then(Value::as_str) != Some("netclass"),
+        "track_width" | "via_diameter" | "via_drill" | "annular_rings" | "protection" | "layer" => values.get("action").and_then(Value::as_str) != Some("netclass"),
         _ => true,
     }
 }

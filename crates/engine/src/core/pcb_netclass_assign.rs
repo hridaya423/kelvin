@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use crate::kiid::Kiid;
+use crate::pcb::netinfo::has_auto_generated_netname;
 use crate::pcb::board::Board;
 use crate::pcb::track::BoardTrack;
 
@@ -28,11 +29,6 @@ pub(super) const NETCLASS_ASSIGNMENT: QueryDef = QueryDef {
     ],
     run: netclass_assignment,
 };
-
-fn has_auto_generated_netname(name: &str) -> bool {
-    let short = name.rsplit('/').next().unwrap_or(name);
-    short.starts_with("Net-(") || short.starts_with("unconnected-(")
-}
 
 fn net_of(board: &Board, id: Kiid) -> Option<i32> {
     let on_track = board.tracks.iter().find_map(|track| match track {

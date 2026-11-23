@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::libeval::units::wild_compare_string;
 use crate::pcb::footprint::Footprint;
+use crate::pcb::footprint_editor::holder_board;
 use crate::pcb::item::Drawing;
 use crate::pcb::item_bbox::footprint_bbox;
 use crate::pcb::layer::PcbLayerId;
@@ -14,8 +15,10 @@ use crate::pcb::units::mm_to_iu;
 use crate::kiid::Kiid;
 
 use super::args::{ArgDef, ArgKind, Args};
+use super::pcb_dimension::measurement_defaults;
 use super::commands::{CommandDef, set_item_property};
 use super::commit::Commit;
+use super::footprint_edit::footprint_document;
 use super::pcb_draw::line_thickness;
 use super::pcb_property::layer_by_name;
 use super::pcb_text::{is_back_layer, text_defaults};
@@ -32,9 +35,10 @@ pub(super) const EDIT_TEXT_AND_GRAPHICS: CommandDef = CommandDef {
                   each argument that is set is applied to every visited item that has the property: layer, line width, text width, \
                   text height, thickness (or auto thickness), bold, italic, font, keep upright (footprint text) and visible (fields). \
                   With action defaults, each item takes the text size, thickness, italic, keep upright and line width that the \
-                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Not ported: text boxes' text size, table cells, \
-                  barcodes, and the dimension defaults of the board setup.",
+                  board setup gives for its layer class. center_on_footprint moves the text of a footprint to the centre of the footprint. Table cells count as text; barcodes take the text height (or width) as their text size. Dimensions also take the units, \
+                  precision, zero suppression and text position of the board setup.",
     args: &[
+        ArgDef::new("document", ArgKind::Text, "A library footprint document, as Nickname:Name: edit its text and graphics in place of the board's, as the footprint editor's dialog does. The board scope and the footprint filters do not apply."),
         ArgDef::new("references", ArgKind::Bool, SCOPE).default("true"),
         ArgDef::new("values", ArgKind::Bool, SCOPE).default("true"),
         ArgDef::new("other_fields", ArgKind::Bool, SCOPE).default("true"),
@@ -73,6 +77,7 @@ enum Kind {
     TextBox,
     Dimension,
     Shape,
+    Barcode,
 }
 
 struct Visit {
@@ -88,6 +93,7 @@ fn drawing_kind(drawing: &Drawing) -> Option<Kind> {
         Drawing::TextBox(_) => Some(Kind::TextBox),
         Drawing::Dimension(_) => Some(Kind::Dimension),
         Drawing::Shape(_) => Some(Kind::Shape),
+        Drawing::Barcode(_) => Some(Kind::Barcode),
         _ => None,
     }
 }
@@ -116,6 +122,9 @@ fn collect(board: &crate::pcb::board::Board, args: &Args) -> Vec<Visit> {
             }
         }
         for drawing in &footprint.drawings {
+            if let (Drawing::Table(table), true) = (drawing, args.bool("footprint_text")) {
+                visits.extend(table.cells.iter().map(|cell| Visit { id: cell.textbox.uuid, kind: Kind::TextBox, layer: cell.textbox.layer, footprint: owner }));
+            }
             let Some(kind) = drawing_kind(drawing) else { continue };
             let text = drawing_text(drawing);
             let wanted = match kind {
@@ -129,6 +138,9 @@ fn collect(board: &crate::pcb::board::Board, args: &Args) -> Vec<Visit> {
         }
     }
     for drawing in &board.drawings {
+        if let (Drawing::Table(table), true) = (drawing, args.bool("board_text")) {
+            visits.extend(table.cells.iter().map(|cell| Visit { id: cell.textbox.uuid, kind: Kind::TextBox, layer: cell.textbox.layer, footprint: None }));
+        }
         let Some(kind) = drawing_kind(drawing) else { continue };
         let wanted = match kind {
             Kind::Text | Kind::TextBox => args.bool("board_text"),
@@ -186,10 +198,27 @@ fn text_size_valid(args: &Args, name: &str) -> Result<(), CommandError> {
     Ok(())
 }
 
+struct Plan {
+    visits: Vec<Visit>,
+    back: Vec<bool>,
+    centres: std::collections::HashMap<Kiid, crate::geom::V2>,
+}
+
 fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     text_size_valid(args, "text_width")?;
     text_size_valid(args, "text_height")?;
-    let board = commit.design().pcb();
+    let plan = match args.opt_text("document") {
+        Some(name) => {
+            let doc = footprint_document(commit.design(), name)?;
+            let holder = holder_board(commit.design().footprint(doc), None, &commit.design().footprint_editor.settings);
+            plan(&holder, args)?
+        }
+        None => plan(commit.design().pcb(), args)?,
+    };
+    apply(commit, args, plan)
+}
+
+fn plan(board: &crate::pcb::board::Board, args: &Args) -> Result<Plan, CommandError> {
     let layer_of = |name: &str, argument: &str| {
         layer_by_name(board, name).filter(|&layer| board.enabled_layers.contains(layer)).ok_or_else(|| CommandError::argument(argument, format!("{name:?} is not an enabled layer of the board")))
     };
@@ -209,14 +238,20 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
             reference.is_none_or(|pattern| wild_compare_string(pattern, footprint.reference(), false)) && library.is_none_or(|pattern| wild_compare_string(pattern, &footprint.fpid.format(), false))
         })
         .collect();
-    let specified = args.text("action") == "specified";
-    let centres: std::collections::HashMap<Kiid, _> = if specified && args.bool("center_on_footprint") {
+    let centres = if args.text("action") == "specified" && args.bool("center_on_footprint") {
         board.footprints.iter().filter_map(|footprint| footprint_bbox(board, footprint, false).map(|bbox| (footprint.uuid, bbox.center()))).collect()
     } else {
         std::collections::HashMap::new()
     };
-    for visit in &visits {
-        let text = matches!(visit.kind, Kind::Field | Kind::Text | Kind::Dimension);
+    let back = visits.iter().map(|visit| is_back_layer(board, visit.layer)).collect();
+    Ok(Plan { visits, back, centres })
+}
+
+fn apply(commit: &mut Commit, args: &Args, plan: Plan) -> Result<(), CommandError> {
+    let Plan { visits, back, centres } = plan;
+    let specified = args.text("action") == "specified";
+    for (visit, back) in visits.iter().zip(back) {
+        let text = matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension);
         let in_footprint = visit.footprint.is_some();
         if specified {
             if let Some(name) = args.opt_text("layer") {
@@ -251,6 +286,9 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
                     set(commit, visit.id, "Position Y", json!(centre.y))?;
                 }
             }
+            if let (Kind::Barcode, Some(size)) = (visit.kind, args.opt_int("text_height").or(args.opt_int("text_width"))) {
+                set(commit, visit.id, "Text Size", json!(size))?;
+            }
             if let (Kind::Field, Some(on)) = (visit.kind, args.opt_bool("visible")) {
                 set(commit, visit.id, "Visible", json!(on))?;
             }
@@ -263,8 +301,7 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
             }
         } else {
             let defaults = text_defaults(commit.project(), visit.layer);
-            let back = is_back_layer(commit.design().pcb(), visit.layer);
-            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::Dimension) {
+            if matches!(visit.kind, Kind::Field | Kind::Text | Kind::TextBox | Kind::Dimension) {
                 set(commit, visit.id, "Width", json!(defaults.size.x))?;
                 set(commit, visit.id, "Height", json!(defaults.size.y))?;
             }
@@ -275,6 +312,18 @@ fn edit_text_and_graphics(commit: &mut Commit, args: &Args) -> Result<(), Comman
                     set(commit, visit.id, "Keep Upright", json!(defaults.upright))?;
                 }
                 set(commit, visit.id, "Mirrored", json!(back))?;
+            }
+            if visit.kind == Kind::Dimension {
+                let measurement = measurement_defaults(commit.project());
+                set(commit, visit.id, "Units", json!(measurement.units_mode))?;
+                set(commit, visit.id, "Units Format", json!(measurement.units_format))?;
+                set(commit, visit.id, "Precision", json!(measurement.precision))?;
+                set(commit, visit.id, "Suppress Trailing Zeroes", json!(measurement.suppress_zeroes))?;
+                set(commit, visit.id, "Text Position", json!(measurement.text_position))?;
+                set(commit, visit.id, "Keep Aligned with Dimension", json!(measurement.keep_text_aligned))?;
+            }
+            if visit.kind == Kind::Barcode {
+                set(commit, visit.id, "Text Size", json!(defaults.size.y))?;
             }
             let width = line_thickness(commit.project(), visit.layer);
             match visit.kind {

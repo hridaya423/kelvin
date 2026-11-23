@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/jobs/job_registry.* and the job classes under common/jobs/.
 
 pub(crate) mod bom_model;
-mod bom_strings;
+pub(crate) mod bom_strings;
 mod descriptions;
 pub mod destinations;
 pub mod jobset;

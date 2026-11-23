@@ -58,6 +58,7 @@ mod pcb_courtyard_conflicts_tests;
 #[cfg(test)]
 mod pcb_multichannel_tests;
 mod pcb_clipboard;
+mod pcb_copy_text;
 mod pcb_outset;
 mod pcb_convert;
 mod pcb_convert_polys;
@@ -68,6 +69,9 @@ mod pcb_specctra;
 mod pcb_swap_nets;
 mod pcb_expand;
 mod pcb_sync_selection;
+mod pcb_search;
+#[cfg(test)]
+mod pcb_search_tests;
 mod pcb_find;
 mod pcb_net_query;
 mod pcb_net_colors;
@@ -701,7 +705,7 @@ impl Engine {
             return Err(refuse(error.0));
         }
         let table_written = |op: &crate::design_block::FileOp| {
-            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table"))
+            matches!(op, crate::design_block::FileOp::Write { path, .. } if path.file_name().is_some_and(|name| name == "sym-lib-table" || name == "fp-lib-table"))
         };
         if files.iter().any(table_written) {
             self.design.library_manager.reload_tables();
@@ -978,7 +982,7 @@ impl Engine {
 
     pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
         let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
-        let pads: Vec<ItemRef> = board
+        let mut pads: Vec<ItemRef> = board
             .footprints
             .iter()
             .enumerate()
@@ -986,6 +990,7 @@ impl Engine {
             .flat_map(|(footprint, moving)| (0..moving.pads.len()).map(move |pad| ItemRef::Pad { footprint: footprint as u32, pad: pad as u32 }))
             .filter(|&pad| !connectivity.ratsnest_for_pad(board, pad).is_empty())
             .collect();
+        pads.extend(board.tracks.iter().enumerate().filter(|(_, track)| moved.contains(&track.uuid())).map(|(index, _)| ItemRef::Track(index as u32)));
         if pads.is_empty() {
             return Vec::new();
         }

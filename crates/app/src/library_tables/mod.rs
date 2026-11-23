@@ -185,6 +185,17 @@ pub(crate) fn variables_of(text: &str, names: &mut BTreeSet<String>) {
     }
 }
 
+pub(crate) fn variables_in_use(s: &State) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for kind in [TableKind::Symbol, TableKind::Footprint, TableKind::DesignBlock] {
+        let rows = global_side(kind).before.into_iter().chain(project_side(s, kind).into_iter().flat_map(|side| side.before));
+        for row in rows {
+            variables_of(&row.uri, &mut names);
+        }
+    }
+    names
+}
+
 fn substitutions(s: &State, tables: &LibraryTables) -> Vec<(String, String)> {
     let mut names = BTreeSet::from(["KIPRJMOD".to_owned(), versioned_env_var_name(match tables.kind {
         TableKind::Symbol => "SYMBOL_DIR",

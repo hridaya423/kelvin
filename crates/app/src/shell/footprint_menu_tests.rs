@@ -46,7 +46,7 @@ fn entries(rows: &[Row]) -> Vec<String> {
         .map(|row| match row {
             Row::Item { label, .. } => label.clone(),
             Row::Separator => "-".to_owned(),
-            Row::Submenu { title, .. } if *title == "Grid" => "Grid".to_owned(),
+            Row::Submenu { title, .. } if *title == "Grid" || *title == "Zoom" => (*title).to_owned(),
             Row::Submenu { title, rows } => format!("{title} [{}]", entries(rows).join(" | ")),
         })
         .collect()
@@ -63,7 +63,7 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
     let segments = shapes(&s, ShapeType::Segment);
 
     let empty = entries(&rows(&s));
-    assert_eq!(empty, ["Paste", "-", "Select All", "Unselect All", "-", "Pad Table...", "Renumber Pads...", "-", "Grid"], "the empty canvas: paste, select, the pad tools of the footprint editor, then the standard submenus");
+    assert_eq!(empty, ["Paste", "-", "Select All", "Unselect All", "-", "Pad Table...", "Renumber Pads...", "-", "Zoom", "Grid"], "the empty canvas: paste, select, the pad tools of the footprint editor, then the standard submenus");
 
     let after = ["Cut", "Copy", "Copy with Reference...", "Paste", "Duplicate", "Delete", "-", "Select All", "Unselect All", "-", "Pad Table...", "Renumber Pads..."];
     let create = |inner: &str| format!("Create from Selection [{inner}]");
@@ -76,8 +76,8 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
         entries(&rows(&s)),
         line(
             &["Move", "Move with Reference...", "Rotate Counterclockwise", "Rotate Clockwise", "Change Side / Flip", "Mirror Horizontally", "Mirror Vertically", "Properties...", "-"],
-            &["Position [Move Exactly... | Position Relative To...]".to_owned(), create("Create Polygon from Selection... | Create Rule Area from Selection... | Create Outsets from Selection... | - | Create Array...")],
-            &[&after[..], &["Edit Pad as Graphic Shapes", "Copy Pad Properties to Default", "Paste Default Pad Properties to Selected", "Push Pad Properties to Other Pads...", "-", "Grid"]].concat(),
+            &["Position [Move Exactly... | Position Relative To... | Interactive Offset Tool]".to_owned(), create("Create Polygon from Selection... | Create Rule Area from Selection... | Create Outsets from Selection... | - | Create Array...")],
+            &[&after[..], &["Edit Pad as Graphic Shapes", "Copy Pad Properties to Default", "Paste Default Pad Properties to Selected", "Push Pad Properties to Other Pads...", "-", "Zoom", "Grid"]].concat(),
         ),
         "one pad: the pad tool adds the settings entries and the explode entry, no net swap"
     );
@@ -85,7 +85,7 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
     select(&mut s, &pads[..2]);
     let two_pads = entries(&rows(&s));
     assert_eq!(&two_pads[..11], ["Move", "Move with Reference...", "Move Individually", ROTATE[0], ROTATE[1], ROTATE[2], ROTATE[3], ROTATE[4], "Swap", "Swap Pad Nets", "Clearance Resolution"]);
-    assert_eq!(two_pads[12], "Position [Move Exactly... | Position Relative To...]");
+    assert_eq!(two_pads[12], "Position [Move Exactly... | Position Relative To... | Interactive Offset Tool]");
     assert_eq!(two_pads[13], "Align/Distribute [Align to Left | Align to Horizontal Center | Align to Right | - | Align to Top | Align to Vertical Center | Align to Bottom]", "two items align and do not distribute");
     assert!(two_pads.contains(&"Paste Default Pad Properties to Selected".to_owned()) && !two_pads.contains(&"Copy Pad Properties to Default".to_owned()), "{two_pads:?}");
 
@@ -99,9 +99,9 @@ fn the_context_menu_of_the_footprint_editor_lists_the_entries_of_kicads_tools_in
         entries(&rows(&s)),
         [
             "Move", "Move with Reference...", "Rotate Counterclockwise", "Rotate Clockwise", "Change Side / Flip", "Mirror Horizontally", "Mirror Vertically", "Properties...", "-",
-            "Position [Move Exactly... | Position Relative To...]",
+            "Position [Move Exactly... | Position Relative To... | Interactive Offset Tool]",
             "Create from Selection [Create Polygon from Selection... | Create Rule Area from Selection... | - | Create Array...]",
-            "-", "Cut", "Copy", "Copy with Reference...", "Copy as Text", "Paste", "Duplicate", "Delete", "-", "Select All", "Unselect All", "-", "Pad Table...", "Renumber Pads...", "-", "Grid",
+            "-", "Cut", "Copy", "Copy with Reference...", "Copy as Text", "Paste", "Duplicate", "Delete", "-", "Select All", "Unselect All", "-", "Pad Table...", "Renumber Pads...", "-", "Zoom", "Grid",
         ],
         "a text: Copy as Text, and no outsets"
     );

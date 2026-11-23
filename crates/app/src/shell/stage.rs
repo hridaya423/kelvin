@@ -192,16 +192,21 @@ impl State {
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 let picked = props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path);
-                (props::groups(&picked, None), props::item_actions(&picked))
+                let mut groups = props::groups(&picked, None, None);
+                let rows = props::sheet_hierarchical_path(&picked, schematic, &engine.design().text_vars, sheets.current).into_iter().chain(props::text_exclusion_row(&picked));
+                if let Some(last) = groups.last_mut() {
+                    last.props.extend(rows);
+                }
+                (groups, props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
                 let picked = props::board_items(board, &self.selected);
-                (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
             }
             (View::Footprint, ..) => match self.footprint_editor.board.as_ref() {
                 Some(board) => {
                     let picked = props::board_items(board, &self.selected);
-                    (props::groups(&picked, Some(board)), props::item_actions(&picked))
+                    (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
                 }
                 None => (Vec::new(), Vec::new()),
             },
@@ -344,24 +349,19 @@ impl State {
         [side(left_open, left_width), top, side(right_open, inspector::WIDTH), bottom]
     }
 
+    pub fn view_extent(&self, view: View) -> Option<(V2, V2)> {
+        match (view, &self.sheets, &self.pcb) {
+            (View::Schematic, Some(sheets), _) => Some((V2::ZERO, sheets.page_size)),
+            (View::Board, _, Some(pcb)) => Some(pcb.extent),
+            (View::Gerber, _, _) => self.gerber_bounds(),
+            (View::Footprint, _, _) => self.footprint_editor.pcb.as_ref().map(|pcb| pcb.extent),
+            (View::Symbol, _, _) => self.symbol_editor.extent,
+            _ => None,
+        }
+    }
+
     pub fn fit(&mut self, view: View, animate: bool) {
-        let extent = match (view, &self.sheets, &self.pcb) {
-            (View::Schematic, Some(sheets), _) => (V2::ZERO, sheets.page_size),
-            (View::Board, _, Some(pcb)) => pcb.extent,
-            (View::Gerber, _, _) => match self.gerber_bounds() {
-                Some(bounds) => bounds,
-                None => return,
-            },
-            (View::Footprint, _, _) => match &self.footprint_editor.pcb {
-                Some(pcb) => pcb.extent,
-                None => return,
-            },
-            (View::Symbol, _, _) => match self.symbol_editor.extent {
-                Some(extent) => extent,
-                None => return,
-            },
-            _ => return,
-        };
+        let Some(extent) = self.view_extent(view) else { return };
         self.frame(index_of(view), extent.0, extent.1, animate);
     }
 
@@ -495,8 +495,8 @@ pub fn view(s: &State) -> El {
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(space::STATUS_H))
         .fill(s.theme.c.ground)
         .clip_rounded(0.0)
-        .accepts_extensions(&["svg", "dxf", "kicad_pcb"])
-        .on_drop_files(|s: &mut State, files, _| s.dropped_file(&files[0]));
+        .accepts_extensions(&["svg", "dxf", "kicad_pcb", "kicad_sch", "png", "jpg", "jpeg", "kicad_mod", "kicad_sym"])
+        .on_drop_files(|s: &mut State, files, _| s.dropped_files(files));
     let content = match (&s.opening, s.ui.view) {
         (_, View::Gerber) => gerbview::stage(s),
         (Opening::Ready, View::Board3d) => viewer3d::stage(s),

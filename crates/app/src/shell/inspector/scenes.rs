@@ -56,6 +56,7 @@ fn on_screen(screen: &Screen, kind: &str) -> Vec<Kiid> {
         ("symbol" | "symbol-field", SchItem::Symbol(s)) => !s.prefix.starts_with('#'),
         ("label", SchItem::Label(_)) => true,
         ("sheet", SchItem::Sheet(_)) => true,
+        ("note", SchItem::Text(_)) => true,
         _ => false,
     });
     found.map(SchItem::uuid).into_iter().collect()
@@ -79,7 +80,7 @@ fn edited(kind: &str) -> Option<(&'static str, Option<&'static str>)> {
 }
 
 pub fn scene(s: &mut State, kind: &str, edit: bool) {
-    let schematic = matches!(kind, "symbol" | "symbol-field" | "label" | "sheet");
+    let schematic = matches!(kind, "symbol" | "symbol-field" | "label" | "sheet" | "note");
     s.set_view(if schematic { View::Schematic } else { View::Board });
     let ids = match (&s.engine, &s.sheets) {
         (Some(engine), Some(sheets)) if schematic => engine.design().schematic.as_ref().map(|sch| on_screen(sheets.screen(sch), kind)),

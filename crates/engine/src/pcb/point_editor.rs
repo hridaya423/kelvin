@@ -7,7 +7,7 @@ use crate::geom::V2;
 
 use super::polyline::{LineChain, SHAPE_IS_PT};
 use super::shape::{EdaShape, ShapeType};
-use super::units::{ki_round, mils_to_iu};
+use super::units::ki_round;
 
 const DRAW_ARC_CENTER_MAX_ANGLE: f64 = 50.0;
 
@@ -41,11 +41,11 @@ pub enum ArcEditMode {
 }
 
 impl EditPoints {
-    fn add_point(&mut self, point: V2) {
+    pub(crate) fn add_point(&mut self, point: V2) {
         self.points.push(point);
     }
 
-    fn add_line(&mut self, origin: usize, end: usize) {
+    pub(crate) fn add_line(&mut self, origin: usize, end: usize) {
         self.lines.push(EditLine { origin, end, has_center_point: true });
     }
 
@@ -257,7 +257,7 @@ fn make_rectangle_points(shape: &EdaShape, max_error: i32) -> EditPoints {
     points
 }
 
-pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, cursor: V2, arc_mode: ArcEditMode, max_error: i32) {
+pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, cursor: V2, arc_mode: ArcEditMode, max_error: i32, mil: i32) {
     let p = |index: usize| points.points[index];
     match shape.shape {
         ShapeType::Segment => {
@@ -267,8 +267,8 @@ pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
                 shape.end = p(SEGMENT_END);
             }
         }
-        ShapeType::Rectangle => update_rectangle(shape, edited, points, max_error),
-        ShapeType::Arc => update_arc(shape, edited, [p(ARC_START), p(ARC_MID), p(ARC_END), p(ARC_CENTER)], cursor, arc_mode),
+        ShapeType::Rectangle => update_rectangle(shape, edited, points, max_error, mil),
+        ShapeType::Arc => update_arc(shape, edited, [p(ARC_START), p(ARC_MID), p(ARC_END), p(ARC_CENTER)], cursor, arc_mode, mil),
         ShapeType::Circle => {
             if edited == Edited::Point(CIRC_CENTER) {
                 shape.start = p(CIRC_CENTER);
@@ -287,7 +287,7 @@ pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     }
 }
 
-fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, max_error: i32) {
+fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, max_error: i32, mil: i32) {
     let (swap_x, swap_y) = (points.swap_x, points.swap_y);
     let set_left = |shape: &mut EdaShape, left: i32| if swap_x { shape.end.x = left } else { shape.start.x = left };
     let set_right = |shape: &mut EdaShape, right: i32| if swap_x { shape.start.x = right } else { shape.end.x = right };
@@ -298,7 +298,7 @@ fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     let mut top_right = points.points[RECT_TOP_RIGHT];
     let mut bot_left = points.points[RECT_BOT_LEFT];
     let mut bot_right = points.points[RECT_BOT_RIGHT];
-    pin_edited_corner(edited, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right);
+    pin_edited_corner(edited, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, mil, mil);
 
     let corner = [RECT_TOP_LEFT, RECT_TOP_RIGHT, RECT_BOT_RIGHT, RECT_BOT_LEFT].map(Edited::Point).contains(&edited);
     if corner {
@@ -327,9 +327,7 @@ fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     }
 }
 
-fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_left: &mut V2, bot_right: &mut V2) {
-    let min_width = mils_to_iu(1.0);
-    let min_height = mils_to_iu(1.0);
+pub(crate) fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_left: &mut V2, bot_right: &mut V2, min_width: i32, min_height: i32) {
     match edited {
         Edited::Point(RECT_TOP_LEFT) => {
             top_left.x = top_left.x.min(bot_right.x - min_width);
@@ -363,7 +361,7 @@ fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_
     }
 }
 
-fn update_arc(arc: &mut EdaShape, edited: Edited, [start, mid, end, center]: [V2; 4], cursor: V2, mode: ArcEditMode) {
+fn update_arc(arc: &mut EdaShape, edited: Edited, [start, mid, end, center]: [V2; 4], cursor: V2, mode: ArcEditMode, mil: i32) {
     match edited {
         Edited::Point(ARC_CENTER) => match mode {
             ArcEditMode::KeepEndpointsOrStartDirection => edit_arc_center_keep_endpoints(arc, center, start, end),
@@ -376,11 +374,11 @@ fn update_arc(arc: &mut EdaShape, edited: Edited, [start, mid, end, center]: [V2
         Edited::Point(ARC_MID) => match mode {
             ArcEditMode::KeepEndpointsOrStartDirection => edit_arc_mid_keep_endpoints(arc, start, end, cursor),
             ArcEditMode::KeepCenterEndsAdjustAngle | ArcEditMode::KeepCenterAdjustAngleRadius => {
-                edit_arc_mid_keep_center(arc, center, start, end, cursor)
+                edit_arc_mid_keep_center(arc, center, start, end, cursor, mil)
             }
         },
         Edited::Point(ARC_START) | Edited::Point(ARC_END) => match mode {
-            ArcEditMode::KeepCenterAdjustAngleRadius => edit_arc_endpoint_keep_center(arc, center, start, end),
+            ArcEditMode::KeepCenterAdjustAngleRadius => edit_arc_endpoint_keep_center(arc, center, start, end, mil),
             ArcEditMode::KeepCenterEndsAdjustAngle => edit_arc_endpoint_keep_center_and_radius(arc, center, start, end),
             ArcEditMode::KeepEndpointsOrStartDirection => edit_arc_endpoint_keep_tangent(arc, center, start, mid, end),
         },
@@ -472,8 +470,7 @@ fn edit_arc_center_keep_endpoints(arc: &mut EdaShape, center: V2, start: V2, end
     }
 }
 
-fn edit_arc_endpoint_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2) {
-    let min_radius = mils_to_iu(1.0);
+fn edit_arc_endpoint_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2, min_radius: i32) {
     let (prev_p1, mut p1, mut p2, moving_start) = if start != arc.start { (arc.start, start, end, true) } else { (arc.end, end, start, false) };
     p1 = p1 - center;
     p2 = p2 - center;
@@ -506,8 +503,7 @@ fn edit_arc_endpoint_keep_center_and_radius(arc: &mut EdaShape, center: V2, star
     }
 }
 
-fn edit_arc_mid_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2, cursor: V2) {
-    let min_radius = mils_to_iu(1.0);
+fn edit_arc_mid_keep_center(arc: &mut EdaShape, center: V2, start: V2, end: V2, cursor: V2, min_radius: i32) {
     let radius = ki_round(((cursor - center).euclidean_norm() as f64).max(min_radius as f64));
     arc.start = (start - center).resize(radius) + center;
     arc.end = (end - center).resize(radius) + center;

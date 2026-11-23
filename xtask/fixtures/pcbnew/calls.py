@@ -293,6 +293,49 @@ call("board.Drawings.type", lambda: type(board.Drawings()).__name__)
 call("board.Zones.type", lambda: type(board.Zones()).__name__)
 call("board.GetNetsByName.type", lambda: type(board.GetNetsByName()).__name__)
 call("board.GetVisibleLayers", lambda: board.GetVisibleLayers())
+call("board.IsLayerVisible", lambda: [board.IsLayerVisible(layer) for layer in (pcbnew.F_Cu, pcbnew.B_Cu, pcbnew.F_SilkS, pcbnew.Edge_Cuts, pcbnew.User_9)])
+call("board.IsElementVisible", lambda: [board.IsElementVisible(element) for element in (pcbnew.LAYER_VIAS, pcbnew.LAYER_RATSNEST, pcbnew.LAYER_FOOTPRINTS_FR, pcbnew.LAYER_FOOTPRINTS_BK)])
+call("board.IsFootprintLayerVisible", lambda: [board.IsFootprintLayerVisible(layer) for layer in (pcbnew.F_Cu, pcbnew.B_Cu)])
+
+
+def visibility_round_trip():
+    state = [board.IsElementVisible(pcbnew.LAYER_VIAS)]
+    board.SetElementVisibility(pcbnew.LAYER_VIAS, False)
+    state += [board.IsElementVisible(pcbnew.LAYER_VIAS), board.IsFootprintLayerVisible(pcbnew.F_Cu)]
+    board.SetElementVisibility(pcbnew.LAYER_FOOTPRINTS_FR, False)
+    state += [board.IsFootprintLayerVisible(pcbnew.F_Cu), board.IsFootprintLayerVisible(pcbnew.B_Cu)]
+    board.SetVisibleAlls()
+    state += [board.IsElementVisible(pcbnew.LAYER_VIAS), board.IsFootprintLayerVisible(pcbnew.F_Cu)]
+    return state
+
+
+call("board.visibility.round_trip", visibility_round_trip)
+
+
+def highlight_round_trip():
+    state = [board.IsHighLightNetON()]
+    board.HighLightON()
+    state.append(board.IsHighLightNetON())
+    board.HighLightOFF()
+    state.append(board.IsHighLightNetON())
+    board.ResetNetHighLight()
+    state.append(board.IsHighLightNetON())
+    return state
+
+
+call("board.highlight.round_trip", highlight_round_trip)
+call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), board.Markers()])
+
+
+def units_round_trip():
+    board.SetUserUnits(pcbnew.EDA_UNITS_INCH)
+    state = [board.GetUserUnits()]
+    board.SetUserUnits(pcbnew.EDA_UNITS_MM)
+    return state + [board.GetUserUnits()]
+
+
+call("board.user_units.round_trip", units_round_trip)
+call("board.file_header", lambda: [board.GetFileFormatVersionAtLoad(), board.GetGenerator()])
 call("board.footprints.size", lambda: len(board.GetFootprints()))
 call("board.footprints.uuids", lambda: sorted(uuid_of(item) for item in board.GetFootprints()))
 call("board.footprints.order", lambda: [uuid_of(item) for item in board.GetFootprints()])
@@ -324,6 +367,14 @@ for attribute in ["m_MinClearance", "m_MinConn", "m_TrackMinWidth", "m_ViasMinAn
     call(f"board.GetDesignSettings().{attribute}", lambda: getattr(board.GetDesignSettings(), attribute))
 for layer in sorted(int(layer) for layer in board.GetEnabledLayers().Seq()):
     call(f"board.HasItemsOnLayer({layer})", lambda: board.HasItemsOnLayer(layer))
+call("board.GetDesignSettings().m_TrackWidthList", lambda: [int(width) for width in board.GetDesignSettings().m_TrackWidthList])
+call("board.GetDesignSettings().m_ViasDimensionsList", lambda: [(int(via.m_Diameter), int(via.m_Drill)) for via in board.GetDesignSettings().m_ViasDimensionsList])
+for name in ["GetCopperLayerCount", "UseNetClassTrack", "UseNetClassVia", "UseNetClassDiffPair", "GetTrackWidthIndex", "GetViaSizeIndex", "GetDiffPairIndex", "GetCustomTrackWidth", "GetCustomViaSize", "GetCustomViaDrill", "UseCustomTrackViaSize", "GetCustomDiffPairWidth", "GetCustomDiffPairGap", "GetCustomDiffPairViaGap", "GetCurrentTrackWidth", "GetCurrentViaSize", "GetCurrentViaDrill", "GetCurrentDiffPairWidth", "GetCurrentDiffPairGap"]:
+    call(f"board.GetDesignSettings().{name}()", lambda: getattr(board.GetDesignSettings(), name)())
+call("board.GetDesignSettings().SetViaSizeIndex.GetCurrentViaSize", lambda: (board.GetDesignSettings().SetViaSizeIndex(1), board.GetDesignSettings().GetViaSizeIndex(), board.GetDesignSettings().GetCurrentViaSize(), board.GetDesignSettings().GetCurrentViaDrill(), board.GetDesignSettings().UseNetClassVia())[1:])
+call("board.GetDesignSettings().SetTrackWidthIndex.GetCurrentTrackWidth", lambda: (board.GetDesignSettings().SetTrackWidthIndex(1), board.GetDesignSettings().GetTrackWidthIndex(), board.GetDesignSettings().GetCurrentTrackWidth(), board.GetDesignSettings().UseNetClassTrack())[1:])
+call("board.GetDesignSettings().SetCustomTrackWidth", lambda: (board.GetDesignSettings().SetCustomTrackWidth(300000), board.GetDesignSettings().UseCustomTrackViaSize(True), board.GetDesignSettings().GetCurrentTrackWidth(), board.GetDesignSettings().UseNetClassTrack())[2:])
+call("board.GetDesignSettings().SetDiffPairIndex", lambda: (board.GetDesignSettings().SetDiffPairIndex(1), board.GetDesignSettings().GetDiffPairIndex(), board.GetDesignSettings().GetCurrentDiffPairWidth(), board.GetDesignSettings().GetCurrentDiffPairGap(), board.GetDesignSettings().UseNetClassDiffPair())[1:])
 LAYER_SAMPLE = [0, 1, 2, 3, 4, 5, 6, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 51, 60, 61, 127]
 INT_LAYER_FUNCTIONS = ["IsValidLayer", "IsPcbLayer", "IsCopperLayer", "IsExternalCopperLayer", "IsInnerCopperLayer", "IsNonCopperLayer", "IsViaPadLayer", "IsHoleLayer", "IsSolderMaskLayer", "IsNetnameLayer", "IsZoneFillLayer", "IsPadCopperLayer", "IsViaCopperLayer", "IsClearanceLayer", "IsPointsLayer", "IsDCodeLayer"]
 for name in INT_LAYER_FUNCTIONS:

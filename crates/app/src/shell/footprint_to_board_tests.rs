@@ -109,3 +109,24 @@ fn the_cleanup_graphics_dialog_of_the_footprint_editor_offers_the_pad_merge_and_
     form::apply(&mut s);
     assert_eq!(shapes(&s), before - 1, "Update removes the duplicate from the open footprint");
 }
+
+#[test]
+fn the_text_and_graphics_dialog_of_the_footprint_editor_edits_the_open_footprint_and_hides_the_board_scope() {
+    use super::keymap::Action;
+    use super::palette::form;
+    let Some((mut s, _)) = loaded() else { return };
+    let document = s.footprint_editor.open.clone().expect("the footprint is open");
+    s.run(Action::EditTextAndGraphics);
+    let form = s.palette.form.as_ref().expect("the dialog opens in the footprint editor");
+    let values = form.values();
+    assert_eq!(values.get("document").and_then(|value| value.as_str()), Some(document.as_str()));
+    let shown = |name: &str| (form.dialog.unwrap().shown)(&values, name);
+    assert!(shown("references") && shown("footprint_text") && !shown("board_text") && !shown("filter_reference") && !shown("document"));
+    s.palette.form.as_mut().unwrap().fill("text_height", "1.7");
+    form::check(&mut s);
+    form::apply(&mut s);
+    let engine = s.engine.as_ref().unwrap();
+    let footprint = engine.design().footprint(engine.design().document(&document).unwrap());
+    let reference = footprint.fields.iter().find(|field| field.id == kelvin_engine::pcb::text::FieldId::Reference).unwrap();
+    assert_eq!(reference.text.base.size.y, 1_700_000, "the reference of the open footprint takes the text height");
+}

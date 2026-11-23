@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_pad_properties.cpp (the Pad Properties of the board editor and of the footprint editor, with the normal padstack).
 
+use kelvin_engine::core::pcb_transform::reverse_pad_of_back_footprint;
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId};
@@ -204,9 +205,15 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
-fn selected<'a>(s: &'a State, ids: &[String]) -> Option<&'a Pad> {
+fn selected(s: &State, ids: &[String]) -> Option<Pad> {
     let boards = [s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board), s.footprint_editor.board.as_ref()];
-    boards.into_iter().flatten().flat_map(|board| &board.footprints).flat_map(|footprint| &footprint.pads).find(|pad| ids.iter().any(|id| *id == pad.uuid.to_string()))
+    boards.into_iter().flatten().find_map(|board| {
+        board.footprints.iter().find_map(|footprint| {
+            let mut pad = footprint.pads.iter().find(|pad| ids.iter().any(|id| *id == pad.uuid.to_string()))?.clone();
+            reverse_pad_of_back_footprint(board, footprint, &mut pad);
+            Some(pad)
+        })
+    })
 }
 
 fn yes_no(on: bool) -> &'static str {
@@ -215,6 +222,7 @@ fn yes_no(on: bool) -> &'static str {
 
 fn load(s: &State, form: &mut Form) {
     let Some(pad) = selected(s, &form.ids) else { return };
+    let pad = &pad;
     let props = &pad.padstack.copper_layer(F_CU).shape;
     let layers = pad.padstack.layer_set;
     let copper = layers.and(Lset::all_cu());

@@ -153,6 +153,12 @@ impl State {
     }
 
     pub(super) fn run_kicad_action(&mut self, id: &'static str) {
+        if id == "common.Interactive.duplicate" && self.ui.view == View::Schematic {
+            return tools::duplicate(self);
+        }
+        if id == "common.Interactive.duplicate" && self.ui.view == View::Symbol {
+            return self.symbol_duplicate();
+        }
         if let Some(reason) = disabled(self, id) {
             self.toast(reason, "", false);
             return;
@@ -161,6 +167,7 @@ impl State {
             "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable" => return self.select_table_cells(id),
             "pcbnew.InteractiveSelection.SelectConnection" => return self.select_connection(),
             "pcbnew.InteractiveEdit.deleteFull" => return self.delete_full(),
+            "common.Interactive.duplicate" if matches!(self.ui.view, View::Board | View::Footprint | View::Schematic) => return tools::duplicate(self),
             "pcbnew.GlobalEdit.updateFootprint" => return self.run(Action::UpdateFootprints),
             "pcbnew.GlobalEdit.changeFootprint" => return self.run(Action::ChangeFootprints),
             _ => {}

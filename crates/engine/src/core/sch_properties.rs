@@ -30,13 +30,13 @@ pub(super) const ITEM_SET_ATTRIBUTE: CommandDef = CommandDef {
     name: "item.set_attribute",
     title: "Set an attribute",
     description: "Sets or clears do-not-populate or an exclusion on symbols, sheets, and rule areas, as KiCad's \
-                  attribute toggles do. The other units of an annotated symbol follow it on every sheet. Without a \
+                  attribute toggles do; a text or a text box takes the exclusion from simulation only, as the checkbox of KiCad's text dialog does. The other units of an annotated symbol follow it on every sheet. Without a \
                   value, the attribute is set when one of the items lacks it, and cleared otherwise. The exclusion \
                   from position files takes symbols only. When a variant is current, symbols and sheets change that \
                   variant on the sheet path that the document is edited on (a sheet's board exclusion has no \
                   variant); rule areas have no variants.",
     args: &[
-        ArgDef::new("ids", ArgKind::Ids, "The symbols, sheets, and rule areas.").required(),
+        ArgDef::new("ids", ArgKind::Ids, "The symbols, sheets, rule areas, texts, and text boxes.").required(),
         ArgDef::new("attribute", ArgKind::Text, "The attribute.").values(ATTRIBUTES).required(),
         ArgDef::new("value", ArgKind::Bool, "true sets the attribute and false clears it; without it, the toggle rule decides."),
     ],
@@ -124,6 +124,8 @@ fn flag<'a>(item: &'a mut SchItem, attribute: &str) -> Option<&'a mut bool> {
         (SchItem::Sheet(sheet), "exclude_from_bom") => Some(&mut sheet.excluded_from_bom),
         (SchItem::Sheet(sheet), "exclude_from_board") => Some(&mut sheet.excluded_from_board),
         (SchItem::Sheet(sheet), "exclude_from_sim") => Some(&mut sheet.excluded_from_sim),
+        (SchItem::Text(text), "exclude_from_sim") => Some(&mut text.excluded_from_sim),
+        (SchItem::TextBox(text_box), "exclude_from_sim") => Some(&mut text_box.excluded_from_sim),
         (SchItem::RuleArea(area), "dnp") => Some(&mut area.dnp),
         (SchItem::RuleArea(area), "exclude_from_bom") => Some(&mut area.excluded_from_bom),
         (SchItem::RuleArea(area), "exclude_from_board") => Some(&mut area.excluded_from_board),
@@ -142,8 +144,8 @@ fn item_set_attribute(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
             DocId::Screen(_) => design.screen(doc).items.iter().find(|item| item.uuid() == id).cloned(),
             DocId::Board | DocId::DrawingSheet | DocId::Footprint(_) | DocId::SymbolLib(_) => None,
         };
-        let Some(mut item) = item.filter(|item| matches!(item, SchItem::Symbol(_) | SchItem::Sheet(_) | SchItem::RuleArea(_))) else {
-            return Err(CommandError::argument("ids", format!("{id} is not a schematic symbol, sheet, or rule area")));
+        let Some(mut item) = item.filter(|item| matches!(item, SchItem::Symbol(_) | SchItem::Sheet(_) | SchItem::RuleArea(_) | SchItem::Text(_) | SchItem::TextBox(_))) else {
+            return Err(CommandError::argument("ids", format!("{id} is not a schematic symbol, sheet, rule area, text, or text box")));
         };
         if flag(&mut item, attribute).is_none() {
             return Err(CommandError::argument("ids", format!("{id} has no attribute {attribute}")));
@@ -519,3 +521,30 @@ fn field_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod file_uri_tests {
+    use super::convert_path_to_file_uri;
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    fn convert(text: &str) -> String {
+        convert_path_to_file_uri(Path::new("."), &BTreeMap::new(), text)
+    }
+
+    #[test]
+    fn text_that_is_not_an_existing_path_passes_through() {
+        for text in ["https://example.com", "file:///path", "", "~", "/nonexistent/file.pdf", "LM358", "100nF"] {
+            assert_eq!(convert(text), text);
+        }
+    }
+
+    #[test]
+    fn an_existing_path_with_a_drive_becomes_a_file_uri() {
+        let existing = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        if existing.len() > 2 && existing.as_bytes()[1] == b':' {
+            assert_eq!(convert(&existing), format!("file:///{existing}"));
+        }
+    }
+}
+

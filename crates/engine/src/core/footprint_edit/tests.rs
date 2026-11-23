@@ -739,3 +739,55 @@ fn children_of_the_open_footprint_are_grouped_and_ungrouped_in_one_step_each() {
     assert_eq!(footprint(&engine, "Test:R").groups.len(), 1, "one undo brings the group back");
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
+
+#[test]
+fn edit_text_and_graphics_of_a_library_footprint_sets_its_fields_and_resets_them_to_the_defaults() {
+    use crate::pcb::text::FieldId;
+    let (mut engine, _library) = project("edit-text");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let size = |engine: &Engine, id: FieldId| footprint(engine, "Test:R").fields.iter().find(|field| field.id == id).unwrap().text.base.size;
+    apply(&mut engine, "board.edit_text_and_graphics", json!({ "document": "Test:R", "values": false, "text_width": 1_500_000, "text_height": 1_800_000 }));
+    assert_eq!(size(&engine, FieldId::Reference), V2::new(1_500_000, 1_800_000), "the reference takes the size");
+    assert_eq!(size(&engine, FieldId::Value), V2::new(1_000_000, 1_000_000), "the value is out of the scope");
+    apply(&mut engine, "board.edit_text_and_graphics", json!({ "document": "Test:R", "action": "defaults" }));
+    assert_eq!(size(&engine, FieldId::Reference), V2::new(1_000_000, 1_000_000), "the silk default of the board setup");
+    assert!(refused(&mut engine, "board.edit_text_and_graphics", json!({ "document": "nothing" })).contains("nothing"));
+}
+
+#[test]
+fn copy_as_text_in_the_footprint_editor_gives_the_shown_text_of_the_fields_of_the_open_footprint() {
+    let (mut engine, _library) = project("copy-as-text");
+    apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));
+    let ask = |engine: &Engine, ids: &[&str]| engine.query("clipboard.copy_as_text", &json!({ "ids": ids })).unwrap()["text"].as_str().unwrap().to_string();
+    assert_eq!(ask(&engine, &[REFERENCE]), "REF**", "a field gives its shown text");
+    assert_eq!(ask(&engine, &[PAD_1, REFERENCE]), "REF**", "a pad adds nothing");
+}
+
+#[test]
+fn a_footprint_library_folder_is_added_to_the_project_table_and_a_new_one_is_created_with_its_row() {
+    let (mut engine, _library) = project("library-add");
+    let dir = engine.design().dir.clone();
+    let extra = dir.join("extra.pretty");
+    std::fs::create_dir_all(&extra).unwrap();
+    std::fs::write(extra.join("R.kicad_mod"), R).unwrap();
+    let table = dir.join("fp-lib-table");
+    let run = |engine: &mut Engine, command: &str, args: serde_json::Value| engine.apply_batch(&[call(command, args)]);
+    run(&mut engine, "footprint_library.add", json!({ "path": "extra.pretty" })).unwrap();
+    let text = std::fs::read_to_string(&table).unwrap();
+    assert!(text.contains("(name \"extra\")") && text.contains("${KIPRJMOD}/extra.pretty"), "{text}");
+    assert!(engine.design().library_manager.row(crate::library::LibraryKind::Footprint, "extra").is_ok(), "the manager reads the new row");
+    let refused = run(&mut engine, "footprint_library.add", json!({ "path": "extra.pretty" })).unwrap_err();
+    assert!(refused.to_string().contains("Library 'extra' already exists."), "{refused}");
+    let missing = run(&mut engine, "footprint_library.add", json!({ "path": "nothing.pretty" })).unwrap_err();
+    assert!(missing.to_string().contains("is not a folder"), "{missing}");
+
+    run(&mut engine, "footprint_library.create", json!({ "path": "fresh" })).unwrap();
+    assert!(dir.join("fresh.pretty").is_dir(), "the folder gets the .pretty extension");
+    assert!(std::fs::read_to_string(&table).unwrap().contains("${KIPRJMOD}/fresh.pretty"));
+    assert!(engine.design().library_manager.row(crate::library::LibraryKind::Footprint, "fresh").is_ok());
+    run(&mut engine, "footprint_library.create", json!({ "path": "other" })).unwrap();
+    std::fs::write(dir.join("other.pretty").join("x.kicad_mod"), R).unwrap();
+    let exists = run(&mut engine, "footprint_library.create", json!({ "path": "other.pretty" })).unwrap_err();
+    assert!(exists.to_string().contains("already exists"), "{exists}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

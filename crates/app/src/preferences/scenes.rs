@@ -117,23 +117,39 @@ pub fn simulator(s: &mut State) {
 }
 
 pub fn packages(s: &mut State) {
-    page(s, 22);
+    page(s, 26);
 }
 
 pub fn footprint_display(s: &mut State) {
     page(s, 21);
 }
 
+pub fn drawing_sheet_display(s: &mut State) {
+    page(s, 25);
+}
+
 pub fn maintenance(s: &mut State) {
-    page(s, 23);
+    page(s, 27);
 }
 
 pub fn maintenance_cleared(s: &mut State) {
-    page(s, 23);
+    page(s, 27);
     s.preferences_maintain(Maintenance::ClearFileHistory);
 }
 
 pub fn maintenance_confirm(s: &mut State) {
-    page(s, 23);
+    page(s, 27);
     s.preferences_maintain(Maintenance::ResetAll);
+}
+
+pub fn footprint_editing(s: &mut State) {
+    page(s, 22);
+}
+
+pub fn footprint_origin(s: &mut State) {
+    page(s, 23);
+}
+
+pub fn footprint_grids(s: &mut State) {
+    page(s, 24);
 }

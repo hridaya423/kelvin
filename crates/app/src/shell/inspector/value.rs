@@ -9,6 +9,7 @@ use kelvin_engine::properties::{Display, PropError, Property as Prop, Value, Val
 use kelvin_engine::sch::common::unescape_string;
 use serde_json::{Value as Json, json};
 
+use super::super::origin::OriginTransforms;
 use super::super::props::trimmed;
 
 pub const NOT_A_VALUE: &str = "You have entered invalid value. Press ESC to cancel editing.";
@@ -17,6 +18,7 @@ pub const NOT_A_VALUE: &str = "You have entered invalid value. Press ESC to canc
 pub struct Doc {
     pub schematic: bool,
     pub units: EdaUnits,
+    pub origin: Option<OriginTransforms>,
 }
 
 impl Doc {
@@ -66,7 +68,8 @@ pub fn field_text(prop: &Prop, value: &Value, doc: Doc) -> String {
     match prop.display {
         Display::Size | Display::Coord | Display::Area => {
             let data = data_type(prop.display);
-            with_label(string_from_value(doc.scale(), doc.units, n, false, data), doc.units, data)
+            let shown = doc.origin.filter(|_| prop.display == Display::Coord).map_or(n, |origin| origin.to_display(n, prop.coord));
+            with_label(string_from_value(doc.scale(), doc.units, shown, false, data), doc.units, data)
         }
         Display::Degree | Display::Decidegree => {
             let degrees = if matches!(value, Value::Angle(_)) { n } else { n / decidegrees(prop.display) };
@@ -112,7 +115,9 @@ pub fn parse(prop: &Prop, text: &str, doc: Doc) -> Result<Value, String> {
     }
     match prop.display {
         Display::Size | Display::Coord | Display::Area => {
-            Ok(integer(kind, value_from_string(doc.scale(), doc.units, &evaluated(text, doc.units), data_type(prop.display))))
+            let entered = value_from_string(doc.scale(), doc.units, &evaluated(text, doc.units), data_type(prop.display));
+            let internal = doc.origin.filter(|_| prop.display == Display::Coord).map_or(entered, |origin| origin.from_display(entered as f64, prop.coord).round() as i64);
+            Ok(integer(kind, internal))
         }
         Display::Time => Ok(integer(kind, value_from_string(doc.scale(), EdaUnits::Ps, &evaluated(text, EdaUnits::Ps), EdaDataType::Distance))),
         Display::Degree | Display::Decidegree => {
@@ -187,11 +192,30 @@ mod tests {
 
     const D: Prop = Prop::DEFAULT;
 
-    const MM: Doc = Doc { schematic: false, units: EdaUnits::Mm };
-    const SCH_MILS: Doc = Doc { schematic: true, units: EdaUnits::Mils };
+    const MM: Doc = Doc { schematic: false, units: EdaUnits::Mm, origin: None };
+    const SCH_MILS: Doc = Doc { schematic: true, units: EdaUnits::Mils, origin: None };
 
     fn prop(kind: ValueKind, display: Display) -> Prop {
         Prop { name: "Width", kind, display, ..D }
+    }
+
+    #[test]
+    fn a_coordinate_shows_and_takes_values_relative_to_the_display_origin_with_inverted_axes() {
+        use crate::shell::origin::OriginTransforms;
+        use kelvin_engine::geom::V2;
+        use kelvin_engine::properties::CoordType;
+        let origin = Some(OriginTransforms { origin: V2::new(10_000_000, 20_000_000), invert_x: true, invert_y: false });
+        let shifted = Doc { origin, ..MM };
+        let position_x = Prop { name: "Position X", kind: ValueKind::Int, display: Display::Coord, coord: CoordType::AbsX, ..D };
+        let position_y = Prop { name: "Position Y", coord: CoordType::AbsY, ..position_x };
+        assert_eq!(field_text(&position_x, &Value::Int(12_500_000), MM), "12.5 mm");
+        assert_eq!(field_text(&position_x, &Value::Int(12_500_000), shifted), "-2.5 mm");
+        assert_eq!(field_text(&position_y, &Value::Int(23_000_000), shifted), "3 mm");
+        assert_eq!(parse(&position_x, "-2.5", shifted), Ok(Value::Int(12_500_000)));
+        assert_eq!(parse(&position_y, "3", shifted), Ok(Value::Int(23_000_000)));
+        assert_eq!(parse(&position_x, "-2.5", MM), Ok(Value::Int(-2_500_000)));
+        let size = prop(ValueKind::Int, Display::Size);
+        assert_eq!(field_text(&size, &Value::Int(12_500_000), shifted), "12.5 mm");
     }
 
     #[test]

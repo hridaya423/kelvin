@@ -40,6 +40,7 @@ enum Kind {
     SizeCard,
     DiffPairCard,
     ViaSizeCard,
+    Zoom,
     Submenu(&'static str, fn() -> Vec<Entry>),
 }
 
@@ -274,6 +275,7 @@ fn symbol_menu() -> Vec<Entry> {
     add(&mut e, Action("eeschema.InteractiveEdit.pinTable"), symbol_nothing_selected, 400);
     add(&mut e, Separator, always, 1000);
     add(&mut e, Separator, always, 1000);
+    add(&mut e, Zoom, always, 1000);
     add(&mut e, Grid, always, 1000);
     add(&mut e, Separator, always, 250);
     for name in ["eeschema.PinEditing.pushPinLength", "eeschema.PinEditing.pushPinNameSize", "eeschema.PinEditing.pushPinNumSize"] {
@@ -335,6 +337,7 @@ pub enum Pick {
     ZonePriority(&'static str),
     SelectSheetOnBoard(String),
     LibraryFile(crate::shell::library_open::Open, std::path::PathBuf),
+    PinLibrary(kelvin_engine::library::LibraryKind, String, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -532,6 +535,13 @@ fn evaluate(s: &State, entries: &[Entry]) -> Vec<Row> {
                     count += 1;
                 }
             }
+            Kind::Zoom => {
+                let sub = zoom_rows(s);
+                if !sub.is_empty() {
+                    rows.push(Row::Submenu { title: "Zoom", rows: sub });
+                    count += 1;
+                }
+            }
             Kind::Grid => {
                 rows.push(Row::Submenu { title: "Grid", rows: grid_rows(s) });
                 count += 1;
@@ -585,6 +595,10 @@ fn declared(s: &State, entries: &[Entry]) -> Vec<String> {
             }
             Kind::CancelTool => {
                 out.push("cancel".to_owned());
+                count += 1;
+            }
+            Kind::Zoom => {
+                out.push("Zoom".to_owned());
                 count += 1;
             }
             Kind::Grid => {
@@ -663,7 +677,7 @@ fn node_rows(s: &State, nodes: &[Node]) -> Vec<Row> {
         .collect()
 }
 
-pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path::PathBuf>) {
+pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path::PathBuf>, library: Option<(kelvin_engine::library::LibraryKind, String)>) {
     use crate::shell::library_open::Open;
     let item = |label: &str, pick: Pick| Row::Item { label: s.tr(label).to_owned(), keys: Vec::new(), pick, disabled: None, checked: None };
     let mut rows = Vec::new();
@@ -678,14 +692,19 @@ pub(crate) fn open_tree_menu(s: &mut State, at: [f32; 2], file: Option<std::path
             rows.push(Row::Separator);
         }
     }
+    if let Some((kind, nickname)) = library {
+        let pinned = s.library_pinned(kind, &nickname);
+        rows.push(item(if pinned { "Unpin Library" } else { "Pin Library" }, Pick::PinLibrary(kind, nickname, !pinned)));
+        rows.push(Row::Separator);
+    }
     rows.push(item("Expand All", Pick::Run(Target::Command(Action::ExpandAll))));
     rows.push(item("Collapse All", Pick::Run(Target::Command(Action::CollapseAll))));
     s.palette.menu = Some(Menu { at, rows, open: None, open_sub: None, clear: None, anchor: None });
 }
 
 fn zoom_rows(s: &State) -> Vec<Row> {
-    let zoom = s.gerber_zoom_indicator();
-    s.gerber_zoom_factors()
+    let zoom = s.zoom_indicator();
+    s.zoom_factors()
         .into_iter()
         .enumerate()
         .map(|(i, factor)| Row::Item { label: format!("Zoom: {factor:.2}"), keys: Vec::new(), pick: Pick::ZoomPreset(i), disabled: None, checked: Some((factor - zoom).abs() / zoom < 0.1) })
@@ -761,6 +780,8 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
         Pick::Run(Target::Engine("symbol_library.add")) => s.choose_library_file(false, tx),
         Pick::Run(Target::Engine("symbol_library.create")) => s.choose_library_file(true, tx),
+        Pick::Run(Target::Engine("footprint_library.add")) => s.choose_footprint_library(false, tx),
+        Pick::Run(Target::Engine("footprint_library.create")) => s.choose_footprint_library(true, tx),
         Pick::Run(Target::Engine("design_block.place_linked")) if s.ui.view == View::Schematic => super::super::design_blocks::place_linked(s),
         Pick::Run(Target::Engine(name)) => {
             s.ui.palette_open = true;
@@ -770,15 +791,13 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
             }
         }
         Pick::Run(_) => {}
-        Pick::Grid(i) => {
-            s.ui.grid[super::super::grid_slot(s.ui.view)] = *i;
-        }
+        Pick::Grid(i) => s.grid_preset(*i as i64),
         Pick::Tree(choice) => crate::project_manager::files::pick(s, choice),
         Pick::Simulator(choice) => s.simulator_pick(choice, tx),
         Pick::Check(choice) => crate::shell::checks::pick(s, choice, tx),
         Pick::CancelTool => tools::cancel(s),
         Pick::Layer(choice) => crate::shell::layers_panel::layer_menu::pick(s, *choice),
-        Pick::ZoomPreset(index) => s.zoom_gerber_preset(*index),
+        Pick::ZoomPreset(index) => s.zoom_preset(*index),
         Pick::ZonePriority(direction) => {
             if let Some(zone) = tools::selected_zone(s) {
                 s.engine_call(kelvin_engine::core::Call { command: "zone.move_priority".into(), args: serde_json::json!({ "zone": zone.to_string(), "direction": direction }) });
@@ -786,6 +805,7 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         }
         Pick::SelectSheetOnBoard(path) => tools::select_sheet_on_board(s, path),
         Pick::LibraryFile(open, file) => crate::shell::library_open::run(s, *open, file),
+        Pick::PinLibrary(kind, nickname, pinned) => s.set_library_pinned(*kind, nickname, *pinned),
     }
 }
 
@@ -961,6 +981,7 @@ mod tests {
                 Kind::Separator => format!("-@{}", entry.order),
                 Kind::Submenu(title, _) => format!("menu:{title}@{}", entry.order),
                 Kind::CancelTool => format!("common.Interactive.cancel@{}", entry.order),
+                Kind::Zoom => format!("menu:Zoom@{}", entry.order),
                 Kind::Grid => format!("menu:Grid@{}", entry.order),
                 Kind::CornerModes => format!("menu:Track Corner Mode@{}", entry.order),
                 Kind::SizeCard => format!("menu:Track and Via Sizes@{}", entry.order),

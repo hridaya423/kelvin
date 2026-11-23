@@ -47,12 +47,17 @@ pub mod overbar;
 pub mod pad;
 pub mod pad_geom;
 pub mod pad_margins;
+pub mod netinfo;
 pub mod padstack;
 pub mod padstack_backdrill;
 #[cfg(test)]
 mod padstack_backdrill_tests;
 #[cfg(test)]
+mod netinfo_tests;
+#[cfg(test)]
 mod board_outline_area_tests;
+#[cfg(test)]
+mod pad_setters_tests;
 pub mod via_protection;
 pub mod post_machining;
 pub mod page;
@@ -144,6 +149,11 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
         return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
     }
     parser.parse_board_file(board)
+}
+
+pub fn is_valid_board_header(source: &str) -> bool {
+    let mut parser = Parser::new(source);
+    parser.lx.read_comment_lines().is_ok() && parser.lx.cur_tok() == Tok::Left && parser.next().is_ok() && parser.is("kicad_pcb")
 }
 
 pub fn write_board(board: &board::Board) -> String {

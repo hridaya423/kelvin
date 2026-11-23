@@ -9,7 +9,9 @@ use crate::sch::field::FieldId;
 use crate::sch::lib_symbol::LibSymbol;
 
 use super::connection::DatabaseConnection;
-use super::odbc::{OdbcBackend, create_database_file};
+use super::odbc::OdbcBackend;
+#[cfg(windows)]
+use super::odbc::create_database_file;
 use super::sch_io_database::SchIoDatabase;
 
 struct FileDriver {
@@ -21,6 +23,9 @@ struct FileDriver {
     integer_type: &'static str,
     real_type: &'static str,
     extra: &'static str,
+    server: &'static str,
+    open_quote: &'static str,
+    close_quote: &'static str,
 }
 
 const ACCESS: FileDriver = FileDriver {
@@ -32,6 +37,9 @@ const ACCESS: FileDriver = FileDriver {
     integer_type: "LONG",
     real_type: "DOUBLE",
     extra: "",
+    server: "",
+    open_quote: "`",
+    close_quote: "`",
 };
 
 const EXCEL: FileDriver = FileDriver {
@@ -43,6 +51,51 @@ const EXCEL: FileDriver = FileDriver {
     integer_type: "LONG",
     real_type: "DOUBLE",
     extra: "DriverId=790;ReadOnly=0;",
+    server: "",
+    open_quote: "`",
+    close_quote: "`",
+};
+
+const POSTGRES: FileDriver = FileDriver {
+    name: "postgres",
+    driver: "PostgreSQL Unicode",
+    file: "",
+    suffix: "",
+    text_type: "VARCHAR(255)",
+    integer_type: "INTEGER",
+    real_type: "DOUBLE PRECISION",
+    extra: "",
+    server: "KELVIN_ODBC_POSTGRES",
+    open_quote: "\"",
+    close_quote: "\"",
+};
+
+const MYSQL: FileDriver = FileDriver {
+    name: "mysql",
+    driver: "MySQL ODBC 8.0 Unicode Driver",
+    file: "",
+    suffix: "",
+    text_type: "VARCHAR(255)",
+    integer_type: "INT",
+    real_type: "DOUBLE",
+    extra: "",
+    server: "KELVIN_ODBC_MYSQL",
+    open_quote: "`",
+    close_quote: "`",
+};
+
+const SQLSERVER: FileDriver = FileDriver {
+    name: "sqlserver",
+    driver: "ODBC Driver 17 for SQL Server",
+    file: "",
+    suffix: "",
+    text_type: "NVARCHAR(255)",
+    integer_type: "INT",
+    real_type: "FLOAT",
+    extra: "",
+    server: "KELVIN_ODBC_SQLSERVER",
+    open_quote: "[",
+    close_quote: "]",
 };
 
 fn dblib_directory() -> PathBuf {
@@ -54,6 +107,9 @@ fn forward(path: &Path) -> String {
 }
 
 fn connection_string(driver: &FileDriver, directory: &Path) -> String {
+    if !driver.server.is_empty() {
+        return std::env::var(driver.server).unwrap_or_default();
+    }
     format!("Driver={{{}}};Dbq={};{}", driver.driver, forward(&directory.join(driver.file)), driver.extra)
 }
 
@@ -77,8 +133,8 @@ fn no_source(_: &LibId) -> Option<LibSymbol> {
     None
 }
 
-fn quoted(name: &str) -> String {
-    format!("`{name}`")
+fn quoted(driver: &FileDriver, name: &str) -> String {
+    format!("{}{name}{}", driver.open_quote, driver.close_quote)
 }
 
 fn fill(backend: &OdbcBackend, driver: &FileDriver) -> Result<(), String> {
@@ -99,24 +155,28 @@ fn fill(backend: &OdbcBackend, driver: &FileDriver) -> Result<(), String> {
                 }
             })
             .collect();
-        let definition: Vec<String> = columns.iter().zip(&kinds).map(|((name, _), kind)| format!("{} {kind}", quoted(name))).collect();
-        backend.execute(&format!("CREATE TABLE {} ({})", quoted(table), definition.join(", ")))?;
-        let list: Vec<String> = columns.iter().map(|(name, _)| quoted(name)).collect();
+        let definition: Vec<String> = columns.iter().zip(&kinds).map(|((name, _), kind)| format!("{} {kind}", quoted(driver, name))).collect();
+        backend.execute(&format!("CREATE TABLE {} ({})", quoted(driver, table), definition.join(", ")))?;
+        let list: Vec<String> = columns.iter().map(|(name, _)| quoted(driver, name)).collect();
         let mut rows = statement.query([]).map_err(|error| error.to_string())?;
         while let Some(row) = rows.next().map_err(|error| error.to_string())? {
             let values: Vec<String> = (0..columns.len()).map(|index| literal(&row.get::<_, Value>(index).expect("the column is read"), kinds[index] == driver.text_type)).collect();
-            backend.execute(&format!("INSERT INTO {} ({}) VALUES ({})", quoted(table), list.join(", "), values.join(", ")))?;
+            backend.execute(&format!("INSERT INTO {} ({}) VALUES ({})", quoted(driver, table), list.join(", "), values.join(", ")))?;
         }
     }
     Ok(())
 }
 
 fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
+    if !driver.server.is_empty() && std::env::var(driver.server).unwrap_or_default().is_empty() {
+        println!("skipped: {} holds no connection string for a {} server", driver.server, driver.name);
+        return None;
+    }
     let directory = std::env::temp_dir().join(format!("database-{}-{tag}-{}", driver.name, std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("the scratch directory is created");
-    let file = directory.join(driver.file);
-    if driver.name == "access" && !create_database_file(driver.driver, &format!("CREATE_DBV12={} General", file.to_string_lossy())) {
+    #[cfg(windows)]
+    if driver.name == "access" && !create_database_file(driver.driver, &format!("CREATE_DBV12={} General", directory.join(driver.file).to_string_lossy())) {
         println!("skipped: the driver {:?} does not create a database file here", driver.driver);
         return None;
     }
@@ -127,6 +187,11 @@ fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
             return None;
         }
     };
+    if !driver.server.is_empty() {
+        for table in ["Resistors", "Capacitors", "GeneratedTest"] {
+            let _ = backend.execute(&format!("DROP TABLE {}", quoted(driver, table)));
+        }
+    }
     if let Err(message) = fill(&backend, driver) {
         panic!("the test database for {:?} is not built: {message}", driver.driver);
     }
@@ -214,46 +279,41 @@ fn a_field_mapped_description_is_the_symbol_description(driver: &FileDriver) {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
-#[test]
-fn access_connect_disconnect_and_select_one() {
-    connect_disconnect_and_select_one(&ACCESS);
+macro_rules! cases {
+    ($module:ident, $driver:expr) => {
+        mod $module {
+            #[test]
+            fn connect_disconnect_and_select_one() {
+                super::connect_disconnect_and_select_one(&$driver);
+            }
+
+            #[test]
+            fn generated_columns_are_trusted() {
+                super::generated_columns_are_trusted(&$driver);
+            }
+
+            #[test]
+            fn unchanged_data_reuses_the_cache() {
+                super::unchanged_data_reuses_the_cache(&$driver);
+            }
+
+            #[test]
+            fn a_field_mapped_description_is_the_symbol_description() {
+                super::a_field_mapped_description_is_the_symbol_description(&$driver);
+            }
+        }
+    };
 }
 
-#[test]
-fn access_generated_columns_are_trusted() {
-    generated_columns_are_trusted(&ACCESS);
-}
+#[cfg(windows)]
+cases!(access, super::ACCESS);
+#[cfg(windows)]
+cases!(excel, super::EXCEL);
+cases!(postgres, super::POSTGRES);
+cases!(mysql, super::MYSQL);
+cases!(sqlserver, super::SQLSERVER);
 
-#[test]
-fn access_unchanged_data_reuses_the_cache() {
-    unchanged_data_reuses_the_cache(&ACCESS);
-}
-
-#[test]
-fn access_a_field_mapped_description_is_the_symbol_description() {
-    a_field_mapped_description_is_the_symbol_description(&ACCESS);
-}
-
-#[test]
-fn excel_connect_disconnect_and_select_one() {
-    connect_disconnect_and_select_one(&EXCEL);
-}
-
-#[test]
-fn excel_generated_columns_are_trusted() {
-    generated_columns_are_trusted(&EXCEL);
-}
-
-#[test]
-fn excel_unchanged_data_reuses_the_cache() {
-    unchanged_data_reuses_the_cache(&EXCEL);
-}
-
-#[test]
-fn excel_a_field_mapped_description_is_the_symbol_description() {
-    a_field_mapped_description_is_the_symbol_description(&EXCEL);
-}
-
+#[cfg(windows)]
 #[test]
 fn dbase_a_folder_of_dbf_tables_connects_and_selects_one() {
     let directory = std::env::temp_dir().join(format!("database-dbase-{}", std::process::id()));

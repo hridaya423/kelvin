@@ -2,6 +2,7 @@
 // the symbol) and common/lib_tree_model_adapter.cpp (UpdateSearchString: the rows of the tree under its filter).
 
 mod edit;
+mod import;
 mod parts;
 mod side;
 pub(crate) mod strip;
@@ -43,6 +44,7 @@ const FILTER: &str = "sym-filter";
 #[derive(Default)]
 pub struct SymbolEditor {
     pub svg_requested: bool,
+    pub import_requested: bool,
     pub view_png_requested: bool,
     pub filter: TextEdit,
     pub expanded: Vec<String>,

@@ -39,6 +39,7 @@ pub struct Answer {
     pub reply: Reply,
     pub checked: bool,
     pub choice: Option<usize>,
+    pub marked: Vec<usize>,
     pub text: Option<String>,
 }
 
@@ -54,6 +55,7 @@ struct List {
     filter: TextEdit,
     cursor: Option<usize>,
     sort: bool,
+    marks: Option<Vec<bool>>,
 }
 
 impl List {
@@ -186,7 +188,7 @@ pub fn show(s: &mut State, dialog: Dialog) {
     if let Some(Check { remember: Some(key), .. }) = &dialog.check
         && let Some(&reply) = s.confirm.do_not_show_again.get(key)
     {
-        (dialog.then)(s, Answer { reply, checked: false, choice: None, text: None });
+        (dialog.then)(s, Answer { reply, checked: false, choice: None, marked: Vec::new(), text: None });
         return;
     }
     s.confirm.open = Some(Box::new(dialog));
@@ -205,8 +207,12 @@ pub(crate) fn answer(s: &mut State, reply: Reply) {
         Some(list) => list.cursor.filter(|_| reply == Reply::Ok),
         None => (!dialog.options.is_empty() && reply == Reply::Ok).then_some(dialog.selected),
     };
+    let marked = match &dialog.list {
+        Some(List { marks: Some(marks), .. }) if reply == Reply::Ok => (0..marks.len()).filter(|&index| marks[index]).collect(),
+        _ => Vec::new(),
+    };
     let text = dialog.entry.map(|entry| entry.edit.text.clone()).filter(|_| reply == Reply::Ok);
-    (dialog.then)(s, Answer { reply, checked, choice, text });
+    (dialog.then)(s, Answer { reply, checked, choice, marked, text });
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -333,8 +339,25 @@ pub fn ask_list(
 ) {
     let mut dialog = Dialog::new(title, "", move |s, a| then(s, a.choice)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
     let cursor = (!preselect_text.is_empty()).then(|| items.iter().position(|item| item[0] == preselect_text)).flatten();
-    dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor, sort: sort_list });
+    dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor, sort: sort_list, marks: None });
     show(s, dialog);
+}
+
+pub fn select_many(s: &mut State, title: &str, headers: &[&str], items: Vec<Vec<String>>, then: impl FnOnce(&mut State, Option<Vec<usize>>) + 'static) {
+    let mut dialog = Dialog::new(title, "", move |s, a| then(s, (a.reply == Reply::Ok).then_some(a.marked))).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
+    let marks = vec![false; items.len()];
+    dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor: None, sort: false, marks: Some(marks) });
+    show(s, dialog);
+}
+
+pub(crate) fn mark_rows(s: &mut State, rows: Option<usize>, on: bool) {
+    let Some(list) = s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()) else { return };
+    let visible = list.visible();
+    let Some(marks) = list.marks.as_mut() else { return };
+    match rows {
+        Some(index) => marks[index] = on,
+        None => visible.into_iter().for_each(|index| marks[index] = on),
+    }
 }
 
 fn step_list(s: &mut State, delta: isize) {
@@ -403,9 +426,16 @@ fn list_view(s: &State, list: &List) -> El {
     let header = cells(&list.headers.iter().map(|header| s.tr(header).to_owned()).collect::<Vec<_>>(), true).px(8.0);
     let rows = list.visible();
     let count = rows.len();
+    let marks = list.marks.as_deref();
+    let kit = kit(c);
     let body = col().key("confirm-list-rows").gap(2.0).children(rows.into_iter().map(|index| {
         let lit = list.cursor == Some(index);
-        cells(&list.items[index], false)
+        let marked = marks.map(|marks| marks[index]);
+        let row = match marked {
+            Some(marked) => row().gap(8.0).items_center().child(Checkbox::new(marked).label(list.items[index][0].clone()).on_toggle(move |s: &mut State| mark_rows(s, Some(index), !marked)).build(&kit).key(format!("confirm-mark-{index}"))),
+            None => cells(&list.items[index], false),
+        };
+        row
             .key(format!("confirm-list-{index}"))
             .h(space::ROW_H)
             .px(8.0)
@@ -420,7 +450,12 @@ fn list_view(s: &State, list: &List) -> El {
             })
     }));
     let body = if count > LIST_ROWS { body.max_h((space::ROW_H + 2.0) * LIST_ROWS as f32).scroll(ScrollSpec { stick_bottom: false }) } else { body };
-    col().gap(8.0).w_full().child(filter).child(header).child(body)
+    let tools = marks.map(|marks| {
+        let selected = marks.iter().filter(|marked| **marked).count();
+        let pill = |key: &'static str, label: &'static str, on: bool| Button::new(s.tr(label).to_owned()).variant(ButtonVariant::Ghost).on_press(move |s: &mut State| mark_rows(s, None, on)).build(&kit).key(key);
+        row().gap(8.0).items_center().child(pill("confirm-mark-all", "Select All", true)).child(pill("confirm-mark-none", "Select None", false)).child(spacer()).child(text(format!("{selected} selected")).font(ty::LABEL).color(c.ink_muted))
+    });
+    col().gap(8.0).w_full().child(filter).children(tools).child(if marks.is_some() { el() } else { header }).child(body)
 }
 
 pub fn select_single_option(s: &mut State, title: &str, message: &str, options: &[&str], then: impl FnOnce(&mut State, Option<usize>) + 'static) {

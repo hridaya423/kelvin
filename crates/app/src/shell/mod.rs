@@ -2310,6 +2310,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.reveal_assignment(tx);
     s.reveal_footprint_viewer(tx);
     s.reveal_symbol_viewer(tx);
+    s.reveal_select_model(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -2514,6 +2515,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::select_model::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::switcher::view(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -3013,6 +3015,13 @@ Produce PCB")),
         s.item_action(model::ItemAction::FootprintProperties);
         let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
         s.open_footprint_models(&ids);
+    }),
+    ("select-3d-model", |s| {
+        inspector::scene(s, "footprint", false);
+        s.item_action(model::ItemAction::FootprintProperties);
+        let ids = s.palette.form.as_ref().map(|form| form.ids.clone()).unwrap_or_default();
+        s.open_footprint_models(&ids);
+        viewer3d::select_model::scene(s);
     }),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),

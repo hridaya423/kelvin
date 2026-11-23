@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+02:30 Compare Symbol with Library: the Visual page is in (schematic, library or both overlaid; three buttons instead of KiCad's slider, noted `unverified:` in the row). Snapshot `D:/kelvin/snaps/schematic/compare-symbol-visual-1x.png` judged; scene `compare-symbol`.
+
 01:55 Merged `dev` (conflict of 01:10 in `symbol_editor/mod.rs`, its tests and `point_edit.rs`: both branches had made New Library ask project or global and `set_arc_edit_mode`; kept the `dev` text, one function each). Since 00:27: Copy as Text resolves net tokens of labels (plot session of the open design), symbol rectangle sides drag their pins (`drag_pins`), the Tuned Value row is closed, the three Keep Arc actions are rows.
 
 00:35 Crash of 23:32 (access violation in the simulator tests): cause found. After `bg_halt` of a long run, `ngSpice_running` is false before the background thread of ngspice is done, and ngspice sends no `finished` callback for a halted run. A halt that came before the thread had started also did nothing, and the thread then ran on. The next run's `destroy all`, `remcirc` and `bg_run` hit the live thread (a parallel loop of `simulator` and `sim_model` died 1 run in 10 to 20, 3 of 62 runs). Cure in `ngspice.rs`: a stopped run waits until the thread has started, repeats `bg_halt` until it is not running, then waits 500 ms; a run ends on the finished callback, and every run halts a still running thread first. 130 loop runs clean after the cure (the lock around all calls and the unload rules were in already).

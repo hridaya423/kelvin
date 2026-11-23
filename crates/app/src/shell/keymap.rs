@@ -1179,7 +1179,7 @@ const ROWS: &[Row] = &[
     Row(Action::ExportFootprint, "pcbnew.ModuleEditor.exportFootprint", "", "File", Scope::Board, ""),
     Row(Action::InsertFootprint, "pcbnew.ModuleEditor.saveFootprintToBoard", "", "File", Scope::Board, ""),
     Row(Action::SymbolEditor, "common.Control.showSymbolEditor", "", "View", Scope::Everywhere, ""),
-    Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, ""),
+    Row(Action::EditLibFpInFpEditor, "pcbnew.EditorControl.EditLibFpInFpEditor", "", "Edit", Scope::Board, "mod+shift+e"),
     Row(Action::EditLibSymbol, "eeschema.EditorControl.editLibSymbolWithSymbolEditor", "", "Edit", Scope::Schematic, "mod+shift+e"),
     Row(Action::PlacePin, "eeschema.SymbolDrawing.placeSymbolPin", "", "Draw", Scope::Symbol, "p"),
     Row(Action::SymbolPreviousUnit, "eeschema.EditorControl.previousUnit", "", "View", Scope::Symbol, ""),

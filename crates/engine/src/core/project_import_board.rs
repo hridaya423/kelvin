@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::import::altium::{circuit_maker, circuit_studio, designer, solidworks};
-use crate::import::{cadstar, pads};
+use crate::import::{cadstar, easyeda, easyedapro, geda_pcb, pads};
 use crate::import::common::board::set_layer_name;
 use crate::import::common::layer_mapping::LayerMapping;
 use crate::import::common::pcbnew_jobs_handler::{LoadError, PLUGINS, saved_footprint};
@@ -132,7 +132,7 @@ impl<'a> SourceLibraries<'a> {
     }
 }
 
-fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project_name: &str, schematics: &[PathBuf], log: &mut WxLog) -> Result<(Board, Vec<Footprint>), String> {
+fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project_name: &str, schematics: &[PathBuf], pcb_id: Option<&str>, log: &mut WxLog) -> Result<(Board, Vec<Footprint>), String> {
     if format == SchematicFormat::Altium {
         let extension = input.extension().map(|extension| extension.to_string_lossy().to_lowercase()).unwrap_or_default();
         let board = match extension.as_str() {
@@ -146,6 +146,9 @@ fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project
     match format {
         SchematicFormat::Cadstar => return cadstar::pcb_io::load_board(input, log).map(|board| (board, Vec::new())),
         SchematicFormat::Pads => return pads::pcb_io_pads::load_board(input, log).map(|board| (board, Vec::new())),
+        SchematicFormat::Easyeda => return easyeda::pcb::load_board_for_job(input, log).map(|board| (board, Vec::new())),
+        SchematicFormat::Easyedapro => return easyedapro::pcb::load_board_with_pcb_id(input, pcb_id, log).map(|board| (board, Vec::new())).map_err(load_error_words),
+        SchematicFormat::Geda => return geda_pcb::load_board_file(input, log).map(|board| (board, Vec::new())),
         _ => {}
     }
     let source = project_dir.join(format!("{project_name}.brd"));
@@ -157,10 +160,10 @@ fn load_board(format: SchematicFormat, input: &Path, project_dir: &Path, project
     loaded.map_err(|error| error.to_string())
 }
 
-pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: &Path, project_name: &str, cache: &str, source_libs: &[String], schematics: &[PathBuf]) -> Result<BoardResult, CommandError> {
+pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: &Path, project_name: &str, cache: &str, source_libs: &[String], schematics: &[PathBuf], pcb_id: Option<&str>) -> Result<BoardResult, CommandError> {
     let dir = project_file.parent().unwrap_or(Path::new(""));
     let mut log = WxLog::default();
-    let (mut board, templates) = load_board(format, input, dir, project_name, schematics, &mut log).map_err(|error| CommandError::Refused(format!("Error loading PCB '{}'.\n{error}", input.display())))?;
+    let (mut board, templates) = load_board(format, input, dir, project_name, schematics, pcb_id, &mut log).map_err(|error| CommandError::Refused(format!("Error loading PCB '{}'.\n{error}", input.display())))?;
 
     if format == SchematicFormat::Pads {
         store_loaded_settings(project_file, &mut board)?;
@@ -233,13 +236,16 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
     Ok(BoardResult { file, library_dir, saved_to_cache, linked_to_cache, linked_to_source, unresolved, reports, log: log.lines })
 }
 
-fn loading_error(input: &Path, error: LoadError) -> CommandError {
-    let reason = match error {
+fn load_error_words(error: LoadError) -> String {
+    match error {
         LoadError::Io(message) => message,
         LoadError::NoBoard => "Failed to load board".to_string(),
         LoadError::Unhandled(exception) => format!("Unhandled exception class: {}  what: {}", exception.class, exception.what),
-    };
-    CommandError::Refused(format!("Error loading PCB '{}'.\n{reason}", input.display()))
+    }
+}
+
+fn loading_error(input: &Path, error: LoadError) -> CommandError {
+    CommandError::Refused(format!("Error loading PCB '{}'.\n{}", input.display(), load_error_words(error)))
 }
 
 pub(super) const IMPORT_LAYERS: QueryDef = QueryDef {

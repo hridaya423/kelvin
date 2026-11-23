@@ -69,6 +69,7 @@ impl State {
         let y_locked = look.fixed.iter().any(Option::is_some);
         let factor = ZOOM_STEP.powf(steps);
         let pan = steps * PIXELS_PER_STEP;
+        let before = simulator.look.zoom_view();
         let (mut view_x, mut view_y) = (simulator.look.view_x, simulator.look.view_y);
         let zoom_x = |view_x: &mut Option<(f64, f64)>| *view_x = Some(x_axis.zoomed(at_x, factor));
         let zoom_y = |view_y: &mut [Option<(f64, f64)>; 3]| {
@@ -94,13 +95,59 @@ impl State {
             }
             _ => return,
         }
+        if matches!(action, Action::Zoom | Action::ZoomHorizontally | Action::ZoomVertically) {
+            simulator.zoom_undo.push(before);
+            simulator.zoom_redo.clear();
+        }
         simulator.look.view_x = view_x;
         simulator.look.view_y = view_y;
     }
 
     pub fn simulator_plot_fit(&mut self) {
-        let look = &mut sim(self).look;
-        look.view_x = None;
-        look.view_y = [None; 3];
+        let simulator = sim(self);
+        simulator.zoom_undo.push(simulator.look.zoom_view());
+        simulator.zoom_redo.clear();
+        simulator.look.view_x = None;
+        simulator.look.view_y = [None; 3];
+    }
+
+    pub fn simulator_plot_zoom(&mut self, horizontally: bool, vertically: bool, zoom_in: bool) {
+        let simulator = sim(self);
+        let Some(run) = simulator.run.as_ref() else { return };
+        let look = simulator.shown_look();
+        let y_locked = look.fixed.iter().any(Option::is_some);
+        let vertically = vertically && !y_locked;
+        if !horizontally && !vertically {
+            return;
+        }
+        let (x_axis, y_axes) = plot::axes(run, look);
+        let factor = if zoom_in { ZOOM_STEP } else { 1.0 / ZOOM_STEP };
+        let before = simulator.look.zoom_view();
+        if horizontally {
+            simulator.look.view_x = Some(x_axis.zoomed(0.5, factor));
+        }
+        if vertically {
+            for (slot, axis) in y_axes.iter().enumerate() {
+                simulator.look.view_y[slot] = axis.map(|axis| axis.zoomed(0.5, factor));
+            }
+        }
+        simulator.zoom_undo.push(before);
+        simulator.zoom_redo.clear();
+    }
+
+    pub fn simulator_zoom_undo(&mut self) {
+        let simulator = sim(self);
+        let Some(previous) = simulator.zoom_undo.pop() else { return };
+        simulator.zoom_redo.push(simulator.look.zoom_view());
+        simulator.look.view_x = previous.view_x;
+        simulator.look.view_y = previous.view_y;
+    }
+
+    pub fn simulator_zoom_redo(&mut self) {
+        let simulator = sim(self);
+        let Some(next) = simulator.zoom_redo.pop() else { return };
+        simulator.zoom_undo.push(simulator.look.zoom_view());
+        simulator.look.view_x = next.view_x;
+        simulator.look.view_y = next.view_y;
     }
 }

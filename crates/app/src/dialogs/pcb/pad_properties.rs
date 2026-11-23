@@ -1,14 +1,16 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_pad_properties.cpp (the Pad Properties of the board editor and of the footprint editor, with the normal padstack).
 
+use kelvin_engine::core::pcb_transform::reverse_pad_of_back_footprint;
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::libeval::layers::layer_name;
-use kelvin_engine::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId};
+use kelvin_engine::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId, copper_stack};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp};
-use kelvin_engine::pcb::padstack::{DrillShape, PadShape, UnconnectedLayerMode};
-use serde_json::{Value, json};
+use kelvin_engine::pcb::padstack::{DrillShape, INNER_LAYERS, PadShape, PadstackMode, ShapeProps, UnconnectedLayerMode, is_front_layer};
+use serde_json::{Map, Value, json};
 
+use super::track_via_properties::{PADSTACK_MODES, layer_of_label, mode_of, set_edit_layers};
 use super::{ANGLE, LENGTH};
-use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close, unchanged};
+use crate::dialogs::{Control, Dialog, Picker, Values, no_check, no_close};
 use crate::shell::State;
 use crate::shell::palette::form::Form;
 
@@ -63,7 +65,23 @@ const SHAPE_LABELS: [&str; 9] = [
 ];
 const FABRICATION: [&str; 9] = ["none", "bga", "fiducial_local", "fiducial_global", "testpoint", "heatsink", "mechanical", "castellated", "pressfit"];
 
-const NAMES: usize = 57;
+const NAMES: usize = 62;
+
+const SHAPE_FIELDS: [&str; 13] = [
+    "shape",
+    "size_x",
+    "size_y",
+    "trapezoid_delta",
+    "trapezoid_axis",
+    "corner_ratio",
+    "chamfer_ratio",
+    "chamfer_top_left",
+    "chamfer_top_right",
+    "chamfer_bottom_left",
+    "chamfer_bottom_right",
+    "offset_x",
+    "offset_y",
+];
 
 static CONTROLS: [Control; NAMES] = [
     Control::new(ArgDef::new("type", ArgKind::Text, "").values(&["through_hole", "smd", "connector", "npth", "aperture"]), "Pad type", "Pad")
@@ -74,6 +92,11 @@ static CONTROLS: [Control; NAMES] = [
     length("y", "Position Y", "Pad"),
     Control::new(ArgDef::new("orientation", ArgKind::Number, ANGLE), "Orientation", "Pad"),
     choice("fabrication_property", &FABRICATION, &["None", "BGA pad", "Fiducial, local to footprint", "Fiducial, global to board", "Test point pad", "Heatsink pad", "Mechanical pad", "Castellated pad", "Press-fit pad"], "Fabrication property", "Pad"),
+    choice("padstack_mode", &PADSTACK_MODES, &["Normal", "Front/Inner/Back", "Custom"], "Padstack mode", "Shape"),
+    Control::new(ArgDef::new("edit_layer", ArgKind::Text, ""), "Edit layer", "Shape").help("The copper layer that the shape values below show and edit."),
+    Control::new(ArgDef::new("copper", ArgKind::Text, ""), "Copper layers of the board", "Shape"),
+    Control::new(ArgDef::new("editing", ArgKind::Text, ""), "Layer that the shape values show", "Shape"),
+    Control::new(ArgDef::new("layer_values", ArgKind::Text, ""), "Shape values of each copper layer", "Shape"),
     choice("shape", &SHAPES, &SHAPE_LABELS, "Pad shape", "Shape"),
     length("size_x", "Pad size X", "Shape"),
     length("size_y", "Pad size Y", "Shape"),
@@ -135,7 +158,7 @@ pub static BOARD_PAD_PROPERTIES: Dialog = Dialog {
     args,
     renamed: &[],
     shown,
-    changed: unchanged,
+    changed,
     key: key_of,
     check: no_check,
     apply: "OK",
@@ -156,7 +179,7 @@ pub static FOOTPRINT_PAD_PROPERTIES: Dialog = Dialog {
     args,
     renamed: &[],
     shown: shown_in_library,
-    changed: unchanged,
+    changed,
     key: key_of,
     check: no_check,
     apply: "OK",
@@ -186,6 +209,8 @@ fn shown(values: &Values, name: &str) -> bool {
     let plated = matches!(kind, "through_hole" | "npth");
     let chamfered = matches!(shape, "chamfered" | "chamfered_rounded");
     match name {
+        "copper" | "editing" | "layer_values" => false,
+        "edit_layer" => text(values, "padstack_mode") != "normal",
         "number" | "net" => kind != "npth",
         "size_y" => !matches!(shape, "circle" | "custom_circle"),
         "trapezoid_delta" | "trapezoid_axis" => shape == "trapezoid",
@@ -204,17 +229,101 @@ fn shown(values: &Values, name: &str) -> bool {
     }
 }
 
-fn selected<'a>(s: &'a State, ids: &[String]) -> Option<&'a Pad> {
+fn selected(s: &State, ids: &[String]) -> Option<Pad> {
     let boards = [s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board), s.footprint_editor.board.as_ref()];
-    boards.into_iter().flatten().flat_map(|board| &board.footprints).flat_map(|footprint| &footprint.pads).find(|pad| ids.iter().any(|id| *id == pad.uuid.to_string()))
+    boards.into_iter().flatten().find_map(|board| {
+        board.footprints.iter().find_map(|footprint| {
+            let mut pad = footprint.pads.iter().find(|pad| ids.iter().any(|id| *id == pad.uuid.to_string()))?.clone();
+            reverse_pad_of_back_footprint(board, footprint, &mut pad);
+            Some(pad)
+        })
+    })
 }
 
 fn yes_no(on: bool) -> &'static str {
     if on { "yes" } else { "no" }
 }
 
+fn load_shape(form: &mut Form, props: &ShapeProps) {
+    form.choose("shape", match props.shape {
+        PadShape::Circle => "circle",
+        PadShape::Oval => "oval",
+        PadShape::Rectangle => "rectangle",
+        PadShape::Trapezoid => "trapezoid",
+        PadShape::RoundRect => "roundrect",
+        PadShape::ChamferedRect if props.round_rect_radius_ratio > 0.0 => "chamfered_rounded",
+        PadShape::ChamferedRect => "chamfered",
+        PadShape::Custom if props.anchor_shape == PadShape::Circle => "custom_circle",
+        PadShape::Custom => "custom_rectangle",
+    });
+    form.fill_length("size_x", i64::from(props.size.x));
+    form.fill_length("size_y", i64::from(props.size.y));
+    let (delta, vertical) = if props.trapezoid_delta_size.y != 0 { (props.trapezoid_delta_size.y, true) } else { (props.trapezoid_delta_size.x, false) };
+    form.fill_length("trapezoid_delta", i64::from(delta));
+    form.choose("trapezoid_axis", if vertical { "vertical" } else { "horizontal" });
+    form.fill_number("corner_ratio", props.round_rect_radius_ratio * 100.0);
+    form.fill_number("chamfer_ratio", props.chamfered_rect_ratio * 100.0);
+    for (name, bit) in [("chamfer_top_left", 1), ("chamfer_top_right", 2), ("chamfer_bottom_left", 4), ("chamfer_bottom_right", 8)] {
+        form.toggle(name, props.chamfered_rect_positions & bit != 0);
+    }
+    form.fill_length("offset_x", i64::from(props.offset.x));
+    form.fill_length("offset_y", i64::from(props.offset.y));
+}
+
+fn snapshot(values: &Values) -> Value {
+    Value::Object(SHAPE_FIELDS.iter().filter_map(|name| values.get(*name).map(|value| ((*name).to_owned(), value.clone()))).collect())
+}
+
+fn restore(form: &mut Form, shape: &Value) {
+    for name in SHAPE_FIELDS {
+        let value = shape.get(name).filter(|value| !value.is_null());
+        match (name, value) {
+            ("shape" | "trapezoid_axis", Some(Value::String(key))) => {
+                form.choose(name, key);
+            }
+            ("chamfer_top_left" | "chamfer_top_right" | "chamfer_bottom_left" | "chamfer_bottom_right", Some(Value::Bool(on))) => form.toggle(name, *on),
+            ("corner_ratio" | "chamfer_ratio", Some(number)) => form.fill_number(name, number.as_f64().unwrap_or_default()),
+            (_, Some(number)) if number.is_i64() => form.fill_length(name, number.as_i64().unwrap_or_default()),
+            _ => {
+                form.fill(name, "");
+            }
+        }
+    }
+}
+
+fn changed(form: &mut Form, name: &str) {
+    if !matches!(name, "padstack_mode" | "edit_layer") {
+        return;
+    }
+    let values = form.values();
+    let mode = mode_of(text(&values, "padstack_mode"));
+    let copper: Vec<&str> = text(&values, "copper").split(',').collect();
+    let mut store: Map<String, Value> = serde_json::from_str(text(&values, "layer_values")).unwrap_or_default();
+    let previous = PcbLayerId::name_to_layer(text(&values, "editing")).unwrap_or(F_CU);
+    store.insert(layer_name(previous.0), snapshot(&values));
+    let editing = if name == "padstack_mode" {
+        match mode {
+            PadstackMode::Normal => F_CU,
+            PadstackMode::FrontInnerBack if is_front_layer(previous) || previous == B_CU => previous,
+            PadstackMode::FrontInnerBack => INNER_LAYERS,
+            PadstackMode::Custom => previous,
+        }
+    } else {
+        layer_of_label(mode, text(&values, "edit_layer"), &copper)
+    };
+    form.fill("editing", &layer_name(editing.0));
+    if let Some(shape) = store.get(&layer_name(editing.0)).or_else(|| store.get(&layer_name(F_CU.0))).cloned() {
+        restore(form, &shape);
+    }
+    form.fill("layer_values", &Value::Object(store).to_string());
+    if name == "padstack_mode" {
+        set_edit_layers(form, mode, editing);
+    }
+}
+
 fn load(s: &State, form: &mut Form) {
     let Some(pad) = selected(s, &form.ids) else { return };
+    let pad = &pad;
     let props = &pad.padstack.copper_layer(F_CU).shape;
     let layers = pad.padstack.layer_set;
     let copper = layers.and(Lset::all_cu());
@@ -243,29 +352,20 @@ fn load(s: &State, form: &mut Form) {
         PadProp::Castellated => "castellated",
         PadProp::Pressfit => "pressfit",
     });
-    form.choose("shape", match props.shape {
-        PadShape::Circle => "circle",
-        PadShape::Oval => "oval",
-        PadShape::Rectangle => "rectangle",
-        PadShape::Trapezoid => "trapezoid",
-        PadShape::RoundRect => "roundrect",
-        PadShape::ChamferedRect if props.round_rect_radius_ratio > 0.0 => "chamfered_rounded",
-        PadShape::ChamferedRect => "chamfered",
-        PadShape::Custom if props.anchor_shape == PadShape::Circle => "custom_circle",
-        PadShape::Custom => "custom_rectangle",
-    });
-    form.fill_length("size_x", i64::from(props.size.x));
-    form.fill_length("size_y", i64::from(props.size.y));
-    let (delta, vertical) = if props.trapezoid_delta_size.y != 0 { (props.trapezoid_delta_size.y, true) } else { (props.trapezoid_delta_size.x, false) };
-    form.fill_length("trapezoid_delta", i64::from(delta));
-    form.choose("trapezoid_axis", if vertical { "vertical" } else { "horizontal" });
-    form.fill_number("corner_ratio", props.round_rect_radius_ratio * 100.0);
-    form.fill_number("chamfer_ratio", props.chamfered_rect_ratio * 100.0);
-    for (name, bit) in [("chamfer_top_left", 1), ("chamfer_top_right", 2), ("chamfer_bottom_left", 4), ("chamfer_bottom_right", 8)] {
-        form.toggle(name, props.chamfered_rect_positions & bit != 0);
+    load_shape(form, props);
+    let count = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board.copper_layer_count).or_else(|| s.footprint_editor.board.as_ref().map(|board| board.copper_layer_count)).unwrap_or(2);
+    let stack = copper_stack(count);
+    let mut store = Map::new();
+    for (layer, defined) in &pad.padstack.copper_props {
+        load_shape(form, &defined.shape);
+        store.insert(layer_name(layer.0), snapshot(&form.values()));
     }
-    form.fill_length("offset_x", i64::from(props.offset.x));
-    form.fill_length("offset_y", i64::from(props.offset.y));
+    load_shape(form, props);
+    form.fill("layer_values", &Value::Object(store).to_string());
+    form.fill("copper", &stack.iter().map(|layer| layer_name(layer.0)).collect::<Vec<_>>().join(","));
+    form.fill("editing", &layer_name(F_CU.0));
+    form.choose("padstack_mode", PADSTACK_MODES[pad.padstack.mode as usize]);
+    set_edit_layers(form, pad.padstack.mode, F_CU);
     form.choose("hole_shape", if pad.padstack.drill.shape == DrillShape::Oblong { "oblong" } else { "round" });
     form.fill_length("hole_x", i64::from(pad.padstack.drill.size.x));
     form.fill_length("hole_y", i64::from(pad.padstack.drill.size.y));
@@ -334,7 +434,7 @@ fn args(values: &Values, form: &Form) -> Values {
     let clearable = ["clearance", "solder_mask_margin", "solder_paste_margin", "solder_paste_margin_ratio", "thermal_gap", "spoke_width"];
     for control in CONTROLS.iter().map(|control| control.def.name) {
         let technical = TECHNICAL.iter().any(|(name, ..)| *name == control);
-        if technical || control.starts_with("copper_") || !shown(values, control) {
+        if technical || control.starts_with("copper_") || matches!(control, "edit_layer" | "copper" | "editing" | "layer_values") || !shown(values, control) {
             continue;
         }
         if matches!(control, "number" | "net") {
@@ -355,6 +455,19 @@ fn args(values: &Values, form: &Form) -> Values {
             }
             (None, false) => {}
         }
+    }
+    if text(values, "padstack_mode") != "normal" {
+        let editing = text(values, "editing");
+        let store: Map<String, Value> = serde_json::from_str(text(values, "layer_values")).unwrap_or_default();
+        let mut layers = Map::new();
+        for (layer, shape) in store.iter().filter(|(layer, _)| layer.as_str() != editing) {
+            let mut merged = values.clone();
+            merged.extend(shape.as_object().into_iter().flatten().map(|(name, value)| (name.clone(), value.clone())));
+            let kept: Map<String, Value> = SHAPE_FIELDS.iter().filter(|name| shown(&merged, name)).filter_map(|name| merged.get(*name).filter(|value| !value.is_null() && value.as_str() != Some("")).map(|value| ((*name).to_owned(), value.clone()))).collect();
+            layers.insert(layer.clone(), Value::Object(kept));
+        }
+        args.insert("edit_layer".into(), json!(editing));
+        args.insert("layers".into(), Value::Object(layers));
     }
     let variant = match text(values, "type") {
         "through_hole" => Some("copper_through"),

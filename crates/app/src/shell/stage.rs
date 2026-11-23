@@ -192,7 +192,12 @@ impl State {
         let (groups, actions) = match (self.ui.view, &self.sheets, &engine.design().schematic, &engine.design().board) {
             (View::Schematic, Some(sheets), Some(schematic), _) => {
                 let picked = props::screen_items(sheets.screen(schematic), &shown, &schematic.hierarchy[sheets.current].path);
-                (props::groups(&picked, None, None), props::item_actions(&picked))
+                let mut groups = props::groups(&picked, None, None);
+                let rows = props::sheet_hierarchical_path(&picked, schematic, &engine.design().text_vars, sheets.current).into_iter().chain(props::text_exclusion_row(&picked));
+                if let Some(last) = groups.last_mut() {
+                    last.props.extend(rows);
+                }
+                (groups, props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
                 let picked = props::board_items(board, &self.selected);

@@ -35,6 +35,21 @@ pub(super) const POSITION_RELATIVE: CommandDef = CommandDef {
     run: position_relative,
 };
 
+pub(super) const OFFSET: CommandDef = CommandDef {
+    name: "board_item.offset",
+    title: "Set relative position interactively",
+    description: "Moves board items by an offset, as the Interactive Offset Tool of KiCad does when its dialog is accepted \
+                  (moveSelectionBy). A pad moves its footprint. A locked item makes KiCad move nothing, and the command is \
+                  refused.",
+    args: &[
+        ArgDef::new("ids", ArgKind::Ids, "The board items to move.").required(),
+        ArgDef::new("dx", ArgKind::Integer, "The move to the right, in nanometres.").default("0"),
+        ArgDef::new("dy", ArgKind::Integer, "The move down, in nanometres.").default("0"),
+    ],
+    kicad_actions: &["pcbnew.PositionRelative.interactiveOffsetTool"],
+    run: offset,
+};
+
 enum Kind {
     Footprint,
     Pad,
@@ -89,8 +104,22 @@ fn position_relative(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     };
     let offset = design.offset(super::design::DocId::Board, args.int("dx"), args.int("dy"))?;
     let translation = reference + offset - selection_anchor(design, &ids)?;
+    translate(commit, &ids, translation)
+}
+
+fn offset(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let ids = args.ids("ids").to_vec();
+    if ids.is_empty() {
+        return Err(CommandError::Refused("no item to move".to_string()));
+    }
+    let translation = commit.design().offset(super::design::DocId::Board, args.int("dx"), args.int("dy"))?;
+    translate(commit, &ids, translation)
+}
+
+fn translate(commit: &mut Commit, ids: &[Kiid], translation: V2) -> Result<(), CommandError> {
+    let design = commit.design();
     let mut moved: Vec<Kiid> = Vec::new();
-    for id in &ids {
+    for id in ids {
         let promoted = design.pcb().footprints.iter().find(|footprint| footprint.pads.iter().any(|pad| pad.uuid == *id)).map_or(*id, |footprint| footprint.uuid);
         if !moved.contains(&promoted) {
             moved.push(promoted);

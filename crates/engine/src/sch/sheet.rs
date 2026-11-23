@@ -159,6 +159,17 @@ impl Sheet {
         }
         let side = [SheetSide::Top, SheetSide::Right, SheetSide::Bottom, SheetSide::Left][nearest];
         self.set_side(pin, side);
+        self.clamp_on_side(pin, position);
+    }
+
+    pub fn constrain_on_edge_keeping_side(&self, pin: &mut SheetPin, position: V2) {
+        self.set_side(pin, pin.side);
+        self.clamp_on_side(pin, position);
+    }
+
+    fn clamp_on_side(&self, pin: &mut SheetPin, position: V2) {
+        let (left, top) = (self.position.x, self.position.y);
+        let (right, bottom) = (left + self.size.x, top + self.size.y);
         match pin.side {
             SheetSide::Left | SheetSide::Right => pin.text.pos.y = clamp_edge(position.y, top, bottom),
             SheetSide::Top | SheetSide::Bottom => pin.text.pos.x = clamp_edge(position.x, left, right),

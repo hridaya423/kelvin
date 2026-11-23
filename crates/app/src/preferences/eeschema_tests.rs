@@ -168,6 +168,36 @@ fn the_grid_and_cursor_rows_of_the_footprint_editor_page_reach_its_window_settin
 }
 
 #[test]
+fn the_footprint_editor_pages_write_editing_origin_and_grid_settings_to_its_file_and_the_readout_follows_the_axes() {
+    use crate::shell::View;
+    let mut s = State::blank();
+    s.open_preferences();
+    let page_of = |title: &str| PAGES.iter().position(|page| page.group == "Footprint Editor" && page.title == title).unwrap_or_else(|| panic!("no page {title}"));
+    let row_of = |page: usize, label: &str| PAGES[page].rows.iter().position(|row| row.label() == Some(label)).unwrap_or_else(|| panic!("no row {label}"));
+    let pcb_magnetic_pads = s.ui.pcbnew.editing_magnetic_pads;
+    let (editing, origin, grids) = (page_of("Editing Options"), page_of("Origin & Axes"), page_of("Grids"));
+    assert!(PAGES[grids].rows.iter().all(|row| !matches!(row, Row::Check(_, path) | Row::Grid(_, path) if path.contains("override_wires") || path.contains("override_vias"))), "the footprint editor hides the track and via overrides");
+    s.preferences_page(editing);
+    s.preferences_toggle(editing, row_of(editing, "Snap to pads"));
+    s.preferences_toggle(editing, row_of(editing, "Constrain actions to H, V, 45 degrees"));
+    s.preferences_toggle(editing, row_of(editing, "Snap to graphics"));
+    s.preferences_page(origin);
+    s.preferences_toggle(origin, row_of(origin, "X axis increases left"));
+    s.preferences_page(grids);
+    s.preferences_toggle(grids, row_of(grids, "Override the grid of text"));
+    s.preferences_pick(grids, row_of(grids, "Grid 1 (Alt+1)"), 2);
+    assert_eq!(s.ui.footprint_editor.editing_magnetic_pads, 2, "the editor keeps its value until OK");
+    s.preferences_ok();
+    let settings = &s.ui.footprint_editor;
+    assert_eq!((settings.editing_magnetic_pads, settings.editing_fp_angle_snap_mode, settings.editing_magnetic_graphics), (0, 0, false));
+    assert!(settings.origin_invert_x_axis && settings.base.window.inner.grid.override_text);
+    assert_eq!(settings.base.window.inner.grid.fast_grid_1, 2);
+    assert_eq!(s.ui.pcbnew.editing_magnetic_pads, pcb_magnetic_pads, "the PCB editor keeps its own");
+    s.ui.view = View::Footprint;
+    assert!(s.display_origin_transforms().invert_x && !s.display_origin_transforms().invert_y);
+}
+
+#[test]
 fn the_drawing_sheet_editor_page_sets_its_own_grid_and_the_editor_draws_it_in_that_style() {
     let mut s = State::blank();
     s.open_preferences();
@@ -206,4 +236,50 @@ fn the_drawing_sheet_editor_takes_the_snap_and_the_crosshair_rows_of_its_page() 
     assert!(cursor_overlay(&s).is_none(), "no crosshairs without a tool or the setting");
     s.ui.pl_editor.base.window.inner.cursor.always_show_cursor = true;
     assert!(cursor_overlay(&s).is_some());
+}
+
+#[test]
+fn the_grid_list_adds_edits_moves_and_removes_grids_and_keeps_the_choices_on_their_grids() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(page);
+    let list = |s: &State| s.preferences.as_ref().unwrap().grid_names(File::Pcbnew);
+    let number = |s: &State, path: &str| s.preferences.as_ref().unwrap().number_of(File::Pcbnew, path);
+    let first = list(&s);
+    let fast = number(&s, "window.grid.fast_grid_1") as usize;
+    let chosen = first[fast].clone();
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("5000"));
+    s.grid_form_ok();
+    assert_eq!(s.preferences.as_ref().unwrap().grid_form.as_ref().unwrap().error.as_deref(), Some("Grid size X out of range."));
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("0.75"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Test"));
+    s.grid_form_ok();
+    let added = list(&s);
+    assert_eq!(added.len(), first.len() + 1);
+    assert_eq!(added[number(&s, "window.grid.last_size_idx") as usize], "Test: 0.75 mm", "the new grid goes in at the current grid and becomes it");
+    assert_eq!(added[number(&s, "window.grid.fast_grid_1") as usize], chosen, "Grid 1 stays on its grid");
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("0.75"));
+    crate::preferences::grid_list::name_of(&mut s).clone_from(&TextEdit::new("Test"));
+    s.grid_form_ok();
+    assert_eq!(s.preferences.as_ref().unwrap().grid_form.as_ref().unwrap().error.as_deref(), Some("Grid size 'Test: 0.75 mm' already exists."));
+    s.grid_form_cancel();
+    let at = added.iter().position(|name| name == "Test: 0.75 mm").unwrap();
+    s.grid_list_select(at);
+    s.grid_list_edit();
+    s.grid_form_linked();
+    crate::preferences::grid_list::y_of(&mut s).clone_from(&TextEdit::new("1.5"));
+    s.grid_form_ok();
+    assert_eq!(list(&s)[at], "Test: 0.75 mm x 1.5 mm");
+    s.grid_list_move(false);
+    assert_eq!(list(&s)[at + 1], "Test: 0.75 mm x 1.5 mm");
+    s.grid_list_move(true);
+    s.grid_list_move(false);
+    assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
+    s.grid_list_remove();
+    assert_eq!(list(&s), first, "removing the new grid gives the first list back");
+    assert_eq!(list(&s)[number(&s, "window.grid.fast_grid_1") as usize], chosen);
+    assert_eq!(number(&s, "window.grid.last_size_idx"), 0, "a choice on a removed grid falls back to the first grid");
 }

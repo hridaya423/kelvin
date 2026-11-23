@@ -470,3 +470,32 @@ class BOARD_DESIGN_SETTINGS:
         rules = document.setdefault("board", {}).setdefault("design_settings", {}).setdefault("rules", {})
         rules["solder_mask_to_copper_clearance"] = changes["m_SolderMaskToCopperClearance"] / 1e6
         return json.dumps(document, indent=2)
+
+
+for _name in (
+    *(attribute for attribute, *_rest in SCALED_RULES.values()),
+    *FILE_KEYS,
+    "m_SolderPasteMarginRatio",
+    "m_MinResolvedSpokes",
+    "m_UseHeightForLengthCalcs",
+    "m_TrackWidthList",
+    "m_ViasDimensionsList",
+    "m_DiffPairDimensionsList",
+    "m_TentViasFront",
+    "m_TentViasBack",
+    "m_CoverViasFront",
+    "m_CoverViasBack",
+    "m_PlugViasFront",
+    "m_PlugViasBack",
+    "m_CapVias",
+    "m_FillVias",
+    "m_AllowSoldermaskBridgesInFPs",
+    "m_HasStackup",
+    "m_UseConnectedTrackWidth",
+    "m_TempOverrideTrackWidth",
+    "m_CurrentViaType",
+    "m_NetSettings",
+    *(item[0] for item in DEFAULT_FLAGS),
+    *(item[0] for item in DEFAULT_INTEGERS),
+):
+    setattr(BOARD_DESIGN_SETTINGS, _name, None)

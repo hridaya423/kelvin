@@ -21,6 +21,7 @@ mod pin_map;
 mod profiles;
 pub mod rule_editor;
 mod rules;
+mod rules_complete;
 mod sch_annotation;
 mod sch_formatting;
 mod severities;
@@ -414,6 +415,15 @@ pub fn scene_component_classes(s: &mut State) {
         ],
     });
     d.pages[d.current].body = Body::ComponentClasses(component_classes::Draft::load(&value));
+}
+
+pub fn scene_rules_complete(s: &mut State) {
+    s.open_setup(Kind::Board);
+    let Some(d) = s.setup.as_mut() else { return };
+    d.current = d.page_index("Custom Rules");
+    let mut draft = rules::Draft::load(&json!({ "text": "(rule \"pads_on_gnd\"\n\t(condition \"A.Type == 'Pad'\")\n\t(constraint hole" }));
+    draft.complete_at_end(&rules_complete::Names::default());
+    d.pages[d.current].body = Body::Rules(draft);
 }
 
 pub fn scene_field_names(s: &mut State) {

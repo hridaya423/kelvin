@@ -4,6 +4,7 @@ pub mod brditems_shapes;
 pub mod brditems_text;
 pub mod brditems_table;
 pub mod brditems_textbox;
+pub mod controller;
 pub mod gerber_jobfile;
 pub mod gerber_placefile;
 #[cfg(test)]

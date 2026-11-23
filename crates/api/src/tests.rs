@@ -217,3 +217,40 @@ fn inject_drc_error_for_a_board_that_is_not_open_is_a_bad_request_and_stores_not
     assert!(server.engine.injected_drc_markers().is_empty());
     let _ = fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn run_action_answers_ok_for_a_name_that_the_editor_knows_invalid_for_another_and_posts_only_the_known() {
+    use kelvin_engine::core::AppRequest;
+    let directory = pic_programmer_copy("run-action");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    let run = |server: &mut ApiServer, name: &str| {
+        let response = send(server, &cmd::RunAction { action: name.to_string() });
+        (status_of(&response), response.message.and_then(|message| unpack_any::<cmd::RunActionResponse>(&message)).map(|answer| answer.status))
+    };
+    assert_eq!(run(&mut server, "common.Control.zoomFitScreen").0, ApiStatusCode::AsUnimplemented as i32, "a headless server has no editor");
+    server.engine.host_app(|name| name == "common.Control.zoomFitScreen");
+    assert_eq!(run(&mut server, "common.Control.zoomFitScreen"), (ApiStatusCode::AsOk as i32, Some(cmd::RunActionStatus::RasOk as i32)));
+    assert_eq!(run(&mut server, "pcbnew.NoSuchAction"), (ApiStatusCode::AsOk as i32, Some(cmd::RunActionStatus::RasInvalid as i32)));
+    assert_eq!(server.engine.take_app_requests(), vec![AppRequest::RunAction("common.Control.zoomFitScreen".to_string())]);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn interactive_move_items_posts_the_items_that_exist_and_refuses_when_none_exists() {
+    use kelvin_engine::core::AppRequest;
+    let directory = pic_programmer_copy("interactive-move");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    let footprint = server.engine.design().board.as_ref().expect("a board").1.footprints[0].uuid;
+    let ask = |server: &mut ApiServer, ids: Vec<String>| {
+        let items = ids.into_iter().map(|value| ct::Kiid { value }).collect();
+        send(server, &bc::InteractiveMoveItems { board: Some(board_document("pic_programmer.kicad_pcb")), items })
+    };
+    assert_eq!(status_of(&ask(&mut server, vec![footprint.to_string()])), ApiStatusCode::AsUnimplemented as i32, "a headless server has no editor");
+    server.engine.host_app(|_| false);
+    let response = ask(&mut server, vec!["00000000-0000-4000-8000-000000000001".to_string()]);
+    assert_eq!(status_of(&response), ApiStatusCode::AsBadRequest as i32);
+    assert_eq!(response.status.expect("a status").error_message, "None of the given items exist on the board");
+    assert_eq!(status_of(&ask(&mut server, vec![footprint.to_string(), "00000000-0000-4000-8000-000000000001".to_string()])), ApiStatusCode::AsOk as i32);
+    assert_eq!(server.engine.take_app_requests(), vec![AppRequest::MoveItems(vec![footprint])]);
+    let _ = fs::remove_dir_all(&directory);
+}

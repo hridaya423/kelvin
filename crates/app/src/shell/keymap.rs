@@ -1457,6 +1457,11 @@ pub(super) fn kicad_hotkeys_of(bound: Vec<kelvin_engine::action::BoundAction<'st
     keys
 }
 
+pub fn pcb_action_named(id: &str) -> Option<Action> {
+    let of_board = id.starts_with("pcbnew.") || id.starts_with("common.");
+    ROWS.iter().find(|row| of_board && row.1 == id).map(|row| row.0)
+}
+
 pub fn kicad_caps(name: &str) -> Vec<String> {
     let platform = KeyPlatform::current();
     let Some(chord) = find_action(name).and_then(|a| kicad_chord(a.get_default_hot_key())) else { return Vec::new() };

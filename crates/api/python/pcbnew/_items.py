@@ -15,6 +15,7 @@ from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
 from ._item_reads import EDA_ITEM_READS, TEARDROP_READS
+from ._padstack import PADSTACK
 from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
@@ -925,27 +926,6 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
 
 
 
-class PADSTACK:
-    MODE_NORMAL = 0
-    MODE_FRONT_INNER_BACK = 1
-    MODE_CUSTOM = 2
-    UNCONNECTED_LAYER_MODE_KEEP_ALL = 0
-    UNCONNECTED_LAYER_MODE_REMOVE_ALL = 2
-    UNCONNECTED_LAYER_MODE_REMOVE_EXCEPT_START_AND_END = 3
-
-    def __init__(self, pad):
-        self._pad = pad
-
-    def Mode(self):
-        return {proto.PadStackType.PST_FRONT_INNER_BACK: 1, proto.PadStackType.PST_CUSTOM: 2}.get(self._pad._proto.pad_stack.type, 0)
-
-    def UnconnectedLayerMode(self):
-        return {proto.UnconnectedLayerRemoval.ULR_REMOVE: 2, proto.UnconnectedLayerRemoval.ULR_REMOVE_EXCEPT_START_AND_END: 3}.get(self._pad._proto.pad_stack.unconnected_layer_removal, 0)
-
-    def LayerSet(self):
-        return self._pad.GetLayerSet()
-
-
 class PAD(PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
     _teardrop_field = 14
 
@@ -980,9 +960,6 @@ class PAD(PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
             if (wanted is not None and from_proto == wanted) or (wanted is None and from_proto not in (C.F_Cu, C.B_Cu)):
                 return entry
         return layers[0]
-
-    def Padstack(self):
-        return PADSTACK(self)
 
     def FlashLayer(self, layer, *_only_check_if_permitted):
         if not self.GetLayerSet().Contains(layer):

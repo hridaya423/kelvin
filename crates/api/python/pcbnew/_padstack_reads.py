@@ -9,6 +9,11 @@ DRILL_SHAPES_TO_PROTO = {C.PAD_DRILL_SHAPE_CIRCLE: 1, C.PAD_DRILL_SHAPE_OBLONG: 
 
 
 class PADSTACK_READS:
+    def Padstack(self):
+        from ._padstack import PADSTACK
+
+        return PADSTACK._bound(self)
+
     def _outer(self, front):
         stack = self._proto.pad_stack
         return stack.front_outer_layers if front else stack.back_outer_layers

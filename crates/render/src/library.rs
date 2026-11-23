@@ -155,9 +155,28 @@ pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Prev
     footprints_preview(&[footprint], size)
 }
 
+pub fn footprint_preview_with_pin_functions(footprint: &Footprint, size: (u32, u32), pin_function: impl Fn(&str) -> Option<String>) -> Option<Preview> {
+    let mut shown = footprint.clone();
+    let mut nets = vec![String::new()];
+    for pad in &mut shown.pads {
+        let Some(function) = pin_function(&pad.number).filter(|function| !function.is_empty()) else { continue };
+        let code = nets.iter().position(|name| *name == function).unwrap_or_else(|| {
+            nets.push(function);
+            nets.len() - 1
+        });
+        pad.net = code as i32;
+    }
+    preview_of(vec![shown], nets, size)
+}
+
 pub fn footprints_preview(footprints: &[&Footprint], size: (u32, u32)) -> Option<Preview> {
+    preview_of(footprints.iter().map(|footprint| (*footprint).clone()).collect(), Vec::new(), size)
+}
+
+fn preview_of(footprints: Vec<Footprint>, nets: Vec<String>, size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
-    board.footprints.extend(footprints.iter().map(|footprint| (*footprint).clone()));
+    board.footprints = footprints;
+    board.nets = nets;
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let mut bbox: Option<Box2I> = None;

@@ -25,6 +25,7 @@ pub enum Mail {
     SchSave,
     PcbSave,
     SchGetNetlist,
+    PcbUpdateLinks,
     ReloadPlugins,
     SchNavigateToSheet,
 }
@@ -50,6 +51,10 @@ impl State {
             (Frame::Board, Mail::PcbUpdate) => self.run(Action::UpdatePcbFromSchematic),
             (Frame::Schematic, Mail::SchUpdate) => self.run(Action::UpdateSchematicFromPcb),
             (Frame::Schematic, Mail::SchRefresh) => self.rebuild_sheet(),
+            (Frame::Board, Mail::PcbUpdateLinks) => {
+                let args = serde_json::json!({ "relink_footprints": true, "replace_footprints": false, "delete_extra_footprints": false, "update_fields": false, "transfer_groups": false });
+                let _ = self.engine_apply(kelvin_engine::core::Call { command: "board.update_from_schematic".into(), args });
+            }
             (Frame::Schematic, Mail::SchGetNetlist) => {
                 let text = self.engine.as_ref().and_then(|engine| engine.query("schematic.kicad_netlist", &serde_json::json!({ "check_annotation": !payload.is_empty() })).ok());
                 if let Some(text) = text.as_ref().and_then(|answer| answer["text"].as_str()) {

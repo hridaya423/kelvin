@@ -2915,6 +2915,7 @@ Produce PCB")),
     }),
     ("selection", select_first_component),
     ("edit-grids", |s| s.run(Action::EditGrids)),
+    ("grid-menu", |s| palette::menu::open_grid_menu(s, [40.0, 1040.0])),
     ("chooser-header", |s| chooser::scene(s, "resistor", false)),
     ("chooser-columns", |s| {
         chooser::scene(s, "resistor", false);

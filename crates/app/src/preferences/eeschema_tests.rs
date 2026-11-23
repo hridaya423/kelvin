@@ -423,3 +423,13 @@ fn the_user_layer_names_page_of_the_footprint_editor_adds_edits_and_removes_name
     assert_eq!(s.ui.footprint_editor.design_settings_user_layer_count, 2);
     assert_eq!(s.ui.footprint_editor.design_settings_default_footprint_layer_names.len(), 1);
 }
+
+#[test]
+fn the_right_click_menu_of_the_grid_in_the_status_bar_offers_edit_grids() {
+    use crate::shell::keymap::Action;
+    use crate::shell::palette::menu::{Pick, Row as MenuRow};
+    let mut s = State::blank();
+    crate::shell::palette::menu::open_grid_menu(&mut s, [10.0, 10.0]);
+    let rows = &s.palette.menu.as_ref().unwrap().rows;
+    assert!(matches!(rows.as_slice(), [MenuRow::Item { label, pick: Pick::Run(crate::shell::palette::Target::Command(Action::EditGrids)), .. }] if label == "Edit Grids..."));
+}

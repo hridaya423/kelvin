@@ -750,6 +750,26 @@ if text is not None:
     call("edit.text.Flip", lambda: text.Flip(text_centre, pcbnew.FLIP_DIRECTION_TOP_BOTTOM))
     for getter in ("GetPosition", "GetTextAngleDegrees", "GetLayer", "IsMirrored", "GetHorizJustify"):
         call(f"edit.text.after_flip.{getter}", lambda: getattr(text, getter)())
+    for getter in ("GetTextSize", "GetTextPos", "GetLineSpacing", "IsMultilineAllowed", "HasTextVars", "IsItalic", "IsBold", "IsVisible"):
+        call(f"edit.text.before_set.{getter}", lambda: getattr(text, getter)())
+    call("edit.text.SetTextSize", lambda: text.SetTextSize(pcbnew.VECTOR2I(1300000, 1100000)))
+    call("edit.text.SetTextThickness", lambda: text.SetTextThickness(170000))
+    call("edit.text.SetTextX", lambda: text.SetTextX(7000000))
+    call("edit.text.SetTextY", lambda: text.SetTextY(9000000))
+    call("edit.text.Offset", lambda: text.Offset(pcbnew.VECTOR2I(100000, -200000)))
+    call("edit.text.SetItalic", lambda: text.SetItalic(True))
+    call("edit.text.SetBold", lambda: text.SetBold(True))
+    call("edit.text.after_bold.GetTextThickness", lambda: text.GetTextThickness())
+    call("edit.text.SetBold.off", lambda: text.SetBold(False))
+    call("edit.text.after_unbold.GetTextThickness", lambda: text.GetTextThickness())
+    call("edit.text.SetBold.again", lambda: text.SetBold(True))
+    call("edit.text.SetVisible", lambda: text.SetVisible(False))
+    call("edit.text.SetLineSpacing", lambda: text.SetLineSpacing(1.25))
+    call("edit.text.SetMultilineAllowed", lambda: text.SetMultilineAllowed(True))
+    call("edit.text.SetTextWidth", lambda: text.SetTextWidth(1500000))
+    call("edit.text.SetTextHeight", lambda: text.SetTextHeight(1400000))
+    for getter in ("GetTextSize", "GetTextPos", "GetTextWidth", "GetTextHeight", "GetTextThickness", "GetLineSpacing", "IsMultilineAllowed", "IsItalic", "IsBold", "IsVisible", "GetPosition"):
+        call(f"edit.text.after_set.{getter}", lambda: getattr(text, getter)())
 
 shape = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_SHAPE"])
 if shape is not None:

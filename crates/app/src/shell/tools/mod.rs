@@ -485,6 +485,10 @@ pub fn probing(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Probe))
 }
 
+pub fn autostart_cursor(s: &State) -> rune::Cursor {
+    autostart::cursor(s)
+}
+
 pub fn tuning(s: &State) -> bool {
     matches!(s.tools.active, Some(Active::Tune))
 }

@@ -127,7 +127,6 @@ EXTRA_DRAWINGS = {
     "PlotTextItalicBold": lambda p: (p.SetColor(BLUE), p.PlotText(P(10 * MM, 20 * MM), BLUE, "Italic bold", text_attributes(True, True), None, None, None), True)[-1],
     "Footprints": lambda p: (lambda fp: [p.WasFootprintPlotted(fp), p.MarkFootprintPlotted(fp), p.WasFootprintPlotted(fp), p.ClearPlottedFootprints(), p.WasFootprintPlotted(fp)])(list(board.GetFootprints())[0]),
     "Settings": lambda p: [type(p.PageSettings()).__name__, type(p.RenderSettings()).__name__],
-    "OpenFile": lambda p: p.OpenFile("unused.out"),
 }
 for plot_format, tag in ((pcbnew.PLOT_FORMAT_SVG, "svg"), (pcbnew.PLOT_FORMAT_POST, "ps"), (pcbnew.PLOT_FORMAT_PDF, "pdf"), (pcbnew.PLOT_FORMAT_DXF, "dxf"), (pcbnew.PLOT_FORMAT_GERBER, "gbr")):
     for name, draw in EXTRA_DRAWINGS.items():

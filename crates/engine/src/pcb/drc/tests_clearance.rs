@@ -536,7 +536,7 @@ fn every_provider_with_progress_ends_the_run_at_a_cancel_and_finishes_when_the_r
     use super::provider::{DrcRun, RunOptions};
     use crate::progress_reporter::ProgressReporter;
     type Provider = fn(&mut DrcRun) -> bool;
-    let providers: [(&str, &str, Provider); 11] = [
+    let providers: [(&str, &str, Provider); 12] = [
         ("multinetclasses_drc", "connectivity", super::connectivity::run),
         ("multinetclasses_drc", "library_parity", super::library_parity::run),
         ("multinetclasses_drc", "disallow", super::disallow::run),
@@ -548,6 +548,7 @@ fn every_provider_with_progress_ends_the_run_at_a_cancel_and_finishes_when_the_r
         ("keepout_no_clearance/keepout_no_clearance", "connection_width", super::connection_width::run),
         ("keepout_no_clearance/keepout_no_clearance", "sliver_checker", super::sliver_checker::run),
         ("keepout_no_clearance/keepout_no_clearance", "physical_clearance", super::physical_clearance::run),
+        ("creepage/creepage", "creepage", super::creepage::run),
     ];
     for (name, provider, run_provider) in providers {
         let mut drc = qa_board(name);

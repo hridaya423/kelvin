@@ -2953,4 +2953,488 @@ call("PLAIN_CLASSES.opaque_highlight", lambda: pcbnew.HIGH_LIGHT_INFO())
 call("PLAIN_CLASSES.members", lambda: [sorted(m for m in dir(getattr(pcbnew, n)) if not m.startswith("__")) for n in ("CompareByUuid", "BASE_SET", "HIGH_LIGHT_INFO", "cmp_pads")])
 call("PLAIN_CLASSES.meta", lambda: [pcbnew._SwigNonDynamicMeta.__mro__[1].__name__, [m for m in dir(pcbnew._SwigNonDynamicMeta) if not m.startswith("__")]])
 
+TPL_T = pcbnew.TEMPLATES
+TPL_F = pcbnew.TEMPLATE_FIELDNAME
+
+
+def tpl_make(*items):
+    templates = TPL_T()
+    for name, is_global, visible, url in items:
+        field = TPL_F(name)
+        field.m_Visible = visible
+        field.m_URL = url
+        templates.AddTemplateFieldName(field, is_global)
+    return templates
+
+
+def tpl_format(templates, is_global):
+    formatter = pcbnew.STRING_FORMATTER()
+    templates.Format(formatter, is_global)
+    return formatter.GetString()
+
+
+def tpl_both(templates):
+    return [tpl_format(templates, True), tpl_format(templates, False)]
+
+
+def tpl_parsed(text):
+    templates = TPL_T()
+    templates.AddTemplateFieldNames(text)
+    return tpl_both(templates)
+
+
+
+call("TEMPLATES.parse_0", lambda: tpl_parsed('(templatefields (field (name Foo)))'))
+call("TEMPLATES.parse_1", lambda: tpl_parsed('(templatefields (field (name Foo) visible))'))
+call("TEMPLATES.parse_2", lambda: tpl_parsed('(templatefields (field (name Foo) url))'))
+call("TEMPLATES.parse_3", lambda: tpl_parsed('(templatefields (field (name Foo) visible url))'))
+call("TEMPLATES.parse_4", lambda: tpl_parsed('(templatefields (field (name Foo) (visible)))'))
+call("TEMPLATES.parse_5", lambda: tpl_parsed('(templatefields (field (name Foo) (url) visible))'))
+call("TEMPLATES.parse_6", lambda: tpl_parsed('(templatefields (field (name Foo) (value Bar) visible))'))
+call("TEMPLATES.parse_7", lambda: tpl_parsed('(templatefields (field (name Foo) (value) visible))'))
+call("TEMPLATES.parse_8", lambda: tpl_parsed('(templatefields (field (name Foo) (value "B ar") url))'))
+call("TEMPLATES.parse_9", lambda: tpl_parsed('(templatefields (field (name "A b")))'))
+call("TEMPLATES.parse_10", lambda: tpl_parsed('(templatefields (field (name "")))'))
+call("TEMPLATES.parse_11", lambda: tpl_parsed('(templatefields (field (name name)))'))
+call("TEMPLATES.parse_12", lambda: tpl_parsed('(templatefields (field (name visible)))'))
+call("TEMPLATES.parse_13", lambda: tpl_parsed('(templatefields (field (name 12)))'))
+call("TEMPLATES.parse_14", lambda: tpl_parsed('(templatefields (field (name 1.5e3) visible))'))
+call("TEMPLATES.parse_15", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Bar) url))'))
+call("TEMPLATES.parse_16", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Foo) url))'))
+call("TEMPLATES.parse_17", lambda: tpl_parsed('(templatefields (field (name Reference)))'))
+call("TEMPLATES.parse_18", lambda: tpl_parsed('(templatefields (field (name VALUE)))'))
+call("TEMPLATES.parse_19", lambda: tpl_parsed('(templatefields (field (name footprint)))'))
+call("TEMPLATES.parse_20", lambda: tpl_parsed('(templatefields (field (name Datasheet)))'))
+call("TEMPLATES.parse_21", lambda: tpl_parsed('(templatefields (field (name Description)))'))
+call("TEMPLATES.parse_22", lambda: tpl_parsed('(templatefields (field (name Description2)))'))
+call("TEMPLATES.parse_23", lambda: tpl_parsed('(templatefields (Field (Name Foo)))'))
+call("TEMPLATES.parse_24", lambda: tpl_parsed('(TEMPLATEFIELDS (field (name Foo)))'))
+call("TEMPLATES.parse_25", lambda: tpl_parsed('(templatefields (field (name Foo) VISIBLE))'))
+call("TEMPLATES.parse_26", lambda: tpl_parsed('(templatefields (field (name Foo) bogus))'))
+call("TEMPLATES.parse_27", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Bar) bogus) (field (name Baz)))'))
+call("TEMPLATES.parse_28", lambda: tpl_parsed('(templatefields (field Foo))'))
+call("TEMPLATES.parse_29", lambda: tpl_parsed('(templatefields (field (name)))'))
+call("TEMPLATES.parse_30", lambda: tpl_parsed('(templatefields (field (name Foo Bar)))'))
+call("TEMPLATES.parse_31", lambda: tpl_parsed('(templatefields (field (name Foo)'))
+call("TEMPLATES.parse_32", lambda: tpl_parsed('(templatefields (field (name Foo))'))
+call("TEMPLATES.parse_33", lambda: tpl_parsed('(field (name Foo))'))
+call("TEMPLATES.parse_34", lambda: tpl_parsed('(field (name Foo)) (field (name Bar))'))
+call("TEMPLATES.parse_35", lambda: tpl_parsed('field (name Foo)'))
+call("TEMPLATES.parse_36", lambda: tpl_parsed('(templatefields) (field (name Foo))'))
+call("TEMPLATES.parse_37", lambda: tpl_parsed('(templatefields (field (name Foo))) (field (name Bar))'))
+call("TEMPLATES.parse_38", lambda: tpl_parsed('(templatefields (field (name Foo))))(field (name Bar))'))
+call("TEMPLATES.parse_39", lambda: tpl_parsed('(templatefields # comment\n (field (name Foo)))'))
+call("TEMPLATES.parse_40", lambda: tpl_parsed('(templatefields (field (name Foo#x)))'))
+call("TEMPLATES.parse_41", lambda: tpl_parsed('(templatefields (field (name Foo)) # tail'))
+call("TEMPLATES.parse_42", lambda: tpl_parsed('(templatefields\n(field\n(name Foo)\nvisible\n)\n)'))
+call("TEMPLATES.parse_43", lambda: tpl_parsed('(templatefields\t(field\t(name\tFoo)))'))
+call("TEMPLATES.parse_44", lambda: tpl_parsed('(templatefields (field (name "Fo\\"o")))'))
+call("TEMPLATES.parse_45", lambda: tpl_parsed('(templatefields (field (name "Fo\\\\o")))'))
+call("TEMPLATES.parse_46", lambda: tpl_parsed('(templatefields (field (name "Fo\\no")))'))
+call("TEMPLATES.parse_47", lambda: tpl_parsed('(templatefields (field (name "é")))'))
+call("TEMPLATES.parse_48", lambda: tpl_parsed('(templatefields (field (name é)))'))
+call("TEMPLATES.parse_49", lambda: tpl_parsed('(templatefields (field (name Foo) (visible) url))'))
+call("TEMPLATES.parse_50", lambda: tpl_parsed('(templatefields (field (name Foo) ( visible ) ))'))
+call("TEMPLATES.parse_51", lambda: tpl_parsed('()'))
+call("TEMPLATES.parse_52", lambda: tpl_parsed('('))
+call("TEMPLATES.parse_53", lambda: tpl_parsed(')'))
+call("TEMPLATES.parse_54", lambda: tpl_parsed(''))
+call("TEMPLATES.parse_55", lambda: tpl_parsed('   '))
+call("TEMPLATES.parse_56", lambda: tpl_parsed('(templatefields)'))
+call("TEMPLATES.parse_57", lambda: tpl_parsed('(templatefields (field))'))
+call("TEMPLATES.parse_58", lambda: tpl_parsed('(templatefields (field (name Foo) (value Bar) (value Baz) url))'))
+call("TEMPLATES.parse_59", lambda: tpl_parsed('(templatefields (field (name Foo)) (templatefields (field (name Bar))))'))
+call("TEMPLATES.parse_60", lambda: tpl_parsed('(templatefields (field (name Foo)) (field (name Bar)))'))
+call("TEMPLATES.parse_61", lambda: tpl_parsed('(templatefields (field (name Foo)) 5 (field (name Bar)))'))
+call("TEMPLATES.parse_62", lambda: tpl_parsed('(templatefields (field (name Foo)) "x" (field (name Bar)))'))
+call("TEMPLATES.parse_63", lambda: tpl_parsed('(templatefields (field (name "Foo" )))'))
+call("TEMPLATES.parse_64", lambda: tpl_parsed("(templatefields (field (name 'Foo')))"))
+call("TEMPLATES.parse_65", lambda: tpl_parsed('(templatefields (field (name Foo\xa0Bar)))'))
+call("TEMPLATES.parse_66", lambda: tpl_parsed('(templatefields (field (name a"b)))'))
+call("TEMPLATES.parse_67", lambda: tpl_parsed('(templatefields (field (name "a"b)))'))
+call("TEMPLATES.parse_68", lambda: tpl_parsed('(templatefields (field (name Foo)(visible)))'))
+call("TEMPLATES.parse_69", lambda: tpl_parsed('(templatefields(field(name Foo)visible))'))
+call("TEMPLATES.parse_70", lambda: tpl_parsed('(templatefields (field (name -)))'))
+call("TEMPLATES.parse_71", lambda: tpl_parsed('(templatefields (field (name +1)))'))
+call("TEMPLATES.parse_72", lambda: tpl_parsed('(templatefields (field (name Foo) url url visible))'))
+call("TEMPLATES.parse_twice", lambda: (lambda t: (t.AddTemplateFieldNames("(templatefields (field (name Foo) url))"), t.AddTemplateFieldNames("(templatefields (field (name Foo)))"), tpl_both(t))[2])(TPL_T()))
+call("TEMPLATES.parse_after_add", lambda: (lambda t: (t.AddTemplateFieldNames("(templatefields (field (name Foo) url))"), tpl_both(t))[1])(tpl_make(("Foo", False, False, False), ("Bar", True, True, False))))
+call("TEMPLATES.fmt_empty", lambda: tpl_both(TPL_T()))
+call("TEMPLATES.fmt_global_local", lambda: tpl_both(tpl_make(("Foo", True, False, False), ("Bar", False, False, False))))
+call("TEMPLATES.fmt_flags", lambda: tpl_both(tpl_make(("Foo", True, True, True), ("Bar", True, True, False), ("Baz", True, False, True), ("Qux", True, False, False))))
+call("TEMPLATES.fmt_quoting", lambda: tpl_both(tpl_make(("A b", True, False, False), ("C\\d", True, False, False), ('E"f', True, False, False), ("G\nH", True, False, False), ("é", True, False, False))))
+call("TEMPLATES.fmt_overwrite", lambda: tpl_both(tpl_make(("Foo", True, False, False), ("Foo", True, True, True))))
+call("TEMPLATES.fmt_empty_name", lambda: tpl_both(tpl_make(("", True, False, False), ("Foo", True, False, False))))
+call("TEMPLATES.fmt_mandatory", lambda: tpl_both(tpl_make(("Reference", True, False, False), ("value", True, False, False), ("FOOTPRINT", False, False, False), ("Datasheet", False, False, False), ("Description", True, False, False), ("Description ", True, False, False))))
+call("TEMPLATES.fmt_printed_ret", lambda: (lambda f: [TPL_T().Format(f, True), f.GetString()])(pcbnew.STRING_FORMATTER()))
+call("TEMPLATES.fmt_appends", lambda: (lambda f: (TPL_T().Format(f, True), TPL_T().Format(f, False), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("TEMPLATES.fmt_args", lambda: TPL_T().Format(pcbnew.STRING_FORMATTER()))
+call("TEMPLATES.fmt_args_extra", lambda: TPL_T().Format(pcbnew.STRING_FORMATTER(), True, 1))
+call("TEMPLATES.fmt_int_flag", lambda: TPL_T().Format(pcbnew.STRING_FORMATTER(), 1))
+call("TEMPLATES.fmt_wrong_formatter", lambda: TPL_T().Format("x", True))
+call("TEMPLATES.fmt_to_file", lambda: (lambda p: (lambda f: (tpl_make(("Foo", True, True, False)).Format(f, True), f.Finish(), open(p, "rb").read())[2])(RD_O(p)))(rd_out("tpl")))
+call("TEMPLATES.getname_found", lambda: (lambda t: (lambda f: [type(f).__name__, f.m_Name, f.m_Visible, f.m_URL])(t.GetFieldName("Foo")))(tpl_make(("Foo", True, True, False))))
+call("TEMPLATES.getname_missing", lambda: tpl_make(("Foo", True, True, False)).GetFieldName("Bar"))
+call("TEMPLATES.getname_case", lambda: tpl_make(("Foo", True, True, False)).GetFieldName("foo"))
+call("TEMPLATES.getname_project_wins", lambda: (lambda f: [f.m_Visible, f.m_URL])(tpl_make(("Foo", True, True, False), ("Foo", False, False, True)).GetFieldName("Foo")))
+call("TEMPLATES.getname_local_only", lambda: tpl_make(("Foo", False, True, False)).GetFieldName("Foo").m_Visible)
+call("TEMPLATES.getname_copy", lambda: (lambda t: (setattr(t.GetFieldName("Foo"), "m_Visible", True), t.GetFieldName("Foo").m_Visible, tpl_both(t))[1:])(tpl_make(("Foo", True, False, False))))
+call("TEMPLATES.getname_int", lambda: tpl_make(("5", True, False, False)).GetFieldName(5) is not None)
+call("TEMPLATES.getname_none", lambda: tpl_make().GetFieldName(None))
+call("TEMPLATES.getname_noargs", lambda: tpl_make().GetFieldName())
+call("TEMPLATES.getname_after_add", lambda: (lambda t: (t.GetFieldName("Foo"), t.AddTemplateFieldName(TPL_F("Foo"), True), t.GetFieldName("Foo") is not None)[2])(TPL_T()))
+call("TEMPLATES.getname_after_delete", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(True), t.GetFieldName("Foo"))[1])(tpl_make(("Foo", True, False, False))))
+call("TEMPLATES.getname_after_delete_other", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(False), t.GetFieldName("Foo") is not None)[1])(tpl_make(("Foo", True, False, False))))
+call("TEMPLATES.delete_global", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(True), tpl_both(t))[1])(tpl_make(("Foo", True, False, False), ("Bar", False, False, False))))
+call("TEMPLATES.delete_local", lambda: (lambda t: (t.DeleteAllFieldNameTemplates(False), tpl_both(t))[1])(tpl_make(("Foo", True, False, False), ("Bar", False, False, False))))
+call("TEMPLATES.delete_ret", lambda: TPL_T().DeleteAllFieldNameTemplates(True))
+call("TEMPLATES.delete_noargs", lambda: TPL_T().DeleteAllFieldNameTemplates())
+call("TEMPLATES.delete_int", lambda: TPL_T().DeleteAllFieldNameTemplates(1))
+call("TEMPLATES.add_ret", lambda: TPL_T().AddTemplateFieldName(TPL_F("a"), True))
+call("TEMPLATES.add_noglobal", lambda: TPL_T().AddTemplateFieldName(TPL_F("a")))
+call("TEMPLATES.add_wrong", lambda: TPL_T().AddTemplateFieldName("a", True))
+call("TEMPLATES.add_int", lambda: TPL_T().AddTemplateFieldName(TPL_F("a"), 1))
+call("TEMPLATES.add_copies", lambda: (lambda t, f: (t.AddTemplateFieldName(f, True), setattr(f, "m_Name", "zz"), tpl_both(t))[2])(TPL_T(), TPL_F("a")))
+call("TEMPLATES.names_noarg", lambda: TPL_T().AddTemplateFieldNames())
+call("TEMPLATES.names_int", lambda: TPL_T().AddTemplateFieldNames(5))
+call("TEMPLATES.names_two", lambda: TPL_T().AddTemplateFieldNames("a", True))
+call("TEMPLATES.names_ret", lambda: TPL_T().AddTemplateFieldNames("(templatefields)"))
+call("TEMPLATES.names_wx", lambda: (lambda t: (t.AddTemplateFieldNames(pcbnew.wxString()), tpl_both(t))[1])(TPL_T()))
+call("TEMPLATES.get_types", lambda: [type(TPL_T().GetTemplateFieldNames(b)).__name__ for b in (True, False)])
+call("TEMPLATES.get_noarg", lambda: type(TPL_T().GetTemplateFieldNames()).__name__)
+call("TEMPLATES.get_int", lambda: TPL_T().GetTemplateFieldNames(1))
+call("TEMPLATES.get_repr", lambda: repr(TPL_T().GetTemplateFieldNames(True)).split(" at ")[0])
+call("TEMPLATES.get_attrs", lambda: [m for m in dir(TPL_T().GetTemplateFieldNames(True)) if not m.startswith("__")])
+call("TEMPLATES.members", lambda: [hasattr(TPL_T(), n) for n in ("m_Fields", "m_Templates", "ParseFields", "thisown", "Format", "AddTemplateFieldName", "AddTemplateFieldNames", "DeleteAllFieldNameTemplates", "GetTemplateFieldNames", "GetFieldName")])
+call("TEMPLATES.class_members", lambda: sorted(m for m in dir(TPL_T) if not m.startswith("__")))
+call("TEMPLATES.eq", lambda: TPL_T() == TPL_T())
+call("TEMPLATES.ctor_args", lambda: TPL_T(1))
+call("TEMPLATES.ctor_copy", lambda: TPL_T(TPL_T()))
+call("TEMPLATES.repr", lambda: repr(TPL_T()).split(" at ")[0])
+call("TEMPLATES.thisown", lambda: TPL_T().thisown)
+
+CK_FOOTPRINT = list(board.GetFootprints())[0] if len(board.GetFootprints()) else board
+CK_ITEMS = [("footprint", CK_FOOTPRINT), ("board", board), ("net", board.GetNetInfo()), ("layer", pcbnew.F_Cu), ("vector", pcbnew.VECTOR2I(1, 2)), ("none", None), ("text", "x")]
+CK_TRACKS = list(board.GetTracks())
+if CK_TRACKS:
+    CK_ITEMS.append(("track", CK_TRACKS[0]))
+CK_VALUES = [("int", 5), ("true", True), ("false", False), ("float", 1.5), ("text", "x"), ("neg", -1), ("int32max", 2**31 - 1), ("int32over", 2**31), ("uint32over", 2**32), ("big", 2**40), ("huge", 2**64), ("vector", pcbnew.VECTOR2I(1, 2)), ("box", pcbnew.BOX2I(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(3, 4))), ("angle", pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T)), ("poly", pcbnew.SHAPE_POLY_SET())]
+
+
+def ck_state(value):
+    if isinstance(value, (bool, int, float, str)) or value is None:
+        return value
+    name = type(value).__name__
+    if name == "VECTOR2I":
+        return ["V", value.x, value.y]
+    if name == "BOX2I":
+        return ["B", value.IsValid(), value.GetX(), value.GetY(), value.GetWidth(), value.GetHeight()]
+    if name == "EDA_ANGLE":
+        return ["A", value.AsDegrees()]
+    if name == "SHAPE_POLY_SET":
+        return ["P", value.OutlineCount()]
+    if hasattr(value, "GetClass") and hasattr(value, "m_Uuid"):
+        return ["I", value.GetClass(), None if value.GetClass() == "BOARD" else value.m_Uuid.AsString()]
+    return ["?", name]
+
+
+def ck_set(cls, member, value):
+    target = getattr(pcbnew, cls)()
+    setattr(target, member, value)
+    return ck_state(getattr(target, member))
+
+
+
+call("PTR_LAYER_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.PTR_LAYER_CACHE_KEY) if not m.startswith("__")))
+call("PTR_LAYER_CACHE_KEY.repr", lambda: repr(pcbnew.PTR_LAYER_CACHE_KEY()).split(" at ")[0])
+call("PTR_LAYER_CACHE_KEY.thisown", lambda: pcbnew.PTR_LAYER_CACHE_KEY().thisown)
+call("PTR_LAYER_CACHE_KEY.ctor_args", lambda: pcbnew.PTR_LAYER_CACHE_KEY(1))
+call("PTR_LAYER_CACHE_KEY.ctor_copy", lambda: pcbnew.PTR_LAYER_CACHE_KEY(pcbnew.PTR_LAYER_CACHE_KEY()))
+call("PTR_LAYER_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.PTR_LAYER_CACHE_KEY(), name)) for name in ['A', 'Layer']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_LAYER_CACHE_KEY.A.set_" + _label, lambda: ck_set('PTR_LAYER_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_LAYER_CACHE_KEY.Layer.set_" + _label, lambda: ck_set('PTR_LAYER_CACHE_KEY', 'Layer', _value))
+call("PTR_PTR_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.PTR_PTR_CACHE_KEY) if not m.startswith("__")))
+call("PTR_PTR_CACHE_KEY.repr", lambda: repr(pcbnew.PTR_PTR_CACHE_KEY()).split(" at ")[0])
+call("PTR_PTR_CACHE_KEY.thisown", lambda: pcbnew.PTR_PTR_CACHE_KEY().thisown)
+call("PTR_PTR_CACHE_KEY.ctor_args", lambda: pcbnew.PTR_PTR_CACHE_KEY(1))
+call("PTR_PTR_CACHE_KEY.ctor_copy", lambda: pcbnew.PTR_PTR_CACHE_KEY(pcbnew.PTR_PTR_CACHE_KEY()))
+call("PTR_PTR_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.PTR_PTR_CACHE_KEY(), name)) for name in ['A', 'B']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_CACHE_KEY.A.set_" + _label, lambda: ck_set('PTR_PTR_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_CACHE_KEY.B.set_" + _label, lambda: ck_set('PTR_PTR_CACHE_KEY', 'B', _value))
+call("PTR_PTR_LAYER_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.PTR_PTR_LAYER_CACHE_KEY) if not m.startswith("__")))
+call("PTR_PTR_LAYER_CACHE_KEY.repr", lambda: repr(pcbnew.PTR_PTR_LAYER_CACHE_KEY()).split(" at ")[0])
+call("PTR_PTR_LAYER_CACHE_KEY.thisown", lambda: pcbnew.PTR_PTR_LAYER_CACHE_KEY().thisown)
+call("PTR_PTR_LAYER_CACHE_KEY.ctor_args", lambda: pcbnew.PTR_PTR_LAYER_CACHE_KEY(1))
+call("PTR_PTR_LAYER_CACHE_KEY.ctor_copy", lambda: pcbnew.PTR_PTR_LAYER_CACHE_KEY(pcbnew.PTR_PTR_LAYER_CACHE_KEY()))
+call("PTR_PTR_LAYER_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.PTR_PTR_LAYER_CACHE_KEY(), name)) for name in ['A', 'B', 'Layer']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_LAYER_CACHE_KEY.A.set_" + _label, lambda: ck_set('PTR_PTR_LAYER_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_LAYER_CACHE_KEY.B.set_" + _label, lambda: ck_set('PTR_PTR_LAYER_CACHE_KEY', 'B', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("PTR_PTR_LAYER_CACHE_KEY.Layer.set_" + _label, lambda: ck_set('PTR_PTR_LAYER_CACHE_KEY', 'Layer', _value))
+call("ITEM_FIELD_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.ITEM_FIELD_CACHE_KEY) if not m.startswith("__")))
+call("ITEM_FIELD_CACHE_KEY.repr", lambda: repr(pcbnew.ITEM_FIELD_CACHE_KEY()).split(" at ")[0])
+call("ITEM_FIELD_CACHE_KEY.thisown", lambda: pcbnew.ITEM_FIELD_CACHE_KEY().thisown)
+call("ITEM_FIELD_CACHE_KEY.ctor_args", lambda: pcbnew.ITEM_FIELD_CACHE_KEY(1))
+call("ITEM_FIELD_CACHE_KEY.ctor_copy", lambda: pcbnew.ITEM_FIELD_CACHE_KEY(pcbnew.ITEM_FIELD_CACHE_KEY()))
+call("ITEM_FIELD_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.ITEM_FIELD_CACHE_KEY(), name)) for name in ['A', 'FieldHash']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_FIELD_CACHE_KEY.A.set_" + _label, lambda: ck_set('ITEM_FIELD_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_FIELD_CACHE_KEY.FieldHash.set_" + _label, lambda: ck_set('ITEM_FIELD_CACHE_KEY', 'FieldHash', _value))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.members", lambda: sorted(m for m in dir(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY) if not m.startswith("__")))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.repr", lambda: repr(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()).split(" at ")[0])
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.thisown", lambda: pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY().thisown)
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.ctor_args", lambda: pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(1))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.ctor_copy", lambda: pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()))
+call("ITEM_SELECTOR_LAYER_CACHE_KEY.defaults", lambda: [ck_state(getattr(pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(), name)) for name in ['A', 'Selector', 'Constraint', 'Layer']])
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.A.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'A', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if True else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.Selector.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'Selector', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.Constraint.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'Constraint', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("ITEM_SELECTOR_LAYER_CACHE_KEY.Layer.set_" + _label, lambda: ck_set('ITEM_SELECTOR_LAYER_CACHE_KEY', 'Layer', _value))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.members", lambda: sorted(m for m in dir(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA) if not m.startswith("__")))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.repr", lambda: repr(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()).split(" at ")[0])
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.thisown", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA().thisown)
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.ctor_args", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(1))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.ctor_copy", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()))
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.defaults", lambda: [ck_state(getattr(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(), name)) for name in ['bounding_box', 'bounding_box_timestamp', 'hull', 'hull_timestamp', 'text_excluded_bbox', 'text_excluded_bbox_timestamp']])
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.bounding_box.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'bounding_box', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.bounding_box_timestamp.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'bounding_box_timestamp', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.hull.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'hull', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.hull_timestamp.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'hull_timestamp', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.text_excluded_bbox.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'text_excluded_bbox', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("FOOTPRINT_GEOMETRY_CACHE_DATA.text_excluded_bbox_timestamp.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'text_excluded_bbox_timestamp', _value))
+call("HOLE_INFO.members", lambda: sorted(m for m in dir(pcbnew.HOLE_INFO) if not m.startswith("__")))
+call("HOLE_INFO.repr", lambda: repr(pcbnew.HOLE_INFO()).split(" at ")[0])
+call("HOLE_INFO.thisown", lambda: pcbnew.HOLE_INFO().thisown)
+call("HOLE_INFO.ctor_args", lambda: pcbnew.HOLE_INFO(1))
+call("HOLE_INFO.ctor_copy", lambda: pcbnew.HOLE_INFO(pcbnew.HOLE_INFO()))
+call("HOLE_INFO.defaults", lambda: [ck_state(getattr(pcbnew.HOLE_INFO(), name)) for name in ['m_BackPostMachining', 'm_BackPostMachiningAngle', 'm_BackPostMachiningDepth', 'm_BackPostMachiningSize', 'm_DrillEnd', 'm_DrillStart', 'm_FrontPostMachining', 'm_FrontPostMachiningAngle', 'm_FrontPostMachiningDepth', 'm_FrontPostMachiningSize', 'm_HoleAttribute', 'm_Hole_Bot_Covered', 'm_Hole_Bot_Plugged', 'm_Hole_Bot_Tented', 'm_Hole_Bottom_Layer', 'm_Hole_Capped', 'm_Hole_Diameter', 'm_Hole_Filled', 'm_Hole_NotPlated', 'm_Hole_Orient', 'm_Hole_Pos', 'm_Hole_Shape', 'm_Hole_Size', 'm_Hole_Top_Covered', 'm_Hole_Top_Layer', 'm_Hole_Top_Plugged', 'm_Hole_Top_Tented', 'm_IsBackdrill', 'm_ItemParent', 'm_StubLength', 'm_Tool_Reference']])
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachining.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachining', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachiningAngle.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachiningAngle', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachiningDepth.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachiningDepth', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_BackPostMachiningSize.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_BackPostMachiningSize', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_DrillEnd.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_DrillEnd', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_DrillStart.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_DrillStart', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachining.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachining', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachiningAngle.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachiningAngle', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachiningDepth.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachiningDepth', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_FrontPostMachiningSize.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_FrontPostMachiningSize', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_HoleAttribute.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_HoleAttribute', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bot_Covered.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bot_Covered', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bot_Plugged.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bot_Plugged', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bot_Tented.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bot_Tented', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Bottom_Layer.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Bottom_Layer', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Capped.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Capped', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Diameter.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Diameter', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Filled.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Filled', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_NotPlated.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_NotPlated', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Orient.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Orient', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Pos.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Pos', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Shape.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Shape', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Size.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Size', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Covered.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Covered', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Layer.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Layer', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Plugged.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Plugged', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Hole_Top_Tented.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Hole_Top_Tented', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_IsBackdrill.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_IsBackdrill', _value))
+for _label, _value in (CK_ITEMS if True else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_ItemParent.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_ItemParent', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_StubLength.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_StubLength', _value))
+for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
+    call("HOLE_INFO.m_Tool_Reference.set_" + _label, lambda: ck_set('HOLE_INFO', 'm_Tool_Reference', _value))
+
+call("CACHE_KEYS.eq_default", lambda: [pcbnew.PTR_LAYER_CACHE_KEY() == pcbnew.PTR_LAYER_CACHE_KEY(), pcbnew.PTR_PTR_CACHE_KEY() == pcbnew.PTR_PTR_CACHE_KEY(), pcbnew.PTR_PTR_LAYER_CACHE_KEY() == pcbnew.PTR_PTR_LAYER_CACHE_KEY(), pcbnew.ITEM_FIELD_CACHE_KEY() == pcbnew.ITEM_FIELD_CACHE_KEY(), pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY() == pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()])
+call("CACHE_KEYS.ne_default", lambda: [pcbnew.PTR_LAYER_CACHE_KEY() != pcbnew.PTR_LAYER_CACHE_KEY(), pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY() != pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()])
+
+
+def ck_eq_layer():
+    a, b = pcbnew.PTR_LAYER_CACHE_KEY(), pcbnew.PTR_LAYER_CACHE_KEY()
+    a.Layer = 3
+    first = [a == b, a != b]
+    b.Layer = 3
+    return first + [a == b, a != b]
+
+
+call("CACHE_KEYS.eq_layer", ck_eq_layer)
+
+
+def ck_eq_item():
+    a, b = pcbnew.PTR_PTR_CACHE_KEY(), pcbnew.PTR_PTR_CACHE_KEY()
+    a.A = CK_FOOTPRINT
+    first = [a == b, a != b]
+    b.A = CK_FOOTPRINT
+    second = [a == b, a != b]
+    b.B = board
+    return first + second + [a == b, a != b]
+
+
+call("CACHE_KEYS.eq_item", ck_eq_item)
+
+
+def ck_eq_selector():
+    a, b = pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY(), pcbnew.ITEM_SELECTOR_LAYER_CACHE_KEY()
+    a.Selector = "x"
+    first = [a == b]
+    b.Selector = "x"
+    second = [a == b]
+    b.Constraint = 2
+    return first + second + [a == b]
+
+
+call("CACHE_KEYS.eq_selector", ck_eq_selector)
+call("CACHE_KEYS.eq_other", lambda: [pcbnew.PTR_LAYER_CACHE_KEY() == 5, pcbnew.PTR_LAYER_CACHE_KEY() != 5, pcbnew.PTR_LAYER_CACHE_KEY() == pcbnew.PTR_PTR_CACHE_KEY()])
+call("CACHE_KEYS.hash", lambda: hash(pcbnew.PTR_PTR_CACHE_KEY()))
+call("CACHE_KEYS.hash_item", lambda: hash(pcbnew.ITEM_FIELD_CACHE_KEY()))
+call("HOLE_INFO.eq", lambda: [pcbnew.HOLE_INFO() == pcbnew.HOLE_INFO(), pcbnew.HOLE_INFO() != pcbnew.HOLE_INFO(), pcbnew.HOLE_INFO() == 5])
+call("HOLE_INFO.hash", lambda: type(hash(pcbnew.HOLE_INFO())).__name__)
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.eq", lambda: [pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA() == pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()])
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.hash", lambda: type(hash(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA())).__name__)
+call("HOLE_INFO.stub_edges", lambda: [ck_set("HOLE_INFO", "m_StubLength", value) for value in (0, 2**31 - 1, -(2**31), 2**30)])
+
+
+def ck_vector_alias():
+    target = pcbnew.HOLE_INFO()
+    vector = pcbnew.VECTOR2I(1, 2)
+    target.m_Hole_Pos = vector
+    vector.x = 9
+    first = target.m_Hole_Pos.x
+    target.m_Hole_Pos.x = 4
+    return [first, target.m_Hole_Pos.x, vector.x]
+
+
+call("HOLE_INFO.pos_alias", ck_vector_alias)
+
+
+def ck_box_alias():
+    target = pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()
+    box = pcbnew.BOX2I(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(3, 4))
+    target.bounding_box = box
+    box.SetOrigin(pcbnew.VECTOR2I(9, 9))
+    first = target.bounding_box.GetX()
+    target.bounding_box.SetOrigin(pcbnew.VECTOR2I(7, 7))
+    return [first, target.bounding_box.GetX(), box.GetX()]
+
+
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.box_alias", ck_box_alias)
+
+
+def ck_angle_alias():
+    target = pcbnew.HOLE_INFO()
+    angle = pcbnew.EDA_ANGLE(270, pcbnew.DEGREES_T)
+    target.m_Hole_Orient = angle
+    angle.Normalize180()
+    first = target.m_Hole_Orient.AsDegrees()
+    target.m_Hole_Orient.Normalize180()
+    return [first, target.m_Hole_Orient.AsDegrees(), angle.AsDegrees()]
+
+
+call("HOLE_INFO.angle_alias", ck_angle_alias)
+
+
+def ck_hull_alias():
+    target = pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()
+    poly = pcbnew.SHAPE_POLY_SET()
+    poly.NewOutline()
+    target.hull = poly
+    first = target.hull.OutlineCount()
+    poly.NewOutline()
+    return [first, target.hull.OutlineCount(), poly.OutlineCount(), target.hull is poly]
+
+
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.hull_alias", ck_hull_alias)
+CK_GAL = pcbnew.GAL_SET
+CK_GAL_IDS = [value for value in range(261, 1095) if value in set(getattr(pcbnew, name) for name in dir(pcbnew) if name.startswith("LAYER_") and isinstance(getattr(pcbnew, name), int))] + [262 + 7, 700, 1094]
+
+
+def gal_ids(gal):
+    return [value for value in CK_GAL_IDS if gal.Contains(value)]
+
+
+call("GAL_SET.ctor", lambda: [type(CK_GAL()).__name__, gal_ids(CK_GAL())])
+call("GAL_SET.ctor_args", lambda: CK_GAL(1))
+call("GAL_SET.ctor_copy", lambda: gal_ids(CK_GAL(CK_GAL.DefaultVisible())))
+call("GAL_SET.ctor_none", lambda: CK_GAL(None))
+call("GAL_SET.ctor_wrong", lambda: CK_GAL(pcbnew.LSET()))
+call("GAL_SET.set_all", lambda: gal_ids(CK_GAL().set()))
+call("GAL_SET.set_type", lambda: type(CK_GAL().set()).__name__)
+call("GAL_SET.set_shared", lambda: (lambda g: (g.set(270, True), gal_ids(g.set(272, False)), g.Contains(272))[1:])(CK_GAL().set()))
+call("GAL_SET.set_position", lambda: gal_ids(CK_GAL().set(3)))
+call("GAL_SET.set_position_false", lambda: gal_ids(CK_GAL().set().set(264, False)))
+call("GAL_SET.set_position_one_arg_id", lambda: gal_ids(CK_GAL().set(pcbnew.LAYER_VIAS)))
+call("GAL_SET.set_id_true", lambda: gal_ids(CK_GAL().set(pcbnew.LAYER_VIAS, True)))
+call("GAL_SET.set_id_false", lambda: gal_ids(CK_GAL().set().set(pcbnew.LAYER_VIAS, False)))
+call("GAL_SET.set_id_default", lambda: gal_ids(CK_GAL().set(pcbnew.LAYER_VIAS, False)))
+call("GAL_SET.set_float", lambda: CK_GAL().set(1.5))
+call("GAL_SET.set_text", lambda: CK_GAL().set("a"))
+call("GAL_SET.set_flag_int", lambda: CK_GAL().set(pcbnew.LAYER_VIAS, 5))
+call("GAL_SET.set_three", lambda: CK_GAL().set(1, True, 3))
+call("GAL_SET.seq", lambda: [type(CK_GAL().Seq()).__name__, repr(CK_GAL().Seq()).split(" at ")[0]])
+call("GAL_SET.seq_args", lambda: CK_GAL().Seq(1))
+call("GAL_SET.default_visible", lambda: gal_ids(CK_GAL.DefaultVisible()))
+call("GAL_SET.default_visible_instance", lambda: type(CK_GAL().DefaultVisible()).__name__)
+call("GAL_SET.default_visible_fresh", lambda: (lambda g: (g.set(), gal_ids(CK_GAL.DefaultVisible()) == gal_ids(g))[1])(CK_GAL.DefaultVisible()))
+call("GAL_SET.default_visible_args", lambda: CK_GAL.DefaultVisible(1))
+call("GAL_SET.contains_all_ids", lambda: [CK_GAL.DefaultVisible().Contains(value) for value in CK_GAL_IDS])
+call("GAL_SET.contains_noargs", lambda: CK_GAL().Contains())
+call("GAL_SET.contains_text", lambda: CK_GAL().Contains("a"))
+call("GAL_SET.contains_float", lambda: CK_GAL().Contains(1.5))
+call("GAL_SET.eq", lambda: [CK_GAL() == CK_GAL(), CK_GAL().set() == CK_GAL().set()])
+call("GAL_SET.hash", lambda: type(hash(CK_GAL())).__name__)
+call("GAL_SET.members", lambda: sorted(m for m in dir(CK_GAL) if not m.startswith("__")))
+call("GAL_SET.repr", lambda: repr(CK_GAL()).split(" at ")[0])
+call("PLOT_PARAMS.new", lambda: type(pcbnew.PLOT_PARAMS()).__name__)
+call("PLOT_PARAMS.new_args", lambda: pcbnew.PLOT_PARAMS(1))
+call("PLOT_PARAMS.members", lambda: sorted(m for m in dir(pcbnew.PLOT_PARAMS) if not m.startswith("__")))
+call("PLOT_PARAMS.text_mode", lambda: pcbnew.PLOT_PARAMS().GetTextMode())
+call("PLOT_PARAMS.text_mode_args", lambda: pcbnew.PLOT_PARAMS().GetTextMode(1))
+call("PLOT_PARAMS.text_mode_class", lambda: pcbnew.PLOT_PARAMS.GetTextMode(pcbnew.PLOT_PARAMS()))
+call("PLOT_PARAMS.text_mode_type", lambda: type(pcbnew.PLOT_PARAMS().GetTextMode()).__name__)
+call("PLOT_PARAMS.eq", lambda: pcbnew.PLOT_PARAMS() == pcbnew.PLOT_PARAMS())
+call("PLOT_PARAMS.repr", lambda: repr(pcbnew.PLOT_PARAMS()).split(" at ")[0])
+
 print("DONE", len(results), flush=True)

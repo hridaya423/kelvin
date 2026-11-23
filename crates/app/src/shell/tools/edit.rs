@@ -336,6 +336,10 @@ impl Move {
         self.keep_connections
     }
 
+    pub fn restarts_as(&self, keep_connections: bool) -> bool {
+        self.keep_connections != keep_connections && self.placing.is_none()
+    }
+
     pub fn individually(&self) -> bool {
         self.individually.is_some()
     }

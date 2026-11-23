@@ -352,6 +352,20 @@ call("board.GetTrackWidthList", lambda: list(board.GetTrackWidthList()))
 call("board.GetViasDimensionsList", lambda: [[via.m_Diameter, via.m_Drill] for via in board.GetViasDimensionsList()])
 call("board.GetOutlinesChainingEpsilon", lambda: board.GetOutlinesChainingEpsilon())
 call("board.GetUniqueZoneName", lambda: [board.GetUniqueZoneName(name) for name in ("", "x", "GND", "zone_1", "a_b_3")] + [board.GetUniqueZoneName(zone.GetZoneName()) for zone in board.Zones()][:6])
+call("board.LayerDepth", lambda: [board.LayerDepth(a, b) for a in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.B_Cu) for b in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.B_Cu)])
+call("board.variants", lambda: [list(board.GetVariantNamesForUI()), board.HasVariant("x"), board.GetVariantDescription("x"), dict(board.GetProperties())])
+def footprint_at_points():
+    result = []
+    for fp in list(board.GetFootprints())[:12]:
+        box = fp.GetBoundingBox(False)
+        centre = pcbnew.VECTOR2I(box.GetX() + box.GetWidth() // 2, box.GetY() + box.GetHeight() // 2)
+        for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+            for visible, ignore in ((True, False), (False, True)):
+                found = board.GetFootprint(centre, layer, visible, ignore)
+                result.append([fp.GetReference(), layer, visible, found.GetReference() if found else None])
+    result.append(board.GetFootprint(pcbnew.VECTOR2I(-2000000000, -2000000000), pcbnew.F_Cu, True) is None)
+    return result
+call("board.GetFootprint", footprint_at_points)
 call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
 def class_of_matrix():
     samples = [board, board.GetNetInfo().GetNetItem(0) if hasattr(board.GetNetInfo(), "GetNetItem") else None]

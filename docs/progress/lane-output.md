@@ -417,7 +417,7 @@ SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line
 
 ## For the orchestrator
 
-2026-11-23 07:15 blocked: every open row waits for a decision, a device, the user, or a feature that no open row owns (single-pin selection in the schematic).
+2026-11-23 07:16 blocked: every open row waits for a decision, a device, the user, or a feature that no open row owns (single-pin selection in the schematic).
 blocked row: Board painter: layers that differ from t :: a coverage algorithm for disjoint strokes in the GPU coverage pass (the source-over experiment moved two other layers wrong, pcb-scene.md cause 3b); the check is the 4-hour `pcb-scene-compare`; renderer files of lane shell.
 blocked row: Space mouse input for the 2D editors (Sp :: no 3Dconnexion device and no driver SDK on this machine; nothing to test against.
 blocked row: Report Bug (`common.SuiteControl.reportB :: the address of a Kelvin bug tracker (the user's decision).

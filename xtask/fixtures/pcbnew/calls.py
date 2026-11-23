@@ -352,6 +352,20 @@ call("board.GetTrackWidthList", lambda: list(board.GetTrackWidthList()))
 call("board.GetViasDimensionsList", lambda: [[via.m_Diameter, via.m_Drill] for via in board.GetViasDimensionsList()])
 call("board.GetOutlinesChainingEpsilon", lambda: board.GetOutlinesChainingEpsilon())
 call("board.GetUniqueZoneName", lambda: [board.GetUniqueZoneName(name) for name in ("", "x", "GND", "zone_1", "a_b_3")] + [board.GetUniqueZoneName(zone.GetZoneName()) for zone in board.Zones()][:6])
+call("board.LayerDepth", lambda: [board.LayerDepth(a, b) for a in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.B_Cu) for b in (pcbnew.F_Cu, pcbnew.In1_Cu, pcbnew.B_Cu)])
+call("board.variants", lambda: [list(board.GetVariantNamesForUI()), board.HasVariant("x"), board.GetVariantDescription("x"), dict(board.GetProperties())])
+def footprint_at_points():
+    result = []
+    for fp in list(board.GetFootprints())[:12]:
+        box = fp.GetBoundingBox(False)
+        centre = pcbnew.VECTOR2I(box.GetX() + box.GetWidth() // 2, box.GetY() + box.GetHeight() // 2)
+        for layer in (pcbnew.F_Cu, pcbnew.B_Cu):
+            for visible, ignore in ((True, False), (False, True)):
+                found = board.GetFootprint(centre, layer, visible, ignore)
+                result.append([fp.GetReference(), layer, visible, found.GetReference() if found else None])
+    result.append(board.GetFootprint(pcbnew.VECTOR2I(-2000000000, -2000000000), pcbnew.F_Cu, True) is None)
+    return result
+call("board.GetFootprint", footprint_at_points)
 call("pads.GetProperty", lambda: sorted({pad.GetProperty() for pad in board.GetPads()}))
 def class_of_matrix():
     samples = [board, board.GetNetInfo().GetNetItem(0) if hasattr(board.GetNetInfo(), "GetNetItem") else None]
@@ -678,7 +692,7 @@ call("plotctl.gerber.no_directory", lambda: plot_one(pcbnew.F_Cu, "rootdir", Non
 
 import re
 
-VOLATILE_PATTERN = re.compile(r"(date|CreationDate|GenerationSoftware|DRILL file|Created by|Created on|KiCad)", re.IGNORECASE)
+VOLATILE_PATTERN = re.compile(r"(date|CreationDate|GenerationSoftware|\"Version\"|DRILL file|Created by|Created on|KiCad)", re.IGNORECASE)
 
 
 def text_digest(path):
@@ -742,6 +756,80 @@ call("drill.gerber.no_format", lambda: drill_run("gerber_unset", lambda: pcbnew.
 call("drill.gerber.precision5",lambda: drill_run("gerber_p5", lambda: (lambda writer: (writer.SetFormat(5), writer)[1])(pcbnew.GERBER_WRITER(board))))
 call("drill.gerber.tenting_missing_argument", lambda: pcbnew.GERBER_WRITER(board).CreateDrillandMapFilesSet(BOARD_FOLDER, True, False))
 call("drill.gerber.map", lambda: drill_run("gerber_map", lambda: (lambda writer: (writer.SetMapFileFormat(pcbnew.PLOT_FORMAT_GERBER), writer.SetFormat(6), writer)[2])(pcbnew.GERBER_WRITER(board)), True, True))
+
+
+def text_state(text):
+    lines = text.replace("\r\n", "\n").split("\n")
+    kept = [line for line in lines if not VOLATILE_PATTERN.search(line)]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
+
+
+def place_run(*options, report=False, variant=None):
+    exporter = pcbnew.PLACE_FILE_EXPORTER(board, *options)
+    if variant is not None:
+        exporter.SetVariant(variant)
+    text = exporter.GenReportData() if report else exporter.GenPositionData()
+    return ["T", text_state(text), exporter.GetFootprintCount()]
+
+
+PLACE_DEFAULT = (True, False, False, False, False, True, True, False, False, False)
+call("place.GetFrontSideName", lambda: pcbnew.PLACE_FILE_EXPORTER.GetFrontSideName())
+call("place.GetBackSideName", lambda: pcbnew.PLACE_FILE_EXPORTER.GetBackSideName())
+call("place.DecorateFilename", lambda: [pcbnew.PLACE_FILE_EXPORTER.DecorateFilename("base", front, back) for front in (False, True) for back in (False, True)])
+call("place.ascii.mm", lambda: place_run(*PLACE_DEFAULT))
+call("place.ascii.inch", lambda: place_run(False, *PLACE_DEFAULT[1:]))
+call("place.csv", lambda: place_run(True, False, False, False, False, True, True, True, False, False))
+call("place.top", lambda: place_run(True, False, False, False, False, True, False, False, False, False))
+call("place.bottom", lambda: place_run(True, False, False, False, False, False, True, False, False, False))
+call("place.no_side", lambda: place_run(True, False, False, False, False, False, False, False, False, False))
+call("place.smd_only", lambda: place_run(True, True, False, False, False, True, True, False, False, False))
+call("place.exclude_th", lambda: place_run(True, False, True, False, False, True, True, False, False, False))
+call("place.exclude_dnp", lambda: place_run(True, False, False, True, False, True, True, False, False, False))
+call("place.exclude_bom", lambda: place_run(True, False, False, False, True, True, True, False, False, False))
+call("place.aux_origin", lambda: place_run(True, False, False, False, False, True, True, False, True, False))
+call("place.negate_bottom_x", lambda: place_run(True, False, False, False, False, True, True, False, False, True))
+call("place.report", lambda: place_run(*PLACE_DEFAULT, report=True))
+call("place.report.inch", lambda: place_run(False, *PLACE_DEFAULT[1:], report=True))
+
+
+def jobfile_run(name, files, method="CreateJobFile"):
+    writer = pcbnew.GERBER_JOBFILE_WRITER(board)
+    for layer, file_name in files:
+        writer.AddGbrFile(layer, file_name)
+    path = os.path.join(BOARD_FOLDER, f"{name}.gbrjob")
+    result = getattr(writer, method)(path)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+JOBFILE_LAYERS = ((pcbnew.F_Cu, "board-F_Cu.gbr"), (pcbnew.B_Cu, "board-B_Cu.gbr"), (pcbnew.F_SilkS, "board-F_SilkS.gbr"), (pcbnew.Edge_Cuts, "board-Edge_Cuts.gbr"))
+call("jobfile.empty", lambda: jobfile_run("job_empty", ()))
+call("jobfile.layers", lambda: jobfile_run("job_layers", JOBFILE_LAYERS))
+call("jobfile.json", lambda: jobfile_run("job_json", JOBFILE_LAYERS, "WriteJSONJobFile"))
+
+
+def ipc_run():
+    path = os.path.join(BOARD_FOLDER, "ipc.d356")
+    result = pcbnew.IPC356D_WRITER(board).Write(path)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+call("ipc356d.Write", ipc_run)
+
+
+def vrml_run(name, scale=1.0, unspecified=True, dnp=True, export_3d=False, relative=False, x=10.0, y=-20.0):
+    path = os.path.join(BOARD_FOLDER, f"{name}.wrl")
+    result = pcbnew.EXPORTER_VRML(board).ExportVRML_File(None, None, path, scale, unspecified, dnp, export_3d, relative, "models_" + name, x, y)
+    return ["T", result, text_digest(path) if os.path.isfile(path) else None]
+
+
+call("vrml.mm", lambda: vrml_run("vrml_mm"))
+call("vrml.meters", lambda: vrml_run("vrml_m", 0.001))
+call("vrml.inch_origin", lambda: vrml_run("vrml_in", 1 / 25.4, x=0.0, y=0.0))
+call("vrml.no_unspecified", lambda: vrml_run("vrml_nounspec", unspecified=False))
+call("vrml.no_dnp", lambda: vrml_run("vrml_nodnp", dnp=False))
+call("vrml.export_3d_files", lambda: vrml_run("vrml_files", export_3d=True))
+call("vrml.export_3d_files_relative", lambda: vrml_run("vrml_rel", export_3d=True, relative=True))
+
 
 
 def report_state():
@@ -1980,5 +2068,614 @@ call("netclasses_map.find", lambda: (lambda m: [type(m.find("no such class")).__
 call("netclasses_map.new", lambda: [pcbnew.netclasses_map().size(), repr(pcbnew.netclasses_map())[:50]])
 call("netclasses_map.has", lambda: [hasattr(class_map(), name) for name in ("asdict", "begin", "clear", "count", "empty", "end", "erase", "find", "get_allocator", "has_key", "items", "iterator", "iteritems", "iterkeys", "itervalues", "key_iterator", "keys", "lower_bound", "rbegin", "rend", "size", "swap", "thisown", "upper_bound", "value_iterator", "values", "get", "update")])
 call("netclasses_map.has_class", lambda: [board.GetDesignSettings().m_NetSettings.HasNetclass(str(k)) for k in class_map().keys()])
+
+STR = pcbnew.string
+
+
+def str_state(x):
+    return [str(x), x.size(), x.length(), x.empty(), x.c_str(), type(x.c_str()).__name__, len(x), bool(x)]
+
+
+call("string.new", lambda: [str_state(x) for x in (STR(), STR("abc"), STR(3, "x"), STR(STR("q")), STR("abcdef", 2), STR(3, 120), STR("a\0b"))])
+call("string.new_int", lambda: STR(1))
+call("string.new_bytes", lambda: STR(b"zz"))
+call("string.new_three", lambda: STR("abc", 1, 2))
+call("string.new_char_two", lambda: STR(3, "xy"))
+call("string.new_negative", lambda: STR(-1, "x"))
+call("string.limits", lambda: [STR("abc").max_size() > 0, STR("abc").capacity() >= 3, STR.npos, STR("a").npos, type(STR.npos).__name__])
+call("string.getitem", lambda: [STR("abc")[0], STR("abc")[-1], type(STR("abc")[0]).__name__, type(STR("abc")[0:2]).__name__, str(STR("abc")[0:2]), str(STR("abc")[::-1]), str(STR("abcdef")[1:5:2]), str(STR("abcdef")[-3:])])
+call("string.getitem_oob", lambda: STR("abc")[3])
+call("string.getitem_key", lambda: STR("a")["x"])
+call("string.setitem", lambda: [(lambda x: (x.__setitem__(0, "z"), str(x))[1])(STR("abc")), (lambda x: (x.__setitem__(slice(0, 2), "zz"), str(x))[1])(STR("abc")), (lambda x: (x.__setitem__(slice(0, 2), "zzzz"), str(x))[1])(STR("abc")), (lambda x: (x.__setitem__(slice(0, 3, 2), "zz"), str(x))[1])(STR("abcdef")), (lambda x: (x.__setitem__(0, 120), str(x))[1])(STR("abc"))])
+call("string.setitem_multi", lambda: STR("abc").__setitem__(0, "zz"))
+call("string.setitem_extended", lambda: STR("abcdef").__setitem__(slice(0, 3, 2), "zzz"))
+call("string.setitem_oob", lambda: STR("abc").__setitem__(5, "z"))
+call("string.delitem", lambda: [(lambda x: (x.__delitem__(0), str(x))[1])(STR("abc")), (lambda x: (x.__delitem__(slice(0, 2)), str(x))[1])(STR("abc"))])
+call("string.add", lambda: [str(STR("a") + STR("b")), type(STR("a") + STR("b")).__name__, str("x" + STR("b")), type("x" + STR("b")).__name__, str(STR("a") + "b"), type(STR("a") + "b").__name__])
+call("string.add_int", lambda: STR("a") + 1)
+call("string.compare", lambda: [STR("a") == STR("a"), STR("a") == "a", STR("a") == STR("b"), STR("a") != STR("b"), STR("a") != "a", STR("a") < STR("b"), STR("a") < "b", STR("a") < STR("a"), STR("a") <= STR("a"), STR("b") > STR("a"), STR("b") >= STR("a"), STR("a") == 1])
+call("string.lt_int", lambda: STR("a") < 1)
+call("string.hash", lambda: hash(STR("a")))
+call("string.iter", lambda: [list(STR("abc")), type(STR("abc").iterator()).__name__, "a" in STR("abc"), "z" in STR("abc"), "ab" in STR("abc")])
+call("string.assign", lambda: (lambda x: (x.assign("zz"), str(x), x.assign(STR("yy")), str(x), x.assign(3, "q"), str(x), x.assign("hello", 1, 2), str(x))[1::2])(STR("abc")))
+call("string.find", lambda: [STR("abcabc").find("bc"), STR("abcabc").find("bc", 2), STR("abcabc").find("z"), STR("abcabc").find(STR("c")), STR("abc").find(""), STR("a").find(1)])
+call("string.find_negative", lambda: STR("a").find("a", -1))
+call("string.rfind", lambda: [STR("abcabc").rfind("bc"), STR("abcabc").rfind("bc", 3), STR("abcabc").rfind("z"), STR("abcabc").rfind("c", 2), STR("abcabc").rfind("c")])
+call("string.find_of", lambda: [STR("hello").find_first_of("lo"), STR("hello").find_first_of("lo", 3), STR("hello").find_first_of("z"), STR("hello").find_first_not_of("he"), STR("hello").find_last_of("lo"), STR("hello").find_last_not_of("lo")])
+call("string.find_of_empty", lambda: [STR("abc").find_first_of(""), STR("abc").find_last_of(""), STR("abc").find_first_not_of(""), STR("abc").find_last_not_of("")])
+call("string.find_of_position", lambda: [STR("hello").find_last_of("lo", 3), STR("hello").find_first_not_of("he", 3), STR("hello").find_last_not_of("lo", 2)])
+call("string.find_of_utf8", lambda: STR("hello").find_first_of(pcbnew.UTF8("lo")))
+call("string.substr", lambda: [STR("hello").substr(), STR("hello").substr(1), STR("hello").substr(1, 2), STR("hello").substr(5), STR("hello").substr(2, 100), type(STR("hello").substr(1)).__name__])
+call("string.insert", lambda: [(lambda x: (x.insert(1, "ZZ"), str(x))[1])(STR("abc")), (lambda x: (x.insert(x.begin(), "Z"), str(x))[1])(STR("abc")) if False else "", (lambda x: (x.insert(1, 3, "q"), str(x))[1])(STR("abc")), type(STR("abc").insert(1, "ZZ")).__name__])
+call("string.erase", lambda: [(lambda x: (x.erase(1), str(x))[1])(STR("abc")), (lambda x: (x.erase(1, 1), str(x))[1])(STR("abc")), type(STR("abc").erase(1)).__name__])
+call("string.replace", lambda: [(lambda x: (x.replace(0, 1, "ZZ"), str(x))[1])(STR("abc")), (lambda x: (x.replace(0, 1, 3, "q"), str(x))[1])(STR("abc")), (lambda x: (x.replace(1, 5, "Q"), str(x))[1])(STR("abc")), type(STR("abc").replace(0, 1, "ZZ")).__name__])
+call("string.resize", lambda: (lambda x: (x.resize(5), x.size(), x.resize(2), str(x), x.resize(4, "z"), str(x))[3::2])(STR("abc")))
+call("string.resize_negative", lambda: STR("a").resize(-1))
+call("string.reserve", lambda: (lambda x: (x.reserve(100), x.capacity() >= 100, x.shrink_to_fit(), x.size())[1:])(STR("abc")))
+call("string.swap", lambda: (lambda a, b: (a.swap(b), str(a), str(b))[1:])(STR("a"), STR("b")))
+call("string.copy", lambda: STR("abc").copy("xx"))
+call("string.iterators", lambda: [type(x).__name__ for x in (STR("a").begin(), STR("a").end(), STR("a").rbegin(), STR("a").rend(), STR("a").iterator(), STR("a").get_allocator())])
+call("string.has", lambda: [hasattr(STR(), name) for name in ("upper", "lower", "strip", "split", "join", "startswith", "endswith", "format", "encode", "decode", "append", "push_back", "pop_back", "clear", "front", "back", "compare", "data", "at", "__iadd__", "__mul__", "assign", "c_str", "capacity", "copy", "empty", "erase", "find", "insert", "length", "max_size", "npos", "replace", "reserve", "resize", "rfind", "shrink_to_fit", "size", "substr", "swap", "thisown")])
+call("string.repr", lambda: repr(STR("a"))[:60])
+UM = pcbnew.str_utf8_Map
+UTF = pcbnew.UTF8
+
+
+def utf_map():
+    m = UM()
+    m["b"] = UTF("2")
+    m["a"] = UTF("1")
+    return m
+
+
+call("str_utf8_Map.new", lambda: [UM().size(), UM().empty(), len(UM()), bool(UM()), list(UM()), repr(UM())[:50]])
+call("str_utf8_Map.fill", lambda: (lambda m: [m.size(), [str(k) for k in m], [type(k).__name__ for k in m.keys()], [type(v).__name__ for v in m.values()], [str(v) for v in m.values()], [(type(a).__name__, type(b).__name__) for a, b in m.items()], type(m["a"]).__name__, str(m["a"]), "a" in m, "z" in m, m.count("a"), m.count("z"), m.has_key("a")])(utf_map()))
+call("str_utf8_Map.asdict", lambda: utf_map().asdict())
+call("str_utf8_Map.setitem_str", lambda: utf_map().__setitem__("c", "x"))
+call("str_utf8_Map.setitem_key", lambda: utf_map().__setitem__(1, UTF("x")))
+call("str_utf8_Map.missing", lambda: utf_map()["z"])
+call("str_utf8_Map.delitem", lambda: (lambda m: (m.__delitem__("a"), [str(k) for k in m])[1])(utf_map()))
+call("str_utf8_Map.erase", lambda: [utf_map().erase("a"), utf_map().erase("z")])
+call("str_utf8_Map.iterators", lambda: (lambda m: [[type(x).__name__ for x in m.iterator().next()], [type(x).__name__ for x in m.iterkeys()], [type(x).__name__ for x in m.itervalues()], type(m.key_iterator().next()).__name__, type(m.value_iterator().next()).__name__, [type(x).__name__ for x in (m.begin(), m.end(), m.rbegin(), m.rend(), m.find("a"), m.lower_bound("a"), m.upper_bound("a"))]])(utf_map()))
+call("str_utf8_Map.copy", lambda: UM(utf_map()).size())
+call("str_utf8_Map.contains_int", lambda: 1 in utf_map())
+call("str_utf8_Map.count_int", lambda: utf_map().count(1))
+call("str_utf8_Map.alias", lambda: (lambda m: [m["a"] is m["a"], m["a"] == m["a"], (m["a"].clear(), str(m["a"]))[1]])(utf_map()))
+call("str_utf8_Map.swap", lambda: (lambda a, b: (a.swap(b), a.size(), b.size())[1:])(utf_map(), UM()))
+call("str_utf8_Map.has", lambda: [hasattr(UM(), name) for name in ("asdict", "begin", "clear", "count", "empty", "end", "erase", "find", "get_allocator", "has_key", "items", "iterator", "iteritems", "iterkeys", "itervalues", "key_iterator", "keys", "lower_bound", "rbegin", "rend", "size", "swap", "thisown", "upper_bound", "value_iterator", "values", "get", "update")])
+
+def field_state(owner, names):
+    def describe(value):
+        if value is None or isinstance(value, (bool, int, str)):
+            return [type(value).__name__, value]
+        if hasattr(value, "x") and hasattr(value, "y"):
+            return [type(value).__name__, value.x, value.y]
+        return [type(value).__name__]
+
+    return [[name] + describe(getattr(owner, name)) for name in names]
+
+
+DATA_FIELDS = {
+    "ARC_MID": ("center", "end", "mid", "start"),
+    "CLIPPER_Z_VALUE": ("m_FirstArcIdx", "m_SecondArcIdx"),
+    "ISOLATED_ISLANDS": ("m_IsolatedOutlines", "m_SingleConnectionOutlines"),
+    "ZONE_LAYER_PROPERTIES": ("hatching_offset",),
+    "LAYERS_CHECKED": ("has_error", "layers"),
+    "FP_UNIT_INFO": ("m_pins", "m_unitName"),
+    "EDA_SHAPE_HATCH_CACHE_DATA": ("hatchLines", "hatching"),
+    "JOBFILE_PARAMS": ("m_GerberFileList", "m_LayerId"),
+    "RN_DYNAMIC_LINE": ("a", "b", "netCode"),
+    "FOOTPRINT_COURTYARD_CACHE_DATA": ("back", "back_hash", "front", "front_hash"),
+    "D356_RECORD": ("access", "drill", "end_layer", "hole", "mechanical", "midpoint", "netname", "pin", "refdes", "rotation", "smd", "soldermask", "start_layer", "x_location", "x_size", "y_location", "y_size"),
+}
+for data_class, data_names in DATA_FIELDS.items():
+    call(f"{data_class}.new", lambda: field_state(getattr(pcbnew, data_class)(), data_names))
+    call(f"{data_class}.eq", lambda: [getattr(pcbnew, data_class)() == getattr(pcbnew, data_class)(), getattr(pcbnew, data_class)() != getattr(pcbnew, data_class)()])
+    call(f"{data_class}.has", lambda: [hasattr(getattr(pcbnew, data_class)(), name) for name in data_names + ("thisown", "foo")])
+    call(f"{data_class}.new_arg", lambda: getattr(pcbnew, data_class)(1, 2, 3))
+call("ARC_MID.set", lambda: (lambda o: (setattr(o, "center", pcbnew.VECTOR2I(1, 2)), setattr(o, "mid", pcbnew.VECTOR2I(3, 4)), field_state(o, DATA_FIELDS["ARC_MID"]))[2])(pcbnew.ARC_MID()))
+call("ARC_MID.set_wxpoint", lambda: setattr(pcbnew.ARC_MID(), "center", pcbnew.wxPoint(1, 2)))
+call("ARC_MID.set_tuple", lambda: setattr(pcbnew.ARC_MID(), "center", (1, 2)))
+call("ARC_MID.set_int", lambda: setattr(pcbnew.ARC_MID(), "center", 1))
+call("ARC_MID.alias", lambda: (lambda o: (o.center.__setattr__("x", 5), o.center.x)[1])(pcbnew.ARC_MID()))
+call("ARC_MID.set_copy", lambda: (lambda o, v: (setattr(o, "mid", v), v.__setattr__("x", 9), o.mid.x)[2])(pcbnew.ARC_MID(), pcbnew.VECTOR2I(1, 2)))
+call("ISOLATED_ISLANDS.set", lambda: (lambda o: (setattr(o, "m_IsolatedOutlines", pcbnew.intVector([1, 2])), list(o.m_IsolatedOutlines))[1])(pcbnew.ISOLATED_ISLANDS()))
+call("ISOLATED_ISLANDS.set_list", lambda: setattr(pcbnew.ISOLATED_ISLANDS(), "m_IsolatedOutlines", [1, 2]))
+call("ISOLATED_ISLANDS.alias", lambda: (lambda o: (o.m_IsolatedOutlines.append(3), list(o.m_IsolatedOutlines))[1])(pcbnew.ISOLATED_ISLANDS()))
+call("LAYERS_CHECKED.set", lambda: (lambda o: (setattr(o, "has_error", True), setattr(o, "layers", pcbnew.LSET.AllCuMask()), [o.has_error, len(o.layers.Seq())])[2])(pcbnew.LAYERS_CHECKED()))
+call("LAYERS_CHECKED.set_error_int", lambda: setattr(pcbnew.LAYERS_CHECKED(), "has_error", 1))
+call("LAYERS_CHECKED.set_layers_int", lambda: setattr(pcbnew.LAYERS_CHECKED(), "layers", 1))
+call("LAYERS_CHECKED.new_layer", lambda: (lambda o: [o.has_error, [int(x) for x in o.layers.Seq()]])(pcbnew.LAYERS_CHECKED(pcbnew.F_Cu)))
+call("LAYERS_CHECKED.new_lset", lambda: pcbnew.LAYERS_CHECKED(pcbnew.LSET.AllCuMask()))
+call("FP_UNIT_INFO.set", lambda: (lambda o: (setattr(o, "m_unitName", "u"), o.m_unitName)[1])(pcbnew.FP_UNIT_INFO()))
+call("FP_UNIT_INFO.set_int", lambda: (lambda o: (setattr(o, "m_unitName", 1), o.m_unitName)[1])(pcbnew.FP_UNIT_INFO()))
+call("JOBFILE_PARAMS.set_list", lambda: setattr(pcbnew.JOBFILE_PARAMS(), "m_GerberFileList", ["a", "b"]))
+call("JOBFILE_PARAMS.alias", lambda: (lambda o: (o.m_LayerId.append(3), list(o.m_LayerId))[1])(pcbnew.JOBFILE_PARAMS()))
+call("JOBFILE_PARAMS.list_type", lambda: type(pcbnew.JOBFILE_PARAMS().m_GerberFileList).__name__)
+call("RN_DYNAMIC_LINE.set", lambda: (lambda o: (setattr(o, "netCode", 5), setattr(o, "a", pcbnew.VECTOR2I(1, 2)), field_state(o, DATA_FIELDS["RN_DYNAMIC_LINE"]))[2])(pcbnew.RN_DYNAMIC_LINE()))
+call("RN_DYNAMIC_LINE.set_str", lambda: setattr(pcbnew.RN_DYNAMIC_LINE(), "netCode", "a"))
+call("D356_RECORD.set", lambda: (lambda o: (setattr(o, "refdes", "R1"), setattr(o, "x_location", 5), setattr(o, "hole", True), setattr(o, "netname", 1), field_state(o, DATA_FIELDS["D356_RECORD"]))[4])(pcbnew.D356_RECORD()))
+call("D356_RECORD.set_bool_int", lambda: setattr(pcbnew.D356_RECORD(), "hole", 1))
+call("D356_RECORD.set_big", lambda: setattr(pcbnew.D356_RECORD(), "x_location", 2**40))
+call("D356_RECORD.set_float", lambda: setattr(pcbnew.D356_RECORD(), "x_location", 1.5))
+call("EDA_SHAPE_HATCH_CACHE_DATA.alias", lambda: (lambda o: (o.hatching.NewOutline(), o.hatching.OutlineCount())[1])(pcbnew.EDA_SHAPE_HATCH_CACHE_DATA()))
+call("EDA_SHAPE_HATCH_CACHE_DATA.hatching_type", lambda: (lambda o: (type(o.hatching).__name__, o.hatching.OutlineCount()))(pcbnew.EDA_SHAPE_HATCH_CACHE_DATA()))
+
+def variant_state(owner):
+    return [owner.GetName(), owner.GetDNP(), owner.GetExcludedFromBOM(), owner.GetExcludedFromPosFiles(), sorted((str(k), str(v)) for k, v in owner.GetFields().items())]
+
+
+call("FOOTPRINT_VARIANT.new", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.new_name", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT("v")))
+call("FOOTPRINT_VARIANT.new_int", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT(5)))
+call("FOOTPRINT_VARIANT.new_two", lambda: pcbnew.FOOTPRINT_VARIANT("a", "b"))
+call("FOOTPRINT_VARIANT.new_none", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT(None)))
+call("FOOTPRINT_VARIANT.new_copy", lambda: variant_state(pcbnew.FOOTPRINT_VARIANT(pcbnew.FOOTPRINT_VARIANT("x"))) [0][:4] == "<pcb")
+call("FOOTPRINT_VARIANT.name", lambda: (lambda o: (o.SetName("n"), o.GetName(), o.SetName(7), o.GetName(), o.SetName(None), o.GetName()))(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.flags", lambda: (lambda o: (o.SetDNP(True), o.SetExcludedFromBOM(True), o.SetExcludedFromPosFiles(True), variant_state(o))[3])(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.dnp_int", lambda: pcbnew.FOOTPRINT_VARIANT().SetDNP(1))
+call("FOOTPRINT_VARIANT.bom_int", lambda: pcbnew.FOOTPRINT_VARIANT().SetExcludedFromBOM(1))
+call("FOOTPRINT_VARIANT.pos_str", lambda: pcbnew.FOOTPRINT_VARIANT().SetExcludedFromPosFiles("a"))
+call("FOOTPRINT_VARIANT.dnp_none", lambda: pcbnew.FOOTPRINT_VARIANT().SetDNP(None))
+call("FOOTPRINT_VARIANT.fields", lambda: (lambda o: (o.SetFieldValue("a", "1"), o.SetFieldValue("b", 2), o.SetFieldValue("a", "3"), variant_state(o), o.GetFieldValue("a"), o.GetFieldValue("zz"), o.GetFieldValue(5), o.HasFieldValue("a"), o.HasFieldValue("zz"))[3:])(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.fields_copy", lambda: (lambda o: (o.SetFieldValue("a", "1"), o.GetFields().__setitem__("b", "2"), variant_state(o))[2])(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.fields_type", lambda: type(pcbnew.FOOTPRINT_VARIANT().GetFields()).__name__)
+call("FOOTPRINT_VARIANT.set_field_none", lambda: pcbnew.FOOTPRINT_VARIANT().SetFieldValue("a", None))
+call("FOOTPRINT_VARIANT.get_field_wx", lambda: pcbnew.FOOTPRINT_VARIANT().GetFieldValue(pcbnew.wxString()))
+call("FOOTPRINT_VARIANT.eq", lambda: [pcbnew.FOOTPRINT_VARIANT() == pcbnew.FOOTPRINT_VARIANT(), pcbnew.FOOTPRINT_VARIANT("a") == pcbnew.FOOTPRINT_VARIANT("b"), pcbnew.FOOTPRINT_VARIANT("a") != pcbnew.FOOTPRINT_VARIANT("a")])
+call("FOOTPRINT_VARIANT.eq_flags", lambda: (lambda a, b: (a.SetDNP(True), a == b, b.SetDNP(True), a == b)[1::2])(pcbnew.FOOTPRINT_VARIANT(), pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.eq_fields", lambda: (lambda a, b: (a.SetFieldValue("k", "v"), a == b, b.SetFieldValue("k", "v"), a == b)[1::2])(pcbnew.FOOTPRINT_VARIANT(), pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.eq_other", lambda: pcbnew.FOOTPRINT_VARIANT() == 1)
+call("FOOTPRINT_VARIANT.hash", lambda: hash(pcbnew.FOOTPRINT_VARIANT()))
+call("FOOTPRINT_VARIANT.has", lambda: [hasattr(pcbnew.FOOTPRINT_VARIANT(), name) for name in ("GetName", "SetName", "GetDNP", "SetDNP", "GetExcludedFromBOM", "SetExcludedFromBOM", "GetExcludedFromPosFiles", "SetExcludedFromPosFiles", "GetFieldValue", "SetFieldValue", "HasFieldValue", "GetFields", "thisown", "foo")])
+
+call("KI_PARAM_ERROR.new", lambda: str(pcbnew.KI_PARAM_ERROR().What()))
+call("KI_PARAM_ERROR.new_wx", lambda: (lambda w: str(pcbnew.KI_PARAM_ERROR(w).What()))(pcbnew.wxString()))
+call("KI_PARAM_ERROR.new_str", lambda: pcbnew.KI_PARAM_ERROR("a"))
+call("KI_PARAM_ERROR.new_two", lambda: pcbnew.KI_PARAM_ERROR(pcbnew.wxString(), pcbnew.wxString()))
+call("KI_PARAM_ERROR.what_type", lambda: type(pcbnew.KI_PARAM_ERROR().What()).__name__)
+call("KI_PARAM_ERROR.eq", lambda: pcbnew.KI_PARAM_ERROR() == pcbnew.KI_PARAM_ERROR())
+call("KI_PARAM_ERROR.has", lambda: [hasattr(pcbnew.KI_PARAM_ERROR(), name) for name in ("What", "thisown", "what", "foo")])
+call("KI_PARAM_ERROR.is_exception", lambda: isinstance(pcbnew.KI_PARAM_ERROR(), BaseException))
+
+call("IO_ERROR.new", lambda: [str(pcbnew.IO_ERROR().What()), str(pcbnew.IO_ERROR().Problem()), str(pcbnew.IO_ERROR().Where()), pcbnew.IO_ERROR().what()])
+call("IO_ERROR.new_four", lambda: (lambda e: [str(e.What()), str(e.Problem()), str(e.Where()), e.what()])(pcbnew.IO_ERROR(pcbnew.wxString(), "a/b/c.cpp", "fn", 3)))
+call("IO_ERROR.init", lambda: (lambda e: (e.init(pcbnew.wxString(), "dir/file.cpp", "func", 12), [str(e.What()), str(e.Problem()), str(e.Where()), e.what()])[1])(pcbnew.IO_ERROR()))
+call("IO_ERROR.init_nodir", lambda: (lambda e: (e.init(pcbnew.wxString(), "file.cpp", "func", 12), str(e.Where()))[1])(pcbnew.IO_ERROR()))
+call("IO_ERROR.init_trailing", lambda: (lambda e: (e.init(pcbnew.wxString(), "dir/", "", -1), str(e.Where()))[1])(pcbnew.IO_ERROR()))
+call("IO_ERROR.init_str", lambda: pcbnew.IO_ERROR().init("p", "f", "g", 1))
+call("IO_ERROR.init_bad_line", lambda: pcbnew.IO_ERROR().init(pcbnew.wxString(), "f", "g", "1"))
+call("IO_ERROR.init_bad_file", lambda: pcbnew.IO_ERROR().init(pcbnew.wxString(), 1, "g", 1))
+call("IO_ERROR.new_str", lambda: pcbnew.IO_ERROR("p"))
+call("IO_ERROR.new_three", lambda: pcbnew.IO_ERROR(pcbnew.wxString(), "a", "b"))
+call("IO_ERROR.is_exception", lambda: isinstance(pcbnew.IO_ERROR(), BaseException))
+call("IO_ERROR.has", lambda: [hasattr(pcbnew.IO_ERROR(), name) for name in ("What", "Problem", "Where", "what", "init", "thisown", "foo")])
+
+call("OUTPUTFORMATTER.new", lambda: pcbnew.OUTPUTFORMATTER())
+call("OUTPUTFORMATTER.has", lambda: [hasattr(pcbnew.OUTPUTFORMATTER, name) for name in ("Print", "Finish", "GetQuoteChar", "Quotes", "Quotew", "thisown", "foo")])
+
+call("STRING_FORMATTER.new", lambda: (lambda f: [f.GetString(), f.GetQuoteChar("")])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.new_reserve", lambda: pcbnew.STRING_FORMATTER(10).GetString())
+call("STRING_FORMATTER.new_quote", lambda: pcbnew.STRING_FORMATTER(10, "'").GetQuoteChar("a b"))
+call("STRING_FORMATTER.new_quote_int", lambda: pcbnew.STRING_FORMATTER(10, 39).GetQuoteChar("a b"))
+call("STRING_FORMATTER.new_quote_long", lambda: pcbnew.STRING_FORMATTER(10, "ab"))
+call("STRING_FORMATTER.new_str", lambda: pcbnew.STRING_FORMATTER("a"))
+call("STRING_FORMATTER.new_three", lambda: pcbnew.STRING_FORMATTER(1, "a", 3))
+call("STRING_FORMATTER.new_float", lambda: pcbnew.STRING_FORMATTER(1.5))
+call("STRING_FORMATTER.new_bool", lambda: pcbnew.STRING_FORMATTER(True).GetString())
+call("STRING_FORMATTER.print", lambda: (lambda f: (f.Print("(a b)"), f.GetString())[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.print_count", lambda: pcbnew.STRING_FORMATTER().Print("abc"))
+call("STRING_FORMATTER.print_nest", lambda: (lambda f: (f.Print(2, "x"), f.Print(0, "y"), f.Print(-1, "z"), f.GetString())[3])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.print_nest_count", lambda: pcbnew.STRING_FORMATTER().Print(3, "x"))
+call("STRING_FORMATTER.print_percent", lambda: (lambda f: (f.Print("100%%"), f.GetString())[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.print_percent_count", lambda: pcbnew.STRING_FORMATTER().Print("100%%"))
+call("STRING_FORMATTER.print_utf8", lambda: pcbnew.STRING_FORMATTER().Print("é"))
+call("STRING_FORMATTER.print_int", lambda: pcbnew.STRING_FORMATTER().Print(1))
+call("STRING_FORMATTER.print_none", lambda: pcbnew.STRING_FORMATTER().Print())
+call("STRING_FORMATTER.print_three", lambda: pcbnew.STRING_FORMATTER().Print(1, "a", "b"))
+call("STRING_FORMATTER.print_bad_nest", lambda: pcbnew.STRING_FORMATTER().Print("a", "b"))
+call("STRING_FORMATTER.print_float_nest", lambda: pcbnew.STRING_FORMATTER().Print(1.5, "b"))
+call("STRING_FORMATTER.print_wx", lambda: pcbnew.STRING_FORMATTER().Print(pcbnew.wxString()))
+call("STRING_FORMATTER.print_empty", lambda: pcbnew.STRING_FORMATTER().Print(""))
+call("STRING_FORMATTER.clear", lambda: (lambda f: (f.Print("abc"), f.Clear(), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.clear_ret", lambda: pcbnew.STRING_FORMATTER().Clear())
+call("STRING_FORMATTER.finish", lambda: pcbnew.STRING_FORMATTER().Finish())
+call("STRING_FORMATTER.strip", lambda: (lambda f: (f.Print("( a\tb\n\"c\" )"), f.StripUseless(), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.strip_ret", lambda: pcbnew.STRING_FORMATTER().StripUseless())
+call("STRING_FORMATTER.mutable", lambda: (lambda f: (f.Print("abc"), str(f.MutableString()))[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.mutable_type", lambda: type(pcbnew.STRING_FORMATTER().MutableString()).__name__)
+call("STRING_FORMATTER.mutable_alias", lambda: (lambda f: (f.Print("abc"), f.MutableString().clear(), f.GetString())[2])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.mutable_append", lambda: (lambda f: (f.MutableString().append("zz"), f.GetString())[1])(pcbnew.STRING_FORMATTER()))
+call("STRING_FORMATTER.get_string_type", lambda: type(pcbnew.STRING_FORMATTER().GetString()).__name__)
+call("STRING_FORMATTER.quotes", lambda: [pcbnew.STRING_FORMATTER().Quotes(text) for text in ("", "abc", "a b", "a\nb", "a\rb", "a\\b", "a\"b", "\t", "é", "a\x01b")])
+call("STRING_FORMATTER.quotes_wx", lambda: pcbnew.STRING_FORMATTER().Quotes(pcbnew.wxString()))
+call("STRING_FORMATTER.quotes_int", lambda: pcbnew.STRING_FORMATTER().Quotes(1))
+call("STRING_FORMATTER.quotes_none", lambda: pcbnew.STRING_FORMATTER().Quotes(None))
+call("STRING_FORMATTER.quotew", lambda: [pcbnew.STRING_FORMATTER().Quotew(pcbnew.wxString())])
+call("STRING_FORMATTER.quotew_str", lambda: pcbnew.STRING_FORMATTER().Quotew("a\"b"))
+call("STRING_FORMATTER.quotew_int", lambda: pcbnew.STRING_FORMATTER().Quotew(1))
+call("STRING_FORMATTER.quotew_utf8", lambda: pcbnew.STRING_FORMATTER().Quotew("é\n"))
+call("STRING_FORMATTER.quote_char", lambda: [pcbnew.STRING_FORMATTER().GetQuoteChar(text) for text in ("", "abc", "a b", "#a", "a#", "-a", "a-b", "a(b", "a)b", "a%b", "a{b", "a}b", "a\tb", "a\nb", "a\"b", "é", "a'b")])
+call("STRING_FORMATTER.quote_char_custom", lambda: [pcbnew.STRING_FORMATTER(5, "'").GetQuoteChar(text) for text in ("", "abc", "a b", "#a")])
+call("STRING_FORMATTER.quote_char_int", lambda: pcbnew.STRING_FORMATTER().GetQuoteChar(1))
+call("STRING_FORMATTER.quote_char_wx", lambda: pcbnew.STRING_FORMATTER().GetQuoteChar(pcbnew.wxString()))
+call("STRING_FORMATTER.has", lambda: [hasattr(pcbnew.STRING_FORMATTER(), name) for name in ("Print", "Finish", "GetQuoteChar", "Quotes", "Quotew", "GetString", "Clear", "StripUseless", "MutableString", "thisown", "foo")])
+call("STRING_FORMATTER.isinstance", lambda: isinstance(pcbnew.STRING_FORMATTER(), pcbnew.OUTPUTFORMATTER))
+call("STRING_FORMATTER.eq", lambda: pcbnew.STRING_FORMATTER() == pcbnew.STRING_FORMATTER())
+
+call("StructColors.new", lambda: field_state(pcbnew.StructColors(), ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red")))
+call("StructColors.new_arg", lambda: pcbnew.StructColors(1))
+call("StructColors.colorRefs", lambda: field_state(pcbnew.colorRefs(), ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red")))
+call("StructColors.eq", lambda: pcbnew.StructColors() == pcbnew.StructColors())
+call("StructColors.has", lambda: [hasattr(pcbnew.StructColors, name) for name in ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red", "thisown", "foo")])
+call("StructColors.set", lambda: (lambda o: (setattr(o, "m_Blue", 5), setattr(o, "m_Green", True), setattr(o, "m_Red", 255), setattr(o, "m_Numcolor", -1), setattr(o, "m_LightColor", 300), setattr(o, "m_ColorName", "x"), field_state(o, ("m_Blue", "m_ColorName", "m_Green", "m_LightColor", "m_Numcolor", "m_Red")))[6])(pcbnew.StructColors()))
+call("StructColors.set_big", lambda: setattr(pcbnew.StructColors(), "m_Blue", 256))
+call("StructColors.set_neg", lambda: setattr(pcbnew.StructColors(), "m_Red", -1))
+call("StructColors.set_float", lambda: setattr(pcbnew.StructColors(), "m_Green", 1.5))
+call("StructColors.set_str", lambda: setattr(pcbnew.StructColors(), "m_Green", "a"))
+call("StructColors.set_none", lambda: setattr(pcbnew.StructColors(), "m_Blue", None))
+call("StructColors.set_num_float", lambda: setattr(pcbnew.StructColors(), "m_Numcolor", 1.5))
+call("StructColors.set_num_big", lambda: setattr(pcbnew.StructColors(), "m_Numcolor", 2**33))
+call("StructColors.set_light_none", lambda: setattr(pcbnew.StructColors(), "m_LightColor", None))
+call("StructColors.set_name_int", lambda: setattr(pcbnew.StructColors(), "m_ColorName", 1))
+call("StructColors.set_name_none", lambda: setattr(pcbnew.StructColors(), "m_ColorName", None))
+call("StructColors.set_name_bytes", lambda: setattr(pcbnew.StructColors(), "m_ColorName", b"b"))
+
+KIID_U = "01234567-89ab-cdef-0123-456789abcdef"
+KIID_V = "11111111-2222-3333-4444-555555555555"
+KIID_NIL = "00000000-0000-0000-0000-000000000000"
+
+
+def seeded(seed, function):
+    pcbnew.KIID.SeedGenerator(seed)
+    try:
+        return function()
+    finally:
+        pcbnew.KIID.CreateNilUuids(False)
+
+
+def kiid_text(text):
+    return pcbnew.KIID(text).AsString()
+
+
+for kiid_name, kiid_argument in (
+    ("str", KIID_U), ("upper", KIID_U.upper()), ("nodash", KIID_U.replace("-", "")), ("braces", "{" + KIID_U + "}"), ("nil", KIID_NIL),
+    ("legacy8", "1a2b3c4d"), ("legacy_upper", "ABCDEF12"), ("legacy1", "1"), ("legacy3", "abc"), ("legacy0", "0"), ("legacy_ffff", "ffffffff"), ("short", "123"),
+):
+    call(f"KIID.new_{kiid_name}", lambda: [pcbnew.KIID(kiid_argument).AsString(), pcbnew.KIID(kiid_argument).AsLegacyTimestamp(), pcbnew.KIID(kiid_argument).AsLegacyTimestampString(), pcbnew.KIID(kiid_argument).IsLegacyTimestamp()])
+for kiid_name, kiid_argument in (("bad", "zz"), ("empty", ""), ("nine", "123456789"), ("ws", " " + KIID_U), ("partial_dash", "01234567-89abcdef0123456789abcdef"), ("dash_wrong", "0123456789ab-cdef-0123-456789abcdef"), ("braces_open", "{" + KIID_U), ("braces_mismatch", "{" + KIID_U + ")"), ("trailing", KIID_U + "0"), ("utf8", "é")):
+    call(f"KIID.new_random_{kiid_name}", lambda: seeded(5, lambda: pcbnew.KIID(kiid_argument).AsString()))
+call("KIID.new_zero", lambda: pcbnew.KIID(0).AsString())
+call("KIID.new_false", lambda: pcbnew.KIID(False).AsString())
+call("KIID.new_float", lambda: pcbnew.KIID(1.5))
+call("KIID.new_none", lambda: pcbnew.KIID(None))
+call("KIID.new_two", lambda: pcbnew.KIID(KIID_U, KIID_U))
+call("KIID.new_copy", lambda: pcbnew.KIID(pcbnew.KIID(KIID_U)))
+call("KIID.new_list", lambda: pcbnew.KIID([]))
+call("KIID.new_bytes", lambda: pcbnew.KIID(b"a"))
+call("KIID.new_seeded", lambda: seeded(5, lambda: [pcbnew.KIID().AsString(), pcbnew.KIID().AsString()]))
+call("KIID.new_seeded_again", lambda: seeded(5, lambda: pcbnew.KIID().AsString()))
+for kiid_seed in (0, 1, 7, 12345, 2**32 - 1):
+    call(f"KIID.seed_{kiid_seed}", lambda: seeded(kiid_seed, lambda: [pcbnew.KIID().AsString() for _ in range(5)]))
+call("KIID.new_unseeded_shape", lambda: (lambda text: [len(text), text[8], text[13], text[14], text[18], text[19], text[23], text[19] in "89ab"])(pcbnew.KIID().AsString()))
+call("KIID.new_unseeded_distinct", lambda: pcbnew.KIID().AsString() != pcbnew.KIID().AsString())
+call("KIID.seed_str", lambda: pcbnew.KIID.SeedGenerator("a"))
+call("KIID.seed_neg", lambda: pcbnew.KIID.SeedGenerator(-1))
+call("KIID.seed_big", lambda: pcbnew.KIID.SeedGenerator(2**32))
+call("KIID.seed_float", lambda: pcbnew.KIID.SeedGenerator(1.5))
+call("KIID.seed_none", lambda: pcbnew.KIID.SeedGenerator(None))
+call("KIID.seed_ret", lambda: pcbnew.KIID.SeedGenerator(5))
+call("KIID.nil_flag", lambda: seeded(5, lambda: (pcbnew.KIID.CreateNilUuids(True), pcbnew.KIID().AsString(), pcbnew.KIID().AsString(), pcbnew.KIID.CreateNilUuids(False), pcbnew.KIID().AsString())[1:]))
+call("KIID.nil_flag_default", lambda: seeded(5, lambda: (pcbnew.KIID.CreateNilUuids(), pcbnew.KIID().AsString())[1]))
+call("KIID.nil_flag_parse", lambda: seeded(5, lambda: (pcbnew.KIID.CreateNilUuids(True), pcbnew.KIID("zz").AsString())[1]))
+call("KIID.nil_flag_convert", lambda: seeded(5, lambda: (pcbnew.KIID.CreateNilUuids(True), (lambda k: (k.ConvertTimestampToUuid(), k.AsString())[1])(pcbnew.KIID("1a2b3c4d")))[1]))
+call("KIID.nil_flag_int", lambda: pcbnew.KIID.CreateNilUuids(1))
+call("KIID.nil_flag_str", lambda: pcbnew.KIID.CreateNilUuids("a"))
+call("KIID.nil_flag_none", lambda: pcbnew.KIID.CreateNilUuids(None))
+call("KIID.nil_flag_ret", lambda: pcbnew.KIID.CreateNilUuids(False))
+call("KIID.asstd", lambda: [pcbnew.KIID(KIID_U).AsStdString(), type(pcbnew.KIID(KIID_U).AsStdString()).__name__, type(pcbnew.KIID(KIID_U).AsString()).__name__])
+call("KIID.legacy", lambda: [pcbnew.KIID(KIID_U).AsLegacyTimestamp(), pcbnew.KIID(KIID_U).AsLegacyTimestampString(), pcbnew.KIID(KIID_U).IsLegacyTimestamp(), pcbnew.KIID("00000000-0000-0000-0000-00001a2b3c4d").IsLegacyTimestamp(), pcbnew.KIID("00000000-0000-0000-0000-00001a2b3c4d").AsLegacyTimestamp(), pcbnew.KIID("80000000").AsLegacyTimestamp()])
+call("KIID.increment", lambda: [(lambda k: (k.Increment(), k.AsString())[1])(pcbnew.KIID(text)) for text in (KIID_U, "ffffffff-ffff-ffff-ffff-ffffffffffff", "1a2b3cff", "00000000-0000-0000-00ff-ffffffffffff", KIID_NIL)])
+call("KIID.increment_ret", lambda: pcbnew.KIID(KIID_U).Increment())
+call("KIID.increment_arg", lambda: pcbnew.KIID(KIID_U).Increment(1))
+call("KIID.convert", lambda: seeded(5, lambda: [(lambda k: (k.ConvertTimestampToUuid(), k.AsString(), k.IsLegacyTimestamp())[1:])(pcbnew.KIID(text)) for text in ("1a2b3c4d", KIID_U, KIID_NIL)]))
+call("KIID.convert_ret", lambda: pcbnew.KIID(KIID_U).ConvertTimestampToUuid())
+call("KIID.convert_class", lambda: pcbnew.KIID.ConvertTimestampToUuid("1a2b3c4d"))
+call("KIID.clone", lambda: (lambda k: (k.Clone(pcbnew.KIID(KIID_V)), k.AsString())[1])(pcbnew.KIID(KIID_U)))
+call("KIID.clone_ret", lambda: pcbnew.KIID(KIID_U).Clone(pcbnew.KIID(KIID_V)))
+call("KIID.clone_str", lambda: pcbnew.KIID(KIID_U).Clone(KIID_V))
+call("KIID.clone_none", lambda: pcbnew.KIID(KIID_U).Clone(None))
+call("KIID.clone_noarg", lambda: pcbnew.KIID(KIID_U).Clone())
+call("KIID.clone_alias", lambda: (lambda a, b: (a.Clone(b), b.Increment(), a.AsString(), b.AsString())[2:])(pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_V)))
+call("KIID.from_name", lambda: [pcbnew.KIID.FromName(name).AsString() for name in ("a", "", "é", "KiCad", "a" * 200)])
+call("KIID.from_name_inst", lambda: pcbnew.KIID(KIID_U).FromName("a").AsString())
+call("KIID.from_name_type", lambda: type(pcbnew.KIID.FromName("a")).__name__)
+call("KIID.from_name_int", lambda: pcbnew.KIID.FromName(1))
+call("KIID.from_name_none", lambda: pcbnew.KIID.FromName(None))
+call("KIID.from_name_bytes", lambda: pcbnew.KIID.FromName(b"a"))
+call("KIID.from_name_two", lambda: pcbnew.KIID.FromName("a", "b"))
+call("KIID.combine", lambda: [pcbnew.KIID.Combine(pcbnew.KIID(first), pcbnew.KIID(second)).AsString() for first, second in ((KIID_U, KIID_V), (KIID_NIL, KIID_V), (KIID_U, KIID_U), ("1a2b3c4d", "ffffffff"))])
+call("KIID.combine_inst", lambda: pcbnew.KIID(KIID_U).Combine(pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_V)).AsString())
+call("KIID.combine_one", lambda: pcbnew.KIID.Combine(pcbnew.KIID(KIID_U)))
+call("KIID.combine_three", lambda: pcbnew.KIID.Combine(pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_V), pcbnew.KIID(KIID_V)))
+call("KIID.combine_str", lambda: pcbnew.KIID.Combine(KIID_U, KIID_V))
+call("KIID.combine_none", lambda: pcbnew.KIID.Combine(None, pcbnew.KIID(KIID_V)))
+call("KIID.combine_none2", lambda: pcbnew.KIID.Combine(pcbnew.KIID(KIID_V), None))
+call("KIID.combine_type", lambda: type(pcbnew.KIID.Combine(pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_V))).__name__)
+call("KIID.sniff", lambda: [pcbnew.KIID.SniffTest(text) for text in (KIID_U, KIID_U.upper(), "zz", "", KIID_U.replace("-", ""), KIID_U + "0", "1a2b3c4d", "0123456789abcdef-0123-4567-89abcdef", "g" * 36, "-" * 36, "é" * 36, "0" * 36)])
+call("KIID.sniff_int", lambda: pcbnew.KIID.SniffTest(5))
+call("KIID.sniff_none", lambda: pcbnew.KIID.SniffTest(None))
+call("KIID.sniff_bytes", lambda: pcbnew.KIID.SniffTest(KIID_U.encode()))
+call("KIID.sniff_inst", lambda: pcbnew.KIID(KIID_U).SniffTest(KIID_U))
+call("KIID.sniff_noarg", lambda: pcbnew.KIID.SniffTest())
+call("KIID.eq", lambda: [pcbnew.KIID(KIID_U) == pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_U) == pcbnew.KIID(KIID_U.upper()), pcbnew.KIID(KIID_U) != pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_U) != pcbnew.KIID(KIID_V), pcbnew.KIID(KIID_U) == KIID_U, pcbnew.KIID(KIID_U) == 1, pcbnew.KIID(KIID_U) == None, pcbnew.KIID(KIID_U) != None])
+call("KIID.eq_legacy", lambda: [pcbnew.KIID("1a2b3c4d") == pcbnew.KIID("00000000-0000-0000-0000-00001a2b3c4d"), pcbnew.KIID("1a2b3c4d") == pcbnew.KIID("1A2B3C4D")])
+call("KIID.lt", lambda: [pcbnew.KIID(KIID_NIL) < pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_U) < pcbnew.KIID(KIID_NIL), pcbnew.KIID(KIID_U) < pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_U) < pcbnew.KIID(KIID_V), pcbnew.KIID("ffffffff-ffff-ffff-ffff-ffffffffffff") < pcbnew.KIID(KIID_V), pcbnew.KIID("00000000-0000-0000-0000-000000000001") < pcbnew.KIID("00000000-0000-0000-0000-000000000002")])
+call("KIID.gt", lambda: [pcbnew.KIID(KIID_U) > pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_V) > pcbnew.KIID(KIID_U), pcbnew.KIID(KIID_U) > pcbnew.KIID(KIID_V)])
+call("KIID.le", lambda: pcbnew.KIID(KIID_U) <= pcbnew.KIID(KIID_U))
+call("KIID.ge", lambda: pcbnew.KIID(KIID_U) >= pcbnew.KIID(KIID_U))
+call("KIID.lt_str", lambda: pcbnew.KIID(KIID_U) < KIID_U)
+call("KIID.lt_none", lambda: pcbnew.KIID(KIID_U) < None)
+call("KIID.hash", lambda: hash(pcbnew.KIID(KIID_U)))
+call("KIID.set", lambda: {pcbnew.KIID(KIID_U)})
+call("KIID.len", lambda: len(pcbnew.KIID(KIID_U)))
+call("KIID.str_form", lambda: [str(pcbnew.KIID(KIID_U))[:34], repr(pcbnew.KIID(KIID_U))[:34], str(pcbnew.KIID(KIID_U)).endswith("> >")])
+call("KIID.thisown", lambda: pcbnew.KIID(KIID_U).thisown)
+call("KIID.has", lambda: [hasattr(pcbnew.KIID, name) for name in ("AsLegacyTimestamp", "AsLegacyTimestampString", "AsStdString", "AsString", "Clone", "Combine", "ConvertTimestampToUuid", "CreateNilUuids", "FromName", "Increment", "IsLegacyTimestamp", "SeedGenerator", "SniffTest", "thisown", "foo", "__lt__", "__gt__", "__le__", "__ge__", "__eq__", "__ne__")])
+call("KIID.m_Uuid_nonnil", lambda: pcbnew.KIID(KIID_U).AsString() != KIID_NIL)
+call("KIID.attr_set", lambda: setattr(pcbnew.KIID(KIID_U), "foo", 1))
+
+call("KIID_PATH.new", lambda: [pcbnew.KIID_PATH().AsString(), pcbnew.KIID_PATH().empty(), pcbnew.KIID_PATH().size(), len(pcbnew.KIID_PATH())])
+call("KIID_PATH.new_str", lambda: [pcbnew.KIID_PATH(text).AsString() for text in (KIID_U, "/" + KIID_U, "/" + KIID_U + "/" + KIID_V, KIID_U + "/" + KIID_V, "//" + KIID_U + "//", "/", "", "1a2b3c4d", "/1a2b3c4d/" + KIID_U, "{" + KIID_U + "}", KIID_U.upper(), "3")])
+call("KIID_PATH.new_random", lambda: seeded(5, lambda: [pcbnew.KIID_PATH(text).AsString() for text in ("zz", "/zz/" + KIID_U + "/yy", "-1", "None", "1.5")]))
+call("KIID_PATH.new_objects", lambda: seeded(5, lambda: [pcbnew.KIID_PATH(value).AsString() for value in (3, 2, None, 1.5, True, [pcbnew.KIID(KIID_U)], [KIID_U], pcbnew.KIID(KIID_U), (1, 2))]))
+call("KIID_PATH.new_neg", lambda: seeded(5, lambda: pcbnew.KIID_PATH(-1).AsString()))
+call("KIID_PATH.new_size", lambda: [pcbnew.KIID_PATH(value).size() for value in (3, 2, 0, "", "/", KIID_U, "/a/b")])
+call("KIID_PATH.new_bytes", lambda: pcbnew.KIID_PATH(KIID_U.encode()).AsString())
+call("KIID_PATH.new_two", lambda: pcbnew.KIID_PATH(2, pcbnew.KIID(KIID_U)))
+call("KIID_PATH.new_copy", lambda: (lambda a: (lambda b: (b.push_back(pcbnew.KIID(KIID_V)), a.AsString(), b.AsString())[1:])(pcbnew.KIID_PATH(a)))(pcbnew.KIID_PATH(KIID_U)))
+call("KIID_PATH.size", lambda: [pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V).size(), len(pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V)), pcbnew.KIID_PATH("/" + KIID_U).empty(), bool(pcbnew.KIID_PATH()), bool(pcbnew.KIID_PATH(KIID_U))])
+call("KIID_PATH.items", lambda: [(lambda p: [p[0].AsString(), p[-1].AsString(), p.front().AsString(), p.back().AsString(), [k.AsString() for k in p], type(p[0]).__name__])(pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V))])
+call("KIID_PATH.getitem_oob", lambda: pcbnew.KIID_PATH(KIID_U)[3])
+call("KIID_PATH.getitem_oob_neg", lambda: pcbnew.KIID_PATH(KIID_U)[-3])
+call("KIID_PATH.getitem_str", lambda: pcbnew.KIID_PATH(KIID_U)["a"])
+call("KIID_PATH.setitem", lambda: (lambda p: (p.__setitem__(0, pcbnew.KIID(KIID_V)), p.AsString())[1])(pcbnew.KIID_PATH(KIID_U)))
+call("KIID_PATH.setitem_str", lambda: pcbnew.KIID_PATH(KIID_U).__setitem__(0, KIID_V))
+call("KIID_PATH.setitem_oob", lambda: pcbnew.KIID_PATH(KIID_U).__setitem__(3, pcbnew.KIID(KIID_V)))
+call("KIID_PATH.delitem", lambda: (lambda p: (p.__delitem__(0), p.AsString())[1])(pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V)))
+call("KIID_PATH.delitem_oob", lambda: pcbnew.KIID_PATH(KIID_U).__delitem__(3))
+call("KIID_PATH.append", lambda: (lambda p: (p.append(pcbnew.KIID(KIID_U)), p.push_back(pcbnew.KIID(KIID_V)), p.AsString(), p.size())[2:])(pcbnew.KIID_PATH()))
+call("KIID_PATH.append_str", lambda: pcbnew.KIID_PATH().append(KIID_U))
+call("KIID_PATH.push_back_none", lambda: pcbnew.KIID_PATH().push_back(None))
+call("KIID_PATH.pop", lambda: (lambda p: (p.pop().AsString(), p.AsString(), p.pop_back(), p.AsString()))(pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V)))
+call("KIID_PATH.pop_empty", lambda: pcbnew.KIID_PATH().pop())
+call("KIID_PATH.pop_back_empty", lambda: pcbnew.KIID_PATH().pop_back())
+call("KIID_PATH.clear", lambda: (lambda p: (p.clear(), p.AsString(), p.size())[1:])(pcbnew.KIID_PATH(KIID_U)))
+call("KIID_PATH.resize", lambda: (lambda p: (p.resize(2), p.size(), [x.AsString() == KIID_NIL for x in p])[1:])(pcbnew.KIID_PATH()))
+call("KIID_PATH.resize_value", lambda: (lambda p: (p.resize(2, pcbnew.KIID(KIID_U)), p.AsString(), p.resize(1), p.AsString())[1::2])(pcbnew.KIID_PATH()))
+call("KIID_PATH.assign", lambda: (lambda p: (p.assign(2, pcbnew.KIID(KIID_U)), p.AsString())[1])(pcbnew.KIID_PATH()))
+call("KIID_PATH.swap", lambda: (lambda a, b: (a.swap(b), a.AsString(), b.AsString())[1:])(pcbnew.KIID_PATH(KIID_U), pcbnew.KIID_PATH(KIID_V)))
+call("KIID_PATH.insert", lambda: (lambda p: (p.insert(p.begin(), pcbnew.KIID(KIID_V)), p.AsString())[1])(pcbnew.KIID_PATH(KIID_U)))
+call("KIID_PATH.insert_end", lambda: (lambda p: (p.insert(p.end(), pcbnew.KIID(KIID_V)), p.AsString())[1])(pcbnew.KIID_PATH(KIID_U)))
+call("KIID_PATH.erase", lambda: (lambda p: (p.erase(p.begin()), p.AsString())[1])(pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V)))
+call("KIID_PATH.reserve", lambda: (lambda p: (p.capacity(), p.reserve(10), p.capacity())[0::2])(pcbnew.KIID_PATH()))
+call("KIID_PATH.iterators", lambda: (lambda p: [type(p.begin()).__name__, p.begin().value().AsString(), p.rbegin().value().AsString(), type(p.iterator()).__name__, type(p.get_allocator()).__name__])(pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V)))
+call("KIID_PATH.iter_loop", lambda: [k.AsString() for k in pcbnew.KIID_PATH("/" + KIID_U + "/" + KIID_V)])
+call("KIID_PATH.contains", lambda: [pcbnew.KIID(KIID_U) in pcbnew.KIID_PATH(KIID_U), pcbnew.KIID(KIID_V) in pcbnew.KIID_PATH(KIID_U), KIID_U in pcbnew.KIID_PATH(KIID_U)])
+call("KIID_PATH.ends_with", lambda: [pcbnew.KIID_PATH(a).EndsWith(pcbnew.KIID_PATH(b)) for a, b in (("/" + KIID_U, "/" + KIID_U), ("/" + KIID_U + "/" + KIID_V, "/" + KIID_V), ("/" + KIID_U + "/" + KIID_V, "/" + KIID_U), ("/" + KIID_U, ""), ("", "/" + KIID_U), ("", ""), ("/" + KIID_U, "/" + KIID_V + "/" + KIID_U), ("/" + KIID_U + "/" + KIID_V + "/" + KIID_U, "/" + KIID_V + "/" + KIID_U))])
+call("KIID_PATH.ends_with_str", lambda: pcbnew.KIID_PATH(KIID_U).EndsWith(KIID_U))
+call("KIID_PATH.ends_with_none", lambda: pcbnew.KIID_PATH(KIID_U).EndsWith(None))
+call("KIID_PATH.ends_with_noarg", lambda: pcbnew.KIID_PATH(KIID_U).EndsWith())
+call("KIID_PATH.make_relative", lambda: [(lambda p, q: (p.MakeRelativeTo(q), p.AsString()))(pcbnew.KIID_PATH(a), pcbnew.KIID_PATH(b)) for a, b in (("/" + KIID_U + "/" + KIID_V, "/" + KIID_U), ("/" + KIID_U + "/" + KIID_V, "/" + KIID_V), ("/" + KIID_U, "/" + KIID_U + "/" + KIID_V), ("/" + KIID_U, ""), ("", ""), ("", "/" + KIID_U), ("/" + KIID_U, "/" + KIID_U), ("/" + KIID_U + "/" + KIID_V + "/" + KIID_U, "/" + KIID_U + "/" + KIID_V))])
+call("KIID_PATH.make_relative_str", lambda: pcbnew.KIID_PATH(KIID_U).MakeRelativeTo(KIID_U))
+call("KIID_PATH.make_relative_none", lambda: pcbnew.KIID_PATH(KIID_U).MakeRelativeTo(None))
+call("KIID_PATH.make_relative_two", lambda: pcbnew.KIID_PATH(KIID_U).MakeRelativeTo(pcbnew.KIID_PATH(KIID_U), pcbnew.KIID_PATH(KIID_U)))
+call("KIID_PATH.make_relative_self", lambda: (lambda p: (p.MakeRelativeTo(p), p.AsString()))(pcbnew.KIID_PATH("/" + KIID_U)))
+call("KIID_PATH.eq", lambda: [pcbnew.KIID_PATH(KIID_U) == pcbnew.KIID_PATH(KIID_U), pcbnew.KIID_PATH(KIID_U) != pcbnew.KIID_PATH(KIID_U), pcbnew.KIID_PATH(KIID_U) == pcbnew.KIID_PATH(KIID_V), pcbnew.KIID_PATH(KIID_U) == pcbnew.KIID_PATH(KIID_U + "/" + KIID_U), pcbnew.KIID_PATH() == pcbnew.KIID_PATH(), pcbnew.KIID_PATH(KIID_U) == 1, pcbnew.KIID_PATH(KIID_U) == [pcbnew.KIID(KIID_U)], pcbnew.KIID_PATH(KIID_U) == None])
+call("KIID_PATH.lt", lambda: [pcbnew.KIID_PATH(KIID_U) < pcbnew.KIID_PATH(KIID_V), pcbnew.KIID_PATH(KIID_V) < pcbnew.KIID_PATH(KIID_U), pcbnew.KIID_PATH(KIID_U) < pcbnew.KIID_PATH(KIID_U), pcbnew.KIID_PATH() < pcbnew.KIID_PATH(KIID_U), pcbnew.KIID_PATH(KIID_U) < pcbnew.KIID_PATH()])
+call("KIID_PATH.lt_int", lambda: pcbnew.KIID_PATH(KIID_U) < 1)
+call("KIID_PATH.hash", lambda: hash(pcbnew.KIID_PATH(KIID_U)))
+call("KIID_PATH.mul", lambda: pcbnew.KIID_PATH(KIID_U) * 2)
+call("KIID_PATH.add", lambda: pcbnew.KIID_PATH(KIID_U) + pcbnew.KIID_PATH(KIID_V))
+call("KIID_PATH.str_form", lambda: [str(pcbnew.KIID_PATH(KIID_U))[:36], repr(pcbnew.KIID_PATH(KIID_U))[:36]])
+call("KIID_PATH.isinstance", lambda: [isinstance(pcbnew.KIID_PATH(), pcbnew.KIID_VECT_LIST), type(pcbnew.KIID_PATH()).__name__, pcbnew.KIID_PATH().thisown])
+call("KIID_PATH.has", lambda: [hasattr(pcbnew.KIID_PATH(), name) for name in ("AsString", "EndsWith", "MakeRelativeTo", "append", "assign", "back", "begin", "capacity", "clear", "empty", "end", "erase", "front", "get_allocator", "insert", "iterator", "pop", "pop_back", "push_back", "rbegin", "rend", "reserve", "resize", "size", "swap", "thisown", "foo", "sort", "reverse")])
+call("KIID_PATH.value_copy", lambda: (lambda k: (lambda p: (p.append(k), k.Increment(), p.AsString(), k.AsString())[2:])(pcbnew.KIID_PATH()))(pcbnew.KIID(KIID_U)))
+call("KIID_VECT_LIST.default_elements", lambda: seeded(5, lambda: [k.AsString() for k in pcbnew.KIID_VECT_LIST(2)]))
+call("KIID_VECT_LIST.resize_default", lambda: seeded(5, lambda: (lambda v: (v.resize(2), [k.AsString() for k in v])[1])(pcbnew.KIID_VECT_LIST())))
+
+lib_u = pcbnew.UTF8
+LIB = pcbnew.LIB_ID
+
+def lib_text(x):
+    return x.c_str() if type(x).__name__ == "UTF8" else x
+
+def lib_state(l):
+    return [lib_text(l.GetLibNickname()), lib_text(l.GetLibItemName()), lib_text(l.GetSubLibraryName()), l.GetFullLibraryName(), l.GetUniStringLibId(), l.GetUniStringLibNickname(), l.GetUniStringLibItemName(), l.GetUniStringSubLibraryName(), l.IsValid(), l.IsLegacy(), l.empty()]
+
+
+def lib_types(l):
+    return [type(x).__name__ for x in (l.GetLibNickname(), l.GetLibItemName(), l.GetSubLibraryName(), l.GetFullLibraryName(), l.GetUniStringLibId(), l.GetUniStringLibNickname(), l.GetUniStringLibItemName(), l.GetUniStringSubLibraryName(), l.IsValid(), l.IsLegacy(), l.empty())]
+
+
+call("LIB_ID.new", lambda: lib_state(LIB()))
+call("LIB_ID.new_types", lambda: lib_types(LIB()))
+call("LIB_ID.new_two", lambda: lib_state(LIB("lib", "item")))
+call("LIB_ID.new_two_types", lambda: lib_types(LIB("lib", "item")))
+call("LIB_ID.new_one", lambda: LIB("a"))
+call("LIB_ID.new_three", lambda: LIB("a", "b", "c"))
+call("LIB_ID.new_int", lambda: LIB(1, 2))
+call("LIB_ID.new_none", lambda: LIB(None, None))
+call("LIB_ID.new_colon", lambda: lib_state(LIB("a:b", "c:d")))
+call("LIB_ID.new_empty_lib", lambda: lib_state(LIB("", "item")))
+call("LIB_ID.new_empty_item", lambda: lib_state(LIB("lib", "")))
+call("LIB_ID.new_utf8", lambda: lib_state(LIB("é", "ü")))
+call("LIB_ID.new_wx", lambda: LIB(pcbnew.wxString(), pcbnew.wxString()).empty())
+call("LIB_ID.parse", lambda: [(lambda l: (l.Parse(lib_u(text)), lib_state(l)))(LIB()) for text in ("lib:item", "item", ":item", "lib:", "", ":", "a:b:c", "lib:it em", "lib:it\tem", "lib:it\\em", "lib:it<em", "lib:it>em", 'lib:it"em', "lib:it\nem", "lib:it\rem", "é:ü")])
+call("LIB_ID.parse_fix", lambda: [(lambda l: (l.Parse(lib_u(text), True), lib_state(l)))(LIB()) for text in ("lib:item", "lib:it em", "lib:it\tem", "lib:it\\em", "lib:it<em", 'lib:it"em', "a:b:c", "lib:é\nx", "lib:it:em")])
+call("LIB_ID.parse_fix_false", lambda: LIB().Parse("lib:it\tem", False))
+call("LIB_ID.parse_int", lambda: LIB().Parse(1))
+call("LIB_ID.parse_none", lambda: LIB().Parse(None))
+call("LIB_ID.parse_noarg", lambda: LIB().Parse())
+call("LIB_ID.parse_two", lambda: LIB().Parse(lib_u("a"), True, 1))
+call("LIB_ID.parse_fix_int", lambda: LIB().Parse(lib_u("a"), 1))
+call("LIB_ID.parse_fix_str", lambda: LIB().Parse(lib_u("a"), "x"))
+call("LIB_ID.parse_clears", lambda: (lambda l: (l.SetSubLibraryName(lib_u("sub")), l.Parse(lib_u("x:y")), lib_state(l))[2])(LIB("a", "b")))
+call("LIB_ID.parse_error_state", lambda: (lambda l: (l.Parse("lib:it\tem"), lib_state(l))[1])(LIB("a", "b")))
+call("LIB_ID.set_lib", lambda: [(lambda l: (l.SetLibNickname(lib_u(text)), lib_state(l)))(LIB("a", "b")) for text in ("x", "", "x:y", ":", "é", "x y")])
+call("LIB_ID.set_item", lambda: [(lambda l: (l.SetLibItemName(lib_u(text)), lib_state(l)))(LIB("a", "b")) for text in ("x", "", "x:y", "it\tem")])
+call("LIB_ID.set_sub", lambda: [(lambda l: (l.SetSubLibraryName(lib_u(text)), lib_state(l)))(LIB("a", "b")) for text in ("sub", "", "é")])
+call("LIB_ID.set_ret", lambda: [LIB().SetSubLibraryName(lib_u("a")), LIB().SetLibNickname(lib_u("a")), LIB().SetLibItemName(lib_u("a"))])
+call("LIB_ID.set_int", lambda: LIB().SetLibNickname(1))
+call("LIB_ID.set_none", lambda: LIB().SetLibNickname(None))
+call("LIB_ID.set_noarg", lambda: LIB().SetLibNickname())
+call("LIB_ID.full_lib", lambda: (lambda l: (l.SetSubLibraryName(lib_u("sub")), l.GetFullLibraryName(), l.IsValid(), l.empty())[1:])(LIB("lib", "item")))
+call("LIB_ID.full_lib_nolib", lambda: (lambda l: (l.SetSubLibraryName(lib_u("sub")), l.GetFullLibraryName())[1])(LIB()))
+call("LIB_ID.clear", lambda: (lambda l: (l.SetSubLibraryName(lib_u("s")), l.clear(), lib_state(l))[2])(LIB("a", "b")))
+call("LIB_ID.clear_ret", lambda: LIB("a", "b").clear())
+call("LIB_ID.clear_arg", lambda: LIB("a", "b").clear(1))
+call("LIB_ID.empty_cases", lambda: [LIB().empty(), LIB("a", "").empty(), LIB("", "b").empty(), LIB("a", "b").empty()])
+call("LIB_ID.valid_cases", lambda: [(LIB(a, b).IsValid(), LIB(a, b).IsLegacy()) for a, b in (("", ""), ("a", ""), ("", "b"), ("a", "b"))])
+call("LIB_ID.sub_only_empty", lambda: (lambda l: (l.SetSubLibraryName(lib_u("s")), l.empty())[1])(LIB()))
+call("LIB_ID.format_static", lambda: [lib_text(LIB.Format(lib_u(a), lib_u(b))) for a, b in (("lib", "item"), ("", "item"), ("lib", ""), ("", ""), ("é", "ü"))])
+call("LIB_ID.format_static_inst", lambda: LIB("x", "y").Format(lib_u("a"), lib_u("b")))
+call("LIB_ID.format_static_one", lambda: LIB.Format(lib_u("a")))
+call("LIB_ID.format_static_int", lambda: LIB.Format(1, 2))
+call("LIB_ID.format_none", lambda: LIB.Format(None, "a"))
+call("LIB_ID.compare", lambda: [(LIB(a, b).compare(LIB(c, d))) for (a, b), (c, d) in (((("a", "b"), ("a", "b"))), (("a", "b"), ("a", "c")), (("a", "c"), ("a", "b")), (("a", "b"), ("b", "a")), (("b", "a"), ("a", "b")), (("", ""), ("a", "")), (("a", "ab"), ("a", "b")), (("é", "a"), ("e", "a")))])
+call("LIB_ID.compare_self", lambda: (lambda l: l.compare(l))(LIB("a", "b")))
+call("LIB_ID.compare_str", lambda: LIB().compare("a"))
+call("LIB_ID.compare_none", lambda: LIB().compare(None))
+call("LIB_ID.compare_noarg", lambda: LIB().compare())
+call("LIB_ID.compare_sub", lambda: (lambda a, b: (a.SetSubLibraryName("x"), a.compare(b))[1])(LIB("a", "b"), LIB("a", "b")))
+call("LIB_ID.eq", lambda: [LIB("a", "b") == LIB("a", "b"), LIB("a", "b") != LIB("a", "b"), LIB("a", "b") == LIB("a", "c"), LIB("a", "b") < LIB("a", "c"), LIB("a", "b") > LIB("a", "c"), LIB("a", "b") == 1, LIB("a", "b") == None])
+call("LIB_ID.eq_ops", lambda: [hasattr(LIB, n) for n in ("__eq__", "__ne__", "__lt__", "__gt__", "__le__", "__ge__", "__hash__", "__len__", "__str__", "__repr__")])
+call("LIB_ID.hash", lambda: hash(LIB("a", "b")))
+call("LIB_ID.lt_ge", lambda: LIB("a", "b") <= LIB("a", "b"))
+call("LIB_ID.lt_str", lambda: LIB("a", "b") < "a")
+call("LIB_ID.illegal", lambda: [LIB.HasIllegalChars(lib_u(text)) for text in ("abc", "", "a b", "a:b", "a\tb", "a\nb", "a\rb", "a\\b", "a<b", "a>b", 'a"b', "é:", "éé\t", "x" * 5 + ":")])
+call("LIB_ID.illegal_inst", lambda: LIB("a", "b").HasIllegalChars(lib_u("a:b")))
+call("LIB_ID.illegal_int", lambda: LIB.HasIllegalChars(1))
+call("LIB_ID.illegal_none", lambda: LIB.HasIllegalChars(None))
+call("LIB_ID.illegal_noarg", lambda: LIB.HasIllegalChars())
+call("LIB_ID.fix", lambda: [lib_text(LIB.FixIllegalChars(lib_u(text), False)) for text in ("abc", "", "a b", "a:b", "a\tb", "a\nb", "a\rb", "a\\b", "a<b", "a>b", 'a"b', "é:ü", "😀:\t")])
+call("LIB_ID.fix_lib", lambda: [lib_text(LIB.FixIllegalChars(lib_u(text), True)) for text in ("abc", "", "a b", "a:b", "a\tb", "a\nb", "a\x01b", "a\\b", "a<b", "a>b", 'a"b', "é:ü", "😀:\t", "a\x1fb", "a\x7fb")])
+call("LIB_ID.fix_one", lambda: LIB.FixIllegalChars(lib_u("a")))
+call("LIB_ID.fix_int", lambda: LIB.FixIllegalChars(1, False))
+call("LIB_ID.fix_bool_int", lambda: LIB.FixIllegalChars(lib_u("a:"), 0))
+call("LIB_ID.fix_bool_str", lambda: LIB.FixIllegalChars(lib_u("a:"), "x"))
+call("LIB_ID.fix_inst", lambda: LIB("a", "b").FixIllegalChars(lib_u("a:b"), False))
+call("LIB_ID.fix_type", lambda: type(LIB.FixIllegalChars(lib_u("a"), False)).__name__)
+call("LIB_ID.find_illegal", lambda: [LIB.FindIllegalLibraryNameChar(lib_u(text)) for text in ("abc", "", "a b", "a:b", "a\tb", "a\\b", "a<b", "é", "a\x01", "😀\\", "\x7f")])
+call("LIB_ID.find_illegal_int", lambda: LIB.FindIllegalLibraryNameChar(1))
+call("LIB_ID.find_illegal_none", lambda: LIB.FindIllegalLibraryNameChar(None))
+call("LIB_ID.find_illegal_inst", lambda: LIB("a", "b").FindIllegalLibraryNameChar(lib_u("a:b")))
+call("LIB_ID.find_illegal_type", lambda: type(LIB.FindIllegalLibraryNameChar(lib_u("a:"))).__name__)
+call("LIB_ID.has_type", lambda: type(LIB.HasIllegalChars(lib_u("a:"))).__name__)
+call("LIB_ID.parse_type", lambda: type(LIB().Parse(lib_u("a"))).__name__)
+call("LIB_ID.str_repr", lambda: [str(LIB("a", "b"))[:30], repr(LIB("a", "b"))[:30]])
+call("LIB_ID.thisown", lambda: LIB().thisown)
+call("LIB_ID.setattr", lambda: setattr(LIB(), "foo", 1))
+call("LIB_ID.dir", lambda: [hasattr(LIB, n) for n in ("FindIllegalLibraryNameChar", "FixIllegalChars", "Format", "GetFullLibraryName", "GetLibItemName", "GetLibNickname", "GetSubLibraryName", "GetUniStringLibId", "GetUniStringLibItemName", "GetUniStringLibNickname", "GetUniStringSubLibraryName", "HasIllegalChars", "IsLegacy", "IsValid", "Parse", "SetLibItemName", "SetLibNickname", "SetSubLibraryName", "clear", "compare", "empty", "thisown", "foo", "Hash")])
+call("LIB_ID.parse_long", lambda: (lambda l: (l.Parse(lib_u("lib:" + "x" * 300)), len(l.GetLibItemName())))(LIB()))
+call("LIB_ID.parse_ret", lambda: [LIB().Parse(lib_u(text)) for text in ("lib:item", "ab:cd:ef", ":a", "lib:it em", "lib:\tb", "lib:ab\tb", "é:\t", "a:é\t")])
+call("LIB_ID.parse_ret_fix", lambda: [LIB().Parse(lib_u(text), True) for text in ("lib:item", "lib:ab\tb", "é:\t")])
+call("LIB_ID.parse_empty_lib_state", lambda: (lambda l: (l.Parse(lib_u(":item")), lib_state(l)))(LIB()))
+
+MISC_S = pcbnew.EDA_IU_SCALE
+MISC_A = pcbnew.EDA_ANGLE
+MISC_C = pcbnew.COLOR4D
+
+call("MISC.scale_attrs", lambda: [[getattr(s, n) for n in ("IU_PER_MM", "IU_PER_MILS", "IU_PER_PS", "IU_PER_PS_PER_MM", "MM_PER_IU")] for s in (pcbnew.pcbIUScale, pcbnew.schIUScale, pcbnew.gerbIUScale, pcbnew.drawSheetIUScale, pcbnew.unityScale)])
+call("MISC.scale_types", lambda: [type(getattr(pcbnew.pcbIUScale, n)).__name__ for n in ("IU_PER_MM", "IU_PER_MILS", "IU_PER_PS", "IU_PER_PS_PER_MM", "MM_PER_IU")])
+call("MISC.scale_new", lambda: [[getattr(MISC_S(v), n) for n in ("IU_PER_MM", "IU_PER_MILS", "IU_PER_PS", "IU_PER_PS_PER_MM", "MM_PER_IU")] for v in (1, 1000.0, 1e6, 0.5, 3)])
+call("MISC.scale_new_zero", lambda: MISC_S(0).MM_PER_IU)
+call("MISC.scale_new_str", lambda: MISC_S("a"))
+call("MISC.scale_new_none", lambda: MISC_S(None))
+call("MISC.scale_new_noarg", lambda: MISC_S())
+call("MISC.scale_new_two", lambda: MISC_S(1, 2))
+call("MISC.scale_set", lambda: (lambda s: (setattr(s, "IU_PER_MM", 5.0), s.IU_PER_MM, s.mmToIU(1.0))[1:])(MISC_S(1e6)))
+call("MISC.scale_set_int", lambda: (lambda s: (setattr(s, "IU_PER_MM", 5), s.IU_PER_MM)[1])(MISC_S(1e6)))
+call("MISC.scale_set_str", lambda: setattr(MISC_S(1e6), "IU_PER_MM", "a"))
+call("MISC.scale_set_ps", lambda: (lambda s: (setattr(s, "IU_PER_PS", 5.5), s.IU_PER_PS)[1])(MISC_S(1e6)))
+call("MISC.scale_set_mils", lambda: (lambda s: (setattr(s, "IU_PER_MILS", 5.5), s.IU_PER_MILS, s.MilsToIU(2.0), s.IUToMils(100))[1:])(MISC_S(1e6)))
+call("MISC.scale_set_mm_per_iu", lambda: (lambda s: (setattr(s, "MM_PER_IU", 5.5), s.MM_PER_IU, s.IUTomm(10))[1:])(MISC_S(1e6)))
+call("MISC.scale_class_has", lambda: [hasattr(MISC_S, n) for n in ("IU_PER_MM", "IU_PER_MILS", "IU_PER_PS", "IU_PER_PS_PER_MM", "MM_PER_IU", "IUTomm", "mmToIU", "MilsToIU", "IUToMils", "thisown", "foo")])
+call("MISC.scale_eq", lambda: [MISC_S(1e6) == MISC_S(1e6), pcbnew.pcbIUScale == pcbnew.pcbIUScale])
+call("MISC.scale_hash", lambda: isinstance(hash(MISC_S(1e6)), int))
+call("MISC.scale_funcs", lambda: [(s.IUTomm(1500000), s.mmToIU(1.5), s.mmToIU(-1.5), s.MilsToIU(3), s.IUToMils(2540000)) for s in (pcbnew.pcbIUScale, pcbnew.schIUScale)])
+call("MISC.scale_func_int", lambda: pcbnew.pcbIUScale.mmToIU(2))
+call("MISC.scale_func_str", lambda: pcbnew.pcbIUScale.mmToIU("a"))
+call("MISC.scale_func_big", lambda: pcbnew.pcbIUScale.mmToIU(1e12))
+call("MISC.angle_has", lambda: [hasattr(MISC_A, n) for n in ("Arccos", "Arcsin", "Arctan", "Arctan2")])
+call("MISC.angle_acos", lambda: [MISC_A.Arccos(v).AsDegrees() for v in (0.0, 1.0, -1.0, 0.5, 0.25)])
+call("MISC.angle_asin", lambda: [MISC_A.Arcsin(v).AsDegrees() for v in (0.0, 1.0, -1.0, 0.5, 0.25)])
+call("MISC.angle_atan", lambda: [MISC_A.Arctan(v).AsDegrees() for v in (0.0, 1.0, -1.0, 0.5, 100.0)])
+call("MISC.angle_atan2", lambda: [MISC_A.Arctan2(y, x).AsDegrees() for y, x in ((0, 1), (1, 0), (0, -1), (-1, 0), (1, 1), (-1, -1), (0, 0), (2.5, 1.5), (1, -1), (-1, 1))])
+call("MISC.angle_acos_range", lambda: [MISC_A.Arccos(v).AsDegrees() for v in (2.0, -2.0)])
+call("MISC.angle_acos_nan", lambda: MISC_A.Arccos(float("nan")).AsDegrees())
+call("MISC.angle_asin_range", lambda: MISC_A.Arcsin(2.0).AsDegrees())
+call("MISC.angle_atan2_int", lambda: MISC_A.Arctan2(1, 1).AsDegrees())
+call("MISC.angle_acos_str", lambda: MISC_A.Arccos("a"))
+call("MISC.angle_acos_none", lambda: MISC_A.Arccos(None))
+call("MISC.angle_acos_noarg", lambda: MISC_A.Arccos())
+call("MISC.angle_atan2_one", lambda: MISC_A.Arctan2(1))
+call("MISC.angle_atan2_inf", lambda: [MISC_A.Arctan2(float("inf"), 1).AsDegrees(), MISC_A.Arctan(float("inf")).AsDegrees()])
+call("MISC.angle_acos_inst", lambda: MISC_A(10.0).Arccos(0.5).AsDegrees())
+call("MISC.angle_type", lambda: [type(MISC_A.Arccos(0.5)).__name__, type(MISC_A.Arctan2(1, 1)).__name__])
+call("MISC.angle_acos_exact", lambda: [repr(MISC_A.Arccos(v).AsRadians()) for v in (0.3, 0.7)])
+call("MISC.angle_asin_exact", lambda: [repr(MISC_A.Arcsin(v).AsRadians()) for v in (0.3, 0.7)])
+call("MISC.angle_atan_exact", lambda: [repr(MISC_A.Arctan(v).AsRadians()) for v in (0.3, 7.7)])
+call("MISC.angle_atan2_exact", lambda: [repr(MISC_A.Arctan2(a, b).AsRadians()) for a, b in ((0.3, 0.7), (-2.1, 3.3))])
+call("MISC.angle_acos_value", lambda: [repr(MISC_A.Arccos(v).AsDegrees()) for v in (0.3, 0.7, -0.9)])
+call("MISC.c4_has", lambda: [hasattr(MISC_C, n) for n in ("r", "g", "b", "a", "m_text")])
+call("MISC.c4_class_has", lambda: [hasattr(MISC_C, n) for n in ("r", "g", "b", "a", "m_text", "WHITE", "BLACK", "UNSPECIFIED", "CLEAR")])
+call("MISC.c4_inst_has", lambda: [hasattr(MISC_C(0.1, 0.2, 0.3, 0.4), n) for n in ("r", "g", "b", "a", "m_text")])
+call("MISC.c4_attrs", lambda: [getattr(MISC_C(0.1, 0.2, 0.3, 0.4), n) for n in ("r", "g", "b", "a")])
+call("MISC.c4_text", lambda: type(MISC_C().m_text).__name__)
+call("MISC.c4_text_set", lambda: (lambda c: (setattr(c, "m_text", "x"), c.m_text)[1])(MISC_C()))
+call("MISC.c4_set_r", lambda: (lambda c: (setattr(c, "r", 0.5), c.r, c.g)[1:])(MISC_C()))
+call("MISC.c4_set_r_int", lambda: (lambda c: (setattr(c, "r", 1), c.r)[1])(MISC_C()))
+call("MISC.c4_set_r_str", lambda: setattr(MISC_C(), "r", "a"))
+call("MISC.c4_set_r_none", lambda: setattr(MISC_C(), "r", None))
+call("MISC.c4_set_r_big", lambda: (lambda c: (setattr(c, "r", 5.0), c.r)[1])(MISC_C()))
+call("MISC.c4_set_a", lambda: (lambda c: (setattr(c, "a", 0.25), c.a, c.ToCSSString())[1:])(MISC_C(0.1, 0.2, 0.3, 1.0)))
+call("MISC.c4_new_set", lambda: (lambda c: (setattr(c, "g", 0.75), c.g, c.ToHexString())[1:])(MISC_C(0.1, 0.2, 0.3, 1.0)))
+call("MISC.c4_unspecified_attrs", lambda: [MISC_C.UNSPECIFIED.r, MISC_C.WHITE.r, MISC_C.BLACK.a, MISC_C.CLEAR.g])
+call("MISC.c4_class_r", lambda: type(MISC_C.r).__name__)
+
+call("MISC.scale_iutomm_float", lambda: pcbnew.pcbIUScale.IUTomm(1.5))
+call("MISC.scale_iutomm_str", lambda: pcbnew.pcbIUScale.IUTomm("a"))
+call("MISC.scale_iutomm_big", lambda: pcbnew.pcbIUScale.IUTomm(2**40))
+call("MISC.scale_iutomm_bool", lambda: pcbnew.pcbIUScale.IUTomm(True))
+call("MISC.scale_iutomm_values", lambda: [pcbnew.pcbIUScale.IUTomm(v) for v in (0, 1, -1, 1500000, 2**31 - 1, -2**31)])
+call("MISC.scale_mils_float", lambda: pcbnew.pcbIUScale.MilsToIU(1.5))
+call("MISC.scale_mils_values", lambda: [pcbnew.pcbIUScale.MilsToIU(v) for v in (0, 1, -1, 3, 100, 2**31 - 1, -2**31)])
+call("MISC.scale_mils_big", lambda: pcbnew.pcbIUScale.MilsToIU(2**31))
+call("MISC.scale_iutomils_float", lambda: pcbnew.pcbIUScale.IUToMils(1.5))
+call("MISC.scale_iutomils_values", lambda: [pcbnew.pcbIUScale.IUToMils(v) for v in (0, 1, 12700, 12701, -12700, -12701, 2**31 - 1)])
+call("MISC.scale_mm_values", lambda: [pcbnew.pcbIUScale.mmToIU(v) for v in (0, 1, -1, 0.0000004, 0.0000005, -0.0000005, 1.234567, 2147.483647, 2148.0, -2148.0, float("nan"), float("inf"))])
+call("MISC.scale_mm_bool", lambda: pcbnew.pcbIUScale.mmToIU(True))
+call("MISC.scale_new_bool", lambda: pcbnew.EDA_IU_SCALE(True).IU_PER_MM)
+call("MISC.scale_new_neg", lambda: [pcbnew.EDA_IU_SCALE(-2).IU_PER_MM, pcbnew.EDA_IU_SCALE(-2).MM_PER_IU, pcbnew.EDA_IU_SCALE(-2).IU_PER_MILS])
+call("MISC.scale_new_nan", lambda: pcbnew.EDA_IU_SCALE(float("nan")).MM_PER_IU)
+call("MISC.scale_new_inf", lambda: pcbnew.EDA_IU_SCALE(float("inf")).MM_PER_IU)
+call("MISC.scale_new_tiny", lambda: [pcbnew.EDA_IU_SCALE(5e-324).MM_PER_IU, pcbnew.EDA_IU_SCALE(1e-320).MM_PER_IU])
+call("MISC.scale_attr_new", lambda: setattr(pcbnew.pcbIUScale, "foo", 1))
+call("MISC.angle_arc_bool", lambda: [pcbnew.EDA_ANGLE.Arccos(True).AsDegrees(), pcbnew.EDA_ANGLE.Arctan2(True, False).AsDegrees()])
+call("MISC.angle_arc_tiny", lambda: [pcbnew.EDA_ANGLE.Arctan2(1e-320, 1).AsDegrees(), pcbnew.EDA_ANGLE.Arctan2(-0.0, -1).AsDegrees(), pcbnew.EDA_ANGLE.Arctan2(0.0, -1).AsDegrees()])
+call("MISC.angle_arc_bound", lambda: [pcbnew.EDA_ANGLE.Arccos(1.0000000000000002).AsDegrees(), pcbnew.EDA_ANGLE.Arcsin(-1.0000000000000002).AsDegrees()])
+call("MISC.angle_arc_methods", lambda: (lambda a: [a.AsDegrees(), a.Normalize().AsDegrees(), a.AsTenthsOfADegree()])(pcbnew.EDA_ANGLE.Arctan2(-1, -1)))
+call("MISC.angle_arctan2_none", lambda: pcbnew.EDA_ANGLE.Arctan2(None, 1))
+call("MISC.angle_arctan2_str", lambda: pcbnew.EDA_ANGLE.Arctan2(1, "a"))
+call("MISC.angle_arctan_str", lambda: pcbnew.EDA_ANGLE.Arctan("a"))
+call("MISC.angle_arcsin_str", lambda: pcbnew.EDA_ANGLE.Arcsin("a"))
+call("MISC.c4_set_bool", lambda: (lambda c: (setattr(c, "b", True), c.b)[1])(pcbnew.COLOR4D()))
+call("MISC.c4_set_values", lambda: (lambda c: (setattr(c, "r", 0.25), setattr(c, "g", 2), setattr(c, "b", -1), setattr(c, "a", 0.5), c.ToHexString(), c.ToCSSString(), [c.r, c.g, c.b, c.a])[4:])(pcbnew.COLOR4D()))
+call("MISC.c4_set_nan", lambda: (lambda c: (setattr(c, "r", float("nan")), c.r == c.r)[1])(pcbnew.COLOR4D()))
+call("MISC.c4_alias", lambda: (lambda a: (lambda b: (setattr(b, "r", 0.9), a.r, b.r)[1:])(pcbnew.COLOR4D(a)))(pcbnew.COLOR4D(0.1, 0.2, 0.3, 0.4)))
+call("MISC.c4_text_copy", lambda: type(pcbnew.COLOR4D(pcbnew.COLOR4D("zzz")).m_text).__name__)
+call("MISC.c4_hex_ctor", lambda: (lambda c: [c.r, c.g, c.b, c.a, type(c.m_text).__name__])(pcbnew.COLOR4D("#FF8000")))
+call("MISC.c4_text_ctor", lambda: type(pcbnew.COLOR4D("notacolor").m_text).__name__)
 
 print("DONE", len(results), flush=True)

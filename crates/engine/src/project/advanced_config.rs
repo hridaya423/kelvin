@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes, PcbSelectionVisibilityRatio, EnableLibWithText, EnableLibDir, EnablePcbDesignBlocks, EnableExtensionSnaps, ExtensionSnapTimeoutMs, ExtensionSnapActivateOnHover and EnableSnapAnchorsDebug; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
+// Port of KiCad 10.0.8 common/advanced_config.cpp (the file `kicad_advanced` of the user settings folder, read as a wxFileConfig, and the keys DrawBoundingBoxes, ExtraZoneDisplayModes, PcbSelectionVisibilityRatio, EnableLibWithText, EnableLibDir, EnablePcbDesignBlocks, EnableExtensionSnaps, ExtensionSnapTimeoutMs, ExtensionSnapActivateOnHover, ImportSkipLayerMapping and EnableSnapAnchorsDebug; the other keys have no reader in Kelvin yet) and common/config_params.cpp (PARAM_CFG_BOOL and PARAM_CFG_DOUBLE reading).
 
 use std::path::Path;
 
@@ -18,11 +18,12 @@ pub struct AdvancedConfig {
     pub extension_snap_timeout_ms: u32,
     pub extension_snap_activate_on_hover: bool,
     pub enable_snap_anchors_debug: bool,
+    pub import_skip_layer_mapping: bool,
 }
 
 impl Default for AdvancedConfig {
     fn default() -> AdvancedConfig {
-        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0, enable_lib_with_text: false, enable_lib_dir: false, enable_pcb_design_blocks: true, enable_extension_snaps: true, extension_snap_timeout_ms: 500, extension_snap_activate_on_hover: true, enable_snap_anchors_debug: false }
+        AdvancedConfig { draw_bounding_boxes: false, extra_zone_display_modes: false, pcb_selection_visibility_ratio: 1.0, enable_lib_with_text: false, enable_lib_dir: false, enable_pcb_design_blocks: true, enable_extension_snaps: true, extension_snap_timeout_ms: 500, extension_snap_activate_on_hover: true, import_skip_layer_mapping: false, enable_snap_anchors_debug: false }
     }
 }
 
@@ -55,6 +56,7 @@ impl AdvancedConfig {
             extension_snap_timeout_ms: read_double("ExtensionSnapTimeoutMs", f64::from(defaults.extension_snap_timeout_ms), 0.0, f64::from(i32::MAX)) as u32,
             extension_snap_activate_on_hover: read_bool("ExtensionSnapActivateOnHover", defaults.extension_snap_activate_on_hover),
             enable_snap_anchors_debug: read_bool("EnableSnapAnchorsDebug", defaults.enable_snap_anchors_debug),
+            import_skip_layer_mapping: read_bool("ImportSkipLayerMapping", defaults.import_skip_layer_mapping),
         }
     }
 
@@ -96,5 +98,6 @@ EnableLibDir=1");
         let changed = AdvancedConfig::parse("EnableExtensionSnaps=0\nExtensionSnapTimeoutMs=120\nExtensionSnapActivateOnHover=0\nEnableSnapAnchorsDebug=1");
         assert!(changed.enable_snap_anchors_debug && !stock.enable_snap_anchors_debug);
         assert!(!changed.enable_extension_snaps && !changed.extension_snap_activate_on_hover && changed.extension_snap_timeout_ms == 120);
+        assert!(!stock.import_skip_layer_mapping && AdvancedConfig::parse("ImportSkipLayerMapping=1").import_skip_layer_mapping);
     }
 }

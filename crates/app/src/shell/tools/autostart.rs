@@ -1,5 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/tools/sch_selection_tool.cpp (SCH_SELECTION_TOOL::autostartEvent) with IsPointClickableAnchor of eeschema/sch_line.h, sch_label.h, sch_sheet_pin.h, sch_pin.h and sch_symbol.cpp: a click on a dangling end starts the wire, bus or line tool.
 
+use kelvin_engine::geom::trigo::is_point_on_segment;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::connectivity::connection::is_bus_label;
 use kelvin_engine::sch::items::LineLayer;
@@ -30,6 +31,23 @@ pub fn kind_at(s: &State, point: [f32; 2], id: Kiid) -> Option<(Kind, kelvin_eng
                 LineLayer::Wire => Kind::Wire,
                 LineLayer::Notes => Kind::Line,
             })
+        }
+        SchItem::BusEntry(entry) if entry.uuid == id => {
+            let ends = [entry.position, entry.position + entry.size];
+            let lines = screen.items.iter().filter_map(|other| if let SchItem::Line(line) = other { Some(line) } else { None });
+            let wire = ends.map(|end| lines.clone().any(|line| line.layer == LineLayer::Wire && (line.start == end || line.end == end)));
+            let bus = ends.map(|end| lines.clone().any(|line| line.layer == LineLayer::Bus && is_point_on_segment(line.start, line.end, end)));
+            let dangling = if (wire[0] && bus[1]) || (wire[1] && bus[0]) {
+                [false, false]
+            } else if wire[0] || bus[0] {
+                [false, true]
+            } else if wire[1] || bus[1] {
+                [true, false]
+            } else {
+                [true, true]
+            };
+            let clickable = (ends[0] == pos && dangling[0]) || (ends[1] == pos && dangling[1]);
+            clickable.then_some(if bus[0] || bus[1] { Kind::Wire } else { Kind::Bus })
         }
         SchItem::Label(label) if label.uuid == id && matches!(label.kind, LabelKind::Local | LabelKind::Global | LabelKind::Hierarchical) => {
             (dangling.is_label_dangling(id) && label.text.pos == pos).then(|| labelled(&label.text.text))
@@ -100,6 +118,39 @@ mod tests {
         s.ui.eeschema.drawing_auto_start_wires = false;
         select::select_point(&mut s, point, select::Modifiers::default());
         assert!(s.tools.active.is_none() && s.selected.contains(&id), "with the option off the click selects the wire");
+    }
+
+    #[test]
+    fn a_click_on_a_dangling_bus_entry_end_starts_a_bus_and_a_wire_when_the_other_end_sits_on_a_bus() {
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s.canvases[SHEET].set_viewport([1200.0, 800.0]);
+        s.fit(View::Schematic, false);
+        let document = crate::shell::palette::form::sheet_of(&s).0.expect("the sheet has a document");
+        s.engine_call(kelvin_engine::core::Call { command: "bus_entry.add".into(), args: serde_json::json!({ "document": document, "at": [38_100_000, 25_400_000], "direction": "down_right" }) });
+        let entry = {
+            let design = s.engine.as_ref().unwrap().design();
+            let sheets = s.sheets.as_ref().unwrap();
+            sheets.screen(design.schematic.as_ref().unwrap()).items.iter().find_map(|item| match item {
+                SchItem::BusEntry(entry) => Some(entry.clone()),
+                _ => None,
+            })
+        }
+        .expect("the entry is placed");
+        let entry_at = entry.position;
+        let far = entry.position + entry.size;
+        s.canvases[SHEET].jump_to(([f64::from(far.x), f64::from(far.y)], 0.0004));
+        let (kind, at) = kind_at(&s, screen(&s, far), entry.uuid).expect("a free end starts a tool");
+        assert_eq!((kind, at), (Kind::Bus, far), "an entry that touches no bus starts a bus");
+        s.engine_call(kelvin_engine::core::Call { command: "bus.add".into(), args: serde_json::json!({ "document": document, "points": [[(entry_at.x - 50_000) * 100, entry_at.y * 100], [(entry_at.x + 50_000) * 100, entry_at.y * 100]] }) });
+        let (kind, at) = kind_at(&s, screen(&s, far), entry.uuid).expect("the free end still starts a tool");
+        assert_eq!((kind, at), (Kind::Wire, far), "an entry whose other end is on a bus starts a wire");
+        assert!(kind_at(&s, screen(&s, entry_at), entry.uuid).is_none(), "the end on the bus is not a start point");
     }
 
     #[test]

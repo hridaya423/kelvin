@@ -475,6 +475,32 @@ class EDA_ANGLE:
         else:
             self._degrees = value
 
+    @staticmethod
+    def _radians_argument(value, method, position):
+        if not isinstance(value, (int, float)):
+            raise TypeError(f"in method 'EDA_ANGLE_{method}', argument {position} of type 'double'")
+        return float(value)
+
+    @staticmethod
+    def Arccos(x):
+        x = EDA_ANGLE._radians_argument(x, "Arccos", 1)
+        return EDA_ANGLE(math.acos(x) if -1.0 <= x <= 1.0 else math.nan, RADIANS_T)
+
+    @staticmethod
+    def Arcsin(x):
+        x = EDA_ANGLE._radians_argument(x, "Arcsin", 1)
+        return EDA_ANGLE(math.asin(x) if -1.0 <= x <= 1.0 else math.nan, RADIANS_T)
+
+    @staticmethod
+    def Arctan(x):
+        return EDA_ANGLE(math.atan(EDA_ANGLE._radians_argument(x, "Arctan", 1)), RADIANS_T)
+
+    @staticmethod
+    def Arctan2(y, x):
+        y = EDA_ANGLE._radians_argument(y, "Arctan2", 1)
+        x = EDA_ANGLE._radians_argument(x, "Arctan2", 2)
+        return EDA_ANGLE(math.atan2(y, x), RADIANS_T)
+
     def AsDegrees(self):
         return self._degrees
 

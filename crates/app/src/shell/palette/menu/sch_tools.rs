@@ -979,6 +979,30 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_group_offers_enter_group_and_the_entered_group_offers_leave_group() {
+        let path = Path::new("D:/kelvin/ref/kicad/qa/data/eeschema/nested_groups.kicad_sch");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let group = s.sheets.as_ref().unwrap().screen(schematic).items.iter().find_map(|item| match item {
+            SchItem::Group(group) => Some(group.uuid),
+            _ => None,
+        });
+        let group = group.expect("the file holds groups");
+        let names = |s: &State| declared(s, &schematic_menu()).join(" ");
+        assert!(!names(&s).contains("groupEnter") && !names(&s).contains("groupLeave"), "nothing selected: {}", names(&s));
+        s.set_selection([group].into_iter().collect());
+        assert!(names(&s).contains("groupEnter") && !names(&s).contains("groupLeave"), "a selected group: {}", names(&s));
+        s.enter_group();
+        assert_eq!(s.entered_group(), Some(group));
+        assert!(names(&s).contains("groupLeave"), "inside a group: {}", names(&s));
+    }
+
+    #[test]
     fn merge_cells_shows_for_a_full_block_of_cells_and_unmerge_cells_for_a_merged_cell() {
         let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
         if !Path::new(project).is_file() {

@@ -202,3 +202,35 @@ fn a_mouse_drag_in_the_schematic_keeps_the_wires_attached_unless_the_option_drag
     s.ui.eeschema.input_drag_is_move = true;
     assert_eq!(started(&mut s), Some(false), "with Mouse drag performs Drag off a drag is a move");
 }
+
+#[test]
+fn hovering_two_lines_activates_their_extensions_and_the_crossing_of_the_extension_snaps() {
+    use super::tools::grid::{Snapper, best_snap_at};
+    use kelvin_engine::core::Call;
+    use kelvin_engine::geom::point_types::PT_INTERSECTION;
+    let Some(mut s) = board() else { return };
+    s.set_view(super::View::Board);
+    s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
+    let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+    let line = |s: &mut State, from: V2, to: V2| s.engine_apply(Call { command: "board.add_line".into(), args: serde_json::json!({ "layer": layer, "start": [from.x, from.y], "end": [to.x, to.y] }) }).expect("a line is added");
+    line(&mut s, V2::new(-300_000_000, -300_000_000), V2::new(-290_000_000, -300_000_000));
+    line(&mut s, V2::new(-310_000_000, -310_000_000), V2::new(-310_000_000, -296_000_000));
+    s.canvases[super::BOARD].jump_to(([-305_000_000.0, -300_000_000.0], 2e-5));
+    let gridless = Mods { cmd: true, ..Mods::default() };
+    let crossing = V2::new(-310_000_000, -300_000_000);
+    let near = V2::new(crossing.x + 30_000, crossing.y + 20_000);
+    let mut fresh = Snapper::default();
+    let (before, _) = best_snap_at(&s, near, gridless, &mut fresh, &|_| true, kelvin_engine::action::grid_helper::GridHelperGrids::Current, 0);
+    assert_ne!(before, crossing, "no extension is active: the cursor snaps onto the vertical line only, not to the crossing");
+    let mut snapper = Snapper::default();
+    for hover in [V2::new(-297_000_000, -300_000_000), V2::new(-310_000_000, -307_000_000)] {
+        best_snap_at(&s, hover, gridless, &mut snapper, &|_| true, kelvin_engine::action::grid_helper::GridHelperGrids::Current, 0);
+    }
+    assert!(snapper.construction.has_active_construction(), "the hover of a line proposes its extension");
+    let (after, anchor) = best_snap_at(&s, near, gridless, &mut snapper, &|_| true, kelvin_engine::action::grid_helper::GridHelperGrids::Current, 10);
+    assert_eq!((after, anchor.map(|anchor| anchor.types & PT_INTERSECTION != 0)), (crossing, Some(true)), "the extension of one line crosses the other: the cursor snaps to the crossing");
+    s.ui.advanced.extension_snap_activate_on_hover = false;
+    let mut off = Snapper::default();
+    best_snap_at(&s, V2::new(-297_000_000, -300_000_000), gridless, &mut off, &|_| true, kelvin_engine::action::grid_helper::GridHelperGrids::Current, 0);
+    assert!(!off.construction.has_active_construction(), "with ExtensionSnapActivateOnHover off the hover proposes nothing");
+}

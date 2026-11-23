@@ -475,6 +475,9 @@ impl State {
                 }
             }
             tables.status = migrated.messages.first().cloned();
+            if !migrated.messages.is_empty() {
+                self.show_report(crate::report_dialog::Report::html("Report", migrated.messages));
+            }
         } else {
             let what = if tables.kind == TableKind::Symbol { "symbol" } else { "footprint" };
             tables.status = Some(format!("Failed to save {what} library file '{}'. {}", new.display(), migrated.messages.join(" ")));

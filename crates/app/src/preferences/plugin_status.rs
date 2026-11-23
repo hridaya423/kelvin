@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use kelvin_engine::settings::session_values::find_python_interpreter;
 use serde_json::Value;
 
-use super::pages::{PAGES, Row};
+use super::pages::{File, PAGES, Row};
 use super::{Preferences, panel};
 use crate::shell::State;
 
@@ -38,6 +38,14 @@ pub fn status(enabled: bool, interpreter: &str) -> String {
 }
 
 impl Preferences {
+    pub fn api_status(&self) -> String {
+        let enabled = self.json(File::Common, "api.enable_server").and_then(Value::as_bool).unwrap_or(false);
+        match (&self.api_socket, enabled) {
+            (Some(socket), true) => format!("Listening at {socket}"),
+            _ => String::new(),
+        }
+    }
+
     pub fn python_status(&self) -> String {
         let file = PAGES[self.page].file;
         let enabled = self.json(file, "api.enable_server").and_then(Value::as_bool).unwrap_or(false);

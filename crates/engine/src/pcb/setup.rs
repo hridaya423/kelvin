@@ -3,6 +3,7 @@
 use crate::geom::V2;
 
 use super::layer::*;
+use super::legacy_settings::{MIN_VISIBILITY_MASK, legacy_visible_items};
 use super::lexer::{Result, Tok};
 use super::out::{iu, quote, Out};
 use super::parser::Parser;
@@ -318,7 +319,8 @@ impl Parser<'_> {
                     self.need_right()?;
                 }
                 "visible_elements" => {
-                    self.lx.parse_hex()?;
+                    let visible = self.lx.parse_hex()? as i32 | MIN_VISIBILITY_MASK;
+                    self.board_mut().legacy.visible_items = Some(legacy_visible_items(visible));
                     self.need_right()?;
                 }
                 "max_error" => {

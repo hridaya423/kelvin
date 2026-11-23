@@ -18,7 +18,7 @@ use crate::theme::{Colors, motion, radius, space, text as ty};
 use appearance::Tab;
 use objects::{OBJECT_SETTINGS, SPACER_H, object_row};
 
-pub use appearance::{Appearance, save_local};
+pub use appearance::{Appearance, save_local, sync_visible_items};
 
 pub const WIDTH: f32 = 240.0;
 const SECTION_W: f32 = 22.0;

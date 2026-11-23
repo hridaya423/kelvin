@@ -12,7 +12,10 @@ struct Tone {
     color: vec4<f32>,
     bright: vec4<f32>,
     paint: vec4<i32>,
+    tint: vec4<i32>,
 };
+
+const HIGHLIGHT_LIFT: f32 = 0.55;
 
 @group(0) @binding(0) var<uniform> place: Placement;
 @group(0) @binding(1) var<storage, read> tones: array<Tone>;
@@ -37,7 +40,12 @@ fn over(under: vec3<f32>, tone: Tone, cover: vec2<f32>, px: vec2<i32>) -> vec3<f
     if tone.paint.x >= 0 {
         let p = textureLoad(paint, px, tone.paint.x, 0);
         let k = min(cover.x, 1.0) * tone.color.a;
-        return under * (1.0 - p.a * k) + p.rgb * k;
+        var rgb = p.rgb;
+        if tone.tint.x != 0 {
+            let lit = min(cover.y / cover.x, 1.0);
+            rgb = mix(rgb, rgb + (vec3<f32>(p.a) - rgb) * HIGHLIGHT_LIFT, lit);
+        }
+        return under * (1.0 - p.a * k) + rgb * k;
     }
     let lit = min(cover.y / cover.x, 1.0);
     let colour = mix(tone.color.rgb, tone.bright.rgb, lit);

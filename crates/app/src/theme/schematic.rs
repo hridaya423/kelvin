@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use kelvin_engine::settings::builtin_color_themes::{classic_theme, default_theme};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
@@ -10,9 +12,18 @@ pub fn to_color4d(c: Color) -> Color4d {
     Color4d::new(e(c.r), e(c.g), e(c.b), f64::from(c.a))
 }
 
-pub fn sheet_colors(palette: LayerPalette, c: &Colors) -> Vec<(i32, Color4d)> {
+pub fn sheet_colors(palette: LayerPalette, c: &Colors, user: Option<&HashMap<i32, Color4d>>) -> Vec<(i32, Color4d)> {
     match palette {
-        LayerPalette::KiCad | LayerPalette::User => default_theme(),
+        LayerPalette::KiCad => default_theme(),
+        LayerPalette::User => {
+            let mut theme = default_theme();
+            for (layer, color) in &mut theme {
+                if let Some(own) = user.and_then(|user| user.get(layer)).filter(|_| (SCH_LAYER_ID_START..SCH_LAYER_ID_END).contains(layer)) {
+                    *color = own.clone();
+                }
+            }
+            theme
+        }
         LayerPalette::KiCadClassic => classic_theme(),
         LayerPalette::Kelvin => kelvin(c),
     }

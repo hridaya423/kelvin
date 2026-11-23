@@ -44,6 +44,7 @@ pub struct Netlist<'a> {
     lib_table: Option<LibraryTable>,
     net_classes: NetClasses,
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
+    pub item_orders: Vec<Vec<usize>>,
 }
 
 pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, String> {
@@ -130,7 +131,7 @@ impl<'a> Netlist<'a> {
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
         design.set_pin_nets(pin_nets(design, &graph, &net_classes));
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas }
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new() }
     }
 
     pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {

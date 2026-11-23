@@ -557,7 +557,7 @@ for name, net in nets[:SAMPLE]:
 
 import hashlib
 
-VOLATILE_PREFIXES = ("%TF.GenerationSoftware", "%TF.CreationDate", "G04 #@! TF.GenerationSoftware", "G04 #@! TF.CreationDate", "G04 Created by KiCad")
+VOLATILE_PREFIXES = ("%TF.GenerationSoftware", "%TF.CreationDate", "G04 #@! TF.GenerationSoftware", "G04 #@! TF.CreationDate", "G04 Created by KiCad", "<title>SVG Image created as", "%%CreationDate")
 BOARD_FOLDER = os.path.dirname(os.path.abspath(BOARD_PATH))
 
 
@@ -565,11 +565,43 @@ def relative(path):
     return os.path.relpath(path, BOARD_FOLDER).replace("\\", "/") if path else path
 
 
+def dxf_without_layer_names(lines):
+    out = []
+    index = 0
+    while index + 1 < len(lines):
+        code, value = lines[index].strip(), lines[index + 1]
+        index += 2
+        if code == "420":
+            continue
+        if code == "62":
+            value = "62"
+        if code == "8" or (code == "2" and out and out[-1] == "AcDbLayerTableRecord"):
+            value = "layer"
+        out.append(code)
+        out.append(value)
+    return out
+
+
 def plot_file_state(path):
     if not os.path.isfile(path):
         return None
+    if path.endswith(".pdf"):
+        import re
+        import zlib
+
+        with open(path, "rb") as handle:
+            data = handle.read()
+        streams = []
+        for found in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", data, re.S):
+            try:
+                streams.append(zlib.decompress(found.group(1)))
+            except zlib.error:
+                streams.append(found.group(1))
+        return [len(streams), hashlib.sha256(b"\n".join(streams)).hexdigest()]
     with open(path, "rb") as handle:
         lines = handle.read().decode("utf-8").replace("\r\n", "\n").split("\n")
+    if path.endswith(".dxf"):
+        lines = dxf_without_layer_names(lines)
     kept = [line for line in lines if not line.startswith(VOLATILE_PREFIXES)]
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
 
@@ -596,16 +628,19 @@ PLOT_LAYERS = (
 )
 
 
-def plot_one(layer, suffix, configure=None, directory="plots"):
+def plot_one(layer, suffix, configure=None, directory="plots", plot_format=pcbnew.PLOT_FORMAT_GERBER, color=None, layers=None):
     plotter = pcbnew.PLOT_CONTROLLER(board)
     options = plotter.GetPlotOptions()
     options.SetOutputDirectory(directory)
     if configure:
         configure(options)
     plotter.SetLayer(layer)
-    opened = plotter.OpenPlotfile(suffix, pcbnew.PLOT_FORMAT_GERBER, "sheet")
+    opened = plotter.OpenPlotfile(suffix, plot_format, "sheet")
     state = [opened, plotter.IsPlotOpen(), relative(plotter.GetPlotFileName()), relative(plotter.GetPlotDirName())]
-    state.append(plotter.PlotLayer())
+    if color is not None:
+        plotter.SetColorMode(color)
+        state.append(plotter.GetColorMode())
+    state.append(plotter.PlotLayers(layers) if layers is not None else plotter.PlotLayer())
     plotter.ClosePlot()
     state.append(plotter.IsPlotOpen())
     state.append(plot_file_state(plotter.GetPlotFileName()))
@@ -626,6 +661,30 @@ call("plotctl.gerber.no_macros", lambda: plot_one(pcbnew.F_Cu, "nomacro", lambda
 call("plotctl.gerber.subtract_mask", lambda: plot_one(pcbnew.F_SilkS, "submask", lambda options: options.SetSubtractMaskFromSilk(True), "variants"))
 call("plotctl.gerber.suffix_sanitized", lambda: plot_one(pcbnew.F_Cu, "  a/b.c:d  ", None, "variants"))
 call("plotctl.gerber.empty_suffix", lambda: plot_one(pcbnew.F_Cu, "", None, "variants"))
+def seq(layers):
+    result = pcbnew.LSEQ()
+    for layer in layers:
+        result.push_back(layer)
+    return result
+
+
+VECTOR_FORMATS = (("svg", pcbnew.PLOT_FORMAT_SVG), ("ps", pcbnew.PLOT_FORMAT_POST), ("pdf", pcbnew.PLOT_FORMAT_PDF), ("dxf", pcbnew.PLOT_FORMAT_DXF))
+for kind, plot_format in VECTOR_FORMATS:
+    for layer, suffix in PLOT_LAYERS[:4]:
+        call(f"plotctl.{kind}.{suffix}", lambda: plot_one(layer, suffix, None, kind, plot_format))
+    call(f"plotctl.{kind}.common", lambda: plot_one(pcbnew.F_SilkS, "common", None, kind, plot_format, None, seq([pcbnew.F_SilkS, pcbnew.Edge_Cuts])))
+    if kind != "svg":
+        call(f"plotctl.{kind}.no_refs_values", lambda: plot_one(pcbnew.F_SilkS, "norefs", lambda options: (options.SetPlotReference(False), options.SetPlotValue(False)), kind, plot_format))
+    call(f"plotctl.{kind}.drill_none", lambda: plot_one(pcbnew.F_Cu, "drill", lambda options: options.SetDrillMarksType(pcbnew.DRILL_MARKS_NO_DRILL_SHAPE), kind, plot_format))
+    call(f"plotctl.{kind}.drill_full", lambda: plot_one(pcbnew.F_Cu, "drillfull", lambda options: options.SetDrillMarksType(pcbnew.DRILL_MARKS_FULL_DRILL_SHAPE), kind, plot_format))
+    call(f"plotctl.{kind}.subtract_mask", lambda: plot_one(pcbnew.F_SilkS, "submask", lambda options: options.SetSubtractMaskFromSilk(True), kind, plot_format))
+    call(f"plotctl.{kind}.black", lambda: plot_one(pcbnew.F_Cu, "black", None, kind, plot_format, False))
+for kind, plot_format in VECTOR_FORMATS[:3]:
+    call(f"plotctl.{kind}.mirror", lambda: plot_one(pcbnew.F_Cu, "mirror", lambda options: options.SetMirror(True), kind, plot_format))
+    call(f"plotctl.{kind}.negative", lambda: plot_one(pcbnew.F_Cu, "negative", lambda options: options.SetNegative(True), kind, plot_format))
+call("plotctl.ps.a4", lambda: plot_one(pcbnew.F_Cu, "a4", lambda options: options.SetA4Output(True), "ps", pcbnew.PLOT_FORMAT_POST))
+call("plotctl.dxf.mm", lambda: plot_one(pcbnew.F_Cu, "mm", lambda options: options.SetDXFPlotUnits(pcbnew.DXF_UNITS_MM), "dxf", pcbnew.PLOT_FORMAT_DXF))
+call("plotctl.dxf.no_polygon", lambda: plot_one(pcbnew.F_Cu, "nopoly", lambda options: options.SetDXFPlotPolygonMode(False), "dxf", pcbnew.PLOT_FORMAT_DXF))
 call("plotctl.gerber.no_directory", lambda: plot_one(pcbnew.F_Cu, "rootdir", None, ""))
 
 import re

@@ -204,3 +204,23 @@ pub fn action_plugins(s: &mut State) {
     s.preferences_page(page);
     s.plugin_select(1);
 }
+
+pub fn schematic_colors(s: &mut State) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Colors" && page.title == "Schematic Editor").expect("a Schematic Editor colour page");
+    s.preferences_page(page);
+}
+
+fn colors_page(s: &mut State, title: &str) {
+    s.open_preferences();
+    let page = super::pages::PAGES.iter().position(|page| page.group == "Colors" && page.title == title).expect("a colour page");
+    s.preferences_page(page);
+}
+
+pub fn footprint_colors(s: &mut State) {
+    colors_page(s, "Footprint Editor");
+}
+
+pub fn gerber_colors(s: &mut State) {
+    colors_page(s, "Gerber Viewer");
+}

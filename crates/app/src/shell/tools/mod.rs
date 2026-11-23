@@ -19,6 +19,7 @@ mod point_edit;
 mod autostart;
 mod angle_item;
 mod board_prune;
+mod construction;
 mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
@@ -638,6 +639,10 @@ pub fn point_edit_snap_lines_scene(s: &mut State) {
     point_edit::snap_lines_scene(s);
 }
 
+pub fn point_edit_extension_snap_scene(s: &mut State) {
+    point_edit::extension_snap_scene(s);
+}
+
 pub fn point_edit_scene(s: &mut State) {
     point_edit::scene(s);
 }
@@ -822,6 +827,18 @@ pub fn find_bus(s: &State) -> Option<(Kiid, V2)> {
 
 pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
+}
+
+pub fn prime(s: &mut State, tx: &mut Tx) {
+    if !s.ui.common.input_immediate_actions {
+        return;
+    }
+    let Some(point) = s.ui.pointer else { return };
+    match s.tools.active {
+        Some(Active::Draw(_)) => draw::prime(s, point, tx),
+        Some(Active::Route(_)) => route::prime(s, point, tx.mods()),
+        _ => {}
+    }
 }
 
 pub fn click_at_cursor(s: &mut State, double: bool) {
@@ -1160,6 +1177,10 @@ pub fn tuning_settings_settled(s: &mut State, settings: serde_json::Value) {
 
 pub fn tuning_settings_scene(s: &mut State, target: bool) {
     meander::settings_scene(s, target);
+}
+
+pub fn tuning_settings_delay_scene(s: &mut State) {
+    meander::delay_scene(s);
 }
 
 pub fn tuning_tool(s: &State) -> bool {

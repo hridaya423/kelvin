@@ -5,12 +5,14 @@ use std::path::Path;
 use kelvin_engine::core::setup::LAST_PLOT_PATH;
 use kelvin_engine::core::{ArgDef, ArgKind, Call, Engine};
 use kelvin_engine::jobs::{ExportPcbDxf, ExportPcbGerbers, ExportPcbPdf, ExportPcbPs, ExportPcbSvg, Job};
+use kelvin_engine::pcb::footprint_bbox::BoardVisibility;
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::pcb::plot::jobs::run_with_text_mode;
 use kelvin_engine::pcb::plot::layers::{seq_stackup_for_plotting, ui_order};
 use kelvin_engine::pcb::plot::pcbplot::{build_plot_file_name, gerber_protel_extension};
 use kelvin_engine::pcb::plot::{FULL_DRILL_SHAPE, SMALL_DRILL_SHAPE};
 use kelvin_engine::plot::PlotTextMode;
+use kelvin_engine::print::board::items_hidden_by_visibility;
 use rune::{El, col, el, row, text};
 use serde_json::{Map, Value, json};
 
@@ -20,7 +22,7 @@ use super::palette::hotkeys::button;
 use super::State;
 use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 39] = [
+const ARGS: [ArgDef; 43] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
@@ -33,6 +35,8 @@ const ARGS: [ArgDef; 39] = [
     ArgDef::new("create_gerber_job_file", ArgKind::Bool, "A job file with the board and the list of the Gerber files").default("true"),
     ArgDef::new("drill_shape", ArgKind::Text, "").values(&["none", "small", "full"]).default("\"full\""),
     ArgDef::new("scale", ArgKind::Text, "").values(&["0", "1", "1.5", "2", "3"]).default("\"1\""),
+    ArgDef::new("print_scale", ArgKind::Text, "").values(&["0", "1", "custom"]).default("\"1\""),
+    ArgDef::new("custom_scale", ArgKind::Number, "The scale of a print that is not 1:1 and not fitted to the page").default("1.0"),
     ArgDef::new("use_drill_origin", ArgKind::Bool, "Use the drill and place file origin as the origin of the plotted files").default("false"),
     ArgDef::new("svg_precision", ArgKind::Integer, "How many digits below 1 mm are exported. Choose 4 if you are not sure").default("4"),
     ArgDef::new("fit_page_to_board", ArgKind::Bool, "").default("false"),
@@ -59,6 +63,8 @@ const ARGS: [ArgDef; 39] = [
     ArgDef::new("variant", ArgKind::Text, "None chosen plots the default variant."),
     ArgDef::new("print_edges_on_all_pages", ArgKind::Bool, "").default("false"),
     ArgDef::new("print_page_per_layer", ArgKind::Bool, "").default("true"),
+    ArgDef::new("as_item_checkboxes", ArgKind::Bool, "").default("false"),
+    ArgDef::new("send_to_printer", ArgKind::Bool, "Hands the written PDF file to the print command of the system").default("false"),
     ArgDef::new("color_theme", ArgKind::Text, ""),
 ];
 
@@ -102,6 +108,7 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
         ("check_zones", "Check zone fills before plotting"),
         ("drill_shape", "Drill marks"),
         ("scale", "Scaling"),
+        ("custom_scale", "Custom scale"),
         ("use_drill_origin", "Use drill/place file origin"),
         ("mirror", "Mirrored plot"),
         ("negative", "Negative plot"),
@@ -151,7 +158,7 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
         "svg_precision" | "fit_page_to_board" => format == "svg",
         "dxf_units" | "polygon_mode" => format == "dxf",
         "dxf_stroke_font" => format == "dxf" && values["polygon_mode"].as_bool() != Some(true),
-        "print_edges_on_all_pages" | "print_page_per_layer" | "color_theme" => false,
+        "print_edges_on_all_pages" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "color_theme" | "custom_scale" | "print_scale" => false,
         "single_file" => is(&["pdf", "dxf"]),
         "pdf_metadata" | "front_fp_property_popups" | "back_fp_property_popups" => format == "pdf",
         "background_color" => format == "pdf" && values["black_and_white"].as_str() != Some("Black and white"),
@@ -356,12 +363,17 @@ pub(super) fn run(engine: &Engine, args: &Value, directory: &Path) -> Result<Tas
     let filename = board_path.to_string_lossy().into_owned();
     let output_path = output.to_string_lossy().into_owned();
     let variant = args["variant"].as_str().unwrap_or_default().to_owned();
+    let hidden_items = match (args["as_item_checkboxes"].as_bool(), engine.project.as_ref().and_then(|project| project.local_settings.as_ref())) {
+        (Some(true), Some(local)) => items_hidden_by_visibility(&BoardVisibility::from_local_settings(local)),
+        _ => Vec::new(),
+    };
     let error = |error: kelvin_engine::jobs::JobError| error.to_string();
     let job = match format {
         "pdf" => {
             let mut job = ExportPcbPdf::default();
             job.read_params(&settings).map_err(error)?;
             (job.plot.filename, job.plot.variant, job.base.output_path) = (filename, variant, output_path);
+            job.plot.hidden_items = hidden_items;
             Job::ExportPcbPdf(job)
         }
         "svg" => {

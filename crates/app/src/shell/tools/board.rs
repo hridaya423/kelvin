@@ -13,17 +13,19 @@ use kelvin_engine::pcb::board::Board;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::pcb::drc::describe::item_description;
 use kelvin_engine::pcb::footprint_hull::hit_test_accurate;
+use kelvin_engine::pcb::footprint_layers::{hit_test_on_layer, layer_bounding_box};
+use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::item::{PCB_ZONE_T, PCB_ARC_T, PCB_BARCODE_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TRACE_T, PCB_VIA_T};
-use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, PcbLayerId};
+use kelvin_engine::pcb::layer::{B_CU, B_SILKS, F_CU, F_SILKS, Lset, PcbLayerId};
 use kelvin_engine::pcb::polyline::LineChain;
 use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::properties::ItemRef;
 use kelvin_engine::properties::acc_eda::kicad_t;
 use kelvin_engine::properties::enums::KICAD_T;
 use kelvin_engine::settings::layer_ids::{LAYER_FOOTPRINTS_BK, LAYER_FOOTPRINTS_FR};
-use kelvin_render::pcb::{ItemClass, ItemId as Painted, board_items};
+use kelvin_render::pcb::{HighContrastMode, ItemClass, ItemId as Painted, board_items};
 use kelvin_render::{Handle, Scene};
 
 use super::super::groups::{Groups, board_group_item};
@@ -263,6 +265,16 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
             }
         }
     }
+    if !host.footprint_editor {
+        let layers = if s.appearance.high_contrast == HighContrastMode::Normal { visible_layers(&s.doc.layers) } else { Lset::of(&[PcbLayerId(i32::from(s.doc.active_layer.0))]) };
+        let narrowing = !mods.additive && !mods.subtractive && !mods.exclusive_or;
+        let selected = if narrowing { pcb.on_board(&s.selected) } else { Vec::new() };
+        let single = if selected.is_empty() { None } else { single_footprint_of(board, &selected) };
+        hits.retain(|h| match h.item {
+            ItemId::Footprint(f) => footprint_in_visible_layers(board, &board.footprints[f as usize], at, reach, layers, !selected.is_empty() && single != Some(f as usize)),
+            _ => true,
+        });
+    }
     if !host.footprint_editor && !mods.additive && !mods.subtractive && !mods.exclusive_or {
         let selected = pcb.on_board(&s.selected);
         if !selected.is_empty() {
@@ -343,6 +355,14 @@ fn prune_obscured(s: &State, host: &Host, hits: &mut Vec<Hit>, active: PcbLayerI
     let alpha = |entry: &Entry<ItemId>, layer: PcbLayerId| host.pcb.item_alpha(layer.0, class(entry.key));
     let removed = obscured(&entries, board.enabled_layers, visible_layers(&s.doc.layers), active, ratio, alpha);
     hits.retain(|hit| !removed.contains(&hit.item));
+}
+
+fn footprint_in_visible_layers(board: &Board, footprint: &Footprint, at: V2, reach: i32, layers: Lset, direct_hit: bool) -> bool {
+    if layers.contains(footprint.layer) {
+        return true;
+    }
+    let Some(bbox) = layer_bounding_box(board, footprint, layers) else { return false };
+    bbox.contains(at) && (!direct_hit || layers.seq().into_iter().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
 }
 
 fn single_footprint_of(board: &Board, selected: &[Kiid]) -> Option<usize> {

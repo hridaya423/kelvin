@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::EDGE_CUTS;
+use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::{NetClassPattern, ProjectFile};
 
 use super::project_import::{refused, write};
@@ -31,7 +32,22 @@ fn infer_legacy_edge_clearance(board: &Board) -> i32 {
     (widest / 2).max(0)
 }
 
+fn store_legacy_view(project_file: &Path, board: &mut Board) -> Result<(), CommandError> {
+    let (layers, items) = (board.legacy.visible_layers.take(), board.legacy.visible_items.take());
+    if layers.is_none() && items.is_none() {
+        return Ok(());
+    }
+    let local_path = project_file.with_extension("kicad_prl");
+    let mut local = match fs::read_to_string(&local_path) {
+        Ok(text) => LocalSettings::parse(&text).map_err(refused)?,
+        Err(_) => LocalSettings::new_default(&local_path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()),
+    };
+    local.set_legacy_view(layers, items.as_ref());
+    write(&local_path, &local.write())
+}
+
 pub(super) fn store_loaded_settings(project_file: &Path, board: &mut Board) -> Result<(), CommandError> {
+    store_legacy_view(project_file, board)?;
     let loaded = board.legacy.loaded_net_settings.take();
     if loaded.is_none() && !board.legacy.design_settings_loaded {
         return Ok(());

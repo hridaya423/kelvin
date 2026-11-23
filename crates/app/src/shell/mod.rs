@@ -19,10 +19,11 @@ mod print_board;
 mod print_sch;
 mod agent;
 mod attach;
-mod checks;
+pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
-mod gerbview;
+pub(crate) mod gerbview;
+mod api_host;
 mod groups;
 mod find_bar;
 mod reorderable;
@@ -95,6 +96,7 @@ mod kiway_tests;
 mod sync_selection_tests;
 mod props;
 mod chooser;
+pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
 mod board_save;
@@ -445,11 +447,14 @@ pub struct State {
     pub zoom: LiveText,
     pub agents: attach::Agents,
     pub checks: checks::Checks,
+    pub api: Option<api_host::ApiHost>,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
+    pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
+    library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
@@ -676,11 +681,14 @@ impl State {
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
+            api: None,
             autoplace_run: None,
             vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
+            report: None,
             connecting: None,
+            library_load: None,
             waker: None,
             pending: None,
             clipboard: None,
@@ -770,6 +778,7 @@ pub fn setup(s: &mut State, waker: Waker) {
     }
     s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
+    s.sync_api_server();
     s.start_queued_gerbers();
 }
 
@@ -838,7 +847,7 @@ impl State {
     pub(crate) fn look(&self) -> Look {
         let viewport = self.canvases[BOARD].viewport();
         Look {
-            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c),
+            sheet_colors: sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()),
             palette: self.ui.layer_colors.board(),
             theme: self.board_theme(),
             viewport: if viewport[0] > 0.0 { viewport } else { DEFAULT_VIEWPORT },
@@ -1042,7 +1051,7 @@ impl State {
             sheets.drawing_sheet = engine.design().drawing_sheet.clone();
             sheets.drawing_sheet_file = file;
         }
-        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
+        self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref()), &self.ui.eeschema);
         self.emphasize();
     }
 
@@ -1338,6 +1347,9 @@ impl State {
     }
 
     fn expand_all_libraries(&mut self, expand: bool) {
+        if chooser::expand_all(self, expand) {
+            return;
+        }
         match self.ui.view {
             View::Symbol => self.expand_all_symbol_libraries(expand),
             View::Footprint => self.expand_all_footprint_libraries(expand),
@@ -2008,6 +2020,7 @@ impl State {
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
             Action::RescueSymbols => crate::dialogs::sch::open_rescue(self),
+            Action::ToggleOverrideItemColors => self.toggle_override_item_colors(),
             Action::RemapSymbols => crate::dialogs::open(self, &crate::dialogs::sch::REMAP_SYMBOLS),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -2221,7 +2234,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    let idle = s.tools.active.is_none();
     s.run(a);
+    if idle {
+        tools::prime(s, tx);
+    }
     true
 }
 
@@ -2234,7 +2251,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_connected();
+    let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
@@ -2242,7 +2259,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
@@ -2473,6 +2490,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.start_wizard.as_ref().map(|p| crate::start_wizard::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(confirm::view(s))
+        .children(crate::report_dialog::view(s))
 }
 
 fn sheet_tool(s: &mut State, kind: tools::SheetDrawKind, points: &[(i32, i32)], cursor: (i32, i32), anchored: bool) {
@@ -2799,6 +2817,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.appearance.net_display_open = true;
         layers_panel::nets::pick_ratsnest(s, 1);
     }),
+    ("produce-pcb", |s| confirm::html_message_box(s, "Produce PCB", "Select Manufacturer
+from %s
+Details: %s
+Send project directly
+Sends production files to manufacturer from KiCad
+Produce PCB")),
+    ("report-html", crate::report_dialog::scenes::html),
+    ("report-book", crate::report_dialog::scenes::book),
     ("layer-menu", |s| {
         s.set_view(View::Board);
         layers_panel::layer_menu::open(s, [110.0, 172.0]);
@@ -2820,6 +2846,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
+    ("point-editor-extension-snaps", tools::point_edit_extension_snap_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
     ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
@@ -2907,6 +2934,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("ratsnest-curved", |s| s.ratsnest_scene(false)),
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
+    ("net-colors-many", |s| s.net_colors_many_scene()),
+    ("toolbar-icons-large", |s| {
+        s.set_view(View::Board);
+        s.ui.common.appearance_toolbar_icon_size = 32;
+    }),
     ("net-colors-shape", |s| s.net_colors_shape_scene()),
     ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
@@ -3386,6 +3418,32 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         let arc = s.last_added.first().copied();
         s.set_selection(arc.into_iter().collect());
     }),
+    ("footprint-pad-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        let pad = s.engine.as_ref().and_then(|engine| {
+            let doc = engine.design().document(&document).ok()?;
+            engine.design().footprint(doc).pads.iter().find(|pad| pad.number == "2").map(|pad| pad.uuid)
+        });
+        s.set_selection(pad.into_iter().collect());
+    }),
+    ("footprint-text-box-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_text_box".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-3_000_000, 1_200_000], "end": [3_000_000, 4_400_000], "text": "TO-92 pin 1 left" }) });
+        let text_box = s.last_added.first().copied();
+        s.set_selection(text_box.into_iter().collect());
+    }),
+    ("footprint-dimension-point-editor", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let Some(document) = s.footprint_editor.open.clone() else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_dimension_aligned".into(), args: serde_json::json!({ "document": document, "layer": "F.Fab", "start": [-2_540_000, 0], "end": [2_540_000, 0], "height": 2_800_000 }) });
+        let dimension = s.last_added.first().copied();
+        s.set_selection(dimension.into_iter().collect());
+    }),
     ("footprint-rule-area", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -3486,6 +3544,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
+    ("tune-settings-delay", tools::tuning_settings_delay_scene),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
     ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
@@ -3625,6 +3684,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),
+    ("item-colors-own", |s| s.set_view(View::Schematic)),
+    ("item-colors-theme", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::ToggleOverrideItemColors);
+    }),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
@@ -4237,6 +4301,9 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-footprint-grids", crate::preferences::scenes::footprint_grids),
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
     ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
+    ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
+    ("preferences-footprint-colors", crate::preferences::scenes::footprint_colors),
+    ("preferences-gerber-colors", crate::preferences::scenes::gerber_colors),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),
@@ -4376,6 +4443,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("plot-schematic-current", plot::scenes::current),
     ("plot-board", plot_board::scenes::open),
     ("print-board", print_board::scenes::open),
+    ("print-board-scale", print_board::scenes::custom_scale),
     ("print-schematic", print_sch::scenes::open),
     ("autosave-recovery", crate::autosave::scenes::recovery),
     ("plot-board-pdf", plot_board::scenes::pdf),
@@ -4417,6 +4485,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),
+    ("rule-editor-net-selector", crate::setup::rule_editor::scenes::net_selector),
     ("rule-editor-group", crate::setup::rule_editor::scenes::group),
     ("rule-editor-first-rule", crate::setup::rule_editor::scenes::first_rule),
     ("rule-editor-hole-size", crate::setup::rule_editor::scenes::hole_size),
@@ -4426,6 +4495,15 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
     ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),
     ("rule-editor-new-clearance", crate::setup::rule_editor::scenes::new_clearance),
+    ("rule-editor-overlay-via-style", |s| crate::setup::rule_editor::scenes::new_numeric(s, "ViaStyle")),
+    ("rule-editor-overlay-text-height", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MinimumTextHeightAndThickness")),
+    ("rule-editor-overlay-matched-length", |s| crate::setup::rule_editor::scenes::new_numeric(s, "MatchedLengthDiffPair")),
+    ("rule-editor-overlay-diff-pair", |s| crate::setup::rule_editor::scenes::new_numeric(s, "RoutingDiffPair")),
+    ("rule-editor-overlay-routing-width", |s| crate::setup::rule_editor::scenes::new_numeric(s, "RoutingWidth")),
+    ("rule-editor-overlay-absolute-length", |s| crate::setup::rule_editor::scenes::new_numeric(s, "AbsoluteLength")),
+    ("rule-editor-overlay-permitted-layers", |s| crate::setup::rule_editor::scenes::new_numeric(s, "PermittedLayers")),
+    ("rule-editor-overlay-orientation", |s| crate::setup::rule_editor::scenes::new_numeric(s, "AllowedOrientation")),
+    ("rule-editor-overlay-vias-under-smd", |s| crate::setup::rule_editor::scenes::new_numeric(s, "ViasUnderSmd")),
     ("rule-editor-overlay-copper-to-edge", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CopperToEdgeClearance")),
     ("rule-editor-overlay-courtyard", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CourtyardClearance")),
     ("rule-editor-overlay-physical", |s| crate::setup::rule_editor::scenes::new_numeric(s, "PhysicalClearance")),

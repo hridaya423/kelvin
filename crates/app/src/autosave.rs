@@ -124,12 +124,8 @@ pub fn keep_both(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
     failures
 }
 
-fn message(stale: &[(PathBuf, PathBuf)]) -> String {
-    let rows: Vec<String> = stale
-        .iter()
-        .map(|(autosave, source)| format!("{}\n    Saved version: {}\n    Auto-saved copy: {}", source.file_name().unwrap_or_default().to_string_lossy(), stamp(modified(source)), stamp(modified(autosave))))
-        .collect();
-    format!("The editor found auto-saved copies that are newer than the saved files:\n\n{}", rows.join("\n"))
+fn rows(stale: &[(PathBuf, PathBuf)]) -> Vec<String> {
+    stale.iter().map(|(autosave, source)| format!("{}   saved {}   copy {}", source.file_name().unwrap_or_default().to_string_lossy(), stamp(modified(source)), stamp(modified(autosave)))).collect()
 }
 
 impl State {
@@ -170,7 +166,9 @@ impl State {
         if stale.is_empty() {
             return;
         }
-        let dialog = Dialog::new("Auto-Save Recovery", &message(&stale), move |s, answer| {
+        let rows = rows(&stale);
+        let dialog = Dialog::new("Auto-Save Recovery", "The editor found auto-saved copies that are newer than the saved files.", move |s, answer| {
+            let stale: Vec<(PathBuf, PathBuf)> = answer.marked.iter().map(|&index| stale[index].clone()).collect();
             let failures = match answer.reply {
                 Reply::Yes => restore(&stale),
                 Reply::No => {
@@ -189,6 +187,7 @@ impl State {
         })
         .icon(Icon::Question)
         .buttons(&[(Reply::Yes, "Restore Auto-saved"), (Reply::No, "Keep Current"), (Reply::Ok, "Keep Both"), (Reply::Cancel, "Cancel Open")], Some(Reply::Yes))
+        .checklist(rows)
         .cancel_means_cancel(true);
         show(self, dialog);
     }
@@ -289,6 +288,27 @@ mod tests {
         answer(&mut s, Reply::Yes);
         assert!(!autosave.exists());
         assert!(std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap().contains("Edited before the crash"));
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_file_that_is_unchecked_in_the_recovery_list_keeps_its_autosave_copy() {
+        let Some(source) = Path::new(PIC).parent().filter(|source| source.is_dir()) else { return };
+        let directory = scratch("unchecked");
+        for entry in std::fs::read_dir(source).unwrap().filter_map(Result::ok).filter(|entry| entry.path().is_file()) {
+            std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+        }
+        let autosave = directory.join("_autosave-pic_programmer.kicad_sch");
+        let mut text = std::fs::read_to_string(directory.join("pic_programmer.kicad_sch")).unwrap();
+        text.push(' ');
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(&autosave, text).unwrap();
+        let mut s = opened(&directory);
+        s.autosave_check_after_open();
+        assert!(s.confirm.is_open());
+        crate::shell::confirm::mark_rows(&mut s, Some(0), false);
+        answer(&mut s, Reply::No);
+        assert!(autosave.exists(), "the unchecked file is left alone by Keep Current");
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

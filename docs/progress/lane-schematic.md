@@ -23,6 +23,7 @@ reported at `1935be18`.
 Scope sim: `${OP:pin}` in both text resolvers reported at `763268e9` (16:48).
 Scope symbol-editor: Export Symbols, library links, Bulk Edit Symbol Fields reported at `a6a8b651` (17:43).
 Scope in work: round 2, symbol-editor UI (the symbol view of the app).
+2026-11-23 18:20: row 150 (Symbol Fields Table) has Group By, Group symbols, Refresh, the sidebar toggle and mixed values, and keeps unapplied edits across a change of scope; verified by control list (4 tests, snapshot `symbol-library-fields-grouped`). Row 183 carries the desktop test result of 18:17. Merged `dev` (81 commits), `cargo check --workspace --all-targets` passes. Full `cargo test -p kelvin-app` before the merge: 1404 passed, 2 failed, not from this lane: `the_rule_area_scene_shows_the_keepouts_and_the_placement_source_whole` (`field-sheet` missing) and `show_datasheet_resolves_the_datasheet_field_of_the_selected_symbol_and_reports_a_missing_one` (embedded datasheet). Next: rows 155, 145, 157, then the full gates of the `unverified:` engine rows.
 
 
 ## Step 0: what each WIP commit held

@@ -3328,6 +3328,18 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);
     }),
+    ("pad-backdrill", |s| {
+        inspector::scene(s, "pad", false);
+        s.item_action(model::ItemAction::PadProperties);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.choose("backdrill", "both");
+            form.fill("top_backdrill_size", "1.4");
+            form.fill("bottom_backdrill_size", "1.3");
+            form.choose("top_post_machining", "counterbore");
+            form.fill("top_post_machining_size", "1.8");
+            form.fill("top_post_machining_depth", "0.3");
+        }
+    }),
     ("pad-padstack", |s| {
         inspector::scene(s, "pad", false);
         s.item_action(model::ItemAction::PadProperties);

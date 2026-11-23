@@ -5,7 +5,8 @@ use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::libeval::layers::layer_name;
 use kelvin_engine::pcb::layer::{B_ADHES, B_CU, B_MASK, B_PASTE, B_SILKS, DWGS_USER, ECO1_USER, ECO2_USER, F_ADHES, F_CU, F_MASK, F_PASTE, F_SILKS, Lset, PcbLayerId, copper_stack};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp};
-use kelvin_engine::pcb::padstack::{DrillShape, INNER_LAYERS, PadShape, PadstackMode, ShapeProps, UnconnectedLayerMode, is_front_layer};
+use kelvin_engine::pcb::padstack::{DrillShape, INNER_LAYERS, PadShape, PadstackMode, PostMachining, PostMachiningMode, ShapeProps, UnconnectedLayerMode, is_front_layer};
+use kelvin_engine::pcb::padstack_backdrill::BackdrillMode;
 use serde_json::{Map, Value, json};
 
 use super::track_via_properties::{PADSTACK_MODES, layer_of_label, mode_of, set_edit_layers};
@@ -51,6 +52,10 @@ const TECHNICAL: [(&str, PcbLayerId, &str); 11] = [
     ("layer_eco2", ECO2_USER, "E.C.O.2"),
 ];
 
+const BACKDRILL: [&str; 4] = ["none", "bottom", "top", "both"];
+const MACHINING: [&str; 3] = ["none", "countersink", "counterbore"];
+const MACHINING_LABELS: [&str; 3] = ["None", "Countersink", "Counterbore"];
+
 const SHAPES: [&str; 9] = ["circle", "oval", "rectangle", "trapezoid", "roundrect", "chamfered", "chamfered_rounded", "custom_circle", "custom_rectangle"];
 const SHAPE_LABELS: [&str; 9] = [
     "Circular",
@@ -65,7 +70,7 @@ const SHAPE_LABELS: [&str; 9] = [
 ];
 const FABRICATION: [&str; 9] = ["none", "bga", "fiducial_local", "fiducial_global", "testpoint", "heatsink", "mechanical", "castellated", "pressfit"];
 
-const NAMES: usize = 62;
+const NAMES: usize = 75;
 
 const SHAPE_FIELDS: [&str; 13] = [
     "shape",
@@ -115,6 +120,19 @@ static CONTROLS: [Control; NAMES] = [
     length("hole_y", "Hole size Y", "Hole"),
     length("pad_to_die_length", "Pad to die length", "Hole").help("0 for none."),
     Control::new(ArgDef::new("pad_to_die_delay", ArgKind::Integer, "Picoseconds."), "Pad to die delay", "Hole").help("0 for none."),
+    choice("backdrill", &BACKDRILL, &["None", "Bottom", "Top", "Both"], "Backdrill", "Backdrill"),
+    length("top_backdrill_size", "Top backdrill size", "Backdrill"),
+    Control::new(ArgDef::new("top_backdrill_layer", ArgKind::Text, ""), "Top backdrill must-cut", "Backdrill").picker(Picker::Copper("Keep layer")),
+    length("bottom_backdrill_size", "Bottom backdrill size", "Backdrill"),
+    Control::new(ArgDef::new("bottom_backdrill_layer", ArgKind::Text, ""), "Bottom backdrill must-cut", "Backdrill").picker(Picker::Copper("Keep layer")),
+    choice("top_post_machining", &MACHINING, &MACHINING_LABELS, "Top post-machining", "Hole Post-machining"),
+    length("top_post_machining_size", "Top size", "Hole Post-machining"),
+    length("top_post_machining_depth", "Top depth", "Hole Post-machining"),
+    Control::new(ArgDef::new("top_post_machining_angle", ArgKind::Number, ANGLE), "Top angle", "Hole Post-machining"),
+    choice("bottom_post_machining", &MACHINING, &MACHINING_LABELS, "Bottom post-machining", "Hole Post-machining"),
+    length("bottom_post_machining_size", "Bottom size", "Hole Post-machining"),
+    length("bottom_post_machining_depth", "Bottom depth", "Hole Post-machining"),
+    Control::new(ArgDef::new("bottom_post_machining_angle", ArgKind::Number, ANGLE), "Bottom angle", "Hole Post-machining"),
     choice("copper_through", &["all", "front_back_connected", "connected_only", "none"], &["All copper layers", "Front, back and connected layers", "Connected layers only", "No copper layers"], "Copper layers", "Layers"),
     choice("copper_npth", &["front_back", "front", "back", "none"], &["Front and back", "Front only", "Back only", "No copper layers"], "Copper layers", "Layers"),
     choice("copper_smd", &["front", "back"], &["Front", "Back"], "Copper layers", "Layers"),
@@ -218,6 +236,12 @@ fn shown(values: &Values, name: &str) -> bool {
         "chamfer_ratio" | "chamfer_top_left" | "chamfer_top_right" | "chamfer_bottom_left" | "chamfer_bottom_right" => chamfered,
         "hole_shape" | "hole_x" => plated,
         "hole_y" => plated && text(values, "hole_shape") == "oblong",
+        "backdrill" | "top_post_machining" | "bottom_post_machining" => plated && text(values, "hole_shape") != "oblong",
+        "top_backdrill_size" | "top_backdrill_layer" => shown(values, "backdrill") && !matches!(text(values, "backdrill"), "none" | "bottom"),
+        "bottom_backdrill_size" | "bottom_backdrill_layer" => shown(values, "backdrill") && !matches!(text(values, "backdrill"), "none" | "top"),
+        "top_post_machining_size" | "bottom_post_machining_size" => shown(values, &name.replace("_size", "")) && text(values, &name.replace("_size", "")) != "none",
+        "top_post_machining_depth" | "bottom_post_machining_depth" => shown(values, &name.replace("_depth", "")) && !matches!(text(values, &name.replace("_depth", "")), "none" | "countersink"),
+        "top_post_machining_angle" | "bottom_post_machining_angle" => shown(values, &name.replace("_angle", "")) && !matches!(text(values, &name.replace("_angle", "")), "none" | "counterbore"),
         "copper_through" => kind == "through_hole",
         "copper_npth" => kind == "npth",
         "copper_smd" => matches!(kind, "smd" | "connector"),
@@ -238,6 +262,14 @@ fn selected(s: &State, ids: &[String]) -> Option<Pad> {
             Some(pad)
         })
     })
+}
+
+fn machining_key(props: &PostMachining) -> &'static str {
+    match props.mode {
+        None => "none",
+        Some(PostMachiningMode::Countersink) => "countersink",
+        Some(PostMachiningMode::Counterbore) => "counterbore",
+    }
 }
 
 fn yes_no(on: bool) -> &'static str {
@@ -369,6 +401,27 @@ fn load(s: &State, form: &mut Form) {
     form.choose("hole_shape", if pad.padstack.drill.shape == DrillShape::Oblong { "oblong" } else { "round" });
     form.fill_length("hole_x", i64::from(pad.padstack.drill.size.x));
     form.fill_length("hole_y", i64::from(pad.padstack.drill.size.y));
+    form.choose("backdrill", match pad.padstack.backdrill_mode() {
+        BackdrillMode::NoBackdrill => "none",
+        BackdrillMode::BackdrillBottom => "bottom",
+        BackdrillMode::BackdrillTop => "top",
+        BackdrillMode::BackdrillBoth => "both",
+    });
+    for (side, top) in [("top", true), ("bottom", false)] {
+        if let Some(size) = pad.padstack.backdrill_size(top) {
+            form.fill_length(&format!("{side}_backdrill_size"), i64::from(size));
+        }
+        let end = pad.padstack.backdrill_end_layer(top);
+        if end.is_copper() {
+            form.fill(&format!("{side}_backdrill_layer"), &layer_name(end.0));
+        }
+    }
+    for (side, machining) in [("top", &pad.padstack.front_post_machining), ("bottom", &pad.padstack.back_post_machining)] {
+        form.choose(&format!("{side}_post_machining"), machining_key(machining));
+        form.fill_length(&format!("{side}_post_machining_size"), i64::from(machining.size));
+        form.fill_length(&format!("{side}_post_machining_depth"), i64::from(machining.depth));
+        form.fill_number(&format!("{side}_post_machining_angle"), f64::from(machining.angle) / 10.0);
+    }
     form.fill_length("pad_to_die_length", i64::from(pad.pad_to_die_length));
     form.fill("pad_to_die_delay", &pad.pad_to_die_delay.to_string());
     form.choose("copper_through", match (copper.any(), pad.padstack.unconnected_layer_mode) {

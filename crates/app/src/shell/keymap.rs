@@ -1009,6 +1009,8 @@ const ROWS: &[Row] = &[
     Row(Action::FilterSelectedItems, "pcbnew.InteractiveSelection.FilterSelection", "", "Select", Scope::Board, ""),
     Row(Action::ConvertToZone, "pcbnew.Convert.convertToZone", "", "Edit", Scope::Board, ""),
     Row(Action::ChangeFootprints, "pcbnew.GlobalEdit.changeFootprints", "", "Edit", Scope::Board, ""),
+    Row(Action::Command("pcbnew.GlobalEdit.updateFootprint"), "pcbnew.GlobalEdit.updateFootprint", "", "Edit", Scope::Board, ""),
+    Row(Action::Command("pcbnew.GlobalEdit.changeFootprint"), "pcbnew.GlobalEdit.changeFootprint", "", "Edit", Scope::Board, ""),
     Row(Action::OutsetItems, "pcbnew.Convert.outsetItems", "", "Edit", Scope::Board, ""),
     Row(Action::PushPadSettings, "pcbnew.PadTool.PushPadSettings", "", "Edit", Scope::Board, ""),
     Row(Action::ShowSimulator, "eeschema.EditorControl.showSimulator", "", "Tools", Scope::Schematic, ""),

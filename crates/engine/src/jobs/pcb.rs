@@ -269,6 +269,7 @@ job_params! {
         param occt_format: OcctFormat = "occt_format" => OcctFormat::Step;
         param variant: String = "variant" => String::new();
         plain filename: String = String::new();
+        plain vrml_scale: Option<f64> = None;
     }
 }
 

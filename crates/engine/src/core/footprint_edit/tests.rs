@@ -109,6 +109,20 @@ fn library_operations_write_only_on_save() {
 }
 
 #[test]
+fn default_values_of_the_footprint_editor_reach_a_new_footprint() {
+    let (mut engine, _) = project("defaults");
+    let mut settings = crate::settings::footprint_editor_settings::new_footprint_editor_settings().values;
+    settings.design_settings_default_footprint_text_items = json!([["U**", true, "F.SilkS"], ["${VALUE}", false, "B.Fab"], ["${REFERENCE}", true, "F.Fab"]]);
+    settings.design_settings_silk_text_size_h = 1_200_000;
+    engine.set_footprint_editor_defaults(&settings);
+    apply(&mut engine, "footprint.new", json!({ "library": "Test", "name": "C" }));
+    let new = footprint(&engine, "Test:C");
+    assert_eq!(new.reference(), "U**");
+    assert!(!new.fields[1].text.base.visible);
+    assert_eq!(new.fields[0].text.base.size.x, 1_200_000);
+}
+
+#[test]
 fn delete_hides_a_field_and_removes_a_pad() {
     let (mut engine, _) = project("delete");
     apply(&mut engine, "footprint.edit", json!({ "footprint": "Test:R" }));

@@ -647,6 +647,10 @@ impl Engine {
         &self.design.library_manager
     }
 
+    pub fn set_footprint_editor_defaults(&mut self, settings: &crate::settings::footprint_editor_settings::FootprintEditorSettings) {
+        self.design.footprint_editor.settings = crate::pcb::footprint_editor::EditorDesignSettings::from_settings(settings);
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }

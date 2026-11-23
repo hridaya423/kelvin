@@ -435,6 +435,9 @@ impl State {
         }
         if preferences.touched[File::FootprintEditor as usize] {
             *self.ui.footprint_editor = preferences.footprint_editor.values.clone();
+            if let Some(engine) = self.engine.as_mut() {
+                engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
+            }
         }
         if preferences.touched[File::SymbolEditor as usize] {
             *self.ui.symbol_editor = preferences.symbol_editor.values.clone();

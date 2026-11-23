@@ -809,6 +809,10 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
     match choice {
         Pick::Run(Target::Command(a)) => s.run(*a),
         Pick::Run(Target::Engine("lib_item.duplicate")) => s.symbol_duplicate(),
+        Pick::Run(Target::Engine("symbol.swap_unit_labels")) if s.ui.view == View::Schematic => {
+            let ids: Vec<String> = sch_tools::same_symbol_multi_unit_selection(s).iter().map(ToString::to_string).collect();
+            s.engine_call(kelvin_engine::core::Call { command: "symbol.swap_unit_labels".into(), args: serde_json::json!({ "ids": ids }) });
+        }
         Pick::Run(Target::Engine("symbol_library.add")) => s.choose_library_file(false, tx),
         Pick::Run(Target::Engine("symbol_library.create")) => s.choose_library_file(true, tx),
         Pick::Run(Target::Engine("footprint_library.add")) => s.choose_footprint_library(false, tx),

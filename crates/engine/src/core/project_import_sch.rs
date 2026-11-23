@@ -60,7 +60,7 @@ impl SchematicFormat {
     }
 
     pub(super) fn is_project_format(self) -> bool {
-        !matches!(self, SchematicFormat::Geda | SchematicFormat::Ltspice)
+        self != SchematicFormat::Ltspice
     }
 }
 

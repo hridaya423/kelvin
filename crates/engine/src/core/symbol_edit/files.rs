@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use serde_json::{Value, json};
+
 use crate::design_block::FileOp;
 use crate::font::strings::{EscapeContext, escape_string};
 use crate::library::tables::LibraryScopeName;
@@ -21,7 +23,8 @@ use crate::sch::{GENERATOR_VERSION, SEXPR_SYMBOL_LIB_FILE_VERSION, parse_symbol_
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::super::CommandError;
+use super::super::queries::QueryDef;
+use super::super::{CommandError, Engine};
 use super::{LIBRARY, SYMBOL, normalize_path, symbol_in};
 
 pub(in crate::core) const SYMBOL_LIBRARY_SAVE_AS: CommandDef = CommandDef {
@@ -94,6 +97,28 @@ pub(in crate::core) const LIB_SYMBOL_IMPORT: CommandDef = CommandDef {
     kicad_actions: &["eeschema.SymbolLibraryControl.importSymbol"],
     run: lib_symbol_import,
 };
+
+pub(in crate::core) const LIB_SYMBOL_FILE_SYMBOLS: QueryDef = QueryDef {
+    name: "lib_symbol.file_symbols",
+    title: "List the symbols of a library file",
+    description: "The symbols that a .kicad_sym or legacy .lib file holds, in name order, each with whether it derives                   from a parent and whether the library holds a symbol of that name already: the list that KiCad's                   Import Symbols dialog shows.",
+    args: &[LIBRARY, ArgDef::new("path", ArgKind::Text, "The file to read, absolute or relative to the project directory.").required()],
+    run: lib_symbol_file_symbols,
+};
+
+fn lib_symbol_file_symbols(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
+    let given = Path::new(args.text("path"));
+    let path = if given.is_absolute() { given.to_path_buf() } else { engine.design().dir.join(given) };
+    let source = import_source(&path)?;
+    let library = engine.design().library_view(args.text("library"))?;
+    let mut rows: Vec<&LibSymbol> = source.symbols.iter().collect();
+    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    let symbols: Vec<Value> = rows
+        .into_iter()
+        .map(|symbol| json!({ "name": symbol.name, "derived": symbol.is_derived, "exists": library.symbol(&escape_string(&symbol.name, EscapeContext::LibId)).is_some() }))
+        .collect();
+    Ok(json!({ "symbols": symbols }))
+}
 
 pub(super) fn given_path(commit: &Commit, args: &Args) -> PathBuf {
     let given = Path::new(args.text("path"));

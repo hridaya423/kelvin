@@ -20,7 +20,7 @@ use super::commands::CommandDef;
 use super::commit::Commit;
 use super::design::{Design, DocId, Item};
 use super::sch_edit::{Work, autoplace_placed_label};
-use super::sch_grid::{Grid, align, grid_size};
+use super::sch_grid::{Grid, GridSizes, align};
 use super::CommandError;
 
 const KINDS: &[&str] = &["label", "global_label", "hierarchical_label", "netclass_flag", "text", "text_box"];
@@ -39,6 +39,11 @@ pub(super) const LABEL_CONVERT: CommandDef = CommandDef {
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The labels, texts, and text boxes.").required(),
         ArgDef::new("kind", ArgKind::Text, "The new kind.").values(KINDS).required(),
+        ArgDef::new("grid_current", ArgKind::Number, "The size of the current grid in nanometres; by default 50 mils."),
+        ArgDef::new("grid_connectable", ArgKind::Number, "The size of the grid of connectable items in nanometres; by default 50 mils."),
+        ArgDef::new("grid_wires", ArgKind::Number, "The size of the grid of wires in nanometres; by default 50 mils."),
+        ArgDef::new("grid_text", ArgKind::Number, "The size of the grid of text in nanometres; by default 10 mils."),
+        ArgDef::new("grid_graphics", ArgKind::Number, "The size of the grid of graphics in nanometres; by default the current grid."),
     ],
     kicad_actions: &[
         "eeschema.InteractiveEdit.toLabel",
@@ -85,7 +90,7 @@ fn valid_netname(text: &str) -> String {
     if local.is_empty() { "<empty>".to_string() } else { local }
 }
 
-fn text_box_anchor(design: &Design, doc: DocId, item: &SchItem, text_box: &TextBox, convert_to: TextType) -> (V2, SpinStyle) {
+fn text_box_anchor(design: &Design, doc: DocId, item: &SchItem, text_box: &TextBox, convert_to: TextType, grid: i32) -> (V2, SpinStyle) {
     let [margin_left, margin_top, margin_right, margin_bottom] = text_box.margins;
     let mut bbox = Work::new(design, doc).bbox(item);
     bbox.set_origin(V2::new(bbox.left() + margin_left, bbox.top() + margin_top));
@@ -101,7 +106,7 @@ fn text_box_anchor(design: &Design, doc: DocId, item: &SchItem, text_box: &TextB
         (false, true) => (SpinStyle::Left, V2::new(bbox.end().x, bbox.centre().y)),
         (false, false) => (SpinStyle::Right, V2::new(bbox.origin().x, bbox.centre().y)),
     };
-    (align(position, grid_size(Grid::Current), true), spin)
+    (align(position, grid, true), spin)
 }
 
 fn new_label(design: &Design, doc: DocId, item: &SchItem, kind: LabelKind, text: &str, position: V2, spin: SpinStyle, shape: LabelShape) -> Label {
@@ -168,7 +173,7 @@ fn new_text_box(design: &Design, doc: DocId, item: &SchItem, text: &str) -> Text
     text_box
 }
 
-fn change_text_type(design: &Design, doc: DocId, item: &SchItem, convert_to: TextType) -> SchItem {
+fn change_text_type(design: &Design, doc: DocId, item: &SchItem, convert_to: TextType, grid: i32) -> SchItem {
     let mut position = eda_text(item).pos;
     let mut spin = SpinStyle::Right;
     let mut shape = LabelShape::Unspecified;
@@ -184,7 +189,7 @@ fn change_text_type(design: &Design, doc: DocId, item: &SchItem, convert_to: Tex
         }
         SchItem::Text(text) => text.text.text.clone(),
         SchItem::TextBox(text_box) => {
-            (position, spin) = text_box_anchor(design, doc, item, text_box, convert_to);
+            (position, spin) = text_box_anchor(design, doc, item, text_box, convert_to, grid);
             text_box.text.text.clone()
         }
         _ => unreachable!("a converted item has a text"),
@@ -212,6 +217,7 @@ fn label_convert(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         "text_box" => TextType::TextBox,
         _ => TextType::Label(LabelKind::Local),
     };
+    let grid = GridSizes::of(args).of_kind(Grid::Current);
     for &id in args.ids("ids") {
         let doc = commit.find(id)?;
         let found = match doc {
@@ -224,7 +230,7 @@ fn label_convert(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         if text_type(item) == Some(convert_to) {
             continue;
         }
-        let new_item = change_text_type(commit.design(), doc, item, convert_to);
+        let new_item = change_text_type(commit.design(), doc, item, convert_to, grid);
         commit.remove(doc, id)?;
         commit.add(doc, Item::Sch(new_item))?;
     }

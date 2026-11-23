@@ -244,3 +244,25 @@ fn kicad_control_archiveproject_needs_an_open_project_and_unarchiveproject_does_
     assert!(restored.is_ok(), "{restored:?}");
     assert!(target.join("board.kicad_pro").is_file() && target.join("board.kicad_pcb").is_file());
 }
+
+#[test]
+fn kicad_control_editdrawingsheet_starts_a_second_kelvin_on_the_chosen_sheet_file_or_says_that_none_is_set() {
+    let scratch = Scratch::new("edit-drawing-sheet");
+    let project = scratch.file("board.kicad_pro", "{}");
+    let sheet = scratch.file("own.kicad_wks", "(kicad_wks (version 20231118) (generator \"pl_editor\"))");
+    scratch.file("other.txt", "");
+    let mut s = State::blank();
+    assert_eq!(row_of(&s, Action::EditDrawingSheet), ("kicad.Control.editDrawingSheet", Scope::Manager));
+    assert_eq!(s.keymap.caps(Action::EditDrawingSheet).last().map(String::as_str), Some("Y"));
+    s.run(Action::EditDrawingSheet);
+    assert!(s.ui.toasts.last().is_some_and(|toast| toast.detail.contains(".kicad_wks")), "no sheet: the toast says what to select");
+
+    let mut files = Files::load(&project);
+    files.selected = vec![scratch.0.join("other.txt"), sheet.clone()];
+    s.manager.files = Some(files);
+    assert_eq!(super::files::drawing_sheet_to_edit(&s), Some(sheet.clone()), "the selected sheet file is the one to edit");
+    let (program, arguments) = super::files::drawing_sheet_editor_command(&sheet).expect("the program of the app is known");
+    assert_eq!(program, std::env::current_exe().unwrap());
+    assert_eq!(arguments, [sheet.as_os_str()], "the new process gets the path of the sheet, which opens it in the editor");
+    s.run(Action::EditDrawingSheet);
+}

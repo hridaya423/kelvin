@@ -44,3 +44,7 @@ The orchestrator moved the scope `setup-panels` to lane `checks`: this lane held
 ## Scope move of 2026-11-22 20:21
 
 By the relay's order of 20:14: 15 open rows of `app-wire` go to lane output as the stream `app-files` (New, Open, Save As, Save a Copy, the three drop events, the two library browsers, Get Involved, Donate, Report Bug, unit handling, origin transforms, background jobs), and 24 go to lane plugins as the stream `app-events` (the internal events, the zoom actions of the plot area, Undo and Redo Last Zoom, Click, Double-click, Select Columns, Edit Grids, Search, the kiway architecture, cross-probing). The stream cell of each row names its owner.
+
+## Scope move of 2026-11-23 03:14
+
+12 open rows go to lane output as the stream `app-menus` (weight 27): the context menu of the schematic editor, the default hotkeys of the board editor, the Eeschema editing options, Toolbar customization, Collapse All, Expand All, Show Context Menu, Show Datasheet, Draw Bounding Boxes, the space mouse of the 2D editors, the 3D viewer preset colours, the board painter layers that differ. Lane shell keeps the selection tool, the tool framework, the grid helper, the rendering abstraction and the drawing overlays; the rows named "Kelvin speed target" wait for the polish phase.

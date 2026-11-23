@@ -85,8 +85,8 @@ pub(super) const MOVE_POINT: CommandDef = CommandDef {
                   Graphic shapes and zones; a moved point of a polygon or zone outline turns its arcs into corners, \
                   as KiCad does, and a zone loses its fill. On a tuning pattern, point 0 moves the origin and 1 the \
                   end along the line, 2 sets the maximum amplitude and the side and 3 the spacing (in steps of \
-                  0.01 mm), and the router tunes the line again. A locked item, and an item of a footprint, are not \
-                  point-edited in the board editor.",
+                  0.01 mm), and the router tunes the line again. A locked item, and an item of a footprint on the board, are not \
+                  point-edited; a shape or a zone of an open library footprint is, by the id of the child.",
     args: &[
         ArgDef::new("id", ArgKind::Id, "The graphic shape, the zone or the tuning pattern of the board.").required(),
         ArgDef::new("point", ArgKind::Integer, "The index of the edit point; give point or line."),
@@ -445,18 +445,29 @@ pub(super) fn edited_handle(args: &Args) -> Result<Edited, CommandError> {
     }
 }
 
+fn max_error_of(design: &super::design::Design, library: Option<DocId>) -> i32 {
+    match library {
+        Some(doc) => crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings).design.max_error,
+        None => design.pcb().design.max_error,
+    }
+}
+
 fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let id = args.id("id");
     let to = point(args, "to")?;
     let edited = edited_handle(args)?;
-    let mut item = edited_item(commit, id)?;
+    let in_footprint = super::footprint_edit::child_document(commit.design(), id).ok();
+    let mut item = match in_footprint {
+        Some(doc) => super::footprint_edit::child_item(commit.design(), doc, id).ok_or_else(|| CommandError::Refused(format!("{id} is an item whose point editing is not ported")))?,
+        None => edited_item(commit, id)?,
+    };
     if let BoardItem::Generator(_) = item {
         return match edited {
             Edited::Point(index) if index < 4 => super::pcb_generators::move_point(commit, id, index, to),
             _ => Err(CommandError::argument("point", format!("{id} is a tuning pattern, whose edit points are 0 to 3"))),
         };
     }
-    let max_error = commit.design().pcb().design.max_error;
+    let max_error = max_error_of(commit.design(), in_footprint);
     let Some(mut points) = make_points(&item, max_error) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
@@ -472,24 +483,33 @@ fn move_point(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         }
         _ => unreachable!("make_points has a behaviour for the item"),
     }
-    store(commit, id, item)
+    match in_footprint {
+        Some(doc) => super::footprint_edit::store_child(commit, doc, id, item),
+        None => store(commit, id, item),
+    }
 }
 
 fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let id = args.id("id");
     let design = engine.design();
-    let (doc, slot) = design.find_one(id)?;
-    let Item::Board(item) = design.get(doc, slot) else {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
+    let item = match super::footprint_edit::child_document(design, id) {
+        Ok(doc) => super::footprint_edit::child_item(design, doc, id).ok_or_else(|| CommandError::Refused(format!("{id} is an item whose point editing is not ported")))?,
+        Err(_) => {
+            let (doc, slot) = design.find_one(id)?;
+            let Item::Board(item) = design.get(doc, slot) else {
+                return Err(CommandError::Refused(format!("{id} is not a board item")));
+            };
+            if doc != DocId::Board {
+                return Err(CommandError::Refused(format!("{id} is not a board item")));
+            }
+            item
+        }
     };
-    if doc != DocId::Board {
-        return Err(CommandError::Refused(format!("{id} is not a board item")));
-    }
     if let BoardItem::Generator(generator) = &item {
         let points = pcb_tuning_pattern::edit_points(generator);
         return Ok(json!({ "points": points.map(|p| [p.x, p.y]), "lines": [] }));
     }
-    let Some(points) = make_points(&item, design.pcb().design.max_error) else {
+    let Some(points) = make_points(&item, max_error_of(design, super::footprint_edit::child_document(design, id).ok())) else {
         return Err(CommandError::Refused(format!("{id} is an item whose point editing is not ported")));
     };
     let lines: Vec<Value> = points

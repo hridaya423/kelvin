@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::shell::chrome::{caps, face, group_label, icon_button, pill, surface};
 use crate::shell::{Action, State, hud, icons};
-use crate::theme::{Colors, LayerPalette, motion, radius, space, text as ty};
+use crate::theme::{Colors, motion, radius, space, text as ty};
 
 pub const WIDTH: f32 = 320.0;
 const LABEL_W: f32 = 120.0;
@@ -571,7 +571,7 @@ fn mode_row(s: &State) -> El {
 
 fn theme_row(s: &State) -> El {
     let c = &s.theme.c;
-    let themes = LayerPalette::ALL.map(|palette| {
+    let themes = s.layer_palettes().into_iter().map(|palette| {
         let on = s.ui.layer_colors == palette;
         row().key(format!("ds-theme-{}", palette.name()))
             .h(FIELD_H)

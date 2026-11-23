@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/dialog_move_exact.cpp.
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::geom::eda_angle::EdaAngle;
 use kelvin_engine::geom::vector2d::V2D;
 use serde_json::{Value, json};
@@ -11,8 +12,8 @@ use crate::shell::State;
 use crate::shell::palette::form::Form;
 
 static CONTROLS: [Control; 9] = [
-    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH).default("0"), "Move X", ""),
-    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH).default("0"), "Move Y", ""),
+    Control::new(ArgDef::new("x", ArgKind::Integer, LENGTH).default("0"), "Move X", "").coord(CoordType::RelX),
+    Control::new(ArgDef::new("y", ArgKind::Integer, LENGTH).default("0"), "Move Y", "").coord(CoordType::RelY),
     Control::new(ArgDef::new("distance", ArgKind::Integer, LENGTH).default("0"), "Distance", ""),
     Control::new(ArgDef::new("theta", ArgKind::Number, ANGLE).default("0"), "Angle", ""),
     Control::new(ArgDef::new("rotate", ArgKind::Number, ANGLE).default("0"), "Rotate", ""),

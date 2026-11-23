@@ -528,6 +528,7 @@ Each remainder below is a row of its own in `docs/parity/*.md` since the remaind
 - Edit Text and Graphic Properties items 1 to 3 (swatches, three-state boxes, unit binders): these need the form system of lane shell.
 
 ## For the orchestrator
+triage 2026-11-23: (a) 4 rows/4 (Footprint Generators, Export Netlist, Select 3D Model, Schematic painter group tab text size), (b) 0 rows/0, (c) 6 rows/19 (IGES loader surfaces, Text Item Properties double click on a field, Symbol Editor Toolbars, Drawing Sheet Editor Toolbars, Search row order, Pl editor color settings), (d) 6 rows/16: Common settings (a real external viewer started on the desktop), Spacemouse rows x3 (a 3Dconnexion device), Footprint viewer (the full KiCad install with the 3D models of Resistor_SMD), Drawing Sheet Editor (a real second process window on the desktop session).
 
 2026-11-23 18:45 uncommitted work on a row that left my lane, committed as it is (compiles, no test of the dialog yet): Edit Advanced Configuration (`dialog_edit_cfg`, now lane `dialogs`): engine `project/advanced_entries.rs` (the 89 entries of `ADVANCED_CFG`, 4 tests pass) and app `advanced_config_dialog/` (dialog, action `kelvin.Menu.editAdvancedConfig`, gated by `KICAD_EDIT_ADVANCED_CFG=1`, scenes `edit-advanced-config`, `edit-advanced-config-filtered`); no test of the dialog, no judged snapshot.
 

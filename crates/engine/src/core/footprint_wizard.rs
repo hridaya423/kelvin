@@ -14,6 +14,8 @@ mod pads;
 mod params;
 mod qfn;
 mod qfp;
+mod qr_encoder;
+mod qrcode;
 mod rowed;
 mod scrollwheel;
 mod touch;
@@ -35,7 +37,7 @@ pub struct WizardDef {
     pub build: fn(&Params, &mut Draw),
 }
 
-pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &micromatch::MICROMATCH, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &touch::MUTUALCAP, &touch::SLIDER, &zip::ZIP, &zip::ZOIC, &barcode::USS39, &scrollwheel::SCROLLWHEEL];
+pub const WIZARDS: &[&WizardDef] = &[&bga::BGA, &circular::CIRCULAR, &fpc::FPC, &micromatch::MICROMATCH, &qfn::QFN, &qfp::QFP, &rowed::SDIP, &rowed::SOIC, &touch::MUTUALCAP, &touch::SLIDER, &zip::ZIP, &zip::ZOIC, &barcode::USS39, &scrollwheel::SCROLLWHEEL, &qrcode::QRCODE];
 
 pub const WIZARD_COUNT: usize = WIZARDS.len();
 

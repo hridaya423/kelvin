@@ -14,7 +14,7 @@ use crate::kiid::Kiid;
 use crate::sch::bitmap_base::as_png;
 use crate::sch::bounding_box::png_size;
 use crate::sch::format::IU_PER_MM;
-use crate::sch::items::{png_ppi, Bitmap};
+use crate::sch::items::Bitmap;
 use crate::sch::lib_symbol::LibItem;
 use crate::sch::screen::SchItem;
 use crate::sch::transform::{line_mirror, line_rotate, shape_mirror, shape_move, shape_rotate};

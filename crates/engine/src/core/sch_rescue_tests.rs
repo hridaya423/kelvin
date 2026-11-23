@@ -74,6 +74,7 @@ fn a_cached_symbol_that_differs_from_its_library_symbol_goes_into_the_new_librar
     let mut engine = project("modified", true);
     let listed = engine.query("project.rescue_candidates", &json!({})).unwrap();
     assert_eq!(listed["candidates"][0]["action"], "Rescue modified symbol Test:R to t-rescue:R-Test");
+    assert_eq!(listed["candidates"][0]["instances"], json!([{ "reference": "R1", "value": "10k" }]));
     assert!(!engine.can_undo(), "the query changes nothing");
 
     let none = engine.apply_batch(&[call("project.rescue_symbols", json!({ "symbols": ["Other:X"] }))]).unwrap();

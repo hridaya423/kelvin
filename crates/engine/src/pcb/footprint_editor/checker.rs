@@ -9,6 +9,7 @@ use crate::libeval::units::EdaUnits;
 
 use super::super::drc::cache::DrcCaches;
 use super::super::drc::code::DrcCode;
+use super::super::drc::describe::item_description;
 use super::super::drc::footprint_checks::{check_footprint_attributes, check_net_tie_pad_groups, check_net_ties, check_pad};
 use super::super::drc::geometry::Courtyard;
 use super::super::drc::item_props::map_pad_numbers_to_net_tie_groups;
@@ -27,6 +28,7 @@ pub struct Marker {
     pub code: DrcCode,
     pub detail: String,
     pub items: Vec<Kiid>,
+    pub descriptions: Vec<String>,
     pub position: V2,
 }
 
@@ -50,7 +52,8 @@ pub fn run_checks(footprint: &Footprint, original: Option<&Footprint>, settings:
     let fp = &drc.board.footprints[0];
     let mut markers = Vec::new();
     let mut mark = |code: DrcCode, detail: String, items: &[ItemId], position: V2| {
-        markers.push(Marker { code, detail, items: items.iter().map(|&item| uuid(fp, item)).collect(), position });
+        let descriptions = items.iter().map(|&item| item_description(&drc.board, item, EdaUnits::Mm)).collect();
+        markers.push(Marker { code, detail, items: items.iter().map(|&item| uuid(fp, item)).collect(), descriptions, position });
     };
     let courtyard = Courtyard::build(fp, drc.board.design.max_error);
     for (malformed, layer) in [(courtyard.malformed_front, F_CRTYD), (courtyard.malformed_back, B_CRTYD)] {

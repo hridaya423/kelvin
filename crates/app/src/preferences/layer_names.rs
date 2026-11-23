@@ -14,12 +14,12 @@ pub const PATH: &str = "design_settings.default_footprint_layer_names";
 
 pub struct LayerNameForm {
     pub editing: Option<String>,
-    pub layer: TextEdit,
+    pub layer: PcbLayerId,
     pub name: TextEdit,
     pub error: Option<String>,
 }
 
-fn user_layers() -> Vec<PcbLayerId> {
+pub fn user_layers() -> Vec<PcbLayerId> {
     Lset::user_defined_layers().ui_order()
 }
 
@@ -53,10 +53,6 @@ impl Preferences {
     }
 }
 
-pub fn layer_of_form(s: &mut State) -> &mut TextEdit {
-    &mut form(s).layer
-}
-
 pub fn name_of_form(s: &mut State) -> &mut TextEdit {
     &mut form(s).name
 }
@@ -67,7 +63,7 @@ fn form(s: &mut State) -> &mut LayerNameForm {
 
 fn accepted(form: &LayerNameForm, mut names: BTreeMap<String, String>) -> Result<(PcbLayerId, BTreeMap<String, String>), String> {
     let name = form.name.text.trim().to_owned();
-    let mut layer = layer_of(&form.layer.text).ok_or("The layer is a number from 1 to 45: User.1 to User.45.")?;
+    let mut layer = form.layer;
     if name.is_empty() {
         return Err("Enter a name for the layer.".to_owned());
     }
@@ -91,17 +87,22 @@ impl State {
 
     pub fn layer_name_add(&mut self) {
         let preferences = panel(self);
-        let free = next_available(&preferences.layer_names()).map(|layer| layer.name().trim_start_matches("User.").to_owned()).unwrap_or_default();
-        preferences.layer_name_form = Some(LayerNameForm { editing: None, layer: TextEdit::new(free), name: TextEdit::new(""), error: None });
+        let free = next_available(&preferences.layer_names()).unwrap_or(user_layers()[0]);
+        preferences.layer_name_form = Some(LayerNameForm { editing: None, layer: free, name: TextEdit::new(""), error: None });
+    }
+
+    pub fn layer_name_pick(&mut self, layer: PcbLayerId) {
+        form(self).layer = layer;
     }
 
     pub fn layer_name_edit(&mut self) {
         let preferences = panel(self);
         let list = preferences.layer_name_list();
         let Some((key, name)) = list.get(preferences.layer_name_selected) else { return };
+        let Some(layer) = layer_of(key) else { return };
         preferences.layer_name_form = Some(LayerNameForm {
             editing: Some(key.clone()),
-            layer: TextEdit::new(key.trim_start_matches("User.")),
+            layer,
             name: TextEdit::new(name.clone()),
             error: None,
         });

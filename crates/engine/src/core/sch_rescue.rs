@@ -13,6 +13,7 @@ use crate::kiid::Kiid;
 use crate::library::LibraryKind;
 use crate::sch::SymbolLib;
 use crate::sch::common::{LibId, unescape_string};
+use crate::sch::field::FieldId;
 use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, Pin};
 use crate::sch::screen::SchItem;
@@ -187,9 +188,26 @@ pub(super) const RESCUE_CANDIDATES: QueryDef = QueryDef {
 fn rescue_candidates(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     let candidates: Vec<Value> = find_candidates(engine.design())
         .iter()
-        .map(|candidate| json!({ "symbol": candidate.requested.format(), "new_symbol": candidate.new_id.format(), "action": candidate.description() }))
+        .map(|candidate| json!({ "symbol": candidate.requested.format(), "new_symbol": candidate.new_id.format(), "action": candidate.description(), "instances": instances(engine.design(), &candidate.requested) }))
         .collect();
     Ok(json!({ "candidates": candidates }))
+}
+
+fn instances(design: &Design, requested: &LibId) -> Vec<Value> {
+    let text = |symbol: &crate::sch::symbol::Symbol, id: FieldId| symbol.fields.iter().find(|field| field.id == id).map(|field| field.text.text.clone()).unwrap_or_default();
+    design
+        .schematic()
+        .screens
+        .iter()
+        .flat_map(|loaded| loaded.screen.items.iter())
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.lib_id == *requested => {
+                let reference = symbol.instances.first().map(|instance| instance.reference.clone()).filter(|reference| !reference.is_empty()).unwrap_or_else(|| text(symbol, FieldId::Reference));
+                Some(json!({ "reference": reference, "value": text(symbol, FieldId::Value) }))
+            }
+            _ => None,
+        })
+        .collect()
 }
 
 fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

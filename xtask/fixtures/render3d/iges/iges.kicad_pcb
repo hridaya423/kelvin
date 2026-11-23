@@ -274,6 +274,40 @@
 			)
 		)
 	)
+	(footprint "fixture:ellipse"
+		(layer "F.Cu")
+		(uuid "d5c5dc01-4bc8-5b0c-8ee5-230881d026be")
+		(at 38 36)
+		(attr through_hole)
+		(model "${KIPRJMOD}/ellipse.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:spline"
+		(layer "F.Cu")
+		(uuid "edb401ac-57bf-5eea-b4fa-c287dfd9ada8")
+		(at 22 34)
+		(attr through_hole)
+		(model "${KIPRJMOD}/spline.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

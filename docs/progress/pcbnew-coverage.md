@@ -36,7 +36,7 @@
 | FOOTPRINT | 94 | 195 | 101 methods |
 | FOOTPRINTS | 22 | 22 | none |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 4 | 4 | none |
-| FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
+| FOOTPRINT_GEOMETRY_CACHE_DATA | 6 | 6 | none |
 | FOOTPRINT_VARIANT | 12 | 12 | none |
 | FP_3DMODEL | 6 | 6 | none |
 | FP_CACHE | 0 | 11 | 11 methods |
@@ -45,20 +45,20 @@
 | FilePlugin | 0 | 0 | none |
 | FootprintWizardParameter | 9 | 9 | none |
 | FootprintWizardPlugin | 29 | 29 | none |
-| GAL_SET | 0 | 4 | 4 methods |
+| GAL_SET | 4 | 4 | none |
 | GENDRILL_WRITER_BASE | 14 | 14 | none |
 | GENERATORS | 22 | 22 | none |
 | GERBER_JOBFILE_WRITER | 3 | 3 | none |
 | GERBER_WRITER | 3 | 3 | none |
 | GROUPS | 22 | 22 | none |
 | HIGH_LIGHT_INFO | 0 | 0 | none |
-| HOLE_INFO | 0 | 31 | 31 methods |
+| HOLE_INFO | 31 | 31 | none |
 | INPUTSTREAM_LINE_READER | 0 | 0 | none |
 | IO_ERROR | 5 | 5 | none |
 | IPC356D_WRITER | 1 | 2 | 1 methods |
 | ISOLATED_ISLANDS | 2 | 2 | none |
-| ITEM_FIELD_CACHE_KEY | 0 | 2 | 2 methods |
-| ITEM_SELECTOR_LAYER_CACHE_KEY | 0 | 4 | 4 methods |
+| ITEM_FIELD_CACHE_KEY | 2 | 2 | none |
+| ITEM_SELECTOR_LAYER_CACHE_KEY | 4 | 4 | none |
 | JOBFILE_PARAMS | 2 | 2 | none |
 | KIID | 13 | 14 | 1 methods |
 | KIID_NIL_SET_RESET | 0 | 0 | none |
@@ -115,11 +115,11 @@
 | PLACE_FILE_EXPORTER | 7 | 7 | none |
 | PLOTTER | 0 | 74 | 74 methods |
 | PLOT_CONTROLLER | 13 | 13 | none |
-| PLOT_PARAMS | 0 | 2 | 2 methods |
+| PLOT_PARAMS | 2 | 2 | none |
 | PRETTIFIED_FILE_OUTPUTFORMATTER | 0 | 0 | none |
-| PTR_LAYER_CACHE_KEY | 0 | 2 | 2 methods |
-| PTR_PTR_CACHE_KEY | 0 | 2 | 2 methods |
-| PTR_PTR_LAYER_CACHE_KEY | 0 | 3 | 3 methods |
+| PTR_LAYER_CACHE_KEY | 2 | 2 | none |
+| PTR_PTR_CACHE_KEY | 2 | 2 | none |
+| PTR_PTR_LAYER_CACHE_KEY | 3 | 3 | none |
 | PYTHON_ACTION_PLUGINS | 2 | 2 | none |
 | PYTHON_FOOTPRINT_WIZARD_LIST | 2 | 2 | none |
 | RN_DYNAMIC_LINE | 3 | 3 | none |
@@ -141,7 +141,7 @@
 | STRING_LINE_READER | 0 | 0 | none |
 | StructColors | 6 | 6 | none |
 | SwigPyIterator | 9 | 9 | none |
-| TEMPLATES | 0 | 6 | 6 methods |
+| TEMPLATES | 6 | 6 | none |
 | TEMPLATE_FIELDNAME | 3 | 5 | 2 methods |
 | TEXT_ATTRIBUTES | 11 | 17 | 6 methods |
 | TEXT_ITEM_INFO | 3 | 3 | none |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 147 of 180, class members 2178 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 157 of 180, class members 2240 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

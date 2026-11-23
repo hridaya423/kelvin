@@ -808,6 +808,14 @@ pub fn start_next_unit(s: &mut State) {
     sheet_draw::start_next_unit(s);
 }
 
+pub fn start_unit_of(s: &mut State, id: Kiid, unit: i32) {
+    sheet_draw::start_unit_of(s, id, unit);
+}
+
+pub fn selected_symbol(s: &State) -> Option<(Kiid, String)> {
+    sheet_draw::selected_symbol(s)
+}
+
 pub fn selected_sheet_symbol(s: &State) -> bool {
     sheet_draw::selected_symbol(s).is_some()
 }

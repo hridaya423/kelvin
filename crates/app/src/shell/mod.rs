@@ -1384,6 +1384,9 @@ impl State {
             self.set_view(View::Board);
             return;
         }
+        if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
+            return self.can_close_symbol_from_schematic(State::quit_editor);
+        }
         let Some(engine) = self.engine.as_ref() else { return };
         let go = |s: &mut State| s.manager.shown = true;
         if !plot::unsaved(engine) {

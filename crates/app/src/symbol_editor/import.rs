@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use rune::Tx;
 use serde_json::json;
 
-use super::super::confirm::{self, Dialog, Icon, Reply};
+use super::super::confirm;
 use super::super::State;
 
 impl State {
@@ -47,18 +47,21 @@ impl State {
         confirm::select_many(self, &title, &["Symbol"], items, move |s, picked| {
             let Some(picked) = picked.filter(|picked| !picked.is_empty()) else { return };
             let names: Vec<String> = picked.iter().map(|&index| rows[index].0.clone()).collect();
-            let conflicts = picked.iter().filter(|&&index| rows[index].1).count();
-            if conflicts == 0 {
+            let conflicts: Vec<usize> = picked.iter().copied().filter(|&index| rows[index].1).collect();
+            if conflicts.is_empty() {
                 return s.import_symbols(&library, &path, names, "overwrite", 0);
             }
-            let message = format!("{conflicts} of the symbols already exist in the library {library}. Choose how to handle them.");
-            let dialog = Dialog::of_kind(Icon::Question, &message, "Resolve Import Conflicts", move |s, answer| match answer.reply {
-                Reply::Yes => s.import_symbols(&library, &path, names, "overwrite", 0),
-                Reply::No => s.import_symbols(&library, &path, names, "skip", conflicts),
-                _ => {}
-            })
-            .buttons(&[(Reply::Yes, "Overwrite All"), (Reply::No, "Skip All"), (Reply::Cancel, "Cancel")], Some(Reply::Yes));
-            confirm::show(s, dialog);
+            let listed = conflicts.iter().map(|&index| vec![rows[index].0.clone()]).collect();
+            let message = "Choose how to handle each conflict: a marked symbol overwrites the symbol of the library, an unmarked one is skipped. Select All overwrites all, Select None skips all.";
+            confirm::mark_many(s, "Resolve Import Conflicts", message, &["Overwrite"], listed, true, move |s, overwritten| {
+                let Some(overwritten) = overwritten else { return };
+                let skipped: Vec<&String> = conflicts.iter().enumerate().filter(|(row, _)| !overwritten.contains(row)).map(|(_, &index)| &rows[index].0).collect();
+                let names: Vec<String> = names.iter().filter(|name| !skipped.contains(name)).cloned().collect();
+                if names.is_empty() {
+                    return s.toast("Import Symbol", format!("Skipped {} symbol(s).", skipped.len()), false);
+                }
+                s.import_symbols(&library, &path, names, "overwrite", skipped.len());
+            });
         });
     }
 
@@ -71,7 +74,7 @@ impl State {
         if let Some(first) = names.first() {
             self.open_library_symbol(format!("{library}:{first}"), true);
         }
-        let imported = names.len() - skipped;
+        let imported = names.len();
         let detail = if skipped > 0 { format!("Imported {imported} symbol(s), skipped {skipped}.") } else { format!("Imported {imported} symbol(s).") };
         self.toast("Import Symbol", detail, false);
     }

@@ -383,8 +383,12 @@ pub fn list_dialog(
 }
 
 pub fn select_many(s: &mut State, title: &str, headers: &[&str], items: Vec<Vec<String>>, then: impl FnOnce(&mut State, Option<Vec<usize>>) + 'static) {
-    let mut dialog = Dialog::new(title, "", move |s, a| then(s, (a.reply == Reply::Ok).then_some(a.marked))).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
-    let marks = vec![false; items.len()];
+    mark_many(s, title, "", headers, items, false, then);
+}
+
+pub fn mark_many(s: &mut State, title: &str, message: &str, headers: &[&str], items: Vec<Vec<String>>, marked: bool, then: impl FnOnce(&mut State, Option<Vec<usize>>) + 'static) {
+    let mut dialog = Dialog::new(title, message, move |s, a| then(s, (a.reply == Reply::Ok).then_some(a.marked))).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
+    let marks = vec![marked; items.len()];
     dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor: None, sort: false, marks: Some(marks), filter_shown: true });
     show(s, dialog);
 }

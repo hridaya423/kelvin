@@ -757,6 +757,7 @@ impl State {
         let palette = match (symbol_prefs.use_eeschema_color_settings, symbol_prefs.base.params.appearance_color_theme.as_str()) {
             (true, _) => self.ui.layer_colors,
             (false, "_builtin_classic") => LayerPalette::KiCadClassic,
+            (false, "_user") if self.ui.user_theme.is_some() => LayerPalette::User,
             (false, _) => LayerPalette::KiCad,
         };
         let colors = sheet_colors(palette, &self.theme.c, self.ui.user_theme.as_deref());

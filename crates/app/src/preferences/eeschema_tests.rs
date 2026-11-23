@@ -335,6 +335,29 @@ fn the_symbol_editor_colors_page_writes_the_use_schematic_colors_switch_and_the_
     let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
     assert_eq!(doc.get_json("use_eeschema_color_settings").and_then(|value| value.as_bool()), Some(false));
     assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_builtin_classic"));
+    let directory = std::env::temp_dir().join(format!("kelvin-sym-colors-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    assert!(s.preferences.as_mut().unwrap().symbol_editor.save_to_file(Some(&directory), true));
+    let written = std::fs::read_to_string(directory.join("symbol_editor.json")).unwrap();
+    assert!(written.contains("\"use_eeschema_color_settings\": false") && written.contains("\"color_theme\": \"_builtin_classic\""), "{written}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_symbol_editor_colors_page_offers_the_user_theme_only_when_the_user_has_one() {
+    let mut s = State::blank();
+    s.open_preferences();
+    let page = PAGES.iter().position(|page| page.group == "Colors" && page.title == "Symbol Editor").unwrap();
+    s.preferences_page(page);
+    let offered = |s: &State| s.preferences.as_ref().unwrap().colors.palettes.contains(&crate::theme::LayerPalette::User);
+    assert!(!offered(&s), "a user without a theme of their own sees two themes");
+    s.ui.user_theme = Some(Default::default());
+    s.refresh_preference_colors();
+    assert!(offered(&s), "the theme of the user is offered");
+    s.preferences_toggle(page, 0);
+    s.preferences_name(page, 1, "_user");
+    let doc = &s.preferences.as_ref().unwrap().symbol_editor.doc;
+    assert_eq!(doc.get_json("appearance.color_theme").and_then(|value| value.as_str().map(str::to_owned)).as_deref(), Some("_user"));
 }
 
 #[test]

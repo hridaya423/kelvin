@@ -5,10 +5,13 @@ pub mod brditems_text;
 pub mod brditems_table;
 pub mod brditems_textbox;
 pub mod controller;
+pub mod script;
 pub mod gerber_jobfile;
 pub mod gerber_placefile;
 #[cfg(test)]
 mod hidden_items_tests;
+#[cfg(test)]
+mod script_tests;
 pub mod jobs;
 pub mod json;
 pub mod layer_outlines;

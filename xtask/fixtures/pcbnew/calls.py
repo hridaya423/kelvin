@@ -676,6 +676,54 @@ call("plotctl.dxf.mm", lambda: plot_one(pcbnew.F_Cu, "mm", lambda options: optio
 call("plotctl.dxf.no_polygon", lambda: plot_one(pcbnew.F_Cu, "nopoly", lambda options: options.SetDXFPlotPolygonMode(False), "dxf", pcbnew.PLOT_FORMAT_DXF))
 call("plotctl.gerber.no_directory", lambda: plot_one(pcbnew.F_Cu, "rootdir", None, ""))
 
+
+def draw_one(plot_format, suffix, draw):
+    controller = pcbnew.PLOT_CONTROLLER(board)
+    controller.GetPlotOptions().SetOutputDirectory("plots")
+    controller.SetLayer(pcbnew.F_Cu)
+    controller.OpenPlotfile(suffix, plot_format, "sheet")
+    plotter = controller.GetPlotter()
+    result = draw(plotter)
+    controller.ClosePlot()
+    return ["T", result, plot_file_state(controller.GetPlotFileName())]
+
+
+P = pcbnew.VECTOR2I
+RED = pcbnew.COLOR4D(1, 0, 0, 1)
+BLUE = pcbnew.COLOR4D(0, 0, 1, 0.5)
+NO_FILL = pcbnew.FILL_T_NO_FILL
+FILLED = pcbnew.FILL_T_FILLED_SHAPE
+MM = 1000000
+DRAWINGS = {
+    "MoveTo_LineTo_FinishTo": lambda p: (p.SetCurrentLineWidth(200000), p.SetColor(RED), p.MoveTo(P(10 * MM, 10 * MM)), p.LineTo(P(30 * MM, 10 * MM)), p.FinishTo(P(30 * MM, 30 * MM)), True)[-1],
+    "PenTo": lambda p: (p.SetCurrentLineWidth(150000), p.SetColor(RED), p.PenTo(P(10 * MM, 40 * MM), "U"), p.PenTo(P(40 * MM, 40 * MM), "D"), p.PenTo(P(40 * MM, 50 * MM), "D"), p.PenTo(P(0, 0), "Z"), True)[-1],
+    "PenFinish": lambda p: (p.MoveTo(P(5 * MM, 5 * MM)), p.LineTo(P(8 * MM, 9 * MM)), p.PenFinish(), True)[-1],
+    "Circle": lambda p: (p.SetColor(BLUE), p.Circle(P(50 * MM, 50 * MM), 12 * MM, NO_FILL, 200000), p.Circle(P(70 * MM, 50 * MM), 8 * MM, FILLED, 100000), True)[-1],
+    "Rect": lambda p: (p.SetColor(RED), p.Rect(P(10 * MM, 10 * MM), P(40 * MM, 30 * MM), NO_FILL, 200000), p.Rect(P(50 * MM, 10 * MM), P(70 * MM, 30 * MM), FILLED, 0), p.Rect(P(10 * MM, 40 * MM), P(40 * MM, 60 * MM), NO_FILL, 200000, 3 * MM), True)[-1],
+    "BezierCurve": lambda p: (p.SetColor(RED), p.BezierCurve(P(10 * MM, 10 * MM), P(20 * MM, 30 * MM), P(30 * MM, -10 * MM), P(40 * MM, 10 * MM), 100, 200000), True)[-1],
+    "PlotPoly": lambda p: (p.SetColor(BLUE), p.PlotPoly([P(10 * MM, 10 * MM), P(30 * MM, 10 * MM), P(20 * MM, 25 * MM)], FILLED, 100000, None), p.PlotPoly([P(40 * MM, 10 * MM), P(60 * MM, 10 * MM), P(50 * MM, 25 * MM)], NO_FILL, 200000, None), True)[-1],
+    "ThickSegment": lambda p: (p.SetColor(RED), p.ThickSegment(P(10 * MM, 10 * MM), P(50 * MM, 30 * MM), 800000, None), True)[-1],
+    "ThickRect": lambda p: (p.SetColor(RED), p.ThickRect(P(10 * MM, 10 * MM), P(40 * MM, 30 * MM), 500000, None), True)[-1],
+    "ThickCircle": lambda p: (p.SetColor(RED), p.ThickCircle(P(30 * MM, 30 * MM), 12 * MM, 500000, None), True)[-1],
+    "FilledCircle": lambda p: (p.SetColor(RED), p.FilledCircle(P(30 * MM, 30 * MM), 6 * MM, None), True)[-1],
+    "ThickOval": lambda p: (p.SetColor(RED), p.ThickOval(P(30 * MM, 30 * MM), P(10 * MM, 4 * MM), pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T), 300000, None), True)[-1],
+    "FlashPadCircle": lambda p: (p.SetColor(RED), p.FlashPadCircle(P(30 * MM, 30 * MM), 3 * MM, None), True)[-1],
+    "FlashPadRect": lambda p: (p.SetColor(RED), p.FlashPadRect(P(30 * MM, 30 * MM), P(3 * MM, 2 * MM), pcbnew.EDA_ANGLE(90, pcbnew.DEGREES_T), None), True)[-1],
+    "FlashPadOval": lambda p: (p.SetColor(RED), p.FlashPadOval(P(30 * MM, 30 * MM), P(4 * MM, 2 * MM), pcbnew.EDA_ANGLE(45, pcbnew.DEGREES_T), None), True)[-1],
+    "FlashPadRoundRect": lambda p: (p.SetColor(RED), p.FlashPadRoundRect(P(30 * MM, 30 * MM), P(4 * MM, 3 * MM), 600000, pcbnew.EDA_ANGLE(0, pcbnew.DEGREES_T), None), True)[-1],
+    "Marker": lambda p: (p.SetColor(RED), [p.Marker(P((10 + 8 * shape) * MM, 20 * MM), 3 * MM, shape) for shape in range(8)], True)[-1],
+    "Header": lambda p: (p.SetCreator("tester"), p.SetTitle("A title"), p.SetAuthor("Someone"), p.SetSubject("About"), True)[-1],
+    "Getters": lambda p: (p.SetCurrentLineWidth(123456), p.SetColorMode(False), [p.GetColorMode(), p.GetCurrentLineWidth(), p.GetPlotterType(), p.GetIUsPerDecimil(), p.GetPlotterArcLowDef(), p.GetPlotterArcHighDef(), p.GetPlotMirrored(), p.GetPlotOffsetUserUnits().x, p.GetPlotOffsetUserUnits().y])[-1],
+    "SetPlotMirrored": lambda p: (p.SetPlotMirrored(True), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(60 * MM, 10 * MM)), p.GetPlotMirrored())[-1],
+    "SetLayerPolarity": lambda p: (p.SetLayerPolarity(False), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(60 * MM, 10 * MM)), True)[-1],
+    "SetColorMode_Negative": lambda p: (p.SetColorMode(False), p.SetNegative(True), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(60 * MM, 10 * MM)), True)[-1],
+}
+for plot_format, tag, suffix in ((pcbnew.PLOT_FORMAT_SVG, "svg", "svg"), (pcbnew.PLOT_FORMAT_POST, "ps", "ps"), (pcbnew.PLOT_FORMAT_PDF, "pdf", "pdf"), (pcbnew.PLOT_FORMAT_DXF, "dxf", "dxf")):
+    for name, draw in DRAWINGS.items():
+        call(f"plotter.{tag}.{name}", lambda plot_format=plot_format, tag=tag, draw=draw, name=name: draw_one(plot_format, f"{tag}_{name}", draw))
+    if tag != "pdf":
+        call(f"plotter.{tag}.StartPlot", lambda plot_format=plot_format, tag=tag: draw_one(plot_format, f"{tag}_StartPlot", lambda p: p.StartPlot("2")))
+
 import re
 
 VOLATILE_PATTERN = re.compile(r"(date|CreationDate|GenerationSoftware|\"Version\"|DRILL file|Created by|Created on|KiCad)", re.IGNORECASE)

@@ -275,3 +275,18 @@ fn the_action_plugins_page_orders_and_shows_the_plugins_and_ok_gives_the_order_t
     let menu: Vec<String> = crate::shell::plugin_runner::ordered(&s.plugins.entries, &saved).into_iter().map(|(entry, _)| entry.name).collect();
     assert_eq!(menu, ["Gamma", "Alpha", "Beta"]);
 }
+
+#[test]
+fn alternating_row_colors_stripe_the_odd_rows_of_a_table_after_ok_and_leave_a_marked_row_alone() {
+    use crate::shell::chrome::stripe;
+    use rune::Color;
+    let mut s = State::blank();
+    assert_eq!(stripe(&s, 1, Color::TRANSPARENT), Color::TRANSPARENT, "the setting is off");
+    s.open_preferences();
+    s.preferences_page(COMMON);
+    s.preferences_toggle(COMMON, row("Use alternating row colors in tables"));
+    s.preferences_ok();
+    assert_eq!(stripe(&s, 0, Color::TRANSPARENT), Color::TRANSPARENT, "an even row stays plain");
+    assert_ne!(stripe(&s, 1, Color::TRANSPARENT), Color::TRANSPARENT, "an odd row is tinted");
+    assert_eq!(stripe(&s, 3, s.theme.c.accent_wash), s.theme.c.accent_wash, "a selected row keeps its colour");
+}

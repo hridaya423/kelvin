@@ -1641,6 +1641,8 @@ impl State {
             Action::Save if self.ui.view == View::Footprint => self.save_open_footprint(),
             Action::Save if self.ui.view == View::Symbol => self.save_open_symbol(),
             Action::Save => self.save(),
+            Action::New => self.run(Action::NewProject),
+            Action::Open => self.run(Action::OpenProject),
             Action::SaveAs => self.request_save_board(false),
             Action::SaveCopy => self.request_save_board(true),
             Action::QuitEditor => self.quit_editor(),

@@ -719,6 +719,10 @@ pub fn tables(args: &[&str]) -> ExitCode {
         ("board.add_stackup_table", json!({ "layer": "Cmts.User", "at": at })),
         ("board.add_stackup_table", json!({ "layer": "Eco1.User", "at": at, "units": "inch" })),
         ("board.add_stackup_table", json!({ "layer": "Dwgs.User", "at": at, "units": "mils" })),
+        ("board.add_microwave_gap", json!({ "at": at, "size": 300_000 })),
+        ("board.add_microwave_stub", json!({ "at": at, "size": 500_000, "track_width": 200_000 })),
+        ("board.add_microwave_stub_arc", json!({ "at": at, "radius": 1_000_000, "angle": 90.0 })),
+        ("board.add_microwave_inductor", json!({ "start": [0, 0], "end": [5_000_000, 0], "length": 17_000_000, "name": "L1" })),
     ];
     let (mut same, mut skipped, mut failures) = (0, 0, Vec::new());
     for (index, relative) in BOARDS.iter().take(count).enumerate() {
@@ -741,7 +745,8 @@ pub fn tables(args: &[&str]) -> ExitCode {
         for (command, args) in &variants {
             let call = Call { command: (*command).to_string(), args: args.clone() };
             if let Err(error) = engine.apply_batch(&[call]) {
-                let disabled = format!("{error:?}").contains("is not an enabled layer of the board");
+                let reason = format!("{error:?}");
+                let disabled = reason.contains("is not an enabled layer of the board") || reason.contains("Requested length too large");
                 if disabled {
                     skipped += 1;
                 } else {
@@ -758,7 +763,7 @@ pub fn tables(args: &[&str]) -> ExitCode {
             engine.undo();
         }
     }
-    println!("pcb-tables-oracle: boards {count}, variants {}, files equal after kicad-cli pcb upgrade {same}, skipped for a layer that the board lacks {skipped}, failures {}", variants.len(), failures.len());
+    println!("pcb-tables-oracle: boards {count}, variants {}, files equal after kicad-cli pcb upgrade {same}, skipped as refused for a layer that the board lacks or a coil that is too long {skipped}, failures {}", variants.len(), failures.len());
     for failure in &failures {
         println!("  {failure}");
     }

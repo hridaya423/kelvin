@@ -53,6 +53,7 @@ Note on the rebuild cost: each rebuild makes a new `ToolBase` (`pcb_tuning_patte
 
 ## For the orchestrator
 
+- 2026-11-23 10:40, row `Microwave footprints` `done`: the five actions were done; the program row was stale. `pcb-tables-oracle` has 9 variants (tables and microwave gap, stub, arc stub, inductor) on 30 boards: 262 equal after the KiCad re-save, 8 refused, 0 failures. unverified: polygon shape not in the oracle.
 - 2026-11-23 10:20, row `Board tables` `done`: the engine port and the app tools were in; new gate `cargo xtask pcb-tables-oracle [boards]` (`xtask/src/pcb_edit.rs`) saves 5 table variants on each of 30 corpus boards and lets KiCad re-save them (`pcb upgrade`): 145 equal, 5 skipped (layer not enabled on the board), 0 failures. unverified: cell text and size are not compared with KiCad.
 - 2026-11-23 09:50, row `Autoplacer in the app` `done` in the ledger: its remainder (progress panel with Cancel, refresh overlay) was in the code since 2026-11-22 (`b59b0053f`, `eb7ecff67`) with tests and a judged snapshot; only the row text was stale.
 - 2026-11-23 09:40, row `Edit Corners...` `done`: floating corner pane with X and Y cells that follows the selection and applies each cell alone (`shell/vertex_pane.rs`; Board and Footprint views). unverified: outlines with arcs are still refused; no oracle (KiCad has no CLI for the pane). `cargo test -p kelvin-app` 1,158 passed; menu_reach_tests pass.

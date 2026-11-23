@@ -41,11 +41,12 @@ pub struct Options {
     pub sheet_only: bool,
     pub selected_only: bool,
     pub net_names: bool,
+    pub markers: bool,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { match_case: false, whole_word: false, wildcards: false, regex: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false, pins: false, sheet_only: false, selected_only: false, net_names: false }
+        Options { match_case: false, whole_word: false, wildcards: false, regex: false, wrap: true, references: true, values: true, nets: true, texts: true, hidden: false, pins: false, sheet_only: false, selected_only: false, net_names: false, markers: true }
     }
 }
 
@@ -64,7 +65,7 @@ impl FindBar {
         &self.edit.text
     }
 
-    fn args(&self) -> Value {
+    pub(super) fn args(&self) -> Value {
         let o = &self.options;
         let mode = if o.whole_word {
             "whole_word"
@@ -75,7 +76,7 @@ impl FindBar {
         } else {
             "plain"
         };
-        json!({ "find": self.edit.text, "mode": mode, "match_case": o.match_case, "search_all_fields": o.hidden, "references": o.references, "values": o.values, "nets": o.nets, "texts": o.texts })
+        json!({ "find": self.edit.text, "mode": mode, "match_case": o.match_case, "search_all_fields": o.hidden, "references": o.references, "values": o.values, "nets": o.nets, "texts": o.texts, "markers": o.markers })
     }
 }
 
@@ -185,6 +186,7 @@ pub fn search(s: &mut State, forward: bool) {
         return search_schematic(s, forward);
     }
     let (args, wrap, find) = (bar.args(), bar.options.wrap, bar.text().to_owned());
+    remember(&mut s.find.pcb.history, &find);
     let signature = args.to_string();
     if let Err(error) = s.engine_apply(Call { command: "board.find".into(), args }) {
         s.toast("Find", error, false);
@@ -216,6 +218,17 @@ pub fn search(s: &mut State, forward: bool) {
     if let Some(bar) = s.find_bar.as_mut() {
         bar.status = status;
     }
+}
+
+fn remember(history: &mut Vec<String>, find: &str) {
+    history.retain(|entry| entry != find);
+    history.insert(0, find.to_owned());
+    history.truncate(find::PCB_HISTORY);
+}
+
+pub fn restart(s: &mut State) {
+    s.find.pcb.hit = None;
+    search(s, true);
 }
 
 fn select(s: &mut State, hit: &Value) {
@@ -287,11 +300,18 @@ fn chip(key: &'static str, label: &'static str, on: bool, c: &Colors, flip: fn(&
 }
 
 pub(super) fn recall(s: &mut State, replace_row: bool, older: bool) -> bool {
-    if !schematic(s) {
+    let sheet = schematic(s);
+    if !sheet && replace_row {
         return false;
     }
     let params = &s.ui.eeschema.base.params;
-    let history = if replace_row { &params.find_replace_replace_history } else { &params.find_replace_find_history };
+    let history = if !sheet {
+        &s.find.pcb.history
+    } else if replace_row {
+        &params.find_replace_replace_history
+    } else {
+        &params.find_replace_find_history
+    };
     let Some(bar) = s.find_bar.as_mut() else { return false };
     let slot = usize::from(replace_row);
     let next = match (bar.recall[slot], older) {
@@ -415,6 +435,7 @@ pub fn view(s: &State) -> Option<El> {
             chip("find-values", "Values", o.values, c, |o| o.values = !o.values),
             chip("find-nets", "Net names", o.nets, c, |o| o.nets = !o.nets),
             chip("find-texts", "Other text", o.texts, c, |o| o.texts = !o.texts),
+            chip("find-markers", "DRC markers", o.markers, c, |o| o.markers = !o.markers),
         ];
         let schematic_only = [
             chip("find-pins", "Pin names and numbers", o.pins, c, |o| o.pins = !o.pins),
@@ -452,6 +473,20 @@ pub fn view(s: &State) -> Option<El> {
                         }
                     })
             }))
+            .children((!sheet).then(|| {
+                row().key("find-restart")
+                    .h(24.0)
+                    .px(8.0)
+                    .items_center()
+                    .radius(radius::ROW)
+                    .hover(c.hover)
+                    .cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .role("button")
+                    .label("Restart search")
+                    .child(text("Restart search").font(ty::LABEL).color(c.ink_muted))
+                    .on_press(restart)
+            }))
             .child(
                 row().key("find-search-panel")
                     .h(24.0)
@@ -475,8 +510,8 @@ pub fn view(s: &State) -> Option<El> {
                     .child(text("next").font(ty::LABEL).color(c.ink_muted))
                     .child(caps(c, &["Shift".into(), "Enter".into()]))
                     .child(text("previous").font(ty::LABEL).color(c.ink_muted))
-                    .children(sheet.then(|| caps(c, &["Up".into(), "Down".into()])))
-                    .children(sheet.then(|| text("history").font(ty::LABEL).color(c.ink_muted))),
+                    .child(caps(c, &["Up".into(), "Down".into()]))
+                    .child(text("history").font(ty::LABEL).color(c.ink_muted)),
             )
     });
     let replacing = (sheet && bar.replacing).then(|| {

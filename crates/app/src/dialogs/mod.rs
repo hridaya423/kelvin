@@ -55,11 +55,12 @@ pub struct Control {
     pub three_state: bool,
     pub coord: CoordType,
     pub read_only: bool,
+    pub browse: Option<fn(&mut State)>,
 }
 
 impl Control {
     pub const fn new(def: ArgDef, label: &'static str, section: &'static str) -> Control {
-        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false, coord: CoordType::NotACoord, read_only: false }
+        Control { def, label, section, help: "", choices: &[], beside: None, picker: Picker::None, source: None, row: None, zone: None, three_state: false, coord: CoordType::NotACoord, read_only: false, browse: None }
     }
 
     pub const fn help(self, help: &'static str) -> Control {
@@ -76,6 +77,10 @@ impl Control {
 
     pub const fn picker(self, picker: Picker) -> Control {
         Control { picker, ..self }
+    }
+
+    pub const fn browse(self, press: fn(&mut State)) -> Control {
+        Control { browse: Some(press), ..self }
     }
 
     pub const fn read_only(self) -> Control {

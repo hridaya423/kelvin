@@ -3059,6 +3059,15 @@ Produce PCB")),
         }
         find_bar::search(s, true);
     }),
+    ("find-options", |s| {
+        s.set_view(View::Board);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("R18");
+            bar.more = true;
+        }
+        find_bar::search(s, true);
+    }),
     ("import-netlist", |s| {
         s.set_view(View::Board);
         let file = std::env::temp_dir().join("kelvin-scene-import.net");

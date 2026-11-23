@@ -1446,7 +1446,7 @@ fn three_state_field(field: &Field, index: usize, chosen: Option<usize>, c: &Col
         .child(text(words).font(ty::LABEL).color(c.ink_muted))
 }
 
-fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, c: &Colors) -> El {
+fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, browse: Option<fn(&mut State)>, c: &Colors) -> El {
     let field = &form.fields[index];
     if let Some(file) = form_import::file_row(form, index, c) {
         return file;
@@ -1460,6 +1460,10 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
         Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
+    };
+    let control = match browse {
+        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse...", false, c).on_press(press)),
+        None => control,
     };
     let first_line = ((matches!(field.input, Input::Choice(_)) && !field.three_state) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
@@ -1510,7 +1514,7 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
                 fields = fields.child(text(section).font(ty::LABEL_STRONG).color(c.ink_muted).pt(6.0));
             }
         }
-        fields = fields.child(dialog_row(form, i, control.help, control.beside, c));
+        fields = fields.child(dialog_row(form, i, control.help, control.beside, control.browse, c));
     }
     if dialog.command == "netclass.assign" {
         fields = fields.child(text(crate::dialogs::sch::assign_netclass::note(s.ui.view)).font(ty::LABEL).color(c.ink_muted).wrap());
@@ -1580,7 +1584,7 @@ fn footer(form: &Form, c: &Colors) -> El {
     });
     let primary = dialog.default.is_none();
     let run = super::hotkeys::button("dialog-apply", dialog.apply, primary, c).on_press(apply).opacity(if ready { 1.0 } else { 0.4 });
-    if dialog.buttons.len() > 3 {
+    if dialog.buttons.len() > 4 {
         let mut others: Vec<El> = others.collect();
         let rest = others.split_off(others.len().div_ceil(2));
         let strip = |items: Vec<El>| row().gap(8.0).items_center().children(items);

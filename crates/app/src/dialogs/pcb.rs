@@ -20,6 +20,7 @@ mod import_netlist;
 pub mod paste_special;
 mod move_exact;
 pub(crate) mod outset;
+mod pad_primitives;
 mod pad_properties;
 mod pair_dimensions;
 mod position_relative;

@@ -637,6 +637,14 @@ impl Form {
                         names.sort();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
                     }
+                    Picker::LibrarySymbols(none) => {
+                        field.pick_empty = none;
+                        let names: Vec<String> = s
+                            .symbol_library_target()
+                            .and_then(|(library, _)| s.engine.as_ref()?.design().library_view(&library).ok().map(|lib| lib.symbols.iter().map(|symbol| kelvin_engine::font::strings::unescape_string(&symbol.name)).collect()))
+                            .unwrap_or_default();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
@@ -946,10 +954,7 @@ pub fn apply(s: &mut State) {
         return;
     }
     if call.command == "lib_symbol.create" && form.dialog.is_some() {
-        crate::dialogs::remember(s);
-        s.palette.form = None;
-        s.ui.palette_open = false;
-        s.symbol_created(call.args);
+        crate::dialogs::sch::new_symbol::create(s, call.args);
         return;
     }
     if call.command == "clipboard.paste" && form.dialog.is_some() {

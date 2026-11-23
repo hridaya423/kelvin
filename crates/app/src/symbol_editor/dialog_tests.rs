@@ -1,0 +1,124 @@
+use std::path::{Path, PathBuf};
+
+use crate::shell::keymap::Action;
+use crate::shell::palette::form;
+use crate::shell::{State, confirm, open};
+
+const PIC: &str = "D:/kelvin/symbol-editor/ui/pic_programmer/pic_programmer.kicad_pro";
+
+fn copied_editor(tag: &str) -> Option<(State, PathBuf)> {
+    let source = Path::new(PIC).parent().filter(|source| source.is_dir())?;
+    let directory = std::env::temp_dir().join(format!("kelvin-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    for entry in std::fs::read_dir(source).unwrap().flatten().filter(|entry| entry.path().is_file()) {
+        std::fs::copy(entry.path(), directory.join(entry.file_name())).unwrap();
+    }
+    let mut s = State::blank();
+    s.install(open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    s.show_symbol_editor();
+    Some((s, directory))
+}
+
+fn written(directory: &Path) -> String {
+    std::fs::read_to_string(directory.join("pic_programmer.kicad_sym")).unwrap()
+}
+
+fn change(s: &mut State, name: &'static str) {
+    let form = s.palette.form.as_mut().unwrap();
+    (form.dialog.unwrap().changed)(form, name);
+}
+
+fn picks(s: &State, name: &str) -> Vec<String> {
+    s.palette.form.as_ref().unwrap().fields.iter().find(|field| field.def.name == name).map(|field| field.picks.iter().map(|pick| pick.value.clone()).collect()).unwrap_or_default()
+}
+
+fn shown(s: &State, name: &str) -> bool {
+    let form = s.palette.form.as_ref().unwrap();
+    (form.dialog.unwrap().shown)(&form.values(), name)
+}
+
+#[test]
+fn new_symbol_lists_the_parents_of_the_library_defaults_the_name_and_writes_the_derived_symbol() {
+    let Some((mut s, directory)) = copied_editor("new-symbol") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolNewSymbol);
+    let parents = picks(&s, "parent");
+    let held = s.engine.as_ref().unwrap().design().library_view("pic_programmer").unwrap().symbols.len();
+    assert_eq!((parents.len(), held), (26, 26), "every symbol of the library is a parent to choose");
+    assert!(parents.iter().any(|name| name == "74LS125"));
+    assert!(shown(&s, "unit_count") && !shown(&s, "keep_footprint"), "without a parent the derived options wait");
+
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("parent", "74LS125"));
+    change(&mut s, "parent");
+    let open = s.palette.form.as_mut().unwrap();
+    assert_eq!(open.values()["name"], "74LS125_1", "the name follows the parent as KiCad defaults it");
+    assert!(shown(&s, "keep_footprint") && shown(&s, "transfer_user_fields") && !shown(&s, "keep_user_field_content"));
+    assert!(!shown(&s, "unit_count") && !shown(&s, "reference") && !shown(&s, "power"), "KiCad disables what a derived symbol does not take");
+    s.palette.form.as_mut().unwrap().toggle("transfer_user_fields", true);
+    assert!(shown(&s, "keep_user_field_content"));
+    s.palette.form.as_mut().unwrap().toggle("keep_footprint", true);
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "{:?}", s.ui.toasts.iter().map(|t| t.detail.clone()).collect::<Vec<_>>());
+    assert_eq!(s.symbol_editor.open.as_deref(), Some("pic_programmer:74LS125_1"));
+
+    s.run(Action::SaveAll);
+    let text = written(&directory);
+    let at = text.find("(symbol \"74LS125_1\"").expect("the file holds the derived symbol");
+    assert!(text[at..].starts_with("(symbol \"74LS125_1\"\n\t\t(extends \"74LS125\")"), "{}", &text[at..at + 120]);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn new_symbol_forces_the_exclusions_of_a_power_symbol_and_keeps_the_name_the_user_typed() {
+    let Some((mut s, directory)) = copied_editor("new-symbol-power") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolNewSymbol);
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("name", "VPROBE"));
+    assert!(open.fill("reference", "#PWR"));
+    open.toggle("power", true);
+    change(&mut s, "power");
+    assert!(!shown(&s, "exclude_from_bom") && !shown(&s, "exclude_from_board"), "a power symbol fixes both exclusions");
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("parent", "74LS125"));
+    change(&mut s, "parent");
+    let open = s.palette.form.as_mut().unwrap();
+    assert_eq!(open.values()["name"], "VPROBE", "a name that the user typed stays");
+    assert!(open.fill("parent", ""));
+    change(&mut s, "parent");
+    form::apply(&mut s);
+    assert_eq!(s.symbol_editor.open.as_deref(), Some("pic_programmer:VPROBE"));
+    s.run(Action::SaveAll);
+    let text = written(&directory);
+    let at = text.find("(symbol \"VPROBE\"").unwrap();
+    let block = &text[at..at + text[at..].find("
+	(symbol \"").map_or(text.len() - at, |end| end.max(1))];
+    assert!(block.contains("(power") && block.contains("(in_bom no)") && block.contains("(on_board no)"), "{block}");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn new_symbol_asks_before_it_replaces_a_symbol_of_the_same_name_and_overwrite_writes_it() {
+    let Some((mut s, directory)) = copied_editor("new-symbol-overwrite") else { return };
+    s.open_library_symbol("pic_programmer:24C16".into(), true);
+    s.run(Action::SymbolNewSymbol);
+    let open = s.palette.form.as_mut().unwrap();
+    assert!(open.fill("name", "24c16"));
+    assert!(open.fill("reference", "XPROBE"));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open under the question");
+    let asked = confirm::shown_texts(&s).expect("KiCad asks to overwrite");
+    assert_eq!((asked.title.as_str(), asked.message.as_str(), asked.buttons.as_slice()), ("Confirmation", "Symbol '24c16' already exists in library 'pic_programmer'.", ["Overwrite".to_owned(), "Cancel".to_owned()].as_slice()));
+    confirm::answer(&mut s, confirm::Reply::Cancel);
+    assert!(s.palette.form.is_some(), "Cancel leaves the dialog as it was");
+    form::apply(&mut s);
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    assert!(s.palette.form.is_none());
+    s.run(Action::SaveAll);
+    let text = written(&directory);
+    assert!(text.contains("\"XPROBE\""), "the new symbol has the reference that was typed");
+    assert!(!text.contains("(symbol \"24C16\""), "the old symbol is gone, replaced");
+    assert!(text.contains("(symbol \"24c16\""));
+    let _ = std::fs::remove_dir_all(&directory);
+}

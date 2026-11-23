@@ -3827,6 +3827,15 @@ Produce PCB")),
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
         s.run(Action::SymbolNewSymbol);
     }),
+    ("new-symbol-derived", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
+        s.run(Action::SymbolNewSymbol);
+        if let Some(form) = s.palette.form.as_mut() {
+            form.fill("parent", "LM358");
+        }
+        crate::shell::palette::form::changed(s, "parent");
+    }),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),

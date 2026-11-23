@@ -2,6 +2,7 @@
 pub(crate) mod drawing_sheet_editor;
 mod export;
 pub(crate) mod board_files;
+mod background_jobs;
 mod board_outputs;
 pub mod job_specs;
 pub mod scene_dir;
@@ -417,6 +418,8 @@ pub struct State {
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     connecting: Option<Receiver<Connected>>,
     pub waker: Option<Waker>,
+    pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
+    pub background_list: bool,
     pending: Option<PathBuf>,
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
@@ -637,6 +640,8 @@ impl State {
             paste_special: None,
             append_board_requested: false,
             save_board_requested: None,
+            background_jobs: Default::default(),
+            background_list: false,
             keep_view: None,
             first_frame: false,
             palette: palette::Session::default(),
@@ -713,6 +718,7 @@ pub fn setup(s: &mut State, waker: Waker) {
     if let Some(path) = s.pending.take() {
         s.opening = open::spawn(path, s.look(), waker.clone());
     }
+    s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
     s.start_queued_gerbers();
 }
@@ -2250,6 +2256,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(inspector::overlay(s))
         .children(layers_panel::colors::overlay(s))
         .children(viewer3d::appearance::overlay(s))
+        .children(background_jobs::overlay(s))
         .children(s.setup.as_ref().map(|d| crate::setup::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(crate::project_manager::prompt(s))
         .children(s.rule_editor.as_ref().map(|e| crate::setup::rule_editor::view(s, e, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2546,6 +2553,7 @@ fn close_up_3d(s: &mut State) {
 
 pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("default", |_| {}),
+    ("background-jobs", background_jobs::scene),
     ("nets", |s| {
         s.set_view(View::Board);
         s.appearance.tab = layers_panel::appearance::Tab::Nets;
@@ -4109,6 +4117,7 @@ impl State {
         std::mem::swap(&mut fresh.keymap, &mut self.keymap);
         std::mem::swap(&mut fresh.agents, &mut self.agents);
         std::mem::swap(&mut fresh.manager, &mut self.manager);
+        std::mem::swap(&mut fresh.background_jobs, &mut self.background_jobs);
         std::mem::swap(&mut fresh.palette, &mut self.palette);
         fresh.waker = self.waker.take();
         fresh.ui.layer_colors = self.ui.layer_colors;

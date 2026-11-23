@@ -1,4 +1,5 @@
 pub mod action;
+pub mod background_jobs;
 pub mod bitmap2component;
 pub mod calc;
 pub mod clipboard;

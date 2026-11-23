@@ -401,6 +401,37 @@ fn every_numeric_panel_has_its_bitmap_with_the_field_inside_it() {
     }
 }
 
+fn empty() -> super::draft::Value {
+    super::draft::Value { edit: TextEdit::new("") }
+}
+
+#[test]
+fn every_other_panel_has_its_bitmap_with_its_fields_at_the_positions_of_kicad() {
+    use super::bitmaps::panel;
+    use kelvin_engine::pcb::drc::rule_editor::constraint_data::ViaStyleType;
+    let kinds = [
+        Fields::AbsoluteLength { opt: empty(), tolerance: empty(), time_domain: false },
+        Fields::MatchedLength { opt: empty(), tolerance: empty(), max_skew: empty(), within_diff_pairs: false },
+        Fields::TextHeight { height: empty(), thickness: empty() },
+        Fields::RoutingWidth { opt: empty(), tolerance: empty() },
+        Fields::DiffPair { opt_width: empty(), width_tolerance: empty(), opt_gap: empty(), gap_tolerance: empty(), max_uncoupled: empty() },
+        Fields::ViaStyle { min_diameter: empty(), max_diameter: empty(), min_hole: empty(), max_hole: empty(), via_type: ViaStyleType::Any },
+        Fields::ViasUnderSmd { disallow: [false; 4] },
+        Fields::Orientation { allowed: [true; 4], all: true },
+        Fields::PermittedLayers { top: true, bottom: true },
+        Fields::Bool { value: false },
+    ];
+    for fields in kinds {
+        let found = panel(&fields).expect("a panel with a bitmap");
+        assert_eq!(&found.image[..8], b"\x89PNG\r\n\x1a\n");
+        let side = |at: usize| u32::from_be_bytes(found.image[at..at + 4].try_into().unwrap());
+        assert_eq!([side(16), side(20)], found.size);
+        assert!(found.text.iter().all(|slot| slot.x_start < slot.x_end));
+        assert_eq!(found.text.len(), super::view::text_field_count(&fields));
+        assert_eq!(found.checks.len(), super::view::check_box_count(&fields));
+    }
+}
+
 #[test]
 fn show_matches_brightens_the_matches_after_the_selection_goes_and_an_empty_focus_clears_them() {
     let Some(mut s) = board() else { return };

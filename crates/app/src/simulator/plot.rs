@@ -39,6 +39,18 @@ pub struct Look {
     pub view_y: [Option<(f64, f64)>; 3],
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ZoomView {
+    pub view_x: Option<(f64, f64)>,
+    pub view_y: [Option<(f64, f64)>; 3],
+}
+
+impl Look {
+    pub fn zoom_view(&self) -> ZoomView {
+        ZoomView { view_x: self.view_x, view_y: self.view_y }
+    }
+}
+
 pub fn trace_color(index: usize) -> Color {
     oklch(0.76, 0.13, HUES[index % HUES.len()])
 }

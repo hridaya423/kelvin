@@ -11,7 +11,7 @@ use super::tuner::{ESeries, TunerField};
 use super::plot::{self, plot, trace_color};
 use kelvin_engine::sim::spice_value::{PFX_NONE, SpiceValue, SpiceValueFormat};
 
-use super::{Bottom, NOT_FOUND, Panel, Run, TITLE, Trace, Tuner, default_cursor_format, format, format_slot, sim};
+use super::{Bottom, NOT_FOUND, Panel, Run, Simulator, TITLE, Trace, Tuner, default_cursor_format, format, format_slot, sim};
 use crate::shell::State;
 use crate::shell::chrome::{caps, surface};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -460,6 +460,18 @@ fn bottom_body(s: &State, c: &Colors, h: f32) -> El {
     col().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
+fn zoom_pills(c: &Colors, simulator: &Simulator) -> El {
+    let zoom = |key: &str, label: &str, action: Action| pill(c, key, label, false, move |s: &mut State| s.run(action));
+    row().gap(4.0)
+        .items_center()
+        .child(zoom("zoom-x-in", "X +", Action::ZoomInHorizontally))
+        .child(zoom("zoom-x-out", "X −", Action::ZoomOutHorizontally))
+        .child(zoom("zoom-y-in", "Y +", Action::ZoomInVertically))
+        .child(zoom("zoom-y-out", "Y −", Action::ZoomOutVertically))
+        .children((!simulator.zoom_undo.is_empty()).then(|| zoom("zoom-undo", "Undo zoom", Action::ZoomUndo)))
+        .children((!simulator.zoom_redo.is_empty()).then(|| zoom("zoom-redo", "Redo zoom", Action::ZoomRedo)))
+}
+
 pub(super) fn pill(c: &Colors, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
     el().key(format!("sim-view-{key}"))
         .h(22.0)
@@ -517,7 +529,8 @@ fn view_strip(s: &State, c: &Colors, compact: bool, console: bool) -> El {
         .children(plotted.then(|| pill(c, "legend", "Legend", look.legend, |s: &mut State| s.simulator_flip(Panel::Legend))))
         .children(plotted.then(|| pill(c, "dotted", if compact { "Dotted" } else { "Dotted phase and current" }, look.dotted, |s: &mut State| s.simulator_flip(Panel::Dotted))))
         .children(plotted.then(|| pill(c, "dark", "Dark plot", look.dark, |s: &mut State| s.simulator_flip(Panel::Dark))))
-        .child(spacer());
+        .child(spacer())
+        .children((plotted && !compact).then(|| zoom_pills(c, simulator)));
     let export = row().h(EXPORT_H).px(12.0).gap(4.0).items_center().children(images).children(save_csv).children(copy).child(spacer()).child(cursors);
     col().child(view).child(export)
 }

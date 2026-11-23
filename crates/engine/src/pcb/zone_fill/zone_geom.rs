@@ -13,6 +13,7 @@ use super::Filler;
 fn teardrop_rank(kind: TeardropType) -> i32 {
     match kind {
         TeardropType::None => 0,
+        TeardropType::Unspecified => 1,
         TeardropType::ViaPad => 2,
         TeardropType::TrackEnd => 3,
     }

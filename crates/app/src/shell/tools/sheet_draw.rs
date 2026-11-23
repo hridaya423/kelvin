@@ -477,6 +477,14 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     true
 }
 
+pub fn prime(s: &mut State, point: [f32; 2], tx: &mut Tx) {
+    moved(s, point, tx.mods());
+    let Some((kind, Some((at, _)))) = draw(s).map(|d| (d.kind, d.cursor)) else { return };
+    if matches!(kind, Kind::Wire | Kind::Bus | Kind::Line | Kind::Junction | Kind::NoConnect | Kind::BusEntry | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier) {
+        press(s, kind, at, tx);
+    }
+}
+
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
     sync_line_mode(s);
     let Some(kind) = draw(s).map(|d| d.kind) else { return };
@@ -1493,6 +1501,20 @@ mod tests {
         let (document, _) = sheet_of(s);
         let doc = design.document(&document.unwrap()).unwrap();
         design.screen(doc).items.clone()
+    }
+
+    #[test]
+    fn the_hotkey_of_the_wire_tool_starts_the_wire_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
+        let Some(mut s) = schematic() else { return };
+        s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
+        s.ui.pointer = Some([700.0, 400.0]);
+        let key = rune::KeyEvent { key: rune::Key::Text("W".to_owned()), mods: rune::Mods::default() };
+        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
+        assert!(matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.drawing()), "the hotkey with the pointer on the canvas starts the wire");
+        s.tools.active = None;
+        s.ui.common.input_immediate_actions = false;
+        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
+        assert!(matches!(&s.tools.active, Some(Active::SheetDraw(d)) if !d.drawing()), "with the first hotkey selecting the tool, the wire waits for a click");
     }
 
     #[test]

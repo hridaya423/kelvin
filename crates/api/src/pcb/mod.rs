@@ -8,6 +8,7 @@ mod geometry;
 mod info;
 mod items;
 mod move_items;
+mod app_actions;
 mod arc_centers;
 mod merge_primitives;
 mod session;
@@ -27,16 +28,11 @@ use crate::enums::{kicad_t_from_proto, KicadT};
 use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
-use crate::kiapi::common::{ApiRequest, ApiResponseStatus, ApiStatusCode};
-use crate::server::{bad_request, run, status, unhandled, ApiResult};
+use crate::kiapi::common::{ApiRequest, ApiResponseStatus};
+use crate::server::{bad_request, run, unhandled, ApiResult};
 
 pub use commit::type_name_from_any;
 pub use items::{drawing_type, resolve_item, ItemRef};
-
-const NOT_PORTED: &[&str] = &[
-    "kiapi.common.commands.RunAction",
-    "kiapi.board.commands.InteractiveMoveItems",
-];
 
 pub struct PcbHandler {
     pub board_uuid: Kiid,
@@ -105,6 +101,8 @@ impl PcbHandler {
             "kiapi.common.commands.CopyVariant" => run(request, |_, request| self.handle_copy_variant(engine, &request)),
             "kiapi.common.commands.SetVariantDescription" => run(request, |_, request| self.handle_set_variant_description(engine, &request)),
             "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
+            "kiapi.common.commands.RunAction" => run(request, |_, request| self.handle_run_action(engine, &request)),
+            "kiapi.board.commands.InteractiveMoveItems" => run(request, |_, request| self.handle_interactive_move_items(engine, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
             "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),
@@ -141,7 +139,6 @@ impl PcbHandler {
             "kiapi.common.commands.CreateItems" => run(request, |client, request| self.handle_create_items(engine, client, &request)),
             "kiapi.common.commands.UpdateItems" => run(request, |client, request| self.handle_update_items(engine, client, &request)),
             "kiapi.common.commands.DeleteItems" => run(request, |client, request| self.handle_delete_items(engine, client, &request)),
-            name if NOT_PORTED.contains(&name) => Err(status(ApiStatusCode::AsUnimplemented, format!("Kelvin does not answer {name} yet"))),
             _ => return None,
         })
     }

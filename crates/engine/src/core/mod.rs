@@ -93,6 +93,7 @@ mod pcb_via;
 mod pcb_via_drc;
 pub mod pcb_draw;
 mod pcb_barcode;
+mod image_properties;
 mod pcb_image;
 pub mod pcb_import_graphics;
 mod pcb_global_delete;

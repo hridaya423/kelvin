@@ -2440,10 +2440,10 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
 fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
     let Some(mut s) = board() else { return };
     s.run(Action::ChangeFootprints);
-    let buttons = crate::dialogs::pcb::CHANGE_FOOTPRINTS.buttons;
-    let browse = |label: &str| buttons.iter().find(|button| button.label == label).expect("the dialog has the button").press;
-    for (label, field) in [("Library id...", "library_id"), ("New footprint...", "footprint")] {
-        browse(label)(&mut s);
+    let controls = crate::dialogs::pcb::CHANGE_FOOTPRINTS.controls;
+    let browse = |name: &str| controls.iter().find(|control| control.def.name == name).and_then(|control| control.browse).expect("the field has a browse button");
+    for field in ["library_id", "footprint"] {
+        browse(field)(&mut s);
         let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
         assert_eq!(chooser.for_field, Some(field));
         chooser.filter = rune::TextEdit::new("R_0603");
@@ -2453,9 +2453,9 @@ fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fiel
         assert!(s.chooser.is_none(), "the choice closes the chooser");
         assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
     }
-    s.run(Action::UpdateFootprints);
-    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().any(|button| button.label == "Library id..."));
-    assert!(crate::dialogs::pcb::UPDATE_FOOTPRINTS.buttons.iter().all(|button| button.label != "New footprint..."), "Update has no new footprint field");
+    let update = crate::dialogs::pcb::UPDATE_FOOTPRINTS.controls;
+    assert!(update.iter().any(|control| control.def.name == "library_id" && control.browse.is_some()));
+    assert!(update.iter().all(|control| control.def.name != "footprint"), "Update has no new footprint field");
 }
 
 #[test]

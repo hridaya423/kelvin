@@ -23,18 +23,7 @@ const OPTION_NAMES: [&str; 8] = [
     "reset_3d_models",
 ];
 
-static UPDATE_BUTTONS: [Button; 3] = [
-    Button { label: "Check all update options", press: check_all },
-    Button { label: "Uncheck all update options", press: uncheck_all },
-    Button { label: "Library id...", press: choose_library_id },
-];
-
-static CHANGE_BUTTONS: [Button; 4] = [
-    Button { label: "Check all update options", press: check_all },
-    Button { label: "Uncheck all update options", press: uncheck_all },
-    Button { label: "Library id...", press: choose_library_id },
-    Button { label: "New footprint...", press: choose_new_footprint },
-];
+static BUTTONS: [Button; 2] = [Button { label: "Check all update options", press: check_all }, Button { label: "Uncheck all update options", press: uncheck_all }];
 
 fn choose_library_id(s: &mut State) {
     crate::shell::chooser::open_for_field(s, "library_id");
@@ -80,7 +69,7 @@ static UPDATE_CONTROLS: [Control; 12] = [
     ),
     text("reference", "Reference designator").help("Wildcards * and ?; not case sensitive."),
     text("value", "Value").help("Wildcards * and ?; not case sensitive."),
-    text("library_id", "Library id").help(LIBRARY_ID),
+    text("library_id", "Library id").help(LIBRARY_ID).browse(choose_library_id),
     option("remove_extra_texts", "Remove text items if not in library footprint", false),
     option("reset_text_layers", "Update/reset text layers and visibilities", false),
     option("reset_text_effects", "Update/reset text sizes and styles", false),
@@ -95,8 +84,8 @@ static CHANGE_CONTROLS: [Control; 13] = [
     matching(&["selected", "reference", "value", "library_id"], &["Selected footprints", "Reference designator matches", "Value matches", "Library id"]),
     text("reference", "Reference designator").help("Wildcards * and ?; not case sensitive."),
     text("value", "Value").help("Wildcards * and ?; not case sensitive."),
-    text("library_id", "Library id").help(LIBRARY_ID),
-    Control::new(ArgDef::new("footprint", ArgKind::Text, ""), "New footprint library id", "New Footprint").help(LIBRARY_ID),
+    text("library_id", "Library id").help(LIBRARY_ID).browse(choose_library_id),
+    Control::new(ArgDef::new("footprint", ArgKind::Text, ""), "New footprint library id", "New Footprint").help(LIBRARY_ID).browse(choose_new_footprint),
     option("remove_extra_texts", "Remove text items if not in library footprint", false),
     option("reset_text_layers", "Update text layers and visibilities", true),
     option("reset_text_effects", "Update text sizes and styles", true),
@@ -120,7 +109,7 @@ pub static UPDATE_FOOTPRINTS: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "Update",
-    buttons: &UPDATE_BUTTONS,
+    buttons: &BUTTONS,
     default: None,
     modeless: true,
     selection: false,
@@ -141,7 +130,7 @@ pub static CHANGE_FOOTPRINTS: Dialog = Dialog {
     key: title_key,
     check: no_check,
     apply: "Change",
-    buttons: &CHANGE_BUTTONS,
+    buttons: &BUTTONS,
     default: None,
     modeless: true,
     selection: false,

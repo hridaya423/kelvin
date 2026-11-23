@@ -9,6 +9,8 @@ use crate::kiid::Kiid;
 use crate::pcb::drc::engine::describe_ref;
 use crate::sch::annotate::Reference;
 use crate::sch::common::KiidPath;
+use crate::sch::connectivity::design::Design as Resolver;
+use crate::sch::hierarchy::Schematic;
 use crate::sch::lib_symbol::{LibItem, LibSymbol, PinType, PowerKind};
 use crate::sch::netlist::xml::unit_pin_info;
 use crate::sch::screen::SchItem;
@@ -224,13 +226,13 @@ fn is_power_pin(lib: &LibSymbol, index: usize) -> bool {
     pin.kind == PinType::PowerIn && (lib.power != PowerKind::Normal || !pin.visible)
 }
 
-struct Sharing {
-    shared: bool,
-    sheet_paths: BTreeSet<String>,
-    other_projects: BTreeSet<String>,
+pub(super) struct Sharing {
+    pub shared: bool,
+    pub sheet_paths: BTreeSet<String>,
+    pub other_projects: BTreeSet<String>,
 }
 
-fn symbol_has_sheet_instances(symbol: &Symbol, current_project: &str) -> Sharing {
+pub(super) fn symbol_has_sheet_instances(symbol: &Symbol, current_project: &str) -> Sharing {
     let unique_paths: BTreeSet<&KiidPath> = symbol.instances.iter().map(|instance| &instance.path).collect();
     let sheet_paths: BTreeSet<String> = symbol.instances.iter().filter(|instance| !instance.path.0.is_empty()).map(|instance| instance.path.as_string()).collect();
     let other_projects: BTreeSet<String> = symbol
@@ -247,19 +249,19 @@ fn symbol_has_sheet_instances(symbol: &Symbol, current_project: &str) -> Sharing
     }
 }
 
-fn sheet_names_from_paths(nets: &Nets, paths: &BTreeSet<String>) -> BTreeSet<String> {
+pub(super) fn sheet_names_from_paths(schematic: &Schematic, resolver: &Resolver, paths: &BTreeSet<String>) -> BTreeSet<String> {
     paths
         .iter()
         .map(|text| {
             let path = KiidPath::parse(text);
-            let Some(sheet) = nets.schematic.hierarchy.iter().position(|sheet| sheet.path == path) else { return text.clone() };
-            let names: Vec<String> = (1..path.0.len()).map(|level| nets.resolver.sheet_name(sheet, level)).filter(|name| !name.is_empty()).collect();
-            if names.is_empty() { nets.resolver.path_human_readable(sheet, false, true) } else { names.join("/") }
+            let Some(sheet) = schematic.hierarchy.iter().position(|sheet| sheet.path == path) else { return text.clone() };
+            let names: Vec<String> = (1..path.0.len()).map(|level| resolver.sheet_name(sheet, level)).filter(|name| !name.is_empty()).collect();
+            if names.is_empty() { resolver.path_human_readable(sheet, false, true) } else { names.join("/") }
         })
         .collect()
 }
 
-fn accumulate(items: impl IntoIterator<Item = String>) -> String {
+pub(super) fn accumulate(items: impl IntoIterator<Item = String>) -> String {
     items.into_iter().collect::<Vec<_>>().join(", ")
 }
 
@@ -288,7 +290,7 @@ pub(super) fn plan_pin_swaps(nets: &Nets, reference: &Reference, symbol: &Symbol
     let described = describe_ref(&reference.reference);
     let current_project = &nets.schematic.project_name;
     let sharing = symbol_has_sheet_instances(symbol, current_project);
-    let friendly = if sharing.shared && !sharing.sheet_paths.is_empty() { sheet_names_from_paths(nets, &sharing.sheet_paths) } else { BTreeSet::new() };
+    let friendly = if sharing.shared && !sharing.sheet_paths.is_empty() { sheet_names_from_paths(nets.schematic, nets.resolver, &sharing.sheet_paths) } else { BTreeSet::new() };
     let mut handled = vec![false; mismatches.len()];
     for i in 0..mismatches.len() {
         if handled[i] {

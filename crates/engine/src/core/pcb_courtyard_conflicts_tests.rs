@@ -76,7 +76,7 @@ fn the_conflicts_of_one_move_are_cached_and_an_edit_of_the_board_drops_the_cache
 #[test]
 fn the_cached_conflicts_equal_those_of_a_fresh_engine_on_the_boards_of_the_corpus() {
     let corpus = std::path::Path::new("D:/kelvin/checks/menu-corpus");
-    let boards = ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb", "openair-max/openair-max.kicad_pcb", "royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb"];
+    let boards = ["kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb", "openair-max/One-Air-Max.kicad_pcb", "royalblue54L_feather/RoyalBlue54L-Feather.kicad_pcb"];
     let mut compared = 0;
     for name in boards {
         let path = corpus.join(name);
@@ -103,5 +103,5 @@ fn the_cached_conflicts_equal_those_of_a_fresh_engine_on_the_boards_of_the_corpu
         moved.apply_batch(&[super::pcb_tests::call("item.move", json!({ "ids": [ids[0]], "dx": 2_000_000, "dy": 0 }))]).unwrap();
         assert_eq!(shown, moved.query("pcb.courtyard_conflicts", &args).unwrap(), "{name}: after an edit");
     }
-    assert!(compared == 0 || compared >= 40, "{compared} comparisons");
+    assert!(compared == 0 || compared == 48, "{compared} comparisons");
 }

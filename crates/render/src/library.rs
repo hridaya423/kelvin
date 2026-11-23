@@ -152,12 +152,12 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
 }
 
 pub fn footprint_preview(footprint: &Footprint, size: (u32, u32)) -> Option<Preview> {
-    footprints_preview(&[footprint], size)
+    footprints_preview(&[(footprint, 0)], size)
 }
 
-pub fn footprints_preview(footprints: &[&Footprint], size: (u32, u32)) -> Option<Preview> {
+pub fn footprints_preview(footprints: &[(&Footprint, u8)], size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
-    board.footprints.extend(footprints.iter().map(|footprint| (*footprint).clone()));
+    board.footprints.extend(footprints.iter().map(|(footprint, _)| (*footprint).clone()));
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let mut bbox: Option<Box2I> = None;
@@ -171,7 +171,8 @@ pub fn footprints_preview(footprints: &[&Footprint], size: (u32, u32)) -> Option
         }
     }
     let camera = fit(&bbox?, size)?;
-    let scene = BoardScene::build(&board, &inputs, ViewOptions::default(), camera.pixels_per_nm).scene;
+    let view = ViewOptions { forced_transparency: std::sync::Arc::new(footprints.iter().map(|&(_, transparency)| transparency).collect()), ..ViewOptions::default() };
+    let scene = BoardScene::build(&board, &inputs, view, camera.pixels_per_nm).scene;
     Some(Preview { scene, camera })
 }
 

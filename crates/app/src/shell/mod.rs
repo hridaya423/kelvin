@@ -3530,6 +3530,10 @@ Produce PCB")),
         s.set_view(View::Schematic);
         crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
     }),
+    ("board-page-fit", |s| {
+        s.set_view(View::Board);
+        s.zoom_to_area(V2::ZERO, V2::new(297_000_000, 210_000_000));
+    }),
     ("page-settings-board", |s| {
         s.set_view(View::Board);
         crate::dialogs::open(s, &crate::dialogs::page_settings::BOARD);
@@ -3639,6 +3643,10 @@ Produce PCB")),
         if let Some(report) = s.checks.inspection.as_mut() {
             report.page = report.pages.len().saturating_sub(1);
         }
+    }),
+    ("compare-footprint-blend", |s| {
+        SCENES.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
+        s.set_visual_blend(25);
     }),
     ("bare", |s| s.ui.panels = false),
     ("ds-grid", |s| {

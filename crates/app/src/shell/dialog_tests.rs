@@ -3641,7 +3641,18 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
     };
 
     s.set_selection(Default::default());
-    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_some(), "without a reference area the action says why it cannot run");
+    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_none(), "the action is enabled without a reference area");
+    s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    assert!(matches!(s.tools.active, Some(super::tools::Active::PickArea)), "without a reference area the action asks for one on the canvas");
+    assert_eq!(super::tools::status(&s).as_deref(), Some(super::tools::area_pick::PROMPT));
+    let target = zone(&s, "Test1");
+    let at = s.engine.as_ref().unwrap().design().pcb().zones.iter().find(|candidate| candidate.uuid == target.uuid).unwrap().outline[0].points[0];
+    let inside = super::tools::screen(&s, at);
+    super::tools::area_pick::click(&mut s, inside);
+    assert!(s.tools.active.is_none(), "a click on a placement rule area ends the picker");
+    assert!(s.palette.form.is_some(), "the dialog opens for the picked area");
+    s.palette.form = None;
+    s.set_selection(Default::default());
 
     let reference = zone(&s, "Test1");
     s.set_selection([reference.uuid].into_iter().collect());

@@ -33,6 +33,7 @@ mod draw_table;
 mod pair_card;
 mod break_card;
 mod inspect_pick;
+pub(in crate::shell) mod area_pick;
 mod via_card;
 mod via_net_card;
 mod size_card;
@@ -143,6 +144,7 @@ pub enum Active {
     HighlightNets,
     LocalRatsnest,
     InspectPick(inspect_pick::InspectPick),
+    PickArea,
     Origin(&'static str),
     ZoomArea,
     PointEdit(point_edit::PointEdit),
@@ -279,6 +281,7 @@ fn on_primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Some(Active::PointEdit(_)) => point_edit::primary(s, d, tx.mods()),
         Some(Active::LocalRatsnest) => local_ratsnest::primary(s, d),
         Some(Active::InspectPick(_)) => inspect_pick::primary(s, d),
+        Some(Active::PickArea) => area_pick::primary(s, d),
         None => select::primary(s, d, tx),
     }
 }
@@ -334,7 +337,7 @@ fn on_moved(s: &mut State, point: [f32; 2], tx: &mut Tx) {
         Some(Active::Reference(_)) => reference::moved(s, point, tx.mods()),
         Some(Active::Probe) => probe::moved(s, point),
         Some(Active::PointEdit(_)) => point_edit::moved(s, point, tx.mods()),
-        Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
+        Some(Active::Delete | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::PickArea | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => false,
         None => select::moved(s, point),
     };
     if !changed && !cursor_view::visible(s) {
@@ -1371,7 +1374,7 @@ fn tool_overlay(s: &State) -> Vec<El> {
         Some(Active::Pick(p)) => pick::overlay(s, p),
         Some(Active::Block(b)) => block::overlay(s, b),
         Some(Active::Reference(r)) => reference::overlay(s, r),
-        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
+        Some(Active::Delete | Active::Probe | Active::Tune | Active::HighlightNets | Active::LocalRatsnest | Active::InspectPick(_) | Active::PickArea | Active::Origin(_) | Active::ZoomArea | Active::PlaceFootprint(_)) => Vec::new(),
         Some(Active::PointEdit(_)) => point_edit::overlay(s),
         None => select::overlay(s),
     }
@@ -1467,6 +1470,7 @@ pub fn status(s: &State) -> Option<String> {
         Some(Active::Probe) => return Some(format!("{} · click a wire to plot its voltage, a pin to plot its current · Esc ends", s.keymap.binding(Action::SimProbe).name.trim_end_matches("..."))),
         Some(Active::HighlightNets) => return Some(format!("{} · click a wire, pin or label to highlight its net · click it again to toggle its bus members · Esc ends", s.keymap.binding(Action::SchHighlightNets).name.trim_end_matches("..."))),
         Some(Active::InspectPick(p)) => return Some(inspect_pick::hint(p).to_owned()),
+        Some(Active::PickArea) => return Some(area_pick::PROMPT.to_owned()),
         Some(Active::PointEdit(_)) => return Some("Point editor · drag to the new place · Esc puts the point back".to_owned()),
         Some(Active::ZoomArea) => return Some(format!("{} · drag a rectangle to zoom to it · Esc ends", s.keymap.binding(Action::ZoomTool).name)),
         Some(Active::Origin("grid")) => return Some(format!("{} · click to place the grid origin · Esc ends", s.keymap.binding(Action::GridSetOrigin).name)),

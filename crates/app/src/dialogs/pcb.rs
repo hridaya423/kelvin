@@ -77,7 +77,7 @@ pub use renumber_pads::RENUMBER_PADS;
 pub use router_settings::{ROUTER_SETTINGS, fill as fill_router_settings};
 pub use rule_area_properties::RULE_AREA_PROPERTIES;
 pub use imported_layers::IMPORTED_LAYERS;
-pub use multichannel::{REPEAT_LAYOUT, why_not as repeat_layout_why_not};
+pub use multichannel::{REPEAT_LAYOUT, needs_reference as repeat_layout_needs_reference, why_not as repeat_layout_why_not};
 pub use multichannel_generate::{GENERATE_RULE_AREAS, why_not as generate_rule_areas_why_not};
 pub use swap_layers::SWAP_LAYERS;
 pub use table_properties::{TABLE_PROPERTIES, syntax_help as table_syntax_help};

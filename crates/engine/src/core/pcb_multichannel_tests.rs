@@ -253,3 +253,63 @@ fn a_generated_rule_area_spans_the_footprints_and_the_tracks_on_nets_of_the_chan
         "channel 1: the pads at 10 and 12 mm are 2 mm wide; the track on LOCAL1 ends at 16 mm and is 0.25 mm wide, so its box ends 0.125 mm further and KiCad adds one unit to the size of a track box; the track on SHARED belongs to pads of both channels and stays out"
     );
 }
+
+fn place_pattern_in(engine: &mut Engine, zone: &str) -> Option<Kiid> {
+    let board = engine.design().pcb();
+    let outline = &board.zones.iter().find(|candidate| candidate.name == zone).unwrap().outline[0].points;
+    let (min_x, max_x) = outline.iter().fold((i32::MAX, i32::MIN), |(lo, hi), point| (lo.min(point.x), hi.max(point.x)));
+    let (min_y, max_y) = outline.iter().fold((i32::MAX, i32::MIN), |(lo, hi), point| (lo.min(point.y), hi.max(point.y)));
+    let inside = |at: V2| at.x >= min_x && at.x <= max_x && at.y >= min_y && at.y <= max_y;
+    let mut tracks: Vec<_> = board
+        .tracks
+        .iter()
+        .filter_map(|track| match track {
+            BoardTrack::Track(segment) if segment.mid.is_none() && inside(segment.start) && inside(segment.end) => Some((segment.uuid, segment.start, segment.end)),
+            _ => None,
+        })
+        .collect();
+    tracks.sort_by_key(|(_, start, end)| std::cmp::Reverse((*end - *start).euclidean_norm()));
+    for (track, start, end) in tracks {
+        let along = end - start;
+        let normal = V2::new(-along.y, along.x).resize(1_500_000);
+        let at = start + V2::new(along.x / 4, along.y / 4);
+        let to = end - V2::new(along.x / 4, along.y / 4) + normal;
+        let before = engine.design().pcb().generators.len();
+        if engine.apply_batch(&[call("board.place_tuning_pattern", json!({ "track": track.to_string(), "at": [at.x, at.y], "to": [to.x, to.y] }))]).is_ok() && engine.design().pcb().generators.len() == before + 1 {
+            let placed = engine.design().pcb().generators.last().unwrap();
+            if !placed.members.is_empty() {
+                return Some(placed.uuid);
+            }
+            engine.undo().unwrap();
+        }
+    }
+    None
+}
+
+#[test]
+fn repeating_the_layout_copies_a_tuning_pattern_whole_and_replaces_the_pattern_of_the_target() {
+    let mut engine = corpus_board(ISSUE_21184);
+    let reference = zone_id(engine.design().pcb(), "Test1");
+    let pattern = place_pattern_in(&mut engine, "Test1").expect("a track of the reference area takes a tuning pattern");
+    let board = engine.design().pcb();
+    let original = board.generators.iter().find(|generator| generator.uuid == pattern).unwrap().clone();
+    assert!(!original.members.is_empty());
+    let tracks_before = board.tracks.len();
+    engine.apply_batch(&[call("board.repeat_layout", json!({ "reference": reference }))]).unwrap();
+    let after = engine.design().pcb();
+    assert_eq!(after.generators.len(), 2, "the pattern of the reference stays and a copy appears in the target");
+    let copy = after.generators.iter().find(|generator| generator.uuid != pattern).unwrap();
+    assert_eq!(copy.members.len(), original.members.len(), "the copy holds as many tracks as the pattern");
+    assert!(copy.members.iter().all(|member| !original.members.contains(member)), "every track of the copy is new");
+    assert!(copy.members.iter().all(|member| after.tracks.iter().any(|track| track.uuid() == *member)), "the tracks of the copy are on the board");
+    let ref_zone = after.zones.iter().find(|zone| zone.name == "Test1").unwrap();
+    let target_zone = after.zones.iter().find(|zone| zone.name == "Test2").unwrap();
+    let shift = V2::new(target_zone.outline[0].points[0].x - ref_zone.outline[0].points[0].x, target_zone.outline[0].points[0].y - ref_zone.outline[0].points[0].y);
+    assert_eq!(copy.pattern.origin, original.pattern.origin + shift, "the copy moves with the area");
+    assert!(after.tracks.len() > tracks_before - 1);
+    engine.apply_batch(&[call("board.repeat_layout", json!({ "reference": reference }))]).unwrap();
+    assert_eq!(engine.design().pcb().generators.len(), 2, "a second repeat replaces the pattern of the target and does not add another");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().generators.len(), 1);
+}

@@ -13,6 +13,7 @@ use kelvin_engine::sch::label::LabelKind;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value as Json, json};
 
+use super::super::origin::OriginTransforms;
 use super::super::props;
 use super::edit;
 use super::value::{self, Doc};
@@ -88,7 +89,7 @@ fn cases(engine: &Engine) -> Vec<Case> {
 }
 
 fn through_inspector(engine: &mut Engine, case: &Case) {
-    let doc = Doc { schematic: case.schematic, units: EdaUnits::Mm };
+    let doc = Doc { schematic: case.schematic, units: EdaUnits::Mm, origin: OriginTransforms::NONE };
     let ids = [case.item];
     let tx = {
         let design = engine.design();
@@ -198,7 +199,7 @@ fn a_mixed_edit_is_one_undo_step() {
         vec![first.0, other.0]
     };
     let before = widths(&engine, &ids);
-    let doc = Doc { schematic: false, units: EdaUnits::Mm };
+    let doc = Doc { schematic: false, units: EdaUnits::Mm, origin: OriginTransforms::NONE };
     let tx = {
         let (_, board) = engine.design().board.as_ref().unwrap();
         let picked = props::board_items(board, &ids.iter().copied().collect::<HashSet<_>>());

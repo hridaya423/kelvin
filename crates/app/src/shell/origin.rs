@@ -21,6 +21,17 @@ fn to_display_rel(value: f64, invert: bool) -> f64 {
 }
 
 impl OriginTransforms {
+    pub const NONE: Self = Self { origin: V2::ZERO, invert_x: false, invert_y: false };
+
+    pub fn from_display_abs(&self, display: [i64; 2]) -> [i64; 2] {
+        let flip = |value: i64, invert: bool| if invert { -value } else { value };
+        [flip(display[0], self.invert_x) + i64::from(self.origin.x), flip(display[1], self.invert_y) + i64::from(self.origin.y)]
+    }
+
+    pub fn from_display_rel(&self, display: [i64; 2]) -> [i64; 2] {
+        [if self.invert_x { -display[0] } else { display[0] }, if self.invert_y { -display[1] } else { display[1] }]
+    }
+
     pub fn to_display_abs(&self, internal: [f64; 2]) -> [f64; 2] {
         [to_display_abs(internal[0], self.origin.x, self.invert_x), to_display_abs(internal[1], self.origin.y, self.invert_y)]
     }

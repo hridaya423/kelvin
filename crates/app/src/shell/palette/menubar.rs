@@ -826,6 +826,9 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::FlipBoard => Some(s.appearance.flipped),
         Action::ToggleGrid => Some(super::super::tools::grid_shown(s)),
         Action::ToggleBoundingBoxes => Some(s.ui.bounding_boxes),
+        Action::ArcKeepCenter => Some(super::super::tools::arc_edit_mode(s) == 0),
+        Action::ArcKeepEndpoint => Some(super::super::tools::arc_edit_mode(s) == 1),
+        Action::ArcKeepRadius => Some(super::super::tools::arc_edit_mode(s) == 2),
         Action::ToggleGridOverrides => Some(super::super::tools::grid_overridden(s)),
         Action::TogglePolarCoords => Some(match s.ui.view {
             View::Board => s.ui.pcbnew.editing_polar_coords,

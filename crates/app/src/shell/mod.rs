@@ -1540,6 +1540,9 @@ impl State {
             Action::DrillResetOrigin => tools::set_drill_origin(self, kelvin_engine::geom::V2::ZERO),
             Action::MagneticSnapActiveLayer | Action::MagneticSnapAllLayers | Action::MagneticSnapToggle => self.change_snap_mode(a),
             Action::CycleArcEditMode => tools::cycle_arc_edit_mode(self),
+            Action::ArcKeepCenter => tools::set_arc_edit_mode(self, 0),
+            Action::ArcKeepEndpoint => tools::set_arc_edit_mode(self, 1),
+            Action::ArcKeepRadius => tools::set_arc_edit_mode(self, 2),
             Action::BoardLineModeFree | Action::BoardLineMode90 | Action::BoardLineMode45 | Action::BoardLineModeNext => self.change_angle_snap_mode(a),
             Action::LineModeFree | Action::LineMode90 | Action::LineMode45 | Action::LineModeNext => {
                 let mode = match a {

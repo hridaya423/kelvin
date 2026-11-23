@@ -992,4 +992,4 @@ Answered at 07:14, and done:
 - Rescue Symbols previews: the tick list of a form has no selected row and the form has one preview canvas; the two previews need a row cursor in `form_many.rs` and a second canvas slot.
 - Simulator live plot: `run_reply` builds traces from a finished `Simulation`; a live plot needs the partial vectors of `ngGet_Vec_Info` through the same pipeline during `bg_run`.
 - Pin Wire drag afterwards: KiCad starts the drag tool on the new wire ends and the pointer warps; that is interactive and has no headless check.
-- Stacked pin layout QA cases: the layout functions of `render/sch/pins.rs` are private to the painter; a port of the 891-line `test_pin_stacked_layout.cpp` needs them exposed first.
+- Stacked pin layout QA cases: the seven remaining cases of the 891-line `test_pin_stacked_layout.cpp` need a built `PlacedPin`, `PinParent` and `Font` for `PinLayout` in `render/sch/pins.rs` (the layout is private, a test module reaches it); not started, a large port with no other open work behind it.

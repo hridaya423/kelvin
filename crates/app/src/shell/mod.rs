@@ -1219,6 +1219,10 @@ impl State {
         tools::start_pick(self, item, x, y, then);
     }
 
+    pub(crate) fn start_pick_member(&mut self) {
+        tools::start_pick_member(self);
+    }
+
     pub(crate) fn start_move_at_origin(&mut self) {
         tools::start_move_at_origin(self);
     }

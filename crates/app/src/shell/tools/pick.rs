@@ -18,16 +18,25 @@ pub struct Pick {
     y: &'static str,
     then: Option<(&'static str, &'static str)>,
     mark: Option<Anchor>,
+    member: bool,
 }
 
 pub fn start(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>) {
+    begin(s, item, x, y, then, false);
+}
+
+pub fn start_member(s: &mut State) {
+    begin(s, true, "", "", None, true);
+}
+
+fn begin(s: &mut State, item: bool, x: &'static str, y: &'static str, then: Option<(&'static str, &'static str)>, member: bool) {
     if !super::editing(s) || s.tools.active.is_some() {
         return;
     }
     let Some(form) = s.palette.form.take() else { return };
     s.tools.select.cancel();
     s.ui.palette_open = false;
-    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Box::new(form), item, x, y, then, mark: None })));
+    s.tools.active = Some(Active::Pick(Box::new(Pick { form: Box::new(form), item, x, y, then, mark: None, member })));
 }
 
 pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
@@ -39,6 +48,12 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
 pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
     let Some(Active::Pick(pick)) = &s.tools.active else { return };
     let at = world(s, point);
+    if pick.member {
+        if let Some(id) = item_at(s, at) {
+            finish_member(s, Some(id));
+        }
+        return;
+    }
     let found = if pick.item { item_position(s, at) } else { Some(snapped(s, at, mods)) };
     if found.is_some() {
         finish(s, found);
@@ -46,11 +61,16 @@ pub fn click(s: &mut State, point: [f32; 2], mods: Mods) {
 }
 
 pub fn cancel(s: &mut State) {
+    if matches!(&s.tools.active, Some(Active::Pick(pick)) if pick.member) {
+        return finish_member(s, None);
+    }
     finish(s, None);
 }
 
 pub fn hint(pick: &Pick) -> &'static str {
-    if pick.item { "Select Item · click an item to use its position · Esc returns to the dialog" } else { "Select Point · click a point · Esc returns to the dialog" }
+    if pick.member {
+        "Select Item · click an item to add it to the group · Esc returns to the dialog"
+    } else if pick.item { "Select Item · click an item to use its position · Esc returns to the dialog" } else { "Select Point · click a point · Esc returns to the dialog" }
 }
 
 pub fn pointer_snapped(s: &State) -> Option<V2> {
@@ -115,9 +135,23 @@ pub(super) fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
     grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true).0
 }
 
-fn item_position(s: &State, at: V2) -> Option<V2> {
+fn item_at(s: &State, at: V2) -> Option<Kiid> {
     let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), Modifiers::default());
-    position_of(s, picked.kept.first()?.id)
+    Some(picked.kept.first()?.id)
+}
+
+fn item_position(s: &State, at: V2) -> Option<V2> {
+    position_of(s, item_at(s, at)?)
+}
+
+fn finish_member(s: &mut State, id: Option<Kiid>) {
+    let Some(Active::Pick(pick)) = s.tools.active.take() else { return };
+    s.palette.form = Some(*pick.form);
+    s.ui.palette_open = true;
+    if let Some(id) = id {
+        crate::dialogs::pcb::group_properties::add_member(s, id);
+    }
+    form::check(s);
 }
 
 pub(super) fn position_of(s: &State, id: Kiid) -> Option<V2> {

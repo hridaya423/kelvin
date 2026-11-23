@@ -87,3 +87,12 @@ fn the_x_and_y_columns_follow_the_display_origin_and_the_axis_directions() {
     let cells: Vec<&str> = reply["rows"][0]["cells"].as_array().unwrap().iter().map(|cell| cell.as_str().unwrap()).collect();
     assert_eq!(cells[3..5], ["5.0000 mm", "-5.0000 mm"]);
 }
+
+#[test]
+fn the_area_of_a_rule_area_is_the_outline_area_without_the_holes_of_its_outline() {
+    let zone = "(zone (net 0) (net_name \"\") (layer \"F.Cu\") (uuid \"cccccccc-0000-4000-8000-000000000501\") (name \"Keep\") (hatch edge 0.5) (connect_pads (clearance 0)) (min_thickness 0.25) (keepout (tracks not_allowed) (vias allowed) (pads allowed) (copperpour allowed) (footprints allowed)) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5)) (polygon (pts (xy 0 0) (xy 10 0) (xy 10 10) (xy 0 10))) (polygon (pts (xy 2 2) (xy 4 2) (xy 4 4) (xy 2 4))))";
+    let engine = board("rule-area", zone);
+    let rows = found(&engine, "zones", "");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0][6], "96.00 mm\u{b2}", "10 x 10 minus the hole of 2 x 2: {rows:?}");
+}

@@ -970,3 +970,4 @@ Answered at 07:14, and done:
 - A symbol pin is a `SubItem` (kind "symbol pin") of the sheet; `State.api` is boxed (state size test).
 - Gate: `cargo test -p kelvin-app` 1275 passed, 0 failed on this head; `cargo xtask comments` 0 forbidden.
 - Open: Symbol Properties item 4 (Edit Symbol of a cache-only symbol) when its row appears; `bus_to_net_conflict` waits for the orchestrator; the unverified notes in the ledger (no canvas highlight or centring on a selected pin, no handles) come after.
+- 2026-11-23 later: Edit Symbol (Symbol Properties item 4) done: `Engine::open_schematic_symbol`, command `symbol.update_from_editor`, the `Schematic Copy` library document, Ctrl+E and the inspector button; `$SELECT: 1,` focus item and pin centring done. Gates on this head: `cargo test -p kelvin-app` 1287 passed, `cargo te` 2639 passed, `cargo xtask comments` 0 forbidden.

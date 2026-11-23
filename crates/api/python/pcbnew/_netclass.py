@@ -1,3 +1,5 @@
+from ._maps import netclasses_map
+
 DEFAULT = "Default"
 
 BOARD_VALUES = {
@@ -99,13 +101,14 @@ class NET_SETTINGS:
         return self._classes().get(DEFAULT) or NETCLASS(_named(DEFAULT), self._board)
 
     def GetNetclasses(self):
-        return {name: net_class for name, net_class in self._classes().items() if name != DEFAULT}
+        return netclasses_map._from_pairs(sorted(((name, net_class) for name, net_class in self._classes().items() if name != DEFAULT), key=lambda pair: pair[0]))
 
     def HasNetclass(self, name):
         return name in self._classes() and name != DEFAULT
 
     def GetNetClassByName(self, name):
-        return self.GetNetclasses().get(name) or self.GetDefaultNetclass()
+        net_classes = self.GetNetclasses()
+        return net_classes[name] if name in net_classes else self.GetDefaultNetclass()
 
     def GetEffectiveNetClass(self, net_name):
         return self._board._effective_net_class(net_name)

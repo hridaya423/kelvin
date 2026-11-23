@@ -331,7 +331,13 @@ impl Editor for SheetEditor {
 
     fn moving(&self, s: &State) -> Moving {
         let Some(sheets) = &s.sheets else { return Moving::default() };
-        let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid)).collect();
+        let tables: Vec<Kiid> = s.engine.as_ref().map_or_else(Vec::new, |engine| {
+            sheets.screen(engine.design().schematic()).items.iter().filter_map(|item| match item {
+                SchItem::Table(table) if table.cells.iter().any(|cell| s.selected.contains(&cell.uuid)) => Some(table.uuid),
+                _ => None,
+            }).collect()
+        });
+        let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid) || tables.contains(&item.uuid)).collect();
         let carried: Vec<Kiid> = picked.iter().flat_map(|item| sheets.groups.descendants(item.uuid)).collect();
         let handles = picked.iter().copied().chain(sheets.items.iter().filter(|item| carried.contains(&item.uuid))).flat_map(|item| item.handles.iter().copied()).collect();
         Moving { ids: picked.iter().map(|item| item.uuid).collect(), handles, locked: 0 }

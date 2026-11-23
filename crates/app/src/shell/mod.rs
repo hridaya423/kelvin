@@ -189,6 +189,8 @@ mod footprint_iterate_tests;
 #[cfg(test)]
 mod pin_alternates_tests;
 #[cfg(test)]
+mod update_from_pcb_tests;
+#[cfg(test)]
 mod symbol_properties_tests;
 #[cfg(test)]
 mod sch_edit_text_tests;

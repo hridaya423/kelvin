@@ -31,7 +31,7 @@ pub const REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
     run: remove_embedded_file,
 };
 
-fn file_type(name: &str) -> EmbeddedFileType {
+pub(super) fn file_type(name: &str) -> EmbeddedFileType {
     match type_of_extension(name) {
         BoardFileType::Datasheet => EmbeddedFileType::Datasheet,
         BoardFileType::Font => EmbeddedFileType::Font,

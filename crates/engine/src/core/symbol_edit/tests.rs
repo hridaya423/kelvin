@@ -989,3 +989,25 @@ fn dragging_a_side_of_a_symbol_rectangle_takes_the_pins_on_it_along_and_leaves_t
     engine.undo().unwrap();
     assert_eq!(pin_x(&engine, "1"), -27940);
 }
+
+#[test]
+fn a_file_is_embedded_in_a_library_symbol_extracted_and_removed_and_undo_brings_it_back() {
+    let path = project("embed");
+    let dir = path.parent().unwrap().to_path_buf();
+    let mut engine = Engine::open(&path).unwrap();
+    new_symbol(&mut engine, "R", 1);
+    std::fs::write(dir.join("part.pdf"), b"datasheet bytes").unwrap();
+    let embedded = |engine: &Engine| {
+        let design = engine.design();
+        design.lib(design.library("Lib").unwrap()).symbol("R").unwrap().embedded_files.0.keys().cloned().collect::<Vec<_>>()
+    };
+    apply(&mut engine, "lib_symbol.add_embedded_file", json!({ "library": "Lib", "symbol": "R", "file": "part.pdf" }));
+    assert_eq!(embedded(&engine), ["part.pdf"]);
+    let out = dir.join("out.pdf");
+    engine.extract_symbol_embedded_file("Lib", "R", "part.pdf", &out).unwrap();
+    assert_eq!(std::fs::read(&out).unwrap(), b"datasheet bytes");
+    apply(&mut engine, "lib_symbol.remove_embedded_file", json!({ "library": "Lib", "symbol": "R", "name": "part.pdf" }));
+    assert!(embedded(&engine).is_empty());
+    engine.undo().unwrap();
+    assert_eq!(embedded(&engine), ["part.pdf"]);
+}

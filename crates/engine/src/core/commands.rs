@@ -559,6 +559,8 @@ pub static COMMANDS: &[CommandDef] = &[
     symbol_edit::SYMBOL_LIBRARY_APPLY_FIELDS_TABLE,
     symbol_edit::LIB_SYMBOL_FLATTEN,
     symbol_edit::LIB_SYMBOL_SET_PROPERTIES,
+    symbol_edit::LIB_SYMBOL_ADD_EMBEDDED_FILE,
+    symbol_edit::LIB_SYMBOL_REMOVE_EMBEDDED_FILE,
     symbol_edit::LIB_FIELD_SET,
     symbol_edit::LIB_FIELD_MOVE,
     symbol_edit::LIB_FIELD_REMOVE,

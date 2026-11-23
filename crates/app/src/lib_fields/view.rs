@@ -97,12 +97,16 @@ fn cell(t: &LibFields, shown_row: usize, at: usize, column_at: usize, column: &C
             });
         return sized(input, column, wide);
     }
-    let draft = &t.rows[at];
-    let raw = draft.cells[column_at].as_str();
-    let changed = match &column.origin {
-        Some(origin) => draft.original.get(origin).map(String::as_str) != Some(raw),
-        None => !raw.is_empty(),
-    };
+    let shown_text = t.shown_cell(shown_row, column_at);
+    let raw = shown_text.as_str();
+    let changed = t.targets(shown_row).into_iter().any(|member| {
+        let draft = &t.rows[member];
+        let own = draft.cells[column_at].as_str();
+        match &column.origin {
+            Some(origin) => draft.original.get(origin).map(String::as_str) != Some(own),
+            None => !own.is_empty(),
+        }
+    });
     let active = t.active == (shown_row, column_at);
     let ink = if changed { c.accent } else if column.read_only() { c.ink_muted } else { c.ink };
     let label = if column.check {
@@ -114,8 +118,31 @@ fn cell(t: &LibFields, shown_row: usize, at: usize, column_at: usize, column: &C
         raw
     };
     let face = if column.symbol_name() { ty::FIGURE } else { ty::LABEL };
-    let body = text(label.to_owned()).font(face).color(ink).truncate().help_when_truncated(label.to_owned());
-    sized(row().key(cell_key(shown_row, column_at)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).child(body), column, wide)
+    let body = text(label.to_owned()).font(face).color(ink).truncate().help_when_truncated(label.to_owned()).grow(1.0).min_w(0.0);
+    let first = t.shown().first().is_some_and(|(first, _)| *first == column_at);
+    let leader = t.is_group(shown_row);
+    let lead = if !first {
+        None
+    } else if leader {
+        let open = t.expanded.contains(&t.rows[at].symbol);
+        Some(
+            row()
+                .key(format!("libfields-expand-{shown_row}"))
+                .w(20.0)
+                .h(ROW_H - 2.0)
+                .center()
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(if open { "Collapse group" } else { "Expand group" })
+                .child(icon(if open { &icons::CHEVRON_DOWN } else { &icons::FORWARD }, 12.0).color(c.ink_muted))
+                .on_press(move |s: &mut State| s.lib_fields_expand(shown_row)),
+        )
+    } else if t.child_row[shown_row] {
+        Some(el().w(20.0))
+    } else {
+        None
+    };
+    sized(row().key(cell_key(shown_row, column_at)).h(ROW_H - 2.0).px(space::ROW_PAD).items_center().radius(radius::TIP).children(lead).child(body), column, wide)
         .fill(if active { c.active } else { rune::Color::TRANSPARENT })
         .hover(c.hover)
         .cursor(if column.read_only() { Cursor::Default } else if column.check { Cursor::Pointer } else { Cursor::Text })
@@ -217,7 +244,10 @@ fn toolbar(t: &LibFields, c: &Colors, layer: &mut Vec<El>) -> El {
             }
         })
         .build(k, layer);
-    row().h(TOOLBAR_H).px(16.0).gap(16.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(filter).child(scope)
+    let sidebar = Button::new("Fields").variant(ButtonVariant::Outline).control_size(ControlSize::Small).icon(&icons::SIDEBAR).help("Show or hide the list of fields.").on_press(|s: &mut State| s.lib_fields_sidebar()).build(k).key("libfields-sidebar");
+    let refresh = Button::new("Refresh").variant(ButtonVariant::Outline).control_size(ControlSize::Small).icon(&icons::REFRESH).help("Group the symbols again with the values that the table holds now.").on_press(|s: &mut State| s.lib_fields_regroup()).build(k).key("libfields-refresh");
+    let grouping = Checkbox::new(t.grouping).on_toggle(|s: &mut State| s.lib_fields_grouping()).build(k).key("libfields-grouping").label("Group symbols");
+    row().h(TOOLBAR_H).px(16.0).gap(16.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(sidebar).child(filter).child(scope).child(grouping).child(text("Group symbols").font(ty::LABEL).color(c.ink)).child(refresh)
 }
 
 fn field_row(t: &LibFields, at: usize, column: &Column, c: &Colors) -> El {
@@ -240,7 +270,8 @@ fn field_row(t: &LibFields, at: usize, column: &Column, c: &Colors) -> El {
         .motion(motion::FAST)
         .child(text(column.label.clone()).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0))
         .on_press(move |s: &mut State| s.lib_fields_select(at));
-    let line = row().h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(show).child(name);
+    let group = Checkbox::new(column.group).on_toggle(move |s: &mut State| s.lib_fields_group_by(at)).build(k).key(format!("libfields-group-{at}")).label(format!("Group by {}", column.label));
+    let line = row().h(ROW_H).px(space::ROW_PAD).gap(8.0).items_center().child(show).child(group).child(name);
     if !selected {
         return line;
     }
@@ -303,7 +334,8 @@ fn add_field(t: &LibFields, c: &Colors) -> El {
 
 fn side(t: &LibFields, c: &Colors) -> El {
     let rows = t.columns.iter().enumerate().map(|(at, column)| field_row(t, at, column, c));
-    col().w(SIDE_W).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(group_label(c, "Fields")).child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)).child(add_field(t, c))
+    let heads = row().h(20.0).px(space::ROW_PAD + 4.0).gap(8.0).items_center().child(text("Show").font(ty::LABEL).color(c.ink_muted).w(28.0)).child(text("Group").font(ty::LABEL).color(c.ink_muted).w(36.0)).child(text("Field").font(ty::LABEL).color(c.ink_muted));
+    col().w(SIDE_W).border_sides([0.0, 0.5, 0.0, 0.0], c.rule).child(group_label(c, "Fields")).child(heads).child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows)).child(add_field(t, c))
 }
 
 fn footer(t: &LibFields, c: &Colors) -> El {
@@ -345,7 +377,7 @@ pub fn view(s: &State, t: &LibFields, window: [f32; 2]) -> El {
         .role("dialog")
         .label(title)
         .child(header_row)
-        .child(row().h(room).child(side(t, c).h(room)).child(body))
+        .child(row().h(room).children(t.side_open.then(|| side(t, c).h(room))).child(body))
         .child(footer(t, c));
     el().key("lib-fields-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))

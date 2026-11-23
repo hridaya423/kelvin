@@ -56,6 +56,7 @@ pub struct FootprintEditor {
     pub export_requested: bool,
     pub open_footprint: Option<Kiid>,
     pub grid_origin: kelvin_engine::geom::V2,
+    pub arc_edit_mode: i32,
 }
 
 impl State {

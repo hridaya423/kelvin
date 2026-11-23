@@ -189,6 +189,25 @@ pub(super) fn children_document(design: &Design, ids: &[Kiid]) -> Result<DocId, 
     doc.ok_or_else(|| CommandError::argument("ids", "no item is named".to_string()))
 }
 
+pub(super) fn child_item(design: &Design, doc: DocId, id: Kiid) -> Option<BoardItem> {
+    match items::child_mut(&mut design.footprint(doc).clone(), id)? {
+        items::ChildMut::Drawing(drawing) => Some(BoardItem::Drawing(drawing.clone())),
+        items::ChildMut::Zone(zone) => Some(BoardItem::Zone(zone.clone())),
+        _ => None,
+    }
+}
+
+pub(super) fn store_child(commit: &mut Commit, doc: DocId, id: Kiid, item: BoardItem) -> Result<(), CommandError> {
+    modify_footprint(commit, doc, |footprint| {
+        match (items::child_mut(footprint, id), item) {
+            (Some(items::ChildMut::Drawing(slot)), BoardItem::Drawing(drawing)) => *slot = drawing,
+            (Some(items::ChildMut::Zone(slot)), BoardItem::Zone(zone)) => *slot = zone,
+            _ => return Err(CommandError::UnknownItem(id)),
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn modify_footprint<R>(commit: &mut Commit, doc: DocId, change: impl FnOnce(&mut Footprint) -> Result<R, CommandError>) -> Result<R, CommandError> {
     let mut footprint = commit.design().footprint(doc).clone();
     let id = footprint.uuid;

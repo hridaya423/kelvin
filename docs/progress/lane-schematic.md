@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+02:45 Question for a ruling (rule 37), Repeat Last Item of a group: KiCad's `SCH_ITEM::Duplicate` of a group is a shallow copy (`SCH_GROUP::Clone` keeps the member pointers), so the copy lists the same members as the source and `Move` by the offset moves the source's members; the saved file would hold two groups with the same member uuids. That corrupts the user's work, so I propose a deviation: repeat the members too (new uuids, moved) and a new group over the copies. Until the answer `item.repeat` keeps refusing a group; the row stays `partial` with this as its one remainder.
+
 02:30 Compare Symbol with Library: the Visual page is in (schematic, library or both overlaid; three buttons instead of KiCad's slider, noted `unverified:` in the row). Snapshot `D:/kelvin/snaps/schematic/compare-symbol-visual-1x.png` judged; scene `compare-symbol`.
 
 01:55 Merged `dev` (conflict of 01:10 in `symbol_editor/mod.rs`, its tests and `point_edit.rs`: both branches had made New Library ask project or global and `set_arc_edit_mode`; kept the `dev` text, one function each). Since 00:27: Copy as Text resolves net tokens of labels (plot session of the open design), symbol rectangle sides drag their pins (`drag_pins`), the Tuned Value row is closed, the three Keep Arc actions are rows.

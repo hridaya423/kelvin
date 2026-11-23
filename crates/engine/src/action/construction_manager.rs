@@ -61,6 +61,10 @@ impl ConstructionManager {
         }
     }
 
+    pub fn set_timeout_ms(&mut self, timeout_ms: u64) {
+        self.timeout_ms = timeout_ms;
+    }
+
     pub fn propose_construction_items(&mut self, batch: ConstructionItemBatch, persistent: bool, now_ms: u64) {
         if batch.is_empty() {
             return;

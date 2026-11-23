@@ -48,6 +48,17 @@ mod tests {
         assert_eq!(s.embedded_fonts(), Some(true));
 
         s.close_embedded_files();
+        let footprint = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+        s.open_footprint_embedded_files(&[footprint.to_string()]);
+        s.embedded_files_add(&dir.join("a.pdf"));
+        assert_eq!(s.embedded_file_list(), vec![("a.pdf".to_owned(), "Datasheet")]);
+        s.embedded_files_extract(&dir.join("fp.pdf"));
+        assert_eq!(std::fs::read(dir.join("fp.pdf")).unwrap(), b"datasheet bytes");
+        assert_eq!(s.embedded_fonts(), None);
+        s.embedded_files_remove();
+        assert!(s.embedded_file_list().is_empty());
+
+        s.close_embedded_files();
         s.set_view(View::Schematic);
         s.run(Action::EmbeddedFiles);
         assert_eq!(s.embedded_fonts(), Some(false));

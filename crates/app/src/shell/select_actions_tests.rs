@@ -449,6 +449,7 @@ fn expand_all_and_collapse_all_run_on_the_library_tree_of_the_footprint_editor()
     assert!(libraries > 1);
     let started = std::time::Instant::now();
     s.run(Action::ExpandAll);
+    s.finish_library_load();
     eprintln!("footprint expand all: {} ms", started.elapsed().as_millis());
     let footprints = s.footprint_editor.rows.iter().filter(|row| matches!(row, TreeRow::Footprint { .. })).count();
     assert!(footprints > libraries, "every loaded library lists its footprints: {footprints}");

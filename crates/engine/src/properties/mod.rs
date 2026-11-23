@@ -3,7 +3,7 @@
 pub mod acc_board;
 pub mod acc_eda;
 pub mod acc_generator;
-mod acc_image;
+pub(crate) mod acc_image;
 pub mod acc_padstack;
 pub mod acc_pcb;
 pub mod acc_sch;

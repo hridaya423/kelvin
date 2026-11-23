@@ -30,6 +30,7 @@ impl State {
             ItemAction::TrackViaProperties => crate::dialogs::open(self, &crate::dialogs::pcb::TRACK_VIA_PROPERTIES),
             ItemAction::TableProperties if self.ui.view == super::super::View::Schematic => crate::dialogs::open(self, &crate::dialogs::sch::TABLE_PROPERTIES),
             ItemAction::TableProperties => crate::dialogs::open(self, &crate::dialogs::pcb::TABLE_PROPERTIES),
+            ItemAction::ImageProperties => crate::dialogs::open(self, &crate::dialogs::sch::IMAGE_PROPERTIES),
         }
     }
 }

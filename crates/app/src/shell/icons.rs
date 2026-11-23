@@ -37,6 +37,10 @@ glyph!(ROUTE, "kelvin-route", r#"<path d="M2.5 11.5H6.5L9.5 6.5H12"/><circle cx=
 glyph!(POLYGON, "kelvin-polygon", r#"<path d="M3 11.5L4.5 4.5L10 3L13.5 8L9 13Z"/>"#);
 glyph!(ZONE, "kelvin-zone", r#"<path d="M3 12L4 4.5L12.5 3.5L13 11.5Z"/><path d="M4.5 9.5L9.5 4.5M7 12L12.75 6.25"/>"#);
 glyph!(RULE_AREA, "kelvin-rule-area", r#"<path d="M3 12L4 4.5L12.5 3.5L13 11.5Z" stroke-dasharray="2 1.5"/>"#);
+glyph!(SELECT, "kelvin-select", r#"<path d="M4 2.5L12 8L8.2 9L10 13L8.3 13.7L6.5 9.8L4 12Z"/>"#);
+glyph!(CROSS_SMALL, "kelvin-cross-small", r#"<path d="M8 5V11M5 8H11"/>"#);
+glyph!(CROSS_FULL, "kelvin-cross-full", r#"<path d="M8 2V14M2 8H14"/>"#);
+glyph!(CROSS_45, "kelvin-cross-45", r#"<path d="M3 3L13 13M13 3L3 13"/>"#);
 glyph!(RULER, "kelvin-ruler", r#"<path d="M2.5 10.5L10.5 2.5L13.5 5.5L5.5 13.5Z"/><path d="M5.5 7.5L7 9M7.5 5.5L9 7M3.5 9.5L4.5 10.5"/>"#);
 glyph!(ROUTE_PAIR, "kelvin-route-pair", r#"<path d="M2.5 8.5H6L8.5 5H13.5M2.5 12H6.5L9 8.5H13.5"/><circle cx="2.5" cy="8.5" r="1" fill="currentColor" stroke="none"/><circle cx="2.5" cy="12" r="1" fill="currentColor" stroke="none"/>"#);
 glyph!(POLYLINE, "kelvin-polyline", r#"<path d="M2.5 12L6 5L9.5 10L13.5 3.5"/>"#);

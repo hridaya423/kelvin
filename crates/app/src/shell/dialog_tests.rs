@@ -3487,3 +3487,37 @@ fn the_schematic_find_bar_keeps_the_last_ten_search_and_replace_texts_and_steps_
     let history = &s.ui.eeschema.base.params.find_replace_find_history;
     assert_eq!((history.len(), history[0].as_str()), (10, "T11"), "KiCad keeps ten entries");
 }
+
+#[test]
+fn the_image_dialog_sets_the_scale_and_the_greyscale_button_turns_the_pixels_grey_on_ok_and_a_scale_that_is_too_small_is_refused() {
+    let Some(mut s) = board() else { return };
+    let directory = std::env::temp_dir().join(format!("kelvin-image-dialog-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("ref.png");
+    image::RgbImage::from_pixel(40, 20, image::Rgb([200, 100, 50])).save(&file).unwrap();
+    s.engine_call(kelvin_engine::core::Call { command: "board.add_reference_image".into(), args: json!({ "layer": "F.SilkS", "file": file.to_string_lossy() }) });
+    let id = std::mem::take(&mut s.last_added)[0];
+    s.set_selection(std::iter::once(id).collect());
+    s.run(Action::Properties);
+    assert_eq!(s.palette.form.as_ref().map(|form| form.title), Some("Edit Image"), "E opens the image dialog");
+    assert_eq!(args(&s)["scale"].as_f64(), Some(1.0));
+    assert!(s.palette.form.as_ref().unwrap().messages.iter().any(|(_, text)| text.contains("300")), "the resolution shows");
+
+    s.palette.form.as_mut().unwrap().fill("scale", "0.1");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "a scale that is too small keeps the dialog open");
+    s.palette.form.as_mut().unwrap().fill("scale", "2");
+    (crate::dialogs::sch::IMAGE_PROPERTIES.buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["greyscale"], json!(true));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let design = s.engine.as_ref().unwrap().design();
+    let Some(kelvin_engine::pcb::item::Drawing::ReferenceImage(edited)) = design.pcb().drawings.iter().find(|drawing| drawing.uuid() == id) else { panic!("the reference image") };
+    assert_eq!(edited.scale, 2.0);
+    let pixels = image::load_from_memory(&kelvin_engine::sch::items::base64_decode(&edited.data).unwrap()).unwrap().to_rgb8();
+    assert_eq!(pixels.get_pixel(0, 0).0, [124, 124, 124]);
+
+    s.run(Action::Properties);
+    assert_eq!(args(&s)["greyscale"], json!(false), "the dialog opens with the conversion off");
+    let _ = std::fs::remove_dir_all(&directory);
+}

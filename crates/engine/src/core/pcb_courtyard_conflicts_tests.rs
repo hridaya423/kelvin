@@ -50,3 +50,25 @@ fn an_item_that_is_not_a_footprint_is_refused() {
     let refused = engine.query("pcb.courtyard_conflicts", &json!({ "items": ["bbbbbbbb-9000-4000-8000-000000000009"] }));
     assert!(refused.is_err());
 }
+
+#[test]
+fn the_conflicts_of_one_move_are_cached_and_an_edit_of_the_board_drops_the_cache() {
+    use super::pcb_tests::call;
+    let text = format!("{}\n{}\n{}", part(MOVING, 1, (10, 10)), part(NEIGHBOUR, 2, (20, 10)), part(FAR, 3, (40, 10)));
+    let mut engine = board("courtyard-conflicts-cache", &text);
+    let onto = json!([10_000_000, 0]);
+    let fresh = items(&query(&board("courtyard-conflicts-fresh", &text), onto.clone(), true)).iter().map(ToString::to_string).collect::<Vec<_>>();
+    for offset in [json!([0, 0]), onto.clone(), json!([0, 0]), onto.clone()] {
+        let shown = query(&engine, offset.clone(), true);
+        assert_eq!(items(&shown).len(), if offset == onto { fresh.len() } else { 0 }, "{offset}: the cached rules and courtyards give what a fresh engine gives");
+    }
+    let revision = engine.revision();
+    {
+        let cache = engine.courtyard_cache.0.lock().unwrap();
+        let cached = cache.as_ref().expect("a query fills the cache");
+        assert_eq!(cached.revision, revision);
+        assert_eq!(cached.last.as_ref().map(|(items, at, _, _)| (items.len(), at.x)), Some((1, 10_000_000)), "the last answer is kept for the same footprints and offset");
+    }
+    engine.apply_batch(&[call("item.move", json!({ "ids": [NEIGHBOUR], "dx": 0, "dy": 30_000_000 }))]).unwrap();
+    assert!(query(&engine, onto, true).is_empty(), "the footprint that moved away no longer collides: the edit made the cache stale");
+}

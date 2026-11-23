@@ -119,6 +119,7 @@ pub(super) const ADD_RULE_AREA: CommandDef = CommandDef {
         ArgDef::new("points", ArgKind::Points, CORNERS_DOC).required(),
         ArgDef::new("name", ArgKind::Text, "The rule area name; without it, none."),
         ArgDef::new("settings", ArgKind::Json, SETTINGS_DOC),
+        super::pcb_draw::DOCUMENT,
     ],
     kicad_actions: &["pcbnew.InteractiveDrawing.ruleArea"],
     run: add_rule_area,
@@ -212,7 +213,30 @@ fn unique_priority(board: &Board) -> u32 {
     priority
 }
 
+fn place_in_footprint(commit: &mut Commit, args: &Args, document: &str) -> Result<(), CommandError> {
+    if args.opt_json("settings").is_some() {
+        return Err(CommandError::argument("settings", "a rule area of a library footprint takes the defaults".to_string()));
+    }
+    let doc = super::footprint_edit::footprint_document(commit.design(), document)?;
+    let layer = drawing_layer(commit, args)?;
+    let outline = outline(args, "points")?;
+    let mut zone = {
+        let design = commit.design();
+        let holder = crate::pcb::footprint_editor::holder_board(design.footprint(doc), None, &design.footprint_editor.settings);
+        zone_template(commit.project(), &holder, layer, true)
+    };
+    zone.name = args.opt_text("name").unwrap_or_default().to_string();
+    zone.outline = vec![outline];
+    super::footprint_edit::modify_footprint(commit, doc, |footprint| {
+        footprint.zones.push(zone);
+        Ok(())
+    })
+}
+
 fn place_zone(commit: &mut Commit, args: &Args, rule_area: bool) -> Result<(), CommandError> {
+    if rule_area && args.declares("document") && let Some(document) = args.opt_text("document") {
+        return place_in_footprint(commit, args, document);
+    }
     let layer = drawing_layer(commit, args)?;
     let outline = outline(args, "points")?;
     let board = commit.design().pcb();

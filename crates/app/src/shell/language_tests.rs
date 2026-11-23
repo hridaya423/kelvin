@@ -138,3 +138,22 @@ fn the_text_of_a_dialog_that_kicad_translates_follows_the_language() {
     s.select_language(index_of("English"));
     assert_eq!(shown(&s).message, message);
 }
+
+#[test]
+fn the_title_and_the_field_labels_of_a_dialog_follow_the_language() {
+    let catalog = german();
+    let mut s = board();
+    let dialog = &crate::dialogs::page_settings::BOARD;
+    s.select_language(index_of("Deutsch"));
+    crate::dialogs::open(&mut s, dialog);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let title = catalog.get(dialog.title, None).expect("KiCad translates the title");
+    assert_ne!(title, dialog.title);
+    assert_eq!(s.tr(form.dialog.map_or(form.title, |d| d.title)), title);
+    let translated: Vec<(&str, &str)> = dialog.controls.iter().filter_map(|control| catalog.get(control.label, None).filter(|text| *text != control.label).map(|text| (control.label, text))).collect();
+    assert!(!translated.is_empty(), "the dialog has a label that KiCad translates");
+    for (english, german) in translated {
+        let field = form.fields.iter().find(|field| field.label == german);
+        assert!(field.is_some(), "{english} shows as {german}");
+    }
+}

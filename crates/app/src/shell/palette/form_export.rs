@@ -47,10 +47,10 @@ impl Form {
             .map(|def| {
                 let mut field = Field::new(def, properties[def.name].clone());
                 if let Some((_, label)) = spec.labels.iter().find(|(name, _)| *name == def.name) {
-                    field.label = label;
+                    field.label = s.tr(label).to_owned();
                 }
                 if let Some((_, labels)) = spec.choices.iter().find(|(name, _)| *name == def.name) {
-                    field.choice_labels = labels;
+                    field.choice_labels = labels.iter().map(|label| s.tr(label).to_owned()).collect();
                 }
                 field
             })
@@ -175,7 +175,7 @@ pub fn check(form: &mut Form, engine: &Engine) {
     let Some(export) = form.export.as_ref() else { return };
     let mut missing = form.missing();
     if export.path.text.trim().is_empty() {
-        missing.push(export.spec.job.map_or("Output file", |job| job.output));
+        missing.push(export.spec.job.map_or("Output file", |job| job.output).to_owned());
     }
     form.outcome = if missing.is_empty() {
         let target = Path::new(export.path.text.trim());

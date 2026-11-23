@@ -215,6 +215,12 @@ mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
 pub mod sch_swap_pins;
+mod sch_remap;
+mod sch_rescue;
+#[cfg(test)]
+mod sch_rescue_tests;
+#[cfg(test)]
+mod sch_remap_tests;
 pub mod sch_symbol;
 pub mod sch_wire;
 pub mod setup;
@@ -874,6 +880,7 @@ impl Engine {
             if let Some(schematic) = &self.design.schematic {
                 project.file.set("schematic.variants", schematic.variants.descriptions_json());
             }
+            project.file.apply_defaults(self.design.board.is_some(), self.design.schematic.is_some());
             write_replacing(&project.path, &project.file.write()).map_err(|error| SaveError { path: project.path.clone(), error })?;
             written = Some(project.path.clone());
         }

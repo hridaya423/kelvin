@@ -62,3 +62,7 @@ The stream `app-events` is yours (24 open rows from lane shell's `app-wire`): th
 ## Scope move of 2026-11-23 03:55
 
 To lane schematic (`sch-extra`): Click and Double-click for a running tool, Cross-probing with the pin and the pad as the target, `eeschema.InteractiveSelection.SyncSelection`, and the seven IPC API commands `InjectDrcError`, `InteractiveMoveItems`, `RunAction`, `FlipItems`, `HitTest`, `SaveCopyOfDocument`, `SaveSelectionToString`. To lane views (`views-extra`): Search.
+
+## Scope move of 2026-11-23 05:55
+
+To lane board (`board-extra`): `common.Control.activatePointEditor` and the `pcbnew` package edit calls. To lane output (`board-plot`): the `pcbnew` package plot and export classes.

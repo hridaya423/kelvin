@@ -440,6 +440,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::sch_net_navigator::NET_NAVIGATOR,
     super::sch_bus_migration::BUS_MIGRATIONS,
     super::sch_change_symbols::UPDATE_SYMBOL_FIELDS,
+    super::sch_rescue::RESCUE_CANDIDATES,
     super::sch_net_navigator::CONNECTION_AT,
     super::sch_sheet::SHEET_PIN_SYNC,
     super::sch_move_to_sheet::SHEET_DROP_TARGET,
@@ -447,6 +448,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::sch_copy_text::COPY_AS_TEXT,
     super::sch_wire_label::WIRE_LABEL_NAME,
     super::sync::KICAD_NETLIST,
+    super::sync::ITEM_NAME,
     QueryDef {
         name: "variants",
         title: "Show design variants",

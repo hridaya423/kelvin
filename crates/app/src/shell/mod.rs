@@ -2007,6 +2007,8 @@ impl State {
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
+            Action::RescueSymbols => crate::dialogs::sch::open_rescue(self),
+            Action::RemapSymbols => crate::dialogs::open(self, &crate::dialogs::sch::REMAP_SYMBOLS),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::About => palette::about::open(self),
@@ -2774,6 +2776,29 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             s.toggle_net_ratsnest(&name);
         }
     }),
+    ("net-row-colors", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        let nets: Vec<i32> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.code).take(8).collect();
+        for (code, css) in nets.iter().zip(["rgb(230, 60, 60)", "rgb(60, 120, 240)", "rgb(60, 200, 120)", "rgb(240, 180, 40)"]) {
+            s.set_net_color(*code, css);
+        }
+        if let Some(power) = layers_panel::nets::class_names(s).iter().position(|name| name == "POWER") {
+            s.ui.layer_picker = Some(Box::new(inspector::color::Picker::new(kelvin_engine::settings::color4d::Color4d::from_string("rgb(190, 90, 220)"), kelvin_engine::settings::color4d::Color4d::UNSPECIFIED, inspector::color::Host::Class(power))));
+            s.apply_class_color();
+        }
+        s.appearance.net_color_mode = ratsnest::NetColorMode::All;
+        s.refresh_net_colors();
+        if let Some(&code) = nets.get(2) {
+            s.press_net_color(code);
+        }
+    }),
+    ("net-display-options", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        s.appearance.net_display_open = true;
+        layers_panel::nets::pick_ratsnest(s, 1);
+    }),
     ("layer-menu", |s| {
         s.set_view(View::Board);
         layers_panel::layer_menu::open(s, [110.0, 172.0]);
@@ -2794,6 +2819,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("point-editor", tools::point_edit_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
+    ("point-editor-snap-lines", tools::point_edit_snap_lines_scene),
     ("sheet-point-editor", tools::sheet_point_edit_scene),
     ("sheet-image-point-editor", tools::sheet_image_point_edit_scene),
     ("sheet-line-point-editor", tools::sheet_line_point_edit_scene),
@@ -3329,6 +3355,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("paste-image-carry", |s| {
+        s.ui.view = View::Board;
+        let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
+        s.ui.pointer = Some([720.0, 420.0]);
+        s.paste_content("", Some(kelvin_engine::sch::items::base64_encode(&png)));
+        tools::moved(s, [720.0, 420.0], &mut Tx::default());
+    }),
     ("table-cells-selected", tools::table_cells_scene),
     ("edit-vertices", |s| {
         s.set_view(View::Board);
@@ -3590,6 +3623,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::SymbolNewSymbol);
     }),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
+    ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
+    ("remap-symbols", |s| s.run(Action::RemapSymbols)),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);
@@ -4314,6 +4349,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("simulator-fixed-scale", crate::simulator::scenes::fixed_scale),
     ("simulator-wheel", crate::simulator::scenes::wheel),
     ("simulator-zoom", crate::simulator::scenes::zoom),
+    ("kiway-lib-edit", kiway::lib_edit_scene),
     ("simulator-signal-menu", crate::simulator::scenes::signal_menu),
     ("simulator-format", crate::simulator::scenes::format),
     ("simulator-user-signal", crate::simulator::scenes::user_signal),

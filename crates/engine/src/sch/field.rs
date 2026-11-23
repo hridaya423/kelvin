@@ -221,6 +221,46 @@ pub fn template_fields(json: Option<&Value>) -> Vec<TemplateField> {
     templates
 }
 
+pub fn parse_global_templates(text: &str) -> Vec<TemplateField> {
+    use crate::sexpr::{Node, parse};
+    let mut templates = Vec::new();
+    let Ok(root) = parse(text) else { return templates };
+    if root.name() != "templatefields" {
+        return templates;
+    }
+    for field in root.children().filter(|list| list.name() == "field") {
+        let Some(name) = field.child("name").and_then(|list| list.atom(0)).map(|atom| atom.text().into_owned()) else { continue };
+        let flag = |token: &str| field.args().iter().any(|node| matches!(node, Node::Atom(atom) if !atom.quoted && atom.raw == token));
+        if !name.is_empty() {
+            add_template_field_name(&mut templates, TemplateField { name, visible: flag("visible"), url: flag("url") });
+        }
+    }
+    templates
+}
+
+pub fn format_global_templates(templates: &[TemplateField]) -> String {
+    let mut out = String::from("(templatefields");
+    for field in templates.iter().filter(|field| !field.name.is_empty()) {
+        out.push_str(&format!("(field (name {})", crate::pcb::out::quote(&field.name)));
+        if field.visible {
+            out.push_str(" visible");
+        }
+        if field.url {
+            out.push_str(" url");
+        }
+        out.push(')');
+    }
+    out.push(')');
+    out.replace("  ", " ")
+}
+
+pub fn resolve_templates(project: Vec<(String, bool)>, globals: &[(String, bool)]) -> Vec<(String, bool)> {
+    let kept: Vec<(String, bool)> = globals.iter().filter(|(name, _)| project.iter().all(|(project_name, _)| project_name != name)).cloned().collect();
+    let mut resolved = project;
+    resolved.extend(kept);
+    resolved
+}
+
 pub fn template_field_names(json: Option<&Value>) -> Vec<(String, bool)> {
     template_fields(json).into_iter().map(|field| (field.name, field.visible)).collect()
 }
@@ -231,6 +271,23 @@ mod tests {
 
     fn template(name: &str) -> TemplateField {
         TemplateField { name: name.to_string(), visible: false, url: false }
+    }
+
+    #[test]
+    fn the_global_templates_format_as_kicad_writes_them_and_read_back() {
+        let templates = vec![TemplateField { name: "Manufacturer".to_string(), visible: true, url: false }, TemplateField { name: "Link \"x\"".to_string(), visible: false, url: true }, template("MPN")];
+        let text = format_global_templates(&templates);
+        assert_eq!(text, "(templatefields(field (name \"Manufacturer\") visible)(field (name \"Link \\\"x\\\"\") url)(field (name \"MPN\")))");
+        assert_eq!(parse_global_templates(&text), templates);
+        assert_eq!(parse_global_templates("(templatefields (field (name Value) visible)(field (name \"Old\")(value \"x\") url))"), vec![TemplateField { name: "Old".to_string(), visible: false, url: true }], "a mandatory name is rejected and an older value is skipped");
+        assert!(parse_global_templates("").is_empty());
+    }
+
+    #[test]
+    fn a_project_template_hides_the_global_template_of_the_same_name_and_the_others_follow() {
+        let project = vec![("Manufacturer".to_string(), true), ("MPN".to_string(), false)];
+        let globals = [("MPN".to_string(), true), ("Link".to_string(), false)];
+        assert_eq!(resolve_templates(project, &globals), [("Manufacturer".to_string(), true), ("MPN".to_string(), false), ("Link".to_string(), false)]);
     }
 
     fn has_template(templates: &[TemplateField], name: &str) -> bool {

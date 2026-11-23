@@ -53,6 +53,25 @@ impl Category {
     }
 }
 
+pub fn installed_data_source_labels(setup: &Setup) -> Vec<String> {
+    let mut labels: Vec<String> = work::installed_rows(setup)
+        .into_iter()
+        .filter(|row| category_of(&row.package) == Category::DataSources)
+        .map(|row| {
+            let mut label = row.package.name.clone();
+            if !row.current.is_empty() {
+                label.push_str(&format!(" ({})", row.current));
+            }
+            if !row.repository_name.is_empty() {
+                label.push_str(&format!(" \u{2014} {}", row.repository_name));
+            }
+            label
+        })
+        .collect();
+    labels.sort_by_key(|label| label.to_lowercase());
+    labels
+}
+
 pub fn category_of(package: &Package) -> Category {
     if package.category == Some(PluginCategory::Fab) {
         return Category::Fab;
@@ -287,6 +306,9 @@ impl State {
     }
 
     pub fn close_pcm(&mut self) {
+        if let Some(preferences) = self.preferences.as_ref() {
+            preferences.data_sources.replace(None);
+        }
         let Some(pcm) = self.pcm.as_mut() else { return };
         if pcm.progress.as_ref().is_some_and(|progress| !progress.finished) {
             return;

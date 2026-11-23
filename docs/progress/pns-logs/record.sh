@@ -54,6 +54,11 @@ end_drag_walkaround1|VIA|2|drag|d|via_drag_walkaround1
 route_walkaround1|SHOVE|2|route|x|simple_shove1
 route_mark1|SHOVE|0|route|x|simple_shove1
 end_drag_shove1|VIA|1|drag|d|via_drag_walkaround1
+shove_p02|SHOVE|1|route|x|simple_shove1
+shove_p04|SHOVE|1|route|x|simple_shove1
+shove_p07|SHOVE|1|route|x|simple_shove1
+shove_p10|SHOVE|1|route|x|simple_shove1
+shove_p14|SHOVE|1|route|x|simple_shove1
 diffpair_shove1|SKEW|1|diffpair|6|-
 diffpair_walkaround1|SKEW|2|diffpair|6|-
 multidrag1|DRAG|1|multidrag|d|simple_drag_shove1
@@ -217,7 +222,7 @@ save_log() {
 
 waypoints() {
     python3 - "$1" "$2" << 'PY'
-import sys
+import os, sys
 step = int(sys.argv[2])
 moves = 0
 last_fix = None
@@ -236,6 +241,8 @@ for line in open(sys.argv[1]):
         print("6 0 0")
     elif kind == "3":
         moves += 1
+        if moves > int(os.environ.get("MOVE_LIMIT", "100000")):
+            break
         if moves % step == 0:
             print("3", int(f[1]) / 1e6, int(f[2]) / 1e6)
 PY
@@ -243,6 +250,8 @@ PY
 
 record_case() {
     local name=$1 board=$2 mode=$3 op=$4 key=$5 old=$6
+    export MOVE_LIMIT=100000
+    [[ $name =~ _p([0-9]+)$ ]] && MOVE_LIMIT=${BASH_REMATCH[1]}
     local dir=$OUT/$name
     mkdir -p "$dir"
     local file=$WORK/board-$name.kicad_pcb

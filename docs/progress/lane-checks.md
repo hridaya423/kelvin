@@ -115,6 +115,8 @@ Written 2026-11-21 13:25 for the relay (order of 11:16, item 4). One line each: 
 
 ## For the orchestrator
 
+triage 2026-11-23: (a) 2 rows/4 (the two courtyard speed rows of 06-drc.md), (b) 1 row/8 (ERC dialog), (c) 6 rows/15 (rule editor `mains1` difference; `pcb drc` zone-fill last digit; 3 generator rows: 268 of 379 patterns differ after the rebuild; differential pair on the 45 degree diagonal: needs one KiCad 10 run, doable in the container), (d) 0 rows/0
+
 container slot free
 
 2026-11-23 20:00 (checks) PNS logs: 10 recorded, 10 of the 12 planned cases (2 dropped: `drag_free1`, `via_toggle1`: not replayable by KiCad's own player); no container runs; the images `kelvin-pns-recorder:1` and the pulled KiCad image stay on drive C until the row is verified.

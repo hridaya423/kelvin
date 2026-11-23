@@ -101,6 +101,7 @@ mod board_save;
 #[cfg(test)]
 mod board_save_tests;
 mod autoplace;
+mod vertex_pane;
 mod kicad_action;
 mod repair_board;
 mod clipboard;
@@ -445,6 +446,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub checks: checks::Checks,
     pub autoplace_run: Option<autoplace::Running>,
+    pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     connecting: Option<Receiver<Connected>>,
@@ -674,6 +676,7 @@ impl State {
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
             autoplace_run: None,
+            vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
             connecting: None,
@@ -2241,7 +2244,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.update_readouts();
     stage::stop_idle_auto_pan(s);
     let flashed = s.tick_cross_flash(now);
-    let detailed = s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
+    let detailed = s.sync_vertex_pane() | s.repaint_board_detail() | s.repaint_gerber_detail() | s.repaint_sheet_detail() | s.reveal_inspector_rows();
     let tooled = tools::poll(s, now, tx);
     let ticked = match (s.doc.agent.session.as_mut(), s.agents.sessions.last()) {
         (Some(session), Some(last)) => {
@@ -2414,6 +2417,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(strips.then(|| gerbview::strip::row_of(s)).flatten())
         .children(strips.then(|| viewer3d::strip::row_of(s)).flatten())
         .children(find_bar::view(s))
+        .children(vertex_pane::overlay(s))
         .children(autoplace::panel(s).map(|p| row().key("autoplace").pin(Some(0.0), Some(board_strip::BOTTOM + 8.0), Some(0.0), None).justify_center().child(p)))
         .children(top_center(s).map(|t| row().key("agent").pin(Some(0.0), Some(e), Some(0.0), None).justify_center().child(t)))
         .child(toasts::view(s).pin(None, None, Some(e), Some(bottom + toasts::LIFT)))

@@ -457,3 +457,29 @@ fn the_right_click_menu_of_the_grid_in_the_status_bar_offers_edit_grids() {
     let rows = &s.palette.menu.as_ref().unwrap().rows;
     assert!(matches!(rows.as_slice(), [MenuRow::Item { label, pick: Pick::Run(crate::shell::palette::Target::Command(Action::EditGrids)), .. }] if label == "Edit Grids..."));
 }
+
+#[test]
+fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file() {
+    let mut s = opened();
+    s.preferences_pick(page(), row("Line drawing mode"), 2);
+    s.preferences_pick(page(), row("Arc editing mode"), 1);
+    s.preferences_pick(page(), row("Power Symbols"), 2);
+    flips(&mut s, "Mouse drag performs Drag (G) operation", "input.drag_is_move", false);
+    flips(&mut s, "Automatically start wires on unconnected pins", "drawing.auto_start_wires", true);
+    flips(&mut s, "Allow unconstrained pin swaps", "input.allow_unconstrained_pin_swaps", true);
+    typed(&mut s, "Horizontal pitch", "150");
+    typed(&mut s, "Label increment", "3");
+    let directory = std::env::temp_dir().join(format!("kelvin-editing-options-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    assert!(s.preferences.as_mut().unwrap().eeschema.save_to_file(Some(&directory), true));
+    let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("eeschema.json")).unwrap()).unwrap();
+    assert_eq!(written["drawing"]["line_mode"], 2);
+    assert_eq!(written["editing"]["arc_edit_mode"], 1);
+    assert_eq!(written["drawing"]["new_power_symbols"], 2);
+    assert_eq!(written["input"]["drag_is_move"], true);
+    assert_eq!(written["drawing"]["auto_start_wires"], false, "the box starts on, so the flip turns it off");
+    assert_eq!(written["input"]["allow_unconstrained_pin_swaps"], true);
+    assert_eq!(written["drawing"]["default_repeat_offset_x"], 150);
+    assert_eq!(written["drawing"]["repeat_label_increment"], 3);
+    let _ = std::fs::remove_dir_all(&directory);
+}

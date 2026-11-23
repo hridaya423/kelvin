@@ -27,6 +27,7 @@ mod edit;
 mod board_tools;
 mod footprint;
 mod sch_tools;
+pub(in crate::shell) use sch_tools::{is_sheet_tool, is_wire_tool};
 
 type Condition = fn(&State) -> bool;
 
@@ -157,6 +158,22 @@ fn board_menu() -> Vec<Entry> {
         for entry in entries {
             add_entry(&mut e, entry);
         }
+    }
+    e
+}
+
+fn wire_tool_menu() -> Vec<Entry> {
+    let mut e = Vec::new();
+    for entry in sch_tools::wire_tool_entries() {
+        add_entry(&mut e, entry);
+    }
+    e
+}
+
+fn drawing_tool_menu() -> Vec<Entry> {
+    let mut e = Vec::new();
+    for entry in sch_tools::drawing_tool_entries() {
+        add_entry(&mut e, entry);
     }
     e
 }
@@ -745,6 +762,8 @@ pub fn rows(s: &State) -> Vec<Row> {
         _ => {}
     }
     let entries = match s.ui.view {
+        View::Schematic if sch_tools::is_wire_tool(s) => wire_tool_menu(),
+        View::Schematic if sch_tools::is_sheet_tool(s) => drawing_tool_menu(),
         View::Schematic => schematic_menu(),
         View::Symbol => symbol_menu(),
         View::Board if tools::routing_tool(s) => router_menu(),
@@ -1114,6 +1133,10 @@ mod tests {
 
         let unfold = conditional_menu("eeschema/tools/sch_line_wire_bus_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("selBusUnfoldMenu", "Unfold from Bus")]);
         assert_eq!(tokens(&sch_tools::bus_unfold_entries()), unfold, "bus unfold");
+        let wire_tool = conditional_menu("eeschema/tools/sch_line_wire_bus_tool.cpp", "auto& ctxMenu = m_menu->GetMenu();", "// Add bus unfolding to the selection tool", "ctxMenu.", &[("busUnfoldMenu", "Unfold from Bus")]);
+        assert_eq!(tokens(&sch_tools::wire_tool_entries()), wire_tool, "wire tool");
+        let drawing_tools = conditional_menu("eeschema/tools/sch_drawing_tools.cpp", "CONDITIONAL_MENU& ctxMenu = m_menu->GetMenu();", "return true;", "ctxMenu.", &[]);
+        assert_eq!(tokens(&sch_tools::drawing_tool_entries()), drawing_tools, "drawing tools");
         let movement = conditional_menu("eeschema/tools/sch_move_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[]);
         assert_eq!(tokens(&sch_tools::move_entries()), movement, "move");
         let align = conditional_menu("eeschema/tools/sch_align_tool.cpp", "CONDITIONAL_MENU& selToolMenu", "return true;", "selToolMenu.", &[("m_alignMenu", "Align")]);

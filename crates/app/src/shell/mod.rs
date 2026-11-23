@@ -3816,6 +3816,7 @@ Produce PCB")),
     ("inspect-label-edit", |s| inspector::scene(s, "label", true)),
     ("inspect-sheet", |s| inspector::scene(s, "sheet", false)),
     ("inspect-sheet-edit", |s| inspector::scene(s, "sheet", true)),
+    ("inspect-sheet-path", inspector::long_sheet_path),
     ("sheet-fields-dialog", |s| {
         inspector::scene(s, "sheet", false);
         for _ in 0..2 {

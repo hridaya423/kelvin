@@ -312,3 +312,70 @@ fn flip_items_flips_the_members_of_a_group_about_the_centre_of_the_group() {
     assert_eq!(members(&server), before, "two flips about the same centre restore the members");
     let _ = fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_tolerance() {
+    use kelvin_engine::pcb::footprint_bbox::reference_image_bbox;
+    use kelvin_engine::pcb::item::Drawing;
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
+    let directory = std::env::temp_dir().join(format!("kelvin-api-hit-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the folder is made");
+    for name in ["api_kitchen_sink.kicad_pcb", "api_kitchen_sink.kicad_pro"] {
+        fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+    }
+    let mut server = ApiServer::new(Engine::open(&directory.join("api_kitchen_sink.kicad_pcb")).expect("the board opens"));
+    let (cell, cell_box, image, image_centre) = {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        let (max_error, cell) = (board.design.max_error, board.drawings.iter().find_map(|drawing| if let Drawing::Table(table) = drawing { table.cells.first() } else { None }).expect("the board has a table"));
+        let image = board.drawings.iter().find_map(|drawing| if let Drawing::ReferenceImage(image) = drawing { Some(image) } else { None }).expect("the board has a reference image");
+        (cell.textbox.uuid, cell.textbox.shape.bounding_box(max_error), image.uuid, reference_image_bbox(image).centre())
+    };
+    let hit = |server: &mut ApiServer, id: kelvin_engine::kiid::Kiid, at: V2, tolerance: i32| {
+        let header = Some(ct::ItemHeader { document: Some(board_document("api_kitchen_sink.kicad_pcb")), container: None, field_mask: None });
+        let request = cmd::HitTest { header, id: Some(ct::Kiid { value: id.to_string() }), position: Some(ct::Vector2 { x_nm: i64::from(at.x), y_nm: i64::from(at.y) }), tolerance };
+        let response = send(server, &request);
+        (status_of(&response), response.message.and_then(|message| unpack_any::<cmd::HitTestResponse>(&message)).map(|answer| answer.result))
+    };
+    let (hit_result, no_hit) = (Some(cmd::HitTestResult::HtrHit as i32), Some(cmd::HitTestResult::HtrNoHit as i32));
+    let ok = ApiStatusCode::AsOk as i32;
+    assert_eq!(hit(&mut server, cell, cell_box.centre(), 0), (ok, hit_result), "the middle of the cell");
+    let outside = V2::new(cell_box.right() + 1_000_000, cell_box.centre().y);
+    assert_eq!(hit(&mut server, cell, outside, 0), (ok, no_hit), "a millimetre right of the cell");
+    assert_eq!(hit(&mut server, cell, outside, 1_500_000), (ok, hit_result), "the tolerance reaches it");
+    assert_eq!(hit(&mut server, image, image_centre, 0), (ok, hit_result), "the middle of the image");
+    assert_eq!(hit(&mut server, image, V2::new(image_centre.x + 1_000_000_000, image_centre.y), 0), (ok, no_hit), "far from the image");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn save_selection_to_string_of_a_table_cell_id_writes_the_whole_table_as_kicad_selects_the_table() {
+    use kelvin_engine::pcb::item::Drawing;
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
+    let directory = std::env::temp_dir().join(format!("kelvin-api-selection-table-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the folder is made");
+    for name in ["api_kitchen_sink.kicad_pcb", "api_kitchen_sink.kicad_pro"] {
+        fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+    }
+    let mut server = ApiServer::new(Engine::open(&directory.join("api_kitchen_sink.kicad_pcb")).expect("the board opens"));
+    let (table, cell, cells) = {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        let table = board.drawings.iter().find_map(|drawing| if let Drawing::Table(table) = drawing { Some(table) } else { None }).expect("the board has a table");
+        assert!(table.cells.len() > 1, "the table has more than one cell");
+        (table.uuid, table.cells[0].textbox.uuid, table.cells.len())
+    };
+    let header = Some(ct::ItemHeader { document: Some(board_document("api_kitchen_sink.kicad_pcb")), container: None, field_mask: None });
+    let added = send(&mut server, &cmd::AddToSelection { header: header.clone(), items: vec![ct::Kiid { value: cell.to_string() }] });
+    assert_eq!(status_of(&added), ApiStatusCode::AsOk as i32);
+    let selection = unpack_any::<cmd::SelectionResponse>(&added.message.expect("a message")).expect("a selection response");
+    assert_eq!(selection.items.len(), 1, "the table is selected once");
+    let saved = send(&mut server, &cmd::SaveSelectionToString {});
+    let text = unpack_any::<cmd::SavedSelectionResponse>(&saved.message.expect("a message")).expect("a saved selection").contents;
+    assert_eq!(text.matches("(table_cell ").count(), cells, "every cell is written");
+    assert!(text.contains(&table.to_string()), "the table is written");
+    let removed = send(&mut server, &cmd::RemoveFromSelection { header, items: vec![ct::Kiid { value: cell.to_string() }] });
+    let selection = unpack_any::<cmd::SelectionResponse>(&removed.message.expect("a message")).expect("a selection response");
+    assert!(selection.items.is_empty(), "the cell id removes the table");
+    let _ = fs::remove_dir_all(&directory);
+}

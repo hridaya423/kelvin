@@ -97,7 +97,8 @@ impl PcbHandler {
                 ItemId::Point(index) => Some(point_hit_point(&board.points[index as usize], position, accuracy)),
                 ItemId::FpPoint { footprint, point } => Some(point_hit_point(&board.footprints[footprint as usize].points[point as usize], position, accuracy)),
                 ItemId::Group(_) | ItemId::FpGroup { .. } => Some(false),
-                ItemId::TableCell { .. } | ItemId::FpTableCell { .. } | ItemId::Generator(_) => None,
+                ItemId::TableCell { .. } | ItemId::FpTableCell { .. } => Some(expr.bounding_box(item).inflated_by(accuracy).contains(position)),
+                ItemId::Generator(_) => None,
             };
             Ok(hit)
         })??;

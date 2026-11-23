@@ -23,6 +23,8 @@ impl File {
             ToolbarEditor::Schematic => File::Eeschema,
             ToolbarEditor::Gerber => File::Gerbview,
             ToolbarEditor::Viewer3d => File::Viewer3d,
+            ToolbarEditor::SymbolEditor => File::SymbolEditor,
+            ToolbarEditor::DrawingSheetEditor => File::DrawingSheetEditor,
         }
     }
 }
@@ -751,8 +753,10 @@ static TB_FOOTPRINT: [Row; 2] = toolbar_rows(ToolbarEditor::Footprint);
 static TB_SCHEMATIC: [Row; 2] = toolbar_rows(ToolbarEditor::Schematic);
 static TB_GERBER: [Row; 2] = toolbar_rows(ToolbarEditor::Gerber);
 static TB_3D: [Row; 2] = toolbar_rows(ToolbarEditor::Viewer3d);
+static TB_SYMBOL: [Row; 2] = toolbar_rows(ToolbarEditor::SymbolEditor);
+static TB_SHEET: [Row; 2] = toolbar_rows(ToolbarEditor::DrawingSheetEditor);
 
-pub static PAGES: [Page; 43] = [
+pub static PAGES: [Page; 45] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -796,6 +800,8 @@ pub static PAGES: [Page; 43] = [
     Page { group: "Schematic Editor", title: "Toolbars", file: File::Eeschema, rows: &TB_SCHEMATIC },
     Page { group: "Gerber Viewer", title: "Toolbars", file: File::Gerbview, rows: &TB_GERBER },
     Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
+    Page { group: "Symbol Editor", title: "Toolbars", file: File::SymbolEditor, rows: &TB_SYMBOL },
+    Page { group: "Drawing Sheet Editor", title: "Toolbars", file: File::DrawingSheetEditor, rows: &TB_SHEET },
 ];
 
 impl Row {

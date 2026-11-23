@@ -103,3 +103,24 @@ fn reset_to_defaults_drops_the_stored_toolbar_and_the_filter_lists_the_actions_o
     assert!(!hits.iter().any(|(id, _)| id.starts_with("pcbnew.")), "an action of the PCB editor is not offered for the schematic");
     let _ = page;
 }
+
+#[test]
+fn the_symbol_editor_and_the_drawing_sheet_editor_have_a_toolbars_page_and_their_strips_follow_it() {
+    for (editor, group, defaults, removed) in [(ToolbarEditor::SymbolEditor, "Symbol Editor", 10, Action::PlacePin), (ToolbarEditor::DrawingSheetEditor, "Drawing Sheet Editor", 4, Action::DsDrawLine)] {
+        let (mut s, page) = opened(editor);
+        assert_eq!((PAGES[page].group, PAGES[page].title), (group, "Toolbars"));
+        assert_eq!(actions(&s, editor).len(), defaults, "{editor:?}: the strip without a setting shows every draw tool");
+        assert!(actions(&s, editor).contains(&removed));
+        let items = s.preferences.as_ref().unwrap().toolbar.working(editor).items;
+        let at = items.iter().position(|item| *item == ToolbarItem::Tool(s.keymap.binding(removed).id.to_owned())).expect("the default list has the tool");
+        s.preferences_toolbar_select(at);
+        s.preferences_toolbar_delete(editor);
+        customize(&mut s, page);
+        s.preferences_ok();
+        assert!(s.ui.toolbars.custom(editor));
+        assert!(!actions(&s, editor).contains(&removed), "{editor:?}: the deleted tool has no button");
+        assert_eq!(actions(&s, editor).len(), defaults - 1);
+        assert_eq!(current_config(&s, editor).items.len(), items.len() - 1);
+        assert!(actions(&State::blank(), ToolbarEditor::Board).len() > 3, "the other editors keep their strip");
+    }
+}

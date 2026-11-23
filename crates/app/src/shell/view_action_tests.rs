@@ -122,8 +122,31 @@ fn the_3d_viewer_zooms_in_and_out_about_its_centre_and_refresh_changes_nothing()
     assert!(s.viewer3d.camera.zoom_t1 > 0.5, "Zoom Out moves it away: {}", s.viewer3d.camera.zoom_t1);
     let mut s = viewer();
     let before = (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1);
-    assert!(s.run_3d(Action::V3dZoomRedraw));
+    assert!(s.run_3d(Action::ZoomRedraw));
     assert_eq!(before, (s.viewer3d.camera.zoom, s.viewer3d.camera.zoom_t1), "Refresh redraws the frame and leaves the camera");
+}
+
+#[test]
+fn f5_refreshes_the_two_d_editors_and_leaves_the_view_and_the_selection() {
+    use super::keymap::{Keymap, Preset};
+    for preset in [Preset::KiCad, Preset::Kelvin] {
+        assert_eq!(Keymap::new(preset).caps(Action::ZoomRedraw), vec!["F5".to_owned()], "F5 refreshes in both presets");
+    }
+    let path = std::path::Path::new("D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(super::open::open(path, s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([1200.0, 800.0]);
+    let id = s.engine.as_ref().unwrap().design().pcb().footprints[0].uuid;
+    s.set_selection([id].into_iter().collect());
+    let destination = s.canvases[BOARD].destination();
+    s.run(Action::ZoomRedraw);
+    assert_eq!(s.canvases[BOARD].destination(), destination, "the view stays");
+    assert!(s.selected.contains(&id), "the selection stays");
+    assert!(s.pcb.is_some(), "the scene is built again");
 }
 
 #[test]

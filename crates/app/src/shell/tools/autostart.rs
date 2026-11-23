@@ -101,4 +101,22 @@ mod tests {
         select::select_point(&mut s, point, select::Modifiers::default());
         assert!(s.tools.active.is_none() && s.selected.contains(&id), "with the option off the click selects the wire");
     }
+
+    #[test]
+    fn the_finish_action_runs_only_while_a_drawing_tool_has_a_point_and_it_ends_the_wire() {
+        use crate::shell::keymap::Action;
+        use crate::shell::palette::{Target, disabled};
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        assert!(disabled(&s, &Target::Command(Action::FinishInteractive)).is_some(), "no tool: Finish has nothing to end");
+        sheet_draw::start_at(&mut s, Kind::Wire, kelvin_engine::geom::V2::new(38_100_000, 25_400_000), false);
+        assert!(super::super::finishing_tool(&s) && disabled(&s, &Target::Command(Action::FinishInteractive)).is_none());
+        s.run(Action::FinishInteractive);
+        assert!(!super::super::finishing_tool(&s), "Finish ends the point list of the wire");
+    }
 }

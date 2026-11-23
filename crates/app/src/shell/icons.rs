@@ -22,6 +22,7 @@ glyph!(PART, "kelvin-part", r#"<rect x="3.5" y="3.5" width="9" height="9" rx="1.
 glyph!(NET, "kelvin-net", r#"<circle cx="3.75" cy="8" r="1.5"/><circle cx="12.25" cy="4.5" r="1.5"/><circle cx="12.25" cy="11.5" r="1.5"/><path d="M5.25 8H8.5L10.75 4.5M8.5 8L10.75 11.5"/>"#);
 glyph!(COMMAND,"kelvin-command", r#"<path d="M4.5 5.5L7 8L4.5 10.5M8.5 10.5H11.5"/>"#);
 glyph!(BACK, "kelvin-back", r#"<path d="M9.5 4L5.5 8L9.5 12"/>"#);
+glyph!(CHEVRON_DOWN, "kelvin-chevron-down", r#"<path d="M4 6.5L8 10.5L12 6.5"/>"#);
 glyph!(FORWARD, "kelvin-forward", r#"<path d="M6.5 4L10.5 8L6.5 12"/>"#);
 glyph!(SHEETS, "kelvin-sheets", r#"<rect x="3.5" y="2.5" width="9" height="11" rx="1"/><path d="M5.5 5.5H10.5M5.5 8H10.5M5.5 10.5H8"/>"#);
 glyph!(PANEL_HIDE, "kelvin-panel-hide", r#"<path d="M4 8H12"/>"#);

@@ -8,7 +8,6 @@ use crate::sch::embedded::EmbeddedFile;
 use super::super::args::{ArgDef, ArgKind, Args};
 use super::super::commands::CommandDef;
 use super::super::commit::Commit;
-use super::super::pcb_embedded::type_of_extension;
 use super::super::sch_embedded::file_type;
 use super::super::{CommandError, Engine};
 use super::{Edit, LIBRARY, SYMBOL, symbol_in};

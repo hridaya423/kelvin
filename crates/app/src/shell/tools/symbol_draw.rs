@@ -87,6 +87,10 @@ impl Draw {
         !self.points.is_empty()
     }
 
+    pub fn finishable(&self) -> bool {
+        self.kind.open_ended()
+    }
+
     pub fn hint(&self) -> &'static str {
         match (self.kind, self.points.len()) {
             (Kind::Pin, _) => "click to place a pin; it faces the body",
@@ -168,7 +172,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
 
 pub fn on_key(s: &mut State, key: &Key, tx: &mut Tx) -> bool {
     let Some(Active::SymbolDraw(draw)) = &s.tools.active else { return false };
-    if *key != Key::Enter || !draw.kind.open_ended() {
+    if !matches!(key, Key::Enter | Key::End) || !draw.kind.open_ended() {
         return false;
     }
     finish(s, tx);

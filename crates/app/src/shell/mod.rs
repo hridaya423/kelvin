@@ -25,6 +25,7 @@ pub(crate) mod chrome;
 mod gerbview;
 mod groups;
 mod find_bar;
+mod reorderable;
 mod repeat;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
@@ -143,6 +144,7 @@ mod board_toolbar_tests;
 mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
+mod footprint_wizard_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -372,6 +374,7 @@ pub struct Ui {
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
+    pub hierarchy_collapsed: HashSet<String>,
     pub technical_open: bool,
     pub palette_open: bool,
     pub query: TextEdit,
@@ -597,6 +600,7 @@ impl State {
                 focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
+                hierarchy_collapsed: HashSet::new(),
                 technical_open: false,
                 palette_open: false,
                 query: TextEdit::new(""),
@@ -1012,6 +1016,7 @@ impl State {
     }
 
     fn show_sheet(&mut self) {
+        hierarchy::reveal_current(self);
         self.rebuild_sheet();
         self.fit(self.ui.view, false);
         self.doc.selection = None;
@@ -1271,6 +1276,7 @@ impl State {
         match self.ui.view {
             View::Symbol => self.expand_all_symbol_libraries(expand),
             View::Footprint => self.expand_all_footprint_libraries(expand),
+            View::Schematic => hierarchy::expand_all(self, expand),
             _ => {}
         }
     }
@@ -1667,11 +1673,12 @@ impl State {
             Action::SaveAll => self.save_all(),
             Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
             Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
+            Action::FinishInteractive => tools::finish_interactive(self),
             Action::ExpandAll => self.expand_all_libraries(true),
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
-            Action::V3dZoomRedraw => self.refresh(self.ui.view == View::Board),
+            Action::ZoomRedraw => self.refresh(self.ui.view == View::Board),
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
@@ -2214,14 +2221,14 @@ fn left(s: &State, room: f32) -> Option<El> {
     match (s.ui.view, &s.sheets) {
         (View::Board, _) if !s.doc.layers.is_empty() => Some(match design_blocks::view(s) {
             Some(blocks) => col().gap(8.0).child(layers_panel::collapsed(s)).child(blocks),
-            None if s.search_pane.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
+            None if search_pane::shown(s, View::Board) => col().gap(8.0).child(layers_panel::collapsed(s)).children(search_pane::view(s)),
             None if s.net_inspector.is_some() => col().gap(8.0).child(layers_panel::collapsed(s)).children(net_inspector::view(s)),
             None if s.ui.layers_open => layers_panel::view(s, room),
             None => layers_panel::collapsed(s),
         }),
         (View::Schematic, Some(sheets)) => {
             let sheets = if s.ui.hierarchy_open { hierarchy::view(s, sheets) } else { hierarchy::collapsed(s, sheets) };
-            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(design_blocks::view(s)).children(s.remote_panel.as_ref().and_then(|p| crate::remote_panel::view(s, p))))
+            Some(col().gap(8.0).child(sheets).children(net_navigator::view(s)).children(search_pane::view(s)).children(design_blocks::view(s)).children(s.remote_panel.as_ref().and_then(|p| crate::remote_panel::view(s, p))))
         }
         (View::Board3d, _) if s.viewer3d.built.is_some() => if s.viewer3d.panel_shown() { viewer3d::appearance::view(s, room) } else { Some(viewer3d::appearance::collapsed(s)) },
         _ => None,
@@ -2374,6 +2381,21 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
+}
+
+fn footprint_wizard_scene(s: &mut State, second_page: bool) {
+    s.show_footprint_editor();
+    s.run(Action::Command("pcbnew.ModuleEditor.createFootprint"));
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("wizard", "QFN");
+        if let Some(dialog) = form.dialog {
+            (dialog.changed)(form, "wizard");
+        }
+        if second_page {
+            form.fill("page", "1");
+        }
+    }
+    palette::form::check(s);
 }
 
 fn repeat_layout_scene(s: &mut State) {
@@ -2708,6 +2730,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.advanced.draw_bounding_boxes = true;
         s.run(Action::ToggleBoundingBoxes);
     }),
+    ("hierarchy-collapsed", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::CollapseAll);
+    }),
     ("sheet-bounding-boxes", |s| {
         s.set_view(View::Schematic);
         s.ui.advanced.draw_bounding_boxes = true;
@@ -2734,8 +2760,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("layer-preset-switcher", |s| layers_panel::presets::scene(s, true)),
     ("net-inspector", |s| net_inspector::scene(s, false)),
     ("net-inspector-classes", |s| net_inspector::scene(s, true)),
-    ("search-pane", |s| search_pane::scene(s, 0)),
-    ("search-pane-zones", |s| search_pane::scene(s, 1)),
+    ("search-pane", |s| search_pane::scene(s, View::Board, 0)),
+    ("search-pane-zones", |s| search_pane::scene(s, View::Board, 1)),
+    ("search-pane-symbols", |s| search_pane::scene(s, View::Schematic, 0)),
+    ("search-pane-labels", |s| search_pane::scene(s, View::Schematic, 3)),
     ("footprint-3d-models", |s| {
         inspector::scene(s, "footprint", false);
         s.item_action(model::ItemAction::FootprintProperties);
@@ -2891,6 +2919,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         palette::form::check(s);
     }),
+    ("footprint-wizard", |s| footprint_wizard_scene(s, false)),
+    ("footprint-wizard-page-2", |s| footprint_wizard_scene(s, true)),
     ("footprint-checker", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);
@@ -4111,6 +4141,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("generate-bom", bom::scenes::open),
     ("import-non-kicad", import::scenes::open),
     ("import-non-kicad-refused", import::scenes::refused),
+    ("import-non-kicad-choose", import::scenes::choose),
     ("import-non-kicad-report", import::scenes::report),
     ("import-non-kicad-done", import::scenes::done),
     ("import-non-kicad-board", import_board::scenes::open),
@@ -4136,6 +4167,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-select", |s| confirm::scene(s, "select")),
     ("confirm-text-entry", |s| confirm::scene(s, "text-entry")),
     ("confirm-list", |s| confirm::scene(s, "list")),
+    ("confirm-reorder", |s| confirm::scene(s, "reorder")),
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),

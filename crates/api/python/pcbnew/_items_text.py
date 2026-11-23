@@ -1,3 +1,4 @@
+import math
 from ._items import *
 
 
@@ -552,18 +553,282 @@ class PCB_GROUP(BOARD_ITEM):
         return False
 
 
-class PCB_DIMENSION_BASE(BOARD_ITEM):
+DIMENSION_POINTS = {
+    "aligned": ("start", "end"),
+    "orthogonal": ("start", "end"),
+    "leader": ("start", "end"),
+    "radial": ("center", "radius_point"),
+    "center": ("center", "end"),
+}
+
+
+class PCB_DIMENSION_BASE(PCB_TEXT):
     _class_name = "PCB_DIMENSION_BASE"
     _type = C.PCB_DIM_ALIGNED_T
+
+    def __init__(self, message=None, board=None):
+        super().__init__(message, board)
+        self._shown = self._full_text()
 
     @classmethod
     def _new_message(cls):
         return proto.Dimension()
 
+    def Update(self):
+        self._shown = self._full_text()
+
+    def SetText(self, text):
+        self._shown = str(text)
+        self._proto.text.text = self._shown
+        self._touch()
+
+    def _style(self):
+        kind = self._proto.WhichOneof("dimension_style")
+        return None if kind is None else getattr(self._proto, kind)
+
+    def _point(self, index):
+        style = self._style()
+        if style is None:
+            return VECTOR2I(0, 0)
+        point = getattr(style, DIMENSION_POINTS[self._proto.WhichOneof("dimension_style")][index])
+        return VECTOR2I(point.x_nm, point.y_nm)
+
+    def _set_point(self, index, value):
+        style = self._style()
+        if style is not None:
+            point = getattr(style, DIMENSION_POINTS[self._proto.WhichOneof("dimension_style")][index])
+            point.x_nm = int(value.x)
+            point.y_nm = int(value.y)
+            self._touch()
+
+    def GetStart(self):
+        return self._point(0)
+
+    def GetEnd(self):
+        return self._point(1)
+
+    def SetStart(self, value):
+        self._set_point(0, value)
+
+    def SetEnd(self, value):
+        self._set_point(1, value)
+
+    def GetPosition(self):
+        return self.GetStart()
+
+    def GetTextPos(self):
+        return VECTOR2I(self._proto.text.position.x_nm, self._proto.text.position.y_nm)
+
+    def SetTextPos(self, position):
+        self._proto.text.position.x_nm = int(position.x)
+        self._proto.text.position.y_nm = int(position.y)
+        self._touch()
+
+    def GetUnits(self):
+        mode = self.GetUnitsMode()
+        if mode == C.DIM_UNITS_MODE_AUTOMATIC:
+            units = self._board.GetUserUnits() if self._board is not None else C.EDA_UNITS_MM
+            return units if units in (C.EDA_UNITS_INCH, C.EDA_UNITS_MILS, C.EDA_UNITS_MM) else C.EDA_UNITS_MM
+        return {C.DIM_UNITS_MODE_INCH: C.EDA_UNITS_INCH, C.DIM_UNITS_MODE_MILS: C.EDA_UNITS_MILS}.get(mode, C.EDA_UNITS_MM)
+
+    def GetValueText(self):
+        units = self.GetUnits()
+        precision = self.GetPrecision()
+        if precision >= 6:
+            if units == C.EDA_UNITS_MILS:
+                precision = max(0, precision - 7)
+            elif units == C.EDA_UNITS_MM:
+                precision -= 5
+            else:
+                precision -= 4
+        scale = {C.EDA_UNITS_MM: 1e6, C.EDA_UNITS_MILS: 25400.0}.get(units, 25400000.0)
+        text = f"{self.GetMeasuredValue() / scale:.{precision}f}"
+        if self.GetSuppressZeroes():
+            while text.endswith("0"):
+                text = text[:-1]
+                if text.endswith("."):
+                    text = text[:-1]
+                    break
+        return text
+
+    def GetText(self):
+        return self._shown
+
+    def _full_text(self):
+        text = self.GetOverrideText() if self.GetOverrideTextEnabled() else self.GetValueText()
+        suffix = {C.EDA_UNITS_MM: " mm", C.EDA_UNITS_MILS: " mils", C.EDA_UNITS_INCH: " in"}[self.GetUnits()]
+        format_ = self.GetUnitsFormat()
+        if format_ == C.DIM_UNITS_FORMAT_BARE_SUFFIX:
+            text += suffix
+        elif format_ == C.DIM_UNITS_FORMAT_PAREN_SUFFIX:
+            text += " (" + suffix.lstrip(" ") + ")"
+        return self.GetPrefix() + text + self.GetSuffix()
+
+    def GetPrefix(self):
+        return self._proto.prefix
+
+    def SetPrefix(self, value):
+        self._proto.prefix = str(value)
+        self._touch()
+
+    def GetSuffix(self):
+        return self._proto.suffix
+
+    def SetSuffix(self, value):
+        self._proto.suffix = str(value)
+        self._touch()
+
+    def GetOverrideText(self):
+        return self._proto.override_text
+
+    def SetOverrideText(self, value):
+        self._proto.override_text = str(value)
+        self._touch()
+
+    def GetOverrideTextEnabled(self):
+        return self._proto.override_text_enabled
+
+    def SetOverrideTextEnabled(self, value):
+        self._proto.override_text_enabled = bool(value)
+        self._touch()
+
+    def GetPrecision(self):
+        return self._proto.precision - 1 if self._proto.precision else C.DIM_PRECISION_V_VV
+
+    def SetPrecision(self, value):
+        self._proto.precision = int(value) + 1
+        self._touch()
+
+    def GetUnitsMode(self):
+        return self._proto.unit - 1 if self._proto.unit else C.DIM_UNITS_MODE_AUTOMATIC
+
+    def SetUnitsMode(self, value):
+        self._proto.unit = int(value) + 1
+        self._touch()
+
+    def GetUnitsFormat(self):
+        return max(self._proto.unit_format - 1, 0)
+
+    def SetUnitsFormat(self, value):
+        self._proto.unit_format = int(value) + 1
+        self._touch()
+
+    def GetSuppressZeroes(self):
+        return self._proto.suppress_trailing_zeroes
+
+    def SetSuppressZeroes(self, value):
+        self._proto.suppress_trailing_zeroes = bool(value)
+        self._touch()
+
+    def GetArrowLength(self):
+        return self._proto.arrow_length.value_nm
+
+    def SetArrowLength(self, value):
+        self._proto.arrow_length.value_nm = int(value)
+        self._touch()
+
+    def GetLineThickness(self):
+        return self._proto.line_thickness.value_nm
+
+    def SetLineThickness(self, value):
+        self._proto.line_thickness.value_nm = int(value)
+        self._touch()
+
+    def GetExtensionOffset(self):
+        return self._proto.extension_offset.value_nm
+
+    def SetExtensionOffset(self, value):
+        self._proto.extension_offset.value_nm = int(value)
+        self._touch()
+
+    def GetKeepTextAligned(self):
+        return self._proto.keep_text_aligned
+
+    def SetKeepTextAligned(self, value):
+        self._proto.keep_text_aligned = bool(value)
+        self._touch()
+
+    def GetTextPositionMode(self):
+        return max(self._proto.text_position - 1, 0)
+
+    def SetTextPositionMode(self, value):
+        self._proto.text_position = int(value) + 1
+        self._touch()
+
+    def GetArrowDirection(self):
+        return max(self._proto.arrow_direction - 1, 0)
+
+    def SetArrowDirection(self, value):
+        self._proto.arrow_direction = int(value) + 1
+        self._touch()
+
+    def ChangeOverrideText(self, value):
+        self.SetOverrideText(value)
+
+    def ChangePrefix(self, value):
+        self.SetPrefix(value)
+
+    def ChangeSuffix(self, value):
+        self.SetSuffix(value)
+
+    def ChangePrecision(self, value):
+        self.SetPrecision(value)
+
+    def ChangeUnitsMode(self, value):
+        self.SetUnitsMode(value)
+
+    def ChangeUnitsFormat(self, value):
+        self.SetUnitsFormat(value)
+
+    def ChangeSuppressZeroes(self, value):
+        self.SetSuppressZeroes(value)
+
+    def ChangeArrowLength(self, value):
+        self.SetArrowLength(value)
+
+    def ChangeLineThickness(self, value):
+        self.SetLineThickness(value)
+
+    def ChangeExtensionOffset(self, value):
+        self.SetExtensionOffset(value)
+
+    def ChangeKeepTextAligned(self, value):
+        self.SetKeepTextAligned(value)
+
+    def ChangeTextPositionMode(self, value):
+        self.SetTextPositionMode(value)
+
+    def ChangeArrowDirection(self, value):
+        self.SetArrowDirection(value)
+
+    def GetMeasuredValue(self):
+        kind = self._proto.WhichOneof("dimension_style")
+        start, end = self.GetStart(), self.GetEnd()
+        dx, dy = end.x - start.x, end.y - start.y
+        if kind == "orthogonal":
+            return abs(dy) if self._proto.orthogonal.alignment == 2 else abs(dx)
+        if kind in ("aligned", "radial"):
+            return int(math.floor(math.hypot(dx, dy) + 0.5))
+        return 0
+
 
 class PCB_DIM_ALIGNED(PCB_DIMENSION_BASE):
     _class_name = "PCB_DIM_ALIGNED"
     _type = C.PCB_DIM_ALIGNED_T
+
+    def GetHeight(self):
+        return self._style().height.value_nm
+
+    def SetHeight(self, value):
+        self._style().height.value_nm = int(value)
+        self._touch()
+
+    def GetExtensionHeight(self):
+        return self._style().extension_height.value_nm
+
+    def SetExtensionHeight(self, value):
+        self._style().extension_height.value_nm = int(value)
+        self._touch()
 
 
 class PCB_DIM_ORTHOGONAL(PCB_DIM_ALIGNED):

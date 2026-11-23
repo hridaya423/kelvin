@@ -8,6 +8,7 @@ use kelvin_engine::action::ACTIONS;
 use super::host::{self, Navlib, poll};
 use super::loader::Library;
 use super::session::{CommandItem, Profile};
+use super::spnav::{Event, Spnav};
 use crate::shell::{BOARD, State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
@@ -43,12 +44,12 @@ fn stand_in() -> StandIn {
     let guard = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let library = Library::open(stand_in_path().to_str().unwrap()).expect("the stand-in loads");
     unsafe {
-        std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn()>(library.symbol("StandInReset").unwrap())();
+        library.symbol::<extern "C" fn()>("StandInReset").unwrap()();
         StandIn {
             _one_at_a_time: guard,
-            drive: std::mem::transmute::<*mut std::ffi::c_void, Drive>(library.symbol("StandInDrive").unwrap()),
-            log_of: std::mem::transmute::<*mut std::ffi::c_void, LogOf>(library.symbol("StandInLog").unwrap()),
-            done: std::mem::transmute::<*mut std::ffi::c_void, Done>(library.symbol("StandInDone").unwrap()),
+            drive: library.symbol::<Drive>("StandInDrive").unwrap(),
+            log_of: library.symbol::<LogOf>("StandInLog").unwrap(),
+            done: library.symbol::<Done>("StandInDone").unwrap(),
             library: Arc::new(library),
         }
     }
@@ -211,4 +212,81 @@ fn a_system_without_the_3dconnexion_library_runs_without_a_session_and_the_setti
     s.ui.advanced.use_3d_connexion_driver = true;
     poll(&mut s);
     assert_eq!(s.navlib.focused(), None, "no library on this machine or none that starts: no session, and the program goes on");
+}
+
+fn queue_motion(driver: &StandIn, values: [i32; 6]) {
+    let queue = driver.library.symbol::<extern "C" fn(i32, i32, i32, i32, i32, i32)>("StandInQueueMotion").unwrap();
+    queue(values[0], values[1], values[2], values[3], values[4], values[5]);
+}
+
+fn wait_for(spnav: &Spnav, count: usize) -> Vec<Event> {
+    let started = Instant::now();
+    let mut events = Vec::new();
+    while events.len() < count {
+        assert!(started.elapsed() < Duration::from_secs(10), "the driver thread gave no event");
+        events.extend(spnav.take());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    events
+}
+
+#[test]
+fn libspnav_gives_a_pan_and_a_rotation_for_each_motion_and_a_press_for_each_button_from_the_thread_of_the_driver() {
+    let driver = stand_in();
+    let spnav = Spnav::connect(stand_in_path().to_str().unwrap(), Arc::new(|| {})).expect("the stand-in answers as libspnav");
+    queue_motion(&driver, [10, 20, 30, 1, 2, 3]);
+    driver.library.symbol::<extern "C" fn(i32, i32)>("StandInQueueButton").unwrap()(4, 1);
+    let events = wait_for(&spnav, 3);
+    assert_eq!(events, [Event::Pan { x: 10.0, y: 20.0, z: 30.0 }, Event::Rotate { rx: 1.0, ry: 2.0, rz: 3.0 }, Event::Button { button: 4, pressed: true }]);
+    drop(spnav);
+    assert!(driver.log().iter().any(|line| line == "spnav_close"), "dropping the driver closes the connection");
+}
+
+#[test]
+fn a_libspnav_that_cannot_be_found_is_an_error_and_the_events_move_the_focused_3d_camera_and_the_2d_canvas() {
+    assert!(Spnav::connect("C:/kelvin-build/no-such-folder/libspnav.so.0", Arc::new(|| {})).is_err());
+    let driver = stand_in();
+    let Some(mut s) = opened_3d() else { return };
+    s.navlib = Navlib::with_spnav(Spnav::connect(stand_in_path().to_str().unwrap(), Arc::new(|| {})).unwrap());
+    let before = s.viewer3d.camera.camera_pos;
+    queue_motion(&driver, [100, 0, 0, 0, 0, 40]);
+    let started = Instant::now();
+    while s.viewer3d.camera.camera_pos == before {
+        assert!(started.elapsed() < Duration::from_secs(10), "the 3D camera did not move");
+        poll(&mut s);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    s.set_view(View::Board);
+    s.canvases[BOARD].set_viewport([800.0, 600.0]);
+    let center = s.canvases[BOARD].center;
+    queue_motion(&driver, [400, 0, 0, 0, 0, 0]);
+    let started = Instant::now();
+    while s.canvases[BOARD].center == center {
+        assert!(started.elapsed() < Duration::from_secs(10), "the board canvas did not move");
+        poll(&mut s);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(s.canvases[BOARD].center[0] > center[0], "a positive x of the cap pans the view to the right");
+    assert_eq!(s.canvases[BOARD].center[1], center[1]);
+}
+
+#[test]
+fn the_footprint_properties_profile_has_the_3d_commands_without_the_pivot_material_attribute_and_show_commands() {
+    fn ids(items: &[CommandItem], out: &mut Vec<String>) {
+        for item in items {
+            match item {
+                CommandItem::Category { items, .. } => ids(items, out),
+                CommandItem::Command(command) => out.push(command.id.clone()),
+            }
+        }
+    }
+    let mut all = Vec::new();
+    ids(&host::command_set(Profile::Viewer3d, ACTIONS.iter()).items, &mut all);
+    let mut preview = Vec::new();
+    let set = host::command_set(Profile::FootprintProperties, ACTIONS.iter());
+    ids(&set.items, &mut preview);
+    assert_eq!((set.id.as_str(), Profile::FootprintProperties.hint()), ("EDA_3D_CANVAS", "KiCAD Footprint Properties"));
+    assert!(all.iter().any(|id| id.starts_with("3DViewer.Control.pivotCenter") || id.starts_with("3DViewer.Control.show")), "the 3D viewer has such commands");
+    assert!(preview.len() < all.len() && !preview.iter().any(|id| ["3DViewer.Control.pivotCenter", "3DViewer.Control.material", "3DViewer.Control.attribute", "3DViewer.Control.show"].iter().any(|prefix| id.starts_with(prefix)) || id.starts_with("pcbnew.")));
+    assert!(preview.iter().any(|id| id == "3DViewer.Control.toggleOrtho"));
 }

@@ -543,7 +543,9 @@ fn protect_user_settings() {
 pub fn init() -> State {
     protect_user_settings();
     let args = rune::tooling::Args::parse();
-    let (calculator, path) = crate::calculator::from_args(rune::extra_args());
+    let new_drawing_sheet = rune::extra_args().iter().any(|argument| argument == crate::project_manager::files::NEW_DRAWING_SHEET_FLAG);
+    let extra: Vec<String> = rune::extra_args().iter().filter(|argument| *argument != crate::project_manager::files::NEW_DRAWING_SHEET_FLAG).cloned().collect();
+    let (calculator, path) = crate::calculator::from_args(&extra);
     let mut s = State::blank();
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
@@ -561,9 +563,13 @@ pub fn init() -> State {
             canvas.set_viewport([f64::from(width), f64::from(height - space::STATUS_H)]);
         }
     }
-    let paths: Vec<PathBuf> = rune::extra_args().iter().map(PathBuf::from).collect();
+    let paths: Vec<PathBuf> = extra.iter().map(PathBuf::from).collect();
     if gerbview::is_gerber_set(&paths) {
         s.queue_gerbers(paths);
+        return s;
+    }
+    if new_drawing_sheet {
+        drawing_sheet_editor::open_new(&mut s);
         return s;
     }
     let Some(path) = path else {
@@ -2209,7 +2215,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);

@@ -95,6 +95,7 @@ impl Builder<'_> {
             }
             100 => self.arc(entry).map(|curve| vec![curve]),
             104 if entry.form == 1 => self.ellipse(entry).map(|curve| vec![curve]),
+            112 => self.spline(entry).map(|curve| vec![curve]),
             126 => self.bspline_curve(entry).map(|curve| vec![curve]),
             106 => self.polyline(entry).map(|curve| vec![curve]),
             102 => {
@@ -186,6 +187,41 @@ impl Builder<'_> {
         }
         knots.extend([1.0; 3]);
         nurbs_curve(2, knots, &points, &weights)
+    }
+
+    fn spline(&self, entry: &Entry) -> Option<Curve3D> {
+        let place = self.mover(entry);
+        let (dimension, count) = (entry.count(2)?, entry.count(3)?);
+        if dimension != 3 || count == 0 {
+            return None;
+        }
+        let breaks: Option<Vec<f64>> = (0..=count).map(|i| entry.real(4 + i)).collect();
+        let breaks = breaks?;
+        let base = 4 + count + 1;
+        let span = breaks[count] - breaks[0];
+        if span <= 1e-12 || breaks.windows(2).any(|pair| pair[1] <= pair[0]) {
+            return None;
+        }
+        let mut points = Vec::new();
+        for segment in 0..count {
+            let h = breaks[segment + 1] - breaks[segment];
+            let coefficients: Option<Vec<f64>> = (0..12).map(|n| entry.real(base + 12 * segment + n)).collect();
+            let coefficients = coefficients?;
+            let bezier = |axis: usize| {
+                let [a, b, c, d] = [0, 1, 2, 3].map(|n| coefficients[4 * axis + n]);
+                [a, a + b * h / 3.0, a + 2.0 * b * h / 3.0 + c * h * h / 3.0, a + b * h + c * h * h + d * h * h * h]
+            };
+            let (x, y, z) = (bezier(0), bezier(1), bezier(2));
+            for n in usize::from(segment > 0)..4 {
+                points.push(place([x[n], y[n], z[n]]));
+            }
+        }
+        let mut knots = vec![0.0; 4];
+        for segment in 1..count {
+            knots.extend([(breaks[segment] - breaks[0]) / span; 3]);
+        }
+        knots.extend([1.0; 4]);
+        nurbs_curve(3, knots, &points, &vec![1.0; points.len()])
     }
 
     fn bspline_curve(&self, entry: &Entry) -> Option<Curve3D> {

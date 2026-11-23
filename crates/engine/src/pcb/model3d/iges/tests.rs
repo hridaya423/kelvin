@@ -11,6 +11,7 @@ const BARREL: &str = include_str!("../../../../../../xtask/fixtures/render3d/ige
 const FAN: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/fan.igs");
 const SHEET: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/sheet.igs");
 const ELLIPSE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/ellipse.igs");
+const SPLINE: &str = include_str!("../../../../../../xtask/fixtures/render3d/iges/spline.igs");
 
 fn model(text: &str) -> S3dModel {
     load_text(text).expect("the model loads").get_model().expect("the model has meshes")
@@ -216,4 +217,19 @@ fn a_conic_arc_of_form_one_is_a_rotated_ellipse_and_the_face_it_closes_with_its_
     }
     let expected = std::f64::consts::PI * a * b;
     assert!((area - expected).abs() < 0.02 * expected, "{area} {expected}");
+}
+
+#[test]
+fn a_parametric_spline_of_two_cubic_segments_bounds_a_face_of_the_area_under_its_curve() {
+    let model = model(SPLINE);
+    let mesh = &model.meshes[0];
+    let mut area = 0.0_f64;
+    for position in &mesh.positions {
+        assert!((position[2] - 1.5).abs() < 1e-4 && position[1] >= -1e-3 && position[1] <= 2.01 && position[0].abs() <= 3.01, "{position:?}");
+    }
+    for triangle in mesh.face_idx.chunks(3) {
+        let [p, q, r] = [triangle[0], triangle[1], triangle[2]].map(|i| mesh.positions[i as usize]);
+        area += f64::from((q[0] - p[0]) * (r[1] - p[1]) - (r[0] - p[0]) * (q[1] - p[1])).abs() / 2.0;
+    }
+    assert!((area - 2.0 * 7.75).abs() < 0.3, "{area}");
 }

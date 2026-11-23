@@ -3492,6 +3492,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
+    ("tune-settings-delay", tools::tuning_settings_delay_scene),
     ("place-footprint-chooser", |s| tools::footprint_place_scene(s, "chooser")),
     ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),

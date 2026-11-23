@@ -123,7 +123,12 @@ fn open_settings(s: &mut State) {
     if s.ui.view != super::super::View::Board || s.engine.is_none() {
         return;
     }
-    let current = settings_in_force(s);
+    let mut current = settings_in_force(s);
+    if state_of(s).is_some_and(|m| m.mode == Mode::DiffPairSkew) {
+        let (skew, skew_delay) = (current["target_skew"].take(), current["target_skew_delay"].take());
+        current["target_length"] = skew;
+        current["target_delay"] = skew_delay;
+    }
     let creating = Creating { command: "board.place_tuning_pattern", base: json!({}), layer: PcbLayerId(0), net: 0, flat: true };
     crate::dialogs::open_new(s, &crate::dialogs::pcb::TUNING_SETTINGS, creating);
     if let Some(form) = s.palette.form.as_mut() {
@@ -134,7 +139,20 @@ fn open_settings(s: &mut State) {
 
 pub fn settings_settled(s: &mut State, settings: Value) {
     let mut now = options(s);
-    for key in ["target_length", "min_amplitude", "max_amplitude", "spacing", "corner_style", "corner_radius_percentage", "override_custom_rules", "single_sided"] {
+    let mut settings = settings;
+    let skew_mode = state_of(s).is_some_and(|m| m.mode == Mode::DiffPairSkew);
+    if skew_mode {
+        for (key, skew) in [("target_length", "target_skew"), ("target_delay", "target_skew_delay")] {
+            if let Some(value) = settings.as_object_mut().and_then(|map| map.remove(key)) {
+                settings[skew] = value;
+            }
+        }
+    }
+    let other_targets = if skew_mode { ["target_length", "target_delay"] } else { ["target_skew", "target_skew_delay"] };
+    for key in ["target_length", "target_delay", "target_skew", "target_skew_delay", "time_domain", "min_amplitude", "max_amplitude", "spacing", "corner_style", "corner_radius_percentage", "override_custom_rules", "single_sided"] {
+        if other_targets.contains(&key) {
+            continue;
+        }
         match settings.get(key) {
             Some(value) => now[key] = value.clone(),
             None => {
@@ -156,6 +174,16 @@ pub fn settings_scene(s: &mut State, target: bool) {
         now["target_length"] = json!(50_000_000);
         s.tools.tuning = Some(Box::new(now));
     }
+    open_settings(s);
+}
+
+pub fn delay_scene(s: &mut State) {
+    s.ui.view = super::super::View::Board;
+    let mut now = options(s);
+    now["override_custom_rules"] = json!(true);
+    now["time_domain"] = json!(true);
+    now["target_delay"] = json!(750);
+    s.tools.tuning = Some(Box::new(now));
     open_settings(s);
 }
 
@@ -578,6 +606,39 @@ mod tests {
         let now = s.tools.tuning.as_deref().cloned().unwrap();
         assert_eq!((now["spacing"].as_i64(), now["single_sided"].as_bool(), now["amplitude_steps"].as_i64()), (Some(900_000), Some(true), Some(2)));
         assert!(matches!(state_of(&mut s).unwrap().preview, Some(Ok(_))), "the preview follows the settings");
+    }
+
+    #[test]
+    fn the_settings_dialog_tunes_a_delay_in_picoseconds_and_a_skew_delay_in_the_skew_mode() {
+        let path = std::path::Path::new("D:/kelvin/ref/kicad/qa/data/pcbnew/tuning_generators_load_save.kicad_pcb");
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.ui.view = crate::shell::View::Board;
+        start(&mut s, Mode::Single);
+        assert!(action(&mut s, Action::TuneSettings));
+        let form = s.palette.form.as_mut().expect("Ctrl+L opens the dialog");
+        let shown = form.dialog.expect("a dialog").shown;
+        assert!(!shown(&form.values(), "target_delay"), "the target delay hides while the rules decide");
+        form.toggle("override_custom_rules", true);
+        form.choose("domain", "delay");
+        form.fill("target_delay", "750");
+        crate::shell::palette::form::apply(&mut s);
+        let now = s.tools.tuning.as_deref().cloned().unwrap();
+        assert_eq!((now["time_domain"].as_bool(), now["target_delay"].as_i64(), now.get("target_length")), (Some(true), Some(750), None), "the delay replaces the length");
+        start(&mut s, Mode::DiffPairSkew);
+        assert!(action(&mut s, Action::TuneSettings));
+        let form = s.palette.form.as_mut().unwrap();
+        form.toggle("override_custom_rules", true);
+        form.choose("domain", "delay");
+        form.fill("target_delay", "40");
+        crate::shell::palette::form::apply(&mut s);
+        let now = s.tools.tuning.as_deref().cloned().unwrap();
+        assert_eq!((now["target_skew_delay"].as_i64(), now.get("target_delay").is_some()), (Some(40), true), "the skew mode keeps its own delay beside the length one");
+        assert!(action(&mut s, Action::TuneSettings));
+        assert_eq!(s.palette.form.as_ref().unwrap().values().get("target_delay").and_then(Value::as_i64), Some(40), "the dialog shows the skew delay in the skew mode");
     }
 }
 

@@ -38,6 +38,14 @@ impl State {
         self.zoom_window().map_or(1.0, |(canvas, iu_per_mm, _)| zoom_factor(self.canvases[canvas].points_per_nm, iu_per_mm))
     }
 
+    pub fn warp_pointer(&mut self, point: [f32; 2]) {
+        let offset = self.ui.pointer.zip(self.ui.pointer_window).map_or([0.0; 2], |(local, window)| [window[0] - local[0], window[1] - local[1]]);
+        let window = [point[0] + offset[0], point[1] + offset[1]];
+        self.ui.pointer = Some(point);
+        self.ui.pointer_window = Some(window);
+        self.pointer_warp = Some(window);
+    }
+
     pub fn zoom_step_factor(&self, zoom_in: bool) -> f64 {
         let factors = self.zoom_factors();
         let current = self.zoom_indicator();

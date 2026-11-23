@@ -796,7 +796,7 @@ const ROWS: &[Row] = &[
     Row(Action::MilUnits, "common.Control.mils", "", "View", Scope::Everywhere, ""),
     Row(Action::MetricUnits, "common.Control.metricUnits", "", "View", Scope::Everywhere, ""),
     Row(Action::ShowDatasheet, "common.Control.showDatasheet", "", "Inspect", Scope::Everywhere, "d"),
-    Row(Action::ShowContextMenu, "common.Control.showContextMenu", "", "General", Scope::Everywhere, ""),
+    Row(Action::ShowContextMenu, "common.Control.showContextMenu", "", "General", Scope::Everywhere, "menu"),
     Row(Action::CursorSmallCrosshairs, "common.Control.cursorSmallCrosshairs", "", "View", Scope::Everywhere, ""),
     Row(Action::CursorFullCrosshairs, "common.Control.cursorFullCrosshairs", "", "View", Scope::Everywhere, ""),
     Row(Action::Cursor45Crosshairs, "common.Control.cursor45Crosshairs", "", "View", Scope::Everywhere, ""),

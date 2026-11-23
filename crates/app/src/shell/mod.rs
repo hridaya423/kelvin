@@ -3070,6 +3070,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.view = View::Board;
         tools::via_track_scene(s);
     }),
+    ("rehatch", |s| {
+        s.ui.view = View::Board;
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_rectangle".into(), args: serde_json::json!({ "layer": "F.Silkscreen", "start": [100_000_000, 60_000_000], "end": [125_000_000, 75_000_000], "width": 300_000 }) });
+        let Some(id) = s.engine.as_ref().and_then(|engine| engine.design().pcb().drawings.last().map(|drawing| drawing.uuid())) else { return };
+        s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: serde_json::json!({ "id": id.to_string(), "property": "Fill", "value": "Cross-hatch" }) });
+        s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [id.to_string()], "dx": 10_000_000, "dy": 8_000_000 }) });
+    }),
     ("offset-tool", |s| {
         s.ui.view = View::Board;
         select_footprints(s, &["U1"]);

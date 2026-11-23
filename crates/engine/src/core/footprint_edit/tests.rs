@@ -348,6 +348,8 @@ fn the_checker_command_reports_each_marker_as_a_row_and_changes_nothing() {
     let rows = applied.output[0]["report"].as_array().unwrap();
     assert_eq!(rows.len(), checked["markers"].as_array().unwrap().len());
     assert!(rows.iter().any(|row| row["severity"] == "error" && row["message"].as_str().unwrap().contains(" mm")), "{rows:?}");
+    assert!(rows.iter().all(|row| row["descriptions"].as_array().map(Vec::len) == row["items"].as_array().map(Vec::len)), "each item of a marker has a description: {rows:?}");
+    assert!(rows.iter().flat_map(|row| row["descriptions"].as_array().unwrap()).any(|description| description.as_str().is_some_and(|text| text.starts_with("Pad "))), "{rows:?}");
 }
 
 #[test]

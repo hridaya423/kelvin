@@ -104,6 +104,14 @@ pub struct Form {
     pub picker: Option<usize>,
     pub details: Option<Box<Details>>,
     pub targets: Vec<(String, [i64; 2], Vec<String>)>,
+    pub checker: Option<Box<Checker>>,
+}
+
+#[derive(Default)]
+pub struct Checker {
+    pub excluded: Vec<String>,
+    pub selected: Option<String>,
+    pub descriptions: Vec<(String, Vec<String>)>,
 }
 
 pub struct Export {
@@ -495,6 +503,7 @@ impl Form {
             picker: None,
             details: None,
             targets: Vec::new(),
+            checker: None,
         }
     }
 
@@ -651,7 +660,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new() })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None })
     }
 
     pub fn values(&self) -> Values {
@@ -1096,6 +1105,14 @@ pub fn record_messages(s: &mut State) {
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
         .collect();
     let details = Details::of(&s.last_output["details"]);
+    let descriptions: Vec<(String, Vec<String>)> = rows
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let lines: Vec<String> = row["descriptions"].as_array()?.iter().filter_map(|line| line.as_str().map(str::to_owned)).collect();
+            Some((row["message"].as_str()?.to_owned(), lines))
+        })
+        .collect();
     let targets: Vec<(String, [i64; 2], Vec<String>)> = rows
         .into_iter()
         .flatten()
@@ -1109,6 +1126,7 @@ pub fn record_messages(s: &mut State) {
         form.messages = messages;
         form.details = details;
         form.targets = targets;
+        form.checker = (form.name == "footprint.checker").then(|| Box::new(Checker { descriptions, ..Checker::default() }));
     }
 }
 

@@ -3212,6 +3212,52 @@ fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_
 }
 
 #[test]
+fn the_footprint_checker_excludes_and_deletes_markers_and_lists_the_items_of_each() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let press = |s: &mut State, label: &str| {
+        let press = s.palette.form.as_ref().and_then(|form| form.dialog).and_then(|dialog| dialog.buttons.iter().find(|button| button.label == label)).expect("the button exists").press;
+        press(s);
+    };
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let checker = form.checker.as_ref().expect("the checker keeps its markers");
+    let total = form.messages.len();
+    assert!(total >= 1, "{:?}", form.messages);
+    assert!(checker.descriptions.iter().any(|(_, lines)| !lines.is_empty()), "a marker lists the descriptions of its items");
+    press(&mut s, "Delete Marker");
+    assert_eq!(s.palette.form.as_ref().unwrap().messages.len(), total, "no marker is chosen, so none is deleted");
+    let (message, at, items) = s.palette.form.as_ref().unwrap().targets.first().cloned().unwrap();
+    s.palette.form.as_mut().unwrap().checker.as_mut().unwrap().selected = Some(message.clone());
+    s.go_to_marker(at, &items);
+    press(&mut s, "Exclude Marker");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.checker.as_ref().unwrap().excluded, vec![message.clone()]);
+    assert!(super::palette::form_report::shown_messages(form).iter().any(|(_, shown)| *shown == message), "All lists the excluded marker too");
+    s.palette.form.as_mut().unwrap().filter = 1;
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(super::palette::form_report::shown_messages(form).is_empty(), "Errors hides an excluded marker");
+    s.palette.form.as_mut().unwrap().filter = 3;
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(super::palette::form_report::shown_messages(form).iter().map(|(_, shown)| shown.clone()).collect::<Vec<_>>(), vec![message.clone()], "the Exclusions filter lists only the excluded marker");
+    press(&mut s, "Exclude Marker");
+    assert!(s.palette.form.as_ref().unwrap().checker.as_ref().unwrap().excluded.is_empty(), "a second press takes the exclusion back");
+    press(&mut s, "Delete Marker");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.messages.len(), total - 1);
+    assert!(form.targets.iter().all(|(shown, _, _)| *shown != message));
+    assert!(s.selected.is_empty(), "deleting a marker clears the selection");
+    press(&mut s, "Delete All Markers");
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.messages.is_empty() && form.targets.is_empty());
+    form::apply(&mut s);
+    assert_eq!(s.palette.form.as_ref().unwrap().messages.len(), total, "Check Footprint runs the checks again");
+}
+
+#[test]
 fn import_netlist_dialog_reports_a_dry_run_changes_nothing_and_update_pcb_follows_the_netlist() {
     let Some((directory, mut s)) = project_copy("import-netlist") else { return };
     s.set_view(View::Board);

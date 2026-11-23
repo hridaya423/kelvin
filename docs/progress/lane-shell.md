@@ -2,6 +2,49 @@
 
 Brief: `docs/briefs/lane-shell.md`. Branch `t3/shell-lane-implementation`. Build directory `C:/kelvin-build/target-shell`, release profile only. Snapshots: `D:/kelvin/snaps/<scope>/`. Scripts: `D:/kelvin/shell/` (`snap.sh`, `strip.sh`, `gate_move.py`, `scripts/*.json`); private project copies: `D:/kelvin/shell/projects/`.
 
+## Handoff 2026-11-23 20:30 (stopped by the user's order of 20:21)
+
+Branch `t3/shell-symbol-properties`, head after this commit. `dev` merged at 20:28 without conflict (`69b910b5a`). `cargo check --workspace --all-targets` passes. Nothing is uncommitted. Build directory `C:/kelvin-build/target-shell` (debug). Env for cargo: `KICAD_CLI=D:/KiCad/bin/kicad-cli.exe`, `TMP`/`TEMP=C:/kelvin-build/tmp-shell`, `CARGO_TARGET_DIR=C:/kelvin-build/target-shell`.
+
+### Row in work: Page Settings, embedded drawing sheet (`docs/parity/11-dialogs.md:214`, note `unverified:` stays)
+
+Done (commit `49f6bb776`, compiles, NOT yet tested):
+- `crates/engine/src/project/embedded_sheet.rs` (new): `embedded_sheet_path(link, find)` writes the embedded file to `<temp>/kelvin-embed/<data_hash>/<name>` and returns the path. `Project::EMBED_PREFIX`, `Project.board_embedded_sheets` and `schematic_embedded_sheets`, `board_drawing_sheet_path` and `schematic_drawing_sheet_path` (`project/open.rs`); `resolve_drawing_sheets` uses them.
+- `crates/engine/src/core/embedded_sheets.rs` (new): `sync_embedded_sheets(design, project)`, called at engine open (before the schematic drawing sheet is read), after each commit that edits the project or an embedded-files list, and in `put_back` (undo/redo).
+- The standalone jobs resolve `kicad-embed://` too: `pcb/plot/jobs.rs::load_drawing_sheet` (now takes the board), `pcb/drc/job.rs::board_drawing_sheet` (new `contents: &Board` argument, both callers changed), `sch/plot/job.rs::try_sheet`.
+
+Left:
+1. Test in the engine: open `D:/kelvin/ref/kicad/qa/data/pcbnew/connect/connect.kicad_pro` (board link `kicad-embed://V2_A4_Empty.kicad_wks`) and `issue22102.kicad_pro`; assert `project.board_drawing_sheet_file` is a temp path that exists and `design.drawing_sheet` is not the default sheet; embed a file with `board.add_embedded_file`, set the link, undo, redo.
+2. `set_drawing_sheet_file` (`core/pcb_page.rs:46`) still validates the name with `project.drawing_sheet_path(name)`: for a `kicad-embed://` name it must read the embedded file of the board (key `pcbnew.page_layout_descr_file`) or of the schematic (key `schematic.page_layout_descr_file`) instead. The schematic caller is `core/sch_page.rs:52`.
+3. New optional argument of `board.set_page_settings` and `schematic.set_page_settings`: `drawing_sheet_embed` (path of a `.kicad_wks`): the command embeds the file (type Worksheet, `type_of_extension`) and sets `drawing_sheet` to `kicad-embed://<file name>` in the same commit.
+4. App: `crates/app/src/dialogs/page_settings.rs`: a check box `Embed file` beside Browse (KiCad: `FILEDLG_HOOK_EMBED_FILE`); `chosen` sets the text to `kicad-embed://<name>` and keeps the source path for `args`; `draw_preview` (line 247) must use `board_drawing_sheet_path` or `schematic_drawing_sheet_path`. Other app consumers still use the plain path: `shell/plot.rs:163` (`project_drawing_sheet`), `project_manager/files.rs:179` (`drawing_sheet_to_edit`: an embedded sheet has no file to edit), `render/examples/sch_snap.rs:148`, `cli/src/render.rs:59`.
+5. `#[ignore]` interactive test for the operating-system file dialog of Browse (the user runs `C:/kelvin-build/run-interactive-tests.cmd`).
+6. Then remove the `unverified: ` text of the row and write an `Update 2026-11-23 (lane shell, ...)` note.
+
+### Done this session (all committed; ledger notes written)
+
+- Triage of the `unverified: ` rows (commit `8c0685ab2`): `triage 2026-11-23: (a) 4 rows/13, (b) 2 rows/4, (c) 14 rows/26, (d) 8 rows/26` is the first line under `## For the orchestrator`; 6 notes removed; 5 lines added to `docs/polish-list.md`.
+- Speed rows 13-core:100 and :158 back to `partial` (`2afdc1e42`).
+- Set Language: an open form takes the new language (`Form::retranslate`, test `a_form_that_is_open_takes_the_new_language_at_once_and_returns_to_english`; the note is gone, the wording differences are in the polish list) (`0190e3abc`).
+- Earlier: Action Plugins, Plugin settings, Console and Embedded files pages (staged ops applied at the setup OK).
+
+### (c) rows that remain, largest first
+
+- Eeschema display options, net collision marker width (`11-dialogs.md:181`): KiCad's `SCH_DRAG_NET_COLLISION_MONITOR` (`eeschema/tools/sch_drag_net_collision.cpp`, 698 lines) has no port: no ledger row, no code. The setting `selection.drag_net_collision_width` has no reader. A port needs the preview net codes of the schematic move tool (`PREVIEW_NET_ASSIGNMENT`) from `core/sch_drag/`.
+- Automatically refill zones (`11-dialogs.md:96`) and Setup rules (`:116`): need the whole-corpus gates (`cargo xtask zones-compare`, 841 s in release).
+- Color settings schematic page (`:226`, `:229`, `:233`): sample sheet preview, reader of `schematic.override_item_colors`, canvas takes the colours at OK, theme file on disk.
+- Grid settings unit per editor (`:242`); Plugin settings interpreter check test (`:253`); Scripting Console venv (`02-actions-pcb.md:216`); Select/Expand Connection pin emphasis (`03-actions-sch.md:17`); Setup rules long-line caret scroll.
+- (d) rows (real mouse or key, second GPU, desktop process start): steps are in `## For the orchestrator`.
+
+### Speed rows (handed to the speed session; all `partial`)
+
+- Scene build (`13-core.md:100`): `BoardScene::build` on jetson-agx-thor-baseboard took 4.3 s serial, 2.6 to 3.1 s with `parallel::map` (release, identical pixels). Target 2.5 to 3.2 s met at the low end only.
+- Primitive limit (`:158`): per-layer limit with the `Overflow` toast through `Timing::clipped`; no scene over 2.8 million primitives drawn on a real device; the toast has no test.
+- GPU culling and LOD (`:160`, `:161`): RTX 4070 Ti meets 120 fps. UHD 770 whole board: about 74 ms GPU (layers 46 to 51 ms, composite about 23 ms); bar 16.7 ms. A compute cull with indirect draw was a net loss and was reverted. Candidate cures in the ledger: merge same-colour opaque layers, a 1-channel coverage target, a size-sorted prefix LOD draw.
+- Present mode (`:159`) and adapter choice (`:162`): no frame time measured; `WGPU_ADAPTER_NAME` needs a machine with two GPUs.
+
+Rules to keep: no code comments except the port line and `// Forced by <who>: `; run `cargo xtask comments`; merge `dev` before each commit that touches `preferences/pages.rs` or `preferences/mod.rs`; write Python edit scripts with the Write tool; this file has CRLF line endings.
+
 ## Reports
 
 Newest first (rule 17).

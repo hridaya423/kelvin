@@ -3159,6 +3159,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("draw-table-commit", |s| tools::draw_scene(s, "table", "commit")),
     ("table-properties", |s| tools::table_properties_scene(s, true)),
     ("group-properties", tools::group_properties_scene),
+    ("image-properties", tools::image_properties_scene),
     ("table-properties-empty", |s| tools::table_properties_scene(s, false)),
     ("footprint-context-menu", |s| {
         s.show_footprint_editor();

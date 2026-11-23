@@ -112,6 +112,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::sch_table_edit::EDIT_TABLE,
     super::sch_place::RULE_AREA_ADD,
     super::sch_place::IMAGE_ADD,
+    super::image_properties::IMAGE_EDIT,
     sch_annotate::ANNOTATE,
     sch_annotate::ANNOTATION_CLEAR,
     sch_edit::ITEM_ROTATE,

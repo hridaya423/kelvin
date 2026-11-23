@@ -20,7 +20,7 @@ use super::palette::hotkeys::button;
 use super::State;
 use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 39] = [
+const ARGS: [ArgDef; 41] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
@@ -33,6 +33,8 @@ const ARGS: [ArgDef; 39] = [
     ArgDef::new("create_gerber_job_file", ArgKind::Bool, "A job file with the board and the list of the Gerber files").default("true"),
     ArgDef::new("drill_shape", ArgKind::Text, "").values(&["none", "small", "full"]).default("\"full\""),
     ArgDef::new("scale", ArgKind::Text, "").values(&["0", "1", "1.5", "2", "3"]).default("\"1\""),
+    ArgDef::new("print_scale", ArgKind::Text, "").values(&["0", "1", "custom"]).default("\"1\""),
+    ArgDef::new("custom_scale", ArgKind::Number, "The scale of a print that is not 1:1 and not fitted to the page").default("1.0"),
     ArgDef::new("use_drill_origin", ArgKind::Bool, "Use the drill and place file origin as the origin of the plotted files").default("false"),
     ArgDef::new("svg_precision", ArgKind::Integer, "How many digits below 1 mm are exported. Choose 4 if you are not sure").default("4"),
     ArgDef::new("fit_page_to_board", ArgKind::Bool, "").default("false"),
@@ -102,6 +104,7 @@ pub(super) const SPEC: ExportSpec = ExportSpec {
         ("check_zones", "Check zone fills before plotting"),
         ("drill_shape", "Drill marks"),
         ("scale", "Scaling"),
+        ("custom_scale", "Custom scale"),
         ("use_drill_origin", "Use drill/place file origin"),
         ("mirror", "Mirrored plot"),
         ("negative", "Negative plot"),
@@ -151,7 +154,7 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
         "svg_precision" | "fit_page_to_board" => format == "svg",
         "dxf_units" | "polygon_mode" => format == "dxf",
         "dxf_stroke_font" => format == "dxf" && values["polygon_mode"].as_bool() != Some(true),
-        "print_edges_on_all_pages" | "print_page_per_layer" | "color_theme" => false,
+        "print_edges_on_all_pages" | "print_page_per_layer" | "color_theme" | "custom_scale" | "print_scale" => false,
         "single_file" => is(&["pdf", "dxf"]),
         "pdf_metadata" | "front_fp_property_popups" | "back_fp_property_popups" => format == "pdf",
         "background_color" => format == "pdf" && values["black_and_white"].as_str() != Some("Black and white"),

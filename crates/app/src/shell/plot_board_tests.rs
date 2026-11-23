@@ -215,7 +215,7 @@ fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_
     let values = serde_json::Value::Object(form.values());
     let mut shown: Vec<&str> = form.fields.iter().filter(|field| super::print_board::shown(&values, field.def.name)).map(|field| field.label).collect();
     shown.sort_unstable();
-    assert_eq!(shown, ["Drill marks", "Include Layers", "Output mode", "Print background color", "Print board edges on all pages", "Print drawing sheet", "Print mirrored", "Print one page per layer", "Use a different color theme for printing"]);
+    assert_eq!(shown, ["Drill marks", "Include Layers", "Output mode", "Print background color", "Print board edges on all pages", "Print drawing sheet", "Print mirrored", "Print one page per layer", "Scale", "Use a different color theme for printing"]);
     for (name, one_page_per_layer, pages) in [("one-page", false, 1), ("per-layer", true, 3)] {
         tick_layers(&mut s, &["F.Cu", "B.Cu", "Edge.Cuts"]);
         let out = directory.join(name);
@@ -237,5 +237,39 @@ fn the_board_print_dialog_lists_the_print_options_and_writes_one_page_per_layer_
     form::check(&mut s);
     form::apply(&mut s);
     assert_ne!(std::fs::read(themed.join("pic_programmer.pdf")).unwrap(), std::fs::read(directory.join("one-page").join("pic_programmer.pdf")).unwrap(), "the color theme for printing changes the file");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_board_print_scale_is_fit_to_page_one_to_one_or_a_custom_scale_inside_the_limits_of_kicad() {
+    use serde_json::json;
+    assert!(!super::print_board::shown(&json!({ "print_scale": "0" }), "custom_scale"));
+    assert!(!super::print_board::shown(&json!({ "print_scale": "1" }), "custom_scale"));
+    assert!(super::print_board::shown(&json!({ "print_scale": "custom" }), "custom_scale"));
+    assert!(super::print_board::shown(&json!({}), "print_scale") && !super::print_board::shown(&json!({}), "scale"));
+    let scale = |print_scale: &str, custom: f64| super::print_board::prepared(&json!({ "print_scale": print_scale, "custom_scale": custom }))["scale"].clone();
+    assert_eq!(scale("custom", 0.5), "0.5");
+    assert_eq!(scale("custom", 1000.0), "100");
+    assert_eq!(scale("custom", 0.0001), "0.01");
+    assert_eq!(scale("0", 3.0), "0");
+    assert_eq!(scale("1", 3.0), "1");
+
+    let Some((directory, mut s)) = board_copy("print-scale") else { return };
+    let mut bytes = Vec::new();
+    for (name, scale, custom) in [("fit", "0", None), ("half", "custom", Some(0.5))] {
+        s.print_board();
+        tick_layers(&mut s, &["F.Cu", "Edge.Cuts"]);
+        let out = directory.join(name);
+        let form = s.palette.form.as_mut().unwrap();
+        form.export.as_mut().unwrap().path = rune::TextEdit::new(out.to_string_lossy().as_ref());
+        form.choose("print_scale", scale);
+        if let Some(custom) = custom {
+            form.fill_number("custom_scale", custom);
+        }
+        form::check(&mut s);
+        form::apply(&mut s);
+        bytes.push(std::fs::read(out.join("pic_programmer.pdf")).expect("the print wrote its pdf"));
+    }
+    assert_ne!(bytes[0], bytes[1], "the scale changes the pages");
     let _ = std::fs::remove_dir_all(&directory);
 }

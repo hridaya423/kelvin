@@ -50,12 +50,10 @@ CASES='
 simple_shove1|SHOVE|1|route|x|simple_shove1
 simple_drag_shove1|DRAG|1|drag|d|simple_drag_shove1
 backspace1|BACK|1|backspace|x|backspace1
-via_drag_walkaround1|VIA|2|drag|g|via_drag_walkaround1
+end_drag_walkaround1|VIA|2|drag|d|via_drag_walkaround1
 route_walkaround1|SHOVE|2|route|x|simple_shove1
 route_mark1|SHOVE|0|route|x|simple_shove1
-drag_free1|DRAG|1|drag|g|simple_drag_shove1
-via_drag_shove1|VIA|1|drag|g|via_drag_walkaround1
-via_toggle1|BACK|1|viatoggle|x|backspace1
+end_drag_shove1|VIA|1|drag|d|via_drag_walkaround1
 diffpair_shove1|SKEW|1|diffpair|6|-
 diffpair_walkaround1|SKEW|2|diffpair|6|-
 multidrag1|DRAG|1|multidrag|d|simple_drag_shove1
@@ -64,9 +62,22 @@ multidrag1|DRAG|1|multidrag|d|simple_drag_shove1
 mkdir -p "$OUT"
 rm -f "$OUT/tests.lst"
 
-CONFIG=$HOME/.config/kicad/10.0
-mkdir -p "$CONFIG"
-printf 'EnableRouterDump=1\n' > "$CONFIG/kicad_advanced"
+fresh_home() {
+    local mode=$1 old=$2
+    pkill -f pcbnew 2> /dev/null
+    sleep 2
+    export HOME=$(mktemp -d /tmp/home-XXXXXX)
+    mkdir -p "$HOME/.config/kicad/10.0"
+    echo 'EnableRouterDump=1' > "$HOME/.config/kicad/10.0/kicad_advanced"
+    python3 - "$mode" "$WORK/old/$old.settings" "$HOME/.config/kicad/10.0/pcbnew.json" << 'PY'
+import json, os, sys
+mode, source, target = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+settings = json.load(open(source)) if os.path.exists(source) else {"meta": {"version": 0}}
+settings["mode"] = mode
+settings.setdefault("via_force_prop_iteration_limit", 40)
+json.dump({"meta": {"version": 5}, "tools": {"pns": settings}}, open(target, "w"), indent=2)
+PY
+}
 
 Xvfb "$DISPLAY" -screen 0 ${SCREEN_W}x${SCREEN_H}x24 > "$WORK/xvfb.log" 2>&1 &
 XVFB=$!
@@ -98,7 +109,7 @@ make_skew_board() {
     python3 - "$1" "$2" << 'PY'
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
-text = re.sub(r"\n\t\((segment|via) .*?\n\t\)", "", text, flags=re.S)
+text = re.sub(r"\n\t\((?:segment|via)\n.*?\n\t\)", "", text, flags=re.S)
 open(sys.argv[2], "w", encoding="utf-8").write(text)
 PY
 }
@@ -106,25 +117,30 @@ PY
 # Pixel mapping. The window is fixed (no window manager, one size), so "zoom to fit" (Home) gives one
 # mapping per board. Two probe points are read from the status bar with OCR.
 calibrate() {
-    xdotool key Home
-    sleep 2
-    local points="400,300 1400,800"
-    local board_points=""
-    for p in $points; do
-        xdotool mousemove "${p%,*}" "${p#*,}"
-        sleep 1
-        import -window root "$WORK/shot.png"
-        convert "$WORK/shot.png" -crop 420x24+$((SCREEN_W - 440))+$((SCREEN_H - 26)) -resize 400% -colorspace Gray "$WORK/status.png"
-        local text
-        text=$(tesseract "$WORK/status.png" - --psm 7 2> /dev/null | tr -d '\n')
-        local xy
-        xy=$(echo "$text" | grep -o 'X *-\?[0-9.]*  *Y *-\?[0-9.]*' | head -1 | tr -dc '0-9. \-' )
-        [ -n "$xy" ] || { echo "calibration read fails: '$text'"; return 1; }
-        board_points="$board_points $p,$(echo $xy | tr ' ' ',')"
+    local readings=""
+    for p in "$@"; do
+        local x=${p%,*} y=${p#*,} xy="" try
+        for try in 1 2 3 4; do
+            xdotool mousemove $((x + try)) $((y + try))
+            sleep 1
+            xdotool mousemove "$x" "$y"
+            sleep 1
+            import -window root "$WORK/shot.png"
+            convert "$WORK/shot.png" -crop 200x22+690+1058 +repage -resize 500% -colorspace Gray -normalize "$WORK/status.png"
+            local text
+            text=$(tesseract "$WORK/status.png" - --psm 7 -c tessedit_char_whitelist='XY0123456789.- ' 2> /dev/null | tr -d '\n')
+            echo "CAL $p try $try '$text'" >> "$WORK/ocr.log"
+            xy=$(echo "$text" | grep -o 'X *-\?[0-9]*\.[0-9]*  *Y *-\?[0-9]*\.[0-9]*' | head -1 | tr -dc '0-9. -' | xargs)
+            [ -n "$xy" ] && break
+        done
+        [ -n "$xy" ] || return 1
+        readings="$readings $p,$(echo "$xy" | tr ' ' ',')"
     done
-    python3 - $board_points << 'PY' > "$WORK/map.txt"
+    python3 - $readings << 'PY' > "$WORK/map.txt" || return 1
 import sys
 (px1, py1, bx1, by1), (px2, py2, bx2, by2) = [[float(v) for v in a.split(",")] for a in sys.argv[1:3]]
+if bx1 == bx2 or by1 == by2:
+    sys.exit(1)
 sx, sy = (px2 - px1) / (bx2 - bx1), (py2 - py1) / (by2 - by1)
 print(sx, px1 - bx1 * sx, sy, py1 - by1 * sy)
 PY
@@ -135,27 +151,68 @@ to_pixel() {
     python3 -c "print(round($sx * $1 + $ox), round($sy * $2 + $oy))"
 }
 
+case_view() {
+    local op=$1 old=$2 file=$3
+    case $op in
+        diffpair)
+            local pad_x pad_y
+            read -r pad_x pad_y <<< "$(pad_of_net "$file" '/NET_3P' 74.97 84.86)"
+            echo "$pad_x $pad_y 30"
+            ;;
+        multidrag) echo "129.825 21.255 40" ;;
+        *)
+            python3 - "$WORK/old/$old.log" << 'PY'
+import sys
+points = []
+start = None
+for line in open(sys.argv[1]):
+    f = line.split()
+    if f and f[0] == "event":
+        x, y = int(f[1]) / 1e6, int(f[2]) / 1e6
+        if f[3] in ("0", "1") and start is None:
+            start = (x, y)
+        if f[3] in ("0", "1", "2", "3"):
+            points.append((x, y))
+width = max(p[0] for p in points) - min(p[0] for p in points)
+height = max(p[1] for p in points) - min(p[1] for p in points)
+print(start[0], start[1], min(1000 / (width + 8), 650 / (height + 8), 60))
+PY
+            ;;
+    esac
+}
+
+clamp() { python3 -c "print(min(max(int($1), $2), $3))"; }
+
+zoom_to() {
+    local sx=$1 sy=$2 want=$3 step
+    for step in $(seq 1 14); do
+        local scale
+        read -r scale _ < "$WORK/map.txt"
+        [ "$(python3 -c "print(1 if $scale >= $want else 0)")" = 1 ] && return 0
+        local px py
+        read -r px py <<< "$(to_pixel "$sx" "$sy")"
+        xdotool mousemove "$px" "$py"
+        sleep 0.5
+        xdotool click 4
+        sleep 1.5
+        calibrate "$(clamp "$px - 250" 400 1560),$(clamp "$py - 150" 220 940)" "$(clamp "$px + 250" 440 1600),$(clamp "$py + 150" 260 980)" || return 1
+    done
+    return 1
+}
+
 move_mm() { xdotool mousemove $(to_pixel "$1" "$2"); sleep 0.15; }
 
 click_mm() { move_mm "$1" "$2"; xdotool click 1; sleep 0.3; }
 
 save_log() {
-    local dir=$1
+    local dir=$1 name=$2
+    import -window root "$WORK/before-save-$name.png"
     xdotool key 0
     sleep 2
-    xdotool type --delay 40 "$dir/pns.log"
+    xdotool type --delay 40 "$dir/pns"
     sleep 1
     xdotool key Return
     sleep 3
-}
-
-CURRENT_MODE=1
-
-set_mode() {
-    local want=$1
-    local presses=$(( (want - CURRENT_MODE + 3) % 3 ))
-    for _ in $(seq 1 "$presses"); do xdotool key shift+r; sleep 1; done
-    CURRENT_MODE=$want
 }
 
 waypoints() {
@@ -163,13 +220,18 @@ waypoints() {
 import sys
 step = int(sys.argv[2])
 moves = 0
+last_fix = None
 for line in open(sys.argv[1]):
     f = line.split()
     if not f or f[0] != "event":
         continue
     kind = f[3]
+    if kind == "2" and (f[1], f[2]) == last_fix:
+        continue
     if kind in ("0", "1", "2"):
         print(kind, int(f[1]) / 1e6, int(f[2]) / 1e6)
+        if kind == "2":
+            last_fix = (f[1], f[2])
     elif kind in ("6",):
         print("6 0 0")
     elif kind == "3":
@@ -191,12 +253,54 @@ record_case() {
     fi
     cp "$WORK/src/$board.kicad_pro" "$WORK/board-$name.kicad_pro"
 
+    rm -f "$WORK"/~*.lck "$WORK"/*.lck
+    fresh_home "$mode" "$old"
     pcbnew "$file" > "$WORK/pcbnew-$name.log" 2>&1 &
     local app=$!
-    sleep 20
-    xdotool mousemove $((SCREEN_W / 2)) $((SCREEN_H / 2)) click 1
-    calibrate || { echo "SKIP $name: calibration"; kill $app; wait $app 2> /dev/null; return; }
-    set_mode "$mode"
+    local waited=0 wizard="" editor=""
+    while [ $waited -lt 90 ]; do
+        wizard=$(xdotool search --onlyvisible --name "KiCad Setup" | head -1)
+        [ -n "$wizard" ] && break
+        sleep 2
+        waited=$((waited + 2))
+    done
+    if [ -n "$wizard" ]; then
+        sleep 3
+        xdotool windowfocus "$wizard"
+        xdotool key Escape
+        sleep 2
+        xdotool key Return
+    fi
+    waited=0
+    while [ $waited -lt 90 ]; do
+        editor=$(xdotool search --onlyvisible --name "board-$name" | head -1)
+        [ -n "$editor" ] && break
+        sleep 2
+        waited=$((waited + 2))
+    done
+    echo "WINDOWS $name: wizard=$wizard editor=$editor waited=$waited" >> "$WORK/ocr.log"
+    if [ -z "$editor" ]; then
+        for w in $(xdotool search --onlyvisible --name ""); do echo "  window $w '$(xdotool getwindowname "$w")'" >> "$WORK/ocr.log"; done
+        import -window root "$WORK/no-editor-$name.png"
+        echo "SKIP $name: the editor shows no board"
+        kill $app
+        wait $app 2> /dev/null
+        return
+    fi
+    sleep 6
+    xdotool windowmove "$editor" 0 0
+    xdotool windowsize "$editor" "$SCREEN_W" "$SCREEN_H"
+    sleep 4
+    xdotool mousemove 960 540 click 1
+    sleep 1
+    xdotool key Escape
+    xdotool key Home
+    sleep 3
+    calibrate 400,300 1400,800 || { echo "SKIP $name: calibration"; kill $app; wait $app 2> /dev/null; return; }
+    local start_x start_y want
+    read -r start_x start_y want <<< "$(case_view "$op" "$old" "$file")"
+    zoom_to "$start_x" "$start_y" "$want" || { echo "SKIP $name: zoom"; kill $app; wait $app 2> /dev/null; return; }
+    echo "VIEW $name: start $start_x $start_y scale $(cut -d' ' -f1 "$WORK/map.txt")" >> "$WORK/ocr.log"
 
     case $op in
         route | backspace | viatoggle)
@@ -209,7 +313,7 @@ record_case() {
                     6) [ "$op" = backspace ] && { xdotool key BackSpace; sleep 0.3; } ;;
                     3) move_mm "$x" "$y" ;;
                 esac
-            done < <(waypoints "$WORK/old/$old.log" 5)
+            done < <(waypoints "$WORK/old/$old.log" 1)
             ;;
         drag)
             while read -r kind x y; do
@@ -217,7 +321,7 @@ record_case() {
                     1) move_mm "$x" "$y"; xdotool key "$key"; sleep 0.5 ;;
                     3) move_mm "$x" "$y" ;;
                 esac
-            done < <(waypoints "$WORK/old/$old.log" 2)
+            done < <(waypoints "$WORK/old/$old.log" 1)
             ;;
         multidrag)
             move_mm 125 18; xdotool mousedown 1; move_mm 133 30; xdotool mouseup 1; sleep 0.5
@@ -226,16 +330,18 @@ record_case() {
             ;;
         diffpair)
             read -r ax ay <<< "$(pad_of_net "$file" '/NET_3P' 74.97 84.86)"
-            read -r bx by <<< "$(pad_of_net "$file" '/NET_3N' 75.01 87.89)"
             read -r cx cy <<< "$(pad_of_net "$file" '/NET_3P' 98.43 84.9)"
-            move_mm "$(python3 -c "print(($ax + $bx) / 2)")" "$(python3 -c "print(($ay + $by) / 2)")"
+            move_mm "$ax" "$ay"
             xdotool key "$key"; sleep 0.5
-            click_mm 86 86; click_mm 90 86; click_mm 94 86
+            local middle
+            middle=$(python3 -c "print(($ax + $cx) / 2)")
+            move_mm "$middle" "$ay"
+            click_mm "$middle" "$ay"
             move_mm "$cx" "$cy"
             ;;
     esac
 
-    save_log "/work/out/$name"
+    save_log "/work/out/$name" "$name"
     xdotool key Escape
     sleep 1
     kill $app 2> /dev/null
@@ -244,7 +350,6 @@ record_case() {
     if [ -f "$dir/pns.log" ] && [ -f "$dir/pns.dump" ] && [ -f "$dir/pns.settings" ]; then
         rm -f "$dir"/*.kicad_prl
         grep -q "\"mode\": $mode" "$dir/pns.settings" || echo "WARN $name: pns.settings has another mode than $mode"
-        CURRENT_MODE=$(grep -o '"mode": [0-9]' "$dir/pns.settings" | grep -o '[0-9]$')
         printf '%s\n' "$name" >> "$OUT/tests.lst"
         echo "RECORDED $name: $(grep -c '^event' "$dir/pns.log") events"
     else

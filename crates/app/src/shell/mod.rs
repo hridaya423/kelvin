@@ -24,6 +24,7 @@ pub(crate) mod chrome;
 mod gerbview;
 mod groups;
 mod find_bar;
+mod reorderable;
 mod repeat;
 #[path = "../footprint_editor/mod.rs"]
 mod footprint_editor;
@@ -4021,6 +4022,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-select", |s| confirm::scene(s, "select")),
     ("confirm-text-entry", |s| confirm::scene(s, "text-entry")),
     ("confirm-list", |s| confirm::scene(s, "list")),
+    ("confirm-reorder", |s| confirm::scene(s, "reorder")),
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),

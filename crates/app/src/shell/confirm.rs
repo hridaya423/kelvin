@@ -8,6 +8,7 @@ use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, edit_access
 use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem};
 
 use super::State;
+use super::reorderable::Reorderable;
 use crate::theme::{Colors, kit, radius, space, text as ty};
 
 const CARD_W: f32 = 440.0;
@@ -40,6 +41,7 @@ pub struct Answer {
     pub checked: bool,
     pub choice: Option<usize>,
     pub text: Option<String>,
+    pub enabled: Option<Vec<String>>,
 }
 
 struct Entry {
@@ -85,6 +87,7 @@ pub struct Dialog {
     selected: usize,
     entry: Option<Entry>,
     list: Option<List>,
+    reorder: Option<Reorderable>,
     cancel_means_cancel: bool,
     then: Box<dyn FnOnce(&mut State, Answer)>,
 }
@@ -125,6 +128,7 @@ impl Dialog {
             selected: 0,
             entry: None,
             list: None,
+            reorder: None,
             cancel_means_cancel: true,
             then: Box::new(then),
         }
@@ -186,7 +190,7 @@ pub fn show(s: &mut State, dialog: Dialog) {
     if let Some(Check { remember: Some(key), .. }) = &dialog.check
         && let Some(&reply) = s.confirm.do_not_show_again.get(key)
     {
-        (dialog.then)(s, Answer { reply, checked: false, choice: None, text: None });
+        (dialog.then)(s, Answer { reply, checked: false, choice: None, text: None, enabled: None });
         return;
     }
     s.confirm.open = Some(Box::new(dialog));
@@ -206,7 +210,8 @@ pub(crate) fn answer(s: &mut State, reply: Reply) {
         None => (!dialog.options.is_empty() && reply == Reply::Ok).then_some(dialog.selected),
     };
     let text = dialog.entry.map(|entry| entry.edit.text.clone()).filter(|_| reply == Reply::Ok);
-    (dialog.then)(s, Answer { reply, checked, choice, text });
+    let enabled = dialog.reorder.map(|lists| lists.enabled).filter(|_| reply == Reply::Ok);
+    (dialog.then)(s, Answer { reply, checked, choice, text, enabled });
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -423,6 +428,65 @@ fn list_view(s: &State, list: &List) -> El {
     col().gap(8.0).w_full().child(filter).child(header).child(body)
 }
 
+pub fn ask_reorderable(s: &mut State, title: &str, all_items: &[String], enabled_items: &[String], then: impl FnOnce(&mut State, Option<Vec<String>>) + 'static) {
+    let mut dialog = Dialog::new(title, "", move |s, a| then(s, a.enabled)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
+    dialog.reorder = Some(Reorderable::new(all_items, enabled_items));
+    show(s, dialog);
+}
+
+fn reorder(s: &mut State, change: fn(&mut Reorderable) -> bool) {
+    if let Some(lists) = s.confirm.open.as_mut().and_then(|dialog| dialog.reorder.as_mut()) {
+        change(lists);
+    }
+}
+
+fn reorder_view(s: &State, lists: &Reorderable) -> El {
+    let c = &s.theme.c;
+    let k = &kit(c);
+    let column = |title: &str, items: &[String], selected: isize, enabled: bool| {
+        let rows = items.iter().enumerate().map(|(index, item)| {
+            let lit = selected == index as isize;
+            row()
+                .key(format!("confirm-{}-{index}", if enabled { "enabled" } else { "available" }))
+                .h(space::ROW_H)
+                .px(8.0)
+                .items_center()
+                .radius(radius::ROW)
+                .cursor(Cursor::Pointer)
+                .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
+                .on_press(move |s: &mut State| {
+                    if let Some(lists) = s.confirm.open.as_mut().and_then(|dialog| dialog.reorder.as_mut()) {
+                        if enabled {
+                            lists.selected_enabled = index as isize;
+                        } else {
+                            lists.selected_available = index as isize;
+                        }
+                    }
+                })
+                .child(el().grow(1.0).min_w(0.0).child(text(item.clone()).font(ty::LABEL).color(c.ink).truncate()))
+        });
+        let body = col().gap(2.0).children(rows);
+        let body = if items.len() > LIST_ROWS { body.max_h((space::ROW_H + 2.0) * LIST_ROWS as f32).scroll(ScrollSpec { stick_bottom: false }) } else { body };
+        col().grow(1.0).min_w(0.0).gap(6.0).child(text(s.tr(title).to_owned()).font(ty::LABEL_STRONG).color(c.ink_muted)).child(body.min_h(space::ROW_H * 6.0))
+    };
+    let button = |label: &'static str, on: bool, press: fn(&mut State)| {
+        Button::new(label).variant(ButtonVariant::Ghost).disabled(!on).on_press(press).build(k).key(format!("confirm-reorder-{label}"))
+    };
+    let buttons = col()
+        .gap(6.0)
+        .justify_center()
+        .child(button("Add", lists.can_add(), |s| reorder(s, Reorderable::on_add_item)))
+        .child(button("Remove", lists.can_remove(), |s| reorder(s, Reorderable::on_remove_item)))
+        .child(button("Up", lists.can_remove(), |s| reorder(s, Reorderable::on_move_up)))
+        .child(button("Down", lists.can_remove(), |s| reorder(s, Reorderable::on_move_down)));
+    row()
+        .gap(12.0)
+        .w_full()
+        .child(column("Available", &lists.available, lists.selected_available, false))
+        .child(buttons)
+        .child(column("Enabled", &lists.enabled, lists.selected_enabled, true))
+}
+
 pub fn select_single_option(s: &mut State, title: &str, message: &str, options: &[&str], then: impl FnOnce(&mut State, Option<usize>) + 'static) {
     let mut dialog =
         Dialog::new(title, message, move |s, a| then(s, a.choice)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
@@ -467,7 +531,10 @@ pub fn view(s: &State) -> Option<rune::El> {
     if let Some(list) = &dialog.list {
         body = body.child(list_view(s, list));
     }
-    if dialog.entry.is_none() && dialog.list.is_none() {
+    if let Some(lists) = &dialog.reorder {
+        body = body.child(reorder_view(s, lists));
+    }
+    if dialog.entry.is_none() && dialog.list.is_none() && dialog.reorder.is_none() {
         body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
     }
     if let Some(entry) = &dialog.entry {
@@ -535,7 +602,7 @@ pub fn view(s: &State) -> Option<rune::El> {
     let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()
         .key("confirm-card")
-        .w(if dialog.entry.as_ref().is_some_and(|entry| entry.wide) { ENTRY_W_WIDE + 40.0 } else if dialog.buttons.len() > 3 || dialog.list.is_some() { CARD_W_MANY_BUTTONS } else { CARD_W })
+        .w(if dialog.entry.as_ref().is_some_and(|entry| entry.wide) { ENTRY_W_WIDE + 40.0 } else if dialog.buttons.len() > 3 || dialog.list.is_some() || dialog.reorder.is_some() { CARD_W_MANY_BUTTONS } else { CARD_W })
         .padding(20.0)
         .gap(16.0)
         .fill(c.overlay)
@@ -581,6 +648,10 @@ pub fn scene(s: &mut State, kind: &str) {
             true,
             |_, _| {},
         ),
+        "reorder" => {
+            let names = |names: &[&str]| names.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+            ask_reorderable(s, "Select Columns", &names(&["Name", "Description", "Value", "Footprint", "Datasheet"]), &names(&["Name", "Description"]), |_, _| {});
+        }
         "select" => select_single_option(s, "Choose a layer", "Move the selection to:", &["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"], |_, _| {}),
         "do-not-show" => show(
             s,

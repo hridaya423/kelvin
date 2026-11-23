@@ -40,6 +40,8 @@ pub struct Renderer {
     image_pipeline: wgpu::RenderPipeline,
     paint: Option<Coverage>,
     painted: Vec<usize>,
+    max_binding: u64,
+    pub overflow: Option<Overflow>,
     prim_pipelines: [wgpu::RenderPipeline; 2],
     tri_pipelines: [wgpu::RenderPipeline; 2],
     tint_pipelines: [wgpu::RenderPipeline; 2],
@@ -62,10 +64,18 @@ pub struct Renderer {
     mirror: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Overflow {
+    pub layer: usize,
+    pub primitives: usize,
+    pub room: usize,
+}
+
 struct Grown {
     buffer: wgpu::Buffer,
     bytes: u64,
     label: &'static str,
+    limit: u64,
 }
 
 struct LayerBuffers {
@@ -124,6 +134,11 @@ struct Placement {
 
 impl Renderer {
     pub fn new(device: &wgpu::Device) -> Renderer {
+        let limit = u64::from(device.limits().max_storage_buffer_binding_size).min(device.limits().max_buffer_size);
+        Renderer::with_limit(device, limit)
+    }
+
+    pub fn with_limit(device: &wgpu::Device, max_binding: u64) -> Renderer {
         let storage = |binding| layout_entry(binding, buffer_type(wgpu::BufferBindingType::Storage { read_only: true }, false));
         let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin shared"),
@@ -248,10 +263,12 @@ impl Renderer {
             mapped_at_creation: false,
         });
         Renderer {
-            emphasis: Grown::new(device, "kelvin emphasis", 4096),
-            lods: Grown::new(device, "kelvin lods", 4096),
-            tints: Grown::new(device, "kelvin tints", 4096),
-            tones: Grown::new(device, "kelvin tones", 64 * std::mem::size_of::<Tone>() as u64),
+            max_binding,
+            overflow: None,
+            emphasis: Grown::new(device, "kelvin emphasis", 4096, max_binding),
+            lods: Grown::new(device, "kelvin lods", 4096, max_binding),
+            tints: Grown::new(device, "kelvin tints", 4096, max_binding),
+            tones: Grown::new(device, "kelvin tones", 64 * std::mem::size_of::<Tone>() as u64, max_binding),
             shared_layout,
             layer_layout,
             composite_layout,
@@ -327,9 +344,9 @@ impl Renderer {
         palette: Option<&[[f32; 4]]>,
     ) {
         while self.layers.len() <= index {
-            let prims = Grown::new(device, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64);
-            let tris = Grown::new(device, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64);
-            let palette = Grown::new(device, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64);
+            let prims = Grown::new(device, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
+            let tris = Grown::new(device, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
+            let palette = Grown::new(device, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
             let bind = layer_bind(device, &self.layer_layout, &prims, &tris, &palette);
             self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new() });
         }
@@ -352,8 +369,15 @@ impl Renderer {
         if grew_prims || grew_tris || grew_palette {
             layer.bind = layer_bind(device, &self.layer_layout, &layer.prims, &layer.tris, &layer.palette);
         }
-        layer.prim_count = prims.len() as u32;
-        layer.tri_count = tris.len() as u32;
+        let prim_room = (self.max_binding / std::mem::size_of::<GpuPrim>() as u64) as usize;
+        let tri_room = (self.max_binding / std::mem::size_of::<GpuTri>() as u64) as usize;
+        layer.prim_count = prims.len().min(prim_room) as u32;
+        layer.tri_count = tris.len().min(tri_room) as u32;
+        if prims.len() > prim_room || tris.len() > tri_room {
+            let room = if prims.len() > prim_room { prim_room } else { tri_room };
+            let primitives = if prims.len() > prim_room { prims.len() } else { tris.len() };
+            self.overflow = Some(Overflow { layer: index, primitives, room });
+        }
     }
 
     fn upload_image(&self, device: &wgpu::Device, queue: &wgpu::Queue, placed: &PlacedImage) -> GpuImage {
@@ -624,16 +648,17 @@ impl Renderer {
 }
 
 impl Grown {
-    fn new(device: &wgpu::Device, label: &'static str, bytes: u64) -> Grown {
-        Grown { buffer: storage_buffer(device, label, bytes), bytes, label }
+    fn new(device: &wgpu::Device, label: &'static str, bytes: u64, limit: u64) -> Grown {
+        Grown { buffer: storage_buffer(device, label, bytes.min(limit)), bytes: bytes.min(limit), label, limit }
     }
 
     fn write<T: Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T], dirty: Option<Vec<Range<u32>>>) -> bool {
         let item = std::mem::size_of::<T>() as u64;
+        let items = &items[..items.len().min((self.limit / item) as usize)];
         let needed = items.len() as u64 * item;
         let grew = needed > self.bytes;
         if grew {
-            self.bytes = needed.next_power_of_two().max(self.bytes * 2);
+            self.bytes = needed.next_power_of_two().max(self.bytes * 2).min(self.limit);
             self.buffer = storage_buffer(device, self.label, self.bytes);
         }
         match dirty {
@@ -734,6 +759,27 @@ mod tests {
             }
         }
         count
+    }
+
+    #[test]
+    fn a_layer_over_the_binding_limit_draws_what_fits_and_reports_the_rest() {
+        use crate::scene::{LayerStyle, Shape};
+        use kelvin_engine::geom::V2;
+        let (device, queue) = crate::headless::headless_device();
+        let mut scene = Scene::new([0.0; 3]);
+        let layer = scene.add_layer(LayerStyle { color: [1.0; 3], opacity: 1.0, visible: true });
+        for k in 0..1500 {
+            scene.insert(layer, &Shape::Circle { center: V2::new(k * 1000, 0), radius: 400 });
+        }
+        assert_eq!(scene.primitive_count(), 1500);
+        let mut renderer = Renderer::with_limit(&device, 1000 * std::mem::size_of::<GpuPrim>() as u64);
+        renderer.upload(&device, &queue, &scene);
+        assert_eq!(renderer.overflow, Some(Overflow { layer: 0, primitives: 1500, room: 1000 }));
+        let camera = Camera::fit(V2::new(0, -1000), V2::new(1_500_000, 1000), (400, 100), 4.0);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("limit test") });
+        renderer.render_layers(&device, &queue, &mut encoder, &scene, &camera, (400, 100));
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("the frame finishes without a validation error");
     }
 
     #[test]

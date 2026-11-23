@@ -372,6 +372,7 @@ pub struct Ui {
     pub focus_properties: bool,
     pub checks_open: bool,
     pub hierarchy_open: bool,
+    pub hierarchy_collapsed: HashSet<String>,
     pub technical_open: bool,
     pub palette_open: bool,
     pub query: TextEdit,
@@ -597,6 +598,7 @@ impl State {
                 focus_properties: false,
                 checks_open: true,
                 hierarchy_open: true,
+                hierarchy_collapsed: HashSet::new(),
                 technical_open: false,
                 palette_open: false,
                 query: TextEdit::new(""),
@@ -1012,6 +1014,7 @@ impl State {
     }
 
     fn show_sheet(&mut self) {
+        hierarchy::reveal_current(self);
         self.rebuild_sheet();
         self.fit(self.ui.view, false);
         self.doc.selection = None;
@@ -1271,6 +1274,7 @@ impl State {
         match self.ui.view {
             View::Symbol => self.expand_all_symbol_libraries(expand),
             View::Footprint => self.expand_all_footprint_libraries(expand),
+            View::Schematic => hierarchy::expand_all(self, expand),
             _ => {}
         }
     }
@@ -2706,6 +2710,10 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.set_view(View::Board);
         s.ui.advanced.draw_bounding_boxes = true;
         s.run(Action::ToggleBoundingBoxes);
+    }),
+    ("hierarchy-collapsed", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::CollapseAll);
     }),
     ("sheet-bounding-boxes", |s| {
         s.set_view(View::Schematic);

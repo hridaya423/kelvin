@@ -526,6 +526,10 @@ mod tests {
         assert_ne!(kept[1], before[1]);
         cycle_arc_edit_mode(&mut s);
         assert_eq!(arc_edit_mode(&s), 0, "the cycle comes round");
+        for (action, mode) in [(crate::shell::keymap::Action::ArcKeepEndpoint, 1), (crate::shell::keymap::Action::ArcKeepRadius, 2), (crate::shell::keymap::Action::ArcKeepCenter, 0)] {
+            s.run(action);
+            assert_eq!(arc_edit_mode(&s), mode, "{action:?} sets its mode at once");
+        }
     }
 
     #[test]

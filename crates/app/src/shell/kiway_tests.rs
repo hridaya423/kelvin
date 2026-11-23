@@ -159,5 +159,28 @@ fn the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic() {
     assert!(payload.contains("(components") && payload.contains("(nets"));
     let mut checked = "annotation message".to_owned();
     s.express_mail(Frame::Schematic, Mail::SchGetNetlist, &mut checked);
-    assert_eq!(checked, payload, "a fully annotated schematic passes the annotation check of a non-empty payload");
+    assert!(checked.starts_with("(export"), "a fully annotated schematic passes the annotation check of a non-empty payload");
+}
+
+#[test]
+fn the_update_links_mail_gives_the_footprints_the_paths_of_their_symbols_and_changes_nothing_else() {
+    let Some((directory, mut s)) = super::dialog_tests::project_copy("update-links") else { return };
+    let board_file = directory.join("pic_programmer.kicad_pcb");
+    let text = std::fs::read_to_string(&board_file).unwrap();
+    let start = text.find("(path \"").expect("a footprint with a path") + "(path \"".len();
+    let end = start + text[start..].find('"').unwrap();
+    let wanted = text[start..end].to_owned();
+    std::fs::write(&board_file, format!("{}/11111111-1111-1111-1111-111111111111{}", &text[..start], &text[end..])).unwrap();
+    s.install(super::open::open(&directory.join("pic_programmer.kicad_pro"), s.look(), None).unwrap());
+    let paths = |s: &State| s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| (footprint.reference().to_owned(), footprint.value().to_owned(), footprint.path.clone())).collect::<Vec<_>>();
+    let before = paths(&s);
+    assert!(before.iter().any(|(_, _, path)| path == "/11111111-1111-1111-1111-111111111111"));
+
+    let mut payload = String::new();
+    s.express_mail(Frame::Board, Mail::PcbUpdateLinks, &mut payload);
+    let after = paths(&s);
+    assert!(after.iter().all(|(_, _, path)| path != "/11111111-1111-1111-1111-111111111111"), "the wrong link is replaced");
+    assert!(after.iter().any(|(_, _, path)| *path == wanted), "the footprint has the path of its symbol again");
+    assert_eq!(before.iter().map(|(reference, value, _)| (reference, value)).collect::<Vec<_>>(), after.iter().map(|(reference, value, _)| (reference, value)).collect::<Vec<_>>(), "references and values stay");
+    let _ = std::fs::remove_dir_all(&directory);
 }

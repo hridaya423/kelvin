@@ -43,15 +43,7 @@ fn add_reference_image(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     add_drawing(commit, args, Drawing::ReferenceImage(image))
 }
 
-pub(super) fn as_png(bytes: Vec<u8>) -> Option<Vec<u8>> {
-    if PngHeader::read(&bytes).is_some() {
-        return Some(bytes);
-    }
-    let decoded = image::load_from_memory(&bytes).ok()?;
-    let mut png = std::io::Cursor::new(Vec::new());
-    decoded.write_to(&mut png, image::ImageFormat::Png).ok()?;
-    Some(png.into_inner())
-}
+pub(super) use crate::sch::bitmap_base::as_png;
 
 pub(super) fn reference_image(bytes: &[u8], pos: V2, layer: PcbLayerId) -> Option<ReferenceImage> {
     matches!(PngHeader::read(bytes), Some(header) if header.width > 0 && header.height > 0).then(|| ReferenceImage {

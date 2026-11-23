@@ -29,7 +29,7 @@ pub(super) const ALIGN: CommandDef = CommandDef {
     name: "board_item.align",
     title: "Align items",
     description: "Moves board items so that an edge or the centre of their boxes lines up, as KiCad's Align does in a \
-                  view that is not mirrored. A pad stands for its footprint, with the pad's box; a footprint's box \
+                  view that is not mirrored. A pad stands for its footprint, with the pad's box, unless the session allows free pads: then the pad moves alone; a footprint's box \
                   leaves out its texts. The line is that of a locked item when there is one, else that of the item \
                   whose box holds the cursor, else the leftmost left, the rightmost right, the highest top, the \
                   lowest bottom or the smallest centre. Locked items stay.",
@@ -110,7 +110,7 @@ fn child_refused(id: Kiid, footprint: &Footprint) -> CommandError {
     CommandError::Refused(format!("{id} is an item of footprint {}; moving it inside its footprint is not ported", footprint.uuid))
 }
 
-fn selections(design: &Design, ids: &[Kiid]) -> Result<(Vec<Entry>, Vec<Entry>), CommandError> {
+fn selections(design: &Design, ids: &[Kiid], free_pads: bool) -> Result<(Vec<Entry>, Vec<Entry>), CommandError> {
     let items = top_items(design);
     let (mut free, mut locked) = (Vec::new(), Vec::new());
     for &id in ids {
@@ -121,7 +121,7 @@ fn selections(design: &Design, ids: &[Kiid]) -> Result<(Vec<Entry>, Vec<Entry>),
                 return Err(child_refused(id, footprint));
             };
             let bbox = pad_bbox(pad, design.pcb().design.max_error);
-            (Entry { id: footprint.uuid, bbox }, is_locked(design, footprint.uuid)?)
+            (Entry { id: if free_pads { id } else { footprint.uuid }, bbox }, is_locked(design, footprint.uuid)?)
         } else if is_table_cell(design, id) {
             continue;
         } else {
@@ -136,6 +136,13 @@ fn selections(design: &Design, ids: &[Kiid]) -> Result<(Vec<Entry>, Vec<Entry>),
 }
 
 fn move_item(commit: &mut Commit, id: Kiid, delta: V2) -> Result<(), CommandError> {
+    if let Some(owner) = pcb_item::pad_owner(commit.design(), id) {
+        return commit.modify(DocId::Board, owner, |item| {
+            if let super::design::Item::Board(pcb_item::BoardItem::Footprint(footprint)) = item {
+                pcb_item::move_pad(footprint, id, delta);
+            }
+        });
+    }
     for (doc, id) in commit.expand_groups(&[id])? {
         commit.modify(doc, id, |item| item.move_by(delta))?;
     }
@@ -153,7 +160,7 @@ fn align(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         "center_x" => bbox.centre().x,
         _ => bbox.centre().y,
     };
-    let (mut items, mut locked) = selections(commit.design(), args.ids("ids"))?;
+    let (mut items, mut locked) = selections(commit.design(), args.ids("ids"), commit.free_pads())?;
     let greatest_first = matches!(edge, "right" | "bottom");
     for list in [&mut items, &mut locked] {
         list.sort_by(|a, b| if greatest_first { value(&b.bbox).cmp(&value(&a.bbox)) } else { value(&a.bbox).cmp(&value(&b.bbox)) });

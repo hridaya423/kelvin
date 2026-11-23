@@ -623,6 +623,16 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+10:10 Simulator rows (ideal models, sources, settings and preferences) were stale: the spice netlist gate is 235 of 235 equal and Preferences > Simulator exists; rows `done`.
+
+10:00 Simulation Model Editor row done (one small remainder, `unverified:`: the parking of an inferred passive's Value).
+
+09:50 Properties row done: the inspector edits in place already (stale row); read-only properties with unported setters are `unverified:`.
+
+09:40 Copy as Text and Cycle Arc Editing Mode rows closed (all remainders closed; the footprint editor has no point editor: `unverified:`).
+
+09:30 Repeat Last Item of a group: no answer to the 02:45 question, so I decided: the copy holds copied members in a new group (entry in `docs/deviations.md`, engine test). Merged dev again (clean).
+
 09:00 Import Sheet, Draw Sheet from File and Simulator rows closed (they work; a source file with sheets and the live plot during a run are `unverified:` in the rows).
 
 08:40 Symbol Fields Table row done (its own control works, tested); grouping, BOM Name and column drag are `unverified:`.

@@ -12,6 +12,7 @@ use kelvin_engine::sch::shape::ShapeKind;
 use kelvin_engine::sch::symbol_editor::pin_table::{get_body_style_description, get_unit_display_name};
 
 use super::{Condition, Entry, Kind, Pick, Row, always, below_root_sheet, more_than_one, not_empty, tool_active};
+use crate::shell::confirm;
 use crate::shell::tools::{self, SheetDrawKind};
 use crate::shell::{State, View};
 
@@ -762,6 +763,24 @@ fn unit_rows(s: &State) -> Vec<Row> {
     rows
 }
 
+pub(super) fn select_unit(s: &mut State, id: Kiid, unit: i32) {
+    let set_unit = move |s: &mut State, swap: bool| {
+        s.engine_call(kelvin_engine::core::Call { command: "symbol.set_unit".into(), args: serde_json::json!({ "id": id.to_string(), "unit": unit, "swap": swap }) })
+    };
+    let other_sheet = s.engine.as_ref().and_then(|engine| kelvin_engine::core::sch_symbol::sheet_of_other_unit(engine.design(), id, unit));
+    let (Some(other_sheet), Some((_, symbol, lib))) = (other_sheet, selected_placed_symbol(s)) else { return set_unit(s, false) };
+    let target = get_unit_display_name(lib, unit, false);
+    let current = get_unit_display_name(lib, symbol.unit, false);
+    let message = format!("Symbol unit '{target}' is already placed (on sheet '{other_sheet}')");
+    let dialog = confirm::Dialog::of_kind(confirm::Icon::Warning, &message, "Unit Already Placed", move |s, answer| match answer.reply {
+        confirm::Reply::Yes => set_unit(s, true),
+        confirm::Reply::No => set_unit(s, false),
+        _ => {}
+    })
+    .buttons(&[(confirm::Reply::Yes, &format!("Swap '{target}' and '{current}'")), (confirm::Reply::No, &format!("Duplicate '{target}'")), (confirm::Reply::Cancel, "Cancel")], None);
+    confirm::show(s, dialog);
+}
+
 fn body_style_rows(s: &State) -> Vec<Row> {
     let Some((id, symbol, lib)) = selected_placed_symbol(s) else { return Vec::new() };
     let styles: Vec<(i32, bool)> = if lib.demorgan {
@@ -1155,12 +1174,96 @@ mod tests {
             assert_eq!(rows.iter().filter(|row| matches!(row, Row::Item { pick: Pick::SymbolUnit(..), .. })).count() as i32, lib.unit_count);
             let target = (1..=lib.unit_count).find(|candidate| *candidate != unit).unwrap();
             super::super::pick(&mut s, &Pick::SymbolUnit(id, target), &mut rune::Tx::default());
+            if s.confirm.is_open() {
+                crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::No);
+            }
             let (_, symbol, _) = selected_placed_symbol(&s).unwrap();
             assert_eq!(symbol.unit, target, "the pick changes the unit of the symbol in {project}");
             ran = true;
             break;
         }
         assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+    }
+
+    fn placed_units(s: &State, reference: &str) -> Vec<i32> {
+        let design = s.engine.as_ref().unwrap().design();
+        let path = design.schematic.as_ref().unwrap().hierarchy[0].path.clone();
+        let mut units: Vec<i32> = design
+            .documents()
+            .into_iter()
+            .filter(|doc| matches!(doc, kelvin_engine::core::DocId::Screen(_)))
+            .flat_map(|doc| design.screen(doc).items.iter())
+            .filter_map(|item| match item {
+                SchItem::Symbol(symbol) if kelvin_engine::sch::annotate::symbol_ref(symbol, &path) == reference => Some(symbol.unit),
+                _ => None,
+            })
+            .collect();
+        units.sort();
+        units
+    }
+
+    fn unit_held_elsewhere(s: &mut State) -> Option<(Kiid, i32, String)> {
+        let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
+        for index in 0..count {
+            s.go_to_sheet(index);
+            let design = s.engine.as_ref().unwrap().design();
+            let screen = s.sheets.as_ref().unwrap().screen(design.schematic.as_ref().unwrap());
+            for item in &screen.items {
+                let SchItem::Symbol(symbol) = item else { continue };
+                let Some(lib) = screen.lib_symbols.get(&symbol.sch_symbol_library_name()) else { continue };
+                for unit in (1..=lib.unit_count).filter(|unit| *unit != symbol.unit) {
+                    if let Some(sheet) = kelvin_engine::core::sch_symbol::sheet_of_other_unit(design, symbol.uuid, unit) {
+                        return Some((symbol.uuid, unit, sheet));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    #[test]
+    fn choosing_a_unit_that_is_placed_already_asks_to_swap_or_duplicate_and_the_answer_decides_the_other_unit() {
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = open(project);
+            let Some((id, target, sheet)) = unit_held_elsewhere(&mut s) else { continue };
+            let reference = |s: &State| {
+                let design = s.engine.as_ref().unwrap().design();
+                let path = design.schematic.as_ref().unwrap().hierarchy[0].path.clone();
+                let (_, symbol, _) = (|| {
+                    let screen = s.sheets.as_ref()?.screen(design.schematic.as_ref()?);
+                    screen.items.iter().find_map(|item| match item {
+                        SchItem::Symbol(symbol) if symbol.uuid == id => Some((id, symbol, ())),
+                        _ => None,
+                    })
+                })()
+                .unwrap();
+                kelvin_engine::sch::annotate::symbol_ref(symbol, &path)
+            };
+            let reference = reference(&s);
+            let before = placed_units(&s, &reference);
+            s.set_selection([id].into_iter().collect());
+            super::select_unit(&mut s, id, target);
+            assert!(s.confirm.is_open(), "{project}: unit {target} is held on sheet {sheet}");
+            assert_eq!(placed_units(&s, &reference), before, "nothing changes before the answer");
+            crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::Cancel);
+            assert_eq!(placed_units(&s, &reference), before, "Cancel changes nothing");
+            super::select_unit(&mut s, id, target);
+            crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::Yes);
+            assert_eq!(placed_units(&s, &reference), before, "Swap keeps each unit placed once");
+            let (_, symbol, _) = selected_placed_symbol(&s).unwrap();
+            assert_eq!(symbol.unit, target);
+            let mut s = open(project);
+            let (id, target, _) = unit_held_elsewhere(&mut s).unwrap();
+            s.set_selection([id].into_iter().collect());
+            super::select_unit(&mut s, id, target);
+            crate::shell::confirm::answer(&mut s, crate::shell::confirm::Reply::No);
+            let after = placed_units(&s, &reference);
+            assert_eq!(after.iter().filter(|unit| **unit == target).count(), 2, "Duplicate puts the unit on two symbols: {after:?}");
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()), "no sample project holds a unit twice");
     }
 
     #[test]

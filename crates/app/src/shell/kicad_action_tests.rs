@@ -302,3 +302,21 @@ fn select_rows_columns_and_table_extend_the_selected_cells_to_whole_rows_columns
     s.run_kicad_action("common.InteractiveSelection.SelectTable");
     assert_eq!(s.selected.iter().copied().collect::<Vec<_>>(), vec![table], "the table replaces the cells");
 }
+
+#[test]
+fn enter_and_end_click_and_double_click_at_the_cursor_when_no_other_action_of_the_key_is_enabled() {
+    let Some(mut s) = loaded() else { return };
+    s.canvases[super::BOARD].set_viewport([1200.0, 800.0]);
+    let at = s.engine.as_ref().unwrap().design().pcb().tracks.iter().find_map(|track| match track {
+        kelvin_engine::pcb::track::BoardTrack::Track(track) => Some(kelvin_engine::geom::V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2)),
+        _ => None,
+    }).expect("the board has a track");
+    s.canvases[super::BOARD].jump_to(([f64::from(at.x), f64::from(at.y)], 2e-5));
+    s.ui.pointer = Some(super::tools::screen(&s, at));
+    s.ui.inspector_open = false;
+    assert!(press(&mut s, "enter"));
+    assert!(!s.selected.is_empty(), "Enter clicks at the cursor");
+    assert!(!s.ui.inspector_open);
+    assert!(press(&mut s, "end"));
+    assert!(s.ui.inspector_open, "End double-clicks at the cursor");
+}

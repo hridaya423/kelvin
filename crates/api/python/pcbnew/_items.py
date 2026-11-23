@@ -224,6 +224,9 @@ class KIID_PATH:
     def __len__(self):
         return len(self._values)
 
+    def __iter__(self):
+        return iter(KIID(value) for value in self._values)
+
     def __eq__(self, other):
         return self._values == other._values
 

@@ -756,6 +756,20 @@ pub mod scenes {
         }
     }
 
+    pub fn edit_symbol_copy(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        let id = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).and_then(|schematic| {
+            schematic.screens.iter().flat_map(|loaded| &loaded.screen.items).find_map(|item| match item {
+                kelvin_engine::sch::screen::SchItem::Symbol(symbol) if symbol.lib_id.is_valid() && !symbol.lib_id.lib_nickname.is_empty() => Some(symbol.uuid),
+                _ => None,
+            })
+        });
+        if let Some(id) = id {
+            s.selected.insert(id);
+            s.edit_schematic_symbol();
+        }
+    }
+
     pub fn probe_pin(s: &mut State) {
         s.set_view(super::super::View::Schematic);
         let reference = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).map(|component| component.reference.clone()).unwrap_or_default();

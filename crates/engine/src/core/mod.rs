@@ -40,6 +40,9 @@ mod pcb_unroute;
 mod pcb_corner;
 mod pcb_embedded;
 mod pcb_marker;
+mod sch_symbol_editor;
+#[cfg(test)]
+mod sch_symbol_editor_tests;
 mod pcb_origin;
 mod pcb_page;
 mod pcb_snap;

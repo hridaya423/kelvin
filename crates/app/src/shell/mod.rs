@@ -990,6 +990,7 @@ impl State {
                 fresh.forward = std::mem::take(&mut old.forward);
             }
             fresh.markers = std::mem::take(&mut old.markers);
+            fresh.status_text = old.status_text.take();
             fresh.bus_members = old.bus_members;
             fresh.highlight(schematic, engine.project.as_ref(), std::mem::take(&mut old.highlighted));
             fresh.set_operating_points(schematic, engine.project.as_ref(), std::mem::take(&mut old.op_values));
@@ -2099,7 +2100,7 @@ impl State {
             Action::SchEditTextAndGraphics => crate::dialogs::open(self, &crate::dialogs::sch::SCH_EDIT_TEXT_AND_GRAPHICS),
             Action::SymbolPinTable => self.open_pin_table(),
             Action::SymbolUpdateFields => crate::dialogs::sch::update_symbol_fields::open(self),
-            Action::EditWithSymbolEditor => self.edit_library_symbol(),
+            Action::EditWithSymbolEditor => self.edit_schematic_symbol(),
             Action::SymbolChecker => self.open_symbol_checker(),
             Action::SymbolProperties => self.open_lib_properties(),
             Action::PadTable => self.open_pad_table(),
@@ -3675,6 +3676,7 @@ Produce PCB")),
     ("context-symbol-units", palette::scenes::context_symbol_units),
     ("context-pins", palette::scenes::context_pins),
     ("probe-pin", palette::scenes::probe_pin),
+    ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
     ("wire-tool-menu", palette::scenes::wire_tool_menu),
     ("symbol-context-menu", palette::scenes::symbol_context_menu),
     ("symbol-actions-flyout", |s| {

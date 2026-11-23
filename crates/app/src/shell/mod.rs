@@ -23,6 +23,7 @@ pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 pub(crate) mod gerbview;
+mod api_host;
 mod groups;
 mod find_bar;
 mod reorderable;
@@ -95,6 +96,7 @@ mod kiway_tests;
 mod sync_selection_tests;
 mod props;
 mod chooser;
+pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
 mod board_save;
@@ -445,12 +447,14 @@ pub struct State {
     pub zoom: LiveText,
     pub agents: attach::Agents,
     pub checks: checks::Checks,
+    pub api: Option<api_host::ApiHost>,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
+    library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
@@ -677,12 +681,14 @@ impl State {
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
+            api: None,
             autoplace_run: None,
             vertex_pane: None,
             tools: tools::Tools::default(),
             calculator: None,
             report: None,
             connecting: None,
+            library_load: None,
             waker: None,
             pending: None,
             clipboard: None,
@@ -772,6 +778,7 @@ pub fn setup(s: &mut State, waker: Waker) {
     }
     s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
+    s.sync_api_server();
     s.start_queued_gerbers();
 }
 
@@ -2013,6 +2020,7 @@ impl State {
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
             Action::RescueSymbols => crate::dialogs::sch::open_rescue(self),
+            Action::ToggleOverrideItemColors => self.toggle_override_item_colors(),
             Action::RemapSymbols => crate::dialogs::open(self, &crate::dialogs::sch::REMAP_SYMBOLS),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
@@ -2226,7 +2234,11 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         return false;
     }
     tx.instant();
+    let idle = s.tools.active.is_none();
     s.run(a);
+    if idle {
+        tools::prime(s, tx);
+    }
     true
 }
 
@@ -2239,7 +2251,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_connected();
+    let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
@@ -2247,7 +2259,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();
@@ -2923,6 +2935,10 @@ Produce PCB")),
     ("net-colors", |s| s.net_colors_scene()),
     ("net-colors-all", |s| s.net_colors_all_scene()),
     ("net-colors-many", |s| s.net_colors_many_scene()),
+    ("toolbar-icons-large", |s| {
+        s.set_view(View::Board);
+        s.ui.common.appearance_toolbar_icon_size = 32;
+    }),
     ("net-colors-shape", |s| s.net_colors_shape_scene()),
     ("net-colors-highlight", |s| s.net_colors_highlight_scene()),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
@@ -3660,6 +3676,11 @@ Produce PCB")),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),
+    ("item-colors-own", |s| s.set_view(View::Schematic)),
+    ("item-colors-theme", |s| {
+        s.set_view(View::Schematic);
+        s.run(Action::ToggleOverrideItemColors);
+    }),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);

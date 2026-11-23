@@ -86,6 +86,12 @@ fn expand_all_and_collapse_all_open_and_close_every_library_of_the_footprint_cho
     chooser::open_footprints(&mut s);
     let libraries = s.chooser.as_ref().unwrap().hits.len();
     s.run(super::keymap::Action::ExpandAll);
+    assert_eq!(s.chooser.as_ref().unwrap().hits.len(), libraries, "the libraries load beside the interface and the list waits");
+    let jobs = s.background_jobs.jobs();
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].name, "Loading footprint libraries");
+    s.finish_library_load();
+    assert!(s.background_jobs.jobs().is_empty(), "the job ends with the load");
     let open_all = s.chooser.as_ref().unwrap();
     assert!(open_all.hits.len() > libraries, "the footprints follow their libraries");
     let loaded = open_all.hits.iter().filter(|hit| hit.lib_id.is_empty()).count();

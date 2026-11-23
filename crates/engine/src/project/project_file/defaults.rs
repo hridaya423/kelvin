@@ -256,7 +256,7 @@ fn schematic_settings() -> Value {
     })
 }
 
-fn merge_missing(target: &mut Value, defaults: Value) {
+pub(crate) fn merge_missing(target: &mut Value, defaults: Value) {
     let (Value::Object(target), Value::Object(defaults)) = (target, defaults) else { return };
     for (key, default) in defaults {
         match target.get_mut(&key) {

@@ -526,13 +526,13 @@ Each remainder below is a row of its own in `docs/parity/*.md` since the remaind
 
 ## For the orchestrator
 
+2026-11-23 06:55: rows closed since 03:05 (tests and judged snapshots in `D:/kelvin/snaps/views/`): layer presets and viewports (State fix), drawing sheet editor unnamed sheet, Available paths, Gerber strip, Embedded Files page, footprint viewer controls, View as PNG, Fp defaults text items, Database Library Settings (interactive test for the connection), Search remainders (ratsnest, groups, drills tabs; origin and invert), Pad Table (time unit of the delay), DRC rule editor condition group, condition row and object selector (net, net class, rule area selectors), Net Color Mode (the net colour is a per-primitive tint on one layer: `Scene::set_tint`, `set_layer_palette`, `prim_tint_fragment`; tests `four_hundred_tints_on_one_layer_each_draw_their_own_colour`; snapshot `net-colors-many.png`), Common settings items 4 (a hotkey primes the drawing tools and the router at the pointer; `input.immediate_actions`), 5 (not applicable) and 6 (toolbar icon size). Left partial with the reason in the ledger: Mouse right button drag (Rune has no secondary drag), Setup rules syntax colouring (Rune text input has no spans), DRC bitmap overlay panels, Common settings items 7b, 8, 9, IGES, Space mouse, Layers Settings GetXYPosition, Text Item Properties, Symbol Properties item 4 (symbol editor lane).
+
 2026-11-23 03:51 blocked: every open row of `next-rows.py views` is a desktop-session test, a renderer redesign, another lane's work or a polish item; the rows and reasons follow.
 
-blocked row: Net Color Mode (3-state) (`pcbnew.Contro :: the scene holds one layer per net colour and the GPU coverage texture has 256 layers; a fix is a renderer redesign
 blocked row: Copy 3D image to clipboard (`3DViewer.Co :: needs the desktop clipboard of the user session (interactive test only)
 blocked row: Show Source... (`gerbview.Inspection.sho :: needs the desktop session to start an editor (interactive test only)
 blocked row: **Symbol Properties** (`dialog_symbol_pr :: item 4 needs the symbol editor to open a symbol from the schematic cache and write it back (lane symbol editor)
-blocked row: **Database Library Settings** (`dialog_d :: needs the desktop session for a database connection (interactive test only)
 blocked row: Drawing Sheet Editor (`kicad.Control.edi :: KiCad starts an empty editor with no file; Kelvin edits one path, so the rest is a deviation for the orchestrator to decide
 blocked row: **Export Netlist** (`dialog_export_netli :: plugin exporters run external Python scripts; the export form has no dynamic choices
 blocked row: **Layers Settings** (`dialog_draw_layers :: GetXYPosition has no consumer in Kelvin

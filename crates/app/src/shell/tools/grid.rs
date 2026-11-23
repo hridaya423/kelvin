@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use kelvin_engine::action::construction_manager::{ConstructionItem, ConstructionManager};
 use kelvin_engine::action::grid_helper::{GridHelper, GridHelperGrids, SNAPPABLE};
 use kelvin_engine::action::snap_line_manager::SnapLineManager;
 use kelvin_engine::core::ViaMagnetic;
@@ -12,7 +13,7 @@ use kelvin_engine::action::pcb_grid_helper::{AnchorSpec, get_item_grid, pad_anch
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::vector2d::V2D;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_MID, PT_NONE, PT_ON_ELEMENT, PT_QUADRANT};
+use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_INTERSECTION, PT_MID, PT_NONE, PT_ON_ELEMENT, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::expr::item::{ItemId, find_by_uuid};
 use kelvin_engine::pcb::layer::PcbLayerId;
@@ -21,7 +22,7 @@ use kelvin_engine::properties::ItemRef;
 use rune::{Color, El, LineCap, Mods, Shape, canvas};
 
 use super::super::{State, View};
-use super::{board, per_point, screen};
+use super::{board, construction, per_point, screen};
 
 const SNAP_SIZE: f64 = 25.0;
 const SNAP_HYSTERESIS: f64 = 5.0;
@@ -50,6 +51,7 @@ pub fn align(p: V2, grid: f64, origin: V2) -> V2 {
 pub struct Snapper {
     pub item: Option<Anchor>,
     pub lines: SnapLineManager,
+    pub construction: ConstructionManager,
 }
 
 pub fn snap_line_directions(mode: i32) -> &'static [V2] {
@@ -121,6 +123,10 @@ pub fn best_snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dy
 }
 
 pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool, kind: GridHelperGrids) -> (V2, Option<Anchor>) {
+    best_snap_at(s, at, mods, snapper, keep, kind, construction::now_ms())
+}
+
+pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool, kind: GridHelperGrids, now_ms: u64) -> (V2, Option<Anchor>) {
     let editor = super::editor(s);
     let use_grid = !mods.cmd && super::grid_snapping(s);
     let pixel = per_point(s);
@@ -138,7 +144,21 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     }
     let half = (snap_range / 2.0) as i32;
     let anchors = editor.anchors(s, V2::new(at.x - half, at.y - half), V2::new(at.x + half, at.y + half), keep);
-    let nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
+    let mut nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
+    let extensions = s.ui.advanced.enable_extension_snaps && s.ui.view == View::Board;
+    let mut built = None;
+    if extensions {
+        snapper.construction.set_timeout_ms(u64::from(s.ui.advanced.extension_snap_timeout_ms));
+        snapper.construction.tick(now_ms);
+        if nearest.is_some_and(|anchor| anchor.distance(at) <= snap_in) || snapper.construction.has_active_construction() {
+            built = engine_anchor(s, at, &snapper.construction.get_construction_items(), use_grid, keep);
+            if let Some(constructed) = built.as_ref().filter(|built| built.constructed)
+                && nearest.is_none_or(|anchor| constructed.anchor.distance(at) < anchor.distance(at))
+            {
+                nearest = Some(constructed.anchor);
+            }
+        }
+    }
     if board::host(s).is_some() {
         let snap_dist = nearest.into_iter().chain(snapper.item).map(|anchor| anchor.distance(at)).min_by(f64::total_cmp);
         let grid = if use_grid { V2D::new(grid_step, grid_step) } else { V2D::new(0.0, 0.0) };
@@ -161,12 +181,23 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     }
     match nearest {
         Some(anchor) if anchor.distance(at) <= snap_in => {
+            if let Some(real) = built.filter(|built| !built.constructed && built.anchor.pos == anchor.pos) {
+                snapper.construction.propose_construction_items(construction::temporary_batch(&real.items), false, now_ms);
+            }
             snapper.item = Some(anchor);
             snapper.lines.set_snapped_anchor(anchor.pos);
             (anchor.pos, Some(anchor))
         }
         _ => {
             snapper.lines.set_snap_line_end(None);
+            if extensions {
+                let hovered = construction::hover_batch(s, at, keep);
+                if hovered.is_empty() || !s.ui.advanced.extension_snap_activate_on_hover {
+                    snapper.construction.cancel_proposal();
+                } else {
+                    snapper.construction.propose_construction_items(hovered, false, now_ms);
+                }
+            }
             match on_element(s, at, use_grid, keep) {
                 Some(pos) => (pos, Some(Anchor { pos, types: PT_ON_ELEMENT })),
                 None => (nearest_grid, None),
@@ -175,10 +206,13 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     }
 }
 
-fn on_element(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<V2> {
-    if use_grid || s.ui.view != View::Board {
-        return None;
-    }
+struct Built {
+    anchor: Anchor,
+    items: Vec<Kiid>,
+    constructed: bool,
+}
+
+fn snap_args(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<serde_json::Value> {
     let active = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone())?;
     let magnetic = Magnetic::of(s);
     let world = board::mirror(s, at);
@@ -190,8 +224,8 @@ fn on_element(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) ->
         "pixel": per_point(s),
         "grid": [grid, grid],
         "grid_origin": [super::editor(s).grid_origin(s).x, super::editor(s).grid_origin(s).y],
-        "use_grid": false,
-        "grid_snapping": false,
+        "use_grid": use_grid,
+        "grid_snapping": use_grid,
         "magnetic_pads": magnetic.pads,
         "magnetic_tracks": magnetic.tracks,
         "magnetic_graphics": magnetic.graphics,
@@ -200,6 +234,31 @@ fn on_element(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) ->
     if !skip.is_empty() {
         args["skip"] = serde_json::json!(skip);
     }
+    Some(args)
+}
+
+fn engine_anchor(s: &State, at: V2, items: &[ConstructionItem], use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<Built> {
+    let mut args = snap_args(s, at, use_grid, keep)?;
+    args["construction"] = items.iter().map(|entry| serde_json::json!({ "id": entry.item.to_string(), "extension_only": entry.extension_only })).collect();
+    let answer = s.engine.as_ref()?.query("board.snap", &args).ok()?;
+    if answer["snapped"] != "anchor" {
+        return None;
+    }
+    let [x, y] = [0, 1].map(|k| answer["point"][k].as_i64().unwrap_or(0) as i32);
+    let names = answer["types"].as_array()?;
+    let types = [("center", PT_CENTER), ("end", PT_END), ("mid", PT_MID), ("quadrant", PT_QUADRANT), ("corner", PT_CORNER), ("intersection", PT_INTERSECTION)]
+        .into_iter()
+        .filter(|(name, _)| names.iter().any(|listed| listed == name))
+        .fold(PT_NONE, |all, (_, bit)| all | bit);
+    let items = answer["items"].as_array()?.iter().filter_map(|id| id.as_str().and_then(Kiid::parse)).collect();
+    Some(Built { anchor: Anchor { pos: board::mirror(s, V2::new(x, y)), types }, items, constructed: answer["constructed"].as_bool()? })
+}
+
+fn on_element(s: &State, at: V2, use_grid: bool, keep: &dyn Fn(Kiid) -> bool) -> Option<V2> {
+    if use_grid || s.ui.view != View::Board {
+        return None;
+    }
+    let args = snap_args(s, at, false, keep)?;
     let answer = s.engine.as_ref()?.query("board.snap", &args).ok()?;
     if answer["snapped"] != "element" {
         return None;
@@ -366,9 +425,12 @@ pub fn indicator(s: &State, anchor: Anchor, color: Color) -> Shape {
 pub fn guides(s: &State, snapper: &Snapper) -> Option<El> {
     const DASH: f32 = 8.0;
     const REACH: f32 = 3000.0;
-    snapper.lines.get_snap_line_origin()?;
+    if snapper.lines.get_snap_line_origin().is_none() && !snapper.construction.has_active_construction() {
+        return None;
+    }
     let color = s.theme.c.accent;
-    let shape = snapper.lines.snap_guides(true).into_iter().fold(Shape::new(), |shape, guide| {
+    let guides = if snapper.lines.get_snap_line_origin().is_some() { snapper.lines.snap_guides(true) } else { Vec::new() };
+    let shape = guides.into_iter().fold(Shape::new(), |shape, guide| {
         let width = if guide.highlighted { 2.0 } else { 1.0 };
         let (from, to) = (screen(s, guide.segment.a), screen(s, guide.segment.b));
         let length = (to[0] - from[0]).hypot(to[1] - from[1]);
@@ -380,6 +442,7 @@ pub fn guides(s: &State, snapper: &Snapper) -> Option<El> {
             shape.line(at(start), at(start + DASH), width, LineCap::Butt, color)
         })
     });
+    let shape = construction::draw(s, &snapper.construction.get_construction_items(), shape, color);
     Some(canvas(shape).key("snap-guides").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
 }
 

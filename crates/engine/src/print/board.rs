@@ -224,6 +224,10 @@ const ITEMS_FOLLOWING_THE_BOARD: [i32; 21] = [
     LAYER_GRID,
 ];
 
+pub fn items_hidden_by_visibility(visibility: &BoardVisibility) -> Vec<i32> {
+    ITEMS_FOLLOWING_THE_BOARD.iter().copied().filter(|&item| !visibility.is_element_visible(item)).collect()
+}
+
 const ITEMS_ALWAYS_ON: [i32; 10] = [
     LAYER_FP_TEXT,
     LAYER_FP_VALUES,

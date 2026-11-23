@@ -140,7 +140,7 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
     }
     let title = form.dialog.map(|d| d.report).filter(|title| !title.is_empty())?;
     let shown = shown_messages(form);
-    let shown_count = shown.len();
+    let shown_count = if form.messages.is_empty() { shown.len().max(IDLE_ROWS) } else { shown.len() };
     let lines: Vec<El> = if form.messages.is_empty() {
         vec![text(form.dialog.map_or("", |d| d.idle)).font(ty::LABEL).color(c.ink_muted).wrap().w_full()]
     } else {
@@ -168,6 +168,8 @@ pub(super) fn report_panel(form: &Form, room: f32, c: &Colors) -> Option<El> {
     let head = row().gap(6.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()).children(form.pool.is_empty().then(|| row().gap(6.0).children(FILTERS.iter().enumerate().map(|(index, (name, _))| filter_chip(form, index, name, c)))));
     Some(col().px(12.0).pt(8.0).pb(10.0).gap(6.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(head).child(well))
 }
+
+const IDLE_ROWS: usize = 6;
 
 fn well_height(count: usize, room: f32) -> f32 {
     let fits = ((room * WELL_SHARE - 2.0 * WELL_PAD + WELL_GAP) / (WELL_ROW + WELL_GAP)) as usize;

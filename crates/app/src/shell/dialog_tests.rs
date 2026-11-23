@@ -1114,6 +1114,10 @@ fn remap_symbols_backs_up_the_project_and_reports_its_messages() {
     let messages: Vec<String> = s.last_output["messages"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap().to_owned()).collect();
     assert!(messages.first().is_some_and(|text| text.starts_with("Backing up file ")), "{messages:?}");
     assert_eq!(messages.last().map(String::as_str), Some("Symbol library table mapping complete!"));
+    assert!(!matches!(s.palette.form.as_ref().unwrap().outcome, crate::shell::palette::form::Outcome::Preview(_)), "the button is disabled after the remap, as `m_remapped` does");
+    let backups = std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count);
+    form::apply(&mut s);
+    assert_eq!(std::fs::read_dir(directory.join("rescue-backup")).map_or(0, Iterator::count), backups, "a second press backs nothing up again");
     let _ = std::fs::remove_dir_all(&directory);
 }
 

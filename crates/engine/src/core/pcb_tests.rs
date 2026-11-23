@@ -1032,6 +1032,22 @@ fn free_pads_let_the_position_of_a_pad_and_the_align_tool_move_the_pad_alone() {
 }
 
 #[test]
+fn free_pads_let_distribute_move_a_middle_pad_alone_and_without_the_setting_it_refuses_the_pad() {
+    let ids = ["aaaaaaaa-0000-4000-8000-0000000000a1", "aaaaaaaa-0000-4000-8000-0000000000a2", "aaaaaaaa-0000-4000-8000-0000000000a3"];
+    let pads = [("1", -3, ids[0]), ("2", -2, ids[1]), ("3", 1, ids[2])]
+        .map(|(number, x, uuid)| format!("(pad \"{number}\" smd rect (at {x} 0) (size 1 1) (layers \"F.Cu\") (uuid \"{uuid}\"))"))
+        .concat();
+    let mut engine = board("free-pads-distribute", &footprint(&pads));
+    let distribute = call("board_item.distribute", json!({ "ids": ids, "axis": "horizontal", "spacing": "centers" }));
+    assert!(engine.apply_batch(std::slice::from_ref(&distribute)).is_err(), "the setting is off");
+    engine.set_free_pads(true);
+    engine.apply_batch(&[distribute]).unwrap();
+    let footprint = the_footprint(&engine);
+    assert_eq!(footprint.pos, V2::new(10_000_000, 10_000_000), "the footprint stays");
+    assert_eq!(footprint.pads.iter().map(|pad| pad.pos.x).collect::<Vec<_>>(), [7_000_000, 9_000_000, 11_000_000], "the middle pad moved to the middle between the two ends");
+}
+
+#[test]
 fn distribute_spaces_gaps_or_centres_and_refuses_locked_items() {
     let lines = [line(1, 0.0, 2.0, 0.0), line(2, 1.0, 5.0, 3.0), line(3, 10.0, 16.0, 6.0)].concat();
     let mut engine = board("distribute", &lines);

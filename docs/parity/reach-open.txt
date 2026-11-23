@@ -1,4 +1,2 @@
-schematic|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
-symbol|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 symbol|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189
 symbol|hotkey|eeschema.SymbolLibraryControl.saveLibraryAs	eeschema/tools/sch_actions.cpp:181

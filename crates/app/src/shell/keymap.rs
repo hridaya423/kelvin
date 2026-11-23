@@ -1472,7 +1472,7 @@ mod tests {
     #[test]
     fn no_two_rows_of_one_view_share_a_key() {
         use kelvin_engine::action::ActionScope;
-        const DOUBLE_BOUND: [&[&str]; 8] = [
+        const DOUBLE_BOUND: &[&[&str]] = &[
             &["pcbnew.InteractiveDrawing.incWidth", "pcbnew.Control.changeTrackLayerNext"],
             &["pcbnew.InteractiveDrawing.decWidth", "pcbnew.Control.changeTrackLayerPrev"],
             &["pcbnew.Control.layerToggle", "pcbnew.InteractiveRouter.PlaceVia"],

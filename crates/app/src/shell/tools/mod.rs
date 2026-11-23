@@ -17,6 +17,7 @@ mod drill_origin;
 mod zoom_area;
 mod point_edit;
 mod autostart;
+mod group_frame;
 mod angle_item;
 mod board_prune;
 mod construction;
@@ -644,6 +645,10 @@ pub fn point_edit_snap_lines_scene(s: &mut State) {
 
 pub fn point_edit_extension_snap_scene(s: &mut State) {
     point_edit::extension_snap_scene(s);
+}
+
+pub fn point_edit_arc_scene(s: &mut State, mode: i32) {
+    point_edit::arc_scene(s, mode);
 }
 
 pub fn point_edit_scene(s: &mut State) {
@@ -1331,6 +1336,7 @@ pub fn toggle_bounding_boxes(s: &mut State) {
 pub fn overlay(s: &State) -> Vec<El> {
     let mut out = tool_overlay(s);
     out.extend(bounding_boxes::overlay(s));
+    out.extend(group_frame::overlay(s));
     out
 }
 

@@ -53,3 +53,7 @@ The scopes `router-board` and `footprint-assignment` (from lane board) and `text
 ## Scope move of 2026-11-23 03:14
 
 The stream `app-menus` is yours (12 open rows from lane shell, weight 27): the context menu of the schematic editor, the default hotkeys of the board editor, the Eeschema editing options, Toolbar customization, Collapse All, Expand All, Show Context Menu, Show Datasheet, Draw Bounding Boxes, the space mouse of the 2D editors, the 3D viewer preset colours, the board painter layers that differ.
+
+## Scope move of 2026-11-23 05:55
+
+The row "Python scripting: pcbnew package, plot and export classes" (`PLOT_CONTROLLER`, `PCB_PLOT_PARAMS`) is yours, in the stream `board-plot` (from lane plugins).

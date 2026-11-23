@@ -146,3 +146,48 @@ fn the_net_colour_picker_stores_the_colour_of_the_net_in_the_project_and_the_men
     assert!(!s.selected.is_empty(), "Select Net Items selects the tracks of the net");
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn the_net_display_options_set_the_net_colour_mode_and_the_ratsnest_display_as_kicads_radio_buttons_do() {
+    use super::layers_panel::nets::{pick_net_colors, pick_ratsnest};
+    use super::ratsnest::Mode;
+    let Some((directory, mut s)) = project_copy("net-display-options") else { return };
+    s.set_view(super::View::Board);
+    pick_net_colors(&mut s, 0);
+    assert_eq!(s.appearance.net_color_mode, NetColorMode::All);
+    pick_net_colors(&mut s, 2);
+    assert_eq!(s.appearance.net_color_mode, NetColorMode::Off);
+    pick_net_colors(&mut s, 1);
+    assert_eq!(s.appearance.net_color_mode, NetColorMode::Ratsnest);
+
+    pick_ratsnest(&mut s, 1);
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert_eq!(s.appearance.ratsnest_mode, Mode::Visible);
+    pick_ratsnest(&mut s, 2);
+    assert!(!s.ui.pcbnew.pcb_display_ratsnest_global, "None hides the ratsnest and keeps the mode");
+    assert_eq!(s.appearance.ratsnest_mode, Mode::Visible);
+    pick_ratsnest(&mut s, 0);
+    assert!(s.ui.pcbnew.pcb_display_ratsnest_global);
+    assert_eq!(s.appearance.ratsnest_mode, Mode::All);
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn the_colour_of_a_net_class_from_the_nets_tab_is_stored_in_the_class_and_colours_its_nets_without_a_colour_of_their_own() {
+    use super::inspector::color::{Host, Picker};
+    use super::layers_panel::nets::class_names;
+    use kelvin_engine::settings::color4d::Color4d;
+    let Some((directory, mut s)) = project_copy("net-class-color") else { return };
+    s.set_view(super::View::Board);
+    let at = class_names(&s).iter().position(|name| name == "Default").expect("the Default class is listed");
+    s.press_class_color(at);
+    assert!(matches!(s.ui.layer_picker.as_ref().map(|picker| picker.host), Some(Host::Class(open)) if open == at));
+    s.ui.layer_picker = Some(Box::new(Picker::new(Color4d::from_string("rgb(60, 120, 240)"), Color4d::UNSPECIFIED, Host::Class(at))));
+    s.apply_class_color();
+    let stored = s.engine.as_ref().unwrap().project.as_ref().unwrap().file.net_settings().classes;
+    let default = stored.iter().find(|class| class.name == "Default").expect("the Default class is stored");
+    assert_eq!(default.pcb_color.as_deref(), Some("rgb(60, 120, 240)"));
+    let reply = s.engine.as_ref().unwrap().query("board.net_colors", &json!({})).unwrap();
+    assert!(reply["nets"].as_array().unwrap().iter().any(|net| net["source"] == "netclass"), "the nets of the class take its colour");
+    let _ = std::fs::remove_dir_all(directory);
+}

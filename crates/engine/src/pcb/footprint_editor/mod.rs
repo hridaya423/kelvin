@@ -7,7 +7,7 @@
 pub mod checker;
 pub mod pad_numbering;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::V2;
 use crate::settings::footprint_editor_settings::{FootprintEditorSettings, new_footprint_editor_settings};
@@ -64,6 +64,7 @@ pub struct EditorDesignSettings {
     pub text_upright: [bool; 6],
     pub default_text_items: Vec<DefaultTextItem>,
     pub user_layer_count: i32,
+    pub user_layer_names: BTreeMap<String, String>,
 }
 
 impl EditorDesignSettings {
@@ -126,6 +127,7 @@ impl EditorDesignSettings {
             text_upright: [false; 6],
             default_text_items,
             user_layer_count: s.design_settings_user_layer_count,
+            user_layer_names: s.design_settings_default_footprint_layer_names.clone(),
         }
     }
 
@@ -199,6 +201,12 @@ pub fn holder_board(footprint: &Footprint, original: Option<&Footprint>, setting
         }
     }
     enabled = enabled.or(user_defined_layers(settings.user_layer_count));
+    for layer in Lset::user_defined_layers().ui_order() {
+        if let Some(name) = settings.user_layer_names.get(&layer.name()) {
+            enabled = enabled.or(Lset::of(&[layer]));
+            board.layers[layer.0 as usize].user_name = name.clone();
+        }
+    }
     board.enabled_layers = enabled;
     board.footprints.push(footprint.clone());
     board

@@ -86,7 +86,7 @@ impl State {
         self.set_global_ratsnest(shown);
     }
 
-    fn set_global_ratsnest(&mut self, shown: bool) {
+    pub(crate) fn set_global_ratsnest(&mut self, shown: bool) {
         self.ui.pcbnew.pcb_display_ratsnest_global = shown;
         save_app_settings(new_pcbnew_settings, &self.ui.pcbnew);
         self.appearance.set_visible(LAYER_RATSNEST, shown);

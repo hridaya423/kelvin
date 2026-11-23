@@ -32,3 +32,7 @@ The orchestrator moved the scope `setup-panels` from lane `shell` to this lane (
 ## Scope move of 2026-11-23 03:55
 
 To lane schematic (`sch-extra`): the violation `bus_to_net_conflict` and Color settings: Override individual item colors reaches the schematic painter.
+
+## Scope move of 2026-11-23 05:55
+
+To lane board (`board-extra`): the three router rows. To lane views (`views-extra`): the four panels of the DRC rule editor (bitmap overlay, condition group, condition row, object selector), Setup rules: syntax colouring and line numbers, Mouse settings: the right button drag action, Common settings: effect on the open session. You keep the colour settings, the zone rows, the DRC row, the Spacemouse row and the DRC and ERC report differences of the job rows.

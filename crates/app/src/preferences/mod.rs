@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod grid_list;
+mod layer_names;
 mod plugin_status;
 mod maintenance;
 pub(crate) mod pages;
@@ -61,6 +62,8 @@ pub struct Preferences {
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
+    pub layer_name_selected: usize,
+    pub layer_name_form: Option<layer_names::LayerNameForm>,
     pub touched: [bool; 9],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
@@ -317,6 +320,8 @@ impl State {
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
             grid_form: None,
+            layer_name_selected: 0,
+            layer_name_form: None,
             touched: [false; 9],
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,

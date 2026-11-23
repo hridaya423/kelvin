@@ -129,6 +129,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::LayerColors => layer_colors(p, c),
         Row::GridList => grid_list(p, c),
+        Row::LayerNames => layer_names(p, c),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
@@ -178,6 +179,56 @@ fn grid_list(p: &Preferences, c: &Colors) -> El {
         .child(button("down", "Move down", |s| s.grid_list_move(false)));
     let form = p.grid_form.as_ref().map(|form| grid_form(p, form, c));
     col().gap(4.0).child(col().key("preferences-grid-list").gap(1.0).px(space::ROW_PAD).max_h(170.0).scroll(ScrollSpec { stick_bottom: false }).children(items)).child(actions).children(form)
+}
+
+fn layer_names(p: &Preferences, c: &Colors) -> El {
+    let names = p.layer_name_list();
+    let selected = p.layer_name_selected.min(names.len().saturating_sub(1));
+    let items = names.into_iter().enumerate().map(|(index, (layer, name))| {
+        let on = index == selected;
+        let shown = format!("{layer}: {name}");
+        row()
+            .key(format!("preferences-layer-name-{index}"))
+            .h(ROW_H)
+            .px(12.0)
+            .items_center()
+            .radius(radius::ROW)
+            .fill(if on { c.accent_wash } else { Color::TRANSPARENT })
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("option")
+            .checked(on)
+            .label(shown.clone())
+            .child(text(shown).font(ty::LABEL).color(c.ink))
+            .on_press(move |s: &mut State| s.layer_name_select(index))
+    });
+    let button = |key: &str, label: &str, on_press: fn(&mut State)| chip(format!("preferences-layer-name-{key}"), label.to_owned(), false, c).on_press(on_press);
+    let actions = row()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .flex_wrap()
+        .child(button("add", "Add", State::layer_name_add))
+        .child(button("edit", "Edit", State::layer_name_edit))
+        .child(button("remove", "Remove", State::layer_name_remove));
+    let form = p.layer_name_form.as_ref().map(|form| layer_name_form(p, form, c));
+    let empty = p.layer_name_list().is_empty().then(|| text("No user layer has a name.").font(ty::LABEL).color(c.ink_muted).px(12.0));
+    col().gap(4.0).child(col().key("preferences-layer-names").gap(1.0).px(space::ROW_PAD).max_h(220.0).scroll(ScrollSpec { stick_bottom: false }).children(items).children(empty)).child(actions).children(form)
+}
+
+fn layer_name_form(p: &Preferences, form: &super::layer_names::LayerNameForm, c: &Colors) -> El {
+    let input = |edit: &rune::TextEdit, label: &'static str, key: &'static str, on_edit: fn(&mut State) -> &mut rune::TextEdit| {
+        TextInput::new(edit).width(Some(FIELD_W)).label(label).text_style(ty::LABEL).height(28.0).on_edit(on_edit).build(&p.kit).key(key)
+    };
+    col()
+        .gap(6.0)
+        .px(space::ROW_PAD)
+        .py(8.0)
+        .child(group_label(c, if form.editing.is_some() { "Edit layer name" } else { "Add layer name" }))
+        .child(labelled(c, "Layer (1 to 45)", input(&form.layer, "Layer", "preferences-layer-name-layer", super::layer_names::layer_of_form)))
+        .child(labelled(c, "Name", input(&form.name, "Name", "preferences-layer-name-name", super::layer_names::name_of_form)))
+        .children(form.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
+        .child(row().gap(6.0).child(chip("preferences-layer-name-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_ok())).child(chip("preferences-layer-name-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_cancel())))
 }
 
 fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> El {

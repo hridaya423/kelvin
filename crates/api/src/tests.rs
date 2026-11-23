@@ -243,3 +243,72 @@ fn inject_drc_error_puts_a_generic_marker_on_the_board_and_answers_its_id() {
     assert_eq!(status_of(&refused), ApiStatusCode::AsBadRequest as i32);
     let _ = fs::remove_dir_all(&directory);
 }
+
+fn flip(server: &mut ApiServer, file: &str, ids: &[kelvin_engine::kiid::Kiid], direction: bc::BoardFlipDirection) -> ApiResponse {
+    let header = Some(ct::ItemHeader { document: Some(board_document(file)), container: None, field_mask: None });
+    let items = ids.iter().map(|id| ct::Kiid { value: id.to_string() }).collect();
+    send(server, &bc::FlipItems { header, items, direction: direction as i32 })
+}
+
+#[test]
+fn flip_items_flips_a_pad_about_its_own_position_and_a_second_flip_restores_it() {
+    use kelvin_engine::pcb::pad::PadAttrib;
+    let directory = pic_programmer_copy("flip-pad");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    let (footprint, pad) = server
+        .engine
+        .design()
+        .board
+        .as_ref()
+        .expect("a board")
+        .1
+        .footprints
+        .iter()
+        .find_map(|footprint| footprint.pads.iter().find(|pad| pad.attribute == PadAttrib::Smd).map(|pad| (footprint.uuid, pad.uuid)))
+        .expect("pic_programmer has an SMD pad");
+    let pad_of = |server: &ApiServer| {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        board.footprints.iter().find(|candidate| candidate.uuid == footprint).expect("the footprint stays").pads.iter().find(|candidate| candidate.uuid == pad).expect("the pad stays").clone()
+    };
+    let before = pad_of(&server);
+    let response = flip(&mut server, "pic_programmer.kicad_pcb", &[pad], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    let answer = unpack_any::<bc::FlipItemsResponse>(&response.message.expect("a message")).expect("a flip response");
+    assert_eq!(answer.flipped_items.len(), 1);
+    assert_eq!(answer.flipped_items[0].status.as_ref().expect("a status").code, cmd::ItemStatusCode::IscOk as i32);
+    assert!(answer.flipped_items[0].item.is_some(), "the flipped pad comes back");
+    let once = pad_of(&server);
+    assert_eq!(once.pos, before.pos, "the pad flips about its own position");
+    assert_ne!(format!("{once:?}"), format!("{before:?}"), "the pad is on the other side now");
+    let response = flip(&mut server, "pic_programmer.kicad_pcb", &[pad], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    assert_eq!(format!("{:?}", pad_of(&server)), format!("{before:?}"), "two flips restore the pad");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn flip_items_flips_the_members_of_a_group_about_the_centre_of_the_group() {
+    let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
+    let directory = std::env::temp_dir().join(format!("kelvin-api-flip-group-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&directory);
+    fs::create_dir_all(&directory).expect("the folder is made");
+    for name in ["groups_load_save.kicad_pcb", "groups_load_save.kicad_pro"] {
+        fs::copy(source.join(name), directory.join(name)).expect("the file is copied");
+    }
+    let mut server = ApiServer::new(Engine::open(&directory.join("groups_load_save.kicad_pcb")).expect("the board opens"));
+    let group = server.engine.design().board.as_ref().expect("a board").1.groups[0].uuid;
+    let members = |server: &ApiServer| {
+        let (_, board) = server.engine.design().board.as_ref().expect("a board");
+        format!("{:?}{:?}{:?}{:?}", board.footprints, board.tracks, board.drawings, board.zones)
+    };
+    let before = members(&server);
+    let response = flip(&mut server, "groups_load_save.kicad_pcb", &[group], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    let answer = unpack_any::<bc::FlipItemsResponse>(&response.message.expect("a message")).expect("a flip response");
+    assert_eq!(answer.flipped_items[0].status.as_ref().expect("a status").code, cmd::ItemStatusCode::IscOk as i32);
+    assert_ne!(members(&server), before, "the members of the group changed");
+    let response = flip(&mut server, "groups_load_save.kicad_pcb", &[group], bc::BoardFlipDirection::BfdTopBottom);
+    assert_eq!(status_of(&response), ApiStatusCode::AsOk as i32);
+    assert_eq!(members(&server), before, "two flips about the same centre restore the members");
+    let _ = fs::remove_dir_all(&directory);
+}

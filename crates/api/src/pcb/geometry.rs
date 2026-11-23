@@ -24,7 +24,7 @@ use crate::kiapi::common::{ApiResponseStatus, ApiStatusCode};
 use crate::server::{bad_request, status, unhandled};
 use crate::utils::{pack_box2, pack_poly_line, unpack_vector2};
 
-fn with_expr_board<R>(engine: &Engine, look: impl FnOnce(&ExprBoard, &BoardDesignSettings) -> R) -> Result<R, ApiResponseStatus> {
+pub(super) fn with_expr_board<R>(engine: &Engine, look: impl FnOnce(&ExprBoard, &BoardDesignSettings) -> R) -> Result<R, ApiResponseStatus> {
     let (_, board) = board(engine);
     let file = engine.project.as_ref().map(|project| &project.file);
     let settings = BoardDesignSettings::load(file, board);

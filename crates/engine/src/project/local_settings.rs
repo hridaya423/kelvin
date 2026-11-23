@@ -169,6 +169,10 @@ impl LocalSettings {
         Ok(LocalSettings { document })
     }
 
+    pub fn apply_defaults(&mut self) {
+        super::project_file::defaults::merge_missing(&mut self.document, LocalSettings::new_default("").document);
+    }
+
     pub fn write(&self) -> String {
         json::dump(&self.document)
     }
@@ -246,5 +250,16 @@ mod tests {
         assert_eq!(local.board(), board);
         assert_eq!(local.get("board.extra"), Some(&Value::Bool(true)));
         assert_eq!(local.get("git.ssh_key"), Some(&Value::String(String::new())));
+    }
+
+    #[test]
+    fn apply_defaults_fills_missing_keys_and_keeps_present_ones() {
+        let mut local = LocalSettings::parse("{\"board\": {\"active_layer\": 4, \"extra\": true}}").unwrap();
+        local.apply_defaults();
+        assert_eq!(local.get("board.active_layer"), Some(&Value::from(4)));
+        assert_eq!(local.get("board.extra"), Some(&Value::Bool(true)));
+        assert_eq!(local.get("board.net_color_mode"), Some(&Value::from(1)));
+        assert_eq!(local.get("meta.version"), Some(&Value::from(5)));
+        assert_eq!(local.get("git.repo_type"), Some(&Value::String(String::new())));
     }
 }

@@ -38,6 +38,7 @@ pub enum Row {
     Number { label: &'static str, path: &'static str, unit: &'static str, scale: f64, whole: bool, range: Option<(f64, f64)> },
     Swatch(&'static str, &'static str, [f64; 4]),
     Text(&'static str, &'static str),
+    TextItems,
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
     LayerColors,
@@ -595,7 +596,7 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-const FP_LAYERS: Names = &[
+pub(super) const FP_LAYERS: Names = &[
     ("F.SilkS", "F.Silkscreen"),
     ("B.SilkS", "B.Silkscreen"),
     ("F.Fab", "F.Fab"),
@@ -675,9 +676,7 @@ static FP_DEFAULTS: &[Row] = &[
     Row::Check("Show value", "design_settings.default_footprint_text_items.1.1"),
     Row::Name("Value layer", "design_settings.default_footprint_text_items.1.2", FP_LAYERS),
     Row::Group("Default Text Items for New Footprints"),
-    Row::Text("Text item", "design_settings.default_footprint_text_items.2.0"),
-    Row::Check("Show text item", "design_settings.default_footprint_text_items.2.1"),
-    Row::Name("Text item layer", "design_settings.default_footprint_text_items.2.2", FP_LAYERS),
+    Row::TextItems,
 ];
 
 pub static PAGES: [Page; 31] = [
@@ -718,6 +717,7 @@ impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
             Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::GridList | Row::PythonStatus => None,
+            Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),
             Row::Number { label, .. } => Some(label),

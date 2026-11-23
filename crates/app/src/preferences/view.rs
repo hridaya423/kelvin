@@ -4,7 +4,8 @@ use kelvin_engine::settings::color4d::Color4d;
 use rune::{Color, Cursor, El, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, TextInput};
 
-use super::pages::{Maintenance, PAGES, Row};
+use super::pages::{FP_LAYERS, Maintenance, PAGES, Row};
+use super::text_items::text_item_of;
 use super::{COLOR_PREVIEW_SIZE, Preferences, TITLE, edit_of, filter_of};
 use kelvin_app::canvas::CANVAS_MARK;
 use crate::shell::{PREVIEW, State};
@@ -129,6 +130,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::LayerColors => layer_colors(p, c),
         Row::GridList => grid_list(p, c),
+        Row::TextItems => text_items(p, c),
         Row::PythonStatus => text(p.python_status()).font(ty::LABEL).color(c.ink_muted).wrap().px(space::ROW_PAD),
         Row::Swatch(label, path, _) => {
             let current = p.json(file, path).and_then(Color4d::from_json).unwrap_or(Color4d::UNSPECIFIED);
@@ -143,6 +145,29 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
             labelled(c, label, swatch)
         }
     }
+}
+
+fn text_items(p: &Preferences, c: &Colors) -> El {
+    let items = p.text_items.iter().enumerate().map(|(item, edit)| {
+        let input = TextInput::new(edit)
+            .width(Some(TEXT_W))
+            .label("Text item")
+            .text_style(ty::LABEL)
+            .height(28.0)
+            .on_edit(move |s: &mut State| text_item_of(s, item))
+            .on_change(move |s: &mut State, _| s.preferences_text_item_edited(item))
+            .build(&p.kit)
+            .key(format!("preferences-text-item-{item}"));
+        let layer = p.text_item_layer(item);
+        let chips = FP_LAYERS.iter().map(|(value, name)| {
+            let value: &'static str = value;
+            chip(format!("preferences-text-item-{item}-{value}"), (*name).to_owned(), value == layer, c).on_press(move |s: &mut State| s.preferences_text_item_layer(item, value))
+        });
+        let delete = chip(format!("preferences-text-item-{item}-delete"), "Delete".to_owned(), false, c).on_press(move |s: &mut State| s.preferences_text_item_delete(item));
+        col().gap(4.0).pb(8.0).child(row().gap(8.0).items_center().px(space::ROW_PAD).child(input).child(delete)).child(row().role("radiogroup").label("Layer").flex_wrap().gap(6.0).px(space::ROW_PAD).children(chips))
+    });
+    let add = chip("preferences-text-item-add".to_owned(), "Add text item".to_owned(), false, c).on_press(|s: &mut State| s.preferences_text_item_add());
+    col().gap(4.0).children(items).child(row().px(space::ROW_PAD).child(add))
 }
 
 fn grid_list(p: &Preferences, c: &Colors) -> El {

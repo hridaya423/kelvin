@@ -6,7 +6,7 @@ use kelvin_engine::pcb::model3d::resolver::FilenameResolver;
 use kelvin_engine::project::env_vars::Environment;
 use kelvin_engine::pcb::footprint::Model3d;
 use rune::{El, FileDialogOptions, Key, TextEdit, Tx, col, el, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Kit, TextInput};
+use rune_kit::{Button, ButtonVariant, Kit, Select, SelectAppearance, TextInput};
 use serde_json::json;
 
 use super::preview;
@@ -38,6 +38,8 @@ pub struct ModelsPanel {
     pub(crate) rows: Vec<ModelRow>,
     selected: usize,
     browse: Option<Browse>,
+    directory: String,
+    directories_open: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -109,6 +111,16 @@ fn number(edit: &TextEdit) -> Option<f64> {
 }
 
 impl ModelsPanel {
+    #[cfg(test)]
+    pub(crate) fn set_directory(&mut self, directory: &str) {
+        self.directory = directory.to_owned();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn directory(&self) -> &str {
+        &self.directory
+    }
+
     fn models(&self) -> Option<Vec<Model3d>> {
         self.rows.iter().map(ModelRow::model).collect()
     }
@@ -134,6 +146,8 @@ impl State {
             rows: footprint.models.iter().map(ModelRow::new).collect(),
             selected: 0,
             browse: None,
+            directory: String::new(),
+            directories_open: false,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.palette.form = None;
@@ -151,6 +165,8 @@ impl State {
             rows: footprint.models.iter().map(ModelRow::new).collect(),
             selected: 0,
             browse: None,
+            directory: String::new(),
+            directories_open: false,
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.kept_form = self.palette.form.take().map(Box::new);
@@ -204,9 +220,13 @@ impl State {
 
     pub fn take_models_browse(&mut self, tx: &mut Tx) -> bool {
         let Some(browse) = self.viewer3d.models_panel.as_mut().and_then(|panel| panel.browse.take()) else { return false };
-        let options = FileDialogOptions { title: "Select 3D Model".into(), ..FileDialogOptions::default() }.filter("3D models", &["wrl", "wrz", "stp", "step", "stpz", "igs", "iges"]);
+        let directory = self.viewer3d.models_panel.as_ref().map(|panel| std::path::PathBuf::from(&panel.directory)).filter(|directory| directory.is_dir());
+        let options = FileDialogOptions { title: "Select 3D Model".into(), directory, ..FileDialogOptions::default() }.filter("3D models", &["wrl", "wrz", "stp", "step", "stpz", "igs", "iges"]);
         tx.open_file(options, move |s: &mut State, result, _| match result {
             Ok(Some(path)) => {
+                if let (Some(panel), Some(parent)) = (s.viewer3d.models_panel.as_mut(), path.parent()) {
+                    panel.directory = parent.to_string_lossy().into_owned();
+                }
                 let shortened = s.shorten_model_path(&path.to_string_lossy());
                 s.footprint_models_chosen(browse, &shortened);
             }
@@ -214,6 +234,11 @@ impl State {
             Err(error) => s.toast("No file dialog", error.to_string(), false),
         });
         true
+    }
+
+    pub(crate) fn available_model_directories(&self) -> Vec<String> {
+        let project_dir = self.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.path.parent().map(std::path::Path::to_path_buf));
+        FilenameResolver::new(crate::library_tables::environment(self), project_dir.as_deref()).available_directories()
     }
 
     pub(crate) fn shorten_model_path(&self, full_path: &str) -> String {
@@ -303,9 +328,35 @@ fn preview_well(s: &State, c: &Colors) -> El {
         .children(note)
 }
 
+fn directories_line(s: &State, p: &ModelsPanel, c: &Colors, layer: &mut Vec<El>) -> El {
+    let directories = s.available_model_directories();
+    let names: Vec<&str> = directories.iter().map(String::as_str).collect();
+    let current = names.iter().copied().find(|name| *name == p.directory);
+    let choice = Select::new("models-directories", &names)
+        .appearance(SelectAppearance::Field)
+        .width(440.0)
+        .current(current)
+        .label("Available paths")
+        .open(p.directories_open)
+        .on_toggle(|s: &mut State| panel(s).directories_open = !panel(s).directories_open)
+        .on_close(|s: &mut State| panel(s).directories_open = false)
+        .on_choose(|s: &mut State, chosen, _| panel(s).directory = chosen.to_owned())
+        .build(&p.kit, layer);
+    row()
+        .px(space::ROW_PAD)
+        .gap(8.0)
+        .items_center()
+        .child(row().w(LABEL_W).items_center().child(text("Available paths").font(ty::LABEL).color(c.ink)))
+        .child(choice)
+        .child(spacer())
+        .child(Button::new("Configure Paths...").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.open_configure_paths()).build(&p.kit).key("models-configure-paths"))
+}
+
 pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
     let p = s.viewer3d.models_panel.as_ref()?;
     let c = &s.theme.c;
+    let mut layer = Vec::new();
+    let directories = directories_line(s, p, c, &mut layer);
     let list = if p.rows.is_empty() {
         col().px(space::ROW_PAD).child(text("This footprint has no 3D model.").font(ty::LABEL).color(c.ink_muted))
     } else {
@@ -355,9 +406,11 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .label(TITLE)
         .child(row().px(16.0).h(40.0).items_center().child(text(title).font(ty::BODY_STRONG).color(c.ink)))
         .child(preview_well(s, c))
+        .child(directories)
         .child(models)
         .children(detail)
         .child(footer)
+        .children(layer)
         .on_key(|s: &mut State, ev, tx| {
             let ok = ev.key == Key::Enter && s.viewer3d.models_panel.as_ref().is_some_and(|panel| panel.models().is_some());
             if ok {

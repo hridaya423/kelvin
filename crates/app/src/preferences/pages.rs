@@ -50,6 +50,7 @@ pub enum Row {
     PythonStatus,
     ApiStatus,
     ActionPlugins,
+    Adapter,
 }
 
 pub struct Page {
@@ -90,10 +91,11 @@ const MAGNETIC: Options = &[(0, "Never"), (1, "When routing tracks"), (2, "Alway
 const DRAG_ACTION: Options = &[(2, "Pan"), (1, "Zoom"), (3, "None")];
 const THEMES: Options = &[(0, "Light"), (1, "Dark"), (2, "Automatic")];
 
-static COMMON: [Row; 31] = [
+static COMMON: [Row; 32] = [
     Row::Group("Rendering Engine"),
     Row::Pick("Rendering engine", "graphics.canvas_type", &[(1, "Accelerated Graphics"), (2, "Fallback Graphics")]),
     Row::Pick("Antialiasing", "graphics.antialiasing_mode", &[(0, "No Antialiasing"), (1, "Fast Antialiasing"), (2, "High Quality Antialiasing")]),
+    Row::Adapter,
     Row::Group("Helper Applications"),
     Row::Text("Text editor", "system.text_editor"),
     Row::Text("File manager", "system.file_explorer"),
@@ -746,6 +748,7 @@ impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
             Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins => None,
+            Row::Adapter => Some("Graphics adapter"),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

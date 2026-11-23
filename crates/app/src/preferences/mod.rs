@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_configure_preferences.cpp (the paged dialog of Preferences > Preferences...: OK writes the settings files, Cancel leaves them).
 
 mod action_plugins;
+pub(crate) mod adapter;
 mod grid_list;
 mod layer_names;
 pub(crate) mod plugin_status;
@@ -66,6 +67,9 @@ pub struct Preferences {
     pub pl_editor: JsonSettings<PlEditorSettings>,
     pub colors: BoardColors,
     pub interpreter_before: String,
+    pub adapter: adapter::Adapter,
+    pub adapter_before: adapter::Adapter,
+    pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
@@ -363,6 +367,7 @@ pub fn filter_of(s: &mut State) -> &mut TextEdit {
 
 impl State {
     pub fn open_preferences(&mut self) {
+        let (adapter, adapters) = adapter::open_state();
         let mut preferences = Preferences {
             page: 0,
             reveal: false,
@@ -378,6 +383,9 @@ impl State {
             pl_editor: loaded(new_pl_editor_settings),
             colors: self.board_colors(),
             interpreter_before: String::new(),
+            adapter: adapter.clone(),
+            adapter_before: adapter,
+            adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
             plugin_entries: self.plugins.entries.clone(),
@@ -586,6 +594,7 @@ impl State {
             if !preferences.changed_viewer3d.is_empty() {
                 save_viewer3d_options(&preferences, &dir);
             }
+            preferences.save_adapter(&dir);
         }
         self.apply_preferences(&preferences);
     }

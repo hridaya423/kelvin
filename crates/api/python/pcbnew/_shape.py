@@ -1,4 +1,5 @@
 from . import _constants as C
+from ._arc import arc_polyline_points
 from ._geometry import VECTOR2I
 from ._shape_base import SHAPE
 from ._shape_simple import SHAPE_CIRCLE, SHAPE_RECT, SHAPE_SEGMENT
@@ -103,6 +104,13 @@ def _chain(message):
         if which == "point":
             points.append(VECTOR2I(node.point.x_nm, node.point.y_nm))
         elif which == "arc":
-            points.append(VECTOR2I(node.arc.start.x_nm, node.arc.start.y_nm))
-            points.append(VECTOR2I(node.arc.end.x_nm, node.arc.end.y_nm))
+            arc = node.arc
+            polyline = arc_polyline_points(
+                (arc.start.x_nm, arc.start.y_nm), (arc.mid.x_nm, arc.mid.y_nm), (arc.end.x_nm, arc.end.y_nm)
+            )
+            if points and (points[-1].x, points[-1].y) == polyline[0]:
+                polyline = polyline[1:]
+            points.extend(VECTOR2I(x, y) for x, y in polyline)
+    if message.closed and len(points) > 1 and (points[0].x, points[0].y) == (points[-1].x, points[-1].y):
+        points.pop()
     return SHAPE_LINE_CHAIN(points, message.closed)

@@ -172,6 +172,23 @@
 			)
 		)
 	)
+	(footprint "fixture:ball"
+		(layer "F.Cu")
+		(uuid "34337e66-7ffd-5026-9465-c5d47be35d2b")
+		(at 72 32)
+		(attr through_hole)
+		(model "${KIPRJMOD}/ball.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

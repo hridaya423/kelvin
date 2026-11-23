@@ -124,6 +124,12 @@ fn footprint_shown(host: &Host, f: usize) -> bool {
     }
 }
 
+fn generator_of(board: &Board, item: ItemId) -> Option<usize> {
+    let ItemId::Track(track) = item else { return None };
+    let uuid = board.tracks.get(track as usize)?.uuid();
+    board.generators.iter().position(|generator| generator.members.contains(&uuid))
+}
+
 fn selects_alone(host: &Host, item: ItemId) -> bool {
     match item.parent_footprint() {
         None => !host.footprint_editor || !matches!(item, ItemId::Footprint(_)),
@@ -247,7 +253,9 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         if item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) {
             continue;
         }
-        if selects_alone(&host, item) {
+        if let Some(generator) = generator_of(board, item) {
+            add(&mut hits, ItemId::Generator(generator as u32), distance, &[h]);
+        } else if selects_alone(&host, item) {
             add(&mut hits, item, distance, &[h]);
         }
         if let Some(f) = item.parent_footprint()

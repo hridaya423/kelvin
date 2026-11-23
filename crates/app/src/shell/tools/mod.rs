@@ -530,6 +530,10 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
     pick::start(s, item, x, y, then);
 }
 
+pub fn start_pick_area(s: &mut State) {
+    pick::start_area(s);
+}
+
 pub fn start_pick_member(s: &mut State) {
     pick::start_member(s);
 }

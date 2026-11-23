@@ -3667,11 +3667,12 @@ fn the_repeat_layout_dialog_lists_the_target_areas_with_their_status_and_repeats
     };
 
     s.set_selection(Default::default());
-    assert!(super::kicad_action::disabled(&s, "pcbnew.Multichannel.repeatLayout").is_some(), "without a reference area the action says why it cannot run");
-
-    let reference = zone(&s, "Test1");
-    s.set_selection([reference.uuid].into_iter().collect());
     s.run(Action::Command("pcbnew.Multichannel.repeatLayout"));
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "without a reference area the action starts the picker");
+    let reference = zone(&s, "Test1");
+    super::tools::pick_click(&mut s, reference.outline[0].points[0]);
+    assert!(s.tools.active.is_none(), "the click on a rule area ends the picker");
+    assert_eq!(s.shown_selection(), vec![reference.uuid], "the picked area is the selection");
     let form = s.palette.form.as_ref().expect("the dialog opens");
     assert_eq!(form.name, "board.repeat_layout");
     let row = form.fields.iter().find(|field| field.def.name == "area_0").expect("a row for the target area");

@@ -2007,6 +2007,8 @@ impl State {
             Action::ImportNetlist => crate::dialogs::open(self, &crate::dialogs::pcb::IMPORT_NETLIST),
             Action::UpdatePcbFromSchematic => crate::dialogs::open(self, &crate::dialogs::pcb::UPDATE_PCB),
             Action::UpdateSchematicFromPcb => crate::dialogs::open(self, &crate::dialogs::sch::UPDATE_FROM_PCB),
+            Action::RescueSymbols => crate::dialogs::sch::open_rescue(self),
+            Action::RemapSymbols => crate::dialogs::open(self, &crate::dialogs::sch::REMAP_SYMBOLS),
             Action::DiffSymbol => self.diff_selected_symbol(),
             Action::Hotkeys => palette::hotkeys::open(self),
             Action::About => palette::about::open(self),
@@ -3616,6 +3618,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.run(Action::SymbolNewSymbol);
     }),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
+    ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
+    ("remap-symbols", |s| s.run(Action::RemapSymbols)),
     ("pin-properties", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Device:R".into(), true);

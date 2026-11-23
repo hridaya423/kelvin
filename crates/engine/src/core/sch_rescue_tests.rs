@@ -63,18 +63,18 @@ fn lib_ids(engine: &Engine) -> Vec<String> {
 #[test]
 fn a_project_without_a_cache_library_has_nothing_to_save() {
     let mut engine = project("none", false);
+    assert_eq!(engine.query("project.rescue_candidates", &json!({})).unwrap()["candidates"], json!([]));
     let done = engine.apply_batch(&[call("project.rescue_symbols", json!({}))]).unwrap();
-    assert_eq!(done.output[0]["messages"][0]["message"], "This project has nothing to rescue.");
+    assert_eq!(done.output[0]["messages"][0]["message"], "No symbols were rescued.");
     assert!(!engine.can_undo());
 }
 
 #[test]
 fn a_cached_symbol_that_differs_from_its_library_symbol_goes_into_the_new_library_in_one_undo_step() {
     let mut engine = project("modified", true);
-    let dry = engine.apply_batch(&[call("project.rescue_symbols", json!({ "dry_run": true }))]).unwrap();
-    assert_eq!(dry.output[0]["candidates"][0]["action"], "Rescue modified symbol Test:R to t-rescue:R-Test");
-    assert_eq!(dry.output[0]["rescued"], 0);
-    assert!(!engine.can_undo(), "a dry run changes nothing");
+    let listed = engine.query("project.rescue_candidates", &json!({})).unwrap();
+    assert_eq!(listed["candidates"][0]["action"], "Rescue modified symbol Test:R to t-rescue:R-Test");
+    assert!(!engine.can_undo(), "the query changes nothing");
 
     let none = engine.apply_batch(&[call("project.rescue_symbols", json!({ "symbols": ["Other:X"] }))]).unwrap();
     assert_eq!(none.output[0]["messages"][0]["message"], "No symbols were rescued.");
@@ -82,8 +82,7 @@ fn a_cached_symbol_that_differs_from_its_library_symbol_goes_into_the_new_librar
     let done = engine.apply_batch(&[call("project.rescue_symbols", json!({}))]).unwrap();
     assert_eq!(done.output[0]["rescued"], 1);
     assert_eq!(lib_ids(&engine), ["t-rescue:R-Test"]);
-    let again = engine.apply_batch(&[call("project.rescue_symbols", json!({}))]).unwrap();
-    assert_eq!(again.output[0]["messages"][0]["message"], "This project has nothing to rescue.", "the symbol is in a library now");
+    assert_eq!(engine.query("project.rescue_candidates", &json!({})).unwrap()["candidates"], json!([]), "the symbol is in a library now");
 
     engine.save().unwrap();
     let dir = engine.design().dir.clone();

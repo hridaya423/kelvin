@@ -1045,6 +1045,78 @@ fn update_schematic_from_pcb_opens_with_kicads_options_reports_a_dry_run_and_the
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+const CACHE_LIB: &str = "EESchema-LIBRARY Version 2.4
+#encoding utf-8
+#
+# pic_programmer-D
+#
+DEF pic_programmer-D D 0 40 N N 1 F N
+F0 \"D\" 0 0 50 H V C CNN
+                         F1 \"D\" 0 0 50 H V C CNN
+F2 \"\" 0 0 50 H I C CNN
+F3 \"\" 0 0 50 H I C CNN
+DRAW
+X ~ 9 0 100 50 D 50 50 1 1 P
+ENDDRAW
+ENDDEF
+#
+#End Library
+";
+
+fn symbol_ids(s: &State) -> Vec<String> {
+    s.engine.as_ref().unwrap().design().schematic().screens.iter().flat_map(|loaded| loaded.screen.items.iter()).filter_map(|item| match item {
+        kelvin_engine::sch::screen::SchItem::Symbol(symbol) => Some(symbol.lib_id.format()),
+        _ => None,
+    }).collect()
+}
+
+#[test]
+fn rescue_symbols_says_when_the_project_has_nothing_to_rescue_and_otherwise_lists_the_candidates_and_rescues_the_ticked_ones() {
+    let Some((directory, mut s)) = project_copy("rescue") else { return };
+    s.run(Action::RescueSymbols);
+    assert!(s.palette.form.is_none(), "no candidate, no dialog");
+    let toast = s.ui.toasts.last().expect("KiCad's message box becomes a toast");
+    assert_eq!((toast.title.as_str(), toast.detail.as_str()), ("Project Rescue Helper", "This project has nothing to rescue."));
+    s.ui.toasts.clear();
+
+    std::fs::write(directory.join("pic_programmer-cache.lib"), CACHE_LIB).unwrap();
+    s.run(Action::RescueSymbols);
+    let form = s.palette.form.as_ref().expect("the Project Rescue Helper opens");
+    assert_eq!((form.name, form.dialog.unwrap().title), ("project.rescue_symbols", "Project Rescue Helper"));
+    assert_eq!(form.ticks("symbols"), [("pic_programmer:D", true)], "each candidate starts ticked, as in KiCad");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none(), "OK closes the dialog");
+    assert!(symbol_ids(&s).contains(&"pic_programmer-rescue:D-pic_programmer".to_owned()), "{:?}", symbol_ids(&s));
+    assert!(s.engine.as_ref().unwrap().can_undo(), "the rescue is one undo step");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn skipping_the_rescue_tells_that_no_symbols_were_rescued() {
+    let Some((directory, mut s)) = project_copy("rescue-skip") else { return };
+    std::fs::write(directory.join("pic_programmer-cache.lib"), CACHE_LIB).unwrap();
+    s.run(Action::RescueSymbols);
+    s.palette.form.as_mut().unwrap().tick_all("symbols", false);
+    crate::dialogs::remember(&mut s);
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.detail.as_str()), Some("No symbols were rescued."));
+    assert!(!s.engine.as_ref().unwrap().can_undo());
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn remap_symbols_backs_up_the_project_and_reports_its_messages() {
+    let Some((directory, mut s)) = project_copy("remap") else { return };
+    s.run(Action::RemapSymbols);
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    assert_eq!((form.name, form.dialog.unwrap().title), ("project.remap_symbols", "Remap Symbols"));
+    form::apply(&mut s);
+    assert!(s.palette.form.is_some(), "the dialog stays open and shows the report");
+    let messages: Vec<String> = s.last_output["messages"].as_array().unwrap().iter().map(|row| row["message"].as_str().unwrap().to_owned()).collect();
+    assert!(messages.first().is_some_and(|text| text.starts_with("Backing up file ")), "{messages:?}");
+    assert_eq!(messages.last().map(String::as_str), Some("Symbol library table mapping complete!"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 #[test]
 fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_options_to_the_session() {
     let mut s = State::blank();

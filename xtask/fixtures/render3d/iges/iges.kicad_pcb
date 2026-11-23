@@ -172,6 +172,40 @@
 			)
 		)
 	)
+	(footprint "fixture:ball"
+		(layer "F.Cu")
+		(uuid "34337e66-7ffd-5026-9465-c5d47be35d2b")
+		(at 72 32)
+		(attr through_hole)
+		(model "${KIPRJMOD}/ball.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
+	(footprint "fixture:ring"
+		(layer "F.Cu")
+		(uuid "1fb0678f-a328-5f58-b40b-e0cb43d3f8e3")
+		(at 72 46)
+		(attr through_hole)
+		(model "${KIPRJMOD}/ring.igs"
+			(offset
+				(xyz 0 0 0)
+			)
+			(scale
+				(xyz 1 1 1)
+			)
+			(rotate
+				(xyz 0 0 0)
+			)
+		)
+	)
 	(gr_rect
 		(start 0 0)
 		(end 80 65)

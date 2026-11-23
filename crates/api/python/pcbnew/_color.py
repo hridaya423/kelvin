@@ -2,7 +2,7 @@ import math
 import re
 
 from ._geometry import KiROUND
-from ._structs import _int, _Struct
+from ._structs import SwigPyObject, _int, _Struct
 
 COLOR_REFS = (
     (0, 0, 0, 0),
@@ -75,18 +75,42 @@ def _parse_wx_colour(text):
     return None
 
 
+def _channel_property(name):
+    slot = "_" + name
+
+    def getter(self):
+        return self.__dict__[slot]
+
+    def setter(self, value):
+        if not isinstance(value, (int, float)):
+            raise TypeError(f"in method 'COLOR4D_{name}_set', argument 2 of type 'double'")
+        self.__dict__[slot] = float(value)
+
+    return property(getter, setter)
+
+
 class COLOR4D:
+    r = _channel_property("r")
+    g = _channel_property("g")
+    b = _channel_property("b")
+    a = _channel_property("a")
+
+    @property
+    def m_text(self):
+        return SwigPyObject("std::shared_ptr< wxString > *")
+
+    @m_text.setter
+    def m_text(self, value):
+        raise TypeError("in method 'COLOR4D_m_text_set', argument 2 of type 'std::shared_ptr< wxString > *'")
+
     def __init__(self, *arguments):
         self.r, self.g, self.b, self.a = 0.0, 0.0, 0.0, 1.0
-        self.m_text = None
+        self._label = None
         if len(arguments) == 4:
             self.r, self.g, self.b, self.a = (float(value) for value in arguments)
-        elif len(arguments) == 1 and isinstance(arguments[0], COLOR4D):
-            other = arguments[0]
-            self.r, self.g, self.b, self.a, self.m_text = other.r, other.g, other.b, other.a, other.m_text
         elif len(arguments) == 1 and isinstance(arguments[0], str):
             if not self.SetFromHexString(arguments[0]) and not self.SetFromWxString(arguments[0]):
-                self.m_text = arguments[0]
+                self._label = arguments[0]
         elif len(arguments) != 0:
             raise TypeError("Wrong number or type of arguments for overloaded function 'new_COLOR4D'.")
 
@@ -95,7 +119,7 @@ class COLOR4D:
         if parsed is None:
             return False
         self.r, self.g, self.b, self.a = (channel / 255.0 for channel in parsed)
-        self.m_text = None
+        self._label = None
         return True
 
     def SetFromHexString(self, text):
@@ -116,11 +140,11 @@ class COLOR4D:
             self.g = ((value >> 8) & 0xFF) / 255.0
             self.b = (value & 0xFF) / 255.0
             self.a = 1.0
-        self.m_text = None
+        self._label = None
         return True
 
     def ToHexString(self):
-        return "#%02X%02X%02X%02X" % tuple(KiROUND(channel * 255.0) for channel in (self.r, self.g, self.b, self.a))
+        return "#%02X%02X%02X%02X" % tuple(KiROUND(channel * 255.0) & 0xFFFFFFFF for channel in (self.r, self.g, self.b, self.a))
 
     def ToCSSString(self):
         red, green, blue, alpha = (_channel(self.r), _channel(self.g), _channel(self.b), _channel(self.a))
@@ -136,7 +160,7 @@ class COLOR4D:
         self.g = max(0, min(255, int(green))) / 255.0
         self.b = max(0, min(255, int(blue))) / 255.0
         self.a = max(0.0, min(1.0, float(alpha)))
-        self.m_text = None
+        self._label = None
         return self
 
     def LegacyMix(self, other):
@@ -170,7 +194,7 @@ class COLOR4D:
         else:
             self.r += p
             self.b += q
-        self.m_text = None
+        self._label = None
 
     def FromHSV(self, hue, saturation, value):
         if saturation <= 0.0:
@@ -197,7 +221,7 @@ class COLOR4D:
             self.r, self.g, self.b = t, p, value
         else:
             self.r, self.g, self.b = value, p, q
-        self.m_text = None
+        self._label = None
 
     def ToHSL(self, *outputs):
         raise TypeError("in method 'COLOR4D_ToHSL', argument 2 of type 'double &'")
@@ -296,8 +320,8 @@ class COLOR4D:
         return (self.r - other.r) * (self.r - other.r) + (self.g - other.g) * (self.g - other.g) + (self.b - other.b) * (self.b - other.b)
 
     def Compare(self, other):
-        if self.m_text or other.m_text:
-            return -1 if (self.m_text or "") < (other.m_text or "") else 1
+        if self._label or other._label:
+            return -1 if (self._label or "") < (other._label or "") else 1
         for mine, theirs in ((self.r, other.r), (self.g, other.g), (self.b, other.b), (self.a, other.a)):
             if mine != theirs:
                 return -1 if mine < theirs else 1

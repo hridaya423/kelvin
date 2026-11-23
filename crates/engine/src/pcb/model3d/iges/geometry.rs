@@ -2,7 +2,8 @@
 // with truck in place of OpenCASCADE.
 
 use truck_meshalgo::prelude::*;
-use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve, Processor, RevolutedCurve};
+use truck_stepio::r#in::alias::re_exports::{BSplineCurve, BSplineSurface, KnotVec, Line, NurbsCurve, NurbsSurface, Plane, PolylineCurve, Processor, RevolutedCurve, Sphere as TruckSphere, Torus};
+use truck_stepio::r#in::alias::Sphere;
 use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
 
 use super::records::{Entry, Iges};
@@ -199,6 +200,8 @@ impl Builder<'_> {
             }
             192 => self.cylinder(entry),
             194 => self.cone(entry),
+            196 => self.sphere(entry),
+            198 => self.torus(entry),
             _ => None,
         }
     }
@@ -206,7 +209,7 @@ impl Builder<'_> {
     fn quadric_frame(&self, entry: &Entry, location: usize, axis: usize, reference: usize) -> Option<(Point3, Vector3, Vector3, Vector3)> {
         let place = self.mover(entry);
         let origin = place(self.location(entry.pointer(location))?);
-        let axis = self.direction(entry.pointer(axis))?;
+        let axis = if entry.pointer(axis) == 0 { [0.0, 0.0, 1.0] } else { self.direction(entry.pointer(axis))? };
         let axis = unit(sub(place(axis), place([0.0; 3])))?;
         let reference = (entry.pointer(reference) != 0).then(|| self.direction(entry.pointer(reference))).flatten().map(|d| sub(place(d), place([0.0; 3])));
         let helper = if axis[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
@@ -235,6 +238,22 @@ impl Builder<'_> {
         surface.transform_by(frame);
         surface.invert();
         Some(Surface::ElementarySurface(Box::new(ElementarySurface::ConicalSurface(surface))))
+    }
+
+    fn sphere(&self, entry: &Entry) -> Option<Surface> {
+        let (origin, x, y, z) = self.quadric_frame(entry, 0, 2, 3)?;
+        let radius = entry.real(1).filter(|radius| *radius > 1e-12)?;
+        let frame = Matrix4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), origin.to_homogeneous());
+        let surface = Processor::new(Sphere(TruckSphere::new(Point3::origin(), radius))).transformed(frame);
+        Some(Surface::ElementarySurface(Box::new(ElementarySurface::Sphere(surface))))
+    }
+
+    fn torus(&self, entry: &Entry) -> Option<Surface> {
+        let (origin, x, y, z) = self.quadric_frame(entry, 0, 1, 4)?;
+        let (major, minor) = (entry.real(2).filter(|radius| *radius > 1e-12)?, entry.real(3).filter(|radius| *radius > 1e-12)?);
+        let frame = Matrix4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), origin.to_homogeneous());
+        let surface = Processor::new(Torus::new(Point3::origin(), major, minor)).transformed(frame);
+        Some(Surface::ElementarySurface(Box::new(ElementarySurface::ToroidalSurface(surface))))
     }
 
     fn bspline_surface(&self, entry: &Entry) -> Option<Surface> {

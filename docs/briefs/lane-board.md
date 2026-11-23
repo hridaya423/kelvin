@@ -47,3 +47,7 @@ The stream `board-extra` is yours (6 open rows): the three router rows (PNS regr
 ## Scope move of 2026-11-23 08:00
 
 The two router rows (PNS regression logs, the differential pair on the 45 degree diagonal) go back to lane checks. You keep `common.Control.activatePointEditor`, the `pcbnew` package edit calls and SHAPE file I/O.
+
+## Scope move of 2026-11-23 12:56
+
+The row IPC API command `HitTest` is yours, in the stream `board-extra` (from lane schematic): the open part is `PCB_TUNING_PATTERN::HitTest`, a generator whose outline the router recovers from the board.

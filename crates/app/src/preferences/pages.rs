@@ -388,7 +388,7 @@ static GERBER_THEME: [Row; 3] = [
 ];
 static EDITOR_THEME: [Row; 3] = [
     Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
-    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. The swatches edit the user theme of the PCB editor."),
+    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. New Theme gives this program a theme file of its own, and the swatches edit that file."),
     Row::FootprintColors,
 ];
 

@@ -434,3 +434,7 @@ def wxSetDefaultPyEncoding(encoding):
 
 def GetCurrentSelection():
     return DRAWINGS([])
+
+
+def new_clone(aItem):
+    return aItem.Clone()

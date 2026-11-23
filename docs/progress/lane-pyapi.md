@@ -6,6 +6,13 @@
 - 2026-11-23 19:55 orders A and B received: build directory is `C:/kelvin-build/target-pyapi` from now; work until 05:00 on 2026-11-24; commit at least every 30 minutes.
 - Decision (no question asked): `UTILS_STEP_MODEL` stays a documented remainder. `LoadSTEP` returns `None` for a missing or non-STEP file and an object for a STEP file; the box, `Translate`, `Scale` and `SaveSTEP` raise `NotImplementedError`. Reason: the bounding box of KiCad's OpenCascade shape depends on its triangulation (measured: the box of a resistor model grows by 1e-7 after `Translate`), and `SaveSTEP` to a missing folder crashes KiCad's own Python (segmentation fault). Row 1 closes with an `unverified: ` note for this class.
 
+## How a new member uses KelvinQuery (stable interface)
+
+- Proto: `KelvinQuery { header, name, arguments (JSON text) }` and `KelvinQueryResponse { header, result (JSON text) }` in `crates/api/proto/board/board_commands.proto`.
+- Handler: add an arm to `answer` in `crates/api/src/pcb/query.rs` (name string, `Arguments` reads integers, flags and items by uuid) that returns a `json!` value; the Python descriptor in `_kelvin.py` needs no change.
+- Python: `board._flush()` then `board._session.query("connectivity.net_count", net=3)` returns the parsed JSON. Example: `CONNECTIVITY_DATA._ask` in `_connectivity.py`.
+- Gate calls: each lane writes `xtask/fixtures/pcbnew/pyapi*_calls.py` (own file, own namespace); `cargo xtask pcbnew-compare --extra` and the full gate run every such file.
+
 ## Done
 
 - Row 1, part 1 (uncommitted until the next commit): `CONNECTIVITY_DATA` and `CN_DISJOINT_NET_ENTRY` over a generic named JSON query `KelvinQuery` (proto `board_commands.proto`, handler `crates/api/src/pcb/query.rs`, descriptor in `_kelvin.py`, `Session.query`). Python in `_connectivity.py`; `BOARD.GetConnectivity()`.

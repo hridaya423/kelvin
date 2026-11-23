@@ -3957,6 +3957,9 @@ call("up.optval_units", lambda: [pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, u).Opt
 call("up.strfrom", lambda: [pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM).StringFromValue(1500000, True), pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM).StringFromValue(1500000)])
 call("tb.set_types", lambda: (lambda t: [(t.SetTitle(v), t.GetTitle())[1] for v in (5, 1.5, None, True)])(pcbnew.TITLE_BLOCK()))
 
-exec(compile(open(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "extra_calls.py"), encoding="utf-8").read(), "extra_calls.py", "exec"))
+import glob
+
+for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py"))):
+    exec(compile(open(lane_calls, encoding="utf-8").read(), lane_calls, "exec"), dict(globals()))
 
 print("DONE", len(results), flush=True)

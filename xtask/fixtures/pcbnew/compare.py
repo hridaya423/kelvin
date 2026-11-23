@@ -1,3 +1,4 @@
+import glob
 import hashlib
 import json
 import os
@@ -16,7 +17,8 @@ MISSING_ERRORS = ("AttributeError", "NotImplementedError")
 RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "1500"))
 SCRIPT_BYTES = open(CALLS, "rb").read()
 if os.path.basename(CALLS) in ("calls.py", "extra_only.py"):
-    SCRIPT_BYTES += open(os.path.join(HERE, "extra_calls.py"), "rb").read()
+    for lane_calls in sorted(glob.glob(os.path.join(HERE, "pyapi*_calls.py"))):
+        SCRIPT_BYTES += open(lane_calls, "rb").read()
 SCRIPT_NAME = os.path.splitext(os.path.basename(CALLS))[0]
 
 

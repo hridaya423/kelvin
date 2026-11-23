@@ -3378,6 +3378,14 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             form.fill("fill_color", "#c8e0ff");
         }
     }),
+    ("symbol-editor-colors", |s| {
+        s.show_symbol_editor();
+        s.open_library_symbol("Device:R".into(), true);
+        s.ui.symbol_editor.use_eeschema_color_settings = false;
+        s.ui.symbol_editor.base.params.appearance_color_theme = "_builtin_classic".into();
+        s.rebuild_symbol(true);
+    }),
+    ("preferences-symbol-colors", crate::preferences::scenes::symbol_colors),
     ("import-symbols", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);

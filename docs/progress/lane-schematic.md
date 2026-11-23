@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+05:00 Sym color settings: Preferences > Colors > Symbol Editor page, and the symbol editor reads it (classic theme gives the light canvas).
+
 02:10 Relay of 02:04 read: no uncommitted work on a `design-blocks` or `text-vars` row; the scopes are not mine from now.
 
 04:30 Import Symbol (symbol editor) works end to end: file dialog, a list with marks and the engine query `lib_symbol.file_symbols`, import of the marked symbols, one answer for conflicts (`unverified:` in the row). The mark list is a new `confirm::select_many`.

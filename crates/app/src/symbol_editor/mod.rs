@@ -24,6 +24,7 @@ use rune::{El, TextEdit, Tx, el};
 use serde_json::json;
 
 use super::chrome::hovered;
+use crate::theme::LayerPalette;
 use crate::theme::schematic::sheet_colors;
 use super::stage::{notice, slot};
 use super::tools::{self, SymbolDrawKind as DrawKind};
@@ -638,9 +639,14 @@ impl State {
             LibItem::Pin(pin) => pin.number.parse::<u32>().ok(),
             _ => None,
         }).max().map_or(1, |largest| largest + 1).to_string();
-        let colors = sheet_colors(self.ui.layer_colors, &self.theme.c);
-        let appearance = &self.ui.eeschema;
         let symbol_prefs = &self.ui.symbol_editor;
+        let palette = match (symbol_prefs.use_eeschema_color_settings, symbol_prefs.base.params.appearance_color_theme.as_str()) {
+            (true, _) => self.ui.layer_colors,
+            (false, "_builtin_classic") => LayerPalette::KiCadClassic,
+            (false, _) => LayerPalette::KiCad,
+        };
+        let colors = sheet_colors(palette, &self.theme.c);
+        let appearance = &self.ui.eeschema;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {
             render.apply_appearance(appearance);

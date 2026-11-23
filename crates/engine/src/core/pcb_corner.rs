@@ -501,5 +501,6 @@ fn edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
             json!({ "origin": line.origin, "end": line.end, "center": center })
         })
         .collect();
-    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines }))
+    let outline = matches!(&item, BoardItem::Zone(_)) || matches!(&item, BoardItem::Drawing(Drawing::Shape(shape)) if shape.base.shape == ShapeType::Poly);
+    Ok(json!({ "points": points.points.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "lines": lines, "outline": outline }))
 }

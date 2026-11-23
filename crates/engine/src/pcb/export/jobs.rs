@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::geom::V2;
 use crate::jobs::{
     DrillFormat, DrillMapFormat, DrillOrigin, DrillUnits, Export3dFormat, ExportPcbDrill, ExportPcbGencad, ExportPcbIpc2581, ExportPcbIpcd356, ExportPcbOdb, ExportPcbPos,
     ExportPcbStats, Job, OdbCompression, StatsFormat, StatsUnits, JobBase, PosFormat, PosSide, PosUnits, ZerosFormat,
@@ -110,9 +111,10 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
         reporter.report("Failed to create output directory\n", Severity::Error);
         return ERR_INVALID_OUTPUT_CONFLICT;
     }
-    let offset = match job.drill_origin {
-        DrillOrigin::Abs => Default::default(),
-        DrillOrigin::Plot => board.design.aux_origin,
+    let offset = match (job.drill_offset, job.drill_origin) {
+        (Some((x, y)), _) => V2::new(x, y),
+        (None, DrillOrigin::Abs) => Default::default(),
+        (None, DrillOrigin::Plot) => board.design.aux_origin,
     };
     let map_format = match job.map_format {
         DrillMapFormat::Postscript => PlotFormat::Post,
@@ -152,7 +154,9 @@ fn job_export_drill(job: &ExportPcbDrill, reporter: &mut Reporter) -> i32 {
         }
         DrillFormat::Gerber => {
             let mut writer = GerberWriter::new(&board, board_file);
-            writer.set_format(job.gerber_precision);
+            if !job.gerber_format_unset {
+                writer.set_format(job.gerber_precision);
+            }
             writer.set_options(offset);
             writer.base.map_file_fmt = map_format;
             if !writer.create_drilland_map_files_set(&out_path, job.generate_map, job.generate_tenting, reporter) {

@@ -1,6 +1,6 @@
 | class | present | in KiCad | not yet present |
 | --- | --- | --- | --- |
-| ARC_MID | 0 | 4 | 4 methods |
+| ARC_MID | 4 | 4 | none |
 | ActionPlugin | 8 | 8 | none |
 | BASE_SET | 0 | 0 | none |
 | BOARD | 80 | 214 | 134 methods |
@@ -10,12 +10,12 @@
 | BOARD_ITEM_CONTAINER | 0 | 6 | 6 methods |
 | BOARD_LISTENER | 0 | 10 | 10 methods |
 | BOX2I | 35 | 47 | 12 methods |
-| CLIPPER_Z_VALUE | 0 | 2 | 2 methods |
+| CLIPPER_Z_VALUE | 2 | 2 | none |
 | CN_DISJOINT_NET_ENTRY | 0 | 5 | 5 methods |
 | COLOR4D | 31 | 36 | 5 methods |
 | CONNECTIVITY_DATA | 0 | 39 | 39 methods |
 | CompareByUuid | 0 | 0 | none |
-| D356_RECORD | 0 | 17 | 17 methods |
+| D356_RECORD | 17 | 17 | none |
 | DELETED_BOARD_ITEM | 0 | 2 | 2 methods |
 | DIFF_PAIR_DIMENSION | 3 | 3 | none |
 | DRAWINGS | 9 | 22 | 13 methods |
@@ -27,7 +27,7 @@
 | EDA_ITEM | 14 | 63 | 49 methods |
 | EDA_IU_SCALE | 4 | 9 | 5 methods |
 | EDA_SHAPE | 43 | 96 | 53 methods |
-| EDA_SHAPE_HATCH_CACHE_DATA | 0 | 2 | 2 methods |
+| EDA_SHAPE_HATCH_CACHE_DATA | 2 | 2 | none |
 | EDA_TEXT | 61 | 95 | 34 methods |
 | EXCELLON_WRITER | 5 | 5 | none |
 | EXPORTER_VRML | 0 | 1 | 1 methods |
@@ -35,13 +35,13 @@
 | FILE_OUTPUTFORMATTER | 0 | 0 | none |
 | FOOTPRINT | 85 | 195 | 110 methods |
 | FOOTPRINTS | 22 | 22 | none |
-| FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
+| FOOTPRINT_COURTYARD_CACHE_DATA | 4 | 4 | none |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
 | FOOTPRINT_VARIANT | 0 | 12 | 12 methods |
 | FP_3DMODEL | 6 | 6 | none |
 | FP_CACHE | 0 | 11 | 11 methods |
 | FP_CACHE_ENTRY | 0 | 3 | 3 methods |
-| FP_UNIT_INFO | 0 | 2 | 2 methods |
+| FP_UNIT_INFO | 2 | 2 | none |
 | FilePlugin | 0 | 0 | none |
 | FootprintWizardParameter | 9 | 9 | none |
 | FootprintWizardPlugin | 29 | 29 | none |
@@ -56,10 +56,10 @@
 | INPUTSTREAM_LINE_READER | 0 | 0 | none |
 | IO_ERROR | 0 | 5 | 5 methods |
 | IPC356D_WRITER | 1 | 2 | 1 methods |
-| ISOLATED_ISLANDS | 0 | 2 | 2 methods |
+| ISOLATED_ISLANDS | 2 | 2 | none |
 | ITEM_FIELD_CACHE_KEY | 0 | 2 | 2 methods |
 | ITEM_SELECTOR_LAYER_CACHE_KEY | 0 | 4 | 4 methods |
-| JOBFILE_PARAMS | 0 | 2 | 2 methods |
+| JOBFILE_PARAMS | 2 | 2 | none |
 | KIID | 2 | 14 | 12 methods |
 | KIID_NIL_SET_RESET | 0 | 0 | none |
 | KIID_PATH | 1 | 3 | 2 methods |
@@ -67,7 +67,7 @@
 | KI_PARAM_ERROR | 0 | 1 | 1 methods |
 | KiCadPlugin | 3 | 3 | none |
 | LAYER | 9 | 9 | none |
-| LAYERS_CHECKED | 0 | 2 | 2 methods |
+| LAYERS_CHECKED | 2 | 2 | none |
 | LIB_ID | 3 | 21 | 18 methods |
 | LINE_READER | 0 | 5 | 5 methods |
 | LSEQ | 1 | 1 | none |
@@ -122,7 +122,7 @@
 | PTR_PTR_LAYER_CACHE_KEY | 0 | 3 | 3 methods |
 | PYTHON_ACTION_PLUGINS | 2 | 2 | none |
 | PYTHON_FOOTPRINT_WIZARD_LIST | 2 | 2 | none |
-| RN_DYNAMIC_LINE | 0 | 3 | 3 methods |
+| RN_DYNAMIC_LINE | 3 | 3 | none |
 | SEG | 29 | 33 | 4 methods |
 | SETTINGS_MANAGER | 1 | 41 | 40 methods |
 | SHAPE | 1 | 22 | 21 methods |
@@ -164,7 +164,7 @@
 | ZONE | 14 | 131 | 117 methods |
 | ZONES | 22 | 22 | none |
 | ZONE_FILLER | 3 | 4 | 1 methods |
-| ZONE_LAYER_PROPERTIES | 0 | 1 | 1 methods |
+| ZONE_LAYER_PROPERTIES | 1 | 1 | none |
 | ZONE_SETTINGS | 0 | 57 | 57 methods |
 | _SwigNonDynamicMeta | 0 | 0 | none |
 | base_seqVect | 22 | 22 | none |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 113 of 180, class members 1809 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 124 of 180, class members 1850 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

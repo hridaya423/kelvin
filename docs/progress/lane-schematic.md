@@ -623,6 +623,8 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 Open: none.
 
+08:10 Probe Schematic row done; only the bitmap cursor is missing (`unverified:`, the toolkit has system cursors).
+
 08:00 Page Settings row done: Drawing sheet file field with Browse (`Engine::set_drawing_sheet`, preview with the chosen sheet); the date button and the export flags already existed. A board's sheet applies at the next open (`unverified:`).
 
 07:20 Tuner slider row was stale: field commit on blur and the Steps arrows exist and are tested; row `done`, scene `simulator-tune-multi` judged.

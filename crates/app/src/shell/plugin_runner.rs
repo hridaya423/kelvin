@@ -70,7 +70,7 @@ fn executable_folder() -> Option<PathBuf> {
     std::env::current_exe().ok()?.parent().map(Path::to_path_buf)
 }
 
-fn package_folder() -> Option<PathBuf> {
+pub(super) fn package_folder() -> Option<PathBuf> {
     let candidates = [
         std::env::var_os("KELVIN_PCBNEW_PATH").map(PathBuf::from),
         executable_folder().map(|folder| folder.join("python")),
@@ -84,7 +84,7 @@ fn kelvin_program() -> Option<PathBuf> {
     std::env::var_os("KELVIN_BINARY").map(PathBuf::from).or_else(|| executable_folder().map(|folder| folder.join(name)).filter(|path| path.is_file()))
 }
 
-fn python_program() -> PathBuf {
+pub(super) fn python_program() -> PathBuf {
     std::env::var_os("KELVIN_PYTHON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }))
 }
 

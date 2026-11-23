@@ -34,8 +34,8 @@ pub fn page_size_of(a: Action) -> PageSizeType {
     }
 }
 
-pub fn dcode_color() -> Rgb {
-    to_rgb(&theme()[&LAYER_DCODES])
+pub fn dcode_color(theme: &std::collections::HashMap<i32, kelvin_engine::settings::color4d::Color4d>) -> Rgb {
+    to_rgb(&theme[&LAYER_DCODES])
 }
 
 impl State {

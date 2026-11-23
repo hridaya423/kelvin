@@ -4249,6 +4249,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-pcb-colors", crate::preferences::scenes::pcb_colors),
     ("preferences-action-plugins", crate::preferences::scenes::action_plugins),
     ("preferences-schematic-colors", crate::preferences::scenes::schematic_colors),
+    ("preferences-footprint-colors", crate::preferences::scenes::footprint_colors),
+    ("preferences-gerber-colors", crate::preferences::scenes::gerber_colors),
     ("preferences-grid-list", crate::preferences::scenes::grid_list),
     ("preferences-gerbview-excellon", crate::preferences::scenes::gerbview_excellon),
     ("preferences-gerbview-display", crate::preferences::scenes::gerbview_display),

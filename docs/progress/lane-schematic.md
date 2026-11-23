@@ -633,7 +633,7 @@ Open: none.
 
 08:10 Probe Schematic row done; only the bitmap cursor is missing (`unverified:`, the toolkit has system cursors).
 
-08:00 Page Settings row done: Drawing sheet file field with Browse (`Engine::set_drawing_sheet`, preview with the chosen sheet); the date button and the export flags already existed. A board's sheet applies at the next open (`unverified:`).
+08:00 Page Settings row done: another lane added the Drawing sheet file field in the meantime (dev 4cc0a1e51); my own copy of it was dropped in the merge of dev at 03:15. The date button and the export flags already existed.
 
 07:20 Tuner slider row was stale: field commit on blur and the Steps arrows exist and are tested; row `done`, scene `simulator-tune-multi` judged.
 

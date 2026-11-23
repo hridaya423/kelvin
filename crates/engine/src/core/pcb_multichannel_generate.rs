@@ -204,7 +204,7 @@ fn item_box(board: &Board, id: Kiid, seen: &mut HashSet<Kiid>) -> Option<Box2I> 
     merged
 }
 
-fn ra_outline(board: &Board, items: &BTreeSet<Kiid>) -> ShapeLineChain {
+pub(super) fn ra_outline(board: &Board, items: &BTreeSet<Kiid>) -> ShapeLineChain {
     let mut corners: Vec<V2> = Vec::new();
     for id in items {
         if let Some(found) = item_box(board, *id, &mut HashSet::new()) {

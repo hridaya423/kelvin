@@ -660,6 +660,10 @@ impl Engine {
         &self.design.library_manager
     }
 
+    pub fn set_footprint_editor_defaults(&mut self, settings: &crate::settings::footprint_editor_settings::FootprintEditorSettings) {
+        self.design.footprint_editor.settings = crate::pcb::footprint_editor::EditorDesignSettings::from_settings(settings);
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -833,23 +837,6 @@ impl Engine {
         self.design.drawing_sheet = crate::project::drawing_sheet::DrawingSheet::empty_sheet();
         self.empty_drawing_sheet_pending = true;
         self.project_modified = true;
-    }
-
-    pub fn set_drawing_sheet(&mut self, board: bool, name: &str) -> Result<(), String> {
-        let Some(project) = &mut self.project else { return Err("No project is open.".to_owned()) };
-        let path = (!name.is_empty()).then(|| self.design.dir.join(project.environment.expand(name, true)));
-        let sheet = crate::project::read_drawing_sheet(path.as_deref()).map_err(|error| error.to_string())?;
-        if board {
-            project.file.set("pcbnew.page_layout_descr_file", json!(name));
-            project.board_drawing_sheet_file = path;
-        } else {
-            project.file.set("schematic.page_layout_descr_file", json!(name));
-            project.schematic_drawing_sheet_file = path;
-            self.design.drawing_sheet = sheet;
-            self.empty_drawing_sheet_pending = false;
-        }
-        self.project_modified = true;
-        Ok(())
     }
 
     pub fn save_project(&mut self) -> Result<Option<PathBuf>, SaveError> {
@@ -1114,16 +1101,18 @@ impl Engine {
         if let (Some(file), Some(project)) = (edited, self.project.as_mut()) {
             pickers.push(Picker::Project { other: std::mem::replace(&mut project.file, file) });
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         Ok((pickers, outputs, files))
     }
 
     fn put_back(&mut self, pickers: Vec<Picker>) -> Vec<Picker> {
         let pickers = put_data_in_previous_state(&mut self.design, self.project.as_mut().map(|p| &mut p.file), pickers);
-        if let Some(project) = &self.project
+        if let Some(project) = self.project.as_mut()
             && pickers.iter().any(|picker| matches!(picker, Picker::Project { .. }))
         {
             read_project_settings(&mut self.design, &project.file);
+            reload_drawing_sheet(&mut self.design, project);
         }
         pickers
     }
@@ -1151,6 +1140,12 @@ impl Engine {
     fn diff(&self, pickers: &[Picker]) -> Diff {
         let project = self.project.as_ref().map(|p| (p.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(), &p.file));
         diff(&self.design, project, pickers)
+    }
+}
+
+fn reload_drawing_sheet(design: &mut Design, project: &mut Project) {
+    if project.resolve_drawing_sheets() {
+        design.drawing_sheet = crate::project::read_drawing_sheet(project.schematic_drawing_sheet_file.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
     }
 }
 

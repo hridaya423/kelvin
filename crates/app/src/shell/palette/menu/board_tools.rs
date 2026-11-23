@@ -17,6 +17,11 @@ fn group_enter(s: &State) -> bool {
     count(s, 1) && has_types(s, &[K(PCB_GROUP_T)])
 }
 
+fn linked_group_selected(s: &State) -> bool {
+    let Some(board) = board_of(s) else { return false };
+    s.shown_selection().iter().any(|id| board.groups.iter().any(|group| group.uuid == *id && group.lib_id.is_some()))
+}
+
 fn in_group(s: &State) -> bool {
     s.entered_group().is_some()
 }
@@ -157,7 +162,7 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
     push(&mut e, CancelTool, tool_active, 1);
     push(&mut e, Action("common.Interactive.groupEnter"), group_enter, 1);
     push(&mut e, Action("common.Interactive.groupLeave"), in_group, 1);
-    push(&mut e, Action("pcbnew.InteractiveDrawing.applyDesignBlockLayout"), never, 1);
+    push(&mut e, Action("pcbnew.InteractiveDrawing.applyDesignBlockLayout"), linked_group_selected, 1);
     push(&mut e, Action("pcbnew.InteractiveDrawing.placeLinkedDesignBlock"), group_enter, 1);
     push(&mut e, Action("pcbnew.InteractiveDrawing.saveToLinkedDesignBlock"), group_enter, 1);
     push(&mut e, Action("pcbnew.EditorControl.clearHighlight"), have_highlight, 1);

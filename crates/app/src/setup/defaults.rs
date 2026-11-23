@@ -7,6 +7,7 @@ use rune::{El, col, el, row, text};
 use rune_kit::{Checkbox, Kit, Select};
 use serde_json::{Map, Value, json};
 
+use super::zone_defaults::Zones;
 use super::fields::{INPUT_W, Length, input, labelled_at, units_label};
 use super::{Body, Fault, body_mut, dialog, toggle_menu};
 use crate::shell::State;
@@ -40,9 +41,10 @@ pub struct Draft {
     keep_aligned: bool,
     arrow: Length,
     offset: Length,
+    pub(super) zones: Zones,
 }
 
-fn draft(s: &mut State) -> &mut Draft {
+pub(super) fn draft(s: &mut State) -> &mut Draft {
     match body_mut(s) {
         Body::Defaults(d) => d,
         _ => unreachable!("the current page is Defaults"),
@@ -68,6 +70,7 @@ impl Draft {
             keep_aligned: value["dimension_keep_text_aligned"].as_bool().unwrap_or(true),
             arrow: Length::new(value["dimension_arrow_length"].as_i64(), units),
             offset: Length::new(value["dimension_extension_offset"].as_i64(), units),
+            zones: Zones::load(value, units),
         }
     }
 
@@ -101,6 +104,7 @@ impl Draft {
         out.insert("dimension_keep_text_aligned".into(), json!(self.keep_aligned));
         out.insert("dimension_arrow_length".into(), json!(self.arrow.get(units).unwrap_or(0)));
         out.insert("dimension_extension_offset".into(), json!(self.offset.get(units).unwrap_or(0)));
+        self.zones.put(&mut out, units);
         Ok(Value::Object(out))
     }
 
@@ -208,5 +212,6 @@ impl Draft {
                     .children(rows),
             )
             .child(col().gap(8.0).child(text("Default Properties for New Dimension Objects").font(ty::MICRO).color(c.ink_muted)).child(row().gap(32.0).items_start().child(left).child(right)))
+            .child(self.zones.view(s, k, units, layer))
     }
 }

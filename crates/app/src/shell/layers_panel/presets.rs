@@ -1,10 +1,14 @@
 // Port of KiCad 10.0.8 pcbnew/widgets/appearance_controls.cpp (the built-in layer presets, loadDefaultLayerPresets, SetUserLayerPresets, syncLayerPresetSelection, onLayerPresetChanged, doApplyLayerPreset, the MRU of the presets) and of common/dialogs/eda_view_switcher.cpp (the popup of the presets in the order of use, advanced by Tab) as used by pcbnew/pcb_base_edit_frame.cpp (PCB_BASE_EDIT_FRAME::TryBefore).
 
+use kelvin_engine::core::Call;
 use kelvin_engine::pcb::layer::{B_CRTYD, B_FAB, B_MASK, B_SILKS, EDGE_CUTS, F_CRTYD, F_FAB, F_MASK, F_SILKS, Lset, PcbLayerId};
-use rune::{Cursor, El, Key, KeyEvent, Tx, el, icon, row, spacer, text};
+use kelvin_engine::project::project_file::LayerPreset;
+use kelvin_engine::settings::layer_settings_utils::{VISIBILITY_LAYERS, render_layer_from_visibility_string};
+use rune::{Cursor, El, Key, KeyEvent, Tx, el, icon, row, spacer, text, text_input};
 use rune_kit::glyphs;
+use serde_json::json;
 
-use super::super::chrome::surface;
+use super::super::chrome::{icon_button, surface};
 use super::super::model::LayerId;
 use super::super::{State, View};
 use crate::theme::{motion, radius, space, text as ty};
@@ -23,6 +27,7 @@ pub struct Preset {
     pub visible: Visible,
     pub active: Option<PcbLayerId>,
     pub flip: bool,
+    pub objects: Option<Vec<i32>>,
     pub builtin: bool,
 }
 
@@ -34,7 +39,7 @@ pub struct Switcher {
 
 fn builtins() -> Vec<Preset> {
     let edge = Lset::of(&[EDGE_CUTS]);
-    let built = |name: &str, visible: Visible, active: Option<PcbLayerId>, flip: bool| Preset { name: name.to_owned(), visible, active, flip, builtin: true };
+    let built = |name: &str, visible: Visible, active: Option<PcbLayerId>, flip: bool| Preset { name: name.to_owned(), visible, active, flip, objects: None, builtin: true };
     vec![
         built("No Layers", Visible::Only(Lset::EMPTY), None, false),
         built("All Layers", Visible::Every, None, false),
@@ -60,6 +65,7 @@ pub fn all(s: &State) -> Vec<Preset> {
             visible: Visible::Only(Lset::of(&layers)),
             active: (preset.active_layer >= 0).then_some(PcbLayerId(preset.active_layer as i32)),
             flip: preset.flip_board,
+            objects: Some(preset.render_layers.iter().filter_map(|name| render_layer_from_visibility_string(name)).collect()),
             builtin: false,
         });
     }
@@ -78,8 +84,19 @@ fn layer_of(id: LayerId) -> PcbLayerId {
     PcbLayerId(i32::from(id.0))
 }
 
+fn visible_objects(s: &State) -> Vec<i32> {
+    VISIBILITY_LAYERS.iter().map(|&(_, layer)| layer).filter(|&layer| s.appearance.visible(layer)).collect()
+}
+
+fn same_objects(preset: &Preset, shown: &[i32]) -> bool {
+    preset.objects.as_ref().is_none_or(|objects| objects.len() == shown.len() && shown.iter().all(|layer| objects.contains(layer)))
+}
+
 pub fn current(s: &State) -> Option<String> {
-    all(s).into_iter().find(|preset| preset.flip == s.appearance.flipped && s.doc.layers.iter().all(|row| row.visible == shows(preset, layer_of(row.id)))).map(|preset| preset.name)
+    let shown = visible_objects(s);
+    let presets = all(s);
+    let matches = |preset: &&Preset| preset.flip == s.appearance.flipped && same_objects(preset, &shown) && s.doc.layers.iter().all(|row| row.visible == shows(preset, layer_of(row.id)));
+    presets.iter().filter(|preset| !preset.builtin).find(matches).or_else(|| presets.iter().find(matches)).map(|preset| preset.name.clone())
 }
 
 pub fn mru(s: &State) -> Vec<String> {
@@ -105,6 +122,12 @@ pub fn apply(s: &mut State, name: &str) {
         s.doc.active_layer = id;
     }
     s.show_layers();
+    if let Some(objects) = &preset.objects {
+        for &(_, layer) in &VISIBILITY_LAYERS {
+            s.appearance.set_visible(layer, objects.contains(&layer));
+        }
+        s.show_appearance();
+    }
     if s.appearance.flipped != preset.flip {
         s.flip_board();
     }
@@ -112,6 +135,60 @@ pub fn apply(s: &mut State, name: &str) {
     order.retain(|known| known != name);
     order.insert(0, name.to_owned());
     s.appearance.mru = order;
+}
+
+fn stored(s: &State) -> Vec<LayerPreset> {
+    s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.file.layer_presets()).unwrap_or_default()
+}
+
+fn write(s: &mut State, presets: &[LayerPreset]) -> bool {
+    let call = Call { command: "layer_presets.set".into(), args: json!({ "presets": presets }) };
+    match s.engine_apply(call) {
+        Ok(_) => true,
+        Err(message) => {
+            s.toast("Layer presets", &message, false);
+            false
+        }
+    }
+}
+
+pub fn save_current(s: &mut State) {
+    let name = s.appearance.preset_name.text.trim().to_owned();
+    if name.is_empty() || s.engine.is_none() {
+        return;
+    }
+    if builtins().iter().any(|preset| preset.name == name) {
+        s.toast("Save Layer Preset", "Default presets cannot be modified.
+Please use a different name.", false);
+        return;
+    }
+    let saved = LayerPreset {
+        name: name.clone(),
+        active_layer: -2,
+        flip_board: s.appearance.flipped,
+        layers: s.doc.layers.iter().filter(|row| row.visible).map(|row| i64::from(row.id.0)).collect(),
+        render_layers: VISIBILITY_LAYERS.iter().filter(|&&(_, layer)| s.appearance.visible(layer)).map(|&(visibility, _)| visibility.to_owned()).collect(),
+    };
+    let mut user = stored(s);
+    match user.iter_mut().find(|preset| preset.name == name) {
+        Some(existing) => *existing = saved,
+        None => user.push(saved),
+    }
+    if write(s, &user) {
+        s.appearance.preset_name = rune::TextEdit::new("");
+        let mut order = mru(s);
+        order.retain(|known| known != &name);
+        order.insert(0, name);
+        s.appearance.mru = order;
+    }
+}
+
+pub fn delete(s: &mut State, name: &str) {
+    let mut user = stored(s);
+    user.retain(|preset| preset.name != name);
+    if write(s, &user) {
+        s.appearance.mru.retain(|known| known != name);
+    }
 }
 
 pub fn open_switcher(s: &mut State) {
@@ -198,14 +275,69 @@ pub fn view(s: &State) -> Option<El> {
     Some(row().key("preset-switcher-row").pin(Some(0.0), Some(space::TOOL_STRIP_TOP + 44.0), Some(0.0), None).justify_center().child(panel))
 }
 
+fn save_row(s: &State) -> El {
+    let c = &s.theme.c;
+    let name = s.appearance.preset_name.text.trim().to_owned();
+    let exists = all(s).iter().any(|preset| preset.name == name);
+    let label = match (name.is_empty(), exists) {
+        (true, _) => "Save preset".to_owned(),
+        (false, true) => "Overwrite".to_owned(),
+        (false, false) => "Save".to_owned(),
+    };
+    let input = text_input(&s.appearance.preset_name, ty::LABEL)
+        .key("preset-name")
+        .label("Layer preset name")
+        .placeholder("Layer preset name", c.ink_muted.alpha(0.7))
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .px(8.0)
+        .py(4.0)
+        .radius(radius::KEYCAP)
+        .fill(c.well)
+        .border(0.5, c.edge)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(|s: &mut State| &mut s.appearance.preset_name)
+        .on_input_key(|s: &mut State, ev, _| match ev.key {
+            Key::Enter => {
+                save_current(s);
+                true
+            }
+            _ => false,
+        });
+    row().key("preset-save-row")
+        .h(space::ROW_H)
+        .px(8.0)
+        .gap(4.0)
+        .items_center()
+        .child(input)
+        .child(
+            el().key("preset-save")
+                .h(24.0)
+                .px(10.0)
+                .center()
+                .radius(radius::TIP)
+                .fill(c.well)
+                .border(0.5, c.edge)
+                .hover(c.hover)
+                .press(c.active)
+                .cursor(Cursor::Pointer)
+                .role("button")
+                .label(label.clone())
+                .on_press(|s: &mut State| save_current(s))
+                .child(text(label).font(ty::LABEL_STRONG).color(if name.is_empty() { c.ink_muted } else { c.ink })),
+        )
+}
+
 pub fn rows(s: &State) -> Vec<El> {
     let c = &s.theme.c;
     let chosen = current(s);
-    all(s)
+    let mut rows: Vec<El> = all(s)
         .into_iter()
         .map(|preset| {
             let on = chosen.as_deref() == Some(preset.name.as_str());
             let name = preset.name.clone();
+            let removed = preset.name.clone();
             row().key(format!("preset-{}", preset.name))
                 .h(space::ROW_H)
                 .px(8.0)
@@ -218,8 +350,15 @@ pub fn rows(s: &State) -> Vec<El> {
                 .child(el().w(16.0).children(on.then(|| icon(&glyphs::CHECK, 14.0).color(c.ink))))
                 .child(text(preset.name).font(ty::LABEL).color(c.ink).truncate())
                 .child(spacer())
+                .children((!preset.builtin).then(|| {
+                    icon_button(c, format!("preset-delete-{removed}"), &glyphs::CLOSE, 24.0, false)
+                        .help(format!("Delete preset {removed}"))
+                        .on_press(move |s: &mut State| delete(s, &removed))
+                }))
         })
-        .collect()
+        .collect();
+    rows.push(save_row(s));
+    rows
 }
 
 pub fn count(s: &State) -> usize {
@@ -232,6 +371,9 @@ pub fn scene(s: &mut State, switcher: bool) {
     s.appearance.presets_open = true;
     apply(s, "Front Layers");
     apply(s, "Back Assembly View");
+    s.appearance.preset_name = rune::TextEdit::new("Assembly review");
+    save_current(s);
+    s.appearance.preset_name = rune::TextEdit::new("Back copper");
     if switcher {
         open_switcher(s);
     }

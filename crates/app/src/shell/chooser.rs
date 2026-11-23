@@ -39,6 +39,7 @@ pub struct Chooser {
     pub footprints: bool,
     pub tab3d: bool,
     pub expanded: Vec<String>,
+    pub columns: Option<super::chooser_columns::ColumnsForm>,
 }
 
 pub struct Blocks {
@@ -55,7 +56,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, tab3d: false, expanded: Vec::new() }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, tab3d: false, expanded: Vec::new(), columns: None }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -354,6 +355,8 @@ pub fn pick(s: &mut State, index: Option<usize>) {
 fn rows(s: &State, chooser: &Chooser) -> El {
     let c = &s.theme.c;
     let first = chooser.cursor.saturating_sub(SHOWN - 1);
+    let columns = super::chooser_columns::shown(s, chooser);
+    let with_description = columns.iter().any(|name| name == "Description");
     let list = chooser.hits.iter().enumerate().skip(first).take(SHOWN).map(|(i, hit)| {
         let lit = i == chooser.cursor;
         let library = chooser.browsing() && hit.lib_id.is_empty();
@@ -375,9 +378,14 @@ fn rows(s: &State, chooser: &Chooser) -> El {
         }
         base.pl(if member { 28.0 } else { 8.0 })
             .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(text(hit.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate()))
-            .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || member { hit.description.clone() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
+            .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { hit.description.clone() } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
-    col().key("chooser-rows").gap(2.0).children(list)
+    let header = super::chooser_columns::configurable(chooser).then(|| {
+        let name_w = el().w(200.0).child(text("Item").font(ty::LABEL).color(c.ink_muted));
+        let header = row().key("chooser-header").h(space::ROW_H).px(8.0).gap(8.0).items_center().on_secondary_press(|s: &mut State, at, _| super::chooser_columns::menu(s, [at.x, at.y])).child(name_w);
+        if with_description { header.child(el().grow(1.0).min_w(0.0).child(text("Description").font(ty::LABEL).color(c.ink_muted))) } else { header.child(el().grow(1.0)) }
+    });
+    col().key("chooser-rows").gap(2.0).children(header).children(list)
 }
 
 fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &crate::theme::Colors) -> El {
@@ -495,7 +503,11 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
             }
             Key::Escape => {
                 tx.instant();
-                close(s);
+                if s.chooser.as_ref().is_some_and(|chooser| chooser.columns.is_some()) {
+                    super::chooser_columns::cancel(s);
+                } else {
+                    close(s);
+                }
                 true
             }
             _ => false,
@@ -521,8 +533,10 @@ pub fn view(s: &State, window_h: f32) -> Option<El> {
         .role("dialog")
         .label(title)
         .child(row().h(space::CONTROL).px(8.0).items_center().child(text(title).font(ty::LABEL_STRONG).color(c.ink)).child(spacer()))
-        .child(field)
-        .child(if chooser.unfold.is_some() {
+        .children(chooser.columns.is_none().then_some(field))
+        .child(if let Some(form) = &chooser.columns {
+            row().min_h(BODY_MIN_H).child(super::chooser_columns::view(s, form))
+        } else if chooser.unfold.is_some() {
             col().gap(0.0).child(rows(s, chooser)).child(detail(s, chooser))
         } else {
             row().gap(16.0).items_start().min_h(BODY_MIN_H).child(col().grow(1.0).min_w(0.0).child(rows(s, chooser)).child(detail(s, chooser))).child(preview(s, chooser))

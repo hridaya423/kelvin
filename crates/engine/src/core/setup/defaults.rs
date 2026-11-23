@@ -20,6 +20,7 @@ enum Stored {
     Flag(bool),
     Choice(i32, i32, i32),
     Raw(i32),
+    Real(f64, f64, f64),
 }
 
 const fn stroke(default: i32) -> Stored {
@@ -30,7 +31,7 @@ const fn size(default: i32) -> Stored {
     Stored::Scaled(default, 1_000, 250_000_000)
 }
 
-const PARAMS: [(&str, &str, Stored); 34] = [
+const PARAMS: [(&str, &str, Stored); 51] = [
     ("silk_line_width", "silk_line_width", stroke(100_000)),
     ("silk_text_size_v", "silk_text_size_v", size(1_000_000)),
     ("silk_text_size_h", "silk_text_size_h", size(1_000_000)),
@@ -65,6 +66,23 @@ const PARAMS: [(&str, &str, Stored); 34] = [
     ("dimension_keep_text_aligned", "dimensions.keep_text_aligned", Stored::Flag(true)),
     ("dimension_arrow_length", "dimensions.arrow_length", Stored::Raw(1_270_000)),
     ("dimension_extension_offset", "dimensions.extension_offset", Stored::Raw(500_000)),
+    ("zone_fill_mode", "zones.fill_mode", Stored::Choice(0, 0, 1)),
+    ("zone_min_clearance", "zones.min_clearance", Stored::Scaled(500_000, 0, 25_000_000)),
+    ("zone_min_thickness", "zones.min_thickness", Stored::Scaled(250_000, 25_000, 25_000_000)),
+    ("zone_hatch_thickness", "zones.hatch_thickness", Stored::Scaled(1_000_000, 0, 25_000_000)),
+    ("zone_hatch_gap", "zones.hatch_gap", Stored::Scaled(1_500_000, 0, 25_000_000)),
+    ("zone_hatch_orientation", "zones.hatch_orientation", Stored::Real(0.0, -180.0, 180.0)),
+    ("zone_hatch_smoothing_level", "zones.hatch_smoothing_level", Stored::Choice(0, 0, 2)),
+    ("zone_hatch_smoothing_value", "zones.hatch_smoothing_value", Stored::Real(0.1, 0.0, 1.0)),
+    ("zone_thermal_relief_gap", "zones.thermal_relief_gap", Stored::Scaled(500_000, 0, 25_000_000)),
+    ("zone_thermal_relief_spoke_width", "zones.thermal_relief_spoke_width", Stored::Scaled(500_000, 0, 25_000_000)),
+    ("zone_pad_connection", "zones.pad_connection", Stored::Choice(1, 0, 3)),
+    ("zone_corner_smoothing", "zones.corner_smoothing", Stored::Choice(0, 0, 2)),
+    ("zone_corner_radius", "zones.corner_radius", Stored::Scaled(0, 0, 100_000_000)),
+    ("zone_remove_islands", "zones.remove_islands", Stored::Choice(0, 0, 2)),
+    ("zone_min_island_area", "zones.min_island_area", Stored::Real(10.0, 0.0, 1_000_000.0)),
+    ("zone_border_display_style", "zones.border_display_style", Stored::Choice(2, 0, 3)),
+    ("zone_border_hatch_pitch", "zones.border_hatch_pitch", Stored::Scaled(500_000, 100_000, 2_000_000)),
 ];
 
 pub const LAYER_CLASSES: [(&str, &str, bool); 6] = [
@@ -103,6 +121,11 @@ pub fn read_defaults(file: &ProjectFile) -> Value {
             Stored::Raw(default) => {
                 let mut value = default;
                 Param::new(path, default).load(&mut value, &settings, true);
+                json!(value)
+            }
+            Stored::Real(default, min, max) => {
+                let mut value = default;
+                Param::new(path, default).limits(min, max).load(&mut value, &settings, true);
                 json!(value)
             }
         };
@@ -177,6 +200,23 @@ pub const DEFAULTS: CommandDef = CommandDef {
         ArgDef::new("dimension_keep_text_aligned", ArgKind::Bool, "Keep dimension text aligned with the dimension line."),
         ArgDef::new("dimension_arrow_length", ArgKind::Integer, "Dimension arrow length."),
         ArgDef::new("dimension_extension_offset", ArgKind::Integer, "Dimension extension line offset."),
+        ArgDef::new("zone_fill_mode", ArgKind::Integer, "Default zones: fill mode, 0 solid, 1 hatched."),
+        ArgDef::new("zone_min_clearance", ArgKind::Integer, "Default zones: clearance."),
+        ArgDef::new("zone_min_thickness", ArgKind::Integer, "Default zones: minimum width."),
+        ArgDef::new("zone_hatch_thickness", ArgKind::Integer, "Default zones: hatch line width."),
+        ArgDef::new("zone_hatch_gap", ArgKind::Integer, "Default zones: hatch gap."),
+        ArgDef::new("zone_hatch_orientation", ArgKind::Number, "Default zones: hatch orientation in degrees."),
+        ArgDef::new("zone_hatch_smoothing_level", ArgKind::Integer, "Default zones: hatch smoothing effort, 0 none, 1 chamfer, 2 round corners."),
+        ArgDef::new("zone_hatch_smoothing_value", ArgKind::Number, "Default zones: hatch smoothing value, 0 to 1."),
+        ArgDef::new("zone_thermal_relief_gap", ArgKind::Integer, "Default zones: thermal relief gap."),
+        ArgDef::new("zone_thermal_relief_spoke_width", ArgKind::Integer, "Default zones: thermal relief spoke width."),
+        ArgDef::new("zone_pad_connection", ArgKind::Integer, "Default zones: pad connection, 0 none, 1 thermal relief, 2 solid, 3 thermal relief for through-hole pads."),
+        ArgDef::new("zone_corner_smoothing", ArgKind::Integer, "Default zones: corner smoothing, 0 none, 1 chamfer, 2 fillet."),
+        ArgDef::new("zone_corner_radius", ArgKind::Integer, "Default zones: corner smoothing radius."),
+        ArgDef::new("zone_remove_islands", ArgKind::Integer, "Default zones: islands, 0 always remove, 1 never remove, 2 below the area limit."),
+        ArgDef::new("zone_min_island_area", ArgKind::Number, "Default zones: the island area limit in square millimetres."),
+        ArgDef::new("zone_border_display_style", ArgKind::Integer, "Default zones: outline display, 0 none, 1 diagonal full, 2 diagonal edge."),
+        ArgDef::new("zone_border_hatch_pitch", ArgKind::Integer, "Default zones: outline hatch pitch."),
     ],
     kicad_actions: &[],
     run: defaults_set,
@@ -192,6 +232,7 @@ fn defaults_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 && match stored {
                     Stored::Flag(_) => args.opt_bool(arg).is_some(),
                     Stored::Scaled(..) | Stored::Choice(..) | Stored::Raw(_) => args.opt_int(arg).is_some(),
+                    Stored::Real(..) => args.opt_number(arg).is_some(),
                 }
         });
         if !touched {
@@ -208,15 +249,25 @@ fn defaults_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             return Err(CommandError::argument(arg, format!("the value is between {min} and {max}")));
         }
     }
+    for (arg, _, stored) in PARAMS {
+        if let Stored::Scaled(_, min, max) = stored
+            && arg.starts_with("zone_")
+            && let Some(value) = args.opt_int(arg)
+            && (value < i64::from(min) || value > i64::from(max))
+        {
+            return Err(CommandError::argument(arg, format!("the value is between {min} and {max} nanometres")));
+        }
+    }
     let changes: Vec<(String, Value)> = PARAMS
         .iter()
         .filter_map(|&(arg, key, stored)| {
-            let value = match stored {
-                Stored::Scaled(..) => mm(args.opt_int(arg)?),
-                Stored::Flag(_) => json!(args.opt_bool(arg)?),
-                Stored::Choice(..) | Stored::Raw(_) => json!(args.opt_int(arg)?),
+            let (value, same) = match stored {
+                Stored::Scaled(..) => (mm(args.opt_int(arg)?), args.opt_int(arg) == current[arg].as_i64()),
+                Stored::Flag(_) => (json!(args.opt_bool(arg)?), args.opt_bool(arg) == current[arg].as_bool()),
+                Stored::Choice(..) | Stored::Raw(_) => (json!(args.opt_int(arg)?), args.opt_int(arg) == current[arg].as_i64()),
+                Stored::Real(..) => (json!(args.opt_number(arg)?), args.opt_number(arg) == current[arg].as_f64()),
             };
-            Some((format!("{DESIGN_SETTINGS}.defaults.{key}"), value))
+            (!same).then(|| (format!("{DESIGN_SETTINGS}.defaults.{key}"), value))
         })
         .collect();
     if changes.is_empty() {

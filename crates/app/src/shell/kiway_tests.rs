@@ -71,6 +71,13 @@ fn the_schematic_mails_highlight_a_net_select_a_part_and_navigate_to_a_sheet_fil
     assert_eq!(s.sheets.as_ref().unwrap().current, component.symbols[0].sheet);
     assert!(s.selected.contains(&component.symbols[0].id));
 
+    for complement in ["$REF:", "$VAL:", "$PAD:"] {
+        s.set_selection(std::collections::HashSet::new());
+        let mut field = format!("$PART: \"{}\" {complement} \"1\"", component.reference.to_lowercase());
+        s.express_mail(Frame::Schematic, Mail::CrossProbe, &mut field);
+        assert!(s.selected.contains(&component.symbols[0].id), "{complement} with the reference in lower case picks the symbol");
+    }
+
     let file = {
         let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
         let last = schematic.hierarchy.len() - 1;

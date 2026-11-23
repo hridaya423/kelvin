@@ -95,6 +95,7 @@ mod kiway_tests;
 mod sync_selection_tests;
 mod props;
 mod chooser;
+mod chooser_columns;
 mod append_board;
 mod board_save;
 #[cfg(test)]
@@ -126,6 +127,8 @@ mod unconnected_tests;
 #[cfg(test)]
 mod inline_drag_tests;
 #[cfg(test)]
+mod tuning_move_tests;
+#[cfg(test)]
 mod move_variants_tests;
 #[cfg(test)]
 mod delete_tool_tests;
@@ -145,6 +148,7 @@ mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
 mod footprint_wizard_tests;
+mod board_group_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -174,6 +178,8 @@ mod sch_edit_text_tests;
 mod layer_switch_tests;
 #[cfg(test)]
 mod layer_presets_tests;
+#[cfg(test)]
+mod switcher3d_tests;
 #[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]
@@ -214,6 +220,8 @@ mod board_display_tests;
 mod cross_probing_tests;
 mod cross_flash;
 #[cfg(test)]
+mod dialog_origin_tests;
+#[cfg(test)]
 mod cross_flash_tests;
 #[cfg(test)]
 mod footprint_to_board_tests;
@@ -237,6 +245,8 @@ mod route_drag_tests;
 mod courtyard_tests;
 #[cfg(test)]
 mod footprint_chooser_tests;
+#[cfg(test)]
+mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
 mod design_blocks;
@@ -288,6 +298,7 @@ use serde_json::json;
 pub use model::LayerId;
 pub use stage::canvases;
 pub use viewer3d::Viewer3dGpu;
+pub use viewer3d::preview::slot as footprint_3d_slot;
 
 use keymap::{Action, Keymap, Preset};
 use model::{Document, Units, length};
@@ -467,7 +478,6 @@ pub struct State {
     pub pad_table: Option<Box<crate::pad_table::PadTable>>,
     pub fp_fields: Option<Box<crate::fp_fields::FpFields>>,
     pub empty_drawing_sheet_pending: bool,
-    pub page_sheet_requested: bool,
     pub kept_form: Option<Box<palette::form::Form>>,
     pub lib_links: Option<Box<crate::lib_links::LibLinks>>,
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
@@ -689,7 +699,6 @@ impl State {
             pad_table: None,
             fp_fields: None,
             empty_drawing_sheet_pending: false,
-            page_sheet_requested: false,
             kept_form: None,
             lib_links: None,
             lib_fields: None,
@@ -768,6 +777,7 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
+        opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         self.engine = Some(opened.engine);
         self.viewer3d = Box::default();
         self.sheets = opened.sheets;
@@ -991,20 +1001,12 @@ impl State {
         let design = engine.design();
         let Some(_) = &design.board else { return false };
         let name = design.name(DocId::Board);
-        diff.added.iter().chain(&diff.removed).chain(&diff.modified).any(|change| change.document == name)
+        let project = engine.project.as_ref().and_then(|project| project.path.file_name()).map(|name| name.to_string_lossy().into_owned());
+        diff.added.iter().chain(&diff.removed).chain(&diff.modified).any(|change| change.document == name || project.as_deref() == Some(change.document.as_str()))
     }
 
     fn sheet_paths(&self) -> Vec<String> {
         self.sheets.as_ref().map(|s| s.entries.iter().map(|e| e.path.clone()).collect()).unwrap_or_default()
-    }
-
-    pub(crate) fn reload_drawing_sheet(&mut self) {
-        let Some(engine) = &self.engine else { return };
-        let drawing_sheet = engine.design().drawing_sheet.clone();
-        if let Some(sheets) = self.sheets.as_mut() {
-            sheets.set_drawing_sheet(drawing_sheet);
-        }
-        self.rebuild_sheet();
     }
 
     pub(crate) fn rebuild_sheet(&mut self) {
@@ -1016,6 +1018,11 @@ impl State {
             return;
         }
         sheets.zoom = self.canvases[SHEET].points_per_nm;
+        let file = engine.project.as_ref().and_then(|project| project.schematic_drawing_sheet_file.clone());
+        if file != sheets.drawing_sheet_file {
+            sheets.drawing_sheet = engine.design().drawing_sheet.clone();
+            sheets.drawing_sheet_file = file;
+        }
         self.canvases[SHEET].scene = sheets.build(engine.design(), sheet_colors(self.ui.layer_colors, &self.theme.c), &self.ui.eeschema);
         self.emphasize();
     }
@@ -1171,6 +1178,9 @@ impl State {
                     args["autoplace_fields"] = false.into();
                     Call { command: call.command.clone(), args }
                 }
+                "item.align" | "item.align_to_grid" | "label.convert" if self.ui.view == View::Schematic && call.args.get("grid_current").is_none() => {
+                    Call { command: call.command.clone(), args: tools::grid::with_sheet_grids(self, call.args.clone()) }
+                }
                 _ => call.clone(),
             })
             .collect();
@@ -1215,14 +1225,33 @@ impl State {
 
     pub(crate) fn engine_call(&mut self, call: Call) {
         let blocks = call.command.starts_with("design_block.");
+        let is_apply_layout = call.command == "design_block.apply_layout";
         let applied = self.engine_apply(call);
         if blocks {
             design_blocks::reload(self);
+        }
+        if is_apply_layout {
+            return self.apply_layout_summary(applied);
         }
         match applied {
             Ok(Some((description, count))) => self.toast(description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true),
             Ok(None) => {}
             Err(error) => self.toast("Not done", error, false),
+        }
+    }
+
+    fn apply_layout_summary(&mut self, applied: Result<Option<(String, usize)>, String>) {
+        let output = std::mem::take(&mut self.last_output);
+        let message = match &applied {
+            Err(error) => error.clone(),
+            Ok(_) if output["failures"].as_array().is_some_and(|failures| !failures.is_empty()) || output["skipped"].as_u64().unwrap_or(0) > 0 || output["groups"].as_u64().unwrap_or(0) > 1 => output["message"].as_str().unwrap_or_default().to_owned(),
+            Ok(_) => String::new(),
+        };
+        if let Ok(Some((description, count))) = &applied {
+            self.toast(description.clone(), format!("{count} {} changed.", if *count == 1 { "item" } else { "items" }), true);
+        }
+        if !message.is_empty() {
+            confirm::html_message_box(self, "Apply Design Block Layout", &message);
         }
     }
 
@@ -1430,6 +1459,8 @@ impl State {
             Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::ToggleSearch => search_pane::toggle(self),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
+            Action::V3dPresetSwitcher => self.open_switcher_3d(false),
+            Action::V3dViewportSwitcher => self.open_switcher_3d(true),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
@@ -1656,7 +1687,7 @@ impl State {
                 self.set_selection(ids);
             }
             Action::UnselectAll => self.set_selection(HashSet::new()),
-            Action::HelpOnline | Action::GettingStarted => self.open_help(a),
+            Action::HelpOnline | Action::GettingStarted | Action::GetInvolved | Action::Donate => self.open_help(a),
             Action::Copy => self.request_clipboard(clipboard::Clip::Copy),
             Action::DrawSheetOnClipboard => self.request_clipboard(clipboard::Clip::SheetImage),
             Action::CopyAsText => self.request_clipboard(clipboard::Clip::CopyAsText),
@@ -1883,6 +1914,7 @@ impl State {
             | Action::ManagerSymbolEditor
             | Action::ManagerFootprintEditor
             | Action::OpenTextEditor
+            | Action::EditDrawingSheet
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
@@ -1918,6 +1950,8 @@ impl State {
             Action::RefreshPlugins => self.refresh_plugins(),
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
+            Action::EditGrids => self.edit_grids(),
+            Action::SelectLibTreeColumns => chooser_columns::open(self),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ManageDesignBlockLibraries => self.open_library_tables(crate::library_tables::TableKind::DesignBlock),
@@ -2114,6 +2148,9 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if confirm::on_key(s, ev, tx) {
         return true;
     }
+    if viewer3d::switcher::on_key(s, ev, tx) {
+        return true;
+    }
     if let Some(calculator) = s.calculator.as_mut() {
         if ev.key != rune::Key::Escape {
             return false;
@@ -2148,7 +2185,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | s.take_page_sheet_file(tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_append_board(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -2375,6 +2412,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::switcher::view(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2398,6 +2436,22 @@ fn select_footprints(s: &mut State, references: &[&str]) {
 fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched: &[&'static str]) {
     select_footprints(s, &["U1", "U2"]);
     fill_dialog(s, action, typed, switched);
+}
+
+fn board_group_entered_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let mut ids = Vec::new();
+    for (y, width) in [(90_000_000_i64, 250_000_i64), (93_000_000, 400_000)] {
+        s.engine_call(Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [150_000_000, y], "end": [160_000_000, y], "width": width }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    s.engine_call(Call { command: "board_item.group".into(), args: json!({ "ids": ids }) });
+    let group = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups.last().map(|group| group.uuid));
+    s.engine_call(Call { command: "board_group.set".into(), args: json!({ "id": group.map(|id| id.to_string()), "name": "Power stage" }) });
+    s.set_selection(group.into_iter().collect());
+    s.run(Action::GroupEnter);
+    s.zoom_to_selection(false);
 }
 
 fn footprint_wizard_scene(s: &mut State, second_page: bool) {
@@ -2708,6 +2762,12 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         s.ui.palette_index = 1;
     }),
     ("selection", select_first_component),
+    ("edit-grids", |s| s.run(Action::EditGrids)),
+    ("chooser-header", |s| chooser::scene(s, "resistor", false)),
+    ("chooser-columns", |s| {
+        chooser::scene(s, "resistor", false);
+        s.run(Action::SelectLibTreeColumns);
+    }),
     ("grid-origin", |s| dialog_scene(s, Action::GridOrigin, &[("x", "12.5"), ("y", "-3")], &[])),
     ("move-exact", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54"), ("rotate", "90")], &[])),
     ("move-exact-polar", |s| dialog_scene(s, Action::MoveExact, &[("x", "1"), ("y", "2")], &["polar"])),
@@ -2936,6 +2996,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         palette::form::check(s);
     }),
+    ("board-group-entered", board_group_entered_scene),
     ("footprint-wizard", |s| footprint_wizard_scene(s, false)),
     ("footprint-wizard-page-2", |s| footprint_wizard_scene(s, true)),
     ("footprint-checker", |s| {
@@ -3237,14 +3298,6 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("page-settings-schematic", |s| {
         s.set_view(View::Schematic);
         crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
-    }),
-    ("page-settings-drawing-sheet", |s| {
-        s.set_view(View::Schematic);
-        crate::dialogs::open(s, &crate::dialogs::page_settings::SCHEMATIC);
-        if let Some(form) = s.palette.form.as_mut() {
-            form.fill("drawing_sheet", "D:/kelvin/ref/kicad/demos/vme-wren/cern-ohl-left.kicad_wks");
-        }
-        palette::form::check(s);
     }),
     ("page-settings-board", |s| {
         s.set_view(View::Board);
@@ -3677,6 +3730,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
     ("board-design-blocks", design_blocks::board_scene),
+    ("design-block-properties", design_blocks::properties_scene),
     ("board-design-block-ghost", design_blocks::board_ghost_scene),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
@@ -3782,6 +3836,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-turned", |s| turned_3d(s, &[])),
     ("3d-appearance", |s| s.run(Action::View3d)),
+    ("3d-switcher", |s| {
+        s.run(Action::View3d);
+        s.use_preset_3d("legacy colors");
+        s.run(Action::V3dPresetSwitcher);
+    }),
     ("3d-appearance-presets", |s| {
         s.run(Action::View3d);
         s.viewer3d.presets_open = true;
@@ -4023,6 +4082,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-mouse-resets", crate::preferences::scenes::mouse_resets),
     ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
+    ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),
     ("preferences-symbol-display", crate::preferences::scenes::symbol_display),
@@ -4124,6 +4184,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),
     ("footprint-assignment-filtered", crate::footprint_assignment::scenes::filtered),
     ("footprint-assignment-assigned", crate::footprint_assignment::scenes::assigned),
+    ("footprint-assignment-3d", crate::footprint_assignment::scenes::three_d),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
@@ -4210,6 +4271,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("confirm-text-entry", |s| confirm::scene(s, "text-entry")),
     ("confirm-list", |s| confirm::scene(s, "list")),
     ("confirm-reorder", |s| confirm::scene(s, "reorder")),
+    ("confirm-html-message", |s| confirm::scene(s, "html-message")),
     ("confirm-do-not-show", |s| confirm::scene(s, "do-not-show")),
     ("rule-editor", crate::setup::rule_editor::scenes::open),
     ("rule-editor-syntax-help", crate::setup::rule_editor::scenes::syntax_help),

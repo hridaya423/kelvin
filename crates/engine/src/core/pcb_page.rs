@@ -1,6 +1,9 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_page_settings.cpp (SavePageSettings) and pcbnew/dialogs/dialog_pcb_page_settings.cpp: the paper and the title block of the board.
 
+use serde_json::json;
+
 use crate::pcb::page::{PageInfo, PageSizeType};
+use crate::project::read_drawing_sheet;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -34,12 +37,31 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
         ArgDef::new("comment7", ArgKind::Text, "Comment 7."),
         ArgDef::new("comment8", ArgKind::Text, "Comment 8."),
         ArgDef::new("comment9", ArgKind::Text, "Comment 9."),
+        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder; empty text selects the default drawing sheet."),
     ],
     kicad_actions: &[],
     run: set_page_settings,
 };
 
+pub(super) fn set_drawing_sheet_file(commit: &mut Commit, key: &str, name: &str) -> Result<(), CommandError> {
+    if commit.project_file().ok().and_then(|file| file.get(key)).and_then(|value| value.as_str()).unwrap_or_default() == name {
+        return Ok(());
+    }
+    if !name.is_empty() {
+        let project = commit.project().ok_or_else(|| CommandError::Refused("the design has no project file (.kicad_pro), so it has no drawing sheet file".to_string()))?;
+        let path = project.drawing_sheet_path(name);
+        read_drawing_sheet(path.as_deref()).map_err(|error| CommandError::argument("drawing_sheet", format!("the drawing sheet {name} does not load: {error}")))?;
+    }
+    commit.edit_project(|file| {
+        file.set(key, json!(name));
+        Ok(())
+    })
+}
+
 fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if let Some(name) = args.opt_text("drawing_sheet") {
+        set_drawing_sheet_file(commit, "pcbnew.page_layout_descr_file", name)?;
+    }
     commit.edit_board_settings(|settings| {
         let current = settings.page.clone();
         let portrait = args.opt_bool("portrait").unwrap_or(current.portrait);

@@ -35,6 +35,7 @@ pub struct Appearance {
     pub net_color_mode: super::super::ratsnest::NetColorMode,
     pub presets_open: bool,
     pub mru: Vec<String>,
+    pub preset_name: rune::TextEdit,
     pub switcher: Option<super::presets::Switcher>,
 }
 
@@ -54,6 +55,7 @@ impl Default for Appearance {
             net_color_mode: super::super::ratsnest::NetColorMode::default(),
             presets_open: false,
             mru: Vec::new(),
+            preset_name: rune::TextEdit::new(""),
             switcher: None,
         }
     }

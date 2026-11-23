@@ -93,7 +93,7 @@ pub(super) fn drawing_id(drawing: &Drawing) -> Kiid {
     }
 }
 
-fn set_net(item: &mut BoardItem, net: i32) {
+pub(super) fn set_net(item: &mut BoardItem, net: i32) {
     match item {
         BoardItem::Track(BoardTrack::Track(track)) => track.net = net,
         BoardItem::Track(BoardTrack::Via(via)) => via.net = net,
@@ -110,6 +110,7 @@ fn is_copper_shape(drawing: &Drawing) -> bool {
 struct Env<'a> {
     expr: &'a ExprBoard<'a>,
     locked: HashSet<Kiid>,
+    skip: BTreeSet<Kiid>,
 }
 
 impl Env<'_> {
@@ -147,18 +148,44 @@ impl Env<'_> {
         let candidates = (0..board.tracks.len())
             .map(|at| ItemId::Track(at as u32))
             .chain(board.drawings.iter().enumerate().filter(|(_, drawing)| is_copper_shape(drawing)).map(|(at, _)| ItemId::Drawing(at as u32)))
-            .filter(|id| !in_generator(board, self.item(*id).map_or(Kiid::default(), |item| item.as_ref().uuid())));
+            .filter(|id| {
+                let uuid = self.item(*id).map_or(Kiid::default(), |item| item.as_ref().uuid());
+                !in_generator(board, uuid) && area.design_block.as_ref().map_or(!self.skip.contains(&uuid), |items| items.contains(&uuid))
+            });
+        if area.design_block.is_some() {
+            return candidates.filter_map(|id| self.item(id)).collect();
+        }
         matching_items(self.expr, &format!("A.enclosedByArea('{}')", zone.uuid), candidates).into_iter().filter_map(|id| self.item(id)).collect()
     }
 
     fn other_items_in(&self, area: &RuleArea) -> Vec<BoardItem> {
         let board = self.board();
         let zone = &board.zones[area.zone];
+        if let Some(items) = &area.design_block {
+            return self.listed_other_items(items.iter().copied());
+        }
+        if area.scratch {
+            let members = area.group.map(|group| board.groups[group].members.clone()).unwrap_or_default();
+            return self.listed_other_items(members.into_iter());
+        }
         let candidates = (0..board.zones.len())
             .filter(|at| *at != area.zone)
             .map(|at| ItemId::Zone(at as u32))
-            .chain(board.drawings.iter().enumerate().filter(|(_, drawing)| !is_copper_shape(drawing)).map(|(at, _)| ItemId::Drawing(at as u32)));
+            .chain(board.drawings.iter().enumerate().filter(|(_, drawing)| !is_copper_shape(drawing)).map(|(at, _)| ItemId::Drawing(at as u32)))
+            .filter(|id| !self.item(*id).is_some_and(|item| self.skip.contains(&item.as_ref().uuid())));
         matching_items(self.expr, &format!("A.enclosedByArea('{}')", zone.uuid), candidates).into_iter().filter_map(|id| self.item(id)).collect()
+    }
+
+    fn listed_other_items(&self, ids: impl Iterator<Item = Kiid>) -> Vec<BoardItem> {
+        let board = self.board();
+        let wanted: BTreeSet<Kiid> = ids.collect();
+        let zones = board.zones.iter().filter(|zone| wanted.contains(&zone.uuid)).map(|zone| BoardItem::Zone(zone.clone()));
+        let drawings = board
+            .drawings
+            .iter()
+            .filter(|drawing| !is_copper_shape(drawing) && wanted.contains(&drawing_id(drawing)))
+            .map(|drawing| BoardItem::Drawing(drawing.clone()));
+        zones.chain(drawings).collect()
     }
 }
 
@@ -293,7 +320,12 @@ pub(super) struct Context<'a> {
 impl<'a> Context<'a> {
     pub fn new(expr: &'a ExprBoard<'a>) -> Context<'a> {
         let locked = expr.board.group_locked_items();
-        Context { env: Env { expr, locked }, max_error: expr.design.max_error }
+        Context { env: Env { expr, locked, skip: BTreeSet::new() }, max_error: expr.design.max_error }
+    }
+
+    pub fn skipping(mut self, items: BTreeSet<Kiid>) -> Context<'a> {
+        self.env.skip = items;
+        self
     }
 
     pub fn copy_rule_area_contents(&self, ref_area: &RuleArea, target: &RuleArea, options: &Options, compat: &Compat, plan: &mut Plan, copied: &mut Copied) {
@@ -316,15 +348,18 @@ impl<'a> Context<'a> {
         new_outline.set_closed(true);
 
         let preserve_groups = target.source != PlacementSource::GroupPlacement && !options.group_items;
+        let skip_layer_filter = ref_area.design_block.is_some() && target.source == PlacementSource::GroupPlacement;
         let mut group_pairs: Vec<(Kiid, Kiid)> = Vec::new();
         let mut reproduced: HashSet<Kiid> = HashSet::new();
-        copied.affected.insert(target_zone.uuid);
-        copied.groupable.push(target_zone.uuid);
-        if preserve_groups {
-            if parent_group(board, ref_zone.uuid).is_some() {
-                group_pairs.push((ref_zone.uuid, target_zone.uuid));
+        if !target.scratch {
+            copied.affected.insert(target_zone.uuid);
+            copied.groupable.push(target_zone.uuid);
+            if preserve_groups {
+                if parent_group(board, ref_zone.uuid).is_some() {
+                    group_pairs.push((ref_zone.uuid, target_zone.uuid));
+                }
+                reproduced.insert(ref_zone.uuid);
             }
-            reproduced.insert(ref_zone.uuid);
         }
 
         let transformed = |item: &BoardItem, net: Option<i32>| -> BoardItem {
@@ -410,10 +445,11 @@ impl<'a> Context<'a> {
                 if plan.removed.contains(&id) {
                     continue;
                 }
-                let fits = match item {
-                    BoardItem::Zone(zone) => contains_all(target_zone.layers, zone.layers),
-                    other => target_zone.layers.contains(item_layer(other)),
-                };
+                let fits = skip_layer_filter
+                    || match item {
+                        BoardItem::Zone(zone) => contains_all(target_zone.layers, zone.layers),
+                        other => target_zone.layers.contains(item_layer(other)),
+                    };
                 if fits {
                     copied.affected.insert(id);
                     plan.removed.push(id);
@@ -426,14 +462,14 @@ impl<'a> Context<'a> {
                 }
                 let copy = match item {
                     BoardItem::Zone(zone) => {
-                        if !contains_all(ref_zone.layers.and(target_zone.layers), zone.layers) {
+                        if !skip_layer_filter && !contains_all(ref_zone.layers.and(target_zone.layers), zone.layers) {
                             continue;
                         }
                         transformed(item, fixup_net(board, zone.net, &compat.matching))
                     }
                     other => {
                         let layer = item_layer(other);
-                        if !ref_zone.layers.contains(layer) || !target_zone.layers.contains(layer) {
+                        if !skip_layer_filter && (!ref_zone.layers.contains(layer) || !target_zone.layers.contains(layer)) {
                             continue;
                         }
                         transformed(item, None)
@@ -459,7 +495,7 @@ impl<'a> Context<'a> {
                     continue;
                 }
                 let shape = env.expr.effective_shape(ItemId::Footprint(ref_at as u32), ref_fp.layer);
-                if !shape.as_ref().collide(&ShapeRef::PolySet(&ref_poly), 0, None, None) {
+                if ref_area.design_block.is_none() && !shape.as_ref().collide(&ShapeRef::PolySet(&ref_poly), 0, None, None) {
                     continue;
                 }
                 if env.is_locked(&BoardItem::Footprint(target_fp.clone())) && !options.include_locked {
@@ -481,9 +517,11 @@ impl<'a> Context<'a> {
             self.rebuild_groups(&group_pairs, &reproduced, plan);
         }
 
-        let mut zone = target_zone.clone();
-        zone.outline = vec![new_outline];
-        plan.zones.insert(target.zone, zone);
+        if !target.scratch {
+            let mut zone = target_zone.clone();
+            zone.outline = vec![new_outline];
+            plan.zones.insert(target.zone, zone);
+        }
     }
 
     fn rebuild_groups(&self, pairs: &[(Kiid, Kiid)], reproduced: &HashSet<Kiid>, plan: &mut Plan) {

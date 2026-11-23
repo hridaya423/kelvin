@@ -476,6 +476,9 @@ for footprint in sample(footprints, uuid_of):
     call(f"FOOTPRINT[{identity}].GetFPID.GetLibNickname", lambda: str(footprint.GetFPID().GetLibNickname()))
     call(f"FOOTPRINT[{identity}].GetBoundingBox", lambda: footprint.GetBoundingBox(False))
     call(f"FOOTPRINT[{identity}].Pads.type", lambda: type(footprint.Pads()).__name__)
+    call(f"FOOTPRINT[{identity}].GetUniquePadNumbers", lambda: [str(number) for number in footprint.GetUniquePadNumbers()] + [str(number) for number in footprint.GetUniquePadNumbers(True)])
+    for getter in ("GetUniquePadCount", "GetPinCount", "HasThroughHolePads", "GetLikelyAttribute", "GetTypeName", "GetArea", "GetFilters", "GetPrivateLayers", "AllowMissingCourtyard", "AllowSolderMaskBridges", "GetReferenceAsString", "GetValueAsString", "GetName", "GetLibNickname", "IsNetTie", "GetDuplicatePadNumbersAreJumpers", "IsPlaced", "NeedsPlaced", "LegacyPadsLocked", "IsConflicting", "GetFlag", "TextOnly"):
+        call(f"FOOTPRINT[{identity}].{getter}", lambda: str(getattr(footprint, getter)()) if getter == "GetTypeName" else getattr(footprint, getter)())
     call(f"FOOTPRINT[{identity}].GraphicalItems.type", lambda: type(footprint.GraphicalItems()).__name__)
     call(f"FOOTPRINT[{identity}].GraphicalItems.classes", lambda: sorted(item.GetClass() for item in footprint.GraphicalItems()))
 

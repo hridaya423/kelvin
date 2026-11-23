@@ -481,6 +481,7 @@ pub static COMMANDS: &[CommandDef] = &[
     super::setup::BUS_ALIASES_SET,
     super::setup::BOM_PRESETS,
     super::setup::VIEWPORTS_3D,
+    super::setup::LAYER_PRESETS,
     super::pcb_zone_manager::AUTO_ASSIGN_PRIORITIES,
     super::pcb_autoroute::AUTOROUTE_SELECTED,
     super::pcb_zone_tools::MERGE,
@@ -608,6 +609,7 @@ pub static COMMANDS: &[CommandDef] = &[
     design_block::SAVE_TO_LINKED,
     design_block::PLACE,
     design_block::PLACE_LINKED,
+    design_block::APPLY_LAYOUT,
     design_block::PLACE_AS_SHEET,
 ];
 

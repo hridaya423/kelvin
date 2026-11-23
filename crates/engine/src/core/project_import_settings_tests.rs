@@ -122,3 +122,64 @@ fn an_eagle_board_resolves_every_footprint_to_the_generated_cache() {
     assert!(names > 0 && board.matches("(footprint \"eagle_test-import-fps:").count() == names);
     let _ = fs::remove_dir_all(&directory);
 }
+
+fn imported(format: &str, tag: &str, relative: &str, sch_id: &str) -> (PathBuf, PathBuf, serde_json::Value) {
+    let directory = private_directory(tag);
+    let source = directory.join(Path::new(relative).file_name().expect("the sample has a file name"));
+    fs::copy(reference(relative), &source).expect("the sample is copied");
+    let project = directory.join("target/imported.kicad_pro");
+    fs::create_dir_all(project.parent().unwrap()).expect("the target folder is created");
+    let result = project_op("project.import", &json!({ "format": format, "input": source, "path": project, "create_folder": false, "sch_id": sch_id })).expect("the project import works");
+    (directory, project, result)
+}
+
+#[test]
+fn an_easyeda_board_a_geda_board_and_an_easyeda_pro_project_import_their_board_through_the_project_command() {
+    let (directory, project, result) = imported("easyeda", "easyeda-board", "pcbnew/plugins/easyeda/PCB_USBMETER-PD QC修改版_2023-09-02.json", "");
+    assert!(project.with_extension("kicad_pcb").is_file(), "{result}");
+    assert!(result["schematics"].is_null(), "a board file has no schematic: {result}");
+    assert!(result["footprints_saved_to_cache"].as_u64().unwrap_or(0) > 0, "the footprints of the board go to the cache: {result}");
+    let _ = fs::remove_dir_all(&directory);
+
+    let (directory, project, result) = imported("easyeda", "easyeda-sch", "pcbnew/plugins/easyeda/SCH_ESP32-PICO-D4 smart watch_2023-09-02.json", "");
+    assert!(!project.with_extension("kicad_pcb").exists(), "a schematic file has no board: {result}");
+    assert!(result["board"].is_null(), "{result}");
+    let _ = fs::remove_dir_all(&directory);
+
+    let (directory, project, result) = imported("geda", "geda-board", "pcbnew/io/geda/minimal_test.pcb", "");
+    assert!(project.with_extension("kicad_pcb").is_file(), "{result}");
+    let _ = fs::remove_dir_all(&directory);
+
+    let (directory, project, result) = imported("easyedapro", "easyedapro", "pcbnew/plugins/easyedapro/ProProject_Scanning Tunneling Microscope OpenSTM_2023-09-02.zip", "5f1c1aeb5cb54df2af66023ebba1da4c");
+    assert!(project.with_extension("kicad_pcb").is_file(), "{result}");
+    assert!(!result["schematics"].is_null(), "{result}");
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_loaded_board_without_a_copper_edge_clearance_gets_the_half_of_its_widest_edge_line() {
+    use crate::pcb::board::Board;
+    use crate::pcb::item::Drawing;
+    use crate::pcb::layer::EDGE_CUTS;
+    use crate::pcb::shape::{Shape, ShapeType};
+
+    let directory = private_directory("edge-clearance");
+    let project = directory.join("p.kicad_pro");
+    fs::write(&project, "{}\n").expect("the project is written");
+    let mut board = Board::default();
+    board.legacy.design_settings_loaded = true;
+    for width in [100_000, 250_000] {
+        let mut shape = Shape::new(ShapeType::Segment);
+        shape.layer = EDGE_CUTS;
+        shape.base.stroke.width = width;
+        board.drawings.push(Drawing::Shape(shape));
+    }
+    super::project_import_settings::store_loaded_settings(&project, &mut board).expect("the settings are stored");
+    let read = |project: &Path| ProjectFile::parse(&fs::read_to_string(project).expect("the project is read")).expect("the project parses");
+    assert_eq!(read(&project).get("board.design_settings.rules.min_copper_edge_clearance"), Some(&json!(0.125)));
+
+    board.legacy.copper_edge_clearance = Some(500_000);
+    super::project_import_settings::store_loaded_settings(&project, &mut board).expect("the settings are stored");
+    assert_eq!(read(&project).get("board.design_settings.rules.min_copper_edge_clearance"), Some(&json!(0.5)), "a loaded clearance is kept");
+    let _ = fs::remove_dir_all(&directory);
+}

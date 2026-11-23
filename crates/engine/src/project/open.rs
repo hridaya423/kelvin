@@ -138,7 +138,28 @@ fn load_table(path: &Path, scope: LibraryScope, expected: LibraryTableType) -> R
     Ok(Some(LoadedTable { path: path.to_path_buf(), scope, table }))
 }
 
+fn drawing_sheet_path(dir: &Path, environment: &Environment, name: String) -> Option<PathBuf> {
+    (!name.is_empty()).then(|| dir.join(environment.expand(&name, true)))
+}
+
 impl Project {
+    pub fn dir(&self) -> &Path {
+        self.path.parent().unwrap_or(Path::new(""))
+    }
+
+    pub fn drawing_sheet_path(&self, name: &str) -> Option<PathBuf> {
+        drawing_sheet_path(self.dir(), &self.environment, name.to_owned())
+    }
+
+    pub fn resolve_drawing_sheets(&mut self) -> bool {
+        let board = self.drawing_sheet_path(&self.file.board_drawing_sheet_file());
+        let schematic = self.drawing_sheet_path(&self.file.schematic_drawing_sheet_file());
+        let changed = board != self.board_drawing_sheet_file || schematic != self.schematic_drawing_sheet_file;
+        self.board_drawing_sheet_file = board;
+        self.schematic_drawing_sheet_file = schematic;
+        changed
+    }
+
     pub fn open(project_file: &Path) -> Result<Project, ProjectError> {
         Project::open_with(project_file, Environment::from_process(), user_settings_dir(), stock_data_dir())
     }
@@ -173,8 +194,6 @@ impl Project {
         let top_level: Vec<PathBuf> = file.top_level_sheets().into_iter().map(|sheet| dir.join(sheet.filename)).collect();
         let root_schematics = if top_level.is_empty() { existing(dir.join(format!("{name}.kicad_sch"))).into_iter().collect() } else { top_level };
 
-        let drawing_sheet_path = |name: String| (!name.is_empty()).then(|| dir.join(environment.expand(&name, true)));
-
         let tables = |file_name: &str, expected: LibraryTableType| -> Result<Vec<LoadedTable>, ProjectError> {
             let mut loaded = Vec::new();
             loaded.extend(load_table(&dir.join(file_name), LibraryScope::Project, expected)?);
@@ -190,8 +209,8 @@ impl Project {
         Ok(Project {
             board_file: existing(dir.join(format!("{name}.kicad_pcb"))),
             root_schematics,
-            board_drawing_sheet_file: drawing_sheet_path(file.board_drawing_sheet_file()),
-            schematic_drawing_sheet_file: drawing_sheet_path(file.schematic_drawing_sheet_file()),
+            board_drawing_sheet_file: drawing_sheet_path(&dir, &environment, file.board_drawing_sheet_file()),
+            schematic_drawing_sheet_file: drawing_sheet_path(&dir, &environment, file.schematic_drawing_sheet_file()),
             symbol_tables: tables("sym-lib-table", LibraryTableType::Symbol)?,
             footprint_tables: tables("fp-lib-table", LibraryTableType::Footprint)?,
             local_settings,

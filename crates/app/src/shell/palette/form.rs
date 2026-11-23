@@ -3,6 +3,7 @@ use std::path::Path;
 
 use kelvin_engine::core::{ArgDef, Call, CommandDef, CommandError, Diff, DocId, Engine, find_command};
 use kelvin_engine::libeval::numeric::NumericEvaluator;
+use kelvin_engine::properties::CoordType;
 use kelvin_engine::libeval::units::EdaUnits;
 use kelvin_engine::settings::color4d::{COLOR_REFS, Color4d, NBCOLORS};
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
@@ -17,6 +18,7 @@ pub use super::form_report::Details;
 use super::form_report::{counts, report_panel, summary};
 use super::super::chrome::caps;
 use super::super::model::{Units, length};
+use super::super::origin::OriginTransforms;
 use super::super::{PREVIEW, State, View};
 use kelvin_app::canvas::CANVAS_MARK;
 use crate::dialogs::{Dialog, Picker, Values};
@@ -51,6 +53,7 @@ pub struct Field {
     pub movable: bool,
     pub swatch: bool,
     pub three_state: bool,
+    pub(crate) coordinate: Option<(OriginTransforms, CoordType)>,
 }
 
 pub struct Pick {
@@ -193,7 +196,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name, choice_labels: &[], follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false, coordinate: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -285,6 +288,13 @@ impl Field {
         }
     }
 
+    fn internal(&self, value: Value) -> Value {
+        match (self.coordinate, value.as_f64()) {
+            (Some((origin, coord)), Some(shown)) if self.is_length() => Value::from(origin.from_display(shown, coord).round() as i64),
+            _ => value,
+        }
+    }
+
     pub(super) fn value(&self, units: Units) -> Option<Value> {
         match &self.input {
             Input::Toggle(on) => on.map(Value::Bool),
@@ -295,7 +305,7 @@ impl Field {
                 if let Some(pick) = self.by_label.then(|| self.picks.iter().find(|pick| pick.label == raw)).flatten() {
                     return Some(Value::String(pick.value.clone()));
                 }
-                (!raw.is_empty()).then(|| convert(&self.schema, raw, self.is_length(), units))
+                (!raw.is_empty()).then(|| self.internal(convert(&self.schema, raw, self.is_length(), units)))
             }
         }
     }
@@ -498,6 +508,7 @@ impl Form {
                 field.label = control.label;
                 field.choice_labels = control.choices;
                 field.three_state = control.three_state;
+                field.coordinate = (control.coord != CoordType::NotACoord).then(|| (s.display_origin_transforms(), control.coord));
                 field.source = control.source.and_then(|slot| {
                     let copper: Vec<_> = s.doc.layers.iter().filter(|layer| kelvin_engine::settings::layer_id::is_copper_layer(i32::from(layer.id.0))).collect();
                     let layer = if slot == 31 { copper.last() } else if slot + 1 < copper.len() { copper.get(slot) } else { None }?;
@@ -607,6 +618,12 @@ impl Form {
                             .chain(COLOR_REFS.iter().map(|entry| Pick { value: format!("#{:02X}{:02X}{:02X}", entry.red, entry.green, entry.blue), label: entry.color_name.to_owned(), color: Some(display_color([f64::from(entry.red) / 255.0, f64::from(entry.green) / 255.0, f64::from(entry.blue) / 255.0, 1.0])) }))
                             .collect();
                     }
+                    Picker::DrawingSheets(none) => {
+                        field.pick_empty = none;
+                        let mut names: Vec<String> = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".kicad_wks")).collect();
+                        names.sort();
+                        field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
+                    }
                     Picker::Font(none) => {
                         field.pick_empty = none;
                         field.picks = kelvin_engine::font::font_choices(false).into_iter().map(|value| Pick { label: value.clone(), value, color: None }).collect();
@@ -669,7 +686,11 @@ impl Form {
     }
 
     pub fn fill_length(&mut self, name: &str, nm: i64) {
-        let text = exact_length(nm, self.units);
+        let shown = match self.fields.iter().find(|f| f.def.name == name).and_then(|f| f.coordinate) {
+            Some((origin, coord)) => origin.to_display(nm as f64, coord).round() as i64,
+            None => nm,
+        };
+        let text = exact_length(shown, self.units);
         self.fill(name, &text);
     }
 
@@ -878,10 +899,6 @@ pub fn apply(s: &mut State) {
     if !matches!(form.outcome, Outcome::Preview(_)) {
         return;
     }
-    if form.dialog.is_some_and(crate::dialogs::page_settings::is_page_settings) && !crate::dialogs::page_settings::set_drawing_sheet(s) {
-        return;
-    }
-    let Some(form) = s.palette.form.as_ref() else { return };
     let call = form.call();
     if call.command == "board.import_netlist"
         && let Some(form) = s.palette.form.as_mut()

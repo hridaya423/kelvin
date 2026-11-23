@@ -25,3 +25,8 @@ pub fn execute(s: &mut State) {
     form.output.replace_text("${KIPRJMOD}/out/zip.log");
     s.job_settings_command_changed();
 }
+
+pub fn execute_completing(s: &mut State) {
+    execute(s);
+    s.job_settings.as_mut().expect("open").command.replace_text("zip -r ${");
+}

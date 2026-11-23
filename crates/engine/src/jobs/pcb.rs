@@ -31,7 +31,6 @@ job_params! {
         plain arg_layers: Option<String> = None;
         plain arg_common_layers: Option<String> = None;
         plain filename: String = String::new();
-        plain hidden_items: Vec<i32> = Vec::new();
     }
 }
 

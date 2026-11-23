@@ -16,7 +16,6 @@ const NAMES: [&str; ROWS] = [
 const REFERENCE: &str = "reference";
 const COUNT: &str = "area_count";
 const ANCHOR: &str = "anchor";
-const SELECT_REFERENCE: &str = "Select a reference Rule Area to copy from.";
 const NO_TARGETS: &str = "No Rule Areas to repeat layout to have been found.";
 const NONE_TICKED: &str = "Tick at least one target Rule Area.";
 const OPTIONS: [&str; 6] = ["copy_placement", "copy_routing", "connected_routing_only", "copy_other_items", "group_items", "include_locked"];
@@ -81,14 +80,27 @@ fn listed_areas(s: &State) -> Vec<Value> {
 }
 
 fn selected_reference(s: &State, areas: &[Value]) -> Vec<String> {
-    let selected = s.shown_selection();
+    let mut selected = s.shown_selection();
+    if let Some(engine) = s.engine.as_ref() {
+        let groups = &engine.design().pcb().groups;
+        let members: Vec<_> = groups.iter().filter(|group| selected.contains(&group.uuid)).flat_map(|group| group.members.iter().copied()).collect();
+        selected.extend(members);
+    }
     areas.iter().filter_map(|area| area["id"].as_str()).filter(|id| selected.iter().any(|picked| picked.to_string() == *id)).map(str::to_owned).collect()
+}
+
+pub fn needs_reference(s: &State) -> bool {
+    selected_reference(s, &listed_areas(s)).len() != 1
+}
+
+pub fn is_reference_area(s: &State, id: kelvin_engine::kiid::Kiid) -> bool {
+    listed_areas(s).iter().any(|area| area["id"].as_str() == Some(id.to_string().as_str()))
 }
 
 pub fn why_not(s: &State) -> Option<&'static str> {
     let areas = listed_areas(s);
     if selected_reference(s, &areas).len() != 1 {
-        Some(SELECT_REFERENCE)
+        None
     } else if areas.len() < 2 {
         Some(NO_TARGETS)
     } else {

@@ -620,6 +620,10 @@ pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
     point_edit::set_arc_edit_mode(s, mode);
 }
 
+pub fn corner_under_pointer(s: &State) -> Option<V2> {
+    point_edit::corner_under_pointer(s)
+}
+
 pub fn cycle_arc_edit_mode(s: &mut State) {
     point_edit::cycle_arc_edit_mode(s);
 }

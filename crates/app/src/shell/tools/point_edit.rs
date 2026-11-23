@@ -340,6 +340,27 @@ pub fn snap_lines_scene(s: &mut State) {
     }
 }
 
+pub fn extension_snap_scene(s: &mut State) {
+    polygon_scene(s);
+    let polygon = s.selected.clone();
+    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
+    let Some(layer) = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()) else { return };
+    let at = |x: i32, y: i32| V2::new(middle.x + x, middle.y + y);
+    for (from, to) in [(at(-20_000_000, 14_000_000), at(-10_000_000, 14_000_000)), (at(-24_000_000, 9_000_000), at(-24_000_000, 16_000_000))] {
+        let call = Call { command: "board.add_line".into(), args: json!({ "layer": layer, "start": [from.x, from.y], "end": [to.x, to.y] }) };
+        if s.engine_apply(call).is_err() {
+            return;
+        }
+    }
+    s.set_selection(polygon);
+    let Some((_, corner)) = handles(s).into_iter().find(|(target, _)| *target == Target::Point(2)) else { return };
+    if begin(s, screen(s, corner)) {
+        for to in [at(-18_000_000, 14_000_000), at(-24_000_000, 10_800_000), at(-23_900_000, 13_900_000)] {
+            moved(s, screen(s, to), Mods::default());
+        }
+    }
+}
+
 pub fn polygon_scene(s: &mut State) {
     s.set_view(View::Board);
     let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };

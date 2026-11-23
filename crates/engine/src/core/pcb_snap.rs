@@ -665,7 +665,9 @@ fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
             && nearest.pos.distance(cursor) <= f64::from(snap_in)
         {
             let ids = nearest.items.iter().map(|&item| snapper.sources[item].id.to_string()).collect();
-            return Ok(answer(nearest.pos, "anchor", ids, nearest.types));
+            let mut anchor = answer(nearest.pos, "anchor", ids, nearest.types);
+            anchor["constructed"] = json!(nearest.constructed);
+            return Ok(anchor);
         }
         if !use_grid {
             let candidates: Vec<NearableGeom> = intersectables.iter().map(|(_, geom)| nearable(geom)).collect();

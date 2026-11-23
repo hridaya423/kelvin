@@ -4078,6 +4078,10 @@ Produce PCB")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
     ("sheet-net-highlight", |s| sch_highlight::scene(s, false)),
+    ("sheet-net-highlight-thick", |s| {
+        s.ui.eeschema.selection_highlight_thickness = 12;
+        sch_highlight::scene(s, false);
+    }),
     ("sheet-net-highlight-members", |s| sch_highlight::scene(s, true)),
     ("sheet-net-navigator-find", |s| net_navigator::scene(s, true)),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),

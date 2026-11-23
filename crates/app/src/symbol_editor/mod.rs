@@ -252,6 +252,16 @@ impl State {
         self.symbol_rows();
     }
 
+    pub fn select_symbol_library(&mut self, nickname: &str) {
+        if !self.symbol_editor.expanded.iter().any(|expanded| expanded == nickname) {
+            self.toggle_symbol_library(nickname.to_owned());
+        }
+        let editor = &mut self.symbol_editor;
+        if let Some(index) = editor.rows.iter().position(|row| matches!(row, tree::TreeRow::Library { nickname: found, .. } if found == nickname)) {
+            editor.cursor = index;
+        }
+    }
+
     pub fn open_library_symbol(&mut self, lib_id: String, reveal: bool) {
         self.open_library_symbol_at(lib_id, 1, 1, reveal);
     }

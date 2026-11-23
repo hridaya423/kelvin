@@ -1245,4 +1245,29 @@ call("plot.set.SetPlotOnAllLayersSequence", lambda: (fresh_options.SetPlotOnAllL
 call("plot.board.SetPlotOptions", lambda: (board.SetPlotOptions(fresh_options), board.GetPlotOptions().GetFormat())[1])
 call("plot.board.GetPlotOptions.same", lambda: board.GetPlotOptions().IsSameAs(fresh_options))
 
+TYPE_IDS = [-1, 0] + list(range(1, 106))
+for type_id in TYPE_IDS:
+    for function in ("BaseType", "IsNullType", "IsInstantiableType", "IsEeschemaType", "IsPcbnewType", "IsGerbviewType", "IsPageLayoutEditorType", "IsMiscType", "IsTypeCorrect"):
+        call(f"typeinfo.{function}({type_id})", lambda: getattr(pcbnew, function)(type_id))
+for layer in list(range(0, 64)) + [126, 127, 128, 129, 261, 262]:
+    call(f"LayerName({layer})", lambda: pcbnew.LayerName(layer))
+    call(f"GetNetnameLayer({layer})", lambda: pcbnew.GetNetnameLayer(layer))
+for layer in range(-2, 64):
+    call(f"Map3DLayerToPCBLayer({layer})", lambda: pcbnew.Map3DLayerToPCBLayer(layer))
+    call(f"MapPCBLayerTo3DLayer({layer})", lambda: pcbnew.MapPCBLayerTo3DLayer(layer))
+    call(f"BoardLayerFromLegacyId({layer})", lambda: pcbnew.BoardLayerFromLegacyId(layer))
+for shape_type in range(0, 12):
+    call(f"SHAPE_TYPE_asString({shape_type})", lambda: pcbnew.SHAPE_TYPE_asString(shape_type))
+for flags in [0, 1, 5, 8, 16, 2048, 4096, 131072, 1 << 20, 1 << 28, 0xFFFFFFF, 1536]:
+    call(f"EDAItemFlagsToString({flags})", lambda: pcbnew.EDAItemFlagsToString(flags))
+for name, extension in [("foo", "txt"), ("foo.txt", "txt"), ("foo.TXT", "txt"), ("foo.", "txt"), ("Schematic_1.1", "kicad_sch"), ("", "pdf"), ("a.b.pdf", "pdf")]:
+    call(f"EnsureFileExtension({name!r},{extension!r})", lambda: pcbnew.EnsureFileExtension(name, extension))
+for text in ["abc", "héllo", ""]:
+    call(f"IsUTF8({text!r})", lambda: pcbnew.IsUTF8(text))
+for text in ["${REFERENCE}", "${}", "Foo", "${A B}", "x${A}", "${A}x", "${_a1}"]:
+    call(f"IsGeneratedField({text!r})", lambda: pcbnew.IsGeneratedField(text))
+for ref in ["", "R1", "a<b&c", "\"q\" 'x'"]:
+    call(f"DescribeRef({ref!r})", lambda: pcbnew.DescribeRef(ref))
+call("NilUuid", lambda: pcbnew.NilUuid())
+
 print("DONE", len(results), flush=True)

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::super::{Call, Engine};
+use crate::project::project_file::ProjectFile;
 
 fn corpus(project: &str) -> Option<PathBuf> {
     let root = PathBuf::from(std::env::var("KELVIN_KICAD_REF").unwrap_or_else(|_| "D:/kelvin/ref/kicad".into()));
@@ -27,7 +28,10 @@ fn open_copy(project: &str, name: &str) -> Option<(Engine, PathBuf, String)> {
         }
     }
     let pro = pro.unwrap();
-    let text = std::fs::read_to_string(&pro).unwrap();
+    let mut file = ProjectFile::parse(&std::fs::read_to_string(&pro).unwrap()).unwrap();
+    file.apply_defaults(true, true);
+    let text = file.write();
+    std::fs::write(&pro, &text).unwrap();
     Some((Engine::open(&pro).unwrap(), pro, text))
 }
 
@@ -736,6 +740,25 @@ fn viewports_3d_write_kicads_matrix_keys_sorted_by_name_and_keep_the_first_of_a_
     assert_eq!(error.error.to_string(), "argument `viewports`: is a list of objects with a name and the elements of a view matrix");
     engine.undo().unwrap();
     assert_eq!(viewports_3d(&engine.project.as_ref().unwrap().file).len(), 2);
+}
+
+#[test]
+fn a_net_colour_is_stored_as_a_css_string_in_the_net_settings_and_an_empty_colour_clears_it() {
+    let Some((mut engine, pro, _)) = open_copy("pic_programmer", "net-color") else { return };
+    apply(&mut engine, "net_color.set", json!({ "net": "GND", "color": "rgb(230, 60, 60)" }));
+    apply(&mut engine, "net_color.set", json!({ "net": "VCC", "color": "#3c78f0" }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert_eq!(file["net_settings"]["net_colors"]["GND"], "rgb(230, 60, 60)");
+    assert_eq!(file["net_settings"]["net_colors"]["VCC"], "rgb(60, 120, 240)");
+    apply(&mut engine, "net_color.set", json!({ "net": "GND", "color": "" }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert!(file["net_settings"]["net_colors"].get("GND").is_none());
+    assert_eq!(file["net_settings"]["net_colors"]["VCC"], "rgb(60, 120, 240)");
+    apply(&mut engine, "net_color.set", json!({ "net": "VCC", "color": "rgba(0,0,0,0)" }));
+    let file: Value = serde_json::from_str(&saved(&mut engine, &pro)).unwrap();
+    assert!(file["net_settings"]["net_colors"].is_null() || file["net_settings"]["net_colors"].as_object().is_some_and(|colors| colors.is_empty()));
+    let error = engine.apply_batch(&[Call { command: "net_color.set".into(), args: json!({ "net": "", "color": "red" }) }]).unwrap_err();
+    assert_eq!(error.error.to_string(), "argument `net`: names a net");
 }
 
 #[test]

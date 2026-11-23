@@ -3,6 +3,7 @@
 mod action_plugins;
 mod grid_list;
 pub(crate) mod plugin_status;
+mod text_items;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -75,6 +76,7 @@ pub struct Preferences {
     pub confirm_reset: bool,
     pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
     pub edits: Vec<Vec<TextEdit>>,
+    pub text_items: Vec<TextEdit>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -340,11 +342,13 @@ impl State {
             confirm_reset: false,
             python_checked: std::cell::RefCell::new(None),
             edits: Vec::new(),
+            text_items: Vec::new(),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
         };
         preferences.edits = preferences.edits_of();
+        preferences.text_items = preferences.text_items_of();
         preferences.interpreter_before = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
         self.preferences = Some(Box::new(preferences));
         self.draw_color_preview();

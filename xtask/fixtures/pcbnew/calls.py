@@ -3485,4 +3485,38 @@ call("PLOT_PARAMS.text_mode_type", lambda: type(pcbnew.PLOT_PARAMS().GetTextMode
 call("PLOT_PARAMS.eq", lambda: pcbnew.PLOT_PARAMS() == pcbnew.PLOT_PARAMS())
 call("PLOT_PARAMS.repr", lambda: repr(pcbnew.PLOT_PARAMS()).split(" at ")[0])
 
+def sr_file(name, data):
+    path = os.path.join(RD_DIR, "sr_" + name)
+    with open(path, "wb") as handle:
+        handle.write(data)
+    return path
+
+
+for _label, _data in (("plain", b"hello\nworld\n"), ("crlf", b"hello\r\nworld\r\n"), ("crcrlf", b"a\r\r\nb\r\r\n"), ("lone_cr", b"a\rb\n"), ("utf8", "éü\n".encode()), ("bom", b"\xef\xbb\xbfabc\n"), ("cp1252", b"caf\xe9\n"), ("utf16", "ab\n".encode("utf-16-le")), ("utf16_crlf", "a\r\nb".encode("utf-16-le")), ("one_byte", b"a"), ("two_bytes", b"ab"), ("newline_only", b"\n"), ("nul", b"a\x00b\n"), ("tab", b"a\tb\n"), ("long", b"x" * 100000 + b"\n"), ("ctrl_z", b"abc\x1adef\n")):
+    call("SafeReadFile." + _label, lambda: [type(pcbnew.SafeReadFile(sr_file(_label, _data), "r")).__name__, pcbnew.SafeReadFile(sr_file(_label, _data), "r")])
+call("SafeReadFile.mode_ignored", lambda: [pcbnew.SafeReadFile(sr_file("plain", b"x\r\ny"), mode) for mode in ("r", "rb", "rt", "w", "zz", "")])
+call("SafeReadFile.noargs", lambda: pcbnew.SafeReadFile())
+call("SafeReadFile.one_arg", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x")))
+call("SafeReadFile.three_args", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x"), "r", 1))
+call("SafeReadFile.mode_none", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x"), None))
+call("SafeReadFile.mode_int", lambda: pcbnew.SafeReadFile(sr_file("plain", b"x"), 5))
+call("BOX2ISafe.vectors", lambda: pcbnew.BOX2ISafe(pcbnew.VECTOR2I(1, 2), pcbnew.VECTOR2I(3, 4)))
+call("BOX2ISafe.noargs", lambda: pcbnew.BOX2ISafe())
+call("BOX2ISafe.one", lambda: pcbnew.BOX2ISafe(5))
+call("UpdateUserInterface.call", lambda: pcbnew.UpdateUserInterface())
+call("UpdateUserInterface.args", lambda: pcbnew.UpdateUserInterface(1))
+call("swig.repr_int", lambda: pcbnew._swig_repr(5))
+call("swig.repr_str", lambda: pcbnew._swig_repr("a"))
+call("swig.repr_list", lambda: pcbnew._swig_repr([]))
+call("swig.add_metaclass", lambda: callable(pcbnew._swig_add_metaclass(type)))
+call("swig.add_metaclass_use", lambda: (lambda cls: [cls.__name__, type(cls).__name__])(pcbnew._swig_add_metaclass(type)(type("Sample", (), {"x": 1}))))
+call("swig.nondyn_instance_callable", lambda: callable(pcbnew._swig_setattr_nondynamic_instance_variable(object.__setattr__)))
+call("swig.nondyn_class_callable", lambda: callable(pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)))
+call("swig.nondyn_class_new_attr", lambda: pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)(type("Sample", (), {"x": 1}), "y", 2))
+call("swig.nondyn_class_old_attr", lambda: (lambda cls: (pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)(cls, "x", 2), cls.x)[1])(type("Sample", (), {"x": 1})))
+call("swig.nondyn_class_property", lambda: pcbnew._swig_setattr_nondynamic_class_variable(type.__setattr__)(type("Sample", (), {"x": 1}), "x", property(lambda self: 1)))
+call("swig.nondyn_instance_new_attr", lambda: pcbnew._swig_setattr_nondynamic_instance_variable(object.__setattr__)(type("Sample", (), {})(), "y", 2))
+call("swig.nondyn_instance_property", lambda: (lambda obj: (pcbnew._swig_setattr_nondynamic_instance_variable(object.__setattr__)(obj, "x", 5), obj._x)[1])(type("Sample", (), {"x": property(lambda self: self._x, lambda self, value: setattr(self, "_x", value)), "_x": 0})()))
+call("swig.meta_mro", lambda: [base.__name__ for base in pcbnew._SwigNonDynamicMeta.__mro__])
+
 print("DONE", len(results), flush=True)

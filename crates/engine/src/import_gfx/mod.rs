@@ -1,6 +1,7 @@
 pub mod buffer;
 pub mod dxf;
 pub mod dxflib;
+pub mod gfx_import_utils;
 pub mod import_mgr;
 pub mod importer;
 pub mod nanosvg;

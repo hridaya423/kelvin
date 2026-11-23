@@ -17,6 +17,7 @@ Brief: `docs/briefs/lane-plugins.md`. Branch `t3/pcbnew-plugin-compatibility`. S
 
 ## Closed rows
 
+- 2026-11-23 05:10 Kiway mails: save and netlist (new row, split from the kiway row): done, tests `kiway_tests::the_save_mails_write_the_changed_documents_and_answer_success` and `kiway_tests::the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic`.
 - 2026-11-23 04:20 Cross-probing between schematic and board: done, test `cross_flash_tests::a_selection_mail_flashes_the_selection_with_the_setting_of_the_editor_that_gets_it_even_when_the_view_does_not_move`; the pin and pad target is the new open row.
 - 2026-11-23 03:40 `common.Control.cursorClick`, `common.Control.cursorDblClick`: done for no running tool, test `click_tests`; the running-tool click is the new open row (blocked on a rune `Drag` constructor); the default keys stay unassigned by decision.
 - 2026-11-23 03:15 `common.Control.selectColumns`: done, tests `chooser_columns_tests`, snapshots `chooser-header.png`, `chooser-columns.png` judged.

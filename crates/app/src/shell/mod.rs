@@ -23,6 +23,7 @@ pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 pub(crate) mod gerbview;
+mod api_host;
 mod groups;
 mod find_bar;
 mod reorderable;
@@ -445,6 +446,7 @@ pub struct State {
     pub zoom: LiveText,
     pub agents: attach::Agents,
     pub checks: checks::Checks,
+    pub api: Option<api_host::ApiHost>,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
@@ -677,6 +679,7 @@ impl State {
             zoom: LiveText::new(""),
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
+            api: None,
             autoplace_run: None,
             vertex_pane: None,
             tools: tools::Tools::default(),
@@ -772,6 +775,7 @@ pub fn setup(s: &mut State, waker: Waker) {
     }
     s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
+    s.sync_api_server();
     s.start_queued_gerbers();
 }
 
@@ -2244,7 +2248,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure();
-    let called = s.agent_events() | s.take_plugin_run();
+    let called = s.agent_events() | s.take_plugin_run() | s.take_api();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     s.update_readouts();

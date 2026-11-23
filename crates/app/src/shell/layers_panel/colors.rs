@@ -116,13 +116,16 @@ pub fn swatch_key(layer: i32) -> String {
 
 pub fn overlay(s: &State) -> Option<El> {
     let picker = s.ui.layer_picker.as_ref()?;
-    let Host::Layer(layer) = picker.host else { return None };
     if s.preferences.is_some() || !s.ui.panels || !s.ui.layers_open || s.ui.view != View::Board {
         return None;
     }
-    let row = match s.appearance.tab {
-        Tab::Layers => format!("layer{layer}"),
-        Tab::Objects | Tab::Nets => format!("object{layer}"),
+    let row = match picker.host {
+        Host::Layer(layer) => match s.appearance.tab {
+            Tab::Layers => format!("layer{layer}"),
+            Tab::Objects | Tab::Nets => format!("object{layer}"),
+        },
+        Host::Net(code) => format!("net-row-{code}"),
+        _ => return None,
     };
     Some(color::view(picker, &s.theme.c).anchored_fit(row, Side::Right, Align::Start, 12.0).modal(true, |s: &mut State| s.ui.layer_picker = None))
 }

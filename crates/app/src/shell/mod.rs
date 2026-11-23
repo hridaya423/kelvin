@@ -2774,6 +2774,19 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
             s.toggle_net_ratsnest(&name);
         }
     }),
+    ("net-row-colors", |s| {
+        s.set_view(View::Board);
+        s.appearance.tab = layers_panel::appearance::Tab::Nets;
+        let nets: Vec<i32> = s.doc.nets.iter().filter(|net| !net.name.is_empty()).map(|net| net.code).take(8).collect();
+        for (code, css) in nets.iter().zip(["rgb(230, 60, 60)", "rgb(60, 120, 240)", "rgb(60, 200, 120)", "rgb(240, 180, 40)"]) {
+            s.set_net_color(*code, css);
+        }
+        s.appearance.net_color_mode = ratsnest::NetColorMode::All;
+        s.refresh_net_colors();
+        if let Some(&code) = nets.get(2) {
+            s.press_net_color(code);
+        }
+    }),
     ("layer-menu", |s| {
         s.set_view(View::Board);
         layers_panel::layer_menu::open(s, [110.0, 172.0]);

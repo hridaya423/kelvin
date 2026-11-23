@@ -19,8 +19,8 @@
 | DELETED_BOARD_ITEM | 0 | 2 | 2 methods |
 | DIFF_PAIR_DIMENSION | 3 | 3 | none |
 | DRAWINGS | 9 | 22 | 13 methods |
-| DRILL_PRECISION | 0 | 3 | 3 methods |
-| DRILL_SPAN | 0 | 9 | 9 methods |
+| DRILL_PRECISION | 1 | 3 | 2 methods |
+| DRILL_SPAN | 5 | 9 | 4 methods |
 | DRILL_TOOL | 0 | 9 | 9 methods |
 | EDA_ANGLE | 22 | 26 | 4 methods |
 | EDA_GROUP | 0 | 12 | 12 methods |
@@ -38,7 +38,7 @@
 | FOOTPRINT_COURTYARD_CACHE_DATA | 0 | 4 | 4 methods |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 0 | 6 | 6 methods |
 | FOOTPRINT_VARIANT | 0 | 12 | 12 methods |
-| FP_3DMODEL | 0 | 6 | 6 methods |
+| FP_3DMODEL | 3 | 6 | 3 methods |
 | FP_CACHE | 0 | 11 | 11 methods |
 | FP_CACHE_ENTRY | 0 | 3 | 3 methods |
 | FP_UNIT_INFO | 0 | 2 | 2 methods |
@@ -66,13 +66,13 @@
 | KIID_VECT_LIST | 22 | 22 | none |
 | KI_PARAM_ERROR | 0 | 1 | 1 methods |
 | KiCadPlugin | 3 | 3 | none |
-| LAYER | 0 | 9 | 9 methods |
+| LAYER | 3 | 9 | 6 methods |
 | LAYERS_CHECKED | 0 | 2 | 2 methods |
 | LIB_ID | 3 | 21 | 18 methods |
 | LINE_READER | 0 | 5 | 5 methods |
 | LSEQ | 0 | 1 | 1 methods |
 | LSET | 17 | 48 | 31 methods |
-| MAP_STRING_STRING | 0 | 25 | 25 methods |
+| MAP_STRING_STRING | 25 | 25 | none |
 | MARKERS | 22 | 22 | none |
 | MARKER_BASE | 0 | 23 | 23 methods |
 | NETCLASS | 33 | 105 | 72 methods |
@@ -136,11 +136,11 @@
 | SHAPE_RECT | 0 | 15 | 15 methods |
 | SHAPE_SEGMENT | 1 | 11 | 10 methods |
 | SHAPE_SIMPLE | 0 | 9 | 9 methods |
-| STRINGSET | 0 | 19 | 19 methods |
+| STRINGSET | 19 | 19 | none |
 | STRING_FORMATTER | 0 | 4 | 4 methods |
 | STRING_LINE_READER | 0 | 0 | none |
 | StructColors | 0 | 6 | 6 methods |
-| SwigPyIterator | 1 | 9 | 8 methods |
+| SwigPyIterator | 9 | 9 | none |
 | TEMPLATES | 0 | 6 | 6 methods |
 | TEMPLATE_FIELDNAME | 0 | 5 | 5 methods |
 | TEXT_ATTRIBUTES | 11 | 17 | 6 methods |
@@ -149,8 +149,8 @@
 | TRACKS | 9 | 22 | 13 methods |
 | TRACKS_VEC | 22 | 22 | none |
 | UNITS_PROVIDER | 11 | 16 | 5 methods |
-| UTF8 | 0 | 17 | 17 methods |
-| UTILS_BOX3D | 0 | 4 | 4 methods |
+| UTF8 | 17 | 17 | none |
+| UTILS_BOX3D | 4 | 4 | none |
 | UTILS_STEP_MODEL | 0 | 5 | 5 methods |
 | VECTOR2I | 11 | 13 | 2 methods |
 | VECTOR2I_EXTENDED_TYPE | 0 | 0 | none |
@@ -180,7 +180,7 @@
 | wxRect | 4 | 15 | 11 methods |
 | wxSize | 5 | 8 | 3 methods |
 | wxString | 0 | 0 | none |
-coverage: classes 97 of 180, class members 1572 of 4077, functions 157 of 193, integers 870 of 870
+coverage: classes 109 of 180, class members 1657 of 4077, functions 157 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` holds none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list

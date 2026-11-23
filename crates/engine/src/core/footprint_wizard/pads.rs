@@ -188,3 +188,14 @@ pub(super) fn alpha_name_from_number(n: i64, index: i64, alphabet: &str) -> Stri
     let alpha = letters[modulo as usize];
     if div > 0 { format!("{}{alpha}", alpha_name_from_number(div, index, alphabet)) } else { alpha.to_string() }
 }
+
+pub(super) fn smd_rect_pad_on(size: V2, pos: V2, name: &str, layers: Lset) -> Pad {
+    let mut pad = new_pad();
+    pad.padstack.set_size(size, F_CU);
+    pad.padstack.copper_layer_mut(F_CU).shape.shape = PadShape::Rectangle;
+    pad.set_attribute(PadAttrib::Smd);
+    pad.padstack.layer_set = layers;
+    pad.pos = pos;
+    pad.number = name.to_string();
+    pad
+}

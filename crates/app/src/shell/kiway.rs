@@ -22,6 +22,9 @@ pub enum Mail {
     PcbUpdate,
     SchUpdate,
     SchRefresh,
+    SchSave,
+    PcbSave,
+    SchGetNetlist,
     ReloadPlugins,
     SchNavigateToSheet,
 }
@@ -47,6 +50,17 @@ impl State {
             (Frame::Board, Mail::PcbUpdate) => self.run(Action::UpdatePcbFromSchematic),
             (Frame::Schematic, Mail::SchUpdate) => self.run(Action::UpdateSchematicFromPcb),
             (Frame::Schematic, Mail::SchRefresh) => self.rebuild_sheet(),
+            (Frame::Schematic, Mail::SchGetNetlist) => {
+                let text = self.engine.as_ref().and_then(|engine| engine.query("schematic.kicad_netlist", &serde_json::json!({ "check_annotation": !payload.is_empty() })).ok());
+                if let Some(text) = text.as_ref().and_then(|answer| answer["text"].as_str()) {
+                    *payload = text.to_owned();
+                }
+            }
+            (Frame::Schematic, Mail::SchSave) | (Frame::Board, Mail::PcbSave) => {
+                if self.save() {
+                    *payload = "success".to_owned();
+                }
+            }
             (Frame::Board, Mail::ReloadPlugins) => self.run(Action::RefreshPlugins),
             (Frame::Schematic, Mail::SchNavigateToSheet) => self.navigate_to_sheet_file(payload),
             _ => {}
@@ -130,7 +144,9 @@ impl State {
             "$NET:" if params.cross_probing_auto_highlight => self.highlight_schematic_net(text.unwrap_or("")),
             "$PART:" if params.cross_probing_on_selection => {
                 if let Some(reference) = text {
-                    self.sync_schematic_selection(&super::sync_selection::footprint_spec(reference));
+                    let wanted = reference.to_lowercase();
+                    let named = self.doc.components.iter().find(|component| component.reference.to_lowercase() == wanted).map_or(reference, |component| component.reference.as_str()).to_owned();
+                    self.sync_schematic_selection(&super::sync_selection::footprint_spec(&named));
                 }
             }
             _ => {}

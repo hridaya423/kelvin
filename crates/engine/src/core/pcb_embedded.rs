@@ -88,6 +88,24 @@ pub const REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
     run: remove_embedded_file,
 };
 
+pub const SET_EMBEDDED_FONTS: CommandDef = CommandDef {
+    name: "board.set_embedded_fonts",
+    title: "Embed the fonts in the board file",
+    description: "Sets the flag that makes the board file keep its embedded font files (the Embed fonts check box of the embedded files page of the board setup).",
+    args: &[ArgDef::new("embed", ArgKind::Bool, "True to embed the fonts.").required()],
+    kicad_actions: &[],
+    run: set_embedded_fonts,
+};
+
+fn set_embedded_fonts(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if commit.design().board.is_none() {
+        return Err(CommandError::Refused("the design has no board".to_string()));
+    }
+    let embed = args.bool("embed");
+    commit.edit_board_embedded_files(|_, embedded_fonts| *embedded_fonts = embed);
+    Ok(())
+}
+
 pub(super) fn type_of_extension(name: &str) -> EmbeddedFileType {
     match Path::new(name).extension().map(|extension| extension.to_string_lossy().to_uppercase()).as_deref() {
         Some("STP" | "STPZ" | "STEP" | "WRL" | "WRZ") => EmbeddedFileType::Model,

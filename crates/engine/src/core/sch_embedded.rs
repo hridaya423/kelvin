@@ -31,7 +31,25 @@ pub const REMOVE_EMBEDDED_FILE: CommandDef = CommandDef {
     run: remove_embedded_file,
 };
 
-fn file_type(name: &str) -> EmbeddedFileType {
+pub const SET_EMBEDDED_FONTS: CommandDef = CommandDef {
+    name: "sch.set_embedded_fonts",
+    title: "Embed the fonts in the schematic file",
+    description: "Sets the flag that makes the schematic file keep its embedded font files (the Embed fonts check box of the embedded files page of the schematic setup).",
+    args: &[ArgDef::new("embed", ArgKind::Bool, "True to embed the fonts.").required()],
+    kicad_actions: &[],
+    run: set_embedded_fonts,
+};
+
+fn set_embedded_fonts(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    if commit.design().schematic.is_none() {
+        return Err(CommandError::Refused("the design has no schematic".to_string()));
+    }
+    let embed = args.bool("embed");
+    commit.edit_schematic_embedded_files(|_, embedded_fonts| *embedded_fonts = embed);
+    Ok(())
+}
+
+pub(super) fn file_type(name: &str) -> EmbeddedFileType {
     match type_of_extension(name) {
         BoardFileType::Datasheet => EmbeddedFileType::Datasheet,
         BoardFileType::Font => EmbeddedFileType::Font,
@@ -54,7 +72,7 @@ fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
     let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
     let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
     let file = EmbeddedFile { kind: file_type(&name), name: name.clone(), compressed_encoded_data, data_hash };
-    commit.edit_schematic_embedded_files(|files| {
+    commit.edit_schematic_embedded_files(|files, _| {
         files.0.entry(name).or_insert(file);
     });
     Ok(())
@@ -65,7 +83,7 @@ fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandE
         return Err(CommandError::Refused("the design has no schematic".to_string()));
     }
     let name = args.text("name").to_string();
-    commit.edit_schematic_embedded_files(|files| {
+    commit.edit_schematic_embedded_files(|files, _| {
         files.0.remove(&name);
     });
     Ok(())

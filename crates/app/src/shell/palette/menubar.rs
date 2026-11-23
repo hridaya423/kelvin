@@ -819,7 +819,7 @@ pub(crate) fn checked(s: &State, action: Action) -> Option<bool> {
         Action::ToggleHierarchy => Some(s.ui.hierarchy_open),
         Action::ToggleNetNavigator => Some(s.net_navigator.is_some()),
         Action::ToggleNetInspector => Some(s.net_inspector.is_some()),
-        Action::ToggleSearch => Some(s.search_pane.is_some()),
+        Action::ToggleSearch => Some(crate::shell::search_pane::shown(s, s.ui.view)),
         Action::ToggleDesignBlocks => Some(s.design_blocks.is_some()),
         Action::ToggleRemoteSymbols => Some(s.remote_panel.is_some()),
         Action::SymbolShowHiddenPins => Some(s.ui.symbol_editor.show_hidden_lib_pins),
@@ -1220,7 +1220,7 @@ mod gerber_menu_tests {
         assert!(gerber_own.is_empty(), "entries of the viewer that no command runs: {gerber_own:?}");
         crate::shell::gap_list::check(
             "entries of the menu bar of the Gerber viewer that no command runs (palette/menubar.rs)",
-            &["common.SuiteControl.getInvolved", "common.SuiteControl.donate", "common.SuiteControl.reportBug"],
+            &["common.SuiteControl.reportBug"],
             &inert,
         );
     }

@@ -46,6 +46,21 @@ fn a_typed_paste_clearance_splits_into_offset_and_ratio() {
 }
 
 #[test]
+fn the_defaults_page_sends_only_the_default_zone_properties_that_changed() {
+    let Some(path) = project("pic_programmer") else { return };
+    let engine = Engine::open(&path).unwrap();
+    let mut pages = pages(&engine, Kind::Board, EdaUnits::Mm);
+    let at = index(&pages, "Defaults");
+    let Body::Defaults(draft) = &mut pages[at].body else { panic!() };
+    draft.zones.set_for_test("0.3 mm", "45", true);
+    let call = pages[at].call(EdaUnits::Mm).unwrap().unwrap();
+    assert_eq!(
+        (call.command.as_str(), call.args),
+        ("board_defaults.set", json!({ "zone_min_clearance": 300_000, "zone_hatch_orientation": 45.0, "zone_fill_mode": 1 }))
+    );
+}
+
+#[test]
 fn ok_on_pages_that_nobody_touched_sends_no_command() {
     for name in ["pic_programmer", "video", "complex_hierarchy"] {
         let Some(path) = project(name) else { return };

@@ -28,6 +28,8 @@ use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings}
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
+use kelvin_render::library::color_preview;
+use kelvin_render::pcb::ViewOptions;
 use rune::TextEdit;
 use rune_kit::Kit;
 use serde_json::Value;
@@ -36,7 +38,7 @@ use pages::{File, PAGES, Row};
 pub use view::{picker_overlay, view};
 
 use crate::dialogs::session_only;
-use crate::shell::State;
+use crate::shell::{PREVIEW, State, View};
 use crate::shell::inspector::color::{Host, Picker};
 use crate::theme::{LayerPalette, kit};
 
@@ -69,6 +71,8 @@ pub struct Preferences {
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
 }
+
+pub const COLOR_PREVIEW_SIZE: (u32, u32) = (640, 300);
 
 pub struct BoardColors {
     pub palettes: Vec<LayerPalette>,
@@ -105,6 +109,15 @@ impl State {
         if let Some(preferences) = self.preferences.as_mut() {
             preferences.colors = colors;
         }
+        self.draw_color_preview();
+    }
+
+    pub(crate) fn draw_color_preview(&mut self) {
+        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
+        let Some(shown) = color_preview(view, COLOR_PREVIEW_SIZE) else { return };
+        let canvas = &mut self.canvases[PREVIEW];
+        canvas.scene = shown.scene;
+        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
 
     pub fn preferences_theme(&mut self, palette: LayerPalette) {
@@ -315,7 +328,23 @@ impl State {
         };
         preferences.edits = preferences.edits_of();
         self.preferences = Some(Box::new(preferences));
+        self.draw_color_preview();
         self.ui.palette_open = false;
+    }
+
+    pub fn edit_grids(&mut self) {
+        let group = match self.ui.view {
+            View::Schematic => "Schematic Editor",
+            View::Symbol => "Symbol Editor",
+            View::Board => "PCB Editor",
+            View::Footprint => "Footprint Editor",
+            View::Gerber => "Gerber Viewer",
+            View::Board3d => return,
+        };
+        self.open_preferences();
+        if let Some(page) = pages::PAGES.iter().position(|page| page.group == group && page.title == "Grids") {
+            self.preferences_page(page);
+        }
     }
 
     pub fn close_preferences(&mut self) {
@@ -498,6 +527,9 @@ impl State {
         }
         if preferences.touched[File::FootprintEditor as usize] {
             *self.ui.footprint_editor = preferences.footprint_editor.values.clone();
+            if let Some(engine) = self.engine.as_mut() {
+                engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
+            }
         }
         if preferences.touched[File::DrawingSheetEditor as usize] {
             *self.ui.pl_editor = preferences.pl_editor.values.clone();

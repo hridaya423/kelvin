@@ -2518,6 +2518,38 @@ fn group_properties_list_the_members_and_set_the_name_link_and_lock() {
 }
 
 #[test]
+fn the_group_dialog_removes_the_chosen_member_and_adds_the_item_that_a_click_picks_and_refuses_a_group_inside_itself() {
+    let Some(mut s) = board() else { return };
+    let mut ids = Vec::new();
+    for y in [90_000_000, 95_000_000, 100_000_000] {
+        s.engine_call(kelvin_engine::core::Call { command: "board.add_track".into(), args: json!({ "layer": "F.Cu", "start": [100_000_000, y], "end": [105_000_000, y], "width": 250_000 }) });
+        ids.extend(std::mem::take(&mut s.last_added));
+    }
+    let grouped: Vec<String> = ids[..2].iter().map(ToString::to_string).collect();
+    s.engine_call(kelvin_engine::core::Call { command: "board_item.group".into(), args: json!({ "ids": grouped }) });
+    let group = s.engine.as_ref().unwrap().design().pcb().groups[0].uuid;
+    let first = s.engine.as_ref().unwrap().design().pcb().groups[0].members[0];
+    s.set_selection(std::iter::once(first).collect());
+    s.run(Action::GroupProperties);
+    let members = |s: &State| s.palette.form.as_ref().unwrap().details.as_deref().map(|details| details.members().1);
+    assert_eq!(members(&s), Some(2));
+    s.palette.form.as_mut().unwrap().details.as_deref_mut().unwrap().selected = Some(0);
+    (crate::dialogs::pcb::GROUP_PROPERTIES.buttons[1].press)(&mut s);
+    assert_eq!(members(&s), Some(1), "Remove Item takes the chosen member out of the list");
+    (crate::dialogs::pcb::GROUP_PROPERTIES.buttons[0].press)(&mut s);
+    assert!(s.palette.form.is_none() && s.tools.active.is_some(), "Add Item waits for a click");
+    super::tools::pick_click(&mut s, kelvin_engine::geom::V2::new(102_500_000, 100_000_000));
+    assert_eq!(members(&s), Some(2), "the clicked track is a member again");
+    crate::dialogs::pcb::group_properties::add_member(&mut s, group);
+    assert_eq!(members(&s), Some(2), "a group cannot contain itself");
+    form::apply(&mut s);
+    assert!(s.palette.form.is_none());
+    let edited = s.engine.as_ref().unwrap().design().pcb().groups.iter().find(|candidate| candidate.uuid == group).unwrap().members.clone();
+    assert_eq!(edited.len(), 2);
+    assert!(edited.contains(&ids[2]) && edited.contains(&ids[1]) && !edited.contains(&ids[0]), "the first track left, the third joined");
+}
+
+#[test]
 fn the_cleanup_tracks_dialog_starts_with_every_action_on_previews_the_changes_and_update_applies_them_in_one_step() {
     let Some(mut s) = board() else { return };
     let track = json!({ "layer": "F.Cu", "start": [100_000_000, 90_000_000], "end": [105_000_000, 90_000_000], "width": 250_000 });
@@ -3266,6 +3298,10 @@ fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_on
     assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::ZERO);
     s.run(Action::GridOrigin);
     assert_eq!(args(&s)["point"], json!([0, 0]), "the dialog shows the origin again after the undo");
+    fill(&mut s, "x", "12.5");
+    fill(&mut s, "y", "-3");
+    (s.palette.form.as_ref().unwrap().dialog.unwrap().buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["point"], json!([0, 0]), "the button Reset sets both fields to zero");
 }
 
 #[test]

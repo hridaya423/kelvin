@@ -25,6 +25,7 @@ fn assignment_tool(name: &str) -> (State, std::path::PathBuf) {
     std::fs::write(pretty.join("R_Mini.kicad_mod"), footprint("R_Mini", 2)).unwrap();
     std::fs::write(pretty.join("Q_Mini.kicad_mod"), footprint("Q_Mini", 3)).unwrap();
     std::fs::write(dir.join("p.kicad_pro"), "{}\n").unwrap();
+    std::fs::write(dir.join("fp-lib-table"), "(fp_lib_table (version 7) (lib (name \"Mini\") (type \"KiCad\") (uri \"${KIPRJMOD}/Mini.pretty\") (options \"\") (descr \"\")))\n").unwrap();
     std::fs::write(
         dir.join("p.kicad_sch"),
         "(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"dddddddd-0000-4000-8000-0000000000ff\") (paper \"A4\") (lib_symbols) (sheet_instances (path \"/\" (page \"1\"))) (embedded_fonts no))\n",
@@ -97,6 +98,28 @@ fn the_tool_filters_assigns_undoes_and_saves_to_the_schematic() {
 }
 
 #[test]
+fn the_3d_tab_of_the_preview_builds_the_chosen_footprint_and_follows_the_choice() {
+    let (mut s, dir) = assignment_tool("the_3d_tab");
+    assert!(!s.viewer3d.preview.building(), "the footprint tab builds no 3D view");
+    s.fp_show_3d(true);
+    assert!(s.assign.as_ref().unwrap().tab3d && s.viewer3d.preview.building());
+    let started = std::time::Instant::now();
+    while s.viewer3d.preview.building() {
+        assert!(started.elapsed().as_secs() < 120, "the 3D view was not built in time");
+        s.take_footprint_3d(0.0);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let first = s.assign.as_ref().unwrap().candidates[0].id.clone();
+    assert_eq!(s.viewer3d.preview.lib_id, first);
+    assert!(s.viewer3d.preview.failed.is_none() && s.viewer3d.preview.built.is_some(), "{:?}", s.viewer3d.preview.failed);
+    s.fp_choose(1);
+    assert_eq!(s.viewer3d.preview.lib_id, s.assign.as_ref().unwrap().candidates[1].id, "the 3D view follows the chosen footprint");
+    s.fp_show_3d(false);
+    assert!(!s.assign.as_ref().unwrap().tab3d);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_second_open_reuses_the_footprint_list_while_the_libraries_are_unchanged() {
     if std::env::var_os("KICAD10_FOOTPRINT_DIR").is_none() {
         return;
@@ -164,6 +187,13 @@ fn the_equivalence_files_pane_adds_orders_and_removes_files_of_the_project() {
     s.fp_equ_remove(0);
     assert_eq!(project_files(&s), ["a.equ"]);
     assert_eq!(s.assign.as_ref().unwrap().equ.as_ref().unwrap().files, ["a.equ"]);
+    let names: Vec<String> = s.assign.as_ref().unwrap().equ.as_ref().unwrap().substitutions.iter().map(|(name, _)| name.clone()).collect();
+    assert_eq!(names, ["KIPRJMOD", "KICAD10_FOOTPRINT_DIR"], "the table lists the two path substitutions");
+    s.fp_equ_add_path(&s.engine.as_ref().unwrap().design().dir.join("parts").join("my.equ"));
+    assert_eq!(project_files(&s), ["a.equ", "${KIPRJMOD}/parts/my.equ"], "a browsed file under the project is named through the variable");
+    s.fp_equ_add_path(&s.engine.as_ref().unwrap().design().dir.join("parts").join("my.equ"));
+    assert_eq!(s.assign.as_ref().unwrap().message.as_deref(), Some("File '${KIPRJMOD}/parts/my.equ' already exists in list."));
+    assert_eq!(project_files(&s).len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

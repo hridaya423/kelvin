@@ -72,10 +72,18 @@ fn help_and_getting_started_open_the_documentation_page_of_the_open_editor_and_t
     assert_eq!(address(Action::HelpOnline, View::Schematic).as_deref(), Some("https://go.kicad.org/docs/10.0/en/eeschema/"));
     assert_eq!(address(Action::HelpOnline, View::Gerber).as_deref(), Some("https://go.kicad.org/docs/10.0/en/gerbview/"));
     assert_eq!(address(Action::GettingStarted, View::Symbol).as_deref(), Some("https://go.kicad.org/docs/10.0/en/getting_started_in_kicad/"));
+    assert_eq!(address(Action::GetInvolved, View::Board).as_deref(), Some("https://go.kicad.org/contribute/"));
+    assert_eq!(address(Action::Donate, View::Gerber).as_deref(), Some("https://go.kicad.org/app-donate"));
     assert_eq!(address(Action::Copy, View::Board), None);
     let mut s = State::blank();
     s.run(Action::HelpOnline);
     s.run(Action::GettingStarted);
+    s.run(Action::GetInvolved);
+    s.run(Action::Donate);
+    for found in ["Get Involved", "Donate"] {
+        let hits: Vec<_> = super::palette::menubar::groups(&s, found).into_iter().flat_map(|group| group.hits).collect();
+        assert!(hits.iter().any(|hit| matches!(hit.target, Target::Command(Action::GetInvolved | Action::Donate)) && hit.disabled.is_none()), "the Help menu entry {found} runs its command: {hits:?}");
+    }
     let hits: Vec<_> = super::palette::menubar::groups(&s, "Getting Started").into_iter().flat_map(|group| group.hits).collect();
     assert!(hits.iter().any(|hit| hit.target == Target::Command(Action::GettingStarted) && hit.disabled.is_none()), "the Help menu entry runs the command: {hits:?}");
 }
@@ -99,10 +107,10 @@ fn zoom_fit_objects_frames_the_objects_of_the_schematic_and_not_its_page() {
 fn a_menu_entry_without_a_command_is_listed_disabled_with_its_reason() {
     use super::palette::Target;
     let s = State::blank();
-    let hits: Vec<_> = super::palette::menubar::groups(&s, "Donate").into_iter().flat_map(|group| group.hits).collect();
-    let donate = hits.iter().find(|hit| matches!(hit.target, Target::Menu("common.SuiteControl.donate"))).expect("the Help menu lists Donate");
-    assert_eq!(donate.disabled, Some("Kelvin does not have this command yet."));
-    assert_eq!(donate.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
+    let hits: Vec<_> = super::palette::menubar::groups(&s, "Report").into_iter().flat_map(|group| group.hits).collect();
+    let report = hits.iter().find(|hit| matches!(hit.target, Target::Menu("common.SuiteControl.reportBug"))).expect("the Help menu lists Report Bug");
+    assert_eq!(report.disabled, Some("Kelvin does not have this command yet."));
+    assert_eq!(report.meta, "Kelvin does not have this command yet.", "the row shows why it does nothing");
 }
 
 #[test]

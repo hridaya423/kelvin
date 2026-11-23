@@ -349,6 +349,7 @@ pub fn run(s: &mut State, action: Action) {
         Action::ManagerFootprintEditor if s.ui.view == View::Footprint && s.manager.project().is_some() => s.manager.shown = false,
         Action::ManagerFootprintEditor => show_editor(s, action, Action::FootprintEditor, "Create (or open) a project to edit a footprint."),
         Action::OpenTextEditor => tree_ops::edit_in_text_editor(s, &[]),
+        Action::EditDrawingSheet => files::edit_drawing_sheet(s),
         Action::EditSchematic => show_editor(s, action, Action::ViewSchematic, "Create (or open) a project to edit a schematic."),
         Action::EditPcb => show_editor(s, action, Action::ViewBoard, "Create (or open) a project to edit a pcb."),
         Action::ManagerCalculator => {

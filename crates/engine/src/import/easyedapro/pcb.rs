@@ -150,8 +150,12 @@ fn base64(text: &str) -> String {
 }
 
 pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, LoadError> {
+    load_board_with_pcb_id(path, None, log)
+}
+
+pub fn load_board_with_pcb_id(path: &Path, pcb_id: Option<&str>, log: &mut WxLog) -> Result<Board, LoadError> {
     let mut load_info = Vec::new();
-    let result = load_board(path, &mut load_info);
+    let result = load_board_of(path, pcb_id, &mut load_info);
     for message in &load_info {
         log.message(message);
     }
@@ -162,32 +166,68 @@ pub fn load_board_for_job(path: &Path, log: &mut WxLog) -> Result<Board, LoadErr
     })
 }
 
+pub fn pcb_of_schematic(path: &Path, schematic_id: Option<&str>) -> Result<String, IoError> {
+    let project = read_project_or_device_file(path)?;
+    let names = |field: &str| project.get(field).and_then(Value::as_object).map(|map| map.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+    let mut combinations: Vec<(String, String)> = Vec::new();
+    if let Some(boards) = project.get("boards").and_then(Value::as_object) {
+        for board in boards.values() {
+            let text = |field: &str| board.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+            combinations.push((text("pcb"), text("schematic")));
+        }
+    }
+    for pcb in names("pcbs") {
+        if !combinations.iter().any(|(used, _)| *used == pcb) {
+            combinations.push((pcb, String::new()));
+        }
+    }
+    for schematic in names("schematics") {
+        if !combinations.iter().any(|(_, used)| *used == schematic) {
+            combinations.push((String::new(), schematic));
+        }
+    }
+    Ok(match schematic_id.filter(|id| !id.is_empty()) {
+        Some(id) => combinations.iter().find(|(_, schematic)| schematic == id).map(|(pcb, _)| pcb.clone()).unwrap_or_default(),
+        None if combinations.len() == 1 => combinations[0].0.clone(),
+        None => String::new(),
+    })
+}
+
 const BAD_FUNCTION_CALL: UnhandledException = UnhandledException { class: "class std::bad_function_call", what: "bad function call" };
 
 pub fn load_board(path: &Path, load_info: &mut Vec<String>) -> Result<Board, LoadFailure> {
+    load_board_of(path, None, load_info)
+}
+
+fn load_board_of(path: &Path, pcb_id: Option<&str>, load_info: &mut Vec<String>) -> Result<Board, LoadFailure> {
     let mut board = Board::default();
     let mut fonts = FontLog::default();
-    let result = load_into(&mut board, path, &mut fonts);
+    let result = load_into(&mut board, path, pcb_id, &mut fonts);
     load_info.append(&mut fonts.load_info);
     result?;
     fill_render_caches(&mut board);
     Ok(board)
 }
 
-fn load_into(board: &mut Board, path: &Path, fonts: &mut FontLog) -> Result<(), LoadFailure> {
+fn load_into(board: &mut Board, path: &Path, pcb_id: Option<&str>, fonts: &mut FontLog) -> Result<(), LoadFailure> {
     let extension = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
     if extension != "epro" && extension != "zip" {
         return Ok(());
     }
     let project = read_project_or_device_file(path)?;
-    let pcbs = key(&project, "pcbs")?;
-    let Value::Object(pcbs) = pcbs else {
-        return Err(IoError(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(pcbs))).into());
+    let pcb_to_load = match pcb_id {
+        Some(id) => id.to_string(),
+        None => {
+            let pcbs = key(&project, "pcbs")?;
+            let Value::Object(pcbs) = pcbs else {
+                return Err(IoError(format!("[json.exception.type_error.302] type must be object, but is {}", super::json::type_name(pcbs))).into());
+            };
+            if pcbs.len() != 1 {
+                return Err(LoadFailure::ChooserNotSet);
+            }
+            pcbs.keys().next().expect("one board").clone()
+        }
     };
-    if pcbs.len() != 1 {
-        return Err(LoadFailure::ChooserNotSet);
-    }
-    let pcb_to_load = pcbs.keys().next().expect("one board").clone();
     if pcb_to_load.is_empty() {
         return Err(LoadFailure::NoBoard);
     }

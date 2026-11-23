@@ -2,6 +2,7 @@
 // panels belong to the footprint editor.
 
 use kelvin_engine::core::{ArgDef, ArgKind};
+use kelvin_engine::properties::CoordType;
 use serde_json::{Value, json};
 
 use super::{ANGLE, LENGTH};
@@ -21,19 +22,21 @@ static CONTROLS: [Control; 20] = [
         .choices(&["Grid Array", "Circular Array"]),
     Control::new(ArgDef::new("nx", ArgKind::Integer, "").default("5"), "Horizontal count", GRID).help("Number of columns"),
     Control::new(ArgDef::new("ny", ArgKind::Integer, "").default("5"), "Vertical count", GRID).help("Number of rows"),
-    Control::new(ArgDef::new("dx", ArgKind::Integer, LENGTH).default("2540000"), "Horizontal spacing", SPACING).help("Distance between columns"),
-    Control::new(ArgDef::new("dy", ArgKind::Integer, LENGTH).default("2540000"), "Vertical spacing", SPACING).help("Distance between rows"),
+    Control::new(ArgDef::new("dx", ArgKind::Integer, LENGTH).default("2540000"), "Horizontal spacing", SPACING).help("Distance between columns").coord(CoordType::RelX),
+    Control::new(ArgDef::new("dy", ArgKind::Integer, LENGTH).default("2540000"), "Vertical spacing", SPACING).help("Distance between rows").coord(CoordType::RelY),
     Control::new(ArgDef::new("offset_x", ArgKind::Integer, LENGTH).default("0"), "Horizontal offset", SPACING)
-        .help("Offset added to the next row position."),
+        .help("Offset added to the next row position.")
+        .coord(CoordType::RelX),
     Control::new(ArgDef::new("offset_y", ArgKind::Integer, LENGTH).default("0"), "Vertical offset", SPACING)
-        .help("Offset added to the next column position"),
+        .help("Offset added to the next column position")
+        .coord(CoordType::RelY),
     Control::new(ArgDef::new("stagger", ArgKind::Integer, "").default("1"), "Stagger", STAGGER).help("Value -1,  0 or 1 disable this option."),
     Control::new(ArgDef::new("stagger_along", ArgKind::Text, "").values(&["rows", "columns"]).default("\"rows\""), "Stagger along", STAGGER)
         .choices(&["Rows", "Columns"]),
     Control::new(ArgDef::new("position", ArgKind::Text, "").values(&["in_place", "centred"]).default("\"centred\""), "Position", POSITION)
         .choices(&["Source items remain in place", "Centre on source items"]),
-    Control::new(ArgDef::new("centre_x", ArgKind::Integer, LENGTH).default("0"), "Center pos X", CENTRE),
-    Control::new(ArgDef::new("centre_y", ArgKind::Integer, LENGTH).default("0"), "Center pos Y", CENTRE),
+    Control::new(ArgDef::new("centre_x", ArgKind::Integer, LENGTH).default("0"), "Center pos X", CENTRE).coord(CoordType::AbsX),
+    Control::new(ArgDef::new("centre_y", ArgKind::Integer, LENGTH).default("0"), "Center pos Y", CENTRE).coord(CoordType::AbsY),
     Control::new(ArgDef::new("full_circle", ArgKind::Bool, "").default("false"), "Full circle", DUPLICATION),
     Control::new(ArgDef::new("direction", ArgKind::Text, "").values(&["clockwise", "anticlockwise"]).default("\"clockwise\""), "Direction", DUPLICATION)
         .choices(&["Clockwise", "Anti-clockwise"]),

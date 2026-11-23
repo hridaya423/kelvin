@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use rune::{Color, Cursor, El, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text};
+use rune::{Color, Cursor, El, FileDialogOptions, GrowthSpec, Key, KeyEvent, ScrollSpec, Tx, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, TextInput};
 
 use super::{Ask, Assign, EquFiles, TITLE};
@@ -26,7 +26,8 @@ const MANY_MATCHES: usize = 30;
 const CAPTION_H: f32 = 36.0;
 const STATUS_H: f32 = 24.0;
 const NOTE_H: f32 = 24.0;
-const PREVIEW_CHROME: f32 = 16.0 + 8.0 + CAPTION_H + 0.5;
+const TAB_H: f32 = 24.0;
+const PREVIEW_CHROME: f32 = 16.0 + 16.0 + TAB_H + CAPTION_H + 0.5;
 const REFERENCE_W: f32 = 64.0;
 const VALUE_W: f32 = 116.0;
 
@@ -246,11 +247,40 @@ fn symbols(s: &State, a: &Assign, body: f32) -> El {
 fn preview(s: &State, a: &Assign, well_h: f32) -> El {
     let c = &s.theme.c;
     let chosen = a.candidates.get(a.chosen);
-    let well = el().key("fp-preview").h(well_h).w(well_h * super::PREVIEW_SIZE.0 as f32 / super::PREVIEW_SIZE.1 as f32).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).children(a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()));
+    let preview3d = &s.viewer3d.preview;
+    let shows_model = a.tab3d && preview3d.built.is_some() && chosen.is_some_and(|row| row.id == preview3d.lib_id);
+    let note = (a.tab3d && !shows_model).then(|| {
+        let words = match (&preview3d.failed, preview3d.building()) {
+            (Some(message), _) => message.clone(),
+            (None, true) => "Building the 3D view".to_owned(),
+            (None, false) => "Choose a footprint to see it in 3D".to_owned(),
+        };
+        text(words).font(ty::LABEL).color(c.ink_muted).wrap()
+    });
+    let picture = if a.tab3d { shows_model.then(crate::shell::footprint_3d_slot) } else { a.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()) };
+    let well = el().key("fp-preview").h(well_h).w(well_h * super::PREVIEW_SIZE.0 as f32 / super::PREVIEW_SIZE.1 as f32).radius(radius::ROW).fill(c.well).clip_rounded(radius::ROW).center().children(picture).children(note);
+    let tabs = row().justify_center().gap(6.0).child(tab("fp-tab-2d", "Footprint", !a.tab3d, false, c)).child(tab("fp-tab-3d", "3D", a.tab3d, true, c));
     let caption = chosen.map(|row| {
         col().gap(2.0).child(text(row.id.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()).children((!row.description.is_empty()).then(|| text(row.description.clone()).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
-    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(row().justify_center().child(well)).child(col().h(CAPTION_H).children(caption))
+    col().key("fp-preview-pane").px(12.0).py(8.0).gap(8.0).border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(tabs).child(row().justify_center().child(well)).child(col().h(CAPTION_H).children(caption))
+}
+
+fn tab(key: &'static str, label: &'static str, on: bool, three: bool, c: &Colors) -> El {
+    row().key(key)
+        .h(TAB_H)
+        .px(10.0)
+        .items_center()
+        .radius(radius::ROW)
+        .fill(if on { c.active } else { Color::TRANSPARENT })
+        .border(0.5, if on { c.edge } else { c.rule })
+        .hover(c.hover)
+        .cursor(Cursor::Pointer)
+        .focusable(true)
+        .role("tab")
+        .checked(on)
+        .on_press(move |s: &mut State| s.fp_show_3d(three))
+        .child(text(label).font(ty::LABEL_STRONG).color(if on { c.ink } else { c.ink_muted }))
 }
 
 fn loading_pane(c: &Colors, a: &Assign) -> El {
@@ -278,6 +308,15 @@ fn small(a: &Assign, key: String, title: &'static str, enabled: bool, press: imp
     Button::new(title).variant(ButtonVariant::Outline).control_size(ControlSize::Small).disabled(!enabled).on_press(press).build(&a.kit).key(key)
 }
 
+fn browse_equ(_: &mut State, tx: &mut Tx) {
+    let options = FileDialogOptions { title: "Footprint Association File".into(), ..FileDialogOptions::default() };
+    tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut Tx| {
+        if let Ok(Some(path)) = result {
+            s.fp_equ_add_path(&path);
+        }
+    });
+}
+
 fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
     let last = equ.files.len().saturating_sub(1);
     let rows = equ.files.iter().enumerate().map(|(at, file)| {
@@ -287,6 +326,7 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
             .gap(6.0)
             .items_center()
             .child(text(file.clone()).font(ty::LABEL).color(c.ink).truncate().min_w(0.0).grow(1.0))
+            .child(small(a, format!("fp-equ-edit-{at}"), "Edit", true, move |s: &mut State| s.fp_equ_edit(at)))
             .child(small(a, format!("fp-equ-up-{at}"), "Up", at > 0, move |s: &mut State| s.fp_equ_move(at, false)))
             .child(small(a, format!("fp-equ-down-{at}"), "Down", at < last, move |s: &mut State| s.fp_equ_move(at, true)))
             .child(small(a, format!("fp-equ-remove-{at}"), "Remove", true, move |s: &mut State| s.fp_equ_remove(at)))
@@ -308,6 +348,9 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
         .build(&a.kit)
         .key("fp-equ-input")
         .autofocus();
+    let table = equ.substitutions.iter().map(|(name, value)| {
+        row().h(ROW_H).px(12.0).gap(12.0).items_center().child(text(name.clone()).font(ty::LABEL).color(c.ink).w(190.0)).child(text(value.clone()).font(ty::LABEL).color(c.ink_muted).truncate().min_w(0.0).grow(1.0))
+    });
     let empty = equ.files.is_empty().then(|| text("The project names no association file.").font(ty::LABEL).color(c.ink_muted));
     col().key("fp-equ-pane")
         .grow(1.0)
@@ -315,7 +358,18 @@ fn equ_pane(c: &Colors, a: &Assign, equ: &EquFiles) -> El {
         .child(group_label(c, "Footprint association files"))
         .child(col().px(12.0).pb(8.0).gap(4.0).child(text("Files are read in this order. ${KIPRJMOD} is the project folder.").font(ty::LABEL).color(c.ink_muted).wrap()).children(empty))
         .child(col().grow(1.0).min_h(0.0).px(4.0).scroll(ScrollSpec { stick_bottom: false }).children(rows))
-        .child(row().px(12.0).py(8.0).gap(6.0).items_center().border_sides([0.5, 0.0, 0.0, 0.0], c.rule).child(el().grow(1.0).min_w(0.0).child(input)).child(small(a, "fp-equ-add".to_owned(), "Add", !equ.input.text.trim().is_empty(), |s: &mut State| s.fp_equ_add())))
+        .child(group_label(c, "Available path substitutions"))
+        .child(col().pb(8.0).children(table))
+        .child(
+            row().px(12.0)
+                .py(8.0)
+                .gap(6.0)
+                .items_center()
+                .border_sides([0.5, 0.0, 0.0, 0.0], c.rule)
+                .child(el().grow(1.0).min_w(0.0).child(input))
+                .child(Button::new("Browse...").variant(ButtonVariant::Outline).control_size(ControlSize::Small).on_press_tx(browse_equ).build(&a.kit).key("fp-equ-browse"))
+                .child(small(a, "fp-equ-add".to_owned(), "Add", !equ.input.text.trim().is_empty(), |s: &mut State| s.fp_equ_add())),
+        )
 }
 
 fn footprints(s: &State, a: &Assign, body: f32) -> El {

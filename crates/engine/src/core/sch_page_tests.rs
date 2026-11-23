@@ -35,3 +35,27 @@ fn page_settings_and_the_root_page_number_change_and_undo_as_one_step_each() {
     let settings = engine.design().screen_settings(0);
     assert_eq!((settings.page.kind, settings.title_block.title.as_str()), (PageType::A4, ""));
 }
+
+#[test]
+fn the_drawing_sheet_file_is_a_project_setting_that_loads_refuses_a_bad_file_and_undoes() {
+    let dir = std::env::temp_dir().join(format!("kelvin-page-sheet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.kicad_sch");
+    std::fs::write(&file, format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) (embedded_fonts no))\n")).unwrap();
+    std::fs::write(dir.join("t.kicad_pro"), "{}").unwrap();
+    std::fs::write(dir.join("own.kicad_wks"), crate::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    let mut engine = Engine::open(&file).unwrap();
+    assert_eq!(engine.project.as_ref().unwrap().schematic_drawing_sheet_file, None);
+    let bad = Call { command: "schematic.set_page_settings".to_string(), args: json!({ "drawing_sheet": "missing.kicad_wks" }) };
+    assert!(engine.apply_batch(&[bad]).is_err(), "a file that does not load is refused");
+    apply(&mut engine, "schematic.set_page_settings", json!({ "drawing_sheet": "own.kicad_wks" }));
+    let project = engine.project.as_ref().unwrap();
+    assert_eq!(project.schematic_drawing_sheet_file, Some(dir.join("own.kicad_wks")));
+    assert_eq!(project.file.schematic_drawing_sheet_file(), "own.kicad_wks");
+    assert_eq!(engine.design().drawing_sheet.items.len(), 1, "the sheet of the file is the empty one");
+    engine.undo().unwrap();
+    assert_eq!(engine.project.as_ref().unwrap().schematic_drawing_sheet_file, None);
+    assert!(engine.design().drawing_sheet.items.len() > 1, "the default sheet returns with the undo");
+    let _ = std::fs::remove_dir_all(&dir);
+}

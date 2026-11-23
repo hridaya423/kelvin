@@ -119,7 +119,7 @@ enum Mode {
     Regex,
 }
 
-struct Search {
+pub(super) struct Search {
     find: String,
     replace: String,
     match_case: bool,
@@ -131,6 +131,10 @@ struct Search {
 }
 
 impl Search {
+    pub(super) fn for_pane(all_fields: bool) -> Search {
+        Search { find: String::new(), replace: String::new(), match_case: false, mode: Mode::Plain, all_fields, all_pins: false, net_names: false, replace_references: false }
+    }
+
     fn from_args(args: &Args, replacing: bool) -> Result<Search, CommandError> {
         let find = args.text("find").to_string();
         if find.is_empty() {
@@ -293,7 +297,7 @@ pub(super) fn wildcard_matches(text: &[char], pattern: &[char]) -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Candidate {
+pub(super) enum Candidate {
     Field { owner: Kiid, index: usize },
     Pin { symbol: Kiid, number: String },
     SheetPin { sheet: Kiid, index: usize },
@@ -368,7 +372,7 @@ fn fields_of(item: &SchItem) -> &[Field] {
     }
 }
 
-fn match_texts(design: &Design, doc: DocId, items: &[SchItem], candidate: &Candidate, path: &KiidPath, search: &Search) -> Vec<String> {
+pub(super) fn match_texts(design: &Design, doc: DocId, items: &[SchItem], candidate: &Candidate, path: &KiidPath, search: &Search) -> Vec<String> {
     let screen = design.screen(doc);
     match candidate {
         Candidate::Field { owner, index } => {

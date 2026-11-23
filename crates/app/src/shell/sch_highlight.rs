@@ -50,7 +50,7 @@ pub fn set_connection(s: &mut State, name: String) {
     s.rebuild_sheet();
     let unescaped = unescape_string(name_of(s));
     let code = s.doc.nets.iter().find(|net| net.code > 0 && (net.name == name_of(s) || net.name == unescaped)).map(|net| net.code);
-    if code != s.net {
+    if code != s.net && (code.is_none() || s.ui.pcbnew.base.params.cross_probing_auto_highlight) {
         s.set_net(code);
     }
     net_navigator::refresh(s);

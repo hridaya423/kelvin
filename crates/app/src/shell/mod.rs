@@ -4216,6 +4216,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("preferences-spacemouse", crate::preferences::scenes::spacemouse),
     ("preferences-pcb", crate::preferences::scenes::pcb),
     ("preferences-footprint-defaults", crate::preferences::scenes::footprint_defaults),
+    ("preferences-footprint-layer-names", crate::preferences::scenes::footprint_layer_names),
     ("preferences-footprint-text-items", crate::preferences::scenes::footprint_text_items),
     ("preferences-display", crate::preferences::scenes::display),
     ("preferences-editing", crate::preferences::scenes::editing),

@@ -2,6 +2,7 @@
 
 mod action_plugins;
 mod grid_list;
+mod layer_names;
 pub(crate) mod plugin_status;
 mod text_items;
 mod maintenance;
@@ -66,6 +67,8 @@ pub struct Preferences {
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
     pub plugin_selected: usize,
     pub grid_form: Option<grid_list::GridForm>,
+    pub layer_name_selected: usize,
+    pub layer_name_form: Option<layer_names::LayerNameForm>,
     pub touched: [bool; 9],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
@@ -326,6 +329,8 @@ impl State {
             plugin_entries: self.plugins.entries.clone(),
             plugin_selected: 0,
             grid_form: None,
+            layer_name_selected: 0,
+            layer_name_form: None,
             touched: [false; 9],
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,

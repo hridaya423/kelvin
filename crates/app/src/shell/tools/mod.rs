@@ -161,6 +161,7 @@ pub struct Tools {
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     sheet_file_requested: Option<bool>,
+    pub press: Option<Drag>,
 }
 
 fn canvas(s: &State) -> &Canvas {
@@ -218,6 +219,9 @@ pub fn dispatch(s: &mut State, event: ToolEvent, tx: &mut Tx) -> bool {
 }
 
 pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
+    if matches!(d.phase, Phase::Down) {
+        s.tools.press = Some(*d);
+    }
     dispatch(s, ToolEvent::Primary(*d), tx);
 }
 
@@ -823,9 +827,20 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
 pub fn click_at_cursor(s: &mut State, double: bool) {
     let Some(point) = s.ui.pointer else { return };
     if s.tools.active.is_some() {
-        return;
+        return click_running_tool(s, point, double);
     }
     select::click(s, point, double);
+}
+
+fn click_running_tool(s: &mut State, point: [f32; 2], double: bool) {
+    let Some(template) = s.tools.press else { return };
+    for clicks in 1..=if double { 2 } else { 1 } {
+        for phase in [Phase::Down, Phase::Up] {
+            let mut d = template;
+            (d.phase, d.x, d.y, d.start_x, d.start_y, d.dx, d.dy, d.clicks) = (phase, point[0], point[1], point[0], point[1], 0.0, 0.0, clicks);
+            dispatch(s, ToolEvent::Primary(d), &mut Tx::default());
+        }
+    }
 }
 
 pub fn arrow_key(s: &mut State, dx: i8, dy: i8, fast: bool) {

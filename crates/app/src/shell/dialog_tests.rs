@@ -2807,6 +2807,29 @@ fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draw
 }
 
 #[test]
+fn cancel_in_the_zone_manager_undoes_the_properties_edited_while_it_was_open_and_ok_keeps_them() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    let priority_of = |s: &State, id: &str| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.zones.iter().find(|zone| zone.uuid.to_string() == id).map(|zone| zone.priority).unwrap();
+    s.run(Action::ZoneManager);
+    let first = crate::dialogs::pcb::zone_manager::order(&s, s.palette.form.as_ref().unwrap())[0];
+    let id = s.palette.form.as_ref().unwrap().fields[first].source.as_ref().unwrap().value.clone();
+    let before = priority_of(&s, &id);
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": (before + 7).to_string() }) });
+    assert_eq!(priority_of(&s, &id), before + 7, "the inspector edit applies at once");
+    form::close(&mut s);
+    assert_eq!(priority_of(&s, &id), before, "Cancel undoes the edit made while the manager was open");
+    s.run(Action::ZoneManager);
+    s.engine_call(kelvin_engine::core::Call { command: "item.set".into(), args: json!({ "id": id, "property": "Priority", "value": (before + 7).to_string() }) });
+    (crate::dialogs::pcb::ZONE_MANAGER.buttons[0].press)(&mut s);
+    assert_eq!(priority_of(&s, &id), before + 7, "OK keeps the edit");
+}
+
+#[test]
 fn space_sets_the_local_coordinates_origin_and_move_item_and_position_relative_use_it() {
     let Some(mut s) = board() else { return };
     let position = |s: &State, reference: &str| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.reference() == reference).map(|footprint| footprint.pos).unwrap();

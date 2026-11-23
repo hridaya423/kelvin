@@ -243,6 +243,12 @@ pub fn move_selected(s: &mut State, movement: Move) {
     crate::shell::palette::form::check(s);
 }
 
+pub fn cancelled(s: &mut State) {
+    let Some(form) = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(|dialog| std::ptr::eq(dialog, &ZONE_MANAGER))) else { return };
+    let depth = form.undo_depth;
+    while s.engine.as_ref().is_some_and(|engine| engine.undo_depth() > depth) && s.history_apply(false).is_ok() {}
+}
+
 fn properties(s: &mut State) {
     let Some(form) = s.palette.form.as_ref() else { return };
     let Some(zone) = form.cursor.and_then(|cursor| form.fields.get(cursor)).and_then(|field| field.source.as_ref()).and_then(|source| kelvin_engine::kiid::Kiid::parse(&source.value)) else {

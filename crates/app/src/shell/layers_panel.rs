@@ -252,9 +252,9 @@ fn header(s: &State) -> El {
         .pr(4.0)
         .items_center()
         .gap(2.0)
-        .child(tab(s, Tab::Layers, "Layers"))
-        .child(tab(s, Tab::Objects, "Objects"))
-        .child(tab(s, Tab::Nets, "Nets"))
+        .child(tab(s, Tab::Layers, s.tr("Layers")))
+        .child(tab(s, Tab::Objects, s.tr("Objects")))
+        .child(tab(s, Tab::Nets, s.tr("Nets")))
         .child(spacer())
         .child(
             icon_button(c, "layers-hide".into(), &icons::PANEL_HIDE, space::ROW_H, false)

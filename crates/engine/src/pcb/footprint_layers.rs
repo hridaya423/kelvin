@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 pcbnew/footprint.cpp (GetLayerBoundingBox, HitTestOnLayer for a point) for the board editor.
+// Port of KiCad 10.0.8 pcbnew/footprint.cpp (GetLayerBoundingBox, HitTestOnLayer for a point and for a rectangle) for the board editor.
 
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -8,7 +8,7 @@ use super::footprint::Footprint;
 use super::item::Drawing;
 use super::connectivity::items::zone_bbox;
 use super::item_bbox::{drawing_bbox, pad_bbox, point_bbox};
-use super::item_hit::{drawing_hit_point, zone_hit_point};
+use super::item_hit::{Area, drawing_hit_area, drawing_hit_point, pad_hit_area, zone_hit_area, zone_hit_point};
 use super::layer::{Lset, PcbLayerId};
 
 pub fn layer_bounding_box(board: &Board, footprint: &Footprint, layers: Lset) -> Option<Box2I> {
@@ -54,5 +54,14 @@ pub fn hit_test_on_layer(board: &Board, footprint: &Footprint, position: V2, acc
         || footprint.zones.iter().any(|zone| zone.layers.contains(layer) && zone_hit_point(zone, position, accuracy))
         || footprint.drawings.iter().any(|drawing| {
             !matches!(drawing, Drawing::Text(_)) && drawing.layer_set().contains(layer) && drawing_hit_point(board, Some(footprint), drawing, position, accuracy).unwrap_or(false)
+        })
+}
+
+pub fn hit_test_on_layer_rect(board: &Board, footprint: &Footprint, rect: Box2I, layer: PcbLayerId) -> bool {
+    let area = Area { rect, contained: false };
+    footprint.pads.iter().any(|pad| pad.padstack.layer_set.contains(layer) && pad_hit_area(pad, area, 0, board.design.max_error))
+        || footprint.zones.iter().any(|zone| zone.layers.contains(layer) && zone_hit_area(zone, area, 0))
+        || footprint.drawings.iter().any(|drawing| {
+            !matches!(drawing, Drawing::Text(_)) && drawing.layer_set().contains(layer) && drawing_hit_area(board, Some(footprint), drawing, area, 0).unwrap_or(true)
         })
 }

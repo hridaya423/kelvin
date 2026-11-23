@@ -349,12 +349,6 @@ pub fn zone_hit_area(zone: &Zone, area: Area, accuracy: i32) -> bool {
     (0..count).any(|ii| arect.contains(vertices[ii]) || arect.intersects_segment(vertices[ii], vertices[(ii + 1) % count]))
 }
 
-pub fn table_cell_hit_point(board: &Board, drawings: &[Drawing], table: usize, cell: usize, position: V2, accuracy: i32) -> Option<bool> {
-    let Some(Drawing::Table(table)) = drawings.get(table) else { return None };
-    let cell = table.cells.get(cell)?;
-    Some(cell.textbox.shape.bounding_box(board.design.max_error).inflated_by(accuracy).contains(position))
-}
-
 pub fn point_hit_point(point: &Point, position: V2, accuracy: i32) -> bool {
     let size = point.size / 2;
     let at = Seg::new(position, position);

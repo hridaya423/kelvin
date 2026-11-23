@@ -802,7 +802,7 @@ pub fn setup(s: &mut State, waker: Waker) {
         }
     }
     if let Some(path) = s.pending.take() {
-        s.opening = open::spawn(path, s.look(), waker.clone());
+        s.open_project(path, waker.clone());
     }
     s.background_jobs.set_notify(Some(waker.clone()));
     s.waker = Some(waker);
@@ -859,7 +859,6 @@ impl State {
         self.vcs_refresh();
         crate::dialogs::sch::bus_migration::open_after_load(self);
         crate::dialogs::pcb::migrate_3d_models::after_load(self);
-        self.autosave_check_after_open();
     }
 
     pub fn reopen(&mut self) {
@@ -4621,6 +4620,7 @@ Produce PCB")),
     ("print-board-scale", print_board::scenes::custom_scale),
     ("print-schematic", print_sch::scenes::open),
     ("autosave-recovery", crate::autosave::scenes::recovery),
+    ("autosave-recovery-none", crate::autosave::scenes::recovery_none_checked),
     ("plot-board-pdf", plot_board::scenes::pdf),
     ("plot-board-dxf", plot_board::scenes::dxf),
     ("plot-board-none", plot_board::scenes::none),
@@ -4864,7 +4864,7 @@ impl State {
         *self = fresh;
         let Some(path) = path else { return };
         match self.waker.clone() {
-            Some(waker) => self.opening = open::spawn(path, self.look(), waker),
+            Some(waker) => self.open_project(path, waker),
             None => self.pending = Some(path),
         }
     }

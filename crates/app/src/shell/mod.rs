@@ -3640,6 +3640,10 @@ Produce PCB")),
             report.page = report.pages.len().saturating_sub(1);
         }
     }),
+    ("compare-footprint-blend", |s| {
+        SCENES.iter().find(|(name, _)| *name == "compare-footprint").map(|(_, build)| build(s));
+        s.set_visual_blend(25);
+    }),
     ("bare", |s| s.ui.panels = false),
     ("ds-grid", |s| {
         let grid = &mut s.ui.pl_editor.base.window.inner.grid;

@@ -289,7 +289,7 @@ mod stage;
 mod toasts;
 pub(crate) mod tools;
 #[path = "../viewer3d/mod.rs"]
-mod viewer3d;
+pub(crate) mod viewer3d;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -471,6 +471,7 @@ pub struct State {
     connecting: Option<Receiver<Connected>>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
+    pub navlib: crate::navlib::Navlib,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
     pending: Option<PathBuf>,
@@ -714,6 +715,7 @@ impl State {
             connecting: None,
             library_load: None,
             waker: None,
+            navlib: crate::navlib::Navlib::default(),
             pending: None,
             clipboard: None,
             paste_special: None,
@@ -2294,7 +2296,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
-    let gerbers = s.take_gerbers(tx) | s.track_measure();
+    let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);
     let called = s.agent_events() | s.take_plugin_run() | s.take_api() | s.take_console_output();
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);

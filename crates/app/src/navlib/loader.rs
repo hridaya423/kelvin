@@ -1,0 +1,128 @@
+// Port of KiCad 10.0.8 thirdparty/3dxware_sdk/src/navlib_stub.c (the loader that finds the 3Dconnexion library at run time and resolves NlCreate, NlClose and NlWriteValue).
+
+use std::ffi::{CString, c_void};
+
+use super::abi::{Close, Create, Write};
+
+#[cfg(windows)]
+const SYSTEM_LIBRARY: Option<&str> = Some("TDxNavLib.dll");
+#[cfg(target_os = "macos")]
+const SYSTEM_LIBRARY: Option<&str> = Some("/Library/Frameworks/3DconnexionNavlib.framework/3DconnexionNavlib");
+#[cfg(not(any(windows, target_os = "macos")))]
+const SYSTEM_LIBRARY: Option<&str> = None;
+
+pub struct Library {
+    module: *mut c_void,
+    pub create: Create,
+    pub close: Close,
+    pub write: Write,
+}
+
+unsafe impl Send for Library {}
+unsafe impl Sync for Library {}
+
+#[cfg(windows)]
+mod os {
+    use std::ffi::{CString, c_void};
+    use std::os::windows::ffi::OsStrExt;
+
+    use windows_sys::Win32::Foundation::FreeLibrary;
+    use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+    pub fn open(path: &str) -> *mut c_void {
+        let wide: Vec<u16> = std::ffi::OsStr::new(path).encode_wide().chain(Some(0)).collect();
+        unsafe { LoadLibraryW(wide.as_ptr()) }
+    }
+
+    pub fn symbol(module: *mut c_void, name: &CString) -> *mut c_void {
+        unsafe { GetProcAddress(module, name.as_ptr().cast()).map_or(std::ptr::null_mut(), |function| function as *mut c_void) }
+    }
+
+    pub fn close(module: *mut c_void) {
+        unsafe {
+            FreeLibrary(module);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod os {
+    use std::ffi::{CString, c_char, c_int, c_void};
+
+    unsafe extern "C" {
+        fn dlopen(path: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(module: *mut c_void, name: *const c_char) -> *mut c_void;
+        fn dlclose(module: *mut c_void) -> c_int;
+    }
+
+    const RTLD_NOW: c_int = 2;
+
+    pub fn open(path: &str) -> *mut c_void {
+        let Ok(path) = CString::new(path) else { return std::ptr::null_mut() };
+        unsafe { dlopen(path.as_ptr(), RTLD_NOW) }
+    }
+
+    pub fn symbol(module: *mut c_void, name: &CString) -> *mut c_void {
+        unsafe { dlsym(module, name.as_ptr()) }
+    }
+
+    pub fn close(module: *mut c_void) {
+        unsafe {
+            dlclose(module);
+        }
+    }
+}
+
+impl Library {
+    pub fn system() -> Result<Library, String> {
+        let path = SYSTEM_LIBRARY.ok_or_else(|| "this system has no 3Dconnexion navigation library".to_owned())?;
+        Library::open(path)
+    }
+
+    pub fn open(path: &str) -> Result<Library, String> {
+        let module = os::open(path);
+        if module.is_null() {
+            return Err(format!("{path} is not installed"));
+        }
+        let loaded = (|| unsafe {
+            Some(Library {
+                module,
+                create: std::mem::transmute::<*mut c_void, Create>(symbol_in(module, "NlCreate")?),
+                close: std::mem::transmute::<*mut c_void, Close>(symbol_in(module, "NlClose")?),
+                write: std::mem::transmute::<*mut c_void, Write>(symbol_in(module, "NlWriteValue")?),
+            })
+        })();
+        loaded.ok_or_else(|| {
+            os::close(module);
+            format!("{path} lacks an entry point of the navlib interface")
+        })
+    }
+
+    #[cfg(test)]
+    pub fn symbol(&self, name: &str) -> Option<*mut c_void> {
+        symbol_in(self.module, name)
+    }
+}
+
+fn symbol_in(module: *mut c_void, name: &str) -> Option<*mut c_void> {
+    let name = CString::new(name).ok()?;
+    let found = os::symbol(module, &name);
+    (!found.is_null()).then_some(found)
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        os::close(self.module);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_library_that_is_not_there_is_an_error_and_not_a_panic() {
+        let error = Library::open("C:/kelvin-build/no-such-folder/TDxNavLib.dll").err().expect("no such file");
+        assert!(error.contains("is not installed"), "{error}");
+    }
+}

@@ -880,3 +880,25 @@ fn a_user_signal_is_edited_in_place_and_the_syntax_help_lists_the_functions_of_s
     assert_eq!((functions.len(), functions[0], functions[32]), (33, "sqrt(x)", "limit(nom, avar)"));
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_user_signals_are_written_into_the_workbook_and_come_back_with_open_workbook() {
+    let Some((directory, mut s)) = schematic_copy("usersignal-file") else { return };
+    s.open_simulator();
+    for expression in ["V(/out) * 2", "abs(V(/out))"] {
+        sim(&mut s).signal_input = rune::TextEdit::new(expression);
+        s.simulator_add_user_signal();
+    }
+    s.simulator_remove_user_signal(1);
+    sim(&mut s).signal_input = rune::TextEdit::new("sqrt(V(/out))");
+    s.simulator_add_user_signal();
+    s.simulator_save_workbook();
+    let saved = std::fs::read_to_string(directory.join("sallen_key.wbk")).unwrap();
+    let at = saved.find("\"user_defined_signals\"").expect("the workbook holds the signals");
+    let list = &saved[at..at + saved[at..].find(']').unwrap()];
+    assert!(list.contains("V(/out) * 2") && list.contains("sqrt(V(/out))") && !list.contains("abs("), "{list}");
+    sim(&mut s).user_signals.clear();
+    s.simulator_open_workbook();
+    assert_eq!(sim(&mut s).user_signals, ["V(/out) * 2", "sqrt(V(/out))"]);
+    let _ = std::fs::remove_dir_all(&directory);
+}

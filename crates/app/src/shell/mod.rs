@@ -95,6 +95,7 @@ mod kiway_tests;
 mod sync_selection_tests;
 mod props;
 mod chooser;
+mod chooser_columns;
 mod append_board;
 mod board_save;
 #[cfg(test)]
@@ -244,6 +245,8 @@ mod route_drag_tests;
 mod courtyard_tests;
 #[cfg(test)]
 mod footprint_chooser_tests;
+#[cfg(test)]
+mod chooser_columns_tests;
 #[cfg(test)]
 mod route_autoroute_tests;
 mod design_blocks;
@@ -1947,6 +1950,7 @@ impl State {
             Action::ToggleRemoteSymbols => self.toggle_remote_panel(),
             Action::OpenPreferences => self.open_preferences(),
             Action::EditGrids => self.edit_grids(),
+            Action::SelectLibTreeColumns => chooser_columns::open(self),
             Action::ManageSymbolLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Symbol),
             Action::ManageFootprintLibraries => self.open_library_tables(kelvin_engine::library::LibraryKind::Footprint),
             Action::ManageDesignBlockLibraries => self.open_library_tables(crate::library_tables::TableKind::DesignBlock),
@@ -2758,6 +2762,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("selection", select_first_component),
     ("edit-grids", |s| s.run(Action::EditGrids)),
+    ("chooser-header", |s| chooser::scene(s, "resistor", false)),
+    ("chooser-columns", |s| {
+        chooser::scene(s, "resistor", false);
+        s.run(Action::SelectLibTreeColumns);
+    }),
     ("grid-origin", |s| dialog_scene(s, Action::GridOrigin, &[("x", "12.5"), ("y", "-3")], &[])),
     ("move-exact", |s| dialog_scene(s, Action::MoveExact, &[("x", "2.54"), ("rotate", "90")], &[])),
     ("move-exact-polar", |s| dialog_scene(s, Action::MoveExact, &[("x", "1"), ("y", "2")], &["polar"])),

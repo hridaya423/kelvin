@@ -483,6 +483,7 @@ pads = []
 for footprint in footprints:
     pads.extend(footprint.Pads())
 items_of(pads, "PAD", PAD_GETTERS)
+items_of(pads, "PAD", ["GetPrimaryDrillSize", "GetPrimaryDrillSizeX", "GetPrimaryDrillSizeY", "GetPrimaryDrillShape", "GetPrimaryDrillStartLayer", "GetPrimaryDrillEndLayer", "GetSecondaryDrillSize", "GetSecondaryDrillShape", "GetSecondaryDrillStartLayer", "GetSecondaryDrillEndLayer", "GetTertiaryDrillSize", "GetTertiaryDrillShape", "GetTertiaryDrillStartLayer", "GetTertiaryDrillEndLayer", "GetLocalClearance", "GetLocalSolderMaskMargin", "GetLocalSolderPasteMargin", "GetLocalSolderPasteMarginRatio", "GetLocalZoneConnection", "GetZoneConnectionOverrides", "GetLocalThermalGapOverride", "GetLocalThermalSpokeWidthOverride", "GetPinFunction", "GetPinType", "GetUnconnectedLayerMode", "GetRemoveUnconnected", "GetKeepTopBottom"])
 items_of(pads, "PAD", [("GetSize", (pcbnew.F_Cu,)), ("GetShape", (pcbnew.F_Cu,)), ("GetOffset", (pcbnew.F_Cu,))])
 
 tracks = [item for item in board.GetTracks() if item.Type() == pcbnew.PCB_TRACE_T]
@@ -725,6 +726,17 @@ if footprint is not None:
         call("edit.pad.GetNumber", lambda: pad.GetNumber())
         call("edit.pad.SetDrillSize", lambda: pad.SetDrillSize(pcbnew.VECTOR2I(500000, 500000)))
         call("edit.pad.GetDrillSize", lambda: pad.GetDrillSize())
+        call("edit.pad.SetPrimaryDrillSize", lambda: pad.SetPrimaryDrillSize(pcbnew.VECTOR2I(600000, 700000)))
+        call("edit.pad.SetPrimaryDrillShape", lambda: pad.SetPrimaryDrillShape(pcbnew.PAD_DRILL_SHAPE_OBLONG))
+        call("edit.pad.SetLocalClearance", lambda: pad.SetLocalClearance(123000))
+        call("edit.pad.SetLocalSolderMaskMargin", lambda: pad.SetLocalSolderMaskMargin(45000))
+        call("edit.pad.SetLocalSolderPasteMargin", lambda: pad.SetLocalSolderPasteMargin(-35000))
+        call("edit.pad.SetLocalZoneConnection", lambda: pad.SetLocalZoneConnection(pcbnew.ZONE_CONNECTION_FULL))
+        call("edit.pad.SetPinFunction", lambda: pad.SetPinFunction("CLK"))
+        call("edit.pad.SetPinType", lambda: pad.SetPinType("input"))
+        call("edit.pad.SetUnconnectedLayerMode", lambda: pad.SetUnconnectedLayerMode(pcbnew.UNCONNECTED_LAYER_MODE_REMOVE_ALL))
+        for getter in ("GetPrimaryDrillSize", "GetPrimaryDrillShape", "GetLocalClearance", "GetLocalSolderMaskMargin", "GetLocalSolderPasteMargin", "GetLocalZoneConnection", "GetLocalThermalGapOverride", "GetPinFunction", "GetPinType", "GetUnconnectedLayerMode", "GetRemoveUnconnected", "GetKeepTopBottom"):
+            call(f"edit.pad.after_set.{getter}", lambda: getattr(pad, getter)())
 
 track = pick([item for item in board.GetTracks() if item.Type() == pcbnew.PCB_TRACE_T])
 if track is not None:

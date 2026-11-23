@@ -548,6 +548,7 @@ pub struct Engine {
     autoplace_hooks: ar_autoplacer::AutoplaceHooks,
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
+    courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
 }
 
 impl Engine {
@@ -567,6 +568,7 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
         }
     }
 
@@ -644,6 +646,7 @@ impl Engine {
             autoplace_hooks: Default::default(),
             empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
         })
     }
 
@@ -1198,6 +1201,7 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
         autoplace_hooks: Default::default(),
         empty_drawing_sheet_pending: false,
             free_pads: false,
+            courtyard_cache: Default::default(),
     }
 }
 

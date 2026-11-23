@@ -131,6 +131,20 @@ pub fn corner_under_pointer(s: &State) -> Option<V2> {
     handles_of(s, id, &source).into_iter().find_map(|(found, at)| (found == target && matches!(target, Target::Point(_))).then_some(at))
 }
 
+pub fn handle_under_pointer(s: &State, midpoint: bool) -> Option<(Kiid, usize, V2)> {
+    let (id, source, target) = hit(s, s.ui.pointer?)?;
+    if source != Source::Board {
+        return None;
+    }
+    let at = handles_of(s, id, &source).into_iter().find_map(|(found, at)| (found == target).then_some(at))?;
+    let nm = nm_per_iu(s);
+    let at = V2::new((f64::from(at.x) * nm).round() as i32, (f64::from(at.y) * nm).round() as i32);
+    match (target, midpoint) {
+        (Target::Point(index), false) | (Target::Line(index), true) => Some((id, index, at)),
+        _ => None,
+    }
+}
+
 pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     let Some((id, source, target)) = hit(s, press) else { return false };
     let original = handles_of(s, id, &source).into_iter().find(|(handle, _)| *handle == target).map_or(V2::ZERO, |(_, at)| at);
@@ -333,21 +347,31 @@ pub fn overlay(s: &State) -> Vec<El> {
     out
 }
 
+pub fn move_corner_scene(s: &mut State) {
+    let Some(corner) = rectangle_scene(s) else { return };
+    s.ui.pointer = Some(screen(s, corner));
+    s.run_kicad_action("pcbnew.InteractiveEdit.moveCorner");
+}
+
 pub fn scene(s: &mut State) {
+    let Some(corner) = rectangle_scene(s) else { return };
+    if begin(s, screen(s, corner)) {
+        moved(s, screen(s, V2::new(corner.x + 6_000_000, corner.y + 4_000_000)), Mods::default());
+    }
+}
+
+fn rectangle_scene(s: &mut State) -> Option<V2> {
     s.set_view(View::Board);
-    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
+    let middle = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos))?;
     let viewport = s.canvases[crate::shell::BOARD].viewport();
     let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
     s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
     let call = Call { command: "board.add_rectangle".into(), args: json!({ "layer": "F.SilkS", "start": [middle.x - 8_000_000, middle.y - 5_000_000], "end": [middle.x + 8_000_000, middle.y + 5_000_000] }) };
     if s.engine_apply(call).is_err() {
-        return;
+        return None;
     }
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
-    let corner = V2::new(middle.x + 8_000_000, middle.y + 5_000_000);
-    if begin(s, screen(s, corner)) {
-        moved(s, screen(s, V2::new(corner.x + 6_000_000, corner.y + 4_000_000)), Mods::default());
-    }
+    Some(V2::new(middle.x + 8_000_000, middle.y + 5_000_000))
 }
 
 pub fn snap_lines_scene(s: &mut State) {
@@ -606,6 +630,32 @@ mod tests {
             s.history_apply(false).expect("one undo");
             assert_eq!(points(&s, id), before, "{command}: one undo puts the shape back");
         }
+    }
+
+    #[test]
+    fn move_corner_and_move_midpoint_to_ask_for_the_exact_position_of_the_handle_under_the_pointer() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let id = drawn(&mut s, "board.add_polygon", json!({ "points": [[origin.x, origin.y], [origin.x + 8_000_000, origin.y], [origin.x + 8_000_000, origin.y + 8_000_000], [origin.x, origin.y + 8_000_000]] }));
+        let corner = points(&s, id)[2];
+        s.ui.pointer = Some(screen(&s, V2::new(origin.x + 20_000_000, origin.y + 20_000_000)));
+        assert!(handle_under_pointer(&s, false).is_none(), "no handle under the pointer: the menu entry is off");
+        s.ui.pointer = Some(screen(&s, corner));
+        assert!(handle_under_pointer(&s, false).is_some());
+        s.run_kicad_action("pcbnew.InteractiveEdit.moveCorner");
+        let title = |s: &State| s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title));
+        assert_eq!(title(&s), Some("Move Corner to Location"));
+        let form = s.palette.form.as_mut().expect("the dialog is open");
+        assert_eq!(form.values().get("x").and_then(Value::as_i64), Some(i64::from(corner.x)), "the fields start with the position of the corner");
+        form.fill_length("x", i64::from(corner.x) + 3_000_000);
+        form.fill_length("y", i64::from(corner.y) + 2_000_000);
+        crate::shell::palette::form::apply(&mut s);
+        assert_eq!(points(&s, id)[2], V2::new(corner.x + 3_000_000, corner.y + 2_000_000), "OK moves the corner there");
+        let middle = line_center(&s, id, 0);
+        s.ui.pointer = Some(screen(&s, middle));
+        s.run_kicad_action("pcbnew.InteractiveEdit.moveMidpoint");
+        assert_eq!(title(&s), Some("Move Midpoint to Location"));
     }
 
     fn line_center(s: &State, id: Kiid, line: usize) -> V2 {

@@ -2885,6 +2885,7 @@ Produce PCB")),
         s.ui.query = TextEdit::new("/Sprache");
     }),
     ("point-editor", tools::point_edit_scene),
+    ("move-corner-to", tools::move_corner_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
     ("point-editor-arc-keep-center", |s| tools::point_edit_arc_scene(s, 0)),
     ("point-editor-arc-keep-endpoints", |s| tools::point_edit_arc_scene(s, 1)),

@@ -268,8 +268,8 @@ fn shape_modification_menu() -> Vec<Entry> {
     }
     add(&mut e, Action("pcbnew.InteractiveEdit.extendLines"), extend_lines, -1);
     add(&mut e, Separator, one_item, -1);
-    add(&mut e, Action("pcbnew.InteractiveEdit.moveCorner"), |_| false, -1);
-    add(&mut e, Action("pcbnew.InteractiveEdit.moveMidpoint"), |_| false, -1);
+    add(&mut e, Action("pcbnew.InteractiveEdit.moveCorner"), super::edit::corner_under_pointer, -1);
+    add(&mut e, Action("pcbnew.InteractiveEdit.moveMidpoint"), super::edit::midpoint_under_pointer, -1);
     add(&mut e, Action("pcbnew.PointEditor.addCorner"), can_add_corner, -1);
     add(&mut e, Action("pcbnew.PointEditor.removeCorner"), |_| false, -1);
     add(&mut e, Action("pcbnew.PointEditor.chamferCorner"), can_chamfer_corner, -1);

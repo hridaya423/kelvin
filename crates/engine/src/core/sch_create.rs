@@ -56,6 +56,7 @@ pub(super) const SYMBOL_PLACE: CommandDef = CommandDef {
         ArgDef::new("annotate", ArgKind::Bool, "Number a symbol placed without a reference; false leaves it as R?.").default("true"),
         ArgDef::new("value", ArgKind::Text, "The value field; left out, the library's value."),
         ArgDef::new("footprint", ArgKind::Text, "The footprint field, as LIBRARY:FOOTPRINT; left out, the library's."),
+        ArgDef::new("autoplace", ArgKind::Bool, "Autoplaces the fields of the new symbol (the setting `autoplace_fields.enable`).").default("true"),
         ArgDef::new("power_symbols", ArgKind::Integer, "The preference for new power symbols: 0 follows the library, 1 makes a power symbol global, 2 local.").default("0"),
         NEW_ID,
     ],
@@ -550,7 +551,9 @@ fn symbol_place(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let tracker = super::sch_annotate::annotate_placed(commit.design(), doc, &mut symbol, &lib);
         commit.set_refdes_tracker(tracker);
     }
-    super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    if args.bool("autoplace") {
+        super::sch_edit::autoplace_placed_symbol(commit.design(), doc, &mut symbol);
+    }
     let id = symbol.uuid;
     commit.add(doc, Item::Sch(SchItem::Symbol(symbol)))?;
     let screen = commit.design().screen(doc);

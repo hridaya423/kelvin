@@ -473,6 +473,7 @@ pub struct State {
     clipboard: Option<clipboard::Clip>,
     paste_special: Option<(String, Option<String>)>,
     append_board_requested: bool,
+    pub(crate) migrate_3d_file_requested: bool,
     datasheet_choice: Option<std::path::PathBuf>,
     save_board_requested: Option<bool>,
     keep_view: Option<View>,
@@ -711,6 +712,7 @@ impl State {
             clipboard: None,
             paste_special: None,
             append_board_requested: false,
+            migrate_3d_file_requested: false,
             datasheet_choice: None,
             save_board_requested: None,
             background_jobs: Default::default(),
@@ -2282,7 +2284,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
-    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
+    let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
     let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
@@ -3015,6 +3017,19 @@ Produce PCB")),
     ("unused-pads", |s| dialog_scene(s, Action::RemoveUnusedPads, &[], &["selected_only"])),
     ("update-footprints", |s| dialog_scene(s, Action::UpdateFootprints, &[], &[])),
     ("migrate-3d-models", |s| dialog_scene(s, Action::Migrate3DModels, &[], &[])),
+    ("migrate-3d-models-rows", |s| {
+        use crate::dialogs::pcb::migrate_3d_models::{Missing, show_rows};
+        dialog_scene(s, Action::Migrate3DModels, &[], &[]);
+        let rows = [
+            Missing { name: "R_0805.wrl".into(), candidates: vec![("R_0805_2012Metric.step   -   0.93".into(), "C:/m/R_0805_2012Metric.step".into()), ("R_0603_1608Metric.step   -   0.71".into(), "C:/m/R_0603_1608Metric.step".into())] },
+            Missing { name: "LED_D5.0mm.wrl".into(), candidates: vec![("LED_D5.0mm.step   -   1.00".into(), "C:/m/LED_D5.0mm.step".into())] },
+            Missing { name: "Mystery.wrl".into(), candidates: Vec::new() },
+        ];
+        if let Some(form) = s.palette.form.as_mut() {
+            show_rows(form, &rows);
+        }
+        s.migrate_3d_external_file("D:/models/my_led.step");
+    }),
     ("update-footprints-report", |s| {
         dialog_scene(s, Action::UpdateFootprints, &[], &[]);
         palette::form::apply(s);

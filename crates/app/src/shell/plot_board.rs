@@ -22,7 +22,7 @@ use super::palette::hotkeys::button;
 use super::State;
 use crate::theme::{Colors, text as ty};
 
-const ARGS: [ArgDef; 43] = [
+const ARGS: [ArgDef; 45] = [
     ArgDef::new("format", ArgKind::Text, "").values(&["gerber", "post", "svg", "dxf", "pdf"]).default("\"gerber\""),
     ArgDef::new("layers", ArgKind::Texts, "").required(),
     ArgDef::new("layers_to_include_on_all_layers", ArgKind::Texts, "Layers that print on every plotted layer, in this order"),
@@ -65,6 +65,8 @@ const ARGS: [ArgDef; 43] = [
     ArgDef::new("print_page_per_layer", ArgKind::Bool, "").default("true"),
     ArgDef::new("as_item_checkboxes", ArgKind::Bool, "").default("false"),
     ArgDef::new("send_to_printer", ArgKind::Bool, "Hands the written PDF file to the print command of the system").default("false"),
+    ArgDef::new("printer_name", ArgKind::Text, "The printer of the print job; empty is the default printer"),
+    ArgDef::new("print_output_file", ArgKind::Text, "The output file of the print job; empty prints on the printer"),
     ArgDef::new("color_theme", ArgKind::Text, ""),
 ];
 
@@ -158,7 +160,7 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
         "svg_precision" | "fit_page_to_board" => format == "svg",
         "dxf_units" | "polygon_mode" => format == "dxf",
         "dxf_stroke_font" => format == "dxf" && values["polygon_mode"].as_bool() != Some(true),
-        "print_edges_on_all_pages" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "color_theme" | "custom_scale" | "print_scale" => false,
+        "print_edges_on_all_pages" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "printer_name" | "print_output_file" | "color_theme" | "custom_scale" | "print_scale" => false,
         "single_file" => is(&["pdf", "dxf"]),
         "pdf_metadata" | "front_fp_property_popups" | "back_fp_property_popups" => format == "pdf",
         "background_color" => format == "pdf" && values["black_and_white"].as_str() != Some("Black and white"),

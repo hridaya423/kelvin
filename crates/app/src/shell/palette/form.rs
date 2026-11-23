@@ -867,6 +867,10 @@ pub fn check(s: &mut State) {
         form.outcome = Outcome::Invalid;
         return;
     }
+    if form.dialog.is_some_and(|dialog| dialog.command == "project.remap_symbols") && !form.messages.is_empty() {
+        form.outcome = Outcome::Invalid;
+        return;
+    }
     form.changed = None;
     if form.dialog.is_some_and(|dialog| dialog.command == "clipboard.paste" || kelvin_engine::core::find_query(dialog.command).is_some()) {
         form.outcome = Outcome::Preview(Diff::default());

@@ -249,7 +249,7 @@ mod footprint_to_board_tests;
 #[cfg(test)]
 mod plot_tests;
 #[cfg(test)]
-mod plot_board_tests;
+pub(crate) mod plot_board_tests;
 #[cfg(test)]
 mod output_actions_tests;
 #[cfg(test)]

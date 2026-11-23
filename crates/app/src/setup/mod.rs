@@ -335,6 +335,12 @@ impl State {
                 asked = Some(index);
                 break;
             }
+            if let Body::Embedded(draft) = &page.body {
+                for call in draft.op_calls(d.kind) {
+                    calls.push(call);
+                    pages.push(index);
+                }
+            }
             match page.call(d.units) {
                 Ok(Some(call)) => {
                     calls.push(call);

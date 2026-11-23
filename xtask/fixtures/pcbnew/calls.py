@@ -504,6 +504,19 @@ items_of(arcs, "PCB_ARC", ARC_GETTERS)
 items_of(list(board.Zones()), "ZONE", ZONE_GETTERS)
 drawings = list(board.GetDrawings())
 items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE"], "PCB_SHAPE", SHAPE_GETTERS)
+EDA_SHAPE_COMMON = ["IsSolidFill", "GetFillMode", "GetFillModeProp", "IsAnyFill", "IsHatchedFill", "IsFilledForHitTesting", "GetLineColor", "GetFillColor", "GetCornerRadius", "IsClosed", "IsProxyItem", "ShowShape", "SHAPE_T_asString", "GetPointCount", "IsPolyShapeValid", "GetTopLeft", "GetBotRight", "EndsSwapped", "GetHatchLineSpacing", "GetHatchLineWidth", "GetEffectiveWidth", "GetPolyPoints", "GetSegmentAngle"]
+EDA_SHAPE_KIND = {
+    pcbnew.SHAPE_T_SEGMENT: ["GetLength"],
+    pcbnew.SHAPE_T_ARC: ["GetLength", "IsClockwiseArc"],
+    pcbnew.SHAPE_T_POLY: ["GetLength"],
+    pcbnew.SHAPE_T_RECT: ["GetRectangleWidth", "GetRectangleHeight"],
+}
+for kind in sorted(EDA_SHAPE_KIND):
+    items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE" and item.GetShape() == kind], f"PCB_SHAPE.kind{kind}", EDA_SHAPE_COMMON + EDA_SHAPE_KIND[kind])
+items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE" and item.GetShape() not in EDA_SHAPE_KIND], "PCB_SHAPE.other", EDA_SHAPE_COMMON)
+for item in sample([item for item in drawings if item.GetClass() == "PCB_SHAPE" and item.GetShape() == pcbnew.SHAPE_T_RECT], uuid_of):
+    for degrees in (0, 90, 180, 270):
+        call(f"PCB_SHAPE[{uuid_of(item)}].GetCornersInSequence({degrees})", lambda: item.GetCornersInSequence(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T)))
 items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
 DIMENSION_GETTERS = ["GetStart", "GetEnd", "GetPosition", "GetPrefix", "GetSuffix", "GetOverrideText", "GetOverrideTextEnabled", "GetPrecision", "GetUnitsMode", "GetUnitsFormat", "GetSuppressZeroes", "GetArrowLength", "GetLineThickness", "GetExtensionOffset", "GetKeepTextAligned", "GetTextPositionMode", "GetArrowDirection", "GetMeasuredValue", "GetValueText", "GetUnits", "GetText", "GetTextPos", "GetLayer", "GetTextThickness", "GetTextAngleDegrees"]
 dimensions = [item for item in drawings if item.GetClass().startswith("PCB_DIM_")]

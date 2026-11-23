@@ -200,6 +200,10 @@ const COLOR_PREVIEW_BOARD: &str = include_str!("color_preview_board.kicad_pcb");
 
 pub fn color_preview(view: ViewOptions, size: (u32, u32)) -> Option<Preview> {
     let mut board = kelvin_engine::pcb::parse_board(COLOR_PREVIEW_BOARD).ok()?;
+    board.page.set_width_mils(6000.0);
+    board.page.set_height_mils(5000.0);
+    board.title_block.title = "Color Preview".to_owned();
+    let view = ViewOptions { drawing_sheet: kelvin_engine::project::read_drawing_sheet(None).ok().map(std::sync::Arc::new), ..view };
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let bbox = kelvin_engine::pcb::footprint_bbox::compute_bounding_box(&board, &kelvin_engine::pcb::footprint_bbox::BoardVisibility::default(), false, false);

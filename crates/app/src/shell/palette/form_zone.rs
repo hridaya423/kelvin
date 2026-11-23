@@ -5,8 +5,12 @@ use rune::{Cursor, El, col, el, row, text};
 use super::form::{Form, Input, text_field};
 use super::hotkeys::button;
 use crate::dialogs::pcb::zone_manager::{self, Move};
-use crate::shell::State;
+use kelvin_app::canvas::CANVAS_MARK;
+
+use crate::shell::{PREVIEW, State};
 use crate::theme::{Colors, radius, text as ty};
+
+const PREVIEW_H: f32 = 180.0;
 
 const MOVES: [(&str, &str, Move); 4] = [("zone-move-top", "Top", Move::Top), ("zone-move-up", "Up", Move::Up), ("zone-move-down", "Down", Move::Down), ("zone-move-bottom", "Bottom", Move::Bottom)];
 
@@ -17,6 +21,10 @@ pub(super) fn toolbar(c: &Colors) -> El {
             let movement = *movement;
             button(key, label, false, c).on_press(move |s: &mut State| zone_manager::move_selected(s, movement))
         })))
+}
+
+pub(super) fn preview(c: &Colors) -> El {
+    row().key("zone-preview").w_full().h(PREVIEW_H).radius(radius::ROW).border(0.5, c.edge).child(rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full())
 }
 
 pub(super) fn zone_row(s: &State, form: &Form, index: usize, c: &Colors) -> El {

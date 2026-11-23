@@ -2723,7 +2723,7 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     let mut s = State::blank();
     s.install(open::open(path, s.look(), None).unwrap());
     s.run(Action::ZoneManager);
-    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s.palette.form.as_ref().unwrap());
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s, s.palette.form.as_ref().unwrap());
     let priorities = |s: &State| -> Vec<String> {
         let form = s.palette.form.as_ref().unwrap();
         order(s).iter().map(|at| match &form.fields[*at].input {
@@ -2753,6 +2753,53 @@ fn the_zone_manager_orders_the_zones_in_one_list_and_the_move_buttons_reorder_it
     let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board.clone()).unwrap();
     let fourth = board.zones.iter().find(|zone| zone.uuid.to_string() == third).expect("the zone is on the board");
     assert_eq!(fourth.priority, 2, "the zone that moved up from row 4 took the number of the row");
+}
+
+#[test]
+fn the_zone_manager_filters_the_list_by_name_and_net_stages_auto_assign_and_draws_the_chosen_zone() {
+    let path = Path::new("D:/kelvin/ref/kicad/demos/stickhub/StickHub.kicad_pro");
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.run(Action::ZoneManager);
+    let order = |s: &State| crate::dialogs::pcb::zone_manager::order(s, s.palette.form.as_ref().unwrap());
+    let total = order(&s).len();
+    assert!(total >= 3, "the board has several zones");
+    let id = |s: &State, at: usize| s.palette.form.as_ref().unwrap().fields[at].source.as_ref().unwrap().value.clone();
+    let first = order(&s)[0];
+    let facts = crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, first)).unwrap();
+    let net = facts.net.clone();
+    assert!(!net.is_empty(), "the zone of the first row has a net");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", &net.to_uppercase());
+    let shown = order(&s);
+    assert!(!shown.is_empty() && shown.len() <= total && shown.contains(&first), "the net filter ignores the case and keeps the zone");
+    assert!(shown.iter().all(|&at| crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, at)).unwrap().net.to_lowercase().contains(&net.to_lowercase())));
+    choose(&mut s, "zone_filter_on", "name");
+    let by_name = order(&s);
+    assert!(by_name.iter().all(|&at| crate::dialogs::pcb::zone_manager::facts(&s, &id(&s, at)).unwrap().name.to_lowercase().contains(&net.to_lowercase())), "Name matches the names only");
+    choose(&mut s, "zone_filter_on", "both");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", "no zone has this text");
+    assert!(order(&s).is_empty(), "nothing matches");
+    s.palette.form.as_mut().unwrap().fill("zone_filter", "");
+    assert_eq!(order(&s).len(), total, "an empty filter lists every zone");
+    crate::dialogs::pcb::zone_manager::select(&mut s, first);
+    let revision = s.engine.as_ref().unwrap().revision();
+    let before = s.palette.form.as_ref().unwrap().fields.iter().filter(|field| field.def.name.starts_with("zone_priority_")).map(|field| match &field.input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => String::new(),
+    }).collect::<Vec<_>>();
+    (crate::dialogs::pcb::ZONE_MANAGER.buttons[1].press)(&mut s);
+    assert_eq!(s.engine.as_ref().unwrap().revision(), revision, "Auto-assign waits for OK");
+    assert!(s.palette.form.is_some(), "the manager stays open");
+    let after = s.palette.form.as_ref().unwrap().fields.iter().filter(|field| field.def.name.starts_with("zone_priority_")).map(|field| match &field.input {
+        Input::Text(edit) => edit.text.clone(),
+        _ => String::new(),
+    }).collect::<Vec<_>>();
+    assert_eq!(before.len(), after.len());
+    let sent = args(&s);
+    assert_eq!(sent["priorities"].as_object().map(|map| map.len()), Some(total), "OK sends the staged priorities of every zone");
 }
 
 #[test]

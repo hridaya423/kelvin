@@ -202,6 +202,10 @@ pub fn cycle_arc_edit_mode(s: &mut State) {
         2 => 1,
         _ => 0,
     };
+    set_arc_edit_mode(s, next);
+}
+
+pub fn set_arc_edit_mode(s: &mut State, next: i32) {
     match s.ui.view {
         View::Schematic => s.ui.eeschema.editing_arc_edit_mode = next,
         View::Symbol => s.ui.symbol_editor.editing_arc_edit_mode = next,

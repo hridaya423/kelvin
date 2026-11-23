@@ -315,7 +315,23 @@ fn condition_row(e: &RuleEditor, d: &Draft, index: usize, r: &RowDraft, layer: &
         ConditionType::WithinArea => Some("Rule area name"),
         ConditionType::Any | ConditionType::Custom => None,
     };
-    if let Some(placeholder) = placeholder {
+    let choices = match r.kind {
+        ConditionType::Net => Some(&e.nets),
+        ConditionType::Netclass => Some(&e.netclasses),
+        ConditionType::WithinArea => Some(&e.areas),
+        ConditionType::Any | ConditionType::Custom => None,
+    };
+    if let (Some(choices), Some(placeholder)) = (choices, placeholder) {
+        let mut names: Vec<&str> = choices.iter().map(String::as_str).collect();
+        if !r.value.text.is_empty() && !names.contains(&r.value.text.as_str()) {
+            names.insert(0, r.value.text.as_str());
+        }
+        let current = if r.value.text.is_empty() { placeholder } else { r.value.text.as_str() };
+        let all = names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+        line = line.child(choice(e, format!("rule-cond-value-{index}"), &names, current, 240.0, r.kind.label(), d.read_only, layer, move |s, pick| {
+            draft_mut(s).rows[index].value = TextEdit::new(&all[pick]);
+        }));
+    } else if let Some(placeholder) = placeholder {
         line = line.child(
             TextInput::new(&r.value)
                 .width(None)

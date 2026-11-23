@@ -4375,6 +4375,7 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     ("rule-editor-delete", crate::setup::rule_editor::scenes::delete),
     ("rule-editor-unsaved", crate::setup::rule_editor::scenes::unsaved),
     ("rule-editor-new-clearance", crate::setup::rule_editor::scenes::new_clearance),
+    ("rule-editor-net-selector", crate::setup::rule_editor::scenes::net_selector),
     ("rule-editor-overlay-copper-to-edge", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CopperToEdgeClearance")),
     ("rule-editor-overlay-courtyard", |s| crate::setup::rule_editor::scenes::new_numeric(s, "CourtyardClearance")),
     ("rule-editor-overlay-physical", |s| crate::setup::rule_editor::scenes::new_numeric(s, "PhysicalClearance")),

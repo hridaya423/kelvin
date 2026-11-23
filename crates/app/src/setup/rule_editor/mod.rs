@@ -59,6 +59,9 @@ pub struct RuleEditor {
     pub units: EdaUnits,
     pub kit: Kit,
     pub images: ImageCache,
+    pub nets: Vec<String>,
+    pub netclasses: Vec<String>,
+    pub areas: Vec<String>,
 }
 
 pub fn editor(s: &mut State) -> &mut RuleEditor {
@@ -81,6 +84,24 @@ pub fn edited(s: &mut State) {
     {
         draft.edited = true;
     }
+}
+
+fn net_names(board: &Board) -> Vec<String> {
+    let mut nets: Vec<String> = board.nets.iter().filter(|net| !net.is_empty()).cloned().collect();
+    nets.sort();
+    nets
+}
+
+fn netclass_names(file: &kelvin_engine::project::project_file::ProjectFile) -> Vec<String> {
+    let mut names: Vec<String> = file.net_settings().classes.into_iter().map(|class| class.name).filter(|name| name != "Default").collect();
+    names.sort();
+    names
+}
+
+fn rule_area_names(board: &Board) -> Vec<String> {
+    let mut names: Vec<String> = board.zones.iter().filter(|zone| zone.is_rule_area && !zone.name.is_empty()).map(|zone| zone.name.clone()).collect();
+    names.sort();
+    names
 }
 
 fn board(s: &State) -> Option<&Board> {
@@ -150,6 +171,9 @@ impl State {
             units,
             kit: kit(&self.theme.c),
             images: ImageCache::new(self.waker.clone().unwrap_or_else(|| std::sync::Arc::new(|| {}))),
+            nets: board(self).map(net_names).unwrap_or_default(),
+            netclasses: self.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| netclass_names(&project.file)).unwrap_or_default(),
+            areas: board(self).map(rule_area_names).unwrap_or_default(),
         };
         editor.refresh_rows();
         self.ui.palette_open = false;

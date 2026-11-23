@@ -169,3 +169,13 @@ pub fn menu(s: &mut State) {
         editor(s).menu = Some("rule-cond-kind-0".into());
     }
 }
+
+pub fn net_selector(s: &mut State) {
+    new_rule(s, ConstraintName::MinimumClearance);
+    if let Some(Target::Rule(id)) = s.rule_editor.as_ref().and_then(|e| e.selected)
+        && let Some(draft) = editor(s).drafts.get_mut(&id)
+    {
+        draft.rows = vec![RowDraft { op: BoolOperator::And, target: ObjectTarget::ObjectA, kind: ConditionType::Net, value: TextEdit::new("") }];
+    }
+    editor(s).menu = Some("rule-cond-value-0".to_owned());
+}

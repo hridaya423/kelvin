@@ -534,10 +534,23 @@ fn scene_drag(s: &mut State) {
     super::edit::moved(s, screen(s, origin + V2::new(4_000_000, 4_000_000)), Mods::default());
 }
 
+fn scene_click(s: &mut State) {
+    place_patterns(s, 1);
+    let Some(generator) = s.engine.as_ref().and_then(|engine| engine.design().pcb().generators.first().cloned()) else { return };
+    let Some(BoardTrack::Track(member)) = s.engine.as_ref().and_then(|engine| engine.design().pcb().tracks.iter().find(|track| track.uuid() == generator.members[0]).cloned()) else { return };
+    let middle = V2::new((member.start.x + member.end.x) / 2, (member.start.y + member.end.y) / 2);
+    let canvas = &mut s.canvases[super::super::BOARD];
+    canvas.center = [f64::from(generator.pattern.origin.x), f64::from(generator.pattern.origin.y)];
+    canvas.points_per_nm = 700.0 / 24_000_000.0;
+    super::select::select_point(s, screen(s, middle), super::select::Modifiers::default());
+}
+
 pub fn scene(s: &mut State, state: &str) {
     s.ui.view = super::super::View::Board;
-    if state == "drag" {
-        return scene_drag(s);
+    match state {
+        "drag" => return scene_drag(s),
+        "click" => return scene_click(s),
+        _ => {}
     }
     let (mode, state) = match state.split_once('-') {
         Some(("pair", rest)) => (Mode::DiffPair, rest),

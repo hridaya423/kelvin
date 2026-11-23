@@ -1,6 +1,7 @@
 import math
 from ._items import *
 from ._eda_shape import EDA_SHAPE
+from ._item_reads import SHAPE_FRIENDLY_NAMES
 
 
 SHAPE_NAMES = {"segment": "Line", "rectangle": "Rect", "arc": "Arc", "circle": "Circle", "bezier": "Bezier Curve", "polygon": "Polygon"}
@@ -10,6 +11,20 @@ class PCB_SHAPE(EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
     _mask_field = 7
+
+    def HasLineStroke(self):
+        return True
+
+    def IsConnected(self):
+        from ._layer_ids import IsCopperLayer
+
+        return IsCopperLayer(self.GetLayer())
+
+    def GetFriendlyName(self):
+        return SHAPE_FRIENDLY_NAMES.get(self._proto.shape.WhichOneof("geometry"), "Unrecognized")
+
+    def GetFocusPosition(self):
+        return self.GetCenter()
 
     def GetShapeStr(self):
         return SHAPE_NAMES.get(self._proto.shape.WhichOneof("geometry"), "??")
@@ -396,6 +411,12 @@ class EDA_TEXT:
 class PCB_TEXT(EDA_TEXT, BOARD_ITEM):
     _class_name = "PCB_TEXT"
     _type = C.PCB_TEXT_T
+
+    def GetCenter(self):
+        return self.GetBoundingBox().GetCenter()
+
+    def GetFont(self):
+        return None
 
     def GetTextTypeDescription(self):
         return "Text"

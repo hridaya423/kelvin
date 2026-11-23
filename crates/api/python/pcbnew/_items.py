@@ -13,6 +13,7 @@ from . import _constants as C
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
+from ._item_reads import EDA_ITEM_READS, TEARDROP_READS
 from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
@@ -228,7 +229,7 @@ class KIID_PATH:
         return iter(KIID(value) for value in self._values)
 
     def __eq__(self, other):
-        return self._values == other._values
+        return isinstance(other, KIID_PATH) and self._values == other._values
 
     def empty(self):
         return not self._values
@@ -268,7 +269,7 @@ def set_vector(message, value):
     message.y_nm = int(value.y)
 
 
-class EDA_ITEM:
+class EDA_ITEM(EDA_ITEM_READS):
     _type = C.NOT_USED
     _class_name = "EDA_ITEM"
 
@@ -542,7 +543,10 @@ class BOARD_ITEM(EDA_ITEM):
         return None
 
 
-class BOARD_CONNECTED_ITEM(BOARD_ITEM):
+class BOARD_CONNECTED_ITEM(BOARD_ITEM, TEARDROP_READS):
+    def IsConnected(self):
+        return True
+
     _class_name = "BOARD_CONNECTED_ITEM"
 
     @classmethod
@@ -648,6 +652,16 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     def GetDelay(self):
         return 0.0
 
+    def GetCenter(self):
+        start, end = self.GetStart(), self.GetEnd()
+        return VECTOR2I(KiROUND((start.x + end.x) / 2), KiROUND((start.y + end.y) / 2))
+
+    def GetFriendlyName(self):
+        return "Track"
+
+    def GetFocusPosition(self):
+        return self.GetCenter()
+
     def __init__(self, message=None, board=None):
         if message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
@@ -748,6 +762,9 @@ class PCB_ARC(PCB_TRACK):
     _type = C.PCB_ARC_T
     _mask_field = 10
 
+    def GetFriendlyName(self):
+        return "Track (arc)"
+
     @classmethod
     def _new_message(cls):
         message = proto.Arc()
@@ -796,6 +813,29 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
     _class_name = "PCB_VIA"
     _type = C.PCB_VIA_T
     _mask_field = 0
+    _teardrop_field = 8
+
+    def GetStartX(self):
+        return self._proto.position.x_nm
+
+    def GetStartY(self):
+        return self._proto.position.y_nm
+
+    GetEndX = GetStartX
+    GetEndY = GetStartY
+
+    def GetFriendlyName(self):
+        return "Via"
+
+    def HasHole(self):
+        return True
+
+    HasDrilledHole = HasHole
+
+    def GetEffectiveHoleShape(self):
+        from ._shape import SHAPE_SEGMENT
+
+        return SHAPE_SEGMENT(self.GetPosition(), self.GetPosition(), self.GetDrill())
     _position_field = "position"
 
     @classmethod
@@ -900,7 +940,7 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
         return 0.0
 
     def IsNull(self):
-        return False
+        return True
 
 
 
@@ -925,7 +965,9 @@ class PADSTACK:
         return self._pad.GetLayerSet()
 
 
-class PAD(BOARD_CONNECTED_ITEM, PAD_READS, PADSTACK_READS):
+class PAD(PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
+    _teardrop_field = 14
+
     _class_name = "PAD"
     _type = C.PCB_PAD_T
     _position_field = "position"
@@ -1245,6 +1287,26 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def GetZoneName(self):
         return self._proto.name
+
+    def GetCenter(self):
+        return self.GetBoundingBox().GetCenter()
+
+    def IsOnCopperLayer(self):
+        from ._layers import is_copper_layer
+
+        return any(is_copper_layer(layer_from_proto(layer)) for layer in self._proto.layers)
+
+    def IsConnected(self):
+        return not self.GetIsRuleArea()
+
+    def GetFriendlyName(self):
+        if self._proto.type == proto.ZoneType.ZT_RULE_AREA:
+            return "Rule Area"
+        if self._proto.type == proto.ZoneType.ZT_TEARDROP:
+            return "Teardrop Area"
+        if self._proto.type == proto.ZoneType.ZT_COPPER:
+            return "Copper Zone"
+        return "Non-copper Zone"
 
     def SetZoneName(self, name):
         self._proto.name = name

@@ -311,6 +311,9 @@ class FOOTPRINT(BOARD_ITEM):
 
     GetLIB_ID = GetFPID
 
+    def GetCenter(self):
+        return self.GetBoundingBox(False).GetCenter()
+
     def GetSide(self):
         return self.GetLayer()
 

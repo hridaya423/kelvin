@@ -152,7 +152,7 @@ fn field(s: &State, name: &str, c: &Colors) -> El {
 fn prop_row(s: &State, p: &Property, c: &Colors) -> El {
     let d = &s.ui.inspect;
     let editing = d.row.as_deref() == Some(p.name.as_str()) && s.draft_live();
-    let name = text(p.name.clone()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().wrap();
+    let name = text(s.tr(&p.name).to_owned()).font(ty::LABEL).color(c.ink_muted).w(NAME_WIDTH).shrink().wrap();
     let base = row().key(cell_key(&p.name)).min_h(space::ROW_H).px(space::ROW_PAD).py(2.0).gap(8.0).items_center().radius(radius::ROW).child(name);
     let line = match &p.edit {
         Edit::ReadOnly(reason) => {
@@ -226,7 +226,7 @@ fn entry_key(s: &State, i: usize) -> Cow<'_, str> {
 fn entry_row(s: &State, i: usize) -> El {
     let c = &s.theme.c;
     match s.doc.selection.as_ref().and_then(|sel| entries(sel).nth(i)) {
-        Some(Entry::Group(title)) => group_label(c, title),
+        Some(Entry::Group(title)) => group_label(c, s.tr(title)),
         Some(Entry::Prop(p)) => prop_row(s, p, c),
         None => el(),
     }

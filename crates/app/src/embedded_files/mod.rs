@@ -36,7 +36,7 @@ fn dialog(s: &mut State) -> &mut EmbeddedFilesDialog {
 }
 
 impl Target {
-    fn call(&self, verb: &str, mut args: serde_json::Value) -> Call {
+    fn call(&self, command: &str, mut args: serde_json::Value) -> Call {
         let prefix = match self {
             Target::Board => "board",
             Target::Schematic => "sch",
@@ -51,7 +51,7 @@ impl Target {
                 "lib_symbol"
             }
         };
-        Call { command: format!("{prefix}.{verb}_embedded_file"), args }
+        Call { command: format!("{prefix}.{command}"), args }
     }
 }
 
@@ -104,12 +104,26 @@ impl State {
         .unwrap_or_default()
     }
 
+    pub fn embedded_fonts(&self) -> Option<bool> {
+        let (dialog, engine) = (self.embedded_files.as_ref()?, self.engine.as_ref()?);
+        match dialog.target {
+            Target::Board => engine.design().board.as_ref().map(|_| engine.design().pcb().embedded_fonts),
+            Target::Schematic => engine.design().schematic.as_ref().map(|schematic| schematic.embedded_fonts),
+            Target::Footprint(_) | Target::Symbol(_) => None,
+        }
+    }
+
+    pub fn embedded_files_set_fonts(&mut self, embed: bool) {
+        let call = dialog(self).target.call("set_embedded_fonts", json!({ "embed": embed }));
+        self.engine_call(call);
+    }
+
     pub fn embedded_files_select(&mut self, name: &str) {
         dialog(self).selected = Some(name.to_owned());
     }
 
     pub fn embedded_files_add(&mut self, path: &Path) {
-        let call = dialog(self).target.call("add", json!({ "file": path.to_string_lossy() }));
+        let call = dialog(self).target.call("add_embedded_file", json!({ "file": path.to_string_lossy() }));
         self.engine_call(call);
         let name = path.file_name().map(|name| name.to_string_lossy().into_owned());
         dialog(self).selected = name;
@@ -117,7 +131,7 @@ impl State {
 
     pub fn embedded_files_remove(&mut self) {
         let Some(name) = dialog(self).selected.take() else { return };
-        let call = dialog(self).target.call("remove", json!({ "name": name }));
+        let call = dialog(self).target.call("remove_embedded_file", json!({ "name": name }));
         self.engine_call(call);
     }
 

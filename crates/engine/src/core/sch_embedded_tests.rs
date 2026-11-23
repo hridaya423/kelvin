@@ -42,3 +42,18 @@ fn a_file_is_embedded_in_the_schematic_extracted_and_removed_and_each_step_undoe
     assert!(files(&engine).contains_key("part.PDF"), "undo brings the file back");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_embed_fonts_flag_of_the_schematic_is_set_and_undone_and_the_file_keeps_it() {
+    let (dir, mut engine) = engine("fonts");
+    assert!(!engine.design().schematic.as_ref().unwrap().embedded_fonts);
+    assert!(run(&mut engine, "sch.set_embedded_fonts", json!({ "embed": true })));
+    assert!(engine.design().schematic.as_ref().unwrap().embedded_fonts);
+    engine.undo().unwrap();
+    assert!(!engine.design().schematic.as_ref().unwrap().embedded_fonts);
+    engine.redo().unwrap();
+    engine.save_schematic_copy(&dir.join("copy.kicad_sch")).unwrap();
+    let saved = std::fs::read_to_string(dir.join("copy.kicad_sch")).unwrap();
+    assert!(saved.contains("(embedded_fonts yes)"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

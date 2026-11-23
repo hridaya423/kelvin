@@ -64,6 +64,17 @@ fn loaded() -> Option<State> {
     Some(s)
 }
 
+#[test]
+fn f5_refreshes_the_board_scene_in_the_board_editor_and_in_the_footprint_editor() {
+    let Some(mut s) = loaded() else { return };
+    for view in [View::Board, View::Footprint] {
+        s.set_view(view);
+        s.pcb = None;
+        assert!(press(&mut s, "f5"), "F5 is bound in {view:?}");
+        assert!(s.pcb.is_some(), "the board scene is built again in {view:?}");
+    }
+}
+
 fn footprint(s: &State, reference: &str) -> kelvin_engine::pcb::footprint::Footprint {
     s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == reference).unwrap().clone()
 }

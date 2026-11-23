@@ -1,16 +1,10 @@
 3d|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
-3d|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
-board|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 board|menu bar|pcbnew.Control.zoneDisplayOutlines	pcbnew/menubar_pcb_editor.cpp:253
 board|menu bar|pcbnew.Control.zoneDisplayTesselation	pcbnew/menubar_pcb_editor.cpp:254
-footprint|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 gerber|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
-gerber|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 schematic|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
-schematic|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 schematic|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 symbol|hotkey|common.Control.magneticSnapToggle	pcbnew/tools/pcb_actions.cpp:439
-symbol|hotkey|common.Control.zoomRedraw	common/tool/actions.cpp:709
 symbol|hotkey|common.Interactive.finish	common/tool/actions.cpp:263
 symbol|hotkey|eeschema.InteractiveDrawing.placeHierarchicalLabel	eeschema/tools/sch_actions.cpp:569
 symbol|hotkey|eeschema.SymbolLibraryControl.newSymbol	eeschema/tools/sch_actions.cpp:189

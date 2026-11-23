@@ -16,6 +16,7 @@ from ._paths import ExpandEnvVarSubstitutions, ExpandPathVariables, ExpandTextVa
 from ._shape import SHAPE_CIRCLE, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
 from ._maps import MAP_STRING_STRING, NETCODES_MAP, NETNAMES_MAP, STRINGSET, netclasses_map, wxString
 from ._structs import DRILL_PRECISION, DRILL_SPAN, DRILL_TOOL, FP_3DMODEL, LAYER, TEMPLATE_FIELDNAME, TEXT_ITEM_INFO, UTILS_BOX3D
+from ._string import str_utf8_Map, string
 from ._swig import SwigPyIterator
 from ._utf8 import UTF8
 from ._plot import COLOR4D, PCB_PLOT_PARAMS

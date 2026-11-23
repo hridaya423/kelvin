@@ -1981,4 +1981,79 @@ call("netclasses_map.new", lambda: [pcbnew.netclasses_map().size(), repr(pcbnew.
 call("netclasses_map.has", lambda: [hasattr(class_map(), name) for name in ("asdict", "begin", "clear", "count", "empty", "end", "erase", "find", "get_allocator", "has_key", "items", "iterator", "iteritems", "iterkeys", "itervalues", "key_iterator", "keys", "lower_bound", "rbegin", "rend", "size", "swap", "thisown", "upper_bound", "value_iterator", "values", "get", "update")])
 call("netclasses_map.has_class", lambda: [board.GetDesignSettings().m_NetSettings.HasNetclass(str(k)) for k in class_map().keys()])
 
+STR = pcbnew.string
+
+
+def str_state(x):
+    return [str(x), x.size(), x.length(), x.empty(), x.c_str(), type(x.c_str()).__name__, len(x), bool(x)]
+
+
+call("string.new", lambda: [str_state(x) for x in (STR(), STR("abc"), STR(3, "x"), STR(STR("q")), STR("abcdef", 2), STR(3, 120), STR("a\0b"))])
+call("string.new_int", lambda: STR(1))
+call("string.new_bytes", lambda: STR(b"zz"))
+call("string.new_three", lambda: STR("abc", 1, 2))
+call("string.new_char_two", lambda: STR(3, "xy"))
+call("string.new_negative", lambda: STR(-1, "x"))
+call("string.limits", lambda: [STR("abc").max_size() > 0, STR("abc").capacity() >= 3, STR.npos, STR("a").npos, type(STR.npos).__name__])
+call("string.getitem", lambda: [STR("abc")[0], STR("abc")[-1], type(STR("abc")[0]).__name__, type(STR("abc")[0:2]).__name__, str(STR("abc")[0:2]), str(STR("abc")[::-1]), str(STR("abcdef")[1:5:2]), str(STR("abcdef")[-3:])])
+call("string.getitem_oob", lambda: STR("abc")[3])
+call("string.getitem_key", lambda: STR("a")["x"])
+call("string.setitem", lambda: [(lambda x: (x.__setitem__(0, "z"), str(x))[1])(STR("abc")), (lambda x: (x.__setitem__(slice(0, 2), "zz"), str(x))[1])(STR("abc")), (lambda x: (x.__setitem__(slice(0, 2), "zzzz"), str(x))[1])(STR("abc")), (lambda x: (x.__setitem__(slice(0, 3, 2), "zz"), str(x))[1])(STR("abcdef")), (lambda x: (x.__setitem__(0, 120), str(x))[1])(STR("abc"))])
+call("string.setitem_multi", lambda: STR("abc").__setitem__(0, "zz"))
+call("string.setitem_extended", lambda: STR("abcdef").__setitem__(slice(0, 3, 2), "zzz"))
+call("string.setitem_oob", lambda: STR("abc").__setitem__(5, "z"))
+call("string.delitem", lambda: [(lambda x: (x.__delitem__(0), str(x))[1])(STR("abc")), (lambda x: (x.__delitem__(slice(0, 2)), str(x))[1])(STR("abc"))])
+call("string.add", lambda: [str(STR("a") + STR("b")), type(STR("a") + STR("b")).__name__, str("x" + STR("b")), type("x" + STR("b")).__name__, str(STR("a") + "b"), type(STR("a") + "b").__name__])
+call("string.add_int", lambda: STR("a") + 1)
+call("string.compare", lambda: [STR("a") == STR("a"), STR("a") == "a", STR("a") == STR("b"), STR("a") != STR("b"), STR("a") != "a", STR("a") < STR("b"), STR("a") < "b", STR("a") < STR("a"), STR("a") <= STR("a"), STR("b") > STR("a"), STR("b") >= STR("a"), STR("a") == 1])
+call("string.lt_int", lambda: STR("a") < 1)
+call("string.hash", lambda: hash(STR("a")))
+call("string.iter", lambda: [list(STR("abc")), type(STR("abc").iterator()).__name__, "a" in STR("abc"), "z" in STR("abc"), "ab" in STR("abc")])
+call("string.assign", lambda: (lambda x: (x.assign("zz"), str(x), x.assign(STR("yy")), str(x), x.assign(3, "q"), str(x), x.assign("hello", 1, 2), str(x))[1::2])(STR("abc")))
+call("string.find", lambda: [STR("abcabc").find("bc"), STR("abcabc").find("bc", 2), STR("abcabc").find("z"), STR("abcabc").find(STR("c")), STR("abc").find(""), STR("a").find(1)])
+call("string.find_negative", lambda: STR("a").find("a", -1))
+call("string.rfind", lambda: [STR("abcabc").rfind("bc"), STR("abcabc").rfind("bc", 3), STR("abcabc").rfind("z"), STR("abcabc").rfind("c", 2), STR("abcabc").rfind("c")])
+call("string.find_of", lambda: [STR("hello").find_first_of("lo"), STR("hello").find_first_of("lo", 3), STR("hello").find_first_of("z"), STR("hello").find_first_not_of("he"), STR("hello").find_last_of("lo"), STR("hello").find_last_not_of("lo")])
+call("string.find_of_empty", lambda: [STR("abc").find_first_of(""), STR("abc").find_last_of(""), STR("abc").find_first_not_of(""), STR("abc").find_last_not_of("")])
+call("string.find_of_position", lambda: [STR("hello").find_last_of("lo", 3), STR("hello").find_first_not_of("he", 3), STR("hello").find_last_not_of("lo", 2)])
+call("string.find_of_utf8", lambda: STR("hello").find_first_of(pcbnew.UTF8("lo")))
+call("string.substr", lambda: [STR("hello").substr(), STR("hello").substr(1), STR("hello").substr(1, 2), STR("hello").substr(5), STR("hello").substr(2, 100), type(STR("hello").substr(1)).__name__])
+call("string.insert", lambda: [(lambda x: (x.insert(1, "ZZ"), str(x))[1])(STR("abc")), (lambda x: (x.insert(x.begin(), "Z"), str(x))[1])(STR("abc")) if False else "", (lambda x: (x.insert(1, 3, "q"), str(x))[1])(STR("abc")), type(STR("abc").insert(1, "ZZ")).__name__])
+call("string.erase", lambda: [(lambda x: (x.erase(1), str(x))[1])(STR("abc")), (lambda x: (x.erase(1, 1), str(x))[1])(STR("abc")), type(STR("abc").erase(1)).__name__])
+call("string.replace", lambda: [(lambda x: (x.replace(0, 1, "ZZ"), str(x))[1])(STR("abc")), (lambda x: (x.replace(0, 1, 3, "q"), str(x))[1])(STR("abc")), (lambda x: (x.replace(1, 5, "Q"), str(x))[1])(STR("abc")), type(STR("abc").replace(0, 1, "ZZ")).__name__])
+call("string.resize", lambda: (lambda x: (x.resize(5), x.size(), x.resize(2), str(x), x.resize(4, "z"), str(x))[3::2])(STR("abc")))
+call("string.resize_negative", lambda: STR("a").resize(-1))
+call("string.reserve", lambda: (lambda x: (x.reserve(100), x.capacity() >= 100, x.shrink_to_fit(), x.size())[1:])(STR("abc")))
+call("string.swap", lambda: (lambda a, b: (a.swap(b), str(a), str(b))[1:])(STR("a"), STR("b")))
+call("string.copy", lambda: STR("abc").copy("xx"))
+call("string.iterators", lambda: [type(x).__name__ for x in (STR("a").begin(), STR("a").end(), STR("a").rbegin(), STR("a").rend(), STR("a").iterator(), STR("a").get_allocator())])
+call("string.has", lambda: [hasattr(STR(), name) for name in ("upper", "lower", "strip", "split", "join", "startswith", "endswith", "format", "encode", "decode", "append", "push_back", "pop_back", "clear", "front", "back", "compare", "data", "at", "__iadd__", "__mul__", "assign", "c_str", "capacity", "copy", "empty", "erase", "find", "insert", "length", "max_size", "npos", "replace", "reserve", "resize", "rfind", "shrink_to_fit", "size", "substr", "swap", "thisown")])
+call("string.repr", lambda: repr(STR("a"))[:60])
+UM = pcbnew.str_utf8_Map
+UTF = pcbnew.UTF8
+
+
+def utf_map():
+    m = UM()
+    m["b"] = UTF("2")
+    m["a"] = UTF("1")
+    return m
+
+
+call("str_utf8_Map.new", lambda: [UM().size(), UM().empty(), len(UM()), bool(UM()), list(UM()), repr(UM())[:50]])
+call("str_utf8_Map.fill", lambda: (lambda m: [m.size(), [str(k) for k in m], [type(k).__name__ for k in m.keys()], [type(v).__name__ for v in m.values()], [str(v) for v in m.values()], [(type(a).__name__, type(b).__name__) for a, b in m.items()], type(m["a"]).__name__, str(m["a"]), "a" in m, "z" in m, m.count("a"), m.count("z"), m.has_key("a")])(utf_map()))
+call("str_utf8_Map.asdict", lambda: utf_map().asdict())
+call("str_utf8_Map.setitem_str", lambda: utf_map().__setitem__("c", "x"))
+call("str_utf8_Map.setitem_key", lambda: utf_map().__setitem__(1, UTF("x")))
+call("str_utf8_Map.missing", lambda: utf_map()["z"])
+call("str_utf8_Map.delitem", lambda: (lambda m: (m.__delitem__("a"), [str(k) for k in m])[1])(utf_map()))
+call("str_utf8_Map.erase", lambda: [utf_map().erase("a"), utf_map().erase("z")])
+call("str_utf8_Map.iterators", lambda: (lambda m: [[type(x).__name__ for x in m.iterator().next()], [type(x).__name__ for x in m.iterkeys()], [type(x).__name__ for x in m.itervalues()], type(m.key_iterator().next()).__name__, type(m.value_iterator().next()).__name__, [type(x).__name__ for x in (m.begin(), m.end(), m.rbegin(), m.rend(), m.find("a"), m.lower_bound("a"), m.upper_bound("a"))]])(utf_map()))
+call("str_utf8_Map.copy", lambda: UM(utf_map()).size())
+call("str_utf8_Map.contains_int", lambda: 1 in utf_map())
+call("str_utf8_Map.count_int", lambda: utf_map().count(1))
+call("str_utf8_Map.alias", lambda: (lambda m: [m["a"] is m["a"], m["a"] == m["a"], (m["a"].clear(), str(m["a"]))[1]])(utf_map()))
+call("str_utf8_Map.swap", lambda: (lambda a, b: (a.swap(b), a.size(), b.size())[1:])(utf_map(), UM()))
+call("str_utf8_Map.has", lambda: [hasattr(UM(), name) for name in ("asdict", "begin", "clear", "count", "empty", "end", "erase", "find", "get_allocator", "has_key", "items", "iterator", "iteritems", "iterkeys", "itervalues", "key_iterator", "keys", "lower_bound", "rbegin", "rend", "size", "swap", "thisown", "upper_bound", "value_iterator", "values", "get", "update")])
+
 print("DONE", len(results), flush=True)

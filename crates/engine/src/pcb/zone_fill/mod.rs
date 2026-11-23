@@ -19,6 +19,7 @@ use crate::geom::poly_containment_index::PolyContainmentIndex;
 use crate::geom::shape::ShapeRef;
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::stl_sort;
+use crate::progress_reporter::ProgressReporter;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
@@ -56,7 +57,10 @@ pub struct FillRules<'a> {
     pub rules_path: Option<&'a Path>,
     pub prototype_zone_fill: bool,
     pub iterative_refill: bool,
+    pub progress: Option<&'a ProgressReporter>,
 }
+
+pub const REFILL_PHASES: i32 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FillReport {
@@ -71,6 +75,10 @@ pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
 
 pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {
     with_board_rules(board, path, fill_all_zones)
+}
+
+pub fn fill_board_zones_with_progress(board: &mut Board, path: &Path, progress: &ProgressReporter) -> FillReport {
+    with_board_rules(board, path, |board, rules| fill_all_zones(board, &FillRules { progress: Some(progress), ..*rules }))
 }
 
 pub fn update_board_teardrops_after_edit(
@@ -111,6 +119,7 @@ fn with_project_rules(board: &mut Board, path: &Path, project: Option<ProjectFil
         rules_path: rules_path.exists().then_some(rules_path.as_path()),
         prototype_zone_fill: local.is_some_and(|local| local.board().prototype_zone_fills),
         iterative_refill: true,
+        progress: None,
     };
     run(board, &rules)
 }
@@ -279,6 +288,12 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         zone.un_fill();
     }
 
+    if let Some(progress) = rules.progress {
+        progress.report("Building zone fills...");
+        progress.set_max_progress(zones.len() as i32);
+        progress.keep_refreshing();
+    }
+
     let engine = {
         let expr = expr_board(board, rules, &connectivity);
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
@@ -289,16 +304,32 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         state.board_outline = outline;
         let mut filler = Filler::new(&expr, &engine, &mut state, rules.iterative_refill);
         for (z, layer) in filler.fill_order(&to_fill) {
+            if cancelled(rules) {
+                return FillReport { refill_converged: true };
+            }
             if let Some(fill) = filler.fill_single_zone(z, layer) {
                 filler.state.fills.insert((z, layer), fill);
+                if let Some(progress) = rules.progress {
+                    progress.advance_progress();
+                }
             }
         }
         engine
     };
     publish_fills(board, &state, &to_fill);
+    if cancelled(rules) {
+        return FillReport { refill_converged: true };
+    }
+    if let Some(progress) = rules.progress {
+        progress.advance_phase("Removing isolated copper islands...");
+        progress.keep_refreshing();
+    }
 
     refresh_zones_in_connectivity(&mut connectivity, board, islands_map.keys().copied());
     connectivity.fill_isolated_islands_map(board, &mut islands_map);
+    if cancelled(rules) {
+        return FillReport { refill_converged: true };
+    }
     for &z in zones {
         let zone = &mut board.zones[z as usize];
         if !zone.is_rule_area {
@@ -328,16 +359,30 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
             if remove_islands(&mut board.zones[z as usize], layer, poly, &layer_islands.isolated_outlines) {
                 removed_island_layers.insert((z, layer));
             }
+            if cancelled(rules) {
+                return FillReport { refill_converged: true };
+            }
         }
     }
 
     let mut refill = Refill { board, rules, engine: &engine, connectivity: &mut connectivity, zones, state: &mut state };
     let refill_converged = refill.run(&removed_island_layers, &initially_fully_isolated);
+    if cancelled(rules) {
+        return FillReport { refill_converged };
+    }
+    if let Some(progress) = rules.progress {
+        progress.advance_phase(&progress.message());
+        progress.keep_refreshing();
+    }
 
     remove_islands_outside_board(board, zones, &mut state);
     publish_fills(board, &state, &to_fill);
     reevaluate_flashing(board, board_cu);
     FillReport { refill_converged }
+}
+
+fn cancelled(rules: &FillRules) -> bool {
+    rules.progress.is_some_and(|progress| progress.is_cancelled())
 }
 
 fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {
@@ -371,12 +416,13 @@ fn remove_islands(zone: &mut Zone, layer: PcbLayerId, poly: &mut ShapePolySet, i
             IslandRemovalMode::Never => false,
         };
         if delete {
-            poly.delete_polygon(idx);
+            poly.delete_polygon_and_triangulation_data(idx, false);
             removed = true;
         } else {
             zone.fills.entry(layer).or_default().islands.insert(idx as usize);
         }
     }
+    poly.update_triangulation_data_hash();
     removed
 }
 
@@ -596,14 +642,31 @@ impl Refill<'_> {
         }
         let mut changed: BTreeSet<(u32, PcbLayerId)> = removed_island_layers.clone();
         changed.extend(seeds);
+        let mut progress_reported = false;
         for iteration in 0..MAX_REFILL_ITERATIONS {
             let to_refill = self.candidates(&changed);
             if to_refill.is_empty() {
                 break;
             }
+            if let Some(progress) = self.rules.progress {
+                if !progress_reported {
+                    progress.advance_phase("Refilling overlapping zones...");
+                    progress.keep_refreshing();
+                    progress_reported = true;
+                }
+                if progress.is_cancelled() {
+                    return true;
+                }
+            }
             let before: Vec<u128> = to_refill.iter().map(|&(z, layer)| hash_of(&self.state.fills[&(z as usize, layer)])).collect();
             self.refill_wave(&to_refill);
+            if cancelled(self.rules) {
+                return true;
+            }
             self.remove_refill_islands(&to_refill, initially_fully_isolated);
+            if cancelled(self.rules) {
+                return true;
+            }
             changed = to_refill
                 .iter()
                 .zip(before)

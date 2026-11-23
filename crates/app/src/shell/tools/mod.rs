@@ -544,6 +544,11 @@ pub fn dynamic_ratsnest_lines(s: &State) -> usize {
 }
 
 #[cfg(test)]
+pub fn pattern_preview_shown(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Move(m)) if m.pattern_preview.is_some())
+}
+
+#[cfg(test)]
 pub fn courtyard_shades(s: &State) -> usize {
     match &s.tools.active {
         Some(Active::Move(m)) => m.shades.len(),
@@ -613,6 +618,10 @@ pub fn arc_edit_mode(s: &State) -> i32 {
 
 pub fn set_arc_edit_mode(s: &mut State, mode: i32) {
     point_edit::set_arc_edit_mode(s, mode);
+}
+
+pub fn corner_under_pointer(s: &State) -> Option<V2> {
+    point_edit::corner_under_pointer(s)
 }
 
 pub fn cycle_arc_edit_mode(s: &mut State) {
@@ -907,6 +916,10 @@ pub fn selected_sheet_symbol(s: &State) -> bool {
 
 pub fn start_symbol_place(s: &mut State, lib_id: String, power: bool) {
     sheet_draw::start_placing(s, lib_id, power);
+}
+
+pub fn start_symbol_place_shape(s: &mut State, lib_id: String, unit: i32, body_style: i32) {
+    sheet_draw::start_placing_shape(s, lib_id, false, Some(unit), Some(body_style));
 }
 
 pub fn sheet_draw_scene_cursor(s: &mut State, at: (i32, i32)) {

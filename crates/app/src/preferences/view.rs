@@ -126,7 +126,12 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::Button(label, kind) => {
             let kind = *kind;
             let asking = kind == Maintenance::ResetAll && p.confirm_reset;
-            let button = chip(format!("preferences-maintain-{page}-{index}"), (*label).to_owned(), asking, c).on_press(move |s: &mut State| s.preferences_maintain(kind));
+            let button = chip(format!("preferences-maintain-{page}-{index}"), (*label).to_owned(), asking, c);
+            let button = if kind == Maintenance::BrowsePython {
+                button.on_press_tx(|_: &mut State, tx| super::plugin_status::browse_python(tx))
+            } else {
+                button.on_press(move |s: &mut State| s.preferences_maintain(kind))
+            };
             let confirm = asking.then(|| {
                 row().gap(8.0)
                     .items_center()
@@ -315,7 +320,9 @@ fn layer_name_form(p: &Preferences, form: &super::layer_names::LayerNameForm, c:
         .px(space::ROW_PAD)
         .py(8.0)
         .child(group_label(c, if form.editing.is_some() { "Edit layer name" } else { "Add layer name" }))
-        .child(labelled(c, "Layer (1 to 45)", input(&form.layer, "Layer", "preferences-layer-name-layer", super::layer_names::layer_of_form)))
+        .child(labelled(c, "Layer", row().role("radiogroup").label("Layer").flex_wrap().gap(4.0).grow(1.0).min_w(0.0).children(super::layer_names::user_layers().into_iter().map(|layer| {
+            chip(format!("preferences-layer-name-layer-{}", layer.name()), layer.name(), layer == form.layer, c).on_press(move |s: &mut State| s.layer_name_pick(layer))
+        }))))
         .child(labelled(c, "Name", input(&form.name, "Name", "preferences-layer-name-name", super::layer_names::name_of_form)))
         .children(form.error.as_ref().map(|error| text(error.clone()).font(ty::LABEL).color(c.error).wrap().px(space::ROW_PAD)))
         .child(row().gap(6.0).child(chip("preferences-layer-name-ok".to_owned(), "OK".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_ok())).child(chip("preferences-layer-name-cancel".to_owned(), "Cancel".to_owned(), false, c).on_press(|s: &mut State| s.layer_name_cancel())))

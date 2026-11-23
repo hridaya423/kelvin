@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::geom::V2;
+use crate::geom::seg::Seg;
 use crate::sch::common::unescape_string;
 use crate::sch::bounding_box::pin_root;
 use crate::sch::lib_symbol::LibItem;
@@ -49,6 +50,79 @@ pub(in crate::core) const LIB_SHAPE_MOVE_POINT: CommandDef = CommandDef {
     kicad_actions: &["pcbnew.PointEditor.arcKeepCenter", "pcbnew.PointEditor.arcKeepRadius", "pcbnew.PointEditor.arcKeepEndpoint"],
     run: lib_shape_move_point,
 };
+
+const AT: ArgDef = ArgDef::new("at", ArgKind::Point, "The corner in nanometres, a multiple of 100.").required();
+
+pub(in crate::core) const LIB_SHAPE_ADD_CORNER: CommandDef = CommandDef {
+    name: "lib_shape.add_corner",
+    title: "Add a corner to a symbol polyline",
+    description: "Adds a corner to a polyline of a library symbol, as KiCad's point editor does: the corner divides the                   segment nearest to the point, the first one of equal distances.",
+    args: &[LIBRARY, SYMBOL, ID, AT],
+    kicad_actions: &["eeschema.PointEditor.addCorner"],
+    run: lib_shape_add_corner,
+};
+
+pub(in crate::core) const LIB_SHAPE_REMOVE_CORNER: CommandDef = CommandDef {
+    name: "lib_shape.remove_corner",
+    title: "Remove a corner from a symbol polyline",
+    description: "Removes the corner at the point from a polyline of a library symbol with more than two corners, as KiCad's                   point editor does. When the first corner also closes the outline as the last one, the new first corner closes it.",
+    args: &[LIBRARY, SYMBOL, ID, AT],
+    kicad_actions: &["eeschema.PointEditor.removeCorner"],
+    run: lib_shape_remove_corner,
+};
+
+fn polyline_points(edit: &mut Edit, id: crate::kiid::Kiid) -> Result<(usize, Vec<V2>), CommandError> {
+    let index = item_index(&edit.symbol, id, "id")?;
+    match &edit.symbol.items[index] {
+        LibItem::Shape(shape) if shape.kind == ShapeKind::Poly => Ok((index, shape.points.clone())),
+        _ => Err(CommandError::argument("id", format!("{id} is not a polyline"))),
+    }
+}
+
+fn lib_shape_add_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let mut edit = Edit::open_drawing(commit, args)?;
+    let (index, mut points) = polyline_points(&mut edit, args.id("id"))?;
+    if points.is_empty() {
+        return Err(CommandError::Refused(format!("{} has no corners", args.id("id"))));
+    }
+    let at = point_iu("at", args.point("at"))?;
+    let mut nearest = (i32::MAX, 0);
+    for segment in 0..points.len() - 1 {
+        let distance = Seg::new(points[segment], points[segment + 1]).distance(at);
+        if distance < nearest.0 {
+            nearest = (distance, segment);
+        }
+    }
+    points.insert(nearest.1 + 1, at);
+    if let LibItem::Shape(shape) = &mut edit.symbol.items[index] {
+        shape.points = points;
+    }
+    edit.store(commit);
+    Ok(())
+}
+
+fn lib_shape_remove_corner(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let mut edit = Edit::open_drawing(commit, args)?;
+    let id = args.id("id");
+    let (index, mut points) = polyline_points(&mut edit, id)?;
+    if points.len() <= 2 {
+        return Err(CommandError::Refused(format!("{id} has {} corners, the fewest it can have", points.len())));
+    }
+    let at = point_iu("at", args.point("at"))?;
+    let found = points.iter().position(|&point| point == at).ok_or_else(|| CommandError::argument("at", "no corner is at the point".to_string()))?;
+    let last = points.len() - 1;
+    if found == 0 && points[0] == points[last] {
+        points.remove(0);
+        points[last - 1] = points[0];
+    } else {
+        points.remove(found);
+    }
+    if let LibItem::Shape(shape) = &mut edit.symbol.items[index] {
+        shape.points = points;
+    }
+    edit.store(commit);
+    Ok(())
+}
 
 fn lib_shape_edit_points(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let lib = engine.design().library_view(args.text("library"))?;

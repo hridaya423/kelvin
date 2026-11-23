@@ -126,6 +126,11 @@ fn hit(s: &State, point: [f32; 2]) -> Option<(Kiid, Source, Target)> {
         .map(|(target, _)| (id, source, target))
 }
 
+pub fn corner_under_pointer(s: &State) -> Option<V2> {
+    let (id, source, target) = hit(s, s.ui.pointer?)?;
+    handles_of(s, id, &source).into_iter().find_map(|(found, at)| (found == target && matches!(target, Target::Point(_))).then_some(at))
+}
+
 pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     let Some((id, source, target)) = hit(s, press) else { return false };
     let original = handles_of(s, id, &source).into_iter().find(|(handle, _)| *handle == target).map_or(V2::ZERO, |(_, at)| at);

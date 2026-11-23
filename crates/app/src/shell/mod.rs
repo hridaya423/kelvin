@@ -77,6 +77,9 @@ mod sim_model_tests;
 mod simulator_tests;
 #[cfg(test)]
 mod assign_tests;
+#[cfg(test)]
+mod footprint_viewer_tests;
+mod symbol_viewer_tests;
 pub mod model;
 pub mod open;
 pub(crate) mod palette;
@@ -505,6 +508,8 @@ pub struct State {
     pub lib_fields: Option<Box<crate::lib_fields::LibFields>>,
     pub simulator: Option<Box<crate::simulator::Simulator>>,
     pub assign: Option<Box<crate::footprint_assignment::Assign>>,
+    pub footprint_viewer: Option<Box<crate::footprint_viewer::Viewer>>,
+    pub symbol_viewer: Option<Box<crate::symbol_viewer::Viewer>>,
     pub footprint_cache: Option<Box<(i64, kelvin_engine::sch::cvpcb::footprints::FootprintList)>>,
     pub board_statistics: Option<Box<crate::board_statistics::BoardStatistics>>,
     pub embedded_files: Option<Box<crate::embedded_files::EmbeddedFilesDialog>>,
@@ -744,6 +749,8 @@ impl State {
             lib_fields: None,
             simulator: None,
             assign: None,
+            footprint_viewer: None,
+            symbol_viewer: None,
             footprint_cache: None,
             board_statistics: None,
             embedded_files: None,
@@ -1214,7 +1221,7 @@ impl State {
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
         self.last_added.clear();
-        let auto_fill = self.ui.pcbnew.editing_auto_fill_zones;
+        let auto_fill = self.ui.pcbnew.editing_auto_fill_zones && self.ui.view != View::Footprint;
         let sent: Vec<Call> = calls
             .iter()
             .map(|call| match call.command.as_str() {
@@ -1379,6 +1386,9 @@ impl State {
         if self.ui.view == View::Board3d {
             self.set_view(View::Board);
             return;
+        }
+        if self.symbol_editor.schematic_symbol.is_some() && self.symbol_editor.edited {
+            return self.can_close_symbol_from_schematic(State::quit_editor);
         }
         let Some(engine) = self.engine.as_ref() else { return };
         let go = |s: &mut State| s.manager.shown = true;
@@ -1784,8 +1794,8 @@ impl State {
             Action::SaveCopy => self.request_save_board(true),
             Action::QuitEditor => self.quit_editor(),
             Action::SaveAll => self.save_all(),
-            Action::ShowSymbolBrowser if self.engine.is_some() && self.ui.view != View::Symbol => self.show_symbol_editor(),
-            Action::ShowFootprintBrowser if self.engine.is_some() && self.ui.view != View::Footprint => self.show_footprint_editor(),
+            Action::ShowSymbolBrowser if self.engine.is_some() => self.open_symbol_viewer(),
+            Action::ShowFootprintBrowser if self.engine.is_some() => self.open_footprint_viewer(),
             Action::FootprintExportView if self.ui.view == View::Footprint => self.footprint_editor.view_png_requested = true,
             Action::FootprintExportView => self.toast("Export View as PNG", "Open a footprint in the footprint editor first.", false),
             Action::PreviousFootprint => self.iterate_footprint(-1),
@@ -1800,7 +1810,7 @@ impl State {
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
-                let factor = if a == Action::ZoomIn { 1.3 } else { 1.0 / 1.3 };
+                let factor = self.zoom_step_factor(a == Action::ZoomIn);
                 let pointer = self.ui.pointer.map(|point| [f64::from(point[0]), f64::from(point[1])]);
                 let canvas = &mut self.canvases[view];
                 let inside = pointer.filter(|point| point[0] >= 0.0 && point[1] >= 0.0 && point[0] <= canvas.viewport()[0] && point[1] <= canvas.viewport()[1]);
@@ -2242,7 +2252,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
+    let modal = s.start_wizard.is_some() || s.setup.is_some() || s.manager.prompt.is_some() || s.rule_editor.is_some() || s.fields_table.is_some() || s.pin_table.is_some() || s.symbol_checker.is_some() || s.lib_properties.is_some() || s.pad_table.is_some() || s.fp_fields.is_some() || s.lib_links.is_some() || s.lib_fields.is_some() || s.simulator.as_ref().is_some_and(|simulator| simulator.expanded) || s.board_statistics.is_some() || s.embedded_files.is_some() || s.database_settings.is_some() || s.syntax_help.is_some() || s.image_converter.is_some() || s.pcm.is_some() || s.remote_symbols.is_some() || s.check_job.is_some() || s.render_job.is_some() || s.job_settings.is_some() || s.destination_dialog.is_some() || s.preferences.is_some() || s.library_tables.is_some() || s.configure_paths.is_some() || s.bom_dialog.is_some() || s.sim_model_dialog.is_some() || s.assign.is_some() || s.footprint_viewer.is_some() || s.symbol_viewer.is_some() || s.viewer3d.export_dialog.is_some() || s.viewer3d.models_panel.is_some();
     s.auto_repeat.released();
     if !s.ui.palette_open && !modal && ev.key != rune::Key::Escape && s.auto_repeat.stale(&ev.key, tools::now_ms() as i64) {
         return true;
@@ -2301,6 +2311,8 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.reveal_symbol(tx);
     s.reveal_library_row(tx);
     s.reveal_assignment(tx);
+    s.reveal_footprint_viewer(tx);
+    s.reveal_symbol_viewer(tx);
     if std::mem::take(&mut s.ui.focus_properties)
         && let Some(first) = s.editable().into_iter().next()
     {
@@ -2508,6 +2520,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(viewer3d::switcher::view(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.footprint_viewer.as_ref().map(|_| crate::footprint_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
+        .children(s.symbol_viewer.as_ref().map(|_| crate::symbol_viewer::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.bom_dialog.as_ref().map(|d| crate::bom_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.sim_model_dialog.as_ref().map(|d| crate::sim_model_dialog::view(s, d, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -2906,6 +2920,7 @@ Produce PCB")),
     }),
     ("selection", select_first_component),
     ("edit-grids", |s| s.run(Action::EditGrids)),
+    ("grid-menu", |s| palette::menu::open_grid_menu(s, [40.0, 1040.0])),
     ("chooser-header", |s| chooser::scene(s, "resistor", false)),
     ("chooser-columns", |s| {
         chooser::scene(s, "resistor", false);
@@ -3032,7 +3047,7 @@ Produce PCB")),
     ("zone-manager", |s| {
         overlapping_zones(s);
         s.run(Action::ZoneManager);
-        let rows = s.palette.form.as_ref().map(|form| crate::dialogs::pcb::zone_manager::order(form)).unwrap_or_default();
+        let rows = s.palette.form.as_ref().map(|form| crate::dialogs::pcb::zone_manager::order(s, form)).unwrap_or_default();
         if let Some(&row) = rows.get(1) {
             crate::dialogs::pcb::zone_manager::select(s, row);
         }
@@ -3047,6 +3062,15 @@ Produce PCB")),
         s.run(Action::Find);
         if let Some(bar) = s.find_bar.as_mut() {
             bar.edit = TextEdit::new("R18");
+        }
+        find_bar::search(s, true);
+    }),
+    ("find-options", |s| {
+        s.set_view(View::Board);
+        s.run(Action::Find);
+        if let Some(bar) = s.find_bar.as_mut() {
+            bar.edit = TextEdit::new("R18");
+            bar.more = true;
         }
         find_bar::search(s, true);
     }),
@@ -3168,6 +3192,20 @@ Produce PCB")),
         }
         s.run(Action::FootprintChecker);
     }),
+    ("footprint-checker-chosen", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        let pad = s.footprint_editor.board.as_ref().and_then(|board| board.footprints[0].pads.get(1)).map(|pad| pad.uuid);
+        if let Some(pad) = pad {
+            s.engine_call(Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+        }
+        s.run(Action::FootprintChecker);
+        let first = s.palette.form.as_ref().and_then(|form| form.targets.first().cloned());
+        if let (Some((message, at, items)), Some(checker)) = (first, s.palette.form.as_mut().and_then(|form| form.checker.as_deref_mut())) {
+            checker.selected = Some(message);
+            s.go_to_marker(at, &items);
+        }
+    }),
     ("outset-error", |s| dialog_scene(s, Action::OutsetItems, &[("width", "0")], &["round_to_grid"])),
     ("outset-presets", |s| {
         dialog_scene(s, Action::OutsetItems, &[], &["round_to_grid"]);
@@ -3274,6 +3312,10 @@ Produce PCB")),
         s.run(Action::CycleLayerColors);
     }),
     ("board", |s| s.ui.view = View::Board),
+    ("old-skool-via-color", |s| board_display::via_color_scene(s, true)),
+    ("old-skool-via-color-off", |s| board_display::via_color_scene(s, false)),
+    ("force-show-fields", |s| board_display::force_show_fields_scene(s, true)),
+    ("force-show-fields-off", |s| board_display::force_show_fields_scene(s, false)),
     ("board-display-origin", |s| {
         s.ui.view = View::Board;
         s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
@@ -3610,6 +3652,7 @@ Produce PCB")),
     ("tune-hover", |s| tools::tune_scene(s, "hover")),
     ("tune-preview", |s| tools::tune_scene(s, "preview")),
     ("tune-commit", |s| tools::tune_scene(s, "commit")),
+    ("tune-drag", |s| tools::tune_scene(s, "drag")),
     ("tune-settings", |s| tools::tuning_settings_scene(s, false)),
     ("tune-settings-target", |s| tools::tuning_settings_scene(s, true)),
     ("tune-settings-delay", tools::tuning_settings_delay_scene),
@@ -3805,6 +3848,22 @@ Produce PCB")),
     ("context-grid", palette::scenes::context_grid),
     ("palette-menus", palette::scenes::menus),
     ("palette-menus-search", palette::scenes::menus_search),
+    ("footprint-dialog-display-origin", |s| {
+        s.set_view(View::Board);
+        s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
+        s.ui.pcbnew.pcb_display_origin_mode = 2;
+        s.ui.pcbnew.pcb_display_origin_invert_x_axis = true;
+        select_footprints(s, &["U1"]);
+        crate::dialogs::open(s, &crate::dialogs::pcb::BOARD_FOOTPRINT_PROPERTIES);
+    }),
+    ("footprint-editor-display-origin", |s| {
+        s.show_footprint_editor();
+        s.open_library_footprint("footprints:TO-92".into(), true);
+        s.ui.footprint_editor.origin_invert_x_axis = true;
+        s.ui.footprint_editor.origin_invert_y_axis = true;
+        s.ui.pointer = Some([700.0, 400.0]);
+        s.update_readouts();
+    }),
     ("inspect-via-display-origin", |s| {
         s.engine_call(Call { command: "board.set_origin".into(), args: json!({ "type": "grid", "point": [100_000_000, 80_000_000] }) });
         s.ui.pcbnew.pcb_display_origin_mode = 2;
@@ -3955,6 +4014,7 @@ Produce PCB")),
     ("manager-tree-folder", |s| crate::project_manager::scene(s, "tree-folder")),
     ("manager-tree-select", |s| crate::project_manager::scene(s, "tree-select")),
     ("manager-jobset", |s| crate::project_manager::scene(s, "jobset")),
+    ("manager-jobset-plot", |s| crate::project_manager::scene(s, "jobset-plot")),
     ("manager-jobset-drill", |s| crate::project_manager::scene(s, "jobset-drill")),
     ("manager-jobset-pos", |s| crate::project_manager::scene(s, "jobset-pos")),
     ("manager-jobset-log", |s| crate::project_manager::scene(s, "jobset-log")),
@@ -4074,6 +4134,10 @@ Produce PCB")),
     ("sheet-pin-form-new", |s| tools::sheet_pin_scene(s, true, "CLK")),
     ("sheet-net-navigator", |s| net_navigator::scene(s, false)),
     ("sheet-net-highlight", |s| sch_highlight::scene(s, false)),
+    ("sheet-net-highlight-thick", |s| {
+        s.ui.eeschema.selection_highlight_thickness = 12;
+        sch_highlight::scene(s, false);
+    }),
     ("sheet-net-highlight-members", |s| sch_highlight::scene(s, true)),
     ("sheet-net-navigator-find", |s| net_navigator::scene(s, true)),
     ("sheet-group-selected", |s| groups::scene(s, false, false)),
@@ -4470,12 +4534,19 @@ Produce PCB")),
     ("remote-symbols-invalid", crate::remote_symbols::scenes::invalid),
     ("remote-symbols-failed", crate::remote_symbols::scenes::failed),
     ("remote-symbols-signing-in", crate::remote_symbols::scenes::signing_in),
+    ("footprint-viewer", crate::footprint_viewer::scenes::open),
+    ("footprint-viewer-filtered", crate::footprint_viewer::scenes::filtered),
+    ("footprint-viewer-3d", crate::footprint_viewer::scenes::three_d),
+    ("symbol-viewer", crate::symbol_viewer::scenes::open),
+    ("symbol-viewer-filtered", crate::symbol_viewer::scenes::filtered),
+    ("symbol-viewer-units", crate::symbol_viewer::scenes::units),
     ("footprint-assignment", crate::footprint_assignment::scenes::open),
     ("footprint-assignment-loading", crate::footprint_assignment::scenes::loading),
     ("footprint-assignment-equ", crate::footprint_assignment::scenes::equ),
     ("footprint-assignment-filtered", crate::footprint_assignment::scenes::filtered),
     ("footprint-assignment-assigned", crate::footprint_assignment::scenes::assigned),
     ("footprint-assignment-3d", crate::footprint_assignment::scenes::three_d),
+    ("footprint-assignment-pins", crate::footprint_assignment::scenes::pin_functions),
     ("simulator", crate::simulator::scenes::open),
     ("simulator-run", crate::simulator::scenes::run),
     ("simulator-dock", crate::simulator::scenes::dock),
@@ -4552,6 +4623,7 @@ Produce PCB")),
     ("export-odb", board_files::scenes::odb),
     ("export-netlist", netlist::scenes::open),
     ("export-netlist-spice", netlist::scenes::spice),
+    ("export-netlist-plugin", netlist::scenes::plugin),
     ("export-idf", export::scenes::idf),
     ("export-vrml", export::scenes::vrml),
     ("export-3d-model", export_3d::scenes::open),
@@ -4631,6 +4703,8 @@ Produce PCB")),
     ("vcs-remote-local", crate::vcs::scenes::remote_local),
     ("vcs-prefs", crate::vcs::scenes::preferences),
     ("vcs-prefs-own-author", crate::vcs::scenes::preferences_own_author),
+    ("vcs-repository-edit", crate::vcs::scenes::repository_edit),
+    ("vcs-repository-add-problem", crate::vcs::scenes::repository_add_problem),
     ("vcs-prefs-bad-interval", crate::vcs::scenes::preferences_bad_interval),
     ("vcs-tracking-off", crate::vcs::scenes::tracking_off),
     ("vcs-integration-off", crate::vcs::scenes::integration_off),
@@ -4675,6 +4749,7 @@ Produce PCB")),
     ("symbol-pin-table", crate::pin_table::scenes::open),
     ("symbol-checker-warnings", crate::symbol_checker::scenes::warnings),
     ("symbol-checker-clean", crate::symbol_checker::scenes::clean),
+    ("symbol-pin-table-striped", crate::pin_table::scenes::striped),
     ("symbol-pin-table-unit", crate::pin_table::scenes::unit_only),
     ("symbol-pin-table-edited", crate::pin_table::scenes::edited),
     ("symbol-pin-table-duplicate", crate::pin_table::scenes::duplicate),

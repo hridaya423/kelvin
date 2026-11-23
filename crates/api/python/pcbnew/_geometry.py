@@ -95,6 +95,21 @@ class VECTOR2I:
 
     __hash__ = None
 
+    def _squared(self):
+        return self.x * self.x + self.y * self.y
+
+    def __lt__(self, other):
+        return self._squared() < other._squared()
+
+    def __le__(self, other):
+        return self._squared() <= other._squared()
+
+    def __gt__(self, other):
+        return self._squared() > other._squared()
+
+    def __ge__(self, other):
+        return self._squared() >= other._squared()
+
     def __len__(self):
         return 2
 

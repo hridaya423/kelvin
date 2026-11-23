@@ -176,7 +176,7 @@ mod tests {
         };
         let token = s.api_token().expect("the session has a token");
         let path = std::path::PathBuf::from(socket.strip_prefix("ipc://").expect("an ipc url"));
-        let mut ask = |s: &mut crate::shell::State, bytes: Vec<u8>| {
+        let ask = |s: &mut crate::shell::State, bytes: Vec<u8>| {
             let path = path.clone();
             let client = std::thread::spawn(move || RequestClient::dial(&path).expect("the client connects").request(&bytes).expect("the server answers"));
             while !client.is_finished() {

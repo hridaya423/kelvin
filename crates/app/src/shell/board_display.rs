@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use kelvin_engine::core::Engine;
+use kelvin_engine::geom::V2;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
@@ -382,3 +383,32 @@ impl State {
         }
     }
 }
+
+pub fn force_show_fields_scene(s: &mut State, on: bool) {
+    use kelvin_engine::pcb::text::FieldId;
+    use kelvin_engine::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_VALUES};
+    s.set_view(View::Board);
+    let Some((id, low, high)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| {
+        let fp = b.footprints.iter().find(|fp| fp.pads.len() >= 6 && fp.fields.iter().any(|f| f.id == FieldId::Reference && f.text.base.visible))?;
+        Some((fp.uuid, V2::new(fp.pos.x - 9_000_000, fp.pos.y - 7_000_000), V2::new(fp.pos.x + 9_000_000, fp.pos.y + 7_000_000)))
+    }) else { return };
+    s.ui.pcbnew.pcb_display_force_show_fields_when_fp_selected = on;
+    s.appearance.set_visible(LAYER_FP_REFERENCES, false);
+    s.appearance.set_visible(LAYER_FP_VALUES, false);
+    s.show_appearance();
+    s.apply_board_display();
+    s.set_selection(std::collections::HashSet::from([id]));
+    s.zoom_to_area(low, high);
+}
+
+pub fn via_color_scene(s: &mut State, on: bool) {
+    s.set_view(View::Board);
+    let Some((low, high)) = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).and_then(|(_, b)| {
+        let fp = b.footprints.iter().find(|fp| fp.pads.len() >= 6)?;
+        Some((V2::new(fp.pos.x - 9_000_000, fp.pos.y - 7_000_000), V2::new(fp.pos.x + 9_000_000, fp.pos.y + 7_000_000)))
+    }) else { return };
+    s.ui.pcbnew.pcb_display_pad_use_via_color_for_normal_th_padstacks = on;
+    s.apply_board_display();
+    s.zoom_to_area(low, high);
+}
+

@@ -522,6 +522,12 @@ pub fn scene(s: &mut State, name: &str) {
     let find = |s: &State, name: &str| s.manager.files.as_ref().and_then(|f| f.rows.iter().find(|r| r.item.path.file_name().is_some_and(|n| n == name)).map(|r| r.item.path.clone()));
     match name {
         "jobset" => jobset::scene(s),
+        "jobset-plot" => {
+            jobset::scene(s);
+            for layer in ["F.Cu", "B.Cu", "F.SilkS", "Edge.Cuts"] {
+                jobset::toggle_option_layer(s, "layers", layer);
+            }
+        }
         "jobset-drill" => jobset::scene_job(s, 2),
         "jobset-pos" => jobset::scene_job(s, 3),
         "jobset-log" => jobset::scene_log(s),

@@ -52,6 +52,7 @@ pub struct Field {
     pub by_label: bool,
     pub movable: bool,
     pub swatch: bool,
+    pub browse: bool,
     pub three_state: bool,
     pub read_only: bool,
     pub(crate) coordinate: Option<(OriginTransforms, CoordType)>,
@@ -103,6 +104,14 @@ pub struct Form {
     pub picker: Option<usize>,
     pub details: Option<Box<Details>>,
     pub targets: Vec<(String, [i64; 2], Vec<String>)>,
+    pub checker: Option<Box<Checker>>,
+}
+
+#[derive(Default)]
+pub struct Checker {
+    pub excluded: Vec<String>,
+    pub selected: Option<String>,
+    pub descriptions: Vec<(String, Vec<String>)>,
 }
 
 pub struct Export {
@@ -164,7 +173,7 @@ pub struct JobSpec {
 }
 
 pub struct Extras {
-    pub remember: fn(&Engine, &Value, &Path) -> Call,
+    pub remember: fn(&Engine, &Value, &Path) -> Option<Call>,
     pub movable: &'static [&'static str],
     pub below: fn(&State, &Colors) -> Option<(El, f32)>,
 }
@@ -197,7 +206,7 @@ impl Field {
 
     pub(super) fn new(def: &'static ArgDef, schema: Value) -> Field {
         let default: Option<Value> = def.default.and_then(|d| serde_json::from_str(d).ok());
-        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name.to_owned(), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, three_state: false, read_only: false, coordinate: None };
+        let mut field = Field { def, schema, input: Input::Toggle(None), error: None, label: def.name.to_owned(), choice_labels: Vec::new(), follows: Vec::new(), hint: None, picks: Vec::new(), pick_empty: "", picks_shown: PICKS_SHOWN, source: None, by_label: false, movable: false, swatch: false, browse: false, three_state: false, read_only: false, coordinate: None };
         field.input = if field.kind() == Some("boolean") {
             Input::Toggle(default.and_then(|d| d.as_bool()).or(def.required.then_some(false)))
         } else if !field.choices().is_empty() {
@@ -494,6 +503,7 @@ impl Form {
             picker: None,
             details: None,
             targets: Vec::new(),
+            checker: None,
         }
     }
 
@@ -631,6 +641,7 @@ impl Form {
                     }
                     Picker::DrawingSheets(none) => {
                         field.pick_empty = none;
+                        field.browse = true;
                         let mut names: Vec<String> = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".kicad_wks")).collect();
                         names.sort();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
@@ -649,7 +660,7 @@ impl Form {
             .collect();
         let ids = s.shown_selection().iter().map(ToString::to_string).collect();
         let (document, page) = sheet_of(s);
-        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new() })
+        Some(Form { name, title, description, fields, units, outcome: Outcome::Missing(Vec::new()), dialog: Some(dialog), ids, document, page, export: None, import: None, table: None, creating: None, messages: Vec::new(), pool: Vec::new(), filter: 0, changed: None, cursor: None, rows: Vec::new(), picker: None, details: None, targets: Vec::new(), checker: None })
     }
 
     pub fn values(&self) -> Values {
@@ -848,6 +859,7 @@ pub fn sheet_of(s: &State) -> (Option<String>, Option<String>) {
 
 pub fn check(s: &mut State) {
     crate::dialogs::page_settings::draw_preview(s);
+    crate::dialogs::pcb::zone_manager::draw_preview(s);
     let (Some(form), Some(engine)) = (s.palette.form.as_mut(), s.engine.as_mut()) else { return };
     if form.export.is_some() {
         form_export::check(form, engine);
@@ -864,6 +876,10 @@ pub fn check(s: &mut State) {
     }
     if let Some((i, message)) = form.refusal() {
         form.fields[i].error = Some(message);
+        form.outcome = Outcome::Invalid;
+        return;
+    }
+    if form.dialog.is_some_and(|dialog| dialog.command == "project.remap_symbols") && !form.messages.is_empty() {
         form.outcome = Outcome::Invalid;
         return;
     }
@@ -1090,6 +1106,14 @@ pub fn record_messages(s: &mut State) {
         .map(|message| (message["severity"].as_str().unwrap_or("info").to_owned(), message["message"].as_str().or_else(|| message["text"].as_str()).unwrap_or_default().to_owned()))
         .collect();
     let details = Details::of(&s.last_output["details"]);
+    let descriptions: Vec<(String, Vec<String>)> = rows
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let lines: Vec<String> = row["descriptions"].as_array()?.iter().filter_map(|line| line.as_str().map(str::to_owned)).collect();
+            Some((row["message"].as_str()?.to_owned(), lines))
+        })
+        .collect();
     let targets: Vec<(String, [i64; 2], Vec<String>)> = rows
         .into_iter()
         .flatten()
@@ -1103,6 +1127,7 @@ pub fn record_messages(s: &mut State) {
         form.messages = messages;
         form.details = details;
         form.targets = targets;
+        form.checker = (form.name == "footprint.checker").then(|| Box::new(Checker { descriptions, ..Checker::default() }));
     }
 }
 
@@ -1361,9 +1386,24 @@ fn picker_field(field: &Field, index: usize, edit: &TextEdit, input: El, open: b
                 form.picker = if form.picker == Some(index) { None } else { Some(index) };
             }
         });
+    let browse = field.browse.then(|| {
+        row().key(format!("pick-browse-{name}"))
+            .h(FIELD_H)
+            .px(10.0)
+            .center()
+            .radius(radius::ROW)
+            .border(0.5, c.rule)
+            .hover(c.hover)
+            .cursor(Cursor::Pointer)
+            .focusable(true)
+            .role("button")
+            .label("Browse for a file")
+            .child(text("Browse...").font(ty::LABEL).color(c.ink))
+            .on_press_tx(|s: &mut State, tx| crate::dialogs::page_settings::browse(&*s, tx))
+    });
     let chips = open.then(|| row().flex_wrap().gap(6.0).items_center().children(empty).children(chips).children(tail));
     let preview = field.swatch.then(|| swatch_preview(name, index, &edit.text, c));
-    col().gap(6.0).grow(1.0).min_w(0.0).child(row().gap(6.0).items_center().children(preview).child(input.grow(1.0).min_w(0.0)).child(toggle)).children(chips)
+    col().gap(6.0).grow(1.0).min_w(0.0).child(row().gap(6.0).items_center().children(preview).child(input.grow(1.0).min_w(0.0)).child(toggle).children(browse)).children(chips)
 }
 
 pub(in crate::shell) fn swatch_color(text: &str) -> Option<Color> {
@@ -1429,7 +1469,7 @@ fn three_state_field(field: &Field, index: usize, chosen: Option<usize>, c: &Col
         .child(text(words).font(ty::LABEL).color(c.ink_muted))
 }
 
-fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, c: &Colors) -> El {
+fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usize, &'static str)>, browse: Option<fn(&mut State)>, c: &Colors) -> El {
     let field = &form.fields[index];
     if let Some(file) = form_import::file_row(form, index, c) {
         return file;
@@ -1443,6 +1483,10 @@ fn dialog_row(form: &Form, index: usize, help: &'static str, inline: Option<(usi
         Input::Choice(chosen) => choice_field(field, index, *chosen, inline.map(|(at, input)| (at, inline_input(form, input, c))), c).grow(1.0).min_w(0.0),
         Input::Toggle(on) => toggle_field(field, index, *on, c),
         Input::Many(ticked) => col().grow(1.0).min_w(0.0).child(super::form_many::many_field(field, index, ticked, c)),
+    };
+    let control = match browse {
+        Some(press) => row().gap(6.0).items_center().grow(1.0).min_w(0.0).child(control).child(super::hotkeys::button(&format!("browse-{}", field.def.name), "Browse...", false, c).on_press(press)),
+        None => control,
     };
     let first_line = ((matches!(field.input, Input::Choice(_)) && !field.three_state) || field.has_picker()).then(|| if inline.is_some() { FIELD_H } else { 28.0 });
     let mut label = row().w(DIALOG_LABEL_W).items_center().gap(6.0);
@@ -1479,10 +1523,6 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
     let mut fields = col().key("arg-fields").w_full().max_h(room).scroll(rune::ScrollSpec { stick_bottom: false }).scroll_edge_fade(24.0).px(12.0).py(10.0).gap(8.0);
     fields = fields.children(form_table::grid(form, c));
     let mut section = "";
-    let zones = crate::dialogs::pcb::zone_manager::order(form);
-    if !zones.is_empty() {
-        fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
-    }
     for (i, control) in dialog.controls.iter().enumerate() {
         if control.zone.is_some() || !(dialog.shown)(&values, control.def.name) || dialog.controls.iter().any(|other| other.beside.is_some_and(|(_, name)| name == control.def.name)) {
             continue;
@@ -1493,7 +1533,14 @@ fn dialog_fields(s: &State, form: &Form, dialog: &Dialog, room: f32, c: &Colors)
                 fields = fields.child(text(section).font(ty::LABEL_STRONG).color(c.ink_muted).pt(6.0));
             }
         }
-        fields = fields.child(dialog_row(form, i, control.help, control.beside, c));
+        fields = fields.child(dialog_row(form, i, control.help, control.beside, control.browse, c));
+    }
+    let zones = crate::dialogs::pcb::zone_manager::order(s, form);
+    if !form.rows.is_empty() {
+        fields = fields.child(super::form_zone::toolbar(c)).children(zones.iter().map(|&at| super::form_zone::zone_row(s, form, at, c)));
+        if form.cursor.is_some() {
+            fields = fields.child(super::form_zone::preview(c));
+        }
     }
     if dialog.command == "netclass.assign" {
         fields = fields.child(text(crate::dialogs::sch::assign_netclass::note(s.ui.view)).font(ty::LABEL).color(c.ink_muted).wrap());

@@ -16,6 +16,8 @@ mod render_job;
 mod sim_model_dialog;
 mod configure_paths;
 mod footprint_assignment;
+mod footprint_viewer;
+mod symbol_viewer;
 mod library_tables;
 mod dialogs;
 mod fields_table;

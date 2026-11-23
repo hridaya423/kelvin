@@ -5,7 +5,7 @@ use rune::{El, col, text};
 use rune_kit::{Checkbox, Kit, Select};
 use serde_json::{Map, Value, json};
 
-use super::fields::{INPUT_W, Length, Number, Ratio, input, labelled_at, units_label};
+use super::fields::{INPUT_W, Length, Number, Ratio, input_enabled, labelled_at, units_label};
 use super::{dialog, toggle_menu};
 use crate::shell::State;
 use crate::theme::text as ty;
@@ -121,11 +121,14 @@ impl Zones {
         let connection = choice("zone_pad_connection", "Pad connections:", &CONNECTIONS, self.connection, |z, at| z.connection = at);
         let islands = choice("zone_remove_islands", "Remove islands:", &ISLANDS, self.islands, |z, at| z.islands = at);
         let outline = choice("zone_border_display_style", "Outline display:", &OUTLINES, self.outline, |z, at| z.outline = at);
+        let hatched_on = self.hatched;
         let length = |label: &'static str, key: &'static str, value: &Length, edit: fn(&mut Zones) -> &mut rune::TextEdit| {
-            labelled_at(c, label, LABEL_W, input(k, &value.edit, key.to_owned(), false, INPUT_W, move |s: &mut State| edit(zones(s))), Some(unit))
+            let enabled = hatched_on || !key.starts_with("zone_hatch_");
+            labelled_at(c, label, LABEL_W, input_enabled(k, &value.edit, key.to_owned(), false, INPUT_W, enabled, move |s: &mut State| edit(zones(s))), Some(unit))
         };
         let plain = |label: &'static str, key: &'static str, value: &rune::TextEdit, edit: fn(&mut Zones) -> &mut rune::TextEdit, suffix: Option<&'static str>| {
-            labelled_at(c, label, LABEL_W, input(k, value, key.to_owned(), false, INPUT_W, move |s: &mut State| edit(zones(s))), suffix)
+            let enabled = hatched_on || !key.starts_with("zone_hatch_");
+            labelled_at(c, label, LABEL_W, input_enabled(k, value, key.to_owned(), false, INPUT_W, enabled, move |s: &mut State| edit(zones(s))), suffix)
         };
         let hatched = Checkbox::new(self.hatched).label("Hatched fill").on_toggle(|s: &mut State| zones(s).hatched = !zones(s).hatched).build(k);
         col()

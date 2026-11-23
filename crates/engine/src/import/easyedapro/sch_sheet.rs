@@ -27,7 +27,7 @@ use crate::sch::common::{HAlign, KiidPath, LineStyle, Stroke, VAlign};
 use crate::sch::connectivity::items::transform_coordinate;
 use crate::sch::field::{Field, FieldId};
 use crate::sch::format::mils_to_iu;
-use crate::sch::items::{base64_decode, png_ppi, Bitmap, Line, LineLayer, NoConnect};
+use crate::sch::items::{base64_decode, Bitmap, Line, LineLayer, NoConnect};
 use crate::sch::label::{set_spin_style, Label, LabelKind, LabelShape, SpinStyle};
 use crate::sch::lib_symbol::{LibItem, LibSymbol, PinType};
 use crate::sch::screen::{SchItem, Screen};
@@ -329,9 +329,10 @@ impl SchParser {
             }
             return Ok(());
         }
+        let density = crate::sch::bitmap_base::jfif_ppi(&data);
         let Some(data) = as_png(data) else { return Ok(()) };
         let Some(pixels) = png_size(&data) else { return Ok(()) };
-        let ppi = png_ppi(&data);
+        let ppi = crate::sch::bitmap_base::picture_ppi(density, &data);
         let kcenter = V2::new((kstart.x + ksize.x / 2.0) as i32, (kstart.y + ksize.y / 2.0) as i32);
         let pixel_size = 254000.0 / f64::from(ppi);
         let scale_factor = scale_size(size.x) / (f64::from(pixels.x) * pixel_size);

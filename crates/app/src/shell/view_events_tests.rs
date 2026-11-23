@@ -47,6 +47,28 @@ fn the_zoom_preset_event_zooms_to_the_listed_factor_and_the_first_entry_fits_the
 }
 
 #[test]
+fn zoom_in_and_zoom_out_step_to_the_next_entry_of_the_zoom_list_that_is_at_least_a_step_of_1_3() {
+    for view in [View::Board, View::Schematic] {
+        let Some(mut s) = opened(view) else { return };
+        let factors = s.zoom_factors();
+        let canvas = view.canvas();
+        s.zoom_to_preset(4);
+        let next = |s: &State| factors.iter().position(|&factor| (factor - s.zoom_indicator()).abs() / factor < 1e-6);
+        let start = next(&s).expect("a preset zoom is a list entry");
+        let factor = s.zoom_step_factor(true);
+        let (center, zoom) = s.canvases[canvas].destination();
+        s.canvases[canvas].jump_to((center, zoom * factor));
+        let up = next(&s).expect("Zoom In lands on a list entry");
+        assert!(up > start && factors[up] >= factors[start] * 1.3 - 1e-9 && (up == start + 1 || factors[up - 1] < factors[start] * 1.3), "{view:?}: Zoom In goes from entry {start} to the first entry that is at least 1.3 times larger, not further");
+        let factor = s.zoom_step_factor(false);
+        let (center, zoom) = s.canvases[canvas].destination();
+        s.canvases[canvas].jump_to((center, zoom * factor));
+        let down = next(&s).expect("Zoom Out lands on a list entry");
+        assert!(down < up && factors[down] <= factors[up] / 1.3 + 1e-9, "{view:?}: Zoom Out goes down to an entry that is at most the current zoom over 1.3");
+    }
+}
+
+#[test]
 fn the_center_contents_event_moves_the_middle_of_the_contents_to_the_middle_of_the_view_without_a_zoom_change() {
     let Some(mut s) = opened(View::Board) else { return };
     let (lo, hi) = s.view_extent(View::Board).expect("the board has an extent");

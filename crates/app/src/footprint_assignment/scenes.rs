@@ -32,3 +32,13 @@ pub fn three_d(s: &mut State) {
     open(s);
     s.fp_show_3d(true);
 }
+
+pub fn pin_functions(s: &mut State) {
+    open(s);
+    let at = s.assign.as_ref().and_then(|assign| assign.model.netlist.components.iter().position(|component| component.nets.iter().any(|net| !net.pin_function.is_empty())));
+    if let Some(at) = at {
+        s.fp_select(at);
+    }
+    s.assign.as_mut().expect("the tool is open").search = rune::TextEdit::new("D_DO-35_SOD27_P7.62mm");
+    s.fp_refresh(false);
+}

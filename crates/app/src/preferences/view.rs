@@ -126,7 +126,12 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::Button(label, kind) => {
             let kind = *kind;
             let asking = kind == Maintenance::ResetAll && p.confirm_reset;
-            let button = chip(format!("preferences-maintain-{page}-{index}"), (*label).to_owned(), asking, c).on_press(move |s: &mut State| s.preferences_maintain(kind));
+            let button = chip(format!("preferences-maintain-{page}-{index}"), (*label).to_owned(), asking, c);
+            let button = if kind == Maintenance::BrowsePython {
+                button.on_press_tx(|_: &mut State, tx| super::plugin_status::browse_python(tx))
+            } else {
+                button.on_press(move |s: &mut State| s.preferences_maintain(kind))
+            };
             let confirm = asking.then(|| {
                 row().gap(8.0)
                     .items_center()

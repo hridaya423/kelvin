@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::pages::{File, PAGES};
 use super::{Preferences, panel};
 use crate::shell::State;
+use crate::shell::model::Units;
 use crate::shell::palette::form::{exact_length, length_nm};
 
 const LIST: &str = "window.grid.sizes";
@@ -32,13 +33,17 @@ pub struct GridForm {
     pub error: Option<String>,
 }
 
-pub fn shown_size(size: &str) -> String {
-    let size = size.trim();
-    if size.contains(' ') { size.to_owned() } else { format!("{size} mm") }
+fn shown_size(size: &str, units: Units) -> String {
+    let suffix = match units {
+        Units::Mm => "mm",
+        Units::Mil => "mil",
+        Units::Inch => "in",
+    };
+    format!("{} {suffix}", exact_length(crate::shell::grid_nm(size), units))
 }
 
-pub fn label_of(grid: &Grid) -> String {
-    let size = if grid.x == grid.y { shown_size(&grid.x) } else { format!("{} x {}", shown_size(&grid.x), shown_size(&grid.y)) };
+pub fn label_of(grid: &Grid, units: Units) -> String {
+    let size = if grid.x == grid.y { shown_size(&grid.x, units) } else { format!("{} x {}", shown_size(&grid.x, units), shown_size(&grid.y, units)) };
     if grid.name.is_empty() { size } else { format!("{}: {size}", grid.name) }
 }
 
@@ -67,8 +72,8 @@ fn store(preferences: &mut Preferences, file: File, old: &[Grid], new: Vec<Grid>
     }
 }
 
-fn duplicate(list: &[Grid], grid: &Grid) -> Option<String> {
-    list.iter().find(|other| *other == grid).map(|other| format!("Grid size '{}' already exists.", label_of(other)))
+fn duplicate(list: &[Grid], grid: &Grid, units: Units) -> Option<String> {
+    list.iter().find(|other| *other == grid).map(|other| format!("Grid size '{}' already exists.", label_of(other, units)))
 }
 
 impl Preferences {
@@ -150,7 +155,7 @@ impl State {
             preferences.grid_form = None;
             return;
         }
-        if let Some(message) = duplicate(&old, &grid) {
+        if let Some(message) = duplicate(&old, &grid, units) {
             preferences.grid_form.as_mut().expect("the form is open").error = Some(message);
             return;
         }

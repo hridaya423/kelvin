@@ -95,6 +95,7 @@ mod kiway_tests;
 mod sync_selection_tests;
 mod props;
 mod chooser;
+pub(crate) mod library_load;
 mod chooser_columns;
 mod append_board;
 mod board_save;
@@ -451,6 +452,7 @@ pub struct State {
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
+    library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
     pub background_jobs: kelvin_engine::background_jobs::BackgroundJobsMonitor,
     pub background_list: bool,
@@ -683,6 +685,7 @@ impl State {
             calculator: None,
             report: None,
             connecting: None,
+            library_load: None,
             waker: None,
             pending: None,
             clipboard: None,
@@ -2239,7 +2242,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_connected();
+    let connected = s.take_connected() | s.take_libraries();
     s.take_preferences_reveal(tx);
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);

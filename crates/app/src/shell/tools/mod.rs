@@ -301,7 +301,7 @@ fn secondary_at(s: &mut State, local: [f32; 2], window: [f32; 2], tx: &mut Tx) {
     if s.tools.active.is_none() {
         select::secondary(s, local);
         super::palette::menu::open(s, window);
-    } else if routing_tool(s) || drawing_tool(s) {
+    } else if routing_tool(s) || drawing_tool(s) || super::palette::menu::is_sheet_tool(s) {
         super::palette::menu::open(s, window);
     }
 }

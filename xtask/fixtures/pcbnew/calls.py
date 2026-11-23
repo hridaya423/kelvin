@@ -280,6 +280,18 @@ TEXT_GETTERS = [
     "Type",
     "GetClass",
     "GetBoundingBox",
+    "GetAutoThickness",
+    "GetEffectiveTextPenWidth",
+    ("GetEffectiveTextPenWidth", (300000,)),
+    "GetTextThicknessProperty",
+    "GetFontName",
+    "GetFontProp",
+    "IsDefaultFormatting",
+    "GetTextColor",
+    "GetTextStyleName",
+    "HasHyperlink",
+    "GetHyperlink",
+    "GetDrawPos",
 ]
 
 call("board.GetFileName", lambda: os.path.basename(board.GetFileName()))
@@ -518,6 +530,17 @@ for item in sample([item for item in drawings if item.GetClass() == "PCB_SHAPE" 
     for degrees in (0, 90, 180, 270):
         call(f"PCB_SHAPE[{uuid_of(item)}].GetCornersInSequence({degrees})", lambda: item.GetCornersInSequence(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T)))
 items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
+for value in (-1, 0, 1):
+    call(f"EDA_TEXT.MapHorizJustify({value})", lambda: pcbnew.EDA_TEXT.MapHorizJustify(value))
+    call(f"EDA_TEXT.MapVertJustify({value})", lambda: pcbnew.EDA_TEXT.MapVertJustify(value))
+for href in ("#3", "page", "", "#", "x#y"):
+    call(f"EDA_TEXT.IsGotoPageHref({href!r})", lambda: pcbnew.EDA_TEXT.IsGotoPageHref(href))
+for destination in ("2", "", "a b"):
+    call(f"EDA_TEXT.GotoPageHref({destination!r})", lambda: pcbnew.EDA_TEXT.GotoPageHref(destination))
+levenshtein_texts = sample([item for item in drawings if item.GetClass() == "PCB_TEXT"], uuid_of)
+for first in levenshtein_texts:
+    for second in levenshtein_texts:
+        call(f"PCB_TEXT[{uuid_of(first)}].Levenshtein({uuid_of(second)})", lambda: first.Levenshtein(second))
 DIMENSION_GETTERS = ["GetStart", "GetEnd", "GetPosition", "GetPrefix", "GetSuffix", "GetOverrideText", "GetOverrideTextEnabled", "GetPrecision", "GetUnitsMode", "GetUnitsFormat", "GetSuppressZeroes", "GetArrowLength", "GetLineThickness", "GetExtensionOffset", "GetKeepTextAligned", "GetTextPositionMode", "GetArrowDirection", "GetMeasuredValue", "GetValueText", "GetUnits", "GetText", "GetTextPos", "GetLayer", "GetTextThickness", "GetTextAngleDegrees"]
 dimensions = [item for item in drawings if item.GetClass().startswith("PCB_DIM_")]
 items_of(dimensions, "PCB_DIMENSION", DIMENSION_GETTERS)

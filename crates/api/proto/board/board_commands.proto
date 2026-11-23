@@ -591,6 +591,25 @@ message KelvinMoveItemsResponse
   repeated KelvinItemMoveResult moved_items = 3;
 }
 
+// Kelvin extension, not in KiCad: one named query of the Python package pcbnew that the messages of KiCad's API
+// do not cover (the CONNECTIVITY_DATA methods and other reads of the board model).  The name selects the query;
+// arguments and result are JSON documents whose fields the handler of that name defines.  Returns KelvinQueryResponse.
+message KelvinQuery
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  string name = 2;
+
+  string arguments = 3;
+}
+
+message KelvinQueryResponse
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  string result = 2;
+}
+
 //// Interactive commands ////
 // These commands begin an interactive operation in the editor.
 // They return a response immediately, but the editor will become busy

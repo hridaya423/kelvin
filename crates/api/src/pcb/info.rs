@@ -59,7 +59,7 @@ fn connectivity_type(kind: KicadT) -> Option<i32> {
     })
 }
 
-fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
+pub(super) fn connected_item(board: &Board, item: ConnectedRef) -> ItemRef<'_> {
     match item {
         ConnectedRef::Pad { footprint, pad } => {
             let footprint = &board.footprints[footprint as usize];
@@ -113,7 +113,7 @@ fn net_items(engine: &Engine, ctx: &BoardCtx, board: &Board, codes: impl Iterato
     items
 }
 
-fn connected_ref_by_uuid(board: &Board, uuid: Kiid) -> Option<ConnectedRef> {
+pub(super) fn connected_ref_by_uuid(board: &Board, uuid: Kiid) -> Option<ConnectedRef> {
     for (footprint, item) in board.footprints.iter().enumerate() {
         if let Some(pad) = item.pads.iter().position(|pad| pad.uuid == uuid) {
             return Some(ConnectedRef::Pad { footprint: footprint as u32, pad: pad as u32 });
@@ -373,7 +373,7 @@ impl PcbHandler {
     }
 }
 
-fn item_uuid(item: ItemRef) -> Kiid {
+pub(super) fn item_uuid(item: ItemRef) -> Kiid {
     match item {
         ItemRef::Pad(pad, _) => pad.uuid,
         ItemRef::Track(track) => track.uuid(),

@@ -748,6 +748,10 @@ pub fn start_reference(s: &mut State, copy: bool) {
     reference::start(s, if copy { reference::Then::Copy } else { reference::Then::Move });
 }
 
+pub fn free_pad_scene(s: &mut State) {
+    edit::free_pad_scene(s);
+}
+
 pub fn individually_scene(s: &mut State) {
     edit::individually_scene(s);
 }

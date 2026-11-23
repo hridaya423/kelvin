@@ -63,7 +63,7 @@ pub(super) const DISTRIBUTE: CommandDef = CommandDef {
                   equal gaps between their boxes, or with equally spaced centres. The end items stay. An item in a \
                   group stands for its top group, and a footprint's own item is left out when its footprint is named. \
                   A locked item, or a group that holds one, makes KiCad do nothing, and the command is refused; so \
-                  are fewer than three items.",
+                  are fewer than three items. With free pads allowed, a pad stays a pad and moves alone.",
     args: &[
         ArgDef::new("ids", ArgKind::Ids, "The top-level board items to distribute.").required(),
         ArgDef::new("axis", ArgKind::Text, "horizontal or vertical.").required().values(&["horizontal", "vertical"]),
@@ -241,7 +241,8 @@ pub(super) fn refuse_locked(commit: &Commit, ids: &[Kiid]) -> Result<(), Command
 }
 
 fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let ids = hierarchy(commit.design(), args.ids("ids"), Children::Refuse)?;
+    let children = if commit.free_pads() { Children::Keep } else { Children::Refuse };
+    let ids = hierarchy(commit.design(), args.ids("ids"), children)?;
     refuse_locked(commit, &ids)?;
     if ids.len() < 3 {
         return Err(CommandError::argument("ids", "distributing needs three items".to_string()));
@@ -252,8 +253,14 @@ fn distribute(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         let items = top_items(design);
         let mut entries = Vec::new();
         for id in ids {
-            let item = items.get(&id).copied().ok_or(CommandError::UnknownItem(id))?;
-            entries.push(Entry { id, bbox: bounding_box(design, &items, item)? });
+            let bbox = match items.get(&id).copied() {
+                Some(item) => bounding_box(design, &items, item)?,
+                None => {
+                    let pad = parent_footprint(design, id).and_then(|footprint| footprint.pads.iter().find(|pad| pad.uuid == id));
+                    pad_bbox(pad.ok_or(CommandError::UnknownItem(id))?, design.pcb().design.max_error)
+                }
+            };
+            entries.push(Entry { id, bbox });
         }
         let deltas = if args.text("spacing") == "gaps" {
             entries.sort_by_key(|entry| if horizontal { entry.bbox.left() } else { entry.bbox.top() });

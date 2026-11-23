@@ -96,3 +96,33 @@ fn the_schematic_draws_directive_labels_and_the_alternate_pin_icons_only_with_th
         set(&mut s, false);
     }
 }
+
+#[test]
+fn the_schematic_draws_the_page_limits_only_with_their_display_option() {
+    let Some(mut s) = opened() else { return };
+    s.ui.eeschema.appearance_show_page_limits = true;
+    s.rebuild_sheet();
+    let with = drawn(&s);
+    s.ui.eeschema.appearance_show_page_limits = false;
+    s.rebuild_sheet();
+    assert!(drawn(&s) < with, "the page limits add items to the scene ({} -> {with})", drawn(&s));
+}
+
+#[test]
+fn the_painter_takes_the_selection_and_highlight_settings_of_the_display_options() {
+    use kelvin_render::sch::SchRenderSettings;
+    let Some(mut s) = opened() else { return };
+    let cfg = &mut s.ui.eeschema;
+    cfg.selection_thickness = 7;
+    cfg.selection_highlight_thickness = 5;
+    cfg.selection_draw_selected_children = false;
+    cfg.selection_fill_shapes = true;
+    cfg.selection_highlight_netclass_colors = true;
+    cfg.selection_highlight_netclass_colors_thickness = 21;
+    cfg.selection_highlight_netclass_colors_alpha = 0.25;
+    let mut render = SchRenderSettings::editor(&s.sheets.as_ref().unwrap().settings);
+    render.apply_appearance(&s.ui.eeschema);
+    assert_eq!((render.selection_thickness_mils, render.highlight_thickness_mils), (7, 5));
+    assert_eq!((render.draw_selected_children, render.selection_fill_shapes, render.highlight_netclass_colors), (false, true, true));
+    assert_eq!((render.highlight_netclass_colors_thickness_mils, render.highlight_netclass_colors_alpha), (21, 0.25));
+}

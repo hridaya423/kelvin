@@ -176,6 +176,8 @@ mod layer_switch_tests;
 #[cfg(test)]
 mod layer_presets_tests;
 #[cfg(test)]
+mod switcher3d_tests;
+#[cfg(test)]
 mod net_highlight_tests;
 #[cfg(test)]
 mod layer_view_tests;
@@ -1427,6 +1429,8 @@ impl State {
             Action::ToggleNetInspector => net_inspector::toggle(self),
             Action::ToggleSearch => search_pane::toggle(self),
             Action::LayerPresetSwitcher => layers_panel::presets::open_switcher(self),
+            Action::V3dPresetSwitcher => self.open_switcher_3d(false),
+            Action::V3dViewportSwitcher => self.open_switcher_3d(true),
             Action::SchHighlightNet => sch_highlight::highlight_net_under_pointer(self),
             Action::SchHighlightNets => tools::start_highlight_nets(self),
             Action::SchClearHighlight => sch_highlight::clear(self),
@@ -1878,6 +1882,7 @@ impl State {
             | Action::ManagerSymbolEditor
             | Action::ManagerFootprintEditor
             | Action::OpenTextEditor
+            | Action::EditDrawingSheet
             | Action::EditSchematic
             | Action::EditPcb
             | Action::ManagerCalculator => crate::project_manager::run(self, a),
@@ -2107,6 +2112,9 @@ pub fn frame_drawn(s: &mut State) {
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if confirm::on_key(s, ev, tx) {
+        return true;
+    }
+    if viewer3d::switcher::on_key(s, ev, tx) {
         return true;
     }
     if let Some(calculator) = s.calculator.as_mut() {
@@ -2370,6 +2378,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(crate::preferences::picker_overlay(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::export_dialog::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
         .children(viewer3d::models_panel::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h])))
+        .children(viewer3d::switcher::view(s))
         .children(s.library_tables.as_ref().map(|p| crate::library_tables::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.assign.as_ref().map(|_| crate::footprint_assignment::view(s, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
         .children(s.configure_paths.as_ref().map(|p| crate::configure_paths::view(s, p, cx.layout_size("shell").unwrap_or([1280.0, window_h]))))
@@ -3769,6 +3778,11 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
     }),
     ("3d-turned", |s| turned_3d(s, &[])),
     ("3d-appearance", |s| s.run(Action::View3d)),
+    ("3d-switcher", |s| {
+        s.run(Action::View3d);
+        s.use_preset_3d("legacy colors");
+        s.run(Action::V3dPresetSwitcher);
+    }),
     ("3d-appearance-presets", |s| {
         s.run(Action::View3d);
         s.viewer3d.presets_open = true;

@@ -25,6 +25,14 @@ const OPTION_NAMES: [&str; 8] = [
 
 static BUTTONS: [Button; 2] = [Button { label: "Check all update options", press: check_all }, Button { label: "Uncheck all update options", press: uncheck_all }];
 
+fn choose_library_id(s: &mut State) {
+    crate::shell::chooser::open_for_field(s, "library_id");
+}
+
+fn choose_new_footprint(s: &mut State) {
+    crate::shell::chooser::open_for_field(s, "footprint");
+}
+
 fn set_options(s: &mut State, on: bool) {
     if let Some(form) = s.palette.form.as_mut() {
         for name in OPTION_NAMES {
@@ -61,7 +69,7 @@ static UPDATE_CONTROLS: [Control; 12] = [
     ),
     text("reference", "Reference designator").help("Wildcards * and ?; not case sensitive."),
     text("value", "Value").help("Wildcards * and ?; not case sensitive."),
-    text("library_id", "Library id").help(LIBRARY_ID),
+    text("library_id", "Library id").help(LIBRARY_ID).browse(choose_library_id),
     option("remove_extra_texts", "Remove text items if not in library footprint", false),
     option("reset_text_layers", "Update/reset text layers and visibilities", false),
     option("reset_text_effects", "Update/reset text sizes and styles", false),
@@ -76,8 +84,8 @@ static CHANGE_CONTROLS: [Control; 13] = [
     matching(&["selected", "reference", "value", "library_id"], &["Selected footprints", "Reference designator matches", "Value matches", "Library id"]),
     text("reference", "Reference designator").help("Wildcards * and ?; not case sensitive."),
     text("value", "Value").help("Wildcards * and ?; not case sensitive."),
-    text("library_id", "Library id").help(LIBRARY_ID),
-    Control::new(ArgDef::new("footprint", ArgKind::Text, ""), "New footprint library id", "New Footprint").help(LIBRARY_ID),
+    text("library_id", "Library id").help(LIBRARY_ID).browse(choose_library_id),
+    Control::new(ArgDef::new("footprint", ArgKind::Text, ""), "New footprint library id", "New Footprint").help(LIBRARY_ID).browse(choose_new_footprint),
     option("remove_extra_texts", "Remove text items if not in library footprint", false),
     option("reset_text_layers", "Update text layers and visibilities", true),
     option("reset_text_effects", "Update text sizes and styles", true),

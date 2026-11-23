@@ -179,10 +179,10 @@ pub fn footprint_defaults(s: &mut State) {
 
 pub fn footprint_layer_names(s: &mut State) {
     page(s, 26);
-    for (layer, name) in [("1", "Assembly notes"), ("7", "Test points")] {
+    for (layer, name) in [("User.1", "Assembly notes"), ("User.7", "Test points")] {
         s.layer_name_add();
+        s.layer_name_pick(kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(layer).expect("a user layer"));
         if let Some(form) = s.preferences.as_mut().and_then(|p| p.layer_name_form.as_mut()) {
-            form.layer = rune::TextEdit::new(layer);
             form.name = rune::TextEdit::new(name);
         }
         s.layer_name_ok();

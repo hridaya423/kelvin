@@ -97,6 +97,7 @@ impl Form {
             picker: None,
             details: None,
             targets: Vec::new(),
+            checker: None,
             export: Some(Box::new(Export { spec, path: TextEdit::new(&output), replace: false, notice, log: None, suffix: None, running: None })),
         };
         for (name, value) in spec.initial {

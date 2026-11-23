@@ -53,6 +53,11 @@ fn the_viewer_lists_pinned_libraries_first_and_the_footprints_of_the_first_libra
     assert_eq!(s.footprint_viewer.as_ref().unwrap().footprint, "R_Mini");
     s.fpv_step_footprint(true);
     assert_eq!(s.footprint_viewer.as_ref().unwrap().footprint, "R_Mini", "the last footprint stays");
+    s.fpv_close();
+    s.ui.common.session_pinned_fp_libs = vec!["Mini".to_owned()];
+    s.run(super::keymap::Action::ShowFootprintBrowser);
+    let names: Vec<_> = libraries(&s).into_iter().filter(|(_, pinned)| *pinned).map(|(name, _)| name).collect();
+    assert_eq!(names, ["Mini", "Other"], "a library pinned in the session settings of the common file is pinned too");
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -12,6 +12,15 @@ use crate::shell::State;
 
 pub(super) const PATH: &str = "api.interpreter_path";
 
+pub fn browse_python(tx: &mut rune::Tx) {
+    let options = rune::FileDialogOptions { title: "Python Interpreter".into(), ..rune::FileDialogOptions::default() };
+    tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut rune::Tx| {
+        if let Ok(Some(path)) = result {
+            s.preferences_set_interpreter(path.to_string_lossy().into_owned());
+        }
+    });
+}
+
 fn python_version(interpreter: &str) -> Option<String> {
     if !Path::new(interpreter).is_file() {
         return None;
@@ -65,9 +74,12 @@ impl Preferences {
 impl State {
     pub fn preferences_detect_python(&mut self) {
         let found = find_python_interpreter();
-        if found.is_empty() {
-            return;
+        if !found.is_empty() {
+            self.preferences_set_interpreter(found);
         }
+    }
+
+    pub fn preferences_set_interpreter(&mut self, found: String) {
         let preferences = panel(self);
         let page = preferences.page;
         let file = PAGES[page].file;

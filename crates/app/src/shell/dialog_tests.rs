@@ -2441,6 +2441,28 @@ fn the_update_and_change_footprint_dialogs_load_the_selection_and_send_the_scope
 }
 
 #[test]
+fn the_browse_buttons_of_the_footprint_exchange_dialogs_fill_the_library_id_fields_from_the_chooser() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::ChangeFootprints);
+    let controls = crate::dialogs::pcb::CHANGE_FOOTPRINTS.controls;
+    let browse = |name: &str| controls.iter().find(|control| control.def.name == name).and_then(|control| control.browse).expect("the field has a browse button");
+    for field in ["library_id", "footprint"] {
+        browse(field)(&mut s);
+        let chooser = s.chooser.as_mut().expect("the chooser opens over the dialog");
+        assert_eq!(chooser.for_field, Some(field));
+        chooser.filter = rune::TextEdit::new("R_0603");
+        super::chooser::search_again(&mut s);
+        let Some(chosen) = s.chooser.as_ref().and_then(|chooser| chooser.hits.first()).map(|hit| hit.lib_id.clone()) else { return };
+        super::chooser::pick(&mut s, Some(0));
+        assert!(s.chooser.is_none(), "the choice closes the chooser");
+        assert_eq!(s.palette.form.as_ref().unwrap().values().get(field), Some(&json!(chosen)), "{field} holds the chosen footprint");
+    }
+    let update = crate::dialogs::pcb::UPDATE_FOOTPRINTS.controls;
+    assert!(update.iter().any(|control| control.def.name == "library_id" && control.browse.is_some()));
+    assert!(update.iter().all(|control| control.def.name != "footprint"), "Update has no new footprint field");
+}
+
+#[test]
 fn the_zone_manager_lists_the_copper_zones_by_priority_and_ok_sets_the_priorities_in_one_step() {
     let Some(mut s) = board() else { return };
     s.run(Action::ZoneManager);
@@ -3097,6 +3119,46 @@ fn the_board_find_bar_walks_the_hits_forward_and_back_wraps_and_changes_nothing(
 }
 
 #[test]
+fn the_board_find_bar_keeps_ten_search_texts_recalls_them_and_restarts_from_the_first_hit() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    for text in ["R1", "R2", "C1", "R1"] {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(text);
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history, ["R1", "C1", "R2"], "a text that is searched again moves to the top");
+    for at in 0..12 {
+        s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new(format!("text {at}"));
+        super::find_bar::search(&mut s, true);
+    }
+    assert_eq!(s.find.pcb.history.len(), 10, "the list keeps ten texts");
+    assert_eq!(s.find.pcb.history[0], "text 11");
+    assert!(super::find_bar::recall(&mut s, false, true));
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Up recalls the newest text");
+    super::find_bar::recall(&mut s, false, true);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 10");
+    super::find_bar::recall(&mut s, false, false);
+    assert_eq!(s.find_bar.as_ref().unwrap().edit.text, "text 11", "Down goes back to the newer text");
+    s.find_bar.as_mut().unwrap().edit = rune::TextEdit::new("R1");
+    super::find_bar::search(&mut s, true);
+    super::find_bar::search(&mut s, true);
+    assert!(find_words(&s).starts_with("2 of "), "{}", find_words(&s));
+    super::find_bar::restart(&mut s);
+    assert!(find_words(&s).starts_with("1 of "), "Restart Search starts again at the first hit: {}", find_words(&s));
+}
+
+#[test]
+fn the_board_find_bar_has_a_switch_for_the_drc_markers() {
+    let Some(mut s) = board() else { return };
+    s.run(Action::Find);
+    assert!(s.find_bar.as_ref().unwrap().options.markers, "the dialog starts with the marker box ticked");
+    let bar = s.find_bar.as_mut().unwrap();
+    bar.options.markers = false;
+    let args = bar.args();
+    assert_eq!(args["markers"], false);
+}
+
+#[test]
 fn the_board_find_bar_starts_with_the_value_of_a_single_selected_footprint() {
     let Some(mut s) = board() else { return };
     select_footprints(&mut s, &["U1"]);
@@ -3147,6 +3209,52 @@ fn a_press_on_a_footprint_checker_marker_selects_its_items_and_brings_its_place_
     assert!(items.iter().filter_map(|id| Kiid::parse(id)).all(|id| s.selected.contains(&id)), "the items of the marker are selected");
     let center = s.canvases[super::FOOTPRINT].center;
     assert!((center[0] - at[0] as f64).abs() < 40_000_000.0 && (center[1] - at[1] as f64).abs() < 40_000_000.0, "the view moved toward the marker: {center:?} for {at:?}");
+}
+
+#[test]
+fn the_footprint_checker_excludes_and_deletes_markers_and_lists_the_items_of_each() {
+    let Some(mut s) = schematic() else { return };
+    s.show_footprint_editor();
+    s.open_library_footprint("footprints:TO-92".into(), true);
+    let Some(pad) = s.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()).and_then(|footprint| footprint.pads.get(1)).map(|pad| pad.uuid) else { panic!("the footprint has a second pad") };
+    s.engine_call(kelvin_engine::core::Call { command: "footprint_item.move".into(), args: json!({ "ids": [pad.to_string()], "dx": -1_270_000 }) });
+    s.run(Action::FootprintChecker);
+    let press = |s: &mut State, label: &str| {
+        let press = s.palette.form.as_ref().and_then(|form| form.dialog).and_then(|dialog| dialog.buttons.iter().find(|button| button.label == label)).expect("the button exists").press;
+        press(s);
+    };
+    let form = s.palette.form.as_ref().expect("the dialog opens");
+    let checker = form.checker.as_ref().expect("the checker keeps its markers");
+    let total = form.messages.len();
+    assert!(total >= 1, "{:?}", form.messages);
+    assert!(checker.descriptions.iter().any(|(_, lines)| !lines.is_empty()), "a marker lists the descriptions of its items");
+    press(&mut s, "Delete Marker");
+    assert_eq!(s.palette.form.as_ref().unwrap().messages.len(), total, "no marker is chosen, so none is deleted");
+    let (message, at, items) = s.palette.form.as_ref().unwrap().targets.first().cloned().unwrap();
+    s.palette.form.as_mut().unwrap().checker.as_mut().unwrap().selected = Some(message.clone());
+    s.go_to_marker(at, &items);
+    press(&mut s, "Exclude Marker");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.checker.as_ref().unwrap().excluded, vec![message.clone()]);
+    assert!(super::palette::form_report::shown_messages(form).iter().any(|(_, shown)| *shown == message), "All lists the excluded marker too");
+    s.palette.form.as_mut().unwrap().filter = 1;
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(super::palette::form_report::shown_messages(form).is_empty(), "Errors hides an excluded marker");
+    s.palette.form.as_mut().unwrap().filter = 3;
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(super::palette::form_report::shown_messages(form).iter().map(|(_, shown)| shown.clone()).collect::<Vec<_>>(), vec![message.clone()], "the Exclusions filter lists only the excluded marker");
+    press(&mut s, "Exclude Marker");
+    assert!(s.palette.form.as_ref().unwrap().checker.as_ref().unwrap().excluded.is_empty(), "a second press takes the exclusion back");
+    press(&mut s, "Delete Marker");
+    let form = s.palette.form.as_ref().unwrap();
+    assert_eq!(form.messages.len(), total - 1);
+    assert!(form.targets.iter().all(|(shown, _, _)| *shown != message));
+    assert!(s.selected.is_empty(), "deleting a marker clears the selection");
+    press(&mut s, "Delete All Markers");
+    let form = s.palette.form.as_ref().unwrap();
+    assert!(form.messages.is_empty() && form.targets.is_empty());
+    form::apply(&mut s);
+    assert_eq!(s.palette.form.as_ref().unwrap().messages.len(), total, "Check Footprint runs the checks again");
 }
 
 #[test]

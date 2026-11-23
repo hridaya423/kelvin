@@ -125,6 +125,47 @@ fn the_preview_of_the_page_settings_follows_the_paper_and_the_orientation() {
 }
 
 #[test]
+fn the_preview_draws_the_drawing_sheet_file_of_the_field_and_the_project_file_when_the_dialog_opens() {
+    use super::PREVIEW;
+    let Some(mut s) = project(View::Board) else { return };
+    let file = std::env::temp_dir().join(format!("kelvin-preview-sheet-{}.kicad_wks", std::process::id()));
+    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    crate::dialogs::open(&mut s, &BOARD);
+    let default_sheet = s.canvases[PREVIEW].scene.primitive_count();
+    fill(&mut s, "drawing_sheet", &file.to_string_lossy().replace('\\', "/"));
+    let own_sheet = s.canvases[PREVIEW].scene.primitive_count();
+    assert!(own_sheet < default_sheet, "the preview draws the file of the field: {own_sheet} primitives against {default_sheet} of the default sheet");
+    form::apply(&mut s);
+    crate::dialogs::open(&mut s, &BOARD);
+    assert_eq!(s.canvases[PREVIEW].scene.primitive_count(), own_sheet, "a dialog opened later previews the file that the project names");
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn the_browse_choice_of_a_drawing_sheet_file_is_shortened_like_kicad_and_a_bad_file_is_refused() {
+    let Some(mut s) = project(View::Board) else { return };
+    let outside = std::env::temp_dir().join(format!("kelvin-browse-sheet-{}.kicad_wks", std::process::id()));
+    std::fs::write(&outside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    let inside = Path::new(PIC).parent().unwrap().join(format!("kelvin-browse-inside-{}.kicad_wks", std::process::id()));
+    std::fs::write(&inside, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    let broken = std::env::temp_dir().join(format!("kelvin-browse-broken-{}.kicad_wks", std::process::id()));
+    std::fs::write(&broken, "(kicad_wks (version").unwrap();
+    crate::dialogs::open(&mut s, &BOARD);
+    let field = |s: &State| s.palette.form.as_ref().unwrap().values()["drawing_sheet"].clone();
+    crate::dialogs::page_settings::chosen(&mut s, &inside);
+    assert_eq!(field(&s), json!(inside.file_name().unwrap().to_string_lossy()), "a file in the project folder becomes a project-relative name");
+    crate::dialogs::page_settings::chosen(&mut s, &outside);
+    assert_eq!(field(&s), json!(outside.to_string_lossy()), "a file elsewhere keeps its full path when no path variable holds it");
+    let before = field(&s);
+    crate::dialogs::page_settings::chosen(&mut s, &broken);
+    assert_eq!(field(&s), before, "a file that does not load leaves the field as it was");
+    assert_eq!(s.ui.toasts.last().map(|toast| toast.title.as_str()), Some("Error loading drawing sheet"));
+    for file in [&outside, &inside, &broken] {
+        let _ = std::fs::remove_file(file);
+    }
+}
+
+#[test]
 fn a_drawing_sheet_file_chosen_in_the_dialog_is_the_drawing_sheet_of_the_project_after_ok_and_the_empty_choice_resets_it() {
     let Some(mut s) = project(View::Board) else { return };
     let file = std::env::temp_dir().join(format!("kelvin-own-sheet-{}.kicad_wks", std::process::id()));

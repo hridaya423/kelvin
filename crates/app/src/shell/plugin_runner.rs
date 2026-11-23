@@ -256,8 +256,7 @@ impl State {
     }
 
     fn load_api_plugins(&mut self, schema: &Path, directories: &[PathBuf], messages: &mut Vec<String>) -> Vec<(String, Entry, Option<PathBuf>)> {
-        let configured = &self.ui.common.api_interpreter_path;
-        let interpreter = if configured.is_empty() { python_program() } else { PathBuf::from(configured) };
+        let interpreter = self.python_interpreter();
         let Some(environments) = python_environments_path() else { return Vec::new() };
         let mut manager = match PluginManager::new(schema, &interpreter, &environments) {
             Ok(manager) => manager,
@@ -310,6 +309,11 @@ impl State {
             }
             None => self.toast(name, "The plugin cannot start: its environment is not ready or its entry point is missing.", false),
         }
+    }
+
+    pub fn python_interpreter(&self) -> PathBuf {
+        let configured = &self.ui.common.api_interpreter_path;
+        if configured.is_empty() { python_program() } else { PathBuf::from(configured) }
     }
 
     pub fn run_plugin(&mut self, index: usize) {

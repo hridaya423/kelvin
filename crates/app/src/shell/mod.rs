@@ -27,6 +27,7 @@ mod api_host;
 mod groups;
 mod auto_repeat;
 mod console;
+mod console_syntax;
 mod find_bar;
 mod reorderable;
 mod repeat;

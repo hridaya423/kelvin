@@ -8,12 +8,14 @@ use std::sync::mpsc::{Receiver, channel};
 use rune::{El, Key, ScrollSpec, TextEdit, col, edit_access, row, text, text_input};
 
 use super::chrome::surface;
-use super::plugin_runner::{package_folder, python_program};
+use super::console_syntax::{self, Palette};
+use super::plugin_runner::package_folder;
 use super::{State, View};
 use crate::theme::{space, text as ty};
 
 const TITLE: &str = "Scripting Console";
 const PROMPT_MARK: char = '\u{1}';
+const COMPLETE_MARK: char = '\u{2}';
 const KEPT_LINES: usize = 2000;
 const API_TIMEOUT_MS: &str = "10000";
 const WIDTH: f32 = 860.0;
@@ -30,6 +32,7 @@ pub struct Console {
     pub prompt: String,
     pub ready: bool,
     ended: bool,
+    completing: Option<String>,
 }
 
 impl Drop for Console {
@@ -76,7 +79,7 @@ fn start(python: PathBuf, socket: Option<String>, waker: Option<rune::Waker>) ->
     pump(child.stdout.take().expect("the output is piped"), sender.clone(), waker.clone());
     pump(child.stderr.take().expect("the error output is piped"), sender, waker);
     let stdin = child.stdin.take().expect("the input is piped");
-    Ok(Console { child, stdin, output, lines: Vec::new(), edit: TextEdit::new(""), history: Vec::new(), recall: None, prompt: String::new(), ready: false, ended: false })
+    Ok(Console { child, stdin, output, lines: Vec::new(), edit: TextEdit::new(""), history: Vec::new(), recall: None, prompt: String::new(), ready: false, ended: false, completing: None })
 }
 
 impl Console {
@@ -84,12 +87,14 @@ impl Console {
         let mut changed = false;
         while let Ok(line) = self.output.try_recv() {
             changed = true;
-            match line.trim_end_matches('\r').strip_prefix(PROMPT_MARK) {
-                Some(prompt) => {
-                    self.prompt = prompt.to_owned();
-                    self.ready = true;
-                }
-                None => self.lines.push(line.trim_end_matches('\r').to_owned()),
+            let line = line.trim_end_matches('\r');
+            if let Some(prompt) = line.strip_prefix(PROMPT_MARK) {
+                self.prompt = prompt.to_owned();
+                self.ready = true;
+            } else if let Some(found) = line.strip_prefix(COMPLETE_MARK) {
+                self.complete_with(serde_json::from_str::<Vec<String>>(found).unwrap_or_default());
+            } else {
+                self.lines.push(line.to_owned());
             }
         }
         if !self.ended && self.child.try_wait().is_ok_and(|status| status.is_some()) {
@@ -116,6 +121,33 @@ impl Console {
         self.ready = writeln!(self.stdin, "{line}").and_then(|()| self.stdin.flush()).is_err();
     }
 
+    fn complete(&mut self) {
+        if !self.ready || self.completing.is_some() {
+            return;
+        }
+        let word = completion_word(&self.edit.text).to_owned();
+        if word.is_empty() {
+            self.edit = TextEdit::new(format!("{}    ", self.edit.text));
+            return;
+        }
+        if writeln!(self.stdin, "{COMPLETE_MARK}{word}").and_then(|()| self.stdin.flush()).is_ok() {
+            self.completing = Some(word);
+        }
+    }
+
+    fn complete_with(&mut self, found: Vec<String>) {
+        let Some(word) = self.completing.take() else { return };
+        let Some(first) = found.first() else { return };
+        let shared = found.iter().fold(first.as_str(), |shared, name| &shared[..shared.chars().zip(name.chars()).take_while(|(a, b)| a == b).map(|(a, _)| a.len_utf8()).sum()]);
+        let kept = &self.edit.text[..self.edit.text.len() - word.len()];
+        if shared.len() > word.len() {
+            self.edit = TextEdit::new(format!("{kept}{shared}"));
+        }
+        if found.len() > 1 {
+            self.lines.push(found.join("  "));
+        }
+    }
+
     fn recall(&mut self, older: bool) {
         let next = match (self.recall, older) {
             (None, true) => self.history.len().checked_sub(1),
@@ -128,9 +160,15 @@ impl Console {
     }
 }
 
+fn completion_word(text: &str) -> &str {
+    let start = text.rfind(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.')).map_or(0, |at| at + text[at..].chars().next().map_or(1, char::len_utf8));
+    &text[start..]
+}
+
 impl State {
     pub fn toggle_python_console(&mut self) {
-        self.toggle_python_console_with(python_program());
+        let python = self.python_interpreter();
+        self.toggle_python_console_with(python);
     }
 
     fn toggle_python_console_with(&mut self, python: PathBuf) {
@@ -159,6 +197,10 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
             console.recall(ev.key == Key::Up);
             true
         }),
+        Key::Tab => s.console.as_mut().is_some_and(|console| {
+            console.complete();
+            true
+        }),
         Key::Escape => {
             s.console = None;
             true
@@ -170,6 +212,7 @@ fn on_key(s: &mut State, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
 pub fn view(s: &State) -> Option<El> {
     let console = s.console.as_deref().filter(|_| s.ui.view == View::Board)?;
     let c = &s.theme.c;
+    let palette = Palette { keyword: c.accent, string: c.wire, number: c.warning, comment: c.ink_muted };
     let output = col()
         .key("console-output")
         .grow(1.0)
@@ -177,7 +220,11 @@ pub fn view(s: &State) -> Option<El> {
         .px(12.0)
         .py(8.0)
         .scroll(ScrollSpec { stick_bottom: true })
-        .children(console.lines.iter().map(|line| text(line.clone()).font(ty::MONO).color(c.ink)));
+        .children(console.lines.iter().map(|line| {
+            let echoed = line.starts_with(">>> ") || line.starts_with("... ");
+            let shown = text(line.clone()).font(ty::MONO).color(c.ink);
+            if echoed { shown.spans(console_syntax::spans(&line[4..], &palette, 4)) } else { shown }
+        }));
     let input = text_input(&console.edit, ty::MONO)
         .key("console-input")
         .label(TITLE)
@@ -190,6 +237,7 @@ pub fn view(s: &State) -> Option<El> {
             Some(edit) => edit,
             None => &mut s.palette.spare,
         }))
+        .spans(console_syntax::spans(&console.edit.text, &palette, 0))
         .on_input_key(on_key);
     let line = row().h(32.0).px(12.0).gap(6.0).items_center().child(text(console.prompt.clone()).font(ty::MONO).color(c.accent)).child(input);
     let panel = surface(c).key("console-panel").w(WIDTH).h(HEIGHT).child(output).child(line);
@@ -257,7 +305,44 @@ mod tests {
         console.recall(true);
         console.recall(false);
         assert_eq!(console.edit.text, "    print('row', n)");
+        let wait_completion = |s: &mut State| {
+            let started = std::time::Instant::now();
+            while s.console.as_ref().expect("the console runs").completing.is_some() {
+                assert!(started.elapsed().as_secs() < 30, "the completion did not answer");
+                s.take_console_output();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        let console = s.console.as_mut().unwrap();
+        console.edit = TextEdit::new("x = pcbnew.GetBoa");
+        console.complete();
+        wait_completion(&mut s);
+        assert_eq!(s.console.as_ref().unwrap().edit.text, "x = pcbnew.GetBoard()", "one candidate completes the word after the last separator");
+        let console = s.console.as_mut().unwrap();
+        console.edit = TextEdit::new("pcbnew.Get");
+        console.complete();
+        wait_completion(&mut s);
+        let console = s.console.as_ref().unwrap();
+        assert!(console.edit.text.starts_with("pcbnew.Get"), "{:?}", console.edit.text);
+        assert!(console.lines.last().is_some_and(|line| line.contains("pcbnew.GetBoard()") && line.split("  ").count() > 1), "several candidates are listed: {:?}", console.lines.last());
         s.toggle_python_console_with(python);
         assert!(s.console.is_none(), "the second press closes the console");
+    }
+
+    #[test]
+    fn the_word_to_complete_is_the_dotted_name_after_the_last_separator() {
+        assert_eq!(completion_word("x = board.GetFileN"), "board.GetFileN");
+        assert_eq!(completion_word("print(boa"), "boa");
+        assert_eq!(completion_word("for n in "), "");
+        assert_eq!(completion_word("é.ab"), "é.ab");
+    }
+
+    #[test]
+    fn the_console_takes_the_interpreter_of_the_settings_before_the_variable_of_the_environment() {
+        let mut s = State::blank();
+        s.ui.common.api_interpreter_path = "C:/tools/python3.exe".to_owned();
+        assert_eq!(s.python_interpreter(), PathBuf::from("C:/tools/python3.exe"));
+        s.ui.common.api_interpreter_path = String::new();
+        assert_eq!(s.python_interpreter(), super::super::plugin_runner::python_program());
     }
 }

@@ -3338,6 +3338,13 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         palette::form::apply(s);
         tools::moved(s, [720.0, 420.0], &mut Tx::default());
     }),
+    ("paste-image-carry", |s| {
+        s.ui.view = View::Board;
+        let Ok(png) = std::fs::read("D:/kelvin/snaps/board/microwave-polygon-file.png") else { return };
+        s.ui.pointer = Some([720.0, 420.0]);
+        s.paste_content("", Some(kelvin_engine::sch::items::base64_encode(&png)));
+        tools::moved(s, [720.0, 420.0], &mut Tx::default());
+    }),
     ("table-cells-selected", tools::table_cells_scene),
     ("edit-vertices", |s| {
         s.set_view(View::Board);

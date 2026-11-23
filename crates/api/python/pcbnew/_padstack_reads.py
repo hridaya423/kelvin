@@ -255,6 +255,22 @@ PAD_ATTRIBUTE_NAMES = {C.PAD_ATTRIB_PTH: "PTH", C.PAD_ATTRIB_SMD: "SMD", C.PAD_A
 
 
 class PAD_READS:
+    def HasHole(self):
+        drill = self.GetDrillSize()
+        return drill.x > 0 and drill.y > 0
+
+    def HasDrilledHole(self):
+        drill = self.GetDrillSize()
+        return self.HasHole() and drill.x == drill.y
+
+    def GetEffectiveHoleShape(self):
+        from ._shape import SHAPE_SEGMENT
+
+        return SHAPE_SEGMENT(self.GetPosition(), self.GetPosition(), self.GetDrillSize().x)
+
+    def GetFriendlyName(self):
+        return "Pad"
+
     def _front_entry(self):
         return self._entry(C.F_Cu)
 

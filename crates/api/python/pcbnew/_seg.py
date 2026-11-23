@@ -61,20 +61,35 @@ class OPT_VECTOR2I:
         return True
 
 
+def _end_point(field, name):
+    def fget(self):
+        return getattr(self, field)
+
+    def fset(self, value):
+        if type(value) is not VECTOR2I:
+            raise TypeError(f"in method 'SEG_{name}_set', argument 2 of type 'VECTOR2I *'")
+        setattr(self, field, VECTOR2I(value.x, value.y))
+
+    return property(fget, fset)
+
+
 class SEG:
+    A = _end_point("_a", "A")
+    B = _end_point("_b", "B")
+
     def __init__(self, *arguments):
         self._index = -1
         if len(arguments) == 0:
-            self.A = VECTOR2I(0, 0)
-            self.B = VECTOR2I(0, 0)
+            self._a = VECTOR2I(0, 0)
+            self._b = VECTOR2I(0, 0)
         elif len(arguments) == 1 and isinstance(arguments[0], SEG):
             other = arguments[0]
-            self.A, self.B, self._index = VECTOR2I(other.A), VECTOR2I(other.B), other._index
+            self._a, self._b, self._index = VECTOR2I(other.A), VECTOR2I(other.B), other._index
         elif len(arguments) == 4:
-            self.A = VECTOR2I(arguments[0], arguments[1])
-            self.B = VECTOR2I(arguments[2], arguments[3])
+            self._a = VECTOR2I(arguments[0], arguments[1])
+            self._b = VECTOR2I(arguments[2], arguments[3])
         elif len(arguments) in (2, 3):
-            self.A, self.B = VECTOR2I(arguments[0]), VECTOR2I(arguments[1])
+            self._a, self._b = VECTOR2I(arguments[0]), VECTOR2I(arguments[1])
             if len(arguments) == 3:
                 self._index = int(arguments[2])
         else:
@@ -87,6 +102,12 @@ class SEG:
         return not self == other
 
     __hash__ = None
+
+    def CanonicalCoefs(self, qA, qB, qC):
+        raise TypeError("in method 'SEG_CanonicalCoefs', argument 2 of type 'SEG::ecoord &'")
+
+    def NearestPoints(self, aSeg, aPtA, aPtB, aDistSq):
+        raise TypeError("in method 'SEG_NearestPoints', argument 2 of type 'SEG const &'")
 
     @staticmethod
     def Square(a):
@@ -105,7 +126,7 @@ class SEG:
         return self.A + (self.B - self.A) / 2
 
     def Reverse(self):
-        self.A, self.B = self.B, self.A
+        self._a, self._b = self._b, self._a
 
     def Reversed(self):
         return SEG(self.B, self.A)

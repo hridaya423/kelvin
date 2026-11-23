@@ -163,7 +163,8 @@ class SHAPE(SHAPE_BASE):
         return _shape_ops.squared_distance(self, aP, aOutlineOnly)
 
     def Distance(self, aP):
-        return int(math.sqrt(float(self.SquaredDistance(aP, False))))
+        value = math.sqrt(float(self.SquaredDistance(aP, False)))
+        return int(value) if INT_MIN <= value <= INT_MAX else INT_MIN
 
     def PointInside(self, aPt, aAccuracy=0, aUseBBoxCache=False):
         from . import _shape_ops

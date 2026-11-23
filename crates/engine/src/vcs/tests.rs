@@ -88,6 +88,7 @@ fn commit_dates_print_as_kicad_prints_them() {
     assert_eq!(format_commit_date(951_782_399), "2000-Feb-28 23:59:59");
     assert_eq!(format_commit_date(951_782_400), "2000-Feb-29 00:00:00");
     assert_eq!(format_commit_date(951_868_800), "2000-Mar-01 00:00:00");
+    assert_eq!(format_iso_combined(1_700_000_000), "2023-11-14T22:13:20");
 }
 
 #[test]

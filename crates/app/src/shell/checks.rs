@@ -7,7 +7,7 @@ pub use run::{Checker, Checks, Row, Section};
 use inspect::Block;
 
 use kelvin_engine::jobs::{RPT_SEVERITY_ERROR, RPT_SEVERITY_EXCLUSION, RPT_SEVERITY_WARNING};
-use rune::{Color, Cursor, El, GrowthSpec, Icon, Key, ScrollSpec, col, el, row, spacer, text};
+use rune::{Color, Cursor, Drag, El, GrowthSpec, Phase, Icon, Key, ScrollSpec, col, el, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, Checkbox, ControlSize, Kit, Progress, SegmentedControl, TextInput};
 
 use super::chrome::{face, glide, hovered, icon_button, surface};
@@ -393,9 +393,32 @@ fn visual_diff(report: &inspect::Inspection, c: &Colors) -> Option<El> {
         .clip_rounded(radius::ROW)
         .children(visual.drawn.then(|| rune::effect(kelvin_app::canvas::CANVAS_MARK + super::PREVIEW as u32).w_full().h_full()));
     let chips = [(Shown::Schematic, visual.first_label()), (Shown::Both, "Both"), (Shown::Library, "Library")].map(|(shown, label)| {
-        report_chip(format!("checks-visual-{label}"), label, visual.shown == shown, c, move |s: &mut State| s.set_visual_shown(shown))
+        report_chip(format!("checks-visual-{label}"), label, visual.is_shown(shown), c, move |s: &mut State| s.set_visual_shown(shown))
     });
-    Some(col().gap(6.0).child(canvas).child(row().gap(2.0).role("tablist").label("Show").children(chips)))
+    let slider = matches!(visual.subject, inspect::VisualSubject::Footprint { .. }).then(|| blend_slider(visual.blend, c));
+    Some(col().gap(6.0).child(canvas).children(slider).child(row().gap(2.0).role("tablist").label("Show").children(chips)))
+}
+
+fn blend_slider(blend: u8, c: &Colors) -> El {
+    const TRACK_H: f32 = 4.0;
+    const KNOB: f32 = 10.0;
+    let track = row()
+        .key("checks-visual-blend")
+        .items_center()
+        .grow(1.0)
+        .h(space::ROW_H)
+        .cursor(Cursor::Pointer)
+        .help(format!("Blend the board footprint into the library footprint: {blend}%"))
+        .on_drag(|s: &mut State, d: &mut Drag, _| {
+            if d.phase == Phase::Up && d.cancelled() {
+                return;
+            }
+            s.set_visual_blend(((d.x / d.w).clamp(0.0, 1.0) * 100.0).round() as u8);
+        })
+        .child(el().grow(f32::from(blend)).h(TRACK_H).radius(2.0).fill(c.ink_muted))
+        .child(el().size(KNOB, KNOB).radius(KNOB / 2.0).fill(c.ink))
+        .child(el().grow(f32::from(100 - blend)).h(TRACK_H).radius(2.0).fill(c.ink.alpha(0.1)));
+    row().gap(6.0).items_center().child(text("Board").font(ty::LABEL).color(c.ink_muted)).child(track).child(text("Library").font(ty::LABEL).color(c.ink_muted))
 }
 
 fn inspection(s: &State, k: &Kit, c: &Colors) -> Option<El> {

@@ -204,8 +204,39 @@ fn compare_footprint_with_library_adds_a_visual_page_that_draws_the_board_the_li
     for shown in [Shown::Schematic, Shown::Library, Shown::Both] {
         s.set_visual_shown(shown);
         let visual = s.checks.inspection.as_ref().and_then(|report| report.visual.as_ref()).unwrap();
-        assert_eq!(visual.shown, shown);
+        assert!(visual.is_shown(shown));
         assert!(visual.drawn, "{shown:?} is drawn");
     }
+    s.set_visual_blend(30);
+    let visual = s.checks.inspection.as_ref().and_then(|report| report.visual.as_ref()).unwrap();
+    assert_eq!(visual.blend, 30);
+    assert!(visual.drawn, "a blend between the end states is drawn");
+    assert!([Shown::Schematic, Shown::Both, Shown::Library].iter().all(|&shown| !visual.is_shown(shown)), "no chip claims a blend of 30");
+    s.toggle_visual_ab();
+    assert_eq!(s.checks.inspection.as_ref().and_then(|report| report.visual.as_ref()).unwrap().blend, 0, "A and B toggle: a blend that is not 0 goes to the board");
+    s.toggle_visual_ab();
+    assert_eq!(s.checks.inspection.as_ref().and_then(|report| report.visual.as_ref()).unwrap().blend, 100, "and from the board to the library");
     let _ = fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_slider_fades_the_board_footprint_above_the_middle_and_the_library_footprint_below_it_as_kicad_does() {
+    use super::forced_transparency;
+    assert_eq!(forced_transparency(0), [0, 100]);
+    assert_eq!(forced_transparency(25), [0, 50]);
+    assert_eq!(forced_transparency(50), [0, 0]);
+    assert_eq!(forced_transparency(75), [50, 0]);
+    assert_eq!(forced_transparency(100), [100, 0]);
+}
+
+#[test]
+fn a_forced_transparency_takes_its_share_off_the_alpha_of_the_color() {
+    use kelvin_engine::settings::layer_ids::F_SILKS;
+    use kelvin_render::pcb::{ItemClass, Paint, Palette, RenderSettings};
+    let settings = RenderSettings::new(Palette::Kelvin);
+    let paint = |transparency| Paint { layer: F_SILKS, class: ItemClass::Other, inactive: false, opaque: false, net_color: 0, transparency };
+    let full = settings.get_color(paint(0)).a;
+    assert!(full > 0.0);
+    assert!((settings.get_color(paint(50)).a - full * 0.5).abs() < 1e-9);
+    assert_eq!(settings.get_color(paint(100)).a, 0.0);
 }

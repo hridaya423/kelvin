@@ -75,6 +75,7 @@ pub struct Paint {
     pub inactive: bool,
     pub opaque: bool,
     pub net_color: u16,
+    pub transparency: u8,
 }
 
 pub struct RenderSettings {
@@ -212,6 +213,9 @@ impl RenderSettings {
             ItemClass::FilledShape => self.opacity.filled_shape,
             ItemClass::Other => 1.0,
         };
+        if paint.transparency > 0 {
+            color.a *= 1.0 - f64::from(paint.transparency) / 100.0;
+        }
         if paint.opaque && color.a > 0.0 {
             color.a = 1.0;
         }

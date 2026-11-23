@@ -40,6 +40,7 @@ pub struct ViewOptions {
     pub drawing_sheet: Option<std::sync::Arc<kelvin_engine::project::drawing_sheet::DrawingSheet>>,
     pub file_name: String,
     pub selected_footprints: std::sync::Arc<HashSet<Kiid>>,
+    pub forced_transparency: std::sync::Arc<Vec<u8>>,
 }
 
 impl Default for ViewOptions {
@@ -58,6 +59,7 @@ impl Default for ViewOptions {
             drawing_sheet: None,
             file_name: String::new(),
             selected_footprints: std::sync::Arc::new(HashSet::new()),
+            forced_transparency: std::sync::Arc::new(Vec::new()),
         }
     }
 }
@@ -250,6 +252,7 @@ impl BoardScene {
             flipped: view.flipped,
             net_color_index: &view.net_color_index,
             selected_footprints: &view.selected_footprints,
+            forced_transparency: &view.forced_transparency,
         }
     }
 

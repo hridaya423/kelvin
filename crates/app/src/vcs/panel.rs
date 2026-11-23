@@ -6,7 +6,7 @@ use kelvin_engine::vcs::{Repository, UPDATE_INTERVAL_MAX};
 use rune_kit::{Button, ButtonVariant, Checkbox, Kit, SegmentedControl, Switch, TextArea, TextInput};
 use serde_json::json;
 
-use super::{Branch, Change, Info, Section, Snapshot, Vcs};
+use super::{Branch, Change, Info, RepositoryForm, Section, Snapshot, Vcs};
 use crate::theme::kit;
 use crate::shell::chrome::{group_label, icon_button, surface};
 use crate::shell::{State, icons};
@@ -418,6 +418,7 @@ fn branches(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {
 }
 
 const CONNECTIONS: [&str; 3] = ["HTTPS", "SSH", "Local"];
+const REPOSITORY_SIGN_INS: [&str; 3] = ["Password", "SSH", "Local"];
 
 fn labelled(label: &str, input: El, c: &Colors) -> El {
     col().gap(4.0).child(field_label(label, c)).child(input)
@@ -635,14 +636,12 @@ fn preferences(s: &State, k: &Kit, c: &Colors) -> El {
             .child(labelled("Author e-mail", email, c))
             .child(rule(c))
             .child(text("Repositories").font(ty::LABEL_STRONG).color(c.ink))
-            .child(repositories(&v.repositories, c)),
+            .child(repositories(v, k, c)),
     )
 }
 
-fn repositories(list: &[Repository], c: &Colors) -> El {
-    if list.is_empty() {
-        return quiet("No repository has a saved sign-in yet.", c);
-    }
+fn repositories(v: &Vcs, k: &Kit, c: &Colors) -> El {
+    let list = &v.repositories;
     let rows = list.iter().enumerate().map(|(index, repository)| {
         let login = match repository.auth_type.as_str() {
             "ssh" if repository.ssh_path.is_empty() => format!("SSH, {}", repository.username),
@@ -650,12 +649,61 @@ fn repositories(list: &[Repository], c: &Colors) -> El {
             "password" => format!("Password, {}", repository.username),
             _ => "Local".to_owned(),
         };
-        col().gap(2.0)
+        col().gap(4.0)
             .key(format!("vcs-repository-{index}"))
             .child(text(repository.name.clone()).font(ty::LABEL).color(c.ink))
             .child(quiet(login, c))
+            .child(
+                row().gap(8.0)
+                    .items_center()
+                    .child(Checkbox::new(repository.active).label("Active").on_toggle(move |s: &mut State| s.vcs_repository_toggle_active(index)).build(k).key(format!("vcs-repository-active-{index}")))
+                    .child(spacer())
+                    .child(Button::new("Edit").variant(ButtonVariant::Outline).on_press(move |s: &mut State| s.vcs_repository_form(Some(index))).build(k).key(format!("vcs-repository-edit-{index}")))
+                    .child(Button::new("Remove").variant(ButtonVariant::Outline).on_press(move |s: &mut State| s.vcs_repository_remove(index)).build(k).key(format!("vcs-repository-remove-{index}"))),
+            )
     });
-    col().gap(8.0).children(rows)
+    let head = if list.is_empty() { Some(quiet("No repository has a saved sign-in yet.", c)) } else { None };
+    let add = row().child(spacer()).child(Button::new("Add repository").variant(ButtonVariant::Outline).disabled(v.repository_form.is_some()).on_press(|s: &mut State| s.vcs_repository_form(None)).build(k).key("vcs-repository-add"));
+    col().gap(8.0).children(v.repository_form.as_deref().map(|form| repository_form(form, k, c))).children(head).children(rows).child(add)
+}
+
+fn repository_form(form: &RepositoryForm, k: &Kit, c: &Colors) -> El {
+    let name = TextInput::new(&form.name).label("Name").placeholder("The address if empty").width(None).on_edit(|s: &mut State| &mut s.vcs.repository_form.as_mut().expect("open").name).build(k).key("vcs-repository-name");
+    let path = TextInput::new(&form.path)
+        .label("Address")
+        .placeholder("https://example.com/team/board.git")
+        .width(None)
+        .on_edit(|s: &mut State| &mut s.vcs.repository_form.as_mut().expect("open").path)
+        .on_submit(|s: &mut State, _| s.vcs_repository_save())
+        .build(k)
+        .key("vcs-repository-path");
+    let kind = SegmentedControl::new(&REPOSITORY_SIGN_INS, Some(form.kind))
+        .label("Sign-in")
+        .width(None)
+        .on_pick(|s: &mut State, i, _| {
+            if let Some(form) = s.vcs.repository_form.as_mut() {
+                form.kind = i;
+            }
+        })
+        .build(k)
+        .key("vcs-repository-kind");
+    let user = TextInput::new(&form.username).label("User name").width(None).disabled(form.kind == 2).on_edit(|s: &mut State| &mut s.vcs.repository_form.as_mut().expect("open").username).build(k).key("vcs-repository-user");
+    let key = TextInput::new(&form.key_path).label("Private key").placeholder("The default key if empty").width(None).disabled(form.kind != 1).on_edit(|s: &mut State| &mut s.vcs.repository_form.as_mut().expect("open").key_path).build(k).key("vcs-repository-key");
+    col().gap(8.0)
+        .child(text(if form.index.is_some() { "Edit repository" } else { "Add repository" }).font(ty::LABEL_STRONG).color(c.ink))
+        .child(labelled("Name", name, c))
+        .child(labelled("Address", path, c))
+        .child(labelled("Sign-in", kind, c))
+        .child(labelled("User name", user, c))
+        .child(labelled("Private key", key, c))
+        .children(form.problem.map(|problem| text(problem).font(ty::LABEL).color(c.error).wrap().key("vcs-repository-problem")))
+        .child(
+            row().gap(8.0)
+                .child(spacer())
+                .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.vcs.repository_form = None).build(k).key("vcs-repository-cancel"))
+                .child(Button::new("Save").variant(ButtonVariant::Submit).on_press(|s: &mut State| s.vcs_repository_save()).build(k).key("vcs-repository-save")),
+        )
+        .child(rule(c))
 }
 
 fn git_off(s: &State, info: &Info, k: &Kit, c: &Colors) -> El {

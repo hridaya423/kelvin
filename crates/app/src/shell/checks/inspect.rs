@@ -35,10 +35,37 @@ pub enum VisualSubject {
 pub struct VisualDiff {
     pub subject: VisualSubject,
     pub shown: Shown,
+    pub blend: u8,
     pub drawn: bool,
 }
 
+pub const BLEND_BOARD: u8 = 0;
+pub const BLEND_BOTH: u8 = 50;
+pub const BLEND_LIBRARY: u8 = 100;
+
+fn blend_of(shown: Shown) -> u8 {
+    match shown {
+        Shown::Schematic => BLEND_BOARD,
+        Shown::Both => BLEND_BOTH,
+        Shown::Library => BLEND_LIBRARY,
+    }
+}
+
+fn forced_transparency(blend: u8) -> [u8; 2] {
+    let pct = f64::from(blend) / 100.0;
+    let board = if pct < 0.5 { 0.0 } else { (pct - 0.5) * 2.0 };
+    let library = if pct > 0.5 { 0.0 } else { 1.0 - pct * 2.0 };
+    [board, library].map(|value| (value * 100.0).round() as u8)
+}
+
 impl VisualDiff {
+    pub fn is_shown(&self, shown: Shown) -> bool {
+        match self.subject {
+            VisualSubject::Symbol { .. } => self.shown == shown,
+            VisualSubject::Footprint { .. } => self.blend == blend_of(shown),
+        }
+    }
+
     pub fn first_label(&self) -> &'static str {
         match self.subject {
             VisualSubject::Symbol { .. } => "Schematic",
@@ -269,6 +296,7 @@ impl State {
         let visual = self.engine.as_ref().and_then(|engine| engine.footprint_diff_pair(footprint)).map(|(board, library)| VisualDiff {
             subject: VisualSubject::Footprint { board: Box::new(board), library: Box::new(library) },
             shown: Shown::Both,
+            blend: BLEND_BOTH,
             drawn: false,
         });
         if let Some(report) = self.checks.inspection.as_mut().filter(|_| visual.is_some()) {
@@ -300,8 +328,21 @@ impl State {
     pub fn set_visual_shown(&mut self, shown: Shown) {
         if let Some(visual) = self.checks.inspection.as_mut().and_then(|report| report.visual.as_mut()) {
             visual.shown = shown;
+            visual.blend = blend_of(shown);
         }
         self.refresh_visual_diff();
+    }
+
+    pub fn set_visual_blend(&mut self, blend: u8) {
+        if let Some(visual) = self.checks.inspection.as_mut().and_then(|report| report.visual.as_mut()) {
+            visual.blend = blend.min(BLEND_LIBRARY);
+        }
+        self.refresh_visual_diff();
+    }
+
+    pub fn toggle_visual_ab(&mut self) {
+        let Some(blend) = self.checks.inspection.as_ref().and_then(|report| report.visual.as_ref()).map(|visual| visual.blend) else { return };
+        self.set_visual_blend(if blend == BLEND_BOARD { BLEND_LIBRARY } else { BLEND_BOARD });
     }
 
     fn refresh_visual_diff(&mut self) {
@@ -327,11 +368,10 @@ impl State {
                     render.layer_colors = colors.into_iter().collect();
                 })
             }
-            VisualSubject::Footprint { board, library } => match visual.shown {
-                Shown::Schematic => footprints_preview(&[&**board], size),
-                Shown::Library => footprints_preview(&[&**library], size),
-                Shown::Both => footprints_preview(&[&**board, &**library], size),
-            },
+            VisualSubject::Footprint { board, library } => {
+                let [board_fade, library_fade] = forced_transparency(visual.blend);
+                footprints_preview(&[(&**board, board_fade), (&**library, library_fade)], size)
+            }
         };
         let drawn = preview.is_some();
         if let Some(preview) = preview {
@@ -372,7 +412,7 @@ fn visual_of(engine: &kelvin_engine::core::Engine, id: Kiid) -> Option<VisualDif
         })
         .collect();
     let library = engine.libraries().symbol(&format!("{}:{}", symbol.lib_id.lib_nickname, symbol.lib_id.item_name)).ok()?;
-    Some(VisualDiff { subject: VisualSubject::Symbol { schematic: placed, library, unit: symbol.unit, body_style: symbol.body_style }, shown: Shown::Both, drawn: false })
+    Some(VisualDiff { subject: VisualSubject::Symbol { schematic: placed, library, unit: symbol.unit, body_style: symbol.body_style }, shown: Shown::Both, blend: BLEND_BOTH, drawn: false })
 }
 
 #[cfg(test)]

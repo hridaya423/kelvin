@@ -133,6 +133,7 @@ pub struct PaintState<'a> {
     pub flipped: bool,
     pub net_color_index: &'a HashMap<i32, u16>,
     pub selected_footprints: &'a HashSet<Kiid>,
+    pub forced_transparency: &'a [u8],
 }
 
 pub mod deps {
@@ -165,6 +166,7 @@ pub struct Painter<'a> {
     pub locked_shadow_margin: i32,
     pub class: ItemClass,
     pub net_color: u16,
+    pub transparency: u8,
 }
 
 impl<'a> Painter<'a> {
@@ -178,6 +180,7 @@ impl<'a> Painter<'a> {
             locked_shadow_margin: ((0.1 * pcb_iu_per_mm()).round() as i32) * 4,
             class: ItemClass::Other,
             net_color: 0,
+            transparency: 0,
         }
     }
 
@@ -193,7 +196,7 @@ impl<'a> Painter<'a> {
 
     pub fn on(&mut self, layer: i32, color_layer: i32, lod: f64) {
         self.gal.layer = layer;
-        self.gal.paint = Paint { layer: color_layer, class: self.class, inactive: false, opaque: false, net_color: if takes_net_color(color_layer) { self.net_color } else { 0 } };
+        self.gal.paint = Paint { layer: color_layer, class: self.class, inactive: false, opaque: false, net_color: if takes_net_color(color_layer) { self.net_color } else { 0 }, transparency: self.transparency };
         self.gal.lod = lod;
         self.gal.fade = 0.0;
     }

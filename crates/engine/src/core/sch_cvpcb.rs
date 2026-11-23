@@ -260,6 +260,7 @@ fn component_json(index: usize, component: &Component, missing: bool) -> Value {
         "pin_count": component.pin_count,
         "ids": component.kiids,
         "missing": missing,
+        "pin_functions": component.nets.iter().filter(|net| !net.pin_function.is_empty()).map(|net| json!({ "pin": net.pin_name, "function": net.pin_function })).collect::<Vec<Value>>(),
     })
 }
 

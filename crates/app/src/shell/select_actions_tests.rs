@@ -465,9 +465,10 @@ fn the_library_browsers_show_the_library_trees_and_stay_where_they_are_when_open
     s.run(Action::ShowSymbolBrowser);
     assert_eq!(s.ui.view, View::Symbol, "a second run does not close the tree");
     s.run(Action::ShowFootprintBrowser);
-    assert_eq!(s.ui.view, View::Footprint);
+    assert!(s.footprint_viewer.is_some(), "the footprint browser opens the viewer frame");
     s.run(Action::ShowFootprintBrowser);
-    assert_eq!(s.ui.view, View::Footprint);
+    assert!(s.footprint_viewer.is_some());
+    s.fpv_close();
 }
 
 #[test]

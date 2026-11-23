@@ -97,6 +97,7 @@ pub struct Select {
     pub filter: filter::Filters,
     pub filter_open: bool,
     pub entered: Option<Kiid>,
+    pub autostart: Option<super::sheet_draw::Kind>,
 }
 
 impl Select {
@@ -312,8 +313,10 @@ pub fn lasso_key(s: &mut State, ev: &KeyEvent) -> bool {
 }
 
 pub fn moved(s: &mut State, point: [f32; 2]) -> bool {
+    let hover = super::autostart::hover(s, point);
+    let hover_changed = std::mem::replace(&mut s.tools.select.autostart, hover) != hover;
     if s.tools.select.lasso.is_none() {
-        return false;
+        return hover_changed;
     }
     let at = world(s, point);
     if let Some(lasso) = s.tools.select.lasso.as_mut() {

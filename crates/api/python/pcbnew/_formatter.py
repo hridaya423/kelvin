@@ -1,3 +1,6 @@
+import itertools
+import os
+
 from ._maps import wxString
 from ._string import string
 
@@ -112,6 +115,49 @@ class STRING_FORMATTER(OUTPUTFORMATTER):
 
     def __repr__(self):
         return f"<pcbnew.STRING_FORMATTER; proxy of <Swig Object of type 'STRING_FORMATTER *' at 0x{id(self):x}> >"
+
+
+_TEMP_COUNTER = itertools.count()
+
+
+class FILE_OUTPUTFORMATTER(OUTPUTFORMATTER):
+    def __init__(self, *arguments):
+        if len(arguments) == 0:
+            raise TypeError("Wrong number or type of arguments for overloaded function 'new_FILE_OUTPUTFORMATTER'.")
+        if len(arguments) > 1:
+            raise TypeError("in method 'new_FILE_OUTPUTFORMATTER', argument 2 of type 'wxChar const *'")
+        name = arguments[0]
+        if isinstance(name, wxString):
+            raise TypeError("in method 'new_FILE_OUTPUTFORMATTER', argument 1 of type 'wxString const &'")
+        self._quote_char = '"'
+        self._path = name.decode("utf-8") if isinstance(name, bytes) else str(name)
+        self._temp = f"{self._path}.kicad-save-{os.getpid()}-{next(_TEMP_COUNTER)}"
+        try:
+            self._handle = open(self._temp, "w", encoding="utf-8", newline=None)
+        except OSError:
+            raise RuntimeError(f"Unable to open {self._path} for writing.") from None
+
+    def __del__(self):
+        handle = getattr(self, "_handle", None)
+        if handle is not None:
+            handle.close()
+            try:
+                os.remove(self._temp)
+            except OSError:
+                pass
+
+    def _write(self, text):
+        self._handle.write(text)
+
+    def Finish(self):
+        if self._handle is not None:
+            self._handle.close()
+            self._handle = None
+            os.replace(self._temp, self._path)
+        return True
+
+    def __repr__(self):
+        return f"<pcbnew.FILE_OUTPUTFORMATTER; proxy of <Swig Object of type 'FILE_OUTPUTFORMATTER *' at 0x{id(self):x}> >"
 
 
 class KI_PARAM_ERROR:

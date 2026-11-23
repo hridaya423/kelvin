@@ -30,6 +30,7 @@ def _entry(index, plugin):
         "index": index,
         "name": plugin.GetName(),
         "category": plugin.GetCategoryName(),
+        "class_name": plugin.GetClassName(),
         "description": plugin.GetDescription(),
         "show_toolbar_button": bool(plugin.show_toolbar_button),
         "icon": plugin.icon_file_name,
@@ -38,12 +39,15 @@ def _entry(index, plugin):
 
 
 def list_plugins(options):
+    from . import plugins
+
     entries = []
     for index, plugin in enumerate(_registered(options)):
         try:
             entries.append(_entry(index, plugin))
         except Exception:
             traceback.print_exc(file=sys.stderr)
+    print(json.dumps({"trace": plugins.GetWizardsBackTrace()}))
     print(json.dumps(entries))
     return 0
 

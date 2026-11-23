@@ -481,6 +481,10 @@ items_of(list(board.Zones()), "ZONE", ZONE_GETTERS)
 drawings = list(board.GetDrawings())
 items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE"], "PCB_SHAPE", SHAPE_GETTERS)
 items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
+DIMENSION_GETTERS = ["GetStart", "GetEnd", "GetPosition", "GetPrefix", "GetSuffix", "GetOverrideText", "GetOverrideTextEnabled", "GetPrecision", "GetUnitsMode", "GetUnitsFormat", "GetSuppressZeroes", "GetArrowLength", "GetLineThickness", "GetExtensionOffset", "GetKeepTextAligned", "GetTextPositionMode", "GetArrowDirection", "GetMeasuredValue", "GetValueText", "GetUnits", "GetText", "GetTextPos", "GetLayer", "GetTextThickness", "GetTextAngleDegrees"]
+dimensions = [item for item in drawings if item.GetClass().startswith("PCB_DIM_")]
+items_of(dimensions, "PCB_DIMENSION", DIMENSION_GETTERS)
+items_of([item for item in dimensions if item.GetClass() in ("PCB_DIM_ALIGNED", "PCB_DIM_ORTHOGONAL")], "PCB_DIM_ALIGNED", ["GetHeight", "GetExtensionHeight"])
 
 nets = sorted(board.GetNetsByName().items(), key=lambda pair: str(pair[0]))
 for name, net in nets[:SAMPLE]:
@@ -789,6 +793,25 @@ if shape is not None:
     call("edit.shape.Flip", lambda: shape.Flip(shape_centre, pcbnew.FLIP_DIRECTION_LEFT_RIGHT))
     for getter in ("GetShape", "GetStart", "GetEnd", "GetLayer", "GetBoundingBox"):
         call(f"edit.shape.after_flip.{getter}", lambda: getattr(shape, getter)())
+
+dimension = pick([item for item in board.GetDrawings() if item.GetClass() == "PCB_DIM_ALIGNED"])
+if dimension is not None:
+    call("edit.dimension.SetPrefix", lambda: dimension.SetPrefix("L="))
+    call("edit.dimension.SetSuffix", lambda: dimension.SetSuffix("!"))
+    call("edit.dimension.SetPrecision", lambda: dimension.SetPrecision(pcbnew.DIM_PRECISION_X_XX))
+    call("edit.dimension.SetSuppressZeroes", lambda: dimension.SetSuppressZeroes(True))
+    call("edit.dimension.SetUnitsMode", lambda: dimension.SetUnitsMode(pcbnew.DIM_UNITS_MODE_INCH))
+    call("edit.dimension.SetUnitsFormat", lambda: dimension.SetUnitsFormat(pcbnew.DIM_UNITS_FORMAT_PAREN_SUFFIX))
+    call("edit.dimension.SetArrowLength", lambda: dimension.SetArrowLength(900000))
+    call("edit.dimension.SetLineThickness", lambda: dimension.SetLineThickness(123000))
+    call("edit.dimension.SetKeepTextAligned", lambda: dimension.SetKeepTextAligned(False))
+    for getter in DIMENSION_GETTERS:
+        call(f"edit.dimension.after_set.{getter}", lambda: getattr(dimension, getter)())
+    call("edit.dimension.SetOverrideText", lambda: dimension.SetOverrideText("manual"))
+    call("edit.dimension.SetOverrideTextEnabled", lambda: dimension.SetOverrideTextEnabled(True))
+    call("edit.dimension.after_override.GetText", lambda: dimension.GetText())
+    call("edit.dimension.Update", lambda: dimension.Update())
+    call("edit.dimension.after_update.GetText", lambda: dimension.GetText())
 
 added = None
 

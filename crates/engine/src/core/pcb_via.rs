@@ -42,6 +42,7 @@ pub(super) const ADD_VIA: CommandDef = CommandDef {
                   A via that violates DRC (a clearance or hole clearance of the board's rules, a rule area that \n                  keeps vias out, a disallow rule) is refused, as KiCad refuses it with its router setting for DRC \n                  violations off.",
     args: &[
         ArgDef::new("at", ArgKind::Point, "The via's centre, [x, y] in nanometres.").required(),
+        ArgDef::new("allow_drc_violations", ArgKind::Bool, "Place the via although it violates DRC, as KiCad does when the router setting Allow DRC violations is on."),
         ArgDef::new("diameter", ArgKind::Integer, "A custom via diameter in nanometres, given with drill."),
         ArgDef::new("drill", ArgKind::Integer, "A custom drill diameter in nanometres, given with diameter."),
         ArgDef::new(
@@ -285,7 +286,7 @@ fn add_via(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         return Err(CommandError::argument("net", "only a point covered by filled zones of more than one net takes a net".to_string()));
     }
     let rules_path = commit.design().file(DocId::Board).with_extension("kicad_dru");
-    if violates_drc(board, commit.project(), rules_path.is_file().then_some(rules_path.as_path()), via.clone()) {
+    if !args.opt_bool("allow_drc_violations").unwrap_or(false) && violates_drc(board, commit.project(), rules_path.is_file().then_some(rules_path.as_path()), via.clone()) {
         return Err(CommandError::Refused("Via location violates DRC.".to_string()));
     }
     commit.add(DocId::Board, Item::Board(BoardItem::Track(BoardTrack::Via(via))))?;

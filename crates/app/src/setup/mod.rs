@@ -6,6 +6,7 @@ mod buses;
 mod component_classes;
 mod constraints;
 mod defaults;
+mod embedded;
 mod field_names;
 mod fields;
 mod finish;
@@ -91,6 +92,7 @@ pub enum Body {
     PinMap(pin_map::Draft),
     Buses(buses::Draft),
     BomPresets(bom_presets::Draft),
+    Embedded(embedded::Draft),
 }
 
 pub struct Page {
@@ -187,6 +189,7 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Design Rules", "Component Classes", "component_classes", "Component classes", "component_classes.set"),
             ("Design Rules", "Custom Rules", "custom_rules", "Custom rules", "custom_rules.set"),
             ("Design Rules", "Violation Severity", "board_severities", "Violation severities", "drc_severities.set"),
+            ("Embedded Files", "Embedded Files", "embedded_files", "", "board.set_embedded_fonts"),
         ],
         Kind::Schematic => vec![
             ("General", "Formatting", "schematic_formatting", "Formatting preferences", "schematic_formatting.set"),
@@ -198,7 +201,15 @@ fn layout(kind: Kind) -> Vec<Layout> {
             ("Project", "Net Classes", "net_classes", "Net classes", "net_classes.set"),
             ("Project", "Bus Alias Definitions", "bus_aliases", "Bus alias definitions", "bus_aliases.set"),
             ("Project", "Text Variables", "text_variables", "Text variables", "text_variables.set"),
+            ("Embedded Files", "Embedded Files", "embedded_files", "", "sch.set_embedded_fonts"),
         ],
+    }
+}
+
+fn page_value(engine: &kelvin_engine::core::Engine, kind: Kind, query: &str) -> Value {
+    match query {
+        "embedded_files" => embedded::value(engine, kind),
+        _ => engine.query("setup", &json!({ "page": query })).expect("the setup query reads every page"),
     }
 }
 
@@ -227,6 +238,7 @@ fn fill(kind: Kind, query: &str, value: &Value, units: EdaUnits) -> Body {
         "pin_map" => Body::PinMap(pin_map::Draft::load(value)),
         "bus_aliases" => Body::Buses(buses::Draft::load(value)),
         "bom_presets" => Body::BomPresets(bom_presets::Draft::load(value)),
+        "embedded_files" => Body::Embedded(embedded::Draft::load(value)),
         _ => unreachable!("a page of the layout"),
     }
 }
@@ -257,6 +269,7 @@ impl Body {
             Body::PinMap(d) => Ok(d.args()),
             Body::Buses(d) => d.args(),
             Body::BomPresets(d) => Ok(d.args()),
+            Body::Embedded(d) => Ok(d.args()),
         }
     }
 }
@@ -294,7 +307,7 @@ impl State {
         let pages = layout(kind)
             .into_iter()
             .map(|page| {
-                let value = engine.query("setup", &json!({ "page": page.2 })).expect("the setup query reads every page");
+                let value = page_value(engine, kind, page.2);
                 let mut page = Page::new(kind, page, &value, units);
                 if let Body::Rules(draft) = &mut page.body
                     && value["exists"] == true
@@ -577,6 +590,7 @@ fn page_view(s: &State, d: &Dialog, room: f32, layer: &mut Vec<El>) -> El {
         Body::PinMap(draft) => draft.view(s),
         Body::Buses(draft) => draft.view(s, k, fault),
         Body::BomPresets(draft) => draft.view(s, k),
+        Body::Embedded(draft) => draft.view(s, k, d.kind),
     };
     col()
         .key(format!("setup-body-{}", d.current))

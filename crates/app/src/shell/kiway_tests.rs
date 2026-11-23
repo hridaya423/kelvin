@@ -159,7 +159,9 @@ fn the_netlist_mail_answers_the_kicad_netlist_of_the_open_schematic() {
     assert!(payload.contains("(components") && payload.contains("(nets"));
     let mut checked = "annotation message".to_owned();
     s.express_mail(Frame::Schematic, Mail::SchGetNetlist, &mut checked);
-    assert!(checked.starts_with("(export"), "a fully annotated schematic passes the annotation check of a non-empty payload");
+    let without_date = |netlist: &str| netlist.lines().filter(|line| !line.trim_start().starts_with("(date ")).collect::<Vec<_>>().join("
+");
+    assert_eq!(without_date(&checked), without_date(&payload), "a fully annotated schematic passes the annotation check of a non-empty payload");
 }
 
 #[test]

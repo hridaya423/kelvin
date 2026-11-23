@@ -86,3 +86,7 @@ Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon a
 ## Scope move of 2026-11-23 18:33
 
 The user raised the cap of child agents from eight to ten on 2026-11-23 (the user's words: "can you make sure it is working as much as possible bro. like you can raise it to about 2 more lanes. so 10 lanes. i want it done ASAP"). At most ten child agents run at one time; never an eleventh. Lane `pyapi` (new) takes five of your rows (stream `py-extra`): Python scripting: pcbnew package, `CONNECTIVITY_DATA`, `CN_DISJOINT_NET_ENTRY`, `PLOTTER` and `UTILS_STEP_MODE; Python scripting: pcbnew package, `SHAPE_ARC`, `SHAPE_LINE_CHAIN_BASE`, `SHAPE_SIMPLE` and the missing members; Python scripting: pcbnew package, the missing members of `FOOTPRINT` (101), `PAD` (109), `PADSTACK` (79), `PCB; Python scripting: pcbnew package, the missing members of `ZONE` (82), `ZONE_SETTINGS` (23), `ZONE_FILLER` (1),; Python scripting: pcbnew package, the missing members of `EDA_SHAPE` (52), `EDA_TEXT` (34), `PCB_SHAPE` (12), . You keep the other rows of `ipc-api`. Build no class or member of those five rows.
+
+## Scope move of 2026-11-23 20:02
+
+The row "the missing members of `BOARD` (125)" went to the new lane pyapi3. Do not work on it. Yours stay: the five plugins, the other SWIG classes, the four not started rows of functions and classes, `i18n`, `app-events`.

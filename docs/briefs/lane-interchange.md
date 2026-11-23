@@ -49,3 +49,7 @@ Work order of the relay, 2026-11-23 16:50 and 16:54 (the user: "ok hmu as soon a
 ## Scope move of 2026-11-23 18:34
 
 Yours (stream `ix-extra`), from the list check of the dialog classes by lane views: Restore Project from Local History; Git commit; Git switch branch; Generate Database Connection; Preferences page Common > Version Control. Each is a port of the KiCad dialog and closes verified by its control list (the relay's ruling of 17:02): control list, choices and defaults compared with the source, a judged snapshot, a test that opens it, changes the fields, applies and checks the written file.
+
+## Scope move of 2026-11-23 19:56
+
+To lane board (it had no row): the four open rows Legacy schematic writer, Legacy symbol library writer, 3D model loader X3D, gEDA footprint library delete (stream `board-extra` now), and the whole stream `dialogs-pcb` (its `unverified: ` rows). Do not work on them. Yours stay: `vcs`, `import-*`, `design-blocks`, `ix-extra`.

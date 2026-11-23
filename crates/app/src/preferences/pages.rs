@@ -595,7 +595,92 @@ static MAINTENANCE: [Row; 6] = [
     Row::Button("Reset All Program Settings to Defaults", Maintenance::ResetAll),
 ];
 
-pub static PAGES: [Page; 30] = [
+const FP_LAYERS: Names = &[
+    ("F.SilkS", "F.Silkscreen"),
+    ("B.SilkS", "B.Silkscreen"),
+    ("F.Fab", "F.Fab"),
+    ("B.Fab", "B.Fab"),
+    ("F.CrtYd", "F.Courtyard"),
+    ("B.CrtYd", "B.Courtyard"),
+    ("F.Cu", "F.Cu"),
+    ("B.Cu", "B.Cu"),
+    ("F.Adhes", "F.Adhesive"),
+    ("B.Adhes", "B.Adhesive"),
+    ("F.Paste", "F.Paste"),
+    ("B.Paste", "B.Paste"),
+    ("F.Mask", "F.Mask"),
+    ("B.Mask", "B.Mask"),
+    ("Dwgs.User", "User.Drawings"),
+    ("Cmts.User", "User.Comments"),
+    ("Eco1.User", "User.Eco1"),
+    ("Eco2.User", "User.Eco2"),
+];
+
+const fn fp_line(label: &'static str, path: &'static str) -> Row {
+    ranged_real(label, path, "mm", 0.000001, 100.0)
+}
+
+const fn fp_size(label: &'static str, path: &'static str) -> Row {
+    ranged_real(label, path, "mm", 0.001, 250.0)
+}
+
+const fn fp_thickness(label: &'static str, path: &'static str) -> Row {
+    ranged_real(label, path, "mm", 0.000001, 250.0)
+}
+
+static FP_DEFAULTS: &[Row] = &[
+    Row::Group("Default Properties for New Graphic Items"),
+    Row::Group("Silk Layers"),
+    fp_line("Line thickness", "design_settings.silk_line_width"),
+    fp_size("Text width", "design_settings.silk_text_size_h"),
+    fp_size("Text height", "design_settings.silk_text_size_v"),
+    fp_thickness("Text thickness", "design_settings.silk_text_thickness"),
+    Row::Check("Italic", "design_settings.silk_text_italic"),
+    Row::Group("Copper Layers"),
+    fp_line("Line thickness", "design_settings.copper_line_width"),
+    fp_size("Text width", "design_settings.copper_text_size_h"),
+    fp_size("Text height", "design_settings.copper_text_size_v"),
+    fp_thickness("Text thickness", "design_settings.copper_text_thickness"),
+    Row::Check("Italic", "design_settings.copper_text_italic"),
+    Row::Group("Edge Cuts"),
+    fp_line("Line thickness", "design_settings.edge_line_width"),
+    Row::Group("Courtyards"),
+    fp_line("Line thickness", "design_settings.courtyard_line_width"),
+    Row::Group("Fab Layers"),
+    fp_line("Line thickness", "design_settings.fab_line_width"),
+    fp_size("Text width", "design_settings.fab_text_size_h"),
+    fp_size("Text height", "design_settings.fab_text_size_v"),
+    fp_thickness("Text thickness", "design_settings.fab_text_thickness"),
+    Row::Check("Italic", "design_settings.fab_text_italic"),
+    Row::Group("Other Layers"),
+    fp_line("Line thickness", "design_settings.others_line_width"),
+    fp_size("Text width", "design_settings.others_text_size_h"),
+    fp_size("Text height", "design_settings.others_text_size_v"),
+    fp_thickness("Text thickness", "design_settings.others_text_thickness"),
+    Row::Check("Italic", "design_settings.others_text_italic"),
+    Row::Group("Default Properties for New Dimension Objects"),
+    Row::Pick("Units", "design_settings.dimensions.units", &[(0, "Inches"), (1, "Mils"), (2, "Millimeters"), (3, "Automatic")]),
+    Row::Pick("Units format", "design_settings.dimensions.units_format", &[(0, "1234"), (1, "1234 mm"), (2, "1234 (mm)")]),
+    Row::Pick("Precision", "design_settings.dimensions.precision", &[(0, "0"), (1, "0.0"), (2, "0.00"), (3, "0.000"), (4, "0.0000"), (5, "0.00000")]),
+    Row::Check("Suppress trailing zeroes", "design_settings.dimensions.suppress_zeroes"),
+    Row::Pick("Text position", "design_settings.dimensions.text_position", &[(0, "Outside"), (1, "Inline")]),
+    Row::Check("Keep text aligned", "design_settings.dimensions.keep_text_aligned"),
+    Row::Number { label: "Arrow length", path: "design_settings.dimensions.arrow_length", unit: "mm", scale: 1e-6, whole: false, range: None },
+    Row::Number { label: "Extension line offset", path: "design_settings.dimensions.extension_offset", unit: "mm", scale: 1e-6, whole: false, range: None },
+    Row::Group("Default Field Properties for New Footprints"),
+    Row::Text("Reference designator", "design_settings.default_footprint_text_items.0.0"),
+    Row::Check("Show reference designator", "design_settings.default_footprint_text_items.0.1"),
+    Row::Name("Reference designator layer", "design_settings.default_footprint_text_items.0.2", FP_LAYERS),
+    Row::Text("Value", "design_settings.default_footprint_text_items.1.0"),
+    Row::Check("Show value", "design_settings.default_footprint_text_items.1.1"),
+    Row::Name("Value layer", "design_settings.default_footprint_text_items.1.2", FP_LAYERS),
+    Row::Group("Default Text Items for New Footprints"),
+    Row::Text("Text item", "design_settings.default_footprint_text_items.2.0"),
+    Row::Check("Show text item", "design_settings.default_footprint_text_items.2.1"),
+    Row::Name("Text item layer", "design_settings.default_footprint_text_items.2.2", FP_LAYERS),
+];
+
+pub static PAGES: [Page; 31] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -621,6 +706,7 @@ pub static PAGES: [Page; 30] = [
     Page { group: "Footprint Editor", title: "Editing Options", file: File::FootprintEditor, rows: &FP_EDITING },
     Page { group: "Footprint Editor", title: "Origin & Axes", file: File::FootprintEditor, rows: &FP_ORIGIN },
     Page { group: "Footprint Editor", title: "Grids", file: File::FootprintEditor, rows: &FP_GRIDS },
+    Page { group: "Footprint Editor", title: "Default Values", file: File::FootprintEditor, rows: FP_DEFAULTS },
     Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
     Page { group: "Program", title: "Packages and Updates", file: File::Kicad, rows: &PACKAGES },
     Page { group: "Program", title: "Maintenance", file: File::Common, rows: &MAINTENANCE },

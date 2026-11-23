@@ -155,3 +155,31 @@ fn an_easyeda_board_a_geda_board_and_an_easyeda_pro_project_import_their_board_t
     assert!(!result["schematics"].is_null(), "{result}");
     let _ = fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn a_loaded_board_without_a_copper_edge_clearance_gets_the_half_of_its_widest_edge_line() {
+    use crate::pcb::board::Board;
+    use crate::pcb::item::Drawing;
+    use crate::pcb::layer::EDGE_CUTS;
+    use crate::pcb::shape::{Shape, ShapeType};
+
+    let directory = private_directory("edge-clearance");
+    let project = directory.join("p.kicad_pro");
+    fs::write(&project, "{}\n").expect("the project is written");
+    let mut board = Board::default();
+    board.legacy.design_settings_loaded = true;
+    for width in [100_000, 250_000] {
+        let mut shape = Shape::new(ShapeType::Segment);
+        shape.layer = EDGE_CUTS;
+        shape.base.stroke.width = width;
+        board.drawings.push(Drawing::Shape(shape));
+    }
+    super::project_import_settings::store_loaded_settings(&project, &mut board).expect("the settings are stored");
+    let read = |project: &Path| ProjectFile::parse(&fs::read_to_string(project).expect("the project is read")).expect("the project parses");
+    assert_eq!(read(&project).get("board.design_settings.rules.min_copper_edge_clearance"), Some(&json!(0.125)));
+
+    board.legacy.copper_edge_clearance = Some(500_000);
+    super::project_import_settings::store_loaded_settings(&project, &mut board).expect("the settings are stored");
+    assert_eq!(read(&project).get("board.design_settings.rules.min_copper_edge_clearance"), Some(&json!(0.5)), "a loaded clearance is kept");
+    let _ = fs::remove_dir_all(&directory);
+}

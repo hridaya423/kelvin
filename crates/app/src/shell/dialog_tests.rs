@@ -3222,6 +3222,10 @@ fn grid_origin_opens_with_the_current_origin_and_ok_sets_the_grid_origin_with_on
     assert_eq!(s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.design.grid_origin, kelvin_engine::geom::V2::ZERO);
     s.run(Action::GridOrigin);
     assert_eq!(args(&s)["point"], json!([0, 0]), "the dialog shows the origin again after the undo");
+    fill(&mut s, "x", "12.5");
+    fill(&mut s, "y", "-3");
+    (s.palette.form.as_ref().unwrap().dialog.unwrap().buttons[0].press)(&mut s);
+    assert_eq!(args(&s)["point"], json!([0, 0]), "the button Reset sets both fields to zero");
 }
 
 #[test]

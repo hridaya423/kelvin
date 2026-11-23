@@ -410,7 +410,7 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
         ("eeschema.InteractiveDrawing.autoplaceAllSheetPins", sheet_idle),
         ("eeschema.InteractiveDrawing.syncSheetPins", sheet_idle),
         ("eeschema.InteractiveEdit.swapPinLabels", never),
-        ("eeschema.InteractiveEdit.swapUnitLabels", never),
+        ("eeschema.InteractiveEdit.swapUnitLabels", multiple_units_idle),
         ("eeschema.InteractiveEdit.swapPins", never),
         ("eeschema.InteractiveEdit.assignNetclass", connected_idle),
         ("eeschema.InteractiveEdit.findNetInInspector", connected_idle),
@@ -579,6 +579,36 @@ fn change_to_entries() -> Vec<Entry> {
         push(&mut e, Kind::Action(name), condition, -1);
     }
     e
+}
+
+pub(in crate::shell) fn same_symbol_multi_unit_selection(s: &State) -> Vec<Kiid> {
+    let selected = s.shown_selection();
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return Vec::new() };
+    if s.ui.view != View::Schematic || selected.len() < 2 {
+        return Vec::new();
+    }
+    let screen = sheets.screen(schematic);
+    let path = &schematic.hierarchy[sheets.current].path;
+    let mut units: Vec<(i32, Kiid)> = Vec::new();
+    let mut first: Option<(String, &kelvin_engine::sch::common::LibId, usize)> = None;
+    for id in &selected {
+        let Some(SchItem::Symbol(symbol)) = screen.items.iter().find(|item| item.uuid() == *id) else { return Vec::new() };
+        if screen.lib_symbols.get(&symbol.sch_symbol_library_name()).is_none_or(|lib| lib.unit_count < 2) {
+            return Vec::new();
+        }
+        let identity = (kelvin_engine::sch::annotate::symbol_ref(symbol, path), &symbol.lib_id, symbol.pins.len());
+        if first.as_ref().is_some_and(|first| *first != identity) {
+            return Vec::new();
+        }
+        first = Some(identity);
+        units.push((symbol.unit, *id));
+    }
+    units.sort();
+    units.into_iter().map(|(_, id)| id).collect()
+}
+
+fn multiple_units_idle(s: &State) -> bool {
+    !same_symbol_multi_unit_selection(s).is_empty() && editing_schematic(s) && idle(s)
 }
 
 fn selected_placed_symbol(s: &State) -> Option<(Kiid, &kelvin_engine::sch::symbol::Symbol, &kelvin_engine::sch::lib_symbol::LibSymbol)> {
@@ -816,6 +846,44 @@ mod tests {
         assert_eq!(names(&s), "closeOutline deleteLastPoint");
         s.go_to_sheet(1);
         assert_eq!(names(&s), "leaveSheet closeOutline deleteLastPoint", "below the root sheet Leave Sheet comes first");
+    }
+
+    #[test]
+    fn swap_unit_labels_shows_for_two_units_of_one_symbol_and_not_for_one_unit_or_two_symbols() {
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = State::blank();
+            s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+            s.set_view(View::Schematic);
+            let Some(first) = pick(&mut s, &|screen| symbol(screen, false, true)) else { continue };
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            let screen = s.sheets.as_ref().unwrap().screen(schematic);
+            let path = &schematic.hierarchy[s.sheets.as_ref().unwrap().current].path;
+            let reference_of = |id: Kiid| screen.items.iter().find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.uuid == id => Some((kelvin_engine::sch::annotate::symbol_ref(symbol, path), symbol.unit)),
+                _ => None,
+            });
+            let (reference, unit) = reference_of(first).unwrap();
+            let sibling = screen.items.iter().find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.uuid != first && reference_of(symbol.uuid) == Some((reference.clone(), symbol.unit)) && symbol.unit != unit => Some(symbol.uuid),
+                _ => None,
+            });
+            let other = screen.items.iter().find_map(|item| match item {
+                SchItem::Symbol(symbol) if kelvin_engine::sch::annotate::symbol_ref(symbol, path) != reference => Some(symbol.uuid),
+                _ => None,
+            });
+            let Some(sibling) = sibling else { continue };
+            let names = |s: &State| declared(s, &schematic_menu()).join(" ");
+            s.set_selection([first, sibling].into_iter().collect());
+            assert!(names(&s).contains("swapUnitLabels"), "two units of {reference} in {project}: {}", names(&s));
+            s.set_selection([first].into_iter().collect());
+            assert!(!names(&s).contains("swapUnitLabels"), "one unit");
+            s.set_selection([first, other.unwrap()].into_iter().collect());
+            assert!(!names(&s).contains("swapUnitLabels"), "two symbols with two references");
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
     }
 
     #[test]

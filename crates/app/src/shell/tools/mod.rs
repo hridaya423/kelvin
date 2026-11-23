@@ -493,6 +493,10 @@ pub fn start_pick(s: &mut State, item: bool, x: &'static str, y: &'static str, t
     pick::start(s, item, x, y, then);
 }
 
+pub fn start_pick_member(s: &mut State) {
+    pick::start_member(s);
+}
+
 #[cfg(test)]
 pub fn dynamic_ratsnest_lines(s: &State) -> usize {
     match &s.tools.active {
@@ -1373,4 +1377,7 @@ pub fn group_properties_scene(s: &mut State) {
     let member = s.engine.as_ref().and_then(|engine| engine.design().pcb().groups[0].members.first().copied());
     s.set_selection(member.into_iter().collect());
     s.run(crate::shell::keymap::Action::GroupProperties);
+    if let Some(details) = s.palette.form.as_mut().and_then(|form| form.details.as_deref_mut()) {
+        details.selected = Some(1);
+    }
 }

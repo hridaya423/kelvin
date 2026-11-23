@@ -47,7 +47,7 @@ impl EmbeddedFilesDialog {
     }
 }
 
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
@@ -66,7 +66,7 @@ fn dialog(s: &mut State) -> &mut EmbeddedFilesDialog {
 }
 
 impl Target {
-    fn call(&self, verb: &str, mut args: serde_json::Value) -> Call {
+    pub(crate) fn call(&self, verb: &str, mut args: serde_json::Value) -> Call {
         let command = match self {
             Target::Board => format!("board.{verb}_embedded_file"),
             Target::Schematic => format!("sch.{verb}_embedded_file"),
@@ -160,11 +160,7 @@ impl State {
     pub fn close_embedded_files_ok(&mut self) {
         let Some(dialog) = self.embedded_files.take() else { return };
         for op in &dialog.ops {
-            let call = match op {
-                Op::Add(path) => dialog.target.call("add", json!({ "file": path.to_string_lossy() })),
-                Op::Remove(name) => dialog.target.call("remove", json!({ "name": name })),
-            };
-            self.engine_call(call);
+            self.engine_call(op_call(&dialog.target, op));
         }
         if let Some(embed) = dialog.fonts.filter(|embed| self.engine_embedded_fonts(&dialog.target) != Some(*embed)) {
             self.apply_embedded_fonts(&dialog.target, embed);
@@ -174,19 +170,7 @@ impl State {
 
     pub fn embedded_file_list(&self) -> Vec<(String, &'static str)> {
         let (Some(dialog), Some(engine)) = (self.embedded_files.as_ref(), self.engine.as_ref()) else { return Vec::new() };
-        let mut files = files_of(engine, &dialog.target);
-        for op in &dialog.ops {
-            match op {
-                Op::Remove(name) => files.retain(|(held, _)| held != name),
-                Op::Add(path) => {
-                    let name = file_name(path);
-                    if !files.iter().any(|(held, _)| *held == name) {
-                        files.push((name.clone(), extension_label(&name)));
-                    }
-                }
-            }
-        }
-        files
+        staged_files(files_of(engine, &dialog.target), &dialog.ops)
     }
 
     pub fn embedded_fonts(&self) -> Option<bool> {
@@ -225,49 +209,83 @@ impl State {
     }
 
     pub fn embedded_files_add(&mut self, path: &Path) {
-        let name = file_name(path);
-        if !self.embedded_file_list().iter().any(|(held, _)| *held == name) {
-            dialog(self).ops.push(Op::Add(path.to_path_buf()));
-        }
-        dialog(self).selected = Some(name);
+        let files = self.embedded_file_list();
+        let dialog = dialog(self);
+        dialog.selected = Some(stage_add(&mut dialog.ops, &files, path));
     }
 
     pub fn embedded_files_remove(&mut self) {
         let Some(name) = dialog(self).selected.take() else { return };
-        let dialog = dialog(self);
-        match dialog.ops.iter().rposition(|op| matches!(op, Op::Add(path) if file_name(path) == name)) {
-            Some(at) => {
-                dialog.ops.remove(at);
-            }
-            None => dialog.ops.push(Op::Remove(name)),
-        }
+        stage_remove(&mut dialog(self).ops, name);
     }
 
     pub fn embedded_files_extract(&mut self, path: &Path) {
         let Some(name) = dialog(self).selected.clone() else { return };
-        let target = dialog(self).target.clone();
-        let staged = dialog(self).ops.iter().rev().find_map(|op| match op {
-            Op::Add(source) if file_name(source) == name => Some(source.clone()),
-            _ => None,
-        });
-        let Some(engine) = self.engine.as_ref() else { return };
-        let result = if let Some(source) = staged {
-            std::fs::copy(&source, path).map(|_| ()).map_err(|error| format!("Could not write '{}': {error}", path.display()))
-        } else {
-            match target {
-            Target::Board => engine.extract_board_embedded_file(&name, path),
-            Target::Schematic => engine.extract_schematic_embedded_file(&name, path),
-            Target::Footprint(document) => engine.extract_footprint_embedded_file(&document, &name, path),
-            Target::BoardFootprint(id) => engine.extract_board_footprint_embedded_file(id, &name, path),
+        let (Some(engine), Some(dialog)) = (self.engine.as_ref(), self.embedded_files.as_mut()) else { return };
+        dialog.status = Some(extract_status(engine, &dialog.target, &dialog.ops, &name, path));
+    }
+}
+
+pub(crate) fn op_call(target: &Target, op: &Op) -> Call {
+    match op {
+        Op::Add(path) => target.call("add", json!({ "file": path.to_string_lossy() })),
+        Op::Remove(name) => target.call("remove", json!({ "name": name })),
+    }
+}
+
+pub(crate) fn staged_files(mut files: Vec<(String, &'static str)>, ops: &[Op]) -> Vec<(String, &'static str)> {
+    for op in ops {
+        match op {
+            Op::Remove(name) => files.retain(|(held, _)| held != name),
+            Op::Add(path) => {
+                let name = file_name(path);
+                if !files.iter().any(|(held, _)| *held == name) {
+                    files.push((name.clone(), extension_label(&name)));
+                }
+            }
+        }
+    }
+    files
+}
+
+pub(crate) fn stage_add(ops: &mut Vec<Op>, files: &[(String, &'static str)], path: &Path) -> String {
+    let name = file_name(path);
+    if !files.iter().any(|(held, _)| *held == name) {
+        ops.push(Op::Add(path.to_path_buf()));
+    }
+    name
+}
+
+pub(crate) fn stage_remove(ops: &mut Vec<Op>, name: String) {
+    match ops.iter().rposition(|op| matches!(op, Op::Add(path) if file_name(path) == name)) {
+        Some(at) => {
+            ops.remove(at);
+        }
+        None => ops.push(Op::Remove(name)),
+    }
+}
+
+pub(crate) fn extract_status(engine: &kelvin_engine::core::Engine, target: &Target, ops: &[Op], name: &str, path: &Path) -> (String, bool) {
+    let staged = ops.iter().rev().find_map(|op| match op {
+        Op::Add(source) if file_name(source) == name => Some(source.clone()),
+        _ => None,
+    });
+    let result = if let Some(source) = staged {
+        std::fs::copy(&source, path).map(|_| ()).map_err(|error| format!("Could not write '{}': {error}", path.display()))
+    } else {
+        match target {
+            Target::Board => engine.extract_board_embedded_file(name, path),
+            Target::Schematic => engine.extract_schematic_embedded_file(name, path),
+            Target::Footprint(document) => engine.extract_footprint_embedded_file(document, name, path),
+            Target::BoardFootprint(id) => engine.extract_board_footprint_embedded_file(*id, name, path),
             Target::Symbol(lib_id) => {
                 let (library, symbol) = lib_id.split_once(':').unwrap_or_default();
-                engine.extract_symbol_embedded_file(library, symbol, &name, path)
+                engine.extract_symbol_embedded_file(library, symbol, name, path)
             }
-            }
-        };
-        dialog(self).status = Some(match result {
-            Ok(()) => (format!("Extracted '{name}' to '{}'", path.display()), false),
-            Err(error) => (error, true),
-        });
+        }
+    };
+    match result {
+        Ok(()) => (format!("Extracted '{name}' to '{}'", path.display()), false),
+        Err(error) => (error, true),
     }
 }

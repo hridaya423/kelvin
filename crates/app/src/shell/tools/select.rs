@@ -801,6 +801,34 @@ mod tests {
     }
 
     #[test]
+    fn a_footprint_whose_layer_is_hidden_is_hit_only_where_an_item_on_a_visible_layer_is() {
+        use kelvin_engine::pcb::layer::{B_ADHES, B_CU, Lset};
+        let path = std::path::Path::new(PIC);
+        if !path.is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(path, s.look(), None).unwrap());
+        s.set_view(View::Board);
+        s.canvases[crate::shell::BOARD].set_viewport([1200.0, 800.0]);
+        let none = Modifiers::default();
+        let (id, at) = {
+            let board = &s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1;
+            let footprint = board.footprints.iter().find(|footprint| footprint.layer != B_CU && !footprint.pads.is_empty() && kelvin_engine::pcb::footprint_layers::layer_bounding_box(board, footprint, Lset::of(&[B_ADHES])).is_none()).expect("a front footprint with nothing on the back adhesive layer");
+            (footprint.uuid, footprint.pads[0].pos)
+        };
+        let hit = |s: &State| {
+            let picked = board::point(s, at, 1000.0, none);
+            picked.kept.iter().chain(&picked.more).any(|c| c.id == id)
+        };
+        assert!(hit(&s), "with every layer visible a click on its pad finds the footprint");
+        for row in &mut s.doc.layers {
+            row.visible = i32::from(row.id.0) == B_ADHES.0;
+        }
+        assert!(!hit(&s), "with only the back adhesive layer visible no item of the footprint is on a visible layer: the footprint is not hit");
+    }
+
+    #[test]
     fn a_visibility_ratio_below_one_drops_the_candidates_that_an_opaque_item_above_hides() {
         let path = std::path::Path::new(PIC);
         if !path.is_file() {

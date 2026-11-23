@@ -621,6 +621,10 @@ Before it: round 2, scope sch-edit, slice 5, gates at `4077b2f5` (numbers in `do
 
 ## For the orchestrator
 
+06:55 Override individual item colors row done (painter reads `Sheets::override_item_colors`; palette action `kelvin.Colors.overrideItemColors`; scenes `item-colors-own` and `item-colors-theme` judged; no Preferences colour page, noted `unverified:`). menu_reach (whole file), reach, keymap, reachability tests pass.
+
+06:20 Orders of 05:57 and 06:15 done. `electric.sch` ERC equal (the item map of the report walks the R-tree order after the markers; `import-misc kicad_legacy_sch`: erc equal 14, different 0). Click and Double-click: keys Enter and End bound, keyboard click reaches a running tool (after one canvas press); menu_reach (whole file) and `cargo test -p kelvin-app reach` pass. Flaky under load, green alone: `core::pcb_tests::place_footprint_applies_the_default_styles_...`.
+
 05:45 Rescue Symbols and Remap Legacy Library Symbols rows done (engine `project.rescue_symbols`, query `project.rescue_candidates`, `project.remap_symbols`; Project Rescue Helper and Remap Symbols dialogs; scenes `rescue-symbols`, `remap-symbols` judged; `cargo te` 2,585 passed, dialog tests 159, menu_reach green). `unverified:` notes in the ledger rows (no legacy schematic reader, so the legacy rescuer is not ported). Orchestrator order of 05:17 done: keymap row for `eeschema.InteractiveEdit.swapPins`, both menu_reach tests pass (commit `b1f1d5f39`). Flaky under load, green alone: `import::geda::picture_tests::a_picture_of_gif_or_jpeg_comes_in_as_png_...` (the temp folder name is the same for one angle, mirror and format in two tests).
 
 05:10 Swap Pins row done (engine `pin.swap_pins`, test, `unverified:` note: no pin selection in the app).
@@ -959,3 +963,10 @@ Answered at 07:14, and done:
 - Menu probe (orchestrator 01:31, `inert.txt`): `eeschema.InspectionTool.checkSymbol` cured (`symbol_checker` module, a test runs the entry, scenes `symbol-checker-warnings` and `symbol-checker-clean` judged). Copy as Text cured for the schematic and the symbol editor (`Action::CopyAsText`; also fixed in the engine: the query now flattens a derived symbol, LM358 derives from LM2904). Interactive Delete Tool cured for the schematic and the symbol editor (`Active::Delete`, test). Export Drawing to Clipboard cured (`shell/sheet_image.rs`, the test renders the page). `showLibraryTree` and `addLibrary` resolve in the symbol editor (the probe list was older than the rows). Rescue Symbols and Remap Legacy Library Symbols: reason written in the rows (not ported; the next [M] slices). Entries of other streams in the list (Help, zoom, search, print, language, plugins reload, Update Schematic from PCB, Show Bus Syntax Help, Show Datasheet, Exclude Marker, Manage Design Block Libraries, Save All, Symbol Library Browser) belong to app-wire, sync, checks, board-plot and setup-panels and are not mine.
 - Library file field of the Simulation Model Editor: a long path now shows an ellipsis and the end of the path from the first separator that fits, so a folder name is never cut in the middle (`shortened` in `sim_model_dialog/view.rs`).
 - Also: User-defined Signals edit in place and the Syntax help list (row closed except completion and the grid).
+
+## 2026-11-23 Pin selection, pin menu entries, API rows, cross-probing of pins
+
+- Closed on this head: SaveCopyOfDocument (the copy writes a `.kicad_prl` with all defaults), InjectDrcError (`Board::markers`), HitTest narrowed (groups false, dimensions by text box and shapes), the schematic context menu entries Pin Function, Pin Helpers, `swapPins`, `swapPinLabels` (command `pin.helper`, `Pick::PinAlt`, `Pick::PinHelper`), editing option `input.allow_unconstrained_pin_swaps`, and cross-probing of a pin (`P<ref>/<pin>` entries and `$PART ... $PAD:`, status line texts of KiCad).
+- A symbol pin is a `SubItem` (kind "symbol pin") of the sheet; `State.api` is boxed (state size test).
+- Gate: `cargo test -p kelvin-app` 1275 passed, 0 failed on this head; `cargo xtask comments` 0 forbidden.
+- Open: Symbol Properties item 4 (Edit Symbol of a cache-only symbol) when its row appears; `bus_to_net_conflict` waits for the orchestrator; the unverified notes in the ledger (no canvas highlight or centring on a selected pin, no handles) come after.

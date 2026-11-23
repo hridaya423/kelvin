@@ -88,7 +88,36 @@ pub fn hovered(s: &State, id: List) -> Option<usize> {
     s.ui.hover.filter(|h| h.0 == id).map(|h| h.1)
 }
 
+pub fn toolbar_button(s: &super::State) -> f32 {
+    s.ui.common.appearance_toolbar_icon_size as f32 + 4.0
+}
+
+pub fn tool_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, active: bool) -> El {
+    glyph_button(c, key, glyph, size, size * 4.0 / 7.0, active)
+}
+
+pub fn action_button(c: &Colors, key: String, glyph: Option<&'static Icon>, label: &str, size: f32, active: bool) -> El {
+    match glyph {
+        Some(glyph) => tool_button(c, key, glyph, size, active),
+        None => button_face(c, key, size, active).child(text(initials(label)).font(ty::MICRO).color(if active { c.ink } else { c.ink_muted })),
+    }
+}
+
+fn initials(label: &str) -> String {
+    let words: Vec<&str> = label.split_whitespace().collect();
+    let letters: String = if words.len() > 1 { words.iter().filter_map(|word| word.chars().next()).take(2).collect() } else { label.chars().take(2).collect() };
+    letters.to_uppercase()
+}
+
 pub fn icon_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, active: bool) -> El {
+    glyph_button(c, key, glyph, size, 16.0, active)
+}
+
+fn glyph_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, glyph_size: f32, active: bool) -> El {
+    button_face(c, key, size, active).child(icon(glyph, glyph_size).color(if active { c.ink } else { c.ink_muted }))
+}
+
+fn button_face(c: &Colors, key: String, size: f32, active: bool) -> El {
     let r = if size >= space::CONTROL { radius::ROW } else { radius::TIP };
     el().key(key)
         .size(size, size)
@@ -99,7 +128,6 @@ pub fn icon_button(c: &Colors, key: String, glyph: &'static Icon, size: f32, act
         .press(c.active)
         .cursor(Cursor::Pointer)
         .motion(motion::FAST)
-        .child(icon(glyph, 16.0).color(if active { c.ink } else { c.ink_muted }))
 }
 
 pub fn group_label(c: &Colors, title: &str) -> El {

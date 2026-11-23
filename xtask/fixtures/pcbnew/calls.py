@@ -280,6 +280,18 @@ TEXT_GETTERS = [
     "Type",
     "GetClass",
     "GetBoundingBox",
+    "GetAutoThickness",
+    "GetEffectiveTextPenWidth",
+    ("GetEffectiveTextPenWidth", (300000,)),
+    "GetTextThicknessProperty",
+    "GetFontName",
+    "GetFontProp",
+    "IsDefaultFormatting",
+    "GetTextColor",
+    "GetTextStyleName",
+    "HasHyperlink",
+    "GetHyperlink",
+    "GetDrawPos",
 ]
 
 call("board.GetFileName", lambda: os.path.basename(board.GetFileName()))
@@ -504,7 +516,31 @@ items_of(arcs, "PCB_ARC", ARC_GETTERS)
 items_of(list(board.Zones()), "ZONE", ZONE_GETTERS)
 drawings = list(board.GetDrawings())
 items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE"], "PCB_SHAPE", SHAPE_GETTERS)
+EDA_SHAPE_COMMON = ["IsSolidFill", "GetFillMode", "GetFillModeProp", "IsAnyFill", "IsHatchedFill", "IsFilledForHitTesting", "GetLineColor", "GetFillColor", "GetCornerRadius", "IsClosed", "IsProxyItem", "ShowShape", "SHAPE_T_asString", "GetPointCount", "IsPolyShapeValid", "GetTopLeft", "GetBotRight", "EndsSwapped", "GetHatchLineSpacing", "GetHatchLineWidth", "GetEffectiveWidth", "GetPolyPoints", "GetSegmentAngle"]
+EDA_SHAPE_KIND = {
+    pcbnew.SHAPE_T_SEGMENT: ["GetLength"],
+    pcbnew.SHAPE_T_ARC: ["GetLength", "IsClockwiseArc"],
+    pcbnew.SHAPE_T_POLY: ["GetLength"],
+    pcbnew.SHAPE_T_RECT: ["GetRectangleWidth", "GetRectangleHeight"],
+}
+for kind in sorted(EDA_SHAPE_KIND):
+    items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE" and item.GetShape() == kind], f"PCB_SHAPE.kind{kind}", EDA_SHAPE_COMMON + EDA_SHAPE_KIND[kind])
+items_of([item for item in drawings if item.GetClass() == "PCB_SHAPE" and item.GetShape() not in EDA_SHAPE_KIND], "PCB_SHAPE.other", EDA_SHAPE_COMMON)
+for item in sample([item for item in drawings if item.GetClass() == "PCB_SHAPE" and item.GetShape() == pcbnew.SHAPE_T_RECT], uuid_of):
+    for degrees in (0, 90, 180, 270):
+        call(f"PCB_SHAPE[{uuid_of(item)}].GetCornersInSequence({degrees})", lambda: item.GetCornersInSequence(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T)))
 items_of([item for item in drawings if item.GetClass() == "PCB_TEXT"], "PCB_TEXT", TEXT_GETTERS)
+for value in (-1, 0, 1):
+    call(f"EDA_TEXT.MapHorizJustify({value})", lambda: pcbnew.EDA_TEXT.MapHorizJustify(value))
+    call(f"EDA_TEXT.MapVertJustify({value})", lambda: pcbnew.EDA_TEXT.MapVertJustify(value))
+for href in ("#3", "page", "", "#", "x#y"):
+    call(f"EDA_TEXT.IsGotoPageHref({href!r})", lambda: pcbnew.EDA_TEXT.IsGotoPageHref(href))
+for destination in ("2", "", "a b"):
+    call(f"EDA_TEXT.GotoPageHref({destination!r})", lambda: pcbnew.EDA_TEXT.GotoPageHref(destination))
+levenshtein_texts = sample([item for item in drawings if item.GetClass() == "PCB_TEXT"], uuid_of)
+for first in levenshtein_texts:
+    for second in levenshtein_texts:
+        call(f"PCB_TEXT[{uuid_of(first)}].Levenshtein({uuid_of(second)})", lambda: first.Levenshtein(second))
 DIMENSION_GETTERS = ["GetStart", "GetEnd", "GetPosition", "GetPrefix", "GetSuffix", "GetOverrideText", "GetOverrideTextEnabled", "GetPrecision", "GetUnitsMode", "GetUnitsFormat", "GetSuppressZeroes", "GetArrowLength", "GetLineThickness", "GetExtensionOffset", "GetKeepTextAligned", "GetTextPositionMode", "GetArrowDirection", "GetMeasuredValue", "GetValueText", "GetUnits", "GetText", "GetTextPos", "GetLayer", "GetTextThickness", "GetTextAngleDegrees"]
 dimensions = [item for item in drawings if item.GetClass().startswith("PCB_DIM_")]
 items_of(dimensions, "PCB_DIMENSION", DIMENSION_GETTERS)
@@ -968,6 +1004,19 @@ for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for ent
         call(f"edit.{label}.Duplicate", lambda: duplicate_state(picked))
         call(f"edit.{label}.Clone", lambda: clone_state(picked))
 
+def swap_state(first, second):
+    uuids = [first.m_Uuid.AsString(), second.m_Uuid.AsString()]
+    first.SwapItemData(second)
+    swapped = [normalize(first.GetPosition()), normalize(second.GetPosition()), first.m_Uuid.AsString() == uuids[1], second.m_Uuid.AsString() == uuids[0], first.GetClass()]
+    first.SwapItemData(second)
+    return swapped + [first.m_Uuid.AsString() == uuids[0], second.m_Uuid.AsString() == uuids[1]]
+
+
+for label, pool in (("track", list(board.GetTracks())), ("shape", [entry for entry in board.GetDrawings() if entry.GetClass() == "PCB_SHAPE"]), ("footprint", list(board.GetFootprints()))):
+    same_class = [entry for entry in pool if pool and entry.GetClass() == pool[0].GetClass()]
+    if len(same_class) >= 2:
+        call(f"edit.{label}.SwapItemData", lambda: swap_state(same_class[0], same_class[1]))
+
 for label, pool in (("track", list(board.GetTracks())), ("shape", list(board.GetDrawings())), ("pad", list(board.GetPads())), ("footprint", list(board.GetFootprints()))):
     for item in sample([entry for entry in pool if label != "shape" or entry.GetClass() == "PCB_SHAPE"], uuid_of):
         for method in ("GetMaxError", "BoardLayerCount", "BoardCopperLayerCount", "BoardLayerSet", "GetFPRelativePosition", "GetParentAsString"):
@@ -989,6 +1038,22 @@ if 1 <= zone_count <= 6:
     call("edit.zone_fill.Fill", fill_zones)
     call("edit.zone_fill.save", lambda: pcbnew.SaveBoard(ZONE_FILL_PATH, zone_fill["board"]))
     call("edit.zone_fill.digest", lambda: text_digest(ZONE_FILL_PATH))
+
+ZONE_SUBSET_SOURCE = os.path.join(os.path.dirname(BOARD_PATH), "zone_subset.kicad_pcb")
+ZONE_SUBSET_PATH = os.path.join(os.path.dirname(BOARD_PATH), "zone_subset_filled.kicad_pcb")
+if 2 <= zone_count <= 6:
+    zone_subset = {}
+
+    def fill_first_zone():
+        import shutil as _shutil
+
+        _shutil.copyfile(BOARD_PATH, ZONE_SUBSET_SOURCE)
+        zone_subset["board"] = pcbnew.LoadBoard(ZONE_SUBSET_SOURCE)
+        return pcbnew.ZONE_FILLER(zone_subset["board"]).Fill(list(zone_subset["board"].Zones())[:1])
+
+    call("edit.zone_subset.Fill", fill_first_zone)
+    call("edit.zone_subset.save", lambda: pcbnew.SaveBoard(ZONE_SUBSET_PATH, zone_subset["board"]))
+    call("edit.zone_subset.digest", lambda: text_digest(ZONE_SUBSET_PATH))
 
 call("edit.LoadBoard", load_reloaded)
 call("edit.reloaded.footprints", lambda: len(reloaded.GetFootprints()))
@@ -1426,5 +1491,182 @@ for index, values in enumerate(VECTOR3_CASES):
         call(f"{label}x{other_index}.Cross", lambda: V3(*values).Cross(V3(*other_values)))
         call(f"{label}x{other_index}.eq", lambda: V3(*values) == V3(*other_values))
         call(f"{label}x{other_index}.ne", lambda: V3(*values) != V3(*other_values))
+
+UNIT_SCALES = ["pcbIUScale", "schIUScale", "unityScale", "drawSheetIUScale", "gerbIUScale"]
+UNIT_VALUES = [0, 1, -1, 25400, 1234567, 0.5, 3.14159265, 1e-7, 7]
+UNIT_TEXTS = ["", "0", "1.5", "-1.5", "+2", "1,5", "1.2.3", ".5", "5.", "-", "10mm", "10 MM", "2.54cm", "5um", "5µm", "100mil", "10thou", "1in", "1oz", "90deg", "3.14rad", "10ps", "10fs", "5ps/in", "5ps/cm", "5ps/mm", "  7 mm  ", "abc", "1e5", "5 psx"]
+UNIT_SMALL_TEXTS = ["", "0", "1", "1.5", "-1.5", ".5", "10mm", "5um", "100mil", "abc", "1.2.3"]
+for scale_name in UNIT_SCALES:
+    scale = getattr(pcbnew, scale_name)
+    for attribute in ("IU_PER_MM", "IU_PER_MILS", "IU_PER_PS", "IU_PER_PS_PER_MM", "MM_PER_IU"):
+        call(f"{scale_name}.{attribute}", lambda: getattr(scale, attribute))
+    for value in (0, 1, -1, 7, 1234, -1234, 100000, 2147483):
+        for method in ("IUTomm", "IUToMils", "MilsToIU"):
+            call(f"{scale_name}.{method}({value})", lambda: getattr(scale, method)(value))
+    for value in (0.0, 0.5, -0.5, 1.5, 0.0254, -2.54, 123.456):
+        call(f"{scale_name}.mmToIU({value})", lambda: scale.mmToIU(value))
+    for data_type in range(6):
+        call(f"GetScaleForInternalUnitType({scale_name},{data_type})", lambda: pcbnew.GetScaleForInternalUnitType(scale, data_type))
+        for value in (0, 1, -1, 1234567, 25400, 3):
+            call(f"FormatInternalUnits({scale_name},{value},{data_type})", lambda: pcbnew.FormatInternalUnits(scale, value, data_type))
+    call(f"FormatInternalUnits({scale_name},vec)", lambda: pcbnew.FormatInternalUnits(scale, pcbnew.VECTOR2I(1500000, -2540)))
+    for unit in range(13):
+        for value in UNIT_VALUES:
+            call(f"ToUserUnit({scale_name},{unit},{value})", lambda: pcbnew.ToUserUnit(scale, unit, value))
+            call(f"FromUserUnit({scale_name},{unit},{value})", lambda: pcbnew.FromUserUnit(scale, unit, value))
+            for data_type in range(6):
+                for add in ((False,) if data_type == 3 else (False, True)):
+                    call(f"StringFromValue({scale_name},{unit},{value},{add},{data_type})", lambda: pcbnew.StringFromValue(scale, unit, value, add, data_type))
+                    call(f"MessageTextFromValue({scale_name},{unit},{value},{add},{data_type})", lambda: pcbnew.MessageTextFromValue(scale, unit, value, add, data_type))
+        for text in UNIT_TEXTS:
+            for data_type in (0, 3, 4):
+                call(f"DoubleValueFromString({scale_name},{unit},{text!r},{data_type})", lambda: pcbnew.DoubleValueFromString(scale, unit, text, data_type))
+                call(f"ValueFromString({scale_name},{unit},{text!r},{data_type})", lambda: pcbnew.ValueFromString(scale, unit, text, data_type))
+        provider = pcbnew.UNITS_PROVIDER(scale, unit)
+        label = f"UNITS_PROVIDER({scale_name},{unit})"
+        call(f"{label}.GetUserUnits", lambda: provider.GetUserUnits())
+        call(f"{label}.GetIuScale", lambda: provider.GetIuScale().IU_PER_MM)
+        call(f"{label}.GetTypeFromUnits", lambda: provider.GetTypeFromUnits(unit))
+        for data_type in range(6):
+            call(f"{label}.GetUnitsFromType({data_type})", lambda: provider.GetUnitsFromType(data_type))
+            for value in (0, 1, -1, 25400, 0.5, 3.14159):
+                call(f"{label}.StringFromValue({value},{data_type})", lambda: provider.StringFromValue(value, False, data_type))
+                if data_type != 3:
+                    call(f"{label}.StringFromValue.label({value},{data_type})", lambda: provider.StringFromValue(value, True, data_type))
+                    call(f"{label}.MessageTextFromValue({value},{data_type})", lambda: provider.MessageTextFromValue(value, True, data_type))
+                    call(f"{label}.MessageTextFromUnscaledValue({value},{data_type})", lambda: provider.MessageTextFromUnscaledValue(value, True, data_type))
+                call(f"{label}.MessageTextFromValue.bare({value},{data_type})", lambda: provider.MessageTextFromValue(value, False, data_type))
+            if data_type in (0, 3, 4, 5):
+                for text in UNIT_SMALL_TEXTS:
+                    call(f"{label}.ValueFromString({text!r},{data_type})", lambda: provider.ValueFromString(text, data_type))
+        for text in UNIT_TEXTS:
+            call(f"{label}.AngleValueFromString({text!r})", lambda: provider.AngleValueFromString(text))
+        for degrees in (0, 90, 45.5, -10, 123.456):
+            call(f"{label}.StringFromValue.angle({degrees})", lambda: provider.StringFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), True))
+            call(f"{label}.MessageTextFromValue.angle({degrees})", lambda: provider.MessageTextFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), False))
+        provider.SetUserUnits(1)
+        call(f"{label}.SetUserUnits", lambda: provider.GetUserUnits())
+for unit in range(13):
+    for data_type in (0, 1, 2, 4, 5):
+        call(f"GetText({unit},{data_type})", lambda: pcbnew.GetText(unit, data_type))
+        call(f"GetLabel({unit},{data_type})", lambda: pcbnew.GetLabel(unit, data_type))
+    call(f"GetText({unit})", lambda: pcbnew.GetText(unit))
+    call(f"GetLabel({unit})", lambda: pcbnew.GetLabel(unit))
+for text in UNIT_TEXTS:
+    call(f"DoubleValueFromString({text!r})", lambda: pcbnew.DoubleValueFromString(text))
+    call(f"ValueFromString({text!r})", lambda: pcbnew.ValueFromString(text))
+    call(f"FetchUnitsFromString({text!r})", lambda: pcbnew.FetchUnitsFromString(text))
+for degrees in (0, 90, 45.5, 1234, -10, 1e-7, 123456789.123456789, 0.1):
+    call(f"FormatAngle({degrees})", lambda: pcbnew.FormatAngle(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T)))
+for degrees in (0, 90, 45.5, -10, 0.04, 123.456):
+    for add in (False, True):
+        call(f"MessageTextFromValue.angle({degrees},{add})", lambda: pcbnew.MessageTextFromValue(pcbnew.EDA_ANGLE(degrees, pcbnew.DEGREES_T), add))
+call("GetUserUnits", lambda: pcbnew.GetUserUnits())
+call("GetLanguage", lambda: pcbnew.GetLanguage())
+for field in range(-1, 12):
+    for translate in (False, True):
+        call(f"GetDefaultFieldName({field},{translate})", lambda: pcbnew.GetDefaultFieldName(field, translate))
+    call(f"GetCanonicalFieldName({field})", lambda: pcbnew.GetCanonicalFieldName(field))
+for index in (0, 1, 42, -3, 1000):
+    call(f"GetUserFieldName({index})", lambda: pcbnew.GetUserFieldName(index, False))
+FIELD_NAMES = ["Reference", "reference", "REFERENCE", "Value", "value", "Manufacturer", "MANUFACTURER", "manufacturer", "", "Sheetname", "sheetname", "Description", "DESCRIPTION", "Datasheet", "Footprint", "Intersheetrefs"]
+for first in FIELD_NAMES:
+    for second in FIELD_NAMES:
+        call(f"FieldNamesAreDuplicates({first!r},{second!r})", lambda: pcbnew.FieldNamesAreDuplicates(first, second))
+for number in (-5, -1, 0, 1, 5, 2, 3):
+    call(f"ToHAlignment({number})", lambda: pcbnew.ToHAlignment(number))
+    call(f"GetFlippedAlignment({number})", lambda: pcbnew.GetFlippedAlignment(number))
+call("JoinExtensions", lambda: pcbnew.JoinExtensions(["a", "b"]))
+for connection in range(-2, 8):
+    call(f"PrintZoneConnection({connection})", lambda: pcbnew.PrintZoneConnection(connection))
+for layer in (0, 1, 5, 31, 50, 261, 300, 1000, 2147483647):
+    call(f"ToLAYER_ID({layer})", lambda: pcbnew.ToLAYER_ID(layer))
+for layer in (261, 262, 300, 500, 1094, 1095):
+    call(f"ToGalLayer({layer})", lambda: pcbnew.ToGalLayer(layer))
+call("IsActionRunning", lambda: pcbnew.IsActionRunning())
+call("WarnUserIfOperatingSystemUnsupported", lambda: pcbnew.WarnUserIfOperatingSystemUnsupported())
+call("SetOpenGLInfo", lambda: pcbnew.SetOpenGLInfo("renderer", "vendor", "version"))
+call("SetOpenGLBackendInfo", lambda: pcbnew.SetOpenGLBackendInfo("backend"))
+call("wxGetDefaultPyEncoding", lambda: pcbnew.wxGetDefaultPyEncoding())
+call("wxSetDefaultPyEncoding", lambda: (pcbnew.wxSetDefaultPyEncoding("utf-8"), pcbnew.wxGetDefaultPyEncoding()))
+call("GetCurrentSelection", lambda: len(list(pcbnew.GetCurrentSelection())))
+os.environ["KELVIN_PCBNEW_VAR"] = "abc"
+os.environ["KELVIN_PCBNEW_PATHVAR"] = "C:/x/y"
+PATH_TEXTS = ["", "plain", "a${KELVIN_PCBNEW_VAR}b", "$KELVIN_PCBNEW_VAR", "a${KELVIN_PCBNEW_VAR", "a$(KELVIN_PCBNEW_VAR)b", "${KELVIN_PCBNEW_PATHVAR}/z", "x\${KELVIN_PCBNEW_VAR}y", "${NO_SUCH_KELVIN_VAR}", "$NO_SUCH_KELVIN_VAR", "a$", "$", "${", "$(", "${}", "${KELVIN_PCBNEW_VAR}${KELVIN_PCBNEW_VAR}", "~", "~/q", "~\q", "~x", "%KELVIN_PCBNEW_VAR%", "100%", "a b ${KELVIN_PCBNEW_VAR} c", "${KICAD_SYMBOL_DIR}", "${KICAD9_SYMBOL_DIR}", "${KICAD9_3RD_PARTY}/a", "${KISYS3DMOD}", "${KICAD9_FOOTPRINT_DIR}", "\$KELVIN_PCBNEW_VAR", "${A:B}", "${KELVIN_PCBNEW_VAR:x}"]
+for text in PATH_TEXTS:
+    call(f"ExpandEnvVarSubstitutions({text!r})", lambda: pcbnew.ExpandEnvVarSubstitutions(text, None))
+    call(f"ExpandEnvVarSubstitutions.noescape({text!r})", lambda: pcbnew.ExpandEnvVarSubstitutions(text, None, False))
+    call(f"ExpandPathVariables({text!r})", lambda: pcbnew.ExpandPathVariables(text, None))
+    call(f"ResolveProjectPath({text!r})", lambda: pcbnew.ResolveProjectPath(text, None))
+FIELD_TEXTS = ["", "plain", "${A}", "${A}-${B}", "${A:x}", "${}", "${A", "\${A}", "x${A${B}}y", "@{1+2}", "${A}@{B}", "$A", "${ERC_WARNING A}"]
+for text in FIELD_TEXTS:
+    call(f"GetGeneratedFieldDisplayName({text!r})", lambda: pcbnew.GetGeneratedFieldDisplayName(text))
+    call(f"ExpandTextVars({text!r})", lambda: pcbnew.ExpandTextVars(text, None))
+call("colorRefs", lambda: (lambda c: [type(c).__name__, c.m_Blue, c.m_Green, c.m_Red, c.m_Numcolor, c.m_ColorName, c.m_LightColor])(pcbnew.colorRefs()))
+for item in sample(list(board.GetDrawings()), uuid_of):
+    call(f"new_clone[{uuid_of(item)}]", lambda: (lambda clone: [clone.GetClass(), clone.m_Uuid.AsString() == item.m_Uuid.AsString()])(pcbnew.new_clone(item)))
+VALUE_CLASSES = {
+    "intVector": lambda i: i,
+    "VECTOR_VECTOR2I": lambda i: pcbnew.VECTOR2I(i, i + 1),
+    "wxPoint_Vector": lambda i: pcbnew.wxPoint(i, i + 2),
+    "KIID_VECT_LIST": lambda i: pcbnew.KIID("00000000-0000-0000-0000-00000000000%d" % i),
+}
+POINTER_CLASSES = ["base_seqVect", "VIA_DIMENSION_Vector", "VECTOR_SHAPEPTR", "VECTOR_FP_3DMODEL", "PADS_VEC", "TRACKS_VEC", "ZONES", "MARKERS", "PCB_FIELD_VEC", "GROUPS", "GENERATORS", "FOOTPRINTS", "PCB_FIELDS", "PCB_POINTS"]
+DEQUE_CLASSES = ["GROUPS", "GENERATORS", "FOOTPRINTS", "PCB_FIELDS", "PCB_POINTS"]
+for class_name, make in VALUE_CLASSES.items():
+    container = getattr(pcbnew, class_name)
+    label = f"{class_name}"
+    call(f"{label}.new", lambda: (lambda v: [v.size(), v.empty(), len(v), list(v)])(container()))
+    call(f"{label}.new3", lambda: (lambda v: [v.size(), len(list(v)), [len(item.AsString()) for item in v] if class_name == "KIID_VECT_LIST" else list(v)])(container(3)))
+    call(f"{label}.new_fill", lambda: (lambda v: [v.size(), list(v)])(container(3, make(5))))
+    call(f"{label}.new_list", lambda: list(container([make(1), make(2), make(3)])))
+    call(f"{label}.new_copy", lambda: list(container(container([make(1), make(2)]))))
+    call(f"{label}.new_bad", lambda: container(["a"]))
+    def sequence():
+        v = container()
+        v.append(make(3)); v.push_back(make(4)); v.append(make(5))
+        return [v.size(), list(v), v.front(), v.back(), v[0], v[-1], list(v[1:3]), make(4) in v, bool(v), v.capacity() >= 3]
+    call(f"{label}.sequence", sequence)
+    call(f"{label}.pop", lambda: (lambda v: [v.pop(), v.size(), list(v)])(container([make(1), make(2), make(3)])))
+    call(f"{label}.pop_back", lambda: (lambda v: (v.pop_back(), list(v))[1])(container([make(1), make(2)])))
+    call(f"{label}.pop_empty", lambda: container().pop())
+    call(f"{label}.oob", lambda: container([make(1)])[3])
+    def edits():
+        v = container([make(1), make(2), make(3), make(4)])
+        v.assign(2, make(9)); first = list(v)
+        v.resize(4); second = list(v)
+        v.resize(5, make(6)); third = list(v)
+        v.reserve(10); capacity = v.capacity() >= 5
+        v.clear()
+        if class_name == "KIID_VECT_LIST":
+            return [first, len(second), len(third), capacity, list(v), v.empty()]
+        return [first, second, third, capacity, list(v), v.empty()]
+    call(f"{label}.edits", edits)
+    def swapped():
+        a = container([make(1), make(2)]); b = container([make(3)])
+        a.swap(b)
+        return [list(a), list(b)]
+    call(f"{label}.swap", swapped)
+    def indexed():
+        v = container([make(1), make(2), make(3)])
+        v[1] = make(8); del v[0]
+        return [list(v), v[0]]
+    call(f"{label}.index", indexed)
+    call(f"{label}.insert", lambda: (lambda v: (v.insert(v.begin(), make(7)), list(v))[1])(container([make(1), make(2)])))
+    call(f"{label}.erase", lambda: (lambda v: (v.erase(v.begin()), list(v))[1])(container([make(1), make(2)])))
+    call(f"{label}.iterator", lambda: [type(container([make(1)]).iterator()).__name__, type(container([make(1)]).begin()).__name__, type(container([make(1)]).rbegin()).__name__])
+    call(f"{label}.eq", lambda: [container([make(1)]) == container([make(1)]), container([make(1)]) != container([make(2)])])
+    call(f"{label}.add", lambda: container([make(1)]) + container([make(2)]))
+    call(f"{label}.sort", lambda: container([make(1)]).sort())
+for class_name in POINTER_CLASSES:
+    container = getattr(pcbnew, class_name)
+    deque = class_name in DEQUE_CLASSES
+    call(f"{class_name}.new", lambda: (lambda v: [v.size(), v.empty(), len(v), list(v)])(container()))
+    call(f"{class_name}.new2", lambda: container(2).size())
+    call(f"{class_name}.resize", lambda: (lambda v: (v.resize(3), v.size(), v.empty(), v.clear(), v.size(), v.empty())[1:])(container()))
+    call(f"{class_name}.swap", lambda: (lambda a, b: (a.swap(b), [a.size(), b.size()])[1])(container(2), container(1)))
+    call(f"{class_name}.pop_empty", lambda: container().pop())
+    call(f"{class_name}.iterator", lambda: [type(container(1).iterator()).__name__, type(container(1).begin()).__name__])
+    call(f"{class_name}.has", lambda: [hasattr(container(), name) for name in ("capacity", "reserve", "push_front", "pop_front", "push_back", "pop_back", "append", "assign", "insert", "erase", "front", "back", "rbegin", "rend", "get_allocator")])
 
 print("DONE", len(results), flush=True)

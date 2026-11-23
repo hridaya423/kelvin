@@ -1344,8 +1344,8 @@ fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kic
     s.preferences_page(17);
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
     s.preferences_toggle(17, 1);
-    s.preferences.as_mut().unwrap().edits[17][3] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(17, 3);
+    s.preferences.as_mut().unwrap().edits[17][4] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(17, 4);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -3597,4 +3597,17 @@ fn the_image_dialog_sets_the_scale_and_the_greyscale_button_turns_the_pixels_gre
     s.run(Action::Properties);
     assert_eq!(args(&s)["greyscale"], json!(false), "the dialog opens with the conversion off");
     let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn produce_pcb_shows_the_six_labels_of_its_base_class_and_no_other_control() {
+    let mut s = State::blank();
+    let (_, scene) = super::SCENES.iter().find(|(name, _)| *name == "produce-pcb").expect("the scene exists");
+    scene(&mut s);
+    let shown = super::confirm::shown_texts(&s).expect("the dialog is open");
+    assert_eq!(shown.title, "Produce PCB");
+    assert_eq!(
+        shown.message,
+        "Select Manufacturer\nfrom %s\nDetails: %s\nSend project directly\nSends production files to manufacturer from KiCad\nProduce PCB"
+    );
 }

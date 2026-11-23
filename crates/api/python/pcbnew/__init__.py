@@ -10,9 +10,13 @@ from ._netclass import NET_SETTINGS, NETCLASS
 from ._zone_fill import ZONE_FILLER
 from ._seg import OPT_VECTOR2I, SEG
 from ._vector3 import VECTOR3D
+from ._units import *
+from ._vector import FOOTPRINTS, GENERATORS, GROUPS, KIID_VECT_LIST, MARKERS, PADS_VEC, PCB_FIELD_VEC, PCB_FIELDS, PCB_POINTS, TRACKS_VEC, VECTOR_FP_3DMODEL, VECTOR_SHAPEPTR, VECTOR_VECTOR2I, VIA_DIMENSION_Vector, ZONES, base_seqVect, intVector, wxPoint_Vector
+from ._paths import ExpandEnvVarSubstitutions, ExpandPathVariables, ExpandTextVars, GetGeneratedFieldDisplayName, ResolveProjectPath
 from ._shape import SHAPE_CIRCLE, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
 from ._swig import SwigPyIterator
 from ._plot import COLOR4D, PCB_PLOT_PARAMS
+from ._color import StructColors, colorRefs
 from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CONTROLLER
 from ._drill import EXCELLON_WRITER, GENDRILL_WRITER_BASE, GERBER_WRITER, IPC356D_WRITER
 from ._board import *

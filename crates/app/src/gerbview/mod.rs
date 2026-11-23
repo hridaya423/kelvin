@@ -64,6 +64,7 @@ enum Dialog {
 
 pub struct Gerbview {
     pub settings: GerbviewSettings,
+    pub theme: HashMap<i32, Color4d>,
     pub files: Vec<load::Loaded>,
     pub slots: Vec<Option<usize>>,
     pub active: usize,
@@ -104,6 +105,7 @@ impl Default for Gerbview {
     fn default() -> Gerbview {
         let settings = app_settings(new_gerbview_settings);
         Gerbview {
+            theme: theme(),
             files: Vec::new(),
             settings: settings.clone(),
             slots: vec![None; GERBER_DRAWLAYERS_COUNT],
@@ -159,18 +161,52 @@ fn theme() -> HashMap<i32, Color4d> {
     default_theme().into_iter().collect()
 }
 
-pub fn layer_color(slot: usize) -> Color4d {
-    theme().get(&(GERBVIEW_LAYER_ID_START + slot as i32)).cloned().unwrap_or(Color4d::new(1.0, 1.0, 1.0, 1.0))
+impl Gerbview {
+    pub fn layer_color(&self, slot: usize) -> Color4d {
+        self.theme.get(&(GERBVIEW_LAYER_ID_START + slot as i32)).cloned().unwrap_or(Color4d::new(1.0, 1.0, 1.0, 1.0))
+    }
+
+    pub fn theme_color(&self, layer: i32) -> Color4d {
+        self.theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)
+    }
+}
+
+pub fn effective_theme(classic: bool, palette: LayerPalette, user: Option<&HashMap<i32, Color4d>>) -> HashMap<i32, Color4d> {
+    let mut theme = chosen_theme(classic);
+    if let (LayerPalette::User, false, Some(user)) = (palette, classic, user) {
+        for layer in crate::shell::layers_panel::colors::valid_gerber_layers() {
+            if let Some(color) = user.get(&layer) {
+                theme.insert(layer, color.clone());
+            }
+        }
+    }
+    theme
+}
+
+impl State {
+    pub fn sync_gerber_theme(&mut self) {
+        let classic = classic_theme_chosen(&self.gerbview.settings);
+        self.gerbview.theme = effective_theme(classic, self.ui.layer_colors, self.ui.user_theme.as_deref());
+        self.show_gerbers();
+    }
 }
 
 fn rgba(c: &Color4d) -> [f64; 4] {
     [c.r, c.g, c.b, c.a]
 }
 
-fn background(palette: LayerPalette) -> Rgb {
-    match palette {
-        LayerPalette::Kelvin => to_rgb(&ground()),
-        _ => to_rgb(&theme()[&LAYER_GERBVIEW_BACKGROUND]),
+fn classic_theme_chosen(settings: &GerbviewSettings) -> bool {
+    settings.base.params.appearance_color_theme == "_builtin_classic"
+}
+
+fn chosen_theme(classic: bool) -> HashMap<i32, Color4d> {
+    if classic { kelvin_engine::settings::builtin_color_themes::classic_theme().into_iter().collect() } else { theme() }
+}
+
+pub(crate) fn background(palette: LayerPalette, classic: bool, theme: &HashMap<i32, Color4d>) -> Rgb {
+    match (palette, classic) {
+        (LayerPalette::Kelvin, false) => to_rgb(&ground()),
+        _ => to_rgb(&theme[&LAYER_GERBVIEW_BACKGROUND]),
     }
 }
 
@@ -478,7 +514,7 @@ impl State {
 
     pub fn rebuild_gerbers(&mut self) {
         let images: Vec<&GerberImage> = self.gerbview.files.iter().map(|f| &f.image).collect();
-        let (mut scene, drawn) = kelvin_render::gerber::build(&images, background(self.ui.layer_colors), &self.gerbview.display);
+        let (mut scene, drawn) = kelvin_render::gerber::build(&images, background(self.ui.layer_colors, classic_theme_chosen(&self.gerbview.settings), &self.gerbview.theme), &self.gerbview.display);
         scene.mirror = self.gerbview.flip;
         self.canvases[GERBER].scene = scene;
         self.gerbview.drawn = Some(drawn);
@@ -494,9 +530,10 @@ impl State {
     fn page_look(&self) -> Option<PageLook> {
         let g = &self.gerbview;
         g.page_sheet.then(|| {
-            let (line, limits_color) = match self.ui.layer_colors {
-                LayerPalette::Kelvin => (rgba(&to_color4d(self.theme.c.ink)), rgba(&to_color4d(self.theme.c.ink_muted.alpha(0.6)))),
-                _ => (rgba(&theme()[&LAYER_GERBVIEW_DRAWINGSHEET]), rgba(&theme()[&LAYER_GERBVIEW_PAGE_LIMITS])),
+            let classic = classic_theme_chosen(&self.gerbview.settings);
+            let (line, limits_color) = match (self.ui.layer_colors, classic) {
+                (LayerPalette::Kelvin, false) => (rgba(&to_color4d(self.theme.c.ink)), rgba(&to_color4d(self.theme.c.ink_muted.alpha(0.6)))),
+                _ => (rgba(&g.theme[&LAYER_GERBVIEW_DRAWINGSHEET]), rgba(&g.theme[&LAYER_GERBVIEW_PAGE_LIMITS])),
             };
             PageLook { sheet: None, info: PageInfo::standard(g.page_size, false), vars: SheetVars::default(), iu_per_mm: IU_PER_MM, limits: g.page_limits, mirrored: g.flip, line, limits_color }
         })
@@ -514,15 +551,15 @@ impl State {
         let mut colors = vec![[1.0; 3]; g.files.len()];
         for (slot, file) in g.slots.iter().enumerate() {
             if let Some(f) = file {
-                colors[*f] = if g.high_contrast && slot != g.active { [0.75; 3] } else { to_rgb(&layer_color(slot)) };
+                colors[*f] = if g.high_contrast && slot != g.active { [0.75; 3] } else { to_rgb(&g.layer_color(slot)) };
             }
         }
         let visible: Vec<bool> = g.files.iter().map(|f| f.visible).collect();
         let order = g.draw_order();
-        let ghost = g.ghost.then(|| to_rgb(&theme()[&LAYER_NEGATIVE_OBJECTS]));
-        let dcodes = g.show_dcodes.then(display::dcode_color);
+        let ghost = g.ghost.then(|| to_rgb(&g.theme[&LAYER_NEGATIVE_OBJECTS]));
+        let dcodes = g.show_dcodes.then(|| display::dcode_color(&g.theme));
         let scene: &mut Scene = &mut self.canvases[GERBER].scene;
-        scene.background = background(self.ui.layer_colors);
+        scene.background = background(self.ui.layer_colors, classic_theme_chosen(&self.gerbview.settings), &g.theme);
         let diff = g.diff_layers();
         let opacity = if g.force_opacity { g.opacity } else { 1.0 };
         drawn.show(scene, &Look { colors: &colors, opacity, visible: &visible, diff: &diff, order: &order, ghost, dcodes, page: &page });
@@ -688,7 +725,7 @@ impl State {
         g.page_limits = settings.appearance_show_page_limit;
         g.opacity = settings.appearance_mode_opacity_value as f32;
         g.page_size = PageSizeType::from_name(&settings.appearance_page_type).unwrap_or(PageSizeType::Gerber);
-        self.show_gerbers();
+        self.sync_gerber_theme();
     }
 
     pub fn apply_gerbview_sketch(&mut self, fill: [bool; 3]) {

@@ -2,6 +2,7 @@
 
 pub mod board;
 pub mod gerber;
+pub mod printer_list;
 pub mod sch;
 
 use crate::settings::app_settings_params::AppSettingsParams;

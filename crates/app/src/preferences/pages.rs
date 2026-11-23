@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/dialogs/panel_display_options.cpp, common/dialogs/panel_gal_options.cpp, pcbnew/dialogs/panel_pcbnew_display_origin.cpp, common/dialogs/panel_plugin_settings.cpp, common/dialogs/panel_packages_and_updates.cpp, common/dialogs/panel_maintenance.cpp, common/dialogs/panel_common_settings.cpp, common/dialogs/panel_mouse_settings.cpp, pcbnew/dialogs/panel_edit_options.cpp, eeschema/dialogs/panel_eeschema_display_options.cpp, eeschema/dialogs/panel_eeschema_editing_options.cpp, eeschema/dialogs/panel_simulator_preferences.cpp, eeschema/dialogs/panel_sym_display_options.cpp, eeschema/dialogs/panel_sym_editing_options.cpp, 3d-viewer/dialogs/panel_3D_display_options.cpp, 3d-viewer/dialogs/panel_3D_opengl_options.cpp and 3d-viewer/dialogs/panel_3D_raytracing_options.cpp: the controls of the pages of Preferences, each with the setting that it reads and writes.
 
+use crate::shell::toolbar_config::ToolbarEditor;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum File {
     Common,
@@ -11,6 +13,18 @@ pub enum File {
     Kicad,
     FootprintEditor,
     DrawingSheetEditor,
+}
+
+impl File {
+    pub fn of_toolbar(editor: ToolbarEditor) -> File {
+        match editor {
+            ToolbarEditor::Board => File::Pcbnew,
+            ToolbarEditor::Footprint => File::FootprintEditor,
+            ToolbarEditor::Schematic => File::Eeschema,
+            ToolbarEditor::Gerber => File::Gerbview,
+            ToolbarEditor::Viewer3d => File::Viewer3d,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,13 +53,17 @@ pub enum Row {
     Swatch(&'static str, &'static str, [f64; 4]),
     Text(&'static str, &'static str),
     TextItems,
+    Toolbars(ToolbarEditor),
     Preset(&'static str, &'static [(&'static str, i64)]),
     Button(&'static str, Maintenance),
     LayerColors,
     SchematicColors,
+    GerberColors,
+    FootprintColors,
     GridList,
     LayerNames,
     PythonStatus,
+    ApiStatus,
     ActionPlugins,
 }
 
@@ -378,6 +396,16 @@ static FP_GRIDS: [Row; 13] = [
 
 static PCB_COLORS: [Row; 1] = [Row::LayerColors];
 static SCH_COLORS: [Row; 1] = [Row::SchematicColors];
+static GERBER_THEME: [Row; 3] = [
+    Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
+    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. The swatches edit the user theme of the PCB editor."),
+    Row::GerberColors,
+];
+static EDITOR_THEME: [Row; 3] = [
+    Row::Name("Colour theme", "appearance.color_theme", &[("_builtin_default", "Follow the PCB editor theme"), ("_builtin_classic", "KiCad Classic")]),
+    Row::Note("The theme of this program follows the colour theme that is chosen for the PCB editor, unless KiCad Classic is chosen here. New Theme gives this program a theme file of its own, and the swatches edit that file."),
+    Row::FootprintColors,
+];
 
 static PCB_ORIGIN: [Row; 5] = [
     Row::Group("Display Origin"),
@@ -466,9 +494,10 @@ static GERBVIEW_GRIDS: [Row; 6] = [
     Row::Grid("Grid 2 (Alt+2)", "window.grid.fast_grid_2"),
 ];
 
-static PLUGINS: [Row; 6] = [
+static PLUGINS: [Row; 7] = [
     Row::Group("KiCad API"),
     Row::Check("Enable KiCad API", "api.enable_server"),
+    Row::ApiStatus,
     Row::Group("Python Interpreter"),
     Row::Text("Path to Python interpreter", "api.interpreter_path"),
     Row::Button("Detect Automatically", Maintenance::DetectPython),
@@ -689,7 +718,17 @@ static FP_DEFAULTS: &[Row] = &[
     Row::TextItems,
 ];
 
-pub static PAGES: [Page; 34] = [
+const fn toolbar_rows(editor: ToolbarEditor) -> [Row; 2] {
+    [Row::Check("Customize toolbars", "appearance.custom_toolbars"), Row::Toolbars(editor)]
+}
+
+static TB_BOARD: [Row; 2] = toolbar_rows(ToolbarEditor::Board);
+static TB_FOOTPRINT: [Row; 2] = toolbar_rows(ToolbarEditor::Footprint);
+static TB_SCHEMATIC: [Row; 2] = toolbar_rows(ToolbarEditor::Schematic);
+static TB_GERBER: [Row; 2] = toolbar_rows(ToolbarEditor::Gerber);
+static TB_3D: [Row; 2] = toolbar_rows(ToolbarEditor::Viewer3d);
+
+pub static PAGES: [Page; 41] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -724,12 +763,19 @@ pub static PAGES: [Page; 34] = [
     Page { group: "Colors", title: "Symbol Editor", file: File::SymbolEditor, rows: &SYM_COLORS },
     Page { group: "PCB Editor", title: "Action Plugins", file: File::Pcbnew, rows: &PCB_PLUGINS },
     Page { group: "Colors", title: "Schematic Editor", file: File::Eeschema, rows: &SCH_COLORS },
+    Page { group: "Colors", title: "Footprint Editor", file: File::FootprintEditor, rows: &EDITOR_THEME },
+    Page { group: "Colors", title: "Gerber Viewer", file: File::Gerbview, rows: &GERBER_THEME },
+    Page { group: "PCB Editor", title: "Toolbars", file: File::Pcbnew, rows: &TB_BOARD },
+    Page { group: "Footprint Editor", title: "Toolbars", file: File::FootprintEditor, rows: &TB_FOOTPRINT },
+    Page { group: "Schematic Editor", title: "Toolbars", file: File::Eeschema, rows: &TB_SCHEMATIC },
+    Page { group: "Gerber Viewer", title: "Toolbars", file: File::Gerbview, rows: &TB_GERBER },
+    Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
 ];
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ActionPlugins => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) => None,
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),
             Row::Check(label, _) | Row::Sketch(label, _) | Row::Inverted(label, _) | Row::Flag(label, _, _) | Row::Pick(label, _, _) | Row::Grid(label, _) | Row::Name(label, _, _) | Row::Text(label, _) | Row::Swatch(label, _, _) => Some(label),

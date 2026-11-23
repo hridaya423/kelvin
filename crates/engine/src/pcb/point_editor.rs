@@ -5,9 +5,20 @@ use crate::geom::seg::Seg;
 use crate::geom::vector2d::{V2D, ECOORD_MAX};
 use crate::geom::V2;
 
+use super::barcode::Barcode;
+use super::edit_constraints::EditConstraint;
+use super::image::ReferenceImage;
+use super::layer::PcbLayerId;
+use super::pad::Pad;
+use super::padstack::PadShape;
 use super::polyline::{LineChain, SHAPE_IS_PT};
 use super::shape::{EdaShape, ShapeType};
-use super::units::ki_round;
+use super::textbox::TextBox;
+use super::trigo::{ANGLE_180, ANGLE_270, ANGLE_90, rotate_point};
+use super::units::{ki_round, mils_to_iu};
+use crate::geom::util::sign;
+use crate::properties::acc_image::{reference_image_size, set_image_scale};
+use crate::properties::item::ItemMut;
 
 const DRAW_ARC_CENTER_MAX_ANGLE: f64 = 50.0;
 
@@ -207,7 +218,7 @@ pub fn make_shape_points(shape: &EdaShape, max_error: i32) -> EditPoints {
             points.add_point(shape.start);
             points.add_point(shape.end);
         }
-        ShapeType::Rectangle => return make_rectangle_points(shape, max_error),
+        ShapeType::Rectangle => return make_rectangle_points(shape.start, shape.end, shape, max_error),
         ShapeType::Arc => {
             points.add_point(shape.start);
             points.add_point(shape.arc_mid());
@@ -233,9 +244,8 @@ pub fn make_shape_points(shape: &EdaShape, max_error: i32) -> EditPoints {
     points
 }
 
-fn make_rectangle_points(shape: &EdaShape, max_error: i32) -> EditPoints {
+fn make_rectangle_points(mut top_left: V2, mut bot_right: V2, shape: &EdaShape, max_error: i32) -> EditPoints {
     let mut points = EditPoints::default();
-    let (mut top_left, mut bot_right) = (shape.start, shape.end);
     points.swap_x = top_left.x > bot_right.x;
     points.swap_y = top_left.y > bot_right.y;
     if points.swap_x {
@@ -267,7 +277,9 @@ pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
                 shape.end = p(SEGMENT_END);
             }
         }
-        ShapeType::Rectangle => update_rectangle(shape, edited, points, max_error, mil),
+        ShapeType::Rectangle => {
+            update_rectangle(shape, edited, points, max_error, V2::new(mil, mil), (false, false));
+        }
         ShapeType::Arc => update_arc(shape, edited, [p(ARC_START), p(ARC_MID), p(ARC_END), p(ARC_CENTER)], cursor, arc_mode, mil),
         ShapeType::Circle => {
             if edited == Edited::Point(CIRC_CENTER) {
@@ -287,18 +299,250 @@ pub fn update_shape(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     }
 }
 
-fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, max_error: i32, mil: i32) {
+fn pad_is_vertical(pad: &Pad) -> bool {
+    let orientation = pad.padstack.orientation.normalized();
+    orientation == ANGLE_90 || orientation == ANGLE_270
+}
+
+fn pad_rectangle_shape(shape: PadShape) -> bool {
+    matches!(shape, PadShape::Oval | PadShape::Trapezoid | PadShape::Rectangle | PadShape::RoundRect | PadShape::ChamferedRect)
+}
+
+pub fn make_pad_points(pad: &Pad, layer: PcbLayerId, locked: bool) -> EditPoints {
+    let mut points = EditPoints::default();
+    if locked {
+        return points;
+    }
+    let shape_pos = pad.shape_pos(layer);
+    let size = pad.size(layer);
+    let mut half = V2::new(size.x / 2, size.y / 2);
+    let shape = pad.shape(layer);
+    if shape == PadShape::Circle {
+        points.add_point(V2::new(shape_pos.x + half.x, shape_pos.y));
+    } else if pad_rectangle_shape(shape) && pad.padstack.orientation.is_cardinal() {
+        if pad_is_vertical(pad) {
+            half = V2::new(half.y, half.x);
+        }
+        points.add_point(shape_pos - half);
+        points.add_point(V2::new(shape_pos.x + half.x, shape_pos.y - half.y));
+        points.add_point(shape_pos + half);
+        points.add_point(V2::new(shape_pos.x - half.x, shape_pos.y + half.y));
+    }
+    points
+}
+
+pub fn update_pad(pad: &mut Pad, layer: PcbLayerId, edited: Edited, points: &EditPoints) {
+    let shape = pad.shape(layer);
+    if shape == PadShape::Circle {
+        let end = points.points[0];
+        let diameter = 2 * (end - pad.pos).euclidean_norm();
+        pad.padstack.set_size(V2::new(diameter, diameter), layer);
+        return;
+    }
+    if !pad_rectangle_shape(shape) {
+        return;
+    }
+    let corner = |index: usize| points.points[index];
+    let (mut top_left, mut top_right, mut bot_left, mut bot_right) = (corner(RECT_TOP_LEFT), corner(RECT_TOP_RIGHT), corner(RECT_BOT_LEFT), corner(RECT_BOT_RIGHT));
+    let (hole_center, hole_size) = (pad.pos, pad.padstack.drill.size);
+    let min = mils_to_iu(1.0);
+    pin_edited_corner_around_hole(edited, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, min, min, hole_center, hole_size);
+    let first_diagonal = edited == Edited::Point(RECT_TOP_LEFT) || edited == Edited::Point(RECT_BOT_RIGHT);
+    let offset = pad.padstack.copper_layer(layer).shape.offset;
+    if offset != V2::ZERO || (hole_size.x != 0 && hole_size.y != 0) {
+        let center = pad.pos;
+        let dist = if first_diagonal {
+            [center.x - top_left.x, center.y - top_left.y, bot_right.x - center.x, bot_right.y - center.y]
+        } else {
+            [center.x - bot_left.x, center.y - top_right.y, top_right.x - center.x, bot_left.y - center.y]
+        };
+        let mut pad_size = V2::new(dist[0] + dist[2], dist[1] + dist[3]);
+        let delta_offset = V2::new(pad_size.x / 2 - dist[2], pad_size.y / 2 - dist[3]);
+        if pad_is_vertical(pad) {
+            pad_size = V2::new(pad_size.y, pad_size.x);
+        }
+        let delta_offset = rotate_point(delta_offset, -pad.padstack.orientation);
+        pad.padstack.set_size(pad_size, layer);
+        pad.padstack.copper_layer_mut(layer).shape.offset = -delta_offset;
+    } else {
+        let (left, top, right, bottom) = if first_diagonal {
+            (top_left.x, top_left.y, bot_right.x, bot_right.y)
+        } else {
+            (bot_left.x, top_right.y, top_right.x, bot_left.y)
+        };
+        let mut pad_size = V2::new((right - left).abs(), (bottom - top).abs());
+        if pad_is_vertical(pad) {
+            pad_size = V2::new(pad_size.y, pad_size.x);
+        }
+        pad.padstack.set_size(pad_size, layer);
+        pad.pos = V2::new((left + right) / 2, (top + bottom) / 2);
+    }
+}
+
+const REFIMG_ORIGIN: usize = RECT_CENTER;
+
+fn reference_image_corners(image: &ReferenceImage) -> (V2, V2) {
+    let size = reference_image_size(image);
+    let half = V2::new(size.x / 2, size.y / 2);
+    (image.pos - half, image.pos + half)
+}
+
+pub fn make_reference_image_points(image: &ReferenceImage) -> EditPoints {
+    let (top_left, bot_right) = reference_image_corners(image);
+    let mut points = EditPoints::default();
+    points.add_point(top_left);
+    points.add_point(V2::new(bot_right.x, top_left.y));
+    points.add_point(bot_right);
+    points.add_point(V2::new(top_left.x, bot_right.y));
+    points.add_point(image.pos + image.transform_origin_offset);
+    points
+}
+
+pub fn update_reference_image(image: &mut ReferenceImage, edited: Edited, points: &EditPoints) {
+    let corner = |index: usize| points.points[index];
+    let (top_left, top_right, bot_left, bot_right) = (corner(RECT_TOP_LEFT), corner(RECT_TOP_RIGHT), corner(RECT_BOT_LEFT), corner(RECT_BOT_RIGHT));
+    let transform_origin = corner(REFIMG_ORIGIN);
+    if edited == Edited::Point(REFIMG_ORIGIN) {
+        let middle = top_left + bot_right;
+        image.transform_origin_offset = transform_origin - V2::new(middle.x / 2, middle.y / 2);
+        return;
+    }
+    let old_origin = image.pos + image.transform_origin_offset;
+    let old_size = reference_image_size(image);
+    let half = |v: V2| V2::new(v.x / 2, v.y / 2);
+    let mut old_corner = image.pos;
+    let new_corner = match edited {
+        Edited::Point(RECT_TOP_LEFT) => {
+            old_corner = old_corner - half(old_size);
+            Some(top_left)
+        }
+        Edited::Point(RECT_TOP_RIGHT) => {
+            old_corner = old_corner - half(V2::new(-old_size.x, old_size.y));
+            Some(top_right)
+        }
+        Edited::Point(RECT_BOT_LEFT) => {
+            old_corner = old_corner - half(V2::new(old_size.x, -old_size.y));
+            Some(bot_left)
+        }
+        Edited::Point(RECT_BOT_RIGHT) => {
+            old_corner = old_corner + half(old_size);
+            Some(bot_right)
+        }
+        _ => None,
+    };
+    let Some(mut new_corner) = new_corner else { return };
+    new_corner = new_corner - transform_origin;
+    old_corner = old_corner - old_origin;
+    if sign(new_corner.x) != sign(old_corner.x) || sign(new_corner.y) != sign(old_corner.y) {
+        new_corner = V2::ZERO;
+    }
+    let new_length = f64::from(new_corner.euclidean_norm());
+    let old_length = f64::from(old_corner.euclidean_norm());
+    let mut ratio = if old_length > 0.0 { new_length / old_length } else { 1.0 };
+    let min = f64::from(mils_to_iu(50.0));
+    let new_width = (f64::from(old_size.x) * ratio).max(min);
+    let new_height = (f64::from(old_size.y) * ratio).max(min);
+    ratio = (new_width / f64::from(old_size.x)).min(new_height / f64::from(old_size.y));
+    let scale = image.scale * ratio;
+    set_image_scale(&mut ItemMut::ReferenceImage(image), scale);
+}
+
+fn barcode_rectangle(barcode: &Barcode, max_error: i32) -> EdaShape {
+    let mut dummy = EdaShape::new(ShapeType::Rectangle);
+    dummy.start = barcode.pos - V2::new(barcode.width / 2, barcode.height / 2);
+    dummy.end = dummy.start + V2::new(barcode.width, barcode.height);
+    dummy.rotate(barcode.pos, barcode.angle, max_error);
+    dummy
+}
+
+pub fn make_barcode_points(barcode: &Barcode, max_error: i32) -> Option<EditPoints> {
+    if !barcode.angle.is_cardinal() {
+        return None;
+    }
+    let dummy = barcode_rectangle(barcode, max_error);
+    Some(make_rectangle_points(dummy.start, dummy.end, &dummy, max_error))
+}
+
+pub fn barcode_constraint(barcode: &Barcode, points: &EditPoints, edited: Edited) -> Option<EditConstraint> {
+    if !barcode.keep_square() {
+        return None;
+    }
+    let opposite = match edited {
+        Edited::Point(RECT_TOP_LEFT) => RECT_BOT_RIGHT,
+        Edited::Point(RECT_TOP_RIGHT) => RECT_BOT_LEFT,
+        Edited::Point(RECT_BOT_RIGHT) => RECT_TOP_LEFT,
+        Edited::Point(RECT_BOT_LEFT) => RECT_TOP_RIGHT,
+        _ => return None,
+    };
+    Some(EditConstraint::Deg45 { constrainer: points.points[opposite] })
+}
+
+pub fn update_barcode(barcode: &mut Barcode, edited: Edited, points: &mut EditPoints, max_error: i32, mil: i32) {
+    if !barcode.angle.is_cardinal() {
+        return;
+    }
+    let mut dummy = barcode_rectangle(barcode, max_error);
+    update_rectangle(&mut dummy, edited, points, max_error, V2::new(mil, mil), (false, false));
+    let center = dummy.shape_center(max_error);
+    dummy.rotate(center, -barcode.angle, max_error);
+    barcode.pos = dummy.shape_center(max_error);
+    barcode.width = dummy.end.x - dummy.start.x;
+    barcode.height = dummy.end.y - dummy.start.y;
+}
+
+pub fn textbox_corners(textbox: &TextBox) -> (V2, V2) {
+    let (start, end) = (textbox.shape.start, textbox.shape.end);
+    let rotation = textbox.text.angle;
+    if rotation == ANGLE_90 {
+        (V2::new(start.x, end.y), V2::new(end.x, start.y))
+    } else if rotation == ANGLE_180 {
+        (end, start)
+    } else if rotation == ANGLE_270 {
+        (V2::new(end.x, start.y), V2::new(start.x, end.y))
+    } else {
+        (start, end)
+    }
+}
+
+fn textbox_flips(textbox: &TextBox) -> (bool, bool) {
+    let rotation = textbox.text.angle;
+    (rotation == ANGLE_180 || rotation == ANGLE_270, rotation == ANGLE_90 || rotation == ANGLE_180)
+}
+
+pub fn make_textbox_points(textbox: &TextBox, max_error: i32) -> Option<EditPoints> {
+    if textbox.shape.shape != ShapeType::Rectangle {
+        return None;
+    }
+    let (top_left, bot_right) = textbox_corners(textbox);
+    Some(make_rectangle_points(top_left, bot_right, &textbox.shape, max_error))
+}
+
+pub fn update_textbox(textbox: &mut TextBox, edited: Edited, points: &mut EditPoints, max_error: i32, min_size: V2, mil: i32) {
+    if textbox.shape.shape != ShapeType::Rectangle {
+        return;
+    }
+    let flips = textbox_flips(textbox);
+    let moved = update_rectangle(&mut textbox.shape, edited, points, max_error, V2::new(mil.max(min_size.x), mil.max(min_size.y)), flips);
+    textbox.text.pos = textbox.text.pos + moved;
+}
+
+fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoints, max_error: i32, min: V2, (flip_x, flip_y): (bool, bool)) -> V2 {
     let (swap_x, swap_y) = (points.swap_x, points.swap_y);
-    let set_left = |shape: &mut EdaShape, left: i32| if swap_x { shape.end.x = left } else { shape.start.x = left };
-    let set_right = |shape: &mut EdaShape, right: i32| if swap_x { shape.start.x = right } else { shape.end.x = right };
-    let set_top = |shape: &mut EdaShape, top: i32| if swap_y { shape.end.y = top } else { shape.start.y = top };
-    let set_bottom = |shape: &mut EdaShape, bottom: i32| if swap_y { shape.start.y = bottom } else { shape.end.y = bottom };
+    let put_left = |shape: &mut EdaShape, value: i32| if flip_x { shape.end.x = value } else { shape.start.x = value };
+    let put_right = |shape: &mut EdaShape, value: i32| if flip_x { shape.start.x = value } else { shape.end.x = value };
+    let put_top = |shape: &mut EdaShape, value: i32| if flip_y { shape.end.y = value } else { shape.start.y = value };
+    let put_bottom = |shape: &mut EdaShape, value: i32| if flip_y { shape.start.y = value } else { shape.end.y = value };
+    let set_left = |shape: &mut EdaShape, left: i32| if swap_x { put_right(shape, left) } else { put_left(shape, left) };
+    let set_right = |shape: &mut EdaShape, right: i32| if swap_x { put_left(shape, right) } else { put_right(shape, right) };
+    let set_top = |shape: &mut EdaShape, top: i32| if swap_y { put_bottom(shape, top) } else { put_top(shape, top) };
+    let set_bottom = |shape: &mut EdaShape, bottom: i32| if swap_y { put_top(shape, bottom) } else { put_bottom(shape, bottom) };
+    let mut moved = V2::ZERO;
 
     let mut top_left = points.points[RECT_TOP_LEFT];
     let mut top_right = points.points[RECT_TOP_RIGHT];
     let mut bot_left = points.points[RECT_BOT_LEFT];
     let mut bot_right = points.points[RECT_BOT_RIGHT];
-    pin_edited_corner(edited, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, mil, mil);
+    pin_edited_corner(edited, &mut top_left, &mut top_right, &mut bot_left, &mut bot_right, min.x, min.y);
 
     let corner = [RECT_TOP_LEFT, RECT_TOP_RIGHT, RECT_BOT_RIGHT, RECT_BOT_LEFT].map(Edited::Point).contains(&edited);
     if corner {
@@ -309,6 +553,7 @@ fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     } else if edited == Edited::Point(RECT_CENTER) {
         let move_vector = points.points[RECT_CENTER] - shape.shape_center(max_error);
         shape.move_by(move_vector);
+        moved = move_vector;
     } else if edited == Edited::Point(RECT_RADIUS) {
         let width = (bot_right.x - top_left.x).abs();
         let height = (bot_right.y - top_left.y).abs();
@@ -325,31 +570,68 @@ fn update_rectangle(shape: &mut EdaShape, edited: Edited, points: &mut EditPoint
     } else if edited == Edited::Line(RECT_RIGHT) {
         set_right(shape, bot_right.x);
     }
+    moved
 }
 
 pub(crate) fn pin_edited_corner(edited: Edited, top_left: &mut V2, top_right: &mut V2, bot_left: &mut V2, bot_right: &mut V2, min_width: i32, min_height: i32) {
+    pin_edited_corner_around_hole(edited, top_left, top_right, bot_left, bot_right, min_width, min_height, V2::ZERO, V2::ZERO);
+}
+
+pub(crate) fn pin_edited_corner_around_hole(
+    edited: Edited,
+    top_left: &mut V2,
+    top_right: &mut V2,
+    bot_left: &mut V2,
+    bot_right: &mut V2,
+    min_width: i32,
+    min_height: i32,
+    hole: V2,
+    hole_size: V2,
+) {
+    let (half_x, half_y) = (hole_size.x / 2, hole_size.y / 2);
+    let has_hole = hole_size.x != 0;
     match edited {
         Edited::Point(RECT_TOP_LEFT) => {
-            top_left.x = top_left.x.min(bot_right.x - min_width);
-            top_left.y = top_left.y.min(bot_right.y - min_height);
+            if has_hole {
+                top_left.x = top_left.x.min(hole.x - half_x - min_width);
+                top_left.y = top_left.y.min(hole.y - half_y - min_height);
+            } else {
+                top_left.x = top_left.x.min(bot_right.x - min_width);
+                top_left.y = top_left.y.min(bot_right.y - min_height);
+            }
             top_right.y = top_left.y;
             bot_left.x = top_left.x;
         }
         Edited::Point(RECT_TOP_RIGHT) => {
-            top_right.x = top_right.x.max(bot_left.x + min_width);
-            top_right.y = top_right.y.min(bot_left.y - min_height);
+            if has_hole {
+                top_right.x = top_right.x.max(hole.x + half_x + min_width);
+                top_right.y = top_right.y.min(hole.y - half_y - min_height);
+            } else {
+                top_right.x = top_right.x.max(bot_left.x + min_width);
+                top_right.y = top_right.y.min(bot_left.y - min_height);
+            }
             top_left.y = top_right.y;
             bot_right.x = top_right.x;
         }
         Edited::Point(RECT_BOT_LEFT) => {
-            bot_left.x = bot_left.x.min(top_right.x - min_width);
-            bot_left.y = bot_left.y.max(top_right.y + min_height);
+            if has_hole {
+                bot_left.x = bot_left.x.min(hole.x - half_x - min_width);
+                bot_left.y = bot_left.y.max(hole.y + half_y + min_height);
+            } else {
+                bot_left.x = bot_left.x.min(top_right.x - min_width);
+                bot_left.y = bot_left.y.max(top_right.y + min_height);
+            }
             bot_right.y = bot_left.y;
             top_left.x = bot_left.x;
         }
         Edited::Point(RECT_BOT_RIGHT) => {
-            bot_right.x = bot_right.x.max(top_left.x + min_width);
-            bot_right.y = bot_right.y.max(top_left.y + min_height);
+            if has_hole {
+                bot_right.x = bot_right.x.max(hole.x + half_x + min_width);
+                bot_right.y = bot_right.y.max(hole.y + half_y + min_height);
+            } else {
+                bot_right.x = bot_right.x.max(top_left.x + min_width);
+                bot_right.y = bot_right.y.max(top_left.y + min_height);
+            }
             bot_left.y = bot_right.y;
             top_right.x = bot_right.x;
         }

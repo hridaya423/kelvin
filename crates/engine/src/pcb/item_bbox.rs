@@ -5,6 +5,7 @@
 use crate::font::{Metrics, TextItem};
 use crate::geom::box2::Box2I;
 use crate::geom::vector2d::V2L;
+use crate::geom::V2;
 
 use super::board::Board;
 use super::connectivity::items::zone_bbox;
@@ -18,9 +19,11 @@ use super::table::Table;
 use super::target::Target;
 use super::text::{FieldId, Text};
 use super::text_polygons::{attributes, draw_rotation, knockout_text_margin};
-use super::text_vars::shown_text;
+use super::plot::brditems_textbox::textbox_text;
+use super::text_vars::{shown_text, textbox_shown_text};
+use super::textbox::TextBox;
 use super::track::BoardTrack;
-use super::trigo::ANGLE_0;
+use super::trigo::{ANGLE_0, ANGLE_180, ANGLE_270, ANGLE_90};
 
 pub fn text_box(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
     let base = &text.base;
@@ -28,6 +31,23 @@ pub fn text_box(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Bo
     let item = TextItem { shown_text: shown_text(board, footprint, text, 0), draw_pos: base.pos, attributes: attributes(base, angle) };
     let font_box = item.text_box(-1, &Metrics::DEFAULT);
     Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height))
+}
+
+pub fn textbox_min_size(board: &Board, footprint: Option<&Footprint>, textbox: &TextBox) -> V2 {
+    if textbox.text.text.is_empty() {
+        return V2::ZERO;
+    }
+    let text = textbox_text(board, textbox);
+    let angle = draw_rotation(&text.base, footprint.is_some());
+    let item = TextItem { shown_text: textbox_shown_text(board, footprint, textbox, 0), draw_pos: text.base.pos, attributes: attributes(&text.base, angle) };
+    let mut text_height = item.text_box(-1, &Metrics::DEFAULT).height.abs() as i32;
+    let rotation = textbox.text.angle;
+    if rotation == ANGLE_0 || rotation == ANGLE_180 {
+        text_height += textbox.margin_top + textbox.margin_bottom;
+    } else {
+        text_height += textbox.margin_left + textbox.margin_right;
+    }
+    if rotation == ANGLE_90 || rotation == ANGLE_270 { V2::new(text_height, 0) } else { V2::new(0, text_height) }
 }
 
 pub fn text_bbox(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {

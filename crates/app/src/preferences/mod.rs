@@ -5,6 +5,7 @@ mod grid_list;
 mod layer_names;
 pub(crate) mod plugin_status;
 mod text_items;
+mod toolbars;
 mod maintenance;
 pub(crate) mod pages;
 #[cfg(test)]
@@ -14,6 +15,8 @@ mod eeschema_tests;
 #[cfg(test)]
 mod program_tests;
 #[cfg(test)]
+mod toolbar_tests;
+#[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]
 mod schematic_color_tests;
@@ -22,6 +25,7 @@ mod view;
 
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::color4d::Color4d;
+use kelvin_engine::settings::layer_ids::*;
 use kelvin_engine::settings::common_settings::{CommonSettings, new_common_settings};
 use kelvin_engine::settings::eda_3d_viewer_settings::{Eda3dViewerSettings, new_eda_3d_viewer_settings};
 use kelvin_engine::settings::eeschema_settings::{EeschemaSettings, new_eeschema_settings};
@@ -78,8 +82,10 @@ pub struct Preferences {
     pub notice: Option<&'static str>,
     pub confirm_reset: bool,
     pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
+    pub api_socket: Option<String>,
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
+    pub toolbar: toolbars::Toolbar,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -93,6 +99,20 @@ pub struct BoardColors {
     pub editable: bool,
     pub layers: Vec<(i32, &'static str, Color4d)>,
     pub schematic: Vec<(i32, String, Color4d)>,
+    pub gerber: Vec<(i32, String, Color4d)>,
+    pub footprint_editable: bool,
+    pub footprint: Vec<(i32, &'static str, Color4d)>,
+}
+
+impl BoardColors {
+    pub fn footprint_layers(&self) -> Vec<(i32, &'static str, &Color4d)> {
+        let excluded = [LAYER_VIAS, LAYER_VIA_HOLES, LAYER_VIA_HOLEWALLS, LAYER_PAD_PLATEDHOLES, LAYER_PAD_HOLEWALLS];
+        let find = |wanted: i32| self.footprint.iter().find(|(layer, _, _)| *layer == wanted);
+        let copper = [(F_CU, "F.Cu"), (IN1_CU, "Internal Layers"), (B_CU, "B.Cu")].into_iter().filter_map(|(id, label)| find(id).map(|(_, _, color)| (id, label, color)));
+        let mut objects: Vec<_> = self.footprint.iter().filter(|(layer, _, color)| (GAL_LAYER_ID_START..GAL_LAYER_ID_END).contains(layer) && !excluded.contains(layer) && *color != Color4d::UNSPECIFIED).map(|(layer, name, color)| (*layer, *name, color)).collect();
+        objects.sort_by_key(|(_, name, _)| *name);
+        copper.chain(objects).collect()
+    }
 }
 
 pub(crate) fn loaded<T: Params + Default>(new: fn() -> JsonSettings<T>) -> JsonSettings<T> {
@@ -119,7 +139,18 @@ impl State {
         let schematic = crate::shell::layers_panel::colors::valid_schematic_layers()
             .map(|layer| (layer, kelvin_engine::settings::layer_id::layer_name(layer), sheet.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
-        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic }
+        let gerber = crate::shell::layers_panel::colors::valid_gerber_layers().map(|layer| (layer, gerber_layer_name(layer), self.gerbview.theme_color(layer))).collect();
+        let footprint_theme = self.footprint_theme_chosen().map_or_else(|| self.footprint_palette().board().theme(), |theme| (*theme).clone());
+        let footprint = crate::shell::layers_panel::colors::valid_layers()
+            .map(|layer| (layer, board_layer_name(layer), footprint_theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
+            .collect();
+        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
+    }
+
+    pub(crate) fn choose_footprint_theme(&mut self) {
+        panel(self).put(File::FootprintEditor, "appearance.color_theme", Value::String(crate::shell::layers_panel::colors::USER_FOOTPRINTS.to_owned()));
+        self.refresh_preference_colors();
+        self.redraw_footprint();
     }
 
     pub(crate) fn refresh_preference_colors(&mut self) {
@@ -142,7 +173,21 @@ impl State {
         self.ui.layer_colors = palette;
         self.show_layers();
         self.rebuild_sheet();
+        self.sync_gerber_theme();
         self.refresh_preference_colors();
+    }
+}
+
+fn gerber_layer_name(layer: i32) -> String {
+    match layer {
+        LAYER_DCODES => "DCodes".to_owned(),
+        LAYER_NEGATIVE_OBJECTS => "Negative Objects".to_owned(),
+        LAYER_GERBVIEW_GRID => "Grid".to_owned(),
+        LAYER_GERBVIEW_AXES => "Axes".to_owned(),
+        LAYER_GERBVIEW_DRAWINGSHEET => "Drawing Sheet".to_owned(),
+        LAYER_GERBVIEW_PAGE_LIMITS => "Page Limits".to_owned(),
+        LAYER_GERBVIEW_BACKGROUND => "Background".to_owned(),
+        _ => format!("Graphic Layer {}", layer + 1 - GERBVIEW_LAYER_ID_START),
     }
 }
 
@@ -155,6 +200,10 @@ fn board_layer_name(layer: i32) -> &'static str {
 }
 
 impl Preferences {
+    pub fn footprint_theme_name(&self) -> String {
+        self.json(File::FootprintEditor, "appearance.color_theme").and_then(Value::as_str).unwrap_or("_builtin_default").to_owned()
+    }
+
     fn json(&self, file: File, path: &str) -> Option<&Value> {
         match file {
             File::Common => self.common.doc.get_json(path),
@@ -346,8 +395,10 @@ impl State {
             notice: None,
             confirm_reset: false,
             python_checked: std::cell::RefCell::new(None),
+            api_socket: self.api_socket(),
             edits: Vec::new(),
             text_items: Vec::new(),
+            toolbar: toolbars::Toolbar::of(self),
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
@@ -545,6 +596,7 @@ impl State {
     }
 
     fn apply_preferences(&mut self, preferences: &Preferences) {
+        self.apply_toolbar_preferences(preferences);
         if !preferences.changed_viewer3d.is_empty() {
             self.apply_viewer3d_options(&preferences.viewer3d, &preferences.changed_viewer3d);
         }
@@ -557,6 +609,7 @@ impl State {
         if preferences.touched[File::Common as usize] {
             self.ui.common = Box::new(preferences.common.values.clone());
             self.show_appearance();
+            self.sync_api_server();
         }
         if preferences.touched[File::Eeschema as usize] {
             self.ui.eeschema = Box::new(preferences.eeschema.values.clone());

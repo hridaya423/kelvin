@@ -121,13 +121,12 @@ const KICAD_TOOLBAR: [&str; 104] = [
     "pcbnew.Control.showPythonConsole",
 ];
 
-const NOT_IN_KELVIN: [&str; 6] = [
+const NOT_IN_KELVIN: [&str; 5] = [
     "pcbnew.Control.zoneDisplayOutlines",
     "pcbnew.Control.zoneDisplayTesselation",
     "common.Control.toggleBoundingBoxes",
     "common.Control.new",
     "common.Control.open",
-    "pcbnew.Control.showPythonConsole",
 ];
 
 fn loaded() -> Option<State> {
@@ -273,4 +272,26 @@ fn the_arc_keep_entries_of_the_flyout_set_the_arc_editing_mode_and_show_it_check
     assert_eq!(s.ui.pcbnew.editing_arc_edit_mode, 2);
     s.run(Action::ArcKeepCenter);
     assert_eq!(s.ui.pcbnew.editing_arc_edit_mode, 0);
+}
+
+#[test]
+fn the_toolbar_icon_size_of_the_common_settings_sets_the_size_of_the_buttons_of_the_board_strip() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut rt = runtime(1440.0, 900.0);
+    rt.update(|s: &mut State, _| {
+        s.install(open::open(path, s.look(), None).unwrap());
+        s.manager.shown = false;
+        s.set_view(View::Board);
+    });
+    let mut side = |size: i32| {
+        rt.update(|s: &mut State, _| s.ui.common.appearance_toolbar_icon_size = size);
+        for _ in 0..10 {
+            rt.frame(1.0 / 60.0);
+        }
+        rect_of(&rt, "board-tool-more")[2]
+    };
+    assert_eq!((side(16), side(24), side(32)), (20.0, 28.0, 36.0), "the button is the icon size and 4 px");
 }

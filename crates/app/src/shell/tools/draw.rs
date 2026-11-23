@@ -445,20 +445,31 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut Tx) {
         Phase::Up => {
             moved(s, [d.x, d.y], mods);
             if d.dx.hypot(d.dy) <= DRAG_SLOP {
-                if via_net_card::close(s) {
-                    return;
-                }
-                if draw(s).is_some_and(|draw| matches!(draw.kind, Kind::Text | Kind::Barcode | Kind::ReferenceImage)) {
-                    place_text(s, tx);
-                } else if draw(s).is_some_and(|draw| draw.kind == Kind::TextBox && draw.started() && draw.end != draw.points[0]) {
-                    place_text_box(s, tx);
-                } else if draw(s).is_some_and(|draw| draw.kind == Kind::DimLeader && draw.started() && draw.end != draw.points[0]) {
-                    place_leader(s, tx);
-                } else {
-                    click(s, d.clicks >= 2);
-                }
+                place(s, d.clicks >= 2, tx);
             }
         }
+    }
+}
+
+fn place(s: &mut State, double: bool, tx: &mut Tx) {
+    if via_net_card::close(s) {
+        return;
+    }
+    if draw(s).is_some_and(|draw| matches!(draw.kind, Kind::Text | Kind::Barcode | Kind::ReferenceImage)) {
+        place_text(s, tx);
+    } else if draw(s).is_some_and(|draw| draw.kind == Kind::TextBox && draw.started() && draw.end != draw.points[0]) {
+        place_text_box(s, tx);
+    } else if draw(s).is_some_and(|draw| draw.kind == Kind::DimLeader && draw.started() && draw.end != draw.points[0]) {
+        place_leader(s, tx);
+    } else {
+        click(s, double);
+    }
+}
+
+pub fn prime(s: &mut State, point: [f32; 2], tx: &mut Tx) {
+    moved(s, point, tx.mods());
+    if draw(s).is_some_and(|draw| draw.kind != Kind::ImportGraphics) {
+        place(s, false, tx);
     }
 }
 
@@ -1211,6 +1222,20 @@ mod tests {
 
     fn drawings(s: &State) -> usize {
         s.engine.as_ref().unwrap().design().pcb().drawings.len()
+    }
+
+    #[test]
+    fn the_hotkey_of_a_drawing_tool_places_its_first_point_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
+        let Some(mut s) = board_state() else { return };
+        s.keymap = crate::shell::keymap::Keymap::new(crate::shell::keymap::Preset::KiCad);
+        s.ui.pointer = Some([700.0, 400.0]);
+        let key = rune::KeyEvent { key: rune::Key::Text("L".to_owned()), mods: rune::Mods { ctrl: true, cmd: true, shift: true, ..rune::Mods::default() } };
+        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
+        assert_eq!(draw(&mut s).expect("the line tool is active").points.len(), 1, "the hotkey with the pointer on the canvas sets the first point");
+        s.tools.active = None;
+        s.ui.common.input_immediate_actions = false;
+        assert!(crate::shell::on_key(&mut s, &key, &mut Tx::default()));
+        assert!(draw(&mut s).expect("the line tool is active").points.is_empty(), "with the first hotkey selecting the tool, the first point waits for a click");
     }
 
     fn click_at(s: &mut State, x: i32, y: i32) {

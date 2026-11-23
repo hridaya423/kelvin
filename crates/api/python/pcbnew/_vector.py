@@ -1,0 +1,277 @@
+import uuid
+
+from ._design import VIA_DIMENSION
+from ._geometry import VECTOR2I, wxPoint
+from ._items import KIID
+from ._swig import SwigPyIterator
+
+
+class _Allocator:
+    pass
+
+
+class _SwigSequence(list):
+    _element_types = None
+    _default = None
+    _has_capacity = True
+    _name = "sequence"
+
+    def __init__(self, *arguments):
+        super().__init__()
+        if len(arguments) == 0:
+            return
+        first = arguments[0]
+        if isinstance(first, int) and not isinstance(first, bool) and len(arguments) <= 2:
+            value = arguments[1] if len(arguments) == 2 else self._make_default()
+            self._check(value)
+            list.extend(self, [value if len(arguments) == 2 else self._make_default() for _ in range(first)])
+            return
+        if len(arguments) == 1:
+            try:
+                items = list(first)
+            except TypeError:
+                items = None
+            if items is not None:
+                try:
+                    for item in items:
+                        self._check(item)
+                except TypeError:
+                    raise TypeError(f"in method 'new_{type(self).__name__}', argument 1 of type 'std::vector const &'")
+                list.extend(self, items)
+                return
+        raise TypeError(f"Wrong number or type of arguments for overloaded function 'new_{type(self).__name__}'.")
+
+    @classmethod
+    def _make_default(cls):
+        return cls._default() if callable(cls._default) else cls._default
+
+    def _check(self, value):
+        types = self._element_types
+        if types is not None and (not isinstance(value, types) or isinstance(value, bool)):
+            raise TypeError(f"in method '{type(self).__name__}_append', argument 2 of type 'value_type const &'")
+
+    _HIDDEN = frozenset(("sort", "reverse", "count", "index", "remove", "copy", "extend"))
+
+    def __getattribute__(self, name):
+        if name in _SwigSequence._HIDDEN:
+            raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+        return super().__getattribute__(name)
+
+    def __add__(self, other):
+        return NotImplemented
+
+    def __mul__(self, other):
+        return NotImplemented
+
+    __rmul__ = __mul__
+
+    def __eq__(self, other):
+        return self is other
+
+    def __ne__(self, other):
+        return self is not other
+
+    __hash__ = object.__hash__
+
+    def __getitem__(self, index):
+        try:
+            return super().__getitem__(index)
+        except IndexError:
+            raise IndexError("index out of range")
+
+    def __setitem__(self, index, value):
+        if not isinstance(index, slice):
+            self._check(value)
+        try:
+            super().__setitem__(index, value)
+        except IndexError:
+            raise IndexError("index out of range")
+
+    def __delitem__(self, index):
+        try:
+            super().__delitem__(index)
+        except IndexError:
+            raise IndexError("index out of range")
+
+    def __repr__(self):
+        return f"<pcbnew.{type(self).__name__}; proxy of <Swig Object of type 'std::vector *' at 0x{id(self):x}> >"
+
+    __str__ = __repr__
+
+    def size(self):
+        return len(self)
+
+    def empty(self):
+        return len(self) == 0
+
+    def front(self):
+        return list.__getitem__(self, 0)
+
+    def back(self):
+        return list.__getitem__(self, -1)
+
+    def append(self, value):
+        self._check(value)
+        super().append(value)
+
+    push_back = append
+
+    def pop(self):
+        if not self:
+            raise IndexError("pop from empty container")
+        return super().pop()
+
+    def pop_back(self):
+        if self:
+            super().pop()
+
+    def clear(self):
+        del self[:]
+
+    def assign(self, count, value):
+        self._check(value)
+        self[:] = [value] * count
+
+    def resize(self, new_size, value=None):
+        if value is not None:
+            self._check(value)
+        while len(self) > new_size:
+            super().pop()
+        while len(self) < new_size:
+            list.append(self, value if value is not None else self._make_default())
+
+    def swap(self, other):
+        mine = list(self)
+        self[:] = list(other)
+        other[:] = mine
+
+    def get_allocator(self):
+        return _Allocator()
+
+    def _iterator(self, items, position):
+        iterator = SwigPyIterator(items)
+        iterator._position = position
+        return iterator
+
+    def iterator(self):
+        return self._iterator(list(self), 0)
+
+    def begin(self):
+        return self._iterator(list(self), 0)
+
+    def end(self):
+        return self._iterator([], len(self))
+
+    def rbegin(self):
+        return self._iterator(list(reversed(self)), 0)
+
+    def rend(self):
+        return self._iterator([], len(self))
+
+    def insert(self, iterator, value):
+        self._check(value)
+        position = iterator._position
+        list.insert(self, position, value)
+        return self._iterator(list(self[position:]), position)
+
+    def erase(self, iterator, last=None):
+        first = iterator._position
+        stop = last._position if last is not None else first + 1
+        del self[first:stop]
+        return self._iterator(list(self[first:]), first)
+
+
+class _SwigVector(_SwigSequence):
+    def capacity(self):
+        return max(len(self), getattr(self, "_capacity", 0))
+
+    def reserve(self, count):
+        self._capacity = max(count, getattr(self, "_capacity", 0))
+
+
+class _SwigDeque(_SwigSequence):
+    def push_front(self, value):
+        self._check(value)
+        list.insert(self, 0, value)
+
+    def pop_front(self):
+        if self:
+            list.pop(self, 0)
+
+
+class intVector(_SwigVector):
+    _element_types = (int,)
+    _default = 0
+
+
+class base_seqVect(_SwigVector):
+    _element_types = (int,)
+    _default = 0
+
+
+class wxPoint_Vector(_SwigVector):
+    _element_types = (wxPoint,)
+    _default = staticmethod(lambda: wxPoint(0, 0))
+
+
+class VECTOR_VECTOR2I(_SwigVector):
+    _element_types = (VECTOR2I,)
+    _default = staticmethod(lambda: VECTOR2I(0, 0))
+
+
+class KIID_VECT_LIST(_SwigVector):
+    _element_types = (KIID,)
+    _default = staticmethod(lambda: KIID(str(uuid.uuid4())))
+
+
+class VIA_DIMENSION_Vector(_SwigVector):
+    _element_types = (VIA_DIMENSION,)
+    _default = staticmethod(lambda: VIA_DIMENSION())
+
+
+class VECTOR_SHAPEPTR(_SwigVector):
+    pass
+
+
+class VECTOR_FP_3DMODEL(_SwigVector):
+    pass
+
+
+class PADS_VEC(_SwigVector):
+    pass
+
+
+class TRACKS_VEC(_SwigVector):
+    pass
+
+
+class ZONES(_SwigVector):
+    pass
+
+
+class MARKERS(_SwigVector):
+    pass
+
+
+class PCB_FIELD_VEC(_SwigVector):
+    pass
+
+
+class GROUPS(_SwigDeque):
+    pass
+
+
+class GENERATORS(_SwigDeque):
+    pass
+
+
+class FOOTPRINTS(_SwigDeque):
+    pass
+
+
+class PCB_FIELDS(_SwigDeque):
+    pass
+
+
+class PCB_POINTS(_SwigDeque):
+    pass

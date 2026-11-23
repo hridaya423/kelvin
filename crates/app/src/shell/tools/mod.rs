@@ -829,6 +829,18 @@ pub fn start_unfold(s: &mut State, bus: Kiid, member: String, at: V2) {
     sheet_draw::start_unfold(s, bus, member, at);
 }
 
+pub fn prime(s: &mut State, tx: &mut Tx) {
+    if !s.ui.common.input_immediate_actions {
+        return;
+    }
+    let Some(point) = s.ui.pointer else { return };
+    match s.tools.active {
+        Some(Active::Draw(_)) => draw::prime(s, point, tx),
+        Some(Active::Route(_)) => route::prime(s, point, tx.mods()),
+        _ => {}
+    }
+}
+
 pub fn click_at_cursor(s: &mut State, double: bool) {
     let Some(point) = s.ui.pointer else { return };
     if s.tools.active.is_some() {

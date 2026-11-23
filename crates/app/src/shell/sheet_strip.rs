@@ -1,14 +1,13 @@
 use rune::{El, Icon, col, el, row};
 
 use super::tools::{self, SheetDrawKind as DrawKind};
-use super::chrome::{icon_button, pill};
+use super::chrome::{action_button, pill, tool_button};
 use super::icons;
 use super::keymap::Action;
+use super::toolbar_config::{self, Slot, ToolbarEditor};
 use super::{State, View};
 use crate::theme::space;
 
-const BUTTON: f32 = 28.0;
-const SLOT: f32 = BUTTON + 2.0;
 const LEFT_PANEL: f32 = 264.0;
 const RIGHT_PANEL: f32 = 320.0;
 
@@ -107,45 +106,49 @@ fn glyph(kind: DrawKind) -> &'static Icon {
 }
 
 fn strip(s: &State, window_w: f32) -> Option<El> {
+    let size = super::chrome::toolbar_button(s);
     if s.ui.view != View::Schematic || s.sheets.is_none() {
         return None;
     }
     let c = &s.theme.c;
     let running = tools::sheet_drawing_kind(s);
-    let select = icon_button(c, "sch-tool-select".into(), &icons::POINTER, BUTTON, running.is_none())
+    let select = tool_button(c, "sch-tool-select".into(), &icons::POINTER, size, running.is_none())
         .label("Select")
         .help("Select")
         .help_keys(s.keymap.caps(Action::ClearSelection))
         .on_press(|s: &mut State| tools::selection_tool(s));
-    let button = |kind: DrawKind| {
-        let action = kind.action();
+    let button = |action: Action| {
+        let kind = GROUPS.iter().flat_map(|group| group.iter()).copied().find(|kind| kind.action() == action);
         let name = s.keymap.binding(action).name.clone();
         let shown = s.action_name(action);
-        icon_button(c, format!("sch-tool-{name}"), glyph(kind), BUTTON, running == Some(kind))
+        action_button(c, format!("sch-tool-{name}"), kind.map(glyph), &shown, size, kind.is_some() && running == kind)
             .label(shown.clone())
             .help(shown)
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };
     let mut items = vec![(false, select)];
-    for (i, group) in GROUPS.iter().enumerate() {
-        items.push((true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)));
-        items.extend(group.iter().map(|&kind| (false, button(kind))));
+    for (i, slot) in toolbar_config::slots(s, ToolbarEditor::Schematic).into_iter().enumerate() {
+        items.push(match slot {
+            Slot::Gap => (true, el().key(format!("sch-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge)),
+            Slot::Spacer(width) => (false, el().key(format!("sch-tools-space-{i}")).w(width.max(0) as f32).h(1.0)),
+            Slot::Action(action) => (false, button(action)),
+        });
     }
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push((true, el().key("sch-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge)));
     items.push((
         false,
-        icon_button(c, MORE.into(), &icons::MORE, BUTTON, open)
+        tool_button(c, MORE.into(), &icons::MORE, size, open)
             .label("More tools")
             .help("More tools")
             .on_press(|s: &mut State| super::palette::menu::toggle_flyout(s, MORE, &SHEET_FLYOUT[..])),
     ));
     let room = window_w - LEFT_PANEL - right_panel(s);
-    if room >= FULL_WIDTH {
+    if room >= FULL_WIDTH * size / 28.0 {
         return Some(pill(c).key("sch-tools").px(4.0).gap(2.0).children(items.into_iter().map(|(_, item)| item)));
     }
-    let per_row = (((room - 8.0) / SLOT).floor() as usize).max(4);
+    let per_row = (((room - 8.0) / (size + 2.0)).floor() as usize).max(4);
     let mut rows: Vec<Vec<El>> = vec![Vec::new()];
     for (gap, item) in items {
         let last = rows.last_mut().expect("one row exists");
@@ -159,7 +162,7 @@ fn strip(s: &State, window_w: f32) -> Option<El> {
 }
 
 pub fn row_of(s: &State, window_w: f32) -> Option<El> {
-    let full = window_w - LEFT_PANEL - right_panel(s) >= FULL_WIDTH;
+    let full = window_w - LEFT_PANEL - right_panel(s) >= FULL_WIDTH * super::chrome::toolbar_button(s) / 28.0;
     let at = row().key("sch-tools-row").justify_center();
     strip(s, window_w).map(|strip| if full { at.pin(Some(0.0), Some(space::TOOL_STRIP_TOP), Some(0.0), None).child(strip) } else { at.pin(Some(LEFT_PANEL), Some(space::TOOL_STRIP_TOP), Some(right_panel(s)), None).child(strip) })
 }

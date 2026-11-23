@@ -267,3 +267,23 @@ fn common_checker_excludemarker_runs_on_the_selected_erc_marker_in_the_schematic
     assert!(s.checks.erc.as_ref().unwrap().markers.markers.iter().any(|m| m.node.is_excluded()));
     let _ = fs::remove_dir_all(dir);
 }
+
+#[test]
+fn an_injected_marker_is_listed_on_the_violations_page_with_the_text_of_its_item() {
+    let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("inject-drc") else { return };
+    let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
+    let args = serde_json::json!({ "severity": "error", "message": "Injected by a plugin", "items": [footprint.to_string()], "point": [1_000_000, 2_000_000] });
+    s.engine_apply(kelvin_engine::core::Call { command: "board.inject_marker".into(), args }).unwrap();
+    let injected = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.markers.clone();
+    assert_eq!(injected.len(), 1);
+    s.list_injected_markers(injected);
+    let drc = s.checks.drc.as_ref().expect("the list exists without a run");
+    assert_eq!((drc.markers.markers.len(), drc.markers.errors, drc.markers.warnings), (1, 1, 0));
+    let node = &drc.markers.markers[0].node;
+    assert_eq!(node.text, "Error: Injected by a plugin");
+    assert_eq!(node.items.len(), 1);
+    assert!(!node.items[0].1.is_empty(), "the item has the description of the footprint");
+    s.show_checker(Checker::Design);
+    assert_eq!(s.doc.violations.len(), 1);
+    let _ = std::fs::remove_dir_all(&directory);
+}

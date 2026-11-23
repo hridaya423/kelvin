@@ -37,3 +37,11 @@ The stream `views-extra` is yours (11 open rows, weight 15): ten footprint edito
 ## Scope move of 2026-11-23 05:55
 
 More rows in the stream `views-extra` (7 open rows): the four panels of the DRC rule editor (bitmap overlay, condition group, condition row, object selector), Setup rules: syntax colouring and line numbers, Mouse settings: the right button drag action, Common settings: effect on the open session (all from lane checks).
+
+## Scope move of 2026-11-23 07:30
+
+Toolbar customization (`panel_toolbar_customization`) is yours, in the stream `views-extra` (from lane output): the toolbars become a model that the user edits, in each editor.
+
+## Scope move of 2026-11-23 08:02
+
+To lane shell (`app-tools`): Mouse settings: the right button drag action, and Setup rules: syntax colouring and line numbers. Both need the Rune change that lane shell makes.

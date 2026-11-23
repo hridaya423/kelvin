@@ -1,14 +1,14 @@
 use rune::{El, Icon, el, row};
 
-use super::chrome::{icon_button, pill};
+use super::chrome::{action_button, pill, tool_button};
 use super::icons;
 use super::keymap::Action;
 use super::palette;
 use super::tools;
+use super::toolbar_config::{self, Slot, ToolbarEditor};
 use super::{State, View};
 use crate::theme::space;
 
-const BUTTON: f32 = 28.0;
 pub const WIDTH: f32 = 471.0;
 
 pub(super) const GROUPS: [&[Action]; 4] = [
@@ -190,32 +190,33 @@ pub(super) const BOARD_FLYOUT: [(&str, &[&str]); 10] = [
 
 const MORE: &str = "board-tool-more";
 
-fn glyph(action: Action) -> &'static Icon {
+fn glyph(action: Action) -> Option<&'static Icon> {
     match action {
-        Action::RouteSingleTrack => &icons::ROUTE,
-        Action::RouteDiffPair => &icons::ROUTE_PAIR,
-        Action::DrawLine => &icons::LINE,
-        Action::DrawRectangle => &icons::RECTANGLE,
-        Action::DrawCircle => &icons::CIRCLE,
-        Action::DrawArc => &icons::ARC,
-        Action::DrawBezier => &icons::BEZIER,
-        Action::DrawPolygon => &icons::POLYGON,
-        Action::DrawZone => &icons::ZONE,
-        Action::DrawRuleArea => &icons::RULE_AREA,
-        Action::DrawText => &icons::TEXT,
-        Action::PlacePad => &icons::PAD,
-        _ => &icons::RULER,
+        Action::RouteSingleTrack => Some(&icons::ROUTE),
+        Action::RouteDiffPair => Some(&icons::ROUTE_PAIR),
+        Action::DrawLine => Some(&icons::LINE),
+        Action::DrawRectangle => Some(&icons::RECTANGLE),
+        Action::DrawCircle => Some(&icons::CIRCLE),
+        Action::DrawArc => Some(&icons::ARC),
+        Action::DrawBezier => Some(&icons::BEZIER),
+        Action::DrawPolygon => Some(&icons::POLYGON),
+        Action::DrawZone => Some(&icons::ZONE),
+        Action::DrawRuleArea => Some(&icons::RULE_AREA),
+        Action::DrawText => Some(&icons::TEXT),
+        Action::PlacePad => Some(&icons::PAD),
+        _ => Some(&icons::RULER),
     }
 }
 
 pub fn strip(s: &State) -> Option<El> {
+    let size = super::chrome::toolbar_button(s);
     let footprint = s.ui.view == View::Footprint && s.footprint_editor.open.is_some();
     if !footprint && (s.ui.view != View::Board || s.engine.as_ref().is_none_or(|engine| engine.design().board.is_none())) {
         return None;
     }
     let c = &s.theme.c;
     let running = tools::board_tool(s);
-    let select = icon_button(c, "board-tool-select".into(), &icons::POINTER, BUTTON, running.is_none())
+    let select = tool_button(c, "board-tool-select".into(), &icons::POINTER, size, running.is_none())
         .label("Select")
         .help("Select")
         .help_keys(s.keymap.caps(Action::ClearSelection))
@@ -223,22 +224,25 @@ pub fn strip(s: &State) -> Option<El> {
     let button = |action: Action| {
         let name = s.keymap.binding(action).name.clone();
         let shown = s.action_name(action);
-        icon_button(c, format!("board-tool-{name}"), glyph(action), BUTTON, running == Some(action))
+        action_button(c, format!("board-tool-{name}"), glyph(action), &shown, size, running == Some(action))
             .label(shown.clone())
             .help(shown)
             .help_keys(s.keymap.caps(action))
             .on_press(move |s: &mut State| s.run(action))
     };
     let mut items = vec![select];
-    let groups = if footprint { &FOOTPRINT_GROUPS[..] } else { &GROUPS[..] };
-    for (i, group) in groups.iter().enumerate() {
-        items.push(el().key(format!("board-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge));
-        items.extend(group.iter().map(|&action| button(action)));
+    let editor = if footprint { ToolbarEditor::Footprint } else { ToolbarEditor::Board };
+    for (i, slot) in toolbar_config::slots(s, editor).into_iter().enumerate() {
+        items.push(match slot {
+            Slot::Gap => el().key(format!("board-tools-gap-{i}")).w(1.0).h(16.0).mx(3.0).fill(c.edge),
+            Slot::Spacer(width) => el().key(format!("board-tools-space-{i}")).w(width.max(0) as f32).h(1.0),
+            Slot::Action(action) => button(action),
+        });
     }
     let open = s.palette.menu.as_ref().is_some_and(|menu| menu.anchor == Some(MORE));
     items.push(el().key("board-tools-gap-more").w(1.0).h(16.0).mx(3.0).fill(c.edge));
     items.push(
-        icon_button(c, MORE.into(), &icons::MORE, BUTTON, open)
+        tool_button(c, MORE.into(), &icons::MORE, size, open)
             .label("More tools")
             .help("More tools")
             .on_press(move |s: &mut State| palette::menu::toggle_flyout(s, MORE, if footprint { &FLYOUT[..] } else { &BOARD_FLYOUT[..] })),
@@ -251,7 +255,7 @@ pub fn row_of(s: &State) -> Option<El> {
 }
 
 pub fn crowds_right_column(s: &State, window_w: f32) -> bool {
-    strip(s).is_some() && (window_w + WIDTH) / 2.0 + 8.0 > window_w - space::EDGE - super::inspector::WIDTH
+    strip(s).is_some() && (window_w + WIDTH * super::chrome::toolbar_button(s) / 28.0) / 2.0 + 8.0 > window_w - space::EDGE - super::inspector::WIDTH
 }
 
 pub const BOTTOM: f32 = space::TOOL_STRIP_TOP + space::CONTROL;

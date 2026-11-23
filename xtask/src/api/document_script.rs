@@ -97,6 +97,19 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
         };
         tally.check(name, "SaveCopyOfDocument (project file)", same_but_name, || "the copied project differs from the project".to_string());
         tally.check(name, "SaveCopyOfDocument (local settings written)", target.with_extension("kicad_prl").exists(), || "no .kicad_prl".to_string());
+        let mut expected_local = fs::read_to_string(board_file.with_extension("kicad_prl"))
+            .ok()
+            .and_then(|text| kelvin_engine::project::local_settings::LocalSettings::parse(&text).ok())
+            .unwrap_or_else(|| kelvin_engine::project::local_settings::LocalSettings::new_default(""));
+        expected_local.apply_defaults();
+        expected_local.set("meta.filename", serde_json::json!("copy.kicad_prl"));
+        let expected_local = expected_local.write();
+        tally.check(
+            name,
+            "SaveCopyOfDocument (local settings: source values, every default key, new name)",
+            fs::read_to_string(target.with_extension("kicad_prl")).is_ok_and(|text| text == expected_local),
+            || "the copied .kicad_prl differs from the source settings with defaults".to_string(),
+        );
     }
     if board_file.with_extension("kicad_dru").exists() {
         tally.check(
@@ -126,6 +139,31 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
     let relative = save_copy(&document, "relative.kicad_pcb", None);
     tally.response(name, "SaveCopyOfDocument (relative path)", &api.handle(&relative), &ok(&token, &()));
     tally.check(name, "SaveCopyOfDocument (relative path is under the project)", scratch.join("relative.kicad_pcb").exists(), || "the copy is not beside the board".to_string());
+
+    let inject = request(
+        &token,
+        &bc::InjectDrcError {
+            board: Some(document.clone()),
+            severity: bc::DrcSeverity::DrsWarning as i32,
+            message: "api-compare marker".to_string(),
+            position: Some(ct::Vector2 { x_nm: 1_000, y_nm: 2_000 }),
+            items: Vec::new(),
+        },
+    );
+    let answered = ApiResponse::decode(api.handle(&inject).as_slice())
+        .ok()
+        .and_then(|response| response.message)
+        .and_then(|any| kelvin_api::utils::unpack_any::<bc::InjectDrcErrorResponse>(&any))
+        .and_then(|response| response.marker)
+        .map(|marker| marker.value);
+    let stored = api.engine.design().board.as_ref().and_then(|(_, board)| board.markers.last().map(|marker| (marker.uuid.to_string(), marker.message.clone(), marker.layer)));
+    tally.check(
+        name,
+        "InjectDrcError (the marker is on the board and its id is answered)",
+        matches!((&answered, &stored), (Some(id), Some((stored_id, message, layer))) if id == stored_id && message == "api-compare marker" && *layer == kelvin_engine::settings::layer_ids::LAYER_DRC_WARNING),
+        || format!("answered {answered:?}, stored {stored:?}"),
+    );
+    tally.response(name, "InjectDrcError (other board)", &api.handle(&request(&token, &bc::InjectDrcError { board: Some(other.clone()), ..Default::default() })), &error(&token, ApiStatusCode::AsBadRequest, missing));
 
     let shape = |api: &ApiServer| {
         api.engine.design().board.as_ref().map(|(_, board)| (board.design.grid_origin, board.tracks.len(), board.footprints.len(), board.zones.len(), board.drawings.len()))

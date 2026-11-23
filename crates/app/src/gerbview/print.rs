@@ -9,7 +9,6 @@ use rune_kit::glyphs;
 use super::super::chrome::{face, icon_button, surface};
 use super::super::State;
 use super::export::button;
-use super::layer_color;
 use crate::theme::{Colors, motion, radius, space, text as ty};
 
 const A4_PORTRAIT: PaperSize = PaperSize { width_inches: 8.268, height_inches: 11.693 };
@@ -83,7 +82,7 @@ impl State {
         let names: Vec<(usize, String)> = (0..g.slots.len()).filter_map(|slot| g.file_at(slot).map(|file| (slot, file.name.clone()))).collect();
         let layers: Vec<PrintLayer> = names.iter().filter_map(|(slot, name)| g.file_at(*slot).map(|file| PrintLayer { slot: *slot, file_name: name, image: &file.image })).collect();
         let plan = gerbview_print_plan(&layers, &settings, A4_PORTRAIT);
-        let colors: Vec<Color4d> = (0..g.slots.len()).map(|slot| layer_color(slot).with_alpha(1.0)).collect();
+        let colors: Vec<Color4d> = (0..g.slots.len()).map(|slot| g.layer_color(slot).with_alpha(1.0)).collect();
         let pdf = plot_pdf(&layers, &plan, &colors, "Print");
         let path = g.mru.join(OUTPUT_FILE);
         match std::fs::write(&path, pdf) {

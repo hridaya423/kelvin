@@ -144,6 +144,7 @@ mod board_toolbar_tests;
 mod sheet_toolbar_tests;
 #[cfg(test)]
 mod footprint_toolbar_tests;
+mod footprint_wizard_tests;
 mod repair_board_tests;
 #[cfg(test)]
 mod route_sizes_tests;
@@ -2377,6 +2378,21 @@ fn dialog_scene(s: &mut State, action: Action, typed: &[(&str, &str)], switched:
     fill_dialog(s, action, typed, switched);
 }
 
+fn footprint_wizard_scene(s: &mut State, second_page: bool) {
+    s.show_footprint_editor();
+    s.run(Action::Command("pcbnew.ModuleEditor.createFootprint"));
+    if let Some(form) = s.palette.form.as_mut() {
+        form.choose("wizard", "QFN");
+        if let Some(dialog) = form.dialog {
+            (dialog.changed)(form, "wizard");
+        }
+        if second_page {
+            form.fill("page", "1");
+        }
+    }
+    palette::form::check(s);
+}
+
 fn repeat_layout_scene(s: &mut State) {
     multichannel_scene(s, "pcbnew.Multichannel.repeatLayout", true);
 }
@@ -2894,6 +2910,8 @@ pub const SCENES: &[(&str, fn(&mut State))] = &[
         }
         palette::form::check(s);
     }),
+    ("footprint-wizard", |s| footprint_wizard_scene(s, false)),
+    ("footprint-wizard-page-2", |s| footprint_wizard_scene(s, true)),
     ("footprint-checker", |s| {
         s.show_footprint_editor();
         s.open_library_footprint("footprints:TO-92".into(), true);

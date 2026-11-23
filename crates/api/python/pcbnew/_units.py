@@ -27,26 +27,59 @@ def _c_int(value):
     return int(value)
 
 
+def _double_argument(value, method, position):
+    if not isinstance(value, (int, float)):
+        raise TypeError(f"in method '{method}', argument {position} of type 'double'")
+    return float(value)
+
+
+def _int_argument(value, method):
+    if not isinstance(value, int):
+        raise TypeError(f"in method '{method}', argument 2 of type 'int'")
+    if not _INT_MIN <= value <= _INT_MAX:
+        raise OverflowError(f"in method '{method}', argument 2 of type 'int'")
+    return int(value)
+
+
 class EDA_IU_SCALE:
+    thisown = True
+
     def __init__(self, aIUPerMM):
-        self.IU_PER_MM = float(aIUPerMM)
-        self.IU_PER_MILS = self.IU_PER_MM * 0.0254
-        self.IU_PER_PS = 1e6
-        self.IU_PER_PS_PER_MM = 1e6
-        self.MM_PER_IU = 1 / self.IU_PER_MM
+        self._iu_per_mm = _double_argument(aIUPerMM, "new_EDA_IU_SCALE", 1)
+
+    @property
+    def IU_PER_MM(self):
+        return self._iu_per_mm
+
+    @property
+    def IU_PER_MILS(self):
+        return self._iu_per_mm * 0.0254
+
+    @property
+    def IU_PER_PS(self):
+        return 1e6
+
+    @property
+    def IU_PER_PS_PER_MM(self):
+        return 1e6
+
+    @property
+    def MM_PER_IU(self):
+        return 1 / self._iu_per_mm if self._iu_per_mm else math.inf
 
     def IUTomm(self, iu):
-        return iu / self.IU_PER_MM
+        return _int_argument(iu, "EDA_IU_SCALE_IUTomm") / self.IU_PER_MM
 
     def mmToIU(self, mm):
+        mm = _double_argument(mm, "EDA_IU_SCALE_mmToIU", 2)
         return _c_int(mm * self.IU_PER_MM - 0.5 if mm < 0 else mm * self.IU_PER_MM + 0.5)
 
     def MilsToIU(self, mils):
-        x = mils * self.IU_PER_MILS
+        x = _int_argument(mils, "EDA_IU_SCALE_MilsToIU") * self.IU_PER_MILS
         return _c_int(x - 0.5 if x < 0 else x + 0.5)
 
     def IUToMils(self, iu):
-        mils = iu / self.IU_PER_MILS
+        mils = _int_argument(iu, "EDA_IU_SCALE_IUToMils") / self.IU_PER_MILS
         return _c_int(mils - 0.5 if mils < 0 else mils + 0.5)
 
 

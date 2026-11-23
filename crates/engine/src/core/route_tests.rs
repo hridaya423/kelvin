@@ -757,3 +757,15 @@ fn the_step_reports_that_a_via_is_being_placed_so_that_the_grid_of_vias_applies(
     let after = step(&mut engine, "route.move", json!({ "at": mm(21.0, 10.0) }));
     assert!(after.placing_via, "after the key for a via the router places one");
 }
+
+#[test]
+fn a_differential_pair_to_the_exact_diagonal_of_the_start_pad_gets_no_head_and_a_target_beside_it_does() {
+    for (end, routed) in [((30.0, 30.0), false), ((30.0, 29.0), true), ((30.0, 31.0), true), ((30.5, 30.0), true)] {
+        let mut engine = pair_board_to("route-pair-diagonal", end);
+        let p = engine.design().pcb().find_net_by_name("CLK_P").unwrap();
+        step(&mut engine, "route.start", json!({ "at": mm(10.0, 10.0), "diff_pair": true }));
+        step(&mut engine, "route.move", json!({ "at": mm(end.0, end.1) }));
+        step(&mut engine, "route.finish", json!({}));
+        assert_eq!(!pair_segments(&engine, p).is_empty(), routed, "{end:?}");
+    }
+}

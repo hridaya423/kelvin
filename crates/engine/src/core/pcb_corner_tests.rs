@@ -4,7 +4,7 @@ use crate::geom::V2;
 use crate::pcb::item::Drawing;
 
 use super::Engine;
-use super::pcb_tests::{board, call, line, line_id};
+use super::pcb_tests::{board, call, footprint, line, line_id};
 
 const ZONE: &str = "eeeeeeee-0000-4000-8000-000000000020";
 
@@ -344,4 +344,32 @@ fn the_corners_of_a_barcode_resize_it_and_a_square_code_stays_square_while_a_tur
     engine.apply_batch(&[call("board.edit_barcode", json!({ "id": id, "orientation": 30 }))]).unwrap();
     let listed = engine.query("board_item.edit_points", &json!({ "id": id }));
     assert!(listed.is_err(), "a barcode that is not turned by a multiple of 90 degrees has no handles");
+}
+
+#[test]
+fn the_corners_of_a_reference_image_scale_it_about_its_origin_and_the_origin_handle_moves_it() {
+    let mut engine = board("point-reference-image", &footprint(""));
+    let dir = engine.design().dir.clone();
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("ref.png"), super::pcb_image_tests::png_header(40, 20)).unwrap();
+    engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "at": [0, 0], "file": "ref.png" }))]).unwrap();
+    let image = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
+        Drawing::ReferenceImage(image) => image.clone(),
+        other => panic!("not a reference image: {other:?}"),
+    };
+    let listed = handles(&engine);
+    assert_eq!((listed.len(), listed[4]), (5, V2::ZERO));
+    let corner = listed[2];
+    drag(&mut engine, 2, [corner.x as i64 * 2, corner.y as i64 * 2]);
+    let doubled = image(&engine);
+    assert!((doubled.scale - 2.0).abs() < 1e-3, "{}", doubled.scale);
+    assert_eq!(doubled.pos, V2::ZERO);
+    drag(&mut engine, 4, [1_000_000, 500_000]);
+    let moved = image(&engine);
+    assert_eq!((moved.transform_origin_offset, moved.pos), (V2::new(1_000_000, 500_000), V2::ZERO));
+    let top_left = handles(&engine)[0];
+    drag(&mut engine, 0, [top_left.x as i64 * -9, top_left.y as i64 * -9]);
+    let clamped = image(&engine);
+    assert!(clamped.scale < doubled.scale, "a corner dragged across the origin shrinks the image to its minimum: {}", clamped.scale);
+    let _ = std::fs::remove_dir_all(&dir);
 }

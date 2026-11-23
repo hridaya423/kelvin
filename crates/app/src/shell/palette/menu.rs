@@ -360,6 +360,8 @@ pub enum Pick {
     SymbolUnit(kelvin_engine::kiid::Kiid, i32),
     PlaceUnit(kelvin_engine::kiid::Kiid, i32),
     SymbolBodyStyle(kelvin_engine::kiid::Kiid, i32),
+    PinAlt(kelvin_engine::kiid::Kiid, String, String),
+    PinHelper(&'static str),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -846,6 +848,15 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::SymbolUnit(id, unit) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_unit".into(), args: serde_json::json!({ "id": id.to_string(), "unit": unit }) }),
         Pick::SymbolBodyStyle(id, body_style) => s.engine_call(kelvin_engine::core::Call { command: "symbol.set_body_style".into(), args: serde_json::json!({ "id": id.to_string(), "body_style": body_style }) }),
         Pick::PlaceUnit(id, unit) => tools::start_unit_of(s, *id, *unit),
+        Pick::PinAlt(id, number, alt) => s.engine_call(kelvin_engine::core::Call { command: "symbol.pin_alt".into(), args: serde_json::json!({ "id": id.to_string(), "number": number, "alt": alt }) }),
+        Pick::PinHelper(kind) => {
+            let pins: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
+            let grid = tools::grid::grid_size(s, kelvin_engine::action::grid_helper::GridHelperGrids::Wires);
+            s.engine_call(kelvin_engine::core::Call { command: "pin.helper".into(), args: serde_json::json!({ "kind": kind, "pins": pins, "grid": grid }) });
+            let added: std::collections::HashSet<kelvin_engine::kiid::Kiid> =
+                s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| kelvin_engine::kiid::Kiid::parse(id.as_str()?)).collect();
+            s.set_selection(if *kind == "no_connect" { std::collections::HashSet::new() } else { added });
+        }
     }
 }
 

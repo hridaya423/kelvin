@@ -120,6 +120,10 @@ fn edit(item: &mut ItemMut, change: impl FnOnce(&mut Image)) {
     }
 }
 
+pub(crate) fn reference_image_size(image: &ReferenceImage) -> V2 {
+    Image::of_reference_image(image).size()
+}
+
 pub(crate) fn set_image_scale(item: &mut ItemMut, scale: f64) {
     edit(item, |image| image.set_image_scale(scale));
 }

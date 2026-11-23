@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::label::LabelKind;
@@ -17,6 +18,7 @@ use crate::shell::{State, View};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum St {
     Symbol,
+    SymbolPin,
     SheetPin,
     Wire,
     Bus,
@@ -122,6 +124,9 @@ fn parts(s: &State) -> Vec<Part> {
     let mut found = Vec::new();
     let plain = |ty| Part { ty, power: false, multi_unit: false, multi_body: false };
     for item in &screen.items {
+        if let SchItem::Symbol(symbol) = item {
+            found.extend(symbol.pins.iter().filter(|pin| wanted.contains(&pin.uuid)).map(|_| plain(St::SymbolPin)));
+        }
         match item {
             SchItem::Sheet(sheet) => {
                 if wanted.contains(&sheet.uuid) {
@@ -334,8 +339,61 @@ fn properties(s: &State) -> bool {
     match first.ty {
         St::Symbol | St::Sheet | St::SheetPin | St::Text | St::TextBox | St::Table | St::TableCell | St::Label | St::GlobalLabel | St::HierLabel | St::Directive | St::RuleArea | St::Shape | St::Bitmap | St::Group => count(s, 1),
         St::Wire | St::Bus | St::GraphicLine | St::BusEntry | St::Junction => found.iter().all(|part| part.ty == St::GraphicLine) || found.iter().all(|part| part.ty == St::Junction) || found.iter().all(|part| matches!(part.ty, St::Wire | St::Bus | St::BusEntry | St::Junction)),
-        St::NoConnect => false,
+        St::NoConnect | St::SymbolPin => false,
     }
+}
+
+const PINS: [Pat; 1] = [Ty(St::SymbolPin)];
+const PINS_OR_SHEET_PINS: [Pat; 2] = [Ty(St::SymbolPin), Ty(St::SheetPin)];
+
+fn multiple_pins_idle(s: &State) -> bool {
+    more_than_one(s) && only(s, &PINS) && editing_schematic(s) && idle(s)
+}
+
+fn swap_pins_allowed(s: &State) -> bool {
+    multiple_pins_idle(s) && s.ui.eeschema.input_allow_unconstrained_pin_swaps
+}
+
+fn all_pins_or_sheet_pins(s: &State) -> bool {
+    only(s, &PINS_OR_SHEET_PINS)
+}
+
+fn selected_symbol_pin(s: &State) -> Option<(&kelvin_engine::sch::symbol::Symbol, &kelvin_engine::sch::symbol::SymbolPin, &kelvin_engine::sch::lib_symbol::Pin)> {
+    use kelvin_engine::sch::lib_symbol::LibItem;
+    let [id] = s.shown_selection()[..] else { return None };
+    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let screen = s.sheets.as_ref()?.screen(schematic);
+    screen.items.iter().find_map(|item| {
+        let SchItem::Symbol(symbol) = item else { return None };
+        let pin = symbol.pins.iter().find(|pin| pin.uuid == id)?;
+        let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
+        match lib.items.get(pin.lib_pin?)? {
+            LibItem::Pin(lib_pin) => Some((symbol, pin, lib_pin)),
+            _ => None,
+        }
+    })
+}
+
+fn single_multi_function_pin(s: &State) -> bool {
+    selected_symbol_pin(s).is_some_and(|(_, _, lib_pin)| !lib_pin.alternates.is_empty())
+}
+
+fn pin_function_rows(s: &State) -> Vec<Row> {
+    let Some((symbol, pin, lib_pin)) = selected_symbol_pin(s) else { return Vec::new() };
+    let id = symbol.uuid;
+    let on_default = pin.alt.is_empty() || pin.alt == lib_pin.name;
+    let mut rows = vec![choice(lib_pin.name.clone(), Pick::PinAlt(id, pin.number.clone(), lib_pin.name.clone()), Some(on_default))];
+    for name in lib_pin.alternates.keys().filter(|name| **name != lib_pin.name) {
+        rows.push(choice(name.clone(), Pick::PinAlt(id, pin.number.clone(), name.clone()), Some(*name == pin.alt)));
+    }
+    rows
+}
+
+fn pin_helper_rows(_: &State) -> Vec<Row> {
+    [("Wire", "wire"), ("No Connect", "no_connect"), ("Net Label", "label"), ("Hierarchical Label", "hierarchical_label"), ("Global Label", "global_label")]
+        .into_iter()
+        .map(|(label, kind)| choice(label.to_string(), Pick::PinHelper(kind), None))
+        .collect()
 }
 
 fn single_symbol(s: &State) -> bool {
@@ -443,9 +501,9 @@ pub(super) fn selection_tool_entries() -> Vec<Entry> {
         ("eeschema.InteractiveDrawing.placeSheetPin", sheet_idle),
         ("eeschema.InteractiveDrawing.autoplaceAllSheetPins", sheet_idle),
         ("eeschema.InteractiveDrawing.syncSheetPins", sheet_idle),
-        ("eeschema.InteractiveEdit.swapPinLabels", never),
+        ("eeschema.InteractiveEdit.swapPinLabels", multiple_pins_idle),
         ("eeschema.InteractiveEdit.swapUnitLabels", multiple_units_idle),
-        ("eeschema.InteractiveEdit.swapPins", never),
+        ("eeschema.InteractiveEdit.swapPins", swap_pins_allowed),
         ("eeschema.InteractiveEdit.assignNetclass", connected_idle),
         ("eeschema.InteractiveEdit.findNetInInspector", connected_idle),
         ("eeschema.EditorControl.editPageNumber", edit_page_number),
@@ -696,8 +754,8 @@ pub(super) fn edit_entries() -> Vec<Entry> {
     let mut e = Vec::new();
     push(&mut e, Listed("Symbol Unit", unit_rows), single_multi_unit, 1);
     push(&mut e, Listed("Body Style", body_style_rows), single_multi_body, 1);
-    push(&mut e, Submenu("Pin Function", Vec::new), never, 1);
-    push(&mut e, Submenu("Pin Helpers", Vec::new), never, 1);
+    push(&mut e, Listed("Pin Function", pin_function_rows), single_multi_function_pin, 1);
+    push(&mut e, Listed("Pin Helpers", pin_helper_rows), all_pins_or_sheet_pins, 1);
     push(&mut e, Submenu("Transform Selection", transform_entries), orient, 200);
     push(&mut e, Submenu("Attributes", attribute_entries), attribute_types, 200);
     push(&mut e, Action("eeschema.InteractiveEdit.swap"), swap_selection, 200);
@@ -1038,5 +1096,185 @@ mod tests {
         if PROJECTS.iter().all(|project| Path::new(project).is_file()) {
             assert_eq!(seen.len(), cases.len(), "every kind of item was found in the projects");
         }
+    }
+
+    fn symbol_with_pins(screen: &Screen, count: usize) -> Option<(Kiid, Vec<Kiid>)> {
+        screen.items.iter().find_map(|item| {
+            let SchItem::Symbol(symbol) = item else { return None };
+            let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
+            let placed = kelvin_engine::sch::wires::symbol_pins(symbol, Some(lib));
+            (lib.power == PowerKind::Normal && placed.len() >= count).then(|| (symbol.uuid, placed.iter().take(count).map(|pin| pin.uuid).collect()))
+        })
+    }
+
+    fn open(project: &str) -> State {
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        s
+    }
+
+    #[test]
+    fn pins_in_the_selection_show_the_swap_entries_the_pin_helpers_and_nothing_else_of_the_symbol() {
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = open(project);
+            let Some((symbol, pins)) = pick(&mut s, &|screen| symbol_with_pins(screen, 2).map(|(symbol, _)| symbol)).and_then(|_| {
+                let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
+                (0..count).find_map(|index| {
+                    s.go_to_sheet(index);
+                    let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+                    symbol_with_pins(s.sheets.as_ref().unwrap().screen(schematic), 2)
+                })
+            }) else { continue };
+            s.set_selection(pins.iter().copied().collect());
+            assert_eq!(s.shown_selection().len(), 2, "both pins are part of the selection that the editor shows in {project}");
+            assert!(multiple_pins_idle(&s) && all_pins_or_sheet_pins(&s));
+            assert!(!swap_pins_allowed(&s), "Swap Pins needs the preference Allow unconstrained pin swaps");
+            s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;
+            assert!(swap_pins_allowed(&s));
+            assert!(!single_multi_function_pin(&s) && !single_symbol(&s));
+            s.set_selection([pins[0]].into_iter().collect());
+            assert!(!multiple_pins_idle(&s) && all_pins_or_sheet_pins(&s), "one pin: the helpers, no swap");
+            s.set_selection([pins[0], symbol].into_iter().collect());
+            assert!(!all_pins_or_sheet_pins(&s) && !multiple_pins_idle(&s), "a pin with its symbol is neither");
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+    }
+
+    #[test]
+    fn the_pin_helpers_put_a_wire_stub_a_no_connect_or_a_label_on_each_selected_pin_and_select_what_they_made() {
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = open(project);
+            let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
+            let Some(pins) = (0..count).find_map(|index| {
+                s.go_to_sheet(index);
+                let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+                let screen = s.sheets.as_ref().unwrap().screen(schematic);
+                let free: Vec<Kiid> = screen
+                    .items
+                    .iter()
+                    .filter_map(|item| match item {
+                        SchItem::Symbol(symbol) => screen.lib_symbols.get(&symbol.sch_symbol_library_name()).map(|lib| (symbol, lib)),
+                        _ => None,
+                    })
+                    .flat_map(|(symbol, lib)| kelvin_engine::sch::wires::symbol_pins(symbol, Some(lib)))
+                    .filter(|pin| !screen.items.iter().any(|item| match item { SchItem::Line(line) => line.start == pin.position || line.end == pin.position, SchItem::NoConnect(flag) => flag.position == pin.position, SchItem::Label(label) => label.text.pos == pin.position, _ => false }))
+                    .map(|pin| pin.uuid)
+                    .take(2)
+                    .collect();
+                (free.len() == 2).then_some(free)
+            }) else { continue };
+            let items = |s: &State| {
+                let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+                let screen = s.sheets.as_ref().unwrap().screen(schematic);
+                (screen.items.iter().filter(|item| matches!(item, SchItem::NoConnect(_))).count(), screen.items.iter().filter(|item| matches!(item, SchItem::Line(_))).count(), screen.items.iter().filter(|item| matches!(item, SchItem::Label(_))).count())
+            };
+            let before = items(&s);
+            s.set_selection(pins.iter().copied().collect());
+            super::super::pick(&mut s, &Pick::PinHelper("no_connect"), &mut rune::Tx::default());
+            assert_eq!(items(&s), (before.0 + 2, before.1, before.2), "a no-connect flag on each pin in {project}: {:?}", s.ui.toasts.last());
+            assert!(s.shown_selection().is_empty(), "No Connect clears the selection");
+            s.set_selection(pins.iter().copied().collect());
+            super::super::pick(&mut s, &Pick::PinHelper("wire"), &mut rune::Tx::default());
+            assert_eq!(items(&s), (before.0 + 2, before.1 + 2, before.2), "a wire stub on each pin: {:?}", s.ui.toasts.last().map(|t| format!("{t:?}")));
+            assert_eq!(s.shown_selection().len(), 2, "the new wires are selected");
+            s.set_selection(pins.iter().copied().collect());
+            super::super::pick(&mut s, &Pick::PinHelper("global_label"), &mut rune::Tx::default());
+            assert_eq!(items(&s), (before.0 + 2, before.1 + 2, before.2 + 2), "a label on each pin");
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            let screen = s.sheets.as_ref().unwrap().screen(schematic);
+            let made: Vec<&kelvin_engine::sch::label::Label> = screen.items.iter().filter_map(|item| match item { SchItem::Label(label) if s.selected.contains(&label.uuid) => Some(label), _ => None }).collect();
+            assert_eq!(made.len(), 2, "the new labels are selected");
+            assert!(made.iter().all(|label| label.kind == LabelKind::Global && !label.text.text.is_empty()));
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
+    }
+
+    #[test]
+    fn the_pin_function_submenu_lists_the_alternates_of_the_selected_pin_and_a_pick_sets_the_function() {
+        let project = "D:/kelvin/ref/kicad/demos/cm5_minima/CM5_MINIMA_3.kicad_pro";
+        if !Path::new(project).is_file() {
+            return;
+        }
+        let mut s = open(project);
+        let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
+        let mut found = None;
+        for index in 0..count {
+            s.go_to_sheet(index);
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            let screen = s.sheets.as_ref().unwrap().screen(schematic);
+            found = screen.items.iter().find_map(|item| {
+                let SchItem::Symbol(symbol) = item else { return None };
+                let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
+                symbol.pins.iter().find_map(|pin| match lib.items.get(pin.lib_pin?)? {
+                    kelvin_engine::sch::lib_symbol::LibItem::Pin(lib_pin) if lib_pin.alternates.len() >= 2 => Some((pin.uuid, symbol.uuid, pin.number.clone())),
+                    _ => None,
+                })
+            });
+            if found.is_some() {
+                break;
+            }
+        }
+        let (pin, symbol, number) = found.expect("the project has a pin with alternate functions");
+        s.set_selection([pin].into_iter().collect());
+        assert!(single_multi_function_pin(&s));
+        let rows = pin_function_rows(&s);
+        let (_, _, lib_pin) = selected_symbol_pin(&s).unwrap();
+        assert_eq!(rows.len(), 1 + lib_pin.alternates.keys().filter(|name| **name != lib_pin.name).count());
+        let Some(Row::Item { label, pick: Pick::PinAlt(..), checked: Some(true), .. }) = rows.first() else { panic!("the base function is checked first: {rows:?}") };
+        assert_eq!(label, &lib_pin.name);
+        let Some(Row::Item { label: alternate, pick, .. }) = rows.get(1) else { panic!("an alternate follows") };
+        let alternate = alternate.clone();
+        super::super::pick(&mut s, pick, &mut rune::Tx::default());
+        let (_, placed, _) = selected_symbol_pin(&s).unwrap();
+        assert_eq!((placed.alt.as_str(), placed.number.as_str(), s.shown_selection().len()), (alternate.as_str(), number.as_str(), 1), "the pick sets the alternate of pin {number} of {symbol}");
+        let rows = pin_function_rows(&s);
+        assert!(matches!(&rows[1], Row::Item { checked: Some(true), .. }) && matches!(&rows[0], Row::Item { checked: Some(false), .. }));
+    }
+
+    #[test]
+    fn the_swap_pins_action_exchanges_the_positions_of_two_selected_pins_only_with_the_preference_on_and_swap_pin_labels_reports_a_pin_without_a_label() {
+        use crate::shell::keymap::Action;
+        let positions = |s: &State, symbol: Kiid, pins: &[Kiid]| -> Vec<V2> {
+            let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+            let screen = s.sheets.as_ref().unwrap().screen(schematic);
+            let SchItem::Symbol(symbol) = screen.items.iter().find(|item| item.uuid() == symbol).unwrap() else { unreachable!() };
+            let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+            let placed = kelvin_engine::sch::wires::symbol_pins(symbol, lib);
+            pins.iter().map(|id| placed.iter().find(|pin| pin.uuid == *id).unwrap().position).collect()
+        };
+        let mut ran = false;
+        for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {
+            let mut s = open(project);
+            let count = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().hierarchy.len();
+            let Some((symbol, pins)) = (0..count).find_map(|index| {
+                s.go_to_sheet(index);
+                let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+                symbol_with_pins(s.sheets.as_ref().unwrap().screen(schematic), 2)
+            }) else { continue };
+            let before = positions(&s, symbol, &pins);
+            s.set_selection(pins.iter().copied().collect());
+            s.run(Action::Command("eeschema.InteractiveEdit.swapPins"));
+            assert_eq!(positions(&s, symbol, &pins), before, "nothing moves while the preference is off in {project}");
+            s.ui.eeschema.input_allow_unconstrained_pin_swaps = true;
+            s.run(Action::Command("eeschema.InteractiveEdit.swapPins"));
+            let after = positions(&s, symbol, &pins);
+            if before[0] == before[1] {
+                continue;
+            }
+            assert_eq!(after, vec![before[1], before[0]], "the two pins exchange their positions in {project}: {:?}", s.ui.toasts.last());
+            s.set_selection(pins.iter().copied().collect());
+            s.run(Action::Command("eeschema.InteractiveEdit.swapPinLabels"));
+            assert!(s.ui.toasts.last().is_some_and(|toast| toast.title == "Not done"), "pins without labels are refused: {:?}", s.ui.toasts.last());
+            ran = true;
+            break;
+        }
+        assert!(ran || !PROJECTS.iter().any(|project| Path::new(project).is_file()));
     }
 }

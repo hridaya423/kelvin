@@ -332,3 +332,17 @@ COLOR4D.UNSPECIFIED = COLOR4D(0, 0, 0, 0)
 COLOR4D.WHITE = COLOR4D(1, 1, 1, 1)
 COLOR4D.BLACK = COLOR4D(0, 0, 0, 1)
 COLOR4D.CLEAR = COLOR4D(1, 0, 1, 0)
+
+
+class StructColors:
+    def __init__(self):
+        self.m_Blue = 0
+        self.m_Green = 0
+        self.m_Red = 0
+        self.m_Numcolor = 0
+        self.m_ColorName = "Black"
+        self.m_LightColor = 1
+
+
+def colorRefs():
+    return StructColors()

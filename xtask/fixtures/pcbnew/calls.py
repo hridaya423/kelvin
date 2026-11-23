@@ -1612,5 +1612,8 @@ FIELD_TEXTS = ["", "plain", "${A}", "${A}-${B}", "${A:x}", "${}", "${A", "\${A}"
 for text in FIELD_TEXTS:
     call(f"GetGeneratedFieldDisplayName({text!r})", lambda: pcbnew.GetGeneratedFieldDisplayName(text))
     call(f"ExpandTextVars({text!r})", lambda: pcbnew.ExpandTextVars(text, None))
+call("colorRefs", lambda: (lambda c: [type(c).__name__, c.m_Blue, c.m_Green, c.m_Red, c.m_Numcolor, c.m_ColorName, c.m_LightColor])(pcbnew.colorRefs()))
+for item in sample(list(board.GetDrawings()), uuid_of):
+    call(f"new_clone[{uuid_of(item)}]", lambda: (lambda clone: [clone.GetClass(), clone.m_Uuid.AsString() == item.m_Uuid.AsString()])(pcbnew.new_clone(item)))
 
 print("DONE", len(results), flush=True)

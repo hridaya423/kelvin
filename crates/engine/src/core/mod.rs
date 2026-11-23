@@ -216,6 +216,7 @@ mod sch_wire_label;
 mod sch_page;
 pub mod sch_swap;
 pub mod sch_swap_labels;
+mod sch_pin_helper;
 pub mod sch_swap_pins;
 mod sch_remap;
 mod sch_rescue;

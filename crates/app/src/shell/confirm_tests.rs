@@ -233,3 +233,55 @@ fn the_text_entry_answers_the_typed_text_on_ok_and_nothing_on_cancel() {
         assert_eq!(got.borrow().clone(), Some(expected.map(str::to_owned)));
     }
 }
+
+fn rows() -> Vec<Vec<String>> {
+    ["core 0.5", "prepreg 1080", "FR4 1.6", "Core 0.2"].iter().map(|name| vec![name.to_string(), "FR4".to_string()]).collect()
+}
+
+fn ask_rows(s: &mut State, preselect: &str, sort: bool) -> Rc<RefCell<Option<Option<usize>>>> {
+    let got = Rc::new(RefCell::new(None));
+    let sink = got.clone();
+    ask_list(s, "Add Dielectric Layer", &["Layer", "Material"], rows(), preselect, sort, move |_, choice| *sink.borrow_mut() = Some(choice));
+    got
+}
+
+fn visible(s: &State) -> Vec<usize> {
+    s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().visible()
+}
+
+#[test]
+fn the_list_sorts_by_the_first_column_ignoring_case_and_filters_it_with_wildcards() {
+    let mut s = State::blank();
+    ask_rows(&mut s, "", true);
+    assert_eq!(visible(&s), [3, 0, 2, 1], "Core 0.2 before core 0.5, then FR4 and prepreg");
+    s.confirm.open.as_mut().unwrap().list.as_mut().unwrap().filter.text = "CORE".to_string();
+    assert_eq!(visible(&s), [3, 0], "the filter ignores case and matches inside the name");
+    s.confirm.open.as_mut().unwrap().list.as_mut().unwrap().filter.text = "p*8?".to_string();
+    assert_eq!(visible(&s), [1], "the filter takes the wildcards * and ?");
+    let mut s = State::blank();
+    ask_rows(&mut s, "", false);
+    assert_eq!(visible(&s), [0, 1, 2, 3], "an unsorted list keeps the order of the caller");
+}
+
+#[test]
+fn the_list_answers_the_index_of_the_chosen_item_on_ok_and_none_on_cancel() {
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "FR4 1.6", true);
+    assert_eq!(s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().cursor, Some(2), "the preselect text marks its item");
+    answer(&mut s, Reply::Ok);
+    assert_eq!(*got.borrow(), Some(Some(2)));
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "", true);
+    step_list(&mut s, 1);
+    step_list(&mut s, 1);
+    answer(&mut s, Reply::Ok);
+    assert_eq!(*got.borrow(), Some(Some(0)), "two steps down from nothing reach the second row of the sort order");
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "FR4 1.6", true);
+    answer(&mut s, Reply::Cancel);
+    assert_eq!(*got.borrow(), Some(None));
+    let mut s = State::blank();
+    let got = ask_rows(&mut s, "", true);
+    answer(&mut s, Reply::Ok);
+    assert_eq!(*got.borrow(), Some(None), "OK with nothing chosen answers none");
+}

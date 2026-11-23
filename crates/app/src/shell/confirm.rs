@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use rune::{Key, KeyEvent, TextEdit, Tx, col, edit_access, el, row, spacer, text, text_input};
+use kelvin_engine::library::pattern::PatternMatch;
+use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, edit_access, el, row, spacer, text, text_input};
 use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem};
 
 use super::State;
@@ -12,6 +14,8 @@ const CARD_W: f32 = 440.0;
 const CARD_W_MANY_BUTTONS: f32 = 600.0;
 const ICON_SIZE: f32 = 32.0;
 const ENTRY_W: f32 = 300.0;
+const LIST_ROWS: usize = 10;
+const COLUMN_W: f32 = 220.0;
 const ENTRY_W_WIDE: f32 = 700.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +48,25 @@ struct Entry {
     wide: bool,
 }
 
+struct List {
+    headers: Vec<String>,
+    items: Vec<Vec<String>>,
+    filter: TextEdit,
+    cursor: Option<usize>,
+    sort: bool,
+}
+
+impl List {
+    fn visible(&self) -> Vec<usize> {
+        let pattern = PatternMatch::wildcard_anchored(&format!("*{}*", self.filter.text.to_lowercase()));
+        let mut rows: Vec<usize> = (0..self.items.len()).filter(|&index| pattern.find(&self.items[index][0].to_lowercase()).is_some()).collect();
+        if self.sort {
+            rows.sort_by(|&a, &b| str_num_cmp_ignore_case(&self.items[a][0], &self.items[b][0]));
+        }
+        rows
+    }
+}
+
 struct Check {
     label: &'static str,
     checked: bool,
@@ -61,6 +84,7 @@ pub struct Dialog {
     options: Vec<String>,
     selected: usize,
     entry: Option<Entry>,
+    list: Option<List>,
     cancel_means_cancel: bool,
     then: Box<dyn FnOnce(&mut State, Answer)>,
 }
@@ -100,6 +124,7 @@ impl Dialog {
             options: Vec::new(),
             selected: 0,
             entry: None,
+            list: None,
             cancel_means_cancel: true,
             then: Box::new(then),
         }
@@ -176,7 +201,10 @@ pub(crate) fn answer(s: &mut State, reply: Reply) {
     {
         s.confirm.do_not_show_again.insert(key.clone(), reply);
     }
-    let choice = (!dialog.options.is_empty() && reply == Reply::Ok).then_some(dialog.selected);
+    let choice = match &dialog.list {
+        Some(list) => list.cursor.filter(|_| reply == Reply::Ok),
+        None => (!dialog.options.is_empty() && reply == Reply::Ok).then_some(dialog.selected),
+    };
     let text = dialog.entry.map(|entry| entry.edit.text.clone()).filter(|_| reply == Reply::Ok);
     (dialog.then)(s, Answer { reply, checked, choice, text });
 }
@@ -294,6 +322,107 @@ pub fn ask_text(s: &mut State, field_label: &str, caption: &str, default_value: 
     show(s, dialog);
 }
 
+pub fn ask_list(
+    s: &mut State,
+    title: &str,
+    headers: &[&str],
+    items: Vec<Vec<String>>,
+    preselect_text: &str,
+    sort_list: bool,
+    then: impl FnOnce(&mut State, Option<usize>) + 'static,
+) {
+    let mut dialog = Dialog::new(title, "", move |s, a| then(s, a.choice)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
+    let cursor = (!preselect_text.is_empty()).then(|| items.iter().position(|item| item[0] == preselect_text)).flatten();
+    dialog.list = Some(List { headers: headers.iter().map(|header| header.to_string()).collect(), items, filter: TextEdit::new(""), cursor, sort: sort_list });
+    show(s, dialog);
+}
+
+fn step_list(s: &mut State, delta: isize) {
+    let Some(list) = s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()) else { return };
+    let rows = list.visible();
+    if rows.is_empty() {
+        return;
+    }
+    let at = list.cursor.and_then(|cursor| rows.iter().position(|&row| row == cursor));
+    let next = match at {
+        Some(at) => (at as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
+        None => 0,
+    };
+    list.cursor = Some(rows[next]);
+}
+
+fn select_list(s: &mut State, index: usize) {
+    if let Some(list) = s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()) {
+        list.cursor = Some(index);
+    }
+}
+
+fn list_view(s: &State, list: &List) -> El {
+    let c = &s.theme.c;
+    let input = text_input(&list.filter, ty::BODY)
+        .key("confirm-list-filter")
+        .label("Filter")
+        .single_line()
+        .autofocus()
+        .grow(1.0)
+        .min_w(0.0)
+        .placeholder("Filter", c.ink_muted)
+        .caret(c.accent, c.accent_wash)
+        .on_edit(edit_access(|s: &mut State| &mut s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()).expect("the list is open while its filter shows").filter))
+        .on_input_change(|s: &mut State, _| {
+            if let Some(list) = s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()) {
+                list.cursor = None;
+            }
+        })
+        .on_input_key(|s: &mut State, ev, tx| match ev.key {
+            Key::Down | Key::Up => {
+                step_list(s, if ev.key == Key::Down { 1 } else { -1 });
+                true
+            }
+            Key::Enter => {
+                tx.instant();
+                answer(s, Reply::Ok);
+                true
+            }
+            Key::Escape => {
+                tx.instant();
+                answer(s, Reply::Cancel);
+                true
+            }
+            _ => false,
+        });
+    let filter = row().h(space::CONTROL).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(input);
+    let second = list.headers.len() == 2;
+    let cells = |cells: &[String], strong: bool| {
+        row().gap(8.0).children(cells.iter().take(list.headers.len().min(2)).enumerate().map(|(column, cell)| {
+            let font = if strong { ty::LABEL_STRONG } else { ty::LABEL };
+            let width = el().min_w(0.0).child(text(cell.clone()).font(font).color(if strong { c.ink_muted } else { c.ink }).truncate());
+            if !second { width.grow(1.0) } else if column == 0 { width.w(COLUMN_W) } else { width.grow(1.0) }
+        }))
+    };
+    let header = cells(&list.headers.iter().map(|header| s.tr(header).to_owned()).collect::<Vec<_>>(), true).px(8.0);
+    let rows = list.visible();
+    let count = rows.len();
+    let body = col().key("confirm-list-rows").gap(2.0).children(rows.into_iter().map(|index| {
+        let lit = list.cursor == Some(index);
+        cells(&list.items[index], false)
+            .key(format!("confirm-list-{index}"))
+            .h(space::ROW_H)
+            .px(8.0)
+            .items_center()
+            .radius(radius::ROW)
+            .cursor(Cursor::Pointer)
+            .fill(if lit { c.accent_wash } else { rune::Color::TRANSPARENT })
+            .on_press(move |s: &mut State| select_list(s, index))
+            .on_double_press(move |s: &mut State| {
+                select_list(s, index);
+                answer(s, Reply::Ok);
+            })
+    }));
+    let body = if count > LIST_ROWS { body.max_h((space::ROW_H + 2.0) * LIST_ROWS as f32).scroll(ScrollSpec { stick_bottom: false }) } else { body };
+    col().gap(8.0).w_full().child(filter).child(header).child(body)
+}
+
 pub fn select_single_option(s: &mut State, title: &str, message: &str, options: &[&str], then: impl FnOnce(&mut State, Option<usize>) + 'static) {
     let mut dialog =
         Dialog::new(title, message, move |s, a| then(s, a.choice)).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
@@ -335,7 +464,10 @@ pub fn view(s: &State) -> Option<rune::El> {
     let k = &kit(c);
     let shown = shown_texts(s)?;
     let mut body = col().grow(1.0).gap(6.0);
-    if dialog.entry.is_none() {
+    if let Some(list) = &dialog.list {
+        body = body.child(list_view(s, list));
+    }
+    if dialog.entry.is_none() && dialog.list.is_none() {
         body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
     }
     if let Some(entry) = &dialog.entry {
@@ -403,7 +535,7 @@ pub fn view(s: &State) -> Option<rune::El> {
     let title = (!shown.title.is_empty()).then(|| text(shown.title.clone()).font(ty::BODY_STRONG).color(c.ink));
     let card = col()
         .key("confirm-card")
-        .w(if dialog.entry.as_ref().is_some_and(|entry| entry.wide) { ENTRY_W_WIDE + 40.0 } else if dialog.buttons.len() > 3 { CARD_W_MANY_BUTTONS } else { CARD_W })
+        .w(if dialog.entry.as_ref().is_some_and(|entry| entry.wide) { ENTRY_W_WIDE + 40.0 } else if dialog.buttons.len() > 3 || dialog.list.is_some() { CARD_W_MANY_BUTTONS } else { CARD_W })
         .padding(20.0)
         .gap(16.0)
         .fill(c.overlay)
@@ -440,6 +572,15 @@ pub fn scene(s: &mut State, kind: &str) {
         "revert" => confirm_revert(s, "Revert \"pic_programmer.kicad_pcb\" to the last saved state?", ignore),
         "unsaved" => unsaved_changes(s, "Save changes to \"pic_programmer.kicad_pcb\" before closing?", true, |_, _, _| {}),
         "text-entry" => ask_text(s, "Footprint name:", "Create Microwave Footprint", "MS", false, |_, _| {}),
+        "list" => ask_list(
+            s,
+            "Add Dielectric Layer",
+            &["Layer", "Material"],
+            ["prepreg 1080", "core 0.2", "FR4 1.6", "prepreg 2116", "core 0.5"].iter().map(|name| vec![name.to_string(), "FR4".to_string()]).collect(),
+            "",
+            true,
+            |_, _| {},
+        ),
         "select" => select_single_option(s, "Choose a layer", "Move the selection to:", &["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"], |_, _| {}),
         "do-not-show" => show(
             s,

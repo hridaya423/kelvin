@@ -526,6 +526,28 @@ Each remainder below is a row of its own in `docs/parity/*.md` since the remaind
 
 ## For the orchestrator
 
+2026-11-23 03:23 blocked: every open row of `next-rows.py views` is a desktop-session test, a renderer redesign, another lane's work or a polish item; the rows and reasons follow.
+
+blocked row: Net Color Mode (3-state) (`pcbnew.Contro :: the scene holds one layer per net colour and the GPU coverage texture has 256 layers; a fix is a renderer redesign
+blocked row: Copy 3D image to clipboard (`3DViewer.Co :: needs the desktop clipboard of the user session (interactive test only)
+blocked row: Show Source... (`gerbview.Inspection.sho :: needs the desktop session to start an editor (interactive test only)
+blocked row: **Symbol Properties** (`dialog_symbol_pr :: item 4 needs the symbol editor to open a symbol from the schematic cache and write it back (lane symbol editor)
+blocked row: **Database Library Settings** (`dialog_d :: needs the desktop session for a database connection (interactive test only)
+blocked row: Drawing Sheet Editor (`kicad.Control.edi :: KiCad starts an empty editor with no file; Kelvin edits one path, so the rest is a deviation for the orchestrator to decide
+blocked row: **Export Netlist** (`dialog_export_netli :: plugin exporters run external Python scripts; the export form has no dynamic choices
+blocked row: **Layers Settings** (`dialog_draw_layers :: GetXYPosition has no consumer in Kelvin
+blocked row: **Migrate Buses** (`dialog_migrate_buses :: only the four-column list shape is open (cosmetic, polish phase)
+blocked row: **Pl editor color settings** (`panel_pl_ :: the colour folder holds no other named theme file, so no file shows the need
+blocked row: **Select 3D Model** (`dialog_select_3d_m :: Available paths and Configure Paths stay open (desktop dialogs)
+blocked row: Schematic painter: group tab text size a :: no oracle: kicad-cli SVG has no zoom (check by eye in the polish phase)
+blocked row: 3D viewer: IGES model loader (igs, iges) :: IGES surfaces 196, 198, 118, 120, 122 have no fixture; large loader work (L)
+blocked row: **Text Item Properties** (`dialog_field_ :: footprint chooser button, generated fields and field selection: no file or test shows the case, and field selection needs field uuids in the model
+blocked row: Toolbar actions of the Gerber viewer: ea :: the lacking toolbar actions need a test and a snapshot per control; left for the polish phase
+blocked row: 3D viewer: Space mouse and NavLib input :: the vendor library is not linkable here; a run with a device is an interactive test for the user
+blocked row: **Update Schematic from PCB** (`dialog_u :: the two swap options are about 600 lines of back-annotation (L) and no file shows them
+blocked row: `pcbnew.Control.hideDynamicRatsnest` (in :: the move preview of the app does not call the engine ratsnest yet; a drag preview change
+blocked row: `pcbnew.Control.updateLocalRatsnest` (in :: the move preview of the app does not call the engine ratsnest yet; a drag preview change
+
 2026-11-22 16:34: tag `ok/views` set on the head with this note. Done since your 16:11: deviation entry time changed and the stray file removed from the repository (the test no longer writes into the source tree); Gerbview display options is `done`; GAL options has the panel on four pages and the snap setting in the tools, two remainders left. Next: Net Color Mode `adjustColor` (render change), then Edit Text and Graphic Properties field kinds.
 
 2026-11-22 15:55: answer to your 15:39. The Gerber open rows are closed: Zip and Job were `done` at once (KiCad takes one file there); the other three are `done` with the multi-file dialog on Windows. Tag `ok/views` set on the head with this note. Next: Copy 3D image and Show Source (interactive tests and the parts that run without a desktop), then the proof for the ray tracer size, then Gal options.
@@ -599,3 +621,5 @@ Altium warnings are known. No open item.
 2026-11-23 00:30: rows closed since 23:55, each with its test and a judged snapshot: Sheet Properties, Text Properties, Add Netclass Assignment, Sync sheet pins, Sheet Pin Properties, Update Symbols from Library (user-field list), default hotkeys of the Gerber and 3D viewers (F5 refreshes every editor). Still blocked: Edit Symbol from the schematic cache (symbol-editor lane), Net Color Mode (256-layer texture), the interactive rows, the Ctrl+Tab switchers. Merge `dev` on the next conflict report.
 
 2026-11-23 02:18: rows closed since 00:30: Find (Show search panel), Appearance controls 3D and 3D viewer presets (Ctrl+Tab and Alt+Tab switchers; deviation row for the gesture), the schematic search pane (Symbols, Power, Text, Labels, Groups; row `Search` stays partial for the PCB remainders), Update Symbols from Library. Merged `dev` at 02:10 (keymap rows of both sides). Drawing Sheet Editor launch (Ctrl+Y and tree activation open the .kicad_wks file in a second Kelvin) built with its test; row stays partial (new unnamed sheet; the real launch is not run by the tests). Next: the rest of `next-rows.py views`.
+
+2026-11-23 03:05: rows closed since 02:18, each with its test and a judged snapshot where it has a screen: PCB layer presets (Save preset, Delete preset, object visibility of user presets), PCB viewports (Layers tab list, Shift+Tab switcher; View Preset Switcher done), Text Item Properties Unit choice, Pl editor user colour theme, Select 3D Model path shortening, Migrate Buses (a change of the Bus choice goes to its sheet and driver). Rows left are blocked or interactive: Net Color Mode (256 array layers), Copy 3D image, Show Source, Database Library Settings (need the desktop session), Symbol Properties item 4 (symbol editor lane), Export Netlist plugins, Layers Settings GetXYPosition (no consumer), the four-column Migrate Buses list, Pl editor theme folder list, painter group tab size (no oracle).

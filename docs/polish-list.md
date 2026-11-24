@@ -61,3 +61,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - pcbdlg | Rule area properties placement | a placement source that the board lacks is not listed as Not found on board: <name>
 - pcbdlg | Display html text | the links (open in the browser) and the type-to-search bar of the HTML message box are not built
 - pcbdlg | Eda reorderable list dialog | Select Columns of the chooser is a checkbox list with Move Up and Move Down (shell/chooser_columns.rs), not the Available and Enabled lists; Up and Down are text, not arrows
+- checks | PNS regression logs | extend the recordings with start items: each case starts 0.2 to 0.3 mm beside the first pad; needs a closed-loop pointer calibration in `docs/progress/pns-logs/record.sh`

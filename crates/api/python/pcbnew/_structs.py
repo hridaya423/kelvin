@@ -259,41 +259,6 @@ class UTILS_BOX3D:
         return f"<pcbnew.UTILS_BOX3D; proxy of <Swig Object of type 'UTILS_BOX3D *' at 0x{id(self):x}> >"
 
 
-class UTILS_STEP_MODEL:
-    thisown = True
-
-    def __init__(self):
-        self._path = None
-
-    @staticmethod
-    def LoadSTEP(aFileName):
-        try:
-            with open(aFileName, "rb") as handle:
-                head = handle.read(4096).lstrip()
-        except (OSError, TypeError):
-            return None
-        if not head.startswith(b"ISO-10303-21"):
-            return None
-        model = object.__new__(UTILS_STEP_MODEL)
-        model._path = aFileName
-        return model
-
-    def GetBoundingBox(self):
-        raise NotImplementedError("the bounding box of a STEP solid needs OpenCascade")
-
-    def Translate(self, aX, aY, aZ):
-        raise NotImplementedError("moving a STEP solid needs OpenCascade")
-
-    def Scale(self, aScale):
-        raise NotImplementedError("scaling a STEP solid needs OpenCascade")
-
-    def SaveSTEP(self, aFileName):
-        raise NotImplementedError("writing a STEP solid needs OpenCascade")
-
-    def __repr__(self):
-        return f"<pcbnew.UTILS_STEP_MODEL; proxy of <Swig Object of type 'UTILS_STEP_MODEL *' at 0x{id(self):x}> >"
-
-
 def _optional_int(owner, field):
     def convert(value):
         if value is None:

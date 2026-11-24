@@ -42,3 +42,7 @@ Open:
 
 - Five widely used plugins closed: `cargo xtask pcbnew-compare --plugins` 82 of 82 calls equal on 4 boards. Last fix: `FOOTPRINT` copies move their `ReferencePoint` items (pic_programmer `bom.html`).
 - Left outside the gate: the pinned fetch script for the five zips, Replicate Layout on a board without groups.
+
+## For the orchestrator
+
+- 2026-11-24 22:24: by mistake I ran `D:/KiCad/bin/kicad-cli.exe` with no arguments (not through `C:/kelvin-build/kcli`) in the shell, to print its help. It made no file. `sh C:/kelvin-build/user-files-check` then reported that the user's `kicad_common.json` or `kicad.json` has a new write time (2026-11-24 22:24:35). I did not repair it. The same program was also started at that minute by other agents, so the cause may not be mine.

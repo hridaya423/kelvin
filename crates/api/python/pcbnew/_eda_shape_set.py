@@ -105,6 +105,8 @@ class EDA_SHAPE_SET:
             arc = shape.arc
             state["mid_cache"] = (_copy(state["start"]), _copy(state["end"]), _copy(state["center"]), VECTOR2I(arc.mid.x_nm, arc.mid.y_nm))
         self.__dict__["_ks"] = state
+        if kind == C.SHAPE_T_BEZIER and "bezier_points" not in kept:
+            self.RebuildBezierToSegmentsPointsList(self.GetMaxError())
         return state
 
     def _proto_kind(self):
@@ -766,8 +768,7 @@ class EDA_SHAPE_SET:
         self._edit(change)
 
     def GetBezierPoints(self):
-        state = self._ks_peek()
-        return tuple(_copy(point) for point in state["bezier_points"]) if state is not None else ()
+        return tuple(_copy(point) for point in self._slots()["bezier_points"])
 
     def SwapShape(self, aImage):
         if not isinstance(aImage, EDA_SHAPE_SET):

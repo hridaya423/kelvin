@@ -332,6 +332,7 @@ class BOARD_EXTRA:
         old_key = self.__dict__["_project_key"]
         key = os.path.splitext(os.path.abspath(filename))[0]
         if key != old_key:
+            self._project_data()["name"] = os.path.basename(key)
             _PROJECT_VISIBLE_ITEMS.pop(old_key, None)
             _PROJECT_VISIBLE_ITEMS[key] = self.__dict__["_visible_bits"]
             self.__dict__["_project_key"] = key
@@ -380,7 +381,7 @@ class BOARD_EXTRA:
         self._title_block_changed(copy)
 
     def GetProject(self):
-        return pointer("PROJECT *")
+        return pointer("PROJECT *", self)
 
     def ProjectElementType(self):
         return pointer("PROJECT::ELEM *")
@@ -656,8 +657,19 @@ class BOARD_EXTRA:
         if len(arguments) not in (0, 2):
             raise TypeError("Wrong number or type of arguments for overloaded function 'BOARD_DeleteMARKERs'.")
 
+    def _project_data(self):
+        if self._session is None:
+            return None
+        if "_project_info" not in self.__dict__:
+            self._project_info = self._session.query("board.project")
+        return self._project_info
+
     def SynchronizeProperties(self):
-        return None
+        from ._maps import MAP_STRING_STRING
+
+        project = self._project_data()
+        if project is not None:
+            self._properties = MAP_STRING_STRING._from_pairs(sorted(project["text_vars"].items()))
 
     def SynchronizeTuningProfileProperties(self):
         return None

@@ -6,7 +6,8 @@ use std::{env, fs};
 use serde_json::{Value, json};
 
 const STOCK_FOLDERS: [&str; 7] = ["symbols", "footprints", "blocks", "template", "scripting", "schemas", "internat"];
-const OPTIONAL_STOCK_FOLDERS: [&str; 3] = ["3dmodels", "demos", "colors"];
+const OPTIONAL_STOCK_FOLDERS: [&str; 4] = ["3dmodels", "demos", "colors", "plugins"];
+const BUNDLE: &str = "Kelvin.app";
 
 struct Options {
     folder: PathBuf,
@@ -60,6 +61,25 @@ fn program_name(name: &str) -> String {
     if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
 }
 
+fn program_folder(folder: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") { folder.join(BUNDLE).join("Contents").join("MacOS") } else { folder.join("bin") }
+}
+
+fn stock_folder(folder: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") { folder.join(BUNDLE).join("Contents").join("SharedSupport") } else { folder.join("share").join("kicad") }
+}
+
+fn license_folder(folder: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") { folder.join(BUNDLE).join("Contents").join("Resources").join("licenses") } else { folder.join("share").join("doc").join("kelvin").join("licenses") }
+}
+
+fn info_plist() -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleDocumentTypes</key>\n\t<array>\n\t\t<dict>\n\t\t\t<key>CFBundleTypeRole</key>\n\t\t\t<string>Editor</string>\n\t\t\t<key>CFBundleTypeExtensions</key>\n\t\t\t<array>\n\t\t\t\t<string>pro</string>\n\t\t\t\t<string>kicad_pro</string>\n\t\t\t</array>\n\t\t\t<key>CFBundleTypeName</key>\n\t\t\t<string>KiCad project file</string>\n\t\t\t<key>LSHandlerRank</key>\n\t\t\t<string>Owner</string>\n\t\t</dict>\n\t</array>\n\t<key>CFBundleName</key>\n\t<string>Kelvin</string>\n\t<key>CFBundleDisplayName</key>\n\t<string>Kelvin</string>\n\t<key>CFBundleIdentifier</key>\n\t<string>dev.kelvin.Kelvin</string>\n\t<key>CFBundleExecutable</key>\n\t<string>kelvin-app</string>\n\t<key>CFBundlePackageType</key>\n\t<string>APPL</string>\n\t<key>CFBundleVersion</key>\n\t<string>{version}</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>{version}</string>\n\t<key>LSMinimumSystemVersion</key>\n\t<string>11.0</string>\n\t<key>NSHighResolutionCapable</key>\n\t<true/>\n\t<key>NSPrincipalClass</key>\n\t<string>NSApplication</string>\n</dict>\n</plist>\n",
+        version = env!("CARGO_PKG_VERSION")
+    )
+}
+
 pub fn run(args: &[&str]) -> ExitCode {
     let options = match parse(args) {
         Ok(options) => options,
@@ -84,14 +104,14 @@ fn io(what: &str) -> impl FnOnce(std::io::Error) -> String {
 
 fn stage(options: &Options) -> Result<(), String> {
     let built = env::current_exe().map_err(io("current exe"))?.parent().ok_or("the program has no folder")?.to_path_buf();
-    let bin = options.folder.join("bin");
+    let bin = program_folder(&options.folder);
     fs::create_dir_all(&bin).map_err(io("create bin"))?;
     for name in ["kelvin", "kelvin-app"] {
         let source = built.join(program_name(name));
         fs::copy(&source, bin.join(program_name(name))).map_err(|error| format!("{}: {error}; build the program first", source.display()))?;
         println!("program {}", program_name(name));
     }
-    let share = options.folder.join("share").join("kicad");
+    let share = stock_folder(&options.folder);
     let mut missing = Vec::new();
     let wanted = STOCK_FOLDERS.iter().chain(OPTIONAL_STOCK_FOLDERS.iter().filter(|name| **name != "3dmodels" || options.with_3dmodels));
     for name in wanted {
@@ -115,22 +135,31 @@ fn stage(options: &Options) -> Result<(), String> {
         _ => println!("plugins beside the programs: none"),
     }
     let install = options.stock_source.parent().and_then(Path::parent).ok_or("the stock source has no install folder")?;
-    let library = install.join("bin").join(if cfg!(windows) { "ngspice.dll" } else { "libngspice.so" });
+    let library = if cfg!(target_os = "macos") { install.join("lib").join("libngspice.dylib") } else { install.join("bin").join(if cfg!(windows) { "ngspice.dll" } else { "libngspice.so" }) };
     let code_models = install.join("lib").join("ngspice");
     if library.is_file() {
         fs::copy(&library, bin.join(library.file_name().ok_or("no library name")?)).map_err(io("copy ngspice"))?;
-        let bytes = if code_models.is_dir() { copy_tree(&code_models, &options.folder.join("lib").join("ngspice")).map_err(io("copy code models"))? } else { 0 };
+        let bytes = if code_models.is_dir() { copy_tree(&code_models, &bin.parent().ok_or("the program folder has no parent")?.join("lib").join("ngspice")).map_err(io("copy code models"))? } else { 0 };
         println!("ngspice library and {} KB of code models", bytes / 1000);
     } else {
         println!("ngspice not packaged: {} is missing", library.display());
     }
     stage_python(install, &bin)?;
-    let licenses = options.folder.join("share").join("doc").join("kelvin").join("licenses");
+    let licenses = license_folder(&options.folder);
     fs::create_dir_all(&licenses).map_err(io("create licenses"))?;
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("no repository folder")?;
     fs::copy(repository.join("LICENSE"), licenses.join("Kelvin-LICENSE.txt")).map_err(io("copy LICENSE"))?;
     if let Some(copyright) = options.stock_source.parent().and_then(Path::parent).map(|root| root.join("COPYRIGHT.txt")).filter(|path| path.is_file()) {
         fs::copy(copyright, licenses.join("KiCad-COPYRIGHT.txt")).map_err(io("copy COPYRIGHT"))?;
+    }
+    if cfg!(target_os = "macos") {
+        let bundle = options.folder.join(BUNDLE);
+        fs::write(bundle.join("Contents").join("Info.plist"), info_plist()).map_err(io("write Info.plist"))?;
+        let signed = Command::new("codesign").args(["--force", "--deep", "--sign", "-"]).arg(&bundle).output().map_err(io("start codesign"))?;
+        if !signed.status.success() {
+            return Err(format!("codesign: {}", String::from_utf8_lossy(&signed.stderr)));
+        }
+        println!("bundle {} signed ad hoc", bundle.display());
     }
     println!("package staged in {}", options.folder.display());
     Ok(())
@@ -162,7 +191,7 @@ fn stage_python(install: &Path, bin: &Path) -> Result<(), String> {
 }
 
 fn query(folder: &Path, scratch: &Path, calls: &[(&str, Value)]) -> Result<Vec<Value>, String> {
-    let mut command = Command::new(folder.join("bin").join(program_name("kelvin")));
+    let mut command = Command::new(program_folder(folder).join(program_name("kelvin")));
     command.arg("mcp").env_clear().envs(["SystemRoot", "SYSTEMROOT", "WINDIR"].iter().filter_map(|name| env::var_os(name).map(|value| (*name, value))));
     command.env("HOME", scratch).env("USERPROFILE", scratch).env("APPDATA", scratch).env("LOCALAPPDATA", scratch).env("TMP", scratch).env("TEMP", scratch).env("XDG_CONFIG_HOME", scratch);
     let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|error| format!("start kelvin: {error}"))?;
@@ -215,6 +244,26 @@ fn bom_script_run(folder: &Path, scratch: &Path) -> Result<String, String> {
     Ok(format!("{} lines, {} bytes", written.lines().count(), written.len()))
 }
 
+fn model_export_run(folder: &Path, scratch: &Path) -> Result<String, String> {
+    if !stock_folder(folder).join("3dmodels").is_dir() {
+        return Ok("not checked: the package was staged without --with-3dmodels".into());
+    }
+    let demo = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad").join("demos").join("pic_programmer");
+    copy_tree(&demo, &scratch.join("pic_programmer")).map_err(|error| format!("cannot copy {}: {error}", demo.display()))?;
+    let output = scratch.join("pic_programmer.glb");
+    let mut command = Command::new(program_folder(folder).join(program_name("kelvin")));
+    command.args(["pcb", "export", "glb", "--output"]).arg(&output).arg(scratch.join("pic_programmer").join("pic_programmer.kicad_pcb")).env_clear().envs(["SystemRoot", "SYSTEMROOT", "WINDIR"].iter().filter_map(|name| env::var_os(name).map(|value| (*name, value))));
+    command.env("HOME", scratch).env("USERPROFILE", scratch).env("APPDATA", scratch).env("LOCALAPPDATA", scratch).env("TMP", scratch).env("TEMP", scratch).env("XDG_CONFIG_HOME", scratch);
+    let ran = command.output().map_err(|error| format!("start kelvin: {error}"))?;
+    let text = format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
+    let missing = text.matches("Could not add 3D model").count();
+    if !ran.status.success() || missing > 0 {
+        return Err(format!("exit {:?}, {missing} models not found by the resolver of the package: {}", ran.status.code(), text.lines().take(3).collect::<Vec<_>>().join(" | ")));
+    }
+    let bytes = fs::metadata(&output).map_err(|error| format!("no GLB written: {error}"))?.len();
+    Ok(format!("every stock model of pic_programmer found in the package, {bytes} bytes written"))
+}
+
 pub fn check(folder: &str) -> ExitCode {
     let folder = PathBuf::from(folder);
     let scratch = env::temp_dir().join(format!("kelvin-package-check-{}", std::process::id()));
@@ -237,6 +286,7 @@ pub fn check(folder: &str) -> ExitCode {
     ];
     let answers = query(&folder, &scratch, &calls);
     let bom = bom_script_run(&folder, &scratch);
+    let models = model_export_run(&folder, &scratch);
     let _ = fs::remove_dir_all(&scratch);
     let answers = match answers {
         Ok(answers) => answers,
@@ -258,6 +308,13 @@ pub fn check(folder: &str) -> ExitCode {
         Ok(text) => println!("bom script: ran with the python runtime of the package ({text})"),
         Err(message) => {
             println!("bom script: failed: {message}");
+            failed = true;
+        }
+    }
+    match models {
+        Ok(text) => println!("3d models: {text}"),
+        Err(message) => {
+            println!("3d models: failed: {message}");
             failed = true;
         }
     }

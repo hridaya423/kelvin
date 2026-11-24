@@ -23,6 +23,11 @@ def ask(item, name, **arguments):
     if item.GetClass() == "FOOTPRINT":
         centers = board._arc_centers()
         arguments["arc_centers"] = {kiid: list(centers[kiid]) for kiid in {match.decode() for match in UUID_PATTERN.findall(data)} if kiid in centers}
+        arguments["bezier_points"] = {
+            child.m_Uuid.AsString(): [[point.x, point.y] for point in state["bezier_points"]]
+            for child in item._graphics
+            if (state := getattr(child, "_ks_peek", lambda: None)()) is not None and state["kind"] == C.SHAPE_T_BEZIER
+        }
     return board._session.query(name, **arguments)
 
 

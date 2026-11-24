@@ -174,14 +174,15 @@ class TITLE_BLOCK:
         raise TypeError("in method 'TITLE_BLOCK_GetContextualTextVars', argument 1 of type 'wxArrayString *'")
 
     def TextVarResolver(self, aToken, aProject, aFlags=0):
+        from ._structs import SwigPyObject
+        from ._textvars import title_block_resolve
+
         token = _wx_text(aToken, "TextVarResolver", 2)
-        if aProject is not None:
-            raise NotImplementedError("TITLE_BLOCK.TextVarResolver with a project: the text variables of a project are not available")
+        if aProject is not None and not (isinstance(aProject, SwigPyObject) and aProject.__type_name__ == "PROJECT *"):
+            raise TypeError("in method 'TITLE_BLOCK_TextVarResolver', argument 3 of type 'PROJECT const *'")
         if isinstance(aFlags, bool) or not isinstance(aFlags, int):
             raise TypeError("in method 'TITLE_BLOCK_TextVarResolver', argument 4 of type 'int'")
-        if token in ("ISSUE_DATE", "CURRENT_DATE", "CURRENT_TIME_HH_MM_SS", "CURRENT_TIME_LOCALE", "REVISION", "TITLE", "COMPANY"):
-            return True
-        return len(token) > 1 and token[:-1] == "COMMENT" and token[-1] in "123456789"
+        return title_block_resolve(self, token, aProject) is not None
 
     def Format(self, aFormatter):
         if all(text == "" for text in self._texts):
@@ -246,11 +247,23 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         self._title_block = title_block
         self._title_block_dirty = True
 
+    def _wrap_selected(self, message):
+        item = items.wrap(message, self)
+        if self._session.selection is None:
+            self._session.selection = self._session.selected_ids()
+        if item is not None and message.id.value in self._session.selection:
+            item._flags |= C.SELECTED
+        return item
+
+    def _selected_items(self):
+        pools = (self._footprints(), self._tracks(), self._drawings(), self._zones())
+        return [item for pool in pools for item in pool if item.IsSelected()]
+
     def _load(self, name, kinds):
         if self._session is None:
             return None
         if name not in self._cache:
-            self._cache[name] = [items.wrap(message, self) for message in self._session.get_items(kinds)]
+            self._cache[name] = [self._wrap_selected(message) for message in self._session.get_items(kinds)]
         return self._cache[name]
 
     def _footprints(self):
@@ -877,6 +890,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             if settings:
                 session.set_item_settings(item._proto.id.value, **settings)
         if changed:
+            for item in changed:
+                if isinstance(item, items.FOOTPRINT):
+                    item._sync_user_fields()
             session.update_items([_wire(item) for item in changed])
         if created:
             response = session.create_items([_wire(item) for item in created])
@@ -906,7 +922,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         for message in self._session.get_items(kinds):
             known = current.get(message.id.value)
             if known is None:
-                known = items.wrap(message, self)
+                known = self._wrap_selected(message)
             else:
                 known._proto.CopyFrom(message)
                 if isinstance(known, items.FOOTPRINT):
@@ -1016,6 +1032,8 @@ def SaveBoard(filename, board, *_arguments):
     board._flush()
     if board._session is None:
         raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
+    board.SynchronizeProperties()
+    board._session.command("board.set_properties", properties={str(name): str(value) for name, value in board.GetProperties().asdict().items()})
     board._session.save_as(os.path.abspath(filename))
     if not (_arguments and _arguments[-1] is True):
         board._rename_project(filename)

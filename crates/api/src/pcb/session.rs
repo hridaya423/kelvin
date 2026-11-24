@@ -99,6 +99,10 @@ fn footprint_of(item: ItemRef) -> Option<Kiid> {
 }
 
 impl PcbHandler {
+    pub fn set_selection(&mut self, ids: Vec<Kiid>) {
+        self.session.selection = ids;
+    }
+
     fn selected_items(&self, engine: &Engine, filter: &BTreeSet<KicadT>) -> Vec<prost_types::Any> {
         let (_, board) = board(engine);
         let ctx = BoardCtx::new(board, self.board_uuid);

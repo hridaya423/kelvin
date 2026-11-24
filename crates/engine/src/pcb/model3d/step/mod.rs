@@ -4,9 +4,12 @@
 mod assembly;
 mod clamp;
 mod colours;
+mod extremes;
 mod fill;
 mod guard;
+mod model;
 mod unroll;
+mod write;
 
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -31,6 +34,7 @@ pub(in crate::pcb::model3d) use colours::Rgb;
 use fill::fill;
 use unroll::{round_in_v, unroll, winds_round};
 use guard::Guard;
+pub use model::{load_model, Box3, Placement, SaveError, StepModel, SHAPE_TOLERANCE};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum StepError {
@@ -63,6 +67,10 @@ fn load_text(text: &str) -> Result<Scene, StepError> {
 }
 
 fn build(text: &str) -> Result<Scene, StepError> {
+    build_meshes(text, false)?.into_scene()
+}
+
+fn build_meshes(text: &str, measure_edges: bool) -> Result<Meshes, StepError> {
     let exchange = ruststep::parser::parse(text).map_err(|_| StepError::Syntax)?;
     let section = exchange.data.first().ok_or(StepError::Syntax)?;
     let table = Table::from_data_section(section);
@@ -72,11 +80,11 @@ fn build(text: &str) -> Result<Scene, StepError> {
     let scale = length_unit_scale(&section.entities);
     let mut shells: Vec<(&u64, &ShellHolder)> = table.shell.iter().collect();
     shells.sort_by_key(|(id, _)| **id);
-    let mut meshes = Meshes::default();
+    let mut meshes = Meshes { measure_edges, ..Meshes::default() };
     for (id, shell) in shells {
         add_shell(&table, &colours, &placements, &guard, *id, shell, scale, &mut meshes)?;
     }
-    meshes.into_scene()
+    Ok(meshes)
 }
 
 fn length_unit_scale(entities: &[EntityInstance]) -> f64 {
@@ -112,6 +120,8 @@ fn length_unit_scale(entities: &[EntityInstance]) -> f64 {
 #[derive(Default)]
 pub(in crate::pcb::model3d) struct Meshes {
     by_colour: BTreeMap<Option<[u32; 3]>, Mesh>,
+    measure_edges: bool,
+    edge_extremes: Vec<[f64; 3]>,
 }
 
 struct Mesh {
@@ -367,6 +377,12 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
     let tolerance = extent.tolerance();
     let both_sides = !colours.is_solid(shell_id);
     let matrices = placements.of_shell(shell_id);
+    if meshes.measure_edges {
+        let extremes: Vec<[f64; 3]> = whole.edges.iter().flat_map(|edge| extremes::of_curve(&edge.curve)).collect();
+        for matrix in &matrices {
+            meshes.edge_extremes.extend(extremes.iter().map(|p| apply(matrix, *p).map(|c| c * scale)));
+        }
+    }
     for entry in &shell.cfs_faces {
         let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
         let Ok(mut piece) = table.to_compressed_shell(&one) else { continue };

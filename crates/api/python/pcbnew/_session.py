@@ -66,6 +66,7 @@ class Session:
         self.client = board._kicad
         self.document = board._doc
         self.process = process
+        self.selection = None
         self.filename = ""
 
     @staticmethod
@@ -131,6 +132,12 @@ class Session:
         command.types.extend(kinds)
         response = self.send(command, editor_commands_pb2.GetItemsResponse)
         return [message for message in map(self.unpack, response.items) if message is not None]
+
+    def selected_ids(self):
+        if self.process is not None:
+            return set()
+        response = self.send(editor_commands_pb2.GetSelection(), editor_commands_pb2.SelectionResponse)
+        return {message.id.value for message in map(self.unpack, response.items) if message is not None}
 
     def bounding_boxes(self, ids, mode):
         command = editor_commands_pb2.GetBoundingBox()
@@ -251,6 +258,18 @@ class Session:
                 getattr(command.text_box, field).value_nm = value
         if dimension_units is not None:
             command.dimension_units = DIMENSION_UNIT_OF_EDA_UNITS.get(dimension_units, board_types_pb2.DU_UNKNOWN)
+        self.send(command, Empty)
+
+    def command(self, name, **arguments):
+        import json
+
+        from google.protobuf.empty_pb2 import Empty
+
+        from ._kelvin import KelvinCommand
+
+        command = KelvinCommand()
+        command.name = name
+        command.arguments = json.dumps(arguments)
         self.send(command, Empty)
 
     def export_specctra_dsn(self, path):

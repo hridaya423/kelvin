@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (BOARD::GetBoardPolygonOutlines): the BOARD queries that the Python package pcbnew sends as KelvinQuery.
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{DocId, Engine};
 use kelvin_engine::geom::shape::ErrorLoc;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::pcb::board::Board;
@@ -8,6 +8,7 @@ use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::board_outline::build_board_outlines_reporting;
 use kelvin_engine::pcb::footprint_hull::transform_hole_to_polygon;
 use kelvin_engine::pcb::pad::PadAttrib;
+use kelvin_engine::pcb::text_vars::set_project;
 use serde_json::{json, Value};
 
 use super::query::Arguments;
@@ -39,9 +40,18 @@ fn polygon_outlines(board: &Board, arguments: &Arguments) -> Value {
     json!({ "success": success, "polygons": polygons })
 }
 
+fn project(engine: &Engine, board: &Board) -> Value {
+    let mut board = board.clone();
+    set_project(&mut board, &engine.design().file(DocId::Board));
+    let vars = board.project.map(|project| project.vars).unwrap_or_default();
+    json!({ "name": vars.name, "text_vars": vars.text_vars, "vcs_hash": vars.vcs_hash, "vcs_short_hash": vars.vcs_short_hash })
+}
+
 pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     Ok(match name {
         "board.polygon_outlines" => polygon_outlines(board, arguments),
+        "board.project" => project(engine, board),
+        "board.properties" => json!({ "properties": board.properties }),
         "board.generators" => json!({ "count": board.generators.len() }),
         _ => return super::query_item::answer(engine, board, connectivity, name, arguments),
     })

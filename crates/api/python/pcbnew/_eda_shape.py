@@ -238,6 +238,21 @@ class EDA_SHAPE(EDA_SHAPE_SET):
             return float(sum(SEG(outline.CPoint(index), outline.CPoint((index + 1) % count)).Length() for index in range(segments)))
         if which == C.SHAPE_T_ARC:
             return self.GetRadius() * self.GetArcAngle().AsRadians()
+        if which == C.SHAPE_T_BEZIER:
+            points = self.GetBezierPoints()
+            length = 0.0
+            for index in range(1, len(points)):
+                dx = float(points[index].x - points[index - 1].x)
+                dy = float(points[index].y - points[index - 1].y)
+                if abs(dx) == abs(dy):
+                    length += abs(dx) * math.sqrt(2)
+                elif dx == 0:
+                    length += abs(dy)
+                elif dy == 0:
+                    length += abs(dx)
+                else:
+                    length += math.hypot(dx, dy)
+            return length
         return 0.0
 
     def GetCornersInSequence(self, angle):

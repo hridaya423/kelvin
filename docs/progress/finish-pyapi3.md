@@ -36,14 +36,15 @@ Causes of the carry-over differences, all fixed:
 - KiCad's Python crashes in `PLOT_CONTROLLER.OpenPlotfile` on a damaged heap. The call `zonefiller` holds its `BOARD`, and the `plotter2.*` calls run early in `calls.py`.
 - `Clone()` of a dimension needed the board. It copies the measured value and the units now.
 
-- Gate numbers, `compare.py` on all call files in one process (2026-11-24, after the second merge of `dev`):
+- Gate numbers, `compare.py` on all call files in one process (2026-11-24, after the third merge of `dev`):
 
 | board | calls | equal | different |
 | --- | --- | --- | --- |
-| pic_programmer | 75,052 | 75,052 | 0 |
-| interf_u | 76,069 | 76,064 | 5 |
+| pic_programmer | 75,465 | 75,459 | 6 |
+| interf_u | 76,485 | 76,475 | 10 |
 
-- interf_u, 2 calls: `ipc356d.Write.skip_unconnected` and `ipc356d.Write.keep_unconnected` (lane pyapi_zmisc). After the `edit.track.*` calls of `calls.py` the engine derives the net of the via at X 27998, Y 5472 again: PC-AEN, where KiCad keeps PC-RST. It is the limit "engine nets are re-derived after a layer change" in the list above. The calls are equal when `pyapi_zmisc_only.py` runs alone (365 of 365).
-- interf_u, 3 calls: the oracle crashes (access violation, code 3221225477) in `bc3.crash.text_vars`, `PCB_BARCODE.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')`, and `bc3.crash.shown` has no oracle value. The call is quiet in a fresh process and in `pyapi2_only.py`. On pic_programmer it does not crash. The call sits at the end of `pyapi2_barcode_calls.py`, which runs last.
+- Both boards, 4 calls: the oracle crashes (access violation, code 3221225477) in `pr.bezier.loose.footprint.box` (lane pyapi_read: `holder.Add(shape)` on a `FOOTPRINT(...)` copy, then `GetBoundingBox`). The calls `pr.bezier.rebuilt.footprint.box`, `bc3.crash.text_vars` (`PCB_BARCODE.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')`) and `bc3.crash.shown` have no oracle value. The crash calls are quiet in a fresh process and in the `*_only.py` gates. They run at the very end (`LATE_CALLS` in `calls.py`), so no other call is lost.
+- Both boards, 2 calls (lane pyapi_zmisc): `textvars.expand.empty_board` and `textvars.board.empty_board`. They differ when `pyapi_zmisc_only.py` runs alone too. The merge of two text variable designs in `dev` (`_project_data` of `a79a6e883`, `project_resolver` of `c03ad6f68`) gives `${PROJECTNAME}` and `${VCSHASH}` unresolved for `BOARD()`. `board_resolve` called the removed `_title_block_var`; it calls `title_block_resolve` now. The owners of the two designs decide the rest.
+- interf_u, 2 calls: `ipc356d.Write.skip_unconnected` and `ipc356d.Write.keep_unconnected` (lane pyapi_zmisc). After the `edit.track.*` calls of `calls.py` the engine derives the net of the via at X 27998, Y 5472 again: PC-AEN, where KiCad keeps PC-RST. It is the limit "engine nets are re-derived after a layer change" above. The calls are equal when `pyapi_zmisc_only.py` runs alone.
 - Lane files run in sorted order, with `*barcode*` last (`calls.py`).
 - `LSET._static` returns the shared mask again (`_lset.py`): KiCad returns `const LSET &`, and the calls `lset.static_alias*` show it. The change of `92c92e22b` (copy per call) hid the defect of `PAD.PTHMask()`, which now returns its own value.

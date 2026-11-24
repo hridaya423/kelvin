@@ -248,7 +248,7 @@ def board_resolve(board, token, depth):
     project = board._project_data()
     if token == "PROJECTNAME" and project is not None:
         return project["name"]
-    resolved = _title_block_var(board, token)
+    resolved = title_block_resolve(board.GetTitleBlock(), token, None)
     if resolved is not None:
         if project is not None:
             resolved = expand_text_vars(resolved, lambda cell: _project_var(project, cell), 0)

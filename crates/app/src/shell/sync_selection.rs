@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use kelvin_engine::font::strings::{EscapeContext, escape_string, unescape_string};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::sch::lib_symbol::LibItem;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::wires::symbol_pins;
 use serde_json::json;
@@ -91,7 +92,18 @@ impl State {
         self.doc.components.iter().filter(|component| component.reference == reference).flat_map(|component| component.symbols.iter()).find_map(|placed| {
             let screen = &schematic.screens[schematic.hierarchy[placed.sheet].screen].screen;
             screen.items.iter().find_map(|item| match item {
-                SchItem::Symbol(symbol) if symbol.uuid == placed.id => symbol.pins.iter().find(|pin| pin.number == number).map(|pin| (pin.uuid, placed.sheet)),
+                SchItem::Symbol(symbol) if symbol.uuid == placed.id => {
+                    let pin = symbol.pins.iter().find(|pin| pin.number == number)?;
+                    let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name());
+                    let unit = match (pin.lib_pin, lib) {
+                        (Some(at), Some(lib)) => match lib.items.get(at) {
+                            Some(LibItem::Pin(lib_pin)) => lib_pin.unit,
+                            _ => 0,
+                        },
+                        _ => 0,
+                    };
+                    (unit == 0 || unit == symbol.unit).then_some((pin.uuid, placed.sheet))
+                }
                 _ => None,
             })
         })

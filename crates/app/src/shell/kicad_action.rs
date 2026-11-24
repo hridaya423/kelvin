@@ -30,6 +30,12 @@ fn selected_table(s: &State) -> bool {
     s.engine.as_ref().is_some_and(|engine| engine.design().pcb().drawings.iter().any(|drawing| matches!(drawing, Drawing::Table(table) if selected.contains(&table.uuid) || table.cells.iter().any(|cell| selected.contains(&cell.textbox.uuid)))))
 }
 
+fn selected_schematic_table(s: &State) -> bool {
+    let selected = s.shown_selection();
+    let (Some(sheets), Some(schematic)) = (s.sheets.as_ref(), s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref())) else { return false };
+    sheets.screen(schematic).items.iter().any(|item| matches!(item, SchItem::Table(table) if selected.contains(&table.uuid) || table.cells.iter().any(|cell| selected.contains(&cell.uuid))))
+}
+
 fn has_vertices(s: &State) -> bool {
     let selected = s.shown_selection();
     selected.len() == 1 && s.engine.as_ref().is_some_and(|engine| engine.query("board_item.vertices", &json!({ "id": selected[0].to_string() })).is_ok())
@@ -38,6 +44,9 @@ fn has_vertices(s: &State) -> bool {
 pub(super) fn disabled(s: &State, id: &str) -> Option<&'static str> {
     let footprint_view = s.ui.view == View::Footprint;
     let table_selection = matches!(id, "common.InteractiveSelection.SelectColumns" | "common.InteractiveSelection.Rows" | "common.InteractiveSelection.SelectTable");
+    if s.ui.view == View::Schematic && id == "pcbnew.TableEditor.editTable" {
+        return (!selected_schematic_table(s)).then_some("Select a table first.");
+    }
     if s.ui.view == View::Schematic && (table_selection || matches!(id, "eeschema.InteractiveEdit.swapPins" | "eeschema.InteractiveEdit.swapPinLabels")) {
         return None;
     }
@@ -204,6 +213,13 @@ impl State {
             match id {
                 "eeschema.InteractiveEdit.swapPins" => return self.swap_pins(),
                 "eeschema.InteractiveEdit.swapPinLabels" => return self.swap_pin_labels(),
+                "pcbnew.TableEditor.editTable" => {
+                    if let Some(reason) = disabled(self, id) {
+                        self.toast(reason, "", false);
+                        return;
+                    }
+                    return crate::dialogs::open(self, &crate::dialogs::sch::TABLE_PROPERTIES);
+                }
                 _ => {}
             }
         }

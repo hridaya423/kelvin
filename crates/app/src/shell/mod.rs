@@ -555,7 +555,6 @@ pub struct State {
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
-    pub repeat_items: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
@@ -804,7 +803,6 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
-            repeat_items: Vec::new(),
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
@@ -857,7 +855,6 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
-        self.repeat_items.clear();
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         self.engine = Some(opened.engine);
@@ -3842,6 +3839,7 @@ Produce PCB")),
     ("context-footprint-editor-zoom", palette::scenes::context_footprint_editor_zoom),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-table-cell", palette::scenes::context_table_cell),
     ("context-pins", palette::scenes::context_pins),
     ("probe-pin", palette::scenes::probe_pin),
     ("edit-symbol-copy", palette::scenes::edit_symbol_copy),

@@ -521,8 +521,9 @@ static DS_GRIDS: [Row; 11] = [
     Row::Grid("Graphics", "window.grid.override_graphics_idx"),
 ];
 
-static PLUGINS: [Row; 8] = [
+static PLUGINS: [Row; 9] = [
     Row::Group("KiCad API"),
+    Row::Note("When the KiCad API is enabled, plugins and other software running on this computer can connect to KiCad."),
     Row::Check("Enable KiCad API", "api.enable_server"),
     Row::ApiStatus,
     Row::Group("Python Interpreter"),

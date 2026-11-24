@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::JoinHandle;
 
-use kelvin_api::plugin::{PluginActionScope, PluginManager, plugin_directories as api_plugin_directories, python_environments_path};
+use kelvin_api::plugin::{PluginActionScope, PluginManager, PluginRuntimeType, plugin_directories as api_plugin_directories, python_environments_path};
 use kelvin_engine::project::env_vars::stock_data_dir;
 use kelvin_engine::project::platform::user_document_path;
 use serde_json::Value;
@@ -21,6 +21,7 @@ pub struct Entry {
     pub index: usize,
     pub name: String,
     pub category: String,
+    pub class_name: String,
     pub description: String,
     pub path: String,
     pub show_toolbar_button: bool,
@@ -41,6 +42,7 @@ struct ApiRun {
 #[derive(Default)]
 pub struct Plugins {
     pub entries: Vec<Entry>,
+    pub trace: String,
     running: Option<Running>,
     api: Option<Box<PluginManager>>,
     api_actions: BTreeMap<usize, String>,
@@ -57,6 +59,7 @@ pub fn parse_entries(text: &str) -> Vec<Entry> {
                 index: item["index"].as_u64()? as usize,
                 name: item["name"].as_str()?.to_owned(),
                 category: item["category"].as_str().unwrap_or_default().to_owned(),
+                class_name: item["class_name"].as_str().unwrap_or_default().to_owned(),
                 description: item["description"].as_str().unwrap_or_default().to_owned(),
                 path: item["path"].as_str().unwrap_or_default().to_owned(),
                 show_toolbar_button: item["show_toolbar_button"].as_bool().unwrap_or(false),
@@ -94,6 +97,37 @@ impl Plugins {
     pub fn icon(&self, path: &str) -> Option<&rune::Pixels> {
         self.icons.as_ref()?.get(path)
     }
+
+    pub fn icons(&self) -> HashMap<String, rune::Pixels> {
+        self.icons.as_deref().cloned().unwrap_or_default()
+    }
+
+    pub fn has_python_environment(&self, path: &str) -> bool {
+        self.api.as_ref().and_then(|manager| manager.get_action(path)).is_some_and(|(plugin, _)| plugin.runtime == PluginRuntimeType::Python)
+    }
+
+    pub fn interpreter_changed(&mut self, interpreter: &Path) -> bool {
+        let Some(manager) = self.api.as_mut() else { return false };
+        let queued = manager.handle_python_interpreter_changed(interpreter);
+        if queued {
+            drop(manager.start_jobs());
+        }
+        queued
+    }
+
+    pub fn recreate_environment(&mut self, path: &str) -> bool {
+        let Some(manager) = self.api.as_mut() else { return false };
+        let Some(identifier) = manager.get_action(path).filter(|(plugin, _)| plugin.runtime == PluginRuntimeType::Python).map(|(plugin, _)| plugin.identifier.clone()) else { return false };
+        let queued = manager.recreate_plugin_environment(&identifier);
+        if queued {
+            drop(manager.start_jobs());
+        }
+        queued
+    }
+}
+
+pub fn parse_trace(text: &str) -> String {
+    text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).find_map(|value| value.get("trace")?.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
 pub fn ordered(entries: &[Entry], saved: &Value) -> Vec<(Entry, bool)> {
@@ -178,6 +212,7 @@ impl State {
         let swig = match outcome {
             Ok(output) if output.status.success() => {
                 let text = String::from_utf8_lossy(&output.stdout);
+                self.plugins.trace = parse_trace(&text);
                 Ok((parse_entries(&text), parse_icons(&text)))
             }
             Ok(output) => Err(last_lines(&output.stderr)),
@@ -221,8 +256,7 @@ impl State {
     }
 
     fn load_api_plugins(&mut self, schema: &Path, directories: &[PathBuf], messages: &mut Vec<String>) -> Vec<(String, Entry, Option<PathBuf>)> {
-        let configured = &self.ui.common.api_interpreter_path;
-        let interpreter = if configured.is_empty() { python_program() } else { PathBuf::from(configured) };
+        let interpreter = self.python_interpreter();
         let Some(environments) = python_environments_path() else { return Vec::new() };
         let mut manager = match PluginManager::new(schema, &interpreter, &environments) {
             Ok(manager) => manager,
@@ -237,10 +271,12 @@ impl State {
             .get_actions_for_scope(PluginActionScope::Pcb)
             .into_iter()
             .map(|action| {
+                let plugin_name = manager.get_action(&action.identifier).map(|(plugin, _)| plugin.name.clone()).unwrap_or_default();
                 let entry = Entry {
                     index: 0,
                     name: action.name.clone(),
                     category: String::new(),
+                    class_name: plugin_name,
                     description: action.description.clone(),
                     path: action.identifier.clone(),
                     show_toolbar_button: action.show_button,
@@ -273,6 +309,11 @@ impl State {
             }
             None => self.toast(name, "The plugin cannot start: its environment is not ready or its entry point is missing.", false),
         }
+    }
+
+    pub fn python_interpreter(&self) -> PathBuf {
+        let configured = &self.ui.common.api_interpreter_path;
+        if configured.is_empty() { python_program() } else { PathBuf::from(configured) }
     }
 
     pub fn run_plugin(&mut self, index: usize) {
@@ -363,7 +404,7 @@ mod tests {
         let text = "a log line\n[{\"index\": 0, \"name\": \"Round Tracks\", \"category\": \"Modify PCB\", \"description\": \"Rounds corners\"}, {\"index\": 1, \"name\": \"B\"}]\n";
         let entries = parse_entries(text);
         assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0], Entry { index: 0, name: "Round Tracks".to_owned(), category: "Modify PCB".to_owned(), description: "Rounds corners".to_owned(), path: String::new(), show_toolbar_button: false });
+        assert_eq!(entries[0], Entry { index: 0, name: "Round Tracks".to_owned(), category: "Modify PCB".to_owned(), class_name: String::new(), description: "Rounds corners".to_owned(), path: String::new(), show_toolbar_button: false });
         assert_eq!(entries[1].category, "");
         assert!(parse_entries("not json").is_empty());
     }
@@ -402,7 +443,7 @@ exit 3
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(folder.join(script_name), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let swig = vec![Entry { index: 0, name: "Round Tracks".to_owned(), category: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
+        let swig = vec![Entry { index: 0, name: "Round Tracks".to_owned(), category: String::new(), class_name: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
         s.install_plugin_lists(Ok((swig, Vec::new())), Some(&schema), &[root]);
         assert_eq!(s.plugins.entries.len(), 2);
         let entry = s.plugins.entries[1].clone();

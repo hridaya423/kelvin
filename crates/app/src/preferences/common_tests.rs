@@ -256,7 +256,7 @@ fn cancel_drops_the_colour_changes_of_the_page_and_ok_keeps_them() {
 #[test]
 fn the_action_plugins_page_orders_and_shows_the_plugins_and_ok_gives_the_order_to_the_menu() {
     use crate::shell::plugin_runner::Entry;
-    let entry = |index: usize, name: &str, show: bool| Entry { index, name: name.into(), category: String::new(), description: String::new(), path: format!("/plugins/{name}.py"), show_toolbar_button: show };
+    let entry = |index: usize, name: &str, show: bool| Entry { index, name: name.into(), category: String::new(), class_name: String::new(), description: String::new(), path: format!("/plugins/{name}.py"), show_toolbar_button: show };
     let mut s = State::blank();
     s.plugins.entries = vec![entry(0, "Alpha", false), entry(1, "Beta", true), entry(2, "Gamma", false)];
     s.open_preferences();
@@ -274,6 +274,29 @@ fn the_action_plugins_page_orders_and_shows_the_plugins_and_ok_gives_the_order_t
     assert_eq!(saved[0], serde_json::json!({ "/plugins/Gamma.py": true }), "the setting is KiCad's list of one-key objects in menu order");
     let menu: Vec<String> = crate::shell::plugin_runner::ordered(&s.plugins.entries, &saved).into_iter().map(|(entry, _)| entry.name).collect();
     assert_eq!(menu, ["Gamma", "Alpha", "Beta"]);
+}
+
+#[test]
+fn the_action_plugins_page_shows_the_errors_of_the_load_and_offers_the_environment_only_for_a_python_plugin_of_the_api() {
+    use crate::shell::plugin_runner::{Entry, parse_trace};
+    let entry = |index: usize, name: &str| Entry { index, name: name.into(), category: String::new(), class_name: format!("{name}Class"), description: String::new(), path: format!("/plugins/{name}.py"), show_toolbar_button: false };
+    let mut s = State::blank();
+    s.plugins.entries = vec![entry(0, "Alpha"), entry(1, "Beta")];
+    s.plugins.trace = parse_trace("{\"trace\": \"Traceback: boom\"}
+[]
+");
+    s.open_preferences();
+    let preferences = s.preferences.as_ref().unwrap();
+    assert_eq!(preferences.plugin_trace, "Traceback: boom", "the trace of the load comes from the list of the runner");
+    assert!(!preferences.plugin_errors_shown, "the error text stays hidden until the button is pressed");
+    s.plugin_show_errors();
+    assert!(s.preferences.as_ref().unwrap().plugin_errors_shown);
+    s.plugin_show_errors();
+    assert!(!s.preferences.as_ref().unwrap().plugin_errors_shown, "the button toggles the text");
+    assert!(s.preferences.as_ref().unwrap().plugin_python.is_empty(), "a plugin of the runner has no environment to make again");
+    s.plugin_select(1);
+    s.plugin_recreate_environment();
+    assert!(s.ui.toasts.iter().any(|toast| toast.detail == "The environment of the plugin cannot be made again."), "no manager of the API plugins, so nothing is queued");
 }
 
 #[test]

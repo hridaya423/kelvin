@@ -21,6 +21,7 @@ use crate::plot::PlotTextMode;
 use crate::settings::layer_ids::{LAYER_FP_REFERENCES, LAYER_FP_TEXT, LAYER_FP_VALUES};
 use crate::pcb::footprint_bbox::BoardVisibility;
 use crate::project::drawing_sheet::DrawingSheet;
+use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::ProjectFile;
 
@@ -86,16 +87,21 @@ impl LoadedBoard {
         if sheet_path.is_empty() {
             return;
         }
-        match load_drawing_sheet(&self.file.path, sheet_path) {
+        match load_drawing_sheet(&self.file.path, &self.board, sheet_path) {
             Some(sheet) => self.drawing_sheet = sheet,
             None => reporter.report(format!("Error loading drawing sheet '{sheet_path}'.\n"), Severity::Error),
         }
     }
 }
 
-fn load_drawing_sheet(board_path: &Path, name: &str) -> Option<DrawingSheet> {
+fn load_drawing_sheet(board_path: &Path, board: &Board, name: &str) -> Option<DrawingSheet> {
+    let embedded = embedded_sheet_path(name, |embedded| board.embedded_files.get(embedded).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone())));
     let path = Path::new(name);
-    let path = if path.is_absolute() { path.to_path_buf() } else { board_path.parent().unwrap_or(Path::new("")).join(path) };
+    let path = match embedded {
+        Some((_, path)) => path,
+        None if path.is_absolute() => path.to_path_buf(),
+        None => board_path.parent().unwrap_or(Path::new("")).join(path),
+    };
     fs::read_to_string(path).ok().and_then(|text| DrawingSheet::parse(&text).ok())
 }
 
@@ -119,7 +125,7 @@ pub fn get_board(path: &str, reporter: &mut Reporter) -> Option<LoadedBoard> {
             let connectivity = build_connectivity(&mut board);
             let fab_line_width = project_fab_line_width(project.as_ref());
             let sheet_name = project.as_ref().map(ProjectFile::board_drawing_sheet_file).unwrap_or_default();
-            let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &sheet_name) };
+            let drawing_sheet = if sheet_name.is_empty() { None } else { load_drawing_sheet(&board_file.path, &board, &sheet_name) };
             let drawing_sheet = drawing_sheet.unwrap_or_else(DrawingSheet::default_sheet);
             let visibility = fs::read_to_string(board_file.path.with_extension("kicad_prl"))
                 .ok()

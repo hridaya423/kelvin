@@ -80,6 +80,10 @@ pub struct Preferences {
     pub grid_units: crate::shell::model::Units,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
     pub plugin_selected: usize,
+    pub plugin_icons: std::collections::HashMap<String, rune::Pixels>,
+    pub plugin_trace: String,
+    pub plugin_errors_shown: bool,
+    pub plugin_python: Vec<String>,
     pub grid_form: Option<grid_list::GridForm>,
     pub layer_name_selected: usize,
     pub layer_name_form: Option<layer_names::LayerNameForm>,
@@ -92,6 +96,7 @@ pub struct Preferences {
     pub python_checked: std::cell::RefCell<Option<(bool, String, String)>>,
     pub data_sources: std::cell::RefCell<Option<Vec<String>>>,
     pub field_names: field_names::Draft,
+    pub python_pending: std::cell::RefCell<Option<((bool, String), std::sync::mpsc::Receiver<String>)>>,
     pub api_socket: Option<String>,
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
@@ -412,6 +417,10 @@ impl State {
             grid_units: self.doc.cursor.units,
             plugin_entries: self.plugins.entries.clone(),
             plugin_selected: 0,
+            plugin_icons: self.plugins.icons(),
+            plugin_trace: self.plugins.trace.clone(),
+            plugin_errors_shown: false,
+            plugin_python: self.plugins.entries.iter().filter(|entry| self.plugins.has_python_environment(&entry.path)).map(|entry| entry.path.clone()).collect(),
             grid_form: None,
             layer_name_selected: 0,
             layer_name_form: None,
@@ -424,6 +433,7 @@ impl State {
             python_checked: std::cell::RefCell::new(None),
             data_sources: std::cell::RefCell::new(None),
             field_names: field_names::Draft::default(),
+            python_pending: std::cell::RefCell::new(None),
             api_socket: self.api_socket(),
             edits: Vec::new(),
             text_items: Vec::new(),
@@ -589,9 +599,13 @@ impl State {
             return;
         }
         let interpreter = preferences.json(File::Common, plugin_status::PATH).and_then(Value::as_str).unwrap_or_default().to_owned();
-        if !interpreter.is_empty() && interpreter != preferences.interpreter_before && !plugin_status::valid_interpreter(&interpreter) {
-            let before = preferences.interpreter_before.clone();
-            preferences.put(File::Common, plugin_status::PATH, Value::String(before));
+        if !interpreter.is_empty() && interpreter != preferences.interpreter_before {
+            if preferences.interpreter_valid(&interpreter) {
+                self.plugins.interpreter_changed(std::path::Path::new(&interpreter));
+            } else {
+                let before = preferences.interpreter_before.clone();
+                preferences.put(File::Common, plugin_status::PATH, Value::String(before));
+            }
         }
         if !session_only()
             && let Some(dir) = user_settings_dir()

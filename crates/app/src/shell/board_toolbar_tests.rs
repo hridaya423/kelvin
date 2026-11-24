@@ -307,7 +307,7 @@ fn the_plugins_that_ask_for_a_toolbar_button_get_one_after_the_tools_and_the_oth
         s.install(open::open(path, s.look(), None).unwrap());
         s.manager.shown = false;
         s.set_view(View::Board);
-        let entry = |index: usize, name: &str, shown: bool| super::plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: shown };
+        let entry = |index: usize, name: &str, shown: bool| super::plugin_runner::Entry { index, name: name.to_owned(), category: String::new(), class_name: String::new(), description: String::new(), path: name.to_owned(), show_toolbar_button: shown };
         s.plugins.entries = vec![entry(0, "Shown", true), entry(1, "Hidden", false)];
     });
     for _ in 0..10 {

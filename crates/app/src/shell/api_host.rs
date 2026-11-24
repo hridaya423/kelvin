@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::Arc;
 
-use kelvin_api::nng::{RequestServer, default_socket_path};
+use kelvin_api::nng::{RequestServer, StopHandle, default_socket_path};
 use kelvin_api::server::ApiServer;
 use kelvin_engine::core::{AppRequest, Engine};
 
@@ -20,6 +20,7 @@ type Request = (Vec<u8>, Sender<Vec<u8>>);
 pub struct ApiHost {
     requests: Receiver<Request>,
     enabled: Arc<AtomicBool>,
+    stop: StopHandle,
     socket: String,
     server: Option<ApiServer>,
     session: Option<PathBuf>,
@@ -30,6 +31,7 @@ impl ApiHost {
         let path = default_socket_path().ok()?;
         let listener = RequestServer::bind(&path).ok()?;
         let socket = listener.socket_url();
+        let stop = listener.stop_handle();
         let (send, requests) = channel::<Request>();
         let enabled = Arc::new(AtomicBool::new(true));
         let on = enabled.clone();
@@ -45,7 +47,7 @@ impl ApiHost {
             answer.recv().unwrap_or_default()
         });
         std::thread::Builder::new().name("kelvin-api".into()).spawn(move || drop(listener.run(callback))).ok()?;
-        Some(ApiHost { requests, enabled, socket, server: None, session: None })
+        Some(ApiHost { requests, enabled, stop, socket, server: None, session: None })
     }
 
     pub fn running(&self) -> bool {
@@ -91,7 +93,11 @@ impl State {
     pub fn sync_api_server(&mut self) {
         let want = self.ui.common.api_enable_server;
         match (&self.api, want, self.waker.clone()) {
-            (Some(host), _, _) => host.enabled.store(want, Ordering::Relaxed),
+            (Some(host), false, _) => {
+                host.enabled.store(false, Ordering::Relaxed);
+                host.stop.stop();
+                self.api = None;
+            }
             (None, true, Some(waker)) => self.api = ApiHost::start(waker).map(Box::new),
             _ => {}
         }

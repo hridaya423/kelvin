@@ -4,6 +4,7 @@ pub mod archiver;
 pub mod backup;
 pub mod create;
 pub mod drawing_sheet;
+pub mod embedded_sheet;
 pub mod env_paths;
 pub mod env_vars;
 pub mod history;
@@ -33,4 +34,4 @@ mod pcm_libraries_tests;
 #[cfg(test)]
 mod start_wizard_tests;
 
-pub use open::{LibraryScope, LoadedTable, Project, ProjectError, ResolvedLibrary, protect_user_settings, read_drawing_sheet, user_settings_dir, user_settings_protected};
+pub use open::{EMBED_PREFIX, LibraryScope, LoadedTable, Project, ProjectError, ResolvedLibrary, protect_user_settings, read_drawing_sheet, user_settings_dir, user_settings_protected};

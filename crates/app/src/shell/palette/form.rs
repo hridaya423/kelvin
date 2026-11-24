@@ -512,6 +512,14 @@ impl Form {
         }
     }
 
+    pub fn retranslate(&mut self, s: &State) {
+        let Some(dialog) = self.dialog else { return };
+        for (field, control) in self.fields.iter_mut().zip(dialog.controls) {
+            field.label = s.tr(control.label).to_owned();
+            field.choice_labels = control.choices.iter().map(|choice| s.tr(choice).to_owned()).collect();
+        }
+    }
+
     pub fn of_dialog(s: &State, dialog: &'static Dialog) -> Option<Form> {
         let (name, title, description) = match find_command(dialog.command) {
             Some(command) => (command.name, command.title, command.description),

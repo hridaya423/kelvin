@@ -319,7 +319,16 @@ fn snapshot_row(s: &State, snapshot: &Snapshot, index: usize, c: &Colors) -> El 
         .hover(c.hover)
         .press(c.active)
         .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut State| s.vcs.selected_snapshot = Some(hash.clone()))
+        .on_press({
+            let hash = hash.clone();
+            move |s: &mut State| s.vcs.selected_snapshot = Some(hash.clone())
+        })
+        .on_double_press(move |s: &mut State| {
+            s.vcs.selected_snapshot = Some(hash.clone());
+            if !s.doc.dirty && s.vcs.busy.is_none() {
+                s.vcs_run("vcs.history_restore", json!({ "hash": hash }), "Restoring the snapshot");
+            }
+        })
         .child(
             col().grow(1.0)
                 .min_w(0.0)
@@ -394,7 +403,13 @@ fn branch_row(s: &State, info: &Info, branch: &Branch, index: usize, c: &Colors)
     let name = branch.name.clone();
     r = r.hover(c.hover).press(c.active).cursor(Cursor::Pointer).help(format!("Use {} as the branch name", branch.name));
     if !busy {
-        r = r.on_press(move |s: &mut State| s.vcs.new_branch = TextEdit::new(name.clone()));
+        let switch_to = name.clone();
+        r = r.on_press(move |s: &mut State| s.vcs.new_branch = TextEdit::new(name.clone())).on_double_press(move |s: &mut State| {
+            s.vcs.new_branch = TextEdit::new(switch_to.clone());
+            if !current && !s.doc.dirty {
+                s.vcs_switch(switch_to.clone());
+            }
+        });
     }
     if s.vcs.new_branch.text.trim() == branch.name {
         r = r.fill(c.accent_wash);

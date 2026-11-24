@@ -61,6 +61,15 @@ pub fn set_git_preferences_in(dir: &Path, preferences: &GitPreferences) -> Resul
     Ok(())
 }
 
+pub fn default_git_author() -> (String, String) {
+    let git = super::Git::new(&std::env::temp_dir());
+    let value = |key: &str| git.try_run(&["config", "--get", key]).map(|text| text.trim_end().to_string());
+    match (value("user.name"), value("user.email")) {
+        (Some(name), Some(email)) => (name, email),
+        _ => (String::new(), String::new()),
+    }
+}
+
 pub fn default_ssh_key() -> Option<String> {
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)?;
     ["id_rsa", "id_dsa", "id_ecdsa"].into_iter().map(|name| home.join(".ssh").join(name)).find(|path| path.is_file()).map(|path| path.to_string_lossy().replace('\\', "/"))

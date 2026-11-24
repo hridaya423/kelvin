@@ -277,15 +277,28 @@ fn library_table_rows_of_the_other_plugin_types_read_through_their_plugins() {
         assert_eq!(footprint.fpid.format(), format!("{nickname}:{first}"));
     }
 
-    std::fs::write(
-        project.dir.join("sym-lib-table"),
-        format!(
-            "(sym_lib_table\n\t(version 7)\n\t(lib (name \"Mount\") (type \"Altium\") (uri \"{}\") (options \"\") (descr \"\"))\n)\n",
-            reference.join("eeschema/plugins/altium/issue22943/mounting_holes.SchLib").to_string_lossy().replace('\\', "/")
-        ),
-    )
-    .unwrap();
-    let library = project.manager().symbol_library("Mount").unwrap();
-    assert!(!library.infos.is_empty());
-    assert!(matches!(project.manager().symbol_library("Mount").unwrap().symbol(&library.infos[0].name), Ok(_)));
+    let data = reference.join("eeschema");
+    let symbol_sources = [
+        ("Mount", "Altium", data.join("plugins/altium/issue22943/mounting_holes.SchLib")),
+        ("Spark", "EAGLE", reference.join("pcbnew/plugins/eagle/lbr/SparkFun-GPS.lbr")),
+        ("Csa", "CADSTAR Schematic Archive", data.join("io/cadstar/dummycadstarlibwithheader.lib")),
+        ("EasyStd", "EasyEDA (JLCEDA) Std", reference.join("pcbnew/plugins/easyeda/SCH_ESP32-PICO-D4 smart watch_2023-09-02.json")),
+        ("EasyPro", "EasyEDA (JLCEDA) Pro", reference.join("pcbnew/plugins/easyedapro/ProProject_Yuzuki Chameleon_2023-09-02.epro")),
+        ("Pads", "PADS Logic", data.join("plugins/pads/parts_schematic.txt")),
+    ];
+    let mut table = String::from("(sym_lib_table\n\t(version 7)\n");
+    for (nickname, library_type, path) in &symbol_sources {
+        table.push_str(&format!("\t(lib (name \"{nickname}\") (type \"{library_type}\") (uri \"{}\") (options \"\") (descr \"\"))\n", path.to_string_lossy().replace('\\', "/")));
+    }
+    table.push_str(")\n");
+    std::fs::write(project.dir.join("sym-lib-table"), table).unwrap();
+    for (nickname, library_type, _) in &symbol_sources {
+        let library = project.manager().symbol_library(nickname).unwrap_or_else(|error| panic!("{nickname} ({library_type}): {error}"));
+        if *nickname == "Csa" {
+            continue;
+        }
+        assert!(!library.infos.is_empty(), "{nickname} ({library_type}) lists symbols");
+        let first = library.infos[0].name.clone();
+        assert!(project.manager().symbol_library(nickname).unwrap().symbol(&first).is_ok(), "{nickname}: the first symbol loads");
+    }
 }

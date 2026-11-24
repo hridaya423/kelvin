@@ -175,6 +175,16 @@ static SPACEMOUSE: [Row; 7] = [
     Row::Check("Reverse zoom direction", "spacemouse.reverse_zoom"),
 ];
 
+static VERSION_CONTROL: [Row; 7] = [
+    Row::Check("Enable Git tracking", "git.enableGit"),
+    Row::Group("Remote Tracking"),
+    ranged_whole("Update interval", "git.updatInterval", "minutes", 0.0, 60.0),
+    Row::Group("Git Commit Data"),
+    Row::Check("Use default values", "git.useDefaultAuthor"),
+    Row::Text("Author name", "git.authorName"),
+    Row::Text("Author e-mail", "git.authorEmail"),
+];
+
 static MOUSE: [Row; 21] = [
     Row::Group("Pan and Zoom"),
     Row::Check("Center and warp cursor on zoom", "input.center_on_zoom"),
@@ -761,7 +771,7 @@ static TB_SHEET: [Row; 2] = toolbar_rows(ToolbarEditor::DrawingSheetEditor);
 static SCH_FIELD_NAMES: [Row; 1] = [Row::FieldNames];
 static SCH_DATA_SOURCES: [Row; 2] = [Row::Note("Install schematic data sources from the Plugin and Content Manager. Data sources extend KiCad by linking schematic items to external data providers."), Row::DataSources];
 
-pub static PAGES: [Page; 48] = [
+pub static PAGES: [Page; 49] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -810,7 +820,12 @@ pub static PAGES: [Page; 48] = [
     Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
     Page { group: "Symbol Editor", title: "Toolbars", file: File::SymbolEditor, rows: &TB_SYMBOL },
     Page { group: "Drawing Sheet Editor", title: "Toolbars", file: File::DrawingSheetEditor, rows: &TB_SHEET },
+    Page { group: "Common", title: "Version Control", file: File::Common, rows: &VERSION_CONTROL },
 ];
+
+pub fn page_index(title: &str) -> usize {
+    PAGES.iter().position(|page| page.title == title).unwrap_or_else(|| panic!("no page {title}"))
+}
 
 impl Row {
     pub fn label(&self) -> Option<&'static str> {

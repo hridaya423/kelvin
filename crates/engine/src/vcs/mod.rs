@@ -39,7 +39,7 @@ pub use integration::{git_enabled, integration_disabled, set_integration_disable
 pub use init::{InitResult, initialize_repository, is_repository, remove_vcs};
 pub use local_history::{LocalHistory, Snapshot, SnapshotResult};
 pub use pcb_merge::{PcbDifferences, PcbMerge, PcbMergeError, compare_boards, merge_boards, merge_pcb_text};
-pub use preferences::{GitPreferences, UPDATE_INTERVAL_MAX, default_ssh_key, git_preferences, repositories, repository_problem, repository_ssh_key, save_repositories, set_git_preferences, set_repository_login, Repository};
+pub use preferences::{GitPreferences, UPDATE_INTERVAL_MAX, default_git_author, default_ssh_key, git_preferences, repositories, repository_problem, repository_ssh_key, save_repositories, set_git_preferences, set_repository_login, Repository};
 pub use secrets::{address_without_user, delete_secret, get_secret, remote_user, store_secret, stored_password};
 pub use ssh::{KEY_PASSWORD_ACCOUNT, forget_key_password, has_key_password, ssh_command, store_key_password};
 pub use remote::{ConnType, PullOutcome, PullResult, PushResult, clone_repository, conn_type, is_private_key_encrypted, remote_url, repository_name};

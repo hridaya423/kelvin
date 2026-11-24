@@ -317,6 +317,8 @@ impl Preferences {
         let file = PAGES[page].file;
         match &PAGES[page].rows[index] {
             Row::Number { path: "input.zoom_speed", .. } => self.number_of(file, "input.zoom_speed_auto") != 0,
+            Row::Number { path: "git.updatInterval", .. } | Row::Check(_, "git.useDefaultAuthor") => self.number_of(file, "git.enableGit") == 0,
+            Row::Text(_, "git.authorName" | "git.authorEmail") => self.number_of(file, "git.enableGit") == 0 || self.number_of(file, "git.useDefaultAuthor") != 0,
             _ => false,
         }
     }
@@ -341,6 +343,12 @@ impl Preferences {
                         Row::Number { path, scale, .. } => {
                             let value = self.json(page.file, path).and_then(Value::as_f64).unwrap_or_default() * scale;
                             TextEdit::new(if *path == "appearance.hicontrast_dimming_factor" { format!("{value:.0}") } else { shown(value) })
+                        }
+                        Row::Text(_, path @ ("git.authorName" | "git.authorEmail")) => {
+                            let stored = self.json(page.file, path).and_then(Value::as_str).unwrap_or_default();
+                            let (name, email) = kelvin_engine::vcs::default_git_author();
+                            let default = if *path == "git.authorName" { name } else { email };
+                            TextEdit::new(if self.number_of(page.file, "git.useDefaultAuthor") != 0 || stored.is_empty() { default } else { stored.to_owned() })
                         }
                         Row::Text(_, path) => TextEdit::new(self.json(page.file, path).and_then(Value::as_str).unwrap_or_default()),
                         _ => TextEdit::new(""),
@@ -484,6 +492,12 @@ impl State {
         preferences.confirm_reset = false;
         preferences.reveal = true;
         preferences.filter = TextEdit::new("");
+        for (at, row) in PAGES[page].rows.iter().enumerate() {
+            if let Row::Text(_, path @ ("git.authorName" | "git.authorEmail")) = row {
+                let shown = preferences.edits[page][at].text.clone();
+                preferences.put(PAGES[page].file, path, Value::String(shown));
+            }
+        }
     }
 
     pub fn take_preferences_reveal(&mut self, tx: &mut rune::Tx) {

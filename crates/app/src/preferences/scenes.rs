@@ -16,6 +16,17 @@ pub fn mouse(s: &mut State) {
     page(s, 1);
 }
 
+pub fn version_control(s: &mut State) {
+    page(s, super::pages::page_index("Version Control"));
+}
+
+pub fn version_control_own_author(s: &mut State) {
+    let at = super::pages::page_index("Version Control");
+    page(s, at);
+    let default = super::pages::PAGES[at].rows.iter().position(|row| row.label() == Some("Use default values")).expect("the row exists");
+    s.preferences_toggle(at, default);
+}
+
 pub fn spacemouse(s: &mut State) {
     page(s, 2);
 }

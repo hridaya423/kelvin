@@ -44,3 +44,12 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - shell | Interactive drawing overlays | pixel compare with KiCad open; the look of each preview item was judged by eye, no pixel diff
 - shell | Plugin settings: API server status line | snapshot verdict open for the "Listening at" line
 - shell | Frame menu: Set Language | the net inspector rows, the enumerated choice values of the inspector, `Edited` and `Saved` of the status line and the toasts are Kelvin's own words or untranslated; the section names and descriptions of the hotkey editor are not looked up; the Norwegian catalogue of wxWidgets strings is missing (no wxWidgets source in `D:/kelvin/ref`)
+- interchange | Design block lib table | the browse menu is a button, not a menu with one entry (the same dialog opens); snapshot verdict open
+- interchange | Place Linked Design Block | no ghost of the design block before the first pointer move
+- interchange | IPC API command InjectDrcError | the answer is a random uuid, so no oracle compares it (the shape of the answer is compared)
+- interchange | Footprint library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog); a plugin library is read only
+- interchange | Git repos | snapshot verdict open
+- interchange | Design blocks: Linked design blocks | snapshot verdict open
+- interchange | Apply Design Block Layout | snapshot verdict open
+- interchange | Design Block Properties | snapshot verdict open
+- interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)

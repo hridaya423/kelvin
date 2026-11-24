@@ -6,7 +6,7 @@ use serde_json::json;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 use super::palette::form::{self, Input};
-use super::send_input::{key_press, type_text, wait_for_window};
+use super::send_input::{close_window, key_press, type_text, wait_for_window};
 use super::{State, View, open};
 use crate::dialogs::page_settings::{BOARD, chosen, file_options};
 
@@ -51,4 +51,18 @@ fn interactive_browse_for_a_drawing_sheet_file_takes_the_path_that_is_typed_into
     form::apply(&mut s);
     assert!(s.engine.as_ref().unwrap().design().pcb().embedded_files.contains_key(&*file.file_name().unwrap().to_string_lossy()));
     let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+#[ignore = "opens a window of the file explorer on the desktop of the user: run C:/kelvin-build/run-interactive-tests.cmd one interactive_open_theme_folder; the test closes the window again"]
+fn interactive_open_theme_folder_opens_the_colors_folder_of_the_settings_in_the_file_explorer() {
+    let base = std::env::temp_dir().join(format!("kelvin-theme-folder-{}", std::process::id())).join("10.0");
+    let folder = super::layers_panel::colors::theme_folder(Some(base.clone())).expect("the folder is known");
+    std::fs::create_dir_all(&folder).unwrap();
+    let title = folder.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(crate::project_manager::files::open_in_system(folder.as_os_str()), "the explorer started");
+    let shown = wait_for_window(&title, 15);
+    close_window(&title);
+    let _ = std::fs::remove_dir_all(base.parent().unwrap());
+    assert!(shown, "a window of the file explorer shows the folder {title}");
 }

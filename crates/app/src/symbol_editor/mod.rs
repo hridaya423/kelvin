@@ -755,14 +755,17 @@ impl State {
             _ => None,
         }).max().map_or(1, |largest| largest + 1).to_string();
         let symbol_prefs = &self.ui.symbol_editor;
-        let palette = match (symbol_prefs.use_eeschema_color_settings, symbol_prefs.base.params.appearance_color_theme.as_str()) {
-            (true, _) => self.ui.layer_colors,
-            (false, "_builtin_classic") => LayerPalette::KiCadClassic,
-            (false, "_user") if self.ui.user_theme.is_some() => LayerPalette::User,
-            (false, _) => LayerPalette::KiCad,
+        let (palette, user_theme) = match (symbol_prefs.use_eeschema_color_settings, symbol_prefs.base.params.appearance_color_theme.as_str()) {
+            (true, _) => (self.ui.layer_colors, self.ui.user_theme.clone()),
+            (false, "_builtin_classic") => (LayerPalette::KiCadClassic, None),
+            (false, "_builtin_default") => (LayerPalette::KiCad, None),
+            (false, file) => match self.theme_file(file) {
+                Some(theme) => (LayerPalette::User, Some(theme.colors.clone())),
+                None => (LayerPalette::KiCad, None),
+            },
         };
         let overriding = self.override_item_colors();
-        let colors = sheet_colors(palette, &self.theme.c, self.ui.user_theme.as_deref());
+        let colors = sheet_colors(palette, &self.theme.c, user_theme.as_deref());
         let appearance = &self.ui.eeschema;
         let electrical_types = !self.symbol_editor.hide_electrical_types;
         let shown = symbol_editor_scene(&symbol, unit, body_style, |render| {

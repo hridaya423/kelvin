@@ -86,6 +86,37 @@ pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, drawing_sheet: Dr
     Some(Preview { scene: built.scene, camera })
 }
 
+const COLOR_PREVIEW_SHEET: &str = include_str!("color_preview_sheet.kicad_sch");
+
+pub fn color_preview_sheet(drawing_sheet: DrawingSheet, size: (u32, u32), style: impl FnOnce(&mut SchRenderSettings)) -> Option<Preview> {
+    let screen = kelvin_engine::sch::parse_schematic(COLOR_PREVIEW_SHEET).ok()?;
+    let uuid = screen.uuid;
+    let mut schematic = Schematic {
+        screens: vec![LoadedScreen { file: PathBuf::new(), screen }],
+        top_levels: vec![TopLevel { screen: 0, uuid }],
+        sheet_screens: vec![Vec::new()],
+        hierarchy: Vec::new(),
+        project_name: String::new(),
+        embedded_fonts: false,
+        embedded_files: Default::default(),
+        errors: Vec::new(),
+        variants: Default::default(),
+    };
+    schematic.refresh_hierarchy();
+    let mut context = SheetContext::new(&schematic, 0, &[]);
+    context.drawing_sheet = drawing_sheet;
+    let schematic_settings = SchematicSettings::default();
+    let connectivity = Connectivity::defaults(&schematic_settings);
+    let mut settings = SchRenderSettings::editor(&schematic_settings);
+    settings.show_page_limits = true;
+    style(&mut settings);
+    let mut camera = Camera::fit(V2 { x: 0, y: 0 }, context.page_size(), size, 0.0);
+    camera.pixels_per_nm /= 1.25;
+    settings.world_per_pixel = 1.0 / camera.pixels_per_nm;
+    let built = build_sheet_scene(&context, &settings, &schematic_settings, &connectivity);
+    Some(Preview { scene: built.scene, camera })
+}
+
 pub struct SymbolScene {
     pub scene: Scene,
     pub min: V2,

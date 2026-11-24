@@ -24,6 +24,22 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
             return BOARD_CONNECTED_ITEM.TransformShapeToPolygon(self, aBuffer, aLayer, aClearance, aError, aErrorLoc)
         return EDA_SHAPE.TransformShapeToPolygon(self, aBuffer, aClearance, aError, aErrorLoc, True, False)
 
+    def _unpooled_bounding_box(self):
+        from ._shape_engine import session
+
+        state = self._ks_peek()
+        if state is not None and state["kind"] == C.SHAPE_T_BEZIER:
+            half = max(0, self.GetWidth()) // 2
+            points = state["bezier_points"]
+            low = VECTOR2I(min((point.x for point in points), default=0) - half, min((point.y for point in points), default=0) - half)
+            high = VECTOR2I(max((point.x for point in points), default=0) + half, max((point.y for point in points), default=0) + half)
+            return BOX2I(low, VECTOR2I(high.x - low.x, high.y - low.y))
+        arguments = {"data": self._proto.SerializeToString().hex()}
+        if state is not None and state["kind"] == C.SHAPE_T_ARC:
+            arguments["arc_center"] = [state["center"].x, state["center"].y]
+        answer = session().query("shape.bounding_box", **arguments)
+        return BOX2I(VECTOR2I(answer["x"], answer["y"]), VECTOR2I(answer["width"], answer["height"]))
+
     def HasLineStroke(self):
         return True
 
@@ -277,14 +293,27 @@ class EDA_TEXT(EDA_TEXT_SET):
             rotation = normalize_degrees(rotation)
         return EDA_ANGLE(rotation)
 
-    def GetEffectiveTextShape(self, trim_trailing=True, bounding_box=None, include_line_spacing=False):
+    def GetEffectiveTextShape(self, aTriangulate=True, aBBox=None, aAngle=None):
         from ._shape import SHAPE_COMPOUND, SHAPE_SEGMENT
 
+        if not isinstance(aTriangulate, bool):
+            raise TypeError("in method 'EDA_TEXT_GetEffectiveTextShape', argument 2 of type 'bool'")
+        if aBBox is not None and not isinstance(aBBox, BOX2I):
+            raise TypeError("in method 'EDA_TEXT_GetEffectiveTextShape', argument 3 of type 'BOX2I const &'")
+        if aAngle is not None and not isinstance(aAngle, EDA_ANGLE):
+            raise TypeError("in method 'EDA_TEXT_GetEffectiveTextShape', argument 4 of type 'EDA_ANGLE const &'")
         session = getattr(self._board, "_session", None)
         if session is None:
             raise RuntimeError("GetEffectiveTextShape needs a board session")
         text = self._text_message()
-        text.attributes.angle.value_degrees = self.GetDrawRotation().AsDegrees()
+        if aBBox is not None and aBBox.GetWidth():
+            centre = aBBox.GetCenter()
+            text.position.x_nm, text.position.y_nm = centre.x, centre.y
+            text.attributes.horizontal_alignment = HORIZONTAL_FROM_KICAD[C.GR_TEXT_H_ALIGN_CENTER]
+            text.attributes.vertical_alignment = VERTICAL_FROM_KICAD[C.GR_TEXT_V_ALIGN_CENTER]
+            text.attributes.angle.value_degrees = (aAngle if aAngle is not None else EDA_ANGLE(0)).AsDegrees()
+        else:
+            text.attributes.angle.value_degrees = self.GetDrawRotation().AsDegrees()
         text.text = self.GetShownText(True)
         shapes = []
         for shape in session.text_shapes(text).shapes:
@@ -632,7 +661,7 @@ class PCB_FIELD(PCB_TEXT):
             message.text.CopyFrom(source._proto)
             footprint, board = getattr(source, "_parent", None), source._board
         message.text.id.value = str(uuid.uuid4())
-        ordinal = arguments[1]
+        ordinal = 0
         if arguments[1] == C.FIELD_T_USER:
             others = footprint._all_fields() if footprint is not None else []
             ordinal = max([FIRST_USER_ORDINAL] + [other.GetOrdinal() + 1 for other in others])

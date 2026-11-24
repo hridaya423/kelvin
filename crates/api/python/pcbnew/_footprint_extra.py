@@ -15,6 +15,10 @@ UNIT_INFO_FIELD = 21
 INVALID_LIB_NAME_CHARS = '%$<>\t\n\r"\\/:'
 
 
+def _wx_string(value):
+    return value.decode("utf-8") if isinstance(value, bytes) else str(value)
+
+
 def _text(value, method, position=2):
     if isinstance(value, bytes):
         return value.decode("utf-8")
@@ -173,13 +177,13 @@ class FOOTPRINT_EXTRA:
         return not name or name.lower() == DEFAULT_VARIANT_NAME.lower()
 
     def GetVariants(self):
-        return SwigPyObject("CASE_INSENSITIVE_MAP< FOOTPRINT_VARIANT > const *")
+        return SwigPyObject("CASE_INSENSITIVE_MAP< FOOTPRINT_VARIANT > *")
 
     def GetVariant(self, name):
-        return self._variant_table().get(_text(name, "FOOTPRINT_GetVariant").lower())
+        return self._variant_table().get(_wx_string(name).lower())
 
     def HasVariant(self, name):
-        return _text(name, "FOOTPRINT_HasVariant").lower() in self._variant_table()
+        return _wx_string(name).lower() in self._variant_table()
 
     def SetVariant(self, variant):
         if not isinstance(variant, FOOTPRINT_VARIANT):
@@ -235,22 +239,22 @@ class FOOTPRINT_EXTRA:
         self._store_variants()
 
     def GetDNPForVariant(self, name):
-        name = _text(name, "FOOTPRINT_GetDNPForVariant")
+        name = _wx_string(name)
         variant = None if self._is_default_variant(name) else self.GetVariant(name)
         return variant.GetDNP() if variant is not None else self.IsDNP()
 
     def GetExcludedFromBOMForVariant(self, name):
-        name = _text(name, "FOOTPRINT_GetExcludedFromBOMForVariant")
+        name = _wx_string(name)
         variant = None if self._is_default_variant(name) else self.GetVariant(name)
         return variant.GetExcludedFromBOM() if variant is not None else self.IsExcludedFromBOM()
 
     def GetExcludedFromPosFilesForVariant(self, name):
-        name = _text(name, "FOOTPRINT_GetExcludedFromPosFilesForVariant")
+        name = _wx_string(name)
         variant = None if self._is_default_variant(name) else self.GetVariant(name)
         return variant.GetExcludedFromPosFiles() if variant is not None else self.IsExcludedFromPosFiles()
 
     def GetFieldValueForVariant(self, variant_name, field_name):
-        variant_name, field_name = _text(variant_name, "FOOTPRINT_GetFieldValueForVariant"), _text(field_name, "FOOTPRINT_GetFieldValueForVariant", 3)
+        variant_name, field_name = _wx_string(variant_name), _wx_string(field_name)
         if not self._is_default_variant(variant_name):
             variant = self.GetVariant(variant_name)
             if variant is not None and variant.HasFieldValue(field_name):
@@ -365,10 +369,10 @@ class FOOTPRINT_EXTRA:
         raise TypeError("in method 'FOOTPRINT_SetInitialComments', argument 2 of type 'wxArrayString *'")
 
     def GetNextFieldOrdinal(self):
-        return 42
+        return max([42] + [field.GetOrdinal() + 1 for field in self._all_fields()])
 
     def GetNextPadNumber(self, last):
-        last = _text(last, "FOOTPRINT_GetNextPadNumber")
+        last = _wx_string(last)
         used = {pad.GetNumber() for pad in self._pads}
         prefix, number = ref_des_prefix(last), trailing_int(last)
         while f"{prefix}{number}" in used:
@@ -382,7 +386,7 @@ class FOOTPRINT_EXTRA:
 
     @staticmethod
     def IsLibNameValid(name):
-        name = _text(name, "FOOTPRINT_IsLibNameValid", 1)
+        name = _wx_string(name)
         return not any(character in INVALID_LIB_NAME_CHARS for character in name)
 
     @staticmethod
@@ -484,10 +488,10 @@ class FOOTPRINT_EXTRA:
         return None
 
     def GetComponentClass(self):
-        return SwigPyObject("COMPONENT_CLASS const *")
+        return SwigPyObject("COMPONENT_CLASS *")
 
     def GetStaticComponentClass(self):
-        return None
+        return SwigPyObject("COMPONENT_CLASS *")
 
     def SetStaticComponentClass(self, component_class):
         if component_class is not None:
@@ -596,6 +600,7 @@ class FOOTPRINT_EXTRA:
             for index, child in enumerate(children):
                 if child is item:
                     del children[index]
+                    self._sync_definition()
                     self._touch()
                     return
 

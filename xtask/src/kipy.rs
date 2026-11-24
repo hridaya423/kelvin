@@ -16,11 +16,14 @@ use crate::sch::ref_root;
 const KIPY_VERSION: &str = "0.8.0";
 const REQUIREMENTS_FILE: &str = "fixtures/kipy/requirements.txt";
 const REQUIREMENTS: &str = include_str!("../fixtures/kipy/requirements.txt");
+const WX_REQUIREMENTS_FILE: &str = "fixtures/kipy/requirements-wx.txt";
+const WX_REQUIREMENTS: &str = include_str!("../fixtures/kipy/requirements-wx.txt");
 const CALLS: &str = include_str!("kipy_calls.py");
 const PLUGIN: &str = include_str!("kipy_plugin.py");
 const PLUGIN_ACTION: &str = "org.kelvin.gate.report";
 const BOARDS: &[&str] = &["demos/interf_u/interf_u.kicad_pcb", "demos/pic_programmer/pic_programmer.kicad_pcb"];
 const DEFAULT_VENV: &str = "C:/kelvin-build/kipy-venv";
+const DEFAULT_WX_VENV: &str = "C:/kelvin-build/plugin-venv";
 const INSTALL_LIMIT: Duration = Duration::from_secs(600);
 const RUN_LIMIT: Duration = Duration::from_secs(600);
 
@@ -91,7 +94,7 @@ fn system_python() -> Result<PathBuf, String> {
         .ok_or_else(|| "no Python 3 on the path: install it or set KELVIN_PYTHON to the interpreter".to_string())
 }
 
-fn clean_path(interpreter: &Path) -> OsString {
+pub(crate) fn clean_path(interpreter: &Path) -> OsString {
     if !cfg!(windows) {
         return env::var_os("PATH").unwrap_or_default();
     }
@@ -114,15 +117,23 @@ fn run_python(interpreter: &Path, arguments: &[&str], log: &Path, limit: Duratio
     }
 }
 
-fn pinned_packages() -> Vec<&'static str> {
-    REQUIREMENTS.lines().filter_map(|line| line.split_whitespace().next()).collect()
+fn pinned_packages(requirements: &'static str) -> Vec<&'static str> {
+    requirements.lines().filter_map(|line| line.split_whitespace().next()).collect()
 }
 
 pub(crate) fn kipy_python(work: &Path) -> Result<PathBuf, String> {
-    let venv = env::var_os("KELVIN_KIPY_VENV").map_or_else(|| PathBuf::from(DEFAULT_VENV), PathBuf::from);
+    pinned_python(work, "KELVIN_KIPY_VENV", DEFAULT_VENV, REQUIREMENTS_FILE, REQUIREMENTS)
+}
+
+pub(crate) fn wx_python(work: &Path) -> Result<PathBuf, String> {
+    pinned_python(work, "KELVIN_PLUGIN_VENV", DEFAULT_WX_VENV, WX_REQUIREMENTS_FILE, WX_REQUIREMENTS)
+}
+
+fn pinned_python(work: &Path, variable: &str, default_venv: &str, requirements_file: &str, requirements_text: &'static str) -> Result<PathBuf, String> {
+    let venv = env::var_os(variable).map_or_else(|| PathBuf::from(default_venv), PathBuf::from);
     let interpreter = interpreter_of(&venv);
     let log = work.join("python.log");
-    let pins = pinned_packages();
+    let pins = pinned_packages(requirements_text);
     let check = "import sys, importlib.metadata as m; sys.exit(0 if all(m.version(p.split('==')[0]) == p.split('==')[1] for p in sys.argv[1:]) else 1)";
     let mut check_arguments = vec!["-c", check];
     check_arguments.extend(&pins);
@@ -130,13 +141,13 @@ pub(crate) fn kipy_python(work: &Path) -> Result<PathBuf, String> {
         return Ok(interpreter);
     }
     if env::var("KELVIN_OFFLINE").is_ok_and(|value| value == "1") {
-        return Err(format!("the pinned copy of kicad-python {KIPY_VERSION} is missing or differs from {REQUIREMENTS_FILE} in {}, and KELVIN_OFFLINE=1 forbids the install from PyPI (rule 30 g): install it once with KELVIN_OFFLINE=0, or name the copy with KELVIN_KIPY_VENV", venv.display()));
+        return Err(format!("the pinned packages of {requirements_file} are missing or differ in {}, and KELVIN_OFFLINE=1 forbids the install from PyPI (rule 30 g): install them once with KELVIN_OFFLINE=0, or name the copy with {variable}", venv.display()));
     }
     let system = system_python()?;
-    println!("creating {} and installing the {} pinned packages of {} from PyPI", venv.display(), pins.len(), REQUIREMENTS_FILE);
+    println!("creating {} and installing the {} pinned packages of {} from PyPI", venv.display(), pins.len(), requirements_file);
     let _ = fs::remove_dir_all(&venv);
     run_python(&system, &["-m", "venv", &venv.to_string_lossy()], &log, INSTALL_LIMIT)?;
-    let requirements = Path::new(env!("CARGO_MANIFEST_DIR")).join(REQUIREMENTS_FILE);
+    let requirements = Path::new(env!("CARGO_MANIFEST_DIR")).join(requirements_file);
     let requirements = requirements.to_string_lossy();
     run_python(&interpreter, &["-m", "pip", "install", "--disable-pip-version-check", "--require-hashes", "--no-deps", "-r", &requirements], &log, INSTALL_LIMIT)?;
     Ok(interpreter)

@@ -316,6 +316,7 @@ job_params! {
     pub struct ExportPcbIpcd356 {
         base: false;
         plain filename: String = String::new();
+        plain do_not_export_unconnected_pads: bool = false;
     }
 }
 

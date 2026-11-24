@@ -112,13 +112,9 @@ class SHAPE_RECT(SHAPE):
         return f"SHAPE_RECT( {self._p0.x}, {self._p0.y}, {self._w}, {self._h}, {self._radius});"
 
     def TransformToPolygon(self, aBuffer, aError, aErrorLoc):
-        if self._radius > 0:
-            raise NotImplementedError("SHAPE_RECT with rounded corners is not ported for this operation")
-        index = aBuffer.NewOutline()
-        outline = aBuffer.Outline(index)
-        for corner in ((self._p0.x, self._p0.y), (self._p0.x + self._w, self._p0.y), (self._p0.x + self._w, self._p0.y + self._h), (self._p0.x, self._p0.y + self._h)):
-            outline.Append(VECTOR2I(*corner))
-        outline.SetClosed(True)
+        from ._shape_engine import engine_transform_to_polygon
+
+        engine_transform_to_polygon(self, aBuffer, aError, aErrorLoc)
 
     def Normalize(self):
         if self._w < 0:
@@ -302,4 +298,6 @@ class SHAPE_SEGMENT(SHAPE):
         return f"{SHAPE.Format(self, aCplusPlus)} {a.x} {a.y} {b.x} {b.y} {self._width}"
 
     def TransformToPolygon(self, aBuffer, aError, aErrorLoc):
-        raise NotImplementedError("SHAPE_SEGMENT.TransformToPolygon is not ported")
+        from ._shape_engine import engine_transform_to_polygon
+
+        engine_transform_to_polygon(self, aBuffer, aError, aErrorLoc)

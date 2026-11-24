@@ -4,6 +4,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::eda_angle::EdaAngle;
+use kelvin_engine::geom::roundrect::RoundRect;
 use kelvin_engine::geom::seg::Seg;
 use kelvin_engine::geom::shape::{ErrorLoc, FlipDirection, Shape};
 use kelvin_engine::geom::shape_circle::ShapeCircle;
@@ -81,6 +82,14 @@ impl Args<'_> {
 
     pub(super) fn error_loc(&self, index: usize) -> Result<ErrorLoc, Failure> {
         Ok(if self.int(index)? == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside })
+    }
+
+    pub(super) fn wanted(&self, index: usize) -> Result<bool, Failure> {
+        if self.present(index) {
+            self.flag(index)
+        } else {
+            Ok(true)
+        }
     }
 
     pub(super) fn present(&self, index: usize) -> bool {
@@ -259,7 +268,8 @@ fn chain_answer(method: &str, state: &Value, args: &Args) -> Outcome {
         }
         "CollideSeg" => {
             let (mut actual, mut location) = (0, V2::ZERO);
-            let hit = chain.collide_seg(&args.seg(0)?, args.int(1)?, Some(&mut actual), Some(&mut location));
+            let (want_actual, want_location) = (args.wanted(2)?, args.wanted(3)?);
+            let hit = chain.collide_seg(&args.seg(0)?, args.int(1)?, want_actual.then_some(&mut actual), want_location.then_some(&mut location));
             plain(collision(hit, actual, location))
         }
         "IntersectsSeg" => plain(json!(chain.intersects_seg(&args.seg(0)?))),
@@ -554,8 +564,10 @@ fn shape_from_value(value: &Value) -> Result<Shape, Failure> {
         "simple" => Shape::Simple(simple_from_value(&body)?),
         "poly" => Shape::PolySet(poly_from_value(&body)?),
         "rect" => {
-            need(4)?;
-            Shape::Rect(ShapeRect::new(numbers[0] as i32, numbers[1] as i32, numbers[2] as i32, numbers[3] as i32))
+            need(5)?;
+            let mut rect = ShapeRect::new(numbers[0] as i32, numbers[1] as i32, numbers[2] as i32, numbers[3] as i32);
+            rect.set_radius(numbers[4] as i32);
+            Shape::Rect(rect)
         }
         "circle" => {
             need(3)?;
@@ -575,9 +587,26 @@ fn shape_answer(method: &str, args: &Args) -> Outcome {
             let first = shape_from_value(args.value(0)?)?;
             let second = shape_from_value(args.value(1)?)?;
             let (mut actual, mut location) = (0, V2::ZERO);
-            let hit = first.as_ref().collide(&second.as_ref(), args.int(2)?, Some(&mut actual), Some(&mut location));
+            let (want_actual, want_location) = (args.wanted(3)?, args.wanted(4)?);
+            let hit = first.as_ref().collide(&second.as_ref(), args.int(2)?, want_actual.then_some(&mut actual), want_location.then_some(&mut location));
             plain(collision(hit, actual, location))
         }
+        "RoundRectToPolygon" => {
+            let rect = ShapeRect::from_pos_size(args.point(0)?, args.int(1)?, args.int(2)?);
+            let mut buffer = ShapePolySet::new();
+            RoundRect::new(rect, args.int(3)?, false).transform_to_polygon(&mut buffer, args.int(4)?);
+            plain(poly_to_value(&buffer))
+        }
+        "TransformToPolygon" => {
+            let shape = shape_from_value(args.value(0)?)?;
+            let mut buffer = ShapePolySet::new();
+            shape.as_ref().transform_to_polygon(&mut buffer, args.int(1)?, args.error_loc(2)?);
+            plain(poly_to_value(&buffer))
+        }
+        "RectOutline" => match shape_from_value(args.value(0)?)? {
+            Shape::Rect(rect) => plain(chain_value(&rect.outline())),
+            _ => Err(bad_request("the outline of a rectangle needs a rectangle")),
+        },
         "NearestPoints" => {
             let first = shape_from_value(args.value(0)?)?;
             let second = shape_from_value(args.value(1)?)?;

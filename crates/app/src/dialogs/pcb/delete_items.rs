@@ -15,7 +15,7 @@ const fn filter(name: &'static str, default: &'static str, label: &'static str) 
     Control::new(ArgDef::new(name, ArgKind::Bool, "").default(default), label, "Filter Settings")
 }
 
-static CONTROLS: [Control; 18] = [
+static CONTROLS: [Control; 19] = [
     kind("zones", "Zones"),
     kind("text", "Text"),
     kind("board_edges", "Board outlines"),
@@ -23,6 +23,7 @@ static CONTROLS: [Control; 18] = [
     kind("footprints", "Footprints"),
     kind("tracks", "Tracks and vias"),
     kind("teardrops", "Teardrops"),
+    kind("markers", "Markers"),
     kind("all", "Clear board"),
     filter("locked_graphics", "false", "Locked graphics"),
     filter("unlocked_graphics", "true", "Unlocked graphics"),
@@ -79,7 +80,7 @@ fn load(s: &State, form: &mut Form) {
 
 fn args(values: &Values, _: &Form) -> Values {
     let mut args = Values::new();
-    for control in CONTROLS.iter().map(|control| control.def.name).filter(|name| !matches!(*name, "layer_scope" | "layer")) {
+    for control in CONTROLS.iter().map(|control| control.def.name).filter(|name| !matches!(*name, "layer_scope" | "layer" | "markers")) {
         if let Some(value) = values.get(control) {
             args.insert(control.to_owned(), value.clone());
         }

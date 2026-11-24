@@ -390,3 +390,15 @@ fn a_pattern_edit_that_is_refused_or_taken_back_leaves_the_pattern_and_its_track
     assert_eq!(engine.design().pcb().generators[0].members, generator.members);
     assert_eq!(engine.design().pcb().generators[0].pattern.origin, generator.pattern.origin);
 }
+
+#[test]
+fn delete_items_with_tracks_removes_a_tuning_pattern_that_has_no_member_left() {
+    let mut engine = corpus_board(ISSUE_17971);
+    assert_eq!(engine.design().pcb().generators.len(), 1);
+    engine.apply_batch(&[call("board.delete_items", json!({ "tracks": true }))]).unwrap();
+    assert_eq!(engine.design().pcb().generators.len(), 1, "the members were on the board when the deletion started");
+    engine.apply_batch(&[call("board.delete_items", json!({ "tracks": true }))]).unwrap();
+    assert!(engine.design().pcb().generators.is_empty());
+    engine.undo().unwrap();
+    assert_eq!(engine.design().pcb().generators.len(), 1);
+}

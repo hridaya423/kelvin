@@ -320,9 +320,11 @@ static SYM_DISPLAY: [Row; 13] = [
     GAL_CURSOR_ALWAYS,
 ];
 
+pub const THEME_FILES: &str = "_theme_files";
+
 static SYM_COLORS: [Row; 2] = [
     Row::Check("Use schematic editor color theme", "use_eeschema_color_settings"),
-    Row::Name("Use theme", "appearance.color_theme", &[("_builtin_default", "KiCad Default"), ("_builtin_classic", "KiCad Classic"), ("_user", "User")]),
+    Row::Name("Use theme", "appearance.color_theme", &[("_builtin_default", "KiCad Default"), ("_builtin_classic", "KiCad Classic"), (THEME_FILES, "")]),
 ];
 
 static SYM_EDITING: [Row; 11] = [

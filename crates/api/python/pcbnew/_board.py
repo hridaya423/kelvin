@@ -860,6 +860,11 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         self._edited = True
         if title_block is not None:
             session.set_title_block(title_block)
+        created_ids = {id(item) for item in created}
+        for item in changed + created:
+            settings = item._take_settings(id(item) in created_ids) if hasattr(item, "_take_settings") else None
+            if settings:
+                session.set_item_settings(item._proto.id.value, **settings)
         if changed:
             session.update_items([item._proto for item in changed])
         if created:
@@ -962,6 +967,7 @@ def LoadBoard(filename, *_format):
     session = Session.serve(filename)
     board = BOARD(session)
     session.filename = filename
+    board._visible_items()
     _current["board"] = board
     return board
 
@@ -984,6 +990,8 @@ def SaveBoard(filename, board, *_arguments):
     if board._session is None:
         raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
     board._session.save_as(os.path.abspath(filename))
+    if not (_arguments and _arguments[-1] is True):
+        board._rename_project(filename)
     return True
 
 

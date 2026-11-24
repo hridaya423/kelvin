@@ -1,7 +1,11 @@
 import uuid
 
 from ._items import *
+from ._containers import BOARD_ITEM_CONTAINER
+from ._footprint_extra import FOOTPRINT_EXTRA
+from ._item_geometry import FOOTPRINT_GEOMETRY
 from ._lib_id import LIB_ID
+from ._structs import SwigPyObject
 from ._transform import rotate_point
 
 
@@ -16,23 +20,33 @@ ZONE_CONNECTION_FROM_PROTO = {
 ZONE_CONNECTION_TO_PROTO = {value: key for key, value in ZONE_CONNECTION_FROM_PROTO.items() if key}
 
 
-class FOOTPRINT(BOARD_ITEM):
+class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_CONTAINER):
     _class_name = "FOOTPRINT"
     _type = C.PCB_FOOTPRINT_T
     _position_field = "position"
 
     def __init__(self, message=None, board=None):
         self._source = None
+        self._origin = None
         if isinstance(message, FOOTPRINT):
             self._source = message
+            self._origin = message._origin
             copied = proto.FootprintInstance()
             copied.CopyFrom(message._proto)
-            message, board = copied, None
+            message, board = copied, message._board
         elif message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
         super().__init__(message, board)
         self._pads = []
         self._load_children()
+        if self._source is not None:
+            self._detached = True
+            for pad in self._source._pads:
+                pad_copy = pad.Clone()
+                pad_copy._parent = self
+                pad_copy._board = self._board
+                pad_copy._detached = True
+                self._pads.append(pad_copy)
 
     def _load_children(self):
         board = self._board
@@ -52,7 +66,10 @@ class FOOTPRINT(BOARD_ITEM):
 
     @classmethod
     def _new_message(cls):
-        return proto.FootprintInstance()
+        message = proto.FootprintInstance()
+        for field, name in ((message.reference_field, "Reference"), (message.value_field, "Value"), (message.datasheet_field, "Datasheet"), (message.description_field, "Description")):
+            field.name = name
+        return message
 
     _include_text = True
 
@@ -64,10 +81,10 @@ class FOOTPRINT(BOARD_ITEM):
     def Clone(self):
         copy = FOOTPRINT(self)
         copy._source = None
-        for pad in self._pads:
-            pad_copy = pad.Clone()
-            pad_copy._parent = copy
-            copy._pads.append(pad_copy)
+        copy._detached = False
+        copy._board = None
+        for child in (*copy._pads, *copy._graphics, *copy._zones):
+            child._board = None
         return copy
 
     def Duplicate(self, add_to_parent_group=True, commit=None):
@@ -88,7 +105,7 @@ class FOOTPRINT(BOARD_ITEM):
                 child._parent = owner
 
     def Pads(self):
-        return PADS(self._pads)
+        return live_deque(self, "pads", PADS, self._pads)
 
     def GetPads(self):
         return list(self._pads)
@@ -182,19 +199,16 @@ class FOOTPRINT(BOARD_ITEM):
         return self.GetLocalZoneConnection()
 
     def GetNetTiePadGroups(self):
-        return [", ".join(group.pad_number) for group in self._proto.definition.net_ties]
+        return SwigPyObject("std::vector< wxString,std::allocator< wxString > > *")
+
+    def GetInitialComments(self):
+        return None
 
     def IsNetTie(self):
-        return any(group for group in self.GetNetTiePadGroups())
+        return any(group for group in self._net_tie_groups())
 
     def GetDuplicatePadNumbersAreJumpers(self):
         return bool(self._proto.definition.jumpers.duplicate_names_are_jumpered)
-
-    def IsPlaced(self):
-        return False
-
-    def NeedsPlaced(self):
-        return False
 
     def LegacyPadsLocked(self):
         return True
@@ -227,7 +241,7 @@ class FOOTPRINT(BOARD_ITEM):
         return None
 
     def GraphicalItems(self):
-        return DRAWINGS(self._graphics)
+        return live_deque(self, "graphics", DRAWINGS, self._graphics)
 
     def _all_fields(self):
         messages = [self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields]
@@ -244,10 +258,6 @@ class FOOTPRINT(BOARD_ITEM):
         if isinstance(key, str):
             return next((field for field in fields if field.GetName() == key), None)
         return fields[key] if 0 <= key < len(fields) else None
-
-    def GetFieldText(self, name):
-        field = self.GetField(name)
-        return field.GetText() if field is not None else ""
 
     def GetFieldsText(self):
         fields = {
@@ -282,6 +292,32 @@ class FOOTPRINT(BOARD_ITEM):
         else:
             self._graphics.append(item)
         self._touch()
+
+    def _add_user_field(self, key, value):
+        from ._layers import layer_to_proto
+
+        field = proto.Field()
+        field.name = key
+        field.text.text.text = value
+        field.text.layer = layer_to_proto(C.F_Fab)
+        self._proto.definition.items.add().Pack(field)
+        self._user_fields.append(field)
+        self._touch()
+
+    def MoveAnchorPosition(self, move_vector):
+        if type(move_vector) is not VECTOR2I:
+            raise TypeError("in method 'FOOTPRINT_MoveAnchorPosition', argument 2 of type 'VECTOR2I const &'")
+        degrees = self.GetOrientationDegrees()
+        turn = math.radians(-degrees)
+        rotated = VECTOR2I(KiROUND(move_vector.x * math.cos(turn) - move_vector.y * math.sin(turn)), KiROUND(move_vector.x * math.sin(turn) + move_vector.y * math.cos(turn)))
+        for child in (*self._pads, *self._graphics, *self._zones):
+            child.Move(rotated)
+        for model in self.Models():
+            model.m_Offset.x += rotated.x / 1000000.0
+            model.m_Offset.y -= rotated.y / 1000000.0
+
+    def AddNative(self, item, mode=0, skip_connectivity=False):
+        self.Add(item, mode)
 
     def GetReference(self):
         return self._proto.reference_field.text.text.text
@@ -318,23 +354,6 @@ class FOOTPRINT(BOARD_ITEM):
     def GetSide(self):
         return self.GetLayer()
 
-    def GetStackupMode(self):
-        return 0
-
-    def GetStackupLayers(self):
-        from ._lset import LSET
-
-        return LSET._from([C.F_Cu, C.B_Cu, C.In1_Cu])
-
-    def GetFileFormatVersionAtLoad(self):
-        return 0
-
-    def GetInitialComments(self):
-        return None
-
-    def GetLink(self):
-        return KIID("00000000-0000-0000-0000-000000000000")
-
     def GetComponentClassAsString(self):
         return ""
 
@@ -367,6 +386,9 @@ class FOOTPRINT(BOARD_ITEM):
             self._proto.description_field,
         ):
             transform(field)
+        if getattr(self, "_detached", False):
+            for pad in self._pads:
+                transform(pad._proto)
 
     def SetOrientation(self, angle):
         self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)
@@ -579,18 +601,7 @@ class FOOTPRINT(BOARD_ITEM):
             self._include_text = True
 
     def _copy_bounding_box(self, include_text, include_invisible_text):
-        source = self._source
-        box = source.GetBoundingBox(include_text, include_invisible_text)
-        origin = source.GetPosition()
-        turn = math.radians(self.GetOrientationDegrees() - source.GetOrientationDegrees())
-        cosine, sine = math.cos(turn), math.sin(turn)
-        corners = []
-        for x, y in ((box.GetX(), box.GetY()), (box.GetRight(), box.GetY()), (box.GetRight(), box.GetBottom()), (box.GetX(), box.GetBottom())):
-            dx, dy = x - origin.x, y - origin.y
-            corners.append((dx * cosine + dy * sine, -dx * sine + dy * cosine))
-        position = self.GetPosition()
-        low_x = min(corner[0] for corner in corners)
-        low_y = min(corner[1] for corner in corners)
-        high_x = max(corner[0] for corner in corners)
-        high_y = max(corner[1] for corner in corners)
-        return BOX2I(VECTOR2I(KiROUND(position.x + low_x), KiROUND(position.y + low_y)), VECTOR2I(KiROUND(high_x - low_x), KiROUND(high_y - low_y)))
+        from ._item_geometry import ask
+
+        answer = ask(self, "footprint.bbox", include_text=bool(include_text))
+        return BOX2I(VECTOR2I(answer["x"], answer["y"]), VECTOR2I(answer["width"], answer["height"]))

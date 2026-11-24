@@ -188,7 +188,7 @@ fn a_tuner_field_takes_its_text_when_it_loses_focus() {
 }
 
 #[test]
-fn a_long_run_stops_on_request_and_leaves_the_earlier_plot() {
+fn a_long_run_stops_on_request_and_keeps_the_plot_that_the_run_had_reached() {
     let Some((directory, mut s)) = demo_copy("stop") else { return };
     s.open_simulator();
     s.simulator_run();
@@ -202,7 +202,7 @@ fn a_long_run_stops_on_request_and_leaves_the_earlier_plot() {
     s.simulator_wait();
     let simulator = s.simulator.as_ref().unwrap();
     assert!(simulator.running.is_none() && simulator.stopped && simulator.error.is_none());
-    assert_eq!(simulator.run, before);
+    assert!(simulator.run == before || simulator.run.as_ref().is_some_and(|run| run.command == ".tran 1n 1000"), "the plot is the earlier one or the part of the stopped run");
     let _ = std::fs::remove_dir_all(&directory);
 }
 
@@ -900,5 +900,32 @@ fn the_user_signals_are_written_into_the_workbook_and_come_back_with_open_workbo
     sim(&mut s).user_signals.clear();
     s.simulator_open_workbook();
     assert_eq!(sim(&mut s).user_signals, ["V(/out) * 2", "sqrt(V(/out))"]);
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces() {
+    let Some((directory, mut s)) = demo_copy("live") else { return };
+    s.open_simulator();
+    s.simulator_run();
+    assert!(!s.simulator.as_ref().unwrap().chosen.is_empty());
+    sim(&mut s).command = rune::TextEdit::new(".tran 50n 20m");
+    s.simulator_start();
+    let mut tx = rune::Tx::default();
+    let mut shown: Vec<usize> = Vec::new();
+    while s.simulator.as_ref().unwrap().running.is_some() {
+        s.take_simulation(&mut tx);
+        let simulator = s.simulator.as_ref().unwrap();
+        if let (Some(_), Some(run)) = (&simulator.running, &simulator.run) {
+            shown.push(run.traces.first().map_or(0, |trace| trace.x.len()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let simulator = s.simulator.as_ref().unwrap();
+    assert!(simulator.error.is_none(), "{:?}", simulator.error);
+    let last = simulator.run.as_ref().unwrap().traces.first().map_or(0, |trace| trace.x.len());
+    assert!(last > 100_000, "the run is long: {last}");
+    let growing: Vec<usize> = shown.iter().copied().filter(|points| *points > 0 && *points < last).collect();
+    assert!(growing.len() >= 2 && growing.windows(2).all(|pair| pair[0] <= pair[1]), "the plot shows the partial run while it goes: {shown:?} then {last}");
     let _ = std::fs::remove_dir_all(&directory);
 }

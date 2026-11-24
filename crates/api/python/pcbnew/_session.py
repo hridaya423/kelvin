@@ -10,6 +10,8 @@ from kipy.proto.common.commands import base_commands_pb2, editor_commands_pb2
 from kipy.proto.common.types import KiCadObjectType as KOT
 from kipy.proto.common.types import base_types_pb2
 
+from . import _table_proto  # noqa: E402
+
 ITEM_MESSAGES = {
     "kiapi.board.types.Track": board_types_pb2.Track,
     "kiapi.board.types.Arc": board_types_pb2.Arc,
@@ -25,7 +27,11 @@ ITEM_MESSAGES = {
     "kiapi.board.types.Dimension": board_types_pb2.Dimension,
     "kiapi.board.types.Barcode": board_types_pb2.Barcode,
     "kiapi.board.types.ReferenceImage": board_types_pb2.ReferenceImage,
+    "kiapi.board.types.Table": _table_proto.Table,
 }
+from ._kelvin import KelvinTarget  # noqa: E402
+
+ITEM_MESSAGES["kiapi.board.commands.KelvinTarget"] = KelvinTarget
 MESSAGE_TYPE_URL = {message: name for name, message in ITEM_MESSAGES.items()}
 
 _servers = []
@@ -74,7 +80,7 @@ class Session:
         socket_folder = tempfile.mkdtemp(prefix="pcbnew-")
         _folders.append(socket_folder)
         process = subprocess.Popen(
-            [binary, "api", "serve", filename, "--socket", os.path.join(socket_folder, "api.sock")],
+            [binary, "api", "serve", filename, "--keep-nets", "--socket", os.path.join(socket_folder, "api.sock")],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

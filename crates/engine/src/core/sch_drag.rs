@@ -6,11 +6,15 @@
 
 mod align;
 mod motion;
+mod net_collision;
+#[cfg(test)]
+mod net_collision_tests;
 mod split;
 #[cfg(test)]
 mod tests;
 
 pub(super) use align::ITEM_ALIGN_TO_GRID;
+pub(super) use net_collision::DRAG_NET_COLLISION;
 pub(super) use split::{WIRE_BREAK, WIRE_SLICE};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,6 +53,7 @@ pub(super) const ITEM_DRAG: CommandDef = CommandDef {
         ArgDef::new("ids", ArgKind::Ids, "The items to drag; also sheet pins, which slide along their sheet's edge.").required(),
         ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres.").default("0"),
         ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres.").default("0"),
+        ArgDef::new("end_only", ArgKind::Ids, "Wires of `ids` whose end point only is selected, as the wires of Pin Wire are: the start point stays."),
     ],
     kicad_actions: &["eeschema.InteractiveMove.drag"],
     run: item_drag,
@@ -130,7 +135,18 @@ struct Drag<'a> {
 fn item_drag(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = sch_edit::selection(commit, args.ids("ids"))?;
     let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
-    let result = Drag::new(commit.design(), doc, &targets, Mode::Drag).run(doc, delta);
+    let mut drag = Drag::new(commit.design(), doc, &targets, Mode::Drag);
+    drag.select_only_end_points(args.opt_ids("end_only").unwrap_or_default());
+    let result = drag.run(doc, delta);
+    result.apply(commit, doc)
+}
+
+pub(super) fn drag_end_points(commit: &mut Commit, ids: &[Kiid], dx: i64, dy: i64) -> Result<(), CommandError> {
+    let (doc, targets) = sch_edit::selection(commit, ids)?;
+    let delta = commit.design().offset(doc, dx, dy)?;
+    let mut drag = Drag::new(commit.design(), doc, &targets, Mode::Drag);
+    drag.select_only_end_points(ids);
+    let result = drag.run(doc, delta);
     result.apply(commit, doc)
 }
 
@@ -162,12 +178,17 @@ fn sheet_border_arc(sheet: &Sheet, side: crate::sch::sheet::SheetSide, position:
 }
 
 impl<'a> Drag<'a> {
-    fn run(mut self, doc: DocId, delta: V2) -> DragResult {
+    fn prepare(&mut self, delta: V2) -> Vec<V2> {
         self.setup_items_for_drag();
         let internal_points = self.setup_items_for_move();
         self.record_redundant_junctions();
         self.store_positions();
         self.perform_item_move(delta);
+        internal_points
+    }
+
+    fn run(mut self, doc: DocId, delta: V2) -> DragResult {
+        let internal_points = self.prepare(delta);
         let mut result = self.result(doc);
         result.internal_points = internal_points;
         result
@@ -242,6 +263,14 @@ impl<'a> Drag<'a> {
             }
         }
         drag
+    }
+
+    fn select_only_end_points(&mut self, ids: &[Kiid]) {
+        for index in 0..self.items.len() {
+            if matches!(self.items[index], SchItem::Line(_)) && ids.contains(&self.items[index].uuid()) {
+                self.flags.entry(Node::Item(index)).and_modify(|flags| *flags &= !STARTPOINT);
+            }
+        }
     }
 
     fn flags_of(&self, node: Node) -> u32 {

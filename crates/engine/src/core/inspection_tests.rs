@@ -107,7 +107,7 @@ fn rivals(engine: &Engine) -> (String, String) {
 #[test]
 fn the_report_of_a_footprint_compare_agrees_with_the_drc_verdict() {
     use crate::library::footprint::read_footprint;
-    use crate::pcb::drc::footprint_diff::footprint_diff;
+    use crate::pcb::drc::footprint_diff::{footprint_diff, COMPARE_DRC};
     use crate::pcb::drc::library_parity::Lookup;
 
     let (engine, dir) = open("diff");
@@ -118,9 +118,9 @@ fn the_report_of_a_footprint_compare_agrees_with_the_drc_verdict() {
             let Lookup::Loaded(folder) = inspector.libraries.lookup(&footprint.fpid.library) else { continue };
             let Ok(library) = read_footprint(&footprint.fpid.library, &footprint.fpid.item, &folder.join(format!("{}.kicad_mod", footprint.fpid.item))) else { continue };
             let max_error = inspector.board.design.max_error;
-            let quiet = footprint_diff(board, footprint, &library, max_error, true, None);
+            let quiet = footprint_diff(board, footprint, &library, max_error, COMPARE_DRC, None);
             let mut lines = Vec::new();
-            let loud = footprint_diff(board, footprint, &library, max_error, true, Some(&mut lines));
+            let loud = footprint_diff(board, footprint, &library, max_error, COMPARE_DRC, Some(&mut lines));
             assert_eq!(quiet, loud, "{}", footprint.reference());
             let informative = |line: &String| !line.starts_with("Footprint has ") && !line.starts_with("Board has ");
             assert_eq!(quiet == Some(true), lines.iter().any(informative), "{}: {lines:?}", footprint.reference());

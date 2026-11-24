@@ -33,6 +33,7 @@ def _argument_error(method, argument, kind):
 
 
 class PLOTTER:
+    thisown = True
     DO_NOT_SET_LINE_WIDTH = -2
     USE_DEFAULT_LINE_WIDTH = -1
     MARKER_COUNT = 58

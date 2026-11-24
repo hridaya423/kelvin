@@ -23,6 +23,7 @@ pub struct Arg {
     pub kind: Kind,
     pub positional: bool,
     pub choices: Option<Vec<String>>,
+    pub hidden: bool,
 }
 
 fn sorted_names(names: &[&'static str]) -> Vec<&'static str> {
@@ -33,7 +34,7 @@ fn sorted_names(names: &[&'static str]) -> Vec<&'static str> {
 
 impl Arg {
     fn new(names: &[&'static str], metavar: &'static str, help: &str, kind: Kind, positional: bool) -> Arg {
-        Arg { names: sorted_names(names), metavar, help: help.to_string(), kind, positional, choices: None }
+        Arg { names: sorted_names(names), metavar, help: help.to_string(), kind, positional, choices: None, hidden: false }
     }
 
     pub fn flag(names: &[&'static str], help: &str) -> Arg {
@@ -66,6 +67,11 @@ impl Arg {
 
     pub fn with_choices(mut self, choices: &[&str]) -> Arg {
         self.choices = Some(choices.iter().map(|c| c.to_string()).collect());
+        self
+    }
+
+    pub fn hidden(mut self) -> Arg {
+        self.hidden = true;
         self
     }
 
@@ -246,7 +252,7 @@ impl Command {
 
     pub fn usage(&self, path: &str) -> String {
         let mut line = format!("Usage: {path}");
-        for arg in self.arguments.iter().filter(|a| !a.positional) {
+        for arg in self.arguments.iter().filter(|a| !a.positional && !a.hidden) {
             line.push(' ');
             line.push_str(&arg.inline_usage());
         }
@@ -267,7 +273,7 @@ impl Command {
         let width = if map.is_empty() {
             0
         } else {
-            let arguments = map.values().map(|i| self.arguments[*i].arguments_length()).max().unwrap_or(0);
+            let arguments = self.arguments.iter().filter(|arg| !arg.hidden).map(Arg::arguments_length).max().unwrap_or(0);
             let commands = self.subcommands.iter().map(|c| c.name.len()).max().unwrap_or(0);
             arguments.max(commands)
         };
@@ -283,7 +289,7 @@ impl Command {
                 out.push_str(&arg.help_entry(width));
             }
         }
-        let optionals: Vec<&Arg> = self.arguments.iter().filter(|a| !a.positional).collect();
+        let optionals: Vec<&Arg> = self.arguments.iter().filter(|a| !a.positional && !a.hidden).collect();
         if !optionals.is_empty() {
             out.push_str(if has_positionals { "\n" } else { "" });
             out.push_str("Optional arguments:\n");

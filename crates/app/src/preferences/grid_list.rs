@@ -131,8 +131,8 @@ impl State {
     }
 
     pub fn grid_list_edit(&mut self) {
-        let units = self.doc.cursor.units;
         let preferences = panel(self);
+        let units = preferences.units_of(preferences.grid_file());
         let list = preferences.grid_list(preferences.grid_file());
         let Some(grid) = list.get(preferences.grid_selected) else { return };
         let linked = grid.x == grid.y;
@@ -157,9 +157,9 @@ impl State {
     }
 
     pub fn grid_form_ok(&mut self) {
-        let units = self.doc.cursor.units;
         let preferences = panel(self);
         let file = preferences.grid_file();
+        let units = preferences.units_of(file);
         let Some(form) = preferences.grid_form.as_mut() else { return };
         let parse = |text: &str| length_nm(text.trim(), units).map(|nm| nm as f64 / 1e6).filter(|value| (MIN_MM..=MAX_MM).contains(value));
         let Some(x) = parse(&form.x.text) else {

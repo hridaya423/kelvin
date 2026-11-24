@@ -97,6 +97,10 @@ impl ShapeLineChain {
         c
     }
 
+    pub fn from_parts(points: Vec<V2>, shapes: Vec<(isize, isize)>, arcs: Vec<ShapeArc>, closed: bool, width: i32, bbox: Box2I) -> ShapeLineChain {
+        ShapeLineChain { points, shapes, arcs, closed, width, bbox }
+    }
+
     pub fn from_arc(arc: &ShapeArc, closed: bool, max_error: Option<i32>) -> ShapeLineChain {
         let mut c = ShapeLineChain { width: arc.width(), ..ShapeLineChain::default() };
         match max_error {

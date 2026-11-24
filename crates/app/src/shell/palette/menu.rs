@@ -398,7 +398,7 @@ pub struct Menu {
     pub anchor: Option<&'static str>,
 }
 
-pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+pub(crate) fn target_of(s: &State, name: &str) -> Option<Target> {
     if s.ui.view == View::Symbol && matches!(name, "eeschema.InteractiveEdit.assignNetclass" | "eeschema.InteractiveEdit.findNetInInspector") {
         return Some(Target::Net(-1));
     }
@@ -877,10 +877,14 @@ pub(crate) fn pick(s: &mut State, choice: &Pick, tx: &mut rune::Tx) {
         Pick::PinHelper(kind) => {
             let pins: Vec<String> = s.shown_selection().iter().map(ToString::to_string).collect();
             let grid = tools::grid::grid_size(s, kelvin_engine::action::grid_helper::GridHelperGrids::Wires);
-            s.engine_call(kelvin_engine::core::Call { command: "pin.helper".into(), args: serde_json::json!({ "kind": kind, "pins": pins, "grid": grid }) });
-            let added: std::collections::HashSet<kelvin_engine::kiid::Kiid> =
-                s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| kelvin_engine::kiid::Kiid::parse(id.as_str()?)).collect();
-            s.set_selection(if *kind == "no_connect" { std::collections::HashSet::new() } else { added });
+            let call = kelvin_engine::core::Call { command: "pin.helper".into(), args: serde_json::json!({ "kind": kind, "pins": pins, "grid": grid }) };
+            s.engine_call(call.clone());
+            let made: Vec<kelvin_engine::kiid::Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| kelvin_engine::kiid::Kiid::parse(id.as_str()?)).collect();
+            let first_end = made.first().and_then(|id| tools::wire_end(s, *id));
+            s.set_selection(if *kind == "no_connect" { std::collections::HashSet::new() } else { made.into_iter().collect() });
+            if let (true, Some(end)) = (*kind == "wire", first_end) {
+                tools::carry_pin_wires(s, call, end);
+            }
         }
     }
 }

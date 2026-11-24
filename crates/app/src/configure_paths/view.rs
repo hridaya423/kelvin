@@ -41,7 +41,7 @@ fn input(p: &ConfigurePaths, index: usize, value: bool) -> El {
         .key(format!("paths-{}-{index}", if value { "value" } else { "name" }))
 }
 
-fn line(p: &ConfigurePaths, c: &Colors, index: usize) -> El {
+fn line(s: &State, p: &ConfigurePaths, c: &Colors, index: usize) -> El {
     let variable = &p.rows[index];
     let on = p.selected == Some(index);
     let marker = row().key(format!("paths-select-{index}")).w(SELECT_W).shrink().h(ROW_H).items_center().justify_center().cursor(Cursor::Pointer).focusable(true).role("row").checked(on).label("Select row").on_press(move |s: &mut State| s.configure_paths_select(index)).child(text((index + 1).to_string()).font(ty::MONO).color(if on { c.ink } else { c.ink_muted }));
@@ -51,7 +51,7 @@ fn line(p: &ConfigurePaths, c: &Colors, index: usize) -> El {
         row().w(NAME_W).shrink().px(4.0).child(input(p, index, false).grow(1.0).min_w(0.0))
     };
     let external = row().w(EXTERNAL_W).shrink().px(8.0).items_center().children(variable.external.then(|| text("Defined externally").font(ty::MICRO).color(c.ink_muted)));
-    row().key(format!("paths-row-{index}")).h(ROW_H).px(12.0).items_center().fill(if on { c.accent_wash } else { Color::TRANSPARENT }).child(marker).child(name).child(row().grow(1.0).min_w(0.0).px(4.0).child(input(p, index, true).grow(1.0).min_w(0.0))).child(external)
+    row().key(format!("paths-row-{index}")).h(ROW_H).px(12.0).items_center().fill(crate::shell::chrome::stripe(s, index, if on { c.accent_wash } else { Color::TRANSPARENT })).child(marker).child(name).child(row().grow(1.0).min_w(0.0).px(4.0).child(input(p, index, true).grow(1.0).min_w(0.0))).child(external)
 }
 
 fn toolbar(p: &ConfigurePaths, c: &Colors) -> El {
@@ -85,7 +85,7 @@ pub fn view(s: &State, p: &ConfigurePaths, window: [f32; 2]) -> El {
     let h = HEIGHT.min(window[1] - 2.0 * space::EDGE);
     let title = row().h(HEADER_H).px(16.0).gap(16.0).items_center().child(text(TITLE).font(ty::BODY_STRONG).color(c.ink)).child(spacer()).child(caps(c, &["Esc".into()]));
     let head = row().h(HEAD_H).px(12.0).items_center().border_sides([0.0, 0.0, 0.5, 0.0], c.rule).child(el().w(SELECT_W).shrink()).child(head_cell(c, "Name", Some(NAME_W))).child(head_cell(c, "Path", None)).child(el().w(EXTERNAL_W).shrink());
-    let rows = (0..p.rows.len()).map(|index| line(p, c, index));
+    let rows = (0..p.rows.len()).map(|index| line(s, p, c, index));
     let sheet = col()
         .key("configure-paths")
         .w(w)

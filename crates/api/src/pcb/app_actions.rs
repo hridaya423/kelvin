@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 pcbnew/api/api_handler_pcb.cpp (handleRunAction, handleInteractiveMoveItems).
 
-use kelvin_engine::core::{AppRequest, Engine};
+use kelvin_engine::core::{AppRequest, Call, Engine};
 use kelvin_engine::kiid::Kiid;
 
 use super::info::validate_document;
@@ -16,6 +16,14 @@ fn without_app(what: &str) -> ApiResponseStatus {
 }
 
 impl PcbHandler {
+    pub fn stage_call(&mut self, client: &str, call: Call) {
+        self.commits.current(client).calls.push(call);
+    }
+
+    pub fn staged_calls(&self) -> usize {
+        self.commits.staged_calls()
+    }
+
     pub(super) fn handle_run_action(&mut self, engine: &mut Engine, request: &cmd::RunAction) -> Result<cmd::RunActionResponse, ApiResponseStatus> {
         if !engine.app_hosted() {
             return Err(without_app("RunAction"));
@@ -28,7 +36,7 @@ impl PcbHandler {
         Ok(cmd::RunActionResponse { status: status as i32 })
     }
 
-    pub(super) fn handle_interactive_move_items(&mut self, engine: &mut Engine, request: &bc::InteractiveMoveItems) -> Result<(), ApiResponseStatus> {
+    pub(super) fn handle_interactive_move_items(&mut self, engine: &mut Engine, client: &str, request: &bc::InteractiveMoveItems) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.board.as_ref())?;
         if !engine.app_hosted() {
             return Err(without_app("InteractiveMoveItems"));
@@ -38,7 +46,8 @@ impl PcbHandler {
         if ids.is_empty() {
             return Err(bad_request("None of the given items exist on the board".to_string()));
         }
-        engine.post_app_request(AppRequest::MoveItems(ids));
+        self.commits.current(client);
+        engine.post_app_request(AppRequest::MoveItems { ids, client: client.to_string() });
         Ok(())
     }
 }

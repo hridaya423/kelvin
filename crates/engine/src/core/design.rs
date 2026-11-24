@@ -209,6 +209,7 @@ pub struct Design {
     pub library_manager: LibraryManager,
     pub annotation: AnnotationSettings,
     pub refdes_tracker: RefDesTracker,
+    pub repeat_items: Vec<(SchItem, Option<LibSymbol>)>,
     pub drawing: DrawingSettings,
     pub autoplace_options: AutoplaceOptions,
     pub text_vars: BTreeMap<String, String>,
@@ -216,6 +217,7 @@ pub struct Design {
     pub bus_aliases: BTreeMap<String, Vec<String>>,
     pub drawing_sheet: DrawingSheet,
     pub libraries: Vec<LibraryDoc>,
+    pub keep_nets_on_commit: bool,
 }
 
 impl Design {
@@ -246,6 +248,7 @@ impl Design {
             library_manager,
             annotation: AnnotationSettings::default(),
             refdes_tracker: RefDesTracker::default(),
+            repeat_items: Vec::new(),
             drawing: DrawingSettings::default(),
             autoplace_options: AutoplaceOptions::default(),
             text_vars: BTreeMap::new(),
@@ -254,6 +257,7 @@ impl Design {
             bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
+            keep_nets_on_commit: false,
         }
     }
 
@@ -611,8 +615,11 @@ impl Design {
     }
 
     pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
+        let keep_nets = self.keep_nets_on_commit;
         let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board))?;
+        data.algo.keep_nets = keep_nets;
         data.recalculate_ratsnest(board);
+        data.algo.keep_nets = false;
         Some(std::mem::take(&mut data.algo.net_changes))
     }
 
@@ -849,6 +856,10 @@ impl Design {
     pub(super) fn swap_board_variants(&mut self, (variants, current): (Vec<BoardVariant>, String)) -> (Vec<BoardVariant>, String) {
         let board = self.pcb_mut();
         (std::mem::replace(&mut board.variants, variants), std::mem::replace(&mut board.current_variant, current))
+    }
+
+    pub(super) fn swap_repeat_items(&mut self, items: Vec<(SchItem, Option<LibSymbol>)>) -> Vec<(SchItem, Option<LibSymbol>)> {
+        std::mem::replace(&mut self.repeat_items, items)
     }
 
     pub(super) fn swap_board_markers(&mut self, markers: Vec<crate::pcb::marker::PcbMarker>) -> Vec<crate::pcb::marker::PcbMarker> {

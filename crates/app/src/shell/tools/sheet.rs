@@ -6,10 +6,11 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::sch::common::FillType;
-use kelvin_engine::sch::erc::describe::{Units, ellipsize_menu_text};
+use kelvin_engine::sch::erc::describe::{Units, ellipsize_menu_text, pin_shape_text, pin_type_text};
 use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::items::LineLayer;
 use kelvin_engine::sch::label::LabelKind;
+use kelvin_engine::sch::lib_symbol::LibItem;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::sch::shape::ShapeKind;
 use kelvin_render::Scene;
@@ -26,6 +27,7 @@ const LINE_PIXELS: f64 = 6.0;
 
 struct Hit {
     index: usize,
+    pin: Option<usize>,
     distance: f64,
     bounds: (V2, V2),
 }
@@ -109,6 +111,20 @@ fn description(s: &State, item: &SchItem) -> String {
     }
 }
 
+fn pin_description(s: &State, screen: &kelvin_engine::sch::screen::Screen, item: &SchItem, id: Kiid) -> Option<String> {
+    let SchItem::Symbol(symbol) = item else { return None };
+    let pin = symbol.pins.iter().find(|pin| pin.uuid == id)?;
+    let reference = s.doc.components.iter().find(|c| c.symbols.iter().any(|r| r.id == symbol.uuid)).map(|c| c.reference.clone());
+    let reference = reference.or_else(|| symbol.fields.iter().find(|f| f.id == FieldId::Reference).map(|f| f.text.text.clone())).unwrap_or_default();
+    let lib = screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
+    let LibItem::Pin(lib_pin) = lib.items.get(pin.lib_pin?)? else { return None };
+    let alternate = lib_pin.alternates.get(&pin.alt).filter(|_| !pin.alt.is_empty());
+    let (name, kind, shape) = alternate.map_or((&lib_pin.name, lib_pin.kind, lib_pin.shape), |alt| (&alt.name, alt.kind, alt.shape));
+    let hidden = if lib_pin.visible { "Pin" } else { "Hidden pin" };
+    let detail = if name.is_empty() { format!("[{}, {}]", pin_type_text(kind), pin_shape_text(shape)) } else { format!("[{name}, {}, {}]", pin_type_text(kind), pin_shape_text(shape)) };
+    Some(format!("Symbol {reference} {hidden} {} {detail}", lib_pin.number))
+}
+
 fn contains((lo, hi): (V2, V2), at: V2, grow: i32) -> bool {
     at.x >= lo.x - grow && at.x <= hi.x + grow && at.y >= lo.y - grow && at.y <= hi.y + grow
 }
@@ -137,22 +153,25 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
         }
         match hits.iter_mut().find(|hit| hit.index == index) {
             Some(hit) => hit.distance = hit.distance.min(distance),
-            None => hits.push(Hit { index, distance, bounds: (at, at) }),
+            None => hits.push(Hit { index, pin: None, distance, bounds: (at, at) }),
         }
     }
     for index in 0..sheets.items.len() {
         let body = matches!(screen.items.get(index), Some(SchItem::Symbol(_) | SchItem::Sheet(_)));
         if body && !hits.iter().any(|h| h.index == index) && sheets.bounds_of(scene, index).is_some_and(|b| contains(b, at, (threshold / 2.0) as i32)) {
-            hits.push(Hit { index, distance: f64::INFINITY, bounds: (at, at) });
+            hits.push(Hit { index, pin: None, distance: f64::INFINITY, bounds: (at, at) });
         }
     }
     for hit in &mut hits {
         hit.bounds = sheets.bounds_of(scene, hit.index).unwrap_or((at, at));
     }
-    hits.sort_by_key(|h| h.index);
+    let pin_floor = sheets.settings.pin_symbol_size / 4;
+    let pins = pin_hits(sheets, screen, scene, &hits, at, (threshold as i32).max(pin_floor));
+    hits.extend(pins);
+    hits.sort_by_key(|h| (h.index, h.pin));
     let mut rejected = Vec::new();
     hits.retain(|h| {
-        let r = row(&screen.items[h.index]);
+        let r = if h.pin.is_some() { Row::Pins } else { row(&screen.items[h.index]) };
         let passes = !s.tools.select.filter.is_off(SHEET, r);
         if !passes {
             rejected.push(r);
@@ -171,9 +190,12 @@ pub fn point(s: &State, at: V2, pixel_threshold: f64, mods: Modifiers) -> Picked
     }
     let mut more = Vec::new();
     if hits.len() > 1 && !mods.skip_heuristics {
-        more = guess(&screen.items, &mut hits, at, LINE_PIXELS * super::per_point(s), threshold);
+        more = guess(&screen.items, &mut hits, at, LINE_PIXELS * super::per_point(s), threshold, pin_floor);
     }
-    let candidate = |h: &Hit| Candidate { id: sheets.items[h.index].uuid, label: description(s, &screen.items[h.index]), handles: sheets.items[h.index].handles.clone() };
+    let candidate = |h: &Hit| match h.pin {
+        Some(sub) => Candidate { id: sheets.subs[sub].id, label: pin_description(s, screen, &screen.items[h.index], sheets.subs[sub].id).unwrap_or_else(|| sheets.subs[sub].label.clone()), handles: sheets.subs[sub].handles.clone() },
+        None => Candidate { id: sheets.items[h.index].uuid, label: description(s, &screen.items[h.index]), handles: sheets.items[h.index].handles.clone() },
+    };
     Picked { kept: hits.iter().map(candidate).collect(), more: more.iter().map(candidate).collect(), rejected: Vec::new() }
 }
 
@@ -181,25 +203,57 @@ fn inside_item(sheets: &Sheets, scene: &Scene, at: V2, grow: i32) -> Option<Cand
     sheets
         .subs
         .iter()
+        .filter(|sub| sub.kind != "symbol pin")
         .find(|sub| sub.cell.or_else(|| super::super::sheets::box_of(scene, &sub.handles)).is_some_and(|bounds| contains(bounds, at, if sub.cell.is_some() { 0 } else { grow })))
         .map(|sub| Candidate { id: sub.id, label: sub.label.clone(), handles: sub.handles.clone() })
+}
+
+fn pin_hits(sheets: &Sheets, screen: &kelvin_engine::sch::screen::Screen, scene: &Scene, hits: &[Hit], at: V2, grow: i32) -> Vec<Hit> {
+    let owners: Vec<(usize, &kelvin_engine::sch::symbol::Symbol)> = hits
+        .iter()
+        .filter_map(|hit| match screen.items.get(hit.index) {
+            Some(SchItem::Symbol(symbol)) => Some((hit.index, symbol)),
+            _ => None,
+        })
+        .collect();
+    sheets
+        .subs
+        .iter()
+        .enumerate()
+        .filter(|(_, sub)| sub.kind == "symbol pin")
+        .filter_map(|(sub_index, sub)| {
+            let (index, _) = owners.iter().find(|(_, symbol)| symbol.pins.iter().any(|pin| pin.uuid == sub.id))?;
+            let bounds = super::super::sheets::box_of(scene, &sub.handles).filter(|bounds| contains(*bounds, at, grow))?;
+            Some(Hit { index: *index, pin: Some(sub_index), distance: box_distance(bounds, at), bounds })
+        })
+        .collect()
 }
 
 fn promoted(sheets: &Sheets, hits: Vec<Hit>) -> Vec<Hit> {
     let mut out: Vec<Hit> = Vec::new();
     for hit in hits {
+        if hit.pin.is_some() {
+            let symbol = sheets.items[hit.index].uuid;
+            if sheets.groups.promote(symbol, sheets.entered) == Some(symbol) {
+                out.push(hit);
+            }
+            continue;
+        }
         let Some(id) = sheets.groups.promote(sheets.items[hit.index].uuid, sheets.entered) else { continue };
         let Some(index) = sheets.items.iter().position(|item| item.uuid == id) else { continue };
         let bounds = sheets.groups.boxes.get(&id).copied().filter(|_| index != hit.index).unwrap_or(hit.bounds);
-        match out.iter_mut().find(|found| found.index == index) {
+        match out.iter_mut().find(|found| found.index == index && found.pin.is_none()) {
             Some(found) => found.distance = found.distance.min(hit.distance),
-            None => out.push(Hit { index, distance: hit.distance, bounds }),
+            None => out.push(Hit { index, pin: None, distance: hit.distance, bounds }),
         }
     }
     out
 }
 
-fn exact(item: &SchItem, hit: &Hit, at: V2, line_reach: f64) -> bool {
+fn exact(item: &SchItem, hit: &Hit, at: V2, line_reach: f64, pin_floor: i32) -> bool {
+    if hit.pin.is_some() {
+        return contains(hit.bounds, at, pin_floor);
+    }
     match item {
         SchItem::Line(_) => hit.distance <= line_reach,
         SchItem::Shape(shape) if matches!(shape.kind, ShapeKind::Poly | ShapeKind::Arc) => hit.distance <= line_reach,
@@ -209,13 +263,13 @@ fn exact(item: &SchItem, hit: &Hit, at: V2, line_reach: f64) -> bool {
     }
 }
 
-fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, threshold: f64) -> Vec<Hit> {
+fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, threshold: f64, pin_floor: i32) -> Vec<Hit> {
     let mut set_aside = Vec::new();
-    let exact_hits: Vec<usize> = hits.iter().filter(|h| exact(&items[h.index], h, at, line_reach)).map(|h| h.index).collect();
+    let exact_hits: Vec<(usize, Option<usize>)> = hits.iter().filter(|h| exact(&items[h.index], h, at, line_reach, pin_floor)).map(|h| (h.index, h.pin)).collect();
     if !exact_hits.is_empty() && exact_hits.len() < hits.len() {
         let all = std::mem::take(hits);
         for h in all {
-            if exact_hits.contains(&h.index) { hits.push(h) } else { set_aside.push(h) }
+            if exact_hits.contains(&(h.index, h.pin)) { hits.push(h) } else { set_aside.push(h) }
         }
     }
     let far = f64::from(i32::MAX / 4);
@@ -224,8 +278,12 @@ fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, thresh
     for (k, h) in hits.iter().enumerate() {
         let item = &items[h.index];
         let mut dominating = false;
-        let dist = if exact_hits.contains(&h.index) {
+        let dist = if exact_hits.contains(&(h.index, h.pin)) {
             match item {
+                _ if h.pin.is_some() => {
+                    closest = Some(k);
+                    break;
+                }
                 SchItem::Junction(_) => {
                     closest = Some(k);
                     break;
@@ -252,11 +310,11 @@ fn guess(items: &[SchItem], hits: &mut Vec<Hit>, at: V2, line_reach: f64, thresh
         let (lo, hi) = hits[k].bounds;
         let (dx, dy) = ((hi.x - lo.x) / 4, (hi.y - lo.y) / 4);
         let tight = (V2::new(lo.x + dx, lo.y + dy), V2::new(hi.x - dx, hi.y - dy));
-        let keep = hits[k].index;
+        let keep = (hits[k].index, hits[k].pin);
         let all = std::mem::take(hits);
         for h in all {
             let inside = h.bounds.0.x >= tight.0.x && h.bounds.1.x <= tight.1.x && h.bounds.0.y >= tight.0.y && h.bounds.1.y <= tight.1.y;
-            if h.index == keep || inside { hits.push(h) } else { set_aside.push(h) }
+            if (h.index, h.pin) == keep || inside { hits.push(h) } else { set_aside.push(h) }
         }
     }
     set_aside
@@ -337,7 +395,13 @@ impl Editor for SheetEditor {
                 _ => None,
             }).collect()
         });
-        let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid) || tables.contains(&item.uuid)).collect();
+        let pin_owner = (s.selected.len() == 1).then(|| s.engine.as_ref().and_then(|engine| {
+            sheets.screen(engine.design().schematic()).items.iter().find_map(|item| match item {
+                SchItem::Symbol(symbol) if symbol.pins.iter().any(|pin| s.selected.contains(&pin.uuid)) => Some(symbol.uuid),
+                _ => None,
+            })
+        })).flatten();
+        let picked: Vec<_> = sheets.items.iter().filter(|item| s.selected.contains(&item.uuid) || tables.contains(&item.uuid) || pin_owner == Some(item.uuid)).collect();
         let carried: Vec<Kiid> = picked.iter().flat_map(|item| sheets.groups.descendants(item.uuid)).collect();
         let handles = picked.iter().copied().chain(sheets.items.iter().filter(|item| carried.contains(&item.uuid))).flat_map(|item| item.handles.iter().copied()).collect();
         Moving { ids: picked.iter().map(|item| item.uuid).collect(), handles, locked: 0 }

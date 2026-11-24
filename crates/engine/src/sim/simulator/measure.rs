@@ -16,6 +16,7 @@ pub struct RunExtras {
     pub tuners: Vec<(String, f64)>,
     pub fourier: Vec<(String, String)>,
     pub cancel: super::ngspice::CancelFlag,
+    pub live: super::ngspice::Live<super::frame::Simulation>,
 }
 
 fn measure_params(text: &str) -> Option<(&str, &str, &str)> {

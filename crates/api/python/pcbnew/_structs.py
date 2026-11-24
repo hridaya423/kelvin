@@ -263,7 +263,7 @@ class UTILS_STEP_MODEL:
     thisown = True
 
     def __init__(self):
-        raise AttributeError("No constructor defined")
+        self._path = None
 
     @staticmethod
     def LoadSTEP(aFileName):

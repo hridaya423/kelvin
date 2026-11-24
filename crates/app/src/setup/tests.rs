@@ -226,3 +226,46 @@ fn the_embedded_files_page_stages_the_files_and_the_setup_ok_applies_them_and_ca
     assert!(!held(&s).contains(&"setup-note.txt".to_owned()), "OK removes the file");
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn disabling_a_layer_that_holds_items_lists_them_in_a_warning_and_ok_deletes_them_and_cancel_keeps_them() {
+    use crate::shell::confirm::{self, Reply};
+    use kelvin_engine::pcb::layer::PcbLayerId;
+    let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("setup-removed-layer") else { return };
+    let items_on = |s: &crate::shell::State, layer: PcbLayerId| {
+        let board = s.engine.as_ref().unwrap().design().pcb();
+        board.drawings.iter().filter(|drawing| drawing.layer_set().contains(layer)).count() + board.zones.iter().filter(|zone| zone.layers.contains(layer)).count()
+    };
+    for (start, end) in [([1_000_000, 1_000_000], [9_000_000, 1_000_000]), ([1_000_000, 2_000_000], [9_000_000, 2_000_000])] {
+        s.engine_apply(kelvin_engine::core::Call { command: "board.add_line".into(), args: json!({ "layer": "Dwgs.User", "start": start, "end": end }) }).expect("the line is added");
+    }
+    s.engine_apply(kelvin_engine::core::Call { command: "board.add_text".into(), args: json!({ "layer": "Dwgs.User", "at": [5_000_000, 5_000_000], "text": "note" }) }).expect("the text is added");
+    let layer = kelvin_engine::pcb::layer::DWGS_USER;
+    let before = items_on(&s, layer);
+    assert_eq!(before, 3);
+
+    s.open_setup(Kind::Board);
+    let page = super::dialog(&mut s).page_index("Board Editor Layers");
+    super::dialog(&mut s).current = page;
+    let Body::Layers(draft) = &mut super::dialog(&mut s).pages[page].body else { panic!("the layers page") };
+    draft.set_enabled(&layer.name(), false);
+    s.apply_setup();
+    assert!(s.setup.is_some() && s.confirm.is_open(), "OK on a layer with items asks first");
+    assert_eq!(items_on(&s, layer), before, "nothing is deleted before the answer");
+    confirm::toggle_details(&mut s);
+    confirm::select_list(&mut s, 2);
+    assert_eq!(s.selected.len(), 1, "a click on a listed item selects it on the canvas");
+
+    confirm::answer(&mut s, Reply::Cancel);
+    assert!(s.setup.is_some() && !s.confirm.is_open());
+    assert_eq!(items_on(&s, layer), before, "Cancel keeps the items");
+    assert!(s.engine.as_ref().unwrap().design().pcb().enabled_layers.contains(layer));
+
+    s.apply_setup();
+    assert!(s.confirm.is_open());
+    confirm::answer(&mut s, Reply::Ok);
+    assert!(s.setup.is_none(), "OK in the warning closes the setup dialog");
+    assert_eq!(items_on(&s, layer), 0, "OK deletes the items of the removed layer");
+    assert!(!s.engine.as_ref().unwrap().design().pcb().enabled_layers.contains(layer));
+    let _ = std::fs::remove_dir_all(&directory);
+}

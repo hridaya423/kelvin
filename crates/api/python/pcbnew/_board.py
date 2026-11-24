@@ -14,9 +14,11 @@ from . import _constants as C
 from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
+from ._board_more import BOARD_MORE
 from ._board_extra import BOARD_EXTRA
 from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
 from ._connectivity import CONNECTIVITY_DATA
+from ._containers import BOARD_ITEM_CONTAINER, PCB_TARGET
 from ._design import BOARD_DESIGN_SETTINGS, DIFF_PAIR_DIMENSION, VIA_DIMENSION
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
@@ -64,6 +66,7 @@ DRAWING_KINDS = [
     KOT.KOT_PCB_DIMENSION,
     KOT.KOT_PCB_BARCODE,
     KOT.KOT_PCB_REFERENCE_IMAGE,
+    KOT.KOT_PCB_TABLE,
 ]
 
 
@@ -74,6 +77,10 @@ def _wx_text(value, method, position):
     if isinstance(value, bytes):
         return value.decode("utf-8")
     return str(value)
+
+
+def _wire(item):
+    return item._wire() if isinstance(item, PCB_TARGET) else item._proto
 
 
 class TITLE_BLOCK:
@@ -204,7 +211,7 @@ class TITLE_BLOCK:
 LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
-class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
+class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM_CONTAINER):
     _class_name = "BOARD"
     _type = C.PCB_T
 
@@ -230,7 +237,7 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         return items.KIID(self._uuid)
 
     def _mark_changed(self, item):
-        if item in self._added:
+        if any(item is added for added in self._added):
             return
         if item.m_Uuid.AsString() and id(item) not in self._changed:
             self._changed[id(item)] = item
@@ -289,6 +296,9 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
 
     def _drawings(self):
         loaded = self._load("drawings", DRAWING_KINDS)
+        if loaded is not None and "targets" not in self._cache:
+            self._cache["targets"] = True
+            loaded.extend(PCB_TARGET._from_json(entry, self) for entry in self._session.query("board.targets")["targets"])
         return loaded if loaded is not None else self._detached_drawings
 
     def _zones(self):
@@ -298,7 +308,7 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     def _nets(self):
         if "nets" not in self._cache:
             nets = {}
-            if self._session is not None:
+            if self._session is not None and not self.__dict__.get("_nets_removed"):
                 command = board_commands.GetNets()
                 command.board.CopyFrom(self._session.document)
                 for net in self._session.client.send(command, board_commands.NetsResponse).nets:
@@ -307,22 +317,15 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         return self._cache["nets"]
 
     def _net_class_name(self, net_name):
-        if "net_classes" not in self._cache:
-            names = list(self._nets())
-            self._cache["net_classes"] = self._session.net_classes(names) if self._session is not None else {}
-        found = self._cache["net_classes"].get(net_name)
-        return "Default" if found is None else NETCLASS(found, self).GetName()
+        return self._effective_net_class(net_name).GetName()
 
     def _effective_net_class(self, net_name):
-        self._net_class_name(net_name)
-        found = self._cache["net_classes"].get(net_name)
-        return self.GetDesignSettings().m_NetSettings.GetDefaultNetclass() if found is None else NETCLASS(found, self)
+        return self.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(net_name)
 
     def _net_class_objects(self):
-        if "net_class_objects" not in self._cache:
-            messages = self._session.all_net_classes() if self._session is not None else []
-            self._cache["net_class_objects"] = {message.name: NETCLASS(message, self) for message in messages}
-        return self._cache["net_class_objects"]
+        settings = self.GetDesignSettings().m_NetSettings
+        settings._load()
+        return dict(settings._classes)
 
     def GetAllNetClasses(self):
         classes = {name: net_class for name, net_class in self._net_class_objects().items() if name != "Default"}
@@ -370,13 +373,13 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         return list(self._tracks())
 
     def Tracks(self):
-        return items.TRACKS(self._tracks())
+        return items.live_deque(self, "tracks", items.TRACKS, self._tracks())
 
     def GetDrawings(self):
         return list(self._drawings())
 
     def Drawings(self):
-        return items.DRAWINGS(self._drawings())
+        return items.live_deque(self, "drawings", items.DRAWINGS, self._drawings())
 
     def IsEmpty(self):
         return not (self._drawings() or self._footprints() or self._tracks() or self._zones())
@@ -448,7 +451,7 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         for net in nets.values():
             if net.GetNetCode() == key:
                 return net
-        return None
+        return items.NETINFO_ITEM("", 0, self) if key == 0 else None
 
     def FindFootprintByReference(self, reference):
         for footprint in self._footprints():
@@ -734,10 +737,12 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
 
     def Remove(self, item, *_mode):
         pool = self._pool_for(item)
-        if item in pool:
-            pool.remove(item)
-        if item in self._added:
-            self._added.remove(item)
+        pool[:] = [member for member in pool if member is not item]
+        groups = self._cache.get("groups")
+        if groups is not None:
+            groups[:] = [member for member in groups if member is not item]
+        if any(added is item for added in self._added):
+            self._added = [added for added in self._added if added is not item]
         elif item.m_Uuid.AsString():
             self._removed.append(item)
         self._changed.pop(id(item), None)
@@ -844,6 +849,8 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         session = self._session
         if session is None:
             return
+        for zone in list(self.__dict__.get("_live_zones", ())):
+            zone._sync_outline()
         created = list(self._added)
         removed = list(self._removed)
         changed = list(self._changed.values())
@@ -855,13 +862,16 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         if title_block is not None:
             session.set_title_block(title_block)
         if changed:
-            session.update_items([item._proto for item in changed])
+            session.update_items([_wire(item) for item in changed])
         if created:
-            response = session.create_items([item._proto for item in created])
+            response = session.create_items([_wire(item) for item in created])
             for item, result in zip(created, response.created_items):
                 message = Session.unpack(result.item)
                 if message is not None and message.id.value:
-                    item._proto.CopyFrom(message)
+                    if isinstance(item, PCB_TARGET):
+                        item._proto.id.value = message.id.value
+                    else:
+                        item._proto.CopyFrom(message)
         if removed:
             from kipy.proto.common.types import base_types_pb2
 
@@ -887,7 +897,20 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
                 if isinstance(known, items.FOOTPRINT):
                     known._load_children()
             fresh.append(known)
+        if name == "drawings" and "targets" in self._cache:
+            fresh.extend(self._synced_targets(current))
         self._cache[name] = fresh
+
+    def _synced_targets(self, current):
+        targets = []
+        for entry in self._session.query("board.targets")["targets"]:
+            known = current.get(entry["id"])
+            if isinstance(known, PCB_TARGET):
+                known._adopt(entry)
+            else:
+                known = PCB_TARGET._from_json(entry, self)
+            targets.append(known)
+        return targets
 
     def _refresh(self):
         self._sync_pool("footprints", FOOTPRINT_KINDS)

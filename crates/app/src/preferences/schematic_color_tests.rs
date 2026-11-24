@@ -169,3 +169,19 @@ fn the_override_item_colors_checkbox_of_the_schematic_colors_page_follows_the_se
     assert!(s.sheets.as_ref().unwrap().override_item_colors, "the toggle reaches the sheets");
     assert!(s.preferences.as_ref().unwrap().colors.override_item_colors, "the page shows the new state");
 }
+
+#[test]
+fn the_schematic_colors_page_draws_the_sample_sheet_and_follows_the_colour_theme() {
+    use crate::shell::PREVIEW;
+    let mut s = State::blank();
+    s.ui.layer_colors = LayerPalette::Kelvin;
+    s.open_preferences();
+    s.preferences_page(page());
+    let first = &s.canvases[PREVIEW].scene;
+    assert!(first.layer_count() > 4, "the sample sheet has wires, buses, labels, a symbol and a sheet: {} layers", first.layer_count());
+    let (kelvin, wires) = (first.background, (0..first.layer_count() as u32).map(|layer| format!("{:?}", first.layer_style(LayerId(layer)).color)).collect::<Vec<_>>());
+    s.preferences_theme(LayerPalette::KiCadClassic);
+    let again = &s.canvases[PREVIEW].scene;
+    let after = (0..again.layer_count() as u32).map(|layer| format!("{:?}", again.layer_style(LayerId(layer)).color)).collect::<Vec<_>>();
+    assert!(again.background != kelvin || after != wires, "a theme change redraws the sample sheet");
+}

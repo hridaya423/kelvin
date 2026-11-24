@@ -84,6 +84,9 @@ const BUS_CURSOR: CursorImage = CursorImage::png(include_bytes!("../../../assets
 const LINE_CURSOR: CursorImage = CursorImage::png(include_bytes!("../../../assets/cursors/line.png"), [16.0, 16.0]);
 
 pub fn cursor(s: &State) -> Cursor {
+    if super::edit::warns(s) {
+        return Cursor::NotAllowed;
+    }
     match s.tools.select.autostart {
         Some(Kind::Wire) => Cursor::Image(WIRE_CURSOR),
         Some(Kind::Bus) => Cursor::Image(BUS_CURSOR),

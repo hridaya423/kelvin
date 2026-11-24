@@ -26,6 +26,7 @@ pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
+mod net_collision;
 mod draw_dimension;
 mod draw_marks;
 mod draw_import;
@@ -37,7 +38,7 @@ mod via_card;
 mod via_net_card;
 mod size_card;
 pub mod zone_settings;
-mod edit;
+pub(in crate::shell) mod edit;
 mod filter;
 pub(in crate::shell) mod grid;
 mod delete_tool;
@@ -67,6 +68,8 @@ pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
 mod sheet_draw;
+#[cfg(test)]
+mod pin_select_tests;
 #[cfg(test)]
 mod sheet_sub_tests;
 mod symbol;
@@ -166,6 +169,7 @@ pub struct Tools {
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     pub symbol_history: Vec<String>,
+    pub footprint_history: Vec<String>,
     sheet_file_requested: Option<bool>,
     pub press: Option<Drag>,
 }
@@ -661,6 +665,10 @@ pub fn polygon_point_edit_scene(s: &mut State) {
     point_edit::polygon_scene(s);
 }
 
+pub fn fixed_length_point_edit_scene(s: &mut State) {
+    point_edit::fixed_length_scene(s);
+}
+
 pub fn point_edit_snap_lines_scene(s: &mut State) {
     point_edit::snap_lines_scene(s);
 }
@@ -831,6 +839,19 @@ pub fn move_keeps_connections(s: &State) -> Option<bool> {
     edit::keeps_connections(s)
 }
 
+pub fn wire_end(s: &State, id: Kiid) -> Option<V2> {
+    use kelvin_engine::sch::screen::SchItem;
+    let sheets = s.sheets.as_ref()?;
+    sheets.screen(s.engine.as_ref()?.design().schematic()).items.iter().find_map(|item| match item {
+        SchItem::Line(line) if line.uuid == id => Some(line.end),
+        _ => None,
+    })
+}
+
+pub fn carry_pin_wires(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_pin_wires(s, call, at);
+}
+
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
         restart_move(s, true);
@@ -849,6 +870,10 @@ pub fn refresh_sheet_draw(s: &mut State) {
 
 pub fn drag_scene(s: &mut State) {
     sheet_draw::scene_drag(s);
+}
+
+pub fn drag_collision_scene(s: &mut State) {
+    sheet_draw::scene_drag_collision(s);
 }
 
 pub fn drop_scene(s: &mut State) {
@@ -893,7 +918,10 @@ pub fn click_at_cursor(s: &mut State, double: bool) {
 }
 
 fn click_running_tool(s: &mut State, point: [f32; 2], double: bool) {
-    let Some(template) = s.tools.press else { return };
+    let template = s.tools.press.unwrap_or_else(|| {
+        let viewport = canvas(s).viewport();
+        Drag::at_point(Phase::Down, point[0], point[1], viewport[0] as f32, viewport[1] as f32, 1)
+    });
     for clicks in 1..=if double { 2 } else { 1 } {
         for phase in [Phase::Down, Phase::Up] {
             let mut d = template;
@@ -1307,9 +1335,32 @@ pub fn deselect_net(s: &mut State) {
     unconnected::deselect_net(s);
 }
 
+fn active_snapper(s: &mut State) -> Option<&mut grid::Snapper> {
+    match s.tools.active.as_mut()? {
+        Active::Draw(tool) => Some(&mut tool.snapper),
+        Active::Move(tool) => Some(&mut tool.snapper),
+        Active::PointEdit(tool) => Some(&mut tool.snapper),
+        _ => None,
+    }
+}
+
+fn settle_extension_snaps(s: &mut State, tx: &mut Tx) -> bool {
+    let now = construction::now_ms();
+    let Some(snapper) = active_snapper(s) else { return false };
+    let accepted = snapper.construction.tick(now);
+    if let Some(due) = snapper.construction.pending_due_ms() {
+        tx.wake_at(tx.clock() + due.saturating_sub(now) as f64 / 1000.0);
+    }
+    if accepted && let Some(point) = s.ui.pointer {
+        moved(s, point, tx);
+    }
+    accepted
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     size_card::poll(s, tx);
-    let expired = select::poll(s, now);
+    let accepted = settle_extension_snaps(s, tx);
+    let expired = select::poll(s, now) || accepted;
     if let Some(due) = s.tools.select.press_due() {
         tx.wake_at(due);
     }
@@ -1476,6 +1527,7 @@ pub fn status(s: &State) -> Option<String> {
             let title = m.placed_command().and_then(kelvin_engine::core::find_command).map_or("", |command| command.title);
             return Some(format!("{title} · click to place · Esc puts it back"));
         }
+        Some(Active::Move(m)) if m.pin_wiring() => return Some("Wire Pins · click to place the wire ends · Esc removes the wires".to_owned()),
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,

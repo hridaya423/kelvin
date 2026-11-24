@@ -3,7 +3,7 @@
 use kelvin_engine::core::{ArgDef, ArgKind};
 use kelvin_engine::drawing_sheet::Clock;
 use kelvin_engine::project::drawing_sheet::DrawingSheet;
-use kelvin_engine::project::read_drawing_sheet;
+use kelvin_engine::project::{EMBED_PREFIX, read_drawing_sheet};
 use kelvin_engine::sch::screen::{PageInfo, PageType, TitleBlock};
 use kelvin_render::library::page_preview;
 use serde_json::{Value, json};
@@ -56,30 +56,32 @@ const fn text_field(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Text, "").default("\"\""), label, "Title Block Parameters")
 }
 
-const fn base() -> [Control; 18] {
-    let mut controls = [text_field("title", "Title"); 18];
+const fn base() -> [Control; 20] {
+    let mut controls = [text_field("title", "Title"); 20];
     controls[0] = Control::new(ArgDef::new("paper", ArgKind::Text, "").values(&PAPERS).default("\"A4\""), "Paper", "Paper").choices(&PAPER_LABELS);
     controls[1] = Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&["landscape", "portrait"]).default("\"landscape\""), "Orientation", "Paper").choices(&["Landscape", "Portrait"]);
     controls[2] = Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH).default("0"), "Width", "Custom paper size");
     controls[3] = Control::new(ArgDef::new("height", ArgKind::Integer, LENGTH).default("0"), "Height", "Custom paper size");
     controls[4] = Control::new(ArgDef::new("drawing_sheet", ArgKind::Text, "").default("\"\""), "Drawing sheet file", "Drawing Sheet").picker(Picker::DrawingSheets("Default drawing sheet")).help("A .kicad_wks file of the project folder.");
-    controls[5] = text_field("title", "Title");
-    controls[6] = text_field("date", "Issue Date");
-    controls[7] = text_field("revision", "Revision");
-    controls[8] = text_field("company", "Company");
+    controls[5] = Control::new(ArgDef::new("embed_drawing_sheet", ArgKind::Bool, "").default("false"), "Embed file", "Drawing Sheet").help("Browse keeps a copy of the chosen file in the file of the document.");
+    controls[6] = Control::new(ArgDef::new("drawing_sheet_source", ArgKind::Text, "").default("\"\""), "Embedded source", "Drawing Sheet");
+    controls[7] = text_field("title", "Title");
+    controls[8] = text_field("date", "Issue Date");
+    controls[9] = text_field("revision", "Revision");
+    controls[10] = text_field("company", "Company");
     let mut number = 0;
     while number < 9 {
-        controls[9 + number] = text_field(COMMENTS[number], COMMENT_LABELS[number]);
+        controls[11 + number] = text_field(COMMENTS[number], COMMENT_LABELS[number]);
         number += 1;
     }
     controls
 }
 
-const fn with_exports() -> [Control; 34] {
-    let mut controls = [text_field("title", "Title"); 34];
+const fn with_exports() -> [Control; 36] {
+    let mut controls = [text_field("title", "Title"); 36];
     let base = base();
     let mut index = 0;
-    while index < 18 {
+    while index < 20 {
         controls[index + 2] = base[index];
         index += 1;
     }
@@ -88,14 +90,14 @@ const fn with_exports() -> [Control; 34] {
     let mut export = 0;
     while export < 14 {
         let (name, label) = EXPORTS[export];
-        controls[20 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
+        controls[22 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
         export += 1;
     }
     controls
 }
 
-static BOARD_CONTROLS: [Control; 18] = base();
-static SCHEMATIC_CONTROLS: [Control; 34] = with_exports();
+static BOARD_CONTROLS: [Control; 20] = base();
+static SCHEMATIC_CONTROLS: [Control; 36] = with_exports();
 
 static BUTTONS: [Button; 1] = [Button { label: "Set the issue date to today (<<<)", press: date_today }];
 
@@ -130,6 +132,7 @@ fn shown(values: &Values, name: &str) -> bool {
     match name {
         "width" | "height" => custom,
         "orientation" => !custom,
+        "drawing_sheet_source" => false,
         _ => true,
     }
 }
@@ -147,7 +150,11 @@ fn args(values: &Values, form: &Form) -> Values {
     } else {
         args.insert("portrait".into(), json!(values.get("orientation").and_then(Value::as_str) == Some("portrait")));
     }
-    args.insert("drawing_sheet".into(), json!(values.get("drawing_sheet").and_then(Value::as_str).unwrap_or_default()));
+    let sheet = values.get("drawing_sheet").and_then(Value::as_str).unwrap_or_default();
+    match embedded_source(values) {
+        Some(source) => args.insert("drawing_sheet_embed".into(), json!(source)),
+        None => args.insert("drawing_sheet".into(), json!(sheet)),
+    };
     for name in ["title", "date", "revision", "company"].into_iter().chain(COMMENTS) {
         args.insert(name.into(), json!(values.get(name).and_then(Value::as_str).unwrap_or_default()));
     }
@@ -159,6 +166,14 @@ fn args(values: &Values, form: &Form) -> Values {
         args.insert("document".into(), json!(document));
     }
     args
+}
+
+fn embedded_source(values: &Values) -> Option<&str> {
+    let text = |name: &str| values.get(name).and_then(Value::as_str).unwrap_or_default();
+    let name = text("drawing_sheet").strip_prefix(EMBED_PREFIX)?;
+    let source = text("drawing_sheet_source");
+    let path = std::path::Path::new(source);
+    (path.is_file() && path.file_name().is_some_and(|file| file == name)).then_some(source)
 }
 
 fn fill_title_block(form: &mut Form, title: &str, date: &str, revision: &str, company: &str, comments: &[String; 9]) {
@@ -199,10 +214,13 @@ fn load_board(s: &State, form: &mut Form) {
 
 pub const PREVIEW_SIZE: (u32, u32) = (420, 260);
 
-pub fn browse(s: &State, tx: &mut rune::Tx) {
+pub fn file_options(s: &State) -> rune::FileDialogOptions {
     let directory = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).map(|project| project.dir().to_path_buf());
-    let options = rune::FileDialogOptions { title: "Drawing Sheet File".into(), directory, ..rune::FileDialogOptions::default() }.filter("Drawing sheet files", &["kicad_wks"]);
-    tx.open_file(options, |s: &mut State, result: rune::FileDialogResult, _: &mut rune::Tx| {
+    rune::FileDialogOptions { title: "Drawing Sheet File".into(), directory, ..rune::FileDialogOptions::default() }.filter("Drawing sheet files", &["kicad_wks"])
+}
+
+pub fn browse(s: &State, tx: &mut rune::Tx) {
+    tx.open_file(file_options(s), |s: &mut State, result: rune::FileDialogResult, _: &mut rune::Tx| {
         if let Ok(Some(path)) = result {
             chosen(s, &path);
         }
@@ -210,6 +228,7 @@ pub fn browse(s: &State, tx: &mut rune::Tx) {
 }
 
 pub fn chosen(s: &mut State, path: &std::path::Path) {
+    let embed = s.palette.form.as_ref().filter(|form| form.dialog.is_some_and(is_page_settings)).is_some_and(|form| form.values().get("embed_drawing_sheet") == Some(&Value::Bool(true)));
     if let Err(error) = read_drawing_sheet(Some(path)) {
         s.toast("Error loading drawing sheet", error.to_string(), false);
         return;
@@ -222,8 +241,18 @@ pub fn chosen(s: &mut State, path: &std::path::Path) {
     } else {
         kelvin_engine::design_block::library::normalize_path(path, &project.environment, None)
     };
+    let embedded_name = path.file_name().map(|name| format!("{EMBED_PREFIX}{}", name.to_string_lossy()));
     if let Some(form) = s.palette.form.as_mut().filter(|form| form.dialog.is_some_and(is_page_settings)) {
-        form.fill("drawing_sheet", &short);
+        match embedded_name.filter(|_| embed) {
+            Some(link) => {
+                form.fill("drawing_sheet", &link);
+                form.fill("drawing_sheet_source", &full);
+            }
+            None => {
+                form.fill("drawing_sheet", &short);
+                form.fill("drawing_sheet_source", "");
+            }
+        }
     }
     form::check(s);
 }
@@ -244,7 +273,14 @@ pub fn draw_preview(s: &mut State) {
     }
     page.set_portrait(text("orientation") == "portrait");
     let block = TitleBlock { title: text("title"), date: text("date"), revision: text("revision"), company: text("company"), comments: COMMENTS.map(text) };
-    let sheet = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.drawing_sheet_path(&text("drawing_sheet")));
+    let name = text("drawing_sheet");
+    let project = s.engine.as_ref().and_then(|engine| engine.project.as_ref());
+    let sheet = match (embedded_source(&values), project) {
+        (Some(source), _) => Some(std::path::PathBuf::from(source)),
+        (None, Some(project)) if std::ptr::eq(form.dialog.expect("the filter keeps a dialog"), &SCHEMATIC) => project.schematic_drawing_sheet_path(&name),
+        (None, Some(project)) => project.board_drawing_sheet_path(&name),
+        (None, None) => None,
+    };
     let drawing_sheet = read_drawing_sheet(sheet.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
     let Some(shown) = page_preview(&page, &block, drawing_sheet, PREVIEW_SIZE) else { return };
     let canvas = &mut s.canvases[PREVIEW];

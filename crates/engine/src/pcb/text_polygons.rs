@@ -201,6 +201,35 @@ pub fn text_to_poly_set(
     }
 }
 
+pub fn transform_text_to_poly_set(
+    board: &Board,
+    footprint: Option<&Footprint>,
+    text: &Text,
+    buffer: &mut ShapePolySet,
+    clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+) {
+    let shown = shown_text(board, footprint, text, 0);
+    let rotation = draw_rotation(&text.base, footprint.is_some());
+    let mut rendered = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
+    rendered.simplify();
+    if text.knockout {
+        let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
+        let mut hull = ShapePolySet::new();
+        build_bounding_hull(&mut hull, &rendered, margin + clearance, rotation, text.base.pos);
+        hull.boolean_subtract(&rendered);
+        buffer.append_set(&hull);
+    } else {
+        let mut shape = rendered;
+        if clearance > 0 || error_loc == ErrorLoc::Outside {
+            let amount = if error_loc == ErrorLoc::Outside { clearance + max_error } else { clearance };
+            shape.inflate(amount, CornerStrategy::RoundAllCorners, max_error, false);
+        }
+        buffer.append_set(&shape);
+    }
+}
+
 pub fn text_to_polygon(
     board: &Board,
     footprint: Option<&Footprint>,

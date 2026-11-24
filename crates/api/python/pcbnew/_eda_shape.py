@@ -2,10 +2,11 @@ import math
 
 from ._geometry import ANGLE_0, ANGLE_90, ANGLE_180, ANGLE_270, VECTOR2L, KiROUND
 from ._items import *
+from ._eda_shape_set import EDA_SHAPE_SET
 from ._seg import SEG
 
 
-class EDA_SHAPE:
+class EDA_SHAPE(EDA_SHAPE_SET):
     def GetShape(self):
         which = self._proto.shape.WhichOneof("geometry")
         return {
@@ -20,7 +21,7 @@ class EDA_SHAPE:
     def GetWidth(self):
         return max(self._proto.shape.attributes.stroke.width.value_nm, 0)
 
-    def GetStart(self):
+    def _proto_start(self):
         which = self._proto.shape.WhichOneof("geometry")
         if which == "segment":
             return vector(self._proto.shape.segment.start)
@@ -34,7 +35,7 @@ class EDA_SHAPE:
             return vector(self._proto.shape.bezier.start)
         return VECTOR2I(0, 0)
 
-    def GetEnd(self):
+    def _proto_end(self):
         which = self._proto.shape.WhichOneof("geometry")
         if which == "segment":
             return vector(self._proto.shape.segment.end)
@@ -72,19 +73,11 @@ class EDA_SHAPE:
     def GetEndY(self):
         return self.GetEnd().y
 
-    def IsFilled(self):
-        return self._proto.shape.attributes.fill.fill_type == base.GraphicFillType.GFT_FILLED
-
-    IsSolidFill = IsFilled
-
     def _arc_points(self):
         arc = self._proto.shape.arc
         return (arc.start.x_nm, arc.start.y_nm), (arc.mid.x_nm, arc.mid.y_nm), (arc.end.x_nm, arc.end.y_nm)
 
-    def GetArcMid(self):
-        return vector(self._proto.shape.arc.mid)
-
-    def GetCenter(self):
+    def _geometry_center(self):
         which = self._proto.shape.WhichOneof("geometry")
         if which == "arc":
             stored = self._board._stored_arc_center(self) if self._board is not None else None
@@ -148,23 +141,14 @@ class EDA_SHAPE:
     def GetArcAngleStart(self):
         return EDA_ANGLE(self._calc_arc_angles()[0])
 
-    def GetBezierC1(self):
-        return vector(self._proto.shape.bezier.control1)
-
-    def GetBezierC2(self):
-        return vector(self._proto.shape.bezier.control2)
-
     def GetRectCorners(self):
         start, end = self.GetStart(), self.GetEnd()
         return (start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y))
 
-    def GetBezierPoints(self):
-        return ()
-
-    def GetPolyShape(self):
+    def _proto_poly(self):
         from ._shape import SHAPE_POLY_SET
 
-        return SHAPE_POLY_SET._from_message(self._proto.shape.polygon.polygons)
+        return SHAPE_POLY_SET._from_message(self._proto.shape.polygon.polygons, keep_closing_point=True)
 
     def IsClosed(self):
         which = self._proto.shape.WhichOneof("geometry")
@@ -174,18 +158,6 @@ class EDA_SHAPE:
             polygons = self.GetPolyShape()
             return bool(polygons.OutlineCount()) and polygons.Outline(0).IsClosed()
         return False
-
-    def GetFillMode(self):
-        return C.FILL_T_FILLED_SHAPE if self.IsSolidFill() else C.FILL_T_NO_FILL
-
-    def GetFillModeProp(self):
-        return 1 if self.IsSolidFill() else 0
-
-    def IsAnyFill(self):
-        return self.GetFillMode() != C.FILL_T_NO_FILL
-
-    def IsHatchedFill(self):
-        return self.GetFillMode() in (C.FILL_T_HATCH, C.FILL_T_REVERSE_HATCH, C.FILL_T_CROSS_HATCH)
 
     def IsFilledForHitTesting(self):
         return self.IsSolidFill()
@@ -206,9 +178,6 @@ class EDA_SHAPE:
             return COLOR4D.UNSPECIFIED
         return COLOR4D(fill.color.r, fill.color.g, fill.color.b, fill.color.a)
 
-    def GetCornerRadius(self):
-        return self._proto.shape.rectangle.corner_radius.value_nm
-
     def GetEffectiveWidth(self):
         return self.GetWidth()
 
@@ -217,12 +186,6 @@ class EDA_SHAPE:
 
     def GetHatchLineSpacing(self):
         return self.GetHatchLineWidth() * 10
-
-    def IsProxyItem(self):
-        return False
-
-    def EndsSwapped(self):
-        return False
 
     def GetTopLeft(self):
         return self.GetStart()

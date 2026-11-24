@@ -9,14 +9,23 @@ from kipy.proto.common.types import base_types_pb2 as base
 
 from ._kiid import KIID
 from ._session import Session
+from ._vector import _SwigDeque
 
 from . import _constants as C
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
 from ._item_reads import EDA_ITEM_READS, TEARDROP_READS
+from ._items_board_extra import BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM_EXTRA
+from ._items_extra import EDA_ITEM_EXTRA
+from ._items_view import FOOTPRINT_VIEW, GROUP_VIEW, IMAGE_VIEW, PAD_VIEW, SHAPE_VIEW, TEXT_VIEW, TRACK_VIEW, VIA_VIEW, ZONE_VIEW
 from ._padstack import PADSTACK
-from ._pad_extra import PAD_EXTRA
+from ._pad_extra import PAD_EXTRA, hide_members
+from ._zone_extra import ZONE_EXTRA, install_overlays
+from ._zone_geometry import ZONE_GEOMETRY, install_synced_readers
+from ._item_geometry import PAD_GEOMETRY, TRACK_GEOMETRY, ask, poly_set_from
+from ._via_extra import VIA_EXTRA
+from ._track_extra import ARC_EXTRA, TRACK_EXTRA
 from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
@@ -203,16 +212,35 @@ class ItemList(list):
         self.append(item)
 
 
-class TRACKS(ItemList):
+def live_deque(owner, key, kind, source):
+    store = owner.__dict__.setdefault("_live_deques", {})
+    entry = store.get(key)
+    if entry is None or entry[0] is not source or len(entry[2]) != len(source) or any(a is not b for a, b in zip(entry[2], source)):
+        entry = store[key] = (source, kind(source), list(source))
+    return entry[1]
+
+
+class TRACKS(_SwigDeque):
     pass
 
 
-class DRAWINGS(ItemList):
+class DRAWINGS(_SwigDeque):
     pass
 
 
-class PADS(ItemList):
+class PADS(_SwigDeque):
     pass
+
+
+def _append_message(message, number, value):
+    payload = value.SerializeToString()
+    out = bytearray()
+    for item in ((number << 3) | 2, len(payload)):
+        while item > 0x7F:
+            out.append((item & 0x7F) | 0x80)
+            item >>= 7
+        out.append(item)
+    message.MergeFromString(bytes(out) + payload)
 
 
 def vector(message):
@@ -224,7 +252,7 @@ def set_vector(message, value):
     message.y_nm = int(value.y)
 
 
-class EDA_ITEM(EDA_ITEM_READS):
+class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     _type = C.NOT_USED
     _class_name = "EDA_ITEM"
 
@@ -279,21 +307,6 @@ class EDA_ITEM(EDA_ITEM_READS):
     def SetFlags(self, flags):
         self._flags |= flags
 
-    def ClearFlags(self, flags=0xFFFFFFFF):
-        self._flags &= ~flags
-
-    def HasFlag(self, flag):
-        return bool(self._flags & flag)
-
-    def IsSelected(self):
-        return False
-
-    def IsNew(self):
-        return False
-
-    def IsModified(self):
-        return False
-
     def Clone(self):
         copy = self.__class__(self._proto.__class__(), None)
         copy._proto.CopyFrom(self._proto)
@@ -312,7 +325,7 @@ class EDA_ITEM(EDA_ITEM_READS):
         return hash((self._class_name, self.m_Uuid.AsString(), id(self) if not self.m_Uuid.AsString() else 0))
 
 
-class BOARD_ITEM(EDA_ITEM):
+class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
     _class_name = "BOARD_ITEM"
     _layer_field = "layer"
     _position_field = None
@@ -346,7 +359,7 @@ class BOARD_ITEM(EDA_ITEM):
     def _on_server(self, send):
         board = self._board
         kiid = self.m_Uuid.AsString()
-        if board is None or board._session is None or not kiid or isinstance(self._parent, FOOTPRINT):
+        if board is None or board._session is None or not kiid or isinstance(self._parent, FOOTPRINT) or getattr(self, "_detached", False):
             return False
         board._flush()
         try:
@@ -477,11 +490,11 @@ class BOARD_ITEM(EDA_ITEM):
         return editor_commands.BoundingBoxMode.BBM_ITEM_ONLY
 
     def GetBoundingBox(self):
-        board = self._board
-        if board is not None and board._session is not None and self.m_Uuid.AsString():
-            box = board._bounding_box(self, self._bounding_box_mode())
-            if box is not None:
-                return box
+        with self._present() as present:
+            if present:
+                box = self._board._bounding_box(self, self._bounding_box_mode())
+                if box is not None:
+                    return box
         return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
 
 
@@ -498,7 +511,7 @@ class BOARD_ITEM(EDA_ITEM):
         return None
 
 
-class BOARD_CONNECTED_ITEM(BOARD_ITEM, TEARDROP_READS):
+class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READS):
     def IsConnected(self):
         return True
 
@@ -565,10 +578,43 @@ class NETINFO_ITEM(BOARD_ITEM):
     _class_name = "NETINFO_ITEM"
     _type = C.PCB_NETINFO_T
 
+    _current = True
+
     def __init__(self, name="", code=0, board=None):
+        if not isinstance(name, str):
+            name, code, board = (code if isinstance(code, str) else ""), (board if isinstance(board, int) else 0), name
         super().__init__(None, board)
-        self._name = name if isinstance(name, str) else ""
+        self._name = name
         self._code = code
+
+    def IsCurrent(self):
+        return self._current
+
+    def SetIsCurrent(self, isCurrent):
+        if not isinstance(isCurrent, bool):
+            raise TypeError("in method 'NETINFO_ITEM_SetIsCurrent', argument 2 of type 'bool'")
+        self._current = isCurrent
+
+    def Clear(self):
+        return None
+
+    def GetNetClass(self):
+        from ._board_extra import pointer
+
+        return pointer("std::shared_ptr< NETCLASS > const &")
+
+    def GetNetClassSlow(self):
+        if self._board is None:
+            raise AttributeError("NETINFO_ITEM without a board has no net class")
+        return self._board._effective_net_class(self._name)
+
+    def SetNetClass(self, aNetClass):
+        from ._netclass import NETCLASS
+
+        if not isinstance(aNetClass, NETCLASS):
+            raise TypeError("in method 'NETINFO_ITEM_SetNetClass', argument 2 of type 'std::shared_ptr< NETCLASS > const &'")
+        self.__dict__["_class_name_override"] = aNetClass.GetName()
+        return None
 
     def GetNetname(self):
         return self._name
@@ -583,6 +629,9 @@ class NETINFO_ITEM(BOARD_ITEM):
         return self._name
 
     def GetNetClassName(self):
+        override = self.__dict__.get("_class_name_override")
+        if override is not None:
+            return override
         return self._board._net_class_name(self._name) if self._board is not None else "Default"
 
     def SetNetname(self, name):
@@ -599,7 +648,7 @@ class NETINFO_ITEM(BOARD_ITEM):
         return KIID._unset()
 
 
-class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
+class PCB_TRACK(TRACK_VIEW, TRACK_GEOMETRY, TRACK_EXTRA, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_TRACK"
     _type = C.PCB_TRACE_T
     _mask_field = 9
@@ -720,11 +769,9 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     def IsNull(self):
         return self.GetStart() == self.GetEnd()
 
-    def GetEffectiveShape(self, *_arguments):
-        raise NotImplementedError("PCB_TRACK.GetEffectiveShape")
 
 
-class PCB_ARC(PCB_TRACK):
+class PCB_ARC(ARC_EXTRA, PCB_TRACK):
     _class_name = "PCB_ARC"
     _type = C.PCB_ARC_T
     _mask_field = 10
@@ -741,6 +788,13 @@ class PCB_ARC(PCB_TRACK):
 
     def GetMid(self):
         return vector(self._proto.mid)
+
+    def GetEffectiveShape(self, *_arguments):
+        from ._shape_arc import SHAPE_ARC
+        from ._shape_base import as_shape_view
+
+        (sx, sy), (mx, my), (ex, ey) = self._points()
+        return as_shape_view(SHAPE_ARC._from_state([sx, sy, mx, my, ex, ey, self.GetWidth()]))
 
     def SetMid(self, point):
         set_vector(self._proto.mid, point)
@@ -776,7 +830,7 @@ class PCB_ARC(PCB_TRACK):
         return EDA_ANGLE(normalize_degrees(vector_angle_degrees(end.x - center.x, end.y - center.y)))
 
 
-class PCB_VIA(PADSTACK_READS, PCB_TRACK):
+class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     _class_name = "PCB_VIA"
     _type = C.PCB_VIA_T
     _mask_field = 0
@@ -807,7 +861,11 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
 
     @classmethod
     def _new_message(cls):
-        return proto.Via()
+        message = proto.Via()
+        message.type = proto.ViaType.VT_THROUGH
+        message.pad_stack.drill.start_layer = layer_to_proto(C.F_Cu)
+        message.pad_stack.drill.end_layer = layer_to_proto(C.B_Cu)
+        return message
 
     def GetStart(self):
         return vector(self._proto.position)
@@ -843,7 +901,12 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
     def GetDrill(self):
         return self._proto.pad_stack.drill.diameter.x_nm
 
-    GetDrillValue = GetDrill
+    def GetDrillValue(self):
+        size = self._proto.pad_stack.drill.diameter.x_nm
+        if size > 0:
+            return size
+        netclass = self.GetEffectiveNetClass()
+        return netclass.GetuViaDrill() if self.GetViaType() == C.VIATYPE_MICROVIA else netclass.GetViaDrill()
 
     def SetDrill(self, drill):
         self._proto.pad_stack.drill.diameter.x_nm = int(drill)
@@ -859,25 +922,6 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
             settings = self._board.GetDesignSettings()
             return settings.m_TentViasFront if front else settings.m_TentViasBack
         return True
-
-    def GetLayerSet(self):
-        from ._layers import copper_layers_in_order
-        from ._lset import LSET
-
-        count = self._board.GetCopperLayerCount() if self._board is not None else 2
-        stack = copper_layers_in_order(count)
-        if self.GetViaType() == C.VIATYPE_THROUGH:
-            layers = set(stack)
-        else:
-            top, bottom = self.TopLayer(), self.BottomLayer()
-            if top not in stack or bottom not in stack:
-                return LSET()
-            layers = set(stack[stack.index(top) : stack.index(bottom) + 1])
-        if not self.IsTented(C.F_Mask) and C.F_Cu in layers:
-            layers.add(C.F_Mask)
-        if not self.IsTented(C.B_Mask) and C.B_Cu in layers:
-            layers.add(C.B_Mask)
-        return LSET._from(layers)
 
     def GetSecondaryDrillSize(self):
         return self._drill_size(1) if self._drill(1).diameter.x_nm > 0 else None
@@ -896,10 +940,6 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
 
     def GetViaType(self):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
-
-    def SetViaType(self, via_type):
-        self._proto.type = VIA_TYPES_TO_PROTO[via_type]
-        self._touch()
 
     def IsBlindVia(self):
         return self.GetViaType() == C.VIATYPE_BLIND
@@ -927,7 +967,7 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
 
 
 
-class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
+class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
     _teardrop_field = 14
 
     _class_name = "PAD"
@@ -943,7 +983,21 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
 
     @classmethod
     def _new_message(cls):
-        return proto.Pad()
+        from ._padstack import PAD_SHAPE_TO_PROTO
+
+        message = proto.Pad()
+        stack = message.pad_stack
+        stack.type = proto.PadStackType.PST_NORMAL
+        for layer in cls.PTHMask().Seq():
+            stack.layers.append(layer_to_proto(layer))
+        entry = stack.copper_layers.add()
+        entry.layer = layer_to_proto(C.F_Cu)
+        entry.shape = PAD_SHAPE_TO_PROTO[C.PAD_SHAPE_CIRCLE]
+        entry.custom_anchor_shape = PAD_SHAPE_TO_PROTO[C.PAD_SHAPE_CIRCLE]
+        entry.size.x_nm = entry.size.y_nm = 1524000
+        entry.corner_rounding_ratio = 0.25
+        stack.drill.shape = proto.DrillShape.DS_CIRCLE
+        return message
 
     def _first_layer(self):
         layers = self._proto.pad_stack.copper_layers
@@ -961,11 +1015,6 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
             if (wanted is not None and from_proto == wanted) or (wanted is None and from_proto not in (C.F_Cu, C.B_Cu)):
                 return entry
         return layers[0]
-
-    def FlashLayer(self, layer, *_only_check_if_permitted):
-        if not self.GetLayerSet().Contains(layer):
-            return False
-        return True
 
     def GetRoundRectCornerRadius(self, layer=None):
         entry = self._entry(layer)
@@ -996,11 +1045,9 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         target = next(argument for argument in arguments if hasattr(argument, "_outlines"))
         numbers = [argument for argument in arguments if not hasattr(argument, "_outlines")]
         layer = numbers[0] if numbers else C.F_Cu
-        error_outside = len(numbers) > 1 and numbers[1] == C.ERROR_OUTSIDE
-        merged = self._board._session.merge_primitives(self.m_Uuid.AsString(), layer_to_proto(layer), error_outside)
-        from ._shape import SHAPE_POLY_SET
-
-        target._outlines[:] = SHAPE_POLY_SET._from_message(merged.polygons)._outlines
+        error_location = numbers[1] if len(numbers) > 1 else C.ERROR_INSIDE
+        answer = ask(self, "pad.custom_polygon", layer=int(layer), error_loc=error_location)
+        target._outlines[:] = poly_set_from(answer)._outlines
 
     def GetNumber(self):
         return self._proto.number
@@ -1033,7 +1080,7 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         size = arguments[-1]
         stack = self._proto.pad_stack
         if not len(stack.copper_layers):
-            stack.copper_layers.add()
+            stack.copper_layers.add().layer = layer_to_proto(C.F_Cu)
         for layer in stack.copper_layers:
             set_vector(layer.size, size)
         self._touch()
@@ -1046,7 +1093,7 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         shape = arguments[-1]
         stack = self._proto.pad_stack
         if not len(stack.copper_layers):
-            stack.copper_layers.add()
+            stack.copper_layers.add().layer = layer_to_proto(C.F_Cu)
         for layer in stack.copper_layers:
             layer.shape = PAD_SHAPES_TO_PROTO[shape]
         self._touch()
@@ -1201,11 +1248,15 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         return self._proto.pad_stack.angle.value_degrees
 
     def SetOrientation(self, angle):
-        self._proto.pad_stack.angle.value_degrees = angle.AsDegrees()
+        value = EDA_ANGLE(angle.AsDegrees())
+        value.Normalize()
+        self._proto.pad_stack.angle.value_degrees = value.AsDegrees()
         self._touch()
 
     def SetOrientationDegrees(self, degrees):
-        self._proto.pad_stack.angle.value_degrees = float(degrees)
+        value = EDA_ANGLE(float(degrees))
+        value.Normalize()
+        self._proto.pad_stack.angle.value_degrees = value.AsDegrees()
         self._touch()
 
     def GetRoundRectRadiusRatio(self, *layer):
@@ -1228,7 +1279,7 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
 
 
 
-class ZONE(BOARD_CONNECTED_ITEM):
+class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
     _class_name = "ZONE"
     _type = C.PCB_ZONE_T
 
@@ -1243,6 +1294,16 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def _net_message(self):
         return self._proto.copper_settings.net
+
+    def _start_area(self, aLayer, aPosition, aHatch):
+        from ._layers import layer_to_proto
+
+        del self._proto.layers[:]
+        self._proto.layers.append(layer_to_proto(aLayer))
+        point = self._proto.outline.polygons.add().outline.nodes.add().point
+        point.x_nm, point.y_nm = aPosition.x, aPosition.y
+        self._proto.border.style = int(aHatch) + 1
+        self._touch()
 
     def GetZoneName(self):
         return self._proto.name
@@ -1299,9 +1360,7 @@ class ZONE(BOARD_CONNECTED_ITEM):
         return self._proto.type == proto.ZoneType.ZT_RULE_AREA
 
     def GetNumCorners(self):
-        from ._shape import _chain
-
-        return sum(_chain(chain).PointCount() for polygon in self._proto.outline.polygons for chain in [polygon.outline, *polygon.holes])
+        return sum(chain.PointCount() for main, holes in self._load_outline()._outlines for chain in [main, *holes])
 
     def GetPosition(self):
         outline = self._proto.outline.polygons
@@ -1467,6 +1526,12 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
 
 
+install_overlays(ZONE)
+install_synced_readers(ZONE)
+hide_members(PAD, ("GetBackCoveringMode", "GetBackPluggingMode", "GetBackTentingMode", "GetCappingMode", "GetFillingMode", "GetFrontCoveringMode", "GetFrontPluggingMode", "GetFrontTentingMode", "GetFrontWidth", "GetKeepStartEnd"))
+hide_members(PCB_VIA, tuple(f"{verb}{rank}DrillSize{axis}" for verb in ("Get", "Set") for rank in ("Primary", "Secondary", "Tertiary") for axis in ("X", "Y")))
+
+
 def wrap(message, board):
     if isinstance(message, proto.Track):
         return PCB_TRACK(message, board)
@@ -1502,6 +1567,12 @@ def wrap(message, board):
         return PCB_BARCODE(message, board)
     if isinstance(message, proto.ReferenceImage):
         return PCB_REFERENCE_IMAGE(message, board)
+    from ._table_proto import Table
+
+    if isinstance(message, Table):
+        from ._table import PCB_TABLE
+
+        return PCB_TABLE(message, board)
     return None
 
 

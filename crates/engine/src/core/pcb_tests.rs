@@ -372,8 +372,10 @@ fn box_selection_promotes_and_filters() {
     let around_footprint = json!([5_000_000, 5_000_000, 15_000_000, 15_000_000]);
     assert_eq!(select(json!({ "box": around_footprint })), [FOOTPRINT]);
     assert_eq!(select(json!({ "box": around_footprint, "filter": { "footprints": false, "text": false } })), [PAD]);
-    let inside_pad = json!([8_900_000, 9_900_000, 9_100_000, 10_100_000]);
+    let inside_pad = json!([9_200_000, 9_900_000, 9_400_000, 10_100_000]);
     assert!(select(json!({ "box": inside_pad, "mode": "crossing" })).is_empty());
+    let on_pad_centre = json!([8_900_000, 9_900_000, 9_100_000, 10_100_000]);
+    assert_eq!(select(json!({ "box": on_pad_centre, "mode": "crossing" })), [FOOTPRINT]);
     let on_pad_edge = json!([9_400_000, 9_900_000, 9_700_000, 10_100_000]);
     assert_eq!(select(json!({ "box": on_pad_edge, "mode": "crossing" })), [FOOTPRINT]);
     assert!(select(json!({ "box": on_pad_edge })).is_empty());

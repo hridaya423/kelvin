@@ -272,6 +272,24 @@ fn colors_page(s: &mut State, title: &str) {
     s.preferences_page(page);
 }
 
+pub fn theme_files(s: &mut State) {
+    use kelvin_engine::settings::color4d::Color4d;
+    use kelvin_engine::settings::layer_ids::LAYER_SCHEMATIC_BACKGROUND;
+    use kelvin_engine::settings::settings_manager::SettingsManager;
+    let mut manager = SettingsManager::new(std::env::temp_dir().join("kelvin-scene-theme-files"));
+    let folder = manager.color_settings_path();
+    let _ = std::fs::create_dir_all(&folder);
+    for (file, name, background) in [("user", "User", 0.2), ("sunset", "Sunset", 0.9), ("harbour", "Harbour", 0.5)] {
+        let theme = manager.add_new_color_settings(file);
+        theme.values.set_name(name);
+        theme.values.set_color(LAYER_SCHEMATIC_BACKGROUND, Color4d { r: background, g: 0.4, b: 0.2, a: 1.0, m_text: None });
+        theme.save_to_file(Some(&folder), false);
+    }
+    colors_page(s, "Drawing Sheet Editor");
+    s.ui.theme_files = crate::shell::layers_panel::colors::theme_files(Some(manager.color_settings_path().parent().expect("the colour folder has a parent").to_path_buf()));
+    s.preferences_theme_file("sunset");
+}
+
 pub fn footprint_colors(s: &mut State) {
     colors_page(s, "Footprint Editor");
 }

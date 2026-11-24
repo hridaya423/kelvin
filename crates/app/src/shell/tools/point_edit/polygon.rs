@@ -54,13 +54,15 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
     let (mut origin, mut end) = line.constraint.apply(at, line.current.0, line.current.1);
     let center = origin / 2.0 + end / 2.0;
     let mut probe = grid::Snapper::default();
-    let (anchor, _) = grid::best_snap_on(s, center, mods, &mut probe, &|_| true, kind);
+    let (anchor, found) = grid::best_snap_on(s, center, mods, &mut probe, &|_| true, kind);
+    let mut cursor = None;
     if anchor != center {
         let (anchored_origin, anchored_end) = line.constraint.apply(anchor, line.current.0, line.current.1);
         let projected = anchored_origin / 2.0 + anchored_end / 2.0;
         let tolerance = 5.0 * per_point(s);
         if f64::from(projected.x - anchor.x).hypot(f64::from(projected.y - anchor.y)) <= tolerance {
             (origin, end) = (anchored_origin, anchored_end);
+            cursor = found;
         }
     }
     let mut applied = Ok(());
@@ -80,6 +82,7 @@ pub(super) fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             line.current = (origin, end);
             if let Some(Active::PointEdit(edit)) = &mut s.tools.active {
                 edit.polygon = Some(line);
+                edit.cursor = cursor;
                 edit.steps = steps + 1;
             }
             true

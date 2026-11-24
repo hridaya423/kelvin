@@ -155,6 +155,7 @@ impl Sheets {
         let mut render = SchRenderSettings::editor(&self.settings);
         render.apply_appearance(cfg);
         render.override_item_colors = self.override_item_colors;
+        render.tag_pins = true;
         render
     }
 
@@ -325,11 +326,17 @@ impl Sheets {
 }
 
 fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
-    let pins = screen.items.iter().filter_map(|item| match item {
-        SchItem::Symbol(symbol) => Some(symbol.pins.iter().map(|pin| SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles: Vec::new(), cell: None })),
+    let pins = screen.items.iter().enumerate().filter_map(|(at, item)| match item {
+        SchItem::Symbol(symbol) => Some(symbol.pins.iter().enumerate().map(move |(index, pin)| (at, index, pin))),
         _ => None,
     });
-    let pins: Vec<SubItem> = pins.flatten().collect();
+    let pins: Vec<SubItem> = pins
+        .flatten()
+        .map(|(at, index, pin)| {
+            let handles = parts.iter().find(|part| part.item == at && part.part as usize == index).map(|part| part.handles.clone()).unwrap_or_default();
+            SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles, cell: None }
+        })
+        .collect();
     parts
         .into_iter()
         .filter_map(|part| {

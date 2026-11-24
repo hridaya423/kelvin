@@ -18,6 +18,7 @@ DEFAULT_EXTENSIONS = {
     C.PLOT_FORMAT_DXF: "dxf",
 }
 VECTOR_FORMATS = {C.PLOT_FORMAT_SVG: "svg", C.PLOT_FORMAT_POST: "ps", C.PLOT_FORMAT_PDF: "pdf", C.PLOT_FORMAT_DXF: "dxf"}
+OBJECT_FORMATS = {**VECTOR_FORMATS, C.PLOT_FORMAT_GERBER: "gerber"}
 PROTEL_EXTENSIONS = {
     C.B_Adhes: "gba",
     C.F_Adhes: "gta",
@@ -95,7 +96,7 @@ class PLOT_CONTROLLER:
         return self._color_mode if self._open else False
 
     def GetPlotter(self):
-        if not self._open or self._options.GetFormat() not in VECTOR_FORMATS:
+        if not self._open or self._options.GetFormat() not in OBJECT_FORMATS:
             return None
         if self._plotter is None:
             self._plotter = PLOTTER(_INTERNAL, self)
@@ -167,9 +168,11 @@ def _plot_gerber_layer(board, options, layer, target, common=()):
         raise ValueError(f"no plot layer {layer}")
     source = board._export_path()
     arguments = [_program(), "pcb", "export", "gerbers", "--layers", name, "--no-protel-ext"]
-    common_names = [canonical_layer_name(item) for item in dict.fromkeys(common) if item != layer]
-    if common_names:
-        arguments += ["--common-layers", ",".join(common_names)]
+    if common:
+        names = [canonical_layer_name(item) for item in (layer, *common)]
+        if not all(names):
+            raise ValueError(f"no plot layer in {list(common)}")
+        arguments += ["--plot-sequence", ",".join(names)]
     if not options.GetUseGerberX2format():
         arguments.append("--no-x2")
     if not options.GetIncludeGerberNetlistInfo():
@@ -216,7 +219,7 @@ VECTOR_NUMBERS = ("scale", "fine_scale_adjust_x", "fine_scale_adjust_y")
 
 
 def _plot_arguments(options, names, color_mode, sheet_name, sheet_path):
-    settings = [("format", VECTOR_FORMATS[options.GetFormat()])]
+    settings = [("format", OBJECT_FORMATS[options.GetFormat()])]
     settings += [(name, str(bool(getattr(options, "_" + name))).lower()) for name in VECTOR_FLAGS]
     settings += [(name, repr(getattr(options, "_" + name))) for name in VECTOR_NUMBERS]
     settings += [

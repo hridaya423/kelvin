@@ -113,9 +113,21 @@ pub fn make_command_line(format: &str, netlist_file: &Path, final_file: &Path, p
     format.replace("%P", project_path).replace("%B", &base_name).replace("%I", &native(netlist_file)).replace("%O", &output)
 }
 
+pub fn python_runtime_folder() -> Option<PathBuf> {
+    let folder = std::env::current_exe().ok()?.parent()?.join("python-runtime");
+    folder.join(if cfg!(windows) { "python.exe" } else { "python3" }).is_file().then_some(folder)
+}
+
+pub fn path_with_runtime(folder: &Path, path: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    std::env::join_paths(std::iter::once(folder.to_path_buf()).chain(path.iter().flat_map(std::env::split_paths))).ok()
+}
+
 pub fn execute(command_line: &str) -> Execution {
     let mut command = shell(command_line);
     command.env_remove("PYTHONHOME").env_remove("PYTHONPATH").stdin(Stdio::null());
+    if let Some(path) = python_runtime_folder().and_then(|folder| path_with_runtime(&folder, std::env::var_os("PATH"))) {
+        command.env("PATH", path);
+    }
     match command.output() {
         Ok(result) => Execution { code: result.status.code().unwrap_or(-1), output: lines(&result.stdout), errors: lines(&result.stderr) },
         Err(error) => Execution { code: -1, output: Vec::new(), errors: vec![error.to_string()] },
@@ -150,6 +162,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn the_python_runtime_folder_comes_first_on_the_search_path() {
+        let folder = Path::new("package").join("bin").join("python-runtime");
+        let path = std::env::join_paths([Path::new("one"), Path::new("two")]).unwrap();
+        let joined = path_with_runtime(&folder, Some(path)).unwrap();
+        let parts: Vec<PathBuf> = std::env::split_paths(&joined).collect();
+        assert_eq!(parts, [folder, PathBuf::from("one"), PathBuf::from("two")]);
+        assert_eq!(std::env::split_paths(&path_with_runtime(Path::new("only"), None).unwrap()).count(), 1);
     }
 
     #[test]

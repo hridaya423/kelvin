@@ -23,6 +23,7 @@ mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
 mod pcb_edit_attributes;
+mod pcb_increment;
 mod pcb_global_teardrops;
 mod pcb_teardrops;
 mod pcb_group;
@@ -226,6 +227,7 @@ mod sch_pin_helper;
 pub mod sch_swap_pins;
 mod sch_remap;
 mod sch_rescue;
+mod sch_rescue_legacy;
 #[cfg(test)]
 mod sch_rescue_tests;
 #[cfg(test)]
@@ -271,6 +273,8 @@ mod pcb_array_tests;
 mod pcb_array_numbering_tests;
 #[cfg(test)]
 mod pcb_embedded_tests;
+#[cfg(test)]
+mod embedded_sheets_tests;
 #[cfg(test)]
 mod sch_embedded_tests;
 #[cfg(test)]
@@ -325,6 +329,8 @@ mod pcb_append_tests;
 mod pcb_repair_tests;
 #[cfg(test)]
 mod pcb_microwave_tests;
+#[cfg(test)]
+mod pcb_increment_tests;
 #[cfg(test)]
 mod pcb_group_members_tests;
 #[cfg(test)]
@@ -579,7 +585,7 @@ pub struct Engine {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppRequest {
-    MoveItems(Vec<Kiid>),
+    MoveItems { ids: Vec<Kiid>, client: String },
     RunAction(String),
 }
 
@@ -725,6 +731,10 @@ impl Engine {
 
     pub fn design(&self) -> &Design {
         &self.design
+    }
+
+    pub fn set_keep_nets_on_commit(&mut self, keep: bool) {
+        self.design.keep_nets_on_commit = keep;
     }
 
     pub fn libraries(&self) -> &LibraryManager {

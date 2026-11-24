@@ -63,7 +63,8 @@ pub struct PointEdit {
     source: Source,
     target: Target,
     steps: usize,
-    snapper: Snapper,
+    pub(super) snapper: Snapper,
+    cursor: Option<grid::Anchor>,
     constrainer: V2,
     polygon: Option<Box<polygon::PolygonLine>>,
 }
@@ -157,13 +158,13 @@ pub fn begin(s: &mut State, press: [f32; 2]) -> bool {
     let constrainer = get_45_degree_constrainer(s, id, &source, target).unwrap_or(original);
     let mut snapper = Snapper::default();
     if source == Source::Board {
-        super::construction::propose_clone(s, id, &mut snapper);
+        crate::shell::tools::construction::propose_clone(s, id, &mut snapper);
     }
     let polygon = match target {
         Target::Line(line) if source == Source::Board => polygon::start(s, id, line),
         _ => None,
     };
-    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, constrainer, polygon }));
+    s.tools.active = Some(Active::PointEdit(PointEdit { id, source, target, steps: 0, snapper, cursor: None, constrainer, polygon }));
     true
 }
 
@@ -186,7 +187,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
             snapper.lines.set_snap_line_end(None);
         }
     }
-    let (mut to, _) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|other| other != id, kind);
+    let (mut to, cursor) = grid::best_snap_on(s, world(s, point), mods, &mut snapper, &|other| other != id, kind);
     if let Some(constraint) = constraint {
         to = constrained(s, constraint, to, kind, mods);
         snapper.lines.set_snap_line_end(Some(to));
@@ -208,6 +209,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
         Ok(_) => {
             if let Some(Active::PointEdit(edit)) = &mut s.tools.active {
                 edit.snapper = snapper;
+                edit.cursor = cursor;
                 edit.steps = steps + 1;
             }
             true
@@ -349,6 +351,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     let mut out = vec![canvas(shape).key("point-handles").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))];
     if let Some(Active::PointEdit(edit)) = &s.tools.active {
         out.extend(grid::guides(s, &edit.snapper));
+        out.extend(edit.cursor.map(|anchor| grid::marker(s, anchor)));
     }
     out.extend(angle_overlay(s));
     out
@@ -469,6 +472,25 @@ pub fn polygon_scene(s: &mut State) {
     }
     s.set_selection(std::collections::HashSet::from([s.last_added[0]]));
     s.ui.pointer = Some(screen(s, V2::new(middle.x + 10_000_000, middle.y - 8_000_000)));
+}
+
+pub fn fixed_length_scene(s: &mut State) {
+    s.set_view(View::Board);
+    let Some(middle) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.first().map(|footprint| footprint.pos)) else { return };
+    let viewport = s.canvases[crate::shell::BOARD].viewport();
+    let zoom = if viewport[0] > 0.0 { viewport[0] / 60_000_000.0 } else { 2e-5 };
+    s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], zoom));
+    let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
+    let call = Call { command: "board.add_polygon".into(), args: json!({ "layer": "F.SilkS", "points": [at(-14_000_000, -8_000_000), at(14_000_000, -8_000_000), at(10_000_000, 8_000_000), at(-10_000_000, 8_000_000)] }) };
+    if s.engine_apply(call).is_err() {
+        return;
+    }
+    let id = s.last_added[0];
+    s.set_selection(std::collections::HashSet::from([id]));
+    let Some(side) = handles_of(s, id, &Source::Board).into_iter().find_map(|(target, at)| (target == Target::Line(2)).then_some(at)) else { return };
+    if begin(s, screen(s, side)) {
+        moved(s, screen(s, V2::new(side.x, side.y - 9_000_000)), Mods { cmd: true, ..Mods::default() });
+    }
 }
 
 pub fn sheet_scene(s: &mut State) {
@@ -727,6 +749,172 @@ mod tests {
         assert_eq!(kept[2].x - kept[3].x, 6 * unit, "with Ctrl the side keeps its length");
         assert_eq!(kept[2].y, kept[3].y);
         assert!(kept[2].y > 10 * unit - unit, "and it moved up");
+    }
+
+    #[test]
+    fn a_polygon_side_dragged_with_the_pointer_keeps_its_length_from_the_move_at_which_ctrl_is_held() {
+        use rune::{Mods as KeyMods, PhysicalInput, PointerButton};
+        if !std::path::Path::new(PIC).is_file() {
+            return;
+        }
+        let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
+        rt.update(|s: &mut State, _| {
+            s.install(crate::shell::open::open(std::path::Path::new(PIC), s.look(), None).unwrap());
+            s.manager.shown = false;
+            s.set_view(View::Board);
+        });
+        rt.frame(1.0 / 60.0);
+        let canvas = crate::shell::layout_tests::rect_of(&rt, &format!("canvas{}", crate::shell::BOARD));
+        let (mut id, mut start, mut corners) = (None, (0.0f32, 0.0f32), Vec::new());
+        rt.update(|s: &mut State, _| {
+            let middle = s.engine.as_ref().unwrap().design().pcb().footprints[0].pos;
+            s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], 2e-5));
+            let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
+            let polygon = drawn(s, "board.add_polygon", json!({ "points": [at(-14_000_000, -8_000_000), at(14_000_000, -8_000_000), at(10_000_000, 8_000_000), at(-10_000_000, 8_000_000)] }));
+            corners = points(s, polygon);
+            let side = line_center(s, polygon, 2);
+            let local = screen(s, side);
+            start = (canvas[0] + local[0], canvas[1] + local[1]);
+            id = Some(polygon);
+        });
+        let id = id.unwrap();
+        rt.frame(1.0 / 60.0);
+        rt.button_down(start.0, start.1, PointerButton::Primary);
+        rt.pointer_move(start.0, start.1 - 10.0);
+        rt.frame(1.0 / 60.0);
+        rt.physical_input(PhysicalInput::Modifiers(KeyMods { cmd: true, ctrl: true, ..KeyMods::default() }));
+        rt.pointer_move(start.0, start.1 - 120.0);
+        rt.frame(1.0 / 60.0);
+        rt.button_up(start.0, start.1 - 120.0, PointerButton::Primary);
+        rt.frame(1.0 / 60.0);
+        rt.physical_input(PhysicalInput::Modifiers(KeyMods::default()));
+        rt.update(|s: &mut State, _| {
+            let moved = points(s, id);
+            assert_eq!(moved[2].x - moved[3].x, corners[2].x - corners[3].x, "with Ctrl held the side keeps its length");
+            assert_eq!(moved[2].y, moved[3].y);
+            assert!(moved[2].y < corners[2].y, "and the side moved up with the pointer");
+        });
+    }
+
+    #[test]
+    fn a_polygon_side_dragged_with_the_pointer_to_the_neighbourhood_of_an_anchor_puts_its_middle_on_the_anchor() {
+        use rune::PointerButton;
+        if !std::path::Path::new(PIC).is_file() {
+            return;
+        }
+        let mut rt = crate::shell::layout_tests::runtime(1440.0, 900.0);
+        rt.update(|s: &mut State, _| {
+            s.install(crate::shell::open::open(std::path::Path::new(PIC), s.look(), None).unwrap());
+            s.manager.shown = false;
+            s.set_view(View::Board);
+        });
+        rt.frame(1.0 / 60.0);
+        let canvas = crate::shell::layout_tests::rect_of(&rt, &format!("canvas{}", crate::shell::BOARD));
+        let (mut id, mut start, mut aim, mut anchor) = (None, (0.0f32, 0.0f32), (0.0f32, 0.0f32), V2::ZERO);
+        rt.update(|s: &mut State, _| {
+            let middle = s.engine.as_ref().unwrap().design().pcb().footprints[0].pos;
+            s.canvases[crate::shell::BOARD].jump_to(([f64::from(middle.x), f64::from(middle.y)], 2e-5));
+            let at = |x: i32, y: i32| json!([middle.x + x, middle.y + y]);
+            let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+            let polygon = drawn(s, "board.add_polygon", json!({ "layer": layer, "points": [at(-10_000_000, -8_000_000), at(10_000_000, -8_000_000), at(10_000_000, 8_000_000), at(-10_000_000, 8_000_000)] }));
+            let side = line_center(s, polygon, 2);
+            let grid = i32::try_from(s.grid()).expect("the grid fits");
+            anchor = V2::new(side.x, side.y - 8 * grid + 100_000);
+            s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": layer, "start": [anchor.x - 3_000_000, anchor.y], "end": [anchor.x, anchor.y] }) }).unwrap();
+            s.set_selection(std::collections::HashSet::from([polygon]));
+            let (from, to) = (screen(s, side), screen(s, V2::new(anchor.x, anchor.y - 100_000)));
+            start = (canvas[0] + from[0], canvas[1] + from[1]);
+            aim = (canvas[0] + to[0], canvas[1] + to[1]);
+            id = Some(polygon);
+        });
+        let id = id.unwrap();
+        rt.frame(1.0 / 60.0);
+        rt.button_down(start.0, start.1, PointerButton::Primary);
+        rt.pointer_move(start.0, start.1 - 10.0);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_move(aim.0, aim.1);
+        rt.frame(1.0 / 60.0);
+        rt.button_up(aim.0, aim.1, PointerButton::Primary);
+        rt.frame(1.0 / 60.0);
+        rt.update(|s: &mut State, _| {
+            let moved = points(s, id);
+            assert_eq!((moved[2].y, moved[3].y), (anchor.y, anchor.y), "the side moves to the anchor 100 micrometres past the grid line that the pointer is on");
+        });
+    }
+
+    #[test]
+    fn a_proposal_that_waits_for_the_extension_timeout_is_accepted_by_the_poll_and_the_cursor_snaps_again() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        center_view(&mut s, origin);
+        let id = drawn(&mut s, "board.add_rectangle", json!({ "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
+        let corner = points(&s, id)[2];
+        let at = screen(&s, corner);
+        assert!(begin(&mut s, at));
+        s.ui.pointer = Some(at);
+        let ids = [Kiid([1; 16]), Kiid([2; 16]), Kiid([3; 16])];
+        let Some(Active::PointEdit(edit)) = &mut s.tools.active else { panic!("the point editor runs") };
+        edit.snapper.construction.set_timeout_ms(20);
+        for id in ids {
+            edit.snapper.construction.propose_construction_items(crate::shell::tools::construction::temporary_batch(&[id]), false, crate::shell::tools::construction::now_ms());
+        }
+        assert!(edit.snapper.construction.pending_due_ms().is_some(), "the third temporary batch waits for the timeout");
+        assert!(!edit.snapper.construction.involves_all_given_real_items(&[ids[2]]));
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        let mut tx = rune::Tx::default();
+        assert!(crate::shell::tools::poll(&mut s, 0.0, &mut tx), "the poll reports a change when the timeout accepts the proposal");
+        let Some(Active::PointEdit(edit)) = &s.tools.active else { panic!("the point editor still runs") };
+        assert!(edit.snapper.construction.involves_all_given_real_items(&[ids[2]]), "the batch is active without a pointer event");
+        assert_eq!(edit.snapper.construction.pending_due_ms(), None);
+    }
+
+    #[test]
+    fn the_point_editor_shows_the_snap_marker_on_the_anchor_that_the_dragged_point_took() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        s.canvases[crate::shell::BOARD].jump_to(([f64::from(origin.x + 10_000_000), f64::from(origin.y + 6_000_000)], 2e-5));
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+        let id = drawn(&mut s, "board.add_rectangle", json!({ "layer": layer, "start": [origin.x, origin.y], "end": [origin.x + 8_000_000, origin.y + 6_000_000] }));
+        let target = V2::new(origin.x + 20_210_000, origin.y + 13_190_000);
+        s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": layer, "start": [target.x, target.y], "end": [target.x + 4_000_000, target.y + 3_000_000] }) }).unwrap();
+        s.set_selection(HashSet::from([id]));
+        let corner = points(&s, id)[2];
+        let at = screen(&s, corner);
+        assert!(begin(&mut s, at));
+        let marker = |s: &State| matches!(&s.tools.active, Some(Active::PointEdit(edit)) if edit.cursor.is_some());
+        assert!(!marker(&s), "no move yet: no marker");
+        let near = V2::new(target.x + 30_000, target.y + 20_000);
+        let to_near = screen(&s, near);
+        assert!(moved(&mut s, to_near, Mods::default()));
+        assert!(marker(&s), "the corner took the end of the line: the marker shows on it");
+        assert_eq!(points(&s, id)[2], target);
+        let away = V2::new(origin.x + 12_000_000, origin.y + 9_300_000);
+        let to_away = screen(&s, away);
+        assert!(moved(&mut s, to_away, Mods::default()));
+        assert!(!marker(&s), "away from every anchor the marker is gone");
+    }
+
+    #[test]
+    fn the_original_end_of_a_dragged_line_is_the_snap_line_origin_near_it_without_being_snapped_to() {
+        let Some(mut s) = board_state() else { return };
+        let origin = V2::new(60_000_000, 60_000_000);
+        s.canvases[crate::shell::BOARD].jump_to(([f64::from(origin.x + 10_000_000), f64::from(origin.y + 6_000_000)], 2e-5));
+        let layer = s.doc.layer(s.doc.active_layer).map(|row| row.name.clone()).expect("an active layer");
+        let end = V2::new(origin.x + 12_210_000, origin.y + 9_190_000);
+        let id = drawn(&mut s, "board.add_line", json!({ "layer": layer, "start": [origin.x, origin.y], "end": [end.x, end.y] }));
+        let at = screen(&s, end);
+        assert!(begin(&mut s, at));
+        let near = screen(&s, V2::new(end.x + 30_000, end.y + 20_000));
+        assert!(moved(&mut s, near, Mods::default()));
+        assert_ne!(points(&s, id)[1], end, "the original end is a reference: the cursor does not snap to it");
+        let origin_of_line = match &s.tools.active {
+            Some(Active::PointEdit(edit)) => edit.snapper.lines.get_snap_line_origin(),
+            _ => None,
+        };
+        assert_eq!(origin_of_line, Some(end), "but it is the origin of the snap lines");
+        let away = screen(&s, V2::new(end.x + 5_000_000, end.y + 3_000_000));
+        assert!(moved(&mut s, away, Mods::default()));
+        assert_ne!(points(&s, id)[1].y, end.y, "away from the reference the end follows the pointer");
     }
 
     #[test]

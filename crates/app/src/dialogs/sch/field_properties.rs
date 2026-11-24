@@ -8,7 +8,7 @@ use kelvin_engine::properties::symbol_view::{Owner, SymbolView};
 use kelvin_engine::sch::annotate::symbol_ref;
 use kelvin_engine::sch::bounding_box::field_drawn_pos;
 use kelvin_engine::sch::common::{Color, HAlign, KiidPath, VAlign, unescape_string};
-use kelvin_engine::sch::field::{Field, FieldId, FieldParent};
+use kelvin_engine::sch::field::{Field, FieldId, FieldParent, is_generated_field};
 use kelvin_engine::sch::lib_symbol::LibSymbol;
 use kelvin_engine::sch::screen::SchItem;
 use serde_json::{Value, json};
@@ -304,6 +304,9 @@ fn changed(form: &mut Form, name: &str) {
     form.choose("unit", &string("unit"));
     for key in ["text", "font", "color"] {
         form.fill(key, &string(key));
+    }
+    if let Some(field) = form.fields.iter_mut().find(|field| field.def.name == "text") {
+        field.read_only = is_generated_field(&chosen);
     }
     for key in ["size", "x", "y"] {
         form.fill_length(key, row[key].as_i64().unwrap_or_default());

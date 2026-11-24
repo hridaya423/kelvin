@@ -183,3 +183,40 @@ call("pr.project.SetVariant", lambda: (pr_project.AddVariant("Alt"), pr_project.
 pr_saved_fields = os.path.join(os.path.dirname(BOARD_PATH), "pr_saved_fields.kicad_pcb")
 call("pr.fresh.SaveBoard", lambda: pcbnew.SaveBoard(pr_saved_fields, pr_fresh))
 call("pr.fresh.saved.digest", lambda: pr_saved_digest(pr_saved_fields))
+
+
+def pr_bezier(control):
+    shape = pcbnew.PCB_SHAPE()
+    shape.SetShape(pcbnew.SHAPE_T_BEZIER)
+    shape.SetStart(pcbnew.VECTOR2I(*control[0]))
+    shape.SetBezierC1(pcbnew.VECTOR2I(*control[1]))
+    shape.SetBezierC2(pcbnew.VECTOR2I(*control[2]))
+    shape.SetEnd(pcbnew.VECTOR2I(*control[3]))
+    return shape
+
+
+def pr_bezier_state(shape):
+    points = [[point.x, point.y] for point in shape.GetBezierPoints()]
+    box = shape.GetBoundingBox()
+    return [len(points), points[:3], points[-2:], shape.GetLength(), [box.GetX(), box.GetY(), box.GetWidth(), box.GetHeight()], shape.GetPointCount(), [shape.GetCenter().x, shape.GetCenter().y]]
+
+
+PR_MM = 1000000
+PR_CURVES = {
+    "s": [(0, 0), (10 * PR_MM, 20 * PR_MM), (20 * PR_MM, -20 * PR_MM), (30 * PR_MM, 0)],
+    "loop": [(0, 0), (40 * PR_MM, 40 * PR_MM), (-40 * PR_MM, 40 * PR_MM), (40 * PR_MM, 0)],
+    "line": [(0, 0), (10 * PR_MM, 0), (20 * PR_MM, 0), (30 * PR_MM, 0)],
+    "tiny": [(0, 0), (1000, 2000), (3000, -2000), (4000, 0)],
+}
+for pr_name, pr_control in PR_CURVES.items():
+    pr_curve = pr_bezier(pr_control)
+    call(f"pr.bezier.{pr_name}.before", lambda: pr_bezier_state(pr_curve))
+    for pr_error in (5000, 1000, 200, 100000):
+        call(f"pr.bezier.{pr_name}.rebuild({pr_error})", lambda: (pr_curve.RebuildBezierToSegmentsPointsList(pr_error), pr_bezier_state(pr_curve))[1])
+    call(f"pr.bezier.{pr_name}.Move", lambda: (pr_curve.Move(pcbnew.VECTOR2I(3 * PR_MM, -2 * PR_MM)), pr_bezier_state(pr_curve))[1])
+    call(f"pr.bezier.{pr_name}.Rotate", lambda: (pr_curve.Rotate(pcbnew.VECTOR2I(PR_MM, PR_MM), pcbnew.EDA_ANGLE(33, pcbnew.DEGREES_T)), pr_bezier_state(pr_curve))[1])
+
+for pr_item in sample([shape for shape in list(board.GetDrawings()) + [d for fp in pr_footprints for d in fp.GraphicalItems()] if shape.GetClass() == "PCB_SHAPE" and shape.GetShape() == pcbnew.SHAPE_T_BEZIER], uuid_of):
+    pr_id = uuid_of(pr_item)
+    call(f"pr.bezier[{pr_id}].state", lambda: pr_bezier_state(pr_item))
+    call(f"pr.bezier[{pr_id}].rebuild", lambda: (pr_item.RebuildBezierToSegmentsPointsList(2500), pr_bezier_state(pr_item))[1])

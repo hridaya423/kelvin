@@ -351,6 +351,7 @@ fn gerbers() -> Command {
     arguments.push(check_zones());
     arguments.push(variants());
     arguments.push(Arg::flag(&["--board-plot-params"], "Use the Gerber plot settings already configured in the board file"));
+    arguments.push(Arg::string(&["--plot-sequence"], "", "LAYER_LIST", "Plot exactly this layer sequence into the file of its first layer").hidden());
     Command::new(
         "gerbers",
         "Plot multiple Gerbers for a PCB, including the ability to use stored board plot settings",
@@ -381,6 +382,7 @@ fn gerbers() -> Command {
                 return Err(Failure::new(ERR_ARGS, "Gerber coordinate precision should be either 5 or 6"));
             }
             job.use_board_plot_params = args.flag("--board-plot-params");
+            job.plot_sequence = Some(args.string("--plot-sequence")).filter(|sequence| !sequence.is_empty());
             Ok(Job::ExportPcbGerbers(job))
         }),
         arguments,

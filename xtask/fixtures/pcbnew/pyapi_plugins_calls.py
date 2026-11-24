@@ -215,9 +215,7 @@ def bulk_one(library, step, offset):
     answer = []
     for chosen_name in chosen:
         original = open(source + "/" + chosen_name + ".kicad_mod", "rb").read()
-        if b"(zone" in original or b"(group" in original or b"(xyz -0" in original:
-            continue
-        footprint = pcbnew.FootprintLoad(source, chosen_name)
+        footprint = pcbnew.FootprintLoad(source, chosen_name, b"(group" in original)
         PLUGIN.FootprintSave(target, footprint)
         written = open(target + "/" + chosen_name + ".kicad_mod", "rb").read()
         stripped = re.sub(rb'\(uuid "[0-9a-f-]{36}"\)', b'(uuid "U")', written)
@@ -227,3 +225,28 @@ def bulk_one(library, step, offset):
 
 for bulk_library in BULK_LIBS:
     call("lib.bulk." + bulk_library, lambda: bulk_one(bulk_library, 17, 3))
+
+
+SPECIAL = re.compile(rb"^\s*\(zone$|^\s*\(group |\(xyz -0 |\(xyz [-0-9.]+ -0 |\(xyz [-0-9.]+ [-0-9.]+ -0\)", re.M)
+ANY_UUID = re.compile(rb'"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"')
+
+
+def special_one(library):
+    source = BULK_ROOT + "/" + library
+    target = LIB_DIR + "/special_" + library
+    os.makedirs(target, exist_ok=True)
+    answer = []
+    for name in pcbnew.FootprintEnumerate(source):
+        original = open(source + "/" + name + ".kicad_mod", "rb").read()
+        if not SPECIAL.search(original):
+            continue
+        footprint = pcbnew.FootprintLoad(source, name, b"(group" in original)
+        PLUGIN.FootprintSave(target, footprint)
+        written = open(target + "/" + name + ".kicad_mod", "rb").read()
+        answer.append([name, hashlib.sha256(ANY_UUID.sub(b'"U"', written)).hexdigest()])
+    return answer
+
+
+for special_library in sorted(entry for entry in os.listdir(BULK_ROOT) if entry.endswith(".pretty")):
+    call("lib.special." + special_library, lambda: special_one(special_library))
+

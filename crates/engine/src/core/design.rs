@@ -217,6 +217,7 @@ pub struct Design {
     pub bus_aliases: BTreeMap<String, Vec<String>>,
     pub drawing_sheet: DrawingSheet,
     pub libraries: Vec<LibraryDoc>,
+    pub keep_nets_on_commit: bool,
 }
 
 impl Design {
@@ -256,6 +257,7 @@ impl Design {
             bus_aliases: BTreeMap::new(),
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
+            keep_nets_on_commit: false,
         }
     }
 
@@ -613,8 +615,11 @@ impl Design {
     }
 
     pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
+        let keep_nets = self.keep_nets_on_commit;
         let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board))?;
+        data.algo.keep_nets = keep_nets;
         data.recalculate_ratsnest(board);
+        data.algo.keep_nets = false;
         Some(std::mem::take(&mut data.algo.net_changes))
     }
 

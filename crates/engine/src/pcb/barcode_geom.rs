@@ -32,6 +32,8 @@ pub struct BarcodeShape {
     pub text_poly: ShapePolySet,
     pub bbox: Box2I,
     pub last_error: String,
+    pub width: i32,
+    pub height: i32,
 }
 
 fn chain(points: [V2; 4]) -> ShapeLineChain {
@@ -87,53 +89,68 @@ fn is_side_specific(board: &Board, layer: PcbLayerId) -> bool {
 }
 
 impl Barcode {
-    fn text_item(&self) -> Text {
+    fn text_item(&self, text_position: V2) -> Text {
         let mut text = Text::new_on_board();
         text.layer = self.layer;
         text.base.text = self.text.clone();
-        text.base.pos = self.pos;
+        text.base.pos = text_position;
         text.base.set_text_size(V2::new(self.text_size.max(1), self.text_size.max(1)));
         text.base.visible = self.show_text;
         text
     }
 
     pub fn shown_text(&self, board: &Board, footprint: Option<&Footprint>) -> String {
-        shown_text(board, footprint, &self.text_item(), 0)
+        shown_text(board, footprint, &self.text_item(self.pos), 0)
     }
 
-    pub fn assemble(&self, board: &Board, footprint: Option<&Footprint>) -> BarcodeShape {
-        let text = self.text_item();
-        let shown = shown_text(board, footprint, &text, 0);
-        let max_error = board.design.max_error;
-        let (mut symbol_poly, last_error) = compute_barcode(self, &shown);
+    pub fn compute_symbol(&self, board: &Board, footprint: Option<&Footprint>) -> (ShapePolySet, String) {
+        compute_barcode(self, &self.shown_text(board, footprint))
+    }
 
+    pub fn set_rect(&self, symbol_poly: &mut ShapePolySet, top_left: V2, bottom_right: V2) -> (V2, i32, i32) {
         let bbox = symbol_poly.bbox(0);
         let (old_w, old_h) = (bbox.width(), bbox.height());
+        let new_position = V2::new(ki_round(f64::from(top_left.x.wrapping_add(bottom_right.x)) / 2.0), ki_round(f64::from(top_left.y.wrapping_add(bottom_right.y)) / 2.0));
+        symbol_poly.move_by(new_position - self.pos);
         let min_iu = mm_to_iu(0.01).max(1);
-        let new_w = (self.width / 2).wrapping_mul(2).max(min_iu);
-        let new_h = (self.height / 2).wrapping_mul(2).max(min_iu);
+        let new_w = bottom_right.x.wrapping_sub(top_left.x).max(min_iu);
+        let new_h = bottom_right.y.wrapping_sub(top_left.y).max(min_iu);
         let scale_x = if old_w != 0 { f64::from(new_w) / old_w as f64 } else { 1.0 };
         let scale_y = if old_h != 0 { f64::from(new_h) / old_h as f64 } else { 1.0 };
         symbol_poly.scale(scale_x, scale_y, bbox.center());
-        let delta = self.pos - symbol_poly.bbox(0).center();
+        let delta = new_position - symbol_poly.bbox(0).center();
         if delta != V2::new(0, 0) {
             symbol_poly.move_by(delta);
         }
+        (new_position, new_w, new_h)
+    }
 
-        let mut text_poly = ShapePolySet::new();
-        if self.show_text && symbol_poly.outline_count() != 0 {
-            let mut shape = simplified_text_shape(&text.base, &shown, ANGLE_0, max_error);
-            if shape.outline_count() != 0 {
-                let text_bbox = shape.bbox(0);
-                let symbol_bbox = symbol_poly.bbox(0);
-                let text_offset = mm_to_iu(1.0);
-                shape.move_by(V2::new(
-                    symbol_bbox.center().x - text_bbox.center().x,
-                    symbol_bbox.bottom() - text_bbox.top() + text_offset,
-                ));
-                text_poly = shape;
-            }
+    pub fn compute_text_poly(&self, board: &Board, footprint: Option<&Footprint>, symbol_poly: &ShapePolySet, text_position: V2) -> ShapePolySet {
+        let text = self.text_item(text_position);
+        let shown = shown_text(board, footprint, &text, 0);
+        if !self.show_text {
+            return ShapePolySet::new();
         }
+        let mut shape = simplified_text_shape(&text.base, &shown, ANGLE_0, board.design.max_error);
+        if shape.outline_count() == 0 || symbol_poly.outline_count() == 0 {
+            return ShapePolySet::new();
+        }
+        let text_bbox = shape.bbox(0);
+        let symbol_bbox = symbol_poly.bbox(0);
+        let text_offset = mm_to_iu(1.0);
+        shape.move_by(V2::new(symbol_bbox.center().x - text_bbox.center().x, symbol_bbox.bottom() - text_bbox.top() + text_offset));
+        shape
+    }
+
+    pub fn assemble(&self, board: &Board, footprint: Option<&Footprint>) -> BarcodeShape {
+        self.assemble_with_text_at(board, footprint, self.pos)
+    }
+
+    pub fn assemble_with_text_at(&self, board: &Board, footprint: Option<&Footprint>, text_position: V2) -> BarcodeShape {
+        let (mut symbol_poly, last_error) = self.compute_symbol(board, footprint);
+        let half = V2::new(self.width / 2, self.height / 2);
+        let (_, new_w, new_h) = self.set_rect(&mut symbol_poly, self.pos - half, self.pos + half);
+        let text_poly = self.compute_text_poly(board, footprint, &symbol_poly, text_position);
 
         let mut poly = ShapePolySet::new();
         poly.append_set(&symbol_poly);
@@ -169,7 +186,7 @@ impl Barcode {
             poly.rotate(geom_angle(self.angle), self.pos);
         }
         let bbox = poly.bbox(0);
-        BarcodeShape { poly, symbol_poly, text_poly, bbox, last_error }
+        BarcodeShape { poly, symbol_poly, text_poly, bbox, last_error, width: new_w, height: new_h }
     }
 
     pub fn transform_shape_to_polygon(

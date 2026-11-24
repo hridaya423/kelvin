@@ -738,6 +738,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
     def Remove(self, item, *_mode):
         pool = self._pool_for(item)
         pool[:] = [member for member in pool if member is not item]
+        groups = self._cache.get("groups")
+        if groups is not None:
+            groups[:] = [member for member in groups if member is not item]
         if any(added is item for added in self._added):
             self._added = [added for added in self._added if added is not item]
         elif item.m_Uuid.AsString():

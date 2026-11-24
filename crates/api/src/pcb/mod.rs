@@ -16,6 +16,7 @@ mod query;
 mod query_library;
 mod query_targets;
 mod query_board;
+mod query_barcode;
 mod query_geometry;
 mod query_item;
 mod query_netclass;

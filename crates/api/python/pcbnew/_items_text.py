@@ -16,6 +16,13 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
     _mask_field = 7
+    Serialize = BOARD_CONNECTED_ITEM.Serialize
+    Deserialize = BOARD_CONNECTED_ITEM.Deserialize
+
+    def TransformShapeToPolygon(self, aBuffer, aLayer, aClearance, aError, aErrorLoc, ignoreLineWidth=False):
+        if not ignoreLineWidth:
+            return BOARD_CONNECTED_ITEM.TransformShapeToPolygon(self, aBuffer, aLayer, aClearance, aError, aErrorLoc)
+        return EDA_SHAPE.TransformShapeToPolygon(self, aBuffer, aClearance, aError, aErrorLoc, True, False)
 
     def HasLineStroke(self):
         return True
@@ -538,6 +545,9 @@ class EDA_TEXT(EDA_TEXT_SET):
 class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
     _class_name = "PCB_TEXT"
     _type = C.PCB_TEXT_T
+    Serialize = BOARD_ITEM.Serialize
+    Deserialize = BOARD_ITEM.Deserialize
+    Replace = BOARD_ITEM.Replace
 
     def GetCenter(self):
         return self.GetBoundingBox().GetCenter()
@@ -1224,16 +1234,6 @@ class PCB_DIM_CENTER(PCB_DIMENSION_BASE):
     _type = C.PCB_DIM_CENTER_T
 
 
-class PCB_BARCODE(BOARD_ITEM):
-    _class_name = "PCB_BARCODE"
-    _type = C.PCB_BARCODE_T
-
-    def GetClass(self):
-        return "BARCODE"
-
-    PyGetClass = GetClass
-
-
 class PCB_REFERENCE_IMAGE(IMAGE_VIEW, BOARD_ITEM):
     _class_name = "PCB_REFERENCE_IMAGE"
 
@@ -1252,3 +1252,6 @@ class PCB_REFERENCE_IMAGE(IMAGE_VIEW, BOARD_ITEM):
     def GetLayer(self):
         return C.F_Cu
     _type = C.PCB_REFERENCE_IMAGE_T
+
+
+from ._barcode import PCB_BARCODE  # noqa: E402,F401

@@ -438,11 +438,12 @@ impl PcbHandler {
             }
             let id = item.uuid();
             let packed = match existing.expect("an update names an item") {
-                ItemRef::Footprint(_) => {
-                    let NewItem::Footprint(footprint) = item else {
+                ItemRef::Footprint(stored) => {
+                    let NewItem::Footprint(mut footprint) = item else {
                         results.push((ok, Any::default()));
                         continue;
                     };
+                    adopt_stored_arc_centers(&mut footprint, stored);
                     let packed = ItemRef::Footprint(&footprint).pack(&ctx);
                     pending.footprints.insert(id, footprint);
                     packed

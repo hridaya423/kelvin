@@ -246,11 +246,23 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         self._title_block = title_block
         self._title_block_dirty = True
 
+    def _wrap_selected(self, message):
+        item = items.wrap(message, self)
+        if self._session.selection is None:
+            self._session.selection = self._session.selected_ids()
+        if item is not None and message.id.value in self._session.selection:
+            item._flags |= C.SELECTED
+        return item
+
+    def _selected_items(self):
+        pools = (self._footprints(), self._tracks(), self._drawings(), self._zones())
+        return [item for pool in pools for item in pool if item.IsSelected()]
+
     def _load(self, name, kinds):
         if self._session is None:
             return None
         if name not in self._cache:
-            self._cache[name] = [items.wrap(message, self) for message in self._session.get_items(kinds)]
+            self._cache[name] = [self._wrap_selected(message) for message in self._session.get_items(kinds)]
         return self._cache[name]
 
     def _footprints(self):
@@ -906,7 +918,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         for message in self._session.get_items(kinds):
             known = current.get(message.id.value)
             if known is None:
-                known = items.wrap(message, self)
+                known = self._wrap_selected(message)
             else:
                 known._proto.CopyFrom(message)
                 if isinstance(known, items.FOOTPRINT):

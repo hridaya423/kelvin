@@ -433,7 +433,10 @@ def wxSetDefaultPyEncoding(encoding):
 
 
 def GetCurrentSelection():
-    return DRAWINGS([])
+    from ._board import _current
+
+    board = _current["board"]
+    return DRAWINGS([] if board is None or board._session is None else board._selected_items())
 
 
 def new_clone(aItem):

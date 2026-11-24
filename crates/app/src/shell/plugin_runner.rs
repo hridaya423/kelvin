@@ -10,6 +10,7 @@ use std::thread::JoinHandle;
 use kelvin_api::plugin::{PluginActionScope, PluginManager, PluginRuntimeType, plugin_directories as api_plugin_directories, python_environments_path};
 use kelvin_engine::project::env_vars::stock_data_dir;
 use kelvin_engine::project::platform::user_document_path;
+use kelvin_engine::settings::settings_manager::{Platform, calculate_user_settings_path};
 use serde_json::Value;
 
 use super::State;
@@ -30,6 +31,7 @@ pub struct Entry {
 struct Running {
     name: String,
     receiver: Receiver<Result<(), String>>,
+    live_from_undo_depth: Option<usize>,
 }
 
 struct ApiRun {
@@ -48,6 +50,8 @@ pub struct Plugins {
     api_actions: BTreeMap<usize, String>,
     icons: Option<Box<HashMap<String, rune::Pixels>>>,
     api_run: Option<Box<ApiRun>>,
+    #[cfg(test)]
+    pub(crate) third_party: Option<PathBuf>,
 }
 
 pub fn parse_entries(text: &str) -> Vec<Entry> {
@@ -169,8 +173,17 @@ fn kelvin_program() -> Option<PathBuf> {
     std::env::var_os("KELVIN_BINARY").map(PathBuf::from).or_else(|| executable_folder().map(|folder| folder.join(name)).filter(|path| path.is_file()))
 }
 
+fn private_python_next_to(settings: &Path) -> Option<PathBuf> {
+    let python = settings.with_file_name("plugin-venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
+    python.is_file().then_some(python)
+}
+
+fn private_python() -> Option<PathBuf> {
+    private_python_next_to(&calculate_user_settings_path(Platform::current(), &|name| std::env::var(name).ok(), false, true))
+}
+
 pub(super) fn python_program() -> PathBuf {
-    std::env::var_os("KELVIN_PYTHON").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }))
+    std::env::var_os("KELVIN_PYTHON").map(PathBuf::from).or_else(private_python).unwrap_or_else(|| PathBuf::from(if cfg!(windows) { "python" } else { "python3" }))
 }
 
 fn plugin_directories() -> [String; 3] {
@@ -183,26 +196,31 @@ fn plugin_directories() -> [String; 3] {
     ]
 }
 
-fn runner(arguments: &[&str]) -> Result<Command, String> {
-    let package = package_folder().ok_or("The Python package pcbnew of Kelvin is not found: set KELVIN_PCBNEW_PATH.")?;
-    let program = kelvin_program().ok_or("The kelvin program is not found next to the app: set KELVIN_BINARY.")?;
-    let [bundle, user, third_party] = plugin_directories();
-    let mut command = Command::new(python_program());
-    command
-        .args(["-m", "pcbnew._runner"])
-        .args(["--bundle", &bundle, "--user", &user, "--thirdparty", &third_party])
-        .args(arguments)
-        .env("PYTHONPATH", &package)
-        .env("KELVIN_BINARY", program)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
+impl State {
+    fn runner(&self, arguments: &[&str]) -> Result<Command, String> {
+        let package = package_folder().ok_or("The Python package pcbnew of Kelvin is not found: set KELVIN_PCBNEW_PATH.")?;
+        let [bundle, user, third_party] = plugin_directories();
+        #[cfg(test)]
+        let third_party = self.plugins.third_party.as_ref().map_or(third_party, |folder| folder.to_string_lossy().into_owned());
+        let mut command = Command::new(self.python_interpreter());
+        command
+            .args(["-m", "pcbnew._runner"])
+            .args(["--bundle", &bundle, "--user", &user, "--thirdparty", &third_party])
+            .args(arguments)
+            .env("PYTHONPATH", &package)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(program) = kelvin_program() {
+            command.env("KELVIN_BINARY", program);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        Ok(command)
     }
-    Ok(command)
 }
 
 fn last_lines(text: &[u8]) -> String {
@@ -213,7 +231,7 @@ fn last_lines(text: &[u8]) -> String {
 
 impl State {
     pub fn refresh_plugins(&mut self) {
-        let outcome = runner(&["list"]).and_then(|mut command| command.output().map_err(|error| format!("Python did not start: {error}")));
+        let outcome = self.runner(&["list"]).and_then(|mut command| command.output().map_err(|error| format!("Python did not start: {error}")));
         let swig = match outcome {
             Ok(output) if output.status.success() => {
                 let text = String::from_utf8_lossy(&output.stdout);
@@ -334,23 +352,33 @@ impl State {
         let Some(engine) = self.engine.as_ref() else { return };
         let Some((path, _)) = engine.design().board.as_ref() else { return };
         let board = path.clone();
-        if super::plot::unsaved(engine) {
-            self.toast(entry.name, "Unsaved changes are not in the file: save first.", false);
-            return;
+        let undo_depth = engine.undo_depth();
+        self.start_api_for_plugin();
+        let live = self.api_socket().zip(self.api_token());
+        if live.is_none() {
+            let Some(engine) = self.engine.as_ref() else { return };
+            if super::plot::unsaved(engine) {
+                self.toast(entry.name, "Unsaved changes are not in the file: save first.", false);
+                return;
+            }
+            let backup = PathBuf::from(format!("{}.before-plugin", board.to_string_lossy()));
+            if let Err(error) = std::fs::copy(&board, &backup) {
+                self.toast(entry.name, format!("The backup of the board did not write: {error}"), false);
+                return;
+            }
         }
-        let backup = PathBuf::from(format!("{}.before-plugin", board.to_string_lossy()));
-        if let Err(error) = std::fs::copy(&board, &backup) {
-            self.toast(entry.name, format!("The backup of the board did not write: {error}"), false);
-            return;
-        }
-        let command = runner(&["run", &index.to_string(), &board.to_string_lossy()]);
-        let mut command = match command {
+        let (index_text, board_text) = (index.to_string(), board.to_string_lossy().into_owned());
+        let arguments: &[&str] = if live.is_some() { &["run", &index_text] } else { &["run", &index_text, &board_text] };
+        let mut command = match self.runner(arguments) {
             Ok(command) => command,
             Err(message) => {
                 self.toast(entry.name, message, false);
                 return;
             }
         };
+        if let Some((socket, token)) = &live {
+            command.env("KICAD_API_SOCKET", socket).env("KICAD_API_TOKEN", token);
+        }
         let (sender, receiver) = channel();
         let waker = self.waker.clone();
         std::thread::spawn(move || {
@@ -365,7 +393,7 @@ impl State {
             }
         });
         self.toast(entry.name.clone(), "Running...", false);
-        self.plugins.running = Some(Running { name: entry.name, receiver });
+        self.plugins.running = Some(Running { name: entry.name, receiver, live_from_undo_depth: live.map(|_| undo_depth) });
     }
 
     pub fn take_plugin_run(&mut self) -> bool {
@@ -388,7 +416,16 @@ impl State {
         }
         let Some(running) = self.plugins.running.as_ref() else { return false };
         let Ok(outcome) = running.receiver.try_recv() else { return false };
-        let Running { name, .. } = self.plugins.running.take().expect("a plugin runs");
+        let Running { name, live_from_undo_depth, .. } = self.plugins.running.take().expect("a plugin runs");
+        if let Some(depth) = live_from_undo_depth {
+            if let Some(engine) = self.engine.as_mut() {
+                engine.merge_undo_since(depth, "Apply Action Script");
+            }
+            self.sync_api_server();
+            let outcome = outcome.map(|()| "Finished.".to_owned());
+            self.toast(name, outcome.unwrap_or_else(|message| message), false);
+            return true;
+        }
         match outcome {
             Ok(()) => {
                 self.toast(name, "Finished. The board is loaded again; the file before the run is kept as .before-plugin.", false);
@@ -506,6 +543,91 @@ exit 3
         let _ = std::fs::remove_dir_all(&directory);
     }
 
+    const SELECTION_PROBE: &str = r#"import json
+import os
+
+import pcbnew
+
+
+class SelectionProbe(pcbnew.ActionPlugin):
+    def defaults(self):
+        self.name = "Selection probe"
+        self.category = "Test"
+        self.description = "Reports what the open board shows and moves the selection"
+
+    def Run(self):
+        board = pcbnew.GetBoard()
+        footprints = {f.GetReference(): f for f in board.GetFootprints()}
+        selected = sorted(ref for ref, f in footprints.items() if f.IsSelected())
+        current = sorted(item.GetReference() for item in pcbnew.GetCurrentSelection())
+        seen = {ref: [f.GetPosition().x, f.GetPosition().y] for ref, f in footprints.items()}
+        with open(os.path.join(os.path.dirname(__file__), "report.json"), "w") as handle:
+            json.dump({"selected": selected, "current": current, "seen": seen}, handle)
+        for number, ref in enumerate(selected):
+            f = footprints[ref]
+            f.SetPosition(pcbnew.VECTOR2I(f.GetPosition().x + 2000000, f.GetPosition().y))
+            if number == 0:
+                pcbnew.Refresh()
+
+
+SelectionProbe().register()
+"#;
+
+    #[test]
+    fn a_python_plugin_works_on_the_open_board_sees_the_selection_and_the_unsaved_change_and_one_undo_takes_its_edits_back() {
+        let venv = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").map_or_else(|| "C:/kelvin-build/plugin-venv".into(), PathBuf::from));
+        let python = venv.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
+        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-live") else { return };
+        if !python.is_file() || package_folder().is_none() {
+            let _ = std::fs::remove_dir_all(&directory);
+            return;
+        }
+        s.waker = Some(std::sync::Arc::new(|| {}));
+        s.start_api_for_plugin();
+        if s.api_socket().is_none() {
+            let _ = std::fs::remove_dir_all(&directory);
+            return;
+        }
+        s.ui.common.api_interpreter_path = python.to_string_lossy().into_owned();
+        let folder = directory.join("plugins-live");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("selection_probe.py"), SELECTION_PROBE).unwrap();
+        s.plugins.third_party = Some(folder.clone());
+        let listed = s.runner(&["list"]).unwrap().output().expect("the plugin Python starts");
+        let index = parse_entries(&String::from_utf8_lossy(&listed.stdout)).into_iter().find(|entry| entry.name == "Selection probe").unwrap_or_else(|| panic!("the probe is not listed: {}", String::from_utf8_lossy(&listed.stderr))).index;
+        s.plugins.entries = vec![Entry { index, name: "Selection probe".to_owned(), category: String::new(), class_name: String::new(), description: String::new(), path: String::new(), show_toolbar_button: false }];
+        let footprints: Vec<_> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().take(3).map(|footprint| (footprint.uuid, footprint.reference().to_owned())).collect();
+        let position = |s: &State, id| s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| (footprint.pos.x, footprint.pos.y)).unwrap();
+        let [(first, first_reference), (second, second_reference), (unsaved, _)]: [_; 3] = footprints.try_into().expect("the board has three footprints");
+        s.set_selection([first, second].into_iter().collect());
+        s.engine_call(kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [unsaved.to_string()], "dx": 1_000_000, "dy": 0 }) });
+        let (before, depth) = ([position(&s, first), position(&s, second), position(&s, unsaved)], s.engine.as_ref().unwrap().undo_depth());
+        s.run_plugin(index);
+        assert!(s.plugins.running.is_some(), "the plugin process runs: {:?}", s.ui.toasts.iter().map(|toast| toast.detail.clone()).collect::<Vec<_>>());
+        let started = std::time::Instant::now();
+        while s.plugins.running.is_some() && started.elapsed() < std::time::Duration::from_secs(120) {
+            s.take_api();
+            s.take_plugin_run();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let toasts: Vec<_> = s.ui.toasts.iter().map(|toast| toast.detail.clone()).collect();
+        let report: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("report.json")).unwrap_or_else(|_| panic!("the plugin wrote no report: {toasts:?}"))).unwrap();
+        let mut expected = vec![first_reference.clone(), second_reference.clone()];
+        expected.sort();
+        assert_eq!(report["selected"], serde_json::json!(expected), "IsSelected shows the selection of the app");
+        assert_eq!(report["current"], serde_json::json!(expected), "GetCurrentSelection shows it too");
+        assert_eq!(report["seen"][s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.uuid == unsaved).unwrap().reference()], serde_json::json!([before[2].0, before[2].1]), "the plugin sees the change that is not saved");
+        assert!(toasts.iter().any(|detail| detail == "Finished."), "the run ends well: {toasts:?}");
+        let engine = s.engine.as_ref().unwrap();
+        assert_eq!(engine.undo_depth(), depth + 1, "the two commits of the plugin are one undo step");
+        assert_eq!(position(&s, first), (before[0].0 + 2_000_000, before[0].1), "the first edit is in the open document");
+        assert_eq!(position(&s, second), (before[1].0 + 2_000_000, before[1].1), "the second edit is in the open document");
+        let undone = s.engine.as_mut().unwrap().undo().expect("the entry of the run");
+        assert_eq!(undone.description, "Undo Apply Action Script");
+        assert_eq!([position(&s, first), position(&s, second), position(&s, unsaved)], before, "one undo takes both edits back and keeps the earlier unsaved change");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
     fn copy_folder(from: &Path, to: &Path) {
         std::fs::create_dir_all(to).unwrap();
         for entry in std::fs::read_dir(from).unwrap().flatten() {
@@ -553,6 +675,18 @@ exit 3
             assert!(shown["shown"] == true && shown["width"].as_i64() > Some(100) && shown["height"].as_i64() > Some(50), "{name}: {shown}");
         }
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_private_python_is_the_plugin_venv_next_to_the_settings_folder() {
+        let root = std::env::temp_dir().join(format!("kelvin-private-python-{}", std::process::id()));
+        let settings = root.join("kicad-config");
+        assert_eq!(private_python_next_to(&settings), None);
+        let python = root.join("plugin-venv").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(&python, "").unwrap();
+        assert_eq!(private_python_next_to(&settings), Some(python));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

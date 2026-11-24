@@ -35,6 +35,13 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 ### Interactive test (part 2, needs the user's desktop)
 - `a_wx_plugin_shows_its_window_on_the_desktop` in `crates/app/src/shell/plugin_runner.rs`. Add it to `tests2` of `C:/kelvin-build/run-interactive-tests.cmd`. It needs `kelvin.exe` in `C:/kelvin-build/interactive-bin` (or `KELVIN_BINARY`), the venv above and `D:/kelvin/plugin-fixtures`. Not run by this agent: no desktop session.
 
+### Live document route (2026-11-24)
+- A SWIG action plugin runs on the open board: the app starts its API socket for the run when the preference is off and stops it after; the runner sets `KICAD_API_SOCKET` and `KICAD_API_TOKEN`; `pcbnew.GetBoard()` attaches. `IsSelected()` and `GetCurrentSelection()` read the selection of the app (`take_api` copies it to the API session before each batch). The edits go to the open document through the commits of the API. After the run `Engine::merge_undo_since` joins all entries of the run into one step, `Apply Action Script`. Without a socket the run falls back to the saved file (refuses unsaved changes).
+- Python of the runner: Preferences interpreter, then `KELVIN_PYTHON`, then `plugin-venv` next to the settings folder (`C:/kelvin-build/plugin-venv` next to `kicad-config`), then `python`.
+- Test: `a_python_plugin_works_on_the_open_board_sees_the_selection_and_the_unsaved_change_and_one_undo_takes_its_edits_back` (plugin reads selection and an unsaved move, moves two footprints in two commits, one Undo restores both). `the_private_python_is_the_plugin_venv_next_to_the_settings_folder`. Gates: `cargo xtask kipy-wx` 5 plugins, 0 failed; `cargo xtask kipy` 147/147.
+- `ApiHost` now stops its listener on drop (tests leaked sockets).
+
 ### Left, with the reason
-- The run uses the saved board file, not the live document (`IsSelected` reads the flag of the loaded copy): a live-document route is a larger row of its own.
-- The app runs a wx plugin only when `KELVIN_PYTHON` names the venv's `python.exe`; no setting picks it by itself.
+- A plugin that changes the selection (`AddToSelection`) does not change the selection of the app: only app to API is copied. No plugin of the gate does it.
+- The merge of undo entries refuses when a human edit came in during the run: the run then keeps its separate steps.
+- `a_wx_plugin_shows_its_window_on_the_desktop` still needs the user's desktop session.

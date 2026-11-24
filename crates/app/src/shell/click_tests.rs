@@ -139,6 +139,9 @@ fn the_enter_key_clicks_in_the_symbol_editor_and_the_delete_tool_removes_the_sha
     assert!(matches!(s.tools.active, Some(Active::Delete)), "the Delete tool runs in the symbol editor");
     s.run(Action::CursorClick);
     assert!(!s.symbol_editor.parts.iter().any(|part| part.id == id), "the Enter key clicks, and the tool deletes the shape under the cursor");
+}
+
+#[test]
 fn a_double_click_on_a_field_of_a_symbol_or_a_sheet_that_is_not_selected_yet_selects_it_and_opens_that_field() {
     use kelvin_engine::sch::bounding_box::{field_shown_text, sheet_field_bbox, symbol_field_bbox};
     use kelvin_engine::sch::field::FieldParent;

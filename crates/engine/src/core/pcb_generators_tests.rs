@@ -401,6 +401,9 @@ fn delete_items_with_tracks_removes_a_tuning_pattern_that_has_no_member_left() {
     assert!(engine.design().pcb().generators.is_empty());
     engine.undo().unwrap();
     assert_eq!(engine.design().pcb().generators.len(), 1);
+}
+
+#[test]
 fn flipping_a_tuning_pattern_mirrors_its_origin_and_flips_its_layer_and_its_members_as_kicad_does() {
     use crate::pcb::layer::F_CU;
     let mut engine = corpus_board(ISSUE_17971);

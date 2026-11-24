@@ -10,6 +10,7 @@
 
 - `IPC API command RunAction` (done, 2026-11-24): the 555 KiCad actions of the common and board lists (the earlier count of 551 left out the five `eeschema.Interactive.increment*` actions that the common list holds) each run or sit on a written list: `shell/api_actions.rs` (`special_handler`, the menu route `target_of`, `NO_EFFECT` with 37 names and one reason each, `NOT_PORTED` empty). New port: `board_text.increment` (`EDIT_TOOL::Increment` for board texts). The test `every_kicad_action_of_the_board_editor_runs_or_is_on_a_written_list` proves the split.
 - `IPC API command InteractiveMoveItems` (done, 2026-11-24): the move tool stages the move in the commit of the API client (`ApiServer::stage_call`); the history gets one entry at EndCommit, none at the click. Tests in `kelvin-api` and `kelvin-app`.
+- `Database library: SQL Server driver and data source names` (done, 2026-11-24): SQL Server 2022 in container `kelvin-mssql` (image digest `sha256:4525e3ef...7e13b7f`, port 51433 on 127.0.0.1, 3 GB). 8 of 8 QA cases through the driver `ODBC Driver 17 for SQL Server`: 4 by connection string, 4 by the user data source name `kelvin-test-mssql`; 1 of 1 column-type test. No engine change. Container, volume and data source name removed; the registry under `HKCU\Software\ODBC\ODBC.INI` equals its state before the run. The Docker credential helper fails in session 0, so the image came through the Docker API with an empty `X-Registry-Auth`.
 
 ## For the orchestrator
 - `InteractiveMoveItems`, cancelled move: KiCad 10.0.8 `EDIT_TOOL::doMoveSelection` does not revert an API commit on cancel and leaves the items displaced, while `board_commands.proto` says the tool rolls the commit back. Kelvin follows the proto comment (items back, nothing staged). Say if this needs an entry in `docs/deviations.md`.
@@ -18,7 +19,6 @@
 ## Open, with the reason
 - `Python scripting: plugin runner of the IPC route` (now partial): the five wx plugins need one Python with wx and `kipy`; the KiCad Python has no `kipy`, `protobuf` or `pynng`, and installing them needs the network.
 - JPEG decoder is not libjpeg (up to 3 levels): `docs/polish-list.md`.
-- `Database library: SQL Server driver and data source names`: no SQL Server instance runs here (the installed one is the user's, for another project); a data source name needs a registry write on Windows.
 - `Database library: ODBC manager of Linux and macOS`: needs Linux and macOS runs; WSL has no unixODBC and no Rust, and the downloads need the network.
 
 Scratch PostgreSQL: `C:/kelvin-build/tmp-interchange/pg16` (stopped at the end of the session).

@@ -245,3 +245,19 @@ fn align_to_grid_snaps_the_corners_and_the_pins_of_a_sheet() {
     assert_eq!((sheet.position, sheet.size), (V2::new(G, G), V2::new(10 * G, 10 * G)));
     assert_eq!(sheet.pins[0].text.pos, V2::new(11 * G, 5 * G));
 }
+
+#[test]
+fn a_wire_with_only_its_end_point_selected_keeps_what_its_start_point_touches_in_a_drag() {
+    let no_connect = |id: &str| format!("(no_connect (at {} {}) (uuid \"{id}\"))", mm(0), mm(0));
+    let mut whole = engine("end-whole", &[wire(W1, (0, 0), (4, 0)), no_connect(NC)]);
+    drag(&mut whole, &[W1], 0, 2);
+    assert_eq!(wires(&whole), vec![((0, 2), (4, 2))], "both end points follow");
+
+    let mut end_only = engine("end-only", &[wire(W1, (0, 0), (4, 0)), no_connect(NC)]);
+    let args = json!({ "ids": [W1], "end_only": [W1], "dx": 0, "dy": i64::from(2 * G) * 100 });
+    end_only.apply_batch(&[Call { command: "item.drag".to_string(), args }]).unwrap();
+    let found = wires(&end_only);
+    assert!(found.iter().any(|(start, end)| *start == (0, 0) || *end == (0, 0)), "a wire stays on the no-connect: {found:?}");
+    assert!(found.iter().any(|(start, end)| *start == (4, 2) || *end == (4, 2)), "the end point follows: {found:?}");
+    assert!(found.len() > 1 && !found.contains(&((0, 2), (4, 2))), "the start point stays and the wire bends: {found:?}");
+}

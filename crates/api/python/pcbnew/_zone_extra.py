@@ -386,6 +386,7 @@ class ZONE_EXTRA:
         had = bool(len(self._proto.filled_polygons))
         del self._proto.filled_polygons[:]
         self._member("is_filled", False)
+        self._proto.filled = False
         self._touch()
         return had
 

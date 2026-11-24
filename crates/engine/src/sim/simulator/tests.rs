@@ -355,7 +355,7 @@ fn ngspice_run(netlist: &str) -> Option<super::ngspice::SimResults> {
     use super::ngspice::{Ngspice, Session};
 
     let ngspice = Ngspice::locate().ok()?;
-    let session = Session { before: Vec::new(), netlist: netlist.to_string(), after_load: Vec::new(), after_run: Vec::new(), input_dir: None, timeout: Some(Duration::from_secs(60)) };
+    let session = Session { before: Vec::new(), netlist: netlist.to_string(), after_load: Vec::new(), after_run: Vec::new(), input_dir: None, timeout: Some(Duration::from_secs(60)), live: Default::default() };
     Some(ngspice.run(&session).unwrap())
 }
 
@@ -486,4 +486,35 @@ fn a_probe_on_a_sheet_below_the_root_names_the_net_of_that_sheet() {
     assert!(below["signal"].as_str().is_some_and(|signal| signal.starts_with("V(")), "{below}");
     assert!(at(Some("nothing.kicad_sch")).is_err(), "a sheet file that the design lacks is refused");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_run_shows_the_vectors_that_exist_while_it_goes_and_a_stop_ends_it() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use super::ngspice::{CANCELLED, Live, Ngspice, Session, SimResults};
+
+    let Ok(ngspice) = Ngspice::locate() else { return };
+    let stop = Arc::new(AtomicBool::new(false));
+    let lengths = Arc::new(Mutex::new(Vec::<usize>::new()));
+    let live = Live(Some(Arc::new({
+        let (stop, lengths) = (stop.clone(), lengths.clone());
+        move |results: SimResults| {
+            let mut seen = lengths.lock().unwrap();
+            seen.push(results.get_real_vector("time", None).len());
+            if seen.iter().filter(|length| **length > 0).count() >= 3 {
+                stop.store(true, Ordering::Relaxed);
+            }
+        }
+    })));
+    let netlist = ".title live\nV1 in 0 pulse(0 1 0 1n 1n 1u 2u)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 1\n.end\n";
+    let session = Session { netlist: netlist.to_string(), timeout: Some(Duration::from_secs(120)), live, ..Session::default() };
+    let outcome = ngspice.run_with(&session, Some(&stop));
+    assert_eq!(outcome.err().map(|error| error.0), Some(CANCELLED.to_string()), "the stop ends the run");
+    let seen = lengths.lock().unwrap().clone();
+    let filled: Vec<usize> = seen.iter().copied().filter(|length| *length > 0).collect();
+    assert!(filled.len() >= 3, "the plot shows points before the run ends: {seen:?}");
+    assert!(filled.windows(2).all(|pair| pair[0] <= pair[1]) && filled.last() > filled.first(), "the plot grows while the run goes: {filled:?}");
 }

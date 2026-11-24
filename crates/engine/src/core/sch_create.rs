@@ -859,7 +859,8 @@ fn sheet_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     sheet.uuid = new_id(args);
     let id = sheet.uuid;
     commit.add(doc, Item::Sch(SchItem::Sheet(sheet)))?;
-    add_new_symbol_instances(commit, id)
+    add_new_symbol_instances(commit, id)?;
+    super::sch_import::add_new_sheet_instances(commit, id)
 }
 
 pub(super) fn new_sheet(design: &Design, doc: DocId, name: &str, file_name: &str, position: V2, size: V2, user_fields: &[(String, String)]) -> Sheet {

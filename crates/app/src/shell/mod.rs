@@ -23,6 +23,7 @@ pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 pub(crate) mod gerbview;
+mod api_actions;
 mod api_host;
 mod groups;
 mod auto_repeat;
@@ -475,6 +476,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub checks: checks::Checks,
     pub api: Option<Box<api_host::ApiHost>>,
+    pub api_staged_shown: bool,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
@@ -555,7 +557,6 @@ pub struct State {
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
-    pub repeat_items: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
@@ -724,6 +725,7 @@ impl State {
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
             api: None,
+            api_staged_shown: false,
             autoplace_run: None,
             vertex_pane: None,
             tools: tools::Tools::default(),
@@ -804,7 +806,6 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
-            repeat_items: Vec::new(),
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
@@ -857,7 +858,6 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
-        self.repeat_items.clear();
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         self.engine = Some(opened.engine);
@@ -3842,6 +3842,7 @@ Produce PCB")),
     ("context-footprint-editor-zoom", palette::scenes::context_footprint_editor_zoom),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-table-cell", palette::scenes::context_table_cell),
     ("context-pins", palette::scenes::context_pins),
     ("probe-pin", palette::scenes::probe_pin),
     ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
@@ -4240,6 +4241,7 @@ Produce PCB")),
     ("sheet-tool-unfold", |s| tools::unfold_scene(s, true, "D[0..7]")),
     ("sheet-tool-next-unit", tools::next_unit_scene),
     ("sheet-tool-drag", tools::drag_scene),
+    ("sheet-tool-drag-collision", tools::drag_collision_scene),
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-sync", sheet_sync::scene),

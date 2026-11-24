@@ -171,6 +171,8 @@ class _SwigSequence(list):
         return self._iterator(list(self), position)
 
     def erase(self, iterator, last=None):
+        if not isinstance(iterator, SwigPyIterator) or (last is not None and not isinstance(last, SwigPyIterator)):
+            raise TypeError(f"in method '{type(self).__name__}_erase', argument 2 of type 'std::deque< value_type >::iterator'")
         first = iterator._position
         stop = last._position if last is not None else first + 1
         del self[first:stop]
@@ -205,7 +207,7 @@ class base_seqVect(_SwigVector):
     _default = 0
 
 
-class LSEQ(_SwigVector):
+class LSEQ(base_seqVect):
     _element_types = (int,)
     _default = 0
 

@@ -18,6 +18,7 @@ from ._board_more import BOARD_MORE
 from ._board_extra import BOARD_EXTRA
 from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
 from ._connectivity import CONNECTIVITY_DATA
+from ._containers import BOARD_ITEM_CONTAINER, PCB_TARGET
 from ._design import BOARD_DESIGN_SETTINGS, DIFF_PAIR_DIMENSION, VIA_DIMENSION
 from ._geometry import BOX2I, VECTOR2I
 from ._layers import canonical_layer_name, layer_from_proto, layer_id_from_canonical_name
@@ -65,6 +66,7 @@ DRAWING_KINDS = [
     KOT.KOT_PCB_DIMENSION,
     KOT.KOT_PCB_BARCODE,
     KOT.KOT_PCB_REFERENCE_IMAGE,
+    KOT.KOT_PCB_TABLE,
 ]
 
 
@@ -205,7 +207,7 @@ class TITLE_BLOCK:
 LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
-class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
+class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM_CONTAINER):
     _class_name = "BOARD"
     _type = C.PCB_T
 
@@ -290,6 +292,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOAR
 
     def _drawings(self):
         loaded = self._load("drawings", DRAWING_KINDS)
+        if loaded is not None and "targets" not in self._cache:
+            self._cache["targets"] = True
+            loaded.extend(PCB_TARGET._from_json(entry, self) for entry in self._session.query("board.targets")["targets"])
         return loaded if loaded is not None else self._detached_drawings
 
     def _zones(self):
@@ -364,13 +369,13 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOAR
         return list(self._tracks())
 
     def Tracks(self):
-        return items.TRACKS(self._tracks())
+        return items.live_deque(self, "tracks", items.TRACKS, self._tracks())
 
     def GetDrawings(self):
         return list(self._drawings())
 
     def Drawings(self):
-        return items.DRAWINGS(self._drawings())
+        return items.live_deque(self, "drawings", items.DRAWINGS, self._drawings())
 
     def IsEmpty(self):
         return not (self._drawings() or self._footprints() or self._tracks() or self._zones())
@@ -720,6 +725,8 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOAR
         return self._drawings()
 
     def Add(self, item, *_mode):
+        if isinstance(item, PCB_TARGET):
+            raise NotImplementedError("BOARD.Add of a PCB_TARGET is not provided: the API message has no target")
         item._board = self
         if hasattr(item._proto, "id") and not item._proto.id.value:
             item._proto.id.value = str(uuid.uuid4())
@@ -730,6 +737,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOAR
         pool = self._pool_for(item)
         if item in pool:
             pool.remove(item)
+        groups = self._cache.get("groups")
+        if groups is not None and item in groups:
+            groups.remove(item)
         if item in self._added:
             self._added.remove(item)
         elif item.m_Uuid.AsString():

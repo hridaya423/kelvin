@@ -26,6 +26,7 @@ pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
+mod net_collision;
 mod draw_dimension;
 mod draw_marks;
 mod draw_import;
@@ -37,7 +38,7 @@ mod via_card;
 mod via_net_card;
 mod size_card;
 pub mod zone_settings;
-mod edit;
+pub(in crate::shell) mod edit;
 mod filter;
 pub(in crate::shell) mod grid;
 mod delete_tool;
@@ -67,6 +68,8 @@ pub(in crate::shell) mod select;
 mod unconnected;
 mod sheet;
 mod sheet_draw;
+#[cfg(test)]
+mod pin_select_tests;
 #[cfg(test)]
 mod sheet_sub_tests;
 mod symbol;
@@ -836,6 +839,19 @@ pub fn move_keeps_connections(s: &State) -> Option<bool> {
     edit::keeps_connections(s)
 }
 
+pub fn wire_end(s: &State, id: Kiid) -> Option<V2> {
+    use kelvin_engine::sch::screen::SchItem;
+    let sheets = s.sheets.as_ref()?;
+    sheets.screen(s.engine.as_ref()?.design().schematic()).items.iter().find_map(|item| match item {
+        SchItem::Line(line) if line.uuid == id => Some(line.end),
+        _ => None,
+    })
+}
+
+pub fn carry_pin_wires(s: &mut State, call: kelvin_engine::core::Call, at: V2) {
+    edit::carry_pin_wires(s, call, at);
+}
+
 pub fn start_drag(s: &mut State) {
     if s.ui.view == View::Schematic {
         restart_move(s, true);
@@ -854,6 +870,10 @@ pub fn refresh_sheet_draw(s: &mut State) {
 
 pub fn drag_scene(s: &mut State) {
     sheet_draw::scene_drag(s);
+}
+
+pub fn drag_collision_scene(s: &mut State) {
+    sheet_draw::scene_drag_collision(s);
 }
 
 pub fn drop_scene(s: &mut State) {
@@ -1507,6 +1527,7 @@ pub fn status(s: &State) -> Option<String> {
             let title = m.placed_command().and_then(kelvin_engine::core::find_command).map_or("", |command| command.title);
             return Some(format!("{title} · click to place · Esc puts it back"));
         }
+        Some(Active::Move(m)) if m.pin_wiring() => return Some("Wire Pins · click to place the wire ends · Esc removes the wires".to_owned()),
         Some(Active::Move(m)) if m.placing() => return Some(footprint_place::placing_status(s)),
         Some(Active::Move(m)) if m.individually() => return Some(edit::individual_status(s, m)),
         Some(Active::Move(m)) if m.keeps_connections() => Action::DragKeep,

@@ -1,4 +1,5 @@
 from . import _constants as C
+from ._plain import BASE_SET
 from ._vector import LSEQ, base_seqVect
 from ._layers import canonical_layer_name, copper_layers_in_order, is_copper_layer, layer_id_from_canonical_name
 
@@ -74,7 +75,7 @@ def _add_position(bits, layer):
     bits.set(layer)
 
 
-class LSET:
+class LSET(BASE_SET):
     thisown = True
     _statics = {}
 

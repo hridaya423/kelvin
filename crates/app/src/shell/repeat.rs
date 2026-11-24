@@ -4,6 +4,7 @@ use kelvin_engine::core::{Call, Diff};
 use kelvin_engine::kiid::Kiid;
 use serde_json::json;
 
+use super::palette::form::sheet_of;
 use super::{State, View};
 
 const SAVED_BY: &[&str] = &[
@@ -23,7 +24,6 @@ const SAVED_BY: &[&str] = &[
     "table.add",
     "junction.add",
     "no_connect.add",
-    "item.repeat",
     "clipboard.paste",
 ];
 
@@ -33,19 +33,26 @@ pub fn remember(s: &mut State, calls: &[Call], diff: &Diff) {
         return;
     }
     let main = diff.added.iter().find(|change| change.kind != "junction" || call.command == "junction.add").or(diff.added.first());
-    if let Some(id) = main.and_then(|change| Kiid::parse(&change.id)) {
-        s.repeat_items = vec![id];
+    if let Some(change) = main
+        && let Some(engine) = s.engine.as_mut()
+    {
+        let _ = engine.apply_appending(&[Call { command: "item.save_repeat".into(), args: json!({ "ids": [change.id] }) }]);
     }
 }
 
+pub fn has_items(s: &State) -> bool {
+    s.engine.as_ref().is_some_and(|engine| !engine.design().repeat_items.is_empty())
+}
+
 pub fn repeat(s: &mut State) {
-    if s.repeat_items.is_empty() {
+    if !has_items(s) {
         return;
     }
+    let Some(document) = sheet_of(s).0 else { return };
     let settings = &s.ui.eeschema;
     let mils = |value: i32| i64::from(value) * 25_400;
     let args = json!({
-        "ids": s.repeat_items.iter().map(Kiid::to_string).collect::<Vec<_>>(),
+        "document": document,
         "dx": mils(settings.drawing_default_repeat_offset_x),
         "dy": mils(settings.drawing_default_repeat_offset_y),
         "increment": settings.drawing_repeat_label_increment,
@@ -56,10 +63,7 @@ pub fn repeat(s: &mut State) {
             s.set_selection(copies);
         }
         Ok(None) => {}
-        Err(error) => {
-            s.repeat_items.clear();
-            s.toast("Not done", error, false);
-        }
+        Err(error) => s.toast("Not done", error, false),
     }
 }
 
@@ -105,7 +109,7 @@ mod tests {
         let Some(mut s) = schematic() else { return };
         let document = sheet_of(&s).0.unwrap();
         s.run(Action::RepeatItem);
-        assert!(s.repeat_items.is_empty(), "nothing has been placed");
+        assert!(!has_items(&s), "nothing has been placed");
         s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "REPEAT1", "at": [90_000_000, 90_000_000] }) });
         s.run(Action::RepeatItem);
         s.run(Action::RepeatItem);
@@ -130,17 +134,33 @@ mod tests {
         };
         let one = copied(&s, &[first]);
         let two = copied(&s, &[first, second]);
-        assert!(!s.repeat_items.is_empty(), "the labels placed before are a source");
+        assert!(has_items(&s), "the labels placed before are a source");
         let again = crate::shell::open::open(std::path::Path::new(PIC), s.look(), None).unwrap();
         s.install(again);
         s.set_view(View::Schematic);
-        assert!(s.repeat_items.is_empty(), "opening a file clears the list");
+        assert!(!has_items(&s), "opening a file clears the list");
         let document = sheet_of(&s).0.unwrap();
-        s.repeat_items.clear();
         s.engine_call(Call { command: "clipboard.paste".into(), args: json!({ "document": document, "text": two, "at": [60_000_000, 60_000_000] }) });
-        assert!(s.repeat_items.is_empty(), "a paste of two items is no source");
+        assert!(!has_items(&s), "a paste of two items is no source");
         s.engine_call(Call { command: "clipboard.paste".into(), args: json!({ "document": document, "text": one, "at": [70_000_000, 70_000_000] }) });
-        let pasted = s.last_added.iter().next().copied().unwrap();
-        assert_eq!(s.repeat_items, vec![pasted], "a paste of one item is the next source");
+        let saved = &s.engine.as_ref().unwrap().design().repeat_items;
+        assert!(matches!(saved.as_slice(), [(SchItem::Label(label), _)] if label.text.text == "REPEAT1"), "a paste of one item is the next source");
+    }
+
+    #[test]
+    fn the_saved_copy_repeats_after_the_source_is_deleted_and_undo_brings_back_the_list_of_before() {
+        let Some(mut s) = schematic() else { return };
+        let document = sheet_of(&s).0.unwrap();
+        s.engine_call(Call { command: "label.add".into(), args: json!({ "document": document, "text": "REPEAT1", "at": [90_000_000, 90_000_000] }) });
+        let source = s.last_added.iter().next().copied().unwrap();
+        s.engine_call(Call { command: "item.delete".into(), args: json!({ "ids": [source.to_string()] }) });
+        assert!(labels(&s).is_empty(), "the source is gone");
+        s.run(Action::RepeatItem);
+        assert_eq!(labels(&s).iter().map(|(text, _)| text.as_str()).collect::<Vec<_>>(), ["REPEAT2"], "the copy of the deleted label repeats");
+        s.run(Action::RepeatItem);
+        assert_eq!(labels(&s).len(), 2);
+        s.engine.as_mut().unwrap().undo();
+        let saved = &s.engine.as_ref().unwrap().design().repeat_items;
+        assert!(matches!(saved.as_slice(), [(SchItem::Label(label), _)] if label.text.text == "REPEAT2"), "undo of a repeat brings back the saved items of before");
     }
 }

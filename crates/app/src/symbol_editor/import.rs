@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use kelvin_engine::library::LibraryKind;
 use rune::Tx;
 use serde_json::json;
 
@@ -13,8 +14,9 @@ impl State {
         if !std::mem::take(&mut self.symbol_editor.import_requested) {
             return false;
         }
-        let Some((library, _)) = self.symbol_library_target() else {
-            self.toast("Import Symbol", "Select a library first.", false);
+        let chosen = self.symbol_editor.import_library.take();
+        let Some(library) = chosen.or_else(|| self.symbol_library_target().map(|(library, _)| library)) else {
+            self.select_import_library();
             return true;
         };
         let directory = self.engine.as_ref().map(|engine| engine.design().dir.clone());
@@ -27,6 +29,19 @@ impl State {
             }
         });
         true
+    }
+
+    fn select_import_library(&mut self) {
+        let Some(engine) = self.engine.as_ref() else { return };
+        let rows: Vec<Vec<String>> = engine.design().library_manager.rows(LibraryKind::Symbol).iter().filter(|row| !row.disabled).map(|row| vec![row.nickname.clone(), row.description.clone()]).collect();
+        let names: Vec<String> = rows.iter().map(|row| row[0].clone()).collect();
+        let first = names.first().cloned().unwrap_or_default();
+        confirm::ask_list(self, "Import Symbol", &["Library", "Description"], rows, &first, false, move |s, choice| {
+            if let Some(name) = choice.and_then(|index| names.get(index)) {
+                s.symbol_editor.import_library = Some(name.clone());
+                s.symbol_editor.import_requested = true;
+            }
+        });
     }
 
     pub fn choose_symbols_to_import(&mut self, library: String, path: PathBuf) {

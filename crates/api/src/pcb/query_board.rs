@@ -42,6 +42,7 @@ fn polygon_outlines(board: &Board, arguments: &Arguments) -> Value {
 pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     Ok(match name {
         "board.polygon_outlines" => polygon_outlines(board, arguments),
+        "board.generators" => json!({ "count": board.generators.len() }),
         _ => return super::query_item::answer(engine, board, connectivity, name, arguments),
     })
 }

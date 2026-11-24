@@ -167,6 +167,10 @@ fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
 
 pub fn restore_user_theme(before: Option<&Theme>) {
     let Some(mut manager) = manager() else { return };
+    restore_user_theme_in(&mut manager, before);
+}
+
+pub(crate) fn restore_user_theme_in(manager: &mut SettingsManager, before: Option<&Theme>) {
     match before {
         Some(theme) => {
             manager.get_color_settings(USER).values.colors = (**theme).clone();

@@ -56,3 +56,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - shell | Mouse settings: a running tool gets the secondary press on the release (KiCad opens its context menu on the release too) | wording of a note
 - shell | Tool framework: drop key auto-repeat on macOS and Linux (no key state of the system; KiCad keeps every press on Wayland) | platform limit
 - shell | Units: the schematic, symbol and drawing sheet editors start in mm (KiCad: mils), and the unit is not saved to `system.units` of the settings file (eight schematic tests assume mm)
+- shell | Colors pages: the order of the pages in the Colors group is Kelvin's, not KiCad's tree order
+- shell | Colour page: the board and the panels show a colour edit at once; KiCad shows it after OK (Cancel puts it back)

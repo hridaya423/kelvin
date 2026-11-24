@@ -53,3 +53,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Apply Design Block Layout | snapshot verdict open
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
+- plugins | Specctra DSN image outlines after a SES import on StickHub: pad polygons of footprints at 45 and 225 degrees differ by 1 nm, so KiCad writes more `::N` image variants | wording or look only
+- plugins | FootprintSave of a footprint with a rule-area zone, a group or a `-0` 3D model value: the API proto cannot carry min_thickness, thermal values, groups and the sign of zero | known loss

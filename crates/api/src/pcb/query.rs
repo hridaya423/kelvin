@@ -15,11 +15,15 @@ use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::{bad_request, unhandled};
 
-pub(super) struct Arguments(Value);
+pub(super) struct Arguments(pub(super) Value);
 
 impl Arguments {
     pub(super) fn integer(&self, name: &str) -> i64 {
         self.0.get(name).and_then(Value::as_i64).unwrap_or(0)
+    }
+
+    pub(super) fn text(&self, name: &str) -> &str {
+        self.0.get(name).and_then(Value::as_str).unwrap_or_default()
     }
 
     pub(super) fn flag(&self, name: &str) -> bool {
@@ -81,6 +85,10 @@ impl PcbHandler {
         }
         let arguments = Arguments(serde_json::from_str(&request.arguments).map_err(|error| bad_request(format!("the arguments are not JSON: {error}")))?);
         let (_, board) = board(engine);
+        if request.name.starts_with("library.") {
+            let result = super::query_library::answer(engine, board, self.board_uuid, &request.name, &arguments)?;
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() });
+        }
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
         let result = answer(board, data, &request.name, &arguments)?;
         Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() })

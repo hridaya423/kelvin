@@ -37,6 +37,7 @@ from ._drill import EXCELLON_WRITER, GENDRILL_WRITER_BASE, GERBER_JOBFILE_WRITER
 from ._connectivity import CN_DISJOINT_NET_ENTRY, CONNECTIVITY_DATA
 from ._board import *
 from ._export_functions import *
+from ._pcb_io import *
 from .plugins import *
 
 _PLUGIN_GLOBALS = ("NOT_LOADED_WIZARDS", "PLUGIN_DIRECTORIES_SEARCH", "FULL_BACK_TRACE")

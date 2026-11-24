@@ -88,8 +88,9 @@ def ps_mutations(stack, tag):
 
 
 ps_mutations(pcbnew.PADSTACK(None), "standalone")
-p2_clone = p2_pads[0].ClonePad()
-ps_mutations(p2_clone.Padstack(), "pad0")
+if p2_pads:
+    p2_clone = p2_pads[0].ClonePad()
+    ps_mutations(p2_clone.Padstack(), "pad0")
 call("padstack.constants", lambda: [pcbnew.PADSTACK.ALL_LAYERS, pcbnew.PADSTACK.INNER_LAYERS, pcbnew.PADSTACK.TYPE_NORMAL, pcbnew.PADSTACK.TYPE_VIA, pcbnew.PADSTACK.TYPE_MOUNTING])
 
 

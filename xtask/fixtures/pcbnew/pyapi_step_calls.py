@@ -61,7 +61,7 @@ def step_reload(name, moves, label):
     return dict(step_state(moves), saved=saved, box=None if reloaded is None else step_box(reloaded))
 
 
-MOVES = {
+STEP_MOVES = {
     "none": [],
     "translate": [(1.0, 2.0, 3.0)],
     "translate_zero": [(0, 0, 0)],
@@ -75,10 +75,10 @@ MOVES = {
 }
 for model_name in STEP_MODELS:
     call(f"step.load.{model_name}", lambda: type(step_load(model_name)).__name__)
-    for move_name, moves in MOVES.items():
+    for move_name, moves in STEP_MOVES.items():
         call(f"step.box.{model_name}.{move_name}", lambda: step_boxed(model_name, moves))
     for move_name in ("none", "translate_scale", "scale_negative"):
-        call(f"step.box.{model_name}.{move_name}.saved", lambda: step_reload(model_name, MOVES[move_name], f"{model_name}-{move_name}"))
+        call(f"step.box.{model_name}.{move_name}.saved", lambda: step_reload(model_name, STEP_MOVES[move_name], f"{model_name}-{move_name}"))
 
 call("step.load.header_only", lambda: pcbnew.UTILS_STEP_MODEL.LoadSTEP(os.path.join(STEP_FOLDER, "header_only.step")))
 call("step.load.empty", lambda: pcbnew.UTILS_STEP_MODEL.LoadSTEP(""))
@@ -127,6 +127,6 @@ call("step.save.missing_folder", lambda: step_load("resistor_smd").SaveSTEP(os.p
 call("step.save.few", lambda: step_load("resistor_smd").SaveSTEP())
 call("step.save.many", lambda: step_load("resistor_smd").SaveSTEP("a", "b"))
 call("step.save.bytes", lambda: step_load("resistor_smd").SaveSTEP(os.path.join(STEP_FOLDER, "bytes.step").encode("utf-8")))
-call("step.save.failure_keeps_model", lambda: (lambda model, before: [model.SaveSTEP(""), step_box(model) == before])(*(lambda model: (model, step_box(model)))(step_moved("resistor_smd", MOVES["translate"]))))
+call("step.save.failure_keeps_model", lambda: (lambda model, before: [model.SaveSTEP(""), step_box(model) == before])(*(lambda model: (model, step_box(model)))(step_moved("resistor_smd", STEP_MOVES["translate"]))))
 call("step.save.file_exists", lambda: (lambda path: [step_load("resistor_smd").SaveSTEP(path), os.path.getsize(path) > 0])(os.path.join(STEP_FOLDER, "exists.step")))
 call("step.save.header", lambda: (lambda path: [step_load("resistor_smd").SaveSTEP(path), open(path, encoding="utf-8", errors="replace").read(13)])(os.path.join(STEP_FOLDER, "header.step")))

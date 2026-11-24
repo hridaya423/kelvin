@@ -150,3 +150,36 @@ for pr_item in sample(list(pr_fresh.GetFootprints()), uuid_of):
     for pr_ordinal in (1, 2, 4, 5, 3, 0):
         call(f"{pr_tag}.GetField({pr_ordinal})", lambda: [pr_item.GetField(pr_ordinal).GetText(), pr_item.GetField(pr_ordinal).GetId(), pr_item.GetField(pr_ordinal).GetOrdinal()])
     call(f"{pr_tag}.GetNextFieldOrdinal.after", lambda: pr_item.GetNextFieldOrdinal())
+
+import hashlib
+
+pr_saved = os.path.join(os.path.dirname(BOARD_PATH), "pr_saved.kicad_pcb")
+pr_volatile = re.compile(r"(date|CreationDate|GenerationSoftware|\"Version\"|Created by|Created on|KiCad)", re.IGNORECASE)
+
+
+def pr_saved_digest(path):
+    with open(path, "rb") as handle:
+        lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+    kept = [re.sub(r'\(uuid "[^"]*"\)', "(uuid)", line) for line in lines if not pr_volatile.search(line)]
+    properties = [line.strip() for line in lines if line.startswith("\t(property ")]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest(), properties]
+
+
+pr_project = pcbnew.LoadBoard(BOARD_PATH)
+pr_probe = pcbnew.PCB_TEXT(pr_project)
+for pr_token in ("PROJECTNAME", "VARIANT", "VARIANT_DESC", "FILENAME", "DWG_NUMBER", "ENGINEER", "PCB_ID", "ISSUE_DATE", "REVISION", "TITLE", "COMPANY", "COMMENT1", "VCSHASH", "VCSSHORTHASH", "NOSUCH"):
+    call(f"pr.project.text({pr_token})", lambda: (pr_probe.SetText("${" + pr_token + "}"), pr_probe.GetShownText(True))[1])
+    call(f"pr.project.ResolveTextVar({pr_token})", lambda: pr_project.ResolveTextVar(pr_token, 0))
+call("pr.project.text(two)", lambda: (pr_probe.SetText("${ENGINEER} ${DWG_NUMBER} ${PCB_ID} ${PROJECTNAME}"), pr_probe.GetShownText(True))[1])
+call("pr.project.properties.before", lambda: sorted(pr_project.GetProperties().items()))
+call("pr.project.GetProject.type", lambda: pr_type(pr_project.GetProject()))
+call("pr.project.SynchronizeProperties", lambda: (pr_project.SynchronizeProperties(), sorted(pr_project.GetProperties().items()))[1])
+call("pr.project.SaveBoard", lambda: pcbnew.SaveBoard(pr_saved, pr_project))
+call("pr.project.saved.digest", lambda: pr_saved_digest(pr_saved))
+call("pr.project.PROJECTNAME.after.save", lambda: (pr_probe.SetText("${PROJECTNAME}"), pr_probe.GetShownText(True))[1])
+call("pr.project.GetProperties.after.save", lambda: sorted(pr_project.GetProperties().items()))
+call("pr.project.SetVariant", lambda: (pr_project.AddVariant("Alt"), pr_project.SetVariantDescription("Alt", "alternative"), pr_project.SetCurrentVariant("Alt"), [pr_probe.SetText("${VARIANT}|${VARIANT_DESC}"), pr_probe.GetShownText(True)][1])[3])
+
+pr_saved_fields = os.path.join(os.path.dirname(BOARD_PATH), "pr_saved_fields.kicad_pcb")
+call("pr.fresh.SaveBoard", lambda: pcbnew.SaveBoard(pr_saved_fields, pr_fresh))
+call("pr.fresh.saved.digest", lambda: pr_saved_digest(pr_saved_fields))

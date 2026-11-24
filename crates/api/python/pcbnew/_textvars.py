@@ -172,6 +172,21 @@ def _title_block_var(board, token):
     return None
 
 
+def _project_var(project, cell):
+    token = cell[0]
+    if token == "PROJECTNAME":
+        cell[0] = project["name"]
+    elif token == "VCSHASH":
+        cell[0] = project["vcs_hash"]
+    elif token == "VCSSHORTHASH":
+        cell[0] = project["vcs_short_hash"]
+    elif token in project["text_vars"]:
+        cell[0] = project["text_vars"][token]
+    else:
+        return False
+    return True
+
+
 def board_resolve(board, token, depth):
     if board is None:
         return None
@@ -196,11 +211,24 @@ def board_resolve(board, token, depth):
         return filename.replace("\\", "/").rsplit("/", 1)[-1]
     if token == "FILEPATH":
         return filename
-    if token == "VARIANT" or token == "VARIANT_DESC":
-        return ""
+    if token == "VARIANT":
+        return board.GetCurrentVariant()
+    if token == "VARIANT_DESC":
+        return board.GetVariantDescription(board.GetCurrentVariant())
+    project = board._project_data()
+    if token == "PROJECTNAME" and project is not None:
+        return project["name"]
     resolved = _title_block_var(board, token)
     if resolved is not None:
+        if project is not None:
+            resolved = expand_text_vars(resolved, lambda cell: _project_var(project, cell), 0)
+            if resolved == "${" + token + "}":
+                return None
         return resolved
+    if project is not None:
+        cell = [token]
+        if _project_var(project, cell):
+            return cell[0]
     properties = board.GetProperties()
     return properties[token] if token in properties else None
 

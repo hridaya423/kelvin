@@ -46,6 +46,7 @@ mod sch_symbol_editor;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
 mod pcb_origin;
+mod pcb_properties;
 mod pcb_page;
 mod pcb_snap;
 pub use pcb_snap::snap_board;

@@ -889,6 +889,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             if settings:
                 session.set_item_settings(item._proto.id.value, **settings)
         if changed:
+            for item in changed:
+                if isinstance(item, items.FOOTPRINT):
+                    item._sync_user_fields()
             session.update_items([_wire(item) for item in changed])
         if created:
             response = session.create_items([_wire(item) for item in created])
@@ -1028,6 +1031,8 @@ def SaveBoard(filename, board, *_arguments):
     board._flush()
     if board._session is None:
         raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
+    board.SynchronizeProperties()
+    board._session.command("board.set_properties", properties={str(name): str(value) for name, value in board.GetProperties().asdict().items()})
     board._session.save_as(os.path.abspath(filename))
     if not (_arguments and _arguments[-1] is True):
         board._rename_project(filename)

@@ -740,9 +740,9 @@ pub fn flip_footprint_child(footprint: &mut Footprint, child: Kiid, direction: F
     false
 }
 
-pub fn flip_generator(generator: &mut Generator, layer: PcbLayerId, context: &FlipContext) -> PcbLayerId {
-    generator.layer = context.opposites.flip(layer);
-    generator.layer
+pub fn flip_generator(generator: &mut Generator, centre: V2, direction: FlipDirection, context: &FlipContext) {
+    mirror(&mut generator.pattern.origin, centre, direction);
+    generator.layer = context.opposites.flip(generator.layer);
 }
 
 pub fn mirror_item(item: &mut BoardItem, centre: V2, direction: FlipDirection, context: &FlipContext) {

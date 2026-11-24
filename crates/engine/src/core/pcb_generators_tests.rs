@@ -401,4 +401,18 @@ fn delete_items_with_tracks_removes_a_tuning_pattern_that_has_no_member_left() {
     assert!(engine.design().pcb().generators.is_empty());
     engine.undo().unwrap();
     assert_eq!(engine.design().pcb().generators.len(), 1);
+fn flipping_a_tuning_pattern_mirrors_its_origin_and_flips_its_layer_and_its_members_as_kicad_does() {
+    use crate::pcb::layer::F_CU;
+    let mut engine = corpus_board(ISSUE_17971);
+    let before = engine.design().pcb().generators[0].clone();
+    let centre = V2::new(before.pattern.origin.x + 5_000_000, before.pattern.origin.y);
+    engine.apply_batch(&[call("board_item.flip", json!({ "ids": [PATTERN], "direction": "left_right", "center": [centre.x, centre.y] }))]).unwrap();
+    let after = &engine.design().pcb().generators[0];
+    assert_eq!(after.pattern.origin, V2::new(2 * centre.x - before.pattern.origin.x, before.pattern.origin.y));
+    assert_eq!((after.layer, after.pattern.end), (F_CU, before.pattern.end), "the layer flips; the end point stays, as in PCB_GENERATOR::Flip");
+    let tracks = engine.design().pcb().tracks.iter().filter_map(|track| match track {
+        BoardTrack::Track(track) if before.members.contains(&track.uuid) => Some(track),
+        _ => None,
+    });
+    assert!(tracks.clone().count() > 0 && tracks.into_iter().all(|track| track.layer == F_CU), "the members flip with the generator");
 }

@@ -68,3 +68,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - shell | Tool framework: drop key auto-repeat on macOS and Linux (no key state of the system; KiCad keeps every press on Wayland) | platform limit
 - views | Drawing Sheet Editor toolbars | the preferences page edits the one tool strip that Kelvin draws (KiCad's right toolbar); KiCad's top main toolbar and left toolbar have no strip; the Select button is fixed
 - views | Search pane | the schematic pane is 1000 pt wide in the left column; KiCad docks the pane at the bottom
+- interchange | Choose Project to Import | the rows have no radio mark
+- interchange | Project import of non-KiCad projects | the order in which the two frames of KiCad save the shared net settings is not visible in the source; Kelvin imports the schematic first and lets the board replace the default class, the other classes and the patterns

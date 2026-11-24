@@ -183,6 +183,7 @@ fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
     let backend = match OdbcBackend::connect(&connection_string(driver, &directory), "", "", "", 5) {
         Ok(backend) => backend,
         Err(message) => {
+            assert!(driver.server.is_empty(), "{} names a server that does not answer: {message}", driver.server);
             println!("skipped: the driver {:?} is not usable here: {message}", driver.driver);
             return None;
         }

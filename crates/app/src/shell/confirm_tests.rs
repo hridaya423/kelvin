@@ -287,6 +287,21 @@ fn the_list_answers_the_index_of_the_chosen_item_on_ok_and_none_on_cancel() {
 }
 
 #[test]
+fn a_list_without_the_filter_steps_its_rows_with_the_arrow_keys_and_enter_answers_the_row() {
+    let mut s = State::blank();
+    let got = Rc::new(RefCell::new(None));
+    let sink = got.clone();
+    show(&mut s, list_dialog("Import Non-KiCad Schematic", &["Schematic id", "Name"], rows(), "", false, move |_, choice| *sink.borrow_mut() = Some(choice)).hide_filter());
+    press(&mut s, Key::Down);
+    press(&mut s, Key::Down);
+    press(&mut s, Key::Down);
+    press(&mut s, Key::Up);
+    assert_eq!(s.confirm.open.as_ref().unwrap().list.as_ref().unwrap().cursor, Some(1));
+    press(&mut s, Key::Enter);
+    assert_eq!(*got.borrow(), Some(Some(1)), "Enter answers with the row that the arrows reached");
+}
+
+#[test]
 fn the_reorderable_list_answers_the_enabled_items_in_their_order_on_ok_and_none_on_cancel() {
     for (reply, expected) in [(Reply::Ok, Some(vec!["Name".to_string(), "Description".to_string(), "Footprint".to_string()])), (Reply::Cancel, None)] {
         let mut s = State::blank();

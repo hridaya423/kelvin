@@ -15,5 +15,7 @@ exec(compile("".join("".join(lines[start:end]) + "\n" for start, end in ranges),
 import glob
 
 for lane_calls in sorted(glob.glob(os.path.join(HERE, "pyapi2_*calls.py"))):
+    if os.environ.get("KELVIN_PYAPI2_LANES", "") not in lane_calls:
+        continue
     exec(compile(open(lane_calls, encoding="utf-8").read(), lane_calls, "exec"), dict(globals()))
 print("DONE", len(results), flush=True)

@@ -12,7 +12,8 @@ use kelvin_engine::core::{AppRequest, Engine};
 
 use rune::Waker;
 
-use super::keymap::{Action, pcb_action_named};
+use super::api_actions::knows_action;
+use super::keymap::Action;
 use super::{State, View};
 
 type Request = (Vec<u8>, Sender<Vec<u8>>);
@@ -71,13 +72,8 @@ impl ApiHost {
 impl State {
     fn run_app_request(&mut self, request: AppRequest) {
         match request {
-            AppRequest::RunAction(name) => {
-                if let Some(action) = pcb_action_named(&name) {
-                    self.set_view(View::Board);
-                    self.run(action);
-                }
-            }
-            AppRequest::MoveItems(ids) => {
+            AppRequest::RunAction(name) => self.run_pcb_action(&name),
+            AppRequest::MoveItems { ids, client } => {
                 self.set_view(View::Board);
                 self.set_selection(ids.into_iter().collect());
                 if self.ui.pointer.is_none()
@@ -86,7 +82,17 @@ impl State {
                     self.ui.pointer = Some(super::tools::screen(self, kelvin_engine::geom::V2::new((low.x + high.x) / 2, (low.y + high.y) / 2)));
                 }
                 self.run(Action::Move);
+                super::tools::edit::set_api_client(self, client);
             }
+        }
+    }
+
+    pub(super) fn stage_api_call(&mut self, client: &str, call: kelvin_engine::core::Call) {
+        let staged = self.api.as_mut().and_then(|host| host.server.as_mut()).is_some_and(|server| server.stage_call(client, call.clone()));
+        if staged {
+            self.api_staged_shown = true;
+        } else {
+            self.engine_call(call);
         }
     }
 
@@ -121,17 +127,22 @@ impl State {
         }
         let mut idle = Engine::empty();
         let engine = self.engine.as_mut().unwrap_or(&mut idle);
-        engine.host_app(|name| pcb_action_named(name).is_some());
+        engine.host_app(knows_action);
         let server = host.server_for(engine);
         let before = engine.revision();
         let known_markers: std::collections::HashSet<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().map(|marker| marker.uuid).collect()).unwrap_or_default();
         for (bytes, reply) in requests {
             let _ = reply.send(server.handle_with(engine, &bytes));
         }
+        let staged_left = server.staged_calls();
         let changed = engine.revision() != before;
         let injected: Vec<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().filter(|marker| !known_markers.contains(&marker.uuid)).cloned().collect()).unwrap_or_default();
         let requests = engine.take_app_requests();
-        if changed {
+        let discarded = self.api_staged_shown && staged_left == 0;
+        if discarded {
+            self.api_staged_shown = false;
+        }
+        if changed || discarded {
             self.show_layers();
             self.rebuild_sheet();
         }
@@ -159,7 +170,7 @@ mod tests {
         assert_eq!(crate::shell::tools::grid_shown(&s), !grid, "the action of the name ran");
         let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
         assert!(s.tools.active.is_none());
-        s.run_app_request(AppRequest::MoveItems(vec![footprint]));
+        s.run_app_request(AppRequest::MoveItems { ids: vec![footprint], client: "test".to_owned() });
         assert!(s.selected.contains(&footprint), "the item is selected, with the symbol that belongs to it");
         assert!(s.tools.active.is_some(), "the move tool runs on the selection");
         let _ = std::fs::remove_dir_all(&directory);
@@ -201,6 +212,61 @@ mod tests {
         assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
         assert!(s.selected.contains(&footprint), "the item of the request is selected");
         assert!(s.tools.active.is_some(), "the move tool runs on it");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_move_that_a_client_starts_is_staged_in_its_commit_and_becomes_one_undo_entry_when_the_commit_ends() {
+        use kelvin_api::kiapi::board::commands as bc;
+        use kelvin_api::kiapi::common::ApiStatusCode;
+        use kelvin_api::kiapi::common::commands as cmd;
+        use kelvin_api::kiapi::common::types as ct;
+        use kelvin_api::nng::RequestClient;
+        use kelvin_api::server::{request_bytes, response_status_code};
+        let Some((directory, mut s)) = board_copy("api-staged-move") else { return };
+        s.waker = Some(std::sync::Arc::new(|| {}));
+        s.ui.common.api_enable_server = true;
+        s.sync_api_server();
+        let Some(socket) = s.api_socket() else {
+            let _ = std::fs::remove_dir_all(&directory);
+            return;
+        };
+        let token = s.api_token().expect("the session has a token");
+        let path = std::path::PathBuf::from(socket.strip_prefix("ipc://").expect("an ipc url"));
+        let ask = |s: &mut crate::shell::State, bytes: Vec<u8>| {
+            let path = path.clone();
+            let client = std::thread::spawn(move || RequestClient::dial(&path).expect("the client connects").request(&bytes).expect("the server answers"));
+            while !client.is_finished() {
+                s.take_api();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            client.join().expect("the client ends")
+        };
+        let board = ct::DocumentSpecifier { r#type: ct::DocumentType::DoctypePcb as i32, project: None, identifier: Some(ct::document_specifier::Identifier::BoardFilename("pic_programmer.kicad_pcb".to_owned())) };
+        let header = || Some(ct::ItemHeader { document: Some(board.clone()), container: None, field_mask: None });
+        let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
+        let state = |s: &crate::shell::State| {
+            let engine = s.engine.as_ref().unwrap();
+            (engine.undo_depth(), engine.design().board.as_ref().unwrap().1.footprints[0].pos)
+        };
+        let (depth, start) = state(&s);
+        let reply = ask(&mut s, request_bytes(&token, "script", &cmd::BeginCommit { header: header() }));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        let id = kelvin_api::server::response_message::<cmd::BeginCommitResponse>(&reply).expect("the response unpacks").id.expect("a commit id");
+        let reply = ask(&mut s, request_bytes(&token, "script", &bc::InteractiveMoveItems { board: Some(board.clone()), items: vec![ct::Kiid { value: footprint.to_string() }] }));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        assert!(s.tools.active.is_some(), "the move tool runs on the item");
+        let at = s.ui.pointer.expect("the tool has a pointer");
+        crate::shell::tools::edit::moved(&mut s, [at[0] + 80.0, at[1] + 40.0], rune::Mods::default());
+        crate::shell::tools::edit::commit(&mut s);
+        assert!(s.tools.active.is_none(), "the click ends the tool");
+        assert_eq!(state(&s), (depth, start), "the move waits in the commit of the client, and the history has no entry for it");
+        let reply = ask(&mut s, request_bytes(&token, "script", &cmd::EndCommit { header: header(), id: Some(id), action: cmd::CommitAction::CmaCommit as i32, message: "Moved by script".to_owned() }));
+        assert_eq!(response_status_code(&reply), Some(ApiStatusCode::AsOk as i32));
+        let (after, moved) = state(&s);
+        assert_eq!(after, depth + 1, "the end of the commit writes one entry");
+        assert_ne!(moved, start, "the footprint is where the user dropped it");
+        assert_eq!(s.engine.as_mut().unwrap().undo().expect("the entry").description, "Undo Moved by script");
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

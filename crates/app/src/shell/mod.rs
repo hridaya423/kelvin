@@ -23,6 +23,7 @@ pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 pub(crate) mod gerbview;
+mod api_actions;
 mod api_host;
 mod groups;
 mod auto_repeat;
@@ -475,6 +476,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub checks: checks::Checks,
     pub api: Option<Box<api_host::ApiHost>>,
+    pub api_staged_shown: bool,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
@@ -723,6 +725,7 @@ impl State {
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
             api: None,
+            api_staged_shown: false,
             autoplace_run: None,
             vertex_pane: None,
             tools: tools::Tools::default(),
@@ -4238,6 +4241,7 @@ Produce PCB")),
     ("sheet-tool-unfold", |s| tools::unfold_scene(s, true, "D[0..7]")),
     ("sheet-tool-next-unit", tools::next_unit_scene),
     ("sheet-tool-drag", tools::drag_scene),
+    ("sheet-tool-drag-collision", tools::drag_collision_scene),
     ("sheet-tool-drop", tools::drop_scene),
     ("sheet-pin-form", |s| tools::sheet_pin_scene(s, true, "")),
     ("sheet-sync", sheet_sync::scene),

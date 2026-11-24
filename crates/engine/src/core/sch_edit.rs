@@ -99,14 +99,17 @@ pub(super) enum Target {
 }
 
 pub(super) fn selection(commit: &Commit, ids: &[Kiid]) -> Result<(DocId, Vec<Target>), CommandError> {
-    let design = commit.design();
+    selection_in(commit.design(), ids)
+}
+
+pub(super) fn selection_in(design: &Design, ids: &[Kiid]) -> Result<(DocId, Vec<Target>), CommandError> {
     let mut doc = None;
     let mut targets: Vec<Target> = Vec::new();
     for &id in ids {
         let (found, target) = match design.find_one(id) {
             Ok((found, _)) => (found, Target::Item(id)),
             Err(CommandError::InsideItem { parent, .. }) => {
-                let found = commit.find(parent)?;
+                let (found, _) = design.find_one(parent)?;
                 let is_pin = matches!(found, DocId::Screen(_))
                     && matches!(screen_item(design.screen(found), parent), Some(SchItem::Sheet(sheet)) if sheet.pins.iter().any(|pin| pin.uuid == id));
                 if !is_pin {

@@ -36,6 +36,10 @@ impl Commits {
         self.active_clients.contains(client)
     }
 
+    pub fn staged_calls(&self) -> usize {
+        self.commits.values().map(|(_, pending)| pending.calls.len()).sum()
+    }
+
     pub fn current(&mut self, client: &str) -> &mut PendingCommit {
         &mut self.commits.entry(client.to_string()).or_insert_with(|| (Kiid::random(), PendingCommit::default())).1
     }

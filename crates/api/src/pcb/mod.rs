@@ -111,7 +111,7 @@ impl PcbHandler {
             "kiapi.common.commands.SetVariantDescription" => run(request, |_, request| self.handle_set_variant_description(engine, &request)),
             "kiapi.common.commands.SetCurrentVariant" => run(request, |_, request| self.handle_set_current_variant(engine, &request)),
             "kiapi.common.commands.RunAction" => run(request, |_, request| self.handle_run_action(engine, &request)),
-            "kiapi.board.commands.InteractiveMoveItems" => run(request, |_, request| self.handle_interactive_move_items(engine, &request)),
+            "kiapi.board.commands.InteractiveMoveItems" => run(request, |client, request| self.handle_interactive_move_items(engine, client, &request)),
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
             "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),

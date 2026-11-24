@@ -18,3 +18,4 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 - Draw Sheet from File, Import Sheet: closed (sub-sheets load, instances and page numbers, two engine tests; the file dialog options are on the polish list).
 - Schematic table cell editing: closed (menu order and conditions test, Edit Table enabled in the schematic, snapshot judged).
 - Pin layout cache, stacked pin handling: closed (seven QA cases ported and pass).
+- Preferences Symbol Editor > Toolbars: closed (one strip only; polish list).

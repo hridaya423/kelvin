@@ -1,5 +1,7 @@
 import math
+from ._color import COLOR4D
 from ._items import *
+from ._containers import EDA_GROUP
 from ._eda_shape import EDA_SHAPE
 from ._item_reads import SHAPE_FRIENDLY_NAMES
 
@@ -7,7 +9,7 @@ from ._item_reads import SHAPE_FRIENDLY_NAMES
 SHAPE_NAMES = {"segment": "Line", "rectangle": "Rect", "arc": "Arc", "circle": "Circle", "bezier": "Bezier Curve", "polygon": "Polygon"}
 
 
-class PCB_SHAPE(EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
+class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
     _mask_field = 7
@@ -69,52 +71,163 @@ VERTICAL_FROM_KICAD = {value: key for key, value in VERTICAL_TO_KICAD.items() if
 class TEXT_ATTRIBUTES:
     def __init__(self, message=None):
         self._proto = base.TextAttributes()
+        self._hover = False
+        self._line_spacing = 1.0
+        self._stored_stroke_width = 0
+        self._color = COLOR4D(0, 0, 0, 0)
+        self._font = None
         if message is not None:
             self._proto.CopyFrom(message)
+            self._line_spacing = self._proto.line_spacing or 1.0
 
     @property
     def m_Angle(self):
         return EDA_ANGLE(self._proto.angle.value_degrees)
 
+    @m_Angle.setter
+    def m_Angle(self, value):
+        self._proto.angle.value_degrees = value.AsDegrees()
+
     @property
     def m_Size(self):
         return vector(self._proto.size)
+
+    @m_Size.setter
+    def m_Size(self, value):
+        self._proto.size.x_nm, self._proto.size.y_nm = value.x, value.y
 
     @property
     def m_StrokeWidth(self):
         return self._proto.stroke_width.value_nm
 
+    @m_StrokeWidth.setter
+    def m_StrokeWidth(self, value):
+        self._proto.stroke_width.value_nm = value
+
     @property
     def m_Halign(self):
         return HORIZONTAL_TO_KICAD[self._proto.horizontal_alignment]
+
+    @m_Halign.setter
+    def m_Halign(self, value):
+        self._proto.horizontal_alignment = HORIZONTAL_FROM_KICAD[int(value)]
 
     @property
     def m_Valign(self):
         return VERTICAL_TO_KICAD[self._proto.vertical_alignment]
 
+    @m_Valign.setter
+    def m_Valign(self, value):
+        self._proto.vertical_alignment = VERTICAL_FROM_KICAD[int(value)]
+
     @property
     def m_Italic(self):
         return self._proto.italic
+
+    @m_Italic.setter
+    def m_Italic(self, value):
+        self._proto.italic = bool(value)
 
     @property
     def m_Bold(self):
         return self._proto.bold
 
+    @m_Bold.setter
+    def m_Bold(self, value):
+        self._proto.bold = bool(value)
+
     @property
     def m_Underlined(self):
         return self._proto.underlined
+
+    @m_Underlined.setter
+    def m_Underlined(self, value):
+        self._proto.underlined = bool(value)
 
     @property
     def m_Mirrored(self):
         return self._proto.mirrored
 
+    @m_Mirrored.setter
+    def m_Mirrored(self, value):
+        self._proto.mirrored = bool(value)
+
     @property
     def m_Multiline(self):
         return self._proto.multiline
 
+    @m_Multiline.setter
+    def m_Multiline(self, value):
+        self._proto.multiline = bool(value)
+
     @property
     def m_KeepUpright(self):
         return self._proto.keep_upright
+
+    @m_KeepUpright.setter
+    def m_KeepUpright(self, value):
+        self._proto.keep_upright = bool(value)
+
+    @property
+    def m_Hover(self):
+        return self._hover
+
+    @m_Hover.setter
+    def m_Hover(self, value):
+        self._hover = bool(value)
+
+    @property
+    def m_LineSpacing(self):
+        return self._line_spacing
+
+    @m_LineSpacing.setter
+    def m_LineSpacing(self, value):
+        self._line_spacing = float(value)
+
+    @property
+    def m_StoredStrokeWidth(self):
+        return self._stored_stroke_width
+
+    @m_StoredStrokeWidth.setter
+    def m_StoredStrokeWidth(self, value):
+        self._stored_stroke_width = int(value)
+
+    @property
+    def m_Color(self):
+        return COLOR4D(self._color.r, self._color.g, self._color.b, self._color.a)
+
+    @m_Color.setter
+    def m_Color(self, value):
+        self._color = COLOR4D(value.r, value.g, value.b, value.a)
+
+    @property
+    def m_Font(self):
+        return self._font
+
+    @m_Font.setter
+    def m_Font(self, value):
+        self._font = value
+
+    def Compare(self, other):
+        for first, second in (
+            (self.m_Halign, other.m_Halign),
+            (self.m_Valign, other.m_Valign),
+            (self.m_Angle.AsDegrees(), other.m_Angle.AsDegrees()),
+            (self.m_LineSpacing, other.m_LineSpacing),
+            (self.m_StrokeWidth, other.m_StrokeWidth),
+            (self.m_Italic, other.m_Italic),
+            (self.m_Bold, other.m_Bold),
+            (self.m_Underlined, other.m_Underlined),
+            (self.m_Hover, other.m_Hover),
+            (self.m_Mirrored, other.m_Mirrored),
+            (self.m_Multiline, other.m_Multiline),
+            (self.m_KeepUpright, other.m_KeepUpright),
+            (self.m_Size.x, other.m_Size.x),
+            (self.m_Size.y, other.m_Size.y),
+        ):
+            if first != second:
+                return -1 if first < second else 1
+        return 0
 
 
 class EDA_TEXT:
@@ -408,7 +521,7 @@ class EDA_TEXT:
         return 1.0 - float(distance[m][n]) / max(m, n)
 
 
-class PCB_TEXT(EDA_TEXT, BOARD_ITEM):
+class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
     _class_name = "PCB_TEXT"
     _type = C.PCB_TEXT_T
 
@@ -500,7 +613,7 @@ class PCB_TEXTBOX(PCB_TEXT):
         return self.GetStart()
 
 
-class PCB_GROUP(BOARD_ITEM):
+class PCB_GROUP(GROUP_VIEW, BOARD_ITEM, EDA_GROUP):
     _class_name = "PCB_GROUP"
     _type = C.PCB_GROUP_T
 
@@ -863,6 +976,6 @@ class PCB_BARCODE(BOARD_ITEM):
     PyGetClass = GetClass
 
 
-class PCB_REFERENCE_IMAGE(BOARD_ITEM):
+class PCB_REFERENCE_IMAGE(IMAGE_VIEW, BOARD_ITEM):
     _class_name = "PCB_REFERENCE_IMAGE"
     _type = C.PCB_REFERENCE_IMAGE_T

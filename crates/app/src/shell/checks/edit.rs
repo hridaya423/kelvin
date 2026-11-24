@@ -361,6 +361,15 @@ fn delete_all(s: &mut State, with_exclusions: bool) {
 }
 
 impl State {
+    pub(in crate::shell) fn delete_board_markers(&mut self) {
+        if let Some(found) = self.checks.drc.as_mut() {
+            found.markers.delete_all(true);
+        }
+        self.ui.selected_violation = None;
+        self.checks.comment = None;
+        self.show_markers();
+    }
+
     pub(in crate::shell) fn show_markers(&mut self) {
         self.sync_checks();
         self.mark_board();

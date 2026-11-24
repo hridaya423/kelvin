@@ -84,6 +84,10 @@ impl ConstructionManager {
         self.pending = None;
     }
 
+    pub fn pending_due_ms(&self) -> Option<u64> {
+        self.pending.as_ref().and_then(|pending| pending.due)
+    }
+
     pub fn tick(&mut self, now_ms: u64) -> bool {
         if self.pending.as_ref().and_then(|pending| pending.due).is_some_and(|due| now_ms >= due) {
             return self.accept_pending_proposal();

@@ -1,7 +1,5 @@
 // Port of KiCad 10.0.8 eeschema/project_rescue.cpp (RESCUE_SYMBOL_LIB_TABLE_CANDIDATE, SYMBOL_LIB_TABLE_RESCUER, RESCUER::RescueProject)
-// and eeschema/lib_symbol.cpp (LIB_SYMBOL::PinsConflictWith). The legacy rescuer needs the legacy library list of the project, which a
-// project of Kelvin does not have (a legacy project is converted when it opens): a schematic whose symbols have no library nickname has
-// nothing to rescue.
+// and eeschema/lib_symbol.cpp (LIB_SYMBOL::PinsConflictWith).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -25,6 +23,8 @@ use super::queries::QueryDef;
 use super::design::{Design, DocId, Item};
 use super::sch_change_symbols::append_lib_symbol;
 use super::sch_create::{flatten, library_symbol};
+use super::sch_rescue_legacy as legacy;
+use crate::project::project_file::ProjectFile;
 use super::{CommandError, Engine};
 
 pub(super) const PROJECT_RESCUE_SYMBOLS: CommandDef = CommandDef {
@@ -41,15 +41,19 @@ pub(super) const PROJECT_RESCUE_SYMBOLS: CommandDef = CommandDef {
     run: project_rescue_symbols,
 };
 
-struct Candidate {
-    requested: LibId,
-    new_id: LibId,
-    cache: Option<LibSymbol>,
-    lib: Option<LibSymbol>,
+pub(super) struct Candidate {
+    pub requested: LibId,
+    pub new_id: LibId,
+    pub cache: Option<LibSymbol>,
+    pub lib: Option<LibSymbol>,
+    pub renamed: bool,
 }
 
 impl Candidate {
     fn description(&self) -> String {
+        if self.renamed {
+            return format!("Rename {} to {}", unescape_string(&self.requested.item_name), unescape_string(&self.new_id.item_name));
+        }
         match (&self.cache, &self.lib) {
             (None, None) => format!("Cannot rescue symbol {} which is not available in any library or the cache.", unescape_string(&self.requested.item_name)),
             (Some(_), None) => format!(
@@ -69,7 +73,7 @@ fn pins(symbol: &LibSymbol) -> impl Iterator<Item = &Pin> {
     })
 }
 
-fn pins_conflict_with(symbol: &LibSymbol, other: &LibSymbol) -> bool {
+pub(super) fn pins_conflict_with(symbol: &LibSymbol, other: &LibSymbol) -> bool {
     pins(symbol).any(|pin| {
         !pins(other).any(|candidate| {
             pin.unit == candidate.unit
@@ -118,7 +122,11 @@ fn project_stem(design: &Design) -> String {
     root.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-fn find_candidates(design: &Design) -> Vec<Candidate> {
+fn find_candidates(design: &Design, file: Option<&ProjectFile>) -> Vec<Candidate> {
+    if legacy::has_no_fully_defined_lib_ids(design) {
+        let libs = legacy::load_legacy_libs(design, file);
+        return legacy::find_candidates(design, &libs);
+    }
     let schematic = design.schematic();
     let mut ids: Vec<LibId> = schematic
         .screens
@@ -131,9 +139,6 @@ fn find_candidates(design: &Design) -> Vec<Candidate> {
         .collect();
     ids.sort();
     ids.dedup();
-    if ids.iter().all(|id| id.lib_nickname.is_empty()) {
-        return Vec::new();
-    }
     let stem = project_stem(design);
     let cache_file = schematic.screens[schematic.top_levels[0].screen].file.with_file_name(format!("{stem}-cache.lib"));
     let cache = LegacyLibCache::load(&cache_file).ok().map(|cache| cache.symbol_lib());
@@ -160,7 +165,7 @@ fn find_candidates(design: &Design) -> Vec<Candidate> {
         }
         let new_name = escape_string(&id.item_name, EscapeContext::LibId);
         let new_id = LibId { lib_nickname: format!("{stem}-rescue"), item_name: format!("{new_name}-{}", id.lib_nickname) };
-        found.insert(id.clone(), Candidate { requested: id, new_id, cache: cache_match, lib: lib_match });
+        found.insert(id.clone(), Candidate { requested: id, new_id, cache: cache_match, lib: lib_match, renamed: false });
     }
     found.into_values().collect()
 }
@@ -186,7 +191,7 @@ pub(super) const RESCUE_CANDIDATES: QueryDef = QueryDef {
 };
 
 fn rescue_candidates(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
-    let candidates: Vec<Value> = find_candidates(engine.design())
+    let candidates: Vec<Value> = find_candidates(engine.design(), engine.project.as_ref().map(|project| &project.file))
         .iter()
         .map(|candidate| json!({ "symbol": candidate.requested.format(), "new_symbol": candidate.new_id.format(), "action": candidate.description(), "instances": instances(engine.design(), &candidate.requested) }))
         .collect();
@@ -212,10 +217,18 @@ fn instances(design: &Design, requested: &LibId) -> Vec<Value> {
 
 fn project_rescue_symbols(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let wanted = args.opt_texts("symbols");
-    let candidates: Vec<Candidate> =
-        find_candidates(commit.design()).into_iter().filter(|candidate| wanted.as_ref().is_none_or(|names| names.contains(&candidate.requested.format()))).collect();
+    let candidates: Vec<Candidate> = find_candidates(commit.design(), commit.project_file().ok())
+        .into_iter()
+        .filter(|candidate| wanted.as_ref().is_none_or(|names| names.contains(&candidate.requested.format())))
+        .collect();
     if candidates.is_empty() {
         commit.output(json!({ "rescued": 0, "messages": [{ "severity": "info", "message": "No symbols were rescued." }] }));
+        return Ok(());
+    }
+    if legacy::has_no_fully_defined_lib_ids(commit.design()) {
+        let libs = legacy::load_legacy_libs(commit.design(), commit.project_file().ok());
+        legacy::rescue(commit, &candidates, libs)?;
+        commit.output(json!({ "rescued": candidates.len(), "messages": [] }));
         return Ok(());
     }
     let schematic = commit.design().schematic();

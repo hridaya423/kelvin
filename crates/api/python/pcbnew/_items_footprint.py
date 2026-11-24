@@ -1,6 +1,7 @@
 import uuid
 
 from ._items import *
+from ._containers import BOARD_ITEM_CONTAINER
 from ._lib_id import LIB_ID
 from ._transform import rotate_point
 
@@ -16,7 +17,7 @@ ZONE_CONNECTION_FROM_PROTO = {
 ZONE_CONNECTION_TO_PROTO = {value: key for key, value in ZONE_CONNECTION_FROM_PROTO.items() if key}
 
 
-class FOOTPRINT(BOARD_ITEM):
+class FOOTPRINT(FOOTPRINT_VIEW, BOARD_ITEM_CONTAINER):
     _class_name = "FOOTPRINT"
     _type = C.PCB_FOOTPRINT_T
     _position_field = "position"

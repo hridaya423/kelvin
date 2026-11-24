@@ -201,6 +201,9 @@ pub fn propose_clone(s: &State, id: Kiid, snapper: &mut Snapper) {
     let ItemRef::PcbShape(item) = found.view(host.board) else { return };
     let Some(geometry) = clone_geometry(&item.base) else { return };
     let clone = Kiid::random();
+    if matches!(item.base.shape, ShapeType::Segment | ShapeType::Arc) {
+        snapper.references.extend([item.base.start, item.base.end].map(|point| board::mirror(s, point)));
+    }
     snapper.clones.push((clone, geometry));
     snapper.construction.propose_construction_items(vec![ConstructionItem { item: clone, extension_only: false }], true, now_ms());
 }

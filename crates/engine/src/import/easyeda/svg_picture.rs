@@ -11,7 +11,7 @@ use crate::import_gfx::nanosvg;
 use crate::import_gfx::sch::{SchGraphic, SchImporter};
 use crate::import_gfx::svg;
 use crate::kiid::Kiid;
-use crate::sch::bitmap_base::as_png;
+use crate::sch::bitmap_base::read_image;
 use crate::sch::bounding_box::png_size;
 use crate::sch::format::IU_PER_MM;
 use crate::sch::items::Bitmap;
@@ -61,10 +61,9 @@ pub fn sheet_items(data: &[u8], size: V2D, offset: V2D) -> Vec<SchItem> {
 }
 
 pub fn sheet_bitmap(data: &[u8], size: V2D, start: V2D, scaled_size: V2D) -> Option<SchItem> {
-    let density = crate::sch::bitmap_base::jfif_ppi(data);
-    let data = as_png(data.to_vec())?;
+    let data = read_image(data.to_vec())?;
     let pixels = png_size(&data)?;
-    let ppi = crate::sch::bitmap_base::picture_ppi(density, &data);
+    let ppi = crate::sch::items::png_ppi(&data);
     let image_width = f64::from(pixels.x) * 254_000.0 / f64::from(ppi);
     let mut bitmap = Bitmap { position: V2::ZERO, scale: 1.0, uuid: Kiid::random(), data, ppi, transform_origin_offset: V2::ZERO };
     bitmap.set_image_scale(scale_size(size.x) / image_width);

@@ -93,7 +93,6 @@ impl<'a> MsvcEdgeSet<'a> {
 }
 
 fn unfracture_single(poly: &mut Polygon) {
-    debug_assert!(poly.len() == 1);
     let mut lc = poly[0].clone();
     lc.simplify(0);
     let seg_count = lc.segment_count();

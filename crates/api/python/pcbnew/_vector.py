@@ -205,7 +205,7 @@ class base_seqVect(_SwigVector):
     _default = 0
 
 
-class LSEQ(_SwigVector):
+class LSEQ(base_seqVect):
     _element_types = (int,)
     _default = 0
 

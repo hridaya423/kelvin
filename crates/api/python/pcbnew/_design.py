@@ -2,6 +2,7 @@ import json
 import os
 import re
 
+from ._design_extra import BDS_EXTRA
 from ._geometry import VECTOR2I
 
 FILE_KEYS = {
@@ -185,7 +186,7 @@ def _entries(items, keys):
     return found
 
 
-class BOARD_DESIGN_SETTINGS:
+class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
     def __init__(self, path=None):
         object.__setattr__(self, "_original", {})
         object.__setattr__(self, "_aux_origin", VECTOR2I(0, 0))
@@ -232,6 +233,8 @@ class BOARD_DESIGN_SETTINGS:
             except (OSError, ValueError, AttributeError):
                 settings = {}
                 rules = {}
+        fillets = settings.get("zones_allow_external_fillets")
+        values["m_ZoneKeepExternalFillets"] = fillets if isinstance(fillets, bool) else False
         widths = settings.get("track_widths")
         values["m_TrackWidthList"] = [_kiround(float(width) * 1e6) for width in widths if isinstance(width, (int, float)) and not isinstance(width, bool)] if isinstance(widths, list) else []
         values["m_ViasDimensionsList"] = [VIA_DIMENSION(*found) for found in _entries(settings.get("via_dimensions"), ("diameter", "drill"))]

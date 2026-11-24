@@ -1023,6 +1023,7 @@ pub fn apply(s: &mut State) {
     }
     let target = super::Target::Engine(form.name);
     let modeless = form.dialog.is_some_and(|d| d.modeless);
+    let delete_markers = call.command == "board.delete_items" && form.values().get("markers") == Some(&Value::Bool(true));
     if call.command == "text_box.add" {
         crate::shell::tools::remember_placed(s, &call);
     }
@@ -1048,6 +1049,9 @@ pub fn apply(s: &mut State) {
         s.last_output = Default::default();
     }
     s.engine_call(call);
+    if delete_markers {
+        s.delete_board_markers();
+    }
     if wizard && let Some(lib_id) = s.last_output["footprint"].as_str().map(str::to_owned) {
         s.open_library_footprint(lib_id, true);
     }

@@ -10,6 +10,8 @@ from kipy.proto.common.commands import base_commands_pb2, editor_commands_pb2
 from kipy.proto.common.types import KiCadObjectType as KOT
 from kipy.proto.common.types import base_types_pb2
 
+from . import _table_proto  # noqa: E402
+
 ITEM_MESSAGES = {
     "kiapi.board.types.Track": board_types_pb2.Track,
     "kiapi.board.types.Arc": board_types_pb2.Arc,
@@ -25,6 +27,7 @@ ITEM_MESSAGES = {
     "kiapi.board.types.Dimension": board_types_pb2.Dimension,
     "kiapi.board.types.Barcode": board_types_pb2.Barcode,
     "kiapi.board.types.ReferenceImage": board_types_pb2.ReferenceImage,
+    "kiapi.board.types.Table": _table_proto.Table,
 }
 MESSAGE_TYPE_URL = {message: name for name, message in ITEM_MESSAGES.items()}
 

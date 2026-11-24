@@ -12,7 +12,6 @@ use crate::geom::box2::Box2I;
 use crate::geom::shape::FlipDirection;
 use crate::kiid::Kiid;
 use crate::pcb::item::Drawing;
-use crate::pcb::layer::PcbLayerId;
 use crate::pcb::shape::ShapeType;
 use crate::pcb::track::BoardTrack;
 use crate::pcb::trigo::EdaAngle;
@@ -182,15 +181,6 @@ fn item_rotate(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     Ok(())
 }
 
-fn generator_layer(commit: &Commit, members: &[Kiid], own: PcbLayerId) -> Result<PcbLayerId, CommandError> {
-    for &member in members {
-        if let BoardItem::Track(BoardTrack::Track(track)) = board_item(commit, member)? {
-            return Ok(track.layer);
-        }
-    }
-    Ok(own)
-}
-
 fn item_flip(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let direction = direction(args, "direction");
     let named = args.ids("ids");
@@ -204,23 +194,12 @@ fn item_flip(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let centre = centre(commit, args, at_center)?;
     let context = FlipContext::new(commit.design().pcb());
     for id in ids {
-        if let BoardItem::Generator(generator) = board_item(commit, id)? {
-            let layer = generator_layer(commit, &generator.members, generator.layer)?;
-            let mut members_layer = layer;
+        if matches!(board_item(commit, id)?, BoardItem::Generator(_)) {
             modify_board(commit, id, |item| {
                 if let BoardItem::Generator(generator) = item {
-                    members_layer = pcb_transform::flip_generator(generator, layer, &context);
+                    pcb_transform::flip_generator(generator, centre, direction, &context);
                 }
             })?;
-            for &member in &generator.members {
-                if matches!(board_item(commit, member)?, BoardItem::Track(BoardTrack::Track(_))) {
-                    modify_board(commit, member, |item| {
-                        if let BoardItem::Track(BoardTrack::Track(track)) = item {
-                            track.layer = members_layer;
-                        }
-                    })?;
-                }
-            }
             continue;
         }
         let top = named.contains(&id);

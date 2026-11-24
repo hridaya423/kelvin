@@ -9,7 +9,7 @@ use crate::pcb::track::BoardTrack;
 
 use crate::import::common::wx_log::WxLog;
 
-use super::{can_read_board, can_read_library, footprint_enumerate, footprint_load, load_board_with_cache, LoadedGedaBoard};
+use super::{can_read_board, can_read_library, delete_library, footprint_delete, footprint_enumerate, footprint_load, load_board_with_cache, LoadedGedaBoard};
 
 fn data_path(name: &str) -> PathBuf {
     let reference = std::env::var("KELVIN_REF").expect("KELVIN_REF names the reference directory");
@@ -207,4 +207,42 @@ fn a_geda_board_loads_the_default_design_settings_and_net_classes() {
     assert!(board.legacy.design_settings_loaded);
     let loaded = board.legacy.loaded_net_settings.clone().expect("the importer sets the flag of the loaded net classes");
     assert_eq!(loaded, crate::pcb::net_settings::NetSettings::default().loaded());
+}
+
+#[test]
+fn footprint_delete_removes_the_file_of_the_footprint_and_refuses_a_missing_one() {
+    let dir = library("delete-footprint", &[("a.fp", SO8_FP), ("b.fp", SO8_FP)]);
+    assert_eq!(footprint_delete(&dir, "a", &mut WxLog::default()), Ok(()));
+    assert!(!dir.join("a.fp").exists());
+    assert!(dir.join("b.fp").exists());
+    let error = footprint_delete(&dir, "a", &mut WxLog::default()).expect_err("a is gone");
+    assert!(error.starts_with("Library '") && error.ends_with("has no footprint 'a'."), "{error}");
+    assert_eq!(footprint_enumerate(&dir, &mut WxLog::default()), Ok(vec!["b".to_string()]));
+}
+
+#[test]
+fn footprint_delete_fails_when_a_file_of_the_library_does_not_parse() {
+    let dir = library("delete-broken", &[("a.fp", SO8_FP), ("bad.fp", "Foo[1 2 3]\n")]);
+    assert!(footprint_delete(&dir, "a", &mut WxLog::default()).is_err());
+    assert!(dir.join("a.fp").exists());
+}
+
+#[test]
+fn delete_library_removes_a_folder_of_kicad_mod_files_and_refuses_the_others() {
+    let missing = std::env::temp_dir().join(format!("kelvin-geda-pcb-no-library-{}", std::process::id()));
+    assert_eq!(delete_library(&missing), Ok(false));
+
+    let only_mod = library("delete-library", &[("a.kicad_mod", "x"), ("b.kicad_mod", "x")]);
+    assert_eq!(delete_library(&only_mod), Ok(true));
+    assert!(!only_mod.exists());
+
+    let with_fp = library("delete-library-fp", &[("a.fp", SO8_FP)]);
+    let error = delete_library(&with_fp).expect_err("KiCad accepts only .kicad_mod files");
+    assert!(error.starts_with("Unexpected file '") && error.contains("a.fp"), "{error}");
+    assert!(with_fp.join("a.fp").exists());
+
+    let with_folder = library("delete-library-folder", &[("a.kicad_mod", "x")]);
+    std::fs::create_dir(with_folder.join("sub")).unwrap();
+    let error = delete_library(&with_folder).expect_err("sub-folders are refused");
+    assert!(error.contains("has unexpected sub-folders."), "{error}");
 }

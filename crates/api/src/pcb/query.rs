@@ -26,11 +26,19 @@ impl Arguments {
         self.0.get(name).and_then(Value::as_str).unwrap_or_default()
     }
 
+    pub(super) fn strings(&self, name: &str) -> Vec<String> {
+        self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_str).map(str::to_string).collect())
+    }
+
+    pub(super) fn json(&self, name: &str) -> &Value {
+        self.0.get(name).unwrap_or(&Value::Null)
+    }
+
     pub(super) fn flag(&self, name: &str) -> bool {
         self.0.get(name).and_then(Value::as_bool).unwrap_or(false)
     }
 
-    fn integers(&self, name: &str) -> Vec<i32> {
+    pub(super) fn integers(&self, name: &str) -> Vec<i32> {
         self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_i64).map(|value| value as i32).collect())
     }
 
@@ -50,7 +58,7 @@ fn point(position: V2) -> Value {
     json!([position.x, position.y])
 }
 
-fn answer(board: &Board, data: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+fn answer(engine: &Engine, board: &Board, data: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     Ok(match name {
         "connectivity.connected_items" => {
             let flags = arguments.integer("flags");
@@ -74,7 +82,7 @@ fn answer(board: &Board, data: &ConnectivityData, name: &str, arguments: &Argume
             let islands = data.zone_island_connections(arguments.item(board, "item")?, PcbLayerId(arguments.integer("layer") as i32));
             json!({ "islands": islands.iter().map(|island| identifiers(board, &island.iter().copied().collect::<Vec<_>>())).collect::<Vec<_>>() })
         }
-        _ => return super::query_board::answer(board, name, arguments),
+        _ => return super::query_board::answer(engine, board, data, name, arguments),
     })
 }
 
@@ -84,13 +92,20 @@ impl PcbHandler {
             return Err(unhandled());
         }
         let arguments = Arguments(serde_json::from_str(&request.arguments).map_err(|error| bad_request(format!("the arguments are not JSON: {error}")))?);
+        if request.name == "shape.call" {
+            let result = super::query_shape::answer(&arguments.0)?;
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() });
+        }
         let (_, board) = board(engine);
+        if request.name == "board.targets" {
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: super::query_targets::answer(board).to_string() });
+        }
         if request.name.starts_with("library.") {
             let result = super::query_library::answer(engine, board, self.board_uuid, &request.name, &arguments)?;
             return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() });
         }
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
-        let result = answer(board, data, &request.name, &arguments)?;
+        let result = answer(engine, board, data, &request.name, &arguments)?;
         Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() })
     }
 }

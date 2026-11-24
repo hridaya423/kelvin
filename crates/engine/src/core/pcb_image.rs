@@ -2,7 +2,6 @@
 
 use std::path::Path;
 
-use crate::bitmap2component::image::{DEFAULT_DPI as DEFAULT_PPI, stated_density};
 use crate::drawing_sheet::PngHeader;
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -39,16 +38,12 @@ fn add_reference_image(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
     let path = if path.is_absolute() { path.to_path_buf() } else { commit.design().dir.join(path) };
     let refused = || CommandError::argument("file", format!("Could not load image from '{}'.", path.display()));
     let bytes = std::fs::read(&path).map_err(|_| refused())?;
-    let stated_ppi = (PngHeader::read(&bytes).is_none()).then(|| stated_density(&bytes).0);
-    let bytes = as_png(bytes).ok_or_else(refused)?;
-    let mut image = reference_image(&bytes, point(args, "at")?, layer).ok_or_else(refused)?;
-    if let Some(ppi) = stated_ppi {
-        image.scale = f64::from(DEFAULT_PPI) / f64::from(ppi);
-    }
+    let bytes = read_image(bytes).ok_or_else(refused)?;
+    let image = reference_image(&bytes, point(args, "at")?, layer).ok_or_else(refused)?;
     add_drawing(commit, args, Drawing::ReferenceImage(image))
 }
 
-pub(super) use crate::sch::bitmap_base::as_png;
+pub(super) use crate::sch::bitmap_base::read_image;
 
 pub(super) fn reference_image(bytes: &[u8], pos: V2, layer: PcbLayerId) -> Option<ReferenceImage> {
     matches!(PngHeader::read(bytes), Some(header) if header.width > 0 && header.height > 0).then(|| ReferenceImage {

@@ -50,6 +50,10 @@ pub(crate) mod layers_panel;
 mod dialog_tests;
 #[cfg(test)]
 mod page_settings_tests;
+#[cfg(all(test, windows))]
+mod send_input;
+#[cfg(all(test, windows))]
+mod shell_interactive_tests;
 #[cfg(test)]
 mod view_control_tests;
 #[cfg(test)]

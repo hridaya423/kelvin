@@ -202,3 +202,63 @@ fn a_drawing_sheet_file_chosen_in_the_schematic_dialog_draws_the_sheet_of_the_ed
     assert_eq!(s.sheets.as_ref().unwrap().drawing_sheet.items.len(), before, "the undo returns the sheet of the project");
     let _ = std::fs::remove_file(&file);
 }
+
+#[test]
+fn embed_file_keeps_the_chosen_drawing_sheet_in_the_board_and_links_it_and_the_preview_and_undo_follow() {
+    use super::PREVIEW;
+    let Some(mut s) = project(View::Board) else { return };
+    let file = std::env::temp_dir().join(format!("kelvin-embed-choice-{}.kicad_wks", std::process::id()));
+    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    let name = file.file_name().unwrap().to_string_lossy().into_owned();
+    let link = format!("kicad-embed://{name}");
+    crate::dialogs::open(&mut s, &BOARD);
+    let default_sheet = s.canvases[PREVIEW].scene.primitive_count();
+    toggle(&mut s, "embed_drawing_sheet");
+    crate::dialogs::page_settings::chosen(&mut s, &file);
+    let values = s.palette.form.as_ref().unwrap().values();
+    assert_eq!(values["drawing_sheet"], json!(link), "the field names the embedded copy");
+    assert!(s.canvases[PREVIEW].scene.primitive_count() < default_sheet, "the preview draws the chosen file before OK");
+    let sent = (BOARD.args)(&values, s.palette.form.as_ref().unwrap());
+    assert_eq!(sent["drawing_sheet_embed"], json!(file.to_string_lossy().replace('\\', "/")));
+    assert!(!sent.contains_key("drawing_sheet"));
+
+    form::apply(&mut s);
+    let engine = s.engine.as_ref().unwrap();
+    assert!(engine.design().pcb().embedded_files.contains_key(&name), "the board file keeps a copy");
+    let project = engine.project.as_ref().unwrap();
+    assert_eq!(project.file.board_drawing_sheet_file(), link);
+    assert!(project.board_drawing_sheet_file.as_ref().is_some_and(|path| path.is_file()));
+    let own_sheet = s.canvases[PREVIEW].scene.primitive_count();
+
+    std::fs::remove_file(&file).unwrap();
+    crate::dialogs::open(&mut s, &BOARD);
+    assert_eq!(s.palette.form.as_ref().unwrap().values()["drawing_sheet"], json!(link), "the dialog opens with the link");
+    assert_eq!(s.canvases[PREVIEW].scene.primitive_count(), own_sheet, "the preview reads the embedded copy, the source file is gone");
+    let sent = (BOARD.args)(&s.palette.form.as_ref().unwrap().values(), s.palette.form.as_ref().unwrap());
+    assert_eq!(sent["drawing_sheet"], json!(link), "an unchanged link is sent as the link");
+    assert!(!sent.contains_key("drawing_sheet_embed"));
+    form::close(&mut s);
+
+    s.engine.as_mut().unwrap().undo().unwrap();
+    let engine = s.engine.as_ref().unwrap();
+    assert!(!engine.design().pcb().embedded_files.contains_key(&name));
+    assert_eq!(engine.project.as_ref().unwrap().file.board_drawing_sheet_file(), "");
+}
+
+#[test]
+fn a_drawing_sheet_chosen_without_embed_file_clears_the_embedded_source() {
+    let Some(mut s) = project(View::Board) else { return };
+    let file = std::env::temp_dir().join(format!("kelvin-embed-off-{}.kicad_wks", std::process::id()));
+    std::fs::write(&file, kelvin_engine::project::drawing_sheet::EMPTY_DRAWING_SHEET).unwrap();
+    crate::dialogs::open(&mut s, &BOARD);
+    toggle(&mut s, "embed_drawing_sheet");
+    crate::dialogs::page_settings::chosen(&mut s, &file);
+    s.palette.form.as_mut().unwrap().toggle("embed_drawing_sheet", false);
+    crate::dialogs::page_settings::chosen(&mut s, &file);
+    let values = s.palette.form.as_ref().unwrap().values();
+    assert_eq!(values["drawing_sheet"], json!(file.to_string_lossy()));
+    assert_eq!(values["drawing_sheet_source"], json!(""));
+    let sent = (BOARD.args)(&values, s.palette.form.as_ref().unwrap());
+    assert!(sent.contains_key("drawing_sheet") && !sent.contains_key("drawing_sheet_embed"));
+    let _ = std::fs::remove_file(&file);
+}

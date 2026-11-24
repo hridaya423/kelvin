@@ -427,6 +427,7 @@ fn refresh_block_preview(s: &mut State, block: Option<String>) {
 fn refresh_preview(s: &mut State) {
     let Some(chooser) = s.chooser.as_ref() else { return };
     let lib_id = chooser.hit().map(|hit| hit.lib_id.clone()).filter(|id| !id.is_empty() && chooser.unfold.is_none());
+    let unit = chooser.hit().map_or(1, |hit| hit.unit.max(1));
     if chooser.blocks.is_some() {
         refresh_block_preview(s, lib_id);
         return;
@@ -470,7 +471,7 @@ fn refresh_preview(s: &mut State) {
         _ => "",
     };
     let shown = loaded.and_then(|lib| {
-        symbol_preview(&lib, 1, 1, (PREVIEW_W as u32, PREVIEW_H as u32), |render| {
+        symbol_preview(&lib, unit, 1, (PREVIEW_W as u32, PREVIEW_H as u32), |render| {
             render.apply_appearance(appearance);
             render.layer_colors = colors.into_iter().collect();
             render.override_item_colors = overriding;
@@ -836,6 +837,12 @@ pub fn scene(s: &mut State, text: &str, power: bool) {
 pub fn tree_scene(s: &mut State, nickname: &str) {
     scene(s, "", false);
     toggle_library(s, nickname);
+    step(s, 2);
+}
+
+pub fn units_scene(s: &mut State) {
+    scene(s, "LM358", false);
+    toggle_units(s, "Amplifier_Operational:LM358");
     step(s, 2);
 }
 

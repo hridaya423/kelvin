@@ -43,7 +43,7 @@ pub fn run(job: &Job) -> Option<JobOutcome> {
     let code = match job {
         Job::ExportPcbDrill(job) => job_export_drill(job, &mut reporter),
         Job::ExportPcbPos(job) if job.format != PosFormat::Gerber => job_export_pos(job, &mut reporter),
-        Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, false, &mut reporter),
+        Job::ExportPcbIpcd356(job) => job_export_ipcd356(job, job.do_not_export_unconnected_pads, &mut reporter),
         Job::ExportPcbStats(job) => job_export_stats(job, &mut reporter),
         Job::ExportPcbGencad(job) => job_export_gencad(job, &mut reporter),
         Job::ExportPcbIpc2581(job) => job_export_ipc2581(job, &mut reporter),

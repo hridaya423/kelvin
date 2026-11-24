@@ -12,3 +12,4 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 (see below, updated per row)
 - Click and Double-click for a running tool, Default hotkeys of the symbol editor: closed (keyboard click with no prior press, test in the symbol editor).
 - Rescue Symbols, Remap Legacy Library Symbols, Project rescue of cached symbols, Project Rescue Helper: closed (legacy rescuer ported; previews on polish-list).
+- Page Settings (Embed file), Pin Properties, Import Symbols: closed (embed check box, library list, previews on polish-list).

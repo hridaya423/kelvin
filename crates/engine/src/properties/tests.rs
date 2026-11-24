@@ -296,3 +296,9 @@ fn a_spoke_template_segment_takes_the_spoke_width_of_the_entered_pad() {
     let outside = Cx::default();
     assert_eq!(set(&outside, &mut ItemMut::PcbShape(&mut rectangle), "Number Box", Value::Bool(false)), Err(PropError::NotAvailable));
 }
+
+#[test]
+fn every_writable_property_of_a_schematic_class_has_a_complete_setter() {
+    let lacking: Vec<_> = super::incomplete().into_iter().filter(|(class, _, _)| ["SCH_", "LIB_", "SYMBOL", "EDA_GROUP", "EDA_TEXT", "EDA_SHAPE"].iter().any(|prefix| class.starts_with(prefix))).collect();
+    assert!(lacking.is_empty(), "{lacking:?}");
+}

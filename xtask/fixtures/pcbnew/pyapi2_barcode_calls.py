@@ -153,5 +153,9 @@ for kind, owner in (("pad", p2_start_pad), ("via", p2_start_via), ("track", p2_s
         call(f"bc3.base.{kind}.{name}", lambda text=text, owner=owner: eval(text, globals(), {"owner": owner}))
 
 BC_CRASH = pcbnew.PCB_BARCODE(board)
-call("bc3.crash.text_vars", lambda: BC_CRASH.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}'))
-call("bc3.crash.shown", lambda: BC_CRASH.GetShownText())
+if "LATE_CALLS" in globals():
+    LATE_CALLS.append(("bc3.crash.text_vars", lambda: BC_CRASH.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')))
+    LATE_CALLS.append(("bc3.crash.shown", lambda: BC_CRASH.GetShownText()))
+else:
+    call("bc3.crash.text_vars", lambda: BC_CRASH.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}'))
+    call("bc3.crash.shown", lambda: BC_CRASH.GetShownText())

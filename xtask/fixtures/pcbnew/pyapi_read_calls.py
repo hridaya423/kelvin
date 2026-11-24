@@ -247,9 +247,16 @@ def pr_loose_bezier_box(rebuild):
     return [pr_bezier_state(shape), [holder.GetBoundingBox(False).GetWidth(), holder.GetBoundingBox(False).GetHeight()], [holder.GetBoundingBox(True).GetWidth(), holder.GetBoundingBox(True).GetHeight()]]
 
 
+def pr_late(name, function):
+    if "LATE_CALLS" in globals():
+        LATE_CALLS.append((name, function))
+    else:
+        call(name, function)
+
+
 if pr_footprints:
-    call("pr.bezier.loose.footprint.box", lambda: pr_loose_bezier_box(False))
-    call("pr.bezier.rebuilt.footprint.box", lambda: pr_loose_bezier_box(True))
+    pr_late("pr.bezier.loose.footprint.box", lambda: pr_loose_bezier_box(False))
+    pr_late("pr.bezier.rebuilt.footprint.box", lambda: pr_loose_bezier_box(True))
 
 
 for pr_item in sample(pr_footprints, uuid_of):

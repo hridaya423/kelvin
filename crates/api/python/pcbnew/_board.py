@@ -364,13 +364,13 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOAR
         return list(self._tracks())
 
     def Tracks(self):
-        return items.TRACKS(self._tracks())
+        return items.live_deque(self, "tracks", items.TRACKS, self._tracks())
 
     def GetDrawings(self):
         return list(self._drawings())
 
     def Drawings(self):
-        return items.DRAWINGS(self._drawings())
+        return items.live_deque(self, "drawings", items.DRAWINGS, self._drawings())
 
     def IsEmpty(self):
         return not (self._drawings() or self._footprints() or self._tracks() or self._zones())
@@ -838,6 +838,8 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOAR
         session = self._session
         if session is None:
             return
+        for zone in list(self.__dict__.get("_live_zones", ())):
+            zone._sync_outline()
         created = list(self._added)
         removed = list(self._removed)
         changed = list(self._changed.values())

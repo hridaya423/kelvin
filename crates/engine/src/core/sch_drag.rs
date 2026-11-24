@@ -6,11 +6,15 @@
 
 mod align;
 mod motion;
+mod net_collision;
+#[cfg(test)]
+mod net_collision_tests;
 mod split;
 #[cfg(test)]
 mod tests;
 
 pub(super) use align::ITEM_ALIGN_TO_GRID;
+pub(super) use net_collision::DRAG_NET_COLLISION;
 pub(super) use split::{WIRE_BREAK, WIRE_SLICE};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -174,12 +178,17 @@ fn sheet_border_arc(sheet: &Sheet, side: crate::sch::sheet::SheetSide, position:
 }
 
 impl<'a> Drag<'a> {
-    fn run(mut self, doc: DocId, delta: V2) -> DragResult {
+    fn prepare(&mut self, delta: V2) -> Vec<V2> {
         self.setup_items_for_drag();
         let internal_points = self.setup_items_for_move();
         self.record_redundant_junctions();
         self.store_positions();
         self.perform_item_move(delta);
+        internal_points
+    }
+
+    fn run(mut self, doc: DocId, delta: V2) -> DragResult {
+        let internal_points = self.prepare(delta);
         let mut result = self.result(doc);
         result.internal_points = internal_points;
         result

@@ -398,7 +398,7 @@ pub struct Menu {
     pub anchor: Option<&'static str>,
 }
 
-pub(super) fn target_of(s: &State, name: &str) -> Option<Target> {
+pub(crate) fn target_of(s: &State, name: &str) -> Option<Target> {
     if s.ui.view == View::Symbol && matches!(name, "eeschema.InteractiveEdit.assignNetclass" | "eeschema.InteractiveEdit.findNetInInspector") {
         return Some(Target::Net(-1));
     }

@@ -1,3 +1,4 @@
+import contextlib
 from . import _constants as C
 from ._geometry import VECTOR2I
 from ._items_extra import check_vector
@@ -39,6 +40,10 @@ class BOARD_ITEM_EXTRA:
         from . import _casts
 
         return getattr(_casts, "Cast_to_" + name)(self)
+
+    def SetStartEnd(self, start, end):
+        self.SetStart(start)
+        self.SetEnd(end)
 
     def CopyFrom(self, aOther):
         if aOther is None:
@@ -188,13 +193,31 @@ class BOARD_ITEM_EXTRA:
             return self._hit_test("poly", points=points, contained=bool(rest[0]), accuracy=accuracy)
         raise bad
 
-    def _item_query(self, name, method, **arguments):
+    @contextlib.contextmanager
+    def _present(self):
         board = self._board
-        identity = self.m_Uuid.AsString()
-        if board is None or board._session is None or not identity:
-            raise NotImplementedError(f"{self._class_name}.{method} needs an item of a board")
-        board._flush()
-        return board._session.query(name, item=identity, **arguments)
+        if board is None or board._session is None:
+            yield False
+        elif self._proto.id.value:
+            board._flush()
+            yield True
+        elif getattr(self, "_parent", None) is None and hasattr(self._proto, "id"):
+            board.Add(self)
+            board._flush()
+            try:
+                yield True
+            finally:
+                board.Remove(self)
+                board._flush()
+                self._proto.id.value = ""
+        else:
+            yield False
+
+    def _item_query(self, name, method, **arguments):
+        with self._present() as present:
+            if not present:
+                raise NotImplementedError(f"{self._class_name}.{method} needs an item of a board")
+            return self._board._session.query(name, item=self._proto.id.value, **arguments)
 
     def _hit_test(self, mode, **arguments):
         answer = self._item_query("item.hit_test", "HitTest", mode=mode, **arguments)
@@ -227,6 +250,12 @@ class BOARD_CONNECTED_ITEM_EXTRA:
     def GetLocalRatsnestVisible(self):
         return self._local_ratsnest_visible
 
+    def PackNet(self, aProto):
+        raise TypeError("in method 'BOARD_CONNECTED_ITEM_PackNet', argument 2 of type 'kiapi::board::types::Net *'")
+
+    def UnpackNet(self, aProto):
+        raise TypeError("in method 'BOARD_CONNECTED_ITEM_UnpackNet', argument 2 of type 'kiapi::board::types::Net const &'")
+
     def SetLocalRatsnestVisible(self, aVisible):
         self._local_ratsnest_visible = bool(aVisible)
 
@@ -234,6 +263,8 @@ class BOARD_CONNECTED_ITEM_EXTRA:
         return None
 
     def GetOwnClearance(self, aLayer, aSource=None):
+        if not isinstance(aLayer, int):
+            raise TypeError("in method 'BOARD_CONNECTED_ITEM_GetOwnClearance', argument 2 of type 'PCB_LAYER_ID'")
         if self._board is None or self._board._session is None:
             return 0
         return self._item_query("item.own_clearance", "GetOwnClearance", layer=int(aLayer))["value"]

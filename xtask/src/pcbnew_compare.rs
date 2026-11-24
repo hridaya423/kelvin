@@ -35,6 +35,7 @@ fn options(arguments: &[&str]) -> Result<Options, String> {
             "--plugins" => parsed.calls = Some("plugin_calls.py"),
             "--read" => parsed.calls = Some("read_calls.py"),
             "--extra" => parsed.calls = Some("extra_only.py"),
+            "--pyapi2" => parsed.calls = Some("pyapi2_only.py"),
             board => parsed.boards.push(PathBuf::from(board)),
         }
     }

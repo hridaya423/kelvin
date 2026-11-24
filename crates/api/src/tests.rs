@@ -209,7 +209,38 @@ fn interactive_move_items_posts_the_items_that_exist_and_refuses_when_none_exist
     assert_eq!(status_of(&response), ApiStatusCode::AsBadRequest as i32);
     assert_eq!(response.status.expect("a status").error_message, "None of the given items exist on the board");
     assert_eq!(status_of(&ask(&mut server, vec![footprint.to_string(), "00000000-0000-4000-8000-000000000001".to_string()])), ApiStatusCode::AsOk as i32);
-    assert_eq!(server.engine.take_app_requests(), vec![AppRequest::MoveItems(vec![footprint])]);
+    assert_eq!(server.engine.take_app_requests(), vec![AppRequest::MoveItems { ids: vec![footprint], client: "test".to_string() }]);
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn a_move_that_the_editor_stages_for_a_client_is_one_undo_entry_at_the_end_of_the_commit_and_none_before() {
+    use kelvin_engine::core::Call;
+    let directory = pic_programmer_copy("staged-move");
+    let mut server = ApiServer::new(Engine::open(&directory.join("pic_programmer.kicad_pcb")).expect("the board opens"));
+    let footprint = server.engine.design().board.as_ref().expect("a board").1.footprints[0].uuid;
+    let position = |server: &ApiServer| server.engine.design().board.as_ref().expect("a board").1.footprints[0].pos;
+    let start = position(&server);
+    let header = || Some(ct::ItemHeader { document: Some(board_document("pic_programmer.kicad_pcb")), container: None, field_mask: None });
+    let step = |server: &mut ApiServer| server.stage_call("test", Call { command: "item.move".to_string(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) });
+    let begin = send(&mut server, &cmd::BeginCommit { header: header() });
+    assert_eq!(status_of(&begin), ApiStatusCode::AsOk as i32, "{:?}", begin.status);
+    let id = unpack_any::<cmd::BeginCommitResponse>(begin.message.as_ref().expect("a message")).expect("the response unpacks").id.expect("a commit id");
+    let depth = server.engine.undo_depth();
+    assert!(step(&mut server));
+    assert_eq!((server.staged_calls(), server.engine.undo_depth(), position(&server)), (1, depth, start), "the move waits in the commit of the client");
+    let end = |server: &mut ApiServer, action: cmd::CommitAction| send(server, &cmd::EndCommit { header: header(), id: Some(id.clone()), action: action as i32, message: "Moved by script".to_string() });
+    assert_eq!(status_of(&end(&mut server, cmd::CommitAction::CmaCommit)), ApiStatusCode::AsOk as i32);
+    assert_eq!((server.staged_calls(), server.engine.undo_depth(), position(&server)), (0, depth + 1, V2::new(start.x + 1_000_000, start.y)));
+    assert_eq!(server.engine.undo().expect("the entry of the commit").description, "Undo Moved by script");
+    let begin = send(&mut server, &cmd::BeginCommit { header: header() });
+    assert_eq!(status_of(&begin), ApiStatusCode::AsOk as i32, "{:?}", begin.status);
+    let id = unpack_any::<cmd::BeginCommitResponse>(begin.message.as_ref().expect("a message")).expect("the response unpacks").id.expect("a commit id");
+    assert!(step(&mut server));
+    let dropped = send(&mut server, &cmd::EndCommit { header: header(), id: Some(id), action: cmd::CommitAction::CmaDrop as i32, message: String::new() });
+    assert_eq!((status_of(&dropped), server.staged_calls(), server.engine.undo_depth(), position(&server)), (ApiStatusCode::AsOk as i32, 0, depth, start), "a dropped commit takes the move with it");
+    assert!(step(&mut server));
+    assert_eq!((server.staged_calls(), server.engine.undo_depth()), (1, depth), "a client without a commit keeps the move staged, as KiCad does");
     let _ = fs::remove_dir_all(&directory);
 }
 

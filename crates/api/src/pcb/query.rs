@@ -30,6 +30,16 @@ impl Arguments {
         self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_str).map(str::to_string).collect())
     }
 
+    pub(super) fn value(&self, name: &str) -> Option<&Value> {
+        self.0.get(name).filter(|value| !value.is_null())
+    }
+
+    pub(super) fn points(&self, name: &str) -> Vec<(i64, i64)> {
+        self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| {
+            values.iter().filter_map(|value| Some((value.get(0)?.as_i64()?, value.get(1)?.as_i64()?))).collect()
+        })
+    }
+
     pub(super) fn json(&self, name: &str) -> &Value {
         self.0.get(name).unwrap_or(&Value::Null)
     }

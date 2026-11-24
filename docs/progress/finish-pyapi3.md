@@ -36,12 +36,14 @@ Causes of the carry-over differences, all fixed:
 - KiCad's Python crashes in `PLOT_CONTROLLER.OpenPlotfile` on a damaged heap. The call `zonefiller` holds its `BOARD`, and the `plotter2.*` calls run early in `calls.py`.
 - `Clone()` of a dimension needed the board. It copies the measured value and the units now.
 
-- Gate numbers, `cargo xtask pcbnew-compare` on all call files in one process (2026-11-24, after the merge of `dev`):
+- Gate numbers, `compare.py` on all call files in one process (2026-11-24, after the second merge of `dev`):
 
 | board | calls | equal | different |
 | --- | --- | --- | --- |
-| pic_programmer | 71,439 | 71,436 | 3 |
-| interf_u | 72,244 | 72,241 | 3 |
+| pic_programmer | 75,052 | 75,052 | 0 |
+| interf_u | 76,069 | 76,064 | 5 |
 
-- The three differences of each board are one call that crashes KiCad's Python (access violation, code 3221225477): `bc3.crash.text_vars`, `PCB_BARCODE.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')` after the earlier calls of `calls.py`. The same call is quiet in a fresh process and in `pyapi2_only.py`. The call sits at the end of `pyapi2_barcode_calls.py`, which runs last, so the crash loses only `bc3.crash.shown` and the call itself.
+- interf_u, 2 calls: `ipc356d.Write.skip_unconnected` and `ipc356d.Write.keep_unconnected` (lane pyapi_zmisc). After the `edit.track.*` calls of `calls.py` the engine derives the net of the via at X 27998, Y 5472 again: PC-AEN, where KiCad keeps PC-RST. It is the limit "engine nets are re-derived after a layer change" in the list above. The calls are equal when `pyapi_zmisc_only.py` runs alone (365 of 365).
+- interf_u, 3 calls: the oracle crashes (access violation, code 3221225477) in `bc3.crash.text_vars`, `PCB_BARCODE.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')`, and `bc3.crash.shown` has no oracle value. The call is quiet in a fresh process and in `pyapi2_only.py`. On pic_programmer it does not crash. The call sits at the end of `pyapi2_barcode_calls.py`, which runs last.
 - Lane files run in sorted order, with `*barcode*` last (`calls.py`).
+- `LSET._static` returns the shared mask again (`_lset.py`): KiCad returns `const LSET &`, and the calls `lset.static_alias*` show it. The change of `92c92e22b` (copy per call) hid the defect of `PAD.PTHMask()`, which now returns its own value.

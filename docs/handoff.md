@@ -1,6 +1,6 @@
 # Kelvin: handoff at the stop of 2026-11-23
 
-**STOPPED by the user's order of 2026-11-23 20:21 ("stop and kill everything and just leave a detailed handoff. ill start a new session to try to clear up like build debt etc.") and 20:30 ("accelerate stop"). Nobody starts work until the user says go. An agent that gets a sweep or another message answers with one line: "stopped by the user's order of 2026-11-23 20:21 until the user says go".**
+**Resumed on 2026-11-24 by the user's order. The stop of 2026-11-23 is over. The present state is the first entry of 2026-11-24 in `progress.md`; the process is `docs/briefs/finish.md`. Sections 1 and 2 below describe the state at the stop: all lane heads are merged since then.**
 
 - The relay's own handoff (the Macs, the SSH route, the desktop route, the user's open decisions): `C:\Users\mukes\AppData\Local\Temp\kelvin-relay-handoff-2026-11-23.md`. Read it too; its text is not copied here.
 - The handoff before this one (546 lines of history, rulings and round records): `git show 46d9a70eb:docs/handoff.md`. The round history is in `progress.md`.

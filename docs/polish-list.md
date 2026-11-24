@@ -70,3 +70,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - views | Search pane | the schematic pane is 1000 pt wide in the left column; KiCad docks the pane at the bottom
 - interchange | Choose Project to Import | the rows have no radio mark
 - interchange | Project import of non-KiCad projects | the order in which the two frames of KiCad save the shared net settings is not visible in the source; Kelvin imports the schematic first and lets the board replace the default class, the other classes and the patterns
+- output | Job set file `.kicad_jobset` | no KiCad command writes a jobset, so byte identity with a KiCad 10 file is checked by key, default and layout only
+- output | Generate Drill Files | the drill map stays a toggle of the job (KiCad has a separate button); the long Excellon form has no scroll cue

@@ -29,13 +29,13 @@ class SHAPE_POLY_SET(SHAPE):
         raise TypeError("Wrong number or type of arguments for overloaded function 'new_SHAPE_POLY_SET'.")
 
     @classmethod
-    def _from_message(cls, polygons):
+    def _from_message(cls, polygons, keep_closing_point=False):
         from ._shape import _chain
 
         outlines = []
         for polygon in polygons:
-            outline = _chain(polygon.outline)
-            holes = [_chain(hole) for hole in polygon.holes]
+            outline = _chain(polygon.outline, keep_closing_point)
+            holes = [_chain(hole, keep_closing_point) for hole in polygon.holes]
             outlines.append((outline, holes))
         return cls(outlines)
 

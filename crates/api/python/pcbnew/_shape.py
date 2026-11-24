@@ -92,7 +92,7 @@ class SHAPE_COMPOUND(SHAPE):
             shape.TransformToPolygon(aBuffer, aError, aErrorLoc)
 
 
-def _chain(message):
+def _chain(message, keep_closing_point=False):
     points = []
     for node in message.nodes:
         which = node.WhichOneof("geometry")
@@ -106,6 +106,6 @@ def _chain(message):
             if points and (points[-1].x, points[-1].y) == polyline[0]:
                 polyline = polyline[1:]
             points.extend(VECTOR2I(x, y) for x, y in polyline)
-    if message.closed and len(points) > 1 and (points[0].x, points[0].y) == (points[-1].x, points[-1].y):
+    if not keep_closing_point and message.closed and len(points) > 1 and (points[0].x, points[0].y) == (points[-1].x, points[-1].y):
         points.pop()
     return SHAPE_LINE_CHAIN(points, message.closed)

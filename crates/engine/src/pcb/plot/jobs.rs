@@ -409,6 +409,10 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     } else if plot_layer_sequence.is_empty() && !has_layer_list_specified {
         plot_layer_sequence = seq_stackup_for_plotting(board.enabled_layers);
     }
+    let verbatim_sequence = job.plot_sequence.as_ref().map(|names| convert_layer_arg(names, board, reporter)).filter(|sequence| !sequence.is_empty());
+    if let Some(sequence) = &verbatim_sequence {
+        plot_layer_sequence = vec![sequence[0]];
+    }
     let layers_to_plot = Lset::of(&plot_layer_sequence).and(board.enabled_layers);
     let date = DateTime::now();
     let ctx = loaded.plot_board(&job.plot.variant);
@@ -422,6 +426,9 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             if !plot_sequence.contains(&layer_all) {
                 plot_sequence.push(layer_all);
             }
+        }
+        if let Some(sequence) = &verbatim_sequence {
+            plot_sequence = sequence.clone();
         }
         let mut layer_name = board.layer_name(layer);
         let plot_opts = if job.use_board_plot_params {

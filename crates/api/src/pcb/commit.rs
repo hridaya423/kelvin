@@ -50,6 +50,7 @@ const TYPE_URLS: &[(&str, KicadT)] = &[
     ("type.googleapis.com/kiapi.board.types.ReferenceImage", KicadT::PcbReferenceImage),
     ("type.googleapis.com/kiapi.board.types.ReferencePoint", KicadT::PcbPoint),
     ("type.googleapis.com/kiapi.board.types.Group", KicadT::PcbGroup),
+    ("type.googleapis.com/kiapi.board.commands.KelvinTarget", KicadT::PcbTarget),
     ("type.googleapis.com/kiapi.board.types.Field", KicadT::PcbField),
     ("type.googleapis.com/kiapi.board.types.FootprintInstance", KicadT::PcbFootprint),
 ];
@@ -158,6 +159,7 @@ fn create_item_for_type(kind: KicadT, container: Container) -> Result<(), String
             | KicadT::PcbTable
             | KicadT::PcbShape
             | KicadT::PcbPoint
+            | KicadT::PcbTarget
             | KicadT::PcbBarcode
             | KicadT::PcbZone
             | KicadT::PcbGroup
@@ -184,6 +186,7 @@ fn class_name(kind: KicadT) -> &'static str {
         KicadT::PcbTable => "PCB_TABLE",
         KicadT::PcbShape => "PCB_SHAPE",
         KicadT::PcbPoint => "PCB_POINT",
+        KicadT::PcbTarget => "PCB_TARGET",
         KicadT::PcbBarcode => "BARCODE",
         KicadT::PcbZone => "ZONE",
         KicadT::PcbGroup => "PCB_GROUP",

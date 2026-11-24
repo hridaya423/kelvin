@@ -276,6 +276,8 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
             if isinstance(self._parent, FOOTPRINT):
                 self._parent._sync_child(self)
                 self._board._mark_changed(self._parent)
+        elif self._board is None and isinstance(self._parent, FOOTPRINT):
+            self._parent._sync_child(self)
 
     @property
     def m_Uuid(self):
@@ -296,10 +298,12 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
         return self._parent if self._parent is not None else self._board
 
     def GetBoard(self):
+        if self._board is None and isinstance(self._parent, FOOTPRINT):
+            return self._parent.GetBoard()
         return self._board
 
     def IsType(self, types):
-        return self._type in types
+        raise TypeError("in method 'EDA_ITEM_IsType', argument 2 of type 'std::vector< KICAD_T,std::allocator< KICAD_T > > const &'")
 
     def GetFlags(self):
         return self._flags
@@ -393,20 +397,24 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
             self.Move(VECTOR2I(0, 2 * (centre.y - position.y)))
 
     def GetMaxError(self):
-        if self._board is not None:
-            return self._board.GetDesignSettings().m_MaxError
+        board = self.GetBoard()
+        if board is not None:
+            return board.GetDesignSettings().m_MaxError
         return 5000
 
     def BoardLayerCount(self):
-        return len(self._board.GetEnabledLayers().Seq()) if self._board is not None else 64
+        board = self.GetBoard()
+        return len(board.GetEnabledLayers().Seq()) if board is not None else 64
 
     def BoardCopperLayerCount(self):
-        return self._board.GetCopperLayerCount() if self._board is not None else 32
+        board = self.GetBoard()
+        return board.GetCopperLayerCount() if board is not None else 32
 
     def BoardLayerSet(self):
         from ._lset import LSET
 
-        return self._board.GetEnabledLayers() if self._board is not None else LSET.AllLayersMask()
+        board = self.GetBoard()
+        return board.GetEnabledLayers() if board is not None else LSET.AllLayersMask()
 
     def GetFPRelativePosition(self):
         from ._transform import rotate_point
@@ -495,7 +503,13 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
                 box = self._board._bounding_box(self, self._bounding_box_mode())
                 if box is not None:
                     return box
+        box = self._unpooled_bounding_box()
+        if box is not None:
+            return box
         return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
+
+    def _unpooled_bounding_box(self):
+        return None
 
 
     def GetParentGroup(self):
@@ -697,6 +711,8 @@ class PCB_TRACK(TRACK_VIEW, TRACK_GEOMETRY, TRACK_EXTRA, BOARD_CONNECTED_ITEM, S
         return vector(self._proto.end)
 
     def IsPointOnEnds(self, point, min_dist=0):
+        if not isinstance(point, VECTOR2I):
+            raise TypeError("in method 'PCB_TRACK_IsPointOnEnds', argument 2 of type 'VECTOR2I const &'")
         result = 0
         if min_dist < 0:
             min_dist = self.GetWidth() // 2
@@ -1512,13 +1528,17 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
     def GetFilledPolysList(self, layer):
         from ._shape import SHAPE_POLY_SET
 
+        if not isinstance(layer, int):
+            raise TypeError("in method 'ZONE_GetFilledPolysList', argument 2 of type 'PCB_LAYER_ID'")
         for fill in self._proto.filled_polygons:
             if layer_from_proto(fill.layer) == layer:
                 return SHAPE_POLY_SET._from_message(fill.shapes.polygons)
         return SHAPE_POLY_SET()
 
     def HasFilledPolysForLayer(self, layer):
-        return any(layer_from_proto(fill.layer) == layer and len(fill.shapes.polygons) for fill in self._proto.filled_polygons)
+        if not isinstance(layer, int):
+            raise TypeError("in method 'ZONE_HasFilledPolysForLayer', argument 2 of type 'PCB_LAYER_ID'")
+        return any(layer_from_proto(fill.layer) == layer for fill in self._proto.filled_polygons)
 
     def GetCornerPosition(self, index):
         nodes = [node for polygon in self._proto.outline.polygons for node in polygon.outline.nodes]

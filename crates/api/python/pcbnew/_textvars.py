@@ -1,5 +1,4 @@
-import os
-import subprocess
+import datetime
 
 MAX_RESOLVE_DEPTH = 6
 ESCAPED_DOLLAR = "<<<ESC_DOLLAR:"
@@ -153,48 +152,24 @@ def resolve_text_vars(source, resolver, depth):
     return text
 
 
-def project_info(project):
-    board = getattr(project, "value", None)
-    session = getattr(board, "_session", None)
-    if session is None:
-        return ("", {}, "")
-    info = session.__dict__.get("_project_info")
-    if info is None:
-        variables = dict(session.board.get_project().get_text_variables().variables)
-        info = session._project_info = (os.path.splitext(os.path.basename(session.filename))[0], variables, os.path.dirname(os.path.abspath(session.filename)))
-    return info
-
-
-def _commit_hash(folder, short):
-    command = ["git", "-C", folder, "rev-parse"] + (["--short"] if short else []) + ["HEAD"]
-    try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
-    except (OSError, subprocess.SubprocessError):
-        return "no hash"
-    return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else "no hash"
-
-
 def project_resolver(project):
     from ._board import TITLE_BLOCK
 
-    name, variables, folder = project_info(project)
+    board = getattr(project, "value", None)
+    data = board._project_data() if board is not None and hasattr(board, "_project_data") else None
     fixed = {
-        "PROJECTNAME": lambda: name,
         "CURRENT_DATE": TITLE_BLOCK.GetCurrentDate,
         "CURRENT_TIME_HH_MM_SS": TITLE_BLOCK.GetCurrentTimeHHMMSS,
         "CURRENT_TIME_LOCALE": TITLE_BLOCK.GetCurrentTimeLocale,
-        "VCSHASH": lambda: _commit_hash(folder, False),
-        "VCSSHORTHASH": lambda: _commit_hash(folder, True),
     }
 
     def resolve(token):
+        if data is None:
+            return False
         if token[0] in fixed:
             token[0] = fixed[token[0]]()
             return True
-        if token[0] in variables:
-            token[0] = variables[token[0]]
-            return True
-        return False
+        return _project_var(data, token)
 
     return resolve
 
@@ -227,6 +202,21 @@ def title_block_resolve(block, token, project):
     return value
 
 
+def _project_var(project, cell):
+    token = cell[0]
+    if token == "PROJECTNAME":
+        cell[0] = project["name"]
+    elif token == "VCSHASH":
+        cell[0] = project["vcs_hash"]
+    elif token == "VCSSHORTHASH":
+        cell[0] = project["vcs_short_hash"]
+    elif token in project["text_vars"]:
+        cell[0] = project["text_vars"][token]
+    else:
+        return False
+    return True
+
+
 def board_resolve(board, token, depth):
     if board is None:
         return None
@@ -251,22 +241,26 @@ def board_resolve(board, token, depth):
         return filename.replace("\\", "/").rsplit("/", 1)[-1]
     if token == "FILEPATH":
         return filename
-    if token == "VARIANT" or token == "VARIANT_DESC":
-        return ""
-    project = board_project(board)
-    value = title_block_resolve(board.GetTitleBlock(), token, project)
-    if value is not None:
-        return value
-    box = [token]
-    if project_resolver(project)(box):
-        return box[0]
-    return dict(board.GetProperties().items()).get(token)
-
-
-def board_project(board):
-    from ._board_extra import pointer
-
-    return pointer("PROJECT *", board)
+    if token == "VARIANT":
+        return board.GetCurrentVariant()
+    if token == "VARIANT_DESC":
+        return board.GetVariantDescription(board.GetCurrentVariant())
+    project = board._project_data()
+    if token == "PROJECTNAME" and project is not None:
+        return project["name"]
+    resolved = _title_block_var(board, token)
+    if resolved is not None:
+        if project is not None:
+            resolved = expand_text_vars(resolved, lambda cell: _project_var(project, cell), 0)
+            if resolved == "${" + token + "}":
+                return None
+        return resolved
+    if project is not None:
+        cell = [token]
+        if _project_var(project, cell):
+            return cell[0]
+    properties = board.GetProperties()
+    return properties[token] if token in properties else None
 
 
 def footprint_resolve(board, footprint, token, depth):

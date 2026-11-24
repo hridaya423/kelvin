@@ -247,11 +247,23 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         self._title_block = title_block
         self._title_block_dirty = True
 
+    def _wrap_selected(self, message):
+        item = items.wrap(message, self)
+        if self._session.selection is None:
+            self._session.selection = self._session.selected_ids()
+        if item is not None and message.id.value in self._session.selection:
+            item._flags |= C.SELECTED
+        return item
+
+    def _selected_items(self):
+        pools = (self._footprints(), self._tracks(), self._drawings(), self._zones())
+        return [item for pool in pools for item in pool if item.IsSelected()]
+
     def _load(self, name, kinds):
         if self._session is None:
             return None
         if name not in self._cache:
-            self._cache[name] = [items.wrap(message, self) for message in self._session.get_items(kinds)]
+            self._cache[name] = [self._wrap_selected(message) for message in self._session.get_items(kinds)]
         return self._cache[name]
 
     def _footprints(self):
@@ -408,7 +420,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         if include_zones_in_footprints:
             for footprint in self._footprints():
                 zones.extend(footprint._zones)
-        return zones
+        from ._board_extra import pointer
+
+        return pointer("std::list< ZONE *,std::allocator< ZONE * > > *", zones)
 
     def GetAreaCount(self):
         return len(self._zones())
@@ -571,7 +585,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         codes.add(int(net_code))
 
     def GetHighLightNetCodes(self):
-        return set(getattr(self, "_highlight_nets", set()))
+        from ._board_extra import pointer
+
+        return pointer("std::set< int,std::less< int >,std::allocator< int > > *", set(getattr(self, "_highlight_nets", set())))
 
     def ResetNetHighLight(self):
         self._highlight_nets = set()
@@ -799,6 +815,8 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return CONNECTIVITY_DATA._for(self)
 
     def IsLayerEnabled(self, layer):
+        if not isinstance(layer, int):
+            raise TypeError("in method 'BOARD_IsLayerEnabled', argument 2 of type 'PCB_LAYER_ID'")
         return int(layer) in {int(item) for item in self.GetEnabledLayers().Seq()}
 
     def _layer_types(self):
@@ -844,7 +862,11 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
 
     @staticmethod
     def GetStandardLayerName(layer):
-        return canonical_layer_name(layer)
+        from ._functions import LayerName
+
+        if not isinstance(layer, int):
+            raise TypeError("in method 'BOARD_GetStandardLayerName', argument 1 of type 'PCB_LAYER_ID'")
+        return LayerName(layer)
 
     def _flush(self):
         session = self._session
@@ -862,7 +884,15 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         self._edited = True
         if title_block is not None:
             session.set_title_block(title_block)
+        created_ids = {id(item) for item in created}
+        for item in changed + created:
+            settings = item._take_settings(id(item) in created_ids) if hasattr(item, "_take_settings") else None
+            if settings:
+                session.set_item_settings(item._proto.id.value, **settings)
         if changed:
+            for item in changed:
+                if isinstance(item, items.FOOTPRINT):
+                    item._sync_user_fields()
             session.update_items([_wire(item) for item in changed])
         if created:
             response = session.create_items([_wire(item) for item in created])
@@ -892,7 +922,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         for message in self._session.get_items(kinds):
             known = current.get(message.id.value)
             if known is None:
-                known = items.wrap(message, self)
+                known = self._wrap_selected(message)
             else:
                 known._proto.CopyFrom(message)
                 if isinstance(known, items.FOOTPRINT):
@@ -980,6 +1010,7 @@ def LoadBoard(filename, *_format):
     session = Session.serve(filename)
     board = BOARD(session)
     session.filename = filename
+    board._visible_items()
     _current["board"] = board
     return board
 
@@ -1001,7 +1032,11 @@ def SaveBoard(filename, board, *_arguments):
     board._flush()
     if board._session is None:
         raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
+    board.SynchronizeProperties()
+    board._session.command("board.set_properties", properties={str(name): str(value) for name, value in board.GetProperties().asdict().items()})
     board._session.save_as(os.path.abspath(filename))
+    if not (_arguments and _arguments[-1] is True):
+        board._rename_project(filename)
     return True
 
 

@@ -18,12 +18,14 @@ struct FileDriver {
     name: &'static str,
     driver: &'static str,
     file: &'static str,
+    database_key: &'static str,
     suffix: &'static str,
     text_type: &'static str,
     integer_type: &'static str,
     real_type: &'static str,
     extra: &'static str,
     server: &'static str,
+    dsn: bool,
     open_quote: &'static str,
     close_quote: &'static str,
 }
@@ -32,12 +34,14 @@ const ACCESS: FileDriver = FileDriver {
     name: "access",
     driver: "Microsoft Access Driver (*.mdb, *.accdb)",
     file: "parts.accdb",
+    database_key: "Dbq",
     suffix: "",
     text_type: "TEXT(255)",
     integer_type: "LONG",
     real_type: "DOUBLE",
     extra: "",
     server: "",
+    dsn: false,
     open_quote: "`",
     close_quote: "`",
 };
@@ -46,12 +50,14 @@ const EXCEL: FileDriver = FileDriver {
     name: "excel",
     driver: "Microsoft Excel Driver (*.xls, *.xlsx, *.xlsm, *.xlsb)",
     file: "parts.xls",
+    database_key: "Dbq",
     suffix: "$",
     text_type: "TEXT",
     integer_type: "LONG",
     real_type: "DOUBLE",
     extra: "DriverId=790;ReadOnly=0;",
     server: "",
+    dsn: false,
     open_quote: "`",
     close_quote: "`",
 };
@@ -60,12 +66,30 @@ const POSTGRES: FileDriver = FileDriver {
     name: "postgres",
     driver: "PostgreSQL Unicode",
     file: "",
+    database_key: "Dbq",
     suffix: "",
     text_type: "VARCHAR(255)",
     integer_type: "INTEGER",
     real_type: "DOUBLE PRECISION",
     extra: "",
     server: "KELVIN_ODBC_POSTGRES",
+    dsn: false,
+    open_quote: "\"",
+    close_quote: "\"",
+};
+
+const SQLITE: FileDriver = FileDriver {
+    name: "sqlite",
+    driver: "KELVIN_ODBC_SQLITE_DRIVER",
+    file: "parts.db",
+    database_key: "Database",
+    suffix: "",
+    text_type: "TEXT",
+    integer_type: "INTEGER",
+    real_type: "REAL",
+    extra: "",
+    server: "",
+    dsn: false,
     open_quote: "\"",
     close_quote: "\"",
 };
@@ -74,12 +98,14 @@ const MYSQL: FileDriver = FileDriver {
     name: "mysql",
     driver: "MySQL ODBC 8.0 Unicode Driver",
     file: "",
+    database_key: "Dbq",
     suffix: "",
     text_type: "VARCHAR(255)",
     integer_type: "INT",
     real_type: "DOUBLE",
     extra: "",
     server: "KELVIN_ODBC_MYSQL",
+    dsn: false,
     open_quote: "`",
     close_quote: "`",
 };
@@ -88,14 +114,23 @@ const SQLSERVER: FileDriver = FileDriver {
     name: "sqlserver",
     driver: "ODBC Driver 17 for SQL Server",
     file: "",
+    database_key: "Dbq",
     suffix: "",
     text_type: "NVARCHAR(255)",
     integer_type: "INT",
     real_type: "FLOAT",
     extra: "",
     server: "KELVIN_ODBC_SQLSERVER",
+    dsn: false,
     open_quote: "[",
     close_quote: "]",
+};
+
+const SQLSERVER_DSN: FileDriver = FileDriver {
+    name: "sqlserver_dsn",
+    dsn: true,
+    server: "KELVIN_ODBC_SQLSERVER_DSN",
+    ..SQLSERVER
 };
 
 fn dblib_directory() -> PathBuf {
@@ -106,20 +141,31 @@ fn forward(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+fn data_source(driver: &FileDriver) -> (String, String, String) {
+    let value = std::env::var(driver.server).unwrap_or_default();
+    let mut parts = value.splitn(3, '|').map(str::to_string);
+    (parts.next().unwrap_or_default(), parts.next().unwrap_or_default(), parts.next().unwrap_or_default())
+}
+
 fn connection_string(driver: &FileDriver, directory: &Path) -> String {
+    if driver.dsn {
+        return String::new();
+    }
     if !driver.server.is_empty() {
         return std::env::var(driver.server).unwrap_or_default();
     }
-    format!("Driver={{{}}};Dbq={};{}", driver.driver, forward(&directory.join(driver.file)), driver.extra)
+    let name = if driver.name == "sqlite" { std::env::var(driver.driver).unwrap_or_default() } else { format!("{{{}}}", driver.driver) };
+    format!("Driver={name};{}={};{}", driver.database_key, forward(&directory.join(driver.file)), driver.extra)
 }
 
-fn literal(value: &Value, text_column: bool) -> String {
+fn literal(driver: &FileDriver, value: &Value, text_column: bool) -> String {
     match value {
         Value::Null | Value::Blob(_) => "NULL".to_string(),
         Value::Integer(number) if text_column => format!("'{number}'"),
         Value::Real(number) if text_column => format!("'{number:?}'"),
         Value::Integer(number) => number.to_string(),
         Value::Real(number) => format!("{number:?}"),
+        Value::Text(text) if text_column && driver.name == "sqlite" => format!("'{}'", text.chars().map(|character| if character as u32 > 0xFFFF { '?' } else { character }).collect::<String>().replace('\'', "''")),
         Value::Text(text) if text_column => format!("'{}'", text.replace('\'', "''")),
         Value::Text(text) => text.parse::<f64>().map_or("NULL".to_string(), |number| format!("{number:?}")),
     }
@@ -160,7 +206,7 @@ fn fill(backend: &OdbcBackend, driver: &FileDriver) -> Result<(), String> {
         let list: Vec<String> = columns.iter().map(|(name, _)| quoted(driver, name)).collect();
         let mut rows = statement.query([]).map_err(|error| error.to_string())?;
         while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-            let values: Vec<String> = (0..columns.len()).map(|index| literal(&row.get::<_, Value>(index).expect("the column is read"), kinds[index] == driver.text_type)).collect();
+            let values: Vec<String> = (0..columns.len()).map(|index| literal(driver, &row.get::<_, Value>(index).expect("the column is read"), kinds[index] == driver.text_type)).collect();
             backend.execute(&format!("INSERT INTO {} ({}) VALUES ({})", quoted(driver, table), list.join(", "), values.join(", ")))?;
         }
     }
@@ -172,6 +218,10 @@ fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
         println!("skipped: {} holds no connection string for a {} server", driver.server, driver.name);
         return None;
     }
+    if driver.name == "sqlite" && std::env::var(driver.driver).unwrap_or_default().is_empty() {
+        println!("skipped: {} holds no path of a SQLite ODBC driver", driver.driver);
+        return None;
+    }
     let directory = std::env::temp_dir().join(format!("database-{}-{tag}-{}", driver.name, std::process::id()));
     let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).expect("the scratch directory is created");
@@ -180,7 +230,8 @@ fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
         println!("skipped: the driver {:?} does not create a database file here", driver.driver);
         return None;
     }
-    let backend = match OdbcBackend::connect(&connection_string(driver, &directory), "", "", "", 5) {
+    let (dsn, user, password) = data_source(driver);
+    let backend = match OdbcBackend::connect(&connection_string(driver, &directory), &dsn, &user, &password, 5) {
         Ok(backend) => backend,
         Err(message) => {
             assert!(driver.server.is_empty(), "{} names a server that does not answer: {message}", driver.server);
@@ -200,6 +251,14 @@ fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
     Some(directory)
 }
 
+fn open_connection(driver: &FileDriver, directory: &Path, connect_now: bool) -> DatabaseConnection {
+    if driver.dsn {
+        let (dsn, user, password) = data_source(driver);
+        return DatabaseConnection::with_dsn(&dsn, &user, &password, 5, connect_now);
+    }
+    DatabaseConnection::new(&connection_string(driver, directory), 5, connect_now)
+}
+
 fn table_name(driver: &FileDriver, table: &str) -> String {
     format!("{table}{}", driver.suffix)
 }
@@ -208,6 +267,12 @@ fn library_file(driver: &FileDriver, directory: &Path, fixture: &str) -> PathBuf
     let text = std::fs::read_to_string(dblib_directory().join(fixture)).expect("the fixture is read");
     let mut library: serde_json::Value = serde_json::from_str(&text).expect("the fixture is JSON");
     library["source"]["connection_string"] = serde_json::Value::String(connection_string(driver, directory));
+    if driver.dsn {
+        let (dsn, user, password) = data_source(driver);
+        library["source"]["dsn"] = serde_json::Value::String(dsn);
+        library["source"]["username"] = serde_json::Value::String(user);
+        library["source"]["password"] = serde_json::Value::String(password);
+    }
     for entry in library["libraries"].as_array_mut().expect("the fixture has libraries") {
         let table = entry["table"].as_str().expect("a library has a table").to_string();
         entry["table"] = serde_json::Value::String(table_name(driver, &table));
@@ -219,8 +284,7 @@ fn library_file(driver: &FileDriver, directory: &Path, fixture: &str) -> PathBuf
 
 fn connect_disconnect_and_select_one(driver: &FileDriver) {
     let Some(directory) = make(driver, "select") else { return };
-    let connection_string = connection_string(driver, &directory);
-    let mut dc = DatabaseConnection::new(&connection_string, 5, false);
+    let mut dc = open_connection(driver, &directory, false);
     assert!(dc.connect(), "{}", dc.last_error());
     assert!(dc.is_connected());
     dc.disconnect();
@@ -245,7 +309,7 @@ fn connect_disconnect_and_select_one(driver: &FileDriver) {
 
 fn generated_columns_are_trusted(driver: &FileDriver) {
     let Some(directory) = make(driver, "generated") else { return };
-    let mut dc = DatabaseConnection::new(&connection_string(driver, &directory), 5, true);
+    let mut dc = open_connection(driver, &directory, true);
     assert!(dc.is_connected(), "{}", dc.last_error());
     let table = table_name(driver, "GeneratedTest");
     assert!(dc.cache_table_info(&table, &names(&["part id", "value", "resistance", "fulldesc"]), &BTreeSet::new()), "{}", dc.last_error());
@@ -280,24 +344,45 @@ fn a_field_mapped_description_is_the_symbol_description(driver: &FileDriver) {
     let _ = std::fs::remove_dir_all(&directory);
 }
 
+#[test]
+fn a_data_source_name_connects_through_sqlconnect_and_selects_one() {
+    let Ok(dsn) = std::env::var("KELVIN_ODBC_DSN") else {
+        println!("skipped: KELVIN_ODBC_DSN names no data source");
+        return;
+    };
+    let Some(directory) = make(&POSTGRES, "dsn") else { return };
+    let login = std::env::var("KELVIN_ODBC_DSN_LOGIN").unwrap_or_default();
+    let (user, password) = login.split_once(':').unwrap_or(("", ""));
+    let mut dc = DatabaseConnection::with_dsn(&dsn, user, password, 5, true);
+    assert!(dc.is_connected(), "{}", dc.last_error());
+    assert!(dc.cache_table_info("Resistors", &names(&["Part ID", "MPN"]), &BTreeSet::new()), "{}", dc.last_error());
+    let result = dc.select_one("Resistors", ("Part ID", "RES-001")).expect("RES-001 is in Resistors");
+    assert_eq!(result.get("MPN").map(String::as_str), Some("RC0603FR-0710KL"));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
 macro_rules! cases {
-    ($module:ident, $driver:expr) => {
+    ($module:ident, $driver:expr $(, $ignore:literal)?) => {
         mod $module {
+            $(#[ignore = $ignore])?
             #[test]
             fn connect_disconnect_and_select_one() {
                 super::connect_disconnect_and_select_one(&$driver);
             }
 
+            $(#[ignore = $ignore])?
             #[test]
             fn generated_columns_are_trusted() {
                 super::generated_columns_are_trusted(&$driver);
             }
 
+            $(#[ignore = $ignore])?
             #[test]
             fn unchanged_data_reuses_the_cache() {
                 super::unchanged_data_reuses_the_cache(&$driver);
             }
 
+            $(#[ignore = $ignore])?
             #[test]
             fn a_field_mapped_description_is_the_symbol_description() {
                 super::a_field_mapped_description_is_the_symbol_description(&$driver);
@@ -310,9 +395,46 @@ macro_rules! cases {
 cases!(access, super::ACCESS);
 #[cfg(windows)]
 cases!(excel, super::EXCEL);
+cases!(sqlite, super::SQLITE);
 cases!(postgres, super::POSTGRES);
 cases!(mysql, super::MYSQL);
-cases!(sqlserver, super::SQLSERVER);
+cases!(sqlserver, super::SQLSERVER, "needs a SQL Server: KELVIN_ODBC_SQLSERVER holds a connection string");
+cases!(sqlserver_dsn, super::SQLSERVER_DSN, "needs a SQL Server and a data source name: KELVIN_ODBC_SQLSERVER_DSN holds name|user|password");
+
+#[test]
+#[ignore = "needs a SQL Server: KELVIN_ODBC_SQLSERVER holds a connection string"]
+fn sqlserver_column_types_print_as_kicad_prints_them() {
+    let Some(directory) = make(&SQLSERVER, "types") else { return };
+    let backend = OdbcBackend::connect(&connection_string(&SQLSERVER, &directory), "", "", "", 5).expect("the server answers");
+    let _ = backend.execute("DROP TABLE [KelvinTypes]");
+    backend
+        .execute("CREATE TABLE [KelvinTypes] ([Key] NVARCHAR(20), [Dec] DECIMAL(12,3), [Real] REAL, [Flt] FLOAT, [Num] INT, [Flag] BIT, [Day] DATE, [Long] NVARCHAR(MAX), [Missing] FLOAT)")
+        .expect("the table is created");
+    backend
+        .execute("INSERT INTO [KelvinTypes] VALUES ('A', 12.5, 0.1, 1234567.891, 42, 1, '2026-11-24', N'10k \u{3a9}', NULL)")
+        .expect("the row is inserted");
+    drop(backend);
+    let mut dc = open_connection(&SQLSERVER, &directory, true);
+    assert!(dc.is_connected(), "{}", dc.last_error());
+    let columns = names(&["Key", "Dec", "Real", "Flt", "Num", "Flag", "Day", "Long", "Missing"]);
+    assert!(dc.cache_table_info("KelvinTypes", &columns, &BTreeSet::new()), "{}", dc.last_error());
+    let row = dc.select_one("KelvinTypes", ("Key", "A")).expect("the row is read");
+    let get = |name: &str| row.get(name).map(String::as_str);
+    assert_eq!(get("Dec"), Some("12.5"));
+    assert_eq!(get("Real"), Some("0.1"));
+    assert_eq!(get("Flt"), Some("1.23457E+06"));
+    assert_eq!(get("Num"), Some("42"));
+    assert_eq!(get("Flag"), Some("1"));
+    assert_eq!(get("Day"), Some("2026-11-24"));
+    assert_eq!(get("Long"), Some("10k \u{3a9}"));
+    assert_eq!(get("Missing"), Some(""));
+    let all = dc.select_all("KelvinTypes", "Key").expect("the table is read");
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].get("Flt").map(String::as_str), Some("1.23457E+06"));
+    let backend = OdbcBackend::connect(&connection_string(&SQLSERVER, &directory), "", "", "", 5).expect("the server answers");
+    let _ = backend.execute("DROP TABLE [KelvinTypes]");
+    let _ = std::fs::remove_dir_all(&directory);
+}
 
 #[cfg(windows)]
 #[test]

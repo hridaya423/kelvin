@@ -46,6 +46,7 @@ mod sch_symbol_editor;
 #[cfg(test)]
 mod sch_symbol_editor_tests;
 mod pcb_origin;
+mod pcb_properties;
 mod pcb_page;
 mod pcb_snap;
 pub use pcb_snap::snap_board;
@@ -782,6 +783,17 @@ impl Engine {
 
     pub fn undo_depth(&self) -> usize {
         self.undo.len()
+    }
+
+    pub fn merge_undo_since(&mut self, depth: usize, label: &str) {
+        if self.undo.len() <= depth + 1 || self.undo[depth..].iter().any(|entry| matches!(entry.author, Author::Human)) {
+            return;
+        }
+        let mut merged = self.undo.drain(depth..);
+        let first = merged.next().expect("an entry above the depth");
+        let (author, mut pickers) = (first.author, first.pickers);
+        pickers.extend(merged.flat_map(|entry| entry.pickers));
+        self.undo.push(Entry { label: label.to_owned(), author, pickers });
     }
 
     pub fn can_redo(&self) -> bool {

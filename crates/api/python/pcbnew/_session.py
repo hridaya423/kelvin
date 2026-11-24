@@ -33,6 +33,7 @@ from ._kelvin import KelvinTarget  # noqa: E402
 
 ITEM_MESSAGES["kiapi.board.commands.KelvinTarget"] = KelvinTarget
 MESSAGE_TYPE_URL = {message: name for name, message in ITEM_MESSAGES.items()}
+DIMENSION_UNIT_OF_EDA_UNITS = {0: board_types_pb2.DU_INCHES, 5: board_types_pb2.DU_MILS, 1: board_types_pb2.DU_MILLIMETERS}
 
 _servers = []
 _folders = []
@@ -65,12 +66,17 @@ class Session:
         self.client = board._kicad
         self.document = board._doc
         self.process = process
+        self.selection = None
         self.filename = ""
 
     @staticmethod
     def attach():
         kicad = KiCad(timeout_ms=int(os.environ.get("KELVIN_API_TIMEOUT_MS", "120000")))
-        return Session(kicad, kicad.get_board())
+        board = kicad.get_board()
+        session = Session(kicad, board)
+        document = board._doc
+        session.filename = os.path.join(document.project.path, document.board_filename)
+        return session
 
     @staticmethod
     def serve(filename):
@@ -126,6 +132,12 @@ class Session:
         command.types.extend(kinds)
         response = self.send(command, editor_commands_pb2.GetItemsResponse)
         return [message for message in map(self.unpack, response.items) if message is not None]
+
+    def selected_ids(self):
+        if self.process is not None:
+            return set()
+        response = self.send(editor_commands_pb2.GetSelection(), editor_commands_pb2.SelectionResponse)
+        return {message.id.value for message in map(self.unpack, response.items) if message is not None}
 
     def bounding_boxes(self, ids, mode):
         command = editor_commands_pb2.GetBoundingBox()
@@ -230,6 +242,34 @@ class Session:
         command = KelvinFillZones()
         for zone_id in zone_ids:
             command.zones.add().value = zone_id
+        self.send(command, Empty)
+
+    def set_item_settings(self, item_id, text_box=None, dimension_units=None):
+        from google.protobuf.empty_pb2 import Empty
+
+        from ._kelvin import KelvinSetItemSettings
+
+        command = KelvinSetItemSettings()
+        command.item.value = item_id
+        if text_box is not None:
+            command.text_box.border_enabled = text_box["border"]
+            command.text_box.border_width.value_nm = text_box["width"]
+            for field, value in zip(("margin_left", "margin_top", "margin_right", "margin_bottom"), text_box["margins"]):
+                getattr(command.text_box, field).value_nm = value
+        if dimension_units is not None:
+            command.dimension_units = DIMENSION_UNIT_OF_EDA_UNITS.get(dimension_units, board_types_pb2.DU_UNKNOWN)
+        self.send(command, Empty)
+
+    def command(self, name, **arguments):
+        import json
+
+        from google.protobuf.empty_pb2 import Empty
+
+        from ._kelvin import KelvinCommand
+
+        command = KelvinCommand()
+        command.name = name
+        command.arguments = json.dumps(arguments)
         self.send(command, Empty)
 
     def export_specctra_dsn(self, path):

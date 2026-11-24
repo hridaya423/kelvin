@@ -25,7 +25,6 @@ def _registered(options):
 
 
 def _entry(index, plugin):
-    plugin.defaults()
     return {
         "index": index,
         "name": plugin.GetName(),
@@ -52,34 +51,55 @@ def list_plugins(options):
     return 0
 
 
+def _wx_application():
+    try:
+        import wx
+    except ImportError:
+        return None
+    return wx.GetApp() or wx.App(False)
+
+
+def _keep_windows_open(application):
+    import wx
+
+    if any(window.IsShown() for window in wx.GetTopLevelWindows()):
+        application.MainLoop()
+
+
 def run_plugin(options, rest):
     import pcbnew
 
-    index, path = int(rest[0]), rest[1]
+    index = int(rest[0])
+    path = rest[1] if len(rest) == 2 else None
+    application = _wx_application()
     plugins = _registered(options)
     if not 0 <= index < len(plugins):
         print(f"no plugin with index {index}", file=sys.stderr)
         return 2
-    board = pcbnew.LoadBoard(path)
+    board = pcbnew.LoadBoard(path) if path else pcbnew.GetBoard()
     plugin = plugins[index]
-    plugin.defaults()
     try:
         plugin.Run()
+        if application is not None:
+            _keep_windows_open(application)
     except Exception:
         traceback.print_exc(file=sys.stderr)
         return 1
-    pcbnew.SaveBoard(path, board)
+    if path:
+        pcbnew.SaveBoard(path, board)
+    else:
+        board._flush()
     return 0
 
 
 def main(argv):
     options, rest = _parse(argv[1:])
     if not rest:
-        print("usage: python -m pcbnew._runner list|run [--bundle DIR] [--user DIR] [--thirdparty DIR] [INDEX BOARD]", file=sys.stderr)
+        print("usage: python -m pcbnew._runner list|run [--bundle DIR] [--user DIR] [--thirdparty DIR] INDEX [BOARD]", file=sys.stderr)
         return 2
     if rest[0] == "list":
         return list_plugins(options)
-    if rest[0] == "run" and len(rest) == 3:
+    if rest[0] == "run" and len(rest) in (2, 3):
         return run_plugin(options, rest[1:])
     print(f"unknown command {rest[0]}", file=sys.stderr)
     return 2

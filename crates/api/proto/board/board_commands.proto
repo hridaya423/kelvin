@@ -630,6 +630,50 @@ message KelvinQueryResponse
   string result = 2;
 }
 
+// Kelvin extension, not in KiCad: runs one named command of the Kelvin engine that the messages of KiCad's API do
+// not cover, as the pcbnew Python module needs it (the writes that KelvinQuery cannot do).  The name selects the
+// command; arguments is the JSON object of its arguments.  Returns Empty.
+message KelvinCommand
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  string name = 2;
+
+  string arguments = 3;
+}
+
+// Kelvin extension, not in KiCad: settings of an item that the item messages of kicad-python 0.8 do not carry.  The
+// next CreateItems or UpdateItems that names the item applies them.  Returns Empty.
+// text_box is the border and the margins of a PCB_TEXTBOX (TextBox of the API has them since KiCad 10.0.7) and the
+// width of its border, which is the width of its stroke and has no field in the API.  dimension_units is the unit
+// that a dimension in automatic mode measures in (PCB_DIMENSION_BASE::m_units, which KiCad takes from the user
+// units of the board); DU_UNKNOWN and DU_AUTOMATIC leave the unit as it is.
+message KelvinSetItemSettings
+{
+  kiapi.common.types.ItemHeader header = 1;
+
+  kiapi.common.types.KIID item = 2;
+
+  KelvinTextBoxSettings text_box = 3;
+
+  kiapi.board.types.DimensionUnit dimension_units = 4;
+}
+
+message KelvinTextBoxSettings
+{
+  bool border_enabled = 1;
+
+  kiapi.common.types.Distance border_width = 2;
+
+  kiapi.common.types.Distance margin_left = 3;
+
+  kiapi.common.types.Distance margin_top = 4;
+
+  kiapi.common.types.Distance margin_right = 5;
+
+  kiapi.common.types.Distance margin_bottom = 6;
+}
+
 //// Interactive commands ////
 // These commands begin an interactive operation in the editor.
 // They return a response immediately, but the editor will become busy

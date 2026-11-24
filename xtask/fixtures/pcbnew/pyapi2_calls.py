@@ -88,8 +88,9 @@ def ps_mutations(stack, tag):
 
 
 ps_mutations(pcbnew.PADSTACK(None), "standalone")
-p2_clone = p2_pads[0].ClonePad()
-ps_mutations(p2_clone.Padstack(), "pad0")
+if p2_pads:
+    p2_clone = p2_pads[0].ClonePad()
+    ps_mutations(p2_clone.Padstack(), "pad0")
 call("padstack.constants", lambda: [pcbnew.PADSTACK.ALL_LAYERS, pcbnew.PADSTACK.INNER_LAYERS, pcbnew.PADSTACK.TYPE_NORMAL, pcbnew.PADSTACK.TYPE_VIA, pcbnew.PADSTACK.TYPE_MOUNTING])
 
 
@@ -370,6 +371,66 @@ for kind, owners in (("track3", p2_tracks), ("arc3", p2_arcs), ("via3", p2_vias)
         for index, text in enumerate(P2_TRACK_EXPRS):
             call(f"{label}.{index}.{text[:48]}", lambda text=text: eval(text, globals(), {"item": item}))
 
+def p2_child_shapes(footprint, rotate):
+    origin = footprint.GetPosition()
+    at = lambda x, y: origin + pcbnew.VECTOR2I(x, y)
+    made = []
+    for kind in (pcbnew.SHAPE_T_SEGMENT, pcbnew.SHAPE_T_RECT, pcbnew.SHAPE_T_CIRCLE, pcbnew.SHAPE_T_ARC, pcbnew.SHAPE_T_POLY, pcbnew.SHAPE_T_BEZIER):
+        for width, filled in ((0, False), (200000, False), (200000, True)):
+            shape = pcbnew.PCB_SHAPE()
+            shape.SetShape(kind)
+            shape.SetLayer(pcbnew.F_SilkS)
+            shape.SetWidth(width)
+            if kind == pcbnew.SHAPE_T_ARC:
+                shape.SetArcGeometry(at(1000000, 0), at(0, 1000000), at(-1000000, 0))
+            elif kind == pcbnew.SHAPE_T_POLY:
+                shape.SetPolyPoints([at(0, 0), at(2000000, 300000), at(900000, 1700000)])
+            elif kind == pcbnew.SHAPE_T_BEZIER:
+                shape.SetStart(at(0, 0))
+                shape.SetBezierC1(at(500000, 1500000))
+                shape.SetBezierC2(at(1500000, -1500000))
+                shape.SetEnd(at(2000000, 0))
+                shape.RebuildBezierToSegmentsPointsList(5000)
+            else:
+                shape.SetStart(at(100000, 200000))
+                shape.SetEnd(at(1900000, 1300000))
+            shape.SetFilled(filled and kind != pcbnew.SHAPE_T_SEGMENT)
+            made.append(shape)
+    rounded = pcbnew.PCB_SHAPE()
+    rounded.SetShape(pcbnew.SHAPE_T_RECT)
+    rounded.SetLayer(pcbnew.F_SilkS)
+    rounded.SetStart(at(0, 0))
+    rounded.SetEnd(at(3000000, 2000000))
+    rounded.SetCornerRadius(500000)
+    rounded.SetFilled(True)
+    made.append(rounded)
+    rows = []
+    for shape in made:
+        footprint.Add(shape)
+        if rotate:
+            shape.Rotate(origin, pcbnew.EDA_ANGLE(30, pcbnew.DEGREES_T))
+        box = shape.GetBoundingBox()
+        rows.append([shape.GetShape(), box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom(), shape.GetBoundingBox().GetCenter().x, shape.GetBoundingBox().GetCenter().y])
+    footprint_box = footprint.GetBoundingBox(False)
+    return [rows, [footprint_box.GetLeft(), footprint_box.GetTop(), footprint_box.GetRight(), footprint_box.GetBottom()]]
+
+
+def p2_detached_rotate(angle):
+    rows = []
+    for corner in (0, 400000):
+        shape = pcbnew.PCB_SHAPE()
+        shape.SetShape(pcbnew.SHAPE_T_RECT)
+        shape.SetStart(pcbnew.VECTOR2I(1000000, 2000000))
+        shape.SetEnd(pcbnew.VECTOR2I(4000000, 3500000))
+        shape.SetCornerRadius(corner)
+        shape.SetFilled(True)
+        shape.Rotate(pcbnew.VECTOR2I(500000, 700000), pcbnew.EDA_ANGLE(angle, pcbnew.DEGREES_T))
+        polygon = shape.GetPolyShape()
+        box = shape.GetBoundingBox()
+        rows.append([shape.GetShape(), polygon.OutlineCount(), polygon.TotalVertices(), [(polygon.CVertex(index).x, polygon.CVertex(index).y) for index in range(polygon.TotalVertices())], [box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()]])
+    return rows
+
+
 P2_PAD_MUTATIONS = [
     ("primitives.poly", "[clone.SetShape(pcbnew.PAD_SHAPE_CUSTOM), clone.AddPrimitivePoly(pcbnew.F_Cu, [pcbnew.VECTOR2I(0, 0), pcbnew.VECTOR2I(100000, 0), pcbnew.VECTOR2I(0, 100000)], 10000, True), p2_merge(clone, pcbnew.F_Cu), type(clone.GetPrimitives(pcbnew.F_Cu)).__name__]"),
     ("primitives.poly.unfilled", "[clone.SetShape(pcbnew.PAD_SHAPE_CUSTOM), clone.AddPrimitivePoly(pcbnew.F_Cu, [pcbnew.VECTOR2I(0, 0), pcbnew.VECTOR2I(200000, 0), pcbnew.VECTOR2I(0, 200000)], 20000, False), p2_merge(clone, pcbnew.F_Cu)]"),
@@ -389,11 +450,20 @@ P2_PAD_MUTATIONS = [
     ("primitives.append.layer", "clone.AppendPrimitives([], pcbnew.F_Cu)"),
     ("primitives.replace", "clone.ReplacePrimitives(pcbnew.F_Cu, [])"),
     ("primitives.recombine.args", "clone.Recombine()"),
+    ("primitives.poly.holes", "[clone.SetShape(pcbnew.PAD_SHAPE_CUSTOM), clone.AddPrimitivePoly(pcbnew.F_Cu, p2_holed(), 10000, True), p2_merge(clone, pcbnew.F_Cu)]"),
     ("import", "[clone.ImportSettingsFrom(other), clone.GetShape(), clone.GetSize(), clone.GetLayerSet().Seq(), clone.GetOrientation(), clone.GetDrillSize(), clone.GetAttribute(), clone.GetNumber()]"),
     ("import.none", "clone.ImportSettingsFrom(None)"),
     ("import.bad", "clone.ImportSettingsFrom(1)"),
     ("bbox.moved", "[clone.SetPosition(pcbnew.VECTOR2I(1000000, 2000000)), clone.GetBoundingBox(), clone.SetSize(pcbnew.VECTOR2I(3000000, 1000000)), clone.GetBoundingBox(), clone.GetBoundingRadius()]"),
 ]
+
+for item in sample(p2_footprints, uuid_of):
+    for rotate in (False, True):
+        copy = pcbnew.FOOTPRINT(item)
+        call(f"fp3.children[{uuid_of(item)}].{rotate}", lambda copy=copy, rotate=rotate: p2_child_shapes(copy, rotate))
+
+for angle in (30, 45, 90, 137.5):
+    call(f"shape3.rotate.detached.{angle}", lambda angle=angle: p2_detached_rotate(angle))
 
 for item in sample(p2_pads, uuid_of):
     for name, text in P2_PAD_MUTATIONS:
@@ -490,6 +560,21 @@ for item in sample(p2_zones, uuid_of):
 
 def p2_xy(point):
     return (point.x, point.y)
+
+
+def p2_holed():
+    poly = pcbnew.SHAPE_POLY_SET()
+    poly.AddOutline(p2_square_chain(0, 300000))
+    poly.AddHole(p2_square_chain(100000, 200000))
+    return poly
+
+
+def p2_square_chain(low, high):
+    chain = pcbnew.SHAPE_LINE_CHAIN()
+    for x, y in ((low, low), (high, low), (high, high), (low, high)):
+        chain.Append(x, y)
+    chain.SetClosed(True)
+    return chain
 
 
 def p2_square(low, high):

@@ -23,6 +23,7 @@ use kelvin_engine::pcb::zone::Zone;
 use prost_types::Any;
 use serde_json::json;
 
+use super::item_settings::ItemSettings;
 use super::{board, resolve_item, ItemRef, PcbHandler};
 use crate::board::*;
 use crate::editor::PendingCommit;
@@ -32,7 +33,7 @@ use crate::kiapi::common::commands as cmd;
 use crate::kiapi::common::types as ct;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::bad_request;
-use crate::utils::unpack_any;
+use crate::utils::{unpack_any, unpack_distance};
 
 const TYPE_URLS: &[(&str, KicadT)] = &[
     ("type.googleapis.com/kiapi.board.types.Track", KicadT::PcbTrace),
@@ -99,6 +100,28 @@ enum NewItem {
 }
 
 impl NewItem {
+    fn apply_settings(&mut self, settings: &ItemSettings) {
+        match self {
+            NewItem::Drawing(Drawing::TextBox(textbox)) => {
+                if let Some(box_settings) = &settings.text_box {
+                    textbox.border_enabled = box_settings.border_enabled;
+                    textbox.shape.stroke.width = unpack_distance(box_settings.border_width.as_ref());
+                    textbox.margin_left = unpack_distance(box_settings.margin_left.as_ref());
+                    textbox.margin_top = unpack_distance(box_settings.margin_top.as_ref());
+                    textbox.margin_right = unpack_distance(box_settings.margin_right.as_ref());
+                    textbox.margin_bottom = unpack_distance(box_settings.margin_bottom.as_ref());
+                }
+            }
+            NewItem::Drawing(Drawing::Dimension(dimension)) => {
+                if let Some(units) = settings.dimension_units.filter(|_| dimension.auto_units) {
+                    dimension.units = units;
+                    dimension.update();
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn uuid(&self) -> Kiid {
         match self {
             NewItem::Track(track) => track.uuid(),
@@ -392,6 +415,9 @@ impl PcbHandler {
                 pending.nets = Some(nets);
                 return Err(bad_request(format!("could not unpack {} from request", class_name(kind))));
             };
+            if let Some(settings) = self.item_settings.remove(&item.uuid()) {
+                item.apply_settings(&settings);
+            }
             let existing = resolve_item(board, self.board_uuid, item.uuid());
             if create && existing.is_some() {
                 let message = format!("an item with UUID {} already exists", item.uuid());

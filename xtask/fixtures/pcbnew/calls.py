@@ -805,6 +805,55 @@ for plot_format, tag, suffix in ((pcbnew.PLOT_FORMAT_SVG, "svg", "svg"), (pcbnew
     if tag != "pdf":
         call(f"plotter.{tag}.StartPlot", lambda plot_format=plot_format, tag=tag: draw_one(plot_format, f"{tag}_StartPlot", lambda p: p.StartPlot("2")))
 
+def box(x, y, w, h):
+    return pcbnew.BOX2I(P(x * MM, y * MM), P(w * MM, h * MM))
+
+
+def triangle(x, y):
+    poly = pcbnew.SHAPE_POLY_SET()
+    poly.NewOutline()
+    for dx, dy in ((0, 0), (6, 0), (3, 5)):
+        poly.Append((x + dx) * MM, (y + dy) * MM)
+    return poly
+
+
+def text_attributes(italic=False, bold=False):
+    attributes = pcbnew.TEXT_ATTRIBUTES()
+    attributes.m_Size = P(2 * MM, 2 * MM)
+    attributes.m_StrokeWidth = 200000
+    attributes.m_Italic = italic
+    attributes.m_Bold = bold
+    attributes.m_Halign = pcbnew.GR_TEXT_H_ALIGN_LEFT
+    return attributes
+
+
+EXTRA_DRAWINGS = {
+    "Layer": lambda p: (p.GetLayer(), p.SetLayer(pcbnew.F_Cu), p.GetLayer(), p.SetLayer(pcbnew.B_Cu), p.GetLayer())[2:],
+    "Constants": lambda p: [p.DO_NOT_SET_LINE_WIDTH, p.USE_DEFAULT_LINE_WIDTH, p.MARKER_COUNT],
+    "Header": lambda p: (p.AddLineToHeader("first"), p.AddLineToHeader("second"), p.ClearHeaderLinesList(), p.AddLineToHeader("third"), True)[-1],
+    "Bookmark": lambda p: (p.Bookmark(box(10, 10, 20, 5), "mark one", "group"), p.Bookmark(box(10, 20, 20, 5), "mark two"), True)[-1],
+    "HyperlinkBox": lambda p: (p.HyperlinkBox(box(10, 10, 20, 5), "https://example.org/a"), True)[-1],
+    "Block": lambda p: (p.StartBlock(None), p.SetColor(RED), p.Circle(P(30 * MM, 30 * MM), 6 * MM, NO_FILL, 100000), p.EndBlock(None), True)[-1],
+    "TextMode": lambda p: (p.SetTextMode(pcbnew.PLOT_TEXT_MODE_STROKE), p.SetTextMode(pcbnew.PLOT_TEXT_MODE_NATIVE), p.SetTextMode(pcbnew.PLOT_TEXT_MODE_PHANTOM), p.SetTextMode(pcbnew.PLOT_TEXT_MODE_DEFAULT), True)[-1],
+    "SvgFormat": lambda p: (p.SetSvgCoordinatesFormat(4), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(33333333, 21111111)), True)[-1],
+    "GerberFormat": lambda p: (p.SetGerberCoordinatesFormat(5), p.SetGerberCoordinatesFormat(6, True), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(33333333, 21111111)), True)[-1],
+    "Viewport": lambda p: (p.SetViewport(P(5 * MM, 5 * MM), 10.0, 1.0, False), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(60 * MM, 10 * MM)), True)[-1],
+    "ViewportMirror": lambda p: (p.SetViewport(P(0, 0), 10.0, 2.0, True), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(60 * MM, 10 * MM)), True)[-1],
+    "ThickPoly": lambda p: (p.SetColor(RED), p.ThickPoly(triangle(10, 10), 300000, None), True)[-1],
+    "FlashPadCustom": lambda p: (p.SetColor(RED), p.FlashPadCustom(P(12 * MM, 12 * MM), P(6 * MM, 5 * MM), pcbnew.EDA_ANGLE(0, pcbnew.DEGREES_T), triangle(10, 10), None), True)[-1],
+    "PlotText": lambda p: (p.SetColor(RED), p.PlotText(P(10 * MM, 10 * MM), RED, "Hello", text_attributes()), True)[-1],
+    "PlotTextItalicBold": lambda p: (p.SetColor(BLUE), p.PlotText(P(10 * MM, 20 * MM), BLUE, "Italic bold", text_attributes(True, True)), True)[-1],
+    "Footprints": lambda p: (lambda fp: [p.WasFootprintPlotted(fp), p.MarkFootprintPlotted(fp), p.WasFootprintPlotted(fp), p.ClearPlottedFootprints(), p.WasFootprintPlotted(fp)])(list(board.GetFootprints())[0]),
+    "Settings": lambda p: [type(p.PageSettings()).__name__, type(p.RenderSettings()).__name__],
+}
+for plot_format, tag in ((pcbnew.PLOT_FORMAT_SVG, "svg"), (pcbnew.PLOT_FORMAT_POST, "ps"), (pcbnew.PLOT_FORMAT_PDF, "pdf"), (pcbnew.PLOT_FORMAT_DXF, "dxf"), (pcbnew.PLOT_FORMAT_GERBER, "gbr")):
+    for name, draw in EXTRA_DRAWINGS.items():
+        if (tag == "ps" and name.startswith("Viewport")) or (tag == "gbr" and name == "ViewportMirror"):
+            continue
+        call(f"plotter2.{tag}.{name}", lambda plot_format=plot_format, tag=tag, draw=draw, name=name: draw_one(plot_format, f"x{tag}_{name}", draw))
+call("plotter.class", lambda: [name for name in dir(pcbnew.PLOTTER) if not name.startswith("_")])
+call("plotter.ctor", lambda: pcbnew.PLOTTER())
+
 import re
 
 VOLATILE_PATTERN = re.compile(r"(date|CreationDate|GenerationSoftware|\"Version\"|DRILL file|Created by|Created on|KiCad)", re.IGNORECASE)
@@ -3797,8 +3846,9 @@ call("lset.forplotting", lambda: [list(lsl_mk().SeqStackupForPlotting()), list(L
 call("lset.top2bottom.all", lambda: list(LSL.AllLayersMask().SeqStackupTop2Bottom()))
 call("lset.top2bottom.empty", lambda: [list(LSL().SeqStackupTop2Bottom()), list(LSL().SeqStackupTop2Bottom(0))])
 call("lset.orders.all", lambda: [list(LSL.AllLayersMask().UIOrder()), list(LSL.AllLayersMask().CuStack()), list(LSL.AllLayersMask().TechAndUserUIOrder())])
-call("lset.static_alias", lambda: (lambda a: (a.AddLayer(5), lsl_st(LSL.UserMask()))[1])(LSL.UserMask()))
-call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()), [a.AddLayer(layer) for layer in range(0, 64, 2)])[1])(LSL.AllCuMask()))
+call("lset.static_alias", lambda: (lambda a: (a.AddLayer(5), lsl_st(LSL.UserMask()), a.RemoveLayer(5))[1])(LSL.UserMask()))
+call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()), [a.AddLayer(layer) for layer in [0, 2] + list(range(4, 64, 2))])[1])(LSL.AllCuMask()))
+call("lset.static_alias_restored", lambda: [lsl_st(LSL.UserMask()), lsl_st(LSL.AllCuMask())])
 
 SMV = pcbnew.VECTOR2I
 SMS = pcbnew.SEG
@@ -3885,10 +3935,19 @@ call("compound.bbox_empty", lambda: (lambda b: [b.GetX(), b.GetY(), b.GetWidth()
 call("compound.format_empty", lambda: [SC_C().Format(), SC_C().Format(False)])
 call("compound.collide_empty", lambda: [SC_C().Collide(SC_V(0, 0), 0), SC_C().Collide(pcbnew.SEG(0, 0, 1, 1), 0)])
 call("compound.dist_empty", lambda: SC_C().Distance(SC_V(15, 5)))
-call("zonefiller.isdebug", lambda: pcbnew.ZONE_FILLER(pcbnew.BOARD()).IsDebug())
-call("ipc.donot", lambda: (lambda w: (w.SetDoNotExportUnconnectedPads(True), w.SetDoNotExportUnconnectedPads(False))[1])(pcbnew.IPC356D_WRITER(pcbnew.BOARD())))
-call("ipc.donot_bad", lambda: pcbnew.IPC356D_WRITER(pcbnew.BOARD()).SetDoNotExportUnconnectedPads(1))
-call("ipc.donot_bad2", lambda: pcbnew.IPC356D_WRITER(pcbnew.BOARD()).SetDoNotExportUnconnectedPads())
+ZONE_FILLER_BOARDS = []
+
+
+def held_board():
+    held = pcbnew.BOARD()
+    ZONE_FILLER_BOARDS.append(held)
+    return held
+
+
+call("zonefiller.isdebug", lambda: (lambda held: (ZONE_FILLER_BOARDS.append(held), pcbnew.ZONE_FILLER(held).IsDebug())[1])(pcbnew.BOARD()))
+call("ipc.donot", lambda: (lambda w: (w.SetDoNotExportUnconnectedPads(True), w.SetDoNotExportUnconnectedPads(False))[1])(pcbnew.IPC356D_WRITER(held_board())))
+call("ipc.donot_bad", lambda: pcbnew.IPC356D_WRITER(held_board()).SetDoNotExportUnconnectedPads(1))
+call("ipc.donot_bad2", lambda: pcbnew.IPC356D_WRITER(held_board()).SetDoNotExportUnconnectedPads())
 S3_B = board
 call("nil.parent", lambda: type(S3_B.GetNetInfo().GetParent()).__name__)
 call("nil.parent_cls", lambda: S3_B.GetNetInfo().GetParent().GetClass())
@@ -3959,7 +4018,7 @@ call("tb.set_types", lambda: (lambda t: [(t.SetTitle(v), t.GetTitle())[1] for v 
 
 import glob
 
-for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py"))):
+for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py")), key=lambda path: ("barcode" in os.path.basename(path), path)):
     exec(compile(open(lane_calls, encoding="utf-8").read(), lane_calls, "exec"), dict(globals()))
 
 print("DONE", len(results), flush=True)

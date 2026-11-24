@@ -316,12 +316,26 @@ class BOARD_EXTRA:
         self._time_stamp = self.GetTimeStamp() + 1
 
     def _visible_items(self):
-        key = getattr(self._session, "filename", None) if self._session is not None else id(self)
-        key = os.path.dirname(os.path.abspath(key)) if isinstance(key, str) else key
-        bits = _PROJECT_VISIBLE_ITEMS.get(key)
+        bits = self.__dict__.get("_visible_bits")
         if bits is None:
-            bits = _PROJECT_VISIBLE_ITEMS[key] = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+            key = getattr(self._session, "filename", None) if self._session is not None else id(self)
+            key = os.path.splitext(os.path.abspath(key))[0] if isinstance(key, str) else key
+            bits = _PROJECT_VISIBLE_ITEMS.get(key)
+            if bits is None:
+                bits = _PROJECT_VISIBLE_ITEMS[key] = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+            self.__dict__["_visible_bits"] = bits
+            self.__dict__["_project_key"] = key
         return bits
+
+    def _rename_project(self, filename):
+        self._visible_items()
+        old_key = self.__dict__["_project_key"]
+        key = os.path.splitext(os.path.abspath(filename))[0]
+        if key != old_key:
+            self._project_data()["name"] = os.path.basename(key)
+            _PROJECT_VISIBLE_ITEMS.pop(old_key, None)
+            _PROJECT_VISIBLE_ITEMS[key] = self.__dict__["_visible_bits"]
+            self.__dict__["_project_key"] = key
 
     def GetVisibleElements(self):
         visible = GAL_SET()
@@ -643,8 +657,19 @@ class BOARD_EXTRA:
         if len(arguments) not in (0, 2):
             raise TypeError("Wrong number or type of arguments for overloaded function 'BOARD_DeleteMARKERs'.")
 
+    def _project_data(self):
+        if self._session is None:
+            return None
+        if "_project_info" not in self.__dict__:
+            self._project_info = self._session.query("board.project")
+        return self._project_info
+
     def SynchronizeProperties(self):
-        return None
+        from ._maps import MAP_STRING_STRING
+
+        project = self._project_data()
+        if project is not None:
+            self._properties = MAP_STRING_STRING._from_pairs(sorted(project["text_vars"].items()))
 
     def SynchronizeTuningProfileProperties(self):
         return None

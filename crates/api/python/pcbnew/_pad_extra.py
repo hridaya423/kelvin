@@ -1,3 +1,5 @@
+import copy
+
 from . import _constants as C
 from ._geometry import EDA_ANGLE, VECTOR2I, KiROUND
 from kipy.proto.board import board_types_pb2 as proto
@@ -456,9 +458,10 @@ class PAD_EXTRA(PADSTACK_FORWARD):
         _layer(layer)
         if isinstance(poly, SHAPE_POLY_SET):
             outlines = []
-            for outline, holes in poly._outlines:
-                if holes:
-                    raise NotImplementedError("PAD.AddPrimitivePoly with holes needs SHAPE_POLY_SET.Fracture")
+            poly_no_hole = SHAPE_POLY_SET(copy.deepcopy(poly._outlines))
+            if poly_no_hole.HasHoles():
+                poly_no_hole.Fracture()
+            for outline, _ in poly_no_hole._outlines:
                 outlines.append([outline.CPoint(index) for index in range(outline.PointCount())])
         elif isinstance(poly, (list, tuple)) and all(type(point) is VECTOR2I for point in poly):
             outlines = [list(poly)]
@@ -498,13 +501,12 @@ class PAD_EXTRA(PADSTACK_FORWARD):
                     self.SetAnchorPadShape(layer, C.PAD_SHAPE_CIRCLE)
                     self.SetSize(layer, VECTOR2I(extent, extent))
                     self.SetShape(layer, C.PAD_SHAPE_CUSTOM)
-                    for outline, holes in existing._outlines:
-                        if holes:
-                            raise NotImplementedError("PAD.Recombine with holes in the pad outline needs SHAPE_POLY_SET.Fracture")
-                        primitive = polygon_primitive([outline.CPoint(index) for index in range(outline.PointCount())], 0, True)
-                        primitive.Move(-self.ShapePos(layer))
-                        primitive.Rotate(VECTOR2I(0, 0), turn_back())
-                        self.AddPrimitiveShape(layer, primitive)
+                    first = existing._outlines[0][0]
+                    primitive = polygon_primitive([first.CPoint(index) for index in range(first.PointCount())], 0, True)
+                    primitive.SetPolyShape(existing)
+                    primitive.Move(-self.ShapePos(layer))
+                    primitive.Rotate(VECTOR2I(0, 0), turn_back())
+                    self.AddPrimitiveShape(layer, primitive)
             for uuid in answer["added"]:
                 found = shapes[uuid]
                 group = found.GetParentGroup()
@@ -596,9 +598,7 @@ class PAD_EXTRA(PADSTACK_FORWARD):
     def PTHMask():
         from ._lset import LSET
 
-        mask = LSET.AllCuMask()
-        mask.AddLayerSet(LSET._from([C.F_Mask, C.B_Mask]))
-        return mask
+        return LSET._from(set(LSET.AllCuMask()._layers) | {C.F_Mask, C.B_Mask})
 
     @staticmethod
     def SMDMask():

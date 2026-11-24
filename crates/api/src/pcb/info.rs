@@ -355,6 +355,12 @@ impl PcbHandler {
         engine.apply_batch(&[Call { command: "board.set_title_block".to_string(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
     }
 
+    pub(super) fn handle_kelvin_command(&self, engine: &mut Engine, request: &bc::KelvinCommand) -> Result<(), ApiResponseStatus> {
+        Self::validate_item_header_document(engine, request.header.as_ref()).map_err(|_| unhandled())?;
+        let args = serde_json::from_str(&request.arguments).map_err(|error| bad_request(error.to_string()))?;
+        engine.apply_batch(&[Call { command: request.name.clone(), args }]).map(|_| ()).map_err(|error| bad_request(error.to_string()))
+    }
+
     pub(super) fn handle_set_board_origin(&self, engine: &mut Engine, request: &bc::SetBoardOrigin) -> Result<(), ApiResponseStatus> {
         validate_document(engine, request.board.as_ref())?;
         let kind = match request.r#type() {

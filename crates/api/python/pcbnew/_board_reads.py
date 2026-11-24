@@ -1,15 +1,8 @@
-import re
-
 from . import _constants as C
 from ._geometry import VECTOR2I
 
 DEFAULT_VARIANT_NAME = "< Default >"
 DP_SUFFIXES = {"+": ("-", 1), "-": ("+", -1), "N": ("P", -1), "P": ("N", 1)}
-PROPERTY_LINE = re.compile(r'^\t\(property "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"\)\s*$', re.MULTILINE)
-
-
-def unquote(text):
-    return re.sub(r"\\(.)", lambda found: "\n" if found.group(1) == "n" else found.group(1), text)
 
 
 def int32(value):
@@ -73,17 +66,11 @@ class BOARD_READS:
     def GetProperties(self):
         if "_properties" in self.__dict__:
             return self._properties
-        try:
-            with open(self._session.filename, encoding="utf-8") as handle:
-                text = handle.read()
-        except (OSError, AttributeError):
-            text = ""
         from ._maps import MAP_STRING_STRING
 
-        found = {}
-        for key, value in PROPERTY_LINE.findall(text):
-            found[unquote(key)] = unquote(value)
-        return MAP_STRING_STRING._from_pairs(sorted(found.items()))
+        if self._session is None:
+            return MAP_STRING_STRING()
+        return MAP_STRING_STRING._from_pairs(sorted(self._session.query("board.properties")["properties"].items()))
 
 
 MANDATORY_LAYERS = {C.B_Cu, C.F_Cu, C.B_CrtYd, C.F_CrtYd, C.Edge_Cuts, C.Margin}

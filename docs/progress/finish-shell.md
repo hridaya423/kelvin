@@ -17,6 +17,8 @@ Branch `t3/shell-symbol-properties`. Build directory `C:/kelvin-build/target-she
 
 - Eeschema display options, net collision marker (`11-dialogs.md:181`): `SCH_DRAG_NET_COLLISION_MONITOR` ported (query `schematic.drag_net_collision`, overlay in the drag preview, not-allowed cursor); tests in `sch_drag/net_collision_tests.rs` and `tools/net_collision.rs`; snapshot `D:/kelvin/snaps/shell/sheet-drag-net-collision.png` judged. Left out: the marker for a plain move (M key), which Kelvin previews without the engine.
 
+- Python `UTILS_STEP_MODEL` bounding box, `Translate`, `Scale`, `SaveSTEP` (`12-programs.md:177`): done on Kelvin's STEP loader, query `step.call` (`query_step.rs`), `_step_model.py`, `model3d/step/{model,extremes,write}.rs`. Gate `compare.py --calls pyapi_step_only.py` (`cargo xtask pcbnew-compare --step`): 1332 calls, 1332 equal on the four boards (333 each). 299 stock models measured: boxes equal to 1e-6 on 252, KiCad larger on 43 (at most 4.18 mm), Kelvin larger on 5 (at most 0.80 mm). KiCad's box after `Translate` changes on 133 of 299 models (up to 12.8 mm), because `GTransform` makes B-splines: `docs/deviations.md`, `docs/polish-list.md`. 40 of 40 saved files load again in KiCad's Python with the box of Kelvin's reload to 3e-13. Left: the oracle crash on one library model (`LED_D3.0mm_Horizontal_O6.35mm_Z6.0mm.step`, exit code 3221226505) is KiCad's; 5 models where Kelvin's mesh reaches beyond KiCad's box (the loader, not this row).
+
 ## Open
 
 - Rendering rows `13-core.md:159` and `:162` (speed rows): not worked, by order.

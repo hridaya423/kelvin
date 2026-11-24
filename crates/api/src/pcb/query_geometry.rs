@@ -28,7 +28,7 @@ use kelvin_engine::pcb::track::{BoardTrack, Via};
 use serde_json::{json, Value};
 
 use super::query::Arguments;
-use crate::board::{adopt_arc_center, unpack_arc, unpack_footprint, unpack_pad, unpack_track, unpack_via};
+use crate::board::{adopt_arc_center, unpack_arc, unpack_board_shape, unpack_footprint, unpack_pad, unpack_track, unpack_via};
 use crate::board::Nets;
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::ApiResponseStatus;
@@ -286,7 +286,7 @@ fn footprint_answer(board: &Board, name: &str, arguments: &Arguments) -> Result<
 }
 
 pub(super) fn answer(engine: &Engine, board: &Board, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
-    let known = ["pad.", "track.", "footprint.", "zone.", "barcode."].iter().any(|prefix| name.starts_with(prefix));
+    let known = ["pad.", "track.", "footprint.", "zone.", "barcode.", "shape."].iter().any(|prefix| name.starts_with(prefix));
     if !known {
         return super::query_netclass::answer(engine, board, name, arguments);
     }
@@ -297,6 +297,20 @@ pub(super) fn answer(engine: &Engine, board: &Board, name: &str, arguments: &Arg
     let mut with_project_error = board.clone();
     with_project_error.design.max_error = max_error;
     dispatch(engine, &with_project_error, name, arguments)
+}
+
+fn shape_bounding_box(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    let bytes = hex_bytes(&arguments.text("data")).ok_or_else(|| bad_request("the shape data is not hexadecimal"))?;
+    let message = bt::BoardGraphicShape::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the shape data is not a shape: {error}")))?;
+    let mut names = net_names(board);
+    let mut shape = unpack_board_shape(&message, &mut Nets(&mut names));
+    if let Some(center) = arguments.value("arc_center").and_then(Value::as_array) {
+        if let (Some(x), Some(y)) = (center.first().and_then(Value::as_i64), center.get(1).and_then(Value::as_i64)) {
+            adopt_arc_center(&mut shape.base, V2::new(x as i32, y as i32));
+        }
+    }
+    let bbox = shape.base.bounding_box(board.design.max_error);
+    Ok(json!({ "x": bbox.x(), "y": bbox.y(), "width": bbox.width(), "height": bbox.height() }))
 }
 
 fn dispatch(engine: &Engine, board: &Board, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
@@ -310,6 +324,8 @@ fn dispatch(engine: &Engine, board: &Board, name: &str, arguments: &Arguments) -
         super::query_zone::answer(engine, board, name, arguments)
     } else if name.starts_with("barcode.") {
         super::query_barcode::answer(board, name, arguments)
+    } else if name == "shape.bounding_box" {
+        shape_bounding_box(board, arguments)
     } else {
         Err(bad_request(format!("unknown query {name}")))
     }

@@ -20,13 +20,28 @@ Engine side: named queries `dimension.update`, `textbox.attributes`, `shape.poly
 ## Limits (not oracle-checked or not persisted)
 
 - SETTINGS_MANAGER: `GetPreviousVersionPaths`, `ReloadColorSettings` and `LoadProject`/`SaveProjectAs`/`SaveProjectCopy` with arguments crash the oracle (wx assert). They exist and follow the C++ code; no call compares them.
-- PCB_TEXTBOX margins, border flag and border width live in the Python object. The API message `TextBox` has no field for them, so they are not saved to the board.
+- PCB_TEXTBOX margins, border flag and border width, and the unit of an automatic dimension, travel through `KelvinSetItemSettings` (`KelvinTextBoxSettings`, `dimension_units`) into the engine model. Items inside a footprint do not receive the settings.
 - Board groups cannot be created through the API message set; the group-in-board paths of `PCB_GROUP` follow the C++ code and the calls cover groups loaded from a file only.
-- Dimension text in automatic units uses millimetres from the engine; a loaded dimension freezes its derived values at the first read.
+- A dimension in automatic units uses the unit that the engine reports (`dimension.update`, `units`): a loaded dimension has millimetres, a new one has the user units of the board.
 - `DeepDuplicate(True, None)` hangs the oracle; no call covers it.
 - `BOARD.Generators()` returns opaque `PCB_GENERATOR *` pointers (count from the engine), as the oracle does; the tuning pattern members are not exposed.
 - Engine nets are re-derived after a layer change through the API (pre-existing); calls that read the net run before layer changes.
 
-## Full `calls.py` run (all call files in one process, pic_programmer, 2026-11-24)
+## Full `calls.py` run (all call files in one process, 2026-11-24)
 
-70851 calls, 67900 equal, 2951 different. The oracle exits with code 3221225477 at call 68215 (`plotter2.svg.Layer`, a call of lane py-extra), so the last 2635 calls have no oracle value ("only kelvin"). 316 calls differ with both values present. They are state carry-overs between the call files: `connectivity[...]` (129), `pad2`/`pad3`/`padstack` (about 100, a pad layer set grows to all copper layers in Kelvin after an earlier pad edit), `fp3`, `zone3.mut.same_net`. The same calls are equal when `pyapi2_only.py` (4503 of 4503) and `pyapi3_only.py` run alone. The `ei1.*` and `ei2.*` calls that differ in the full run (pad layers, pad and zone description, `similarity`) differ only after those earlier edits. Left for the owners of those call files.
+Causes of the carry-over differences, all fixed:
+
+- KiCad's `LSET.AllCuMask()` and `LSET.UserMask()` return references to statics. `ClearCopperLayers()` and `AddLayer()` change them for the whole process, and later pads get another layer set. The calls `lset.static_alias`, `lset.static_alias2` and `lset.static_alias_restored` restore them. Kelvin copied `PAD.PTHMask()` out of the static `AllCuMask` and wrote into it (`_pad_extra.py`).
+- `pcbnew.SaveBoard(path, board)` moves the project of the board to the new path (`SETTINGS_MANAGER::SaveProjectAs`). A later `LoadBoard` of the old path starts a project with default visible items. `_board_extra.py` keys the visible items by project path and `SaveBoard` renames the key.
+- KiCad's Python crashes in `PLOT_CONTROLLER.OpenPlotfile` on a damaged heap. The call `zonefiller` holds its `BOARD`, and the `plotter2.*` calls run early in `calls.py`.
+- `Clone()` of a dimension needed the board. It copies the measured value and the units now.
+
+- Gate numbers, `cargo xtask pcbnew-compare` on all call files in one process (2026-11-24, after the merge of `dev`):
+
+| board | calls | equal | different |
+| --- | --- | --- | --- |
+| pic_programmer | 71,439 | 71,436 | 3 |
+| interf_u | 72,244 | 72,241 | 3 |
+
+- The three differences of each board are one call that crashes KiCad's Python (access violation, code 3221225477): `bc3.crash.text_vars`, `PCB_BARCODE.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')` after the earlier calls of `calls.py`. The same call is quiet in a fresh process and in `pyapi2_only.py`. The call sits at the end of `pyapi2_barcode_calls.py`, which runs last, so the crash loses only `bc3.crash.shown` and the call itself.
+- Lane files run in sorted order, with `*barcode*` last (`calls.py`).

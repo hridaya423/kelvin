@@ -340,19 +340,58 @@ fn a_failed_atomic_write_keeps_the_original_and_leaves_no_temporary() {
 }
 
 #[cfg(windows)]
+fn make_unreadable(path: &Path) -> Option<impl Sized> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(path).ok()
+}
+
+#[cfg(unix)]
+fn make_unreadable(path: &Path) -> Option<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).ok()?;
+    std::fs::File::open(path).is_err().then_some(())
+}
+
 #[test]
 fn archiving_keeps_the_partial_archive_when_a_file_cannot_be_read() {
-    use std::os::windows::fs::OpenOptionsExt;
     let root = scratch("archive-partial");
     let project = root.join("project");
     std::fs::create_dir(&project).unwrap();
     std::fs::write(project.join("board.kicad_pcb"), "(kicad_pcb)\n").unwrap();
     let sheet = project.join("sheet.kicad_sch");
     std::fs::write(&sheet, "(kicad_sch)\n").unwrap();
-    let _held = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&sheet).unwrap();
+    let Some(_held) = make_unreadable(&sheet) else {
+        println!("skipped, the file could not be made unreadable");
+        return;
+    };
     let zip_path = root.join("project.zip");
 
     let quiet = archive(&project, &zip_path, false, true).unwrap();
+    assert!(quiet.iter().any(|report| matches!(report, Report::Error(text) if text.contains("'sheet.kicad_sch': "))));
+    assert!(quiet.iter().all(|report| matches!(report, Report::Error(_))));
+
+    let names: BTreeSet<String> = zip::entries(&std::fs::read(&zip_path).unwrap()).unwrap().into_iter().map(|entry| entry.name).collect();
+    assert_eq!(names, set(&["board.kicad_pcb"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn archiving_keeps_the_partial_archive_when_a_file_is_unreadable() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = scratch("archive-partial-unix");
+    let project = root.join("project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(project.join("board.kicad_pcb"), "(kicad_pcb)\n").unwrap();
+    let sheet = project.join("sheet.kicad_sch");
+    std::fs::write(&sheet, "(kicad_sch)\n").unwrap();
+    std::fs::set_permissions(&sheet, std::fs::Permissions::from_mode(0)).unwrap();
+    if std::fs::File::open(&sheet).is_ok() {
+        return;
+    }
+    let zip_path = root.join("project.zip");
+
+    let quiet = archive(&project, &zip_path, false, true).unwrap();
+    std::fs::set_permissions(&sheet, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert!(quiet.iter().any(|report| matches!(report, Report::Error(text) if text.contains("'sheet.kicad_sch': "))));
     assert!(quiet.iter().all(|report| matches!(report, Report::Error(_))));
 

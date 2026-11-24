@@ -21,6 +21,7 @@ mod cli_jobs;
 mod core;
 mod design_blocks;
 mod kipy;
+mod kipy_wx;
 mod pcbnew_compare;
 mod drawing_sheet;
 mod erc;
@@ -188,6 +189,7 @@ fn run() -> ExitCode {
         ["symbol-edit"] => symbol_edit::gate(),
         ["design-blocks"] => design_blocks::gate(),
         ["kipy"] => kipy::gate(),
+        ["kipy-wx"] => kipy_wx::gate(),
         ["pcbnew-compare", rest @ ..] => pcbnew_compare::gate(rest),
         ["sch-edit-oracle", rest @ ..] if rest.len() <= 3 => sch_edit::oracle(rest),
         ["drc-compare", rest @ ..] => drc::compare(rest),
@@ -244,6 +246,7 @@ fn run() -> ExitCode {
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),
         ["generators-pcbnew", rest @ ..] if rest.len() <= 1 => generators::pcbnew_compare(rest),
+        ["generators-gui", rest @ ..] if rest.len() <= 1 => generators::gui_oracle(rest),
         ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),
         ["library-load"] => library::load(),
         ["library-search-cases"] => library::search_cases(),

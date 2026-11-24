@@ -275,10 +275,10 @@ fn cancel_writes_the_old_colours_back_to_the_user_theme_file_and_removes_a_file_
     manager.save_color_settings("user", "board").unwrap();
     let mut changed = SettingsManager::new(directory.clone());
     assert_eq!(changed.get_color_settings("user").values.get_color(layer), green, "the file holds the colour of the edit");
-    crate::shell::layers_panel::colors::restore_user_theme_in(&mut manager, Some(&before));
+    crate::shell::layers_panel::colors::restore_user_theme_in(&mut manager, crate::shell::layers_panel::colors::USER, Some(&before));
     let mut restored = SettingsManager::new(directory.clone());
     assert_eq!(restored.get_color_settings("user").values.get_color(layer), red, "Cancel wrote the old colour back to the file");
-    crate::shell::layers_panel::colors::restore_user_theme_in(&mut manager, None);
+    crate::shell::layers_panel::colors::restore_user_theme_in(&mut manager, crate::shell::layers_panel::colors::USER, None);
     assert!(!file.exists(), "a theme file that the session made is removed");
     let _ = std::fs::remove_dir_all(&directory);
 }

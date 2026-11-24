@@ -246,6 +246,17 @@ fn text_polygons(board: &Board, arguments: &Arguments) -> Result<Value, ApiRespo
     Ok(json!({ "polygons": poly_json(&buffer) }))
 }
 
+fn text_line_box(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    use kelvin_engine::pcb::item_bbox::text_line_box;
+    let item = item_of(board, arguments)?;
+    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let ItemRef::PcbText(text) = item.view(board) else {
+        return Err(bad_request("item is not a text".to_string()));
+    };
+    let bounds = text_line_box(board, footprint, text, arguments.integer("line") as i32);
+    Ok(json!({ "box": [bounds.x(), bounds.y(), bounds.width(), bounds.height()] }))
+}
+
 fn bezier_points(arguments: &Arguments) -> Value {
     use kelvin_engine::font::{bezier::flatten, geometry::V2D};
     use kelvin_engine::geom::util::ki_round;
@@ -361,7 +372,15 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "item.effective_shape" => effective_shape(engine, board, connectivity, arguments)?,
         "item.polygon" => polygon(engine, board, connectivity, arguments)?,
         "shape.bezier_points" => bezier_points(arguments),
+        "font.interline" => {
+            use kelvin_engine::font::attributes::Metrics;
+            use kelvin_engine::font::get_font;
+            use kelvin_engine::geom::util::ki_round;
+            let font = get_font(arguments.text("font"), arguments.flag("bold"), arguments.flag("italic"), &[]);
+            json!({ "interline": ki_round(font.interline(arguments.integer("height") as f64, &Metrics::DEFAULT)) })
+        }
         "item.text_polygons" => text_polygons(board, arguments)?,
+        "item.text_line_box" => text_line_box(board, arguments)?,
         "shape.polygon" => shape_polygon(board, arguments)?,
         "textbox.attributes" => textbox_attributes(board, arguments)?,
         "dimension.update" => dimension_update(board, arguments)?,

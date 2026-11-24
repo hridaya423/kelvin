@@ -123,7 +123,9 @@ class EDA_TEXT_SET:
             self.SetTextThickness(0 if aAuto else self.GetEffectiveTextPenWidth())
 
     def GetFont(self):
-        return None
+        from ._board_extra import pointer
+
+        return pointer("KIFONT::FONT *") if self._text_proto.attributes.font_name else None
 
     def SetFont(self, aFont):
         if aFont is not None:
@@ -131,7 +133,11 @@ class EDA_TEXT_SET:
 
     def SetFontProp(self, aFontName):
         name = str(aFontName)
-        self._text_proto.attributes.font_name = "" if name == KICAD_FONT_NAME else name
+        if name == KICAD_FONT_NAME:
+            name = ""
+        elif name == "" or name.startswith(KICAD_FONT_NAME):
+            name = KICAD_FONT_NAME
+        self._text_proto.attributes.font_name = name
         self._touch()
 
     def SetUnresolvedFontName(self, aFontName):
@@ -210,7 +216,9 @@ class EDA_TEXT_SET:
         return retval * levenshtein(self.GetText(), aOther.GetText())
 
     def GetInterline(self, aSettings):
-        raise _wrong("GetInterline", 2, "RENDER_SETTINGS const *")
+        if aSettings is not None:
+            raise _wrong("GetInterline", 2, "RENDER_SETTINGS const *")
+        return self._item_query("font.interline", "GetInterline", font=self.GetFontName(), bold=bool(self.IsBold()), italic=bool(self.IsItalic()), height=self.GetTextHeight())["interline"]
 
     def GetLinePositions(self, aSettings, aPosition, aLineCount):
         raise _wrong("GetLinePositions", 2, "RENDER_SETTINGS const *")
@@ -234,18 +242,64 @@ class EDA_TEXT_SET:
         raise _wrong("Print", 4, "COLOR4D const &")
 
     def Format(self, aFormatter, aControlBits):
-        raise _wrong("Format", 2, "OUTPUTFORMATTER *")
+        from ._color import COLOR4D
+        from ._formatter import OUTPUTFORMATTER
+        from ._geometry import KiROUND
+        from ._plot import format_double_2_str
+        from ._units import FormatInternalUnits, pcbIUScale
+
+        if not isinstance(aFormatter, OUTPUTFORMATTER):
+            raise _wrong("Format", 2, "OUTPUTFORMATTER *")
+        if isinstance(aControlBits, bool) or not isinstance(aControlBits, int):
+            raise _wrong("Format", 3, "int")
+        out = []
+        out.append("(effects(font")
+        font_name = self.GetFontName()
+        if font_name:
+            out.append(f"(face {aFormatter.Quotew(font_name)})")
+        out.append(f"(size {FormatInternalUnits(pcbIUScale, self.GetTextHeight())} {FormatInternalUnits(pcbIUScale, self.GetTextWidth())})")
+        if self.GetLineSpacing() != 1.0:
+            out.append(f"(line_spacing {format_double_2_str(self.GetLineSpacing())})")
+        if not self.GetAutoThickness():
+            out.append(f"(thickness {FormatInternalUnits(pcbIUScale, self.GetTextThickness())})")
+        if self.IsBold():
+            out.append("(bold yes)")
+        if self.IsItalic():
+            out.append("(italic yes)")
+        color = self.GetTextColor()
+        if not aControlBits & (1 << 11) and color != COLOR4D.UNSPECIFIED:
+            out.append(f"(color {KiROUND(color.r * 255.0)} {KiROUND(color.g * 255.0)} {KiROUND(color.b * 255.0)} {format_double_2_str(color.a)})")
+        out.append(")")
+        horizontal, vertical = self.GetHorizJustify(), self.GetVertJustify()
+        if self.IsMirrored() or horizontal != C.GR_TEXT_H_ALIGN_CENTER or vertical != C.GR_TEXT_V_ALIGN_CENTER:
+            out.append("(justify")
+            if horizontal != C.GR_TEXT_H_ALIGN_CENTER:
+                out.append(" left" if horizontal == C.GR_TEXT_H_ALIGN_LEFT else " right")
+            if vertical != C.GR_TEXT_V_ALIGN_CENTER:
+                out.append(" top" if vertical == C.GR_TEXT_V_ALIGN_TOP else " bottom")
+            if self.IsMirrored():
+                out.append(" mirror")
+            out.append(")")
+        if not aControlBits & (1 << 12) and self.HasHyperlink():
+            out.append(f"(href {aFormatter.Quotew(self.GetHyperlink())})")
+        out.append(")")
+        aFormatter.Print("".join(out).replace("%", "%%"))
 
     def EvaluateText(self, aText):
         return aText
 
     def GetTextBox(self, aSettings, aLine=-1):
-        return self._text_box()
+        if aSettings is not None:
+            raise _wrong("GetTextBox", 2, "RENDER_SETTINGS const *")
+        return self._text_box(aLine)
 
-    def _text_box(self):
-        if self.GetDrawRotation().IsZero():
+    def _text_box(self, line=-1):
+        if not self.GetDrawRotation().IsZero():
+            raise NotImplementedError(f"{self._class_name}.GetTextBox for rotated text")
+        if line == -1 or not hasattr(self, "_item_query"):
             return self.GetBoundingBox()
-        raise NotImplementedError(f"{self._class_name}.GetTextBox for rotated text")
+        x, y, width, height = self._item_query("item.text_line_box", "GetTextBox", line=int(line))["box"]
+        return BOX2I(VECTOR2I(x, y), VECTOR2I(width, height))
 
     def TextHitTest(self, aPoint, *arguments):
         if isinstance(aPoint, BOX2I):

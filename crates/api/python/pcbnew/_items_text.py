@@ -592,9 +592,6 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
             raise TypeError("Wrong number or type of arguments for overloaded function 'PCB_TEXT_HitTest'.")
         return BOARD_ITEM.HitTest(self, aPosition, *rest)
 
-    def GetFont(self):
-        return None
-
     def GetTextTypeDescription(self):
         return "Text"
 
@@ -611,6 +608,7 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
         attributes.size.x_nm = attributes.size.y_nm = 1270000
         attributes.line_spacing = 1.0
         attributes.visible = True
+        attributes.multiline = True
         return message
 
     def GetPosition(self):
@@ -1009,6 +1007,17 @@ class PCB_DIMENSION_BASE(DIMENSION_SET, PCB_TEXT):
     @classmethod
     def _new_message(cls):
         return new_dimension_message(cls._style_name)
+
+    def Clone(self):
+        copy = self.__class__(None, None)
+        copy._proto.CopyFrom(self._proto)
+        try:
+            slots = self._dim_slots()
+        except NotImplementedError:
+            slots = self.__dict__["_slots"]
+        copy.__dict__["_slots"] = dict(slots)
+        copy._shown = self._shown
+        return copy
 
     def SetText(self, text):
         self._shown = str(text)

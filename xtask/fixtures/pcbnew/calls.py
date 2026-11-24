@@ -1497,12 +1497,12 @@ for relative, text in (
         handle.write(text)
 
 
-def plugin_lines(text):
-    return sorted(line.replace(PLUGIN_ROOT, "<root>").replace("\\", "/") for line in text.split("\n") if PLUGIN_ROOT in line)
-
-
 def in_root(path):
-    return path.replace(PLUGIN_ROOT, "<root>").replace("\\", "/")
+    return path.replace("\\", "/").replace(PLUGIN_ROOT.replace("\\", "/"), "<root>")
+
+
+def plugin_lines(text):
+    return sorted(in_root(line) for line in text.split(chr(10)) if "<root>" in in_root(line))
 
 
 call("plugin.LoadPlugins", lambda: pcbnew.LoadPlugins(PLUGIN_ROOT.replace("\\", "/")))

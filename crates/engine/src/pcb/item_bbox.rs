@@ -26,10 +26,14 @@ use super::track::BoardTrack;
 use super::trigo::{ANGLE_0, ANGLE_180, ANGLE_270, ANGLE_90};
 
 pub fn text_box(board: &Board, footprint: Option<&Footprint>, text: &Text) -> Box2I {
+    text_line_box(board, footprint, text, -1)
+}
+
+pub fn text_line_box(board: &Board, footprint: Option<&Footprint>, text: &Text, line: i32) -> Box2I {
     let base = &text.base;
     let angle = draw_rotation(base, footprint.is_some());
     let item = TextItem { shown_text: shown_text(board, footprint, text, 0), draw_pos: base.pos, attributes: attributes(base, angle) };
-    let font_box = item.text_box(-1, &Metrics::DEFAULT);
+    let font_box = item.text_box(line, &Metrics::DEFAULT);
     Box2I::new(font_box.pos, V2L::new(font_box.width, font_box.height))
 }
 

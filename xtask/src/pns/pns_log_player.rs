@@ -39,6 +39,9 @@ pub fn replay_log<'r>(log: &PnsLogFile, iface: &'r KicadIface<'_>) -> Router<'r>
 
     let total_events = log.event_count();
     router.set_mode(log.mode);
+    if let Some(view) = log.view_area {
+        router.set_visible_view_area(view);
+    }
 
     for (i, evt) in log.events().enumerate() {
         let event_idx = i + 1;

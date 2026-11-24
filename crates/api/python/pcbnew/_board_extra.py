@@ -612,7 +612,9 @@ class BOARD_EXTRA:
         return modified
 
     def Generators(self):
-        return ()
+        if self._session is None:
+            return ()
+        return tuple(pointer("PCB_GENERATOR *") for _ in range(self._session.query("board.generators")["count"]))
 
     def Points(self):
         return ()

@@ -622,6 +622,30 @@ class EDA_SHAPE_SET:
 
     SetPos = SetPosition
 
+    def Serialize(self, aContainer):
+        raise TypeError(f"invalid null reference in method '{self._class_name}_Serialize', argument 2 of type 'google::protobuf::Any &'")
+
+    def Deserialize(self, aContainer):
+        raise TypeError(f"invalid null reference in method '{self._class_name}_Deserialize', argument 2 of type 'google::protobuf::Any const &'")
+
+    def TransformShapeToPolygon(self, aBuffer, aClearance, aError, aErrorLoc, ignoreLineWidth=False, includeFill=False):
+        from ._shape import SHAPE_POLY_SET
+        from ._shape_json import polygons_to_outlines
+
+        if not isinstance(aBuffer, SHAPE_POLY_SET):
+            raise TypeError("in method 'EDA_SHAPE_TransformShapeToPolygon', argument 2 of type 'SHAPE_POLY_SET &'")
+        answer = self._item_query(
+            "shape.polygon",
+            "TransformShapeToPolygon",
+            clearance=int(aClearance),
+            error=int(aError),
+            error_loc=int(aErrorLoc),
+            ignore_line_width=bool(ignoreLineWidth),
+            include_fill=bool(includeFill),
+            proxy=bool(self._slots()["proxy"]),
+        )
+        aBuffer._outlines.extend(polygons_to_outlines(answer["polygons"]))
+
     def GetCorners(self):
         kind = self._slots()["kind"]
         if kind == C.SHAPE_T_RECT:

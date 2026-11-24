@@ -613,6 +613,7 @@ class NETINFO_ITEM(BOARD_ITEM):
 
         if not isinstance(aNetClass, NETCLASS):
             raise TypeError("in method 'NETINFO_ITEM_SetNetClass', argument 2 of type 'std::shared_ptr< NETCLASS > const &'")
+        self.__dict__["_class_name_override"] = aNetClass.GetName()
         return None
 
     def GetNetname(self):
@@ -628,6 +629,9 @@ class NETINFO_ITEM(BOARD_ITEM):
         return self._name
 
     def GetNetClassName(self):
+        override = self.__dict__.get("_class_name_override")
+        if override is not None:
+            return override
         return self._board._net_class_name(self._name) if self._board is not None else "Default"
 
     def SetNetname(self, name):

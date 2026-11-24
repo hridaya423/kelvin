@@ -14,7 +14,7 @@ use kelvin_engine::pcb::export::vrml::layer_contours::convert_brd_layer_to_polyg
 use kelvin_engine::pcb::expr::ExprBoard;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::net_settings::NetSettings;
-use kelvin_engine::pcb::text_polygons::text_to_polygon;
+use kelvin_engine::pcb::text_polygons::{text_to_polygon, transform_text_to_poly_set};
 use kelvin_engine::properties::ItemRef;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
@@ -233,6 +233,85 @@ fn pad_view_margins(board: &Board, arguments: &Arguments) -> Result<Value, ApiRe
     Ok(json!({ "x": mask.max(paste.x), "y": mask.max(paste.y) }))
 }
 
+fn text_polygons(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    let item = item_of(board, arguments)?;
+    let error_loc = if arguments.integer("error_loc") == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside };
+    let mut buffer = ShapePolySet::new();
+    let (clearance, error) = (arguments.integer("clearance") as i32, arguments.integer("error") as i32);
+    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    match item.view(board) {
+        ItemRef::PcbText(text) => transform_text_to_poly_set(board, footprint, text, &mut buffer, clearance, error, error_loc),
+        _ => return Err(bad_request("item is not a text".to_string())),
+    }
+    Ok(json!({ "polygons": poly_json(&buffer) }))
+}
+
+fn bezier_points(arguments: &Arguments) -> Value {
+    use kelvin_engine::font::{bezier::flatten, geometry::V2D};
+    use kelvin_engine::geom::util::ki_round;
+    let coordinates = arguments.integers("points");
+    let control = coordinates.chunks(2).map(|pair| V2D::new(f64::from(pair[0]), f64::from(pair[1]))).collect();
+    let points: Vec<Value> = flatten(control, f64::from(arguments.integer("max_error") as i32)).into_iter().map(|p| json!([ki_round(p.x), ki_round(p.y)])).collect();
+    json!({ "points": points })
+}
+
+fn textbox_attributes(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    use kelvin_engine::pcb::item_bbox::textbox_min_size;
+    let item = item_of(board, arguments)?;
+    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let ItemRef::PcbTextBox(original) = item.view(board) else {
+        return Err(bad_request("item is not a text box".to_string()));
+    };
+    let mut textbox = original.clone();
+    if let [left, top, right, bottom] = arguments.integers("margins")[..] {
+        (textbox.margin_left, textbox.margin_top, textbox.margin_right, textbox.margin_bottom) = (left, top, right, bottom);
+    }
+    let min_size = textbox_min_size(board, footprint, &textbox);
+    Ok(json!({
+        "border_enabled": original.border_enabled,
+        "width": original.shape.stroke.width,
+        "margins": [original.margin_left, original.margin_top, original.margin_right, original.margin_bottom],
+        "min_size": [min_size.x, min_size.y],
+    }))
+}
+
+fn dimension_update(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    use kelvin_engine::pcb::dimension::DimensionKind;
+    use kelvin_engine::pcb::dimension_geom::{dimension_shapes, DimShape};
+    let item = item_of(board, arguments)?;
+    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let ItemRef::Dimension(original) = item.view(board) else {
+        return Err(bad_request("item is not a dimension".to_string()));
+    };
+    let mut dimension = original.clone();
+    dimension.update();
+    let span = dimension.end - dimension.start;
+    let measured = match dimension.kind {
+        DimensionKind::Aligned { .. } | DimensionKind::Radial { .. } => Some(kelvin_engine::geom::util::ki_round(f64::hypot(f64::from(span.x), f64::from(span.y)))),
+        DimensionKind::Orthogonal { vertical, .. } => Some((if vertical { span.y } else { span.x }).abs()),
+        DimensionKind::Leader { .. } | DimensionKind::Center => None,
+    };
+    let crossbar = dimension.crossbar().map(|(start, end)| json!([start.x, start.y, end.x, end.y]));
+    let knee = dimension.knee().map(|knee| json!([knee.x, knee.y]));
+    let shapes: Vec<Value> = dimension_shapes(board, footprint, &dimension)
+        .into_iter()
+        .map(|shape| match shape {
+            DimShape::Segment(seg) => json!({ "kind": "segment", "a": [seg.a.x, seg.a.y], "b": [seg.b.x, seg.b.y] }),
+            DimShape::Circle(center, radius) => json!({ "kind": "circle", "center": [center.x, center.y], "radius": radius }),
+        })
+        .collect();
+    Ok(json!({
+        "text": dimension.text.base.text,
+        "text_x": dimension.text.base.pos.x,
+        "text_y": dimension.text.base.pos.y,
+        "text_angle": dimension.text.base.angle.0,
+        "measured": measured,
+        "crossbar": crossbar,
+        "knee": knee,
+        "shapes": shapes,
+    }))
+}
+
 pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     Ok(match name {
         "board.clearances" => clearances(engine, board, connectivity),
@@ -243,6 +322,10 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "pad.view_margins" => pad_view_margins(board, arguments)?,
         "item.effective_shape" => effective_shape(engine, board, connectivity, arguments)?,
         "item.polygon" => polygon(engine, board, connectivity, arguments)?,
+        "shape.bezier_points" => bezier_points(arguments),
+        "item.text_polygons" => text_polygons(board, arguments)?,
+        "textbox.attributes" => textbox_attributes(board, arguments)?,
+        "dimension.update" => dimension_update(board, arguments)?,
         _ => return super::query_geometry::answer(engine, board, name, arguments),
     })
 }

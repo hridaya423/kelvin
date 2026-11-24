@@ -102,7 +102,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM)
                 child._parent = owner
 
     def Pads(self):
-        return PADS(self._pads)
+        return live_deque(self, "pads", PADS, self._pads)
 
     def GetPads(self):
         return list(self._pads)
@@ -238,7 +238,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM)
         return None
 
     def GraphicalItems(self):
-        return DRAWINGS(self._graphics)
+        return live_deque(self, "graphics", DRAWINGS, self._graphics)
 
     def _all_fields(self):
         messages = [self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields]

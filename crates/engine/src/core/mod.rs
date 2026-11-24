@@ -273,6 +273,8 @@ mod pcb_array_numbering_tests;
 #[cfg(test)]
 mod pcb_embedded_tests;
 #[cfg(test)]
+mod embedded_sheets_tests;
+#[cfg(test)]
 mod sch_embedded_tests;
 #[cfg(test)]
 mod pcb_cleanup_tracks_tests;

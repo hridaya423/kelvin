@@ -13,7 +13,8 @@ fn materialize(name: &str, data_hash: &str, compressed_encoded_data: &str) -> Op
     if !path.is_file() {
         let (data, _) = decompress_and_decode(compressed_encoded_data, data_hash, true)?;
         std::fs::create_dir_all(&directory).ok()?;
-        crate::settings::json_settings::atomic_write(&path, &data).ok()?;
+        let _ = crate::settings::json_settings::atomic_write(&path, &data);
+        path.is_file().then_some(())?;
     }
     Some(path)
 }

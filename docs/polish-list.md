@@ -64,3 +64,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - checks | PNS regression logs | extend the recordings with start items: each case starts 0.2 to 0.3 mm beside the first pad; needs a closed-loop pointer calibration in `docs/progress/pns-logs/record.sh`
 - schematic | Project Rescue Helper | the candidate list has no previews of the cached symbol and the library symbol beside it and no second list that follows the selected row (the form has one canvas and no row cursor); the first line is cut at the width of the well when the ids are long
 - schematic | Project Rescue Helper | no Never Show Again button (KiCad shows it only on the automatic start while a legacy file loads)
+- shell | Mouse settings: a running tool gets the secondary press on the release (KiCad opens its context menu on the release too) | wording of a note
+- shell | Tool framework: drop key auto-repeat on macOS and Linux (no key state of the system; KiCad keeps every press on Wayland) | platform limit

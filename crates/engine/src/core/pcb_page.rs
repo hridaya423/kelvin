@@ -3,7 +3,8 @@
 use serde_json::json;
 
 use crate::pcb::page::{PageInfo, PageSizeType};
-use crate::project::read_drawing_sheet;
+use crate::project::embedded_sheet::embedded_sheet_path;
+use crate::project::{EMBED_PREFIX, read_drawing_sheet};
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
@@ -37,11 +38,14 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
         ArgDef::new("comment7", ArgKind::Text, "Comment 7."),
         ArgDef::new("comment8", ArgKind::Text, "Comment 8."),
         ArgDef::new("comment9", ArgKind::Text, "Comment 9."),
-        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder; empty text selects the default drawing sheet."),
+        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder, or kicad-embed://<name> for a file in the embedded files of the board; empty text selects the default drawing sheet."),
+        ArgDef::new("drawing_sheet_embed", ArgKind::Text, "A .kicad_wks file to embed in the board; the drawing sheet of the project becomes the embedded copy. Overrides drawing_sheet."),
     ],
     kicad_actions: &[],
     run: set_page_settings,
 };
+
+const BOARD_KEY: &str = "pcbnew.page_layout_descr_file";
 
 pub(super) fn set_drawing_sheet_file(commit: &mut Commit, key: &str, name: &str) -> Result<(), CommandError> {
     if commit.project_file().ok().and_then(|file| file.get(key)).and_then(|value| value.as_str()).unwrap_or_default() == name {
@@ -49,7 +53,21 @@ pub(super) fn set_drawing_sheet_file(commit: &mut Commit, key: &str, name: &str)
     }
     if !name.is_empty() {
         let project = commit.project().ok_or_else(|| CommandError::Refused("the design has no project file (.kicad_pro), so it has no drawing sheet file".to_string()))?;
-        let path = project.drawing_sheet_path(name);
+        let path = match name.strip_prefix(EMBED_PREFIX) {
+            Some(embedded) => {
+                let design = commit.design();
+                let found = embedded_sheet_path(name, |wanted| {
+                    if key == BOARD_KEY {
+                        design.board.as_ref()?.1.embedded_files.get(wanted).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+                    } else {
+                        design.schematic.as_ref()?.embedded_files.0.get(wanted).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+                    }
+                });
+                let (_, path) = found.ok_or_else(|| CommandError::argument("drawing_sheet", format!("there is no embedded file {embedded}")))?;
+                Some(path)
+            }
+            None => project.drawing_sheet_path(name),
+        };
         read_drawing_sheet(path.as_deref()).map_err(|error| CommandError::argument("drawing_sheet", format!("the drawing sheet {name} does not load: {error}")))?;
     }
     commit.edit_project(|file| {
@@ -59,8 +77,11 @@ pub(super) fn set_drawing_sheet_file(commit: &mut Commit, key: &str, name: &str)
 }
 
 fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    if let Some(name) = args.opt_text("drawing_sheet") {
-        set_drawing_sheet_file(commit, "pcbnew.page_layout_descr_file", name)?;
+    if let Some(file) = args.opt_text("drawing_sheet_embed") {
+        let name = super::pcb_embedded::embed_board_file(commit, file)?;
+        set_drawing_sheet_file(commit, BOARD_KEY, &format!("{EMBED_PREFIX}{name}"))?;
+    } else if let Some(name) = args.opt_text("drawing_sheet") {
+        set_drawing_sheet_file(commit, BOARD_KEY, name)?;
     }
     commit.edit_board_settings(|settings| {
         let current = settings.page.clone();

@@ -506,6 +506,55 @@ exit 3
         let _ = std::fs::remove_dir_all(&directory);
     }
 
+    fn copy_folder(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap().flatten() {
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() { copy_folder(&entry.path(), &target) } else { std::fs::copy(entry.path(), target).unwrap(); }
+        }
+    }
+
+    #[test]
+    #[ignore = "opens the real wx window of two plugins on the desktop for about two seconds each; run it from C:/kelvin-build/run-interactive-tests.cmd"]
+    fn a_wx_plugin_shows_its_window_on_the_desktop() {
+        let python = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_VENV").map_or_else(|| "C:/kelvin-build/plugin-venv".into(), PathBuf::from)).join("Scripts/python.exe");
+        let fixtures = PathBuf::from(std::env::var_os("KELVIN_PLUGIN_FIXTURES").unwrap_or_else(|| "D:/kelvin/plugin-fixtures".into()));
+        let kelvin = kelvin_program().expect("stage kelvin.exe next to the test program or set KELVIN_BINARY");
+        let package = package_folder().expect("the package pcbnew is found");
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../xtask/fixtures/kipy/wx_visible.py");
+        let Some((directory, source)) = crate::shell::plot_board_tests::board_copy("wx-plugin") else { panic!("the pic_programmer project is missing") };
+        drop(source);
+        let thirdparty = directory.join("3rdparty");
+        let plugins = [("com.github.bennymeg.JLC-Plugin-for-KiCad-5.3.0", "Fabrication Toolkit", "KiCadToJLCForm"), ("org.openscopeproject.InteractiveHtmlBom-2.12.0", "Generate Interactive HTML BOM", "SettingsDialog")];
+        for (fixture, _, _) in plugins {
+            let identifier = fixture.rsplit_once('-').unwrap().0.replace(['.', '-'], "_");
+            copy_folder(&fixtures.join(format!("x-{fixture}/plugins")), &thirdparty.join(identifier));
+        }
+        let listed = Command::new(&python).args(["-m", "pcbnew._runner", "list", "--thirdparty"]).arg(&thirdparty).env("PYTHONPATH", &package).output().expect("the plugin venv Python starts");
+        let names: Vec<String> = parse_entries(&String::from_utf8_lossy(&listed.stdout)).into_iter().map(|entry| entry.name).collect();
+        for (index, (_, name, window)) in plugins.iter().enumerate() {
+            let position = names.iter().position(|listed| listed == name).unwrap_or_else(|| panic!("{name} is not listed: {names:?}"));
+            let report = directory.join(format!("report-{index}.json"));
+            let output = Command::new(&python)
+                .arg("-I")
+                .arg(&script)
+                .arg(&package)
+                .arg(&thirdparty)
+                .arg(position.to_string())
+                .arg(directory.join("pic_programmer.kicad_pcb"))
+                .arg(&report)
+                .env("KELVIN_BINARY", &kelvin)
+                .output()
+                .expect("the plugin venv Python starts");
+            let text = std::fs::read_to_string(&report).unwrap_or_else(|_| panic!("{name} wrote no report: {}", String::from_utf8_lossy(&output.stderr)));
+            let report: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(report["exit_code"], 0, "{name}");
+            let shown = report["windows"].as_array().unwrap().iter().find(|seen| seen["class"] == *window).unwrap_or_else(|| panic!("{name} showed no {window}: {report}"));
+            assert!(shown["shown"] == true && shown["width"].as_i64() > Some(100) && shown["height"].as_i64() > Some(50), "{name}: {shown}");
+        }
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
     #[test]
     fn the_package_of_the_repository_is_found_for_the_runner() {
         assert!(package_folder().is_some_and(|folder| folder.join("pcbnew").join("_runner.py").is_file()));

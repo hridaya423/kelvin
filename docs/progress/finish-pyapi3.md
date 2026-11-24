@@ -36,4 +36,12 @@ Causes of the carry-over differences, all fixed:
 - KiCad's Python crashes in `PLOT_CONTROLLER.OpenPlotfile` on a damaged heap. The call `zonefiller` holds its `BOARD`, and the `plotter2.*` calls run early in `calls.py`.
 - `Clone()` of a dimension needed the board. It copies the measured value and the units now.
 
-The remaining list is in the last message of the agent.
+- Gate numbers, `cargo xtask pcbnew-compare` on all call files in one process (2026-11-24, after the merge of `dev`):
+
+| board | calls | equal | different |
+| --- | --- | --- | --- |
+| pic_programmer | 71,439 | 71,436 | 3 |
+| interf_u | 72,244 | 72,241 | 3 |
+
+- The three differences of each board are one call that crashes KiCad's Python (access violation, code 3221225477): `bc3.crash.text_vars`, `PCB_BARCODE.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')` after the earlier calls of `calls.py`. The same call is quiet in a fresh process and in `pyapi2_only.py`. The call sits at the end of `pyapi2_barcode_calls.py`, which runs last, so the crash loses only `bc3.crash.shown` and the call itself.
+- Lane files run in sorted order, with `*barcode*` last (`calls.py`).

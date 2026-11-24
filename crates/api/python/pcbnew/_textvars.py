@@ -198,7 +198,11 @@ def board_resolve(board, token, depth):
         return filename
     if token == "VARIANT" or token == "VARIANT_DESC":
         return ""
-    return _title_block_var(board, token)
+    resolved = _title_block_var(board, token)
+    if resolved is not None:
+        return resolved
+    properties = board.GetProperties()
+    return properties[token] if token in properties else None
 
 
 def footprint_resolve(board, footprint, token, depth):

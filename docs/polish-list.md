@@ -54,3 +54,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
 - interchange | Choose Project to Import | the rows have no radio mark
+- interchange | Project import of non-KiCad projects | the order in which the two frames of KiCad save the shared net settings is not visible in the source; Kelvin imports the schematic first and lets the board replace the default class, the other classes and the patterns

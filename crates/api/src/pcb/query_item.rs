@@ -235,6 +235,6 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "pad.view_margins" => pad_view_margins(board, arguments)?,
         "item.effective_shape" => effective_shape(engine, board, connectivity, arguments)?,
         "item.polygon" => polygon(engine, board, connectivity, arguments)?,
-        _ => return Err(bad_request(format!("unknown query {name}"))),
+        _ => return super::query_netclass::answer(engine, board, name, arguments),
     })
 }

@@ -307,22 +307,15 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         return self._cache["nets"]
 
     def _net_class_name(self, net_name):
-        if "net_classes" not in self._cache:
-            names = list(self._nets())
-            self._cache["net_classes"] = self._session.net_classes(names) if self._session is not None else {}
-        found = self._cache["net_classes"].get(net_name)
-        return "Default" if found is None else NETCLASS(found, self).GetName()
+        return self._effective_net_class(net_name).GetName()
 
     def _effective_net_class(self, net_name):
-        self._net_class_name(net_name)
-        found = self._cache["net_classes"].get(net_name)
-        return self.GetDesignSettings().m_NetSettings.GetDefaultNetclass() if found is None else NETCLASS(found, self)
+        return self.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(net_name)
 
     def _net_class_objects(self):
-        if "net_class_objects" not in self._cache:
-            messages = self._session.all_net_classes() if self._session is not None else []
-            self._cache["net_class_objects"] = {message.name: NETCLASS(message, self) for message in messages}
-        return self._cache["net_class_objects"]
+        settings = self.GetDesignSettings().m_NetSettings
+        settings._load()
+        return dict(settings._classes)
 
     def GetAllNetClasses(self):
         classes = {name: net_class for name, net_class in self._net_class_objects().items() if name != "Default"}

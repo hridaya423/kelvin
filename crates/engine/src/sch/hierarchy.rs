@@ -183,7 +183,7 @@ fn take_embedded(schematic: &mut Schematic, screen: &Screen) {
     }
 }
 
-fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
+pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
     let directory = schematic.screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
     let sheets: Vec<Sheet> = schematic.screens[parent].screen.sheets().cloned().collect();
     for sheet in sheets {

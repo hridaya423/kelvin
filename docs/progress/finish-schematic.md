@@ -15,3 +15,4 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 - Page Settings (Embed file), Pin Properties, Import Symbols: closed (embed check box, library list, previews on polish-list).
 - Properties, Edit with Symbol Editor: closed (setters complete, test; sheet path already passed).
 - Repeat Last Item: closed (stored copies in the engine, undo restores the list, two tests).
+- Draw Sheet from File, Import Sheet: closed (sub-sheets load, instances and page numbers, two engine tests; the file dialog options are on the polish list).

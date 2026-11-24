@@ -60,3 +60,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - symedit | Import Symbols | the library list that opens without a library selected has no New Library button
 - schematic | Page Settings | the Embed file check box sits under the drawing sheet field, where KiCad adds it to the file dialog
 - schematic | Properties | the Font property of a text item is a text field, where KiCad's panel has a font drop-down (the pin Font row has the list)
+- schematic | Import Sheet (03:83) | KiCad's file dialog carries the options Place as sheet, Keep annotations, Place as group and Repeated placement through a native hook; Kelvin's file dialog has none, the defaults apply, and `sheet.import` takes the options as arguments.

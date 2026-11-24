@@ -112,7 +112,7 @@ fn importing_a_sheet_asks_about_another_project_then_adds_the_items_in_a_group()
 }
 
 #[test]
-fn a_sheet_drawn_from_a_file_copies_it_and_a_file_with_sheets_is_refused() {
+fn a_sheet_drawn_from_a_file_copies_it_and_a_file_with_sheets_comes_with_its_sheets() {
     let (dir, mut engine) = project("draw");
     let source = source_file(&dir, &mut engine);
     let draw = json!({
@@ -140,14 +140,87 @@ fn a_sheet_drawn_from_a_file_copies_it_and_a_file_with_sheets_is_refused() {
     assert_eq!(again.error.to_string(), "'src.kicad_sch' already exists.");
 
     engine.save().unwrap();
-    let nested = json!({
+    let again = json!({
         "document": "p.kicad_sch", "source": dir.join("p.kicad_sch").to_string_lossy(), "file": "copy.kicad_sch",
         "at": [101_600_000, 50_800_000], "size": [25_400_000, 12_700_000]
     });
-    let refused = engine.apply_batch(&[call("sheet.add_from_file", nested)]).unwrap_err();
-    assert_eq!(refused.error.to_string(), "The file has hierarchical sheets; importing a schematic with sheets is not supported.");
+    engine.apply_batch(&[call("sheet.add_from_file", again)]).unwrap();
+    unique_ids(&engine);
+    assert_eq!(engine.design().schematic().hierarchy.len(), 4, "the root, src, copy and the src below copy");
+    engine.save().unwrap();
     let reopened = Engine::open(&dir.join("p.kicad_pro")).unwrap();
-    assert_eq!(reopened.design().schematic().hierarchy.len(), 2);
+    assert_eq!(reopened.design().schematic().hierarchy.len(), 4);
+}
+
+fn file_with_a_sheet(name: &str) -> PathBuf {
+    let (dir, mut engine) = project(name);
+    let source = source_file(&dir, &mut engine);
+    let draw = json!({
+        "document": "p.kicad_sch", "source": source.to_string_lossy(), "at": [101_600_000, 25_400_000], "size": [25_400_000, 12_700_000]
+    });
+    engine.apply_batch(&[call("sheet.add_from_file", draw)]).unwrap();
+    engine.save().unwrap();
+    let top = source.with_file_name("top.kicad_sch");
+    std::fs::copy(dir.join("p.kicad_sch"), &top).unwrap();
+    top
+}
+
+#[test]
+fn an_imported_sheet_with_sub_sheets_adds_the_sheet_and_loads_its_file_where_the_source_keeps_it() {
+    let top = file_with_a_sheet("import-source");
+    let (_target, mut engine) = project("import-target");
+    let import = json!({ "document": "p.kicad_sch", "file": top.to_string_lossy(), "place_as_group": false, "continue_load": true });
+    engine.apply_batch(&[call("sheet.import", import)]).unwrap();
+    let root = engine.design().documents()[0];
+    let sheets: Vec<crate::sch::sheet::Sheet> = engine.design().screen(root).sheets().cloned().collect();
+    assert_eq!(sheets.len(), 1);
+    assert!(sheets[0].file_name().starts_with("../") && sheets[0].file_name().ends_with("/other/src.kicad_sch"), "{}", sheets[0].file_name());
+    unique_ids(&engine);
+    let hierarchy = &engine.design().schematic().hierarchy;
+    assert_eq!(hierarchy.len(), 2);
+    assert_eq!(hierarchy.iter().map(|path| path.page_number.as_str()).collect::<BTreeSet<_>>().len(), 2);
+}
+
+#[test]
+fn a_sheet_drawn_from_a_file_of_another_folder_takes_its_sub_sheets_from_there_with_a_relative_file_name_and_new_page_numbers() {
+    let top = file_with_a_sheet("nested-source");
+    let (target, mut engine) = project("nested-target");
+    let draw = json!({
+        "document": "p.kicad_sch", "source": top.to_string_lossy(), "at": [101_600_000, 25_400_000], "size": [25_400_000, 12_700_000]
+    });
+    engine.apply_batch(&[call("sheet.add_from_file", draw)]).unwrap();
+    let root = engine.design().documents()[0];
+    let sheets: Vec<crate::sch::sheet::Sheet> = engine.design().screen(root).sheets().cloned().collect();
+    assert_eq!(sheets.iter().map(|sheet| sheet.file_name()).collect::<Vec<_>>(), ["top.kicad_sch"]);
+    let inner = engine.design().document("top.kicad_sch").unwrap();
+    let inner_sheets: Vec<crate::sch::sheet::Sheet> = engine.design().screen(inner).sheets().cloned().collect();
+    let relative = inner_sheets[0].file_name().to_string();
+    assert!(relative.starts_with("../") && relative.ends_with("/other/src.kicad_sch"), "{relative}");
+    assert_eq!(engine.design().schematic().screens.iter().filter(|loaded| loaded.file.ends_with("other/src.kicad_sch")).count(), 1);
+    unique_ids(&engine);
+    let pages: Vec<String> = engine.design().schematic().hierarchy.iter().map(|path| path.page_number.clone()).collect();
+    assert_eq!(pages.len(), 3);
+    assert_eq!(pages.iter().collect::<BTreeSet<_>>().len(), 3, "each sheet has its own page number: {pages:?}");
+    let leaf = engine.design().schematic().hierarchy.iter().find(|path| path.path.0.len() == 3).unwrap().clone();
+    let symbol_screen = leaf.screen;
+    let references: Vec<String> = engine
+        .design()
+        .schematic()
+        .screens[symbol_screen]
+        .screen
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            SchItem::Symbol(symbol) => symbol.instances.iter().find(|instance| instance.path == leaf.path).map(|instance| instance.reference.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(references.len(), 1, "the symbol has an instance on the new path");
+    engine.save().unwrap();
+    let reopened = Engine::open(&target.join("p.kicad_pro")).unwrap();
+    assert_eq!(reopened.design().schematic().hierarchy.len(), 3);
+    engine.undo().unwrap();
+    assert_eq!(engine.design().schematic().hierarchy.len(), 1, "undo removes the sheet and its sub-sheets");
 }
 
 #[test]

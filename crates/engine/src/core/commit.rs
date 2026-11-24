@@ -664,6 +664,12 @@ impl<'a> Commit<'a> {
         DocId::Screen(index)
     }
 
+    pub fn link_screen_sheets(&mut self, doc: DocId) -> Result<(), CommandError> {
+        let DocId::Screen(index) = doc else { return Ok(()) };
+        let sheets: Vec<crate::sch::sheet::Sheet> = self.design.schematic().screens[index].screen.sheets().cloned().collect();
+        sheets.iter().try_for_each(|sheet| self.design.link_sheet(doc, sheet))
+    }
+
     pub fn stage_files(&mut self, ops: Vec<FileOp>) {
         self.files.extend(ops);
     }

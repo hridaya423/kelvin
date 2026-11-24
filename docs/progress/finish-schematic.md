@@ -26,3 +26,15 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 - Update Schematic from PCB (04:184): closed (swap steps compared with `backannotate.cpp`; fixed the unit of the pin list, the unit names, the junctions after a pin swap; four tests; group order on the polish list).
 - Open, SaveCopyOfDocument (12:120): needs a KiCad GUI process to compare the `.kicad_prl`.
 - Unrelated failing tests on this branch (not caused by it): `core::pcb_tests::box_selection_promotes_and_filters` (fails on `dev` too), seven preference-page tests in `shell::dialog_tests`/`board_display_tests`, and `microwave_tests::place_reference_images...`.
+
+## Plugin runner of the IPC route (2026-11-24)
+### Closed
+- `Python scripting: pcbnew package, plugin runner of the IPC route (Refresh Plugins ...)` (done, 2026-11-24). Private Python `C:/kelvin-build/plugin-venv` (CPython 3.14, wxPython 4.3.2, `kicad-python` 0.8.0, numpy 2.5.5); pins with sha256 in `xtask/fixtures/kipy/requirements-wx.txt`; `cargo xtask kipy-wx` makes it when it is missing (refused under `KELVIN_OFFLINE=1`). Gate `cargo xtask kipy-wx`: `kipy-wx gate: 5 plugins listed and run headless with wx and kipy, 0 failed`.
+- Runner fixes: no second `defaults()` call, `wx.App` before the plugins load and `MainLoop` for a window left shown, `GetFileName` of an attached session.
+
+### Interactive test (part 2, needs the user's desktop)
+- `a_wx_plugin_shows_its_window_on_the_desktop` in `crates/app/src/shell/plugin_runner.rs`. Add it to `tests2` of `C:/kelvin-build/run-interactive-tests.cmd`. It needs `kelvin.exe` in `C:/kelvin-build/interactive-bin` (or `KELVIN_BINARY`), the venv above and `D:/kelvin/plugin-fixtures`. Not run by this agent: no desktop session.
+
+### Left, with the reason
+- The run uses the saved board file, not the live document (`IsSelected` reads the flag of the loaded copy): a live-document route is a larger row of its own.
+- The app runs a wx plugin only when `KELVIN_PYTHON` names the venv's `python.exe`; no setting picks it by itself.

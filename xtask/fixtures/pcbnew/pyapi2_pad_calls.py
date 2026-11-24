@@ -35,6 +35,31 @@ def recombine_overlap(pad, kind):
     box = pad.GetBoundingBox()
     return [count, dry, len(list(footprint.GraphicalItems())), pad.GetShape(layer), pad.GetAnchorPadShape(layer), polygon.OutlineCount(), points, [box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()]]
 
+def holed_poly():
+    poly = pcbnew.SHAPE_POLY_SET()
+    for kind, low, high in (("outline", 0, 300000), ("hole", 100000, 200000)):
+        chain = pcbnew.SHAPE_LINE_CHAIN()
+        for x, y in ((low, low), (high, low), (high, high), (low, high)):
+            chain.Append(x, y)
+        chain.SetClosed(True)
+        poly.AddOutline(chain) if kind == "outline" else poly.AddHole(chain)
+    return poly
+
+
+def merged_shape(pad, layer):
+    poly = pcbnew.SHAPE_POLY_SET()
+    pad.MergePrimitivesAsPolygon(layer, poly)
+    return [poly.OutlineCount(), [poly.HoleCount(index) for index in range(poly.OutlineCount())], [(poly.CVertex(index).x, poly.CVertex(index).y) for index in range(poly.TotalVertices())]]
+
+
+def recombine_holes(pad):
+    layer = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
+    pad.SetAnchorPadShape(layer, pcbnew.PAD_SHAPE_CIRCLE)
+    pad.SetShape(layer, pcbnew.PAD_SHAPE_CUSTOM)
+    pad.AddPrimitivePoly(layer, holed_poly(), 0, True)
+    return [pad.GetCustomShapeAsPolygon(layer).OutlineCount(), merged_shape(pad, layer), recombine_overlap(pad, pcbnew.SHAPE_T_RECT)]
+
+
 for item in sample(p2_pads, uuid_of):
     label = f"pad2[{uuid_of(item)}]"
     for name in PAD_PLAIN:
@@ -57,6 +82,7 @@ for item in sample(p2_pads, uuid_of):
     call(f"{label}.recombine.run", lambda: [type(item.Recombine(False, 5000)).__name__, item.GetShape(pcbnew.F_Cu), item.GetCustomShapeAsPolygon(pcbnew.F_Cu).OutlineCount()])
     for kind in (pcbnew.SHAPE_T_RECT, pcbnew.SHAPE_T_CIRCLE, pcbnew.SHAPE_T_SEGMENT, pcbnew.SHAPE_T_POLY):
         call(f"{label}.recombine.overlap.{kind}", lambda: recombine_overlap(item, kind))
+    call(f"{label}.recombine.holes", lambda: recombine_holes(item))
 
 
 for item in sample(p2_vias, uuid_of):

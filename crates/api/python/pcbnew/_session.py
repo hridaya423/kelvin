@@ -71,7 +71,11 @@ class Session:
     @staticmethod
     def attach():
         kicad = KiCad(timeout_ms=int(os.environ.get("KELVIN_API_TIMEOUT_MS", "120000")))
-        return Session(kicad, kicad.get_board())
+        board = kicad.get_board()
+        session = Session(kicad, board)
+        document = board._doc
+        session.filename = os.path.join(document.project.path, document.board_filename)
+        return session
 
     @staticmethod
     def serve(filename):

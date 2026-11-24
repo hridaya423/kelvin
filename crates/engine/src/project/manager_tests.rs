@@ -340,16 +340,30 @@ fn a_failed_atomic_write_keeps_the_original_and_leaves_no_temporary() {
 }
 
 #[cfg(windows)]
+fn make_unreadable(path: &Path) -> Option<impl Sized> {
+    use std::os::windows::fs::OpenOptionsExt;
+    std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(path).ok()
+}
+
+#[cfg(unix)]
+fn make_unreadable(path: &Path) -> Option<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).ok()?;
+    std::fs::File::open(path).is_err().then_some(())
+}
+
 #[test]
 fn archiving_keeps_the_partial_archive_when_a_file_cannot_be_read() {
-    use std::os::windows::fs::OpenOptionsExt;
     let root = scratch("archive-partial");
     let project = root.join("project");
     std::fs::create_dir(&project).unwrap();
     std::fs::write(project.join("board.kicad_pcb"), "(kicad_pcb)\n").unwrap();
     let sheet = project.join("sheet.kicad_sch");
     std::fs::write(&sheet, "(kicad_sch)\n").unwrap();
-    let _held = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&sheet).unwrap();
+    let Some(_held) = make_unreadable(&sheet) else {
+        println!("skipped, the file could not be made unreadable");
+        return;
+    };
     let zip_path = root.join("project.zip");
 
     let quiet = archive(&project, &zip_path, false, true).unwrap();

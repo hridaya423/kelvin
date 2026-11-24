@@ -3936,10 +3936,18 @@ call("compound.format_empty", lambda: [SC_C().Format(), SC_C().Format(False)])
 call("compound.collide_empty", lambda: [SC_C().Collide(SC_V(0, 0), 0), SC_C().Collide(pcbnew.SEG(0, 0, 1, 1), 0)])
 call("compound.dist_empty", lambda: SC_C().Distance(SC_V(15, 5)))
 ZONE_FILLER_BOARDS = []
+
+
+def held_board():
+    held = pcbnew.BOARD()
+    ZONE_FILLER_BOARDS.append(held)
+    return held
+
+
 call("zonefiller.isdebug", lambda: (lambda held: (ZONE_FILLER_BOARDS.append(held), pcbnew.ZONE_FILLER(held).IsDebug())[1])(pcbnew.BOARD()))
-call("ipc.donot", lambda: (lambda w: (w.SetDoNotExportUnconnectedPads(True), w.SetDoNotExportUnconnectedPads(False))[1])(pcbnew.IPC356D_WRITER(pcbnew.BOARD())))
-call("ipc.donot_bad", lambda: pcbnew.IPC356D_WRITER(pcbnew.BOARD()).SetDoNotExportUnconnectedPads(1))
-call("ipc.donot_bad2", lambda: pcbnew.IPC356D_WRITER(pcbnew.BOARD()).SetDoNotExportUnconnectedPads())
+call("ipc.donot", lambda: (lambda w: (w.SetDoNotExportUnconnectedPads(True), w.SetDoNotExportUnconnectedPads(False))[1])(pcbnew.IPC356D_WRITER(held_board())))
+call("ipc.donot_bad", lambda: pcbnew.IPC356D_WRITER(held_board()).SetDoNotExportUnconnectedPads(1))
+call("ipc.donot_bad2", lambda: pcbnew.IPC356D_WRITER(held_board()).SetDoNotExportUnconnectedPads())
 S3_B = board
 call("nil.parent", lambda: type(S3_B.GetNetInfo().GetParent()).__name__)
 call("nil.parent_cls", lambda: S3_B.GetNetInfo().GetParent().GetClass())
@@ -4010,7 +4018,7 @@ call("tb.set_types", lambda: (lambda t: [(t.SetTitle(v), t.GetTitle())[1] for v 
 
 import glob
 
-for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py"))):
+for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py")), key=lambda path: ("barcode" in os.path.basename(path), path)):
     exec(compile(open(lane_calls, encoding="utf-8").read(), lane_calls, "exec"), dict(globals()))
 
 print("DONE", len(results), flush=True)

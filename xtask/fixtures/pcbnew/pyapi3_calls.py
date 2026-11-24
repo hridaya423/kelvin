@@ -485,3 +485,44 @@ def board_more_calls_0():
 board_more_calls_0()
 
 
+
+
+def bds_calls_0():
+    b = copy_board()
+    ds = b.GetDesignSettings()
+    V = pcbnew.VECTOR2I
+    def ty(v):
+        return (type(v).__name__, v if isinstance(v, (int, float, str, bool, type(None))) else None)
+    for n in ["m_DRCSeverities","m_DefaultFPTextItems","m_DiffPairMeanderSettings","m_DrcExclusionComments","m_DrcExclusions","m_LineThickness","m_SingleTrackMeanderSettings","m_SkewMeanderSettings","m_TeardropParamsList","m_TextItalic","m_TextSize","m_TextThickness","m_TextUpright","m_UserLayerNames","m_ZoneKeepExternalFillets","m_ZoneLayerProperties"]:
+        call("bds.ds.attr." + n, lambda n=n: ty(getattr(ds, n)))
+    for n in ["GetBiggestClearanceValue","GetDefaultZoneSettings","GetStackupDescriptor","GetTeadropParamsList"]:
+        call("bds.ds.get." + n, lambda n=n: ty(getattr(ds, n)()))
+    call("bds.ds.severity", lambda: [ds.GetSeverity(i) for i in (0, 1, 2, 3, 5, 10, 50, 100, 200, 300, -1)])
+    call("bds.ds.severity.bad", lambda: ds.GetSeverity("x"))
+    call("bds.ds.ignore", lambda: [ds.Ignore(i) for i in (0, 1, 2, 3, 5, 10, 50, 100, 200, 300, -1)])
+    call("bds.ds.setaux", lambda: (ds.SetAuxOrigin(V(5, 6)), ds.GetAuxOrigin()))
+    call("bds.ds.setaux.bad", lambda: ds.SetAuxOrigin(5))
+    call("bds.ds.setgrid", lambda: (ds.SetGridOrigin(V(7, 8)), ds.GetGridOrigin()))
+    call("bds.ds.setthick", lambda: (ds.SetBoardThickness(1234567), ds.GetBoardThickness()))
+    call("bds.ds.setthick.bad", lambda: ds.SetBoardThickness("x"))
+    call("bds.ds.setcopper", lambda: (ds.GetCopperLayerCount(), ds.SetCopperLayerCount(4), ds.GetCopperLayerCount(), b.GetCopperLayerCount(), ds.SetCopperLayerCount(2), ds.GetCopperLayerCount()))
+    call("bds.ds.setuserdef", lambda: (ds.GetUserDefinedLayerCount(), ds.SetUserDefinedLayerCount(8), ds.GetUserDefinedLayerCount(), b.GetUserDefinedLayerCount()))
+    call("bds.ds.setenabled", lambda: (lambda l: (ds.SetEnabledLayers(l), ds.GetEnabledLayers().Seq(), b.GetEnabledLayers().Seq()))(pcbnew.LSET.AllCuMask()))
+    call("bds.ds.setenabled.bad", lambda: ds.SetEnabledLayers(5))
+    call("bds.ds.setdefmaster", lambda: ds.SetDefaultMasterPad())
+    call("bds.ds.zone", lambda: (lambda z: (type(z).__name__, ds.SetDefaultZoneSettings(z), type(ds.GetDefaultZoneSettings()).__name__))(pcbnew.ZONE_SETTINGS()))
+    call("bds.ds.zone.bad", lambda: ds.SetDefaultZoneSettings(5))
+    call("bds.ds.clonefrom", lambda: ds.CloneFrom(b.GetDesignSettings()))
+    call("bds.ds.clonefrom2", lambda: (lambda o: (o.SetBoardThickness(777000), ds.CloneFrom(o), ds.GetBoardThickness()))(fresh_board().GetDesignSettings()))
+    call("bds.ds.clonefrom.bad", lambda: ds.CloneFrom(5))
+    call("bds.ds.loadfromfile", lambda: ds.LoadFromFile())
+    call("bds.ds.loadfromfile2", lambda: ds.LoadFromFile("x"))
+    call("bds.ds.loadfromfile3", lambda: ds.LoadFromFile("C:/kelvin-build/tmp-pyapi3/tmp/nonexistent.json"))
+    call("bds.ds.drcsev.items", lambda: type(ds.m_DRCSeverities).__name__)
+    call("bds.ds.settext", lambda: (setattr(ds, "m_TextSize", 5), ds.m_TextSize))
+
+
+
+bds_calls_0()
+
+

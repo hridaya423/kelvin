@@ -2,6 +2,7 @@ import json
 import os
 import re
 
+from ._design_extra import BDS_EXTRA
 from ._geometry import VECTOR2I
 
 FILE_KEYS = {
@@ -185,7 +186,7 @@ def _entries(items, keys):
     return found
 
 
-class BOARD_DESIGN_SETTINGS:
+class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
     def __init__(self, path=None):
         object.__setattr__(self, "_original", {})
         object.__setattr__(self, "_aux_origin", VECTOR2I(0, 0))

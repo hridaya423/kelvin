@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::json;
 
 use crate::kiid::Kiid;
+use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::track::BoardTrack;
 use crate::specctra::import::import_specctra_session;
 
@@ -34,6 +35,7 @@ fn import_session(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     };
     let mut imported = board.clone();
     let project = commit.project().map(|project| &project.file);
+    imported.design.max_error = BoardDesignSettings::load(project, &imported).max_error;
     let skipped = import_specctra_session(&mut imported, project, args.text("text")).map_err(|error| CommandError::Refused(error.to_string()))?;
 
     let kept: HashSet<Kiid> = imported.tracks.iter().map(BoardTrack::uuid).collect();

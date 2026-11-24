@@ -226,6 +226,22 @@ class Session:
             command.zones.add().value = zone_id
         self.send(command, Empty)
 
+    def export_specctra_dsn(self, path):
+        from ._kelvin import KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse
+
+        command = KelvinExportSpecctraDsn()
+        command.path = path
+        return self.send(command, KelvinSpecctraDsnResponse).text
+
+    def import_specctra_session(self, text):
+        from google.protobuf.empty_pb2 import Empty
+
+        from ._kelvin import KelvinImportSpecctraSession
+
+        command = KelvinImportSpecctraSession()
+        command.text = text
+        self.send(command, Empty)
+
     def update_items(self, messages):
         self._commit(editor_commands_pb2.UpdateItems, editor_commands_pb2.UpdateItemsResponse, messages)
 

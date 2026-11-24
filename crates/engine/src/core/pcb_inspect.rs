@@ -17,6 +17,8 @@ use crate::pcb::model3d::resolver::FilenameResolver;
 use crate::project::env_vars::Environment;
 use crate::pcb::export::idf_common::IdfUnit;
 use crate::pcb::export::DateTime;
+use crate::pcb::design_settings::BoardDesignSettings;
+use crate::pcb::text_vars::set_project;
 use crate::pcb::units::mm_to_iu;
 use crate::specctra::export::export_board_to_specctra_file;
 
@@ -202,7 +204,10 @@ fn specctra_dsn(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     }
     let path = args.opt_text("path").map_or_else(|| design.file(DocId::Board).with_extension("dsn").to_string_lossy().into_owned(), str::to_string);
     let project = engine.project.as_ref().map(|project| &project.file);
-    let export = export_board_to_specctra_file(design.pcb(), project, &path);
+    let mut board = design.pcb().clone();
+    set_project(&mut board, &design.file(DocId::Board));
+    board.design.max_error = BoardDesignSettings::load(project, &board).max_error;
+    let export = export_board_to_specctra_file(&board, project, &path);
     let errors: Vec<&str> = if export.outline_ok { Vec::new() } else { vec!["Board outline is malformed. Run DRC for a full analysis."] };
     Ok(json!({ "text": export.text, "errors": errors }))
 }

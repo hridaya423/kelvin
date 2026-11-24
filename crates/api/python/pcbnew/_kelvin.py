@@ -102,9 +102,21 @@ def _build():
         answer.name = "KelvinQueryResponse"
         _field(answer, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
         _field(answer, "result", 2, _STRING, "")
+        export_dsn = proto.message_type.add()
+        export_dsn.name = "KelvinExportSpecctraDsn"
+        _field(export_dsn, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(export_dsn, "path", 2, _STRING, "")
+        dsn = proto.message_type.add()
+        dsn.name = "KelvinSpecctraDsnResponse"
+        _field(dsn, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(dsn, "text", 2, _STRING, "")
+        import_ses = proto.message_type.add()
+        import_ses.name = "KelvinImportSpecctraSession"
+        _field(import_ses, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(import_ses, "text", 2, _STRING, "")
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse", "KelvinExportSpecctraDsn", "KelvinSpecctraDsnResponse", "KelvinImportSpecctraSession")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse, KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse, KelvinImportSpecctraSession = _build()

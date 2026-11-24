@@ -21,6 +21,7 @@ use crate::theme::{kit, motion, radius, space, text as ty};
 const FILTER: &str = "chooser-filter";
 const LIMIT: usize = 40;
 const SHOWN: usize = 9;
+const FOOTPRINT_HISTORY: usize = 7;
 const WIDTH: f32 = 560.0;
 const WIDTH_WITH_PREVIEW: f32 = 820.0;
 const PREVIEW_W: f32 = 250.0;
@@ -82,6 +83,10 @@ impl Chooser {
 
     fn browsing(&self) -> bool {
         self.footprints && self.blocks.is_none() && self.unfold.is_none() && self.filter.text.trim().is_empty()
+    }
+
+    fn tree(&self) -> bool {
+        self.grouped() || self.browsing()
     }
 }
 
@@ -207,7 +212,7 @@ pub fn search_again(s: &mut State) {
         chooser.hits = unfold.members.iter().filter(|hit| hit.name.to_lowercase().contains(&wanted)).cloned().collect();
         chooser.total = chooser.hits.len();
     } else if text.is_empty() && chooser.footprints {
-        chooser.hits = browse(engine.libraries(), &chooser.expanded);
+        chooser.hits = browse(engine.libraries(), &s.tools.footprint_history, &chooser.expanded);
         chooser.total = chooser.hits.len();
     } else if text.is_empty() {
         chooser.hits = grouped_hits(engine, &s.tools.symbol_history, chooser.power, &chooser.expanded);
@@ -269,6 +274,12 @@ fn symbol_hit(libraries: &LibraryManager, lib_id: &str, power: bool) -> Option<S
     Some(SearchHit { lib_id: lib_id.to_owned(), library: library.to_owned(), name: name.to_owned(), description, keywords: lib.keywords.clone(), score: 0, exact: false, unit: 0, pins: 0 })
 }
 
+fn footprint_hit(libraries: &LibraryManager, lib_id: &str) -> Option<SearchHit> {
+    let footprint = libraries.footprint(lib_id).ok()?;
+    let (library, name) = lib_id.split_once(':')?;
+    Some(SearchHit { lib_id: lib_id.to_owned(), library: library.to_owned(), name: name.to_owned(), description: footprint.lib_description.clone(), keywords: footprint.keywords.clone(), score: 0, exact: false, unit: 0, pins: footprint.pads.len() })
+}
+
 fn placed_ids(design: &kelvin_engine::core::Design) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for doc in design.documents() {
@@ -320,10 +331,15 @@ fn symbol_tree(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit
     rows
 }
 
-fn browse(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
+fn browse(libraries: &LibraryManager, history: &[String], expanded: &[String]) -> Vec<SearchHit> {
+    let recent: Vec<SearchHit> = history.iter().filter_map(|id| footprint_hit(libraries, id)).collect();
     let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Footprint).map(|library| &library.nickname).collect();
     nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
     let mut rows = Vec::new();
+    if !recent.is_empty() {
+        rows.push(SearchHit { lib_id: String::new(), library: String::new(), name: RECENT.to_owned(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: 0 });
+        rows.extend(recent);
+    }
     for nickname in nicknames {
         let loaded = expanded.contains(nickname).then(|| libraries.footprint_library(nickname).ok()).flatten();
         rows.push(SearchHit { lib_id: String::new(), library: nickname.clone(), name: nickname.clone(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: usize::from(loaded.is_some()) });
@@ -365,9 +381,9 @@ pub(super) fn expanded_all(s: &mut State) {
 
 fn show_libraries(s: &mut State) {
     let (Some(chooser), Some(engine)) = (s.chooser.as_mut(), s.engine.as_ref()) else { return };
-    chooser.hits = browse(engine.libraries(), &chooser.expanded);
+    chooser.hits = browse(engine.libraries(), &s.tools.footprint_history, &chooser.expanded);
     chooser.total = chooser.hits.len();
-    chooser.cursor = 0;
+    chooser.cursor = chooser.hits.iter().position(|hit| !(hit.lib_id.is_empty() && hit.library.is_empty())).unwrap_or(0);
     refresh_preview(s);
 }
 
@@ -380,7 +396,7 @@ fn toggle_library(s: &mut State, nickname: &str) {
         None => chooser.expanded.push(nickname.to_owned()),
     }
     let Some(engine) = s.engine.as_ref() else { return };
-    chooser.hits = if chooser.footprints { browse(engine.libraries(), &chooser.expanded) } else { grouped_hits(engine, &s.tools.symbol_history, chooser.power, &chooser.expanded) };
+    chooser.hits = if chooser.footprints { browse(engine.libraries(), &s.tools.footprint_history, &chooser.expanded) } else { grouped_hits(engine, &s.tools.symbol_history, chooser.power, &chooser.expanded) };
     if chooser.symbols() {
         chooser.hits = with_units(engine.libraries(), std::mem::take(&mut chooser.hits), &chooser.units_open);
     }
@@ -447,6 +463,7 @@ fn refresh_preview(s: &mut State) {
         if let Some(chooser) = s.chooser.as_mut() {
             chooser.footprint.clear();
             chooser.drawn = drawn;
+            chooser.footprint_status = if chooser.hit().is_none_or(|hit| hit.lib_id.is_empty()) { "No footprint selected" } else { "" };
         }
         return;
     }
@@ -508,7 +525,7 @@ pub fn close(s: &mut State) {
 fn step(s: &mut State, by: i32) {
     if let Some(chooser) = s.chooser.as_mut() {
         let last = chooser.hits.len().saturating_sub(1) as i32;
-        let heading = |at: i32| chooser.grouped() && chooser.hits.get(at as usize).is_some_and(|hit| hit.lib_id.is_empty() && hit.library.is_empty());
+        let heading = |at: i32| chooser.tree() && chooser.hits.get(at as usize).is_some_and(|hit| hit.lib_id.is_empty() && hit.library.is_empty());
         let mut at = (chooser.cursor as i32 + by).clamp(0, last);
         while heading(at) && (0..=last).contains(&(at + by.signum())) {
             at += by.signum();
@@ -533,6 +550,12 @@ pub fn pick(s: &mut State, index: Option<usize>) {
         }
         return;
     }
+    if chooser.footprints {
+        s.tools.footprint_history.retain(|id| *id != lib_id);
+        s.tools.footprint_history.insert(0, lib_id.clone());
+        s.tools.footprint_history.truncate(FOOTPRINT_HISTORY);
+    }
+    let Some(chooser) = s.chooser.as_mut() else { return };
     if let Some(field) = chooser.for_field {
         s.chooser = None;
         if let Some(form) = s.palette.form.as_mut() {
@@ -569,7 +592,7 @@ fn rows(s: &State, chooser: &Chooser) -> El {
     let with_description = columns.iter().any(|name| name == "Description");
     let list = chooser.hits.iter().enumerate().skip(first).take(SHOWN).map(|(i, hit)| {
         let lit = i == chooser.cursor;
-        let header = hit.lib_id.is_empty() && hit.library.is_empty() && chooser.grouped();
+        let header = hit.lib_id.is_empty() && hit.library.is_empty() && chooser.tree();
         let library = (chooser.browsing() || chooser.grouped()) && hit.lib_id.is_empty() && !hit.library.is_empty();
         let member = chooser.browsing() && !library;
         let base = row()
@@ -664,6 +687,7 @@ fn preview(s: &State, chooser: &Chooser) -> El {
     let hit = chooser.hit();
     let preview3d = &s.viewer3d.preview;
     let shows_model = chooser.footprints && chooser.tab3d && preview3d.built.is_some() && hit.is_some_and(|hit| hit.lib_id == preview3d.lib_id);
+    let none_selected = (chooser.footprints && !chooser.tab3d && !chooser.drawn && !chooser.footprint_status.is_empty()).then(|| text(chooser.footprint_status).font(ty::LABEL).color(c.ink_muted).wrap());
     let note = (chooser.footprints && chooser.tab3d && !shows_model).then(|| {
         let words = match (&preview3d.failed, preview3d.building()) {
             (Some(message), _) => message.clone(),
@@ -682,6 +706,7 @@ fn preview(s: &State, chooser: &Chooser) -> El {
         .center()
         .children(if chooser.tab3d && chooser.footprints { shows_model.then(|| super::viewer3d::preview::slot()) } else { chooser.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()) })
         .children(note)
+        .children(none_selected)
         .children((chooser.symbols() && !chooser.drawn && !chooser.symbol_status.is_empty()).then(|| text(chooser.symbol_status.clone()).font(ty::LABEL).color(c.ink_muted).wrap()));
     let footprint_well = (chooser.symbols() && s.ui.eeschema.appearance_footprint_preview).then(|| {
         el().key("chooser-footprint-preview")

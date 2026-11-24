@@ -8,7 +8,7 @@ from ._item_reads import SHAPE_FRIENDLY_NAMES
 SHAPE_NAMES = {"segment": "Line", "rectangle": "Rect", "arc": "Arc", "circle": "Circle", "bezier": "Bezier Curve", "polygon": "Polygon"}
 
 
-class PCB_SHAPE(EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
+class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
     _mask_field = 7
@@ -520,7 +520,7 @@ class EDA_TEXT:
         return 1.0 - float(distance[m][n]) / max(m, n)
 
 
-class PCB_TEXT(EDA_TEXT, BOARD_ITEM):
+class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
     _class_name = "PCB_TEXT"
     _type = C.PCB_TEXT_T
 
@@ -612,7 +612,7 @@ class PCB_TEXTBOX(PCB_TEXT):
         return self.GetStart()
 
 
-class PCB_GROUP(BOARD_ITEM):
+class PCB_GROUP(GROUP_VIEW, BOARD_ITEM):
     _class_name = "PCB_GROUP"
     _type = C.PCB_GROUP_T
 
@@ -975,6 +975,6 @@ class PCB_BARCODE(BOARD_ITEM):
     PyGetClass = GetClass
 
 
-class PCB_REFERENCE_IMAGE(BOARD_ITEM):
+class PCB_REFERENCE_IMAGE(IMAGE_VIEW, BOARD_ITEM):
     _class_name = "PCB_REFERENCE_IMAGE"
     _type = C.PCB_REFERENCE_IMAGE_T

@@ -13,6 +13,7 @@ use crate::sch::wires::symbol_pins;
 use super::args::{ArgDef, ArgKind, Args};
 use super::commands::CommandDef;
 use super::commit::Commit;
+use super::sch_drag::drag_end_points;
 use super::design::{DocId, Item};
 use super::sch_create::{lib_pin_of, pin_outward, polyline, shown_reference, spin_for, to_iu};
 use super::CommandError;
@@ -28,6 +29,8 @@ pub(super) const PIN_HELPER: CommandDef = CommandDef {
         ArgDef::new("kind", ArgKind::Text, "What to put on each pin.").required().values(&["wire", "no_connect", "label", "hierarchical_label", "global_label"]),
         ArgDef::new("pins", ArgKind::Ids, "The symbol pins and sheet pins.").required(),
         ArgDef::new("grid", ArgKind::Integer, "The wire grid in nanometres; the length of a wire stub.").default("1270000"),
+        ArgDef::new("dx", ArgKind::Integer, "Wire only: the offset to the right in nanometres by which the new wire ends are dragged, as Pin Wire does when its drag ends.").default("0"),
+        ArgDef::new("dy", ArgKind::Integer, "Wire only: the offset down in nanometres by which the new wire ends are dragged.").default("0"),
     ],
     kicad_actions: &[],
     run: pin_helper,
@@ -138,6 +141,10 @@ fn pin_helper(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
                 commit.add(doc, Item::Sch(SchItem::Label(label)))?;
             }
         }
+    }
+    let (dx, dy) = (args.opt_int("dx").unwrap_or(0), args.opt_int("dy").unwrap_or(0));
+    if kind == "wire" && (dx, dy) != (0, 0) {
+        drag_end_points(commit, &added, dx, dy)?;
     }
     commit.output(serde_json::json!({ "added": added.iter().map(ToString::to_string).collect::<Vec<_>>() }));
     Ok(())

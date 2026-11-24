@@ -718,9 +718,12 @@ class PCB_FIELD(PCB_TEXT):
         return clone
 
 
-class PCB_TEXTBOX(TEXTBOX_SET, PCB_TEXT):
+class PCB_TEXTBOX(TEXTBOX_SET, PCB_TEXT, PCB_SHAPE):
     _class_name = "PCB_TEXTBOX"
     _type = C.PCB_TEXTBOX_T
+
+    def GetShape(self):
+        return C.SHAPE_T_RECT
 
     def __init__(self, message=None, board=None):
         fresh = message is None or not hasattr(message, "DESCRIPTOR")
@@ -759,7 +762,9 @@ class PCB_TEXTBOX(TEXTBOX_SET, PCB_TEXT):
 
 
 class EDA_GROUP:
-    def __init__(self, group):
+    def __init__(self, group=None):
+        if group is None:
+            raise AttributeError("No constructor defined - class is abstract")
         self._group = group
 
     def __eq__(self, other):
@@ -768,10 +773,16 @@ class EDA_GROUP:
     __hash__ = object.__hash__
 
     def AsEdaItem(self):
+        if "_group" not in self.__dict__:
+            import copy
+
+            item = copy.copy(self)
+            item.__class__ = EDA_ITEM
+            return item
         return self._group
 
     def __getattr__(self, name):
-        if name in ("AddItem", "ContainsItem", "GetDesignBlockLibId", "GetGroupMemberIds", "GetItems", "GetName", "HasDesignBlockLink", "RemoveAll", "RemoveItem", "SetDesignBlockLibId", "SetName"):
+        if name in ("AddItem", "ContainsItem", "GetDesignBlockLibId", "GetGroupMemberIds", "GetItems", "GetName", "HasDesignBlockLink", "RemoveAll", "RemoveItem", "SetDesignBlockLibId", "SetName") and "_group" in self.__dict__:
             return getattr(self.__dict__["_group"], name)
         raise AttributeError(name)
 
@@ -800,7 +811,22 @@ def _nested_group(item, scope, is_footprint_editor):
     return group
 
 
-class PCB_GROUP(GROUP_VIEW, BOARD_ITEM):
+class PCB_GROUP(GROUP_VIEW, BOARD_ITEM, EDA_GROUP):
+    def GetGroupMemberIds(self):
+        return tuple(KIID(member.value) for member in self._proto.items)
+
+    def GetDesignBlockLibId(self):
+        from ._lib_id import LIB_ID
+
+        return self.__dict__.get("_design_block_lib_id") or LIB_ID()
+
+    def SetDesignBlockLibId(self, aLibId):
+        from ._lib_id import LIB_ID
+
+        if not isinstance(aLibId, LIB_ID):
+            raise TypeError("in method 'EDA_GROUP_SetDesignBlockLibId', argument 2 of type 'LIB_ID const &'")
+        self.__dict__["_design_block_lib_id"] = aLibId
+
     def GetLayer(self):
         return C.F_Cu
 

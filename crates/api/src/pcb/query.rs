@@ -15,7 +15,7 @@ use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::{bad_request, unhandled};
 
-pub(super) struct Arguments(Value);
+pub(super) struct Arguments(pub(super) Value);
 
 impl Arguments {
     pub(super) fn integer(&self, name: &str) -> i64 {
@@ -107,6 +107,13 @@ impl PcbHandler {
             return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() });
         }
         let (_, board) = board(engine);
+        if request.name == "board.targets" {
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: super::query_targets::answer(board).to_string() });
+        }
+        if request.name.starts_with("library.") {
+            let result = super::query_library::answer(engine, board, self.board_uuid, &request.name, &arguments)?;
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() });
+        }
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
         let result = answer(engine, board, data, &request.name, &arguments)?;
         Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() })

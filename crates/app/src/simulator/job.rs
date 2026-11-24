@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
-use kelvin_engine::sim::simulator::ngspice::{CANCELLED, CancelFlag};
+use kelvin_engine::sim::simulator::ngspice::{CANCELLED, CancelFlag, Live, REFRESH_INTERVAL};
 use kelvin_engine::sim::simulator::queries::{RunRequest, run_request, simulation_input};
 use rune::Tx;
 use serde_json::{Value, json};
@@ -14,12 +14,17 @@ use super::{DEFAULT_TRACES, Run, sim};
 use crate::shell::State;
 
 const TIMEOUT: u64 = 600;
-const REPAINT: Duration = Duration::from_millis(100);
+const REPAINT: Duration = REFRESH_INTERVAL;
 
 type Outcome = Result<(Value, Vec<String>), String>;
 
+enum Message {
+    Live(Value),
+    Done(Outcome),
+}
+
 pub struct Running {
-    result: Receiver<Outcome>,
+    result: Receiver<Message>,
     cancel: Arc<AtomicBool>,
 }
 
@@ -94,13 +99,26 @@ impl State {
             user_signals: simulator.user_signals.clone(),
             ngspice: Some(simulator.path.clone()),
             cancel: CancelFlag(Some(cancel.clone())),
+            live: Live::default(),
         };
         let (send, result) = channel();
         let waker = self.waker.clone();
+        let request = RunRequest {
+            live: Live(Some(Arc::new({
+                let (send, waker) = (send.clone(), waker.clone());
+                move |reply| {
+                    let _ = send.send(Message::Live(reply));
+                    if let Some(waker) = &waker {
+                        waker();
+                    }
+                }
+            }))),
+            ..request
+        };
         std::thread::Builder::new()
             .name("kelvin-simulator".into())
             .spawn(move || {
-                let _ = send.send(run_all(&loaded, request));
+                let _ = send.send(Message::Done(run_all(&loaded, request)));
                 if let Some(waker) = waker {
                     waker();
                 }
@@ -112,23 +130,45 @@ impl State {
     }
 
     pub fn simulator_wait(&mut self) {
-        let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return };
-        let received = running.result.recv().unwrap_or_else(|_| Err("The simulation stopped before it finished.".into()));
-        self.finish_simulation(received);
+        loop {
+            let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return };
+            match running.result.recv() {
+                Ok(Message::Live(reply)) => self.show_live_simulation(&reply),
+                Ok(Message::Done(received)) => return self.finish_simulation(received),
+                Err(_) => return self.finish_simulation(Err("The simulation stopped before it finished.".into())),
+            }
+        }
     }
 
     pub fn take_simulation(&mut self, tx: &mut Tx) -> bool {
-        let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return false };
-        let received = match running.result.try_recv() {
-            Ok(received) => received,
-            Err(TryRecvError::Empty) => {
-                tx.wake_after(REPAINT);
-                return true;
+        let mut latest = None;
+        let received = loop {
+            let Some(running) = self.simulator.as_ref().and_then(|simulator| simulator.running.as_ref()) else { return false };
+            match running.result.try_recv() {
+                Ok(Message::Live(reply)) => latest = Some(reply),
+                Ok(Message::Done(received)) => break Some(received),
+                Err(TryRecvError::Empty) => break None,
+                Err(TryRecvError::Disconnected) => break Some(Err("The simulation stopped before it finished.".into())),
             }
-            Err(TryRecvError::Disconnected) => Err("The simulation stopped before it finished.".into()),
         };
-        self.finish_simulation(received);
+        match received {
+            Some(received) => self.finish_simulation(received),
+            None => {
+                if let Some(reply) = latest {
+                    self.show_live_simulation(&reply);
+                }
+                tx.wake_after(REPAINT);
+            }
+        }
         true
+    }
+
+    fn show_live_simulation(&mut self, reply: &Value) {
+        let simulator = sim(self);
+        simulator.run = Some(Run::from_json(reply));
+        simulator.look.view_x = None;
+        simulator.look.view_y = [None; 3];
+        simulator.error = None;
     }
 
     pub fn simulator_stop(&mut self) {

@@ -22,7 +22,7 @@ use super::circuit_model::{command_to_sim_type, parse_dc_command, parse_noise_co
 use super::measure::{
     RunExtras, fourier_command, measure_commands, measurement_result_name, parse_measurement, tuner_commands, user_signal_commands,
 };
-use super::ngspice::{CompatibilityMode, Ngspice, Session, SimResults};
+use super::ngspice::{CompatibilityMode, Live, Ngspice, Session, SimResults};
 use super::{SimType, is_plottable, trace};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -115,6 +115,21 @@ pub fn simulate(
         }
     }
     after_run.extend(extras.fourier.iter().map(|(signal, fundamental)| fourier_command(signal, fundamental)));
+    let signals = signals(&exporter, sim_type, options);
+    let live = Live(extras.live.0.clone().map(|show| {
+        let partial = Simulation {
+            command: command.clone(),
+            sim_type,
+            options,
+            netlist: text.clone(),
+            signals: signals.clone(),
+            results: SimResults { log: String::new(), plots: Vec::new(), current_plot: String::new() },
+            integrated_noise: Vec::new(),
+            measurements: vec![None; extras.measurements.len()],
+            tuner_messages: tuner_messages.clone(),
+        };
+        std::sync::Arc::new(move |results: SimResults| show(Simulation { results, ..partial.clone() })) as std::sync::Arc<dyn Fn(SimResults) + Send + Sync>
+    }));
     let session = Session {
         before: project_compatibility_mode(netlist).setting_commands(),
         netlist: text.clone(),
@@ -122,6 +137,7 @@ pub fn simulate(
         after_run,
         input_dir: Some(netlist.loaded.project_dir.clone()),
         timeout,
+        live,
     };
     let mut results = ngspice.run_with(&session, extras.cancel.0.as_deref())?;
     let mut integrated_noise = Vec::new();
@@ -143,7 +159,6 @@ pub fn simulate(
             result.filter(|_| measured && !text.is_empty())
         })
         .collect();
-    let signals = signals(&exporter, sim_type, options);
     Ok(Simulation { command, sim_type, options, netlist: text, signals, results, integrated_noise, measurements, tuner_messages })
 }
 

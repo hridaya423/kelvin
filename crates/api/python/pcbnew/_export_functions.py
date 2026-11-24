@@ -10,6 +10,7 @@ from ._constants import EDA_UNITS_INCH, EDA_UNITS_MILS, EDA_UNITS_MM, UNDEFINED_
 from ._items import EDA_ITEM
 from ._paths import ExpandEnvVarSubstitutions, ExpandTextVars
 from ._plotter import _program
+from ._settings import SETTINGS_MANAGER
 
 _FOR_URI = 2
 
@@ -18,7 +19,9 @@ __all__ = [
     "ExportSpecctraDSN",
     "ExportVRML",
     "FocusOnItem",
+    "GetColorSettings",
     "GetPlatformGetBitnessName",
+    "GetSettingsManager",
     "GetVersionInfoData",
     "ImportSpecctraSES",
     "InvokeCopperZonesEditor",
@@ -61,6 +64,14 @@ def _frame_board():
     if board is None or board._session.process is not None:
         return None
     return board
+
+
+def GetSettingsManager():
+    return SETTINGS_MANAGER()
+
+
+def GetColorSettings(aName):
+    return SETTINGS_MANAGER().GetColorSettings(aName)
 
 
 def GetPlatformGetBitnessName(*arguments):
@@ -235,3 +246,5 @@ ImportSpecctraSES.__doc__ = "\n    ImportSpecctraSES(wxString aFullFilename) -> 
 ExportVRML.__doc__ = "ExportVRML(wxString aFullFileName, double aMMtoWRMLunit, bool aIncludeUnspecified, bool aIncludeDNP, bool aExport3DFiles, bool aUseRelativePaths, wxString a3D_Subdir, double aXRef, double aYRef) -> bool"
 WriteDRCReport.__doc__ = "WriteDRCReport(BOARD aBoard, wxString aFileName, EDA_UNITS aUnits, bool aReportAllTrackErrors) -> bool"
 PlotDrawingSheet.__doc__ = "PlotDrawingSheet(PLOTTER plotter, PROJECT const * aProject, TITLE_BLOCK aTitleBlock, PAGE_INFO const & aPageInfo, MAP_STRING_STRING aProperties, wxString aSheetNumber, int aSheetCount, wxString aSheetName, wxString aSheetPath, wxString aFilename, COLOR4D aColor=UNSPECIFIED, bool aIsFirstPage=True, wxString aVariantName=wxEmptyString, wxString aVariantDesc=wxEmptyString)"
+GetSettingsManager.__doc__ = "GetSettingsManager() -> SETTINGS_MANAGER"
+GetColorSettings.__doc__ = "GetColorSettings(wxString aName) -> COLOR_SETTINGS *"

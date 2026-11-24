@@ -1,0 +1,146 @@
+// Port of KiCad 10.0.8 pcbnew/pcb_io/kicad_sexpr/pcb_io_kicad_sexpr.cpp.
+
+use std::fs;
+use std::path::Path;
+
+use kelvin_engine::core::Engine;
+use kelvin_engine::kiid::Kiid;
+use kelvin_engine::library::{LibraryKind};
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::layer::F_CU;
+use kelvin_engine::pcb::footprint_flip::flip_footprint;
+use kelvin_engine::pcb::{parse_footprint, write_footprint};
+use kelvin_engine::sexpr::{prettify, FormatMode};
+use prost::Message;
+use serde_json::{json, Value};
+
+use super::query::Arguments;
+use crate::board::{pack_footprint, unpack_footprint, BoardCtx, Nets};
+use crate::kiapi::board::types as bt;
+use crate::kiapi::common::ApiResponseStatus;
+use crate::utils::KeepClosingPoint;
+use crate::server::bad_request;
+
+const FOOTPRINT_EXTENSION: &str = "kicad_mod";
+
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Option<Vec<u8>> {
+    (0..text.len()).step_by(2).map(|at| text.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok())).collect()
+}
+
+fn footprint_files(library: &Path) -> Option<Vec<(String, std::path::PathBuf)>> {
+    let mut files: Vec<(String, std::path::PathBuf)> = fs::read_dir(library)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case(FOOTPRINT_EXTENSION)))
+        .filter_map(|path| Some((path.file_stem()?.to_string_lossy().into_owned(), path)))
+        .collect();
+    files.sort();
+    Some(files)
+}
+
+fn enumerate(arguments: &Arguments) -> Value {
+    let library = arguments.text("path");
+    let Some(files) = footprint_files(Path::new(library)) else {
+        return json!({ "found": false, "names": [], "errors": [format!("Footprint library '{library}' not found.")] });
+    };
+    let mut names = Vec::new();
+    let mut errors = Vec::new();
+    for (name, path) in files {
+        match fs::read_to_string(&path).map_err(|error| error.to_string()).and_then(|text| parse_footprint(&text).map(|_| ()).map_err(|error| error.to_string())) {
+            Ok(()) => names.push(name),
+            Err(error) => errors.push(format!("Unable to read file '{}'\n{error}", path.display())),
+        }
+    }
+    json!({ "found": true, "names": names, "errors": errors })
+}
+
+fn load(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Value {
+    let path = Path::new(arguments.text("path")).join(format!("{}.{FOOTPRINT_EXTENSION}", arguments.text("item")));
+    let Some(mut footprint) = fs::read_to_string(path).ok().and_then(|text| parse_footprint(&text).ok()) else {
+        return json!({ "footprint": null });
+    };
+    footprint.fpid.library = String::new();
+    footprint.fpid.item = arguments.text("item").to_string();
+    let ctx = BoardCtx::new(board, board_uuid);
+    let mut message = pack_footprint(&ctx, &footprint);
+    message.parent = None;
+    json!({ "footprint": to_hex(&message.encode_to_vec()) })
+}
+
+fn format(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    let bytes = from_hex(arguments.text("footprint")).ok_or_else(|| bad_request("the footprint is not hexadecimal"))?;
+    let message = bt::FootprintInstance::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the footprint does not decode: {error}")))?;
+    let mut names = Vec::new();
+    let keep = KeepClosingPoint::new();
+    let mut footprint = unpack_footprint(&message, board.copper_layer_count, &mut Nets(&mut names)).ok_or_else(|| bad_request("the footprint does not unpack"))?;
+    drop(keep);
+    footprint.set_orientation(Default::default());
+    if footprint.layer != F_CU {
+        flip_footprint(board, &mut footprint);
+    }
+    Ok(json!({ "text": write_footprint(&footprint) }))
+}
+
+fn nicknames(engine: &Engine) -> Value {
+    json!({ "names": engine.libraries().rows(LibraryKind::Footprint).iter().filter(|row| !row.disabled).map(|row| row.nickname.clone()).collect::<Vec<_>>() })
+}
+
+fn nickname_footprints(engine: &Engine, arguments: &Arguments) -> Value {
+    let nickname = arguments.text("nickname");
+    let row = engine.libraries().rows(LibraryKind::Footprint).iter().find(|row| !row.disabled && row.nickname == nickname);
+    let names: Vec<String> = row.and_then(|row| footprint_files(&row.path)).map_or_else(Vec::new, |files| files.into_iter().map(|(name, _)| name).collect());
+    json!({ "names": names })
+}
+
+pub(super) fn answer(engine: &Engine, board: &Board, board_uuid: Kiid, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    Ok(match name {
+        "library.nicknames" => nicknames(engine),
+        "library.nickname_footprints" => nickname_footprints(engine, arguments),
+        "library.footprints" => enumerate(arguments),
+        "library.footprint_load" => load(board, board_uuid, arguments),
+        "library.footprint_format" => format(board, arguments)?,
+        "library.prettify" => json!({ "text": prettify(arguments.text("text"), FormatMode::Normal) }),
+        _ => return Err(bad_request(format!("unknown query {name}"))),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FOOTPRINT: &str = "(footprint \"R_Test\" (version 20260206) (generator \"pcbnew\") (layer \"F.Cu\") (at 0 0) (pad \"1\" smd rect (at -1 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")) (pad \"2\" smd rect (at 1 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\" \"F.Paste\")))";
+
+    fn without_uuids(text: &str) -> String {
+        text.lines().filter(|line| !line.contains("(uuid ")).collect::<Vec<_>>().join("\n")
+    }
+
+    #[test]
+    fn a_library_footprint_loads_and_formats_back_to_the_same_text() {
+        let directory = std::env::temp_dir().join(format!("kelvin-library-query-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).expect("the scratch folder is created");
+        fs::write(directory.join("R_Test.kicad_mod"), FOOTPRINT).expect("the footprint is written");
+        let board = Board::default();
+        let path = directory.to_string_lossy().into_owned();
+
+        let listing = enumerate(&Arguments(json!({ "path": path })));
+        assert_eq!(listing["names"], json!(["R_Test"]));
+
+        let loaded = load(&board, Kiid::random(), &Arguments(json!({ "path": path, "item": "R_Test" })));
+        let hex = loaded["footprint"].as_str().expect("the footprint loads").to_string();
+        let formatted = format(&board, &Arguments(json!({ "footprint": hex }))).expect("the footprint formats");
+        let expected = write_footprint(&parse_footprint(FOOTPRINT).expect("the footprint parses"));
+        assert_eq!(without_uuids(formatted["text"].as_str().expect("text")), without_uuids(&expected));
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn a_missing_library_reports_that_it_is_not_found() {
+        assert_eq!(enumerate(&Arguments(json!({ "path": "C:/kelvin-no-such-library.pretty" })))["found"], json!(false));
+    }
+}

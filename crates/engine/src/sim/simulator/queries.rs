@@ -19,7 +19,7 @@ use crate::sim::spice_value::{SpiceValue, SpiceValueFormat};
 use crate::sim::value;
 use crate::settings::color4d::wx_colour_set;
 use super::plot_tab::{PlotTrace, export_csv, set_trace_data, trace_id};
-use super::ngspice::{CancelFlag, Ngspice};
+use super::ngspice::{CancelFlag, Live, Ngspice};
 use super::workbook::{TabRun, Workbook, init_workbook};
 use super::{trace, type_to_name};
 
@@ -96,6 +96,18 @@ pub struct RunRequest {
     pub fourier: Vec<(String, String)>,
     pub ngspice: Option<String>,
     pub cancel: CancelFlag,
+    pub live: Live<Value>,
+}
+
+impl RunRequest {
+    fn live_simulation(&self) -> Live<Simulation> {
+        let Some(show) = self.live.0.clone() else { return Live::default() };
+        let request = RunRequest { live: Live::default(), ..self.clone() };
+        Live(Some(std::sync::Arc::new(move |simulation: Simulation| {
+            let reply = run_reply(&MultiRun { steps: Vec::new(), runs: vec![simulation] }, &request, true);
+            show(reply);
+        })))
+    }
 }
 
 fn user_signal_map(request: &RunRequest) -> BTreeMap<i32, String> {
@@ -109,7 +121,7 @@ pub fn simulation_input(engine: &Engine) -> Result<LoadedSchematic, CommandError
 fn run_simulation_of(loaded: &LoadedSchematic, request: &RunRequest) -> Result<MultiRun, CommandError> {
     let ngspice = Ngspice::locate_with(request.ngspice.as_deref()).map_err(|error| CommandError::Refused(error.0))?;
     let timeout = Some(Duration::from_secs(request.timeout.max(1)));
-    let extras = RunExtras { user_defined_signals: user_signal_map(request), measurements: request.measurements.clone(), fourier: request.fourier.clone(), tuners: request.tuners.clone(), cancel: request.cancel.clone(), ..RunExtras::default() };
+    let extras = RunExtras { user_defined_signals: user_signal_map(request), measurements: request.measurements.clone(), fourier: request.fourier.clone(), tuners: request.tuners.clone(), cancel: request.cancel.clone(), live: request.live_simulation(), ..RunExtras::default() };
     let multi_run: Vec<MultiRunTuner> =
         request.multi_run.iter().map(|(reference, min, max, step_count)| MultiRunTuner { reference: reference.clone(), min: *min, max: *max, step_count: *step_count }).collect();
     with_loaded(loaded, |netlist| simulate_multi_run(netlist, &ngspice, &request.command, request.options, &extras, &multi_run, timeout).map_err(|error| error.0)).map_err(CommandError::Refused)
@@ -242,13 +254,14 @@ pub fn sim_run(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
         user_signals: args.texts("user_signals").to_vec(),
         ngspice: args.opt_text("ngspice").map(str::to_owned),
         cancel: CancelFlag::default(),
+        live: Live::default(),
     };
     run_request(&loaded_schematic(engine)?, &request)
 }
 
 pub fn run_request(loaded: &LoadedSchematic, request: &RunRequest) -> Result<Value, CommandError> {
     let multi = run_simulation_of(loaded, request)?;
-    Ok(run_reply(&multi, request))
+    Ok(run_reply(&multi, request, false))
 }
 
 fn measurements_json(simulation: &Simulation, request: &RunRequest) -> Vec<Value> {
@@ -269,7 +282,7 @@ fn measurements_json(simulation: &Simulation, request: &RunRequest) -> Vec<Value
         .collect()
 }
 
-fn run_reply(multi: &MultiRun, request: &RunRequest) -> Value {
+fn run_reply(multi: &MultiRun, request: &RunRequest, live: bool) -> Value {
     let simulation = multi.last();
     let chosen = &request.signals;
     let user_signals = user_signal_map(request);
@@ -293,9 +306,9 @@ fn run_reply(multi: &MultiRun, request: &RunRequest) -> Value {
     }
     json!({
         "traces": traces,
-        "csv": csv_of(simulation, chosen, &user_signals),
+        "csv": if live { None } else { csv_of(simulation, chosen, &user_signals) },
         "measurements": measurements_json(simulation, request),
-        "problems": problems,
+        "problems": if live { Vec::new() } else { problems },
         "tuner_messages": simulation.tuner_messages,
         "command": simulation.command,
         "type": type_to_name(simulation.sim_type, true),

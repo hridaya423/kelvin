@@ -55,6 +55,7 @@ pub struct Session {
     pub after_run: Vec<String>,
     pub input_dir: Option<PathBuf>,
     pub timeout: Option<Duration>,
+    pub live: Live<SimResults>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -71,6 +72,34 @@ pub struct SimResults {
 }
 
 pub const CANCELLED: &str = "The simulation was stopped.";
+
+pub const REFRESH_INTERVAL: Duration = Duration::from_millis(50);
+
+pub struct Live<T>(pub Option<std::sync::Arc<dyn Fn(T) + Send + Sync>>);
+
+impl<T> Clone for Live<T> {
+    fn clone(&self) -> Self {
+        Live(self.0.clone())
+    }
+}
+
+impl<T> Default for Live<T> {
+    fn default() -> Self {
+        Live(None)
+    }
+}
+
+impl<T> std::fmt::Debug for Live<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Live({})", if self.0.is_some() { "set" } else { "none" })
+    }
+}
+
+impl<T> PartialEq for Live<T> {
+    fn eq(&self, _: &Live<T>) -> bool {
+        true
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct CancelFlag(pub Option<std::sync::Arc<AtomicBool>>);
@@ -323,6 +352,16 @@ impl Loaded {
         SimResults { log, plots, current_plot: current }
     }
 
+    fn snapshot(&self) -> SimResults {
+        let current = unsafe { (self.cur_plot)().as_ref().map(|first| CStr::from_ptr(first).to_string_lossy().into_owned()) }.unwrap_or_default();
+        let vectors = match CString::new(current.clone()) {
+            Ok(plot) => text_array(unsafe { (self.all_vecs)(plot.as_ptr().cast_mut()) }).iter().filter_map(|vector| self.vector(&current, vector)).collect(),
+            Err(_) => Vec::new(),
+        };
+        let plot = Plot { name: current.clone(), raw: RawPlot { title: String::new(), plot_name: String::new(), vectors } };
+        SimResults { log: output().clone(), plots: vec![plot], current_plot: current }
+    }
+
     fn run_ended(&self, launched: bool) -> bool {
         FINISHED.load(Ordering::SeqCst) || EXITED.load(Ordering::SeqCst) || ((!launched || STARTED.load(Ordering::SeqCst)) && !unsafe { (self.running)() })
     }
@@ -351,8 +390,9 @@ impl Loaded {
         }
     }
 
-    fn wait(&self, launched: bool, cancel: Option<&AtomicBool>, timeout: Option<Duration>) -> Result<(), SimError> {
+    fn wait(&self, launched: bool, cancel: Option<&AtomicBool>, timeout: Option<Duration>, live: &Live<SimResults>) -> Result<(), SimError> {
         let started = Instant::now();
+        let mut refreshed = started;
         let stop = |message: String| {
             self.halt(launched);
             Err(SimError(message))
@@ -367,6 +407,12 @@ impl Loaded {
             }
             if let Some(limit) = timeout.filter(|limit| started.elapsed() > *limit) {
                 return stop(format!("ngspice did not finish within {limit:?}"));
+            }
+            if let Some(show) = &live.0
+                && refreshed.elapsed() >= REFRESH_INTERVAL
+            {
+                show(self.snapshot());
+                refreshed = Instant::now();
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -444,7 +490,7 @@ impl Ngspice {
             return Ok(ended(std::mem::take(&mut *output())));
         }
         let launched = run_text(loaded, "bg_run");
-        loaded.wait(launched, cancel, session.timeout)?;
+        loaded.wait(launched, cancel, session.timeout, &session.live)?;
         for command in &session.after_run {
             run_text(loaded, command);
         }

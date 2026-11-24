@@ -1567,6 +1567,12 @@ def wrap(message, board):
         return PCB_BARCODE(message, board)
     if isinstance(message, proto.ReferenceImage):
         return PCB_REFERENCE_IMAGE(message, board)
+    from ._table_proto import Table
+
+    if isinstance(message, Table):
+        from ._table import PCB_TABLE
+
+        return PCB_TABLE(message, board)
     return None
 
 

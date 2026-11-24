@@ -233,11 +233,8 @@ class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
             except (OSError, ValueError, AttributeError):
                 settings = {}
                 rules = {}
-        external = settings.get("zones_allow_external_fillets")
-        if isinstance(external, bool):
-            values["m_ZoneKeepExternalFillets"] = external
-        if "legacy" in settings:
-            values["m_ZoneKeepExternalFillets"] = True
+        fillets = settings.get("zones_allow_external_fillets")
+        values["m_ZoneKeepExternalFillets"] = fillets if isinstance(fillets, bool) else False
         widths = settings.get("track_widths")
         values["m_TrackWidthList"] = [_kiround(float(width) * 1e6) for width in widths if isinstance(width, (int, float)) and not isinstance(width, bool)] if isinstance(widths, list) else []
         values["m_ViasDimensionsList"] = [VIA_DIMENSION(*found) for found in _entries(settings.get("via_dimensions"), ("diameter", "drill"))]

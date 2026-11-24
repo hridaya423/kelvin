@@ -13,6 +13,8 @@ mod arc_centers;
 mod specctra;
 mod merge_primitives;
 mod query;
+mod query_library;
+mod query_targets;
 mod query_board;
 mod query_geometry;
 mod query_item;

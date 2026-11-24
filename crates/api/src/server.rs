@@ -80,6 +80,12 @@ impl ApiServer {
         true
     }
 
+    pub fn set_selection(&mut self, ids: Vec<Kiid>) {
+        if let Some(pcb) = self.pcb.as_mut() {
+            pcb.set_selection(ids);
+        }
+    }
+
     pub fn staged_calls(&self) -> usize {
         self.pcb.as_ref().map_or(0, PcbHandler::staged_calls)
     }

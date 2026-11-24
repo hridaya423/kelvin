@@ -14,6 +14,9 @@ if len(sys.argv) > 2 and sys.argv[1] == "--calls":
     CALLS = os.path.join(HERE, sys.argv[2])
     del sys.argv[1:3]
 MISSING_ERRORS = ("AttributeError", "NotImplementedError")
+STEP_BOX_EXACT = 1e-6
+STEP_BOX_PER_SIDE = 0.2
+STEP_BOX_PREFIX = "step.box."
 RUN_LIMIT = int(os.environ.get("KELVIN_PCBNEW_LIMIT", "1500"))
 SCRIPT_BYTES = open(CALLS, "rb").read()
 if os.path.basename(CALLS) in ("calls.py", "extra_only.py"):
@@ -103,10 +106,54 @@ def side_problem(side, parsed, run):
     return None
 
 
-def classify(oracle, kelvin):
+def decode(value):
+    if isinstance(value, list) and value and value[0] == "f":
+        return float(value[1])
+    if isinstance(value, list) and value and value[0] in ("S", "T"):
+        return [decode(item) for item in value[1:]]
+    if isinstance(value, list) and value and value[0] == "D":
+        return {key: decode(item) for key, item in value[1]}
+    return value
+
+
+def decode_step_calls(parsed):
+    for name, record in parsed["calls"].items():
+        if name.startswith(STEP_BOX_PREFIX) and record["ok"]:
+            record["value"] = decode(record["value"])
+
+
+def step_reference(oracle_calls, name, value):
+    model = name[len(STEP_BOX_PREFIX):].split(".")[0]
+    untouched = oracle_calls.get(f"{STEP_BOX_PREFIX}{model}.none")
+    if untouched is None or not untouched["ok"]:
+        return None
+    low, high = untouched["value"]["box"][:3], untouched["value"]["box"][3:]
+    scale, offset = value["scale"], value["offset"]
+    first = [scale * low[axis] + offset[axis] for axis in range(3)]
+    second = [scale * high[axis] + offset[axis] for axis in range(3)]
+    return [min(first[axis], second[axis]) for axis in range(3)] + [max(first[axis], second[axis]) for axis in range(3)]
+
+
+def step_equal(oracle_value, kelvin_value, reference):
+    if set(oracle_value) != set(kelvin_value):
+        return False
+    if any(oracle_value[key] != kelvin_value[key] for key in oracle_value if key != "box"):
+        return False
+    if reference is None or kelvin_value["box"] is None or oracle_value["box"] is None:
+        return oracle_value["box"] == kelvin_value["box"]
+    side = max(reference[axis + 3] - reference[axis] for axis in range(3))
+    kelvin_box = kelvin_value["box"]
+    return all(abs(kelvin_box[axis] - reference[axis]) <= STEP_BOX_PER_SIDE * side and abs(kelvin_box[axis + 3] - reference[axis + 3]) <= STEP_BOX_PER_SIDE * side for axis in range(3))
+
+
+def classify(oracle, kelvin, reference=None):
     if kelvin is None:
         return "missing", "the call did not run"
     if oracle["ok"] and kelvin["ok"]:
+        if isinstance(oracle["value"], dict) and "scale" in oracle["value"] and "box" in oracle["value"]:
+            if step_equal(oracle["value"], kelvin["value"], reference):
+                return "equal", ""
+            return "different", f"oracle {json.dumps(oracle['value'])[:300]} | reference {reference} | kelvin {json.dumps(kelvin['value'])[:300]}"
         if oracle["value"] == kelvin["value"]:
             return "equal", ""
         return "different", f"oracle {json.dumps(oracle['value'])[:300]} | kelvin {json.dumps(kelvin['value'])[:300]}"
@@ -123,6 +170,8 @@ def classify(oracle, kelvin):
 
 def analyse(stem, oracle_run, kelvin_run):
     oracle, kelvin = parse(oracle_run["output"]), parse(kelvin_run["output"])
+    decode_step_calls(oracle)
+    decode_step_calls(kelvin)
     totals = {"calls": 0, "equal": 0, "different": 0, "missing": 0}
     lines = []
     for side, parsed, run in (("oracle", oracle, oracle_run), ("kelvin", kelvin, kelvin_run)):
@@ -135,12 +184,22 @@ def analyse(stem, oracle_run, kelvin_run):
         lines.append(f"different: {stem}: the DONE counts differ: oracle {oracle['done']}, kelvin {kelvin['done']}")
         totals["calls"] += 1
         totals["different"] += 1
+    growth = []
     for name in oracle["order"]:
-        state, detail = classify(oracle["calls"][name], kelvin["calls"].get(name))
+        reference = None
+        value = oracle["calls"][name].get("value")
+        if name.startswith(STEP_BOX_PREFIX) and isinstance(value, dict) and "scale" in value and value["box"] is not None:
+            reference = step_reference(oracle["calls"], name, value)
+            if reference is not None and ".saved" not in name:
+                growth.append(max(abs(a - b) for a, b in zip(reference, value["box"])))
+        state, detail = classify(oracle["calls"][name], kelvin["calls"].get(name), reference)
         totals["calls"] += 1
         totals[state] += 1
         if state != "equal":
             lines.append(f"{state}: {stem}: {name}: {detail}")
+    if growth:
+        beyond = [size for size in growth if size > STEP_BOX_EXACT]
+        lines.append(f"info: {stem}: the box of KiCad differs from its untouched box moved exactly in {len(beyond)} of {len(growth)} STEP model calls, largest {max(growth):.4f} mm")
     for name in kelvin["order"]:
         if name not in oracle["calls"]:
             totals["calls"] += 1
@@ -157,6 +216,10 @@ def fake_run(calls, done, code=0):
 
 
 def self_check():
+    box = [0.0, 0.0, 0.0, 10.0, 10.0, 10.0]
+    assert step_equal({"box": box, "saved": True}, {"box": [0.0, 0.0, 0.0, 11.0, 10.0, 10.0], "saved": True}, box)
+    assert not step_equal({"box": box, "saved": True}, {"box": [0.0, 0.0, 0.0, 13.0, 10.0, 10.0], "saved": True}, box)
+    assert not step_equal({"box": box, "saved": True}, {"box": box, "saved": False}, box)
     both = [("a", 1), ("b", 2)]
     totals, _ = analyse("check", fake_run(both, 2), fake_run(both, 2))
     assert totals == {"calls": 2, "equal": 2, "different": 0, "missing": 0}, totals

@@ -202,3 +202,51 @@ fn a_vertex_that_is_not_finite_gives_no_model_instead_of_a_loop_in_truck() {
 fn text_that_is_not_step_gives_no_model() {
     assert_eq!(load_text("not a STEP file").unwrap_err(), StepError::Syntax);
 }
+
+fn cube_file(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("kelvin-step-model-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("the folder is made");
+    let path = folder.join(name);
+    std::fs::write(&path, CUBE).expect("the cube is written");
+    path
+}
+
+#[test]
+fn the_box_of_a_cube_in_inches_is_its_corners_in_millimetres() {
+    let found = load_model(&cube_file("box.step")).expect("the cube loads").bounding_box();
+    assert_eq!(found, Box3 { min: [0.0; 3], max: [254.0; 3] });
+}
+
+#[test]
+fn a_model_without_faces_does_not_load() {
+    let path = cube_file("empty.step").with_file_name("none.step");
+    std::fs::write(&path, "ISO-10303-21;
+HEADER;
+ENDSEC;
+DATA;
+ENDSEC;
+END-ISO-10303-21;
+").expect("the file is written");
+    assert!(load_model(&path).is_err());
+}
+
+#[test]
+fn a_saved_cube_loads_again_with_its_box_scaled_and_moved_and_keeps_its_red_top() {
+    let model = load_model(&cube_file("source.step")).expect("the cube loads");
+    let saved = cube_file("source.step").with_file_name("saved.step");
+    model.save(Placement { scale: 2.0, offset: [1.0, 2.0, 3.0] }, &saved).expect("the cube is saved");
+    let again = load_model(&saved).expect("the saved cube loads");
+    assert_eq!(again.bounding_box(), Box3 { min: [1.0, 2.0, 3.0], max: [509.0, 510.0, 511.0] });
+    let scene = load_step(&saved).expect("the saved cube loads as a scene");
+    let reds = scene.appearances.iter().filter(|appearance| appearance.diffuse[0] > 0.9 && appearance.diffuse[1] < 0.1).count();
+    assert_eq!((scene.shapes.len(), reds), (2, 1));
+}
+
+#[test]
+fn a_scale_of_zero_has_no_solid_to_save_and_a_folder_is_not_a_file_to_write() {
+    let model = load_model(&cube_file("zero.step")).expect("the cube loads");
+    let saved = cube_file("zero.step").with_file_name("zero-saved.step");
+    assert_eq!(model.save(Placement { scale: 0.0, offset: [0.0; 3] }, &saved), Err(SaveError::NoSolid));
+    assert_eq!(model.save(Placement { scale: f64::NAN, offset: [0.0; 3] }, &saved), Err(SaveError::NonFinite));
+    assert_eq!(model.save(Placement { scale: 1.0, offset: [0.0; 3] }, saved.parent().expect("a folder")), Err(SaveError::Unwritable));
+}

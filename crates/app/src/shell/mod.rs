@@ -23,6 +23,7 @@ pub(crate) mod checks;
 pub(crate) mod chrome;
 #[path = "../gerbview/mod.rs"]
 pub(crate) mod gerbview;
+mod api_actions;
 mod api_host;
 mod groups;
 mod auto_repeat;
@@ -473,6 +474,7 @@ pub struct State {
     pub agents: attach::Agents,
     pub checks: checks::Checks,
     pub api: Option<Box<api_host::ApiHost>>,
+    pub api_staged_shown: bool,
     pub autoplace_run: Option<autoplace::Running>,
     pub vertex_pane: Option<Box<vertex_pane::VertexPane>>,
     pub tools: tools::Tools,
@@ -720,6 +722,7 @@ impl State {
             agents: attach::Agents::default(),
             checks: checks::Checks::default(),
             api: None,
+            api_staged_shown: false,
             autoplace_run: None,
             vertex_pane: None,
             tools: tools::Tools::default(),

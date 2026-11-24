@@ -1273,6 +1273,16 @@ class ZONE(ZONE_VIEW, BOARD_CONNECTED_ITEM):
     def _net_message(self):
         return self._proto.copper_settings.net
 
+    def _start_area(self, aLayer, aPosition, aHatch):
+        from ._layers import layer_to_proto
+
+        del self._proto.layers[:]
+        self._proto.layers.append(layer_to_proto(aLayer))
+        point = self._proto.outline.polygons.add().outline.nodes.add().point
+        point.x_nm, point.y_nm = aPosition.x, aPosition.y
+        self._proto.border.style = int(aHatch) + 1
+        self._touch()
+
     def GetZoneName(self):
         return self._proto.name
 

@@ -10,6 +10,7 @@ use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::cache::{biggest_clearance_value, max_clearance_value};
 use kelvin_engine::pcb::drc::describe::{item_description, item_map};
 use kelvin_engine::pcb::drc::engine::DrcEngine;
+use kelvin_engine::pcb::export::vrml::layer_contours::convert_brd_layer_to_polygonal_contours;
 use kelvin_engine::pcb::expr::ExprBoard;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::net_settings::NetSettings;
@@ -136,6 +137,12 @@ fn own_clearance(engine: &Engine, board: &Board, connectivity: &ConnectivityData
     }))
 }
 
+fn layer_contours(board: &Board, connectivity: &ConnectivityData, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    let mut outlines = ShapePolySet::new();
+    convert_brd_layer_to_polygonal_contours(board, connectivity, PcbLayerId(arguments.integer("layer") as i32), &mut outlines, arguments.integer("max_error") as i32).map_err(|error| bad_request(format!("{error:?}")))?;
+    Ok(json!({ "polygons": poly_json(&outlines) }))
+}
+
 fn description(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     let text = arguments.text("item");
     let item = Kiid::parse(text).and_then(|uuid| item_map(board).get(&uuid).copied()).ok_or_else(|| bad_request(format!("item is not an item of the board: {text}")))?;
@@ -230,6 +237,7 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
     Ok(match name {
         "board.clearances" => clearances(engine, board, connectivity),
         "item.own_clearance" => own_clearance(engine, board, connectivity, arguments)?,
+        "board.layer_contours" => layer_contours(board, connectivity, arguments)?,
         "item.description" => description(board, arguments)?,
         "item.hit_test" => hit_test(board, arguments)?,
         "pad.view_margins" => pad_view_margins(board, arguments)?,

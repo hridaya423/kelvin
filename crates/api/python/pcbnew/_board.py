@@ -14,6 +14,7 @@ from . import _constants as C
 from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
+from ._board_more import BOARD_MORE
 from ._board_extra import BOARD_EXTRA
 from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
 from ._connectivity import CONNECTIVITY_DATA
@@ -204,7 +205,7 @@ class TITLE_BLOCK:
 LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
-class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
+class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     _class_name = "BOARD"
     _type = C.PCB_T
 
@@ -298,7 +299,7 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     def _nets(self):
         if "nets" not in self._cache:
             nets = {}
-            if self._session is not None:
+            if self._session is not None and not self.__dict__.get("_nets_removed"):
                 command = board_commands.GetNets()
                 command.board.CopyFrom(self._session.document)
                 for net in self._session.client.send(command, board_commands.NetsResponse).nets:
@@ -441,7 +442,7 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         for net in nets.values():
             if net.GetNetCode() == key:
                 return net
-        return None
+        return items.NETINFO_ITEM("", 0, self) if key == 0 else None
 
     def FindFootprintByReference(self, reference):
         for footprint in self._footprints():

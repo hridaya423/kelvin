@@ -422,3 +422,66 @@ def netclass_calls_3():
 netclass_calls_3()
 
 
+
+
+def board_more_calls_0():
+    b = fresh_board()
+    V = pcbnew.VECTOR2I
+    fp0 = b.GetFootprints()[0]
+    tests = {
+     "ctxvars": lambda: b.GetContextualTextVars(),
+     "ctxvars2": lambda: b.GetContextualTextVars([]),
+     "bulkstale": lambda: b.BulkRemoveStaleTeardrops(None),
+     "bulkadd": lambda: b.FinalizeBulkAdd([]),
+     "bulkrem": lambda: b.FinalizeBulkRemove([]),
+     "nested": lambda: b.RunOnNestedEmbeddedFiles(lambda f: None),
+     "cachetri": lambda: b.CacheTriangulation(),
+     "cachetri2": lambda: b.CacheTriangulation(None),
+     "setproject": lambda: b.SetProject(None),
+     "setproject2": lambda: b.SetProject(b.GetProject()),
+     "updunits": lambda: b.UpdateUserUnits(fp0, None),
+     "updunits.bad": lambda: b.UpdateUserUnits(5, None),
+     "convert.edge": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.Edge_Cuts, o), o.OutlineCount()))(pcbnew.SHAPE_POLY_SET()),
+     "convert.fcu": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.F_Cu, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.silk": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.F_SilkS, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.mask": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.F_Mask, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.bcu": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.B_Cu, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.bad": lambda: b.ConvertBrdLayerToPolygonalContours(pcbnew.F_Cu, 5),
+     "rmunused": lambda: b.RemoveUnusedNets(None),
+     "syncclass": lambda: b.SynchronizeComponentClasses(set()),
+     "oncomposite": lambda: b.OnItemsCompositeUpdate([], [], []),
+     "listener": lambda: (b.AddListener(None), b.RemoveListener(None), b.RemoveAllListeners()),
+     "listener.bad": lambda: b.AddListener(5),
+     "addnative.bad": lambda: b.AddNative(5),
+     "embdel": lambda: b.SetEmbeddedFilesDelegate(None),
+     "histtoken": lambda: type(b.GetHistoryLifetimeToken()).__name__,
+     "savehist": lambda: b.SaveToHistory("x", []),
+     "removeall.list": lambda: 0,
+    }
+    for k, f in tests.items():
+        call("bm.bd." + k, f)
+    b = fresh_board(); fp0 = b.GetFootprints()[0]
+    call("bm.bd.rmnative.effect", lambda: (len(b.GetFootprints()), b.RemoveNative(fp0), len(b.GetFootprints()), b.AddNative(fp0), len(b.GetFootprints())))
+    call("bm.bd.rmnative2", lambda: (len(b.GetTracks()), b.RemoveNative(b.GetTracks()[0]), len(b.GetTracks())))
+    b = fresh_board()
+    call("bm.bd.delallfp", lambda: (len(b.GetFootprints()), b.DeleteAllFootprints(), len(b.GetFootprints()), len(b.GetTracks())))
+    b = fresh_board()
+    call("bm.bd.detach", lambda: (len(b.GetFootprints()), b.DetachAllFootprints(), len(b.GetFootprints())))
+    b = fresh_board()
+    call("bm.bd.removeall.before", lambda: (b.GetNetCount(), len(b.GetFootprints()), len(b.GetTracks()), len(list(b.Zones())), len(b.GetDrawings()), len(b.Groups())))
+    call("bm.bd.removeall.do", lambda: (b.RemoveAll(), b.GetNetCount(), len(b.GetFootprints()), len(b.GetTracks()), len(list(b.Zones())), len(b.GetDrawings()), len(b.Groups()), b.GetNodesCount())[1:])
+    call("bm.bd.removeall.after", lambda: (b.FindNet("VCC"), b.FindNet(0) is None, len(b.GetNetsByName())))
+    b = fresh_board()
+    call("bm.bd.addarea", lambda: (lambda z: (type(z).__name__, len(list(b.Zones())), z.GetNetCode(), z.GetFirstLayer(), z.GetNumCorners(), z.GetBoundingBox().GetWidth(), z.GetHatchStyle()))(b.AddArea(None, 1, pcbnew.F_Cu, V(100, 200), 0)))
+    call("bm.bd.addarea2", lambda: (lambda z: (z.GetNetCode(), z.GetFirstLayer(), z.GetNumCorners(), z.GetHatchStyle()))(b.AddArea(None, 5, pcbnew.B_Cu, V(1, 2), 2)))
+    call("bm.bd.addarea.bad", lambda: b.AddArea(None, "x", pcbnew.B_Cu, V(1, 2), 2))
+    call("bm.bd.addarea.bad2", lambda: b.AddArea(None, 1, pcbnew.B_Cu, 5, 2))
+    b = fresh_board()
+    call("bm.bd.mapnets.self", lambda: (b.MapNets(b), b.GetNetCount()))
+    call("bm.bd.mapnets.bad", lambda: b.MapNets(5))
+
+
+
+board_more_calls_0()
+
+

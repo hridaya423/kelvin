@@ -23,6 +23,7 @@ mod query_item;
 mod query_netclass;
 mod query_shape;
 mod query_shape_poly;
+mod query_step;
 mod query_zone;
 mod session;
 mod stackup;

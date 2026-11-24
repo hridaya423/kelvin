@@ -14,12 +14,12 @@ use crate::sch::text::Text;
 const LIB_VERSION_MAJOR: i32 = 2;
 const LIB_VERSION_MINOR: i32 = 4;
 
-fn iu_to_mils(iu: i32) -> i32 {
+pub(crate) fn iu_to_mils(iu: i32) -> i32 {
     let mils = f64::from(iu) / IU_PER_MILS;
     (if mils < 0.0 { mils - 0.5 } else { mils + 0.5 }) as i32
 }
 
-fn escaped_utf8(text: &str) -> String {
+pub(crate) fn escaped_utf8(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len() + 2);
     escaped.push('"');
     for c in text.chars() {
@@ -71,7 +71,7 @@ pub fn write_library(library: &SymbolLib) -> String {
     out
 }
 
-fn save_symbol(out: &mut String, symbol: &LibSymbol, alias_names: &[&str]) {
+pub(super) fn save_symbol(out: &mut String, symbol: &LibSymbol, alias_names: &[&str]) {
     let text_of = |id: FieldId| symbol.field(id).map(|field| field.text.text.clone()).unwrap_or_default();
     let value = text_of(FieldId::Value);
     let _ = write!(out, "#\n# {value}\n#\nDEF {value}");

@@ -168,10 +168,8 @@ class IPC356D_WRITER:
         self._skip_unconnected = aDoNotExportUnconnectedPads
 
     def Write(self, full_file_name):
-        if self._skip_unconnected:
-            raise NotImplementedError("IPC356D_WRITER.Write with SetDoNotExportUnconnectedPads(True): the export command writes every pad")
         source = self._board._export_path()
-        command = [_program(), "pcb", "export", "ipcd356", "--output", full_file_name, source]
+        command = [_program(), "pcb", "export", "ipcd356", "--output", full_file_name] + (["--do-not-export-unconnected-pads"] if self._skip_unconnected else []) + [source]
         result = subprocess.run(command, capture_output=True, text=True)
         if result.returncode != 0:
             raise RuntimeError(f"IPC-D-356 export failed ({result.returncode}): {result.stderr.strip() or result.stdout.strip()}")

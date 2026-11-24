@@ -10,3 +10,4 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 ## Open
 
 (see below, updated per row)
+- Click and Double-click for a running tool, Default hotkeys of the symbol editor: closed (keyboard click with no prior press, test in the symbol editor).

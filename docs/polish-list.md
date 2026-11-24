@@ -53,3 +53,6 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Apply Design Block Layout | snapshot verdict open
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
+- schematic | Project Rescue Helper | the candidate list has no previews of the cached symbol and the library symbol beside it and no second list that follows the selected row (the form has one canvas and no row cursor); the first line is cut at the width of the well when the ids are long
+- schematic | Project Rescue Helper | no Never Show Again button (KiCad shows it only on the automatic start while a legacy file loads)
+- schematic | Symbol chooser | a unit row shows the unit letter ("Unit B"), where KiCad's tree shows the unit as a child row of the symbol with the same text; the look of the child rows is Kelvin's

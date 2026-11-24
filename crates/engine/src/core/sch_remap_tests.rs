@@ -93,3 +93,19 @@ fn a_symbol_that_no_legacy_library_holds_is_reported_and_stays_without_a_nicknam
     assert_eq!(done.output[0]["remapped"], 0);
     assert_eq!(lib_ids(&engine), ["R"]);
 }
+
+#[test]
+fn the_remap_rescues_a_cached_symbol_first_and_maps_the_symbol_to_the_rescue_library() {
+    let mut engine = project("rescue-first", true);
+    let dir = engine.design().dir.clone();
+    std::fs::write(dir.join("t-cache.lib"), LEGACY.replace("X ~ 2 0 -100 50 U", "X ~ 2 0 -200 50 U")).unwrap();
+    engine = Engine::open(&dir.join("t.kicad_pro")).unwrap();
+    let done = engine.apply_batch(&[call("project.remap_symbols", json!({}))]).unwrap();
+    let messages = texts(&done.output[0]);
+    assert!(messages.iter().any(|text| text == "Symbol R mapped to symbol library 't-rescue'."), "{messages:?}");
+    assert_eq!(lib_ids(&engine), ["t-rescue:R"]);
+    engine.save().unwrap();
+    assert!(dir.join("t-rescue.lib").is_file(), "the rescue library file is written");
+    let table = std::fs::read_to_string(dir.join("sym-lib-table")).unwrap();
+    assert!(table.contains("(name \"t-rescue\")"), "{table}");
+}

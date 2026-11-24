@@ -244,6 +244,26 @@ fn bom_script_run(folder: &Path, scratch: &Path) -> Result<String, String> {
     Ok(format!("{} lines, {} bytes", written.lines().count(), written.len()))
 }
 
+fn model_export_run(folder: &Path, scratch: &Path) -> Result<String, String> {
+    if !stock_folder(folder).join("3dmodels").is_dir() {
+        return Ok("not checked: the package was staged without --with-3dmodels".into());
+    }
+    let demo = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad").join("demos").join("pic_programmer");
+    copy_tree(&demo, &scratch.join("pic_programmer")).map_err(|error| format!("cannot copy {}: {error}", demo.display()))?;
+    let output = scratch.join("pic_programmer.glb");
+    let mut command = Command::new(program_folder(folder).join(program_name("kelvin")));
+    command.args(["pcb", "export", "glb", "--output"]).arg(&output).arg(scratch.join("pic_programmer").join("pic_programmer.kicad_pcb")).env_clear().envs(["SystemRoot", "SYSTEMROOT", "WINDIR"].iter().filter_map(|name| env::var_os(name).map(|value| (*name, value))));
+    command.env("HOME", scratch).env("USERPROFILE", scratch).env("APPDATA", scratch).env("LOCALAPPDATA", scratch).env("TMP", scratch).env("TEMP", scratch).env("XDG_CONFIG_HOME", scratch);
+    let ran = command.output().map_err(|error| format!("start kelvin: {error}"))?;
+    let text = format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
+    let missing = text.matches("Could not add 3D model").count();
+    if !ran.status.success() || missing > 0 {
+        return Err(format!("exit {:?}, {missing} models not found by the resolver of the package: {}", ran.status.code(), text.lines().take(3).collect::<Vec<_>>().join(" | ")));
+    }
+    let bytes = fs::metadata(&output).map_err(|error| format!("no GLB written: {error}"))?.len();
+    Ok(format!("every stock model of pic_programmer found in the package, {bytes} bytes written"))
+}
+
 pub fn check(folder: &str) -> ExitCode {
     let folder = PathBuf::from(folder);
     let scratch = env::temp_dir().join(format!("kelvin-package-check-{}", std::process::id()));
@@ -266,6 +286,7 @@ pub fn check(folder: &str) -> ExitCode {
     ];
     let answers = query(&folder, &scratch, &calls);
     let bom = bom_script_run(&folder, &scratch);
+    let models = model_export_run(&folder, &scratch);
     let _ = fs::remove_dir_all(&scratch);
     let answers = match answers {
         Ok(answers) => answers,
@@ -287,6 +308,13 @@ pub fn check(folder: &str) -> ExitCode {
         Ok(text) => println!("bom script: ran with the python runtime of the package ({text})"),
         Err(message) => {
             println!("bom script: failed: {message}");
+            failed = true;
+        }
+    }
+    match models {
+        Ok(text) => println!("3d models: {text}"),
+        Err(message) => {
+            println!("3d models: failed: {message}");
             failed = true;
         }
     }

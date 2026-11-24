@@ -36,6 +36,8 @@ mod calculator;
 mod setup;
 mod project_manager;
 mod shell;
+#[cfg(all(test, windows))]
+mod package_window_tests;
 mod simulator;
 mod start_wizard;
 mod theme;

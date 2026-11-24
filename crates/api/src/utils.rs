@@ -74,6 +74,25 @@ pub fn pack_poly_line(chain: &LineChain) -> ct::PolyLine {
     ct::PolyLine { nodes, closed: chain.closed }
 }
 
+thread_local! {
+    static KEEP_CLOSING_POINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub struct KeepClosingPoint;
+
+impl KeepClosingPoint {
+    pub fn new() -> KeepClosingPoint {
+        KEEP_CLOSING_POINT.set(true);
+        KeepClosingPoint
+    }
+}
+
+impl Drop for KeepClosingPoint {
+    fn drop(&mut self) {
+        KEEP_CLOSING_POINT.set(false);
+    }
+}
+
 pub fn unpack_poly_line(input: &ct::PolyLine) -> LineChain {
     use ct::poly_line_node::Geometry;
     let mut chain = LineChain::default();
@@ -88,7 +107,11 @@ pub fn unpack_poly_line(input: &ct::PolyLine) -> LineChain {
             None => {}
         }
     }
-    chain.set_closed(input.closed);
+    if KEEP_CLOSING_POINT.get() {
+        chain.closed = input.closed;
+    } else {
+        chain.set_closed(input.closed);
+    }
     chain
 }
 

@@ -1,6 +1,7 @@
 import uuid
 
 from ._items import *
+from ._containers import BOARD_ITEM_CONTAINER
 from ._footprint_extra import FOOTPRINT_EXTRA
 from ._item_geometry import FOOTPRINT_GEOMETRY
 from ._lib_id import LIB_ID
@@ -19,7 +20,7 @@ ZONE_CONNECTION_FROM_PROTO = {
 ZONE_CONNECTION_TO_PROTO = {value: key for key, value in ZONE_CONNECTION_FROM_PROTO.items() if key}
 
 
-class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM):
+class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_CONTAINER):
     _class_name = "FOOTPRINT"
     _type = C.PCB_FOOTPRINT_T
     _position_field = "position"

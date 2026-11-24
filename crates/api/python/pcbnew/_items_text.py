@@ -1,7 +1,10 @@
 import math
+import re
 from ._items import *
 from ._eda_shape import EDA_SHAPE
 from ._eda_text_set import EDA_TEXT_SET
+from ._textbox_set import TEXTBOX_SET
+from ._dimension_set import ALIGNED_SET, DIMENSION_SET, LEADER_SET, ORTHOGONAL_SET, RADIAL_SET, new_dimension_message
 from ._item_reads import SHAPE_FRIENDLY_NAMES
 
 
@@ -204,7 +207,7 @@ class TEXT_ATTRIBUTES:
 
 class EDA_TEXT(EDA_TEXT_SET):
     def GetText(self):
-        return self._proto.text.text
+        return self._text_proto.text
 
     def GetShownText(self, allow_extra_text=True, depth=0):
         from ._textvars import shown_text
@@ -212,7 +215,7 @@ class EDA_TEXT(EDA_TEXT_SET):
         return shown_text(self._board, self.GetParentFootprint(), self, depth)
 
     def GetDrawRotation(self):
-        rotation = self._proto.text.attributes.angle.value_degrees
+        rotation = self._text_proto.attributes.angle.value_degrees
         if self.GetParentFootprint() is not None and self.IsKeepUpright():
             while rotation > 90:
                 rotation -= 180
@@ -228,8 +231,7 @@ class EDA_TEXT(EDA_TEXT_SET):
         session = getattr(self._board, "_session", None)
         if session is None:
             raise RuntimeError("GetEffectiveTextShape needs a board session")
-        text = self._proto.text.__class__()
-        text.CopyFrom(self._proto.text)
+        text = self._text_message()
         text.attributes.angle.value_degrees = self.GetDrawRotation().AsDegrees()
         text.text = self.GetShownText(True)
         shapes = []
@@ -245,99 +247,99 @@ class EDA_TEXT(EDA_TEXT_SET):
         return SHAPE_COMPOUND._from(shapes)
 
     def SetText(self, text):
-        self._proto.text.text = text
+        self._text_proto.text = text
         self._touch()
 
     def GetTextAngle(self):
-        return EDA_ANGLE(self._proto.text.attributes.angle.value_degrees)
+        return EDA_ANGLE(self._text_proto.attributes.angle.value_degrees)
 
     def GetTextAngleDegrees(self):
-        return self._proto.text.attributes.angle.value_degrees
+        return self._text_proto.attributes.angle.value_degrees
 
     def GetTextHeight(self):
-        return self._proto.text.attributes.size.y_nm
+        return self._text_proto.attributes.size.y_nm
 
     def GetTextWidth(self):
-        return self._proto.text.attributes.size.x_nm
+        return self._text_proto.attributes.size.x_nm
 
     def GetTextThickness(self):
-        return self._proto.text.attributes.stroke_width.value_nm
+        return self._text_proto.attributes.stroke_width.value_nm
 
     def IsVisible(self):
-        return self._proto.text.attributes.visible
+        return self._text_proto.attributes.visible
 
     def IsKeepUpright(self):
-        return self._proto.text.attributes.keep_upright
+        return self._text_proto.attributes.keep_upright
 
     def SetKeepUpright(self, value):
-        self._proto.text.attributes.keep_upright = bool(value)
+        self._text_proto.attributes.keep_upright = bool(value)
         self._touch()
 
     def GetHorizJustify(self):
-        return HORIZONTAL_TO_KICAD[self._proto.text.attributes.horizontal_alignment]
+        return HORIZONTAL_TO_KICAD[self._text_proto.attributes.horizontal_alignment]
 
     def GetVertJustify(self):
-        return VERTICAL_TO_KICAD[self._proto.text.attributes.vertical_alignment]
+        return VERTICAL_TO_KICAD[self._text_proto.attributes.vertical_alignment]
 
     def SetHorizJustify(self, value):
-        self._proto.text.attributes.horizontal_alignment = HORIZONTAL_FROM_KICAD[int(value)]
+        self._text_proto.attributes.horizontal_alignment = HORIZONTAL_FROM_KICAD[int(value)]
         self._touch()
 
     def SetVertJustify(self, value):
-        self._proto.text.attributes.vertical_alignment = VERTICAL_FROM_KICAD[int(value)]
+        self._text_proto.attributes.vertical_alignment = VERTICAL_FROM_KICAD[int(value)]
         self._touch()
 
     def SetTextAngle(self, angle):
-        self._proto.text.attributes.angle.value_degrees = angle.AsDegrees()
+        self._text_proto.attributes.angle.value_degrees = angle.AsDegrees()
         self._touch()
 
     def SetTextAngleDegrees(self, degrees):
-        self._proto.text.attributes.angle.value_degrees = float(degrees)
+        self._text_proto.attributes.angle.value_degrees = float(degrees)
         self._touch()
 
     def GetAttributes(self):
-        return TEXT_ATTRIBUTES._wrap(self._proto.text.attributes)
+        return TEXT_ATTRIBUTES._wrap(self._text_proto.attributes)
 
     def SetAttributes(self, source, set_position=True):
         if isinstance(source, TEXT_ATTRIBUTES):
-            self._proto.text.attributes.CopyFrom(source._proto)
+            self._text_proto.attributes.CopyFrom(source._proto)
         else:
-            self._proto.text.attributes.CopyFrom(source._proto.text.attributes)
+            self._text_proto.attributes.CopyFrom(source._text_proto.attributes)
             if set_position:
-                self._proto.text.position.CopyFrom(source._proto.text.position)
+                self._text_proto.position.CopyFrom(source._text_proto.position)
         self._touch()
 
     def IsMirrored(self):
-        return self._proto.text.attributes.mirrored
+        return self._text_proto.attributes.mirrored
 
     def SetMirrored(self, value):
-        self._proto.text.attributes.mirrored = bool(value)
+        self._text_proto.attributes.mirrored = bool(value)
         self._touch()
 
     def IsItalic(self):
-        return self._proto.text.attributes.italic
+        return self._text_proto.attributes.italic
 
     def IsBold(self):
-        return self._proto.text.attributes.bold
+        return self._text_proto.attributes.bold
 
     def GetTextSize(self):
-        return VECTOR2I(self._proto.text.attributes.size.x_nm, self._proto.text.attributes.size.y_nm)
+        return VECTOR2I(self._text_proto.attributes.size.x_nm, self._text_proto.attributes.size.y_nm)
 
     def SetTextSize(self, size):
-        self._proto.text.attributes.size.x_nm = int(size.x)
-        self._proto.text.attributes.size.y_nm = int(size.y)
+        self._text_proto.attributes.size.x_nm = int(size.x)
+        self._text_proto.attributes.size.y_nm = int(size.y)
         self._touch()
 
     def SetTextWidth(self, width):
-        self._proto.text.attributes.size.x_nm = int(width)
+        self._text_proto.attributes.size.x_nm = int(width)
         self._touch()
 
     def SetTextHeight(self, height):
-        self._proto.text.attributes.size.y_nm = int(height)
+        self._text_proto.attributes.size.y_nm = int(height)
         self._touch()
 
     def SetTextThickness(self, thickness):
-        self._proto.text.attributes.stroke_width.value_nm = int(thickness)
+        self._text_proto.attributes.stroke_width.value_nm = int(thickness)
         self._touch()
 
     def GetTextPos(self):
@@ -347,27 +349,27 @@ class EDA_TEXT(EDA_TEXT_SET):
         self.SetPosition(position)
 
     def SetTextX(self, x):
-        self._proto.text.position.x_nm = int(x)
+        self._text_proto.position.x_nm = int(x)
         self._touch()
 
     def SetTextY(self, y):
-        self._proto.text.position.y_nm = int(y)
+        self._text_proto.position.y_nm = int(y)
         self._touch()
 
     def Offset(self, offset):
-        self._proto.text.position.x_nm += int(offset.x)
-        self._proto.text.position.y_nm += int(offset.y)
+        self._text_proto.position.x_nm += int(offset.x)
+        self._text_proto.position.y_nm += int(offset.y)
         self._touch()
 
     def SetItalic(self, value):
-        self._proto.text.attributes.italic = bool(value)
+        self._text_proto.attributes.italic = bool(value)
         self._touch()
 
     def SetItalicFlag(self, value):
         self.SetItalic(value)
 
     def SetBold(self, value):
-        attributes = self._proto.text.attributes
+        attributes = self._text_proto.attributes
         value = bool(value)
         if attributes.bold != value and attributes.font_name in ("", "KiCad Font"):
             size = min(attributes.size.x_nm, attributes.size.y_nm)
@@ -386,21 +388,21 @@ class EDA_TEXT(EDA_TEXT_SET):
         self.SetBold(value)
 
     def SetVisible(self, value):
-        self._proto.text.attributes.visible = bool(value)
+        self._text_proto.attributes.visible = bool(value)
         self._touch()
 
     def GetLineSpacing(self):
-        return self._proto.text.attributes.line_spacing
+        return self._text_proto.attributes.line_spacing
 
     def SetLineSpacing(self, spacing):
-        self._proto.text.attributes.line_spacing = float(spacing)
+        self._text_proto.attributes.line_spacing = float(spacing)
         self._touch()
 
     def IsMultilineAllowed(self):
-        return self._proto.text.attributes.multiline
+        return self._text_proto.attributes.multiline
 
     def SetMultilineAllowed(self, value):
-        self._proto.text.attributes.multiline = bool(value)
+        self._text_proto.attributes.multiline = bool(value)
         self._touch()
 
     def HasTextVars(self):
@@ -424,10 +426,10 @@ class EDA_TEXT(EDA_TEXT_SET):
         return self.GetEffectiveTextPenWidth() if self.GetAutoThickness() else self.GetTextThickness()
 
     def GetFontName(self):
-        return self._proto.text.attributes.font_name
+        return self._text_proto.attributes.font_name
 
     def GetFontProp(self):
-        return self._proto.text.attributes.font_name or "KiCad Font"
+        return self._text_proto.attributes.font_name or "KiCad Font"
 
     def IsDefaultFormatting(self):
         return (
@@ -445,10 +447,10 @@ class EDA_TEXT(EDA_TEXT_SET):
         return ("Normal", "Italic", "Bold", "Bold+Italic")[(1 if self.IsItalic() else 0) + (2 if self.IsBold() else 0)]
 
     def HasHyperlink(self):
-        return bool(self._proto.text.hyperlink)
+        return bool(self._text_proto.hyperlink)
 
     def GetHyperlink(self):
-        return self._proto.text.hyperlink
+        return self._text_proto.hyperlink
 
     def GetDrawPos(self):
         return self.GetTextPos()
@@ -522,60 +524,168 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
         return message
 
     def GetPosition(self):
-        return vector(self._proto.text.position)
+        return vector(self._text_proto.position)
 
     def SetPosition(self, position):
-        set_vector(self._proto.text.position, position)
+        set_vector(self._text_proto.position, position)
         self._touch()
+
+
+FIELD_IDS = {"Reference": C.FIELD_T_REFERENCE, "Value": C.FIELD_T_VALUE, "Datasheet": C.FIELD_T_DATASHEET, "Description": C.FIELD_T_DESCRIPTION}
+MANDATORY_NAMES = {value: key for key, value in FIELD_IDS.items()}
+FIRST_USER_ORDINAL = 42
+URL_PATTERN = re.compile(r"(https?|ftp|file)://([-\w+&@#/%?=~|!:,.;]*[^.,:;<>\s¶])", re.IGNORECASE)
 
 
 class PCB_FIELD(PCB_TEXT):
     _class_name = "PCB_FIELD"
     _type = C.PCB_FIELD_T
 
-    def __init__(self, message, footprint, board):
+    def __init__(self, *arguments):
+        if arguments and isinstance(arguments[0], proto.Field):
+            message, footprint, board = arguments
+            ordinal = None
+        else:
+            message, footprint, board, ordinal = self._build(arguments)
         super().__init__(message.text, board)
+        if ordinal is not None:
+            self.__dict__["_ordinal"] = ordinal
         self._field = message
         self._footprint = footprint
         self._parent = footprint
 
+    @staticmethod
+    def _build(arguments):
+        from ._items_footprint import FOOTPRINT
+
+        if len(arguments) not in (2, 3):
+            raise TypeError("Wrong number or type of arguments for overloaded function 'new_PCB_FIELD'.")
+        source = arguments[0]
+        if not isinstance(source, (FOOTPRINT, PCB_TEXT)):
+            raise TypeError("in method 'new_PCB_FIELD', argument 1 of type 'FOOTPRINT *'")
+        if not isinstance(arguments[1], int) or isinstance(arguments[1], bool):
+            raise TypeError("in method 'new_PCB_FIELD', argument 2 of type 'FIELD_T'")
+        message = proto.Field()
+        message.id.id = arguments[1]
+        message.name = str(arguments[2]) if len(arguments) == 3 else ""
+        message.visible = True
+        if isinstance(source, FOOTPRINT):
+            message.text.CopyFrom(PCB_TEXT._new_message())
+            message.text.layer = layer_to_proto(C.F_SilkS)
+            footprint, board = source, source._board
+        else:
+            message.text.CopyFrom(source._proto)
+            footprint, board = getattr(source, "_parent", None), source._board
+        message.text.id.value = str(uuid.uuid4())
+        ordinal = arguments[1]
+        if arguments[1] == C.FIELD_T_USER:
+            others = footprint._all_fields() if footprint is not None else []
+            ordinal = max([FIRST_USER_ORDINAL] + [other.GetOrdinal() + 1 for other in others])
+        return message, footprint, board, ordinal
+
     def _touch(self):
-        if self._board is not None:
+        if self._board is not None and not self.__dict__.get("_detached"):
             self._board._mark_changed(self._footprint)
 
-    def GetName(self, *_arguments):
-        return self._field.name
+    def GetId(self):
+        if "_id" in self.__dict__:
+            return self.__dict__["_id"]
+        return self._field.id.id or FIELD_IDS.get(self._field.name, C.FIELD_T_USER)
+
+    def IsMandatory(self):
+        return self.GetId() in MANDATORY_NAMES
+
+    def GetOrdinal(self):
+        if self.IsMandatory():
+            return self.GetId()
+        if "_ordinal" in self.__dict__:
+            return self.__dict__["_ordinal"]
+        users = getattr(self._footprint, "_user_fields", [])
+        for index, message in enumerate(users):
+            if message is self._field:
+                return FIRST_USER_ORDINAL + index
+        return FIRST_USER_ORDINAL + len(users)
+
+    def SetOrdinal(self, aOrdinal):
+        if not isinstance(aOrdinal, int) or isinstance(aOrdinal, bool):
+            raise TypeError("in method 'PCB_FIELD_SetOrdinal', argument 2 of type 'int'")
+        self.__dict__["_id"] = C.FIELD_T_USER
+        self.__dict__["_ordinal"] = aOrdinal
+
+    def GetName(self, aUseDefaultName=True):
+        if self.IsMandatory():
+            return MANDATORY_NAMES[self.GetId()]
+        name = self.__dict__["_name"] if "_name" in self.__dict__ else self._field.name
+        if name == "" and aUseDefaultName:
+            return f"Field{self.GetOrdinal()}"
+        return name
+
+    def GetCanonicalName(self):
+        return self.GetName(True)
+
+    def SetName(self, aName):
+        self.__dict__["_name"] = str(aName)
+        if not self.IsMandatory():
+            self._field.name = str(aName)
+            self._touch()
 
     def IsVisible(self):
         return self._field.visible
 
     def IsReference(self):
-        return self._field.name == "Reference"
+        return self.GetId() == C.FIELD_T_REFERENCE
 
     def IsValue(self):
-        return self._field.name == "Value"
+        return self.GetId() == C.FIELD_T_VALUE
 
     def IsDatasheet(self):
-        return self._field.name == "Datasheet"
+        return self.GetId() == C.FIELD_T_DATASHEET
 
     def IsDescription(self):
-        return self._field.name == "Description"
+        return self.GetId() == C.FIELD_T_DESCRIPTION
 
-    def IsMandatory(self):
-        return self._field.name in ("Reference", "Value", "Datasheet", "Description")
+    def IsComponentClass(self):
+        return self.GetName() == "Component Class"
 
-    def GetId(self):
-        return {"Reference": 0, "Value": 1, "Datasheet": 2, "Description": 3}.get(self._field.name, 4)
+    def HasHypertext(self):
+        return URL_PATTERN.search(self.GetShownText(False)) is not None
+
+    def CloneField(self):
+        message = proto.Field()
+        message.CopyFrom(self._field)
+        clone = PCB_FIELD(message, self._footprint, self._board)
+        for key in ("_id", "_ordinal", "_name"):
+            if key in self.__dict__:
+                clone.__dict__[key] = self.__dict__[key]
+        if "_ordinal" not in clone.__dict__ and not self.IsMandatory():
+            clone.__dict__["_ordinal"] = self.GetOrdinal()
+        clone.__dict__["_detached"] = True
+        return clone
 
 
-class PCB_TEXTBOX(PCB_TEXT):
+class PCB_TEXTBOX(TEXTBOX_SET, PCB_TEXT):
     _class_name = "PCB_TEXTBOX"
     _type = C.PCB_TEXTBOX_T
+
+    def __init__(self, message=None, board=None):
+        fresh = message is None or not hasattr(message, "DESCRIPTOR")
+        super().__init__(message, board)
+        if fresh:
+            self._fresh_slots()
 
     @classmethod
     def _new_message(cls):
         message = proto.BoardTextBox()
         message.layer = layer_to_proto(C.F_Cu)
+        attributes = message.textbox.attributes
+        attributes.size.x_nm = attributes.size.y_nm = 1270000
+        attributes.line_spacing = 1.0
+        attributes.visible = True
+        attributes.horizontal_alignment = HORIZONTAL_FROM_KICAD[C.GR_TEXT_H_ALIGN_LEFT]
+        attributes.vertical_alignment = VERTICAL_FROM_KICAD[C.GR_TEXT_V_ALIGN_CENTER]
+        attributes.multiline = True
+        message.textbox.top_left.SetInParent()
+        message.textbox.bottom_right.SetInParent()
         return message
 
     def GetText(self):
@@ -593,6 +703,48 @@ class PCB_TEXTBOX(PCB_TEXT):
         return self.GetStart()
 
 
+class EDA_GROUP:
+    def __init__(self, group):
+        self._group = group
+
+    def __eq__(self, other):
+        return isinstance(other, EDA_GROUP) and other._group == self._group
+
+    __hash__ = object.__hash__
+
+    def AsEdaItem(self):
+        return self._group
+
+    def __getattr__(self, name):
+        if name in ("AddItem", "ContainsItem", "GetDesignBlockLibId", "GetGroupMemberIds", "GetItems", "GetName", "HasDesignBlockLink", "RemoveAll", "RemoveItem", "SetDesignBlockLibId", "SetName"):
+            return getattr(self.__dict__["_group"], name)
+        raise AttributeError(name)
+
+
+def _group_argument(value, method, position, kind):
+    if isinstance(value, EDA_GROUP):
+        return value._group
+    if value is None or isinstance(value, PCB_GROUP):
+        return value
+    raise TypeError(f"in method 'PCB_GROUP_{method}', argument {position} of type '{kind}'")
+
+
+def _closest_group(item, is_footprint_editor):
+    parent = item.GetParent()
+    if not is_footprint_editor and parent is not None and getattr(parent, "_type", None) == C.PCB_FOOTPRINT_T:
+        return parent.GetParentGroup()
+    return item.GetParentGroup()
+
+
+def _nested_group(item, scope, is_footprint_editor):
+    group = _closest_group(item, is_footprint_editor)
+    if group == scope:
+        return None
+    while group is not None and group.GetParentGroup() is not None and group.GetParentGroup() != scope:
+        group = group.GetParentGroup()
+    return group
+
+
 class PCB_GROUP(GROUP_VIEW, BOARD_ITEM):
     def GetLayer(self):
         return C.F_Cu
@@ -600,18 +752,67 @@ class PCB_GROUP(GROUP_VIEW, BOARD_ITEM):
     _class_name = "PCB_GROUP"
     _type = C.PCB_GROUP_T
 
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = (getattr(message, "_board", None), None) if hasattr(message, "_all_fields") else (message, None)
+        super().__init__(message, board)
+
     @classmethod
     def _new_message(cls):
         return proto.Group()
 
+    @staticmethod
+    def TopLevelGroup(aItem, aScope, isFootprintEditor):
+        if not isinstance(aItem, BOARD_ITEM):
+            raise TypeError("in method 'PCB_GROUP_TopLevelGroup', argument 1 of type 'BOARD_ITEM *'")
+        scope = _group_argument(aScope, "TopLevelGroup", 2, "EDA_GROUP *")
+        group = _nested_group(aItem, scope, bool(isFootprintEditor))
+        return None if group is None else EDA_GROUP(group)
+
+    @staticmethod
+    def WithinScope(aItem, aScope, isFootprintEditor):
+        if not isinstance(aItem, BOARD_ITEM):
+            raise TypeError("in method 'PCB_GROUP_WithinScope', argument 1 of type 'BOARD_ITEM *'")
+        if aScope is not None and not isinstance(aScope, PCB_GROUP):
+            raise TypeError("in method 'PCB_GROUP_WithinScope', argument 2 of type 'PCB_GROUP *'")
+        group = _closest_group(aItem, bool(isFootprintEditor))
+        if group is not None and group == aScope:
+            return True
+        nested = _nested_group(aItem, aScope, bool(isFootprintEditor))
+        return nested is not None and nested.GetParentGroup() is not None and nested.GetParentGroup() == aScope
+
+    def _own_members(self, members):
+        self.__dict__["_deep"] = list(members)
+        del self._proto.items[:]
+        for member in members:
+            self._proto.items.add().value = member.m_Uuid.AsString()
+
+    def DeepClone(self):
+        clone = self.Clone()
+        clone._own_members([member.DeepClone() if isinstance(member, PCB_GROUP) else member.Clone() for member in self.GetItems()])
+        return clone
+
+    def DeepDuplicate(self, addToParentGroup, aCommit=None):
+        if not isinstance(addToParentGroup, bool):
+            raise TypeError("in method 'PCB_GROUP_DeepDuplicate', argument 2 of type 'bool'")
+        if aCommit is not None:
+            raise TypeError("in method 'PCB_GROUP_DeepDuplicate', argument 3 of type 'BOARD_COMMIT *'")
+        if addToParentGroup:
+            raise RuntimeError("Must supply a commit to update parent group")
+        duplicate = self.Duplicate(False)
+        duplicate._own_members([member.DeepDuplicate(False) if isinstance(member, PCB_GROUP) else member.Duplicate(False) for member in self.GetItems()])
+        return duplicate
+
     def GetName(self):
         return self._proto.name
 
-    def SetName(self, name):
-        self._proto.name = name
+    def SetName(self, aName):
+        self._proto.name = aName
         self._touch()
 
     def GetItems(self):
+        if "_deep" in self.__dict__:
+            return ItemList(self.__dict__["_deep"])
         board = self._board
         wanted = {item.value for item in self._proto.items}
         found = []
@@ -629,22 +830,29 @@ class PCB_GROUP(GROUP_VIEW, BOARD_ITEM):
     def ContainsItem(self, item):
         return any(member.value == item.m_Uuid.AsString() for member in self._proto.items)
 
-    def AddItem(self, item):
+    def AddItem(self, aItem):
+        item = aItem
         if not self.ContainsItem(item):
             self._proto.items.add().value = item.m_Uuid.AsString()
+            if "_deep" in self.__dict__:
+                self.__dict__["_deep"].append(item)
             self._touch()
 
-    def RemoveItem(self, item):
+    def RemoveItem(self, aItem):
+        item = aItem
         kept = [member.value for member in self._proto.items if member.value != item.m_Uuid.AsString()]
         if len(kept) != len(self._proto.items):
             del self._proto.items[:]
             for identity in kept:
                 self._proto.items.add().value = identity
+            if "_deep" in self.__dict__:
+                self.__dict__["_deep"] = [member for member in self.__dict__["_deep"] if member.m_Uuid.AsString() != item.m_Uuid.AsString()]
             self._touch()
 
     def RemoveAll(self):
         if self._proto.items:
             del self._proto.items[:]
+            self.__dict__.pop("_deep", None)
             self._touch()
 
     def HasDesignBlockLink(self):
@@ -660,26 +868,28 @@ DIMENSION_POINTS = {
 }
 
 
-class PCB_DIMENSION_BASE(PCB_TEXT):
+class PCB_DIMENSION_BASE(DIMENSION_SET, PCB_TEXT):
     _class_name = "PCB_DIMENSION_BASE"
     _type = C.PCB_DIM_ALIGNED_T
 
+    _style_name = "aligned"
+
     def __init__(self, message=None, board=None):
+        fresh = message is None or not hasattr(message, "DESCRIPTOR")
         super().__init__(message, board)
-        self._shown = self._full_text()
+        if fresh:
+            self._fresh_slots()
+            self._shown = ""
+        else:
+            self._shown = self._full_text()
 
     @classmethod
     def _new_message(cls):
-        message = proto.Dimension()
-        message.layer = layer_to_proto(C.Dwgs_User)
-        return message
-
-    def Update(self):
-        self._shown = self._full_text()
+        return new_dimension_message(cls._style_name)
 
     def SetText(self, text):
         self._shown = str(text)
-        self._proto.text.text = self._shown
+        self._text_proto.text = self._shown
         self._touch()
 
     def _style(self):
@@ -717,19 +927,12 @@ class PCB_DIMENSION_BASE(PCB_TEXT):
         return self.GetStart()
 
     def GetTextPos(self):
-        return VECTOR2I(self._proto.text.position.x_nm, self._proto.text.position.y_nm)
+        return VECTOR2I(self._text_proto.position.x_nm, self._text_proto.position.y_nm)
 
     def SetTextPos(self, position):
-        self._proto.text.position.x_nm = int(position.x)
-        self._proto.text.position.y_nm = int(position.y)
+        self._text_proto.position.x_nm = int(position.x)
+        self._text_proto.position.y_nm = int(position.y)
         self._touch()
-
-    def GetUnits(self):
-        mode = self.GetUnitsMode()
-        if mode == C.DIM_UNITS_MODE_AUTOMATIC:
-            units = self._board.GetUserUnits() if self._board is not None else C.EDA_UNITS_MM
-            return units if units in (C.EDA_UNITS_INCH, C.EDA_UNITS_MILS, C.EDA_UNITS_MM) else C.EDA_UNITS_MM
-        return {C.DIM_UNITS_MODE_INCH: C.EDA_UNITS_INCH, C.DIM_UNITS_MODE_MILS: C.EDA_UNITS_MILS}.get(mode, C.EDA_UNITS_MM)
 
     def GetValueText(self):
         units = self.GetUnits()
@@ -799,13 +1002,6 @@ class PCB_DIMENSION_BASE(PCB_TEXT):
         self._proto.precision = int(value) + 1
         self._touch()
 
-    def GetUnitsMode(self):
-        return self._proto.unit - 1 if self._proto.unit else C.DIM_UNITS_MODE_AUTOMATIC
-
-    def SetUnitsMode(self, value):
-        self._proto.unit = int(value) + 1
-        self._touch()
-
     def GetUnitsFormat(self):
         return max(self._proto.unit_format - 1, 0)
 
@@ -864,55 +1060,57 @@ class PCB_DIMENSION_BASE(PCB_TEXT):
 
     def ChangeOverrideText(self, value):
         self.SetOverrideText(value)
+        self.Update()
 
     def ChangePrefix(self, value):
         self.SetPrefix(value)
+        self.Update()
 
     def ChangeSuffix(self, value):
         self.SetSuffix(value)
+        self.Update()
 
     def ChangePrecision(self, value):
         self.SetPrecision(value)
+        self.Update()
 
     def ChangeUnitsMode(self, value):
         self.SetUnitsMode(value)
+        self.Update()
 
     def ChangeUnitsFormat(self, value):
         self.SetUnitsFormat(value)
+        self.Update()
 
     def ChangeSuppressZeroes(self, value):
         self.SetSuppressZeroes(value)
+        self.Update()
 
     def ChangeArrowLength(self, value):
         self.SetArrowLength(value)
+        self.Update()
 
     def ChangeLineThickness(self, value):
         self.SetLineThickness(value)
+        self.Update()
 
     def ChangeExtensionOffset(self, value):
         self.SetExtensionOffset(value)
+        self.Update()
 
     def ChangeKeepTextAligned(self, value):
         self.SetKeepTextAligned(value)
+        self.Update()
 
     def ChangeTextPositionMode(self, value):
         self.SetTextPositionMode(value)
+        self.Update()
 
     def ChangeArrowDirection(self, value):
         self.SetArrowDirection(value)
+        self.Update()
 
-    def GetMeasuredValue(self):
-        kind = self._proto.WhichOneof("dimension_style")
-        start, end = self.GetStart(), self.GetEnd()
-        dx, dy = end.x - start.x, end.y - start.y
-        if kind == "orthogonal":
-            return abs(dy) if self._proto.orthogonal.alignment == 2 else abs(dx)
-        if kind in ("aligned", "radial"):
-            return int(math.floor(math.hypot(dx, dy) + 0.5))
-        return 0
-
-
-class PCB_DIM_ALIGNED(PCB_DIMENSION_BASE):
+class PCB_DIM_ALIGNED(ALIGNED_SET, PCB_DIMENSION_BASE):
     _class_name = "PCB_DIM_ALIGNED"
     _type = C.PCB_DIM_ALIGNED_T
 
@@ -931,22 +1129,26 @@ class PCB_DIM_ALIGNED(PCB_DIMENSION_BASE):
         self._touch()
 
 
-class PCB_DIM_ORTHOGONAL(PCB_DIM_ALIGNED):
+class PCB_DIM_ORTHOGONAL(ORTHOGONAL_SET, PCB_DIM_ALIGNED):
+    _style_name = "orthogonal"
     _class_name = "PCB_DIM_ORTHOGONAL"
     _type = C.PCB_DIM_ORTHOGONAL_T
 
 
-class PCB_DIM_RADIAL(PCB_DIMENSION_BASE):
+class PCB_DIM_RADIAL(RADIAL_SET, PCB_DIMENSION_BASE):
+    _style_name = "radial"
     _class_name = "PCB_DIM_RADIAL"
     _type = C.PCB_DIM_RADIAL_T
 
 
-class PCB_DIM_LEADER(PCB_DIMENSION_BASE):
+class PCB_DIM_LEADER(LEADER_SET, PCB_DIMENSION_BASE):
+    _style_name = "leader"
     _class_name = "PCB_DIM_LEADER"
     _type = C.PCB_DIM_LEADER_T
 
 
 class PCB_DIM_CENTER(PCB_DIMENSION_BASE):
+    _style_name = "center"
     _class_name = "PCB_DIM_CENTER"
     _type = C.PCB_DIM_CENTER_T
 
@@ -963,6 +1165,18 @@ class PCB_BARCODE(BOARD_ITEM):
 
 class PCB_REFERENCE_IMAGE(IMAGE_VIEW, BOARD_ITEM):
     _class_name = "PCB_REFERENCE_IMAGE"
+
+    def __init__(self, message=None, board=None):
+        if message is not None and not hasattr(message, "DESCRIPTOR"):
+            board, message = (getattr(message, "_board", None), None) if hasattr(message, "_all_fields") else (message, None)
+        super().__init__(message, board)
+
+    def GetReferenceImage(self, *arguments):
+        from ._board_extra import pointer
+
+        if arguments:
+            raise TypeError("Wrong number or type of arguments for overloaded function 'PCB_REFERENCE_IMAGE_GetReferenceImage'.")
+        return pointer("REFERENCE_IMAGE *")
 
     def GetLayer(self):
         return C.F_Cu

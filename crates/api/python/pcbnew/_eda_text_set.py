@@ -10,7 +10,7 @@ def _wrong(method, position, kind, owner="EDA_TEXT"):
 
 
 def _is_text(value):
-    return hasattr(value, "_proto") and hasattr(value._proto, "text") and hasattr(value._proto.text, "attributes")
+    return hasattr(value, "_text_proto")
 
 
 def levenshtein(first, second):
@@ -47,7 +47,7 @@ def compare_text_attributes(first, second):
         (first.GetVertJustify(), second.GetVertJustify()),
         (int(first.IsItalic()), int(second.IsItalic())),
         (int(first.IsBold()), int(second.IsBold())),
-        (int(first._proto.text.attributes.underlined), int(second._proto.text.attributes.underlined)),
+        (int(first._text_proto.attributes.underlined), int(second._text_proto.attributes.underlined)),
     ):
         if left != right:
             return left - right
@@ -65,8 +65,17 @@ def compare_text_attributes(first, second):
 
 
 class EDA_TEXT_SET:
+    @property
+    def _text_proto(self):
+        return self._proto.text
+
+    def _text_message(self):
+        message = self._proto.text.__class__()
+        message.CopyFrom(self._proto.text)
+        return message
+
     def Empty(self):
-        self._proto.text.text = ""
+        self._text_proto.text = ""
         self._touch()
 
     def CopyText(self, aSrc):
@@ -84,11 +93,11 @@ class EDA_TEXT_SET:
     def SwapAttributes(self, aTradingPartner):
         if not _is_text(aTradingPartner):
             raise _wrong("SwapAttributes", 2, "EDA_TEXT &")
-        own, other = self._proto.text.SerializeToString(), aTradingPartner._proto.text.SerializeToString()
-        own_text, other_text = self._proto.text.text, aTradingPartner._proto.text.text
-        self._proto.text.ParseFromString(other)
-        aTradingPartner._proto.text.ParseFromString(own)
-        self._proto.text.text, aTradingPartner._proto.text.text = own_text, other_text
+        own, other = self._text_proto.SerializeToString(), aTradingPartner._text_proto.SerializeToString()
+        own_text, other_text = self._text_proto.text, aTradingPartner._text_proto.text
+        self._text_proto.ParseFromString(other)
+        aTradingPartner._text_proto.ParseFromString(own)
+        self._text_proto.text, aTradingPartner._text_proto.text = own_text, other_text
         self._touch()
         aTradingPartner._touch()
 
@@ -113,7 +122,7 @@ class EDA_TEXT_SET:
 
     def SetFontProp(self, aFontName):
         name = str(aFontName)
-        self._proto.text.attributes.font_name = "" if name == KICAD_FONT_NAME else name
+        self._text_proto.attributes.font_name = "" if name == KICAD_FONT_NAME else name
         self._touch()
 
     def SetUnresolvedFontName(self, aFontName):
@@ -145,11 +154,11 @@ class EDA_TEXT_SET:
         return COLOR4D(color.r, color.g, color.b, color.a) if color is not None else COLOR4D.UNSPECIFIED
 
     def SetHyperlink(self, aLink):
-        self._proto.text.hyperlink = str(aLink)
+        self._text_proto.hyperlink = str(aLink)
         self._touch()
 
     def RemoveHyperlink(self):
-        self._proto.text.hyperlink = ""
+        self._text_proto.hyperlink = ""
         self._touch()
 
     def SetActiveUrl(self, aUrl):

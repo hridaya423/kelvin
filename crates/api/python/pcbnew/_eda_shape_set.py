@@ -2,7 +2,7 @@ import copy
 
 from . import _constants as C
 from ._arc import calc_arc_center, vector_angle_degrees
-from ._geometry import EDA_ANGLE, VECTOR2I
+from ._geometry import EDA_ANGLE, VECTOR2I, KiROUND
 from ._shape_base import rotate_point
 
 FILL_NO_FILL = 1
@@ -614,6 +614,58 @@ class EDA_SHAPE_SET:
             return None
         answer = board._session.query("shape.bezier_points", points=coordinates, max_error=error)
         state["bezier_points"] = [VECTOR2I(x, y) for x, y in answer["points"]]
+
+    def SetPosition(self, aPos):
+        point = _point(aPos, "SetPosition")
+        current = self.GetPosition()
+        self.Move(VECTOR2I(point.x - current.x, point.y - current.y))
+
+    SetPos = SetPosition
+
+    def GetCorners(self):
+        kind = self._slots()["kind"]
+        if kind == C.SHAPE_T_RECT:
+            corners = list(self.GetRectCorners())
+        elif kind == C.SHAPE_T_POLY:
+            corners = [_copy(point) for point in self.GetPolyPoints()]
+        else:
+            raise NotImplementedError(f"PCB_SHAPE::GetCorners: unimplemented for {GEOMETRY_NAMES.get(kind, 'UNDEFINED')}")
+        while len(corners) < 4:
+            corners.append(VECTOR2I(corners[-1].x + 10, corners[-1].y + 10))
+        return tuple(corners)
+
+    def Scale(self, aScale):
+        if isinstance(aScale, bool) or not isinstance(aScale, (int, float)):
+            raise TypeError("in method 'PCB_SHAPE_Scale', argument 2 of type 'double'")
+        factor = float(aScale)
+
+        def scaled(point):
+            return VECTOR2I(KiROUND(point.x * factor), KiROUND(point.y * factor))
+
+        def change(state):
+            from ._shape import SHAPE_POLY_SET
+
+            kind = state["kind"]
+            if kind == C.SHAPE_T_ARC:
+                state["center"] = scaled(state["center"])
+            if kind in (C.SHAPE_T_ARC, C.SHAPE_T_SEGMENT, C.SHAPE_T_RECT, C.SHAPE_T_CIRCLE, C.SHAPE_T_BEZIER):
+                state["start"] = scaled(state["start"])
+                state["end"] = scaled(state["end"])
+            if kind == C.SHAPE_T_BEZIER:
+                state["c1"] = scaled(state["c1"])
+                state["c2"] = scaled(state["c2"])
+            elif kind == C.SHAPE_T_POLY:
+                poly = SHAPE_POLY_SET()
+                poly.NewOutline()
+                for point in self.GetPolyPoints():
+                    moved = scaled(point)
+                    poly.Append(moved.x, moved.y)
+                state["poly"] = poly
+
+        self._edit(change)
+        if self.GetShape() == C.SHAPE_T_BEZIER:
+            board = self._board
+            self.RebuildBezierToSegmentsPointsList(board.GetDesignSettings().m_MaxError if board is not None else 5000)
 
     def GetBezierPoints(self):
         state = self._ks_peek()

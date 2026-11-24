@@ -1157,6 +1157,31 @@ mod tests {
     }
 
     #[test]
+    fn the_menu_of_a_selected_cell_offers_the_row_column_edit_and_export_entries_in_order_and_edit_table_opens_the_properties() {
+        let project = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+        if !Path::new(project).is_file() {
+            return;
+        }
+        let mut s = State::blank();
+        s.install(crate::shell::open::open(Path::new(project), s.look(), None).unwrap());
+        s.set_view(View::Schematic);
+        let names = |s: &State| declared(s, &schematic_menu());
+        assert!(!names(&s).iter().any(|name| name.contains("addRowAbove")), "no cell is selected");
+        crate::shell::palette::scenes::context_table_cell(&mut s);
+        s.palette.menu = None;
+        let shown = names(&s).join(" ");
+        let order: Vec<usize> = ["addRowAbove", "addRowBelow", "addColBefore", "addColAfter", "deleteRows", "deleteColumns", "mergeCells", "editTable", "exportTableCSV"]
+            .iter()
+            .map(|name| shown.find(name).unwrap_or_else(|| panic!("{name} is offered: {shown}")))
+            .collect();
+        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "KiCad's order: {shown}");
+        assert!(!shown.contains("unmergeCell"), "no merged cell is selected");
+        assert!(crate::shell::kicad_action::disabled(&s, "pcbnew.TableEditor.editTable").is_none());
+        s.run_kicad_action("pcbnew.TableEditor.editTable");
+        assert_eq!(s.palette.form.as_ref().and_then(|form| form.dialog.map(|dialog| dialog.title)), Some("Table Properties"));
+    }
+
+    #[test]
     fn the_symbol_unit_submenu_lists_the_units_of_the_selected_symbol_and_a_pick_changes_the_unit() {
         let mut ran = false;
         for project in PROJECTS.iter().filter(|project| Path::new(project).is_file()) {

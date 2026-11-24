@@ -790,6 +790,30 @@ pub mod scenes {
         }
     }
 
+    pub fn context_table_cell(s: &mut State) {
+        s.set_view(super::super::View::Schematic);
+        s.canvases[super::super::SHEET].points_per_nm = 0.01;
+        let document = s.engine.as_ref().map(|engine| {
+            let schematic = engine.design().schematic();
+            schematic.screens[schematic.hierarchy[0].screen].file.file_name().unwrap_or_default().to_string_lossy().into_owned()
+        });
+        let Some(document) = document else { return };
+        s.engine_call(kelvin_engine::core::Call {
+            command: "table.add".into(),
+            args: serde_json::json!({ "document": document, "start": [20_000_000, 20_000_000], "end": [140_000_000, 60_000_000], "cells": (0..40).map(|k| format!("c{k}")).collect::<Vec<_>>() }),
+        });
+        let table = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).and_then(|schematic| {
+            s.sheets.as_ref()?.screen(schematic).items.iter().find_map(|item| match item {
+                kelvin_engine::sch::screen::SchItem::Table(table) => Some((table.column_count as usize, table.cells.iter().map(|cell| cell.uuid).collect::<Vec<_>>())),
+                _ => None,
+            })
+        });
+        if let Some((columns, ids)) = table {
+            s.set_selection([ids[0], ids[1], ids[columns], ids[columns + 1]].into_iter().collect());
+        }
+        super::menu::open(s, [720.0, 60.0]);
+    }
+
     pub fn edit_symbol_copy(s: &mut State) {
         s.set_view(super::super::View::Schematic);
         let id = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()).and_then(|schematic| {
@@ -810,6 +834,8 @@ pub mod scenes {
         let reference = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).map(|component| component.reference.clone()).unwrap_or_default();
         let mut mail = format!(r#"$PART: "{reference}" $PAD: "1""#);
         s.express_mail(crate::shell::kiway::Frame::Schematic, crate::shell::kiway::Mail::CrossProbe, &mut mail);
+        s.zoom_to_selection(false);
+        s.canvases[super::super::SHEET].points_per_nm *= 0.04;
     }
 
     pub fn context_pins(s: &mut State) {

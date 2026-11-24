@@ -423,6 +423,8 @@ pub struct Ui {
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
     pub user_theme: Option<layers_panel::colors::Theme>,
+    pub user_theme_file: String,
+    pub theme_files: Vec<layers_panel::colors::ThemeFile>,
     pub footprint_theme: Option<layers_panel::colors::Theme>,
     pub layer_picker: Option<Box<inspector::color::Picker>>,
     pub selected_violation: Option<u32>,
@@ -553,7 +555,6 @@ pub struct State {
     pub find: crate::dialogs::sch::find::Tool,
     pub last_output: serde_json::Value,
     pub last_added: Vec<kelvin_engine::kiid::Kiid>,
-    pub repeat_items: Vec<kelvin_engine::kiid::Kiid>,
     pub vcs: Box<crate::vcs::Vcs>,
     pub autosave: crate::autosave::Autosave,
     pub find_bar: Option<Box<find_bar::FindBar>>,
@@ -675,6 +676,8 @@ impl State {
                 hover: None,
                 layer_colors: LayerPalette::Kelvin,
                 user_theme: layers_panel::colors::load_user_theme(),
+                user_theme_file: layers_panel::colors::USER.to_owned(),
+                theme_files: layers_panel::colors::theme_files(kelvin_engine::project::user_settings_dir()),
                 footprint_theme: layers_panel::colors::load_footprint_theme(),
                 layer_picker: None,
                 selected_violation: None,
@@ -800,7 +803,6 @@ impl State {
             find: crate::dialogs::sch::find::Tool::default(),
             last_output: serde_json::Value::Null,
             last_added: Vec::new(),
-            repeat_items: Vec::new(),
             vcs: Box::default(),
             autosave: Default::default(),
             find_bar: None,
@@ -853,7 +855,6 @@ impl State {
             eprintln!("kelvin: {message}");
         }
         self.doc = opened.doc;
-        self.repeat_items.clear();
         opened.engine.set_footprint_editor_defaults(&self.ui.footprint_editor);
         opened.engine.set_global_field_templates(&self.ui.eeschema.drawing_field_names);
         self.engine = Some(opened.engine);
@@ -3838,6 +3839,7 @@ Produce PCB")),
     ("context-footprint-editor-zoom", palette::scenes::context_footprint_editor_zoom),
     ("context-symbol", palette::scenes::context_symbol),
     ("context-symbol-units", palette::scenes::context_symbol_units),
+    ("context-table-cell", palette::scenes::context_table_cell),
     ("context-pins", palette::scenes::context_pins),
     ("probe-pin", palette::scenes::probe_pin),
     ("edit-symbol-copy", palette::scenes::edit_symbol_copy),
@@ -3869,6 +3871,7 @@ Produce PCB")),
         s.rebuild_symbol(true);
     }),
     ("preferences-symbol-colors", crate::preferences::scenes::symbol_colors),
+    ("preferences-theme-files", crate::preferences::scenes::theme_files),
     ("new-symbol", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);
@@ -3886,6 +3889,24 @@ Produce PCB")),
     ("update-schematic-from-pcb", |s| s.run(Action::UpdateSchematicFromPcb)),
     ("rescue-symbols", |s| s.run(Action::RescueSymbols)),
     ("remap-symbols", |s| s.run(Action::RemapSymbols)),
+    ("select-connection-pins", |s| {
+        s.set_view(View::Schematic);
+        let (wires, pins): (Vec<Kiid>, HashSet<Kiid>) = {
+            let Some(schematic) = s.engine.as_ref().and_then(|engine| engine.design().schematic.as_ref()) else { return };
+            let screen = s.sheets.as_ref().expect("sheets").screen(schematic);
+            let wires = screen.items.iter().filter_map(|item| match item { kelvin_engine::sch::screen::SchItem::Line(line) if line.layer == kelvin_engine::sch::items::LineLayer::Wire => Some(item.uuid()), _ => None }).collect();
+            let pins = screen.items.iter().filter_map(|item| match item { kelvin_engine::sch::screen::SchItem::Symbol(symbol) => Some(symbol.pins.iter().map(|pin| pin.uuid)), _ => None }).flatten().collect();
+            (wires, pins)
+        };
+        for wire in wires {
+            s.set_selection([wire].into_iter().collect());
+            s.run(Action::SelectConnection);
+            if s.selected.iter().any(|id| pins.contains(id)) {
+                break;
+            }
+        }
+        s.run(Action::ZoomSelection);
+    }),
     ("item-colors-own", |s| s.set_view(View::Schematic)),
     ("item-colors-theme", |s| {
         s.set_view(View::Schematic);

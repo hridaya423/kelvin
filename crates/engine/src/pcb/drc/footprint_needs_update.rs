@@ -120,5 +120,5 @@ pub(super) fn zone_corners_differ(a: &Zone, b: &Zone) -> bool {
 }
 
 pub fn footprint_needs_update(board: &Board, footprint: &Footprint, library: &Footprint, max_error: i32) -> Option<bool> {
-    footprint_diff(board, footprint, library, max_error, true, None)
+    footprint_diff(board, footprint, library, max_error, super::footprint_diff::COMPARE_DRC, None)
 }

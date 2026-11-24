@@ -36,7 +36,7 @@ fn flattened(filler: &Filler, zone: usize) -> ShapePolySet {
 }
 
 impl Filler<'_, '_> {
-    fn interacting_zones(&self, zone: usize, layer: PcbLayerId) -> (Vec<usize>, Vec<usize>) {
+    pub(super) fn interacting_zones(&self, zone: usize, layer: PcbLayerId) -> (Vec<usize>, Vec<usize>) {
         let this = &self.zones[zone];
         let mut bbox = this.bbox;
         bbox.inflate_by(mm_to_iu(0.001));
@@ -143,9 +143,13 @@ impl Filler<'_, '_> {
         Some((smoothed, apron))
     }
 
-    pub(super) fn transform_smoothed_outline_to_polygon(&self, zone: usize, buffer: &mut ShapePolySet, mut clearance: i32, error_loc: ErrorLoc) {
+    pub(super) fn transform_smoothed_outline_to_polygon(&self, zone: usize, buffer: &mut ShapePolySet, clearance: i32, error_loc: ErrorLoc) {
+        self.transform_smoothed_outline_with_board_outline(zone, buffer, clearance, error_loc, None);
+    }
+
+    pub(super) fn transform_smoothed_outline_with_board_outline(&self, zone: usize, buffer: &mut ShapePolySet, mut clearance: i32, error_loc: ErrorLoc, board_outline: Option<&ShapePolySet>) {
         let z = self.zones[zone].zone;
-        let Some((mut poly, _)) = self.build_smoothed_poly(zone, z.first_layer(), None, false) else { return };
+        let Some((mut poly, _)) = self.build_smoothed_poly(zone, z.first_layer(), board_outline, false) else { return };
         if clearance != 0 {
             if error_loc == ErrorLoc::Outside {
                 clearance += self.max_error;

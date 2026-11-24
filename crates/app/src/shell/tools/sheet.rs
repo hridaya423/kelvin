@@ -181,6 +181,7 @@ fn inside_item(sheets: &Sheets, scene: &Scene, at: V2, grow: i32) -> Option<Cand
     sheets
         .subs
         .iter()
+        .filter(|sub| sub.kind != "symbol pin")
         .find(|sub| sub.cell.or_else(|| super::super::sheets::box_of(scene, &sub.handles)).is_some_and(|bounds| contains(bounds, at, if sub.cell.is_some() { 0 } else { grow })))
         .map(|sub| Candidate { id: sub.id, label: sub.label.clone(), handles: sub.handles.clone() })
 }

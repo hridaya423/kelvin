@@ -100,9 +100,9 @@ fn exchange_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandEr
             continue;
         };
         fix_up_pads_for_board(&mut library, board);
-        let mut updated = !update || footprint_diff(board, existing, &library, max_error, false, None).unwrap_or(true);
+        let mut updated = !update || footprint_diff(board, existing, &library, max_error, 0, None).unwrap_or(true);
         let exchanged = exchange_footprint(board, existing, library, &flags, &mut updated);
-        updated = updated || footprint_diff(board, existing, &exchanged, max_error, false, None).unwrap_or(false);
+        updated = updated || footprint_diff(board, existing, &exchanged, max_error, 0, None).unwrap_or(false);
         match update && !updated {
             true => rows.push(row("info", format!("{prefix}: (no changes)"))),
             false => rows.push(row("action", format!("{prefix}: OK"))),

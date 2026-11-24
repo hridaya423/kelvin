@@ -244,6 +244,7 @@ fn run() -> ExitCode {
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),
         ["generators-pcbnew", rest @ ..] if rest.len() <= 1 => generators::pcbnew_compare(rest),
+        ["generators-gui", rest @ ..] if rest.len() <= 1 => generators::gui_oracle(rest),
         ["api-compare", rest @ ..] if rest.len() <= 1 => api::compare(rest.first().copied()),
         ["library-load"] => library::load(),
         ["library-search-cases"] => library::search_cases(),

@@ -1,4 +1,4 @@
-// Port of KiCad 10.0.8 eeschema/gfx_import_utils.cpp (ConvertImageToPolygons, ConvertImageToLibShapes) over the pixels of a decoded image, with the nearest neighbour resampling of wxImage::Rescale that the EasyEDA parsers call before it.
+// Port of KiCad 10.0.8 eeschema/gfx_import_utils.cpp (ConvertImageToPolygons, ConvertImageToLibShapes) over the pixels of a decoded image, with the resampling of wxImage::Scale (quality normal: ResampleBilinear and ResampleBox) that the EasyEDA parsers call before it.
 
 use std::collections::BTreeMap;
 
@@ -38,26 +38,97 @@ impl Pixels {
     }
 
     pub fn rescale(&self, width: i32, height: i32) -> Pixels {
-        if width < 1 || height < 1 {
+        if width < 1 || height < 1 || (width == self.width && height == self.height) {
             return self.clone();
         }
-        let x_delta = (i64::from(self.width) << 16) / i64::from(width);
-        let y_delta = (i64::from(self.height) << 16) / i64::from(height);
+        if width <= self.width && height <= self.height {
+            let shrink_x = f64::from(self.width) / f64::from(width);
+            let shrink_y = f64::from(self.height) / f64::from(height);
+            let shrink = shrink_x.min(shrink_y) as i32;
+            let bilinear = self.resample_bilinear(width * shrink, height * shrink);
+            if shrink == 1 { bilinear } else { bilinear.resample_box(width, height) }
+        } else {
+            self.resample_box(width, height)
+        }
+    }
+
+    fn resample_box(&self, width: i32, height: i32) -> Pixels {
+        let boxes = |old: i32, new: i32| -> Vec<(i32, i32)> {
+            let mut v = 0i32;
+            (0..new)
+                .map(|_| {
+                    let start = v / new;
+                    v += old;
+                    (start, if v % new != 0 { v / new } else { v / new - 1 })
+                })
+                .collect()
+        };
+        let (vertical, horizontal) = (boxes(self.height, height), boxes(self.width, width));
         let mut rgb = Vec::with_capacity((width * height) as usize);
         let mut alpha = self.alpha.as_ref().map(|_| Vec::with_capacity((width * height) as usize));
-        let mut y = 0i64;
-        for _ in 0..height {
-            let line = (y >> 16) as usize * self.width as usize;
-            let mut x = 0i64;
-            for _ in 0..width {
-                let source = line + (x >> 16) as usize;
-                rgb.push(self.rgb[source]);
-                if let (Some(target), Some(from)) = (alpha.as_mut(), self.alpha.as_ref()) {
-                    target.push(from[source]);
+        for &(y_start, y_end) in &vertical {
+            for &(x_start, x_end) in &horizontal {
+                let averaged = f64::from((y_end - y_start + 1) * (x_end - x_start + 1));
+                let (mut red, mut green, mut blue, mut opacity) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+                for y in y_start..=y_end {
+                    for x in x_start..=x_end {
+                        let (r, g, b, a) = self.pixel(x, y);
+                        if self.alpha.is_some() {
+                            red += f64::from(r * a);
+                            green += f64::from(g * a);
+                            blue += f64::from(b * a);
+                            opacity += f64::from(a);
+                        } else {
+                            red += f64::from(r);
+                            green += f64::from(g);
+                            blue += f64::from(b);
+                        }
+                    }
                 }
-                x += x_delta;
+                if let Some(target) = alpha.as_mut() {
+                    rgb.push(if opacity != 0.0 { [(red / opacity) as u8, (green / opacity) as u8, (blue / opacity) as u8] } else { [0, 0, 0] });
+                    target.push((opacity / averaged) as u8);
+                } else {
+                    rgb.push([(red / averaged) as u8, (green / averaged) as u8, (blue / averaged) as u8]);
+                }
             }
-            y += y_delta;
+        }
+        Pixels { width, height, rgb, alpha }
+    }
+
+    fn resample_bilinear(&self, width: i32, height: i32) -> Pixels {
+        let precalc = |old: i32, new: i32| -> Vec<(i32, i32, f64, f64)> {
+            let max = old - 1;
+            (0..new)
+                .map(|at| {
+                    let source = if new > 1 { f64::from(at) * (f64::from(old - 1) / f64::from(new - 1)) } else { f64::from(max) / 2.0 };
+                    let first = source as i32;
+                    let second = if first == max { first } else { first + 1 };
+                    let fraction = source - f64::from(source as i32);
+                    (first.clamp(0, max), second.clamp(0, max), fraction, 1.0 - fraction)
+                })
+                .collect()
+        };
+        let (vertical, horizontal) = (precalc(self.height, height), precalc(self.width, width));
+        let mut rgb = Vec::with_capacity((width * height) as usize);
+        let mut alpha = self.alpha.as_ref().map(|_| Vec::with_capacity((width * height) as usize));
+        for &(y1, y2, dy, dy1) in &vertical {
+            for &(x1, x2, dx, dx1) in &horizontal {
+                let channel = |pick: &dyn Fn(usize) -> f64| {
+                    let at = |y: i32, x: i32| (y * self.width + x) as usize;
+                    let first = pick(at(y1, x1)) * dx1 + pick(at(y1, x2)) * dx;
+                    let second = pick(at(y2, x1)) * dx1 + pick(at(y2, x2)) * dx;
+                    (first * dy1 + second * dy + 0.5) as u8
+                };
+                rgb.push([
+                    channel(&|at| f64::from(self.rgb[at][0])),
+                    channel(&|at| f64::from(self.rgb[at][1])),
+                    channel(&|at| f64::from(self.rgb[at][2])),
+                ]);
+                if let (Some(target), Some(source)) = (alpha.as_mut(), self.alpha.as_ref()) {
+                    target.push(channel(&|at| f64::from(source[at])));
+                }
+            }
         }
         Pixels { width, height, rgb, alpha }
     }

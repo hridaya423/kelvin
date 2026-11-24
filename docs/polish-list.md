@@ -55,3 +55,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
 - interchange | Choose Project to Import | the rows have no radio mark
 - interchange | Project import of non-KiCad projects | the order in which the two frames of KiCad save the shared net settings is not visible in the source; Kelvin imports the schematic first and lets the board replace the default class, the other classes and the patterns
+- interchange | JPEG pictures that are rotated, mirrored or turned to grey | the JPEG decoder (`image` crate) differs from libjpeg by up to 3 levels, so the saved PNG differs by that much in a few pixels

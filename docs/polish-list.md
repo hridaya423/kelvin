@@ -53,3 +53,11 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Apply Design Block Layout | snapshot verdict open
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
+- pcbdlg | Geographical Reannotation | the grid is one number, not KiCad's list of board grids; the eight orders have text, not bitmaps; the change log has no Save report button
+- pcbdlg | Set Track and Via Properties | track width, via diameter and via drill are numbers, not choices from the pre-defined sizes of the board setup
+- pcbdlg | Repeat Multichannel Layout | the reasons of a topology mismatch show in the status text of the row, not in the details window that the help icon opens
+- pcbdlg | Pad Properties | the parent footprint info line and the flipped warning are not shown; the confirmation before a non-circular hole turns backdrills and post-machining off is not asked
+- pcbdlg | Tuning Pattern Properties | the skew mode keeps the labels Target length and Target delay (KiCad: Target Skew and Target Skew Delay); the length unit is the display unit of Kelvin
+- pcbdlg | Rule area properties placement | a placement source that the board lacks is not listed as Not found on board: <name>
+- pcbdlg | Display html text | the links (open in the browser) and the type-to-search bar of the HTML message box are not built
+- pcbdlg | Eda reorderable list dialog | Select Columns of the chooser is a checkbox list with Move Up and Move Down (shell/chooser_columns.rs), not the Available and Enabled lists; Up and Down are text, not arrows

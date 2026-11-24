@@ -444,6 +444,7 @@ pub static QUERIES: &[QueryDef] = &[
     super::sch_net_navigator::CONNECTION_AT,
     super::sch_sheet::SHEET_PIN_SYNC,
     super::sch_move_to_sheet::SHEET_DROP_TARGET,
+    super::sch_drag::DRAG_NET_COLLISION,
     super::sch_clipboard::CLIPBOARD_COPY,
     super::sch_copy_text::COPY_AS_TEXT,
     super::sch_wire_label::WIRE_LABEL_NAME,

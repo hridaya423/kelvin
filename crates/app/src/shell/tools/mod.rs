@@ -26,6 +26,7 @@ pub(super) mod bounding_boxes;
 pub mod cursor_view;
 pub mod grid_view;
 mod inline_drag;
+mod net_collision;
 mod draw_dimension;
 mod draw_marks;
 mod draw_import;
@@ -854,6 +855,10 @@ pub fn refresh_sheet_draw(s: &mut State) {
 
 pub fn drag_scene(s: &mut State) {
     sheet_draw::scene_drag(s);
+}
+
+pub fn drag_collision_scene(s: &mut State) {
+    sheet_draw::scene_drag_collision(s);
 }
 
 pub fn drop_scene(s: &mut State) {

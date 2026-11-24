@@ -1,5 +1,49 @@
 # Lane `output`
 
+## Handoff 2026-11-23 20:30 (stopped by the user's order of 2026-11-23 20:21)
+
+Branch `t3/specctra-ses-import` (worktree `C:/Users/mukes/.t3/worktrees/kicadrust/t3-d770cb6b-0c243262f3a8983d`), build directory `C:/kelvin-build/target-output`, scratch `C:/kelvin-build/tmp-output`. Everything below is committed; `dev` was merged into the branch at 19:59 (`4877e5f90`). My processes are stopped (the gate chain `chain.sh`, the gate `fabdrill` and its `xtask.exe`, by process id); `C:/kelvin-build/gates-output/running` is removed. After this turn I start nothing until the user says go.
+
+### Row in work and what is open
+
+Lane output has no open feature row (`python C:/kelvin-build/next-rows.py output 500`: 0 rows). Open work, in this order:
+
+1. The four export-dialog rows that the orchestrator moved to me at 20:18 and that wait for a whole-corpus gate against `kicad-cli`: Plot (`dialog_plot`), Generate Drill Files, Generate Placement Files, Export ODB++ (rows in `docs/parity/11-dialogs.md`, the note `unverified: the oracle gate ... did not run on the whole corpus`). Run them one at a time from a copy of the gate program: `CARGO_TARGET_DIR=C:/kelvin-build/target-output cargo xtask comments` (builds `xtask.exe`), then `bash C:/kelvin-build/lane-gate.sh output <name> <seconds> fab-export-compare drill`, then `pos`, `odb`, then `board-plot-compare` (the plot dialog). The chain script `C:/kelvin-build/tmp-output/chain.sh` does these four in turn (it waits for the gate lock). When a gate passes: remove the note of its row and name the run. Earlier whole-corpus numbers (2026-11-20, `docs/progress/fab-export.md`): drill 581 equal, pos 269, odb 129, 0 different.
+   - `fabdrill` was stopped at 20:27 after 73 cases of 581: 73 `ok`, 0 `DIFF`, 0 `KICAD-FAILED` (log `C:/kelvin-build/gates-output/fabdrill.log`, first boards only; start it again from the beginning).
+2. The rows with an `unverified: ` note that stay mine (`python C:/kelvin-build/unverified.py output`, 11 rows, weight 24 before the 20:18 move): (c) `Job set file .kicad_jobset` (keys of 23 job classes and 184 defaults compared with KiCad: equal; byte identity with a file that KiCad 10 wrote is open, no oracle writes one), `BOM and netlist plugin scripts` (the stock scripts need Python; idea: port the 10 scripts of `eeschema/python_scripts/` natively and compare with real runs of `D:/KiCad/bin/python.exe`; they sit in `D:/KiCad/bin/scripting/plugins`), `Project local settings .kicad_prl` (`cargo xtask project-roundtrip`: 0 identical, 2 older-format = CRLF only; one KiCad 10 LF file would close it); (d) Package of Kelvin, Stock data without a KiCad install, the three generator rows (lanes checks and board run `generators-compare`; do nothing), Show Datasheet (steps for the relay below), Project archiver.
+3. `docs/polish-list.md`: my lines are Render PCB Job Options, Draw Bounding Boxes, View Selected Footprint, Atomic save and file lock, Board painter text box plot position, Print.
+
+### Done today (2026-11-23), all committed
+
+- Print: printer name and output file in the job, `Microsoft Print to PDF`, interactive test passed in the desktop session at 17:59.
+- Report Bug (row done), Show Datasheet test fixed, Auto-Save recovery before open, Execute Command Job Settings (variable rows insert on a double click, one heading, completion buttons, file test; snapshot `D:/kelvin/snaps/output/s104-job-execute.png`), Draw Bounding Boxes, Show Context Menu, design block library row writer.
+- List check of `kicad-cli`: 43 leaf subcommands against 42 rows (`pcb export hpgl` is the KiCad 10 stub), 621 options all listed, 24 `REGISTER_JOB` types all implemented; nothing missing.
+- Network rows: `cargo xtask pcm-live` run (150 packages, installed `com.maximekahn.kicadmaxcolors 1.0.0`, exit 0) noted on the four PCM rows; engine test `a_local_stand_in_provider_runs_discovery_sign_in_with_pkce_refresh_download_and_sign_out` (local provider: authorization page, loopback redirect, PKCE, refresh, download, revoke) passes; the real sign-in is the `#[ignore]` test `interactive_sign_in_against_a_real_provider` (`KELVIN_REMOTE_PROVIDER_URL`).
+- Board painter: `pcb-scene-compare` on the whole corpus, 220 of 220 layers pass (210 plus 10 dimension layers), run `scenefull` 18:30 to 20:23, 6792 s, log `C:/kelvin-build/gates-output/scenefull.log`; row `Board painter: layers that differ from the SVG oracle` is `done`; `microwave` F.SilkS closed (raster threshold: 8 small texts, same places, 11 % less coverage); the gate got a supersampled retry and a coverage criterion for layers with under 100 ink pixels, the dimension layers, and a corrected blurred score (factor 9).
+- Triage of 19:59 done: 4 rows to the polish list, the others keep their note with what they need.
+
+### Steps for the relay: Show Datasheet (native file selector, desktop session)
+
+1. Start `kelvin-app` on `D:/kelvin/ref/kicad/demos/pic_programmer`, open the schematic. 2. Select a symbol, set its Datasheet field to `*.pdf`. 3. With the symbol selected press D. 4. Expect the Windows file selector; choose a PDF. 5. Expect the PDF in the default viewer. 6. Press D again, cancel the selector: expect no viewer and no error toast. 7. Report pass or fail on the row `Show Datasheet`.
+
+### Gates of this lane on the whole corpus, measured
+
+| Gate | Time | Result | Log |
+| --- | --- | --- | --- |
+| `pcb-scene-compare` (220 layers, copy of the gate program, 2026-11-23) | 6792 s | 220 pass, 0 fail | `gates-output/scenefull.log` |
+| `pcb-scene-compare microwave` (7 layers) | 973 s | 6 pass, F.SilkS failed before the fix | `mw2.log` |
+| `drc-compare` (2026-11-23 16:29) | 2792 s | exit 0 | `drccmp.log` |
+| `pcb-roundtrip` | 396 s | exit 0 | `pcbrt.log` |
+| `pcb-roundtrip stock/` | 538 s | exit 1 (known, stock footprints, see `docs/parity/08-formats.md`) | `fpstock.log` |
+| `barcode-compare` | 146 s | exit 0 | |
+| `cli-parity` | 14 s | exit 0 | |
+| `fab-export-compare drill` | stopped at 20:27 | 73 ok of 581, 0 diff | `fabdrill.log` |
+| `fab-export-compare pos`, `odb`, `board-plot-compare` | not run today | last whole-corpus run 2026-11-20 (see `fab-export.md`): pos 269, odb 129 equal | |
+| `project-roundtrip` (20:20) | about 2 min | 324 identical, 126 older-format, 1 different (`keepout_disallow.kicad_pro`, known, key order), 0 error | |
+
+The gate shell script is `C:/kelvin-build/lane-gate.sh <lane> <name> <seconds> <xtask args>`; one gate per lane at a time; results in `C:/kelvin-build/gates-output/summary.txt`.
+
+
 Branch `t3/output-lane-port`. Build directory `C:/kelvin-build/target-output`. Brief `docs/briefs/lane-output.md`.
 
 ## Round 0: step 0 (lane base)
@@ -416,6 +460,9 @@ Model `claude-sonnet-5-5`. Branch `t3/specctra-ses-import`. `git merge --no-ff t
 SES import: `specctra/import.rs` read against `specctra_import.cpp` line by line (`scale`, `mapPt`, `makeTRACK`, `makeARC`, `makeVIA`, `FromSESSION`, `ImportSpecctraSession`): the port matches. `DeleteMARKERs` needs no code: the board model stores no DRC markers.
 
 ## For the orchestrator
+
+2026-11-23 20:35 (lane output) state: painter gate `scenefull` 220 of 220 layers pass (row `Board painter` done, microwave F.SilkS closed, dimension layers compared); chain `C:/kelvin-build/tmp-output/chain.sh` runs one after another from copies of the gate program: `fab-export-compare drill` (log `fabdrill`), then `pos` (`fabpos`), `odb` (`fabodb`), then `board-plot-compare` (`bplot`), results in `C:/kelvin-build/gates-output/summary.txt`; when a gate passes, remove the `unverified: ` note of its row in `docs/parity/11-dialogs.md` (Generate Drill Files, Generate Placement Files, Export ODB++, Plot) and name the run. Print row: note removed, polish line added. Open (c) rows of mine: Job set file `.kicad_jobset` (defaults per key, no oracle), BOM and netlist plugin scripts (Python needed), Project local settings `.kicad_prl` (no KiCad 10 file in the corpus; CRLF only).
+2026-11-23 20:35 steps for the relay, Show Datasheet (native file selector, desktop session): 1. Start `kelvin-app` on `D:/kelvin/ref/kicad/demos/pic_programmer` and open the schematic. 2. Select a symbol and set its Datasheet field to `*.pdf` (a wildcard name). 3. With the symbol selected press D (Show Datasheet). 4. Expect the file selector of Windows (title with the name of the field); choose any PDF. 5. Expect the PDF to open in the default viewer. 6. Press D again with the selector open and cancel it: expect no viewer and no toast of an error. 7. Report pass or fail on the row `Show Datasheet`; on pass the relay removes its `unverified:` note.
 
 triage 2026-11-23: (a) 4 rows/11 (Render PCB Job Options, Draw Bounding Boxes, View Selected Footprint, Atomic save and file lock), (b) 0 rows/0, (c) 3 rows/7 (Job set file `.kicad_jobset` byte identity, BOM and netlist plugin scripts, Project local settings `.kicad_prl`), (d) 8 rows/17: Package of Kelvin (a Linux machine and a macOS machine to build and run the packages), Stock data without a KiCad install (a macOS machine for the bundle branch), Update All Tuning Patterns, Rebuild All Generators, Rebuild Selected Generators (one session in the KiCad 10 GUI with the real mouse to tune and rebuild a generator, docs/progress/generators.md), Print... (a paper printer with paper), Show Datasheet (the native file selector, a real mouse in the desktop session), Project archiver (a Unix machine for the chmod form). Other state, 2026-11-23 19:56 order: work until 05:00 on 2026-11-24, commit every step, whole-corpus painter gate `scenefull` runs since 18:30 (143 of about 210 layers, 0 failures so far).
 

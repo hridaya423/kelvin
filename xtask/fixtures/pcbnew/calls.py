@@ -1448,12 +1448,12 @@ for relative, text in (
         handle.write(text)
 
 
-def plugin_lines(text):
-    return sorted(line.replace(PLUGIN_ROOT, "<root>").replace("\\", "/") for line in text.split("\n") if PLUGIN_ROOT in line)
-
-
 def in_root(path):
-    return path.replace(PLUGIN_ROOT, "<root>").replace("\\", "/")
+    return path.replace("\\", "/").replace(PLUGIN_ROOT.replace("\\", "/"), "<root>")
+
+
+def plugin_lines(text):
+    return sorted(in_root(line) for line in text.split(chr(10)) if "<root>" in in_root(line))
 
 
 call("plugin.LoadPlugins", lambda: pcbnew.LoadPlugins(PLUGIN_ROOT.replace("\\", "/")))
@@ -3798,7 +3798,7 @@ call("lset.top2bottom.all", lambda: list(LSL.AllLayersMask().SeqStackupTop2Botto
 call("lset.top2bottom.empty", lambda: [list(LSL().SeqStackupTop2Bottom()), list(LSL().SeqStackupTop2Bottom(0))])
 call("lset.orders.all", lambda: [list(LSL.AllLayersMask().UIOrder()), list(LSL.AllLayersMask().CuStack()), list(LSL.AllLayersMask().TechAndUserUIOrder())])
 call("lset.static_alias", lambda: (lambda a: (a.AddLayer(5), lsl_st(LSL.UserMask()))[1])(LSL.UserMask()))
-call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()))[1])(LSL.AllCuMask()))
+call("lset.static_alias2", lambda: (lambda a: (a.ClearCopperLayers(), lsl_st(LSL.AllCuMask()), [a.AddLayer(layer) for layer in range(0, 64, 2)])[1])(LSL.AllCuMask()))
 
 SMV = pcbnew.VECTOR2I
 SMS = pcbnew.SEG

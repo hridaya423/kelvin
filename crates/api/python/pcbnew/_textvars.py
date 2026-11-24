@@ -1,4 +1,5 @@
-import datetime
+import os
+import subprocess
 
 MAX_RESOLVE_DEPTH = 6
 ESCAPED_DOLLAR = "<<<ESC_DOLLAR:"
@@ -152,24 +153,78 @@ def resolve_text_vars(source, resolver, depth):
     return text
 
 
-def _title_block_var(board, token):
-    block = board.GetTitleBlock()
-    now = datetime.datetime.now(datetime.timezone.utc)
+def project_info(project):
+    board = getattr(project, "value", None)
+    session = getattr(board, "_session", None)
+    if session is None:
+        return ("", {}, "")
+    info = session.__dict__.get("_project_info")
+    if info is None:
+        variables = dict(session.board.get_project().get_text_variables().variables)
+        info = session._project_info = (os.path.splitext(os.path.basename(session.filename))[0], variables, os.path.dirname(os.path.abspath(session.filename)))
+    return info
+
+
+def _commit_hash(folder, short):
+    command = ["git", "-C", folder, "rev-parse"] + (["--short"] if short else []) + ["HEAD"]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return "no hash"
+    return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else "no hash"
+
+
+def project_resolver(project):
+    from ._board import TITLE_BLOCK
+
+    name, variables, folder = project_info(project)
+    fixed = {
+        "PROJECTNAME": lambda: name,
+        "CURRENT_DATE": TITLE_BLOCK.GetCurrentDate,
+        "CURRENT_TIME_HH_MM_SS": TITLE_BLOCK.GetCurrentTimeHHMMSS,
+        "CURRENT_TIME_LOCALE": TITLE_BLOCK.GetCurrentTimeLocale,
+        "VCSHASH": lambda: _commit_hash(folder, False),
+        "VCSSHORTHASH": lambda: _commit_hash(folder, True),
+    }
+
+    def resolve(token):
+        if token[0] in fixed:
+            token[0] = fixed[token[0]]()
+            return True
+        if token[0] in variables:
+            token[0] = variables[token[0]]
+            return True
+        return False
+
+    return resolve
+
+
+def title_block_resolve(block, token, project):
+    from ._board import TITLE_BLOCK
+
     if token == "ISSUE_DATE":
-        return block.GetDate()
-    if token == "CURRENT_DATE":
-        return now.strftime("%Y-%m-%d")
-    if token == "CURRENT_TIME_HH_MM_SS":
-        return now.strftime("%H:%M:%S")
-    if token == "REVISION":
-        return block.GetRevision()
-    if token == "TITLE":
-        return block.GetTitle()
-    if token == "COMPANY":
-        return block.GetCompany()
-    if len(token) == 8 and token[:7] == "COMMENT" and token[7] in "123456789":
-        return block.GetComment(int(token[7]) - 1)
-    return None
+        value = block.GetDate()
+    elif token == "CURRENT_DATE":
+        value = TITLE_BLOCK.GetCurrentDate()
+    elif token == "CURRENT_TIME_HH_MM_SS":
+        value = TITLE_BLOCK.GetCurrentTimeHHMMSS()
+    elif token == "CURRENT_TIME_LOCALE":
+        value = TITLE_BLOCK.GetCurrentTimeLocale()
+    elif token == "REVISION":
+        value = block.GetRevision()
+    elif token == "TITLE":
+        value = block.GetTitle()
+    elif token == "COMPANY":
+        value = block.GetCompany()
+    elif len(token) == 8 and token[:7] == "COMMENT" and token[7] in "123456789":
+        value = block.GetComment(int(token[7]) - 1)
+    else:
+        return None
+    if project is not None and token != "CURRENT_DATE":
+        value = expand_text_vars(value, project_resolver(project))
+    if value == "${" + token + "}":
+        return None
+    return value
 
 
 def board_resolve(board, token, depth):
@@ -198,7 +253,20 @@ def board_resolve(board, token, depth):
         return filename
     if token == "VARIANT" or token == "VARIANT_DESC":
         return ""
-    return _title_block_var(board, token)
+    project = board_project(board)
+    value = title_block_resolve(board.GetTitleBlock(), token, project)
+    if value is not None:
+        return value
+    box = [token]
+    if project_resolver(project)(box):
+        return box[0]
+    return dict(board.GetProperties().items()).get(token)
+
+
+def board_project(board):
+    from ._board_extra import pointer
+
+    return pointer("PROJECT *", board)
 
 
 def footprint_resolve(board, footprint, token, depth):

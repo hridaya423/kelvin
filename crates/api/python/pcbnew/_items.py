@@ -564,10 +564,42 @@ class NETINFO_ITEM(BOARD_ITEM):
     _class_name = "NETINFO_ITEM"
     _type = C.PCB_NETINFO_T
 
+    _current = True
+
     def __init__(self, name="", code=0, board=None):
+        if not isinstance(name, str):
+            name, code, board = (code if isinstance(code, str) else ""), (board if isinstance(board, int) else 0), name
         super().__init__(None, board)
-        self._name = name if isinstance(name, str) else ""
+        self._name = name
         self._code = code
+
+    def IsCurrent(self):
+        return self._current
+
+    def SetIsCurrent(self, isCurrent):
+        if not isinstance(isCurrent, bool):
+            raise TypeError("in method 'NETINFO_ITEM_SetIsCurrent', argument 2 of type 'bool'")
+        self._current = isCurrent
+
+    def Clear(self):
+        return None
+
+    def GetNetClass(self):
+        from ._board_extra import pointer
+
+        return pointer("std::shared_ptr< NETCLASS > const &")
+
+    def GetNetClassSlow(self):
+        if self._board is None:
+            raise AttributeError("NETINFO_ITEM without a board has no net class")
+        return self._board._effective_net_class(self._name)
+
+    def SetNetClass(self, aNetClass):
+        from ._netclass import NETCLASS
+
+        if not isinstance(aNetClass, NETCLASS):
+            raise TypeError("in method 'NETINFO_ITEM_SetNetClass', argument 2 of type 'std::shared_ptr< NETCLASS > const &'")
+        return None
 
     def GetNetname(self):
         return self._name
@@ -1247,6 +1279,16 @@ class ZONE(ZONE_VIEW, BOARD_CONNECTED_ITEM):
 
     def _net_message(self):
         return self._proto.copper_settings.net
+
+    def _start_area(self, aLayer, aPosition, aHatch):
+        from ._layers import layer_to_proto
+
+        del self._proto.layers[:]
+        self._proto.layers.append(layer_to_proto(aLayer))
+        point = self._proto.outline.polygons.add().outline.nodes.add().point
+        point.x_nm, point.y_nm = aPosition.x, aPosition.y
+        self._proto.border.style = int(aHatch) + 1
+        self._touch()
 
     def GetZoneName(self):
         return self._proto.name

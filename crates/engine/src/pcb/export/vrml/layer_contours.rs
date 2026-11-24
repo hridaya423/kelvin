@@ -95,8 +95,8 @@ pub fn convert_brd_layer_to_polygonal_contours(
     connectivity: &ConnectivityData,
     layer: PcbLayerId,
     outlines: &mut ShapePolySet,
+    max_error: i32,
 ) -> Result<(), ExportError> {
-    let max_error = board.design.max_error;
     let error_loc = ErrorLoc::Inside;
     for track in &board.tracks {
         match track {

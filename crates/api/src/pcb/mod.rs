@@ -17,6 +17,7 @@ mod query_board;
 mod query_shape;
 mod query_shape_poly;
 mod query_item;
+mod query_netclass;
 mod session;
 mod stackup;
 mod variants;

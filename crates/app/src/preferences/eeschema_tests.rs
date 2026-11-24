@@ -536,6 +536,9 @@ fn the_fast_grid_labels_of_the_grid_pages_name_the_keys_that_the_keymap_binds() 
     let mut s = State::blank();
     s.open_preferences();
     assert_eq!(s.preferences.as_ref().unwrap().fast_grid_keys, ["Alt+1", "Alt+2"]);
+}
+
+#[test]
 fn the_data_sources_page_lists_the_installed_data_sources_sorted_with_version_and_repository_and_says_so_when_there_is_none() {
     use crate::pcm_dialog::{Setup, installed_data_source_labels};
     let directory = std::env::temp_dir().join(format!("kelvin-data-sources-{}", std::process::id()));

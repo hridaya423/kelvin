@@ -550,10 +550,14 @@ def collide_shapes(a, b, clearance, want_actual, want_location, want_mtv):
 
 def collide_single_shapes(a, b, clearance, want_actual, want_location, want_mtv):
     entry = _PAIRS.get((a.Type(), b.Type()))
+    if getattr(a, "_arcs", None) or getattr(b, "_arcs", None):
+        entry = None
     if a.Type() == C.SH_NULL or b.Type() == C.SH_NULL:
         return False, None, None, None
     if entry is None:
-        raise NotImplementedError(f"collision of {type(a).__name__} with {type(b).__name__} is not ported")
+        from ._shape_engine import engine_collide
+
+        return engine_collide(a, b, clearance, want_actual, want_location, want_mtv)
     function, reverse = entry
     if reverse:
         hit, actual, location, mtv = function(b, a, clearance, want_actual, want_location, want_mtv)
@@ -786,8 +790,12 @@ def nearest_points_call(shape, other, point_this, point_other):
         if not isinstance(value, VECTOR2I):
             raise TypeError(f"in method 'SHAPE_NearestPoints', argument {position} of type 'VECTOR2I &'")
     entry = _NEAREST.get((shape.Type(), other.Type()))
+    if getattr(shape, "_arcs", None) or getattr(other, "_arcs", None):
+        entry = None
     if entry is None:
-        raise NotImplementedError(f"nearest points of {type(shape).__name__} and {type(other).__name__} are not ported")
+        from ._shape_engine import engine_nearest_points
+
+        return engine_nearest_points(shape, other, point_this, point_other)
     function, reverse = entry
     if reverse:
         points = _swap(function(other, shape))

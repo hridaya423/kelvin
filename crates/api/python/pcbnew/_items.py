@@ -721,7 +721,10 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
         return self.GetStart() == self.GetEnd()
 
     def GetEffectiveShape(self, *_arguments):
-        raise NotImplementedError("PCB_TRACK.GetEffectiveShape")
+        from ._shape_base import as_shape_view
+        from ._shape_simple import SHAPE_SEGMENT
+
+        return as_shape_view(SHAPE_SEGMENT(self.GetStart(), self.GetEnd(), self.GetWidth()))
 
 
 class PCB_ARC(PCB_TRACK):
@@ -741,6 +744,13 @@ class PCB_ARC(PCB_TRACK):
 
     def GetMid(self):
         return vector(self._proto.mid)
+
+    def GetEffectiveShape(self, *_arguments):
+        from ._shape_arc import SHAPE_ARC
+        from ._shape_base import as_shape_view
+
+        (sx, sy), (mx, my), (ex, ey) = self._points()
+        return as_shape_view(SHAPE_ARC._from_state([sx, sy, mx, my, ex, ey, self.GetWidth()]))
 
     def SetMid(self, point):
         set_vector(self._proto.mid, point)

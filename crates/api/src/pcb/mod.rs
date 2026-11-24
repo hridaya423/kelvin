@@ -14,6 +14,8 @@ mod specctra;
 mod merge_primitives;
 mod query;
 mod query_board;
+mod query_shape;
+mod query_shape_poly;
 mod session;
 mod stackup;
 mod variants;

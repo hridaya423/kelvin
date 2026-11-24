@@ -53,3 +53,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Apply Design Block Layout | snapshot verdict open
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
+- output | Job set file `.kicad_jobset` | no KiCad command writes a jobset, so byte identity with a KiCad 10 file is checked by key, default and layout only
+- output | Generate Drill Files | the drill map stays a toggle of the job (KiCad has a separate button); the long Excellon form has no scroll cue

@@ -59,7 +59,7 @@ fn click_tracks_with_the_delete_tool(s: &mut State) -> (usize, usize) {
 }
 
 #[test]
-fn the_click_action_gives_a_running_tool_a_press_and_a_release_at_the_cursor_once_the_canvas_took_a_press() {
+fn the_click_action_gives_a_running_tool_a_press_and_a_release_at_the_cursor_also_before_the_canvas_took_a_press() {
     if !Path::new(PIC).is_file() {
         return;
     }
@@ -75,8 +75,9 @@ fn the_click_action_gives_a_running_tool_a_press_and_a_release_at_the_cursor_onc
     let canvas = super::layout_tests::rect_of(&rt, &format!("canvas{}", super::BOARD));
     let centre = (canvas[0] + canvas[2] / 2.0, canvas[1] + canvas[3] / 2.0);
     let (mut before, mut after) = (0, 0);
+    rt.update(|s: &mut State, _| assert!(s.tools.press.is_none(), "no press reached the canvas yet"));
     rt.update(|s: &mut State, _| (before, after) = click_tracks_with_the_delete_tool(s));
-    assert_eq!(before, after, "no press reached the canvas yet, so the keyboard click has no template to start from");
+    assert_eq!(after, before - 1, "the keyboard click works with no mouse press before it");
     rt.update(|s: &mut State, _| s.tools.active = None);
     rt.pointer_down(centre.0, centre.1);
     rt.pointer_up(centre.0, centre.1);
@@ -123,4 +124,19 @@ fn a_double_click_on_a_field_of_the_selected_symbol_opens_text_item_properties_o
     let form = s.palette.form.as_ref().expect("the form of Text Item Properties is open");
     assert_eq!(form.values()["field"], name, "the form shows the field under the cursor");
     assert!(!s.ui.inspector_open, "the double click on a field opens the field and not the inspector");
+}
+
+#[test]
+fn the_enter_key_clicks_in_the_symbol_editor_and_the_delete_tool_removes_the_shape_under_the_cursor() {
+    let Some(mut s) = super::symbol_editor::tests::editor() else { return };
+    s.open_library_symbol("74xx:74LS280".into(), true);
+    s.canvases[super::SYMBOL].set_viewport([1200.0, 800.0]);
+    let (id, at) = s.symbol_editor.parts.iter().filter(|part| part.shape).find_map(|part| part.anchors.first().map(|anchor| (part.id, anchor.pos))).expect("the symbol has a shape with an anchor");
+    s.canvases[super::SYMBOL].jump_to(([f64::from(at.x), f64::from(at.y)], 2e-5));
+    s.ui.pointer = Some(tools::screen(&s, at));
+    assert!(s.tools.press.is_none(), "no press reached the canvas yet");
+    s.run(Action::DeleteTool);
+    assert!(matches!(s.tools.active, Some(Active::Delete)), "the Delete tool runs in the symbol editor");
+    s.run(Action::CursorClick);
+    assert!(!s.symbol_editor.parts.iter().any(|part| part.id == id), "the Enter key clicks, and the tool deletes the shape under the cursor");
 }

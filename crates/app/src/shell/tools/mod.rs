@@ -893,7 +893,10 @@ pub fn click_at_cursor(s: &mut State, double: bool) {
 }
 
 fn click_running_tool(s: &mut State, point: [f32; 2], double: bool) {
-    let Some(template) = s.tools.press else { return };
+    let template = s.tools.press.unwrap_or_else(|| {
+        let viewport = canvas(s).viewport();
+        Drag::at_point(Phase::Down, point[0], point[1], viewport[0] as f32, viewport[1] as f32, 1)
+    });
     for clicks in 1..=if double { 2 } else { 1 } {
         for phase in [Phase::Down, Phase::Up] {
             let mut d = template;

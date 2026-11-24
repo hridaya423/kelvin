@@ -97,3 +97,24 @@ fn add_footprint_to_board_closes_the_viewer_and_places_the_footprint_on_the_boar
     assert_eq!(board.footprints.iter().map(|footprint| footprint.fpid.format()).collect::<Vec<_>>(), ["Mini:R_Mini"]);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn the_3d_tab_of_the_viewer_draws_the_library_model_of_the_footprint_with_its_body() {
+    const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
+    if !std::path::Path::new(PIC).is_file() || !std::path::Path::new("D:/KiCad/share/kicad/3dmodels/Resistor_SMD.3dshapes/R_0603_1608Metric.step").is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(crate::shell::open::open(std::path::Path::new(PIC), s.look(), None).unwrap());
+    s.set_view(View::Board);
+    s.open_footprint_viewer();
+    s.fpv_click_library("Resistor_SMD");
+    s.fpv_click_footprint("R_0603_1608Metric");
+    s.fpv_show_3d(true);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !s.take_footprint_3d(1.0) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let built = s.viewer3d.preview.built.as_ref().expect("the footprint builds without error");
+    assert!(!built.lists.model_vertices.is_empty(), "the STEP model of R_0603_1608Metric is in the scene, not only the pads");
+}

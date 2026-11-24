@@ -20,15 +20,6 @@ def ask(item, name, **arguments):
     return board._session.query(name, **arguments)
 
 
-def own_clearance(item, layer):
-    layer = _layer(layer)
-    board = item.GetBoard()
-    if board is None or getattr(board, "_session", None) is None:
-        return 0
-    board._flush()
-    return board._session.query("item.own_clearance", uuid=item.m_Uuid.AsString(), layer=layer)["value"]
-
-
 def poly_set_from(answer, target=None):
     from ._shape import SHAPE_LINE_CHAIN, SHAPE_POLY_SET
 

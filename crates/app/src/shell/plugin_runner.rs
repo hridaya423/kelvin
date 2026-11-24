@@ -106,6 +106,11 @@ impl Plugins {
         self.api.as_ref().and_then(|manager| manager.get_action(path)).is_some_and(|(plugin, _)| plugin.runtime == PluginRuntimeType::Python)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_manager(&mut self, manager: PluginManager) {
+        self.api = Some(Box::new(manager));
+    }
+
     pub fn interpreter_changed(&mut self, interpreter: &Path) -> bool {
         let Some(manager) = self.api.as_mut() else { return false };
         let queued = manager.handle_python_interpreter_changed(interpreter);

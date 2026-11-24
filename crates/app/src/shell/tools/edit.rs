@@ -32,7 +32,7 @@ pub struct Move {
     patterned: bool,
     pub(super) pattern_preview: Option<super::meander::MovedPattern>,
     hover: bool,
-    snapper: Snapper,
+    pub(super) snapper: Snapper,
     cursor: Option<(V2, Option<Anchor>)>,
     keep_connections: bool,
     placing: Option<Placing>,

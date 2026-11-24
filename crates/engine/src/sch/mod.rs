@@ -7,6 +7,7 @@ use crate::sexpr;
 pub mod annotate;
 pub mod autoplace_fields;
 pub mod bitmap_base;
+pub mod wx_image;
 pub mod bom_plugins;
 pub mod bounding_box;
 pub mod common;

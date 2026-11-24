@@ -616,6 +616,7 @@ class FOOTPRINT_EXTRA:
             field = type(item._field)()
             field.CopyFrom(item._field)
             copy = PCB_FIELD(field, self, self._board)
+            copy._duplicated_field = True
         else:
             copy = item.Clone()
         if hasattr(copy._proto, "id"):

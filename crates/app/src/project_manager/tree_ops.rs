@@ -213,6 +213,10 @@ pub fn open_with(editor: &str, paths: &[PathBuf]) {
     if rune::is_headless() {
         return;
     }
+    start_editor(editor, paths);
+}
+
+pub(crate) fn start_editor(editor: &str, paths: &[PathBuf]) {
     let (program, first) = match editor.split_once(' ') {
         Some((program, rest)) if !Path::new(editor).exists() => (program.to_owned(), Some(rest.to_owned())),
         _ => (editor.to_owned(), None),

@@ -120,11 +120,7 @@ fn unlock(item: &mut BoardItem) {
     }
 }
 
-fn collect(design: &Design, id: Kiid, delta: V2, seen: &mut HashSet<Kiid>, items: &mut Vec<BoardItem>, cells: &[Kiid]) -> Result<(), CommandError> {
-    let id = table_of_cell(&design.pcb().drawings, id).map_or(id, |table| table.uuid);
-    if !seen.insert(id) {
-        return Ok(());
-    }
+fn collect(design: &Design, id: Kiid, delta: V2, items: &mut Vec<BoardItem>, cells: &[Kiid]) -> Result<(), CommandError> {
     let mut item = board_item(design, id)?;
     unlock(&mut item);
     pcb_item::move_item(&mut item, delta);
@@ -137,7 +133,7 @@ fn collect(design: &Design, id: Kiid, delta: V2, seen: &mut HashSet<Kiid>, items
     let members = item.members().cloned().unwrap_or_default();
     items.push(item);
     for member in members {
-        collect(design, member, delta, seen, items, cells)?;
+        collect(design, member, delta, items, cells)?;
     }
     Ok(())
 }
@@ -174,9 +170,13 @@ pub(super) fn copy(design: &Design, ids: &[Kiid], reference: Option<[i64; 2]>) -
     out.board_layers = Some(board.enabled_layers);
     out.board = Some(board);
     let mut items = Vec::new();
-    let mut seen = HashSet::new();
+    let mut promoted = HashSet::new();
     for &id in ids {
-        collect(design, id, delta, &mut seen, &mut items, ids)?;
+        let table = table_of_cell(&board.drawings, id).map(|table| table.uuid);
+        if table.is_some_and(|table| !promoted.insert(table)) {
+            continue;
+        }
+        collect(design, table.unwrap_or(id), delta, &mut items, ids)?;
     }
     out.format_clipboard_header(board);
     for item in &items {

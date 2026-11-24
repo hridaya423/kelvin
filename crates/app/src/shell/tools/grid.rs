@@ -55,6 +55,7 @@ pub struct Snapper {
     pub lines: SnapLineManager,
     pub construction: ConstructionManager,
     pub clones: Vec<(Kiid, serde_json::Value)>,
+    pub references: Vec<V2>,
     pub debug: Option<Box<DebugAnchors>>,
 }
 
@@ -157,6 +158,8 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
     if s.ui.advanced.enable_snap_anchors_debug {
         snapper.debug.get_or_insert_with(Default::default).anchors = anchors.iter().map(|anchor| anchor.pos).collect();
     }
+    let mut anchors = anchors;
+    anchors.extend(snapper.references.iter().filter(|point| (at.x - half..=at.x + half).contains(&point.x) && (at.y - half..=at.y + half).contains(&point.y)).map(|&pos| Anchor { pos, types: PT_NONE }));
     let mut nearest = anchors.into_iter().min_by(|a, c| a.distance(at).total_cmp(&c.distance(at)));
     if s.ui.advanced.enable_snap_anchors_debug {
         snapper.debug.get_or_insert_with(Default::default).nearest = nearest.map(|anchor| anchor.pos);
@@ -185,18 +188,27 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
             .or_else(|| helper.snap_to_construction_lines(at, nearest_grid, grid, snap_range));
         if let Some(point) = on_line.filter(|_| !nearest.is_some_and(|anchor| anchor.distance(at) <= snap_in)) {
             snapper.lines.set_snap_line_end(Some(point));
-            return (point, None);
+            if !snapper.references.contains(&point) {
+                return (point, None);
+            }
         }
     }
     if let Some(held) = snapper.item {
         if held.distance(at) <= snap_out {
+            if let Some(reference) = nearest.filter(|anchor| snapper.references.contains(&anchor.pos) && anchor.distance(at) <= snap_range) {
+                snapper.lines.set_snap_line_origin(reference.pos);
+            }
             snapper.lines.set_snapped_anchor(held.pos);
             return (held.pos, Some(held));
         }
         snapper.item = None;
     }
+    let reference = nearest.filter(|anchor| anchor.distance(at) <= snap_in && snapper.references.contains(&anchor.pos));
+    if let Some(anchor) = reference {
+        snapper.lines.set_snap_line_origin(anchor.pos);
+    }
     match nearest {
-        Some(anchor) if anchor.distance(at) <= snap_in => {
+        Some(anchor) if anchor.distance(at) <= snap_in && reference.is_none() => {
             if let Some(real) = built.filter(|built| !built.constructed && built.anchor.pos == anchor.pos) {
                 snapper.construction.propose_construction_items(construction::temporary_batch(&real.items), false, now_ms);
             }
@@ -206,7 +218,7 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
         }
         _ => {
             snapper.lines.set_snap_line_end(None);
-            if extensions {
+            if extensions && reference.is_none() {
                 let hovered = construction::hover_batch(s, at, keep);
                 if hovered.is_empty() || !s.ui.advanced.extension_snap_activate_on_hover {
                     snapper.construction.cancel_proposal();

@@ -38,38 +38,11 @@ def unescape(text):
 
 
 class EDA_ITEM_READS:
-    def GetEditFlags(self):
-        return 0
-
-    def GetTempFlags(self):
-        return 0
-
-    def IsBrightened(self):
-        return False
-
-    def IsEntered(self):
-        return False
-
-    def IsForceVisible(self):
-        return False
-
-    def IsMoving(self):
-        return False
-
     def IsReplaceable(self):
-        return False
-
-    def IsRollover(self):
-        return False
-
-    def IsShownAsBitmap(self):
         return False
 
     def HasSelectedAncestorGroup(self):
         return False
-
-    def GetRolloverPos(self):
-        return VECTOR2I(0, 0)
 
     def IsGroupableType(self):
         return True
@@ -94,9 +67,6 @@ class EDA_ITEM_READS:
 
     def IsConnected(self):
         return False
-
-    def GetLocalRatsnestVisible(self):
-        return True
 
     def GetTypeDesc(self):
         return TYPE_DESCRIPTIONS.get(self._class_name, self._class_name)
@@ -139,6 +109,7 @@ class TEARDROP_READS:
     def _teardrop(self):
         values = dict(TEARDROP_DEFAULTS)
         if not self._teardrop_field:
+            values.update(getattr(self, "_local_teardrop", {}))
             return values
         from ._items import _unknown_message
         from ._kelvin import KelvinPadTeardropSettings

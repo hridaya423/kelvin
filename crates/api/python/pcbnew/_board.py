@@ -14,6 +14,7 @@ from . import _constants as C
 from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
+from ._board_more import BOARD_MORE
 from ._board_extra import BOARD_EXTRA
 from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
 from ._connectivity import CONNECTIVITY_DATA
@@ -204,7 +205,7 @@ class TITLE_BLOCK:
 LAYER_TYPES = {"signal": C.LT_SIGNAL, "power": C.LT_POWER, "mixed": C.LT_MIXED, "jumper": C.LT_JUMPER, "auxiliary": C.LT_AUX, "front": C.LT_FRONT, "back": C.LT_BACK}
 
 
-class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
+class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     _class_name = "BOARD"
     _type = C.PCB_T
 
@@ -298,7 +299,7 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
     def _nets(self):
         if "nets" not in self._cache:
             nets = {}
-            if self._session is not None:
+            if self._session is not None and not self.__dict__.get("_nets_removed"):
                 command = board_commands.GetNets()
                 command.board.CopyFrom(self._session.document)
                 for net in self._session.client.send(command, board_commands.NetsResponse).nets:
@@ -307,22 +308,15 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         return self._cache["nets"]
 
     def _net_class_name(self, net_name):
-        if "net_classes" not in self._cache:
-            names = list(self._nets())
-            self._cache["net_classes"] = self._session.net_classes(names) if self._session is not None else {}
-        found = self._cache["net_classes"].get(net_name)
-        return "Default" if found is None else NETCLASS(found, self).GetName()
+        return self._effective_net_class(net_name).GetName()
 
     def _effective_net_class(self, net_name):
-        self._net_class_name(net_name)
-        found = self._cache["net_classes"].get(net_name)
-        return self.GetDesignSettings().m_NetSettings.GetDefaultNetclass() if found is None else NETCLASS(found, self)
+        return self.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(net_name)
 
     def _net_class_objects(self):
-        if "net_class_objects" not in self._cache:
-            messages = self._session.all_net_classes() if self._session is not None else []
-            self._cache["net_class_objects"] = {message.name: NETCLASS(message, self) for message in messages}
-        return self._cache["net_class_objects"]
+        settings = self.GetDesignSettings().m_NetSettings
+        settings._load()
+        return dict(settings._classes)
 
     def GetAllNetClasses(self):
         classes = {name: net_class for name, net_class in self._net_class_objects().items() if name != "Default"}
@@ -448,7 +442,7 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         for net in nets.values():
             if net.GetNetCode() == key:
                 return net
-        return None
+        return items.NETINFO_ITEM("", 0, self) if key == 0 else None
 
     def FindFootprintByReference(self, reference):
         for footprint in self._footprints():

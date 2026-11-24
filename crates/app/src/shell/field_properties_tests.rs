@@ -222,3 +222,21 @@ fn the_footprint_button_of_text_item_properties_opens_the_chooser_and_the_choice
     });
     assert_eq!(footprint, Some(chosen), "OK stores it in the Footprint field of the symbol");
 }
+
+#[test]
+fn text_item_properties_disables_the_text_of_a_generated_field_and_enables_it_for_the_others() {
+    let Some((mut s, id)) = schematic() else { return };
+    s.engine_call(kelvin_engine::core::Call { command: "symbol.field_add".into(), args: json!({ "id": id.to_string(), "name": "${QUANTITY}" }) });
+    s.item_action(ItemAction::FieldProperties);
+    let read_only = |s: &State| s.palette.form.as_ref().unwrap().fields.iter().find(|f| f.def.name == "text").unwrap().read_only;
+    assert!(!read_only(&s), "the first field is the reference, an ordinary field");
+    let dialog = s.palette.form.as_ref().unwrap().dialog.unwrap();
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("field", "${QUANTITY}");
+    (dialog.changed)(form, "field");
+    assert!(read_only(&s), "the text of a generated field is disabled");
+    let form = s.palette.form.as_mut().unwrap();
+    form.choose("field", "Value");
+    (dialog.changed)(form, "field");
+    assert!(!read_only(&s), "the text of the value field is enabled again");
+}

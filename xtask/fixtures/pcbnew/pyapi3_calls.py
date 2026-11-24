@@ -33,7 +33,7 @@ call("b3.timestamp", lambda: b3.GetTimeStamp())
 call("b3.timestamp.increment", lambda: (b3.IncrementTimeStamp(), b3.GetTimeStamp())[1])
 call("b3.visible_elements.type", lambda: tn(b3.GetVisibleElements()))
 call("b3.visible_elements.tracks", lambda: b3.GetVisibleElements().Contains(pcbnew.LAYER_TRACKS))
-call("b3.visible_elements.set", lambda: (b3.SetVisibleElements(pcbnew.GAL_SET()), b3.GetVisibleElements().Contains(pcbnew.LAYER_TRACKS))[1])
+call("b3.visible_elements.set", lambda: (lambda saved: (b3.SetVisibleElements(pcbnew.GAL_SET()), b3.GetVisibleElements().Contains(pcbnew.LAYER_TRACKS), b3.SetVisibleElements(saved))[1])(b3.GetVisibleElements()))
 call("b3.visible_elements.set.bad", lambda: b3.SetVisibleElements(5))
 call("b3.page_settings.type", lambda: tn(b3.GetPageSettings()))
 call("b3.page_settings.set", lambda: b3.SetPageSettings(b3.GetPageSettings()))
@@ -182,6 +182,7 @@ call("b3.visible.default_list", lambda: [element for element in range(pcbnew.GAL
 call("b3.visible.set_element", lambda: (bv.SetElementVisibility(pcbnew.LAYER_VIAS, False), bv.IsElementVisible(pcbnew.LAYER_VIAS), bv.GetVisibleElements().Contains(pcbnew.LAYER_VIAS)))
 call("b3.visible.set_all", lambda: (bv.SetVisibleAlls(), [element for element in range(pcbnew.GAL_LAYER_ID_START, pcbnew.GAL_LAYER_ID_END) if bv.IsElementVisible(element)])[1])
 call("b3.visible.mask_roundtrip", lambda: (lambda mask: (mask.set(pcbnew.LAYER_VIAS), bv.SetVisibleElements(mask), bv.IsElementVisible(pcbnew.LAYER_VIAS), bv.IsElementVisible(pcbnew.LAYER_RATSNEST)))(pcbnew.GAL_SET())[2:])
+bv.SetVisibleAlls()
 
 def outline_summary(board, *arguments):
     outlines = pcbnew.SHAPE_POLY_SET()
@@ -193,3 +194,335 @@ call("b3.polygon_outlines", lambda: outline_summary(b3, True))
 call("b3.polygon_outlines.no_infer", lambda: outline_summary(b3, False))
 call("b3.polygon_outlines.npth", lambda: outline_summary(b3, True, None, False, True))
 call("b3.polygon_outlines.bad", lambda: b3.GetBoardPolygonOutlines(5, True))
+
+
+def eda_item_calls_1():
+    b = fresh_board()
+    fp = b.GetFootprints()[0]
+    tr = b.GetTracks()[0]
+    via = [t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"][0]
+    pad = fp.Pads()[0]
+    zn = b.Zones()[0] if b.Zones() else None
+    shapes = [d for d in b.GetDrawings() if d.GetClass() == "PCB_SHAPE"]
+    texts = [d for d in b.GetDrawings() if d.GetClass() == "PCB_TEXT"]
+    call("ei1.classes", lambda: sorted(set(d.GetClass() for d in b.GetDrawings())))
+    call("ei1.n", lambda: [len(shapes), len(texts), len(b.Zones()), len(b.Groups()), len(list(fp.GraphicalItems()))])
+    UP = pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM)
+    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": shapes[0], "text": texts[0]}
+    if zn: items["zone"] = zn
+    for k, it in items.items():
+        call(f"ei1.{k}.flags0", lambda it=it: it.GetFlags())
+        call(f"ei1.{k}.sel", lambda it=it: (it.SetSelected(), it.IsSelected(), it.GetFlags(), it.ClearSelected(), it.IsSelected(), it.GetFlags()))
+        call(f"ei1.{k}.bright", lambda it=it: (it.SetBrightened(), it.IsBrightened(), it.GetFlags(), it.ClearBrightened(), it.IsBrightened(), it.GetFlags()))
+        call(f"ei1.{k}.modified", lambda it=it: (it.SetModified(), it.IsModified(), it.GetFlags(), it.ClearFlags(), it.GetFlags()))
+        call(f"ei1.{k}.xor", lambda it=it: (it.XorFlags(8), it.GetFlags(), it.XorFlags(8), it.GetFlags()))
+        call(f"ei1.{k}.edit", lambda it=it: (it.SetFlags(0x7F), it.GetEditFlags(), it.GetTempFlags(), it.ClearEditFlags(), it.GetFlags(), it.ClearTempFlags(), it.GetFlags(), it.ClearFlags(), it.GetFlags()))
+        call(f"ei1.{k}.tempflags", lambda it=it: (it.SetFlags(0xFFFFFFFF), it.GetEditFlags(), it.GetTempFlags(), it.GetFlags(), it.ClearFlags(), it.GetFlags()))
+        call(f"ei1.{k}.forcevis", lambda it=it: (it.SetForceVisible(True), it.IsForceVisible(), it.SetForceVisible(False), it.IsForceVisible()))
+        call(f"ei1.{k}.rollover", lambda it=it: (it.SetIsRollover(True, pcbnew.VECTOR2I(5, 6)), it.IsRollover(), it.GetRolloverPos(), it.SetIsRollover(False, pcbnew.VECTOR2I(1, 2)), it.IsRollover(), it.GetRolloverPos()))
+        call(f"ei1.{k}.bitmap", lambda it=it: (it.SetIsShownAsBitmap(True), it.IsShownAsBitmap(), it.GetFlags(), it.SetIsShownAsBitmap(False), it.IsShownAsBitmap()))
+        call(f"ei1.{k}.renderbitmap", lambda it=it: it.RenderAsBitmap(1.0))
+        call(f"ei1.{k}.locked", lambda it=it: (it.IsLocked(), it.SetLocked(True), it.IsLocked(), it.SetLocked(False), it.IsLocked()))
+        call(f"ei1.{k}.pos", lambda it=it: it.GetPosition())
+        call(f"ei1.{k}.setpos", lambda it=it: (it.SetPosition(pcbnew.VECTOR2I(1000, 2000)), it.GetPosition()))
+        call(f"ei1.{k}.bbox", lambda it=it: (it.GetBoundingBox(), it.ViewBBox()))
+        call(f"ei1.{k}.layers", lambda it=it: it.ViewGetLayers())
+        call(f"ei1.{k}.menuimage", lambda it=it: it.GetMenuImage())
+        call(f"ei1.{k}.embfiles", lambda it=it: type(it.GetEmbeddedFiles()).__name__)
+        call(f"ei1.{k}.embfonts", lambda it=it: type(it.GetEmbeddedFonts()).__name__)
+        call(f"ei1.{k}.parentgroup", lambda it=it: type(it.GetParentGroup()).__name__)
+        call(f"ei1.{k}.desc", lambda it=it: it.GetItemDescription(UP, True))
+        call(f"ei1.{k}.desc2", lambda it=it: (it.GetItemDescription(UP, False), it.DisambiguateItemDescription(UP, True), it.DisambiguateItemDescription(UP, False)))
+        call(f"ei1.{k}.hit", lambda it=it: (it.HitTest(it.GetPosition()), it.HitTest(it.GetPosition(), 100)))
+        call(f"ei1.{k}.hit.box", lambda it=it: it.HitTest(it.GetBoundingBox(), True))
+        call(f"ei1.{k}.hit.box2", lambda it=it: it.HitTest(it.GetBoundingBox(), False, 5))
+
+
+
+eda_item_calls_1()
+
+def eda_item_calls_2():
+    b = fresh_board()
+    fp = b.GetFootprints()[0]
+    tr = b.GetTracks()[0]
+    via = [t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"][0]
+    pad = fp.Pads()[0]
+    zn = b.Zones()[0]
+    shapes = [d for d in b.GetDrawings() if d.GetClass() == "PCB_SHAPE"]
+    texts = [d for d in b.GetDrawings() if d.GetClass() == "PCB_TEXT"]
+    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": shapes[0], "text": texts[0], "zone": zn}
+    fpitems = {"fptext": list(fp.GraphicalItems())[0], "fpfield": fp.Reference()}
+    items.update(fpitems)
+    V = pcbnew.VECTOR2I
+    def one(l):
+        s = pcbnew.LSET(); s.AddLayer(l); return s
+    for k, it in list(items.items()):
+        if hasattr(it, "GetNetCode") and k not in ("fp", "shape", "text", "fptext", "fpfield"):
+            call(f"ei2.{k}.net.ovr", lambda it=it: (it.GetClearanceOverrides(""), it.GetOwnClearance(pcbnew.F_Cu), it.GetOwnClearance(pcbnew.F_Cu, "x")))
+            call(f"ei2.{k}.net.ratsnest", lambda it=it: (it.GetLocalRatsnestVisible(), it.SetLocalRatsnestVisible(False), it.GetLocalRatsnestVisible(), it.SetLocalRatsnestVisible(True)))
+            call(f"ei2.{k}.net.teardrop", lambda it=it: type(it.GetTeardropParams()).__name__)
+            call(f"ei2.{k}.net.td.set", lambda it=it: (it.SetTeardropsEnabled(True), it.SetTeardropCurved(True), it.SetTeardropAllowSpanTwoTracks(False), it.SetTeardropPreferZoneConnections(False), it.SetTeardropMaxLength(111), it.SetTeardropMaxWidth(222), it.SetTeardropBestLengthRatio(0.25), it.SetTeardropBestWidthRatio(0.75), it.SetTeardropMaxTrackWidth(0.5), (it.GetTeardropsEnabled(), it.GetTeardropCurved(), it.GetTeardropAllowSpanTwoTracks(), it.GetTeardropPreferZoneConnections(), it.GetTeardropMaxLength(), it.GetTeardropMaxWidth(), it.GetTeardropBestLengthRatio(), it.GetTeardropBestWidthRatio(), it.GetTeardropMaxTrackWidth())))
+            call(f"ei2.{k}.net.td.params", lambda it=it: (lambda p: (0))(it.GetTeardropParams()))
+    
+    for k, it in items.items():
+        call(f"ei2.{k}.cls", lambda it=it: it.GetClass())
+        call(f"ei2.{k}.tented", lambda it=it: (it.IsTented(pcbnew.F_Mask), it.IsTented(pcbnew.B_Mask), it.IsTented(pcbnew.F_Cu)))
+        call(f"ei2.{k}.layermask", lambda it=it: it.LayerMaskDescribe())
+        call(f"ei2.{k}.fontmetrics", lambda it=it: type(it.GetFontMetrics()).__name__)
+        call(f"ei2.{k}.effshape", lambda it=it: type(it.GetEffectiveShape()).__name__)
+        call(f"ei2.{k}.effshape.layer", lambda it=it: type(it.GetEffectiveShape(pcbnew.F_Cu)).__name__)
+        call(f"ei2.{k}.normalize", lambda it=it: (it.Normalize(), it.NormalizeForCompare()))
+        call(f"ei2.{k}.similarity", lambda it=it: (it.Similarity(it)))
+        call(f"ei2.{k}.similarity2", lambda it=it: (it.Similarity(tr), it.Similarity(fp)))
+        call(f"ei2.{k}.knockout", lambda it=it: (it.IsKnockout(), it.SetIsKnockout(True), it.IsKnockout(), it.SetIsKnockout(False), it.IsKnockout()))
+        call(f"ei2.{k}.setlayerset", lambda it=it: (it.SetLayerSet(one(pcbnew.B_SilkS if k not in ("track","via","zone","pad") else pcbnew.B_Cu)), it.GetLayer(), it.GetLayerSet().Seq()))
+        if k not in ("shape", "fptext"): call(f"ei2.{k}.setfprel", lambda it=it: (it.SetFPRelativePosition(V(1000, 2000)), it.GetPosition(), it.GetFPRelativePosition()))
+        if k not in ("pad", "fp", "fpfield", "shape", "fptext"): call(f"ei2.{k}.mirror", lambda it=it: (it.Mirror(V(0, 0), pcbnew.FLIP_DIRECTION_LEFT_RIGHT), it.GetPosition()))
+        call(f"ei2.{k}.runchildren", lambda it=it: it.RunOnChildren(lambda c: None, pcbnew.RECURSE_MODE_NO_RECURSE))
+        call(f"ei2.{k}.styleSettings", lambda it=it: it.StyleFromSettings(b.GetDesignSettings(), False))
+        if k not in ("shape", "fptext"): call(f"ei2.{k}.polyset", lambda it=it: (lambda s: (it.TransformShapeToPolygon(s, pcbnew.F_Cu, 0, 5000, pcbnew.ERROR_INSIDE), s.OutlineCount(), sum(s.Outline(i).PointCount() for i in range(s.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()))
+        if k not in ("shape", "fptext"): call(f"ei2.{k}.polyset2", lambda it=it: (lambda s: (it.TransformShapeToPolySet(s, pcbnew.F_Cu, 10000, 5000, pcbnew.ERROR_OUTSIDE), s.OutlineCount(), sum(s.Outline(i).PointCount() for i in range(s.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()))
+        call(f"ei2.{k}.uuid.set", lambda it=it: (lambda old: (it.SetUuid(pcbnew.KIID("12345678-1234-1234-1234-123456789abc")), it.m_Uuid.AsString(), it.ResetUuid(), it.m_Uuid.AsString() != "12345678-1234-1234-1234-123456789abc", it.SetUuid(old), it.m_Uuid.AsString() == old.AsString()))(it.m_Uuid))
+        call(f"ei2.{k}.uuid.direct", lambda it=it: (lambda old: (it.SetUuidDirect(pcbnew.KIID("12345678-1234-1234-1234-123456789abc")), it.m_Uuid.AsString(), it.ResetUuidDirect(), it.m_Uuid.AsString() != "12345678-1234-1234-1234-123456789abc", it.SetUuidDirect(old)))(it.m_Uuid))
+        if k not in ("fp", "zone"): call(f"ei2.{k}.copyfrom", lambda it=it: it.CopyFrom(it.Duplicate()))
+        call(f"ei2.{k}.cast", lambda it=it: type(it.Cast()).__name__)
+        call(f"ei2.{k}.delstruct", lambda it=it: "skip")
+
+
+eda_item_calls_2()
+
+
+
+def copy_board():
+    import shutil
+    import tempfile
+
+    folder = tempfile.mkdtemp(prefix="nc-", dir=os.environ.get("TMP"))
+    stem = os.path.splitext(BOARD_PATH)[0]
+    for extension in ("kicad_pcb", "kicad_pro", "kicad_prl"):
+        if os.path.isfile(f"{stem}.{extension}"):
+            shutil.copyfile(f"{stem}.{extension}", os.path.join(folder, os.path.basename(stem) + "." + extension))
+    return pcbnew.LoadBoard(os.path.join(folder, os.path.basename(BOARD_PATH)))
+
+
+def netclass_calls_0():
+    b = copy_board()
+    ns = b.GetDesignSettings().m_NetSettings
+    call("nc.ns.type", lambda: type(ns).__name__)
+    call("nc.ns.default", lambda: (type(ns.GetDefaultNetclass()).__name__, ns.GetDefaultNetclass().GetName()))
+    nc = ns.GetDefaultNetclass()
+    for n in ["GetDescription","GetPriority","GetPcbColor","GetSchematicColor","GetLineStyle","GetLineStyleOpt","HasLineStyle","HasPcbColor","GetuViaDiameter","GetuViaDrill","HasuViaDiameter","GetuViaDiameterOpt","GetClearanceParent","GetTrackWidthParent","GetViaDiameterParent","GetPcbColorParent","GetTuningProfileParent","GetHumanReadableName","GetClass","GetConstituentOwners","GetConstituentNetclasses","GetWireWidth","GetBusWidth","GetDiffPairViaGap","GetClearanceOpt", "GetBusWidthOpt"]:
+        call("nc.nc."+n, lambda n=n: (lambda v: [type(v).__name__, v if isinstance(v,(int,str,bool,float,type(None))) else (v.GetName() if hasattr(v,"GetName") else type(v).__name__) ])(getattr(nc,n)()))
+    call("nc.nc.Default", lambda: (type(pcbnew.NETCLASS.Default).__name__, str(pcbnew.NETCLASS.Default)))
+    call("nc.nc.contains", lambda: (nc.ContainsNetclassWithName("Default"), nc.ContainsNetclassWithName("x")))
+    call("nc.nc.new", lambda: (lambda c: (c.GetName(), c.GetClearance(), c.GetPriority(), c.GetuViaDrill(), c.GetLineStyle(), c.IsDefault()))(pcbnew.NETCLASS("abc")))
+    call("nc.nc.new2", lambda: (lambda c: (c.GetName(), c.HasClearance(), c.GetClearance(), c.GetPriority()))(pcbnew.NETCLASS("abc", False)))
+    call("nc.nc.new3", lambda: (lambda c: (c.GetName(), c.IsDefault(), c.GetPcbColor().r, c.GetPcbColor().a))(pcbnew.NETCLASS("Default", False)))
+    call("nc.ns.new", lambda: (lambda s: (type(s).__name__, s.GetDefaultNetclass().GetName(), len(s.GetNetclasses())))(pcbnew.NET_SETTINGS(None)))
+    call("nc.ns.patterns", lambda: (type(ns.GetNetclassPatternAssignments()).__name__, len(ns.GetNetclassPatternAssignments())))
+    call("nc.ns.labels", lambda: (type(ns.GetNetclassLabelAssignments()).__name__, len(ns.GetNetclassLabelAssignments())))
+    call("nc.ns.colors", lambda: (type(ns.GetNetColorAssignments()).__name__, len(ns.GetNetColorAssignments())))
+    call("nc.ns.composite", lambda: (type(ns.GetCompositeNetclasses()).__name__, len(ns.GetCompositeNetclasses())))
+    call("nc.ns.hasEff", lambda: (ns.HasEffectiveNetClass("VCC"), ns.GetCachedEffectiveNetClass("VCC").GetName()))
+    call("nc.ns.hasEff2", lambda: (ns.HasEffectiveNetClass("nope"),))
+
+
+
+netclass_calls_0()
+
+
+def netclass_calls_1():
+    b = copy_board()
+    ns = b.GetDesignSettings().m_NetSettings
+    S = pcbnew.STRINGSET if hasattr(pcbnew, "STRINGSET") else None
+    def sw(v):
+        return [type(v).__name__] + ([list(v)] if isinstance(v,(list,tuple)) else [])
+    call("nc.ns.p.getclasses", lambda: sorted(ns.GetNetclasses().keys()))
+    call("nc.ns.p.hasnc", lambda: (ns.HasNetclass("POWER"), ns.HasNetclass("Default"), ns.HasNetclass("x")))
+    call("nc.ns.p.byname", lambda: (ns.GetNetClassByName("POWER").GetName(), ns.GetNetClassByName("zzz").GetName()))
+    call("nc.ns.p.eff", lambda: (ns.GetEffectiveNetClass("VCC").GetName(), ns.GetEffectiveNetClass("nonet").GetName(), ns.GetEffectiveNetClass("").GetName()))
+    call("nc.ns.p.hascache", lambda: (ns.HasEffectiveNetClass("VCC"), ns.HasEffectiveNetClass("nonet"), ns.HasEffectiveNetClass(""), ns.HasEffectiveNetClass("GND")))
+    call("nc.ns.p.clearcache", lambda: (ns.ClearCacheForNet("VCC"), ns.HasEffectiveNetClass("VCC"), ns.ClearAllCaches(), ns.HasEffectiveNetClass("GND")))
+    call("nc.ns.p.hasLabel", lambda: (ns.HasNetclassLabelAssignment("VCC"),))
+    call("nc.ns.p.setLabel.badarg", lambda: ns.SetNetclassLabelAssignment("VCC", ["POWER"]))
+    call("nc.ns.p.setLabel", lambda: (lambda s: (s.insert("POWER"), ns.SetNetclassLabelAssignment("VCC", s), ns.HasNetclassLabelAssignment("VCC"))[-1])(pcbnew.STRINGSET()))
+    call("nc.ns.p.labels.after", lambda: (ns.ClearNetclassLabelAssignment("VCC"), ns.HasNetclassLabelAssignment("VCC"))[-1])
+    call("nc.ns.p.setPattern", lambda: (ns.SetNetclassPatternAssignment("Net-*", "POWER"), ns.SetNetclassPatternAssignment("Net-*", "POWER"), ns.ClearNetclassPatternAssignments()))
+    call("nc.ns.p.effafter", lambda: (ns.SetNetclassPatternAssignment("Net-*", "POWER"), ns.GetEffectiveNetClass("Net-(D2-A)").GetName(), ns.ClearNetclassPatternAssignments(), ns.ClearAllCaches(), ns.GetEffectiveNetClass("Net-(D2-A)").GetName())[1::2])
+    call("nc.ns.p.setnetclass", lambda: (lambda n: (ns.SetNetclass("NEW", n), ns.HasNetclass("NEW"), ns.GetNetclasses()["NEW"].GetName() , ns.ClearNetclasses(), ns.HasNetclass("POWER"))[1:])(pcbnew.NETCLASS("NEW")))
+    call("nc.ns.p.setDefault", lambda: (lambda n: (n.SetClearance(123456), ns.SetDefaultNetclass(n), ns.GetDefaultNetclass().GetClearance(), ns.GetEffectiveNetClass("nonet").GetClearance(), ns.GetNetClassByName("q").GetName())[2:])(pcbnew.NETCLASS("Default")))
+    call("nc.ns.p.color", lambda: (ns.SetNetColorAssignment("VCC", pcbnew.COLOR4D(1,0,0,1)), type(ns.GetNetColorAssignments()).__name__, ns.ClearNetColorAssignments()))
+    call("nc.ns.p.rename", lambda: (ns.RenameNetPathPrefix("", "x"), ns.RenameNetPathPrefix("a", "a"), ns.RenameNetPathPrefix("a", "b")))
+    call("nc.ns.p.rename2", lambda: (ns.SetNetColorAssignment("/a/b", pcbnew.COLOR4D(1,0,0,1)), ns.RenameNetPathPrefix("/a", "/c"), sorted(ns.GetNetColorAssignments().keys()) if hasattr(ns.GetNetColorAssignments(), "keys") else "nokeys"))
+    call("nc.ns.p.recompute", lambda: ns.RecomputeEffectiveNetclasses())
+    call("nc.ns.p.bus1", lambda: pcbnew.NET_SETTINGS.ParseBusVector("A[0..2]", "", []))
+    call("nc.ns.p.bus2", lambda: pcbnew.NET_SETTINGS.ParseBusGroup("USB{DP DM}", "", []))
+    call("nc.ns.p.bus3", lambda: pcbnew.NET_SETTINGS.ForEachBusMember("A[0..2]", lambda s: None))
+    call("nc.ns.p.append", lambda: (lambda s: (s.insert("POWER"), ns.AppendNetclassLabelAssignment("xx", s), ns.HasNetclassLabelAssignment("xx"))[-1])(pcbnew.STRINGSET()))
+    call("nc.ns.p.clearlabels", lambda: (ns.ClearNetclassLabelAssignments(), ns.HasNetclassLabelAssignment("xx"))[-1])
+    call("nc.ns.p.nc.setmeths", lambda: (lambda c: (c.SetName("q"), c.GetName(), c.SetDescription("d"), c.GetDescription(), c.SetPriority(3), c.GetPriority(), c.SetClearance(5), c.GetClearance(), c.SetClearance(None), c.HasClearance(), c.GetClearance(), c.SetLineStyle(2), c.GetLineStyle(), c.SetPcbColor(pcbnew.COLOR4D(1,0,0,1)), c.HasPcbColor(), c.GetPcbColor().r, c.SetTuningProfile("tp"), c.HasTuningProfile(), c.GetTuningProfile(), c.ResetParameters(), c.HasClearance(), c.GetLineStyle(), c.HasPcbColor(), c.GetPriority())[1::2])(pcbnew.NETCLASS("abc")))
+    call("nc.ns.p.nc.parents", lambda: (lambda c, d: (c.SetClearanceParent(d), c.GetClearanceParent().GetName(), c.ResetParents(), c.GetClearanceParent().GetName()))(pcbnew.NETCLASS("abc"), pcbnew.NETCLASS("def"))[1::2])
+    call("nc.ns.p.nc.consts", lambda: (lambda c, d: (c.SetConstituentNetclasses([c, d]), c.GetName(), c.GetHumanReadableName(), c.ContainsNetclassWithName("def"), c.ContainsNetclassWithName("d*"), c.ContainsNetclassWithName("zz"), len(c.GetConstituentNetclasses())))(pcbnew.NETCLASS("abc"), pcbnew.NETCLASS("def")))
+    call("nc.ns.p.nc.consts.owners", lambda: (lambda c, d: (c.SetConstituentOwners([c, d]), c.GetName(), len(c.GetConstituentOwners())))(pcbnew.NETCLASS("abc"), pcbnew.NETCLASS("def")))
+    call("nc.ns.p.nc.ser", lambda: pcbnew.NETCLASS("abc").Serialize(None))
+    call("nc.ns.p.nc.dflt", lambda: (lambda c: (c.IsDefault(), c.SetName("Default"), c.IsDefault(), c.SetName("x"), c.IsDefault()))(pcbnew.NETCLASS("abc")))
+    call("nc.ns.p.nc.color.default", lambda: (lambda c: (c.SetPcbColor(pcbnew.COLOR4D(1,0,0,1)), c.HasPcbColor(), c.GetPcbColor().r, c.GetPcbColor(True).r))(pcbnew.NETCLASS("Default")))
+    call("nc.ns.p.nc.eq", lambda: (lambda c: (c == c, c != pcbnew.NETCLASS("abc")))(pcbnew.NETCLASS("abc")))
+    call("nc.ns.p.get.default.cls", lambda: pcbnew.NETCLASS.Default)
+    call("nc.ns.p.list", lambda: ns.GetNetclassLabelAssignments())
+    call("nc.ns.p.aliases", lambda: (type(ns.GetNetClassByName).__name__,))
+
+
+
+netclass_calls_1()
+
+
+def netclass_calls_2():
+    b = copy_board()
+    ns = b.GetDesignSettings().m_NetSettings
+    c = pcbnew.NETCLASS("abc")
+    for i, f in enumerate([
+      lambda: c.SetName("q"), lambda: c.GetName(), lambda: c.SetDescription("d"), lambda: c.GetDescription(), lambda: c.SetPriority(3), lambda: c.GetPriority(),
+      lambda: c.SetClearance(5), lambda: c.GetClearance(), lambda: c.SetClearance(None), lambda: c.HasClearance(), lambda: c.GetClearance(),
+      lambda: c.SetClearance(2.5), lambda: c.SetClearance("x"), lambda: c.SetClearance(True), lambda: c.GetClearance(),
+      lambda: c.SetLineStyle(2), lambda: c.GetLineStyle(), lambda: c.SetLineStyle(None), lambda: c.GetLineStyle(), lambda: c.HasLineStyle(), lambda: c.GetLineStyleOpt(),
+      lambda: c.SetPcbColor(pcbnew.COLOR4D(1,0,0,1)), lambda: c.HasPcbColor(), lambda: c.GetPcbColor().r, lambda: c.SetPcbColor(5),
+      lambda: c.SetTuningProfile("tp"), lambda: c.HasTuningProfile(), lambda: c.GetTuningProfile(), lambda: c.SetTuningProfile(5),
+      lambda: c.ResetParameters(), lambda: c.HasClearance(), lambda: c.GetLineStyle(), lambda: c.HasPcbColor(), lambda: c.GetPriority(), lambda: c.GetTuningProfile(),
+      lambda: c.SetClearanceParent(5), lambda: c.SetClearanceParent(None), lambda: c.GetClearanceParent(),
+      lambda: c.SetViaDiameter(7), lambda: c.GetViaDiameterOpt(), lambda: c.SetuViaDrill(8), lambda: c.GetuViaDrill(), lambda: c.GetuViaDrillOpt(),
+      lambda: c.SetWireWidth(9), lambda: c.GetWireWidth(), lambda: c.SetSchematicColor(pcbnew.COLOR4D(0,1,0,1)), lambda: c.GetSchematicColor().g, lambda: c.GetSchematicColor(True).g,
+      lambda: c.GetConstituentNetclasses()[0].GetName() if hasattr(c.GetConstituentNetclasses(), "__getitem__") else type(c.GetConstituentNetclasses()).__name__,
+      lambda: pcbnew.NETCLASS("n", False).GetViaDiameter(), lambda: pcbnew.NETCLASS("n", True).GetViaDiameter(), lambda: pcbnew.NETCLASS("n", 5), lambda: pcbnew.NETCLASS(), lambda: pcbnew.NETCLASS(5),
+    ]):
+        call(f"nc.nc.q.{i}", f)
+
+
+
+netclass_calls_2()
+
+
+def netclass_calls_3():
+    b = copy_board()
+    nets = b.GetNetInfo()
+    n = b.FindNet("VCC")
+    for i, f in enumerate([
+      lambda: n.GetNetClass().GetName(), lambda: n.GetNetClassSlow().GetName(), lambda: n.IsCurrent(), lambda: n.SetIsCurrent(False), lambda: n.IsCurrent(),
+      lambda: n.Clear(), lambda: n.GetNetClass().GetName(), lambda: n.SetNetClass(b.GetDesignSettings().m_NetSettings.GetNetClassByName("POWER")), lambda: n.GetNetClass().GetName(),
+      lambda: n.SetNetClass(None), lambda: n.GetNetClass().GetName(), lambda: n.SetNetClass(5), lambda: n.GetNetClassName(),
+      lambda: (lambda m: (m.GetNetClass().GetName(), m.IsCurrent(), m.GetNetClassSlow().GetName()))(pcbnew.NETINFO_ITEM(b, "zz", 777)),
+      lambda: (lambda m: (m.GetNetClass().GetName(), m.IsCurrent(), m.Clear(), m.GetNetClassSlow().GetName()))(pcbnew.NETINFO_ITEM(None, "zz", 777)),
+      lambda: b.FindNet("GND").GetNetClass().GetName(), lambda: b.FindNet("Net-(D2-A)").GetNetClass().GetName(), lambda: b.FindNet(0).GetNetClass().GetName(),
+      lambda: b.FindNet("VCC").GetNetClass().GetName(),
+    ]):
+        call(f"nc.nn.q.{i}", f)
+
+
+
+netclass_calls_3()
+
+
+
+
+def board_more_calls_0():
+    b = fresh_board()
+    V = pcbnew.VECTOR2I
+    fp0 = b.GetFootprints()[0]
+    tests = {
+     "ctxvars": lambda: b.GetContextualTextVars(),
+     "ctxvars2": lambda: b.GetContextualTextVars([]),
+     "bulkstale": lambda: b.BulkRemoveStaleTeardrops(None),
+     "bulkadd": lambda: b.FinalizeBulkAdd([]),
+     "bulkrem": lambda: b.FinalizeBulkRemove([]),
+     "nested": lambda: b.RunOnNestedEmbeddedFiles(lambda f: None),
+     "cachetri": lambda: b.CacheTriangulation(),
+     "cachetri2": lambda: b.CacheTriangulation(None),
+     "setproject": lambda: b.SetProject(None),
+     "setproject2": lambda: b.SetProject(b.GetProject()),
+     "updunits": lambda: b.UpdateUserUnits(fp0, None),
+     "updunits.bad": lambda: b.UpdateUserUnits(5, None),
+     "convert.edge": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.Edge_Cuts, o), o.OutlineCount()))(pcbnew.SHAPE_POLY_SET()),
+     "convert.fcu": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.F_Cu, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.silk": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.F_SilkS, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.mask": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.F_Mask, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.bcu": lambda: (lambda o: (b.ConvertBrdLayerToPolygonalContours(pcbnew.B_Cu, o), o.OutlineCount(), sum(o.Outline(i).PointCount() for i in range(o.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()),
+     "convert.bad": lambda: b.ConvertBrdLayerToPolygonalContours(pcbnew.F_Cu, 5),
+     "rmunused": lambda: b.RemoveUnusedNets(None),
+     "syncclass": lambda: b.SynchronizeComponentClasses(set()),
+     "oncomposite": lambda: b.OnItemsCompositeUpdate([], [], []),
+     "listener": lambda: (b.AddListener(None), b.RemoveListener(None), b.RemoveAllListeners()),
+     "listener.bad": lambda: b.AddListener(5),
+     "addnative.bad": lambda: b.AddNative(5),
+     "embdel": lambda: b.SetEmbeddedFilesDelegate(None),
+     "histtoken": lambda: type(b.GetHistoryLifetimeToken()).__name__,
+     "savehist": lambda: b.SaveToHistory("x", []),
+     "removeall.list": lambda: 0,
+    }
+    for k, f in tests.items():
+        call("bm.bd." + k, f)
+    b = fresh_board(); fp0 = b.GetFootprints()[0]
+    call("bm.bd.rmnative.effect", lambda: (len(b.GetFootprints()), b.RemoveNative(fp0), len(b.GetFootprints()), b.AddNative(fp0), len(b.GetFootprints())))
+    call("bm.bd.rmnative2", lambda: (len(b.GetTracks()), b.RemoveNative(b.GetTracks()[0]), len(b.GetTracks())))
+    b = fresh_board()
+    call("bm.bd.delallfp", lambda: (len(b.GetFootprints()), b.DeleteAllFootprints(), len(b.GetFootprints()), len(b.GetTracks())))
+    b = fresh_board()
+    call("bm.bd.detach", lambda: (len(b.GetFootprints()), b.DetachAllFootprints(), len(b.GetFootprints())))
+    b = fresh_board()
+    call("bm.bd.removeall.before", lambda: (b.GetNetCount(), len(b.GetFootprints()), len(b.GetTracks()), len(list(b.Zones())), len(b.GetDrawings()), len(b.Groups())))
+    call("bm.bd.removeall.do", lambda: (b.RemoveAll(), b.GetNetCount(), len(b.GetFootprints()), len(b.GetTracks()), len(list(b.Zones())), len(b.GetDrawings()), len(b.Groups()), b.GetNodesCount())[1:])
+    call("bm.bd.removeall.after", lambda: (b.FindNet("VCC"), b.FindNet(0) is None, len(b.GetNetsByName())))
+    b = fresh_board()
+    call("bm.bd.addarea", lambda: (lambda z: (type(z).__name__, len(list(b.Zones())), z.GetNetCode(), z.GetFirstLayer(), z.GetNumCorners(), z.GetBoundingBox().GetWidth(), z.GetHatchStyle()))(b.AddArea(None, 1, pcbnew.F_Cu, V(100, 200), 0)))
+    call("bm.bd.addarea2", lambda: (lambda z: (z.GetNetCode(), z.GetFirstLayer(), z.GetNumCorners(), z.GetHatchStyle()))(b.AddArea(None, 5, pcbnew.B_Cu, V(1, 2), 2)))
+    call("bm.bd.addarea.bad", lambda: b.AddArea(None, "x", pcbnew.B_Cu, V(1, 2), 2))
+    call("bm.bd.addarea.bad2", lambda: b.AddArea(None, 1, pcbnew.B_Cu, 5, 2))
+    b = fresh_board()
+    call("bm.bd.mapnets.self", lambda: (b.MapNets(b), b.GetNetCount()))
+    call("bm.bd.mapnets.bad", lambda: b.MapNets(5))
+
+
+
+board_more_calls_0()
+
+
+
+
+def bds_calls_0():
+    b = copy_board()
+    ds = b.GetDesignSettings()
+    V = pcbnew.VECTOR2I
+    def ty(v):
+        return (type(v).__name__, v if isinstance(v, (int, float, str, bool, type(None))) else None)
+    for n in ["m_DRCSeverities","m_DefaultFPTextItems","m_DiffPairMeanderSettings","m_DrcExclusionComments","m_DrcExclusions","m_LineThickness","m_SingleTrackMeanderSettings","m_SkewMeanderSettings","m_TeardropParamsList","m_TextItalic","m_TextSize","m_TextThickness","m_TextUpright","m_UserLayerNames","m_ZoneKeepExternalFillets","m_ZoneLayerProperties"]:
+        call("bds.ds.attr." + n, lambda n=n: ty(getattr(ds, n)))
+    for n in ["GetBiggestClearanceValue","GetDefaultZoneSettings","GetStackupDescriptor","GetTeadropParamsList"]:
+        call("bds.ds.get." + n, lambda n=n: ty(getattr(ds, n)()))
+    call("bds.ds.severity", lambda: [ds.GetSeverity(i) for i in (0, 1, 2, 3, 5, 10, 50, 100, 200, 300, -1)])
+    call("bds.ds.severity.bad", lambda: ds.GetSeverity("x"))
+    call("bds.ds.ignore", lambda: [ds.Ignore(i) for i in (0, 1, 2, 3, 5, 10, 50, 100, 200, 300, -1)])
+    call("bds.ds.setaux", lambda: (ds.SetAuxOrigin(V(5, 6)), ds.GetAuxOrigin()))
+    call("bds.ds.setaux.bad", lambda: ds.SetAuxOrigin(5))
+    call("bds.ds.setgrid", lambda: (ds.SetGridOrigin(V(7, 8)), ds.GetGridOrigin()))
+    call("bds.ds.setthick", lambda: (ds.SetBoardThickness(1234567), ds.GetBoardThickness()))
+    call("bds.ds.setthick.bad", lambda: ds.SetBoardThickness("x"))
+    call("bds.ds.setcopper", lambda: (ds.GetCopperLayerCount(), ds.SetCopperLayerCount(4), ds.GetCopperLayerCount(), b.GetCopperLayerCount(), ds.SetCopperLayerCount(2), ds.GetCopperLayerCount()))
+    call("bds.ds.setuserdef", lambda: (ds.GetUserDefinedLayerCount(), ds.SetUserDefinedLayerCount(8), ds.GetUserDefinedLayerCount(), b.GetUserDefinedLayerCount()))
+    call("bds.ds.setenabled", lambda: (lambda l: (ds.SetEnabledLayers(l), ds.GetEnabledLayers().Seq(), b.GetEnabledLayers().Seq()))(pcbnew.LSET.AllCuMask()))
+    call("bds.ds.setenabled.bad", lambda: ds.SetEnabledLayers(5))
+    call("bds.ds.setdefmaster", lambda: ds.SetDefaultMasterPad())
+    call("bds.ds.zone", lambda: (lambda z: (type(z).__name__, ds.SetDefaultZoneSettings(z), type(ds.GetDefaultZoneSettings()).__name__))(pcbnew.ZONE_SETTINGS()))
+    call("bds.ds.zone.bad", lambda: ds.SetDefaultZoneSettings(5))
+    call("bds.ds.clonefrom", lambda: ds.CloneFrom(b.GetDesignSettings()))
+    call("bds.ds.clonefrom2", lambda: (lambda o: (o.SetBoardThickness(777000), ds.CloneFrom(o), ds.GetBoardThickness()))(fresh_board().GetDesignSettings()))
+    call("bds.ds.clonefrom.bad", lambda: ds.CloneFrom(5))
+    call("bds.ds.loadfromfile", lambda: ds.LoadFromFile())
+    call("bds.ds.loadfromfile2", lambda: ds.LoadFromFile("x"))
+    call("bds.ds.loadfromfile3", lambda: ds.LoadFromFile("C:/kelvin-build/tmp-pyapi3/tmp/nonexistent.json"))
+    call("bds.ds.drcsev.items", lambda: type(ds.m_DRCSeverities).__name__)
+    call("bds.ds.settext", lambda: (setattr(ds, "m_TextSize", 5), ds.m_TextSize))
+
+
+
+bds_calls_0()
+
+

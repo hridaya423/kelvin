@@ -403,7 +403,7 @@ impl<'a> ExporterPcbVrml<'a> {
 
     fn layer_contours(&self, layer: PcbLayerId) -> Result<ShapePolySet, ExportError> {
         let mut outlines = ShapePolySet::new();
-        convert_brd_layer_to_polygonal_contours(self.board, self.connectivity, layer, &mut outlines)?;
+        convert_brd_layer_to_polygonal_contours(self.board, self.connectivity, layer, &mut outlines, self.board.design.max_error)?;
         Ok(outlines)
     }
 

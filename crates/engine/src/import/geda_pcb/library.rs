@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::import::common::wx_log::WxLog;
 use crate::pcb::board::Board;
@@ -111,6 +111,7 @@ fn parse_footprint(bytes: &[u8], source: &str, log: &mut WxLog) -> R<Footprint> 
 
 struct Cache {
     footprints: BTreeMap<String, Footprint>,
+    files: BTreeMap<String, PathBuf>,
     error: String,
 }
 
@@ -122,7 +123,7 @@ fn load_cache(path: &Path, log: &mut WxLog) -> R<Cache> {
         .map(|entry| entry.path())
         .collect();
     files.sort_by_key(|file| file.file_name().map(|name| name.to_string_lossy().to_lowercase()));
-    let mut cache = Cache { footprints: BTreeMap::new(), error: String::new() };
+    let mut cache = Cache { footprints: BTreeMap::new(), files: BTreeMap::new(), error: String::new() };
     let folder = if cfg!(windows) { path.to_string_lossy().replace('/', "\\") } else { path.to_string_lossy().into_owned() };
     for file in files {
         let source = format!("{folder}/{}", file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default());
@@ -133,7 +134,10 @@ fn load_cache(path: &Path, log: &mut WxLog) -> R<Cache> {
             Ok(mut footprint) => {
                 let name = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
                 footprint.fpid = LibId { library: String::new(), item: name.clone() };
-                cache.footprints.entry(name).or_insert(footprint);
+                if !cache.footprints.contains_key(&name) {
+                    cache.files.insert(name.clone(), file.clone());
+                    cache.footprints.insert(name, footprint);
+                }
             }
             Err(message) => {
                 if !cache.error.is_empty() {
@@ -160,4 +164,47 @@ pub fn footprint_load(path: &Path, name: &str, log: &mut WxLog) -> R<Option<Foot
         return Err(cache.error);
     }
     Ok(cache.footprints.remove(name))
+}
+
+fn is_directory_writable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|metadata| !metadata.permissions().readonly())
+}
+
+pub fn footprint_delete(path: &Path, name: &str, log: &mut WxLog) -> R<()> {
+    let cache = load_cache(path, log)?;
+    if !cache.error.is_empty() {
+        return Err(cache.error);
+    }
+    if !is_directory_writable(path) {
+        return Err(format!("Library '{}' is read only.", path.display()));
+    }
+    let Some(file) = cache.files.get(name) else {
+        return Err(format!("Library '{}' has no footprint '{name}'.", path.display()));
+    };
+    let _ = fs::remove_file(file);
+    Ok(())
+}
+
+pub fn delete_library(path: &Path) -> R<bool> {
+    if !path.is_dir() {
+        return Ok(false);
+    }
+    if !is_directory_writable(path) {
+        return Err(format!("Insufficient permissions to delete folder '{}'.", path.display()));
+    }
+    let entries: Vec<_> = fs::read_dir(path).map_err(|error| error.to_string())?.flatten().collect();
+    if entries.iter().any(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir())) {
+        return Err(format!("Library folder '{}' has unexpected sub-folders.", path.display()));
+    }
+    let files: Vec<PathBuf> = entries.iter().map(|entry| entry.path()).collect();
+    for file in &files {
+        if file.extension().is_none_or(|extension| extension != "kicad_mod") {
+            return Err(format!("Unexpected file '{}' found in library '{}'.", file.display(), path.display()));
+        }
+    }
+    for file in &files {
+        let _ = fs::remove_file(file);
+    }
+    fs::remove_dir(path).map_err(|_| format!("Footprint library '{}' cannot be deleted.", path.display()))?;
+    Ok(true)
 }

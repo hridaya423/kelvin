@@ -144,6 +144,16 @@ fn copy_paste_group_preserves_membership() {
 }
 
 #[test]
+fn a_member_that_is_selected_with_its_group_is_written_twice_as_kicad_writes_it() {
+    let text = format!("{}
+{}
+{}", silk_line(SHAPE_1, 5), silk_line(SHAPE_2, 5), group("TestGroup", INNER, &[SHAPE_1, SHAPE_2]));
+    let engine = board("clip-group-twice", &text);
+    assert_eq!(copy(&engine, &[INNER], None).matches("(gr_line").count(), 2, "the group writes its two members");
+    assert_eq!(copy(&engine, &[INNER, SHAPE_1], None).matches("(gr_line").count(), 3, "the selected member is written again");
+}
+
+#[test]
 fn copy_paste_nested_group_preserves_membership() {
     let text = format!(
         "{}\n{}\n{}\n{}\n{}",

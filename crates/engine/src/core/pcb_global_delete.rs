@@ -22,8 +22,9 @@ pub(super) const DELETE_ITEMS: CommandDef = CommandDef {
     description: "Deletes items of the board by kind, state and layer, as KiCad's Delete Items dialog does. all deletes every zone, \
                   drawing, footprint and track on every layer. Otherwise each kind that is set is deleted, and the locked and \
                   unlocked filters narrow graphics, footprints, tracks and vias. Texts are deleted only when no graphic kind \
-                  is set, as KiCad does. With layer set, only items that touch that layer go. Not ported: markers (the check \
-                  results are not part of the board file) and tuning patterns without members.",
+                  is set, as KiCad does. With layer set, only items that touch that layer go. With the tracks go the tuning \
+                  patterns that have no member left on the board. The Markers choice of the dialog belongs to the \
+                  application, because the board keeps no check results.",
     args: &[
         ArgDef::new("all", ArgKind::Bool, "Clear the board.").default("false"),
         ArgDef::new("zones", ArgKind::Bool, KIND).default("false"),
@@ -109,6 +110,11 @@ fn delete_items(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
             };
             if delete_all || (wanted && hits(layers, layers_filter)) {
                 doomed.push(id);
+            }
+        }
+        for generator in &board.generators {
+            if generator.members.iter().all(|member| design.locate(DocId::Board, *member).is_none()) {
+                doomed.push(generator.uuid);
             }
         }
     }

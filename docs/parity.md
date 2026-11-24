@@ -182,7 +182,7 @@ Use this table to size a stream. A row that names two streams counts for both.
 - [5. Actions: Gerber viewer, drawing-sheet editor, project manager, 3D viewer, footprint assignment](parity/05-actions-apps.md): 124 rows
 - [6. Design rule checks](parity/06-drc.md): 186 rows
 - [7. Electrical rule checks](parity/07-erc.md): 79 rows
-- [8. File formats, importers, exporters, plotters, netlists](parity/08-formats.md): 96 rows
+- [8. File formats, importers, exporters, plotters, netlists](parity/08-formats.md): 97 rows
 - [9. Item types](parity/09-items.md): 59 rows
 - [10. Item properties (`PROPERTY_MANAGER` registrations)](parity/10-properties.md): 360 rows
 - [11. Dialogs and panels](parity/11-dialogs.md): 258 rows

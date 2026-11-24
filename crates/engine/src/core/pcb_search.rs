@@ -186,6 +186,15 @@ fn drill_cells(pane: &Pane, item: &DrillLineItem) -> Vec<String> {
     ]
 }
 
+fn drill_keys(item: &DrillLineItem) -> [i64; 8] {
+    let shape = match item.shape {
+        DrillShape::Undefined => 0,
+        DrillShape::Circle => 1,
+        DrillShape::Oblong => 2,
+    };
+    [i64::from(item.qty), shape, i64::from(item.x_size), i64::from(item.y_size), i64::from(item.is_plated), i64::from(item.is_pad), i64::from(item.start_layer.0), i64::from(item.stop_layer.0)]
+}
+
 fn drills(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
     let mut collected = collect_drill_rows(pane.board);
     collected.sort_by(|(a, _), (b, _)| b.qty.cmp(&a.qty));
@@ -193,7 +202,7 @@ fn drills(pane: &Pane) -> (Vec<&'static str>, Vec<Json>) {
     let rows = collected
         .iter()
         .filter(|(item, _)| query.is_empty() || drill_cells(pane, item).iter().any(|cell| cell.to_lowercase().contains(&query)))
-        .map(|(item, members)| json!({ "id": members[0].to_string(), "members": members.iter().map(ToString::to_string).collect::<Vec<_>>(), "cells": drill_cells(pane, item) }))
+        .map(|(item, members)| json!({ "id": members[0].to_string(), "members": members.iter().map(ToString::to_string).collect::<Vec<_>>(), "cells": drill_cells(pane, item), "keys": drill_keys(item) }))
         .collect();
     (vec!["Count", "Shape", "X Size", "Y Size", "Plated", "Via/Pad", "Start Layer", "Stop Layer"], rows)
 }

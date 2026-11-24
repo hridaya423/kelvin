@@ -35,13 +35,20 @@ fn parse(args: &[&str]) -> Result<Options, String> {
 }
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
+    copy_tree_without(from, to, &[])
+}
+
+fn copy_tree_without(from: &Path, to: &Path, skipped: &[&str]) -> std::io::Result<u64> {
     fs::create_dir_all(to)?;
     let mut bytes = 0;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
+        if skipped.iter().any(|name| entry.file_name() == *name) {
+            continue;
+        }
         let target = to.join(entry.file_name());
         if entry.file_type()?.is_dir() {
-            bytes += copy_tree(&entry.path(), &target)?;
+            bytes += copy_tree_without(&entry.path(), &target, skipped)?;
         } else {
             bytes += fs::copy(entry.path(), &target)?;
         }
@@ -117,6 +124,7 @@ fn stage(options: &Options) -> Result<(), String> {
     } else {
         println!("ngspice not packaged: {} is missing", library.display());
     }
+    stage_python(install, &bin)?;
     let licenses = options.folder.join("share").join("doc").join("kelvin").join("licenses");
     fs::create_dir_all(&licenses).map_err(io("create licenses"))?;
     let repository = Path::new(env!("CARGO_MANIFEST_DIR")).parent().ok_or("no repository folder")?;
@@ -125,6 +133,31 @@ fn stage(options: &Options) -> Result<(), String> {
         fs::copy(copyright, licenses.join("KiCad-COPYRIGHT.txt")).map_err(io("copy COPYRIGHT"))?;
     }
     println!("package staged in {}", options.folder.display());
+    Ok(())
+}
+
+const PYTHON_SKIPPED: [&str; 9] = ["site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "pydoc_data", "__pycache__"];
+
+fn stage_python(install: &Path, bin: &Path) -> Result<(), String> {
+    let source = install.join("bin");
+    if !cfg!(windows) || !source.join("python.exe").is_file() || !source.join("Lib").is_dir() {
+        println!("python runtime not packaged: {} has no python.exe and Lib", source.display());
+        return Ok(());
+    }
+    let runtime = bin.join("python-runtime");
+    fs::create_dir_all(&runtime).map_err(io("create python-runtime"))?;
+    let mut bytes = 0;
+    for entry in fs::read_dir(&source).map_err(io("read the KiCad bin folder"))?.flatten() {
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        let wanted = name == "python.exe" || name == "python3.dll" || name.starts_with("python3") && name.ends_with(".dll") || name.starts_with("vcruntime") || name.starts_with("api-ms-win-") || name == "ucrtbase.dll" || name == "zlib1.dll";
+        if wanted && entry.path().is_file() {
+            bytes += fs::copy(entry.path(), runtime.join(entry.file_name())).map_err(io("copy python"))?;
+        }
+    }
+    for folder in ["Lib", "DLLs"] {
+        bytes += copy_tree_without(&source.join(folder), &runtime.join(folder), &PYTHON_SKIPPED).map_err(io("copy python libraries"))?;
+    }
+    println!("python runtime for the BOM scripts: {} MB", bytes / 1_000_000);
     Ok(())
 }
 
@@ -151,6 +184,37 @@ fn query(folder: &Path, scratch: &Path, calls: &[(&str, Value)]) -> Result<Vec<V
     Ok(answers)
 }
 
+#[cfg(not(windows))]
+fn bom_script_run(_: &Path, _: &Path) -> Result<String, String> {
+    Ok("not run: the package check of the script is Windows only".into())
+}
+
+#[cfg(windows)]
+fn bom_script_run(folder: &Path, scratch: &Path) -> Result<String, String> {
+    let system: Vec<_> = ["SystemRoot", "SYSTEMROOT", "WINDIR"].iter().filter_map(|name| env::var_os(name).map(|value| (*name, value))).collect();
+    let xml = scratch.join("rectifier.xml");
+    let schematic = scratch.join("rectifier").join("rectifier.kicad_sch");
+    let exported = Command::new(folder.join("bin").join(program_name("kelvin")))
+        .args(["sch", "export", "python-bom", "--output"]).arg(&xml).arg(&schematic)
+        .env_clear().envs(system.clone()).env("TEMP", scratch).env("TMP", scratch).output().map_err(|e| format!("start kelvin: {e}"))?;
+    if !exported.status.success() || !xml.is_file() {
+        return Err(format!("python-bom export failed: {}", String::from_utf8_lossy(&exported.stderr)));
+    }
+    let runtime = folder.join("bin").join("python-runtime");
+    let script = folder.join("bin").join("scripting").join("plugins").join("bom_csv_grouped_by_value.py");
+    let csv = scratch.join("rectifier-bom");
+    let line = kelvin_engine::sch::bom_plugins::make_command_line(&format!("python \"{}\" \"%I\" \"%O\"", script.display()), &xml, &csv, &scratch.to_string_lossy());
+    let path = kelvin_engine::sch::bom_plugins::path_with_runtime(&runtime, None).ok_or("no search path")?;
+    let mut command = Command::new("cmd");
+    std::os::windows::process::CommandExt::raw_arg(command.arg("/S").arg("/C"), format!("\"{line}\""));
+    let ran = command.env_clear().envs(system).env("PATH", path).env("TEMP", scratch).env("TMP", scratch).output().map_err(|e| format!("start cmd: {e}"))?;
+    let written = fs::read_to_string(scratch.join("rectifier-bom.csv")).or_else(|_| fs::read_to_string(&csv)).unwrap_or_default();
+    if !ran.status.success() || written.lines().count() < 2 {
+        return Err(format!("the stock script did not write a BOM (exit {:?}): {}", ran.status.code(), String::from_utf8_lossy(&ran.stderr)));
+    }
+    Ok(format!("{} lines, {} bytes", written.lines().count(), written.len()))
+}
+
 pub fn check(folder: &str) -> ExitCode {
     let folder = PathBuf::from(folder);
     let scratch = env::temp_dir().join(format!("kelvin-package-check-{}", std::process::id()));
@@ -172,6 +236,7 @@ pub fn check(folder: &str) -> ExitCode {
         ("sim_run", json!({})),
     ];
     let answers = query(&folder, &scratch, &calls);
+    let bom = bom_script_run(&folder, &scratch);
     let _ = fs::remove_dir_all(&scratch);
     let answers = match answers {
         Ok(answers) => answers,
@@ -188,6 +253,13 @@ pub fn check(folder: &str) -> ExitCode {
         let verdict = if error { "failed" } else if *name == "sim_run" { "ran" } else if *name == "sim_ngspice" { if inside { "found in the package" } else { "not in the package" } } else if inside { "libraries in the package" } else { "libraries not in the package" };
         println!("{name}: {verdict} ({} bytes){}", text.len(), if error { format!(": {answer}") } else { String::new() });
         failed |= error || (*name != "sim_ngspice" && *name != "sim_run" && !inside);
+    }
+    match bom {
+        Ok(text) => println!("bom script: ran with the python runtime of the package ({text})"),
+        Err(message) => {
+            println!("bom script: failed: {message}");
+            failed = true;
+        }
     }
     if answers.len() != calls.len() {
         println!("package-check: {} of {} answers", answers.len(), calls.len());

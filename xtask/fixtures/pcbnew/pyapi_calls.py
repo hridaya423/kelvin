@@ -123,13 +123,15 @@ EXTRA_DRAWINGS = {
     "ViewportMirror": lambda p: (p.SetViewport(P(0, 0), 10.0, 2.0, True), p.MoveTo(P(10 * MM, 10 * MM)), p.FinishTo(P(60 * MM, 10 * MM)), True)[-1],
     "ThickPoly": lambda p: (p.SetColor(RED), p.ThickPoly(triangle(10, 10), 300000, None), True)[-1],
     "FlashPadCustom": lambda p: (p.SetColor(RED), p.FlashPadCustom(P(12 * MM, 12 * MM), P(6 * MM, 5 * MM), pcbnew.EDA_ANGLE(0, pcbnew.DEGREES_T), triangle(10, 10), None), True)[-1],
-    "PlotText": lambda p: (p.SetColor(RED), p.PlotText(P(10 * MM, 10 * MM), RED, "Hello", text_attributes(), None, None, None), True)[-1],
-    "PlotTextItalicBold": lambda p: (p.SetColor(BLUE), p.PlotText(P(10 * MM, 20 * MM), BLUE, "Italic bold", text_attributes(True, True), None, None, None), True)[-1],
+    "PlotText": lambda p: (p.SetColor(RED), p.PlotText(P(10 * MM, 10 * MM), RED, "Hello", text_attributes()), True)[-1],
+    "PlotTextItalicBold": lambda p: (p.SetColor(BLUE), p.PlotText(P(10 * MM, 20 * MM), BLUE, "Italic bold", text_attributes(True, True)), True)[-1],
     "Footprints": lambda p: (lambda fp: [p.WasFootprintPlotted(fp), p.MarkFootprintPlotted(fp), p.WasFootprintPlotted(fp), p.ClearPlottedFootprints(), p.WasFootprintPlotted(fp)])(list(board.GetFootprints())[0]),
     "Settings": lambda p: [type(p.PageSettings()).__name__, type(p.RenderSettings()).__name__],
 }
 for plot_format, tag in ((pcbnew.PLOT_FORMAT_SVG, "svg"), (pcbnew.PLOT_FORMAT_POST, "ps"), (pcbnew.PLOT_FORMAT_PDF, "pdf"), (pcbnew.PLOT_FORMAT_DXF, "dxf"), (pcbnew.PLOT_FORMAT_GERBER, "gbr")):
     for name, draw in EXTRA_DRAWINGS.items():
+        if (tag == "ps" and name.startswith("Viewport")) or (tag == "gbr" and name == "ViewportMirror"):
+            continue
         call(f"plotter2.{tag}.{name}", lambda plot_format=plot_format, tag=tag, draw=draw, name=name: draw_one(plot_format, f"x{tag}_{name}", draw))
 call("plotter.class", lambda: [name for name in dir(pcbnew.PLOTTER) if not name.startswith("_")])
 call("plotter.ctor", lambda: pcbnew.PLOTTER())

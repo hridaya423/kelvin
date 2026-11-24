@@ -93,9 +93,7 @@ fn rule_area_ends_on_a_double_click() {
 fn image_keeps_the_png_bytes() {
     let dir = dir("image");
     let mut engine = engine(&dir);
-    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13];
-    png.extend_from_slice(b"IHDR");
-    png.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+    let png = crate::core::pcb_image_tests::png_header(2, 1);
     std::fs::write(dir.join("i.png"), &png).unwrap();
     std::fs::write(dir.join("i.txt"), b"not an image").unwrap();
     run(&mut engine, "image.add", json!({ "file": "i.png", "at": [nm(G), nm(2 * G)] })).unwrap();

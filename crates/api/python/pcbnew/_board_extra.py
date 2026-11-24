@@ -44,7 +44,7 @@ def _view_names():
 
 def _view_attribute(self, name):
     target = object.__getattribute__(self, "_target")
-    if name in ("GetClass", "PyGetClass") and target.GetClass() == "PCB_FIELD":
+    if name in ("GetClass", "PyGetClass") and getattr(target, "_duplicated_field", False):
         return lambda: "PCB_TEXT"
     if name in _view_names():
         return getattr(target, name)
@@ -301,7 +301,7 @@ class BOARD_EXTRA:
         if not isinstance(aOutlines, SHAPE_POLY_SET):
             raise TypeError("in method 'BOARD_GetBoardPolygonOutlines', argument 2 of type 'SHAPE_POLY_SET &'")
         self._flush()
-        answer = self._session.query("board.polygon_outlines", infer=bool(aInferOutlineIfNecessary), npth=bool(aIncludeNPTHAsOutlines), epsilon=self.GetOutlinesChainingEpsilon())
+        answer = self._session.query("board.polygon_outlines", infer=bool(aInferOutlineIfNecessary), npth=bool(aIncludeNPTHAsOutlines), epsilon=self.GetOutlinesChainingEpsilon(), max_error=self.GetDesignSettings().m_MaxError)
 
         def chain(points):
             return SHAPE_LINE_CHAIN([VECTOR2I(x, y) for x, y in points], True)
@@ -401,7 +401,8 @@ class BOARD_EXTRA:
         return pointer("PCB_BOARD_OUTLINE *")
 
     def GetMaxClearanceValue(self):
-        return 1000000
+        self._flush()
+        return self._session.query("board.clearances")["max"]
 
     def InitializeClearanceCache(self):
         return None

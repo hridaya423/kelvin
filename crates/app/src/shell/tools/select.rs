@@ -380,15 +380,32 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
 }
 
 fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
-    use kelvin_engine::sch::bounding_box::symbol_field_bbox;
+    use kelvin_engine::sch::bounding_box::{field_shown_text, label_field_bbox, sheet_field_bbox, symbol_field_bbox};
+    use kelvin_engine::sch::field::FieldParent;
+    use kelvin_engine::sch::label::LabelKind;
     use kelvin_engine::sch::screen::SchItem;
     if s.ui.view != View::Schematic {
         return None;
     }
-    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let design = s.engine.as_ref()?.design();
     let sheets = s.sheets.as_ref()?;
-    let SchItem::Symbol(symbol) = sheets.screen(schematic).items.iter().find(|item| item.uuid() == id)? else { return None };
-    symbol.fields.iter().find(|field| field.text.visible && symbol_field_bbox(symbol, field, &field.text.text).contains(at)).map(|field| field.display_name())
+    match sheets.screen(design.schematic.as_ref()?).items.iter().find(|item| item.uuid() == id)? {
+        SchItem::Symbol(symbol) => symbol.fields.iter().find(|field| field.text.visible && symbol_field_bbox(symbol, field, &field.text.text).contains(at)).map(|field| field.display_name()),
+        SchItem::Sheet(sheet) => sheet
+            .fields
+            .iter()
+            .find(|field| field.text.visible && sheet_field_bbox(sheet, field, &field_shown_text(field, &field.text.text)).contains(at))
+            .map(|field| field.canonical_name(FieldParent::Sheet)),
+        SchItem::Label(label) => {
+            let parent = if label.kind == LabelKind::Global { FieldParent::GlobalLabel } else { FieldParent::Label };
+            label
+                .fields
+                .iter()
+                .find(|field| field.text.visible && !field.text.text.is_empty() && label_field_bbox(label, field, &field_shown_text(field, &field.text.text), &design.drawing).contains(at))
+                .map(|field| field.canonical_name(parent))
+        }
+        _ => None,
+    }
 }
 
 pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {

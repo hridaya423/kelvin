@@ -72,6 +72,7 @@ pub enum Row {
     ApiStatus,
     ActionPlugins,
     Adapter,
+    Hotkeys,
 }
 
 pub struct Page {
@@ -425,6 +426,8 @@ static EDITOR_THEME: [Row; 3] = [
     Row::FootprintColors,
 ];
 
+static HOTKEYS: [Row; 1] = [Row::Hotkeys];
+
 static DS_COLORS: [Row; 2] = [
     Row::Note("The Drawing Sheet Editor draws with the colour theme of the PCB editor. The swatches of that theme are on the PCB Editor page."),
     Row::SheetColors,
@@ -707,7 +710,7 @@ const USER_LAYER_COUNTS: Options = &[(0, "0"), (1, "1"), (2, "2"), (3, "3"), (4,
 
 static FP_LAYER_NAMES: [Row; 2] = [Row::Pick("User layers", "design_settings.user_layer_count", USER_LAYER_COUNTS), Row::LayerNames];
 
-static FP_DEFAULTS: &[Row] = &[
+static FP_GRAPHICS_DEFAULTS: &[Row] = &[
     Row::Group("Default Properties for New Graphic Items"),
     Row::Group("Silk Layers"),
     fp_line("Line thickness", "design_settings.silk_line_width"),
@@ -746,6 +749,9 @@ static FP_DEFAULTS: &[Row] = &[
     Row::Check("Keep text aligned", "design_settings.dimensions.keep_text_aligned"),
     Row::Number { label: "Arrow length", path: "design_settings.dimensions.arrow_length", unit: "mm", scale: 1e-6, whole: false, range: None },
     Row::Number { label: "Extension line offset", path: "design_settings.dimensions.extension_offset", unit: "mm", scale: 1e-6, whole: false, range: None },
+];
+
+static FP_FIELD_DEFAULTS: &[Row] = &[
     Row::Group("Default Field Properties for New Footprints"),
     Row::Text("Reference designator", "design_settings.default_footprint_text_items.0.0"),
     Row::Check("Show reference designator", "design_settings.default_footprint_text_items.0.1"),
@@ -771,7 +777,7 @@ static TB_SHEET: [Row; 2] = toolbar_rows(ToolbarEditor::DrawingSheetEditor);
 static SCH_FIELD_NAMES: [Row; 1] = [Row::FieldNames];
 static SCH_DATA_SOURCES: [Row; 2] = [Row::Note("Install schematic data sources from the Plugin and Content Manager. Data sources extend KiCad by linking schematic items to external data providers."), Row::DataSources];
 
-pub static PAGES: [Page; 49] = [
+pub static PAGES: [Page; 51] = [
     Page { group: "Common", title: "Common", file: File::Common, rows: &COMMON },
     Page { group: "Common", title: "Mouse and Touchpad", file: File::Common, rows: &MOUSE },
     Page { group: "Common", title: "Spacemouse", file: File::Common, rows: &SPACEMOUSE },
@@ -798,7 +804,7 @@ pub static PAGES: [Page; 49] = [
     Page { group: "Footprint Editor", title: "Editing Options", file: File::FootprintEditor, rows: &FP_EDITING },
     Page { group: "Footprint Editor", title: "Origin & Axes", file: File::FootprintEditor, rows: &FP_ORIGIN },
     Page { group: "Footprint Editor", title: "Grids", file: File::FootprintEditor, rows: &FP_GRIDS },
-    Page { group: "Footprint Editor", title: "Default Values", file: File::FootprintEditor, rows: FP_DEFAULTS },
+    Page { group: "Footprint Editor", title: "Graphics Defaults", file: File::FootprintEditor, rows: FP_GRAPHICS_DEFAULTS },
     Page { group: "Footprint Editor", title: "User Layer Names", file: File::FootprintEditor, rows: &FP_LAYER_NAMES },
     Page { group: "Drawing Sheet Editor", title: "Display Options", file: File::DrawingSheetEditor, rows: &FP_DISPLAY },
     Page { group: "Drawing Sheet Editor", title: "Grids", file: File::DrawingSheetEditor, rows: &DS_GRIDS },
@@ -818,6 +824,8 @@ pub static PAGES: [Page; 49] = [
     Page { group: "Schematic Editor", title: "Data Sources", file: File::Eeschema, rows: &SCH_DATA_SOURCES },
     Page { group: "Gerber Viewer", title: "Toolbars", file: File::Gerbview, rows: &TB_GERBER },
     Page { group: "3D Viewer", title: "Toolbars", file: File::Viewer3d, rows: &TB_3D },
+    Page { group: "Footprint Editor", title: "Footprint Defaults", file: File::FootprintEditor, rows: FP_FIELD_DEFAULTS },
+    Page { group: "Common", title: "Hotkeys", file: File::Common, rows: &HOTKEYS },
     Page { group: "Symbol Editor", title: "Toolbars", file: File::SymbolEditor, rows: &TB_SYMBOL },
     Page { group: "Drawing Sheet Editor", title: "Toolbars", file: File::DrawingSheetEditor, rows: &TB_SHEET },
     Page { group: "Common", title: "Version Control", file: File::Common, rows: &VERSION_CONTROL },
@@ -830,7 +838,7 @@ pub fn page_index(title: &str) -> usize {
 impl Row {
     pub fn label(&self) -> Option<&'static str> {
         match self {
-            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) | Row::DataSources | Row::FieldNames => None,
+            Row::Group(_) | Row::Note(_) | Row::LayerColors | Row::SchematicColors | Row::GerberColors | Row::FootprintColors | Row::SheetColors | Row::GridList | Row::LayerNames | Row::PythonStatus | Row::ApiStatus | Row::ActionPlugins | Row::Toolbars(_) | Row::DataSources | Row::FieldNames | Row::Hotkeys => None,
             Row::Adapter => Some("Graphics adapter"),
             Row::TextItems => Some("Default text items for new footprints"),
             Row::Preset(label, _) | Row::Button(label, _) => Some(label),

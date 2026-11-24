@@ -361,26 +361,29 @@ fn the_symbol_editor_colors_page_offers_the_user_theme_only_when_the_user_has_on
 }
 
 #[test]
-fn the_default_values_page_of_the_footprint_editor_writes_graphics_dimension_and_field_defaults() {
+fn the_defaults_pages_of_the_footprint_editor_write_graphics_dimension_and_field_defaults() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = PAGES.iter().position(|page| page.group == "Footprint Editor" && page.title == "Default Values").expect("the page exists");
-    let row_of = |path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } | Row::Text(_, p) | Row::Name(_, p, _) if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
-    s.preferences_page(page);
+    let find = |title: &str| PAGES.iter().position(|page| page.group == "Footprint Editor" && page.title == title).unwrap_or_else(|| panic!("no page {title}"));
+    let (graphics, fields) = (find("Graphics Defaults"), find("Footprint Defaults"));
+    let row_of = |page: usize, path: &str| PAGES[page].rows.iter().position(|row| matches!(row, Row::Pick(_, p, _) | Row::Check(_, p) | Row::Number { path: p, .. } | Row::Text(_, p) | Row::Name(_, p, _) if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
+    s.preferences_page(graphics);
     let type_in = |s: &mut State, page: usize, index: usize, text: &str| {
         s.preferences.as_mut().unwrap().edits[page][index] = TextEdit::new(text);
         s.preferences_edited(page, index);
     };
     let doc = |s: &State, path: &str| s.preferences.as_ref().unwrap().footprint_editor.doc.get_json(path).cloned();
     assert_eq!(doc(&s, "design_settings.silk_line_width").and_then(|value| value.as_f64()), Some(0.1), "the page shows the default of KiCad");
-    type_in(&mut s, page, row_of("design_settings.silk_line_width"), "0.15");
-    s.preferences_pick(page, row_of("design_settings.dimensions.precision"), 2);
+    type_in(&mut s, graphics, row_of(graphics, "design_settings.silk_line_width"), "0.15");
+    s.preferences_pick(graphics, row_of(graphics, "design_settings.dimensions.precision"), 2);
     assert_eq!(doc(&s, "design_settings.silk_line_width").and_then(|value| value.as_f64()), Some(0.15));
     assert_eq!(doc(&s, "design_settings.dimensions.precision").and_then(|value| value.as_i64()), Some(2));
-    type_in(&mut s, page, row_of("design_settings.default_footprint_text_items.0.0"), "U**");
+    s.preferences_page(fields);
+    type_in(&mut s, fields, row_of(fields, "design_settings.default_footprint_text_items.0.0"), "U**");
     assert_eq!(doc(&s, "design_settings.default_footprint_text_items.0.0").as_ref().and_then(|value| value.as_str()), Some("U**"));
     assert_eq!(doc(&s, "design_settings.default_footprint_text_items.0.2").as_ref().and_then(|value| value.as_str()), Some("F.SilkS"), "the layer of the other cells stays");
-    type_in(&mut s, page, row_of("design_settings.silk_text_size_h"), "0");
+    s.preferences_page(graphics);
+    type_in(&mut s, graphics, row_of(graphics, "design_settings.silk_text_size_h"), "0");
     assert_eq!(doc(&s, "design_settings.silk_text_size_h").and_then(|value| value.as_f64()), Some(0.001), "a text width under 0.001 mm becomes the minimum");
 }
 

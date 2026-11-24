@@ -1458,7 +1458,7 @@ fn manage_design_block_libraries_edits_the_design_block_table_of_the_project() {
 )
 ").unwrap();
     s.run(Action::ManageDesignBlockLibraries);
-    assert_eq!(s.library_tables.as_ref().unwrap().title(), "Manage Design Block Libraries");
+    assert_eq!(s.library_tables.as_ref().unwrap().title(), "Design Block Libraries");
     s.library_tables_tab(1);
     let first = s.library_tables.as_ref().unwrap().side().unwrap().entries.len();
     s.library_tables_add();

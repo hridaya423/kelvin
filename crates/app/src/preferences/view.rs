@@ -159,6 +159,7 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         Row::DataSources => super::data_sources::view(p, c),
         Row::FieldNames => super::field_names::view(p, c),
         Row::ActionPlugins => super::action_plugins::view(p, c),
+        Row::Hotkeys => p.hotkeys.as_ref().map_or_else(el, |editor| crate::shell::palette::hotkeys::page(editor, c)),
         Row::Adapter => {
             let chips = p.adapter_choices().into_iter().enumerate().map(|(n, (name, choice))| {
                 let on = choice == p.adapter;

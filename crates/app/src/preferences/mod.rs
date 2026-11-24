@@ -14,6 +14,8 @@ pub(crate) mod pages;
 #[cfg(test)]
 mod common_tests;
 #[cfg(test)]
+mod dialogs_extra_tests;
+#[cfg(test)]
 mod eeschema_tests;
 #[cfg(test)]
 mod program_tests;
@@ -101,6 +103,7 @@ pub struct Preferences {
     pub edits: Vec<Vec<TextEdit>>,
     pub text_items: Vec<TextEdit>,
     pub toolbar: toolbars::Toolbar,
+    pub hotkeys: Option<crate::shell::keymap::editor::Editor>,
     pub filter: TextEdit,
     pub invalid: Vec<(usize, usize)>,
     pub kit: Kit,
@@ -387,6 +390,11 @@ fn save_viewer3d_options(preferences: &Preferences, dir: &std::path::Path) {
     file.save_to_file(Some(dir), false);
 }
 
+pub(crate) fn save_hotkeys(preferences: &mut Preferences, dir: &std::path::Path) -> bool {
+    let Some(editor) = preferences.hotkeys.as_mut() else { return false };
+    std::fs::create_dir_all(dir).is_ok() && editor.write(&dir.join("user.hotkeys")).is_ok()
+}
+
 fn panel(s: &mut State) -> &mut Preferences {
     s.preferences.as_mut().expect("Preferences is open")
 }
@@ -446,6 +454,7 @@ impl State {
             edits: Vec::new(),
             text_items: Vec::new(),
             toolbar: toolbars::Toolbar::of(self),
+            hotkeys: None,
             filter: TextEdit::new(""),
             invalid: Vec::new(),
             kit: kit(&self.theme.c),
@@ -497,6 +506,12 @@ impl State {
                 let shown = preferences.edits[page][at].text.clone();
                 preferences.put(PAGES[page].file, path, Value::String(shown));
             }
+        }
+        if preferences.hotkeys.is_none() && PAGES[page].rows.iter().any(|row| matches!(row, Row::Hotkeys)) {
+            let mut editor = crate::shell::keymap::editor::Editor::new();
+            editor.translations = self.translations.clone();
+            editor.update_shown_items();
+            self.preferences.as_mut().expect("Preferences is open").hotkeys = Some(editor);
         }
     }
 
@@ -621,9 +636,11 @@ impl State {
                 preferences.put(File::Common, plugin_status::PATH, Value::String(before));
             }
         }
+        let mut hotkeys_written = false;
         if !session_only()
             && let Some(dir) = user_settings_dir()
         {
+            hotkeys_written = save_hotkeys(&mut preferences, &dir);
             if preferences.touched[File::Common as usize] {
                 preferences.common.values.fill_session_values();
                 preferences.common.save_to_file(Some(&dir), false);
@@ -653,6 +670,9 @@ impl State {
                 save_viewer3d_options(&preferences, &dir);
             }
             preferences.save_adapter(&dir);
+        }
+        if hotkeys_written {
+            self.keymap = crate::shell::keymap::Keymap::new(self.keymap.preset);
         }
         self.apply_preferences(&preferences);
     }

@@ -16,7 +16,7 @@ const HASH_ORDERED_ITEMS: [&str; 1] = ["connection_width"];
 
 const RACE_CHOSEN_ITEMS: [&str; 2] = ["creepage", "solder_mask_bridge"];
 
-const POINTER_ORDERED_ITEMS: [&str; 3] = ["diff_pair_uncoupled_length_too_long", "length_out_of_range", "skew_out_of_range"];
+const POINTER_ORDERED_ITEMS: [&str; 4] = ["diff_pair_uncoupled_length_too_long", "length_out_of_range", "skew_out_of_range", "too_many_vias"];
 
 pub(super) fn stored_uuids(source: &str) -> HashSet<&str> {
     let bytes = source.as_bytes();

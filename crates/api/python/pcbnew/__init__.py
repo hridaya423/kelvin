@@ -14,7 +14,7 @@ from ._vector3 import VECTOR3D
 from ._units import *
 from ._vector import FOOTPRINTS, GENERATORS, GROUPS, KIID_PATH, KIID_VECT_LIST, LSEQ, MARKERS, PADS_VEC, PCB_FIELD_VEC, PCB_FIELDS, PCB_POINTS, TRACKS_VEC, VECTOR_FP_3DMODEL, VECTOR_SHAPEPTR, VECTOR_VECTOR2I, VIA_DIMENSION_Vector, ZONES, base_seqVect, intVector, wxPoint_Vector
 from ._paths import ExpandEnvVarSubstitutions, ExpandPathVariables, ExpandTextVars, GetGeneratedFieldDisplayName, ResolveProjectPath
-from ._shape import SHAPE_CIRCLE, SHAPE_RECT, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET
+from ._shape import SHAPE_CIRCLE, SHAPE_RECT, SHAPE_SEGMENT, SHAPE, SHAPE_COMPOUND, SHAPE_LINE_CHAIN, SHAPE_POLY_SET, SHAPE_ARC, SHAPE_LINE_CHAIN_BASE, SHAPE_SIMPLE
 from ._shape_base import SHAPE_BASE
 from ._shape_arc import SHAPE_ARC
 from ._maps import MAP_STRING_STRING, NETCODES_MAP, NETNAMES_MAP, STRINGSET, netclasses_map, wxString

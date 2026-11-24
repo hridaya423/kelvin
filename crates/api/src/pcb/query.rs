@@ -84,6 +84,10 @@ impl PcbHandler {
             return Err(unhandled());
         }
         let arguments = Arguments(serde_json::from_str(&request.arguments).map_err(|error| bad_request(format!("the arguments are not JSON: {error}")))?);
+        if request.name == "shape.call" {
+            let result = super::query_shape::answer(&arguments.0)?;
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() });
+        }
         let (_, board) = board(engine);
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
         let result = answer(engine, board, data, &request.name, &arguments)?;

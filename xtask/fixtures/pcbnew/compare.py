@@ -75,7 +75,10 @@ def parse(output):
             done = int(line.split()[1])
             continue
         if not line.startswith("{"):
-            continue
+            starts = [index for index in (line.find('{"call"'), line.find('{"begin"')) if index >= 0]
+            if not starts:
+                continue
+            line = line[min(starts):]
         record = json.loads(line)
         if "begin" in record:
             last_begin = record["begin"]

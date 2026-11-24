@@ -53,6 +53,9 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Apply Design Block Layout | snapshot verdict open
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
+- py-extra | pcbnew shape classes: error message text | the gate compares exception types; the message text of a TypeError differs from SWIG's in places
+- py-extra | pcbnew SHAPE_POLY_SET.ChamferPolygon, FilletPolygon | KiCad's wrapper segfaults on a valid call, so only the bad-argument calls are compared; the value of Kelvin's answer is an opaque object
+- py-extra | pcbnew UTILS_STEP_MODEL STEP functions | bounding box, Translate, Scale and SaveSTEP need OpenCascade; ledger row stays `not started`
 - pcbdlg | Geographical Reannotation | the grid is one number, not KiCad's list of board grids; the eight orders have text, not bitmaps; the change log has no Save report button
 - pcbdlg | Set Track and Via Properties | track width, via diameter and via drill are numbers, not choices from the pre-defined sizes of the board setup
 - pcbdlg | Repeat Multichannel Layout | the reasons of a topology mismatch show in the status text of the row, not in the details window that the help icon opens

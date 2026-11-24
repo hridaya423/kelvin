@@ -1,66 +1,159 @@
 from . import _constants as C
-from ._arc import arc_angle_degrees, arc_radius, calc_arc_center
-from ._geometry import BOX2I, VECTOR2I
-from ._shape_base import SHAPE, as_shape_view, check_int, check_vector
+from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I
+from ._seg import SEG
+from ._shape_base import SHAPE
+from ._shape_engine import S, box, call, collide, convert, encode, install, select, vector
+from ._structs import SwigPyObject
 
 
 class SHAPE_ARC(SHAPE):
     _kind = C.SH_ARC
-    _collide_forms = ("seg",)
+    _engine_class = "arc"
+    _collide_forms = ("point", "seg", "shape", "mtv")
 
     def __init__(self, *arguments):
-        owner = "new_SHAPE_ARC"
-        self._start = VECTOR2I(0, 0)
-        self._mid = VECTOR2I(0, 0)
-        self._end = VECTOR2I(0, 0)
-        self._width = 0
-        if not arguments:
-            return
-        if len(arguments) == 1 and isinstance(arguments[0], SHAPE_ARC):
-            other = arguments[0]
-            self._start, self._mid, self._end, self._width = VECTOR2I(other._start.x, other._start.y), VECTOR2I(other._mid.x, other._mid.y), VECTOR2I(other._end.x, other._end.y), other._width
-        elif len(arguments) == 4:
-            self._start = check_vector(arguments[0], owner, 1)
-            self._mid = check_vector(arguments[1], owner, 2)
-            self._end = check_vector(arguments[2], owner, 3)
-            self._width = check_int(arguments[3], owner, 4)
-        else:
-            raise TypeError(f"Wrong number or type of arguments for overloaded function '{owner}'.")
+        raise AttributeError("No constructor defined - class is abstract")
+
+    @classmethod
+    def _from_state(cls, state):
+        arc = object.__new__(cls)
+        arc._values = list(state)
+        return arc
+
+    def _state(self):
+        return list(self._values)
+
+    def _load(self, state):
+        self._values = list(state)
 
     def Clone(self):
-        return as_shape_view(SHAPE_ARC(self))
+        from ._shape_base import as_shape_view
 
-    def GetP0(self):
-        return VECTOR2I(self._start.x, self._start.y)
-
-    def GetP1(self):
-        return VECTOR2I(self._end.x, self._end.y)
-
-    def GetArcMid(self):
-        return VECTOR2I(self._mid.x, self._mid.y)
-
-    def GetCenter(self):
-        return calc_arc_center(self._start, self._mid, self._end)
-
-    def GetRadius(self):
-        return arc_radius(self._start, self._mid, self._end)
-
-    def GetWidth(self):
-        return self._width
-
-    def SetWidth(self, aWidth):
-        self._width = check_int(aWidth, "SHAPE_ARC_SetWidth", 2)
-
-    def GetCentralAngle(self):
-        from ._geometry import EDA_ANGLE
-
-        return EDA_ANGLE(arc_angle_degrees(self._start, self._mid, self._end), C.DEGREES_T)
+        return as_shape_view(SHAPE_ARC._from_state(self._values))
 
     def BBox(self, aClearance=0):
-        clearance = check_int(aClearance, "SHAPE_ARC_BBox", 2)
-        from ._arc import arc_polyline_points
+        select("SHAPE_ARC", "BBox", [("i?",)], (aClearance,))
+        return box(call("arc", "BBox", self._state(), aClearance)[1])
 
-        points = list(arc_polyline_points(self._start, self._mid, self._end))
-        xs, ys = [point[0] if isinstance(point, tuple) else point.x for point in points], [point[1] if isinstance(point, tuple) else point.y for point in points]
-        extent = clearance + (self._width + 1) // 2
-        return BOX2I(VECTOR2I(min(xs) - extent, min(ys) - extent), VECTOR2I(max(xs) - min(xs) + 2 * extent, max(ys) - min(ys) + 2 * extent))
+    def Centre(self):
+        return self.BBox(0).GetCenter()
+
+    def IsSolid(self):
+        return True
+
+    def GetStart(self):
+        return self.GetP0()
+
+    def GetEnd(self):
+        return self.GetP1()
+
+    def GetWidth(self):
+        return self._values[6]
+
+    @staticmethod
+    def DefaultAccuracyForPCB():
+        return 5000
+
+    def GetStartAngle(self):
+        return EDA_ANGLE(call("arc", "GetStartAngle", self._state())[1])
+
+    def GetEndAngle(self):
+        return EDA_ANGLE(call("arc", "GetEndAngle", self._state())[1])
+
+    def GetCentralAngle(self):
+        return EDA_ANGLE(call("arc", "GetCentralAngle", self._state())[1])
+
+    def Rotate(self, aAngle, aCenter=None):
+        select("SHAPE_ARC", "Rotate", [("e", "v?")], (aAngle,) if aCenter is None else (aAngle, aCenter))
+        center = aCenter if aCenter is not None else VECTOR2I(0, 0)
+        state, _ = call("arc", "Rotate", self._state(), encode(aAngle), encode(center))
+        self._load(state)
+
+    def Mirror(self, *arguments):
+        overload = select("SHAPE_ARC", "Mirror", [("v", "i"), ("s",)], arguments)
+        if overload == ("s",):
+            state, _ = call("arc", "MirrorSeg", self._state(), encode(arguments[0]))
+        else:
+            state, _ = call("arc", "Mirror", self._state(), encode(arguments[0]), arguments[1])
+        self._load(state)
+
+    def ConstructFromStartEndAngle(self, aStart, aEnd, aAngle, aWidth=0.0):
+        select("SHAPE_ARC", "ConstructFromStartEndAngle", [("v", "v", "e", "f?")], (aStart, aEnd, aAngle, aWidth))
+        state, _ = call("arc", "ConstructFromStartEndAngle", self._state(), encode(aStart), encode(aEnd), encode(aAngle), float(aWidth))
+        self._load(state)
+        return self
+
+    def ConstructFromStartEndCenter(self, aStart, aEnd, aCenter, aClockwise=False, aWidth=0.0):
+        select("SHAPE_ARC", "ConstructFromStartEndCenter", [("v", "v", "v", "b?", "f?")], (aStart, aEnd, aCenter, aClockwise, aWidth))
+        state, _ = call("arc", "ConstructFromStartEndCenter", self._state(), encode(aStart), encode(aEnd), encode(aCenter), aClockwise, float(aWidth))
+        self._load(state)
+        return self
+
+    def ConvertToPolyline(self, aAccuracy=5000, aEffectiveAccuracy=None):
+        from ._shape_chain import SHAPE_LINE_CHAIN
+
+        select("SHAPE_ARC", "ConvertToPolyline", [("i?",)], (aAccuracy,))
+        if aEffectiveAccuracy is not None:
+            raise TypeError("in method 'SHAPE_ARC_ConvertToPolyline', argument 3 of type 'int *'")
+        answer = call("arc", "ConvertToPolyline", self._state(), aAccuracy)[1]
+        return SHAPE_LINE_CHAIN._from_state(answer["chain"])
+
+    def IntersectLine(self, aSeg, aIpsBuffer):
+        from ._vector import VECTOR_VECTOR2I
+
+        select("SHAPE_ARC", "IntersectLine", [("s",)], (aSeg,))
+        if not isinstance(aIpsBuffer, VECTOR_VECTOR2I):
+            raise TypeError("in method 'SHAPE_ARC_IntersectLine', argument 3 of type 'std::vector< VECTOR2I,std::allocator< VECTOR2I > > *'")
+        answer = call("arc", "IntersectLine", self._state(), encode(aSeg))[1]
+        for point in answer["points"]:
+            aIpsBuffer.append(vector(point))
+        return answer["count"]
+
+    def Intersect(self, *arguments):
+        from ._vector import VECTOR_VECTOR2I
+
+        if len(arguments) != 2 or not isinstance(arguments[0], SHAPE_ARC) or not isinstance(arguments[1], VECTOR_VECTOR2I):
+            raise TypeError("Wrong number or type of arguments for overloaded function 'SHAPE_ARC_Intersect'.")
+        answer = call("arc", "IntersectArc", self._state(), encode(arguments[0]))[1]
+        for point in answer["points"]:
+            arguments[1].append(vector(point))
+        return answer["count"]
+
+    def Collide(self, *arguments):
+        if arguments and isinstance(arguments[0], SHAPE):
+            from . import _shape_ops
+
+            return _shape_ops.collide_call(self, arguments)
+        return collide(self, "SHAPE_ARC", "arc", arguments)
+
+    def NearestPoints(self, *arguments):
+        raise TypeError("Wrong number or type of arguments for overloaded function 'SHAPE_ARC_NearestPoints'.")
+
+    def TransformToPolygon(self, aBuffer, aError, aErrorLoc):
+        from ._shape_poly import SHAPE_POLY_SET
+
+        if not isinstance(aBuffer, SHAPE_POLY_SET):
+            raise TypeError("in method 'SHAPE_ARC_TransformToPolygon', argument 2 of type 'SHAPE_POLY_SET &'")
+        polygon = call("arc", "TransformToPolygon", self._state(), aError, aErrorLoc)[1]
+        aBuffer._append_polygons(polygon)
+
+
+ARC_TABLE = {
+    "GetP0": S([()], "v"),
+    "GetP1": S([()], "v"),
+    "GetArcMid": S([()], "v"),
+    "GetCenter": S([()], "v"),
+    "GetRadius": S([()], "f"),
+    "GetLength": S([()], "f"),
+    "GetChord": S([()], "seg"),
+    "IsCCW": S([()], "b"),
+    "IsClockwise": S([()], "b"),
+    "IsEffectiveLine": S([()], "b"),
+    "NearestPoint": S([("v",)], "v"),
+    "Reverse": S([()], "n", True),
+    "Reversed": S([()], "arc"),
+    "Move": S([("v",)], "n", True),
+    "SetWidth": S([("i",)], "n", True),
+}
+install(SHAPE_ARC, "SHAPE_ARC", "arc", ARC_TABLE)
+SHAPE_ARC.MIN_PRECISION_IU = 4

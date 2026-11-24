@@ -739,6 +739,13 @@ class PCB_ARC(PCB_TRACK):
     def GetMid(self):
         return vector(self._proto.mid)
 
+    def GetEffectiveShape(self, *_arguments):
+        from ._shape_arc import SHAPE_ARC
+        from ._shape_base import as_shape_view
+
+        (sx, sy), (mx, my), (ex, ey) = self._points()
+        return as_shape_view(SHAPE_ARC._from_state([sx, sy, mx, my, ex, ey, self.GetWidth()]))
+
     def SetMid(self, point):
         set_vector(self._proto.mid, point)
         self._touch()

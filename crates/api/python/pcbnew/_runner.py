@@ -25,7 +25,6 @@ def _registered(options):
 
 
 def _entry(index, plugin):
-    plugin.defaults()
     return {
         "index": index,
         "name": plugin.GetName(),
@@ -52,19 +51,36 @@ def list_plugins(options):
     return 0
 
 
+def _wx_application():
+    try:
+        import wx
+    except ImportError:
+        return None
+    return wx.GetApp() or wx.App(False)
+
+
+def _keep_windows_open(application):
+    import wx
+
+    if any(window.IsShown() for window in wx.GetTopLevelWindows()):
+        application.MainLoop()
+
+
 def run_plugin(options, rest):
     import pcbnew
 
     index, path = int(rest[0]), rest[1]
+    application = _wx_application()
     plugins = _registered(options)
     if not 0 <= index < len(plugins):
         print(f"no plugin with index {index}", file=sys.stderr)
         return 2
     board = pcbnew.LoadBoard(path)
     plugin = plugins[index]
-    plugin.defaults()
     try:
         plugin.Run()
+        if application is not None:
+            _keep_windows_open(application)
     except Exception:
         traceback.print_exc(file=sys.stderr)
         return 1

@@ -16,7 +16,7 @@
 - `InteractiveMoveItems`: the scene shows the staged move until the commit ends; the engine moves the items at EndCommit. A client that never ends a commit leaves the move staged, as KiCad does.
 
 ## Open, with the reason
-- `Python scripting: plugin runner of the IPC route` (now partial): the five wx plugins need one Python with wx and `kipy`; the KiCad Python has no `kipy`, `protobuf` or `pynng`, and installing them needs the network.
+- `Python scripting: plugin runner of the IPC route`: closed by the schematic agent on 2026-11-24 (`docs/progress/finish-schematic.md`).
 - JPEG decoder is not libjpeg (up to 3 levels): `docs/polish-list.md`.
 - `Database library: SQL Server driver and data source names`: no SQL Server instance runs here (the installed one is the user's, for another project); a data source name needs a registry write on Windows.
 - `Database library: ODBC manager of Linux and macOS`: needs Linux and macOS runs; WSL has no unixODBC and no Rust, and the downloads need the network.

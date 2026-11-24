@@ -23,6 +23,7 @@ mod pcb_align;
 mod pcb_commit;
 mod pcb_edit;
 mod pcb_edit_attributes;
+mod pcb_increment;
 mod pcb_global_teardrops;
 mod pcb_teardrops;
 mod pcb_group;
@@ -329,6 +330,8 @@ mod pcb_repair_tests;
 #[cfg(test)]
 mod pcb_microwave_tests;
 #[cfg(test)]
+mod pcb_increment_tests;
+#[cfg(test)]
 mod pcb_group_members_tests;
 #[cfg(test)]
 mod pcb_table_edit_tests;
@@ -582,7 +585,7 @@ pub struct Engine {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppRequest {
-    MoveItems(Vec<Kiid>),
+    MoveItems { ids: Vec<Kiid>, client: String },
     RunAction(String),
 }
 

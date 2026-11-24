@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 common/api/api_server.cpp (KICAD_API_SERVER::handleApiEvent) and common/api/api_handler.cpp
 // (API_HANDLER::Handle, with registerHandler and tryUnpack of include/api/api_handler.h).
 
-use kelvin_engine::core::Engine;
+use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use prost::Message;
 
@@ -20,6 +20,10 @@ pub fn request_bytes<M: prost::Name>(token: &str, client_name: &str, message: &M
 
 pub fn response_status_code(bytes: &[u8]) -> Option<i32> {
     ApiResponse::decode(bytes).ok()?.status.map(|status| status.status)
+}
+
+pub fn response_message<M: prost::Name + Default>(bytes: &[u8]) -> Option<M> {
+    unpack_any(&ApiResponse::decode(bytes).ok()?.message?)
 }
 
 pub fn status(code: ApiStatusCode, message: impl Into<String>) -> ApiResponseStatus {
@@ -68,6 +72,16 @@ impl ApiServer {
         let pcb = engine.design().board.is_some().then(PcbHandler::new);
         let sch = engine.design().schematic.is_some().then(SchHandler::new);
         ApiServer { token: Kiid::random().to_string(), engine: Engine::empty(), common: CommonHandler::new(), pcb, sch }
+    }
+
+    pub fn stage_call(&mut self, client: &str, call: Call) -> bool {
+        let Some(pcb) = self.pcb.as_mut() else { return false };
+        pcb.stage_call(client, call);
+        true
+    }
+
+    pub fn staged_calls(&self) -> usize {
+        self.pcb.as_ref().map_or(0, PcbHandler::staged_calls)
     }
 
     pub fn handle_with(&mut self, engine: &mut Engine, bytes: &[u8]) -> Vec<u8> {

@@ -41,6 +41,7 @@ pub struct Move {
     pub(super) shades: Vec<Vec<V2>>,
     pub(super) dynamic_ratsnest: super::inline_drag::Lines,
     axis: AxisLock,
+    api_client: Option<String>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -202,6 +203,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        api_client: None,
     }));
 }
 
@@ -238,6 +240,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        api_client: None,
     }));
     true
 }
@@ -306,6 +309,7 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        api_client: None,
     }));
 }
 
@@ -401,6 +405,7 @@ fn next_item(s: &mut State, m: Move) {
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        api_client: None,
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());
@@ -553,6 +558,12 @@ pub fn primary(s: &mut State, d: &Drag, mods: Mods) {
     }
 }
 
+pub(in crate::shell) fn set_api_client(s: &mut State, client: String) {
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.api_client = Some(client);
+    }
+}
+
 pub fn cancel(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     if let Some(placing) = &m.placing {
@@ -623,7 +634,7 @@ fn lone_pattern(s: &State, ids: &[Kiid]) -> Option<Kiid> {
     generators.iter().find(|generator| ids.iter().all(|id| *id == generator.uuid || generator.members.contains(id))).map(|generator| generator.uuid)
 }
 
-pub(super) fn commit(s: &mut State) {
+pub(in crate::shell) fn commit(s: &mut State) {
     let Some(Active::Move(m)) = s.tools.active.take() else { return };
     if let Some(placing) = &m.placing {
         put_back(s);
@@ -673,7 +684,8 @@ pub(super) fn commit(s: &mut State) {
         }
         return;
     }
-    if !m.keep_connections {
+    let staged_for = m.api_client.clone().filter(|_| s.ui.view == View::Board && m.shown != V2::ZERO && m.drop.is_none() && m.individually.is_none());
+    if !m.keep_connections && staged_for.is_none() {
         restore(s, &m);
     }
     if m.individually.is_some() {
@@ -702,7 +714,13 @@ pub(super) fn commit(s: &mut State) {
                     s.engine_call(Call { command: "item.move_to_sheet".into(), args: json!({ "ids": ids, "sheet": sheet.to_string(), "dx": dx, "dy": dy }) });
                     s.set_selection(HashSet::new());
                 }
-                None => s.engine_call(Call { command: command.into(), args: move_args }),
+                None => {
+                    let call = Call { command: command.into(), args: move_args };
+                    match staged_for {
+                        Some(client) => s.stage_api_call(&client, call),
+                        None => s.engine_call(call),
+                    }
+                }
             }
         }
     }

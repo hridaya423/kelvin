@@ -37,7 +37,7 @@ mod via_card;
 mod via_net_card;
 mod size_card;
 pub mod zone_settings;
-mod edit;
+pub(in crate::shell) mod edit;
 mod filter;
 pub(in crate::shell) mod grid;
 mod delete_tool;

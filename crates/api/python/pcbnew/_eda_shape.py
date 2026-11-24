@@ -148,7 +148,7 @@ class EDA_SHAPE(EDA_SHAPE_SET):
     def _proto_poly(self):
         from ._shape import SHAPE_POLY_SET
 
-        return SHAPE_POLY_SET._from_message(self._proto.shape.polygon.polygons)
+        return SHAPE_POLY_SET._from_message(self._proto.shape.polygon.polygons, keep_closing_point=True)
 
     def IsClosed(self):
         which = self._proto.shape.WhichOneof("geometry")

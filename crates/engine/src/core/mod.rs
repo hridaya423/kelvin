@@ -733,6 +733,10 @@ impl Engine {
         &self.design
     }
 
+    pub fn set_keep_nets_on_commit(&mut self, keep: bool) {
+        self.design.keep_nets_on_commit = keep;
+    }
+
     pub fn libraries(&self) -> &LibraryManager {
         &self.design.library_manager
     }

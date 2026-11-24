@@ -13,6 +13,7 @@ use kelvin_engine::pcb::layer::{PcbLayerId, DWGS_USER};
 use kelvin_engine::pcb::point::Point;
 use kelvin_engine::pcb::shape::{LineStyle, Stroke};
 use kelvin_engine::pcb::table::{Table, TableCell};
+use kelvin_engine::pcb::target::Target;
 use kelvin_engine::pcb::text::Text;
 use kelvin_engine::pcb::textbox::TextBox;
 use kelvin_engine::pcb::trigo::{EdaAngle, ANGLE_0};
@@ -25,6 +26,7 @@ use super::graphics::{pack_board_shape, pack_board_text, pack_board_text_box, un
 use super::zone::{pack_zone, unpack_zone};
 use super::{BoardCtx, Nets};
 use crate::enums::{layer_from_proto, layer_to_proto};
+use crate::kiapi::board::commands as bc;
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::types as ct;
 use crate::utils::*;
@@ -51,6 +53,30 @@ pub fn unpack_point(msg: &bt::ReferencePoint) -> Point {
         pos: unpack_vector2(msg.position.as_ref()),
         size: unpack_distance(msg.size.as_ref()),
         locked: is_locked(msg.locked),
+    }
+}
+
+pub fn pack_target(target: &Target) -> bc::KelvinTarget {
+    bc::KelvinTarget {
+        id: pack_kiid(target.uuid),
+        shape: i32::from(target.is_x),
+        position: pack_vector2(target.pos),
+        size: target.size,
+        width: target.width,
+        layer: layer_to_proto(target.layer),
+        locked: target.locked,
+    }
+}
+
+pub fn unpack_target(msg: &bc::KelvinTarget) -> Target {
+    Target {
+        is_x: msg.shape != 0,
+        pos: unpack_vector2(msg.position.as_ref()),
+        size: msg.size,
+        width: msg.width,
+        layer: layer_from_proto(msg.layer),
+        locked: msg.locked,
+        uuid: unpack_kiid(msg.id.as_ref()),
     }
 }
 
@@ -252,7 +278,7 @@ pub fn pack_drawing(ctx: &BoardCtx, drawing: &Drawing, footprint: Option<Kiid>) 
         Drawing::Table(table) => pack_any(&pack_table(ctx, table, footprint)),
         Drawing::Barcode(barcode) => pack_any(&pack_barcode(ctx, barcode, footprint)),
         Drawing::ReferenceImage(image) => pack_any(&pack_reference_image(ctx, image, footprint)),
-        Drawing::Target(_) => Any::default(),
+        Drawing::Target(target) => pack_any(&pack_target(target)),
     }
 }
 
@@ -277,6 +303,9 @@ pub fn unpack_drawing(any: &Any, frame: Option<(V2, PcbLayerId)>, nets: &mut Net
     }
     if let Some(msg) = unpack_any::<bt::BoardTextBox>(any) {
         return Some(Drawing::TextBox(unpack_board_text_box(&msg, TextBox::default())));
+    }
+    if let Some(msg) = unpack_any::<bc::KelvinTarget>(any) {
+        return Some(Drawing::Target(unpack_target(&msg)));
     }
     if let Some(msg) = unpack_any::<bt::Dimension>(any) {
         return unpack_dimension(&msg, new_dimension(&msg)?).map(Drawing::Dimension);

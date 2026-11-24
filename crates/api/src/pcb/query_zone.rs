@@ -28,7 +28,7 @@ fn chain_points(chain: &ShapeLineChain) -> Value {
     Value::Array(chain.cpoints().iter().map(|point| json!([point.x, point.y])).collect())
 }
 
-fn polygons(set: &ShapePolySet) -> Value {
+pub(super) fn polygons(set: &ShapePolySet) -> Value {
     let polygons: Vec<Value> = (0..set.outline_count())
         .map(|index| json!({ "outline": chain_points(set.coutline(index)), "holes": (0..set.hole_count(index)).map(|hole| chain_points(set.chole(index, hole))).collect::<Vec<_>>() }))
         .collect();
@@ -40,7 +40,7 @@ fn parsed_chain(value: &Value) -> ShapeLineChain {
     ShapeLineChain::from_points(&points, true)
 }
 
-fn parsed_set(value: &Value) -> ShapePolySet {
+pub(super) fn parsed_set(value: &Value) -> ShapePolySet {
     let mut set = ShapePolySet::new();
     for polygon in value.get("polygons").and_then(Value::as_array).into_iter().flatten() {
         let outline = set.add_outline(&parsed_chain(&polygon["outline"]));
@@ -51,7 +51,7 @@ fn parsed_set(value: &Value) -> ShapePolySet {
     set
 }
 
-fn hex_bytes(text: &str) -> Option<Vec<u8>> {
+pub(super) fn hex_bytes(text: &str) -> Option<Vec<u8>> {
     if text.len() % 2 != 0 {
         return None;
     }

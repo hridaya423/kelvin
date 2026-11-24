@@ -1,7 +1,10 @@
 // Port of KiCad 10.0.8 the protobuf Serialize and Deserialize methods of pcbnew/footprint.cpp and pcbnew/pad.cpp,
 // with parsePinType of pad.cpp.
 
+use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::footprint::{Footprint, LibId, Model3d, UnitInfo};
+use kelvin_engine::pcb::item::Drawing;
+use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::pcb::footprint_variant::FootprintVariant;
 use kelvin_engine::pcb::layer::{Lset, F_CU, UNDEFINED_LAYER};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp, ZoneLayerOverride};
@@ -394,4 +397,23 @@ pub fn unpack_footprint(msg: &bt::FootprintInstance, copper_layer_count: i32, ne
     }
     footprint.units = msg.symbol_units.iter().map(|unit| UnitInfo { name: unit.name.clone(), pins: unit.pin_numbers.clone() }).collect();
     Some(footprint)
+}
+
+pub fn adopt_arc_center(shape: &mut EdaShape, candidate: V2) {
+    if shape.shape != ShapeType::Arc {
+        return;
+    }
+    let mut trial = shape.clone();
+    trial.arc_center = candidate;
+    if trial.arc_mid() == shape.arc_mid() {
+        shape.arc_center = candidate;
+    }
+}
+
+pub fn adopt_stored_arc_centers(footprint: &mut Footprint, stored: &Footprint) {
+    for drawing in &mut footprint.drawings {
+        let Drawing::Shape(shape) = drawing else { continue };
+        let Some(Drawing::Shape(old)) = stored.drawings.iter().find(|candidate| matches!(candidate, Drawing::Shape(old) if old.uuid == shape.uuid)) else { continue };
+        adopt_arc_center(&mut shape.base, old.base.arc_center);
+    }
 }

@@ -137,7 +137,21 @@ class PCB_TARGET(BOARD_ITEM):
 
     def _touch(self):
         if self._board is not None:
-            raise NotImplementedError("PCB_TARGET of a loaded board cannot be changed: the API message has no target")
+            self._board._mark_changed(self)
+
+    def _wire(self):
+        from ._kelvin import KelvinTarget
+
+        message = KelvinTarget()
+        message.id.value = self._proto.id.value
+        message.shape, message.size, message.width, message.layer, message.locked = self._proto.shape, self._proto.size, self._proto.width, self._proto.layer, self._proto.locked
+        message.position.x_nm, message.position.y_nm = self._proto.position.x, self._proto.position.y
+        return message
+
+    def _adopt(self, entry):
+        data = self._proto
+        data.shape, data.size, data.width, data.layer, data.locked = entry["shape"], entry["size"], entry["width"], entry["layer"], entry["locked"]
+        data.position = VECTOR2I(entry["x"], entry["y"])
 
     def Clone(self):
         copy = PCB_TARGET()

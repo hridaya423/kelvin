@@ -29,6 +29,9 @@ ITEM_MESSAGES = {
     "kiapi.board.types.ReferenceImage": board_types_pb2.ReferenceImage,
     "kiapi.board.types.Table": _table_proto.Table,
 }
+from ._kelvin import KelvinTarget  # noqa: E402
+
+ITEM_MESSAGES["kiapi.board.commands.KelvinTarget"] = KelvinTarget
 MESSAGE_TYPE_URL = {message: name for name, message in ITEM_MESSAGES.items()}
 DIMENSION_UNIT_OF_EDA_UNITS = {0: board_types_pb2.DU_INCHES, 5: board_types_pb2.DU_MILS, 1: board_types_pb2.DU_MILLIMETERS}
 
@@ -78,7 +81,7 @@ class Session:
         socket_folder = tempfile.mkdtemp(prefix="pcbnew-")
         _folders.append(socket_folder)
         process = subprocess.Popen(
-            [binary, "api", "serve", filename, "--socket", os.path.join(socket_folder, "api.sock")],
+            [binary, "api", "serve", filename, "--keep-nets", "--socket", os.path.join(socket_folder, "api.sock")],
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

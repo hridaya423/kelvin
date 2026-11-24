@@ -51,6 +51,7 @@ const TYPE_URLS: &[(&str, KicadT)] = &[
     ("type.googleapis.com/kiapi.board.types.ReferenceImage", KicadT::PcbReferenceImage),
     ("type.googleapis.com/kiapi.board.types.ReferencePoint", KicadT::PcbPoint),
     ("type.googleapis.com/kiapi.board.types.Group", KicadT::PcbGroup),
+    ("type.googleapis.com/kiapi.board.commands.KelvinTarget", KicadT::PcbTarget),
     ("type.googleapis.com/kiapi.board.types.Field", KicadT::PcbField),
     ("type.googleapis.com/kiapi.board.types.FootprintInstance", KicadT::PcbFootprint),
 ];
@@ -181,6 +182,7 @@ fn create_item_for_type(kind: KicadT, container: Container) -> Result<(), String
             | KicadT::PcbTable
             | KicadT::PcbShape
             | KicadT::PcbPoint
+            | KicadT::PcbTarget
             | KicadT::PcbBarcode
             | KicadT::PcbZone
             | KicadT::PcbGroup
@@ -207,6 +209,7 @@ fn class_name(kind: KicadT) -> &'static str {
         KicadT::PcbTable => "PCB_TABLE",
         KicadT::PcbShape => "PCB_SHAPE",
         KicadT::PcbPoint => "PCB_POINT",
+        KicadT::PcbTarget => "PCB_TARGET",
         KicadT::PcbBarcode => "BARCODE",
         KicadT::PcbZone => "ZONE",
         KicadT::PcbGroup => "PCB_GROUP",
@@ -461,11 +464,12 @@ impl PcbHandler {
             }
             let id = item.uuid();
             let packed = match existing.expect("an update names an item") {
-                ItemRef::Footprint(_) => {
-                    let NewItem::Footprint(footprint) = item else {
+                ItemRef::Footprint(stored) => {
+                    let NewItem::Footprint(mut footprint) = item else {
                         results.push((ok, Any::default()));
                         continue;
                     };
+                    adopt_stored_arc_centers(&mut footprint, stored);
                     let packed = ItemRef::Footprint(&footprint).pack(&ctx);
                     pending.footprints.insert(id, footprint);
                     packed

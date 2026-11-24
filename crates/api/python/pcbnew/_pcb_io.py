@@ -311,10 +311,12 @@ class PCB_IO:
         path, name = _text(aLibraryPath, "PCB_IO_FootprintLoad", 2), _text(aFootprintName, "PCB_IO_FootprintLoad", 3)
         if not isinstance(aKeepUUID, bool):
             raise TypeError("in method 'PCB_IO_FootprintLoad', argument 4 of type 'bool'")
-        found = _library_session().query("library.footprint_load", path=path, item=name)["footprint"]
-        if found is None:
+        answer = _library_session().query("library.footprint_load", path=path, item=name)
+        if answer["footprint"] is None:
             return None
-        return _build_footprint(proto.FootprintInstance.FromString(bytes.fromhex(found)), aKeepUUID)
+        footprint = _build_footprint(proto.FootprintInstance.FromString(bytes.fromhex(answer["footprint"])), aKeepUUID)
+        footprint._origin = answer["origin"]
+        return footprint
 
     def GetEnumeratedFootprint(self, aLibraryPath, aFootprintName, aProperties=None):
         return self.FootprintLoad(aLibraryPath, aFootprintName, True)
@@ -336,7 +338,7 @@ class PCB_IO:
             if not os.path.isdir(library):
                 return None
             raise IOError(f"Library '{library}' is read only.")
-        text = _library_session().query("library.footprint_format", footprint=_footprint_message(aFootprint).SerializeToString().hex())["text"]
+        text = _library_session().query("library.footprint_format", footprint=_footprint_message(aFootprint).SerializeToString().hex(), origin=getattr(aFootprint, "_origin", None) or "")["text"]
         with open(os.path.join(library, _illegal_file_name(name) + _EXTENSION), "w", encoding="utf-8", newline=None) as handle:
             handle.write(text)
 

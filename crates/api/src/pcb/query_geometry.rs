@@ -17,17 +17,18 @@ use kelvin_engine::pcb::footprint_courtyard::courtyard;
 use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::footprint_hull::{bounding_hull, hit_test_accurate, transform_fp_texts_to_poly_set, transform_hole_to_polygon};
 use kelvin_engine::pcb::footprint_layers::{hit_test_on_layer, hit_test_on_layer_rect, layer_bounding_box};
-use kelvin_engine::pcb::item_bbox::pad_bbox;
+use kelvin_engine::pcb::item_bbox::{footprint_bbox, pad_bbox};
 use kelvin_engine::pcb::item_hit::{footprint_hit_area, footprint_hit_point, footprint_hit_poly, pad_hit_area, pad_hit_poly, track_hit_area, track_hit_point, track_hit_poly, Area};
 use kelvin_engine::pcb::item_polygons::{merge_primitives_as_polygon, pad_effective_polygon};
 use kelvin_engine::pcb::layer::{Lset, PcbLayerId, UNDEFINED_LAYER};
 use kelvin_engine::pcb::pad::Pad;
+use kelvin_engine::pcb::shape::ShapeType;
 use kelvin_engine::pcb::plot::layer_outlines::{footprint_pads_to_poly_set, track_to_polygon, transform_fp_shapes_to_poly_set};
 use kelvin_engine::pcb::track::{BoardTrack, Via};
 use serde_json::{json, Value};
 
 use super::query::Arguments;
-use crate::board::{unpack_arc, unpack_footprint, unpack_pad, unpack_track, unpack_via};
+use crate::board::{adopt_arc_center, unpack_arc, unpack_footprint, unpack_pad, unpack_track, unpack_via};
 use crate::board::Nets;
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::ApiResponseStatus;
@@ -97,7 +98,18 @@ fn unpacked_pad(board: &Board, arguments: &Arguments) -> Result<Pad, ApiResponse
 }
 
 fn unpacked_footprint(board: &Board, arguments: &Arguments) -> Result<Footprint, ApiResponseStatus> {
-    unpacked_footprint_from(board, &arguments.text("data"))
+    let mut footprint = unpacked_footprint_from(board, &arguments.text("data"))?;
+    if let Some(centers) = arguments.value("arc_centers").and_then(Value::as_object) {
+        for drawing in &mut footprint.drawings {
+            let Drawing::Shape(shape) = drawing else { continue };
+            if shape.base.shape != ShapeType::Arc {
+                continue;
+            }
+            let Some(candidate) = centers.get(&shape.uuid.to_string()).and_then(|center| Some(V2::new(center.get(0)?.as_i64()? as i32, center.get(1)?.as_i64()? as i32))) else { continue };
+            adopt_arc_center(&mut shape.base, candidate);
+        }
+    }
+    Ok(footprint)
 }
 
 fn unpacked_footprint_from(board: &Board, text: &str) -> Result<Footprint, ApiResponseStatus> {
@@ -208,6 +220,10 @@ fn footprint_answer(board: &Board, name: &str, arguments: &Arguments) -> Result<
         "footprint.hit_rect_on_layer" => json!({ "value": hit_test_on_layer_rect(board, footprint, rect(arguments), layer(arguments, "layer")) }),
         "footprint.hull" => polygons(&bounding_hull(board, footprint).unwrap_or_default()),
         "footprint.courtyard" => polygons(&courtyard(footprint, layer(arguments, "layer"))),
+        "footprint.bbox" => match footprint_bbox(board, footprint, arguments.flag("include_text")) {
+            Some(bbox) => json!({ "x": bbox.x(), "y": bbox.y(), "width": bbox.width(), "height": bbox.height() }),
+            None => return Err(bad_request("the footprint has an item without a box")),
+        },
         "footprint.layer_bbox" => {
             let layers = arguments.integers("layers").into_iter().fold(Lset::EMPTY, |mut set, layer| *set.set(PcbLayerId(layer)));
             match layer_bounding_box(board, footprint, layers) {
@@ -270,7 +286,7 @@ fn footprint_answer(board: &Board, name: &str, arguments: &Arguments) -> Result<
 }
 
 pub(super) fn answer(engine: &Engine, board: &Board, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
-    let known = ["pad.", "track.", "footprint.", "zone."].iter().any(|prefix| name.starts_with(prefix));
+    let known = ["pad.", "track.", "footprint.", "zone.", "barcode."].iter().any(|prefix| name.starts_with(prefix));
     if !known {
         return super::query_netclass::answer(engine, board, name, arguments);
     }
@@ -292,6 +308,8 @@ fn dispatch(engine: &Engine, board: &Board, name: &str, arguments: &Arguments) -
         footprint_answer(board, name, arguments)
     } else if name.starts_with("zone.") {
         super::query_zone::answer(engine, board, name, arguments)
+    } else if name.starts_with("barcode.") {
+        super::query_barcode::answer(board, name, arguments)
     } else {
         Err(bad_request(format!("unknown query {name}")))
     }

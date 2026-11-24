@@ -22,7 +22,8 @@ if os.path.basename(CALLS) in ("calls.py", "extra_only.py"):
 if os.path.basename(CALLS).endswith("_only.py") and os.path.basename(CALLS) != "extra_only.py":
     SCRIPT_BYTES += open(os.path.join(HERE, os.path.basename(CALLS).replace("_only.py", "_calls.py")), "rb").read()
 if os.path.basename(CALLS) == "pyapi2_only.py":
-    SCRIPT_BYTES += open(os.path.join(HERE, "pyapi2_pad_calls.py"), "rb").read()
+    for extra_calls in ("pyapi2_pad_calls.py", "pyapi2_barcode_calls.py"):
+        SCRIPT_BYTES += open(os.path.join(HERE, extra_calls), "rb").read()
 SCRIPT_NAME = os.path.splitext(os.path.basename(CALLS))[0]
 
 

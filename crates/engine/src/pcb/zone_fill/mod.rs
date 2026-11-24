@@ -255,6 +255,40 @@ impl<'a, 's> Filler<'a, 's> {
     }
 }
 
+pub struct SmoothedPoly {
+    pub polygon: ShapePolySet,
+    pub apron: Option<ShapePolySet>,
+}
+
+pub fn zone_smoothed_poly(board: &mut Board, rules: &FillRules, zone: usize, layer: PcbLayerId, board_outline: Option<&ShapePolySet>, with_apron: bool) -> Option<SmoothedPoly> {
+    let connectivity = ConnectivityData::build(board);
+    let expr = expr_board(board, rules, &connectivity);
+    let engine = DrcEngine::new(&expr, rules.rules_path).0;
+    let mut state = FillState::default();
+    let filler = Filler::new(&expr, &engine, &mut state, false);
+    filler.build_smoothed_poly(zone, layer, board_outline, with_apron).map(|(polygon, apron)| SmoothedPoly { polygon, apron })
+}
+
+pub fn zone_smoothed_outline_polygon(board: &mut Board, rules: &FillRules, zone: usize, clearance: i32, error_loc: crate::geom::shape::ErrorLoc, board_outline: Option<&ShapePolySet>) -> ShapePolySet {
+    let connectivity = ConnectivityData::build(board);
+    let expr = expr_board(board, rules, &connectivity);
+    let engine = DrcEngine::new(&expr, rules.rules_path).0;
+    let mut state = FillState::default();
+    let filler = Filler::new(&expr, &engine, &mut state, false);
+    let mut buffer = ShapePolySet::new();
+    filler.transform_smoothed_outline_with_board_outline(zone, &mut buffer, clearance, error_loc, board_outline);
+    buffer
+}
+
+pub fn zone_interacting_zones(board: &mut Board, rules: &FillRules, zone: usize, layer: PcbLayerId) -> (Vec<usize>, Vec<usize>) {
+    let connectivity = ConnectivityData::build(board);
+    let expr = expr_board(board, rules, &connectivity);
+    let engine = DrcEngine::new(&expr, rules.rules_path).0;
+    let mut state = FillState::default();
+    let filler = Filler::new(&expr, &engine, &mut state, false);
+    filler.interacting_zones(zone, layer)
+}
+
 fn hash_of(poly: &ShapePolySet) -> u128 {
     let hash = poly.get_hash();
     (hash.value64[0] as u128) | ((hash.value64[1] as u128) << 64)

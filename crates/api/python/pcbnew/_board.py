@@ -844,6 +844,8 @@ class BOARD(BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, items.BOARD_ITEM):
         session = self._session
         if session is None:
             return
+        for zone in list(self.__dict__.get("_live_zones", ())):
+            zone._sync_outline()
         created = list(self._added)
         removed = list(self._removed)
         changed = list(self._changed.values())

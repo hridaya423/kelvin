@@ -6,9 +6,11 @@ use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::board_connected_item::ItemRef as ConnectedRef;
 use kelvin_engine::pcb::connectivity::ConnectivityData;
+use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use serde_json::{json, Value};
 
+use super::{query_item, query_zone};
 use super::info::{connected_item, connected_ref_by_uuid, item_uuid};
 use super::{board, PcbHandler};
 use crate::kiapi::board::commands as bc;
@@ -26,7 +28,21 @@ impl Arguments {
         self.0.get(name).and_then(Value::as_bool).unwrap_or(false)
     }
 
-    fn integers(&self, name: &str) -> Vec<i32> {
+    pub(super) fn text(&self, name: &str) -> String {
+        self.0.get(name).and_then(Value::as_str).unwrap_or_default().to_string()
+    }
+
+    pub(super) fn value(&self, name: &str) -> Option<&Value> {
+        self.0.get(name).filter(|value| !value.is_null())
+    }
+
+    pub(super) fn points(&self, name: &str) -> Vec<(i64, i64)> {
+        self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| {
+            values.iter().filter_map(|value| Some((value.get(0)?.as_i64()?, value.get(1)?.as_i64()?))).collect()
+        })
+    }
+
+    pub(super) fn integers(&self, name: &str) -> Vec<i32> {
         self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_i64).map(|value| value as i32).collect())
     }
 
@@ -82,7 +98,23 @@ impl PcbHandler {
         let arguments = Arguments(serde_json::from_str(&request.arguments).map_err(|error| bad_request(format!("the arguments are not JSON: {error}")))?);
         let (_, board) = board(engine);
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
-        let result = answer(board, data, &request.name, &arguments)?;
+        if request.name == "item.own_clearance" {
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: query_item::own_clearance(engine, board, &arguments)?.to_string() });
+        }
+        if request.name.starts_with("zone.") {
+            let max_error = BoardDesignSettings::load(engine.project.as_ref().map(|project| &project.file), board).max_error;
+            let mut with_project_error = board.clone();
+            with_project_error.design.max_error = max_error;
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: query_zone::answer(engine, &with_project_error, &request.name, &arguments)?.to_string() });
+        }
+        let max_error = BoardDesignSettings::load(engine.project.as_ref().map(|project| &project.file), board).max_error;
+        let result = if max_error == board.design.max_error {
+            answer(board, data, &request.name, &arguments)?
+        } else {
+            let mut with_project_error = board.clone();
+            with_project_error.design.max_error = max_error;
+            answer(&with_project_error, data, &request.name, &arguments)?
+        };
         Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() })
     }
 }

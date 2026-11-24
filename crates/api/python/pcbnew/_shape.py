@@ -79,7 +79,19 @@ class SHAPE_POLY_SET(SHAPE):
     def Append(self, *arguments):
         if not self._outlines:
             self.NewOutline()
-        self._outlines[-1][0].Append(*arguments)
+        if arguments and isinstance(arguments[0], VECTOR2I):
+            point, outline, hole = (arguments + (None, -1, -1)[len(arguments):])[:3]
+            self._chain_at(outline, hole).Append(point)
+            return None
+        x, y, outline, hole, allow_duplication = (arguments + (None, None, -1, -1, False)[len(arguments):])[:5]
+        chain = self._chain_at(outline, hole)
+        chain.Append(int(x), int(y), allow_duplication)
+        return chain.PointCount()
+
+    def _chain_at(self, outline, hole):
+        outline += len(self._outlines) if outline < 0 else 0
+        chains, holes = self._outlines[outline]
+        return chains if hole < 0 else holes[hole]
 
     def Clear(self):
         self._outlines = []

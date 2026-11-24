@@ -150,6 +150,8 @@ class PADSTACK_READS:
 
     def SetPrimaryDrillSizeX(self, value):
         self._drill(0).diameter.x_nm = int(value)
+        if self.GetPrimaryDrillShape() == C.PAD_DRILL_SHAPE_CIRCLE:
+            self._drill(0).diameter.y_nm = int(value)
         self._touch()
 
     def SetPrimaryDrillSizeY(self, value):

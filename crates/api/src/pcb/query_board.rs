@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 
 use super::query::Arguments;
 use crate::kiapi::common::ApiResponseStatus;
-use crate::server::bad_request;
 
 fn chain_points(chain: &kelvin_engine::geom::shape_line_chain::ShapeLineChain) -> Value {
     Value::Array(chain.cpoints().iter().map(|point| json!([point.x, point.y])).collect())
@@ -40,6 +39,6 @@ fn polygon_outlines(board: &Board, arguments: &Arguments) -> Value {
 pub(super) fn answer(board: &Board, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     Ok(match name {
         "board.polygon_outlines" => polygon_outlines(board, arguments),
-        _ => return Err(bad_request(format!("unknown query {name}"))),
+        _ => return super::query_item::answer(board, name, arguments),
     })
 }

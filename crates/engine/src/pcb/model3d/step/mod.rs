@@ -27,7 +27,7 @@ use truck_topology::compress::{CompressedEdgeIndex, CompressedShell};
 
 use super::sg::{calc_triangle_normals, Appearance, FaceSet, Link, Scene, Shape, Transform};
 use assembly::{apply, Placements};
-use clamp::clamp_curve;
+use clamp::{clamp_curve, trim_curve};
 pub(in crate::pcb::model3d) use clamp::clamp_surface;
 use colours::Colours;
 pub(in crate::pcb::model3d) use colours::Rgb;
@@ -185,6 +185,9 @@ fn finite(point: Point3) -> bool {
 pub(in crate::pcb::model3d) fn clamp_edges(shell: &mut Compressed) {
     for edge in &mut shell.edges {
         clamp_curve(&mut edge.curve);
+        if edge.vertices.0 != edge.vertices.1 {
+            trim_curve(&mut edge.curve, shell.vertices[edge.vertices.0], shell.vertices[edge.vertices.1]);
+        }
     }
 }
 

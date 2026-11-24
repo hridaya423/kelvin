@@ -167,7 +167,7 @@ fn grid_row(s: &State, shown_row: usize) -> El {
     let Some(&at) = t.shown_rows.get(shown_row) else { return el() };
     let wide = total_width(t) > ROOM_W;
     let cells = t.shown().into_iter().map(|(column_at, column)| cell(t, shown_row, at, column_at, column, wide, c));
-    row().h(ROW_H).items_center().px(8.0).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children(cells)
+    row().h(ROW_H).items_center().px(8.0).fill(crate::shell::chrome::stripe(s, shown_row, rune::Color::TRANSPARENT)).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children(cells)
 }
 
 fn grid_key(s: &State, shown_row: usize) -> Cow<'_, str> {

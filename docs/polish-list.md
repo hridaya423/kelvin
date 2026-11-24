@@ -66,3 +66,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - schematic | Project Rescue Helper | no Never Show Again button (KiCad shows it only on the automatic start while a legacy file loads)
 - shell | Mouse settings: a running tool gets the secondary press on the release (KiCad opens its context menu on the release too) | wording of a note
 - shell | Tool framework: drop key auto-repeat on macOS and Linux (no key state of the system; KiCad keeps every press on Wayland) | platform limit
+- views | Drawing Sheet Editor toolbars | the preferences page edits the one tool strip that Kelvin draws (KiCad's right toolbar); KiCad's top main toolbar and left toolbar have no strip; the Select button is fixed
+- views | Search pane | the schematic pane is 1000 pt wide in the left column; KiCad docks the pane at the bottom

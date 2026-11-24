@@ -90,6 +90,10 @@ class BOARD_ITEM_EXTRA:
             position = VECTOR2I(x + origin.x, y + origin.y)
         self.SetPosition(position)
 
+    def SetStartEnd(self, start, end):
+        self.SetStart(start)
+        self.SetEnd(end)
+
     def SetIsKnockout(self, aKnockout):
         self._knockout = bool(aKnockout)
 
@@ -222,6 +226,12 @@ class BOARD_ITEM_EXTRA:
 
 
 class BOARD_CONNECTED_ITEM_EXTRA:
+    def PackNet(self, aProto):
+        raise TypeError("in method 'BOARD_CONNECTED_ITEM_PackNet', argument 2 of type 'kiapi::board::types::Net *'")
+
+    def UnpackNet(self, aProto):
+        raise TypeError("in method 'BOARD_CONNECTED_ITEM_UnpackNet', argument 2 of type 'kiapi::board::types::Net const &'")
+
     _local_ratsnest_visible = True
 
     def GetLocalRatsnestVisible(self):

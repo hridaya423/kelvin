@@ -423,8 +423,6 @@ class BOX2I:
         return min(start.x, end.x) <= point.x <= max(start.x, end.x) and min(start.y, end.y) <= point.y <= max(start.y, end.y)
 
     def Intersects(self, other, *_rest):
-        if not self._valid or not other._valid:
-            return False
         a_start, a_end = self.GetOrigin(), self.GetEnd()
         b_start, b_end = other.GetOrigin(), other.GetEnd()
         return (

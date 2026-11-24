@@ -965,16 +965,9 @@ class PCB_DIM_CENTER(PCB_DIMENSION_BASE):
     _type = C.PCB_DIM_CENTER_T
 
 
-class PCB_BARCODE(BOARD_ITEM):
-    _class_name = "PCB_BARCODE"
-    _type = C.PCB_BARCODE_T
-
-    def GetClass(self):
-        return "BARCODE"
-
-    PyGetClass = GetClass
-
-
 class PCB_REFERENCE_IMAGE(IMAGE_VIEW, BOARD_ITEM):
     _class_name = "PCB_REFERENCE_IMAGE"
     _type = C.PCB_REFERENCE_IMAGE_T
+
+
+from ._barcode import PCB_BARCODE  # noqa: E402,F401

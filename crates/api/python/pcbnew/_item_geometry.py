@@ -1,3 +1,4 @@
+import re
 from . import _constants as C
 from ._geometry import BOX2I, VECTOR2I
 from ._layer_ids import IsBackLayer, IsCopperLayer, IsExternalCopperLayer
@@ -5,6 +6,7 @@ from ._pad_extra import _flag, _int, _layer
 from ._structs import SwigPyObject
 
 ERROR_LOC_NUMBER = {C.ERROR_INSIDE: C.ERROR_INSIDE, C.ERROR_OUTSIDE: C.ERROR_OUTSIDE}
+UUID_PATTERN = re.compile(rb"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 NON_ZONE_TYPES = [C.PCB_TRACE_T, C.PCB_ARC_T, C.PCB_VIA_T, C.PCB_PAD_T]
 
 
@@ -16,7 +18,11 @@ def ask(item, name, **arguments):
     footprint = item if item.GetClass() == "FOOTPRINT" else (item.GetParentFootprint() if hasattr(item, "GetParentFootprint") else None)
     if footprint is not None and footprint._proto.id.value:
         arguments["footprint"] = footprint._proto.id.value
-    arguments["data"] = item._proto.SerializeToString().hex()
+    data = item._proto.SerializeToString()
+    arguments["data"] = data.hex()
+    if item.GetClass() == "FOOTPRINT":
+        centers = board._arc_centers()
+        arguments["arc_centers"] = {kiid: list(centers[kiid]) for kiid in {match.decode() for match in UUID_PATTERN.findall(data)} if kiid in centers}
     return board._session.query(name, **arguments)
 
 

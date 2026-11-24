@@ -80,6 +80,8 @@ shove_p23|SHOVE|1|route|x|simple_shove1
 shove_p24|SHOVE|1|route|x|simple_shove1
 shove_p25|SHOVE|1|route|x|simple_shove1
 diffpair_shove1|SKEW|1|diffpair|6|-
+diffpair_diagonal1|DIAG|1|diagonal|6|-
+diffpair_offdiagonal1|DIAG2|1|diagonalbeside|6|-
 diffpair_walkaround1|SKEW|2|diffpair|6|-
 multidrag1|DRAG|1|multidrag|d|simple_drag_shove1
 '
@@ -184,6 +186,7 @@ case_view() {
             read -r pad_x pad_y <<< "$(pad_of_net "$file" '/NET_3P' 74.97 84.86)"
             echo "$pad_x $pad_y 30 $pad_x $pad_y"
             ;;
+        diagonal | diagonalbeside) echo "10 10 22 20 20" ;;
         multidrag) echo "129.825 21.255 40 129.825 21.255" ;;
         *)
             python3 - "$WORK/old/$old.log" << 'PY'
@@ -375,6 +378,16 @@ record_case() {
             move_mm 125 18; xdotool mousedown 1; move_mm 133 30; xdotool mouseup 1; sleep 0.5
             move_mm 129.825 21.255; xdotool key "$key"; sleep 0.5
             for step in $(seq 1 20); do move_mm "$(python3 -c "print(129.825 + 0.2 * $step)")" 21.255; done
+            ;;
+        diagonal | diagonalbeside)
+            local end_y=30
+            [ "$op" = diagonalbeside ] && end_y=29
+            move_mm 10 9.4
+            xdotool key "$key"; sleep 0.5
+            for step in 1 2 3 4 5 6 7 8 9; do move_mm "$(python3 -c "print(10 + 2 * $step)")" "$(python3 -c "print(10 + 2 * $step)")"; done
+            move_mm 30 "$end_y"
+            sleep 2
+            import -window root "$WORK/head-$name.png"
             ;;
         diffpair)
             read -r ax ay <<< "$(pad_of_net "$file" '/NET_3P' 74.97 84.86)"

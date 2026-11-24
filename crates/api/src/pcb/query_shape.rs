@@ -4,6 +4,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::eda_angle::EdaAngle;
+use kelvin_engine::geom::roundrect::RoundRect;
 use kelvin_engine::geom::seg::Seg;
 use kelvin_engine::geom::shape::{ErrorLoc, FlipDirection, Shape};
 use kelvin_engine::geom::shape_circle::ShapeCircle;
@@ -589,6 +590,12 @@ fn shape_answer(method: &str, args: &Args) -> Outcome {
             let (want_actual, want_location) = (args.wanted(3)?, args.wanted(4)?);
             let hit = first.as_ref().collide(&second.as_ref(), args.int(2)?, want_actual.then_some(&mut actual), want_location.then_some(&mut location));
             plain(collision(hit, actual, location))
+        }
+        "RoundRectToPolygon" => {
+            let rect = ShapeRect::from_pos_size(args.point(0)?, args.int(1)?, args.int(2)?);
+            let mut buffer = ShapePolySet::new();
+            RoundRect::new(rect, args.int(3)?, false).transform_to_polygon(&mut buffer, args.int(4)?);
+            plain(poly_to_value(&buffer))
         }
         "TransformToPolygon" => {
             let shape = shape_from_value(args.value(0)?)?;

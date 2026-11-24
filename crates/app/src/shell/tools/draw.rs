@@ -173,7 +173,7 @@ impl Kind {
 
 pub struct Draw {
     pub(super) kind: Kind,
-    snapper: Snapper,
+    pub(super) snapper: Snapper,
     pub(super) cursor: Option<(V2, Option<Anchor>)>,
     pub(super) points: Vec<V2>,
     pub(super) end: V2,

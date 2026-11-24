@@ -9,6 +9,11 @@ DRILL_SHAPES_TO_PROTO = {C.PAD_DRILL_SHAPE_CIRCLE: 1, C.PAD_DRILL_SHAPE_OBLONG: 
 
 
 class PADSTACK_READS:
+    def Padstack(self):
+        from ._padstack import PADSTACK
+
+        return PADSTACK._bound(self)
+
     def _outer(self, front):
         stack = self._proto.pad_stack
         return stack.front_outer_layers if front else stack.back_outer_layers
@@ -74,30 +79,20 @@ class PADSTACK_READS:
     def GetBackPostMachiningAngle(self):
         return self._machining(False).angle
 
-    def _backdrill(self, name):
-        stack = self._proto.pad_stack
-        drill = getattr(stack, name)
-        return drill if drill.diameter.x_nm > 0 else None
-
     def GetBackdrillMode(self):
-        bottom, top = self._backdrill("secondary_drill") is not None, self._backdrill("tertiary_drill") is not None
-        return (1 if bottom else 0) + (2 if top else 0)
+        return self.Padstack().GetBackdrillMode()
 
     def GetBottomBackdrillSize(self):
-        drill = self._backdrill("secondary_drill")
-        return None if drill is None else drill.diameter.x_nm
+        return self.Padstack().GetBackdrillSize(False)
 
     def GetTopBackdrillSize(self):
-        drill = self._backdrill("tertiary_drill")
-        return None if drill is None else drill.diameter.x_nm
+        return self.Padstack().GetBackdrillSize(True)
 
     def GetBottomBackdrillLayer(self):
-        drill = self._backdrill("secondary_drill")
-        return C.UNDEFINED_LAYER if drill is None else layer_from_proto(drill.end_layer)
+        return self.Padstack().GetBackdrillEndLayer(False)
 
     def GetTopBackdrillLayer(self):
-        drill = self._backdrill("tertiary_drill")
-        return C.UNDEFINED_LAYER if drill is None else layer_from_proto(drill.end_layer)
+        return self.Padstack().GetBackdrillEndLayer(True)
 
     def GetFrontWidth(self):
         layers = self._proto.pad_stack.copper_layers
@@ -312,7 +307,7 @@ class PAD_READS:
         return True
 
     def GetSubRatsnest(self):
-        return 0
+        return getattr(self, "_sub_ratsnest", 0)
 
     def GetPadToDieDelay(self):
         return self._proto.pad_to_die_delay.value_as

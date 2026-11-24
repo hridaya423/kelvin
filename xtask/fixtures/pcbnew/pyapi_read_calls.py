@@ -150,3 +150,110 @@ for pr_item in sample(list(pr_fresh.GetFootprints()), uuid_of):
     for pr_ordinal in (1, 2, 4, 5, 3, 0):
         call(f"{pr_tag}.GetField({pr_ordinal})", lambda: [pr_item.GetField(pr_ordinal).GetText(), pr_item.GetField(pr_ordinal).GetId(), pr_item.GetField(pr_ordinal).GetOrdinal()])
     call(f"{pr_tag}.GetNextFieldOrdinal.after", lambda: pr_item.GetNextFieldOrdinal())
+
+import hashlib
+
+pr_saved = os.path.join(os.path.dirname(BOARD_PATH), "pr_saved.kicad_pcb")
+pr_volatile = re.compile(r"(date|CreationDate|GenerationSoftware|\"Version\"|Created by|Created on|KiCad)", re.IGNORECASE)
+
+
+def pr_saved_digest(path):
+    with open(path, "rb") as handle:
+        lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
+    kept = [re.sub(r'\(uuid "[^"]*"\)', "(uuid)", line) for line in lines if not pr_volatile.search(line)]
+    properties = [line.strip() for line in lines if line.startswith("\t(property ")]
+    return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest(), properties]
+
+
+pr_project = pcbnew.LoadBoard(BOARD_PATH)
+pr_probe = pcbnew.PCB_TEXT(pr_project)
+for pr_token in ("PROJECTNAME", "VARIANT", "VARIANT_DESC", "FILENAME", "DWG_NUMBER", "ENGINEER", "PCB_ID", "ISSUE_DATE", "REVISION", "TITLE", "COMPANY", "COMMENT1", "VCSHASH", "VCSSHORTHASH", "NOSUCH"):
+    call(f"pr.project.text({pr_token})", lambda: (pr_probe.SetText("${" + pr_token + "}"), pr_probe.GetShownText(True))[1])
+    call(f"pr.project.ResolveTextVar({pr_token})", lambda: pr_project.ResolveTextVar(pr_token, 0))
+call("pr.project.text(two)", lambda: (pr_probe.SetText("${ENGINEER} ${DWG_NUMBER} ${PCB_ID} ${PROJECTNAME}"), pr_probe.GetShownText(True))[1])
+call("pr.project.properties.before", lambda: sorted(pr_project.GetProperties().items()))
+call("pr.project.GetProject.type", lambda: pr_type(pr_project.GetProject()))
+call("pr.project.SynchronizeProperties", lambda: (pr_project.SynchronizeProperties(), sorted(pr_project.GetProperties().items()))[1])
+call("pr.project.SaveBoard", lambda: pcbnew.SaveBoard(pr_saved, pr_project))
+call("pr.project.saved.digest", lambda: pr_saved_digest(pr_saved))
+call("pr.project.PROJECTNAME.after.save", lambda: (pr_probe.SetText("${PROJECTNAME}"), pr_probe.GetShownText(True))[1])
+call("pr.project.GetProperties.after.save", lambda: sorted(pr_project.GetProperties().items()))
+call("pr.project.SetVariant", lambda: (pr_project.AddVariant("Alt"), pr_project.SetVariantDescription("Alt", "alternative"), pr_project.SetCurrentVariant("Alt"), [pr_probe.SetText("${VARIANT}|${VARIANT_DESC}"), pr_probe.GetShownText(True)][1])[3])
+
+pr_saved_fields = os.path.join(os.path.dirname(BOARD_PATH), "pr_saved_fields.kicad_pcb")
+call("pr.fresh.SaveBoard", lambda: pcbnew.SaveBoard(pr_saved_fields, pr_fresh))
+call("pr.fresh.saved.digest", lambda: pr_saved_digest(pr_saved_fields))
+
+
+def pr_bezier(control):
+    shape = pcbnew.PCB_SHAPE()
+    shape.SetShape(pcbnew.SHAPE_T_BEZIER)
+    shape.SetStart(pcbnew.VECTOR2I(*control[0]))
+    shape.SetBezierC1(pcbnew.VECTOR2I(*control[1]))
+    shape.SetBezierC2(pcbnew.VECTOR2I(*control[2]))
+    shape.SetEnd(pcbnew.VECTOR2I(*control[3]))
+    return shape
+
+
+def pr_bezier_state(shape):
+    points = [[point.x, point.y] for point in shape.GetBezierPoints()]
+    box = shape.GetBoundingBox()
+    return [len(points), points[:3], points[-2:], shape.GetLength(), [box.GetX(), box.GetY(), box.GetWidth(), box.GetHeight()], shape.GetPointCount(), [shape.GetCenter().x, shape.GetCenter().y]]
+
+
+PR_MM = 1000000
+PR_CURVES = {
+    "s": [(0, 0), (10 * PR_MM, 20 * PR_MM), (20 * PR_MM, -20 * PR_MM), (30 * PR_MM, 0)],
+    "loop": [(0, 0), (40 * PR_MM, 40 * PR_MM), (-40 * PR_MM, 40 * PR_MM), (40 * PR_MM, 0)],
+    "line": [(0, 0), (10 * PR_MM, 0), (20 * PR_MM, 0), (30 * PR_MM, 0)],
+    "tiny": [(0, 0), (1000, 2000), (3000, -2000), (4000, 0)],
+}
+for pr_name, pr_control in PR_CURVES.items():
+    pr_curve = pr_bezier(pr_control)
+    call(f"pr.bezier.{pr_name}.before", lambda: pr_bezier_state(pr_curve))
+    for pr_error in (5000, 1000, 200, 100000):
+        call(f"pr.bezier.{pr_name}.rebuild({pr_error})", lambda: (pr_curve.RebuildBezierToSegmentsPointsList(pr_error), pr_bezier_state(pr_curve))[1])
+    call(f"pr.bezier.{pr_name}.Move", lambda: (pr_curve.Move(pcbnew.VECTOR2I(3 * PR_MM, -2 * PR_MM)), pr_bezier_state(pr_curve))[1])
+    call(f"pr.bezier.{pr_name}.Rotate", lambda: (pr_curve.Rotate(pcbnew.VECTOR2I(PR_MM, PR_MM), pcbnew.EDA_ANGLE(33, pcbnew.DEGREES_T)), pr_bezier_state(pr_curve))[1])
+
+for pr_item in sample([shape for shape in list(board.GetDrawings()) + [d for fp in pr_footprints for d in fp.GraphicalItems()] if shape.GetClass() == "PCB_SHAPE" and shape.GetShape() == pcbnew.SHAPE_T_BEZIER], uuid_of):
+    pr_id = uuid_of(pr_item)
+    call(f"pr.bezier[{pr_id}].state", lambda: pr_bezier_state(pr_item))
+    call(f"pr.bezier[{pr_id}].rebuild", lambda: (pr_item.RebuildBezierToSegmentsPointsList(2500), pr_bezier_state(pr_item))[1])
+
+
+def pr_parent_state(shape):
+    parent = shape.GetParent()
+    owner = shape.GetParentFootprint()
+    return [shape.GetClass(), None if parent is None else parent.GetClass(), None if owner is None else owner.GetClass(), shape.GetLayer(), shape.GetShape(), shape.GetWidth()]
+
+
+if pr_footprints:
+    call("pr.shape.parent.footprint", lambda: pr_parent_state(pcbnew.PCB_SHAPE(pr_footprints[0])))
+    call("pr.shape.parent.board", lambda: pr_parent_state(pcbnew.PCB_SHAPE(board)))
+    call("pr.shape.parent.none", lambda: pr_parent_state(pcbnew.PCB_SHAPE()))
+    call("pr.shape.parent.footprint.setters", lambda: [pr_parent_state(pr_shape) for pr_shape in [pcbnew.PCB_SHAPE(pr_footprints[0])] if (pr_shape.SetShape(pcbnew.SHAPE_T_SEGMENT), pr_shape.SetWidth(123456), True)][0])
+    pr_before = len(list(pr_footprints[0].GraphicalItems()))
+    call("pr.shape.parent.footprint.unadded", lambda: (pcbnew.PCB_SHAPE(pr_footprints[0]).SetWidth(5), len(list(pr_footprints[0].GraphicalItems())) - pr_before)[1])
+
+
+def pr_loose_bezier_box(rebuild):
+    holder = pcbnew.FOOTPRINT(pr_footprints[0])
+    shape = pr_bezier(PR_CURVES["s"])
+    shape.Move(pcbnew.VECTOR2I(300 * PR_MM, 300 * PR_MM))
+    holder.Add(shape)
+    if rebuild:
+        shape.RebuildBezierToSegmentsPointsList(5000)
+    return [pr_bezier_state(shape), [holder.GetBoundingBox(False).GetWidth(), holder.GetBoundingBox(False).GetHeight()], [holder.GetBoundingBox(True).GetWidth(), holder.GetBoundingBox(True).GetHeight()]]
+
+
+if pr_footprints:
+    call("pr.bezier.loose.footprint.box", lambda: pr_loose_bezier_box(False))
+    call("pr.bezier.rebuilt.footprint.box", lambda: pr_loose_bezier_box(True))
+
+
+for pr_item in sample(pr_footprints, uuid_of):
+    pr_id = uuid_of(pr_item)
+    call(f"pr.footprint[{pr_id}].stackup", lambda: [pr_item.GetStackupMode(), sorted(pr_item.GetStackupLayers().Seq())])
+    call(f"pr.footprint[{pr_id}].GetComponentClassAsString", lambda: pr_item.GetComponentClassAsString())
+    call(f"pr.footprint[{pr_id}].GetLink", lambda: pr_item.GetLink().AsString())

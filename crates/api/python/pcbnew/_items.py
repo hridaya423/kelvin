@@ -276,6 +276,8 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
             if isinstance(self._parent, FOOTPRINT):
                 self._parent._sync_child(self)
                 self._board._mark_changed(self._parent)
+        elif self._board is None and isinstance(self._parent, FOOTPRINT):
+            self._parent._sync_child(self)
 
     @property
     def m_Uuid(self):
@@ -296,6 +298,8 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
         return self._parent if self._parent is not None else self._board
 
     def GetBoard(self):
+        if self._board is None and isinstance(self._parent, FOOTPRINT):
+            return self._parent.GetBoard()
         return self._board
 
     def IsType(self, types):
@@ -393,20 +397,24 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
             self.Move(VECTOR2I(0, 2 * (centre.y - position.y)))
 
     def GetMaxError(self):
-        if self._board is not None:
-            return self._board.GetDesignSettings().m_MaxError
+        board = self.GetBoard()
+        if board is not None:
+            return board.GetDesignSettings().m_MaxError
         return 5000
 
     def BoardLayerCount(self):
-        return len(self._board.GetEnabledLayers().Seq()) if self._board is not None else 64
+        board = self.GetBoard()
+        return len(board.GetEnabledLayers().Seq()) if board is not None else 64
 
     def BoardCopperLayerCount(self):
-        return self._board.GetCopperLayerCount() if self._board is not None else 32
+        board = self.GetBoard()
+        return board.GetCopperLayerCount() if board is not None else 32
 
     def BoardLayerSet(self):
         from ._lset import LSET
 
-        return self._board.GetEnabledLayers() if self._board is not None else LSET.AllLayersMask()
+        board = self.GetBoard()
+        return board.GetEnabledLayers() if board is not None else LSET.AllLayersMask()
 
     def GetFPRelativePosition(self):
         from ._transform import rotate_point
@@ -495,7 +503,13 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
                 box = self._board._bounding_box(self, self._bounding_box_mode())
                 if box is not None:
                     return box
+        box = self._unpooled_bounding_box()
+        if box is not None:
+            return box
         return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
+
+    def _unpooled_bounding_box(self):
+        return None
 
 
     def GetParentGroup(self):
@@ -944,10 +958,22 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
 
     def IsBlindVia(self):
-        return self.GetViaType() == C.VIATYPE_BLIND
+        if self.GetViaType() not in (C.VIATYPE_BLIND, C.VIATYPE_BURIED):
+            return False
+        return (self.TopLayer() in (C.F_Cu, C.B_Cu)) != (self.BottomLayer() in (C.F_Cu, C.B_Cu))
 
     def IsBuriedVia(self):
-        return self.GetViaType() == C.VIATYPE_BURIED
+        if self.GetViaType() not in (C.VIATYPE_BLIND, C.VIATYPE_BURIED):
+            return False
+        return self.TopLayer() not in (C.F_Cu, C.B_Cu) and self.BottomLayer() not in (C.F_Cu, C.B_Cu)
+
+    def HasDrilledHole(self):
+        return self.GetViaType() in (C.VIATYPE_THROUGH, C.VIATYPE_BLIND, C.VIATYPE_BURIED)
+
+    def GetLayerName(self):
+        if self._board is not None:
+            return self._board.GetLayerName(C.F_Cu)
+        return canonical_layer_name(C.F_Cu)
 
     def IsMicroVia(self):
         return self.GetViaType() == C.VIATYPE_MICROVIA

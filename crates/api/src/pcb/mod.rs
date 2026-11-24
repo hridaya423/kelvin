@@ -23,6 +23,7 @@ mod query_item;
 mod query_netclass;
 mod query_shape;
 mod query_shape_poly;
+mod query_step;
 mod query_zone;
 mod session;
 mod stackup;
@@ -125,6 +126,7 @@ impl PcbHandler {
             "kiapi.board.commands.KelvinImportSpecctraSession" => run(request, |_, request: bc::KelvinImportSpecctraSession| self.handle_import_specctra_session(engine, &request)),
             "kiapi.board.commands.KelvinMergePrimitives" => run(request, |_, request: bc::KelvinMergePrimitives| self.handle_merge_primitives(engine, &request)),
             "kiapi.board.commands.KelvinGetArcCenters" => run(request, |_, request: bc::KelvinGetArcCenters| self.handle_get_arc_centers(engine, &request)),
+            "kiapi.board.commands.KelvinCommand" => run(request, |_, request: bc::KelvinCommand| self.handle_kelvin_command(engine, &request)),
             "kiapi.board.commands.KelvinQuery" => run(request, |_, request: bc::KelvinQuery| self.handle_query(engine, &request)),
             "kiapi.board.commands.KelvinRotateItems" => run(request, |client, request| self.handle_rotate_items(engine, client, &request)),
             "kiapi.board.commands.GetConnectedItems" => {

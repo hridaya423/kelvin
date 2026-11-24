@@ -24,6 +24,22 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
             return BOARD_CONNECTED_ITEM.TransformShapeToPolygon(self, aBuffer, aLayer, aClearance, aError, aErrorLoc)
         return EDA_SHAPE.TransformShapeToPolygon(self, aBuffer, aClearance, aError, aErrorLoc, True, False)
 
+    def _unpooled_bounding_box(self):
+        from ._shape_engine import session
+
+        state = self._ks_peek()
+        if state is not None and state["kind"] == C.SHAPE_T_BEZIER:
+            half = max(0, self.GetWidth()) // 2
+            points = state["bezier_points"]
+            low = VECTOR2I(min((point.x for point in points), default=0) - half, min((point.y for point in points), default=0) - half)
+            high = VECTOR2I(max((point.x for point in points), default=0) + half, max((point.y for point in points), default=0) + half)
+            return BOX2I(low, VECTOR2I(high.x - low.x, high.y - low.y))
+        arguments = {"data": self._proto.SerializeToString().hex()}
+        if state is not None and state["kind"] == C.SHAPE_T_ARC:
+            arguments["arc_center"] = [state["center"].x, state["center"].y]
+        answer = session().query("shape.bounding_box", **arguments)
+        return BOX2I(VECTOR2I(answer["x"], answer["y"]), VECTOR2I(answer["width"], answer["height"]))
+
     def HasLineStroke(self):
         return True
 
@@ -57,9 +73,15 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
         return (self.GetStart(), self.GetEnd())
 
     def __init__(self, message=None, board=None, shape_type=None):
+        parent = None
         if message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
+        from ._items import FOOTPRINT
+
+        if isinstance(board, FOOTPRINT):
+            parent, board = board, None
         super().__init__(message, board)
+        self._parent = parent
 
     @classmethod
     def _new_message(cls):
@@ -570,9 +592,6 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
             raise TypeError("Wrong number or type of arguments for overloaded function 'PCB_TEXT_HitTest'.")
         return BOARD_ITEM.HitTest(self, aPosition, *rest)
 
-    def GetFont(self):
-        return None
-
     def GetTextTypeDescription(self):
         return "Text"
 
@@ -589,6 +608,7 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
         attributes.size.x_nm = attributes.size.y_nm = 1270000
         attributes.line_spacing = 1.0
         attributes.visible = True
+        attributes.multiline = True
         return message
 
     def GetPosition(self):
@@ -987,6 +1007,17 @@ class PCB_DIMENSION_BASE(DIMENSION_SET, PCB_TEXT):
     @classmethod
     def _new_message(cls):
         return new_dimension_message(cls._style_name)
+
+    def Clone(self):
+        copy = self.__class__(None, None)
+        copy._proto.CopyFrom(self._proto)
+        try:
+            slots = self._dim_slots()
+        except NotImplementedError:
+            slots = self.__dict__["_slots"]
+        copy.__dict__["_slots"] = dict(slots)
+        copy._shown = self._shown
+        return copy
 
     def SetText(self, text):
         self._shown = str(text)

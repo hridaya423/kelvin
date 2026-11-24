@@ -18,6 +18,7 @@ struct FileDriver {
     name: &'static str,
     driver: &'static str,
     file: &'static str,
+    database_key: &'static str,
     suffix: &'static str,
     text_type: &'static str,
     integer_type: &'static str,
@@ -33,6 +34,7 @@ const ACCESS: FileDriver = FileDriver {
     name: "access",
     driver: "Microsoft Access Driver (*.mdb, *.accdb)",
     file: "parts.accdb",
+    database_key: "Dbq",
     suffix: "",
     text_type: "TEXT(255)",
     integer_type: "LONG",
@@ -48,6 +50,7 @@ const EXCEL: FileDriver = FileDriver {
     name: "excel",
     driver: "Microsoft Excel Driver (*.xls, *.xlsx, *.xlsm, *.xlsb)",
     file: "parts.xls",
+    database_key: "Dbq",
     suffix: "$",
     text_type: "TEXT",
     integer_type: "LONG",
@@ -63,6 +66,7 @@ const POSTGRES: FileDriver = FileDriver {
     name: "postgres",
     driver: "PostgreSQL Unicode",
     file: "",
+    database_key: "Dbq",
     suffix: "",
     text_type: "VARCHAR(255)",
     integer_type: "INTEGER",
@@ -74,10 +78,27 @@ const POSTGRES: FileDriver = FileDriver {
     close_quote: "\"",
 };
 
+const SQLITE: FileDriver = FileDriver {
+    name: "sqlite",
+    driver: "KELVIN_ODBC_SQLITE_DRIVER",
+    file: "parts.db",
+    database_key: "Database",
+    suffix: "",
+    text_type: "TEXT",
+    integer_type: "INTEGER",
+    real_type: "REAL",
+    extra: "",
+    server: "",
+    dsn: false,
+    open_quote: "\"",
+    close_quote: "\"",
+};
+
 const MYSQL: FileDriver = FileDriver {
     name: "mysql",
     driver: "MySQL ODBC 8.0 Unicode Driver",
     file: "",
+    database_key: "Dbq",
     suffix: "",
     text_type: "VARCHAR(255)",
     integer_type: "INT",
@@ -93,6 +114,7 @@ const SQLSERVER: FileDriver = FileDriver {
     name: "sqlserver",
     driver: "ODBC Driver 17 for SQL Server",
     file: "",
+    database_key: "Dbq",
     suffix: "",
     text_type: "NVARCHAR(255)",
     integer_type: "INT",
@@ -132,16 +154,18 @@ fn connection_string(driver: &FileDriver, directory: &Path) -> String {
     if !driver.server.is_empty() {
         return std::env::var(driver.server).unwrap_or_default();
     }
-    format!("Driver={{{}}};Dbq={};{}", driver.driver, forward(&directory.join(driver.file)), driver.extra)
+    let name = if driver.name == "sqlite" { std::env::var(driver.driver).unwrap_or_default() } else { format!("{{{}}}", driver.driver) };
+    format!("Driver={name};{}={};{}", driver.database_key, forward(&directory.join(driver.file)), driver.extra)
 }
 
-fn literal(value: &Value, text_column: bool) -> String {
+fn literal(driver: &FileDriver, value: &Value, text_column: bool) -> String {
     match value {
         Value::Null | Value::Blob(_) => "NULL".to_string(),
         Value::Integer(number) if text_column => format!("'{number}'"),
         Value::Real(number) if text_column => format!("'{number:?}'"),
         Value::Integer(number) => number.to_string(),
         Value::Real(number) => format!("{number:?}"),
+        Value::Text(text) if text_column && driver.name == "sqlite" => format!("'{}'", text.chars().map(|character| if character as u32 > 0xFFFF { '?' } else { character }).collect::<String>().replace('\'', "''")),
         Value::Text(text) if text_column => format!("'{}'", text.replace('\'', "''")),
         Value::Text(text) => text.parse::<f64>().map_or("NULL".to_string(), |number| format!("{number:?}")),
     }
@@ -182,7 +206,7 @@ fn fill(backend: &OdbcBackend, driver: &FileDriver) -> Result<(), String> {
         let list: Vec<String> = columns.iter().map(|(name, _)| quoted(driver, name)).collect();
         let mut rows = statement.query([]).map_err(|error| error.to_string())?;
         while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-            let values: Vec<String> = (0..columns.len()).map(|index| literal(&row.get::<_, Value>(index).expect("the column is read"), kinds[index] == driver.text_type)).collect();
+            let values: Vec<String> = (0..columns.len()).map(|index| literal(driver, &row.get::<_, Value>(index).expect("the column is read"), kinds[index] == driver.text_type)).collect();
             backend.execute(&format!("INSERT INTO {} ({}) VALUES ({})", quoted(driver, table), list.join(", "), values.join(", ")))?;
         }
     }
@@ -192,6 +216,10 @@ fn fill(backend: &OdbcBackend, driver: &FileDriver) -> Result<(), String> {
 fn make(driver: &FileDriver, tag: &str) -> Option<PathBuf> {
     if !driver.server.is_empty() && std::env::var(driver.server).unwrap_or_default().is_empty() {
         println!("skipped: {} holds no connection string for a {} server", driver.server, driver.name);
+        return None;
+    }
+    if driver.name == "sqlite" && std::env::var(driver.driver).unwrap_or_default().is_empty() {
+        println!("skipped: {} holds no path of a SQLite ODBC driver", driver.driver);
         return None;
     }
     let directory = std::env::temp_dir().join(format!("database-{}-{tag}-{}", driver.name, std::process::id()));
@@ -367,6 +395,7 @@ macro_rules! cases {
 cases!(access, super::ACCESS);
 #[cfg(windows)]
 cases!(excel, super::EXCEL);
+cases!(sqlite, super::SQLITE);
 cases!(postgres, super::POSTGRES);
 cases!(mysql, super::MYSQL);
 cases!(sqlserver, super::SQLSERVER, "needs a SQL Server: KELVIN_ODBC_SQLSERVER holds a connection string");

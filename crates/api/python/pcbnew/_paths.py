@@ -128,6 +128,13 @@ def ExpandEnvVarSubstitutions(aString, aProject=None, aAllowEscapes=True):
 
 
 def ExpandTextVars(aSource, aProject=None, aFlags=0, aDepth=0):
+    from ._structs import SwigPyObject
+    from ._textvars import project_resolver
+
+    if isinstance(aProject, SwigPyObject) and aProject.__type_name__ == "PROJECT *":
+        return expand_text_vars(aSource, project_resolver(aProject), 0)
+    if aProject is not None and not callable(aProject):
+        raise TypeError("Wrong number or type of arguments for overloaded function 'ExpandTextVars'.")
     return expand_text_vars(aSource, lambda token: False, aDepth)
 
 

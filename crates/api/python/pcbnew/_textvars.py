@@ -152,24 +152,69 @@ def resolve_text_vars(source, resolver, depth):
     return text
 
 
-def _title_block_var(board, token):
-    block = board.GetTitleBlock()
-    now = datetime.datetime.now(datetime.timezone.utc)
+def project_resolver(project):
+    from ._board import TITLE_BLOCK
+
+    board = getattr(project, "value", None)
+    data = board._project_data() if board is not None and hasattr(board, "_project_data") else None
+    fixed = {
+        "CURRENT_DATE": TITLE_BLOCK.GetCurrentDate,
+        "CURRENT_TIME_HH_MM_SS": TITLE_BLOCK.GetCurrentTimeHHMMSS,
+        "CURRENT_TIME_LOCALE": TITLE_BLOCK.GetCurrentTimeLocale,
+    }
+
+    def resolve(token):
+        if data is None:
+            return False
+        if token[0] in fixed:
+            token[0] = fixed[token[0]]()
+            return True
+        return _project_var(data, token)
+
+    return resolve
+
+
+def title_block_resolve(block, token, project):
+    from ._board import TITLE_BLOCK
+
     if token == "ISSUE_DATE":
-        return block.GetDate()
-    if token == "CURRENT_DATE":
-        return now.strftime("%Y-%m-%d")
-    if token == "CURRENT_TIME_HH_MM_SS":
-        return now.strftime("%H:%M:%S")
-    if token == "REVISION":
-        return block.GetRevision()
-    if token == "TITLE":
-        return block.GetTitle()
-    if token == "COMPANY":
-        return block.GetCompany()
-    if len(token) == 8 and token[:7] == "COMMENT" and token[7] in "123456789":
-        return block.GetComment(int(token[7]) - 1)
-    return None
+        value = block.GetDate()
+    elif token == "CURRENT_DATE":
+        value = TITLE_BLOCK.GetCurrentDate()
+    elif token == "CURRENT_TIME_HH_MM_SS":
+        value = TITLE_BLOCK.GetCurrentTimeHHMMSS()
+    elif token == "CURRENT_TIME_LOCALE":
+        value = TITLE_BLOCK.GetCurrentTimeLocale()
+    elif token == "REVISION":
+        value = block.GetRevision()
+    elif token == "TITLE":
+        value = block.GetTitle()
+    elif token == "COMPANY":
+        value = block.GetCompany()
+    elif len(token) == 8 and token[:7] == "COMMENT" and token[7] in "123456789":
+        value = block.GetComment(int(token[7]) - 1)
+    else:
+        return None
+    if project is not None and token != "CURRENT_DATE":
+        value = expand_text_vars(value, project_resolver(project))
+    if value == "${" + token + "}":
+        return None
+    return value
+
+
+def _project_var(project, cell):
+    token = cell[0]
+    if token == "PROJECTNAME":
+        cell[0] = project["name"]
+    elif token == "VCSHASH":
+        cell[0] = project["vcs_hash"]
+    elif token == "VCSSHORTHASH":
+        cell[0] = project["vcs_short_hash"]
+    elif token in project["text_vars"]:
+        cell[0] = project["text_vars"][token]
+    else:
+        return False
+    return True
 
 
 def board_resolve(board, token, depth):
@@ -196,11 +241,24 @@ def board_resolve(board, token, depth):
         return filename.replace("\\", "/").rsplit("/", 1)[-1]
     if token == "FILEPATH":
         return filename
-    if token == "VARIANT" or token == "VARIANT_DESC":
-        return ""
+    if token == "VARIANT":
+        return board.GetCurrentVariant()
+    if token == "VARIANT_DESC":
+        return board.GetVariantDescription(board.GetCurrentVariant())
+    project = board._project_data()
+    if token == "PROJECTNAME" and project is not None:
+        return project["name"]
     resolved = _title_block_var(board, token)
     if resolved is not None:
+        if project is not None:
+            resolved = expand_text_vars(resolved, lambda cell: _project_var(project, cell), 0)
+            if resolved == "${" + token + "}":
+                return None
         return resolved
+    if project is not None:
+        cell = [token]
+        if _project_var(project, cell):
+            return cell[0]
     properties = board.GetProperties()
     return properties[token] if token in properties else None
 

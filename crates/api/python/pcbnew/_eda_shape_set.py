@@ -105,6 +105,8 @@ class EDA_SHAPE_SET:
             arc = shape.arc
             state["mid_cache"] = (_copy(state["start"]), _copy(state["end"]), _copy(state["center"]), VECTOR2I(arc.mid.x_nm, arc.mid.y_nm))
         self.__dict__["_ks"] = state
+        if kind == C.SHAPE_T_BEZIER and "bezier_points" not in kept:
+            self.RebuildBezierToSegmentsPointsList(self.GetMaxError())
         return state
 
     def _proto_kind(self):
@@ -609,10 +611,9 @@ class EDA_SHAPE_SET:
         if state["kind"] != C.SHAPE_T_BEZIER:
             return None
         coordinates = [state["start"].x, state["start"].y, state["c1"].x, state["c1"].y, state["c2"].x, state["c2"].y, state["end"].x, state["end"].y]
-        board = self._board
-        if board is None or board._session is None:
-            return None
-        answer = board._session.query("shape.bezier_points", points=coordinates, max_error=error)
+        from ._shape_engine import session
+
+        answer = session().query("shape.bezier_points", points=coordinates, max_error=error)
         state["bezier_points"] = [VECTOR2I(x, y) for x, y in answer["points"]]
 
     def SetPosition(self, aPos):
@@ -688,8 +689,7 @@ class EDA_SHAPE_SET:
 
         self._edit(change)
         if self.GetShape() == C.SHAPE_T_BEZIER:
-            board = self._board
-            self.RebuildBezierToSegmentsPointsList(board.GetDesignSettings().m_MaxError if board is not None else 5000)
+            self.RebuildBezierToSegmentsPointsList(self.GetMaxError())
 
     def Move(self, aMoveVector):
         offset = _point(aMoveVector, "Move")
@@ -744,13 +744,11 @@ class EDA_SHAPE_SET:
 
             kind = state["kind"]
             if kind == C.SHAPE_T_RECT and not aAngle.IsCardinal():
-                if state["corner"]:
-                    raise NotImplementedError("EDA_SHAPE.Rotate of a rounded rectangle by an angle that is not a multiple of 90 degrees")
+                from ._shape_engine import call
+
                 start, end = state["start"], state["end"]
-                poly = SHAPE_POLY_SET()
-                poly.NewOutline()
-                for point in (start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y)):
-                    poly.Append(point.x, point.y)
+                rounded = call("shape", "RoundRectToPolygon", None, [start.x, start.y], end.x - start.x, end.y - start.y, state["corner"], self.GetMaxError())[1]
+                poly = SHAPE_POLY_SET._from_state(rounded)
                 poly.Rotate(aAngle, centre)
                 state["kind"] = C.SHAPE_T_POLY
                 state["poly"] = poly
@@ -770,8 +768,7 @@ class EDA_SHAPE_SET:
         self._edit(change)
 
     def GetBezierPoints(self):
-        state = self._ks_peek()
-        return tuple(_copy(point) for point in state["bezier_points"]) if state is not None else ()
+        return tuple(_copy(point) for point in self._slots()["bezier_points"])
 
     def SwapShape(self, aImage):
         if not isinstance(aImage, EDA_SHAPE_SET):

@@ -105,7 +105,8 @@ impl EdaShape {
                 }
             }
             ShapeType::Bezier => {
-                for pt in self.bezier_points(max_error) {
+                let points = self.stored_bezier_points.clone().unwrap_or_else(|| self.bezier_points(max_error));
+                for pt in points {
                     bbox.merge_point(pt);
                 }
             }

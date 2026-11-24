@@ -344,8 +344,16 @@ class FOOTPRINT_EXTRA:
     def SetStackupMode(self, mode):
         self.__dict__["_stackup_mode"] = _int(mode)
 
+    def _engine_stackup(self):
+        with self._present() as present:
+            if present:
+                return self._board._session.query("footprint.stackup", footprint=self._proto.id.value)
+        return {"mode": 0, "layers": [C.F_Cu, C.In1_Cu, C.B_Cu]}
+
     def GetStackupMode(self):
-        return self.__dict__.get("_stackup_mode", 0)
+        if "_stackup_mode" in self.__dict__:
+            return self.__dict__["_stackup_mode"]
+        return self._engine_stackup()["mode"]
 
     def SetStackupLayers(self, layers):
         from ._lset import LSET
@@ -357,7 +365,7 @@ class FOOTPRINT_EXTRA:
     def GetStackupLayers(self):
         from ._lset import LSET
 
-        return self.__dict__.get("_stackup_layers") or LSET._from([C.F_Cu, C.B_Cu, C.In1_Cu])
+        return self.__dict__.get("_stackup_layers") or LSET._from(self._engine_stackup()["layers"])
 
     def SetFileFormatVersionAtLoad(self, version):
         self.__dict__["_file_format_version"] = _int(version)

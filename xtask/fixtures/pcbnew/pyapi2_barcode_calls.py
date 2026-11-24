@@ -42,7 +42,7 @@ BARCODE_SCENARIOS = [
     ("layers", ["SetBarcodeText('LAYERS')", "SetLayer(pcbnew.B_SilkS)", "SetLayer(pcbnew.F_Cu)", "SetLayer(pcbnew.B_Cu)", "SetLayer(pcbnew.Edge_Cuts)", "SetLayer(pcbnew.Dwgs_User)", "SetLocked(True)", "SetLocked(False)"]),
     ("rect", ["SetBarcodeText('RECT')", "SetRect(pcbnew.VECTOR2I(0, 0), pcbnew.VECTOR2I(10000000, 10000000))", "SetRect(pcbnew.VECTOR2I(-5000001, 3000000), pcbnew.VECTOR2I(15000003, 9000007))", "SetRect(pcbnew.VECTOR2I(1, 1), pcbnew.VECTOR2I(2, 2))", "AssembleBarcode()", "SetBarcodeText('RECT AGAIN')", "ComputeBarcode()", "ComputeTextPoly()"]),
     ("steps", ["SetText('STEPS')", "ComputeBarcode()", "ComputeTextPoly()", "SetWidth(12000000)", "SetHeight(8000000)", "SetPosition(pcbnew.VECTOR2I(3000000, 3000000))", "AssembleBarcode()", "ComputeTextPoly()", "SetShowText(False)", "ComputeTextPoly()"]),
-    ("errors", ["SetBarcodeText('abc')", "SetBarcodeKind(pcbnew.BARCODE_T_CODE_39)", "SetBarcodeText('ABC')", "SetBarcodeText('a\\u00fc\\u00df')", "SetBarcodeKind(pcbnew.BARCODE_T_CODE_128)", "SetBarcodeKind(pcbnew.BARCODE_T_QR_CODE)", "SetBarcodeKind(pcbnew.BARCODE_T_DATA_MATRIX)", "SetBarcodeKind(pcbnew.BARCODE_T_MICRO_QR_CODE)", "SetBarcodeText('0123456789012345678901234567890123456789')", "SetBarcodeText('')", "SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}')", "SetBarcodeText(5)", "SetBarcodeText(None)"]),
+    ("errors", ["SetBarcodeText('abc')", "SetBarcodeKind(pcbnew.BARCODE_T_CODE_39)", "SetBarcodeText('ABC')", "SetBarcodeText('a\\u00fc\\u00df')", "SetBarcodeKind(pcbnew.BARCODE_T_CODE_128)", "SetBarcodeKind(pcbnew.BARCODE_T_QR_CODE)", "SetBarcodeKind(pcbnew.BARCODE_T_DATA_MATRIX)", "SetBarcodeKind(pcbnew.BARCODE_T_MICRO_QR_CODE)", "SetBarcodeText('0123456789012345678901234567890123456789')", "SetBarcodeText('')", "SetBarcodeText(5)", "SetBarcodeText(None)"]),
     ("text_view", ["SetBarcodeText('VIEW')", "Text().SetText('FROMTEXT')", "AssembleBarcode()", "Text().SetVisible(False)", "AssembleBarcode()", "SetTextSize(4000000)", "Text().SetTextSize(pcbnew.VECTOR2I(2000000, 2000000))", "AssembleBarcode()"]),
 ]
 
@@ -151,3 +151,7 @@ for kind, owner in (("pad", p2_start_pad), ("via", p2_start_via), ("track", p2_s
         ("unpack_net.none", "owner.UnpackNet()"),
     ):
         call(f"bc3.base.{kind}.{name}", lambda text=text, owner=owner: eval(text, globals(), {"owner": owner}))
+
+BC_CRASH = pcbnew.PCB_BARCODE(board)
+call("bc3.crash.text_vars", lambda: BC_CRASH.SetBarcodeText('${TITLE} ${REFERENCE} ${UNKNOWN}'))
+call("bc3.crash.shown", lambda: BC_CRASH.GetShownText())

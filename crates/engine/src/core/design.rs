@@ -37,6 +37,7 @@ pub struct BoardSettings {
     pub plot: PlotParams,
     pub title_block: crate::pcb::page::TitleBlock,
     pub page: crate::pcb::page::PageInfo,
+    pub properties: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -832,6 +833,7 @@ impl Design {
             plot: board.plot_params.clone(),
             title_block: board.title_block.clone(),
             page: board.page.clone(),
+            properties: board.properties.clone(),
         }
     }
 
@@ -845,6 +847,7 @@ impl Design {
             plot: std::mem::replace(&mut board.plot_params, settings.plot),
             title_block: std::mem::replace(&mut board.title_block, settings.title_block),
             page: std::mem::replace(&mut board.page, settings.page),
+            properties: std::mem::replace(&mut board.properties, settings.properties),
         }
     }
 

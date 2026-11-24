@@ -41,6 +41,7 @@ pub struct Move {
     pub(super) shades: Vec<Vec<V2>>,
     pub(super) dynamic_ratsnest: super::inline_drag::Lines,
     axis: AxisLock,
+    pub(super) net_collision: super::net_collision::NetCollision,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -202,6 +203,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        net_collision: Default::default(),
     }));
 }
 
@@ -238,6 +240,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        net_collision: Default::default(),
     }));
     true
 }
@@ -306,6 +309,7 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        net_collision: Default::default(),
     }));
 }
 
@@ -401,6 +405,7 @@ fn next_item(s: &mut State, m: Move) {
         shades: Vec::new(),
         dynamic_ratsnest: Vec::new(),
         axis: AxisLock::default(),
+        net_collision: Default::default(),
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());
@@ -586,8 +591,17 @@ fn offset(s: &State, m: &Move) -> (i64, i64) {
 fn preview_drag(s: &mut State) {
     let Some(Active::Move(m)) = &s.tools.active else { return };
     let (dx, dy) = offset(s, m);
-    let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
+    let kiids = m.ids.clone();
+    let ids: Vec<String> = kiids.iter().map(Kiid::to_string).collect();
     super::sheet_draw::show_preview(s, Call { command: "item.drag".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+    let found = super::net_collision::find(s, &kiids, dx, dy);
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.net_collision = found;
+    }
+}
+
+pub fn warns(s: &State) -> bool {
+    matches!(&s.tools.active, Some(Active::Move(m)) if m.net_collision.warns())
 }
 
 fn preview_pattern(s: &mut State, generator: Kiid) {
@@ -715,6 +729,7 @@ pub fn overlay(s: &State, m: &Move) -> Vec<El> {
     let mut out = super::courtyard::overlay(s, &m.shades);
     out.extend(super::inline_drag::overlay(s, &m.dynamic_ratsnest));
     out.extend(m.pattern_preview.iter().map(|moved| super::meander::moved_overlay(s, moved)));
+    out.extend(super::net_collision::overlay(s, &m.net_collision));
     out.extend(grid::guides(s, &m.snapper));
     if let Some((_, Some(anchor))) = m.cursor {
         out.push(grid::marker(s, anchor));

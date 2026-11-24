@@ -81,3 +81,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - shell | Colors pages: the order of the pages in the Colors group is Kelvin's, not KiCad's tree order
 - shell | Colour page: the board and the panels show a colour edit at once; KiCad shows it after OK (Cancel puts it back)
 - shell | Scripting Console: Kelvin runs the interpreter of the setting `api.interpreter_path` (else `KELVIN_PYTHON`, else `python`), not a `kicad-python` venv of its own; there is no `wx` shell menu; the keyword colouring does not know builtin names and does not colour multi-line strings
+- shell | Drag net collision marker: a plain move (M key) has no marker (its preview does not call the engine); the cursor is the system not-allowed cursor, not KiCad's warning icon.

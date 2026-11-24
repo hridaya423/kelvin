@@ -3,6 +3,9 @@
 
 pub mod helpers;
 mod items;
+mod write;
+#[cfg(test)]
+mod write_tests;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -19,6 +22,7 @@ use crate::sch::lib_symbol::{LibSymbol, PowerKind, SymbolLib};
 use helpers::{LineReader, R, first, from_utf8, is_space, parse_char, parse_int, parse_quoted_string, parse_unquoted_string, str_compare};
 
 pub use helpers::LegacyLibError;
+pub use write::write_library;
 
 const LIBFILE_IDENT: &str = "EESchema-LIBRARY Version";
 const DOCFILE_IDENT: &str = "EESchema-DOCLIB  Version 2.0";

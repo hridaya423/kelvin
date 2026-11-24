@@ -33,3 +33,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - output | Atomic save and file lock | the temp file of a save has not the name `.kicad-save-*` of KiCad (the write goes through the one writer `atomic_write`; no result differs)
 - output | Board painter: text box plot position | `textbox-border` F.SilkS plots the N stem about 0.036 mm right of KiCad's plot (the plot passes with the editor fudge of 0.16 of the pen, IoU 0.9737, and fails without it, 0.9617)
 - output | Print... (`common.Control.print`) | the print on a real paper printer is not run; the hand-over passed on `Microsoft Print to PDF` in the desktop session of 2026-11-23 17:59
+- pcbdlg | Footprint Properties | the messages of the Fields page name millimetres, not the units of the user

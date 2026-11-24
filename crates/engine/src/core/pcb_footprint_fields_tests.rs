@@ -89,3 +89,16 @@ fn with_a_current_variant_the_texts_go_to_the_variant_and_the_base_texts_stay() 
     engine.apply_batch(&[call("variant.set_current", json!({ "editor": "board", "name": "" }))]).unwrap();
     assert_eq!(rows(&engine, &id)[1]["text"], json!("10k"));
 }
+
+#[test]
+fn a_cross_reference_that_names_another_footprint_is_stored_as_its_id_and_shown_as_its_reference() {
+    let (mut engine, id) = open("fp-fields-xref");
+    let second = footprint("").replace("000000000001", "000000000021").replace("000000000004", "000000000024").replace("000000000005", "000000000025").replace("\"R1\"", "\"R2\"").replace("\"10k\"", "\"47k\"");
+    engine.apply_batch(&[call("item.add", json!({ "document": "b.kicad_pcb", "text": second }))]).unwrap();
+    let second_id = engine.design().pcb().footprints[1].uuid.to_string();
+    let mut table = rows(&engine, &id);
+    table[3]["text"] = json!("${R2:Value} and ${Nobody:Value}");
+    edit(&mut engine, &id, &table).unwrap();
+    assert_eq!(fields(&engine)[3].1, format!("${{{second_id}:Value}} and ${{Nobody:Value}}"));
+    assert_eq!(rows(&engine, &id)[3]["text"], json!("${R2:Value} and ${Nobody:Value}"));
+}

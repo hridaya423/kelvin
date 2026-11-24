@@ -44,6 +44,8 @@ def _view_names():
 
 def _view_attribute(self, name):
     target = object.__getattribute__(self, "_target")
+    if name in ("GetClass", "PyGetClass") and getattr(target, "_duplicated_field", False):
+        return lambda: "PCB_TEXT"
     if name in _view_names():
         return getattr(target, name)
     raise AttributeError(f"'BOARD_ITEM' object has no attribute '{name}'")

@@ -5,9 +5,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use kelvin_engine::project::env_vars::stock_data_dir;
 use kelvin_engine::project::user_settings_dir;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::*;
+use kelvin_engine::settings::color_settings::{COLOR_BUILTIN_CLASSIC, COLOR_BUILTIN_DEFAULT};
 use kelvin_engine::settings::settings_manager::SettingsManager;
 use rune::{Align, El, Side};
 
@@ -19,8 +21,45 @@ use crate::theme::schematic::sheet_colors;
 
 pub type Theme = Arc<HashMap<i32, Color4d>>;
 
-const USER: &str = "user";
+pub const USER: &str = "user";
 pub const USER_FOOTPRINTS: &str = "user_footprints";
+
+#[derive(Clone)]
+pub struct ThemeFile {
+    pub key: String,
+    pub name: String,
+    pub builtin: Option<LayerPalette>,
+    pub read_only: bool,
+    pub colors: Theme,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThemeChoice {
+    pub palette: LayerPalette,
+    pub file: Option<String>,
+    pub name: String,
+}
+
+pub fn theme_files(settings: Option<std::path::PathBuf>) -> Vec<ThemeFile> {
+    let mut manager = SettingsManager::new(settings.clone().unwrap_or_default());
+    if settings.is_some() {
+        manager.stock_colors_path = stock_data_dir().map(|dir| dir.join("colors"));
+        manager.load_all_color_settings();
+    }
+    manager
+        .get_color_settings_list()
+        .into_iter()
+        .map(|theme| {
+            let builtin = match theme.filename.as_str() {
+                COLOR_BUILTIN_DEFAULT => Some(LayerPalette::KiCad),
+                COLOR_BUILTIN_CLASSIC => Some(LayerPalette::KiCadClassic),
+                _ => None,
+            };
+            let colors = if builtin.is_some() { Theme::default() } else { Arc::new(theme.values.colors.clone()) };
+            ThemeFile { key: theme.filename.clone(), name: theme.values.name().to_owned(), builtin, read_only: theme.values.read_only, colors }
+        })
+        .collect()
+}
 
 fn manager() -> Option<SettingsManager> {
     user_settings_dir().map(SettingsManager::new)
@@ -165,30 +204,34 @@ fn create_user_theme(current: &HashMap<i32, Color4d>) -> Option<Theme> {
     Some(Arc::new(settings.values.colors.clone()))
 }
 
-pub fn restore_user_theme(before: Option<&Theme>) {
+pub fn restore_user_theme(file: &str, before: Option<&Theme>) {
     let Some(mut manager) = manager() else { return };
+    restore_user_theme_in(&mut manager, file, before);
+}
+
+pub(crate) fn restore_user_theme_in(manager: &mut SettingsManager, file: &str, before: Option<&Theme>) {
     match before {
         Some(theme) => {
-            manager.get_color_settings(USER).values.colors = (**theme).clone();
-            let _ = manager.save_color_settings(USER, "board");
-            let _ = manager.save_color_settings(USER, "schematic");
-            let _ = manager.save_color_settings(USER, "gerbview");
+            manager.get_color_settings(file).values.colors = (**theme).clone();
+            let _ = manager.save_color_settings(file, "board");
+            let _ = manager.save_color_settings(file, "schematic");
+            let _ = manager.save_color_settings(file, "gerbview");
         }
         None => {
-            let _ = std::fs::remove_file(manager.color_settings_path().join(format!("{USER}.json")));
+            let _ = std::fs::remove_file(manager.color_settings_path().join(format!("{file}.json")));
         }
     }
 }
 
-fn store_color(layer: i32, color: Color4d) -> Option<Theme> {
+fn store_color(file: &str, layer: i32, color: Color4d) -> Option<Theme> {
     let mut manager = manager()?;
-    manager.get_color_settings(USER).values.set_color(layer, color);
-    manager.save_color_settings(USER, namespace_of(layer)).ok()?;
-    Some(Arc::new(manager.get_color_settings(USER).values.colors.clone()))
+    manager.get_color_settings(file).values.set_color(layer, color);
+    manager.save_color_settings(file, namespace_of(layer)).ok()?;
+    Some(Arc::new(manager.get_color_settings(file).values.colors.clone()))
 }
 
-fn default_color(layer: i32) -> Color4d {
-    manager().map_or(Color4d::UNSPECIFIED, |mut manager| manager.get_color_settings(USER).values.get_default_color(layer))
+fn default_color(file: &str, layer: i32) -> Color4d {
+    manager().map_or(Color4d::UNSPECIFIED, |mut manager| manager.get_color_settings(file).values.get_default_color(layer))
 }
 
 pub fn swatch_key(layer: i32) -> String {
@@ -221,21 +264,60 @@ impl State {
         LayerPalette::ALL.into_iter().chain(self.ui.user_theme.is_some().then_some(LayerPalette::User)).collect()
     }
 
+    pub fn theme_choices(&self) -> Vec<ThemeChoice> {
+        let kelvin = ThemeChoice { palette: LayerPalette::Kelvin, file: None, name: LayerPalette::Kelvin.name().to_owned() };
+        let listed = self.ui.theme_files.iter().map(|theme| match theme.builtin {
+            Some(palette) => ThemeChoice { palette, file: None, name: palette.name().to_owned() },
+            None => ThemeChoice { palette: LayerPalette::User, file: Some(theme.key.clone()), name: theme.name.clone() },
+        });
+        std::iter::once(kelvin).chain(listed).collect()
+    }
+
+    pub fn theme_chosen_now(&self, choice: &ThemeChoice) -> bool {
+        choice.palette == self.ui.layer_colors && choice.file.as_ref().is_none_or(|file| *file == self.ui.user_theme_file)
+    }
+
+    pub fn theme_file(&self, key: &str) -> Option<&ThemeFile> {
+        self.ui.theme_files.iter().find(|theme| theme.builtin.is_none() && theme.key == key)
+    }
+
+    pub fn chosen_theme_is_read_only(&self) -> bool {
+        self.ui.layer_colors == LayerPalette::User && self.theme_file(&self.ui.user_theme_file).is_some_and(|theme| theme.read_only)
+    }
+
+    pub fn choose_theme_file(&mut self, key: &str) -> bool {
+        let Some(colors) = self.theme_file(key).map(|theme| theme.colors.clone()) else { return false };
+        self.ui.user_theme_file = key.to_owned();
+        self.ui.user_theme = Some(colors);
+        self.ui.layer_colors = LayerPalette::User;
+        true
+    }
+
+    pub fn refresh_theme_files(&mut self) {
+        self.ui.theme_files = theme_files(user_settings_dir());
+        if self.ui.layer_colors == LayerPalette::User
+            && let Some(colors) = self.theme_file(&self.ui.user_theme_file).map(|theme| theme.colors.clone())
+        {
+            self.ui.user_theme = Some(colors);
+        }
+    }
+
     pub fn press_swatch(&mut self, layer: i32) {
-        let Some(theme) = self.board_theme() else {
+        let Some(theme) = self.board_theme().filter(|_| !self.chosen_theme_is_read_only()) else {
             self.toast("Read-only colour theme", "The current colour theme is read-only. Create a new theme in Layer Display Options to enable colour editing.", false);
             return;
         };
         let current = theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
-        self.ui.layer_picker = Some(Box::new(Picker::new(current, default_color(layer), Host::Layer(layer))));
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, default_color(&self.ui.user_theme_file, layer), Host::Layer(layer))));
     }
 
     pub fn apply_layer_color(&mut self) {
         let Some(picker) = self.ui.layer_picker.take() else { return };
         let Host::Layer(layer) = picker.host else { return };
-        match store_color(layer, picker.color()) {
+        match store_color(&self.ui.user_theme_file, layer, picker.color()) {
             Some(theme) => {
                 self.ui.user_theme = Some(theme);
+                self.refresh_theme_files();
                 self.show_layers();
                 self.rebuild_sheet();
                 self.sync_gerber_theme();
@@ -269,6 +351,7 @@ impl State {
         match create_footprint_theme(&current) {
             Some(theme) => {
                 self.ui.footprint_theme = Some(theme);
+                self.refresh_theme_files();
                 self.choose_footprint_theme();
             }
             None => self.toast("Layer colours", "The colour theme could not be written.", false),
@@ -281,7 +364,7 @@ impl State {
             return;
         };
         let current = theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED);
-        self.ui.layer_picker = Some(Box::new(Picker::new(current, default_color(layer), Host::FootprintLayer(layer))));
+        self.ui.layer_picker = Some(Box::new(Picker::new(current, default_color(USER, layer), Host::FootprintLayer(layer))));
     }
 
     pub fn apply_footprint_color(&mut self) {
@@ -317,7 +400,9 @@ impl State {
         match create_user_theme(&current) {
             Some(theme) => {
                 self.ui.user_theme = Some(theme);
+                self.ui.user_theme_file = USER.to_owned();
                 self.ui.layer_colors = LayerPalette::User;
+                self.refresh_theme_files();
                 self.show_layers();
                 self.rebuild_sheet();
                 self.sync_gerber_theme();

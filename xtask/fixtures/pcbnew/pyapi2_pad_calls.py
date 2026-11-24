@@ -24,6 +24,11 @@ for item in sample(p2_pads, uuid_of):
     call(f"{label}.serialize", lambda: item.Serialize(5))
     call(f"{label}.deserialize", lambda: item.Deserialize(5))
     call(f"{label}.padstack.eq", lambda: item.Padstack() == item.Padstack())
+    call(f"{label}.recombine.dry", lambda: [type(item.Recombine(True, 5000)).__name__, item.GetShape(pcbnew.F_Cu)])
+    call(f"{label}.recombine.bad", lambda: item.Recombine(1, 5000))
+    call(f"{label}.recombine.bad.error", lambda: item.Recombine(True, 1.5))
+    call(f"{label}.recombine.missing", lambda: item.Recombine(True))
+    call(f"{label}.recombine.run", lambda: [type(item.Recombine(False, 5000)).__name__, item.GetShape(pcbnew.F_Cu), item.GetCustomShapeAsPolygon(pcbnew.F_Cu).OutlineCount()])
 
 for item in sample(p2_vias, uuid_of):
     label = f"via2[{uuid_of(item)}]"

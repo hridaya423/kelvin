@@ -153,72 +153,85 @@ fn recombine_pad(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     })
 }
 
-pub(super) fn recombine(footprint: &mut Footprint, index: usize, error: i32, dry_run: bool) -> Vec<Kiid> {
-    {
-        let mut pad = footprint.pads[index].clone();
-        let layer = edit_layer(&pad);
-        let original_shape = pad.shape(layer);
-        let mut skip: HashSet<usize> = HashSet::new();
-        if !dry_run && next_shape(footprint, &pad, &skip, layer, error).is_some() && original_shape != PadShape::Custom {
-            if matches!(original_shape, PadShape::Circle | PadShape::Rectangle) {
-                let props = &mut pad.padstack.copper_layer_mut(layer).shape;
-                props.anchor_shape = original_shape;
-                props.shape = PadShape::Custom;
-            } else {
-                let mut existing = ShapePolySet::new();
-                pad.transform_shape_to_polygon(&mut existing, layer, 0, error, ErrorLoc::Inside, error);
-                let size = pad.padstack.copper_layer(layer).shape.size;
-                let min_extent = size.x.min(size.y);
-                let props = &mut pad.padstack.copper_layer_mut(layer).shape;
-                props.anchor_shape = PadShape::Circle;
-                props.size = V2::new(min_extent, min_extent);
-                props.shape = PadShape::Custom;
-                let mut shape = Shape::new(ShapeType::Poly);
-                shape.base.fill = FillType::FilledShape;
-                shape.base.stroke = Stroke::new(0, LineStyle::Solid);
-                shape.base.poly = file_poly(&existing);
-                shape.base.move_by(V2::ZERO - pad.shape_pos(layer));
-                shape.base.rotate(V2::ZERO, -pad.padstack.orientation, error);
-                pad.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape, proxy: false });
-            }
+pub struct RecombinePlan {
+    pub pad: Pad,
+    pub merged: Vec<usize>,
+    pub added: Vec<usize>,
+}
+
+pub fn plan_recombine(footprint: &Footprint, index: usize, error: i32, dry_run: bool) -> RecombinePlan {
+    let mut pad = footprint.pads[index].clone();
+    let layer = edit_layer(&pad);
+    let original_shape = pad.shape(layer);
+    let mut skip: HashSet<usize> = HashSet::new();
+    if !dry_run && next_shape(footprint, &pad, &skip, layer, error).is_some() && original_shape != PadShape::Custom {
+        if matches!(original_shape, PadShape::Circle | PadShape::Rectangle) {
+            let props = &mut pad.padstack.copper_layer_mut(layer).shape;
+            props.anchor_shape = original_shape;
+            props.shape = PadShape::Custom;
+        } else {
+            let mut existing = ShapePolySet::new();
+            pad.transform_shape_to_polygon(&mut existing, layer, 0, error, ErrorLoc::Inside, error);
+            let size = pad.padstack.copper_layer(layer).shape.size;
+            let min_extent = size.x.min(size.y);
+            let props = &mut pad.padstack.copper_layer_mut(layer).shape;
+            props.anchor_shape = PadShape::Circle;
+            props.size = V2::new(min_extent, min_extent);
+            props.shape = PadShape::Custom;
+            let mut shape = Shape::new(ShapeType::Poly);
+            shape.base.fill = FillType::FilledShape;
+            shape.base.stroke = Stroke::new(0, LineStyle::Solid);
+            shape.base.poly = file_poly(&existing);
+            shape.base.move_by(V2::ZERO - pad.shape_pos(layer));
+            shape.base.rotate(V2::ZERO, -pad.padstack.orientation, error);
+            pad.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape, proxy: false });
         }
-        let mut merged: Vec<usize> = Vec::new();
-        while let Some(next) = next_shape(footprint, &pad, &skip, layer, error) {
-            skip.insert(next);
-            merged.push(next);
-            let Drawing::Shape(found) = &footprint.drawings[next] else { unreachable!("next_shape returns shapes") };
-            if !dry_run {
-                let mut primitive = found.clone();
-                primitive.uuid = Kiid::random();
-                if primitive.base.is_any_fill() {
-                    primitive.base.fill = FillType::FilledShape;
-                }
-                primitive.base.move_by(V2::ZERO - pad.shape_pos(layer));
-                primitive.base.rotate(V2::ZERO, -pad.padstack.orientation, error);
-                let proxy = primitive.base.proxy_item;
-                pad.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape: primitive, proxy });
-            }
-            for other in matching_shapes(footprint, &pad, &skip, found) {
-                skip.insert(other);
-                merged.push(other);
-            }
-        }
-        let removed: HashSet<Kiid> = merged.iter().filter_map(|&index| if let Drawing::Shape(shape) = &footprint.drawings[index] { Some(shape.uuid) } else { None }).collect();
-        let merged_ids: Vec<Kiid> = merged.iter().filter_map(|&index| if let Drawing::Shape(shape) = &footprint.drawings[index] { Some(shape.uuid) } else { None }).collect();
-        if dry_run {
-            return merged_ids;
-        }
-        for group in &mut footprint.groups {
-            group.members.retain(|member| !removed.contains(member));
-        }
-        let mut index_in_drawings = 0;
-        footprint.drawings.retain(|_| {
-            let keep = !merged.contains(&index_in_drawings);
-            index_in_drawings += 1;
-            keep
-        });
-        pad.entered = false;
-        footprint.pads[index] = pad;
-        merged_ids
     }
+    let mut merged: Vec<usize> = Vec::new();
+    let mut added: Vec<usize> = Vec::new();
+    while let Some(next) = next_shape(footprint, &pad, &skip, layer, error) {
+        skip.insert(next);
+        merged.push(next);
+        added.push(next);
+        let Drawing::Shape(found) = &footprint.drawings[next] else { unreachable!("next_shape returns shapes") };
+        if !dry_run {
+            let mut primitive = found.clone();
+            primitive.uuid = Kiid::random();
+            if primitive.base.is_any_fill() {
+                primitive.base.fill = FillType::FilledShape;
+            }
+            primitive.base.move_by(V2::ZERO - pad.shape_pos(layer));
+            primitive.base.rotate(V2::ZERO, -pad.padstack.orientation, error);
+            let proxy = primitive.base.proxy_item;
+            pad.padstack.copper_layer_mut(layer).custom_shapes.push(Primitive { shape: primitive, proxy });
+        }
+        for other in matching_shapes(footprint, &pad, &skip, found) {
+            skip.insert(other);
+            merged.push(other);
+        }
+    }
+    if !dry_run {
+        pad.entered = false;
+    }
+    RecombinePlan { pad, merged, added }
+}
+
+pub(super) fn recombine(footprint: &mut Footprint, index: usize, error: i32, dry_run: bool) -> Vec<Kiid> {
+    let plan = plan_recombine(footprint, index, error, dry_run);
+    let shape_ids: Vec<Kiid> = plan.merged.iter().filter_map(|&position| if let Drawing::Shape(shape) = &footprint.drawings[position] { Some(shape.uuid) } else { None }).collect();
+    if dry_run {
+        return shape_ids;
+    }
+    let removed: HashSet<Kiid> = shape_ids.iter().copied().collect();
+    for group in &mut footprint.groups {
+        group.members.retain(|member| !removed.contains(member));
+    }
+    let mut position = 0;
+    footprint.drawings.retain(|_| {
+        let keep = !plan.merged.contains(&position);
+        position += 1;
+        keep
+    });
+    footprint.pads[index] = plan.pad;
+    shape_ids
 }

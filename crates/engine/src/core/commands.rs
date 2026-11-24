@@ -144,6 +144,7 @@ pub static COMMANDS: &[CommandDef] = &[
     sch_rescue::PROJECT_RESCUE_SYMBOLS,
     sch_remap::PROJECT_REMAP_SYMBOLS,
     sch_repeat::ITEM_REPEAT,
+    sch_repeat::ITEM_SAVE_REPEAT,
     sch_symbol::SYMBOL_SET_UNIT,
     sch_symbol::SYMBOL_SET_BODY_STYLE,
     sch_fields::SYMBOL_SET_FIELDS,

@@ -67,6 +67,12 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - checks | PNS regression logs | extend the recordings with start items: each case starts 0.2 to 0.3 mm beside the first pad; needs a closed-loop pointer calibration in `docs/progress/pns-logs/record.sh`
 - schematic | Project Rescue Helper | the candidate list has no previews of the cached symbol and the library symbol beside it and no second list that follows the selected row (the form has one canvas and no row cursor); the first line is cut at the width of the well when the ids are long
 - schematic | Project Rescue Helper | no Never Show Again button (KiCad shows it only on the automatic start while a legacy file loads)
+- symedit | Pin Properties | no pin preview beside the fields (`SYMBOL_PREVIEW_WIDGET`; the dialog is a palette form with one canvas)
+- symedit | Import Symbols | the conflict list marks Overwrite with a mark box where KiCad has an Overwrite or Skip cell; no symbol preview and no Unit stepper in the list
+- symedit | Import Symbols | the library list that opens without a library selected has no New Library button
+- schematic | Page Settings | the Embed file check box sits under the drawing sheet field, where KiCad adds it to the file dialog
+- schematic | Properties | the Font property of a text item is a text field, where KiCad's panel has a font drop-down (the pin Font row has the list)
+- schematic | Import Sheet (03:83) | KiCad's file dialog carries the options Place as sheet, Keep annotations, Place as group and Repeated placement through a native hook; Kelvin's file dialog has none, the defaults apply, and `sheet.import` takes the options as arguments.
 - shell | Mouse settings: a running tool gets the secondary press on the release (KiCad opens its context menu on the release too) | wording of a note
 - shell | Tool framework: drop key auto-repeat on macOS and Linux (no key state of the system; KiCad keeps every press on Wayland) | platform limit
 - views | Drawing Sheet Editor toolbars | the preferences page edits the one tool strip that Kelvin draws (KiCad's right toolbar); KiCad's top main toolbar and left toolbar have no strip; the Select button is fixed
@@ -77,3 +83,9 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - output | Generate Drill Files | the drill map stays a toggle of the job (KiCad has a separate button); the long Excellon form has no scroll cue
 - interchange | JPEG pictures that are rotated, mirrored or turned to grey | the JPEG decoder (`image` crate) differs from libjpeg by up to 3 levels, so the saved PNG differs by that much in a few pixels
 - interchange | gEDA project import | a file that the `.prj` lists and that is missing is skipped where KiCad asks for it in a file dialog
+- schematic | Preferences Symbol Editor > Toolbars (11:337) | KiCad's symbol editor has left, top and right toolbars with a choice of which one the page edits; Kelvin's symbol editor has one strip (the drawing tools), so the choice has one entry.
+- schematic | Cross-probing: pin as target | the status text of the schematic does not clear when the sheet changes
+- shell | Units: the schematic, symbol and drawing sheet editors start in mm (KiCad: mils), and the unit is not saved to `system.units` of the settings file (eight schematic tests assume mm)
+- shell | Colors pages: the order of the pages in the Colors group is Kelvin's, not KiCad's tree order
+- shell | Colour page: the board and the panels show a colour edit at once; KiCad shows it after OK (Cancel puts it back)
+- shell | Scripting Console: Kelvin runs the interpreter of the setting `api.interpreter_path` (else `KELVIN_PYTHON`, else `python`), not a `kicad-python` venv of its own; there is no `wx` shell menu; the keyword colouring does not know builtin names and does not colour multi-line strings

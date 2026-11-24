@@ -234,6 +234,8 @@ class BOARD_CONNECTED_ITEM_EXTRA:
         return None
 
     def GetOwnClearance(self, aLayer, aSource=None):
+        if not isinstance(aLayer, int):
+            raise TypeError("in method 'BOARD_CONNECTED_ITEM_GetOwnClearance', argument 2 of type 'PCB_LAYER_ID'")
         if self._board is None or self._board._session is None:
             return 0
         return self._item_query("item.own_clearance", "GetOwnClearance", layer=int(aLayer))["value"]

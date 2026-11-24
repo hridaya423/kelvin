@@ -66,6 +66,7 @@ class Session:
         self.client = board._kicad
         self.document = board._doc
         self.process = process
+        self.selection = None
         self.filename = ""
 
     @staticmethod
@@ -131,6 +132,12 @@ class Session:
         command.types.extend(kinds)
         response = self.send(command, editor_commands_pb2.GetItemsResponse)
         return [message for message in map(self.unpack, response.items) if message is not None]
+
+    def selected_ids(self):
+        if self.process is not None:
+            return set()
+        response = self.send(editor_commands_pb2.GetSelection(), editor_commands_pb2.SelectionResponse)
+        return {message.id.value for message in map(self.unpack, response.items) if message is not None}
 
     def bounding_boxes(self, ids, mode):
         command = editor_commands_pb2.GetBoundingBox()

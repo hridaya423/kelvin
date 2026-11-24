@@ -69,6 +69,13 @@ impl ApiHost {
     }
 }
 
+impl Drop for ApiHost {
+    fn drop(&mut self) {
+        self.enabled.store(false, Ordering::Relaxed);
+        self.stop.stop();
+    }
+}
+
 impl State {
     fn run_app_request(&mut self, request: AppRequest) {
         match request {
@@ -99,13 +106,15 @@ impl State {
     pub fn sync_api_server(&mut self) {
         let want = self.ui.common.api_enable_server;
         match (&self.api, want, self.waker.clone()) {
-            (Some(host), false, _) => {
-                host.enabled.store(false, Ordering::Relaxed);
-                host.stop.stop();
-                self.api = None;
-            }
+            (Some(_), false, _) => self.api = None,
             (None, true, Some(waker)) => self.api = ApiHost::start(waker).map(Box::new),
             _ => {}
+        }
+    }
+
+    pub fn start_api_for_plugin(&mut self) {
+        if let (None, Some(waker)) = (&self.api, self.waker.clone()) {
+            self.api = ApiHost::start(waker).map(Box::new);
         }
     }
 
@@ -120,6 +129,7 @@ impl State {
     }
 
     pub fn take_api(&mut self) -> bool {
+        let selected: Vec<_> = self.selection_order.iter().filter(|id| self.selected.contains(id)).copied().collect();
         let Some(host) = self.api.as_mut() else { return false };
         let requests: Vec<Request> = host.requests.try_iter().collect();
         if requests.is_empty() {
@@ -129,6 +139,7 @@ impl State {
         let engine = self.engine.as_mut().unwrap_or(&mut idle);
         engine.host_app(knows_action);
         let server = host.server_for(engine);
+        server.set_selection(selected);
         let before = engine.revision();
         let known_markers: std::collections::HashSet<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().map(|marker| marker.uuid).collect()).unwrap_or_default();
         for (bytes, reply) in requests {

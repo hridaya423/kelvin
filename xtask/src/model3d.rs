@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use kelvin_engine::pcb::model3d::vrml::load_vrml;
+use kelvin_engine::pcb::model3d::PluginManager;
 
 use crate::oracle_run::{produce, stored};
 
@@ -37,9 +38,9 @@ pub(crate) const STEP_BOARDS: &[&str] = &[
 
 const NODE_BOARDS: &[&str] = &["ecc83/ecc83-pp_v2.kicad_pcb"];
 
-const NODE_MODELS: &[&str] = &["nodes/nodes.wrl", "nodes/Pico.wrl", "nested/ecc83-pp_v2.wrl", "nodes/gzip.wrz", "nodes/proto.wrl"];
+const NODE_MODELS: &[&str] = &["nodes/nodes.wrl", "nodes/Pico.wrl", "nested/ecc83-pp_v2.wrl", "nodes/gzip.wrz", "nodes/proto.wrl", "nodes/x3d-test.x3d"];
 
-const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz", "proto.wrl"];
+const NODE_FIXTURES: &[&str] = &["nodes.wrl", "nodes-inline.wrl", "gzip.wrz", "proto.wrl", "x3d-test.x3d"];
 
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Models {
@@ -579,7 +580,14 @@ fn compare_vrml_library(expected: &str, actual: &str) -> Vec<String> {
 fn node_model_differences(work: &Path) -> Vec<String> {
     NODE_MODELS
         .iter()
-        .filter(|name| load_vrml(&work.join(name)).is_some() == name.ends_with("proto.wrl"))
+        .filter(|name| {
+            let loaded = if name.ends_with(".x3d") {
+                PluginManager::default().load_3d_model(&work.join(name)).is_some()
+            } else {
+                load_vrml(&work.join(name)).is_some()
+            };
+            loaded == name.ends_with("proto.wrl")
+        })
         .map(|name| format!("model {name}: Kelvin's loader does not give the scene that the fixture expects"))
         .collect()
 }

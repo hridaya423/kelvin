@@ -10,6 +10,8 @@ use std::path::Path;
 use super::sg::Scene;
 use proc::{WrlProc, WrlVersion};
 
+pub(super) use facet::{Facet, calc_shape};
+
 pub fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     const FHCRC: u8 = 2;
     const FEXTRA: u8 = 4;

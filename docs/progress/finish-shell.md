@@ -13,7 +13,8 @@ Branch `t3/shell-symbol-properties`. Build directory `C:/kelvin-build/target-she
 ## Open
 
 - DRC (not my rows): `drc-rules` shows 2 fixtures different, `geometry` and `via-count`. The violation `too_many_vias` names another track of the same net than KiCad does (for example `Track [/Va_N] on In9.Cu, length 0.1320 mm` in KiCad, `Track (arc) ... length 0.4147 mm` in Kelvin). Cause: the item order of a connection in `pcb/drc/matched_length.rs` (`file_order` against KiCad's `std::set` of pointers). Owner: the DRC rows.
-- `shell::tools::sheet_draw::tests::the_symbol_chooser_places_all_units_in_turn_repeats_copies_when_asked_and_asks_again_otherwise` fails on `dev` without my changes (`left: [2, 3]`, `right: [1, 2, 3]`).
+- `shell::tools::sheet_draw::tests::the_symbol_chooser_places_all_units_in_turn_repeats_copies_when_asked_and_asks_again_otherwise` fails on `dev` without my changes (`left: [2, 3]`, `right: [1, 2, 3]`): the unit rows of the chooser come from the WIP commit `2566317ec` (not checked); owner: the schematic rows.
+- Fixed on the way: `PAGES` held the page `Symbol Editor / Toolbars` twice (merge of two lanes); the second copy is removed and six `dialog_tests` and one `board_display_tests` test that name pages by index pass again.
 
 ## Interactive tests (run `C:/kelvin-build/run-interactive-tests.cmd one <name>`; the app test binary must hold them)
 

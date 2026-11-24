@@ -55,3 +55,7 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
 - schematic | Project Rescue Helper | the candidate list has no previews of the cached symbol and the library symbol beside it and no second list that follows the selected row (the form has one canvas and no row cursor); the first line is cut at the width of the well when the ids are long
 - schematic | Project Rescue Helper | no Never Show Again button (KiCad shows it only on the automatic start while a legacy file loads)
+- symedit | Pin Properties | no pin preview beside the fields (`SYMBOL_PREVIEW_WIDGET`; the dialog is a palette form with one canvas)
+- symedit | Import Symbols | the conflict list marks Overwrite with a mark box where KiCad has an Overwrite or Skip cell; no symbol preview and no Unit stepper in the list
+- symedit | Import Symbols | the library list that opens without a library selected has no New Library button
+- schematic | Page Settings | the Embed file check box sits under the drawing sheet field, where KiCad adds it to the file dialog

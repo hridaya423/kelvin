@@ -1305,3 +1305,18 @@ fn a_changed_schematic_copy_is_titled_from_schematic_and_closing_the_editor_asks
     confirm::answer(&mut s, Reply::No);
     assert!(s.manager.shown);
 }
+
+#[test]
+fn import_symbol_with_no_library_selected_asks_for_a_library_and_goes_on_with_the_choice() {
+    use crate::shell::confirm;
+    let Some(mut s) = editor() else { return };
+    s.symbol_editor.rows.clear();
+    s.symbol_editor.open = None;
+    assert!(s.symbol_library_target().is_none());
+    s.symbol_editor.import_requested = true;
+    assert!(s.take_symbol_import(&mut rune::Tx::default()));
+    assert!(s.confirm.is_open(), "the list of libraries opens");
+    confirm::answer(&mut s, confirm::Reply::Ok);
+    assert!(s.symbol_editor.import_requested, "the choice goes on to the file dialog");
+    assert!(s.symbol_editor.import_library.is_some(), "the chosen library is the target of the import");
+}

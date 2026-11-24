@@ -202,3 +202,35 @@ fn a_drawing_sheet_file_chosen_in_the_schematic_dialog_draws_the_sheet_of_the_ed
     assert_eq!(s.sheets.as_ref().unwrap().drawing_sheet.items.len(), before, "the undo returns the sheet of the project");
     let _ = std::fs::remove_file(&file);
 }
+
+#[test]
+fn a_drawing_sheet_chosen_with_embed_file_checked_goes_into_the_schematic_and_the_field_holds_its_link() {
+    let wks = Path::new("D:/kelvin/ref/kicad/qa/data/cli/basic_test/custom_ds.kicad_wks");
+    if !wks.is_file() {
+        return;
+    }
+    let Some(mut s) = project(View::Schematic) else { return };
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    toggle(&mut s, "embed");
+    crate::dialogs::page_settings::chosen(&mut s, wks);
+    let field = s.palette.form.as_ref().unwrap().values()["drawing_sheet"].as_str().unwrap().to_owned();
+    assert_eq!(field, "kicad-embed://custom_ds.kicad_wks");
+    let embedded = |s: &State| s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().embedded_files.0.contains_key("custom_ds.kicad_wks");
+    assert!(embedded(&s), "the file is embedded in the schematic");
+    form::apply(&mut s);
+    let project = s.engine.as_ref().unwrap().project.as_ref().unwrap();
+    assert_eq!(project.file.schematic_drawing_sheet_file(), "kicad-embed://custom_ds.kicad_wks");
+    assert!(project.schematic_drawing_sheet_file.as_ref().is_some_and(|path| path.is_file()), "the embedded sheet is resolved to a file");
+}
+
+#[test]
+fn a_drawing_sheet_chosen_without_embed_file_is_not_embedded() {
+    let wks = Path::new("D:/kelvin/ref/kicad/qa/data/cli/basic_test/custom_ds.kicad_wks");
+    if !wks.is_file() {
+        return;
+    }
+    let Some(mut s) = project(View::Schematic) else { return };
+    crate::dialogs::open(&mut s, &SCHEMATIC);
+    crate::dialogs::page_settings::chosen(&mut s, wks);
+    assert!(!s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap().embedded_files.0.contains_key("custom_ds.kicad_wks"));
+}

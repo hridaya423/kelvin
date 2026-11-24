@@ -56,30 +56,31 @@ const fn text_field(name: &'static str, label: &'static str) -> Control {
     Control::new(ArgDef::new(name, ArgKind::Text, "").default("\"\""), label, "Title Block Parameters")
 }
 
-const fn base() -> [Control; 18] {
-    let mut controls = [text_field("title", "Title"); 18];
+const fn base() -> [Control; 19] {
+    let mut controls = [text_field("title", "Title"); 19];
     controls[0] = Control::new(ArgDef::new("paper", ArgKind::Text, "").values(&PAPERS).default("\"A4\""), "Paper", "Paper").choices(&PAPER_LABELS);
     controls[1] = Control::new(ArgDef::new("orientation", ArgKind::Text, "").values(&["landscape", "portrait"]).default("\"landscape\""), "Orientation", "Paper").choices(&["Landscape", "Portrait"]);
     controls[2] = Control::new(ArgDef::new("width", ArgKind::Integer, LENGTH).default("0"), "Width", "Custom paper size");
     controls[3] = Control::new(ArgDef::new("height", ArgKind::Integer, LENGTH).default("0"), "Height", "Custom paper size");
     controls[4] = Control::new(ArgDef::new("drawing_sheet", ArgKind::Text, "").default("\"\""), "Drawing sheet file", "Drawing Sheet").picker(Picker::DrawingSheets("Default drawing sheet")).help("A .kicad_wks file of the project folder.");
-    controls[5] = text_field("title", "Title");
-    controls[6] = text_field("date", "Issue Date");
-    controls[7] = text_field("revision", "Revision");
-    controls[8] = text_field("company", "Company");
+    controls[5] = Control::new(ArgDef::new("embed", ArgKind::Bool, "").default("false"), "Embed file", "Drawing Sheet").help("Embed the drawing sheet file chosen with the browse button in the file.");
+    controls[6] = text_field("title", "Title");
+    controls[7] = text_field("date", "Issue Date");
+    controls[8] = text_field("revision", "Revision");
+    controls[9] = text_field("company", "Company");
     let mut number = 0;
     while number < 9 {
-        controls[9 + number] = text_field(COMMENTS[number], COMMENT_LABELS[number]);
+        controls[10 + number] = text_field(COMMENTS[number], COMMENT_LABELS[number]);
         number += 1;
     }
     controls
 }
 
-const fn with_exports() -> [Control; 34] {
-    let mut controls = [text_field("title", "Title"); 34];
+const fn with_exports() -> [Control; 35] {
+    let mut controls = [text_field("title", "Title"); 35];
     let base = base();
     let mut index = 0;
-    while index < 18 {
+    while index < 19 {
         controls[index + 2] = base[index];
         index += 1;
     }
@@ -88,14 +89,14 @@ const fn with_exports() -> [Control; 34] {
     let mut export = 0;
     while export < 14 {
         let (name, label) = EXPORTS[export];
-        controls[20 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
+        controls[21 + export] = Control::new(ArgDef::new(name, ArgKind::Bool, "").default("false"), label, "Export to other sheets");
         export += 1;
     }
     controls
 }
 
-static BOARD_CONTROLS: [Control; 18] = base();
-static SCHEMATIC_CONTROLS: [Control; 34] = with_exports();
+static BOARD_CONTROLS: [Control; 19] = base();
+static SCHEMATIC_CONTROLS: [Control; 35] = with_exports();
 
 static BUTTONS: [Button; 1] = [Button { label: "Set the issue date to today (<<<)", press: date_today }];
 
@@ -217,7 +218,17 @@ pub fn chosen(s: &mut State, path: &std::path::Path) {
     let Some(project) = s.engine.as_ref().and_then(|engine| engine.project.as_ref()) else { return };
     let project_dir = project.dir().to_string_lossy().replace('\\', "/");
     let full = path.to_string_lossy().replace('\\', "/");
-    let short = if full.starts_with(&project_dir) {
+    let in_schematic = s.palette.form.as_ref().and_then(|form| form.dialog).is_some_and(|dialog| std::ptr::eq(dialog, &SCHEMATIC));
+    let embed = s.palette.form.as_ref().is_some_and(|form| form.values().get("embed") == Some(&Value::Bool(true)));
+    let short = if embed {
+        let command = if in_schematic { "sch.add_embedded_file" } else { "board.add_embedded_file" };
+        let call = kelvin_engine::core::Call { command: command.into(), args: json!({ "file": full }) };
+        if let Err(error) = s.engine_apply(call) {
+            s.toast("Error embedding the drawing sheet", error, false);
+            return;
+        }
+        format!("{}{}", kelvin_engine::project::EMBED_PREFIX, path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default())
+    } else if full.starts_with(&project_dir) {
         kelvin_engine::project::env_paths::normalize_path_for_project(&full, &project.environment, &project_dir, false)
     } else {
         kelvin_engine::design_block::library::normalize_path(path, &project.environment, None)
@@ -244,12 +255,27 @@ pub fn draw_preview(s: &mut State) {
     }
     page.set_portrait(text("orientation") == "portrait");
     let block = TitleBlock { title: text("title"), date: text("date"), revision: text("revision"), company: text("company"), comments: COMMENTS.map(text) };
-    let sheet = s.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.drawing_sheet_path(&text("drawing_sheet")));
+    let sheet = s.engine.as_ref().and_then(|engine| sheet_path(engine, &text("drawing_sheet"), form.dialog.is_some_and(|dialog| std::ptr::eq(dialog, &SCHEMATIC))));
     let drawing_sheet = read_drawing_sheet(sheet.as_deref()).unwrap_or_else(|_| DrawingSheet::default_sheet());
     let Some(shown) = page_preview(&page, &block, drawing_sheet, PREVIEW_SIZE) else { return };
     let canvas = &mut s.canvases[PREVIEW];
     canvas.scene = shown.scene;
     canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
+}
+
+fn sheet_path(engine: &kelvin_engine::core::Engine, text: &str, schematic: bool) -> Option<std::path::PathBuf> {
+    if text.starts_with(kelvin_engine::project::EMBED_PREFIX) {
+        let design = engine.design();
+        return kelvin_engine::project::embedded_sheet::embedded_sheet_path(text, |name| {
+            if schematic {
+                design.schematic.as_ref()?.embedded_files.0.get(name).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+            } else {
+                design.board.as_ref()?.1.embedded_files.get(name).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+            }
+        })
+        .map(|(_, path)| path);
+    }
+    engine.project.as_ref().and_then(|project| project.drawing_sheet_path(text))
 }
 
 fn date_today(s: &mut State) {

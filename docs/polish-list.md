@@ -95,3 +95,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - shell | Drag net collision marker: a plain move (M key) has no marker (its preview does not call the engine); the cursor is the system not-allowed cursor, not KiCad's warning icon.
 - pyapi3 | pcbnew Python: exception messages of wrong-argument calls on the members of rows 1 and 2 match KiCad by type name only; the gate compares the type, so the text of some messages (swig type names such as `BOARD_ITEM_CONTAINER` for `GetParent`) can differ
 - pyapi3 | pcbnew Python: the static element type of `DRAWINGS` items (BOARD_ITEM or PCB_SHAPE) follows the proto kind, not KiCad's swig down-cast
+- schematic | Update Schematic from PCB: the groups of units of one footprint are visited in board order; KiCad visits them in the order of the addresses of its `std::map<std::shared_ptr<PCB_FP_DATA>>` keys, which has no defined value
+- schematic | Update Schematic from PCB: a pin number that two units of one symbol share reads the connection of the pin of the unit shown; KiCad reads the first pin of that number in any unit

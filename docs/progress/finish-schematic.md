@@ -21,9 +21,8 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 - Preferences Symbol Editor > Toolbars: closed (one strip only; polish list).
 - Cross-probing pin and pad as target: closed (unit of the library pin checked, test added; status text on sheet change on the polish list).
 - Export Netlist (03:161): closed (plugin exporter list was built by the dialogs row; test passes).
-- Context menu 04:198 stays open: Pin Wire does not start the drag tool afterwards; a click on a symbol pin selects the symbol, not the pin (hit-test change); the pin highlight is done.
-- Open, Simulator (03:13): live plot during `bg_run` is not built (the plot updates when the run ends); the tab and tuner orders follow KiCad's pointer order, which has no defined value.
-- Open, Update Schematic from PCB (04:184): no KiCad oracle for the swap steps; the group order in KiCad follows pointer order.
+- Context menu 04:198: closed (Pin Wire starts the drag of the new wire end, one undo step, Escape removes the wires; a click on a symbol pin selects the pin, a pin is promoted to its symbol for a move; tests in `shell/tools/pin_select_tests.rs` and `sch_drag/tests.rs`).
+- Simulator (03:13): closed (live plot and console during `bg_run`, tests `a_run_shows_the_vectors_that_exist_while_it_goes_and_a_stop_ends_it` (engine) and `the_plot_fills_while_the_run_goes_and_the_end_of_the_run_gives_the_final_traces` (app); tab and tuner order is creation order, one line on the polish list).
+- Update Schematic from PCB (04:184): closed (swap steps compared with `backannotate.cpp`; fixed the unit of the pin list, the unit names, the junctions after a pin swap; four tests; group order on the polish list).
 - Open, SaveCopyOfDocument (12:120): needs a KiCad GUI process to compare the `.kicad_prl`.
-- Open, Context menu (04:198): Pin Wire drag afterwards and a click that selects a pin, see above.
-- Unrelated failing tests on this branch (not caused by it): seven preference-page tests in `shell::dialog_tests`/`board_display_tests`, and `microwave_tests::place_reference_images...`.
+- Unrelated failing tests on this branch (not caused by it): `core::pcb_tests::box_selection_promotes_and_filters` (fails on `dev` too), seven preference-page tests in `shell::dialog_tests`/`board_display_tests`, and `microwave_tests::place_reference_images...`.

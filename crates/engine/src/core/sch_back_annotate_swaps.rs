@@ -21,7 +21,7 @@ use super::design::{DocId, Item};
 use super::sch_back_annotate::{PcbFootprint, Reporter, Severity};
 use super::sch_back_annotate_nets::{Lookup, Nets};
 use super::sch_change_symbols::append_lib_symbol;
-use super::{CommandError, sch_create, sch_wire};
+use super::{CommandError, sch_wire};
 
 pub(super) struct UnitCandidate {
     pub sch_nets_by_pin: BTreeMap<String, String>,
@@ -148,13 +148,14 @@ pub(super) fn plan_unit_swaps(nets: &Nets, changes: &[(Reference, Rc<PcbFootprin
         for reference in items {
             let Some(symbol) = super::sch_back_annotate::symbol_of(nets.schematic, reference) else { continue };
             let Some(sheet) = nets.schematic.hierarchy.iter().position(|path| path.path == reference.sheet_path) else { continue };
-            let current_unit = [reference.unit, nets.resolver.unit_selection(symbol, sheet), symbol.unit].into_iter().find(|&unit| unit > 0).unwrap_or(0);
+            let selected_unit = nets.resolver.unit_selection(symbol, sheet);
+            let current_unit = [reference.unit, selected_unit, symbol.unit].into_iter().find(|&unit| unit > 0).unwrap_or(0);
             let lib = nets.resolver.lib_symbol(reference.screen, symbol);
             let unit_pin_numbers = match (lib, current_unit) {
                 (Some(lib), unit) if unit > 0 => unit_pin_info(lib).into_iter().nth(unit as usize - 1).map(|(_, numbers)| numbers).unwrap_or_default(),
                 _ => Vec::new(),
             };
-            let sch_nets_by_pin = pin_numbers_of_unit(symbol, lib, current_unit)
+            let sch_nets_by_pin = pin_numbers_of_unit(symbol, lib, selected_unit)
                 .into_iter()
                 .map(|number| {
                     let net = match nets.pin_net(symbol, reference, &number) {
@@ -187,15 +188,17 @@ pub(super) fn plan_unit_swaps(nets: &Nets, changes: &[(Reference, Rc<PcbFootprin
                 let reference = units[index].reference;
                 result.skipped.insert((reference.sheet_path.clone(), reference.symbol));
             }
+            let name = |index: usize, unit: i32| {
+                let reference = units[index].reference;
+                let symbol = super::sch_back_annotate::symbol_of(nets.schematic, reference).expect("a unit of the plan has its symbol");
+                let text = nets.resolver.sub_reference(reference.screen, symbol, unit, false);
+                if text.is_empty() { unit.to_string() } else { text }
+            };
             let reference = units[first].reference;
             let symbol = super::sch_back_annotate::symbol_of(nets.schematic, reference).expect("a unit of the plan has its symbol");
             let sheet = nets.schematic.hierarchy.iter().position(|path| path.path == reference.sheet_path).expect("a unit of the plan has its sheet");
             let base = nets.resolver.symbol_ref(reference.screen, symbol, sheet, false);
-            let name = |unit: i32| {
-                let text = nets.resolver.sub_reference(reference.screen, symbol, unit, false);
-                if text.is_empty() { unit.to_string() } else { text }
-            };
-            reporter.head.push((Severity::Action, format!("Swap {} unit {} with unit {}.", describe_ref(&base), name(first_unit), name(second_unit))));
+            reporter.head.push((Severity::Action, format!("Swap {} unit {} with unit {}.", describe_ref(&base), name(first, first_unit), name(second, second_unit))));
             result.count += 1;
         }
         if !dry_run {
@@ -375,6 +378,5 @@ pub(super) fn apply_pin_swaps(commit: &mut Commit, screen: usize, id: Kiid, pair
     };
     symbol.update_pins(Some(&entry));
     commit.modify(doc, id, |item| *item = Item::Sch(SchItem::Symbol(symbol)))?;
-    sch_create::add_junctions_if_needed(commit, doc, &[id])?;
     sch_wire::clean_up(commit, doc)
 }

@@ -132,6 +132,10 @@ fn symbols(engine: &Engine) -> Vec<crate::sch::symbol::Symbol> {
 }
 
 fn dual_engine(name: &str) -> Engine {
+    dual_with(name, "B", "A")
+}
+
+fn dual_with(name: &str, first: &str, second: &str) -> Engine {
     let items = format!(
         "{} {} {} {}",
         placed("Test:Dual", "U1", 1, 50, 20, &["1"]),
@@ -139,7 +143,7 @@ fn dual_engine(name: &str) -> Engine {
         label("A", 50.0, 46.99, 30),
         label("B", 90.0, 46.99, 31)
     );
-    let swapped = footprint("Package_SO:SOIC", "U1", "v", "(path \"/aaaaaaaa-0000-4000-8000-000000000020\")", "", &format!("{} {}", pad("1", "B"), pad("2", "A")), 1);
+    let swapped = footprint("Package_SO:SOIC", "U1", "v", "(path \"/aaaaaaaa-0000-4000-8000-000000000020\")", "", &format!("{} {}", pad("1", first), pad("2", second)), 1);
     open(name, DUAL, &items, &[swapped])
 }
 
@@ -276,4 +280,79 @@ fn the_pin_swap_command_refuses_a_symbol_of_another_project_and_a_symbol_of_two_
         assert!(message.contains(expected) && message.ends_with("Duplicate the sheet to edit pins independently."), "{name}: {message}");
         assert_eq!(pin_positions(&engine, "Device:R"), before, "{name}: a refused swap changes nothing");
     }
+}
+
+fn wire(x1: f64, x2: f64, y: f64, uuid: u32) -> String {
+    format!("(wire (pts (xy {x1} {y}) (xy {x2} {y})) (stroke (width 0) (type default)) (uuid \"eeeeeeee-0000-4000-8000-0000000000{uuid}\"))")
+}
+
+fn wires_and_junctions(engine: &Engine) -> (usize, usize) {
+    let items = &engine.design().schematic().screens[0].screen.items;
+    (items.iter().filter(|item| matches!(item, SchItem::Line(_))).count(), items.iter().filter(|item| matches!(item, SchItem::Junction(_))).count())
+}
+
+#[test]
+fn a_pin_swap_adds_no_junction_and_merges_the_wires_of_its_own_sheet() {
+    let tail = format!("{} {} {}", wire(45.0, 55.0, 54.61, 40), wire(20.0, 30.0, 80.0, 41), wire(30.0, 40.0, 80.0, 42));
+    let items = format!("{} {} {} {tail}", placed("Device:R", "R1", 1, 50, 20, &["1", "2"]), label("A", 50.0, 46.99, 30), label("B", 50.0, 54.61, 31));
+    let swapped = footprint("Resistor_SMD:R_0603", "R1", "v", "(path \"/aaaaaaaa-0000-4000-8000-000000000020\")", "", &format!("{} {}", pad("1", "B"), pad("2", "A")), 1);
+    let mut engine = open("pins-clean", RESISTOR, &items, &[swapped]);
+    assert_eq!(wires_and_junctions(&engine), (3, 0));
+    let screen = &engine.design().schematic().screens[0].screen;
+    let symbol = screen.items.iter().find(|item| matches!(item, SchItem::Symbol(_))).unwrap();
+    let needed = crate::sch::wires::needed_junctions(&screen.items, &screen.lib_symbols, &[symbol]);
+    assert!(!needed.is_empty(), "a pin on the middle of a wire needs a junction: {needed:?}");
+
+    engine.apply_batch(&[call("schematic.update_from_board", only_nets(json!({ "allow_unconstrained_pin_swaps": true })))]).unwrap();
+    assert_eq!(wires_and_junctions(&engine), (2, 0), "the two wires that meet end to end merge and no junction is added");
+}
+
+const POWERED: &str = "(symbol \"Test:Powered\" (exclude_from_sim no) (in_bom yes) (on_board yes) (property \"Reference\" \"U\" (at 0 0 0) {FONT}) \
+    (property \"Value\" \"P\" (at 0 0 0) {FONT}) (symbol \"Powered_1_1\" \
+    (pin passive line (at 0 3.81 270) (length 1.27) (name \"~\" {FONT}) (number \"1\" {FONT})) \
+    (pin passive line (at 5 3.81 270) (length 1.27) (name \"~\" {FONT}) (number \"2\" {FONT})) \
+    (pin power_in line (at 10 3.81 270) (length 1.27) hide (name \"VCC\" {FONT}) (number \"3\" {FONT}))))";
+
+#[test]
+fn a_pin_swap_leaves_the_hidden_power_pins_of_a_symbol_alone() {
+    let items = format!("{} {}", placed("Test:Powered", "U1", 1, 50, 20, &["1", "2", "3"]), label("A", 50.0, 46.99, 30));
+    let pins = format!("{} {} {}", pad("1", "VCC"), pad("2", "A"), pad("3", "A"));
+    let swapped = footprint("Package_SO:SOIC", "U1", "v", "(path \"/aaaaaaaa-0000-4000-8000-000000000020\")", "", &pins, 1);
+    let mut engine = open("pins-power", POWERED, &items, &[swapped]);
+    let before = pin_positions(&engine, "Test:Powered");
+    let done = engine.apply_batch(&[call("schematic.update_from_board", only_nets(json!({ "allow_unconstrained_pin_swaps": true })))]).unwrap();
+    assert!(messages(&done.output).iter().all(|row| !row.contains("Swap") && !row.contains("Would swap")), "{:?}", messages(&done.output));
+    assert_eq!(pin_positions(&engine, "Test:Powered"), before);
+}
+
+#[test]
+fn a_shared_symbol_is_never_pin_swapped_and_the_message_names_why() {
+    let symbol = placed("Device:R", "R1", 1, 50, 20, &["1", "2"]);
+    let own_path = format!("(path \"/{SHEET}\" (reference \"R1\") (unit 1))");
+    let nets = format!("{} {}", label("A", 50.0, 46.99, 30), label("B", 50.0, 54.61, 31));
+    let swapped = footprint("Resistor_SMD:R_0603", "R1", "v", "(path \"/aaaaaaaa-0000-4000-8000-000000000020\")", "", &format!("{} {}", pad("1", "B"), pad("2", "A")), 1);
+    let cases = [
+        ("shared-project", symbol.replace("(project \"t\"", "(project \"other\""), "info: Would swap R1 pins 1 and 2 to match PCB, but the symbol is shared across other projects (other)."),
+        (
+            "shared-sheets",
+            symbol.replace(&own_path, &format!("{own_path} (path \"/{SHEET}/bbbbbbbb-0000-4000-8000-000000000001\" (reference \"R1\") (unit 1))")),
+            "info: Would swap R1 pins 1 and 2 to match PCB, but the symbol is used by multiple sheet instances (/, /aaaaaaaa-0000-4000-8000-0000000000ff/bbbbbbbb-0000-4000-8000-000000000001).",
+        ),
+    ];
+    for (name, symbol, expected) in cases {
+        let mut engine = open(name, RESISTOR, &format!("{symbol} {nets}"), &[swapped.clone()]);
+        let before = pin_positions(&engine, "Device:R");
+        let done = engine.apply_batch(&[call("schematic.update_from_board", only_nets(json!({ "allow_unconstrained_pin_swaps": true })))]).unwrap();
+        assert_eq!(messages(&done.output)[0], expected, "{name}: {:?}", messages(&done.output));
+        assert_eq!(pin_positions(&engine, "Device:R"), before, "{name}: the pins stay");
+        assert_eq!(done.output[0]["changes"], 2, "{name}: the labels take the change: {:?}", messages(&done.output));
+    }
+}
+
+#[test]
+fn a_footprint_whose_nets_no_unit_assignment_matches_keeps_the_units_and_changes_the_labels() {
+    let mut engine = dual_with("units-no-match", "C", "B");
+    let done = engine.apply_batch(&[call("schematic.update_from_board", only_nets(json!({})))]).unwrap();
+    assert_eq!(messages(&done.output), ["action: Change U1 pin 1 net label from 'A' to 'C'."], "{:?}", messages(&done.output));
+    assert_eq!(symbols(&engine).iter().map(|symbol| symbol.unit).collect::<Vec<_>>(), [1, 2]);
 }

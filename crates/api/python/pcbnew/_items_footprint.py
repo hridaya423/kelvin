@@ -245,7 +245,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def _all_fields(self):
         messages = [self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields]
-        return [PCB_FIELD(message, self, self._board) for message in messages]
+        return [PCB_FIELD(message, self, self._board) for message in messages] + self.__dict__.get("_created_fields", [])
 
     def GetFields(self):
         return ItemList(self._all_fields())
@@ -257,7 +257,15 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         fields = self._all_fields()
         if isinstance(key, str):
             return next((field for field in fields if field.GetName() == key), None)
-        return fields[key] if 0 <= key < len(fields) else None
+        if isinstance(key, bytes):
+            return next((field for field in fields if field.GetName() == key.decode("utf-8")), None)
+        if isinstance(key, int):
+            found = next((field for field in fields if field.GetId() == key), None)
+            if found is None:
+                found = PCB_FIELD(self, int(key))
+                self.__dict__.setdefault("_created_fields", []).append(found)
+            return found
+        raise TypeError("in method 'FOOTPRINT_GetField', argument 2 of type 'FIELD_T'")
 
     def GetFieldsText(self):
         fields = {

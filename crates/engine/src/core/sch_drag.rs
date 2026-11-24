@@ -49,6 +49,7 @@ pub(super) const ITEM_DRAG: CommandDef = CommandDef {
         ArgDef::new("ids", ArgKind::Ids, "The items to drag; also sheet pins, which slide along their sheet's edge.").required(),
         ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres.").default("0"),
         ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres.").default("0"),
+        ArgDef::new("end_only", ArgKind::Ids, "Wires of `ids` whose end point only is selected, as the wires of Pin Wire are: the start point stays."),
     ],
     kicad_actions: &["eeschema.InteractiveMove.drag"],
     run: item_drag,
@@ -130,7 +131,18 @@ struct Drag<'a> {
 fn item_drag(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let (doc, targets) = sch_edit::selection(commit, args.ids("ids"))?;
     let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
-    let result = Drag::new(commit.design(), doc, &targets, Mode::Drag).run(doc, delta);
+    let mut drag = Drag::new(commit.design(), doc, &targets, Mode::Drag);
+    drag.select_only_end_points(args.opt_ids("end_only").unwrap_or_default());
+    let result = drag.run(doc, delta);
+    result.apply(commit, doc)
+}
+
+pub(super) fn drag_end_points(commit: &mut Commit, ids: &[Kiid], dx: i64, dy: i64) -> Result<(), CommandError> {
+    let (doc, targets) = sch_edit::selection(commit, ids)?;
+    let delta = commit.design().offset(doc, dx, dy)?;
+    let mut drag = Drag::new(commit.design(), doc, &targets, Mode::Drag);
+    drag.select_only_end_points(ids);
+    let result = drag.run(doc, delta);
     result.apply(commit, doc)
 }
 
@@ -242,6 +254,14 @@ impl<'a> Drag<'a> {
             }
         }
         drag
+    }
+
+    fn select_only_end_points(&mut self, ids: &[Kiid]) {
+        for index in 0..self.items.len() {
+            if matches!(self.items[index], SchItem::Line(_)) && ids.contains(&self.items[index].uuid()) {
+                self.flags.entry(Node::Item(index)).and_modify(|flags| *flags &= !STARTPOINT);
+            }
+        }
     }
 
     fn flags_of(&self, node: Node) -> u32 {

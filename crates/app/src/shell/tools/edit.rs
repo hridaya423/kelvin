@@ -93,6 +93,7 @@ enum Placing {
     Paste(Call),
     Duplicate(Call, Vec<Kiid>),
     Symbol(Call),
+    PinWire(Call),
 }
 
 struct Individually {
@@ -276,6 +277,14 @@ pub fn duplicate(s: &mut State) {
     }
 }
 
+pub fn carry_pin_wires(s: &mut State, call: Call, at: V2) {
+    carry(s, Placing::PinWire(call), at);
+    if let Some(Active::Move(m)) = &mut s.tools.active {
+        m.keep_connections = true;
+    }
+    s.ui.pointer = Some(screen(s, at));
+}
+
 pub fn carry_symbol_item(s: &mut State, call: Call, at: V2) {
     carry(s, Placing::Symbol(call), at);
 }
@@ -334,6 +343,10 @@ impl Move {
 
     pub fn pasting(&self) -> bool {
         matches!(self.placing, Some(Placing::Paste(_)))
+    }
+
+    pub fn pin_wiring(&self) -> bool {
+        matches!(self.placing, Some(Placing::PinWire(_)))
     }
 
     pub fn duplicating(&self) -> bool {
@@ -587,7 +600,8 @@ fn preview_drag(s: &mut State) {
     let Some(Active::Move(m)) = &s.tools.active else { return };
     let (dx, dy) = offset(s, m);
     let ids: Vec<String> = m.ids.iter().map(Kiid::to_string).collect();
-    super::sheet_draw::show_preview(s, Call { command: "item.drag".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy }) });
+    let end_only: Vec<String> = if m.pin_wiring() { ids.clone() } else { Vec::new() };
+    super::sheet_draw::show_preview(s, Call { command: "item.drag".into(), args: json!({ "ids": ids, "dx": dx, "dy": dy, "end_only": end_only }) });
 }
 
 fn preview_pattern(s: &mut State, generator: Kiid) {
@@ -660,6 +674,15 @@ pub(super) fn commit(s: &mut State) {
                 call.args["dy"] = json!(dy);
                 s.engine_call(call);
                 let added = std::mem::take(&mut s.last_added).into_iter().collect();
+                s.set_selection(added);
+            }
+            Placing::PinWire(call) => {
+                let (dx, dy) = offset(s, &m);
+                let mut call = call.clone();
+                call.args["dx"] = json!(dx);
+                call.args["dy"] = json!(dy);
+                s.engine_call(call);
+                let added: HashSet<Kiid> = s.last_output["added"].as_array().into_iter().flatten().filter_map(|id| Kiid::parse(id.as_str()?)).collect();
                 s.set_selection(added);
             }
             Placing::Paste(call) => {

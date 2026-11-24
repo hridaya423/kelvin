@@ -1430,6 +1430,8 @@ mod tests {
             super::super::pick(&mut s, &Pick::PinHelper("wire"), &mut rune::Tx::default());
             assert_eq!(items(&s), (before.0 + 2, before.1 + 2, before.2), "a wire stub on each pin: {:?}", s.ui.toasts.last().map(|t| format!("{t:?}")));
             assert_eq!(s.shown_selection().len(), 2, "the new wires are selected");
+            assert!(matches!(&s.tools.active, Some(crate::shell::tools::Active::Move(m)) if m.pin_wiring()), "Wire starts the drag of the new wire ends");
+            s.tools.active = None;
             s.set_selection(pins.iter().copied().collect());
             super::super::pick(&mut s, &Pick::PinHelper("global_label"), &mut rune::Tx::default());
             assert_eq!(items(&s), (before.0 + 2, before.1 + 2, before.2 + 2), "a label on each pin");

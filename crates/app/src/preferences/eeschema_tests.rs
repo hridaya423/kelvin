@@ -491,6 +491,15 @@ fn the_drawing_sheet_editor_colors_page_picks_the_theme_that_the_sheet_draws_wit
     let other = *palettes.iter().find(|palette| **palette != s.ui.layer_colors).expect("a second theme");
     s.preferences_theme(other);
     assert_eq!(s.ui.layer_colors, other, "the sheet reads the palette of the shared theme");
+    s.preferences_theme(crate::theme::LayerPalette::KiCadClassic);
+    let directory = std::env::temp_dir().join(format!("kelvin-sheet-theme-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    assert!(s.preferences.as_mut().unwrap().pl_editor.save_to_file(Some(&directory), true));
+    let written: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("pl_editor.json")).unwrap()).unwrap();
+    assert_eq!(written["appearance"]["color_theme"], "_builtin_classic", "the theme of the sheet is stored in pl_editor.json");
+    let _ = std::fs::remove_dir_all(&directory);
+    s.preferences_theme(crate::theme::LayerPalette::KiCad);
+    assert_eq!(s.preferences.as_ref().unwrap().pl_editor.values.base.params.appearance_color_theme, "_builtin_default");
 }
 
 #[test]
@@ -520,6 +529,10 @@ fn the_editing_options_of_the_schematic_editor_reach_the_written_eeschema_file()
 }
 
 #[test]
+fn the_fast_grid_labels_of_the_grid_pages_name_the_keys_that_the_keymap_binds() {
+    let mut s = State::blank();
+    s.open_preferences();
+    assert_eq!(s.preferences.as_ref().unwrap().fast_grid_keys, ["Alt+1", "Alt+2"]);
 fn the_data_sources_page_lists_the_installed_data_sources_sorted_with_version_and_repository_and_says_so_when_there_is_none() {
     use crate::pcm_dialog::{Setup, installed_data_source_labels};
     let directory = std::env::temp_dir().join(format!("kelvin-data-sources-{}", std::process::id()));

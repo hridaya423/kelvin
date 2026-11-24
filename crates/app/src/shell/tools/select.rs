@@ -362,6 +362,12 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
         return;
     }
     let shown = s.shown_selection();
+    if let [id] = shown.as_slice()
+        && let Some(name) = field_at(s, *id, world(s, point))
+    {
+        crate::dialogs::sch::field_properties::open_field(s, &name);
+        return;
+    }
     let sheet = match (shown.as_slice(), &s.sheets, s.engine.as_ref().and_then(|e| e.design().schematic.as_ref())) {
         ([id], Some(sheets), Some(schematic)) if s.ui.view == View::Schematic && super::super::sheets::is_sheet(schematic, sheets, *id) => sheets.child(*id),
         _ => None,
@@ -371,6 +377,18 @@ fn double_click(s: &mut State, point: [f32; 2], mods: Modifiers) {
         None if !shown.is_empty() => s.ui.inspector_open = true,
         None => {}
     }
+}
+
+fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
+    use kelvin_engine::sch::bounding_box::symbol_field_bbox;
+    use kelvin_engine::sch::screen::SchItem;
+    if s.ui.view != View::Schematic {
+        return None;
+    }
+    let schematic = s.engine.as_ref()?.design().schematic.as_ref()?;
+    let sheets = s.sheets.as_ref()?;
+    let SchItem::Symbol(symbol) = sheets.screen(schematic).items.iter().find(|item| item.uuid() == id)? else { return None };
+    symbol.fields.iter().find(|field| field.text.visible && symbol_field_bbox(symbol, field, &field.text.text).contains(at)).map(|field| field.display_name())
 }
 
 pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {

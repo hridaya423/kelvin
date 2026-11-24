@@ -84,6 +84,7 @@ pub struct Preferences {
     pub layer_name_selected: usize,
     pub layer_name_form: Option<layer_names::LayerNameForm>,
     pub touched: [bool; 9],
+    pub fast_grid_keys: [String; 2],
     pub sketch: [bool; 3],
     pub sketch_changed: bool,
     pub notice: Option<&'static str>,
@@ -181,6 +182,15 @@ impl State {
 
     pub fn preferences_theme(&mut self, palette: LayerPalette) {
         self.ui.layer_colors = palette;
+        let page = panel(self).page;
+        if PAGES[page].file == File::DrawingSheetEditor {
+            let name = match palette {
+                LayerPalette::KiCadClassic => "_builtin_classic",
+                LayerPalette::User => "_user",
+                LayerPalette::Kelvin | LayerPalette::KiCad => "_builtin_default",
+            };
+            panel(self).put(File::DrawingSheetEditor, "appearance.color_theme", Value::String(name.to_owned()));
+        }
         self.show_layers();
         self.rebuild_sheet();
         self.sync_gerber_theme();
@@ -406,6 +416,7 @@ impl State {
             layer_name_selected: 0,
             layer_name_form: None,
             touched: [false; 9],
+            fast_grid_keys: [crate::shell::keymap::Action::GridFast1, crate::shell::keymap::Action::GridFast2].map(|action| self.keymap.caps(action).join("+")),
             sketch: [self.gerbview.display.flashed_items_fill, self.gerbview.display.lines_fill, self.gerbview.display.polygons_fill],
             sketch_changed: false,
             notice: None,

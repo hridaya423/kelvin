@@ -41,6 +41,7 @@ pub struct ModelsPanel {
     pub(super) directory: String,
     directories_open: bool,
     pub(crate) select: Option<Box<super::select_model::SelectModel>>,
+    pub(super) embeds: Vec<std::path::PathBuf>,
 }
 
 #[derive(Clone, Copy)]
@@ -155,6 +156,7 @@ impl State {
             directory: String::new(),
             directories_open: false,
             select: None,
+            embeds: Vec::new(),
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.palette.form = None;
@@ -175,6 +177,7 @@ impl State {
             directory: String::new(),
             directories_open: false,
             select: None,
+            embeds: Vec::new(),
         };
         self.viewer3d.models_panel = Some(Box::new(panel));
         self.kept_form = self.palette.form.take().map(Box::new);
@@ -226,6 +229,13 @@ impl State {
             .iter()
             .map(|model| json!({ "filename": model.filename, "show": model.show, "scale": model.scale, "rotation": model.rotation, "offset": model.offset, "opacity": model.opacity }))
             .collect();
+        let target = match &panel.document {
+            Some(document) => crate::embedded_files::Target::Footprint(document.clone()),
+            None => crate::embedded_files::Target::BoardFootprint(panel.footprint),
+        };
+        for path in &panel.embeds {
+            self.engine_call(target.call("add", json!({ "file": path.to_string_lossy() })));
+        }
         let call = match panel.document {
             Some(document) => Call { command: "footprint.set_properties".into(), args: json!({ "document": document, "models": models }) },
             None => Call { command: "board.set_footprint_models".into(), args: json!({ "selection": [panel.footprint.to_string()], "models": models }) },

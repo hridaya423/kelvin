@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use kelvin_engine::pcb::footprint::Model3d;
 use rune::{Color, Cursor, El, GrowthSpec, Key, ScrollSpec, col, el, icon, row, spacer, text};
-use rune_kit::{Button, ButtonVariant, Kit, Select, SelectAppearance, glyphs};
+use rune_kit::{Button, ButtonVariant, Checkbox, Kit, Select, SelectAppearance, glyphs};
 
 use super::models_panel::Browse;
 use super::preview;
@@ -44,6 +44,7 @@ pub struct SelectModel {
     pub selected: Option<PathBuf>,
     pub filter: usize,
     pub rows: Vec<TreeRow>,
+    pub(super) embed: bool,
     filter_open: bool,
     directories_open: bool,
     reveal: bool,
@@ -115,7 +116,7 @@ fn shown(s: &State) -> Option<&SelectModel> {
 impl State {
     pub(super) fn open_select_model(&mut self, browse: Browse, directory: &str) {
         let start = Some(PathBuf::from(directory)).filter(|path| path.is_dir()).or_else(|| self.available_model_directories().first().map(PathBuf::from).filter(|path| path.is_dir())).or_else(|| std::env::current_dir().ok()).unwrap_or_default();
-        let mut select = SelectModel { kit: kit(&self.theme.c), browse, root: start, expanded: BTreeSet::new(), selected: None, filter: 0, rows: Vec::new(), filter_open: false, directories_open: false, reveal: false };
+        let mut select = SelectModel { kit: kit(&self.theme.c), browse, root: start, expanded: BTreeSet::new(), selected: None, filter: 0, embed: false, rows: Vec::new(), filter_open: false, directories_open: false, reveal: false };
         select.rebuild();
         if let Some(panel) = self.viewer3d.models_panel.as_mut() {
             panel.select = Some(Box::new(select));
@@ -194,6 +195,11 @@ impl State {
         }
     }
 
+    pub fn select_model_embed(&mut self) {
+        let select = dialog(self);
+        select.embed = !select.embed;
+    }
+
     pub fn select_model_ok(&mut self) {
         let Some(panel) = self.viewer3d.models_panel.as_mut() else { return };
         let Some(select) = panel.select.take() else { return };
@@ -201,7 +207,13 @@ impl State {
         if let Some(parent) = path.parent() {
             panel.directory = parent.to_string_lossy().into_owned();
         }
-        let shortened = self.shorten_model_path(&path.to_string_lossy());
+        let shortened = if select.embed {
+            let name = crate::embedded_files::file_name(&path);
+            panel.embeds.push(path);
+            format!("kicad-embed://{name}")
+        } else {
+            self.shorten_model_path(&path.to_string_lossy())
+        };
         self.footprint_models_chosen(select.browse, &shortened);
     }
 
@@ -321,6 +333,8 @@ pub fn view(s: &State, window: [f32; 2]) -> Option<El> {
         .py(12.0)
         .gap(12.0)
         .items_center()
+        .child(Checkbox::new(select.embed).on_toggle(|s: &mut State| s.select_model_embed()).build(&select.kit).key("select-model-embed").label("Embed model"))
+        .child(text("Embed model").font(ty::LABEL).color(c.ink))
         .child(spacer())
         .child(Button::new("Cancel").variant(ButtonVariant::Outline).on_press(|s: &mut State| s.select_model_close()).build(&select.kit).key("select-model-cancel"))
         .child(Button::new("OK").variant(ButtonVariant::Submit).disabled(select.selected.is_none()).on_press(|s: &mut State| s.select_model_ok()).build(&select.kit).key("select-model-ok"));

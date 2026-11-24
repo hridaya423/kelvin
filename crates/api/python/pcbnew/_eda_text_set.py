@@ -74,6 +74,15 @@ class EDA_TEXT_SET:
         message.CopyFrom(self._proto.text)
         return message
 
+    def Serialize(self, aContainer):
+        raise TypeError(f"invalid null reference in method '{self._class_name}_Serialize', argument 2 of type 'google::protobuf::Any &'")
+
+    def Deserialize(self, aContainer):
+        raise TypeError(f"invalid null reference in method '{self._class_name}_Deserialize', argument 2 of type 'google::protobuf::Any const &'")
+
+    def Replace(self, aSearchData):
+        raise TypeError(f"invalid null reference in method 'EDA_TEXT_Replace', argument 2 of type 'EDA_SEARCH_DATA const &'")
+
     def Empty(self):
         self._text_proto.text = ""
         self._touch()

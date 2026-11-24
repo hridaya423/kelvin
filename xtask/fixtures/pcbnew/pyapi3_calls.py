@@ -334,7 +334,7 @@ def netclass_calls_0():
     call("nc.ns.labels", lambda: (type(ns.GetNetclassLabelAssignments()).__name__, len(ns.GetNetclassLabelAssignments())))
     call("nc.ns.colors", lambda: (type(ns.GetNetColorAssignments()).__name__, len(ns.GetNetColorAssignments())))
     call("nc.ns.composite", lambda: (type(ns.GetCompositeNetclasses()).__name__, len(ns.GetCompositeNetclasses())))
-    call("nc.ns.hasEff", lambda: (ns.HasEffectiveNetClass("VCC"), ns.GetCachedEffectiveNetClass("VCC").GetName()))
+    call("nc.ns.hasEff", lambda: (ns.HasEffectiveNetClass("VCC"), ns.GetCachedEffectiveNetClass("VCC").GetName() if ns.HasEffectiveNetClass("VCC") else None))
     call("nc.ns.hasEff2", lambda: (ns.HasEffectiveNetClass("nope"),))
 
 
@@ -1268,3 +1268,38 @@ def dim_calls_0():
 
 
 dim_calls_0()
+
+
+def shape_text_class_calls_0():
+    b = fresh_board()
+    sh = [d for d in b.GetDrawings() if d.GetClass() == "PCB_SHAPE"]
+    tx = [d for d in b.GetDrawings() if d.GetClass() == "PCB_TEXT"]
+    for i, s in enumerate(sh[:6]):
+        for args in ((0, 1000, pcbnew.ERROR_INSIDE), (200000, 5000, pcbnew.ERROR_OUTSIDE)):
+            for ign in (False, True):
+                def run(s=s, args=args, ign=ign):
+                    o = pcbnew.SHAPE_POLY_SET()
+                    s.TransformShapeToPolygon(o, s.GetLayer(), args[0], args[1], args[2], ign)
+                    return (o.OutlineCount(), sum(o.Outline(k).PointCount() for k in range(o.OutlineCount())))
+                call(f"esc.shape.{i}.ttp.{args[0]}.{ign}", run)
+                def run2(s=s, args=args, ign=ign):
+                    o = pcbnew.SHAPE_POLY_SET()
+                    pcbnew.EDA_SHAPE.TransformShapeToPolygon(s, o, args[0], args[1], args[2], ign, False)
+                    return (o.OutlineCount(), sum(o.Outline(k).PointCount() for k in range(o.OutlineCount())))
+                call(f"esc.shape.{i}.eda.{args[0]}.{ign}", run2)
+    s0 = sh[0]
+    call("esc.shape.serialize", lambda: s0.Serialize(5))
+    call("esc.shape.deserialize", lambda: s0.Deserialize(5))
+    call("esc.shape.eda.serialize", lambda: pcbnew.EDA_SHAPE.Serialize(s0, 5))
+    call("esc.shape.eda.deserialize", lambda: pcbnew.EDA_SHAPE.Deserialize(s0, 5))
+    call("esc.shape.eda.ttp.bad", lambda: pcbnew.EDA_SHAPE.TransformShapeToPolygon(s0, 5, 0, 1000, 0))
+    t0 = tx[0]
+    call("esc.text.serialize", lambda: t0.Serialize(5))
+    call("esc.text.deserialize", lambda: t0.Deserialize(5))
+    call("esc.text.replace", lambda: t0.Replace(5))
+    call("esc.text.eda.serialize", lambda: pcbnew.EDA_TEXT.Serialize(t0, 5))
+    call("esc.text.eda.deserialize", lambda: pcbnew.EDA_TEXT.Deserialize(t0, 5))
+    call("esc.text.eda.replace", lambda: pcbnew.EDA_TEXT.Replace(t0, 5))
+
+
+shape_text_class_calls_0()

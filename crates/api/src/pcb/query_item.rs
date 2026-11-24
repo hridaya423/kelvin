@@ -255,6 +255,21 @@ fn bezier_points(arguments: &Arguments) -> Value {
     json!({ "points": points })
 }
 
+fn shape_polygon(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    let item = item_of(board, arguments)?;
+    let ItemRef::PcbShape(shape) = item.view(board) else {
+        return Err(bad_request("item is not a shape".to_string()));
+    };
+    let mut base = shape.base.clone();
+    if arguments.flag("ignore_line_width") {
+        base.stroke.width = 0;
+    }
+    let error_loc = if arguments.integer("error_loc") == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside };
+    let mut buffer = ShapePolySet::new();
+    base.transform_shape_to_polygon_with_fill(&mut buffer, arguments.integer("clearance") as i32, arguments.integer("error") as i32, error_loc, arguments.flag("proxy"), arguments.flag("include_fill"));
+    Ok(json!({ "polygons": poly_json(&buffer) }))
+}
+
 fn textbox_attributes(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     use kelvin_engine::pcb::item_bbox::textbox_min_size;
     let item = item_of(board, arguments)?;
@@ -324,6 +339,7 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "item.polygon" => polygon(engine, board, connectivity, arguments)?,
         "shape.bezier_points" => bezier_points(arguments),
         "item.text_polygons" => text_polygons(board, arguments)?,
+        "shape.polygon" => shape_polygon(board, arguments)?,
         "textbox.attributes" => textbox_attributes(board, arguments)?,
         "dimension.update" => dimension_update(board, arguments)?,
         _ => return super::query_geometry::answer(engine, board, name, arguments),

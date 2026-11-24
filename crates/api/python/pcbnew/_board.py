@@ -737,6 +737,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         pool = self._pool_for(item)
         if item in pool:
             pool.remove(item)
+        groups = self._cache.get("groups")
+        if groups is not None and item in groups:
+            groups.remove(item)
         if item in self._added:
             self._added.remove(item)
         elif item.m_Uuid.AsString():

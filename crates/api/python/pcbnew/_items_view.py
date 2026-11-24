@@ -151,7 +151,7 @@ class PAD_VIEW:
         if board is not None:
             enabled = {int(layer) for layer in board.GetEnabledLayers().Seq()}
             covered = [layer for layer in covered if layer in enabled]
-        ordered = [layer for layer in STACK_ORDER if layer in covered]
+        ordered = covered
         if len(ordered) > 1:
             for layer in ordered:
                 layers += [C.LAYER_PAD_COPPER_START + layer, C.LAYER_CLEARANCE_START + layer]
@@ -248,6 +248,9 @@ class ZONE_VIEW:
         layers = sorted(int(layer) for layer in aLayerSet.Seq())
         if not layers:
             return
+        if layers != sorted(int(layer) for layer in self.GetLayerSet().Seq()):
+            self.SetNeedRefill(True)
+            self.UnFill()
         del self._proto.layers[:]
         self._proto.layers.extend(layer_to_proto(layer) for layer in layers)
         self._touch()

@@ -19,3 +19,4 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 - Schematic table cell editing: closed (menu order and conditions test, Edit Table enabled in the schematic, snapshot judged).
 - Pin layout cache, stacked pin handling: closed (seven QA cases ported and pass).
 - Preferences Symbol Editor > Toolbars: closed (one strip only; polish list).
+- Cross-probing pin and pad as target: closed (unit of the library pin checked, test added; status text on sheet change on the polish list).

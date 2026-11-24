@@ -84,3 +84,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | JPEG pictures that are rotated, mirrored or turned to grey | the JPEG decoder (`image` crate) differs from libjpeg by up to 3 levels, so the saved PNG differs by that much in a few pixels
 - interchange | gEDA project import | a file that the `.prj` lists and that is missing is skipped where KiCad asks for it in a file dialog
 - schematic | Preferences Symbol Editor > Toolbars (11:337) | KiCad's symbol editor has left, top and right toolbars with a choice of which one the page edits; Kelvin's symbol editor has one strip (the drawing tools), so the choice has one entry.
+- schematic | Cross-probing: pin as target | the status text of the schematic does not clear when the sheet changes

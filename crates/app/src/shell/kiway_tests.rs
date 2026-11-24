@@ -327,6 +327,43 @@ fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_fou
 }
 
 #[test]
+fn a_pin_of_another_unit_of_a_multi_unit_symbol_is_not_the_target_of_a_pad_mail() {
+    use kelvin_engine::sch::lib_symbol::LibItem;
+    use kelvin_engine::sch::screen::SchItem;
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let found: Option<(String, String, String, i32, kelvin_engine::kiid::Kiid)> = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic();
+        schematic.screens.iter().find_map(|loaded| {
+            loaded.screen.items.iter().find_map(|item| {
+                let SchItem::Symbol(symbol) = item else { return None };
+                let lib = loaded.screen.lib_symbols.get(&symbol.sch_symbol_library_name())?;
+                let other = lib.items.iter().find_map(|lib_item| match lib_item {
+                    LibItem::Pin(pin) if pin.unit > 0 && pin.unit != symbol.unit => Some((pin.number.clone(), pin.unit)),
+                    _ => None,
+                })?;
+                let own = lib.items.iter().find_map(|lib_item| match lib_item {
+                    LibItem::Pin(pin) if pin.unit == symbol.unit => Some(pin.number.clone()),
+                    _ => None,
+                })?;
+                let reference = s.doc.components.iter().find(|component| component.symbols.iter().any(|placed| placed.id == symbol.uuid))?.reference.to_string();
+                Some((reference, own, other.0, other.1, symbol.uuid))
+            })
+        })
+    };
+    let Some((reference, own, other, other_unit, symbol_id)) = found else { panic!("no multi-unit symbol") };
+    let component = s.doc.components.iter().find(|component| component.reference == reference).unwrap().clone();
+    let holds_other_unit = component.symbols.iter().any(|placed| {
+        let schematic = s.engine.as_ref().unwrap().design().schematic();
+        schematic.screens.iter().flat_map(|loaded| loaded.screen.items.iter()).any(|item| matches!(item, SchItem::Symbol(symbol) if symbol.uuid == placed.id && symbol.unit == other_unit))
+    });
+    assert!(s.pin_of(&reference, &own).is_some(), "a pin of the symbol's own unit is found");
+    if !holds_other_unit {
+        assert!(s.pin_of(&reference, &other).is_none(), "pin {other} of unit {other_unit} is not a pin of the placed unit");
+    }
+    let _ = symbol_id;
+}
+
+#[test]
 fn a_select_mail_in_mode_one_moves_the_view_to_the_first_item_and_a_lone_pin_centres_the_view() {
     let in_view = |s: &State, at: [f64; 2]| {
         let canvas = &s.canvases[super::SHEET];

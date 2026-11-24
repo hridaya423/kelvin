@@ -54,15 +54,31 @@ end_drag_walkaround1|VIA|2|drag|d|via_drag_walkaround1
 route_walkaround1|SHOVE|2|route|x|simple_shove1
 route_mark1|SHOVE|0|route|x|simple_shove1
 end_drag_shove1|VIA|1|drag|d|via_drag_walkaround1
+shove_p01|SHOVE|1|route|x|simple_shove1
 shove_p02|SHOVE|1|route|x|simple_shove1
+shove_p03|SHOVE|1|route|x|simple_shove1
 shove_p04|SHOVE|1|route|x|simple_shove1
+shove_p05|SHOVE|1|route|x|simple_shove1
+shove_p06|SHOVE|1|route|x|simple_shove1
 shove_p07|SHOVE|1|route|x|simple_shove1
+shove_p08|SHOVE|1|route|x|simple_shove1
+shove_p09|SHOVE|1|route|x|simple_shove1
 shove_p10|SHOVE|1|route|x|simple_shove1
+shove_p11|SHOVE|1|route|x|simple_shove1
+shove_p12|SHOVE|1|route|x|simple_shove1
+shove_p13|SHOVE|1|route|x|simple_shove1
 shove_p14|SHOVE|1|route|x|simple_shove1
 shove_p15|SHOVE|1|route|x|simple_shove1
 shove_p16|SHOVE|1|route|x|simple_shove1
 shove_p17|SHOVE|1|route|x|simple_shove1
 shove_p18|SHOVE|1|route|x|simple_shove1
+shove_p19|SHOVE|1|route|x|simple_shove1
+shove_p20|SHOVE|1|route|x|simple_shove1
+shove_p21|SHOVE|1|route|x|simple_shove1
+shove_p22|SHOVE|1|route|x|simple_shove1
+shove_p23|SHOVE|1|route|x|simple_shove1
+shove_p24|SHOVE|1|route|x|simple_shove1
+shove_p25|SHOVE|1|route|x|simple_shove1
 diffpair_shove1|SKEW|1|diffpair|6|-
 diffpair_walkaround1|SKEW|2|diffpair|6|-
 multidrag1|DRAG|1|multidrag|d|simple_drag_shove1
@@ -84,7 +100,7 @@ mode, source, target = int(sys.argv[1]), sys.argv[2], sys.argv[3]
 settings = json.load(open(source)) if os.path.exists(source) else {"meta": {"version": 0}}
 settings["mode"] = mode
 settings.setdefault("via_force_prop_iteration_limit", 40)
-json.dump({"meta": {"version": 5}, "tools": {"pns": settings}}, open(target, "w"), indent=2)
+json.dump({"meta": {"version": 5}, "editing": {"magnetic_pads": 2}, "tools": {"pns": settings}}, open(target, "w"), indent=2)
 PY
 }
 
@@ -166,9 +182,9 @@ case_view() {
         diffpair)
             local pad_x pad_y
             read -r pad_x pad_y <<< "$(pad_of_net "$file" '/NET_3P' 74.97 84.86)"
-            echo "$pad_x $pad_y 30"
+            echo "$pad_x $pad_y 30 $pad_x $pad_y"
             ;;
-        multidrag) echo "129.825 21.255 40" ;;
+        multidrag) echo "129.825 21.255 40 129.825 21.255" ;;
         *)
             python3 - "$WORK/old/$old.log" << 'PY'
 import sys
@@ -184,13 +200,23 @@ for line in open(sys.argv[1]):
             points.append((x, y))
 width = max(p[0] for p in points) - min(p[0] for p in points)
 height = max(p[1] for p in points) - min(p[1] for p in points)
-print(start[0], start[1], min(1000 / (width + 8), 650 / (height + 8), 60))
+print(start[0], start[1], min(1000 / (width + 8), 650 / (height + 8), 60), (max(p[0] for p in points) + min(p[0] for p in points)) / 2, (max(p[1] for p in points) + min(p[1] for p in points)) / 2)
 PY
             ;;
     esac
 }
 
 clamp() { python3 -c "print(min(max(int($1), $2), $3))"; }
+
+center_on() {
+    local px py
+    read -r px py <<< "$(to_pixel "$1" "$2")"
+    xdotool mousemove "$px" "$py"
+    sleep 0.5
+    xdotool key F4
+    sleep 2
+    calibrate 800,450 1200,700
+}
 
 zoom_to() {
     local sx=$1 sy=$2 want=$3 step
@@ -209,7 +235,7 @@ zoom_to() {
     return 1
 }
 
-move_mm() { xdotool mousemove $(to_pixel "$1" "$2"); sleep 0.15; }
+move_mm() { xdotool mousemove $(to_pixel "$1" "$2"); sleep "${MOVE_SLEEP:-0.15}"; }
 
 click_mm() { move_mm "$1" "$2"; xdotool click 1; sleep 0.3; }
 
@@ -261,6 +287,8 @@ PY
 record_case() {
     local name=$1 board=$2 mode=$3 op=$4 key=$5 old=$6
     export MOVE_LIMIT=100000
+    MOVE_SLEEP=0.15
+    [ "$op" = route ] && MOVE_SLEEP=1.2
     [[ $name =~ _p([0-9]+)$ ]] && MOVE_LIMIT=${BASH_REMATCH[1]}
     local dir=$OUT/$name
     mkdir -p "$dir"
@@ -316,9 +344,10 @@ record_case() {
     xdotool key Home
     sleep 3
     calibrate 400,300 1400,800 || { echo "SKIP $name: calibration"; kill $app; wait $app 2> /dev/null; return; }
-    local start_x start_y want
-    read -r start_x start_y want <<< "$(case_view "$op" "$old" "$file")"
-    zoom_to "$start_x" "$start_y" "$want" || { echo "SKIP $name: zoom"; kill $app; wait $app 2> /dev/null; return; }
+    local start_x start_y want centre_x centre_y
+    read -r start_x start_y want centre_x centre_y <<< "$(case_view "$op" "$old" "$file")"
+    center_on "$centre_x" "$centre_y" || { echo "SKIP $name: centre"; kill $app; wait $app 2> /dev/null; return; }
+    zoom_to "$centre_x" "$centre_y" "$want" || { echo "SKIP $name: zoom"; kill $app; wait $app 2> /dev/null; return; }
     echo "VIEW $name: start $start_x $start_y scale $(cut -d' ' -f1 "$WORK/map.txt")" >> "$WORK/ocr.log"
 
     case $op in

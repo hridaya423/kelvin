@@ -4,6 +4,7 @@
 // repeat_label_increment (eeschema/eeschema_settings.cpp).
 
 use crate::kiid::Kiid;
+use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::SchItem;
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -12,6 +13,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use crate::sch::annotate::{self, AnnotateScope, SymbolFilter};
 
+use super::sch_change_symbols::append_lib_symbol;
 use super::sch_annotate::{AnnotateOptions, annotate_symbols};
 use super::sch_edit::{Target, clean_up_selection, selection};
 use super::{CommandError, sch_item};
@@ -26,9 +28,10 @@ pub(super) const ITEM_REPEAT: CommandDef = CommandDef {
                   annotation and is annotated on the sheet as KiCad's automatic annotation does. A sheet copy uses \
                   the same file and keeps the source's page numbers, as KiCad's copy keeps its instances; its symbols \
                   get instances on the new sheet paths. Groups are refused: KiCad's copy of a group holds the members \
-                  of the source.",
+                  of the source. The command saves a copy of each new item, as KiCad does, and undo restores the                   saved items of before.",
     args: &[
-        ArgDef::new("ids", ArgKind::Ids, "The items to repeat, all on one sheet.").required(),
+        ArgDef::new("ids", ArgKind::Ids, "The items to repeat, all on one sheet; left out, the items that the last placement or repeat saved."),
+        ArgDef::new("document", ArgKind::Text, "The schematic document, as summary names it; required without ids."),
         ArgDef::new("dx", ArgKind::Integer, "The offset to the right, in nanometres, a multiple of 100.").default("0"),
         ArgDef::new("dy", ArgKind::Integer, "The offset down, in nanometres, a multiple of 100.").default("2540000"),
         ArgDef::new("increment", ArgKind::Integer, "The step of a label's last number.").default("1"),
@@ -36,6 +39,15 @@ pub(super) const ITEM_REPEAT: CommandDef = CommandDef {
     ],
     kicad_actions: &["eeschema.InteractiveEdit.repeatDrawItem"],
     run: item_repeat,
+};
+
+pub(super) const ITEM_SAVE_REPEAT: CommandDef = CommandDef {
+    name: "item.save_repeat",
+    title: "Save items for repeat",
+    description: "Keeps a copy of each item as the source of the next item.repeat, as KiCad's SaveCopyForRepeatItem                   does after a placement. The copies replace the saved items; the source items may change or go. Undo                   restores the saved items of before.",
+    args: &[ArgDef::new("ids", ArgKind::Ids, "The items to save, all on one sheet.").required()],
+    kicad_actions: &[],
+    run: item_save_repeat,
 };
 
 pub(super) fn increment_string(name: &str, increment: i64) -> Option<String> {
@@ -73,12 +85,28 @@ struct Repeat {
     current: Option<crate::sch::hierarchy::SheetPath>,
 }
 
-fn repeat_item(commit: &mut Commit, repeat: &Repeat, id: Kiid) -> Result<Kiid, CommandError> {
-    let screen = commit.design().screen(repeat.doc);
-    let mut item = screen.items.iter().find(|item| item.uuid() == id).cloned().ok_or(CommandError::UnknownItem(id))?;
+fn find_item(commit: &Commit, doc: DocId, id: Kiid) -> Result<SchItem, CommandError> {
+    commit.design().screen(doc).items.iter().find(|item| item.uuid() == id).cloned().ok_or(CommandError::UnknownItem(id))
+}
+
+fn saved_copy(commit: &Commit, doc: DocId, item: SchItem) -> (SchItem, Option<LibSymbol>) {
+    let lib = match &item {
+        SchItem::Symbol(symbol) => commit.design().screen(doc).lib_symbols.get(&symbol.sch_symbol_library_name()).cloned(),
+        _ => None,
+    };
+    (item, lib)
+}
+
+fn repeat_item(commit: &mut Commit, repeat: &Repeat, (mut item, lib): (SchItem, Option<LibSymbol>)) -> Result<Kiid, CommandError> {
+    if let (SchItem::Symbol(symbol), Some(lib)) = (&mut item, lib) {
+        append_lib_symbol(commit, repeat.doc, symbol, lib)?;
+    }
     if let SchItem::Group(group) = &mut item {
         let members = std::mem::take(&mut group.members);
-        let copies = members.into_iter().map(|member| repeat_item(commit, repeat, member)).collect::<Result<Vec<_>, _>>()?;
+        let copies = members
+            .into_iter()
+            .map(|member| find_item(commit, repeat.doc, member).and_then(|member| repeat_item(commit, repeat, saved_copy(commit, repeat.doc, member))))
+            .collect::<Result<Vec<_>, _>>()?;
         let SchItem::Group(group) = &mut item else { unreachable!("the item is a group") };
         group.members = copies;
         set_new_uuid(&mut item);
@@ -124,32 +152,66 @@ fn repeat_item(commit: &mut Commit, repeat: &Repeat, id: Kiid) -> Result<Kiid, C
 }
 
 fn item_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let (doc, targets) = selection(commit, args.ids("ids"))?;
+    let (doc, sources) = match args.opt_ids("ids").filter(|ids| !ids.is_empty()) {
+        Some(ids) => {
+            let (doc, targets) = selection(commit, ids)?;
+            let mut ids = Vec::new();
+            for target in targets {
+                let Target::Item(id) = target else {
+                    return Err(CommandError::argument("ids", "a sheet pin is not repeated by this command".to_string()));
+                };
+                ids.push(id);
+            }
+            let grouped: std::collections::HashSet<Kiid> = ids
+                .iter()
+                .filter_map(|id| find_item(commit, doc, *id).ok())
+                .filter_map(|item| match item {
+                    SchItem::Group(group) => Some(group.members),
+                    _ => None,
+                })
+                .flatten()
+                .collect();
+            let sources = ids.into_iter().filter(|id| !grouped.contains(id)).map(|id| find_item(commit, doc, id).map(|item| saved_copy(commit, doc, item))).collect::<Result<Vec<_>, _>>()?;
+            (doc, sources)
+        }
+        None => {
+            let name = args.opt_text("document").ok_or_else(|| CommandError::argument("ids", "give ids or a document".to_string()))?;
+            let doc = commit.design().document(name)?;
+            if !matches!(doc, DocId::Screen(_)) {
+                return Err(CommandError::argument("document", format!("{name} is not a schematic")));
+            }
+            (doc, commit.design().repeat_items.clone())
+        }
+    };
+    if sources.is_empty() {
+        return Err(CommandError::Refused("no item is saved for repeat".to_string()));
+    }
     let delta = commit.design().offset(doc, args.int("dx"), args.int("dy"))?;
     let DocId::Screen(screen) = doc else { unreachable!("a selection is on a screen") };
     let current = commit.design().schematic().hierarchy.iter().find(|path| path.screen == screen).cloned();
     let repeat = Repeat { doc, delta, increment: args.int("increment"), annotate: args.bool("annotate"), current };
-    let mut ids = Vec::new();
+    let mut copies = Vec::new();
+    let mut saved = Vec::new();
+    for source in sources {
+        let copy = repeat_item(commit, &repeat, source)?;
+        saved.push(saved_copy(commit, doc, find_item(commit, doc, copy)?));
+        copies.push(Target::Item(copy));
+    }
+    commit.set_repeat_items(saved);
+    clean_up_selection(commit, doc, &copies)
+}
+
+fn item_save_repeat(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let (doc, targets) = selection(commit, args.ids("ids"))?;
+    let mut saved = Vec::new();
     for target in targets {
         let Target::Item(id) = target else {
-            return Err(CommandError::argument("ids", "a sheet pin is not repeated by this command".to_string()));
+            return Err(CommandError::argument("ids", "a sheet pin is not saved for repeat".to_string()));
         };
-        ids.push(id);
+        saved.push(saved_copy(commit, doc, find_item(commit, doc, id)?));
     }
-    let grouped: std::collections::HashSet<Kiid> = ids
-        .iter()
-        .filter_map(|id| commit.design().screen(doc).items.iter().find(|item| item.uuid() == *id))
-        .filter_map(|item| match item {
-            SchItem::Group(group) => Some(group.members.clone()),
-            _ => None,
-        })
-        .flatten()
-        .collect();
-    let mut copies = Vec::new();
-    for id in ids.into_iter().filter(|id| !grouped.contains(id)) {
-        copies.push(Target::Item(repeat_item(commit, &repeat, id)?));
-    }
-    clean_up_selection(commit, doc, &copies)
+    commit.set_repeat_items(saved);
+    Ok(())
 }
 
 #[cfg(test)]

@@ -212,7 +212,7 @@ impl Collector<'_> {
                 continue;
             }
             let mut buffer = ShapePolySet::new();
-            transform_fp_shapes_to_poly_set(board, footprint, &mut buffer, layer, max_error, ErrorLoc::Inside);
+            transform_fp_shapes_to_poly_set(board, footprint, &mut buffer, layer, 0, max_error, ErrorLoc::Inside, true, true, false);
             if !layer.is_copper() {
                 self.shapes(layer, "").append_set(&buffer);
                 continue;

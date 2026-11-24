@@ -447,7 +447,7 @@ fn intersects_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {
 fn footprint_to_poly_set(board: &ExprBoard, footprint: u32, layer: PcbLayerId, max_error: i32, buffer: &mut ShapePolySet) {
     let flashed = |pad: usize| flash_layer(board, ItemId::Pad { footprint, pad: pad as u32 }, layer);
     footprint_pads_to_poly_set(board.board, footprint as usize, buffer, layer, 0, max_error, ErrorLoc::Outside, flashed);
-    transform_fp_shapes_to_poly_set(board.board, &board.board.footprints[footprint as usize], buffer, layer, max_error, ErrorLoc::Outside);
+    transform_fp_shapes_to_poly_set(board.board, &board.board.footprints[footprint as usize], buffer, layer, 0, max_error, ErrorLoc::Outside, true, true, false);
 }
 
 fn enclosed_by_area(ctx: &mut PcbContext, vref: Option<&dyn VarRef<PcbExpr>>) {

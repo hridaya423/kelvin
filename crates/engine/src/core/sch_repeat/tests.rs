@@ -92,3 +92,30 @@ fn a_repeated_group_copies_its_members_into_a_new_group() {
     assert_eq!(copy.members.len(), 1);
     assert_ne!(copy.members, source.members, "the copy holds the copied symbol, not the source's");
 }
+
+fn symbol_count(engine: &super::super::Engine) -> usize {
+    let design = engine.design();
+    design.screen(design.documents()[0]).items.iter().filter(|item| matches!(item, crate::sch::screen::SchItem::Symbol(_))).count()
+}
+
+#[test]
+fn a_saved_copy_repeats_after_its_source_is_deleted_and_undo_restores_the_saved_items_of_before() {
+    let mut engine = symbol_engine("saved");
+    let call = |command: &str, args: serde_json::Value| super::super::Call { command: command.to_string(), args };
+    let name = engine.design().name(engine.design().documents()[0]).to_string();
+    assert!(engine.apply_batch(&[call("item.repeat", serde_json::json!({ "document": name }))]).is_err(), "nothing is saved yet");
+    engine.apply_batch(&[call("item.save_repeat", serde_json::json!({ "ids": [SYMBOL] }))]).unwrap();
+    assert_eq!(engine.design().repeat_items.len(), 1);
+    engine.apply_batch(&[call("item.delete", serde_json::json!({ "ids": [SYMBOL] }))]).unwrap();
+    assert_eq!(symbol_count(&engine), 0);
+    engine.apply_batch(&[call("item.repeat", serde_json::json!({ "document": name }))]).unwrap();
+    assert_eq!(symbol_count(&engine), 1, "the saved copy was repeated");
+    let repeated = engine.design().repeat_items[0].0.uuid();
+    engine.apply_batch(&[call("item.repeat", serde_json::json!({ "document": name }))]).unwrap();
+    assert_ne!(engine.design().repeat_items[0].0.uuid(), repeated, "the saved item is the newest copy");
+    engine.undo().unwrap();
+    assert_eq!(engine.design().repeat_items[0].0.uuid(), repeated, "undo restores the saved items of before");
+    engine.undo().unwrap();
+    engine.undo().unwrap();
+    assert_eq!(engine.design().repeat_items[0].0.uuid().to_string(), SYMBOL, "the first save came back");
+}

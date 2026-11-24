@@ -16,7 +16,10 @@ use crate::library::LibraryKind;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::sch::annotate::{SymbolFilter, clear_annotation};
 use crate::sch::common::{Color, KiidPath, LibId};
+use crate::project::env_paths::make_relative_path;
+use crate::sch::field::FieldId;
 use crate::sch::hierarchy::{LoadedScreen, Schematic, SheetPath, TopLevel, normalize};
+use crate::sch::sheet::SheetInstance;
 use crate::sch::items::Group;
 use crate::sch::screen::{SchItem, Screen};
 
@@ -142,7 +145,59 @@ fn read_schematic(file: &Path) -> Result<String, CommandError> {
     std::fs::read_to_string(file).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", file.display())))
 }
 
-fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &KiidPath, source: Source, contents: bool) -> Result<Screen, CommandError> {
+pub(super) struct Loaded {
+    pub screen: Screen,
+    nested: Schematic,
+}
+
+fn relative_sheet_names(loaded: &mut Schematic, screen: usize, base: &Path, seen: &mut Vec<usize>) {
+    let ids: Vec<Kiid> = loaded.screens[screen].screen.sheets().map(|sheet| sheet.uuid).collect();
+    let children = loaded.sheet_screens[screen].clone();
+    for (id, child) in ids.into_iter().zip(children) {
+        let child_file = loaded.screens[child].file.clone();
+        if child_file.as_os_str().is_empty() {
+            continue;
+        }
+        let name = make_relative_path(&child_file.to_string_lossy(), &base.to_string_lossy()).replace('\\', "/");
+        for item in &mut loaded.screens[screen].screen.items {
+            if let SchItem::Sheet(sheet) = item
+                && sheet.uuid == id
+                && let Some(field) = sheet.fields.iter_mut().find(|field| field.id == FieldId::SheetFilename)
+            {
+                field.set_text(&name);
+            }
+        }
+        if !seen.contains(&child) {
+            seen.push(child);
+            relative_sheet_names(loaded, child, child_file.parent().unwrap_or(base), seen);
+        }
+    }
+}
+
+fn unloaded_sheet_files(loaded: &mut Schematic) {
+    for screen in 0..loaded.screens.len() {
+        let directory = loaded.screens[screen].file.parent().map(Path::to_path_buf).unwrap_or_default();
+        let files: Vec<PathBuf> = loaded.screens[screen].screen.sheets().map(|sheet| normalize(&directory.join(sheet.file_name()))).collect();
+        for (at, file) in files.into_iter().enumerate() {
+            let child = loaded.sheet_screens[screen][at];
+            if loaded.screens[child].file.as_os_str().is_empty() && !loaded.screens.iter().any(|other| other.file == file) {
+                loaded.screens[child].file = file;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_sheet_from_file(
+    commit: &mut Commit,
+    file: &Path,
+    read_from: &Path,
+    destination: &Path,
+    text: &str,
+    current: &KiidPath,
+    source: Source,
+    contents: bool,
+) -> Result<Loaded, CommandError> {
     let screen =
         crate::sch::parse_schematic(text).map_err(|error| CommandError::Refused(format!("Error loading schematic '{}'.\n{error}", file.display())))?;
     let symbols = || {
@@ -158,7 +213,7 @@ fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &
             file.display()
         )));
     }
-    if screen.items.iter().any(|item| matches!(item, SchItem::Sheet(_))) {
+    if matches!(source, Source::Block(_)) && screen.items.iter().any(|item| matches!(item, SchItem::Sheet(_))) {
         return Err(CommandError::Refused(source.nested().to_string()));
     }
     let continue_load = match source {
@@ -186,7 +241,7 @@ fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &
     }
     let mut loaded = Schematic {
         top_levels: vec![TopLevel { screen: 0, uuid: screen.uuid }],
-        screens: vec![LoadedScreen { file: file.to_path_buf(), screen }],
+        screens: vec![LoadedScreen { file: read_from.to_path_buf(), screen }],
         sheet_screens: vec![Vec::new()],
         hierarchy: Vec::new(),
         project_name: commit.design().schematic().project_name.clone(),
@@ -195,6 +250,18 @@ fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &
         errors: Vec::new(),
         variants: Default::default(),
     };
+    crate::sch::hierarchy::load_children(&mut loaded, 0, &mut vec![0], None);
+    if !loaded.errors.is_empty() && !continue_load {
+        return Err(question(&format!(
+            "The entire schematic could not be loaded.  Errors occurred attempting to load hierarchical sheet schematics.\n{}",
+            loaded.errors.join("\n")
+        )));
+    }
+    unloaded_sheet_files(&mut loaded);
+    if read_from.parent() != Some(destination) {
+        relative_sheet_names(&mut loaded, 0, destination, &mut vec![0]);
+    }
+    loaded.screens[0].file = file.to_path_buf();
     loaded.refresh_hierarchy();
     let root = &loaded.screens[0].screen;
     if contents && root.version < 20221002 && !root.legacy_symbol_instances.is_empty() {
@@ -206,7 +273,67 @@ fn load_sheet_from_file(commit: &mut Commit, file: &Path, text: &str, current: &
     let project_dir = commit.project().map(|_| design.dir.as_path());
     let environment = crate::sim::lib_mgr::sim_environment(&design.text_vars, project_dir);
     crate::sim::migrate::migrate_sim_models(&mut loaded, project_dir, &environment, &design.text_vars);
-    Ok(loaded.screens.swap_remove(0).screen)
+    let screen = std::mem::replace(&mut loaded.screens[0].screen, Screen::new());
+    Ok(Loaded { screen, nested: loaded })
+}
+
+fn take_ids(taken: &mut BTreeSet<Kiid>, items: &[SchItem]) {
+    taken.extend(items.iter().flat_map(|item| Item::Sch(item.clone()).ids()));
+}
+
+fn install_nested(commit: &mut Commit, loaded: &mut Loaded, taken: &mut BTreeSet<Kiid>) -> Result<(), CommandError> {
+    replace_duplicate_ids(&mut loaded.screen.items, taken);
+    take_ids(taken, &loaded.screen.items);
+    let mut added = Vec::new();
+    for index in 1..loaded.nested.screens.len() {
+        let mut child = std::mem::replace(&mut loaded.nested.screens[index], LoadedScreen { file: PathBuf::new(), screen: Screen::new() });
+        if commit.design().schematic().screens.iter().any(|existing| existing.file == child.file) {
+            continue;
+        }
+        replace_duplicate_ids(&mut child.screen.items, taken);
+        take_ids(taken, &child.screen.items);
+        added.push(commit.new_screen(child.file, child.screen));
+    }
+    for doc in added {
+        commit.link_screen_sheets(doc)?;
+    }
+    Ok(())
+}
+
+pub(super) fn add_new_sheet_instances(commit: &mut Commit, sheet: Kiid) -> Result<(), CommandError> {
+    let schematic = commit.design().schematic();
+    let project_name = schematic.project_name.clone();
+    let mut used: BTreeSet<String> = schematic.hierarchy.iter().map(|path| path.page_number.clone()).filter(|page| !page.is_empty()).collect();
+    let paths: Vec<KiidPath> = schematic
+        .hierarchy
+        .iter()
+        .filter(|path| path.path.0.iter().position(|&id| id == sheet).is_some_and(|at| at + 1 < path.path.0.len()))
+        .map(|path| path.path.clone())
+        .collect();
+    let mut next = 1;
+    for path in paths {
+        let (&last, parent) = path.0.split_last().expect("a path of a sheet has a last id");
+        let parent = KiidPath(parent.to_vec());
+        let (doc, _) = commit.design().find_one(last)?;
+        let Some(Item::Sch(SchItem::Sheet(found))) = commit.design().locate(doc, last).map(|slot| commit.design().get(doc, slot)) else { continue };
+        if found.instances.iter().any(|instance| instance.path == parent) {
+            continue;
+        }
+        let page = loop {
+            let candidate = next.to_string();
+            next += 1;
+            if used.insert(candidate.clone()) {
+                break candidate;
+            }
+        };
+        let project_name = project_name.clone();
+        commit.modify(doc, last, |item| {
+            if let Item::Sch(SchItem::Sheet(sheet)) = item {
+                sheet.instances.push(SheetInstance { path: parent, page_number: page, project_name, variants: Default::default() });
+            }
+        })?;
+    }
+    Ok(())
 }
 
 fn check_libraries(commit: &mut Commit, file: &Path, names: &[String], continue_load: bool) -> Result<(), CommandError> {
@@ -378,10 +505,13 @@ pub(super) fn place_contents(commit: &mut Commit, file: &Path, placement: &Place
     let doc = placement.doc;
     let current = current_path(commit.design(), doc, placement.page.as_deref())?;
     let text = read_schematic(file)?;
-    let mut loaded = load_sheet_from_file(commit, file, &text, &current, source, true)?;
+    let DocId::Screen(holder) = doc else { unreachable!("a placement goes on a schematic document") };
+    let destination = commit.design().schematic().screens[holder].file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut nested = load_sheet_from_file(commit, file, file, &destination, &text, &current, source, true)?;
     let design = commit.design();
-    let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
-    replace_duplicate_ids(&mut loaded.items, &taken);
+    let mut taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
+    install_nested(commit, &mut nested, &mut taken)?;
+    let mut loaded = nested.screen;
 
     let grouped: BTreeSet<Kiid> = loaded
         .items
@@ -418,8 +548,16 @@ pub(super) fn place_contents(commit: &mut Commit, file: &Path, placement: &Place
             }
         }
     }
+    let mut sheets = Vec::new();
     for item in std::mem::take(&mut loaded.items) {
+        if let SchItem::Sheet(sheet) = &item {
+            sheets.push(sheet.uuid);
+        }
         commit.add(doc, Item::Sch(item))?;
+    }
+    for sheet in sheets {
+        sch_create::add_new_symbol_instances(commit, sheet)?;
+        add_new_sheet_instances(commit, sheet)?;
     }
     let mut selected = top.clone();
     if placement.place_as_group && !top.is_empty() {
@@ -458,11 +596,13 @@ pub(super) struct FileSheet<'a> {
 pub(super) fn load_existing_sheet(commit: &mut Commit, doc: DocId, file: &Path) -> Result<(), CommandError> {
     let text = read_schematic(file)?;
     let current = current_path(commit.design(), doc, None)?;
-    let mut loaded = load_sheet_from_file(commit, file, &text, &current, Source::File { continue_load: false }, false)?;
+    let destination = file.parent().unwrap_or(file);
+    let mut nested = load_sheet_from_file(commit, file, file, destination, &text, &current, Source::File { continue_load: false }, false)?;
     let design = commit.design();
-    let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
-    replace_duplicate_ids(&mut loaded.items, &taken);
-    commit.new_screen(file.to_path_buf(), loaded);
+    let mut taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
+    install_nested(commit, &mut nested, &mut taken)?;
+    let doc = commit.new_screen(file.to_path_buf(), nested.screen);
+    commit.link_screen_sheets(doc)?;
     Ok(())
 }
 
@@ -491,11 +631,13 @@ pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, sourc
         return Err(CommandError::Refused(format!("'{}' already exists.", file_name.rsplit('/').next().unwrap_or(&file_name))));
     }
     let text = read_schematic(sheet.source_file)?;
-    let mut loaded = load_sheet_from_file(commit, &absolute, &text, &current, source, false)?;
+    let destination = absolute.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut nested = load_sheet_from_file(commit, &absolute, sheet.source_file, &destination, &text, &current, source, false)?;
     let design = commit.design();
-    let taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
-    replace_duplicate_ids(&mut loaded.items, &taken);
-    let mut new_sheet = sch_create::new_sheet(design, doc, &sheet.name, &file_name, position, size, sheet.fields);
+    let mut taken: BTreeSet<Kiid> = design.documents().into_iter().flat_map(|other| design.reader_ids(other)).collect();
+    install_nested(commit, &mut nested, &mut taken)?;
+    let loaded = nested.screen;
+    let mut new_sheet = sch_create::new_sheet(commit.design(), doc, &sheet.name, &file_name, position, size, sheet.fields);
     if let Some(color) = sheet.border_color {
         new_sheet.border_color = color;
     }
@@ -504,9 +646,11 @@ pub(super) fn draw_sheet_from_file(commit: &mut Commit, sheet: &FileSheet, sourc
     }
     let sheet_id = new_sheet.uuid;
     commit.stage_files(vec![FileOp::Write { path: absolute.clone(), text }]);
-    commit.new_screen(absolute, loaded);
+    let screen = commit.new_screen(absolute, loaded);
+    commit.link_screen_sheets(screen)?;
     commit.add(doc, Item::Sch(SchItem::Sheet(new_sheet)))?;
     sch_create::add_new_symbol_instances(commit, sheet_id)?;
+    add_new_sheet_instances(commit, sheet_id)?;
     Ok((sheet_id, current))
 }
 

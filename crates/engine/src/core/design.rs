@@ -209,6 +209,7 @@ pub struct Design {
     pub library_manager: LibraryManager,
     pub annotation: AnnotationSettings,
     pub refdes_tracker: RefDesTracker,
+    pub repeat_items: Vec<(SchItem, Option<LibSymbol>)>,
     pub drawing: DrawingSettings,
     pub autoplace_options: AutoplaceOptions,
     pub text_vars: BTreeMap<String, String>,
@@ -246,6 +247,7 @@ impl Design {
             library_manager,
             annotation: AnnotationSettings::default(),
             refdes_tracker: RefDesTracker::default(),
+            repeat_items: Vec::new(),
             drawing: DrawingSettings::default(),
             autoplace_options: AutoplaceOptions::default(),
             text_vars: BTreeMap::new(),
@@ -849,6 +851,10 @@ impl Design {
     pub(super) fn swap_board_variants(&mut self, (variants, current): (Vec<BoardVariant>, String)) -> (Vec<BoardVariant>, String) {
         let board = self.pcb_mut();
         (std::mem::replace(&mut board.variants, variants), std::mem::replace(&mut board.current_variant, current))
+    }
+
+    pub(super) fn swap_repeat_items(&mut self, items: Vec<(SchItem, Option<LibSymbol>)>) -> Vec<(SchItem, Option<LibSymbol>)> {
+        std::mem::replace(&mut self.repeat_items, items)
     }
 
     pub(super) fn swap_board_markers(&mut self, markers: Vec<crate::pcb::marker::PcbMarker>) -> Vec<crate::pcb::marker::PcbMarker> {

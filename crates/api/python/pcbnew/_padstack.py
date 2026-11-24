@@ -255,7 +255,7 @@ def _unpack_copper_layer(model, message):
     shape.anchor_shape = PAD_SHAPE_FROM_PROTO.get(message.custom_anchor_shape, C.PAD_SHAPE_CIRCLE)
     shape.chamfered_rect_ratio = message.chamfer_ratio
     shape.round_rect_radius_ratio = message.corner_rounding_ratio
-    if shape.shape == C.PAD_SHAPE_TRAPEZOID and message.HasField("trapezoid_delta"):
+    if message.HasField("trapezoid_delta"):
         shape.trapezoid_delta_size = VECTOR2I(message.trapezoid_delta.x_nm, message.trapezoid_delta.y_nm)
     corners = message.chamfered_corners
     shape.chamfered_rect_positions |= (RECT_CHAMFER_TOP_LEFT if corners.top_left else 0) | (RECT_CHAMFER_TOP_RIGHT if corners.top_right else 0) | (RECT_CHAMFER_BOTTOM_LEFT if corners.bottom_left else 0) | (RECT_CHAMFER_BOTTOM_RIGHT if corners.bottom_right else 0)
@@ -416,7 +416,7 @@ def pack(model, message=None):
     message.angle.value_degrees = model.orientation.AsDegrees()
     _pack_drill(model.drill, message.drill)
     for drill, name in ((model.secondary, "secondary_drill"), (model.tertiary, "tertiary_drill")):
-        if drill.size.x > 0:
+        if drill.size.x > 0 or drill.start != C.UNDEFINED_LAYER or drill.end != C.UNDEFINED_LAYER:
             _pack_drill(drill, getattr(message, name))
     for machining, name in ((model.front_post, "front_post_machining"), (model.back_post, "back_post_machining")):
         if machining.mode is not None or machining.size > 0:
@@ -435,7 +435,7 @@ def pack(model, message=None):
         entry.custom_anchor_shape = PAD_SHAPE_TO_PROTO[shape.anchor_shape]
         entry.chamfer_ratio = shape.chamfered_rect_ratio
         entry.corner_rounding_ratio = shape.round_rect_radius_ratio
-        if shape.shape == C.PAD_SHAPE_TRAPEZOID:
+        if shape.shape == C.PAD_SHAPE_TRAPEZOID or shape.trapezoid_delta_size.x or shape.trapezoid_delta_size.y:
             entry.trapezoid_delta.x_nm, entry.trapezoid_delta.y_nm = shape.trapezoid_delta_size.x, shape.trapezoid_delta_size.y
         if shape.chamfered_rect_positions & RECT_CHAMFER_TOP_LEFT:
             entry.chamfered_corners.top_left = True
@@ -515,6 +515,15 @@ def _read(function):
 
     method.__name__ = function.__name__
     return method
+
+
+def _mirror_message(message, axis):
+    for field, value in message.ListFields():
+        if field.name == axis:
+            setattr(message, axis, -value)
+        elif field.type == field.TYPE_MESSAGE:
+            for item in value if field.label == field.LABEL_REPEATED else [value]:
+                _mirror_message(item, axis)
 
 
 def _write(function):
@@ -936,18 +945,24 @@ class PADSTACK:
 
     @_write
     def AddPrimitive(self, model, shape, layer):
+        from ._items_text import PCB_SHAPE
+
+        if not isinstance(shape, PCB_SHAPE):
+            raise TypeError("in method 'PADSTACK_AddPrimitive', argument 2 of type 'PCB_SHAPE *'")
         model.copper_for(_layer(layer), True).custom_shapes.append(shape)
 
-    @_write
-    def AppendPrimitives(self, model, shapes, layer):
-        target = model.copper_for(_layer(layer), True).custom_shapes
-        for item in shapes:
-            target.append(item.Clone())
+    def AppendPrimitives(self, shapes, layer):
+        raise TypeError("in method 'PADSTACK_AppendPrimitives', argument 2 of type 'std::vector< std::shared_ptr< PCB_SHAPE >,std::allocator< std::shared_ptr< PCB_SHAPE > > > const &'")
+
+    def ReplacePrimitives(self, shapes, layer):
+        raise TypeError("in method 'PADSTACK_ReplacePrimitives', argument 2 of type 'std::vector< std::shared_ptr< PCB_SHAPE >,std::allocator< std::shared_ptr< PCB_SHAPE > > > const &'")
 
     @_write
-    def ReplacePrimitives(self, model, shapes, layer):
-        props = model.copper_for(_layer(layer), True)
-        props.custom_shapes = [item.Clone() for item in shapes]
+    def _flip_primitives(self, model, direction):
+        axis = "x_nm" if int(direction) == C.FLIP_DIRECTION_LEFT_RIGHT else "y_nm"
+        for layer in model.unique_layers():
+            for shape in model.copper_for(layer, True).custom_shapes:
+                _mirror_message(shape._proto.shape, axis)
 
     @_write
     def ClearPrimitives(self, model, layer):

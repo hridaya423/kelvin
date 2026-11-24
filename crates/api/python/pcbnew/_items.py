@@ -19,7 +19,12 @@ from ._items_board_extra import BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM_EXTRA
 from ._items_extra import EDA_ITEM_EXTRA
 from ._items_view import FOOTPRINT_VIEW, GROUP_VIEW, IMAGE_VIEW, PAD_VIEW, SHAPE_VIEW, TEXT_VIEW, TRACK_VIEW, VIA_VIEW, ZONE_VIEW
 from ._padstack import PADSTACK
-from ._pad_extra import PAD_EXTRA
+from ._pad_extra import PAD_EXTRA, hide_members
+from ._zone_extra import ZONE_EXTRA, install_overlays
+from ._zone_geometry import ZONE_GEOMETRY, install_synced_readers
+from ._item_geometry import PAD_GEOMETRY, TRACK_GEOMETRY, ask, poly_set_from
+from ._via_extra import VIA_EXTRA
+from ._track_extra import ARC_EXTRA, TRACK_EXTRA
 from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
 from ._transform import move_message, normalize_degrees, normalize_degrees_180, rotate_message
 
@@ -630,7 +635,7 @@ class NETINFO_ITEM(BOARD_ITEM):
         return KIID._unset()
 
 
-class PCB_TRACK(TRACK_VIEW, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
+class PCB_TRACK(TRACK_VIEW, TRACK_GEOMETRY, TRACK_EXTRA, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_TRACK"
     _type = C.PCB_TRACE_T
     _mask_field = 9
@@ -753,7 +758,7 @@ class PCB_TRACK(TRACK_VIEW, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
 
 
 
-class PCB_ARC(PCB_TRACK):
+class PCB_ARC(ARC_EXTRA, PCB_TRACK):
     _class_name = "PCB_ARC"
     _type = C.PCB_ARC_T
     _mask_field = 10
@@ -812,7 +817,7 @@ class PCB_ARC(PCB_TRACK):
         return EDA_ANGLE(normalize_degrees(vector_angle_degrees(end.x - center.x, end.y - center.y)))
 
 
-class PCB_VIA(VIA_VIEW, PADSTACK_READS, PCB_TRACK):
+class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     _class_name = "PCB_VIA"
     _type = C.PCB_VIA_T
     _mask_field = 0
@@ -843,7 +848,11 @@ class PCB_VIA(VIA_VIEW, PADSTACK_READS, PCB_TRACK):
 
     @classmethod
     def _new_message(cls):
-        return proto.Via()
+        message = proto.Via()
+        message.type = proto.ViaType.VT_THROUGH
+        message.pad_stack.drill.start_layer = layer_to_proto(C.F_Cu)
+        message.pad_stack.drill.end_layer = layer_to_proto(C.B_Cu)
+        return message
 
     def GetStart(self):
         return vector(self._proto.position)
@@ -879,7 +888,12 @@ class PCB_VIA(VIA_VIEW, PADSTACK_READS, PCB_TRACK):
     def GetDrill(self):
         return self._proto.pad_stack.drill.diameter.x_nm
 
-    GetDrillValue = GetDrill
+    def GetDrillValue(self):
+        size = self._proto.pad_stack.drill.diameter.x_nm
+        if size > 0:
+            return size
+        netclass = self.GetEffectiveNetClass()
+        return netclass.GetuViaDrill() if self.GetViaType() == C.VIATYPE_MICROVIA else netclass.GetViaDrill()
 
     def SetDrill(self, drill):
         self._proto.pad_stack.drill.diameter.x_nm = int(drill)
@@ -895,25 +909,6 @@ class PCB_VIA(VIA_VIEW, PADSTACK_READS, PCB_TRACK):
             settings = self._board.GetDesignSettings()
             return settings.m_TentViasFront if front else settings.m_TentViasBack
         return True
-
-    def GetLayerSet(self):
-        from ._layers import copper_layers_in_order
-        from ._lset import LSET
-
-        count = self._board.GetCopperLayerCount() if self._board is not None else 2
-        stack = copper_layers_in_order(count)
-        if self.GetViaType() == C.VIATYPE_THROUGH:
-            layers = set(stack)
-        else:
-            top, bottom = self.TopLayer(), self.BottomLayer()
-            if top not in stack or bottom not in stack:
-                return LSET()
-            layers = set(stack[stack.index(top) : stack.index(bottom) + 1])
-        if not self.IsTented(C.F_Mask) and C.F_Cu in layers:
-            layers.add(C.F_Mask)
-        if not self.IsTented(C.B_Mask) and C.B_Cu in layers:
-            layers.add(C.B_Mask)
-        return LSET._from(layers)
 
     def GetSecondaryDrillSize(self):
         return self._drill_size(1) if self._drill(1).diameter.x_nm > 0 else None
@@ -932,10 +927,6 @@ class PCB_VIA(VIA_VIEW, PADSTACK_READS, PCB_TRACK):
 
     def GetViaType(self):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
-
-    def SetViaType(self, via_type):
-        self._proto.type = VIA_TYPES_TO_PROTO[via_type]
-        self._touch()
 
     def IsBlindVia(self):
         return self.GetViaType() == C.VIATYPE_BLIND
@@ -963,7 +954,7 @@ class PCB_VIA(VIA_VIEW, PADSTACK_READS, PCB_TRACK):
 
 
 
-class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
+class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
     _teardrop_field = 14
 
     _class_name = "PAD"
@@ -979,7 +970,21 @@ class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
 
     @classmethod
     def _new_message(cls):
-        return proto.Pad()
+        from ._padstack import PAD_SHAPE_TO_PROTO
+
+        message = proto.Pad()
+        stack = message.pad_stack
+        stack.type = proto.PadStackType.PST_NORMAL
+        for layer in cls.PTHMask().Seq():
+            stack.layers.append(layer_to_proto(layer))
+        entry = stack.copper_layers.add()
+        entry.layer = layer_to_proto(C.F_Cu)
+        entry.shape = PAD_SHAPE_TO_PROTO[C.PAD_SHAPE_CIRCLE]
+        entry.custom_anchor_shape = PAD_SHAPE_TO_PROTO[C.PAD_SHAPE_CIRCLE]
+        entry.size.x_nm = entry.size.y_nm = 1524000
+        entry.corner_rounding_ratio = 0.25
+        stack.drill.shape = proto.DrillShape.DS_CIRCLE
+        return message
 
     def _first_layer(self):
         layers = self._proto.pad_stack.copper_layers
@@ -997,11 +1002,6 @@ class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
             if (wanted is not None and from_proto == wanted) or (wanted is None and from_proto not in (C.F_Cu, C.B_Cu)):
                 return entry
         return layers[0]
-
-    def FlashLayer(self, layer, *_only_check_if_permitted):
-        if not self.GetLayerSet().Contains(layer):
-            return False
-        return True
 
     def GetRoundRectCornerRadius(self, layer=None):
         entry = self._entry(layer)
@@ -1032,11 +1032,9 @@ class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         target = next(argument for argument in arguments if hasattr(argument, "_outlines"))
         numbers = [argument for argument in arguments if not hasattr(argument, "_outlines")]
         layer = numbers[0] if numbers else C.F_Cu
-        error_outside = len(numbers) > 1 and numbers[1] == C.ERROR_OUTSIDE
-        merged = self._board._session.merge_primitives(self.m_Uuid.AsString(), layer_to_proto(layer), error_outside)
-        from ._shape import SHAPE_POLY_SET
-
-        target._outlines[:] = SHAPE_POLY_SET._from_message(merged.polygons)._outlines
+        error_location = numbers[1] if len(numbers) > 1 else C.ERROR_INSIDE
+        answer = ask(self, "pad.custom_polygon", layer=int(layer), error_loc=error_location)
+        target._outlines[:] = poly_set_from(answer)._outlines
 
     def GetNumber(self):
         return self._proto.number
@@ -1069,7 +1067,7 @@ class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         size = arguments[-1]
         stack = self._proto.pad_stack
         if not len(stack.copper_layers):
-            stack.copper_layers.add()
+            stack.copper_layers.add().layer = layer_to_proto(C.F_Cu)
         for layer in stack.copper_layers:
             set_vector(layer.size, size)
         self._touch()
@@ -1082,7 +1080,7 @@ class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         shape = arguments[-1]
         stack = self._proto.pad_stack
         if not len(stack.copper_layers):
-            stack.copper_layers.add()
+            stack.copper_layers.add().layer = layer_to_proto(C.F_Cu)
         for layer in stack.copper_layers:
             layer.shape = PAD_SHAPES_TO_PROTO[shape]
         self._touch()
@@ -1237,11 +1235,15 @@ class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
         return self._proto.pad_stack.angle.value_degrees
 
     def SetOrientation(self, angle):
-        self._proto.pad_stack.angle.value_degrees = angle.AsDegrees()
+        value = EDA_ANGLE(angle.AsDegrees())
+        value.Normalize()
+        self._proto.pad_stack.angle.value_degrees = value.AsDegrees()
         self._touch()
 
     def SetOrientationDegrees(self, degrees):
-        self._proto.pad_stack.angle.value_degrees = float(degrees)
+        value = EDA_ANGLE(float(degrees))
+        value.Normalize()
+        self._proto.pad_stack.angle.value_degrees = value.AsDegrees()
         self._touch()
 
     def GetRoundRectRadiusRatio(self, *layer):
@@ -1264,7 +1266,7 @@ class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
 
 
 
-class ZONE(ZONE_VIEW, BOARD_CONNECTED_ITEM):
+class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
     _class_name = "ZONE"
     _type = C.PCB_ZONE_T
 
@@ -1345,9 +1347,7 @@ class ZONE(ZONE_VIEW, BOARD_CONNECTED_ITEM):
         return self._proto.type == proto.ZoneType.ZT_RULE_AREA
 
     def GetNumCorners(self):
-        from ._shape import _chain
-
-        return sum(_chain(chain).PointCount() for polygon in self._proto.outline.polygons for chain in [polygon.outline, *polygon.holes])
+        return sum(chain.PointCount() for main, holes in self._load_outline()._outlines for chain in [main, *holes])
 
     def GetPosition(self):
         outline = self._proto.outline.polygons
@@ -1511,6 +1511,12 @@ class ZONE(ZONE_VIEW, BOARD_CONNECTED_ITEM):
         nodes = [node for polygon in self._proto.outline.polygons for node in polygon.outline.nodes]
         return vector(nodes[index].point)
 
+
+
+install_overlays(ZONE)
+install_synced_readers(ZONE)
+hide_members(PAD, ("GetBackCoveringMode", "GetBackPluggingMode", "GetBackTentingMode", "GetCappingMode", "GetFillingMode", "GetFrontCoveringMode", "GetFrontPluggingMode", "GetFrontTentingMode", "GetFrontWidth", "GetKeepStartEnd"))
+hide_members(PCB_VIA, tuple(f"{verb}{rank}DrillSize{axis}" for verb in ("Get", "Set") for rank in ("Primary", "Secondary", "Tertiary") for axis in ("X", "Y")))
 
 
 def wrap(message, board):

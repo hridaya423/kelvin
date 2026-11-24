@@ -51,6 +51,7 @@ const FILTER: &str = "sym-filter";
 pub struct SymbolEditor {
     pub svg_requested: bool,
     pub import_requested: bool,
+    pub import_library: Option<String>,
     pub view_png_requested: bool,
     pub filter: TextEdit,
     pub expanded: Vec<String>,

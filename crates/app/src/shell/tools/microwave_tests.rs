@@ -51,12 +51,8 @@ fn place_reference_images_asks_for_the_file_first_then_the_image_follows_the_cur
     let images = |s: &State| s.engine.as_ref().unwrap().design().pcb().drawings.iter().filter_map(|drawing| if let kelvin_engine::pcb::item::Drawing::ReferenceImage(image) = drawing { Some(image.pos) } else { None }).collect::<Vec<_>>();
     let dir = std::env::temp_dir().join("kelvin-reference-image-carry");
     std::fs::create_dir_all(&dir).unwrap();
-    let mut png = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
-    png.extend(40u32.to_be_bytes());
-    png.extend(20u32.to_be_bytes());
-    png.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
     let file = dir.join("ref.png");
-    std::fs::write(&file, png).unwrap();
+    image::RgbaImage::new(40, 20).save(&file).unwrap();
     let before = images(&s).len();
     assert!(super::draw::action(&mut s, crate::shell::keymap::Action::DrawReferenceImage));
     assert!(s.palette.form.as_ref().is_some_and(|form| form.name == "board.add_reference_image"), "the action asks for the file first");

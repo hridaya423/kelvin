@@ -16,7 +16,7 @@ mod from_board;
 mod items;
 mod libraries;
 mod library;
-mod pad_edit;
+pub mod pad_edit;
 mod embedded;
 mod field_table;
 mod pad_table;

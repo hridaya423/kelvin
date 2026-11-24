@@ -3,6 +3,7 @@ import math
 from kipy.proto.board import board_types_pb2 as proto
 
 from ._geometry import KiROUND
+from ._kelvin import KelvinReferencePointPosition
 
 
 def normalize_degrees(value):
@@ -81,6 +82,8 @@ def _vectors(message):
                 yield from _chain_vectors(hole)
     elif kind is proto.Field:
         yield message.text.text.position
+    elif kind is KelvinReferencePointPosition:
+        yield message.position
 
 
 def _chain_vectors(chain):

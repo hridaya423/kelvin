@@ -37,3 +37,8 @@ Open:
 - Five widely used plugins (`cargo xtask pcbnew-compare --plugins`: 65 of 82 calls equal). Left: Interactive HTML BOM (`bom.html` hash on 4 boards: arc centre of 1 nm and `PAD.MergePrimitivesAsPolygon` order, ledger remainder 1a and 1b), Fabrication Toolkit `extended_edge` (needs `kelvin pcb export gerbers` to plot the exact sequence, lane cli), Round Tracks `native.large` on One-Air-Max (a difference of routes, ledger remainder 2).
 - Rows with an `unverified: ` note (24): the whole-corpus gate is not run. One full call list is 65,068 calls and runs over 25 minutes on one board; 307 boards need about 150 hours. The note stays.
 - `PCB_MARKER` cannot be built (needs an `RC_ITEM`); edits of a loaded board's `PCB_TARGET` and `BOARD.Add` of a target are not provided (the API message has no target).
+
+## Update 2026-11-24, lane dialogs
+
+- Five widely used plugins closed: `cargo xtask pcbnew-compare --plugins` 82 of 82 calls equal on 4 boards. Last fix: `FOOTPRINT` copies move their `ReferencePoint` items (pic_programmer `bom.html`).
+- Left outside the gate: the pinned fetch script for the five zips, Replicate Layout on a board without groups.

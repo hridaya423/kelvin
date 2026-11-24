@@ -6,6 +6,7 @@ from ._footprint_extra import FOOTPRINT_EXTRA
 from ._item_geometry import FOOTPRINT_GEOMETRY
 from ._lib_id import LIB_ID
 from ._structs import SwigPyObject
+from ._kelvin import KelvinReferencePointPosition
 from ._transform import rotate_point
 
 
@@ -245,7 +246,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def _all_fields(self):
         messages = [self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields]
-        return [PCB_FIELD(message, self, self._board) for message in messages]
+        return [PCB_FIELD(message, self, self._board) for message in messages] + self.__dict__.get("_created_fields", [])
 
     def GetFields(self):
         return ItemList(self._all_fields())
@@ -257,7 +258,15 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         fields = self._all_fields()
         if isinstance(key, str):
             return next((field for field in fields if field.GetName() == key), None)
-        return fields[key] if 0 <= key < len(fields) else None
+        if isinstance(key, bytes):
+            return next((field for field in fields if field.GetName() == key.decode("utf-8")), None)
+        if isinstance(key, int):
+            found = next((field for field in fields if field.GetId() == key), None)
+            if found is None:
+                found = PCB_FIELD(self, int(key))
+                self.__dict__.setdefault("_created_fields", []).append(found)
+            return found
+        raise TypeError("in method 'FOOTPRINT_GetField', argument 2 of type 'FIELD_T'")
 
     def GetFieldsText(self):
         fields = {
@@ -285,13 +294,37 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def Add(self, item, *_mode):
         item._parent = self
+        if hasattr(item._proto, "id") and not item._proto.id.value:
+            item._proto.id.value = str(uuid.uuid4())
         if isinstance(item, PAD):
             self._pads.append(item)
         elif isinstance(item, ZONE):
             self._zones.append(item)
         else:
             self._graphics.append(item)
+        self._sync_definition()
         self._touch()
+
+    def _sync_definition(self):
+        children = (*self._pads, *self._graphics, *self._zones)
+        wanted = {child._proto.id.value for child in children if hasattr(child._proto, "id")}
+        kept, present = [], set()
+        for packed in self._proto.definition.items:
+            message = Session.unpack(packed)
+            if message is None or isinstance(message, proto.Field):
+                kept.append(packed)
+            elif message.id.value in wanted:
+                kept.append(packed)
+                present.add(message.id.value)
+        fresh = [child for child in children if hasattr(child._proto, "id") and child._proto.id.value not in present]
+        if len(kept) == len(self._proto.definition.items) and not fresh:
+            return
+        stored = [type(packed).FromString(packed.SerializeToString()) for packed in kept]
+        del self._proto.definition.items[:]
+        for packed in stored:
+            self._proto.definition.items.add().CopyFrom(packed)
+        for child in fresh:
+            self._proto.definition.items.add().Pack(child._proto)
 
     def _add_user_field(self, key, value):
         from ._layers import layer_to_proto
@@ -379,6 +412,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             if message is not None:
                 transform(message)
                 packed.Pack(message)
+            elif packed.type_url.endswith("/kiapi.board.types.ReferencePoint"):
+                point = KelvinReferencePointPosition.FromString(packed.value)
+                transform(point)
+                packed.value = point.SerializeToString()
         for field in (
             self._proto.reference_field,
             self._proto.value_field,

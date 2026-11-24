@@ -317,6 +317,11 @@ fn dimension_update(board: &Board, arguments: &Arguments) -> Result<Value, ApiRe
         .collect();
     Ok(json!({
         "text": dimension.text.base.text,
+        "units": match dimension.units {
+            kelvin_engine::pcb::dimension::DimUnits::Inch => 0,
+            kelvin_engine::pcb::dimension::DimUnits::Mm => 1,
+            kelvin_engine::pcb::dimension::DimUnits::Mils => 5,
+        },
         "text_x": dimension.text.base.pos.x,
         "text_y": dimension.text.base.pos.y,
         "text_angle": dimension.text.base.angle.0,

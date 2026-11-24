@@ -186,7 +186,9 @@ class EDA_ITEM_EXTRA:
         self._parent = aParent
 
     def GetMsgPanelInfo(self, aFrame, aList):
-        raise NotImplementedError(f"{self._class_name}.GetMsgPanelInfo needs an EDA_DRAW_FRAME")
+        if aFrame is not None:
+            raise TypeError("in method 'EDA_ITEM_GetMsgPanelInfo', argument 2 of type 'EDA_DRAW_FRAME *'")
+        raise TypeError("in method 'EDA_ITEM_GetMsgPanelInfo', argument 3 of type 'std::vector< MSG_PANEL_ITEM,std::allocator< MSG_PANEL_ITEM > > &'")
 
     def Matches(self, aSearchData, aAuxData=None):
         return False
@@ -200,7 +202,7 @@ class EDA_ITEM_EXTRA:
         return 0.0
 
     def Visit(self, inspector, testData, aScanTypes):
-        if self.IsType(aScanTypes):
+        if self._type in aScanTypes:
             if inspector(self, testData) == C.INSPECT_RESULT_QUIT:
                 return C.INSPECT_RESULT_QUIT
         return C.INSPECT_RESULT_CONTINUE

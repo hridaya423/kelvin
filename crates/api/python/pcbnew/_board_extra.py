@@ -316,12 +316,25 @@ class BOARD_EXTRA:
         self._time_stamp = self.GetTimeStamp() + 1
 
     def _visible_items(self):
-        key = getattr(self._session, "filename", None) if self._session is not None else id(self)
-        key = os.path.dirname(os.path.abspath(key)) if isinstance(key, str) else key
-        bits = _PROJECT_VISIBLE_ITEMS.get(key)
+        bits = self.__dict__.get("_visible_bits")
         if bits is None:
-            bits = _PROJECT_VISIBLE_ITEMS[key] = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+            key = getattr(self._session, "filename", None) if self._session is not None else id(self)
+            key = os.path.splitext(os.path.abspath(key))[0] if isinstance(key, str) else key
+            bits = _PROJECT_VISIBLE_ITEMS.get(key)
+            if bits is None:
+                bits = _PROJECT_VISIBLE_ITEMS[key] = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+            self.__dict__["_visible_bits"] = bits
+            self.__dict__["_project_key"] = key
         return bits
+
+    def _rename_project(self, filename):
+        self._visible_items()
+        old_key = self.__dict__["_project_key"]
+        key = os.path.splitext(os.path.abspath(filename))[0]
+        if key != old_key:
+            _PROJECT_VISIBLE_ITEMS.pop(old_key, None)
+            _PROJECT_VISIBLE_ITEMS[key] = self.__dict__["_visible_bits"]
+            self.__dict__["_project_key"] = key
 
     def GetVisibleElements(self):
         visible = GAL_SET()

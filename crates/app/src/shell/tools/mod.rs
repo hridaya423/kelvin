@@ -166,6 +166,7 @@ pub struct Tools {
     flashing: bool,
     pub last_text: serde_json::Map<String, serde_json::Value>,
     pub symbol_history: Vec<String>,
+    pub footprint_history: Vec<String>,
     sheet_file_requested: Option<bool>,
     pub press: Option<Drag>,
 }

@@ -8,6 +8,7 @@ mod defaults;
 mod enabled_layers;
 mod hatch;
 mod layers;
+pub use layers::{RemovedItem, items_on_removed_layers};
 pub(super) mod net_classes;
 mod plot_settings;
 mod bom_presets;

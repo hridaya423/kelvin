@@ -89,6 +89,7 @@ const SQLITE: FileDriver = FileDriver {
     real_type: "REAL",
     extra: "",
     server: "",
+    dsn: false,
     open_quote: "\"",
     close_quote: "\"",
 };

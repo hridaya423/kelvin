@@ -33,60 +33,6 @@ class BOARD_ITEM_CONTAINER(BOARD_ITEM):
         return self.Delete(aItem)
 
 
-class EDA_GROUP:
-    thisown = True
-
-    def __init__(self, *arguments):
-        raise AttributeError("No constructor defined - class is abstract")
-
-    def AsEdaItem(self):
-        import copy
-
-        item = copy.copy(self)
-        item.__class__ = EDA_ITEM
-        return item
-
-    def GetGroupMemberIds(self):
-        return tuple(self._member_ids())
-
-    def _member_ids(self):
-        from ._kiid import KIID
-
-        return [KIID(member.value) for member in self._proto.items]
-
-    def AddItem(self, aItem):
-        raise NotImplementedError("EDA_GROUP.AddItem is not provided")
-
-    def RemoveItem(self, aItem):
-        raise NotImplementedError("EDA_GROUP.RemoveItem is not provided")
-
-    def RemoveAll(self):
-        raise NotImplementedError("EDA_GROUP.RemoveAll is not provided")
-
-    def ContainsItem(self, aItem):
-        raise NotImplementedError("EDA_GROUP.ContainsItem is not provided")
-
-    def GetItems(self):
-        raise NotImplementedError("EDA_GROUP.GetItems is not provided")
-
-    def GetName(self):
-        raise NotImplementedError("EDA_GROUP.GetName is not provided")
-
-    def SetName(self, aName):
-        raise NotImplementedError("EDA_GROUP.SetName is not provided")
-
-    def HasDesignBlockLink(self):
-        return False
-
-    def GetDesignBlockLibId(self):
-        return getattr(self, "_design_block_lib_id", None) or LIB_ID()
-
-    def SetDesignBlockLibId(self, aLibId):
-        if not isinstance(aLibId, LIB_ID):
-            raise TypeError("in method 'EDA_GROUP_SetDesignBlockLibId', argument 2 of type 'LIB_ID const &'")
-        self._design_block_lib_id = aLibId
-
-
 class BOARD_LISTENER:
     thisown = True
 

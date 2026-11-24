@@ -1152,6 +1152,20 @@ pub fn scene_drag(s: &mut State) {
     super::edit::moved(s, [780.0, 500.0], rune::Mods::default());
 }
 
+pub fn scene_drag_collision(s: &mut State) {
+    s.set_view(View::Schematic);
+    let Some(stub) = Kiid::parse("3b4eed65-c7c5-4efe-babc-151ad52f99ad") else { return };
+    s.set_selection([stub].into_iter().collect());
+    s.canvases[SHEET].set_viewport([1440.0, 900.0]);
+    s.canvases[SHEET].fit(V2::new(1_400_000, 1_100_000), V2::new(1_900_000, 1_400_000), Default::default());
+    let start = screen(s, V2::new(1_524_000, 1_244_600));
+    let end = screen(s, V2::new(1_689_100, 1_244_600));
+    s.ui.pointer = Some(start);
+    s.run(Action::DragKeep);
+    super::edit::moved(s, start, rune::Mods::default());
+    super::edit::moved(s, end, rune::Mods::default());
+}
+
 pub fn scene_sheet_import_staged(s: &mut State) {
     s.set_view(View::Schematic);
     let Some(file) = s.engine.as_ref().and_then(|engine| std::fs::read_dir(&engine.design().dir).ok()?.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "kicad_sch"))) else { return };

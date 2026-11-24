@@ -257,14 +257,14 @@ def _restore(text):
 
 
 def field_shown_text(board, footprint, field, depth=0):
-    shown = unescape_string(field._proto.text.text)
+    shown = unescape_string(field._text_proto.text)
     if "${" in shown or "@{" in shown:
         shown = _resolve(board, footprint, field.GetLayerName(), shown, depth)
     return _restore(shown)
 
 
 def shown_text(board, footprint, item, depth=0):
-    shown = unescape_string(item._proto.text.text)
+    shown = unescape_string(item._text_proto.text)
     if "${" in shown or "@{" in shown:
         shown = _resolve(board, footprint, item.GetLayerName(), shown, depth)
     return _restore(shown)

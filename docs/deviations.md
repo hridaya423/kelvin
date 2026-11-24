@@ -203,6 +203,17 @@ Each lane edits only its own section, so that merges stay clean.
 - Outputs: when the swap succeeds, the trimmed history is the one that KiCad writes (`cargo xtask vcs` 21 of 21 against real `git`). No other file differs.
 - Decided: 2026-11-22 11:41, the orchestrator; the `Test:` line says why the rollback has no test.
 
+### IPC API `InteractiveMoveItems`: a cancelled move
+
+- Lane: interchange
+- Reason class: corrupts the user's work
+- KiCad source: `pcbnew/tools/edit_tool_move_fct.cpp` (`EDIT_TOOL::doMoveSelection`: on cancel it does not revert a commit that an API client owns); `api/proto/board/board_commands.proto` (the comment of `InteractiveMoveItems` says that the tool rolls the commit back)
+- KiCad does: the user cancels the move, and the items stay at the place where the cursor left them, with no undo entry.
+- Kelvin does: the items go back to their start place and nothing is staged in the client's commit, as the comment in the proto file says.
+- Why: a cancel that moves items changes the board against the user's order, and no undo entry takes it back. No file differs after a move that the user accepts.
+- Test: the `kelvin-api` test of the commit and history of `InteractiveMoveItems` and the `kelvin-app` test that drives the move tool over the socket.
+- Decided: 2026-11-24, the orchestrator.
+
 ## Lane plugins
 
 ### Python line readers, FILE_OUTPUTFORMATTER, SafeReadFile, GAL_SET and PLOT_PARAMS: calls that end the process or open an assert dialog

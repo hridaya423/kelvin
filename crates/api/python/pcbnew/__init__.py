@@ -37,7 +37,7 @@ from ._plotter import GetDefaultPlotExtension, GetGerberProtelExtension, PLOT_CO
 from ._drill import EXCELLON_WRITER, GENDRILL_WRITER_BASE, GERBER_JOBFILE_WRITER, GERBER_WRITER, EXPORTER_VRML, IPC356D_WRITER, PLACE_FILE_EXPORTER
 from ._connectivity import CN_DISJOINT_NET_ENTRY, CONNECTIVITY_DATA
 from ._table import PCB_TABLE
-from ._containers import BOARD_ITEM_CONTAINER, BOARD_LISTENER, DELETED_BOARD_ITEM, EDA_GROUP, MARKER_BASE, PCB_MARKER, PCB_TARGET
+from ._containers import BOARD_ITEM_CONTAINER, BOARD_LISTENER, DELETED_BOARD_ITEM, MARKER_BASE, PCB_MARKER, PCB_TARGET
 from ._board import *
 from ._export_functions import *
 from ._pcb_io import *

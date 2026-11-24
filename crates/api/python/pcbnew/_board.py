@@ -369,13 +369,13 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return list(self._tracks())
 
     def Tracks(self):
-        return items.TRACKS(self._tracks())
+        return items.live_deque(self, "tracks", items.TRACKS, self._tracks())
 
     def GetDrawings(self):
         return list(self._drawings())
 
     def Drawings(self):
-        return items.DRAWINGS(self._drawings())
+        return items.live_deque(self, "drawings", items.DRAWINGS, self._drawings())
 
     def IsEmpty(self):
         return not (self._drawings() or self._footprints() or self._tracks() or self._zones())

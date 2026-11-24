@@ -9,6 +9,7 @@ from kipy.proto.common.types import base_types_pb2 as base
 
 from ._kiid import KIID
 from ._session import Session
+from ._vector import _SwigDeque
 
 from . import _constants as C
 from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
@@ -211,15 +212,23 @@ class ItemList(list):
         self.append(item)
 
 
-class TRACKS(ItemList):
+def live_deque(owner, key, kind, source):
+    store = owner.__dict__.setdefault("_live_deques", {})
+    entry = store.get(key)
+    if entry is None or entry[0] is not source or len(entry[2]) != len(source) or any(a is not b for a, b in zip(entry[2], source)):
+        entry = store[key] = (source, kind(source), list(source))
+    return entry[1]
+
+
+class TRACKS(_SwigDeque):
     pass
 
 
-class DRAWINGS(ItemList):
+class DRAWINGS(_SwigDeque):
     pass
 
 
-class PADS(ItemList):
+class PADS(_SwigDeque):
     pass
 
 
@@ -481,11 +490,11 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
         return editor_commands.BoundingBoxMode.BBM_ITEM_ONLY
 
     def GetBoundingBox(self):
-        board = self._board
-        if board is not None and board._session is not None and self.m_Uuid.AsString():
-            box = board._bounding_box(self, self._bounding_box_mode())
-            if box is not None:
-                return box
+        with self._present() as present:
+            if present:
+                box = self._board._bounding_box(self, self._bounding_box_mode())
+                if box is not None:
+                    return box
         return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
 
 

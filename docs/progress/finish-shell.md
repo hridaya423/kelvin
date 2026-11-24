@@ -15,9 +15,10 @@ Branch `t3/shell-symbol-properties`. Build directory `C:/kelvin-build/target-she
 - Select Connection and Expand Connection: pins of the answer are tagged, emphasised and carry handles; test `select_connection_adds_the_pins_of_the_answer_by_their_uuid_and_the_other_commands_leave_them_alone`.
 - Scripting Console (`02-actions-pcb.md:216`): note turned into a line of `docs/polish-list.md`.
 
+- Eeschema display options, net collision marker (`11-dialogs.md:181`): `SCH_DRAG_NET_COLLISION_MONITOR` ported (query `schematic.drag_net_collision`, overlay in the drag preview, not-allowed cursor); tests in `sch_drag/net_collision_tests.rs` and `tools/net_collision.rs`; snapshot `D:/kelvin/snaps/shell/sheet-drag-net-collision.png` judged. Left out: the marker for a plain move (M key), which Kelvin previews without the engine.
+
 ## Open
 
-- Eeschema display options, net collision marker width (`11-dialogs.md:181`): the setting `selection.drag_net_collision_width` has no reader. KiCad draws it from `SCH_DRAG_NET_COLLISION_MONITOR` (`sch_drag_net_collision.cpp`, 698 lines), which needs the net codes of the dragged items at each cursor motion (preview net assignments) and the live connection graph. Kelvin's Drag preview (`item.drag`, key G) does not compute those. Needs its own slice in the schematic rows.
 - Rendering rows `13-core.md:159` and `:162` (speed rows): not worked, by order.
 
 - DRC (not my rows): `drc-rules` shows 2 fixtures different, `geometry` and `via-count`. The violation `too_many_vias` names another track of the same net than KiCad does (for example `Track [/Va_N] on In9.Cu, length 0.1320 mm` in KiCad, `Track (arc) ... length 0.4147 mm` in Kelvin). Cause: the item order of a connection in `pcb/drc/matched_length.rs` (`file_order` against KiCad's `std::set` of pointers). Owner: the DRC rows.

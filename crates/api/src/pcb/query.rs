@@ -15,14 +15,14 @@ use crate::kiapi::board::commands as bc;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::server::{bad_request, unhandled};
 
-struct Arguments(Value);
+pub(super) struct Arguments(Value);
 
 impl Arguments {
-    fn integer(&self, name: &str) -> i64 {
+    pub(super) fn integer(&self, name: &str) -> i64 {
         self.0.get(name).and_then(Value::as_i64).unwrap_or(0)
     }
 
-    fn flag(&self, name: &str) -> bool {
+    pub(super) fn flag(&self, name: &str) -> bool {
         self.0.get(name).and_then(Value::as_bool).unwrap_or(false)
     }
 
@@ -70,7 +70,7 @@ fn answer(board: &Board, data: &ConnectivityData, name: &str, arguments: &Argume
             let islands = data.zone_island_connections(arguments.item(board, "item")?, PcbLayerId(arguments.integer("layer") as i32));
             json!({ "islands": islands.iter().map(|island| identifiers(board, &island.iter().copied().collect::<Vec<_>>())).collect::<Vec<_>>() })
         }
-        _ => return Err(bad_request(format!("unknown query {name}"))),
+        _ => return super::query_board::answer(board, name, arguments),
     })
 }
 

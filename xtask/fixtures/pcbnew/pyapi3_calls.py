@@ -90,10 +90,6 @@ call("b3.zone_intersection.pairs", lambda: [b3.TestZoneIntersection(first, secon
 call("b3.zone_intersection.bad", lambda: b3.TestZoneIntersection(5, 6))
 call("b3.update_board_outline", lambda: b3.UpdateBoardOutline())
 call("b3.board_outline.type", lambda: tn(b3.BoardOutline()))
-call("b3.polygon_outlines", lambda: (lambda outlines: (b3.GetBoardPolygonOutlines(outlines, True), outlines.OutlineCount(), outlines.FullPointCount()))(pcbnew.SHAPE_POLY_SET()))
-call("b3.polygon_outlines.no_infer", lambda: (lambda outlines: (b3.GetBoardPolygonOutlines(outlines, False), outlines.OutlineCount(), outlines.FullPointCount()))(pcbnew.SHAPE_POLY_SET()))
-call("b3.polygon_outlines.arcs", lambda: (lambda outlines: (b3.GetBoardPolygonOutlines(outlines, True, None, True, True), outlines.OutlineCount(), outlines.FullPointCount()))(pcbnew.SHAPE_POLY_SET()))
-call("b3.polygon_outlines.bad", lambda: b3.GetBoardPolygonOutlines(5, True))
 call("b3.flip_layer", lambda: [b3.FlipLayer(layer) for layer in (0, 1, 2, 4, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59)])
 call("b3.flip_layer.bad", lambda: b3.FlipLayer("x"))
 call("b3.points.type", lambda: [tn(b3.Points()), len(b3.Points())])
@@ -186,3 +182,14 @@ call("b3.visible.default_list", lambda: [element for element in range(pcbnew.GAL
 call("b3.visible.set_element", lambda: (bv.SetElementVisibility(pcbnew.LAYER_VIAS, False), bv.IsElementVisible(pcbnew.LAYER_VIAS), bv.GetVisibleElements().Contains(pcbnew.LAYER_VIAS)))
 call("b3.visible.set_all", lambda: (bv.SetVisibleAlls(), [element for element in range(pcbnew.GAL_LAYER_ID_START, pcbnew.GAL_LAYER_ID_END) if bv.IsElementVisible(element)])[1])
 call("b3.visible.mask_roundtrip", lambda: (lambda mask: (mask.set(pcbnew.LAYER_VIAS), bv.SetVisibleElements(mask), bv.IsElementVisible(pcbnew.LAYER_VIAS), bv.IsElementVisible(pcbnew.LAYER_RATSNEST)))(pcbnew.GAL_SET())[2:])
+
+def outline_summary(board, *arguments):
+    outlines = pcbnew.SHAPE_POLY_SET()
+    ok = board.GetBoardPolygonOutlines(outlines, *arguments)
+    return (ok, outlines.OutlineCount(), [(outlines.Outline(i).PointCount(), outlines.HoleCount(i), [outlines.Hole(i, h).PointCount() for h in range(outlines.HoleCount(i))]) for i in range(outlines.OutlineCount())])
+
+
+call("b3.polygon_outlines", lambda: outline_summary(b3, True))
+call("b3.polygon_outlines.no_infer", lambda: outline_summary(b3, False))
+call("b3.polygon_outlines.npth", lambda: outline_summary(b3, True, None, False, True))
+call("b3.polygon_outlines.bad", lambda: b3.GetBoardPolygonOutlines(5, True))

@@ -4,9 +4,9 @@
 | ActionPlugin | 8 | 8 |  |
 | BASE_SET | 0 | 0 |  |
 | BOARD | 214 | 214 |  |
-| BOARD_CONNECTED_ITEM | 35 | 37 | PackNet, UnpackNet |
+| BOARD_CONNECTED_ITEM | 37 | 37 |  |
 | BOARD_DESIGN_SETTINGS | 131 | 131 |  |
-| BOARD_ITEM | 61 | 62 | SetStartEnd |
+| BOARD_ITEM | 62 | 62 |  |
 | BOARD_ITEM_CONTAINER | 6 | 6 |  |
 | BOARD_LISTENER | 10 | 10 |  |
 | BOX2I | 47 | 47 |  |
@@ -18,22 +18,22 @@
 | D356_RECORD | 17 | 17 |  |
 | DELETED_BOARD_ITEM | 2 | 2 |  |
 | DIFF_PAIR_DIMENSION | 3 | 3 |  |
-| DRAWINGS | 9 | 22 | assign, begin, end, erase, get_allocator, iterator, pop_back, pop_front, push_front, rbegin, rend, resize, swap |
+| DRAWINGS | 22 | 22 |  |
 | DRILL_PRECISION | 3 | 3 |  |
 | DRILL_SPAN | 9 | 9 |  |
 | DRILL_TOOL | 9 | 9 |  |
 | EDA_ANGLE | 26 | 26 |  |
-| EDA_GROUP | 12 | 12 |  |
-| EDA_ITEM | 60 | 63 | GetPosition, HitTest, SetPosition |
+| EDA_GROUP | 1 | 12 | AddItem, ContainsItem, GetDesignBlockLibId, GetGroupMemberIds, GetItems, GetName, HasDesignBlockLink, RemoveAll, RemoveItem, SetDesignBlockLibId, SetName |
+| EDA_ITEM | 63 | 63 |  |
 | EDA_IU_SCALE | 9 | 9 |  |
-| EDA_SHAPE | 44 | 96 | CalcArcAngles, Compare, Deserialize, GetHatchLines, GetHatching, GetLineStyle, MakeEffectiveShapes, MakeEffectiveShapesForHitTesting, MakeEffectiveShapesForStroking, RebuildBezierToSegmentsPointsList, Serialize, SetArcAngle, SetArcAngleAndEnd, SetArcGeometry, SetBezierC1, SetBezierC2, SetBottom, SetCachedArcData, SetCenter, SetCenterX, SetCenterY, SetCornerRadius, SetEnd, SetEndX, SetEndY, SetFillColor, SetFillMode, SetFillModeProp, SetFilled, SetHatchingDirty, SetIsProxyItem, SetLeft, SetLineColor, SetLineStyle, SetPolyPoints, SetPolyShape, SetRadius, SetRectangle, SetRectangleHeight, SetRectangleWidth, SetRight, SetShape, SetStart, SetStartX, SetStartY, SetTop, SetWidth, ShapeGetMsgPanelInfo, Similarity, SwapShape, TransformShapeToPolygon, UpdateHatching |
+| EDA_SHAPE | 96 | 96 |  |
 | EDA_SHAPE_HATCH_CACHE_DATA | 2 | 2 |  |
-| EDA_TEXT | 61 | 95 | AddRenderCacheGlyph, ClearBoundingBoxCache, ClearRenderCache, Compare, CopyText, Deserialize, Empty, EvaluateText, FlipHJustify, Format, GetDrawFont, GetFont, GetInterline, GetLinePositions, GetRenderCache, GetTextBox, Print, RemoveHyperlink, Replace, ResolveFont, Serialize, SetActiveUrl, SetAutoThickness, SetFont, SetFontProp, SetHyperlink, SetTextColor, SetUnresolvedFontName, SetupRenderCache, Similarity, SwapAttributes, SwapText, TextHitTest, ValidateHyperlink |
+| EDA_TEXT | 95 | 95 |  |
 | EXCELLON_WRITER | 5 | 5 |  |
 | EXPORTER_VRML | 1 | 1 |  |
 | FILE_LINE_READER | 3 | 3 |  |
 | FILE_OUTPUTFORMATTER | 0 | 0 |  |
-| FOOTPRINT | 99 | 195 | Add3DModel, AddNetTiePadGroup, AddVariant, ApplyDefaultSettings, AutoPositionFields, BuildCourtyardCaches, BuildNetTieCache, CheckClippedSilk, CheckFootprintAttributes, CheckNetTiePadGroups, CheckNetTies, CheckPads, CheckShortingPads, ClearAllNets, ClearNetTiePadGroups, ClearTransientComponentClassNames, CoverageRatio, DeleteVariant, Deserialize, DuplicateItem, EmbedFonts, FixUpPadsForBoard, FixUuids, FootprintNeedsUpdate, GetBoundingHull, GetCachedCourtyard, GetComponentClass, GetContextualTextVars, GetCourtyard, GetCoverageArea, GetDNPForVariant, GetExcludedFromBOMForVariant, GetExcludedFromPosFilesForVariant, GetFieldShownText, GetFieldValueForVariant, GetFonts, GetFpPadsLocalBbox, GetJumperPadGroup, GetLayerBoundingBox, GetNetTieCache, GetNetTiePads, GetNextFieldOrdinal, GetNextPadNumber, GetPad, GetSearchTerms, GetStaticComponentClass, GetTransientComponentClassNames, GetUnitInfo, GetVariant, GetVariants, Groups, HasVariant, HitTestAccurate, HitTestOnLayer, IncrementReference, InvalidateComponentClassCache, InvalidateGeometryCaches, IsLibNameValid, JumperPadGroups, MapPadNumbersToNetTieGroups, Models, MoveAnchorPosition, Points, RecomputeComponentClass, RenameVariant, ResolveComponentClassNames, ResolveTextVar, Serialize, SetAllowMissingCourtyard, SetAllowSolderMaskBridges, SetDuplicatePadNumbersAreJumpers, SetFPID, SetFPIDAsString, SetField, SetFields, SetFileFormatVersionAtLoad, SetFilters, SetInitialComments, SetIsPlaced, SetLink, SetNeedsPlaced, SetPath, SetPrivateLayers, SetSheetfile, SetSheetname, SetStackupLayers, SetStackupMode, SetStaticComponentClass, SetTransientComponentClassNames, SetUnitInfo, SetVariant, StringLibNameInvalidChars, TransformFPShapesToPolySet, TransformFPTextToPolySet, TransformPadsToPolySet, ViewGetLOD |
+| FOOTPRINT | 195 | 195 |  |
 | FOOTPRINTS | 22 | 22 |  |
 | FOOTPRINT_COURTYARD_CACHE_DATA | 4 | 4 |  |
 | FOOTPRINT_GEOMETRY_CACHE_DATA | 6 | 6 |  |
@@ -82,36 +82,36 @@
 | NETNAMES_MAP | 25 | 25 |  |
 | NET_SETTINGS | 32 | 32 |  |
 | OUTPUTFORMATTER | 5 | 5 |  |
-| PAD | 213 | 234 | AddPrimitive, AddPrimitivePoly, AddPrimitiveShape, AppendPrimitives, BuildEffectivePolygon, BuildEffectiveShapes, CanFlashLayer, CheckPad, DeletePrimitivesList, FlipPrimitives, GetBoundingRadius, GetCustomShapeAsPolygon, GetEffectivePolygon, GetPrimitives, GetSolderMaskExpansion, GetSolderPasteMargin, ImportSettingsFrom, Recombine, ReplacePrimitives, TransformHoleToPolygon, ViewGetLOD |
-| PADS | 9 | 22 | assign, begin, end, erase, get_allocator, iterator, pop_back, pop_front, push_front, rbegin, rend, resize, swap |
+| PAD | 234 | 234 |  |
+| PADS | 22 | 22 |  |
 | PADSTACK | 85 | 85 |  |
 | PADS_VEC | 22 | 22 |  |
-| PCB_ARC | 10 | 14 | Deserialize, IsCCW, IsDegenerated, Serialize |
-| PCB_BARCODE | 5 | 50 | AssembleBarcode, Compare, ComputeBarcode, ComputeTextPoly, Deserialize, GetAngle, GetBoundingHull, GetErrorCorrection, GetHeight, GetKind, GetLastError, GetMargin, GetMarginX, GetMarginY, GetOrientation, GetPolyShape, GetShowText, GetShownText, GetSymbolPoly, GetText, GetTextPoly, GetTextSize, GetWidth, KeepSquare, Serialize, SetBarcodeErrorCorrection, SetBarcodeHeight, SetBarcodeKind, SetBarcodeText, SetBarcodeWidth, SetErrorCorrection, SetHeight, SetKind, SetMargin, SetMarginX, SetMarginY, SetOrientation, SetRect, SetShowText, SetText, SetTextSize, SetWidth, Text, ViewGetLOD, swapData |
-| PCB_DIMENSION_BASE | 52 | 61 | ChangeTextAngleDegrees, Deserialize, GetShapes, GetTextAngleDegreesProp, Serialize, SetAutoUnits, SetMeasuredValue, SetUnits, UpdateUnits |
-| PCB_DIM_ALIGNED | 6 | 14 | ChangeExtensionHeight, ChangeHeight, Deserialize, GetAngle, GetCrossbarEnd, GetCrossbarStart, Serialize, UpdateHeight |
-| PCB_DIM_CENTER | 2 | 4 | Deserialize, Serialize |
-| PCB_DIM_LEADER | 2 | 7 | ChangeTextBorder, Deserialize, GetTextBorder, Serialize, SetTextBorder |
-| PCB_DIM_ORTHOGONAL | 2 | 8 | DIR_HORIZONTAL, DIR_VERTICAL, Deserialize, GetOrientation, Serialize, SetOrientation |
-| PCB_DIM_RADIAL | 2 | 8 | ChangeLeaderLength, Deserialize, GetKnee, GetLeaderLength, Serialize, SetLeaderLength |
-| PCB_FIELD | 9 | 19 | CloneField, Deserialize, GetCanonicalName, GetOrdinal, HasHypertext, IsComponentClass, Serialize, SetName, SetOrdinal, ViewGetLOD |
+| PCB_ARC | 14 | 14 |  |
+| PCB_BARCODE | 50 | 50 |  |
+| PCB_DIMENSION_BASE | 61 | 61 |  |
+| PCB_DIM_ALIGNED | 14 | 14 |  |
+| PCB_DIM_CENTER | 4 | 4 |  |
+| PCB_DIM_LEADER | 7 | 7 |  |
+| PCB_DIM_ORTHOGONAL | 8 | 8 |  |
+| PCB_DIM_RADIAL | 8 | 8 |  |
+| PCB_FIELD | 19 | 19 |  |
 | PCB_FIELDS | 22 | 22 |  |
 | PCB_FIELD_VEC | 22 | 22 |  |
-| PCB_GROUP | 7 | 14 | DeepClone, DeepDuplicate, Deserialize, Serialize, TopLevelGroup, ViewGetLOD, WithinScope |
+| PCB_GROUP | 14 | 14 |  |
 | PCB_IO | 23 | 23 |  |
 | PCB_IO_KICAD_SEXPR | 20 | 20 |  |
 | PCB_IO_MGR | 28 | 28 |  |
 | PCB_MARKER | 11 | 11 |  |
 | PCB_PLOT_PARAMS | 104 | 104 |  |
 | PCB_POINTS | 22 | 22 |  |
-| PCB_REFERENCE_IMAGE | 4 | 8 | Deserialize, GetReferenceImage, Serialize, ViewGetLOD |
-| PCB_SHAPE | 14 | 20 | Deserialize, GetCorners, Scale, Serialize, SetIsProxyItem, ViewGetLOD |
+| PCB_REFERENCE_IMAGE | 8 | 8 |  |
+| PCB_SHAPE | 20 | 20 |  |
 | PCB_TABLE | 57 | 57 |  |
 | PCB_TARGET | 11 | 11 |  |
-| PCB_TEXT | 7 | 15 | Deserialize, GetKnockoutCache, KeepUpright, Serialize, ShowSyntaxHelp, TextHitTest, TransformTextToPolySet, ViewGetLOD |
-| PCB_TEXTBOX | 7 | 25 | Deserialize, GetBorderWidth, GetLegacyTextMargin, GetMarginBottom, GetMarginLeft, GetMarginRight, GetMarginTop, GetMinSize, IsBorderEnabled, Serialize, SetBorderEnabled, SetBorderWidth, SetMarginBottom, SetMarginLeft, SetMarginRight, SetMarginTop, TransformTextToPolySet, ViewGetLOD |
-| PCB_TRACK | 28 | 34 | ApproxCollinear, Deserialize, GetEndPoint, GetWidthConstraint, Serialize, ViewGetLOD |
-| PCB_VIA | 67 | 132 | ClearSecondaryDrillSize, ClearTertiaryDrillSize, ClearZoneLayerOverrides, ConditionallyFlashed, Deserialize, FlashLayer, GetBackPostMachining, GetDrillConstraint, GetFrontPostMachining, GetMinAnnulus, GetOutermostConnectedLayers, GetPostMachiningKnockout, GetPrimaryDrillCapped, GetPrimaryDrillFilled, GetWidthConstraint, GetZoneLayerOverride, HasValidLayerPair, IsBackdrilledOrPostMachined, LayerPair, SanitizeLayers, Serialize, SetBackCoveringMode, SetBackPluggingMode, SetBackPostMachining, SetBackPostMachiningAngle, SetBackPostMachiningDepth, SetBackPostMachiningMode, SetBackPostMachiningSize, SetBackTentingMode, SetBackdrillMode, SetBottomBackdrillLayer, SetBottomBackdrillSize, SetBottomLayer, SetCappingMode, SetDrillDefault, SetFillingMode, SetFrontCoveringMode, SetFrontPluggingMode, SetFrontPostMachining, SetFrontPostMachiningAngle, SetFrontPostMachiningDepth, SetFrontPostMachiningMode, SetFrontPostMachiningSize, SetFrontTentingMode, SetFrontWidth, SetIsFree, SetIsNotFree, SetKeepStartEnd, SetLayerPair, SetPadstack, SetPrimaryDrillCapped, SetPrimaryDrillCappedFlag, SetPrimaryDrillFilled, SetPrimaryDrillFilledFlag, SetRemoveUnconnected, SetSecondaryDrillEndLayer, SetSecondaryDrillStartLayer, SetTertiaryDrillEndLayer, SetTertiaryDrillStartLayer, SetTopBackdrillLayer, SetTopBackdrillSize, SetTopLayer, SetZoneLayerOverride, ValidateViaParameters, ViewGetLOD |
+| PCB_TEXT | 15 | 15 |  |
+| PCB_TEXTBOX | 25 | 25 |  |
+| PCB_TRACK | 34 | 34 |  |
+| PCB_VIA | 132 | 132 |  |
 | PLACE_FILE_EXPORTER | 7 | 7 |  |
 | PLOTTER | 74 | 74 |  |
 | PLOT_CONTROLLER | 13 | 13 |  |
@@ -124,7 +124,7 @@
 | PYTHON_FOOTPRINT_WIZARD_LIST | 2 | 2 |  |
 | RN_DYNAMIC_LINE | 3 | 3 |  |
 | SEG | 33 | 33 |  |
-| SETTINGS_MANAGER | 6 | 41 | AddNewColorSettings, BackupProject, ClearFileHistory, FlushAndRelease, GetAutosaveRootForProject, GetBackupRootForProject, GetColorSettingsPath, GetLocalHistoryDirForPath, GetLocalHistoryDirForProject, GetMigratedColorSettings, GetPathForSettingsFile, GetPreviousVersionPaths, GetProject, GetProjectBackupsPath, GetProjectForPath, GetSettingsVersion, GetToolbarSettingsPath, IsProjectOpen, IsProjectOpenNotDummy, IsSettingsPathValid, Load, LoadProject, MigrateFromPreviousVersion, Prj, ReloadColorSettings, ResetToDefaults, Save, SaveColorSettings, SaveProject, SaveProjectAs, SaveProjectCopy, SetKiway, SettingsDirectoryValid, TriggerBackupIfNeeded, UnloadProject |
+| SETTINGS_MANAGER | 41 | 41 |  |
 | SHAPE | 22 | 22 |  |
 | SHAPE_ARC | 26 | 26 |  |
 | SHAPE_BASE | 5 | 5 |  |
@@ -146,7 +146,7 @@
 | TEXT_ATTRIBUTES | 17 | 17 |  |
 | TEXT_ITEM_INFO | 3 | 3 |  |
 | TITLE_BLOCK | 17 | 17 |  |
-| TRACKS | 9 | 22 | assign, begin, end, erase, get_allocator, iterator, pop_back, pop_front, push_front, rbegin, rend, resize, swap |
+| TRACKS | 22 | 22 |  |
 | TRACKS_VEC | 22 | 22 |  |
 | UNITS_PROVIDER | 16 | 16 |  |
 | UTF8 | 17 | 17 |  |
@@ -161,11 +161,11 @@
 | VECTOR_VECTOR2I | 22 | 22 |  |
 | VIA_DIMENSION | 2 | 2 |  |
 | VIA_DIMENSION_Vector | 22 | 22 |  |
-| ZONE | 52 | 131 | AddPolygon, AppendCorner, BuildHashValue, BuildSmoothedPoly, CIterateWithHoles, CacheBoundingBox, CacheTriangulation, CalculateFilledArea, CalculateOutlineArea, Deserialize, GetFill, GetFillFlag, GetHashValue, GetHatchLines, GetInteractingZones, GetTeardropAreaType, HatchBorder, HigherPriority, HitTestCutout, HitTestFilledArea, HitTestForCorner, HitTestForEdge, InitDataFromSrcInCopyCtor, IsIsland, Iterate, IterateWithHoles, LayerProperties, MoveEdge, NeedRefill, NewHole, Outline, RemoveAllContours, RemoveCutout, SameNet, Serialize, SetBorderDisplayStyle, SetBorderHatchPitch, SetCornerRadius, SetCornerSmoothingType, SetDoNotAllowFootprints, SetDoNotAllowPads, SetDoNotAllowTracks, SetDoNotAllowVias, SetDoNotAllowZoneFills, SetFillFlag, SetFillMode, SetFilledPolysList, SetHatchBorderAlgorithm, SetHatchGap, SetHatchHoleMinArea, SetHatchOrientation, SetHatchSmoothingLevel, SetHatchSmoothingValue, SetHatchStyle, SetHatchThickness, SetIsFilled, SetIsIsland, SetIsRuleArea, SetIslandRemovalMode, SetLayerProperties, SetLayerSetAndRemoveUnusedFills, SetLocalClearance, SetLocalFlags, SetMinIslandArea, SetMinThickness, SetNeedRefill, SetOutline, SetPadConnection, SetPlacementAreaEnabled, SetPlacementAreaSource, SetPlacementAreaSourceType, SetTeardropAreaType, SetThermalReliefGap, SetThermalReliefSpokeWidth, TransformSmoothedOutlineToPolygon, TransformSolidAreasShapesToPolygon, UnFill, UnHatchBorder, ViewGetLOD |
+| ZONE | 131 | 131 |  |
 | ZONES | 22 | 22 |  |
 | ZONE_FILLER | 4 | 4 |  |
 | ZONE_LAYER_PROPERTIES | 1 | 1 |  |
-| ZONE_SETTINGS | 34 | 57 | ExportSetting, SetupLayersList, m_BorderHatchPitch, m_FillMode, m_HatchBorderAlgorithm, m_HatchGap, m_HatchHoleMinArea, m_HatchOrientation, m_HatchSmoothingLevel, m_HatchSmoothingValue, m_HatchThickness, m_LayerProperties, m_Layers, m_Locked, m_Name, m_Netcode, m_TeardropType, m_ThermalReliefGap, m_ThermalReliefSpokeWidth, m_ZoneBorderDisplayStyle, m_ZoneClearance, m_ZoneMinThickness, m_ZonePriority |
+| ZONE_SETTINGS | 57 | 57 |  |
 | _SwigNonDynamicMeta | 0 | 0 |  |
 | base_seqVect | 22 | 22 |  |
 | cmp_drawings | 0 | 0 |  |
@@ -185,13 +185,14 @@ Names of KiCad's `dir(pcbnew)` that the package lacks:
 - classes (0): 
 - functions (0): 
 - constants other than integers (0): 
-- base classes that a present class lacks (1): PCB_TEXTBOX lacks the base PCB_SHAPE
+- base classes that a present class lacks (0): 
 
-coverage: classes 180 of 180, class members 3482 of 4077, functions 193 of 193, integers 870 of 870
+coverage: classes 180 of 180, class members 4065 of 4077, functions 193 of 193, integers 870 of 870
 
 Calls that open an assert dialog in KiCad (a modal wx dialog that freezes a headless Python; `calls.py` and `read_calls.py` hold none of them):
 - `ActionPlugin.register() and ActionPlugin.deregister()`: headless, `action_plugin.cpp:163` asserts `PgmOrNull()` in `register_action()`; `calls.py` runs no registration and no plugin module that registers an action; `GetPluginPath()` needs `register()`, so it is not in the call list
 - `PCB_VIA.GetWidth()`: called without a layer, `pcb_track.cpp:387` asserts `PCB_VIA::GetWidth called without a layer argument`; the call list uses `GetWidth(F_Cu)`
+- `GetStroke() and SetStroke() of every class other than PCB_SHAPE`: `board_item.cpp:154` asserts `GetStroke() not defined by <class>`; `pyapi_read_calls.py` calls `GetStroke` on shapes only
 - `PCB_SHAPE.GetCorners() on a segment`: `pcb_shape.cpp:491` asserts `PCB_SHAPE::GetCorners: unimplemented for S_SEGMENT`; `read_calls.py` skips the member
 
 Calls that the package does not provide, with the reason (each raises `NotImplementedError`):

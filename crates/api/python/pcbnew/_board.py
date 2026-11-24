@@ -403,7 +403,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         if include_zones_in_footprints:
             for footprint in self._footprints():
                 zones.extend(footprint._zones)
-        return zones
+        from ._board_extra import pointer
+
+        return pointer("std::list< ZONE *,std::allocator< ZONE * > > *", zones)
 
     def GetAreaCount(self):
         return len(self._zones())
@@ -566,7 +568,9 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         codes.add(int(net_code))
 
     def GetHighLightNetCodes(self):
-        return set(getattr(self, "_highlight_nets", set()))
+        from ._board_extra import pointer
+
+        return pointer("std::set< int,std::less< int >,std::allocator< int > > *", set(getattr(self, "_highlight_nets", set())))
 
     def ResetNetHighLight(self):
         self._highlight_nets = set()
@@ -797,6 +801,8 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return CONNECTIVITY_DATA._for(self)
 
     def IsLayerEnabled(self, layer):
+        if not isinstance(layer, int):
+            raise TypeError("in method 'BOARD_IsLayerEnabled', argument 2 of type 'PCB_LAYER_ID'")
         return int(layer) in {int(item) for item in self.GetEnabledLayers().Seq()}
 
     def _layer_types(self):
@@ -842,7 +848,11 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
 
     @staticmethod
     def GetStandardLayerName(layer):
-        return canonical_layer_name(layer)
+        from ._functions import LayerName
+
+        if not isinstance(layer, int):
+            raise TypeError("in method 'BOARD_GetStandardLayerName', argument 1 of type 'PCB_LAYER_ID'")
+        return LayerName(layer)
 
     def _flush(self):
         session = self._session

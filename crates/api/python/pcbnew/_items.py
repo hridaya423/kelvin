@@ -299,7 +299,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
         return self._board
 
     def IsType(self, types):
-        return self._type in types
+        raise TypeError("in method 'EDA_ITEM_IsType', argument 2 of type 'std::vector< KICAD_T,std::allocator< KICAD_T > > const &'")
 
     def GetFlags(self):
         return self._flags
@@ -697,6 +697,8 @@ class PCB_TRACK(TRACK_VIEW, TRACK_GEOMETRY, TRACK_EXTRA, BOARD_CONNECTED_ITEM, S
         return vector(self._proto.end)
 
     def IsPointOnEnds(self, point, min_dist=0):
+        if not isinstance(point, VECTOR2I):
+            raise TypeError("in method 'PCB_TRACK_IsPointOnEnds', argument 2 of type 'VECTOR2I const &'")
         result = 0
         if min_dist < 0:
             min_dist = self.GetWidth() // 2
@@ -1512,13 +1514,17 @@ class ZONE(ZONE_VIEW, ZONE_GEOMETRY, ZONE_EXTRA, BOARD_CONNECTED_ITEM):
     def GetFilledPolysList(self, layer):
         from ._shape import SHAPE_POLY_SET
 
+        if not isinstance(layer, int):
+            raise TypeError("in method 'ZONE_GetFilledPolysList', argument 2 of type 'PCB_LAYER_ID'")
         for fill in self._proto.filled_polygons:
             if layer_from_proto(fill.layer) == layer:
                 return SHAPE_POLY_SET._from_message(fill.shapes.polygons)
         return SHAPE_POLY_SET()
 
     def HasFilledPolysForLayer(self, layer):
-        return any(layer_from_proto(fill.layer) == layer and len(fill.shapes.polygons) for fill in self._proto.filled_polygons)
+        if not isinstance(layer, int):
+            raise TypeError("in method 'ZONE_HasFilledPolysForLayer', argument 2 of type 'PCB_LAYER_ID'")
+        return any(layer_from_proto(fill.layer) == layer for fill in self._proto.filled_polygons)
 
     def GetCornerPosition(self, index):
         nodes = [node for polygon in self._proto.outline.polygons for node in polygon.outline.nodes]

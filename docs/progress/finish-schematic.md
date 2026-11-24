@@ -20,3 +20,5 @@ Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/t
 - Pin layout cache, stacked pin handling: closed (seven QA cases ported and pass).
 - Preferences Symbol Editor > Toolbars: closed (one strip only; polish list).
 - Cross-probing pin and pad as target: closed (unit of the library pin checked, test added; status text on sheet change on the polish list).
+- Export Netlist (03:161): closed (plugin exporter list was built by the dialogs row; test passes).
+- Context menu 04:198 stays open: Pin Wire does not start the drag tool afterwards; a click on a symbol pin selects the symbol, not the pin (hit-test change); the pin highlight is done.

@@ -16,7 +16,7 @@ use kelvin_engine::sch::screen::{SchItem, Screen};
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::eeschema_settings::EeschemaSettings;
 use kelvin_render::sch::{
-    Connectivity, ItemHandles, NetHighlight, OperatingOverlay, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
+    Connectivity, ItemHandles, NetHighlight, OperatingOverlay, PIN_PART_BASE, PartHandles, SchRenderSettings, SchematicSettings, ScreenMarker, SheetContext, SheetNets, SheetScene,
     build_sheet_scene, cross_probe_connection, net_highlights, nets_highlights, operating_point_overlay, sheet_nets,
 };
 use kelvin_render::{Emphasis, Handle, Scene};
@@ -325,13 +325,18 @@ impl Sheets {
 }
 
 fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
-    let pins = screen.items.iter().filter_map(|item| match item {
-        SchItem::Symbol(symbol) => Some(symbol.pins.iter().map(|pin| SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles: Vec::new(), cell: None })),
+    let known = &parts;
+    let pins = screen.items.iter().enumerate().filter_map(|(item, schematic_item)| match schematic_item {
+        SchItem::Symbol(symbol) => Some(symbol.pins.iter().enumerate().map(move |(at, pin)| {
+            let part = PIN_PART_BASE + at as u32;
+            let handles = known.iter().find(|candidate| candidate.item == item && candidate.part == part).map(|found| found.handles.clone()).unwrap_or_default();
+            SubItem { id: pin.uuid, kind: "symbol pin", label: format!("Pin {}", pin.number), handles, cell: None }
+        })),
         _ => None,
     });
     let pins: Vec<SubItem> = pins.flatten().collect();
     parts
-        .into_iter()
+        .iter()
         .filter_map(|part| {
             let (id, kind, label, cell) = match screen.items.get(part.item)? {
                 SchItem::Sheet(sheet) => {
@@ -345,7 +350,7 @@ fn sub_items(screen: &Screen, parts: Vec<PartHandles>) -> Vec<SubItem> {
                 }
                 _ => return None,
             };
-            Some(SubItem { id, kind, label, handles: part.handles, cell })
+            Some(SubItem { id, kind, label, handles: part.handles.clone(), cell })
         })
         .chain(pins)
         .collect()

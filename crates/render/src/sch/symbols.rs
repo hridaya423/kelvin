@@ -20,7 +20,7 @@ use kelvin_engine::settings::layer_ids::*;
 
 use super::context::Owner;
 use super::dangling::transform_coordinate;
-use super::gal::{Prim, tag_part};
+use super::gal::{PIN_PART_BASE, Prim, tag_part};
 use super::painter::Painter;
 use super::settings::{DEFAULT_LINE_WIDTH_MILS, EXCLUDE_FROM_SIMULATION_LINE_WIDTH_MILS};
 use super::pins::{mirror_pin, pin_root, rotate_pin_ccw, stacked_text_side_flipped, target_pin_radius, PinParent, PlacedPin};
@@ -487,6 +487,10 @@ impl Painter<'_> {
                     }
                     if self.settings.tag_parts {
                         tag_part(out, start, k);
+                    } else if let Placed::Pin(pin) = entry
+                        && let Some(at) = symbol.pins.iter().position(|symbol_pin| symbol_pin.uuid == pin.uuid)
+                    {
+                        tag_part(out, start, PIN_PART_BASE as usize + at);
                     }
                 }
             }

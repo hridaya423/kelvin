@@ -327,6 +327,19 @@ fn a_pad_mail_and_a_p_entry_select_the_pin_and_the_status_line_says_what_was_fou
 }
 
 #[test]
+fn a_selected_symbol_pin_brightens_its_own_drawing_and_not_the_pins_of_the_symbol_around_it() {
+    let Some(mut s) = opened(HIERARCHY, View::Schematic) else { return };
+    let component = s.doc.components.iter().find(|component| s.pin_of(&component.reference, "1").is_some()).expect("a symbol with a pin 1").clone();
+    let (pin, sheet) = s.pin_of(&component.reference, "1").unwrap();
+    s.go_to_sheet(sheet);
+    let sheets = s.sheets.as_ref().unwrap();
+    let handles: Vec<_> = sheets.subs.iter().filter(|sub| sub.id == pin).flat_map(|sub| sub.handles.clone()).collect();
+    assert!(!handles.is_empty(), "the drawing of the pin is known to the canvas");
+    let others: Vec<_> = sheets.subs.iter().filter(|sub| sub.id != pin && sub.kind == "symbol pin").flat_map(|sub| sub.handles.clone()).collect();
+    assert!(others.iter().all(|handle| !handles.contains(handle)), "no drawing belongs to two pins");
+}
+
+#[test]
 fn a_pin_of_another_unit_of_a_multi_unit_symbol_is_not_the_target_of_a_pad_mail() {
     use kelvin_engine::sch::lib_symbol::LibItem;
     use kelvin_engine::sch::screen::SchItem;

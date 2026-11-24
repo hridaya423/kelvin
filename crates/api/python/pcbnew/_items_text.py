@@ -590,9 +590,12 @@ class PCB_FIELD(PCB_TEXT):
         return {"Reference": 0, "Value": 1, "Datasheet": 2, "Description": 3}.get(self._field.name, 4)
 
 
-class PCB_TEXTBOX(PCB_TEXT):
+class PCB_TEXTBOX(PCB_TEXT, PCB_SHAPE):
     _class_name = "PCB_TEXTBOX"
     _type = C.PCB_TEXTBOX_T
+
+    def GetShape(self):
+        return C.SHAPE_T_RECT
 
     @classmethod
     def _new_message(cls):

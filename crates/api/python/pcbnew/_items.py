@@ -476,11 +476,11 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
         return editor_commands.BoundingBoxMode.BBM_ITEM_ONLY
 
     def GetBoundingBox(self):
-        board = self._board
-        if board is not None and board._session is not None and self.m_Uuid.AsString():
-            box = board._bounding_box(self, self._bounding_box_mode())
-            if box is not None:
-                return box
+        with self._present() as present:
+            if present:
+                box = self._board._bounding_box(self, self._bounding_box_mode())
+                if box is not None:
+                    return box
         return BOX2I(self.GetPosition(), VECTOR2I(0, 0))
 
 

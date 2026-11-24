@@ -32,6 +32,12 @@ def check_vector(value, method, position):
 
 
 class EDA_ITEM_EXTRA:
+    def Serialize(self, aContainer):
+        raise TypeError(f"invalid null reference in method '{self._class_name}_Serialize', argument 2 of type 'google::protobuf::Any &'")
+
+    def Deserialize(self, aContainer):
+        raise TypeError(f"invalid null reference in method '{self._class_name}_Deserialize', argument 2 of type 'google::protobuf::Any const &'")
+
     _rollover = False
     _rollover_position = None
     _force_visible = False
@@ -133,6 +139,16 @@ class EDA_ITEM_EXTRA:
     def GetBoundingBox(self):
         return BOX2I(VECTOR2I(0, 0), VECTOR2I(0, 0))
 
+    def GetPosition(self):
+        return VECTOR2I(0, 0)
+
+    def SetPosition(self, aPos):
+        check_vector(aPos, "EDA_ITEM_SetPosition", 2)
+        return None
+
+    def HitTest(self, aPosition, aAccuracy=0):
+        return False
+
     def ViewBBox(self):
         return self.GetBoundingBox()
 
@@ -176,7 +192,12 @@ class EDA_ITEM_EXTRA:
         return False
 
     def Replace(self, aSearchData, aAuxData=None):
-        return False
+        raise TypeError(f"invalid null reference in method 'EDA_ITEM_Replace', argument 2 of type 'EDA_SEARCH_DATA const &'")
+
+    def ViewGetLOD(self, aLayer, aView):
+        if aView is not None:
+            raise TypeError(f"in method '{self._class_name}_ViewGetLOD', argument 3 of type 'KIGFX::VIEW const *'")
+        return 0.0
 
     def Visit(self, inspector, testData, aScanTypes):
         if self.IsType(aScanTypes):

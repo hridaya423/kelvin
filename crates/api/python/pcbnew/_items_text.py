@@ -1,6 +1,7 @@
 import math
 from ._items import *
 from ._eda_shape import EDA_SHAPE
+from ._eda_text_set import EDA_TEXT_SET
 from ._item_reads import SHAPE_FRIENDLY_NAMES
 
 
@@ -51,7 +52,11 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
 
     @classmethod
     def _new_message(cls):
-        return proto.BoardGraphicShape()
+        message = proto.BoardGraphicShape()
+        message.layer = layer_to_proto(C.F_Cu)
+        message.shape.segment.SetInParent()
+        message.shape.attributes.stroke.width.value_nm = 100000
+        return message
 
     def GetParentFootprint(self):
         parent = getattr(self, "_parent", None)
@@ -67,10 +72,90 @@ VERTICAL_FROM_KICAD = {value: key for key, value in VERTICAL_TO_KICAD.items() if
 
 
 class TEXT_ATTRIBUTES:
-    def __init__(self, message=None):
+    def __init__(self, aFont=None):
+        if aFont is not None:
+            raise TypeError("in method 'new_TEXT_ATTRIBUTES', argument 1 of type 'KIFONT::FONT *'")
         self._proto = base.TextAttributes()
-        if message is not None:
-            self._proto.CopyFrom(message)
+        self._proto.line_spacing = 1.0
+        self._extra = {"color": None, "hover": False, "stored": 0}
+
+    @classmethod
+    def _wrap(cls, message, extra=None):
+        attributes = cls()
+        attributes._proto.CopyFrom(message)
+        if extra is not None:
+            attributes._extra = dict(extra)
+        return attributes
+
+    @property
+    def m_Color(self):
+        from ._color import COLOR4D
+
+        color = self._extra["color"]
+        return COLOR4D(color.r, color.g, color.b, color.a) if color is not None else COLOR4D()
+
+    @m_Color.setter
+    def m_Color(self, value):
+        self._extra["color"] = value
+
+    @property
+    def m_Font(self):
+        return None
+
+    @property
+    def m_Hover(self):
+        return self._extra["hover"]
+
+    @m_Hover.setter
+    def m_Hover(self, value):
+        self._extra["hover"] = bool(value)
+
+    @property
+    def m_LineSpacing(self):
+        return self._proto.line_spacing
+
+    @m_LineSpacing.setter
+    def m_LineSpacing(self, value):
+        self._proto.line_spacing = float(value)
+
+    @property
+    def m_StoredStrokeWidth(self):
+        return self._extra["stored"]
+
+    @m_StoredStrokeWidth.setter
+    def m_StoredStrokeWidth(self, value):
+        self._extra["stored"] = int(value)
+
+    def Compare(self, aRhs):
+        if not isinstance(aRhs, TEXT_ATTRIBUTES):
+            raise TypeError("in method 'TEXT_ATTRIBUTES_Compare', argument 2 of type 'TEXT_ATTRIBUTES const &'")
+        for left, right in (
+            (self._proto.font_name, aRhs._proto.font_name),
+            (self._proto.size.x_nm, aRhs._proto.size.x_nm),
+            (self._proto.size.y_nm, aRhs._proto.size.y_nm),
+            (self._proto.stroke_width.value_nm, aRhs._proto.stroke_width.value_nm),
+        ):
+            if left != right:
+                return (-1 if left < right else 1) if isinstance(left, str) else left - right
+        for left, right in ((self._proto.angle.value_degrees, aRhs._proto.angle.value_degrees), (self._proto.line_spacing, aRhs._proto.line_spacing)):
+            if left != right:
+                return -1 if left < right else 1
+        for left, right in (
+            (self.m_Halign, aRhs.m_Halign),
+            (self.m_Valign, aRhs.m_Valign),
+            (int(self.m_Italic), int(aRhs.m_Italic)),
+            (int(self.m_Bold), int(aRhs.m_Bold)),
+            (int(self.m_Underlined), int(aRhs.m_Underlined)),
+        ):
+            if left != right:
+                return left - right
+        result = self.m_Color.Compare(aRhs.m_Color)
+        if result:
+            return result
+        for left, right in ((int(self.m_Mirrored), int(aRhs.m_Mirrored)), (int(self.m_Multiline), int(aRhs.m_Multiline)), (int(self.m_KeepUpright), int(aRhs.m_KeepUpright))):
+            if left != right:
+                return left - right
+        return 0
 
     @property
     def m_Angle(self):
@@ -117,7 +202,7 @@ class TEXT_ATTRIBUTES:
         return self._proto.keep_upright
 
 
-class EDA_TEXT:
+class EDA_TEXT(EDA_TEXT_SET):
     def GetText(self):
         return self._proto.text.text
 
@@ -211,7 +296,7 @@ class EDA_TEXT:
         self._touch()
 
     def GetAttributes(self):
-        return TEXT_ATTRIBUTES(self._proto.text.attributes)
+        return TEXT_ATTRIBUTES._wrap(self._proto.text.attributes)
 
     def SetAttributes(self, source, set_position=True):
         if isinstance(source, TEXT_ATTRIBUTES):
@@ -356,11 +441,6 @@ class EDA_TEXT:
             and not self.GetFontName()
         )
 
-    def GetTextColor(self):
-        from ._color import COLOR4D
-
-        return COLOR4D.UNSPECIFIED
-
     def GetTextStyleName(self):
         return ("Normal", "Italic", "Bold", "Bold+Italic")[(1 if self.IsItalic() else 0) + (2 if self.IsBold() else 0)]
 
@@ -415,6 +495,11 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
     def GetCenter(self):
         return self.GetBoundingBox().GetCenter()
 
+    def HitTest(self, aPosition, *rest):
+        if isinstance(aPosition, VECTOR2I) and not rest:
+            raise TypeError("Wrong number or type of arguments for overloaded function 'PCB_TEXT_HitTest'.")
+        return BOARD_ITEM.HitTest(self, aPosition, *rest)
+
     def GetFont(self):
         return None
 
@@ -428,7 +513,13 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
 
     @classmethod
     def _new_message(cls):
-        return proto.BoardText()
+        message = proto.BoardText()
+        message.layer = layer_to_proto(C.F_Cu)
+        attributes = message.text.attributes
+        attributes.size.x_nm = attributes.size.y_nm = 1270000
+        attributes.line_spacing = 1.0
+        attributes.visible = True
+        return message
 
     def GetPosition(self):
         return vector(self._proto.text.position)
@@ -483,7 +574,9 @@ class PCB_TEXTBOX(PCB_TEXT):
 
     @classmethod
     def _new_message(cls):
-        return proto.BoardTextBox()
+        message = proto.BoardTextBox()
+        message.layer = layer_to_proto(C.F_Cu)
+        return message
 
     def GetText(self):
         return self._proto.textbox.text
@@ -501,6 +594,9 @@ class PCB_TEXTBOX(PCB_TEXT):
 
 
 class PCB_GROUP(GROUP_VIEW, BOARD_ITEM):
+    def GetLayer(self):
+        return C.F_Cu
+
     _class_name = "PCB_GROUP"
     _type = C.PCB_GROUP_T
 
@@ -574,7 +670,9 @@ class PCB_DIMENSION_BASE(PCB_TEXT):
 
     @classmethod
     def _new_message(cls):
-        return proto.Dimension()
+        message = proto.Dimension()
+        message.layer = layer_to_proto(C.Dwgs_User)
+        return message
 
     def Update(self):
         self._shown = self._full_text()
@@ -865,4 +963,7 @@ class PCB_BARCODE(BOARD_ITEM):
 
 class PCB_REFERENCE_IMAGE(IMAGE_VIEW, BOARD_ITEM):
     _class_name = "PCB_REFERENCE_IMAGE"
+
+    def GetLayer(self):
+        return C.F_Cu
     _type = C.PCB_REFERENCE_IMAGE_T

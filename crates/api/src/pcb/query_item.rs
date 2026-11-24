@@ -14,7 +14,7 @@ use kelvin_engine::pcb::export::vrml::layer_contours::convert_brd_layer_to_polyg
 use kelvin_engine::pcb::expr::ExprBoard;
 use kelvin_engine::pcb::footprint::Footprint;
 use kelvin_engine::pcb::net_settings::NetSettings;
-use kelvin_engine::pcb::text_polygons::text_to_polygon;
+use kelvin_engine::pcb::text_polygons::{text_to_polygon, transform_text_to_poly_set};
 use kelvin_engine::properties::ItemRef;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
@@ -233,6 +233,28 @@ fn pad_view_margins(board: &Board, arguments: &Arguments) -> Result<Value, ApiRe
     Ok(json!({ "x": mask.max(paste.x), "y": mask.max(paste.y) }))
 }
 
+fn text_polygons(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    let item = item_of(board, arguments)?;
+    let error_loc = if arguments.integer("error_loc") == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside };
+    let mut buffer = ShapePolySet::new();
+    let (clearance, error) = (arguments.integer("clearance") as i32, arguments.integer("error") as i32);
+    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    match item.view(board) {
+        ItemRef::PcbText(text) => transform_text_to_poly_set(board, footprint, text, &mut buffer, clearance, error, error_loc),
+        _ => return Err(bad_request("item is not a text".to_string())),
+    }
+    Ok(json!({ "polygons": poly_json(&buffer) }))
+}
+
+fn bezier_points(arguments: &Arguments) -> Value {
+    use kelvin_engine::font::{bezier::flatten, geometry::V2D};
+    use kelvin_engine::geom::util::ki_round;
+    let coordinates = arguments.integers("points");
+    let control = coordinates.chunks(2).map(|pair| V2D::new(f64::from(pair[0]), f64::from(pair[1]))).collect();
+    let points: Vec<Value> = flatten(control, f64::from(arguments.integer("max_error") as i32)).into_iter().map(|p| json!([ki_round(p.x), ki_round(p.y)])).collect();
+    json!({ "points": points })
+}
+
 pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     Ok(match name {
         "board.clearances" => clearances(engine, board, connectivity),
@@ -243,6 +265,8 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "pad.view_margins" => pad_view_margins(board, arguments)?,
         "item.effective_shape" => effective_shape(engine, board, connectivity, arguments)?,
         "item.polygon" => polygon(engine, board, connectivity, arguments)?,
+        "shape.bezier_points" => bezier_points(arguments),
+        "item.text_polygons" => text_polygons(board, arguments)?,
         _ => return super::query_netclass::answer(engine, board, name, arguments),
     })
 }

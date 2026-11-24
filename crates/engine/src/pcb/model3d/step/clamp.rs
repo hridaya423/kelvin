@@ -1,4 +1,4 @@
-use truck_meshalgo::prelude::Cut;
+use truck_meshalgo::prelude::{BoundedCurve, Cut, MetricSpace, ParametricCurve, Point3, SearchParameter};
 use truck_stepio::r#in::alias::{Curve2D, Curve3D, PCurve, Surface};
 
 macro_rules! clamp_domain {
@@ -58,5 +58,36 @@ pub fn clamp_curve(curve: &mut Curve3D) {
             *on_surface = PCurve::new(plane_curve, surface);
         }
         Curve3D::Line(_) | Curve3D::Polyline(_) | Curve3D::Conic(_) => {}
+    }
+}
+
+const VERTEX_GAP: f64 = 1e-4;
+const SEARCH_ITERATIONS: usize = 100;
+const RANGE_SLACK: f64 = 1e-9;
+const ARC_SAMPLES: u32 = 32;
+const STRAIGHT_ARC_PER_CHORD: f64 = 1.2;
+
+pub fn trim_curve(curve: &mut Curve3D, start: Point3, end: Point3) {
+    if start.distance(curve.front()) <= VERTEX_GAP && end.distance(curve.back()) <= VERTEX_GAP {
+        return;
+    }
+    let (first, last) = curve.range_tuple();
+    let (Some(low), Some(high)) = (curve.search_parameter(start, None, SEARCH_ITERATIONS), curve.search_parameter(end, None, SEARCH_ITERATIONS)) else { return };
+    if low >= high || low < first - RANGE_SLACK || high > last + RANGE_SLACK {
+        return;
+    }
+    if start.distance(curve.subs(low)) > VERTEX_GAP || end.distance(curve.subs(high)) > VERTEX_GAP {
+        return;
+    }
+    let at = |index: u32| curve.subs(low + (high - low) * f64::from(index) / f64::from(ARC_SAMPLES));
+    let arc: f64 = (0..ARC_SAMPLES).map(|index| at(index).distance(at(index + 1))).sum();
+    if arc > start.distance(end) * STRAIGHT_ARC_PER_CHORD {
+        return;
+    }
+    if low > first + RANGE_SLACK {
+        *curve = curve.cut(low);
+    }
+    if high < last - RANGE_SLACK {
+        curve.cut(high);
     }
 }

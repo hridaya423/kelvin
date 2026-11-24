@@ -335,6 +335,10 @@ P2_FP_MUTATIONS = [
     ("remove.pad.mode", "[copy.RemoveNative(copy.Pads()[0], pcbnew.REMOVE_MODE_BULK), len(copy.Pads())]"),
     ("remove.graphic", "[copy.RemoveNative(copy.GraphicalItems()[0]), len(copy.GraphicalItems())]"),
     ("remove.foreign", "[copy.RemoveNative(p2_pads[0]), len(copy.Pads())]"),
+    ("remove.container.bad", "copy.Remove(5)"),
+    ("remove.container.args", "copy.Remove(copy.GraphicalItems()[0], 5)"),
+    ("delete.container.bad", "copy.Delete(5)"),
+    ("delete.native.bad", "copy.DeleteNative(5)"),
 ]
 
 for item in sample(p2_fp_all, uuid_of):

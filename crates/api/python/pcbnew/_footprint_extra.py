@@ -599,6 +599,22 @@ class FOOTPRINT_EXTRA:
                     self._touch()
                     return
 
+    def Remove(self, item):
+        self.RemoveNative(item)
+
+    def Delete(self, item):
+        if not hasattr(item, "thisown"):
+            raise AttributeError(f"'{type(item).__name__}' object has no attribute 'thisown'")
+        self.DeleteNative(item)
+
+    def DeleteNative(self, item):
+        from ._board_extra import unwrap_item
+        from ._items import BOARD_ITEM
+
+        if not isinstance(unwrap_item(item), BOARD_ITEM):
+            raise TypeError("in method 'BOARD_ITEM_CONTAINER_DeleteNative', argument 2 of type 'BOARD_ITEM *'")
+        self.RemoveNative(item)
+
     def DuplicateItem(self, add_to_parent_group, commit, item, add_to_footprint=False):
         import uuid
 

@@ -6,11 +6,16 @@ use super::pcb_tests::{board, call, footprint};
 use super::*;
 
 pub(super) fn png_header(width: u32, height: u32) -> Vec<u8> {
-    let mut data = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
-    data.extend(width.to_be_bytes());
-    data.extend(height.to_be_bytes());
-    data.extend([8, 6, 0, 0, 0, 0, 0, 0, 0]);
-    data
+    let image = crate::sch::wx_image::WxImage {
+        width: width as usize,
+        height: height as usize,
+        rgb: vec![200; width as usize * height as usize * 3],
+        alpha: Some(vec![255; width as usize * height as usize]),
+        mask: None,
+        palette: false,
+        resolution: Default::default(),
+    };
+    crate::sch::wx_image::encode_png(&image)
 }
 
 #[test]
@@ -37,7 +42,7 @@ fn a_reference_image_keeps_the_file_and_refuses_what_is_not_a_png() {
 }
 
 #[test]
-fn a_jpeg_file_is_kept_by_the_board_as_a_png_of_the_same_size() {
+fn a_jpeg_file_is_kept_by_the_board_as_it_is_with_its_size_and_its_density() {
     let mut engine = board("reference-image-jpeg", &footprint(""));
     let dir = engine.design().dir.clone();
     std::fs::create_dir_all(&dir).unwrap();
@@ -47,8 +52,9 @@ fn a_jpeg_file_is_kept_by_the_board_as_a_png_of_the_same_size() {
     engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "file": "ref.jpg" }))]).unwrap();
     let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
     let kept = crate::sch::items::base64_decode(&image.data).unwrap();
-    let header = crate::drawing_sheet::PngHeader::read(&kept).expect("the board keeps a PNG");
-    assert_eq!((header.width, header.height), (4, 2));
+    assert_eq!(kept, jpeg, "ReadImageFile keeps the bytes of the file");
+    let header = crate::drawing_sheet::PngHeader::read(&kept).expect("the size of the JPEG is read");
+    assert_eq!((header.width, header.height, header.ppi), (4, 2, 300));
     assert_eq!(image.scale, 1.0, "the density 1:1 of the encoder is a shape ratio, not a resolution");
     let mut dense = jpeg.clone();
     dense[13] = 1;
@@ -57,7 +63,9 @@ fn a_jpeg_file_is_kept_by_the_board_as_a_png_of_the_same_size() {
     std::fs::write(dir.join("dense.jpg"), &dense).unwrap();
     engine.apply_batch(&[call("board.add_reference_image", json!({ "layer": "F.SilkS", "file": "dense.jpg" }))]).unwrap();
     let Some(Drawing::ReferenceImage(image)) = engine.design().pcb().drawings.last() else { panic!("no reference image") };
-    assert_eq!(image.scale, 2.0, "a JPEG of 150 PPI is twice as large as the 300 PPI of the kept PNG");
+    let kept = crate::sch::items::base64_decode(&image.data).unwrap();
+    assert_eq!(crate::drawing_sheet::PngHeader::read(&kept).map(|header| header.ppi), Some(150));
+    assert_eq!(image.scale, 1.0, "the density of the file sets the size, not the scale");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

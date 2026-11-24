@@ -1,5 +1,6 @@
 import math
 import re
+from ._color import COLOR4D
 from ._items import *
 from ._eda_shape import EDA_SHAPE
 from ._eda_text_set import EDA_TEXT_SET
@@ -164,45 +165,89 @@ class TEXT_ATTRIBUTES:
     def m_Angle(self):
         return EDA_ANGLE(self._proto.angle.value_degrees)
 
+    @m_Angle.setter
+    def m_Angle(self, value):
+        self._proto.angle.value_degrees = value.AsDegrees()
+
     @property
     def m_Size(self):
         return vector(self._proto.size)
+
+    @m_Size.setter
+    def m_Size(self, value):
+        self._proto.size.x_nm, self._proto.size.y_nm = value.x, value.y
 
     @property
     def m_StrokeWidth(self):
         return self._proto.stroke_width.value_nm
 
+    @m_StrokeWidth.setter
+    def m_StrokeWidth(self, value):
+        self._proto.stroke_width.value_nm = value
+
     @property
     def m_Halign(self):
         return HORIZONTAL_TO_KICAD[self._proto.horizontal_alignment]
+
+    @m_Halign.setter
+    def m_Halign(self, value):
+        self._proto.horizontal_alignment = HORIZONTAL_FROM_KICAD[int(value)]
 
     @property
     def m_Valign(self):
         return VERTICAL_TO_KICAD[self._proto.vertical_alignment]
 
+    @m_Valign.setter
+    def m_Valign(self, value):
+        self._proto.vertical_alignment = VERTICAL_FROM_KICAD[int(value)]
+
     @property
     def m_Italic(self):
         return self._proto.italic
+
+    @m_Italic.setter
+    def m_Italic(self, value):
+        self._proto.italic = bool(value)
 
     @property
     def m_Bold(self):
         return self._proto.bold
 
+    @m_Bold.setter
+    def m_Bold(self, value):
+        self._proto.bold = bool(value)
+
     @property
     def m_Underlined(self):
         return self._proto.underlined
+
+    @m_Underlined.setter
+    def m_Underlined(self, value):
+        self._proto.underlined = bool(value)
 
     @property
     def m_Mirrored(self):
         return self._proto.mirrored
 
+    @m_Mirrored.setter
+    def m_Mirrored(self, value):
+        self._proto.mirrored = bool(value)
+
     @property
     def m_Multiline(self):
         return self._proto.multiline
 
+    @m_Multiline.setter
+    def m_Multiline(self, value):
+        self._proto.multiline = bool(value)
+
     @property
     def m_KeepUpright(self):
         return self._proto.keep_upright
+
+    @m_KeepUpright.setter
+    def m_KeepUpright(self, value):
+        self._proto.keep_upright = bool(value)
 
 
 class EDA_TEXT(EDA_TEXT_SET):

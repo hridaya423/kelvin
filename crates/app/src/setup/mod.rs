@@ -44,6 +44,7 @@ use serde_json::{Value, json};
 pub use import::Import;
 
 use crate::shell::chrome::{caps, glide, hovered};
+use crate::shell::confirm;
 use crate::shell::model::Units;
 use crate::shell::{List, State};
 use crate::theme::{Colors, motion, radius, space, text as ty};
@@ -122,6 +123,7 @@ pub struct Dialog {
     pub menu: Option<String>,
     pub units: EdaUnits,
     pub kit: Kit,
+    delete_removed: bool,
 }
 
 pub fn units_of(units: Units) -> EdaUnits {
@@ -319,7 +321,7 @@ impl State {
             })
             .collect();
         self.ui.palette_open = false;
-        self.setup = Some(Box::new(Dialog { kind, pages, current: 0, fault: None, import: None, menu: None, units, kit: kit(&self.theme.c) }));
+        self.setup = Some(Box::new(Dialog { kind, pages, current: 0, fault: None, import: None, menu: None, units, kit: kit(&self.theme.c), delete_removed: false }));
     }
 
     pub fn apply_setup(&mut self) {
@@ -371,6 +373,40 @@ impl State {
             self.setup = None;
             return;
         }
+        let removed = calls
+            .iter()
+            .find(|call| call.command == "board_layers.set")
+            .zip(self.engine.as_ref())
+            .map(|(call, engine)| kelvin_engine::core::setup::items_on_removed_layers(engine.design().pcb(), &call.args["layers"], d.units))
+            .unwrap_or_default();
+        if !removed.is_empty() {
+            if !std::mem::take(&mut d.delete_removed) {
+                let (ids, descriptions): (Vec<_>, Vec<_>) = removed.into_iter().map(|item| (item.id, item.description)).unzip();
+                let warning = confirm::Dialog::items_list(
+                    "Warning",
+                    "Items have been found on removed layers. This operation will delete all items from removed layers and cannot be undone.",
+                    "Show Details",
+                    descriptions,
+                    move |s, index| {
+                        if let Some(&id) = ids.get(index) {
+                            s.selected.clear();
+                            s.selected.insert(id);
+                        }
+                    },
+                    |s, answer| {
+                        if answer.reply == confirm::Reply::Ok {
+                            dialog(s).delete_removed = true;
+                            s.apply_setup();
+                        }
+                    },
+                );
+                confirm::show(self, warning);
+                return;
+            }
+            for call in calls.iter_mut().filter(|call| call.command == "board_layers.set") {
+                call.args["delete_items"] = json!(true);
+            }
+        }
         let Some(engine) = self.engine.as_mut() else { return };
         match engine.apply(Transaction { label: label.clone(), author: Author::Human, calls }) {
             Ok(applied) => {
@@ -401,6 +437,23 @@ pub fn scene_error(s: &mut State) {
         drill.edit = rune::TextEdit::new("0.01");
     }
     s.apply_setup();
+}
+
+pub fn scene_removed_layer_items(s: &mut State) {
+    for (index, text) in ["Fixture note", "Rework area", "Keep clear"].into_iter().enumerate() {
+        let y = 10_000_000 + index as i64 * 3_000_000;
+        let _ = s.engine_apply(Call { command: "board.add_text".into(), args: json!({ "layer": "Dwgs.User", "at": [20_000_000, y], "text": text }) });
+    }
+    let _ = s.engine_apply(Call { command: "board.add_line".into(), args: json!({ "layer": "Dwgs.User", "start": [10_000_000, 10_000_000], "end": [60_000_000, 10_000_000] }) });
+    s.open_setup(Kind::Board);
+    let Some(d) = s.setup.as_mut() else { return };
+    d.current = d.page_index("Board Editor Layers");
+    if let Body::Layers(draft) = &mut d.pages[d.current].body {
+        draft.set_enabled("Dwgs.User", false);
+    }
+    s.apply_setup();
+    confirm::toggle_details(s);
+    confirm::select_list(s, 0);
 }
 
 pub fn scene_component_classes(s: &mut State) {

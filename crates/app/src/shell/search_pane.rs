@@ -55,6 +55,7 @@ pub struct Hit {
     pub sheet: String,
     pub members: Vec<String>,
     pub cells: Vec<String>,
+    pub keys: Vec<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,10 +108,13 @@ fn slot(view: View, tab: usize, column: usize) -> El {
 }
 
 fn sort_rows(pane: &mut SearchPane) {
-    let Some(column) = pane.sort else { return };
+    let column = pane.sort.unwrap_or(0);
     let ascending = pane.ascending;
     let cell = |hit: &Hit| hit.cells.get(column).cloned().unwrap_or_default();
     pane.rows.sort_by(|a, b| {
+        if let (Some(left), Some(right)) = (a.keys.get(column), b.keys.get(column)) {
+            return if ascending { left.cmp(right) } else { right.cmp(left) };
+        }
         let ordering: Ordering = if ascending { str_num_cmp_ignore_case(&cell(a), &cell(b)) } else { str_num_cmp_ignore_case(&cell(b), &cell(a)) };
         ordering
     });
@@ -135,6 +139,7 @@ fn read(reply: &Value) -> (Vec<String>, Vec<Hit>) {
             sheet: hit["sheet"].as_str().unwrap_or_default().to_owned(),
             members: hit["members"].as_array().into_iter().flatten().filter_map(|id| id.as_str().map(str::to_owned)).collect(),
             cells: hit["cells"].as_array().into_iter().flatten().map(|cell| cell.as_str().unwrap_or_default().to_owned()).collect(),
+            keys: hit["keys"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect(),
         })
         .collect();
     (columns, rows)

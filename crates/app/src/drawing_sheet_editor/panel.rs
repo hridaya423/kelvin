@@ -571,9 +571,11 @@ fn mode_row(s: &State) -> El {
 
 fn theme_row(s: &State) -> El {
     let c = &s.theme.c;
-    let themes = s.layer_palettes().into_iter().map(|palette| {
-        let on = s.ui.layer_colors == palette;
-        row().key(format!("ds-theme-{}", palette.name()))
+    let themes = s.theme_choices().into_iter().map(|choice| {
+        let on = s.theme_chosen_now(&choice);
+        let key = choice.file.as_ref().map_or_else(|| format!("ds-theme-{}", choice.name), |file| format!("ds-theme-file-{file}"));
+        let name = choice.name.clone();
+        row().key(key)
             .h(FIELD_H)
             .px(8.0)
             .items_center()
@@ -584,9 +586,9 @@ fn theme_row(s: &State) -> El {
             .motion(motion::FAST)
             .role("radio")
             .checked(on)
-            .label(palette.name())
-            .on_press(move |s: &mut State| super::set_palette(s, palette))
-            .child(text(palette.name()).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
+            .label(name.clone())
+            .on_press(move |s: &mut State| super::set_theme(s, &choice))
+            .child(text(name).font(if on { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink))
     });
     row().key("ds-theme-row")
         .px(space::ROW_PAD)

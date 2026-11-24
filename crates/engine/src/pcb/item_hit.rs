@@ -271,12 +271,17 @@ pub fn pad_hit_area(pad: &Pad, area: Area, accuracy: i32, max_error: i32) -> boo
     if !arect.intersects(&bbox) {
         return false;
     }
-    pad.padstack.unique_layers().into_iter().any(|layer| {
+    let hit = pad.padstack.unique_layers().into_iter().any(|layer| {
         let poly = pad_effective_polygon(pad, layer, max_error, ErrorLoc::Inside);
         let vertices: Vec<V2> = (0..poly.total_vertices()).map(|i| poly.cvertex_global(i).expect("a vertex below the count")).collect();
         let count = vertices.len();
         (0..count).any(|ii| arect.contains(vertices[ii]) || arect.intersects_segment(vertices[ii], vertices[(ii + 1) % count]))
-    })
+    });
+    hit || {
+        let hole = pad.effective_hole_shape();
+        let rect = ShapeRect::from_box(&arect);
+        ShapeRef::Segment(&hole).collide(&ShapeRef::Rect(&rect), 0, None, None)
+    }
 }
 
 pub fn track_hit_point(track: &BoardTrack, position: V2, accuracy: i32) -> bool {

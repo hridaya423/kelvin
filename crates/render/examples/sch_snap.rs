@@ -140,7 +140,7 @@ fn connectivity(args: &Args, schematic: &Schematic, project: Option<&ProjectFile
     Ok(connectivity)
 }
 
-fn project_settings(file: &Path) -> (SchematicSettings, Option<DrawingSheet>, Option<ProjectFile>) {
+fn project_settings(file: &Path, schematic: &Schematic) -> (SchematicSettings, Option<DrawingSheet>, Option<ProjectFile>) {
     let project = file.with_extension("kicad_pro");
     let Ok(text) = std::fs::read_to_string(&project) else { return (SchematicSettings::default(), None, None) };
     let Ok(project_file) = ProjectFile::parse(&text) else { return (SchematicSettings::default(), None, None) };
@@ -149,8 +149,16 @@ fn project_settings(file: &Path) -> (SchematicSettings, Option<DrawingSheet>, Op
     let drawing_sheet = (!sheet_file.is_empty())
         .then(|| {
             let dir = file.parent().unwrap_or(Path::new("."));
-            let resolved = sheet_file.replace("${KIPRJMOD}", &dir.to_string_lossy());
-            let path = if Path::new(&resolved).is_absolute() { PathBuf::from(resolved) } else { dir.join(resolved) };
+            let embedded = kelvin_engine::project::embedded_sheet::embedded_sheet_path(&sheet_file, |name| {
+                schematic.embedded_files.0.get(name).map(|file| (file.data_hash.clone(), file.compressed_encoded_data.clone()))
+            });
+            let path = match embedded {
+                Some((_, path)) => path,
+                None => {
+                    let resolved = sheet_file.replace("${KIPRJMOD}", &dir.to_string_lossy());
+                    if Path::new(&resolved).is_absolute() { PathBuf::from(resolved) } else { dir.join(resolved) }
+                }
+            };
             std::fs::read_to_string(path).ok().and_then(|text| DrawingSheet::parse(&text).ok())
         })
         .flatten();
@@ -176,7 +184,7 @@ fn pbm(rgba: &[u8], (w, h): (u32, u32)) -> Vec<u8> {
 fn run(args: Args) -> Result<(), String> {
     let project_name = args.file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let schematic = load_schematic(&args.file, &project_name).map_err(|e| format!("{}: {e:?}", args.file.display()))?;
-    let (mut schematic_settings, drawing_sheet, project) = project_settings(&args.file);
+    let (mut schematic_settings, drawing_sheet, project) = project_settings(&args.file, &schematic);
     if let Some(choice) = args.extras.hop {
         schematic_settings.hop_over_size_choice = choice;
     }

@@ -326,6 +326,6 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "item.text_polygons" => text_polygons(board, arguments)?,
         "textbox.attributes" => textbox_attributes(board, arguments)?,
         "dimension.update" => dimension_update(board, arguments)?,
-        _ => return super::query_netclass::answer(engine, board, name, arguments),
+        _ => return super::query_geometry::answer(engine, board, name, arguments),
     })
 }

@@ -1,6 +1,6 @@
 # PNS regression logs: the cases to record
 
-Status 2026-11-23 19:09: recorded; 10 cases in `xtask/fixtures/pns/` (`drag_free1` and `via_toggle1` dropped: the log holds no free-angle mode and no layer switch; the via-drag cases are named `end_drag_*` because the recording hit a segment, not the via; the table below is the plan, not the result).
+Status 2026-11-24: recorded; `simple_shove1` ends at the 20th event (see the ledger row); the recorder centres the route with F4, writes `pns.view`, and waits 1.2 s after each move of a route (`MOVE_SLEEP`), so prefix cases `shove_pNN` are true prefixes. Earlier status 2026-11-23 19:09: 10 cases in `xtask/fixtures/pns/` (`drag_free1` and `via_toggle1` dropped: the log holds no free-angle mode and no layer switch; the via-drag cases are named `end_drag_*` because the recording hit a segment, not the via; the table below is the plan, not the result).
 
 Purpose: the row `Router: PNS regression logs compared with a KiCad 10 log` (`docs/parity/13-core.md`) closes when `cargo xtask pns-regressions` prints `STRICT SUMMARY: N/N` on logs that a KiCad 10.0.8 build wrote. The logs in `D:/kelvin/ref/kicad/qa/data/pcbnew/pns_regressions` come from a KiCad 7 build. Two of the four fail in KiCad 10 itself. Therefore each case below is recorded again with pcbnew 10.0.8.
 

@@ -48,7 +48,8 @@ fn the_text_filters_the_rows_and_a_tab_lists_the_zones_nets_or_texts() {
     search_pane::set_tab(&mut s, 2);
     assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Name", "Class"]);
     search(&mut s, "");
-    assert_eq!(cells(&s, 0)[0], "No Net");
+    assert!(cells(&s, 0).iter().any(|name| name == "No Net"), "the unconnected net is listed");
+    assert_eq!(cells(&s, 0)[0], "/CLOCK-RB6", "the rows start in natural order of the first column");
     search_pane::set_tab(&mut s, 3);
     assert_eq!(s.search_pane.as_ref().unwrap().columns, ["Name", "Class"], "the Ratsnest tab lists nets");
     search_pane::set_tab(&mut s, 4);
@@ -246,4 +247,20 @@ fn the_x_and_y_columns_follow_the_display_origin_and_the_inverted_axes_of_the_pr
     let flipped = &s.search_pane.as_ref().unwrap().rows[0].cells;
     assert_eq!(flipped[3], plain.0);
     assert_eq!(flipped[4], format!("-{}", plain.1), "{plain:?} -> {:?}", flipped[4]);
+}
+
+#[test]
+fn a_new_search_lists_the_rows_sorted_on_the_first_column_and_the_drills_by_their_numeric_keys() {
+    let Some(mut s) = opened() else { return };
+    let pane = s.search_pane.as_ref().unwrap();
+    let references: Vec<&str> = pane.rows.iter().map(|hit| hit.cells[0].as_str()).collect();
+    let mut sorted = references.clone();
+    sorted.sort_by(|a, b| kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case(a, b));
+    assert_eq!(references, sorted, "the footprints are in natural order of the reference with no column chosen");
+    search_pane::set_tab(&mut s, 6);
+    let counts: Vec<i64> = s.search_pane.as_ref().unwrap().rows.iter().map(|hit| hit.cells[0].parse().unwrap()).collect();
+    assert!(counts.len() > 1 && counts.windows(2).all(|pair| pair[0] <= pair[1]), "the Drills tab starts with the least frequent kind: {counts:?}");
+    search_pane::sort_by(&mut s, 1);
+    let shapes: Vec<i64> = s.search_pane.as_ref().unwrap().rows.iter().map(|hit| hit.keys[1]).collect();
+    assert!(shapes.windows(2).all(|pair| pair[0] <= pair[1]), "a column of the Drills tab sorts on its numeric key (the shape enum), not on its text: {shapes:?}");
 }

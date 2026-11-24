@@ -24,6 +24,8 @@ mod toolbar_tests;
 #[cfg(test)]
 mod plugin_tests;
 #[cfg(test)]
+mod theme_file_tests;
+#[cfg(test)]
 mod schematic_color_tests;
 pub mod scenes;
 mod view;
@@ -42,7 +44,7 @@ use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings}
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
-use kelvin_render::library::color_preview;
+use kelvin_render::library::{color_preview, color_preview_sheet};
 use kelvin_render::pcb::ViewOptions;
 use rune::TextEdit;
 use rune_kit::Kit;
@@ -55,6 +57,7 @@ use crate::dialogs::session_only;
 use crate::shell::{PREVIEW, State, View};
 use crate::shell::inspector::color::{Host, Picker};
 use crate::theme::schematic::sheet_colors;
+use crate::shell::layers_panel::colors::ThemeChoice;
 use crate::theme::{LayerPalette, kit};
 
 pub const TITLE: &str = "Preferences";
@@ -77,9 +80,9 @@ pub struct Preferences {
     pub adapter: adapter::Adapter,
     pub adapter_before: adapter::Adapter,
     pub adapters: Vec<String>,
-    pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
+    pub colors_before: (LayerPalette, String, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
-    pub grid_units: crate::shell::model::Units,
+    pub grid_units: Vec<(File, crate::shell::model::Units)>,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
     pub plugin_selected: usize,
     pub plugin_icons: std::collections::HashMap<String, rune::Pixels>,
@@ -112,8 +115,9 @@ pub struct Preferences {
 pub const COLOR_PREVIEW_SIZE: (u32, u32) = (640, 300);
 
 pub struct BoardColors {
-    pub palettes: Vec<LayerPalette>,
+    pub choices: Vec<ThemeChoice>,
     pub current: LayerPalette,
+    pub current_file: String,
     pub editable: bool,
     pub layers: Vec<(i32, &'static str, Color4d)>,
     pub schematic: Vec<(i32, String, Color4d)>,
@@ -163,7 +167,7 @@ impl State {
         let footprint = crate::shell::layers_panel::colors::valid_layers()
             .map(|layer| (layer, board_layer_name(layer), footprint_theme.get(&layer).cloned().unwrap_or(Color4d::UNSPECIFIED)))
             .collect();
-        BoardColors { palettes: self.layer_palettes(), current: self.ui.layer_colors, editable: self.board_theme().is_some(), layers, schematic, override_item_colors: self.sheets.as_ref().is_some_and(|sheets| sheets.override_item_colors), gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
+        BoardColors { choices: self.theme_choices(), current: self.ui.layer_colors, current_file: self.ui.user_theme_file.clone(), editable: self.board_theme().is_some() && !self.chosen_theme_is_read_only(), layers, schematic, override_item_colors: self.sheets.as_ref().is_some_and(|sheets| sheets.override_item_colors), gerber, footprint_editable: self.footprint_theme_chosen().is_some(), footprint }
     }
 
     pub(crate) fn choose_footprint_theme(&mut self) {
@@ -181,8 +185,23 @@ impl State {
     }
 
     pub(crate) fn draw_color_preview(&mut self) {
-        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
-        let Some(shown) = color_preview(view, COLOR_PREVIEW_SIZE) else { return };
+        let on_sheet = self.preferences.as_ref().is_some_and(|preferences| PAGES[preferences.page].group == "Colors" && PAGES[preferences.page].file == File::Eeschema);
+        let shown = if on_sheet {
+            let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
+            let (appearance, overriding) = (&self.ui.eeschema, self.override_item_colors());
+            let drawing_sheet = kelvin_engine::project::read_drawing_sheet(None).ok();
+            drawing_sheet.and_then(|drawing_sheet| {
+                color_preview_sheet(drawing_sheet, COLOR_PREVIEW_SIZE, |render| {
+                    render.apply_appearance(appearance);
+                    render.layer_colors = colors.into_iter().collect();
+                    render.override_item_colors = overriding;
+                })
+            })
+        } else {
+            let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
+            color_preview(view, COLOR_PREVIEW_SIZE)
+        };
+        let Some(shown) = shown else { return };
         let canvas = &mut self.canvases[PREVIEW];
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
@@ -190,13 +209,30 @@ impl State {
 
     pub fn preferences_theme(&mut self, palette: LayerPalette) {
         self.ui.layer_colors = palette;
+        let name = match palette {
+            LayerPalette::KiCadClassic => "_builtin_classic".to_owned(),
+            LayerPalette::User => self.ui.user_theme_file.clone(),
+            LayerPalette::Kelvin | LayerPalette::KiCad => "_builtin_default".to_owned(),
+        };
+        self.theme_chosen(&name);
+    }
+
+    pub fn preferences_theme_file(&mut self, key: &str) {
+        if self.choose_theme_file(key) {
+            self.theme_chosen(key);
+        }
+    }
+
+    pub fn preferences_theme_choice(&mut self, choice: &ThemeChoice) {
+        match &choice.file {
+            Some(key) => self.preferences_theme_file(key),
+            None => self.preferences_theme(choice.palette),
+        }
+    }
+
+    fn theme_chosen(&mut self, name: &str) {
         let page = panel(self).page;
         if PAGES[page].file == File::DrawingSheetEditor {
-            let name = match palette {
-                LayerPalette::KiCadClassic => "_builtin_classic",
-                LayerPalette::User => "_user",
-                LayerPalette::Kelvin | LayerPalette::KiCad => "_builtin_default",
-            };
             panel(self).put(File::DrawingSheetEditor, "appearance.color_theme", Value::String(name.to_owned()));
         }
         self.show_layers();
@@ -299,8 +335,12 @@ impl Preferences {
         }
     }
 
+    pub fn units_of(&self, file: File) -> crate::shell::model::Units {
+        self.grid_units.iter().find(|(listed, _)| *listed == file).map_or(crate::shell::model::Units::Mm, |(_, units)| *units)
+    }
+
     pub fn grid_names(&self, file: File) -> Vec<String> {
-        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, file, self.grid_units)).collect()
+        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, file, self.units_of(file))).collect()
     }
 
     fn grid_list(&self, file: File) -> Vec<kelvin_engine::settings::grid_settings::Grid> {
@@ -409,6 +449,7 @@ pub fn filter_of(s: &mut State) -> &mut TextEdit {
 
 impl State {
     pub fn open_preferences(&mut self) {
+        self.refresh_theme_files();
         let (adapter, adapters) = adapter::open_state();
         let mut preferences = Preferences {
             page: 0,
@@ -428,9 +469,17 @@ impl State {
             adapter: adapter.clone(),
             adapter_before: adapter,
             adapters,
-            colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
+            colors_before: (self.ui.layer_colors, self.ui.user_theme_file.clone(), self.ui.user_theme.clone()),
             grid_selected: 0,
-            grid_units: self.doc.cursor.units,
+            grid_units: [
+                (File::Pcbnew, self.editor_units(View::Board)),
+                (File::Eeschema, self.editor_units(View::Schematic)),
+                (File::SymbolEditor, self.editor_units(View::Symbol)),
+                (File::FootprintEditor, self.editor_units(View::Footprint)),
+                (File::Gerbview, self.editor_units(View::Gerber)),
+                (File::DrawingSheetEditor, self.doc.cursor.units),
+            ]
+            .to_vec(),
             plugin_entries: self.plugins.entries.clone(),
             plugin_selected: 0,
             plugin_icons: self.plugins.icons(),
@@ -485,11 +534,13 @@ impl State {
 
     pub fn close_preferences(&mut self) {
         let Some(preferences) = self.preferences.take() else { return };
-        let (palette, theme) = preferences.colors_before;
-        if self.ui.layer_colors != palette || self.ui.user_theme != theme {
-            crate::shell::layers_panel::colors::restore_user_theme(theme.as_ref());
+        let (palette, file, theme) = preferences.colors_before;
+        if self.ui.layer_colors != palette || self.ui.user_theme != theme || self.ui.user_theme_file != file {
+            crate::shell::layers_panel::colors::restore_user_theme(&file, theme.as_ref());
             self.ui.layer_colors = palette;
+            self.ui.user_theme_file = file;
             self.ui.user_theme = theme;
+            self.refresh_theme_files();
             self.show_layers();
         }
     }
@@ -501,6 +552,8 @@ impl State {
         preferences.confirm_reset = false;
         preferences.reveal = true;
         preferences.filter = TextEdit::new("");
+        self.draw_color_preview();
+        let preferences = panel(self);
         for (at, row) in PAGES[page].rows.iter().enumerate() {
             if let Row::Text(_, path @ ("git.authorName" | "git.authorEmail")) = row {
                 let shown = preferences.edits[page][at].text.clone();
@@ -572,7 +625,7 @@ impl State {
         preferences.put(file, path, if as_flag { Value::Bool(value != 0) } else { Value::from(value) });
     }
 
-    pub fn preferences_name(&mut self, page: usize, row: usize, value: &'static str) {
+    pub fn preferences_name(&mut self, page: usize, row: usize, value: &str) {
         let preferences = panel(self);
         let Row::Name(_, path, _) = &PAGES[page].rows[row] else { return };
         preferences.put(PAGES[page].file, path, Value::String(value.to_owned()));

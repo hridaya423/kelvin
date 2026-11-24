@@ -94,6 +94,9 @@ class CONNECTIVITY_DATA:
         data._board = board
         return data
 
+    def __dir__(self):
+        return sorted({name for name in dir(type(self)) if not name.startswith("_")} | {"this"})
+
     def __repr__(self):
         return f"<pcbnew.CONNECTIVITY_DATA; proxy of <Swig Object of type 'std::shared_ptr< CONNECTIVITY_DATA > *' at 0x{id(self):x}> >"
 

@@ -4,7 +4,7 @@ use super::{State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
-fn board() -> Option<(rune::Runtime<State>, (f32, f32))> {
+pub(super) fn board() -> Option<(rune::Runtime<State>, (f32, f32))> {
     if !Path::new(PIC).is_file() {
         return None;
     }
@@ -21,7 +21,7 @@ fn board() -> Option<(rune::Runtime<State>, (f32, f32))> {
     Some((rt, (canvas[0] + canvas[2] / 2.0, canvas[1] + canvas[3] / 2.0)))
 }
 
-fn centre(rt: &mut rune::Runtime<State>) -> [f64; 2] {
+pub(super) fn centre(rt: &mut rune::Runtime<State>) -> [f64; 2] {
     let mut centre = [0.0; 2];
     rt.update(|s: &mut State, _| centre = s.canvases[super::BOARD].center);
     centre

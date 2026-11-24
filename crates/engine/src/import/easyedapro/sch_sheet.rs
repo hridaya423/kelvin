@@ -19,7 +19,7 @@ use crate::import::easyeda::svg_picture;
 use crate::import::easyeda::IoError;
 use crate::kiid::Kiid;
 use crate::sch::annotate::set_ref;
-use crate::sch::bitmap_base::as_png;
+use crate::sch::bitmap_base::read_image;
 use crate::sch::bounding_box::{
     bitmap_bbox, label_bbox, line_bbox, no_connect_bbox, png_size, shape_bbox, symbol_body_bbox, text_bbox, DrawingSettings,
 };
@@ -329,10 +329,9 @@ impl SchParser {
             }
             return Ok(());
         }
-        let density = crate::sch::bitmap_base::jfif_ppi(&data);
-        let Some(data) = as_png(data) else { return Ok(()) };
+        let Some(data) = read_image(data) else { return Ok(()) };
         let Some(pixels) = png_size(&data) else { return Ok(()) };
-        let ppi = crate::sch::bitmap_base::picture_ppi(density, &data);
+        let ppi = crate::sch::items::png_ppi(&data);
         let kcenter = V2::new((kstart.x + ksize.x / 2.0) as i32, (kstart.y + ksize.y / 2.0) as i32);
         let pixel_size = 254000.0 / f64::from(ppi);
         let scale_factor = scale_size(size.x) / (f64::from(pixels.x) * pixel_size);

@@ -72,7 +72,7 @@ fn set_enabled_layers(commit: &mut Commit, args: &Args) -> Result<(), CommandErr
     Ok(())
 }
 
-fn remove_all_items_on_layer(commit: &mut Commit, layer: PcbLayerId) -> Result<(), CommandError> {
+pub(super) fn remove_all_items_on_layer(commit: &mut Commit, layer: PcbLayerId) -> Result<(), CommandError> {
     let board = commit.design().pcb();
     let (count, front, back) = (board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back);
     let mut gone: Vec<Kiid> = Vec::new();

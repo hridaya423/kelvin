@@ -11,6 +11,7 @@ use super::props::Edit;
 use super::{State, View, open, select_footprints};
 use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
 use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, INCREMENT, UPDATE_SYMBOLS};
+use crate::preferences::pages::page_in;
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
@@ -1130,25 +1131,27 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
     assert!(!s.preferences.as_ref().unwrap().matches().unwrap().is_empty(), "the search finds a label on any page, whatever the case");
     s.preferences.as_mut().unwrap().filter = rune::TextEdit::new("zzz");
     assert_eq!(s.preferences.as_ref().unwrap().matches(), Some(Vec::new()));
-    s.preferences_page(0);
+    let common = page_in("Common", "Common");
+    let editing = page_in("Schematic Editor", "Editing Options");
+    s.preferences_page(common);
     assert!(s.preferences.as_ref().unwrap().matches().is_none(), "a page in the list clears the search");
     let cursors = |s: &State| s.preferences.as_ref().unwrap().common.values.appearance_use_custom_cursors;
     let custom = cursors(&s);
-    s.preferences_toggle(0, 15);
+    s.preferences_toggle(common, 15);
     assert_eq!(cursors(&s), !custom, "Disable custom cursors writes the opposite of the setting");
-    s.preferences_page(7);
-    s.preferences_toggle(7, 4);
-    s.preferences_pick(7, 1, 2);
-    s.preferences.as_mut().unwrap().edits[7][17] = rune::TextEdit::new("200");
-    s.preferences_edited(7, 17);
-    s.preferences.as_mut().unwrap().edits[7][17] = rune::TextEdit::new("wide");
-    s.preferences_edited(7, 17);
+    s.preferences_page(editing);
+    s.preferences_toggle(editing, 4);
+    s.preferences_pick(editing, 1, 2);
+    s.preferences.as_mut().unwrap().edits[editing][17] = rune::TextEdit::new("200");
+    s.preferences_edited(editing, 17);
+    s.preferences.as_mut().unwrap().edits[editing][17] = rune::TextEdit::new("wide");
+    s.preferences_edited(editing, 17);
     let note = s.preferences.as_ref().unwrap().invalid_message();
     assert!(note.contains("Schematic Editor: Editing Options"), "the note names the page: {note}");
     s.preferences_ok();
     assert!(s.preferences.is_some(), "a field that is not a number keeps the dialog open");
-    s.preferences.as_mut().unwrap().edits[7][17] = rune::TextEdit::new("200");
-    s.preferences_edited(7, 17);
+    s.preferences.as_mut().unwrap().edits[editing][17] = rune::TextEdit::new("200");
+    s.preferences_edited(editing, 17);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     assert_eq!((s.ui.eeschema.drawing_auto_start_wires, s.ui.eeschema.drawing_line_mode, s.ui.eeschema.drawing_default_repeat_offset_x), (!wires, 2, 200));
@@ -1159,7 +1162,7 @@ fn preferences_edit_the_settings_of_their_page_and_ok_hands_the_schematic_option
 fn the_excellon_page_of_the_gerber_viewer_writes_the_defaults_for_drill_files_without_a_header() {
     let mut s = State::blank();
     s.open_preferences();
-    let page = 18;
+    let page = page_in("Gerber Viewer", "Excellon Settings");
     let values = |s: &State| s.preferences.as_ref().unwrap().gerbview.values.clone();
     let before = values(&s);
     assert!(!before.excellon_defaults_unit_mm && before.excellon_defaults_lz_format);
@@ -1181,19 +1184,20 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
     assert!(!s.gerbview.show_dcodes && !s.gerbview.page_limits && s.gerbview.opacity == 0.6);
     s.run(Action::GerbSketchFlashed);
     s.open_preferences();
-    s.preferences_page(19);
+    let page = page_in("Gerber Viewer", "Display Options");
+    s.preferences_page(page);
     assert_eq!(s.preferences.as_ref().unwrap().sketch, [false, true, true], "the page starts from the drawing modes of the view");
-    s.preferences_toggle(19, 3);
-    s.preferences_toggle(19, 1);
-    s.preferences_toggle(19, 2);
-    s.preferences.as_mut().unwrap().edits[19][6] = rune::TextEdit::new("1.5");
-    s.preferences_edited(19, 6);
-    assert_eq!(s.preferences.as_ref().unwrap().edits[19][6].text, "1", "the opacity stays between 0 and 1");
-    s.preferences.as_mut().unwrap().edits[19][6] = rune::TextEdit::new("0.35");
-    s.preferences_edited(19, 6);
+    s.preferences_toggle(page, 3);
+    s.preferences_toggle(page, 1);
+    s.preferences_toggle(page, 2);
+    s.preferences.as_mut().unwrap().edits[page][6] = rune::TextEdit::new("1.5");
+    s.preferences_edited(page, 6);
+    assert_eq!(s.preferences.as_ref().unwrap().edits[page][6].text, "1", "the opacity stays between 0 and 1");
+    s.preferences.as_mut().unwrap().edits[page][6] = rune::TextEdit::new("0.35");
+    s.preferences_edited(page, 6);
     assert_eq!(s.gerbview.page_size, kelvin_engine::drawing_sheet::PageSizeType::Gerber);
-    s.preferences_name(19, 7, "A3");
-    s.preferences_toggle(19, 4);
+    s.preferences_name(page, 7, "A3");
+    s.preferences_toggle(page, 4);
     s.preferences_ok();
     assert!(!s.gerbview.display.lines_fill && s.gerbview.display.flashed_items_fill && s.gerbview.display.polygons_fill, "the row Sketch lines sketches the lines and leaves the two other drawing modes");
     assert!(s.gerbview.show_dcodes && s.gerbview.page_limits);
@@ -1205,18 +1209,19 @@ fn the_gerber_display_page_hands_d_codes_page_limits_and_the_forced_opacity_to_t
 fn the_mouse_page_resets_the_scroll_gestures_to_the_mouse_and_the_trackpad_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(1);
+    let page = page_in("Common", "Mouse and Touchpad");
+    s.preferences_page(page);
     let input = |s: &State| {
         let v = &s.preferences.as_ref().unwrap().common.values;
         (v.input_scroll_modifier_zoom, v.input_scroll_modifier_pan_h, v.input_scroll_modifier_pan_v, v.input_reverse_scroll_zoom, v.input_reverse_scroll_pan_h, v.input_horizontal_pan)
     };
     let (mouse, trackpad) = (19, 20);
-    s.preferences_toggle(1, 14);
-    s.preferences_preset(1, trackpad);
+    s.preferences_toggle(page, 14);
+    s.preferences_preset(page, trackpad);
     assert_eq!(input(&s), (308, 306, 0, false, false, true), "Ctrl zooms, Shift pans left/right, no key pans up/down, horizontal panning on");
-    s.preferences_toggle(1, 17);
-    s.preferences_pick(1, 13, 307);
-    s.preferences_preset(1, mouse);
+    s.preferences_toggle(page, 17);
+    s.preferences_pick(page, 13, 307);
+    s.preferences_preset(page, mouse);
     assert_eq!(input(&s), (0, 308, 306, false, false, false), "no key zooms, Ctrl pans left/right, Shift pans up/down, horizontal panning off");
 }
 
@@ -1225,17 +1230,18 @@ fn the_zoom_speed_of_the_mouse_page_is_greyed_while_automatic_is_on() {
     use crate::preferences::pages::{PAGES, Row};
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(1);
-    let rows = PAGES[1].rows;
+    let page = page_in("Common", "Mouse and Touchpad");
+    s.preferences_page(page);
+    let rows = PAGES[page].rows;
     let automatic = rows.iter().position(|row| matches!(row, Row::Check(_, "input.zoom_speed_auto"))).expect("the page has the Automatic box");
     let speed = rows.iter().position(|row| matches!(row, Row::Number { path: "input.zoom_speed", .. })).expect("the page has the Zoom speed field");
-    let greyed = |s: &State| s.preferences.as_ref().unwrap().greyed(1, speed);
+    let greyed = |s: &State| s.preferences.as_ref().unwrap().greyed(page, speed);
     let before = greyed(&s);
-    s.preferences_toggle(1, automatic);
+    s.preferences_toggle(page, automatic);
     assert_ne!(greyed(&s), before, "the Automatic box switches the field");
-    s.preferences_toggle(1, automatic);
+    s.preferences_toggle(page, automatic);
     assert_eq!(greyed(&s), before);
-    assert!(!s.preferences.as_ref().unwrap().greyed(1, automatic), "no other row is greyed by it");
+    assert!(!s.preferences.as_ref().unwrap().greyed(page, automatic), "no other row is greyed by it");
 }
 
 #[test]
@@ -1316,19 +1322,20 @@ The list of the shop.
 fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_defaults_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(8);
+    let page = page_in("Schematic Editor", "Simulator");
+    s.preferences_page(page);
     let actions = |s: &State| {
         let e = &s.ui.eeschema;
         (e.simulator_mouse_wheel_actions_vertical_unmodified, e.simulator_mouse_wheel_actions_vertical_with_ctrl, e.simulator_mouse_wheel_actions_vertical_with_shift, e.simulator_mouse_wheel_actions_vertical_with_alt, e.simulator_mouse_wheel_actions_horizontal)
     };
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
-    s.preferences_preset(8, 8);
-    s.preferences_pick(8, 4, 6);
+    s.preferences_preset(page, 8);
+    s.preferences_pick(page, 4, 6);
     s.preferences_ok();
     assert_eq!(actions(&s), (3, 4, 1, 6, 1), "the trackpad defaults, then Alt set to Zoom vertically");
     s.open_preferences();
-    s.preferences_page(8);
-    s.preferences_preset(8, 7);
+    s.preferences_page(page);
+    s.preferences_preset(page, 7);
     s.preferences_ok();
     assert_eq!(actions(&s), (4, 1, 3, 0, 0));
 }
@@ -1337,19 +1344,22 @@ fn the_simulator_page_sets_the_wheel_actions_of_the_plot_and_resets_them_to_the_
 fn the_pcb_display_origin_and_api_pages_write_their_settings_to_the_files_of_kicad() {
     let mut s = State::blank();
     s.open_preferences();
-    s.preferences_page(11);
-    s.preferences_pick(11, 4, 4);
-    s.preferences_toggle(11, 2);
-    s.preferences_pick(11, 19, 1);
-    s.preferences_toggle(11, 11);
-    s.preferences_page(12);
-    s.preferences_pick(12, 1, 2);
-    s.preferences_toggle(12, 3);
-    s.preferences_page(17);
+    let (display, origin, api) = (page_in("PCB Editor", "Display Options"), page_in("PCB Editor", "Origin & Axes"), page_in("Plugins", "KiCad API"));
+    s.preferences_page(display);
+    s.preferences_pick(display, 4, 4);
+    s.preferences_toggle(display, 2);
+    s.preferences_pick(display, 19, 1);
+    s.preferences_toggle(display, 11);
+    s.preferences_page(origin);
+    s.preferences_pick(origin, 1, 2);
+    s.preferences_toggle(origin, 3);
+    s.preferences_page(api);
+    let row_of = |path: &str| crate::preferences::pages::PAGES[api].rows.iter().position(|row| matches!(row, crate::preferences::pages::Row::Check(_, p) | crate::preferences::pages::Row::Text(_, p) if *p == path)).unwrap_or_else(|| panic!("no row for {path}"));
+    let (enable, interpreter) = (row_of("api.enable_server"), row_of("api.interpreter_path"));
     assert!(s.preferences.as_ref().unwrap().reveal, "a page chosen from the list is scrolled into view");
-    s.preferences_toggle(17, 1);
-    s.preferences.as_mut().unwrap().edits[17][4] = rune::TextEdit::new("C:/Python/python.exe");
-    s.preferences_edited(17, 4);
+    s.preferences_toggle(api, enable);
+    s.preferences.as_mut().unwrap().edits[api][interpreter] = rune::TextEdit::new("C:/Python/python.exe");
+    s.preferences_edited(api, interpreter);
     let preferences = s.preferences.as_ref().unwrap();
     let pcbnew = &preferences.pcbnew.values;
     assert_eq!((pcbnew.pcb_display_track_clearance_mode, pcbnew.pcb_display_pad_numbers), (4, false));
@@ -1363,12 +1373,13 @@ fn symbol_editor_preferences_reach_the_session_on_ok() {
     let mut s = State::blank();
     let (hidden, types, length) = (s.ui.symbol_editor.show_hidden_lib_pins, s.ui.symbol_editor.show_pin_electrical_type, s.ui.symbol_editor.defaults_pin_length);
     s.open_preferences();
-    s.preferences_page(3);
-    s.preferences_toggle(3, 1);
-    s.preferences_toggle(3, 3);
-    s.preferences_page(4);
-    s.preferences.as_mut().unwrap().edits[4][3] = rune::TextEdit::new("150");
-    s.preferences_edited(4, 3);
+    let (display, editing) = (page_in("Symbol Editor", "Display Options"), page_in("Symbol Editor", "Editing Options"));
+    s.preferences_page(display);
+    s.preferences_toggle(display, 1);
+    s.preferences_toggle(display, 3);
+    s.preferences_page(editing);
+    s.preferences.as_mut().unwrap().edits[editing][3] = rune::TextEdit::new("150");
+    s.preferences_edited(editing, 3);
     s.preferences_ok();
     assert!(s.preferences.is_none());
     let settings = &s.ui.symbol_editor;
@@ -1382,17 +1393,18 @@ fn preferences_of_the_3d_viewer_reach_the_live_settings_and_clamp_the_ranges() {
     let mut s = State::blank();
     s.open_preferences();
     let zones = s.viewer3d.cfg.render_show_zones;
-    s.preferences_page(14);
-    s.preferences_toggle(14, 3);
-    s.preferences.as_mut().unwrap().edits[14][9] = rune::TextEdit::new("9");
-    s.preferences_edited(14, 9);
-    s.preferences_page(16);
-    s.preferences.as_mut().unwrap().edits[16][8] = rune::TextEdit::new("12.5");
-    s.preferences_edited(16, 8);
-    s.preferences.as_mut().unwrap().edits[16][22] = rune::TextEdit::new("-45");
-    s.preferences_edited(16, 22);
-    s.preferences_page(15);
-    s.press_preference_swatch(15, 5);
+    let (general, realtime, raytracing) = (page_in("3D Viewer", "General"), page_in("3D Viewer", "Realtime Renderer"), page_in("3D Viewer", "Raytracing Renderer"));
+    s.preferences_page(general);
+    s.preferences_toggle(general, 3);
+    s.preferences.as_mut().unwrap().edits[general][9] = rune::TextEdit::new("9");
+    s.preferences_edited(general, 9);
+    s.preferences_page(raytracing);
+    s.preferences.as_mut().unwrap().edits[raytracing][8] = rune::TextEdit::new("12.5");
+    s.preferences_edited(raytracing, 8);
+    s.preferences.as_mut().unwrap().edits[raytracing][22] = rune::TextEdit::new("-45");
+    s.preferences_edited(raytracing, 22);
+    s.preferences_page(realtime);
+    s.press_preference_swatch(realtime, 5);
     assert!(s.ui.layer_picker.is_some());
     s.apply_preference_color();
     s.preferences_ok();

@@ -136,7 +136,7 @@ fn grid_row(s: &State, at: usize) -> El {
     if at >= t.rows.len() {
         return el();
     }
-    let wash = rune::Color::TRANSPARENT;
+    let wash = crate::shell::chrome::stripe(s, at, rune::Color::TRANSPARENT);
     row().h(ROW_H).items_center().px(8.0).fill(wash).border_sides([0.0, 0.0, 0.5, 0.0], c.rule).children((0..COLUMNS.len()).map(|column| cell(t, at, column, c)))
 }
 

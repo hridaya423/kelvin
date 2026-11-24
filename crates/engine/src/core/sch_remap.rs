@@ -1,6 +1,5 @@
 // Port of KiCad 10.0.8 eeschema/dialogs/dialog_symbol_remap.cpp (DIALOG_SYMBOL_REMAP::OnRemapSymbols, backupProject,
-// createProjectSymbolLibTable, remapSymbolsToLibTable, remapSymbolToLibTable). The last rescue of the legacy libraries before the remap
-// is not ported: Kelvin reads no legacy schematic, and the cache library is rescued by project.rescue_symbols.
+// createProjectSymbolLibTable, remapSymbolsToLibTable, remapSymbolToLibTable).
 
 use std::path::{Path, PathBuf};
 
@@ -12,9 +11,7 @@ use crate::kiid::Kiid;
 use crate::library::LibraryKind;
 use crate::project::library_table::{LibraryTable, LibraryTableRow, LibraryTableType};
 use crate::project::platform::LocalTime;
-use crate::sch::SymbolLib;
 use crate::sch::common::LibId;
-use crate::sch::legacy_lib::LegacyLibCache;
 use crate::sch::lib_symbol::LibSymbol;
 use crate::sch::screen::SchItem;
 
@@ -24,6 +21,7 @@ use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::sch_change_symbols::append_lib_symbol;
 use super::sch_create::flatten;
+use super::sch_rescue_legacy::{self as legacy, LegacyLib};
 use super::CommandError;
 
 pub(super) const PROJECT_REMAP_SYMBOLS: CommandDef = CommandDef {
@@ -38,33 +36,6 @@ pub(super) const PROJECT_REMAP_SYMBOLS: CommandDef = CommandDef {
     kicad_actions: &["eeschema.EditorControl.remapSymbols"],
     run: project_remap_symbols,
 };
-
-struct LegacyLib {
-    name: String,
-    file: PathBuf,
-    lib: SymbolLib,
-}
-
-fn legacy_libs(commit: &Commit, project_dir: &Path) -> Vec<LegacyLib> {
-    let Ok(file) = commit.project_file() else { return Vec::new() };
-    let names: Vec<String> = file.get("schematic.legacy_lib_list").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-    let directories: Vec<PathBuf> = file
-        .get("schematic.legacy_lib_dir")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .split(';')
-        .filter(|directory| !directory.is_empty())
-        .map(|directory| project_dir.join(directory))
-        .collect();
-    names
-        .into_iter()
-        .filter_map(|name| {
-            let found = std::iter::once(project_dir.to_path_buf()).chain(directories.iter().cloned()).map(|directory| directory.join(format!("{name}.lib"))).find(|path| path.is_file())?;
-            let lib = LegacyLibCache::load(&found).ok()?.symbol_lib();
-            Some(LegacyLib { name, file: found, lib })
-        })
-        .collect()
-}
 
 fn same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
@@ -156,7 +127,12 @@ fn project_remap_symbols(commit: &mut Commit, _: &Args) -> Result<(), CommandErr
     let (project_dir, project_name, project_file) = (project.path.parent().map(Path::to_path_buf).unwrap_or_default(), project.name.clone(), project.path.clone());
     let mut messages = Vec::new();
     backup_project(commit, &project_dir, &project_name, &project_file, &mut messages);
-    let libs = legacy_libs(commit, &project_dir);
+    let mut libs = legacy::load_legacy_libs(commit.design(), commit.project_file().ok());
+    let candidates = legacy::find_candidates(commit.design(), &libs);
+    if !candidates.is_empty() {
+        libs = legacy::rescue(commit, &candidates, libs)?;
+    }
+    libs.retain(|lib| !lib.is_cache);
     let added = add_library_rows(commit, &project_dir, &libs, &mut messages)?;
     let mut changes: Vec<(usize, Kiid, LibId, LibSymbol)> = Vec::new();
     for (screen, loaded) in commit.design().schematic().screens.iter().enumerate() {

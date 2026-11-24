@@ -30,7 +30,7 @@ def build_shape(node):
     if kind == "circle":
         return as_shape_view(SHAPE_CIRCLE(_vector(node["center"]), node["radius"]))
     if kind == "arc":
-        return as_shape_view(SHAPE_ARC(_vector(node["start"]), _vector(node["mid"]), _vector(node["end"]), node["width"]))
+        return as_shape_view(SHAPE_ARC._from_state([*node["start"], *node["mid"], *node["end"], node["width"]]))
     if kind == "chain":
         return as_shape_view(_chain(node["chain"]))
     if kind == "simple":

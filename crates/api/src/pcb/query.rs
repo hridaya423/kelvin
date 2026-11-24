@@ -30,6 +30,16 @@ impl Arguments {
         self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_str).map(str::to_string).collect())
     }
 
+    pub(super) fn value(&self, name: &str) -> Option<&Value> {
+        self.0.get(name).filter(|value| !value.is_null())
+    }
+
+    pub(super) fn points(&self, name: &str) -> Vec<(i64, i64)> {
+        self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| {
+            values.iter().filter_map(|value| Some((value.get(0)?.as_i64()?, value.get(1)?.as_i64()?))).collect()
+        })
+    }
+
     pub(super) fn json(&self, name: &str) -> &Value {
         self.0.get(name).unwrap_or(&Value::Null)
     }
@@ -92,6 +102,10 @@ impl PcbHandler {
             return Err(unhandled());
         }
         let arguments = Arguments(serde_json::from_str(&request.arguments).map_err(|error| bad_request(format!("the arguments are not JSON: {error}")))?);
+        if request.name == "shape.call" {
+            let result = super::query_shape::answer(&arguments.0)?;
+            return Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() });
+        }
         let (_, board) = board(engine);
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
         let result = answer(engine, board, data, &request.name, &arguments)?;

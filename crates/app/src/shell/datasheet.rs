@@ -37,6 +37,10 @@ fn launch_of(found: Document, use_system_pdf_viewer: bool, viewer: &str) -> Laun
     }
 }
 
+fn run_pdf_viewer(program: &str, file: &Path) -> std::io::Result<std::process::Child> {
+    std::process::Command::new(program).arg(file).spawn()
+}
+
 fn is_url(text: &str) -> bool {
     text.split_once("://").is_some_and(|(scheme, _)| !scheme.is_empty() && scheme.chars().all(|c| c.is_ascii_alphabetic()))
 }
@@ -204,7 +208,7 @@ impl State {
                 crate::project_manager::files::open_in_system(&target);
             }
             Launch::PdfViewer { program, file } => {
-                if std::process::Command::new(&program).arg(&file).spawn().is_err() {
+                if run_pdf_viewer(&program, &file).is_err() {
                     self.toast("Show Datasheet", format!("Problem while running the PDF viewer '{program}'."), false);
                 }
             }
@@ -248,6 +252,30 @@ mod tests {
         assert_eq!(launch_of(pdf(), true, "sumatra"), Launch::System("C:/docs/part.PDF".into()));
         assert_eq!(launch_of(Document::File(PathBuf::from("C:/docs/part.html")), false, "sumatra"), Launch::System("C:/docs/part.html".into()));
         assert_eq!(launch_of(Document::Url("https://a.b/c.pdf".into()), false, "sumatra"), Launch::System("https://a.b/c.pdf".into()), "a link goes to the browser");
+    }
+
+    #[test]
+    fn a_pdf_viewer_program_that_exists_is_started_with_the_file_and_one_that_does_not_is_an_error() {
+        let directory = std::env::temp_dir().join("kelvin_pdf_viewer_run");
+        std::fs::create_dir_all(&directory).unwrap();
+        let marker = directory.join("opened.txt");
+        let _ = std::fs::remove_file(&marker);
+        let (viewer, body) = if cfg!(windows) {
+            (directory.join("viewer.cmd"), format!("@echo %1> \"{}\"
+", marker.display()))
+        } else {
+            (directory.join("viewer.sh"), format!("#!/bin/sh
+echo \"$1\" > \"{}\"
+", marker.display()))
+        };
+        std::fs::write(&viewer, body).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::PermissionsExt::set_mode(&mut std::fs::metadata(&viewer).unwrap().permissions(), 0o755);
+        let file = directory.join("part.pdf");
+        let mut child = run_pdf_viewer(&viewer.to_string_lossy(), &file).expect("the viewer starts");
+        assert!(child.wait().unwrap().success());
+        assert!(std::fs::read_to_string(&marker).unwrap().contains("part.pdf"), "the viewer got the file as its argument");
+        assert!(run_pdf_viewer("kelvin-no-such-viewer-program", &file).is_err(), "a program that does not start is an error, which the toast reports");
     }
 
     #[test]

@@ -13,7 +13,7 @@ use rune_kit::{Button, ButtonVariant, Checkbox, glyphs};
 use serde_json::json;
 
 use super::palette::form::sheet_of;
-use super::{PREVIEW, State, View, tools};
+use super::{PREVIEW, PREVIEW_FOOTPRINT, State, View, tools};
 use kelvin_app::canvas::CANVAS_MARK;
 use crate::theme::schematic::sheet_colors;
 use crate::theme::{kit, motion, radius, space, text as ty};
@@ -25,6 +25,7 @@ const WIDTH: f32 = 560.0;
 const WIDTH_WITH_PREVIEW: f32 = 820.0;
 const PREVIEW_W: f32 = 250.0;
 const PREVIEW_H: f32 = 200.0;
+const FOOTPRINT_H: f32 = 140.0;
 const BODY_MIN_H: f32 = 420.0;
 
 pub struct Chooser {
@@ -46,6 +47,8 @@ pub struct Chooser {
     pub all_units: bool,
     pub symbol_status: String,
     pub footprint_status: &'static str,
+    pub footprint_drawn: bool,
+    pub units_open: Vec<String>,
 }
 
 pub struct Blocks {
@@ -62,7 +65,7 @@ pub struct Unfold {
 impl Chooser {
     fn new(power: bool) -> Chooser {
         let start = if power { "power " } else { "" };
-        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "" }
+        Chooser { filter: TextEdit::new(start), hits: Vec::new(), total: 0, cursor: 0, power, unfold: None, blocks: None, footprint: String::new(), drawn: false, footprints: false, for_field: None, tab3d: false, expanded: Vec::new(), columns: None, keep: false, all_units: true, symbol_status: String::new(), footprint_status: "", footprint_drawn: false, units_open: Vec::new() }
     }
 
     pub fn hit(&self) -> Option<&SearchHit> {
@@ -130,7 +133,7 @@ pub fn open_blocks(s: &mut State, sheet: bool) {
             description: text(entry, "description"),
             keywords: text(entry, "keywords"),
             score: 0,
-            exact: false,
+            exact: false, unit: 0,
             pins: 0,
         })
         .collect();
@@ -162,7 +165,7 @@ pub fn open_unfold(s: &mut State) {
         description: group.to_owned(),
         keywords: String::new(),
         score: 0,
-        exact: false,
+        exact: false, unit: 0,
         pins: 0,
     };
     fn flatten(entries: &[serde_json::Value], path: &str, into: &mut Vec<SearchHit>, member: &dyn Fn(&serde_json::Value, &str) -> SearchHit) {
@@ -207,7 +210,7 @@ pub fn search_again(s: &mut State) {
         chooser.hits = browse(engine.libraries(), &chooser.expanded);
         chooser.total = chooser.hits.len();
     } else if text.is_empty() {
-        chooser.hits = grouped_hits(engine, &s.tools.symbol_history, chooser.power);
+        chooser.hits = grouped_hits(engine, &s.tools.symbol_history, chooser.power, &chooser.expanded);
         chooser.total = chooser.hits.len();
     } else {
         let kind = if chooser.footprints { LibraryKind::Footprint } else { LibraryKind::Symbol };
@@ -215,7 +218,44 @@ pub fn search_again(s: &mut State) {
         chooser.hits = result.hits;
         chooser.total = result.total;
     }
-    chooser.cursor = chooser.hits.iter().position(|hit| !hit.lib_id.is_empty()).unwrap_or(0);
+    if chooser.symbols() {
+        chooser.hits = with_units(engine.libraries(), std::mem::take(&mut chooser.hits), &chooser.units_open);
+    }
+    chooser.cursor = chooser.hits.iter().position(|hit| !(hit.lib_id.is_empty() && hit.library.is_empty())).unwrap_or(0);
+    refresh_preview(s);
+}
+
+fn units_of(libraries: &LibraryManager, hit: &SearchHit) -> i32 {
+    if hit.lib_id.is_empty() || hit.unit > 0 {
+        return 0;
+    }
+    libraries.symbol_library(&hit.library).ok().and_then(|library| library.infos.iter().find(|info| info.name == hit.name).map(|info| info.units)).unwrap_or(0)
+}
+
+fn with_units(libraries: &LibraryManager, hits: Vec<SearchHit>, open: &[String]) -> Vec<SearchHit> {
+    let mut rows = Vec::with_capacity(hits.len());
+    for hit in hits {
+        let units = if open.contains(&hit.lib_id) { units_of(libraries, &hit) } else { 0 };
+        let children: Vec<SearchHit> = (1..=units).filter(|_| units > 1).map(|unit| SearchHit { name: format!("Unit {}", char::from(b'A' + (unit - 1).clamp(0, 25) as u8)), unit, ..hit.clone() }).collect();
+        rows.push(hit);
+        rows.extend(children);
+    }
+    rows
+}
+
+pub fn toggle_units(s: &mut State, lib_id: &str) {
+    let Some(chooser) = s.chooser.as_mut() else { return };
+    match chooser.units_open.iter().position(|open| open == lib_id) {
+        Some(at) => {
+            chooser.units_open.remove(at);
+        }
+        None => chooser.units_open.push(lib_id.to_owned()),
+    }
+    let cursor = chooser.cursor;
+    search_again(s);
+    if let Some(chooser) = s.chooser.as_mut() {
+        chooser.cursor = chooser.hits.iter().position(|hit| hit.lib_id == lib_id && hit.unit == 0).unwrap_or(cursor);
+    }
     refresh_preview(s);
 }
 
@@ -226,7 +266,7 @@ fn symbol_hit(libraries: &LibraryManager, lib_id: &str, power: bool) -> Option<S
     let lib = libraries.symbol(lib_id).ok().filter(|lib| (lib.power != PowerKind::Normal) == power)?;
     let (library, name) = lib_id.split_once(':')?;
     let description = lib.field_by_name("Description").map(|field| field.text.text.clone()).unwrap_or_default();
-    Some(SearchHit { lib_id: lib_id.to_owned(), library: library.to_owned(), name: name.to_owned(), description, keywords: lib.keywords.clone(), score: 0, exact: false, pins: 0 })
+    Some(SearchHit { lib_id: lib_id.to_owned(), library: library.to_owned(), name: name.to_owned(), description, keywords: lib.keywords.clone(), score: 0, exact: false, unit: 0, pins: 0 })
 }
 
 fn placed_ids(design: &kelvin_engine::core::Design) -> Vec<String> {
@@ -247,12 +287,12 @@ fn placed_ids(design: &kelvin_engine::core::Design) -> Vec<String> {
     found
 }
 
-fn grouped_hits(engine: &kelvin_engine::core::Engine, history: &[String], power: bool) -> Vec<SearchHit> {
+fn grouped_hits(engine: &kelvin_engine::core::Engine, history: &[String], power: bool, expanded: &[String]) -> Vec<SearchHit> {
     let libraries = engine.libraries();
     let recent: Vec<SearchHit> = history.iter().filter_map(|id| symbol_hit(libraries, id, power)).collect();
     let mut placed: Vec<SearchHit> = placed_ids(engine.design()).iter().filter_map(|id| symbol_hit(libraries, id, power)).collect();
     placed.sort_by(|a, b| a.name.cmp(&b.name));
-    let header = |title: &str| SearchHit { lib_id: String::new(), library: String::new(), name: title.to_owned(), description: String::new(), keywords: String::new(), score: 0, exact: false, pins: 0 };
+    let header = |title: &str| SearchHit { lib_id: String::new(), library: String::new(), name: title.to_owned(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: 0 };
     let mut hits = Vec::new();
     for (title, members) in [(RECENT, recent), (PLACED, placed)] {
         if !members.is_empty() {
@@ -260,7 +300,24 @@ fn grouped_hits(engine: &kelvin_engine::core::Engine, history: &[String], power:
             hits.extend(members);
         }
     }
+    if !power {
+        hits.extend(symbol_tree(libraries, expanded));
+    }
     hits
+}
+
+fn symbol_tree(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
+    let mut nicknames: Vec<&String> = libraries.chooser_rows(LibraryKind::Symbol).map(|library| &library.nickname).collect();
+    nicknames.sort_by(|a, b| str_num_cmp_ignore_case(a, b));
+    let mut rows = Vec::new();
+    for nickname in nicknames {
+        let loaded = expanded.contains(nickname).then(|| libraries.symbol_library(nickname).ok()).flatten();
+        rows.push(SearchHit { lib_id: String::new(), library: nickname.clone(), name: nickname.clone(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: usize::from(loaded.is_some()) });
+        for info in loaded.iter().flat_map(|loaded| loaded.infos.iter()) {
+            rows.push(SearchHit { lib_id: format!("{nickname}:{}", info.name), library: nickname.clone(), name: info.name.clone(), description: info.description.clone(), keywords: info.keywords.clone(), score: 0, exact: false, unit: 0, pins: info.pins });
+        }
+    }
+    rows
 }
 
 fn browse(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
@@ -269,7 +326,7 @@ fn browse(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
     let mut rows = Vec::new();
     for nickname in nicknames {
         let loaded = expanded.contains(nickname).then(|| libraries.footprint_library(nickname).ok()).flatten();
-        rows.push(SearchHit { lib_id: String::new(), library: nickname.clone(), name: nickname.clone(), description: String::new(), keywords: String::new(), score: 0, exact: false, pins: usize::from(loaded.is_some()) });
+        rows.push(SearchHit { lib_id: String::new(), library: nickname.clone(), name: nickname.clone(), description: String::new(), keywords: String::new(), score: 0, exact: false, unit: 0, pins: usize::from(loaded.is_some()) });
         for info in loaded.iter().flat_map(|loaded| loaded.infos.iter()) {
             rows.push(SearchHit {
                 lib_id: format!("{nickname}:{}", info.name),
@@ -278,7 +335,7 @@ fn browse(libraries: &LibraryManager, expanded: &[String]) -> Vec<SearchHit> {
                 description: info.description.clone(),
                 keywords: info.keywords.clone(),
                 score: 0,
-                exact: false,
+                exact: false, unit: 0,
                 pins: info.pad_count,
             });
         }
@@ -323,7 +380,10 @@ fn toggle_library(s: &mut State, nickname: &str) {
         None => chooser.expanded.push(nickname.to_owned()),
     }
     let Some(engine) = s.engine.as_ref() else { return };
-    chooser.hits = browse(engine.libraries(), &chooser.expanded);
+    chooser.hits = if chooser.footprints { browse(engine.libraries(), &chooser.expanded) } else { grouped_hits(engine, &s.tools.symbol_history, chooser.power, &chooser.expanded) };
+    if chooser.symbols() {
+        chooser.hits = with_units(engine.libraries(), std::mem::take(&mut chooser.hits), &chooser.units_open);
+    }
     chooser.total = chooser.hits.len();
     chooser.cursor = chooser.hits.iter().position(|hit| hit.lib_id.is_empty() && hit.name == nickname).unwrap_or(0);
     refresh_preview(s);
@@ -422,9 +482,20 @@ fn refresh_preview(s: &mut State) {
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
     }
+    let fitted = (s.ui.eeschema.appearance_footprint_preview && footprint_status.is_empty() && !footprint.is_empty())
+        .then(|| s.engine.as_ref().and_then(|engine| engine.libraries().footprint(&footprint).ok()))
+        .flatten()
+        .and_then(|footprint| footprint_preview(&footprint, (PREVIEW_W as u32, FOOTPRINT_H as u32)));
+    let footprint_drawn = fitted.is_some();
+    if let Some(shown) = fitted {
+        let canvas = &mut s.canvases[PREVIEW_FOOTPRINT];
+        canvas.scene = shown.scene;
+        canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
+    }
     if let Some(chooser) = s.chooser.as_mut() {
         chooser.footprint = footprint;
         chooser.drawn = drawn;
+        chooser.footprint_drawn = footprint_drawn;
         chooser.symbol_status = symbol_status;
         chooser.footprint_status = footprint_status;
     }
@@ -437,7 +508,7 @@ pub fn close(s: &mut State) {
 fn step(s: &mut State, by: i32) {
     if let Some(chooser) = s.chooser.as_mut() {
         let last = chooser.hits.len().saturating_sub(1) as i32;
-        let heading = |at: i32| chooser.grouped() && chooser.hits.get(at as usize).is_some_and(|hit| hit.lib_id.is_empty());
+        let heading = |at: i32| chooser.grouped() && chooser.hits.get(at as usize).is_some_and(|hit| hit.lib_id.is_empty() && hit.library.is_empty());
         let mut at = (chooser.cursor as i32 + by).clamp(0, last);
         while heading(at) && (0..=last).contains(&(at + by.signum())) {
             at += by.signum();
@@ -455,12 +526,11 @@ pub fn pick(s: &mut State, index: Option<usize>) {
         chooser.cursor = index;
     }
     let Some(lib_id) = chooser.hit().map(|hit| hit.lib_id.clone()) else { return };
-    if lib_id.is_empty() && chooser.grouped() {
-        return;
-    }
-    if lib_id.is_empty() && chooser.footprints {
-        let nickname = chooser.hit().map(|hit| hit.name.clone()).unwrap_or_default();
-        toggle_library(s, &nickname);
+    if lib_id.is_empty() && (chooser.footprints || chooser.grouped()) {
+        let nickname = chooser.hit().map(|hit| hit.library.clone()).unwrap_or_default();
+        if !nickname.is_empty() {
+            toggle_library(s, &nickname);
+        }
         return;
     }
     if let Some(field) = chooser.for_field {
@@ -478,6 +548,7 @@ pub fn pick(s: &mut State, index: Option<usize>) {
     let (power, unfold) = (chooser.power, chooser.unfold.as_ref().map(|unfold| (unfold.bus, unfold.at)));
     let block = chooser.blocks.as_ref().map(|blocks| blocks.sheet);
     let (keep, all_units) = (chooser.keep, chooser.all_units);
+    let unit = chooser.hit().map(|hit| hit.unit).filter(|&unit| unit > 0);
     s.chooser = None;
     match (unfold, block) {
         (Some((bus, at)), _) => tools::start_unfold(s, bus, lib_id, at),
@@ -486,7 +557,7 @@ pub fn pick(s: &mut State, index: Option<usize>) {
         _ => {
             s.tools.symbol_history.retain(|id| *id != lib_id);
             s.tools.symbol_history.insert(0, lib_id.clone());
-            tools::start_symbol_place_chosen(s, lib_id, power, keep, all_units);
+            tools::start_symbol_place_chosen(s, lib_id, power, keep, all_units, unit);
         }
     }
 }
@@ -498,8 +569,8 @@ fn rows(s: &State, chooser: &Chooser) -> El {
     let with_description = columns.iter().any(|name| name == "Description");
     let list = chooser.hits.iter().enumerate().skip(first).take(SHOWN).map(|(i, hit)| {
         let lit = i == chooser.cursor;
-        let header = hit.lib_id.is_empty() && chooser.grouped();
-        let library = chooser.browsing() && hit.lib_id.is_empty();
+        let header = hit.lib_id.is_empty() && hit.library.is_empty() && chooser.grouped();
+        let library = (chooser.browsing() || chooser.grouped()) && hit.lib_id.is_empty() && !hit.library.is_empty();
         let member = chooser.browsing() && !library;
         let base = row()
             .key(format!("chooser-row-{i}"))
@@ -520,7 +591,20 @@ fn rows(s: &State, chooser: &Chooser) -> El {
             let chevron = icon(if hit.pins == 1 { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted);
             return base.child(chevron).child(el().grow(1.0).min_w(0.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).truncate()));
         }
+        let units = if chooser.symbols() { s.engine.as_ref().map_or(0, |engine| units_of(engine.libraries(), hit)) } else { 0 };
+        let lead = chooser.symbols().then(|| {
+            let cell = el().w(16.0).h(16.0).center();
+            if hit.unit > 0 {
+                return el().w(16.0).h(16.0);
+            }
+            if units < 2 {
+                return cell;
+            }
+            let (id, open) = (hit.lib_id.clone(), chooser.units_open.contains(&hit.lib_id));
+            cell.key(format!("chooser-units-{i}")).cursor(Cursor::Pointer).role("button").label(if open { "Hide units" } else { "Show units" }).on_press(move |s: &mut State| toggle_units(s, &id)).child(icon(if open { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted))
+        });
         base.pl(if member || chooser.grouped() { 28.0 } else { 8.0 })
+            .children(lead)
             .child(el().w(if chooser.unfold.is_some() { 130.0 } else { 200.0 }).child(text(hit.name.clone()).font(if lit { ty::LABEL_STRONG } else { ty::LABEL }).color(c.ink).truncate()))
             .child(el().grow(1.0).min_w(0.0).child(text(if chooser.unfold.is_some() || (with_description && (member || !chooser.browsing())) { hit.description.clone() } else if member { String::new() } else { hit.library.clone() }).font(ty::LABEL).color(c.ink_muted).truncate()))
     });
@@ -597,7 +681,19 @@ fn preview(s: &State, chooser: &Chooser) -> El {
         .clip_rounded(radius::ROW)
         .center()
         .children(if chooser.tab3d && chooser.footprints { shows_model.then(|| super::viewer3d::preview::slot()) } else { chooser.drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW as u32).w_full().h_full()) })
-        .children(note);
+        .children(note)
+        .children((chooser.symbols() && !chooser.drawn && !chooser.symbol_status.is_empty()).then(|| text(chooser.symbol_status.clone()).font(ty::LABEL).color(c.ink_muted).wrap()));
+    let footprint_well = (chooser.symbols() && s.ui.eeschema.appearance_footprint_preview).then(|| {
+        el().key("chooser-footprint-preview")
+            .w(PREVIEW_W)
+            .h(FOOTPRINT_H)
+            .radius(radius::ROW)
+            .fill(c.well)
+            .clip_rounded(radius::ROW)
+            .center()
+            .children(chooser.footprint_drawn.then(|| rune::effect(CANVAS_MARK + PREVIEW_FOOTPRINT as u32).w_full().h_full()))
+            .children((!chooser.footprint_drawn && !chooser.footprint_status.is_empty()).then(|| text(chooser.footprint_status).font(ty::LABEL).color(c.ink_muted).wrap()))
+    });
     let pins = hit.map(|hit| if hit.pins == 0 { String::new() } else { format!(" · {} {}", hit.pins, if hit.pins == 1 { "pin" } else { "pins" }) }).unwrap_or_default();
     let line = |label: &'static str, value: String| {
         col()
@@ -608,7 +704,7 @@ fn preview(s: &State, chooser: &Chooser) -> El {
     let tabs = chooser.footprints.then(|| {
         row().gap(6.0).child(tab("chooser-tab-2d", "Footprint", !chooser.tab3d, false, c)).child(tab("chooser-tab-3d", "3D", chooser.tab3d, true, c))
     });
-    let mut details = col().key("chooser-detail").gap(8.0).w(PREVIEW_W).children(tabs).child(well);
+    let mut details = col().key("chooser-detail").gap(8.0).w(PREVIEW_W).children(tabs).child(well).children(footprint_well);
     if let Some(hit) = hit {
         details = details.child(col().gap(1.0).child(text(hit.name.clone()).font(ty::LABEL_STRONG).color(c.ink).wrap()).child(text(format!("{}{pins}", hit.lib_id)).font(ty::LABEL).color(c.ink_muted).wrap()));
         if !hit.description.is_empty() {
@@ -621,8 +717,7 @@ fn preview(s: &State, chooser: &Chooser) -> El {
             details = details.child(line("Footprint", chooser.footprint.clone()));
         }
     }
-    let status = if chooser.symbols() { [chooser.symbol_status.as_str(), chooser.footprint_status].into_iter().filter(|note| !note.is_empty()).collect::<Vec<_>>() } else { Vec::new() };
-    details.children(status.into_iter().map(|note| text(note.to_owned()).font(ty::LABEL).color(c.ink_muted).wrap()))
+    details
 }
 
 fn detail(s: &State, chooser: &Chooser) -> El {
@@ -631,6 +726,7 @@ fn detail(s: &State, chooser: &Chooser) -> El {
     let line = match (chooser.hit(), filter.is_empty()) {
         (Some(hit), _) if chooser.unfold.is_some() => format!("{} · a wire and a label of this name, from the bus", hit.lib_id),
         (Some(_), _) if chooser.browsing() => "Open a library to see its footprints, or type a name, a package such as 0603, or a keyword.".to_owned(),
+        (Some(_), _) if chooser.grouped() => "Open a library to see its symbols, or type a name, a value such as 10k, or a keyword.".to_owned(),
         (Some(_), _) if chooser.total > SHOWN => format!("{} more match; type to narrow the list.", chooser.total - SHOWN),
         (Some(_), _) => String::new(),
         (None, true) if chooser.footprints => "Type a name, a package such as 0603, or a keyword.".to_owned(),
@@ -735,6 +831,12 @@ pub fn scene(s: &mut State, text: &str, power: bool) {
         chooser.filter = TextEdit::new(text);
     }
     search_again(s);
+}
+
+pub fn tree_scene(s: &mut State, nickname: &str) {
+    scene(s, "", false);
+    toggle_library(s, nickname);
+    step(s, 2);
 }
 
 pub fn place_scene(s: &mut State, lib_id: &str, at: (i32, i32)) {

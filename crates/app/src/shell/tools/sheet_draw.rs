@@ -1020,11 +1020,11 @@ pub fn start_placing_shape(s: &mut State, lib_id: String, power: bool, unit: Opt
     start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { unit, body_style, ..Placing::plain(lib_id) });
 }
 
-pub fn start_placing_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool) {
+pub fn start_placing_chosen(s: &mut State, lib_id: String, power: bool, keep: bool, all_units: bool, unit: Option<i32>) {
     if s.ui.view != View::Schematic || s.sheets.is_none() || s.engine.is_none() {
         return;
     }
-    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { keep, chain: all_units, ..Placing::plain(lib_id) });
+    start_with(s, if power { Kind::Power } else { Kind::Symbol }, Placing { keep, chain: all_units, unit, ..Placing::plain(lib_id) });
 }
 
 fn units_remain(s: &State, id: Kiid) -> bool {
@@ -1042,6 +1042,9 @@ fn after_placement(s: &mut State, placed: Option<Kiid>) {
     let Some(p) = draw(s).and_then(|d| d.placing.as_mut()) else { return };
     if next_unit.is_some() || keep {
         p.unit_of = next_unit;
+        if chain {
+            p.unit = None;
+        }
         ghost(s);
         return;
     }
@@ -1728,6 +1731,30 @@ mod tests {
         assert_eq!(copies.len(), base + 3, "repeated copies keep the symbol on the cursor");
         assert!(copies.iter().filter(|symbol| symbol.position.y == 508_000).all(|symbol| symbol.unit == 1), "without all units each copy is unit 1");
         assert!(draw(&mut s).is_some_and(|d| d.placing.is_some()));
+        chooser::scene(&mut s, "LM358", false);
+        chooser::toggle_units(&mut s, "Amplifier_Operational:LM358");
+        let rows: Vec<(String, i32)> = s.chooser.as_ref().unwrap().hits.iter().filter(|hit| hit.lib_id == "Amplifier_Operational:LM358").map(|hit| (hit.name.clone(), hit.unit)).collect();
+        assert_eq!(rows[0], ("LM358".to_owned(), 0));
+        assert_eq!(rows[1..].iter().map(|(_, unit)| *unit).collect::<Vec<_>>(), (1..=unit_count).collect::<Vec<_>>(), "each unit has its row under the symbol");
+        assert_eq!(rows[1].0, "Unit A");
+        let second = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.unit == 2).unwrap();
+        chooser::pick(&mut s, Some(second));
+        assert_eq!(draw(&mut s).and_then(|d| d.placing.as_ref().map(|p| p.unit)), Some(Some(2)), "a unit row starts the placement with that unit");
+        let row = 5;
+        for turn in 0..unit_count {
+            place(&mut s, Kind::Symbol, v(50_800 + 254_000 * turn, 762_000 * row), &mut rune::Tx::default());
+        }
+        let mut units: Vec<i32> = lm358(&s).iter().filter(|symbol| symbol.position.y == 762_000 * row).map(|symbol| symbol.unit).collect();
+        assert_eq!(units.first(), Some(&2), "the chosen unit is placed first");
+        units.sort_unstable();
+        assert_eq!(units, (1..=unit_count).collect::<Vec<_>>(), "the other units follow in turn");
+        chooser::scene(&mut s, "", false);
+        let library = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id.is_empty() && hit.library == "Device").expect("the library tree lists the Device library");
+        chooser::pick(&mut s, Some(library));
+        assert!(s.chooser.as_ref().unwrap().hits.iter().any(|hit| hit.lib_id == "Device:R"), "a pick on a library opens it");
+        let library = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id.is_empty() && hit.library == "Device").unwrap();
+        chooser::pick(&mut s, Some(library));
+        assert!(!s.chooser.as_ref().unwrap().hits.iter().any(|hit| hit.lib_id == "Device:R"), "a second pick closes it");
     }
 
     #[test]

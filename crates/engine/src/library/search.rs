@@ -22,6 +22,8 @@ pub struct SearchHit {
     pub keywords: String,
     pub score: i32,
     pub exact: bool,
+    #[serde(skip)]
+    pub unit: i32,
     pub pins: usize,
 }
 
@@ -145,7 +147,7 @@ fn hit(row: &LibraryRow, name: &str, description: &str, keywords: &str, pins: us
         description: description.to_string(),
         keywords: keywords.to_string(),
         score: 0,
-        exact: false,
+        exact: false, unit: 0,
         pins,
     }
 }
@@ -204,6 +206,7 @@ mod tests {
                         keywords: String::new(),
                         score,
                         exact,
+                        unit: 0,
                         pins: 0,
                     };
                     scored.push(Scored { hit, library_order: order });

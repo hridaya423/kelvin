@@ -123,9 +123,12 @@ def _build():
         import_ses.name = "KelvinImportSpecctraSession"
         _field(import_ses, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
         _field(import_ses, "text", 2, _STRING, "")
+        point = proto.message_type.add()
+        point.name = "KelvinReferencePointPosition"
+        _field(point, "position", 3, _MESSAGE, ".kiapi.common.types.Vector2")
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse", "KelvinExportSpecctraDsn", "KelvinSpecctraDsnResponse", "KelvinImportSpecctraSession", "KelvinTarget")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse", "KelvinExportSpecctraDsn", "KelvinSpecctraDsnResponse", "KelvinImportSpecctraSession", "KelvinTarget", "KelvinReferencePointPosition")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse, KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse, KelvinImportSpecctraSession, KelvinTarget = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse, KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse, KelvinImportSpecctraSession, KelvinTarget, KelvinReferencePointPosition = _build()

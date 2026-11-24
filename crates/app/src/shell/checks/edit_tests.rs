@@ -287,3 +287,21 @@ fn an_injected_marker_is_listed_on_the_violations_page_with_the_text_of_its_item
     assert_eq!(s.doc.violations.len(), 1);
     let _ = std::fs::remove_dir_all(&directory);
 }
+
+#[test]
+fn the_markers_choice_of_the_delete_items_dialog_deletes_the_markers_of_the_board_and_keeps_its_items() {
+    use super::super::super::palette::form::{self, Input};
+
+    let (mut s, dir) = opened("delete-items-markers");
+    s.run(Action::RunDrc);
+    finish(&mut s);
+    assert!(!s.checks.drc.as_ref().unwrap().markers.markers.is_empty());
+    let tracks = s.engine.as_ref().unwrap().design().pcb().tracks.len();
+    s.run(Action::DeleteItems);
+    let field = s.palette.form.as_mut().unwrap().fields.iter_mut().find(|f| f.def.name == "markers").expect("the dialog has the Markers choice");
+    field.input = Input::Toggle(Some(true));
+    form::apply(&mut s);
+    assert!(s.checks.drc.as_ref().unwrap().markers.markers.is_empty());
+    assert_eq!(s.engine.as_ref().unwrap().design().pcb().tracks.len(), tracks);
+    let _ = fs::remove_dir_all(dir);
+}

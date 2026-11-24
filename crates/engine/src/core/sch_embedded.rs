@@ -60,10 +60,14 @@ pub(super) fn file_type(name: &str) -> EmbeddedFileType {
 }
 
 fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    embed_schematic_file(commit, args.text("file")).map(|_| ())
+}
+
+pub(super) fn embed_schematic_file(commit: &mut Commit, file: &str) -> Result<String, CommandError> {
     if commit.design().schematic.is_none() {
         return Err(CommandError::Refused("the design has no schematic".to_string()));
     }
-    let given = Path::new(args.text("file"));
+    let given = Path::new(file);
     let path = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
     let name = path
         .file_name()
@@ -71,11 +75,12 @@ fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
     let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
     let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
-    let file = EmbeddedFile { kind: file_type(&name), name: name.clone(), compressed_encoded_data, data_hash };
+    let embedded = EmbeddedFile { kind: file_type(&name), name: name.clone(), compressed_encoded_data, data_hash };
+    let key = name.clone();
     commit.edit_schematic_embedded_files(|files, _| {
-        files.0.entry(name).or_insert(file);
+        files.0.entry(key).or_insert(embedded);
     });
-    Ok(())
+    Ok(name)
 }
 
 fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

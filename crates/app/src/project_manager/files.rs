@@ -176,7 +176,11 @@ pub fn drawing_sheet_editor_command(path: Option<&Path>) -> Option<(PathBuf, Vec
 
 pub fn drawing_sheet_to_edit(s: &State) -> Option<PathBuf> {
     let chosen = s.manager.files.as_ref().and_then(|files| files.selected.iter().rev().find(|path| path.extension().is_some_and(|extension| extension == "kicad_wks")));
-    let of_project = || s.engine.as_ref().and_then(|engine| engine.project.as_ref()).and_then(|project| project.schematic_drawing_sheet_file.clone().or_else(|| project.board_drawing_sheet_file.clone()));
+    let of_project = || {
+        let project = s.engine.as_ref().and_then(|engine| engine.project.as_ref())?;
+        let on_disk = |link: String, path: &Option<PathBuf>| path.clone().filter(|_| !link.starts_with(kelvin_engine::project::EMBED_PREFIX));
+        on_disk(project.file.schematic_drawing_sheet_file(), &project.schematic_drawing_sheet_file).or_else(|| on_disk(project.file.board_drawing_sheet_file(), &project.board_drawing_sheet_file))
+    };
     chosen.cloned().or_else(of_project).filter(|path| path.is_file())
 }
 

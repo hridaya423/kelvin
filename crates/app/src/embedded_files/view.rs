@@ -35,7 +35,7 @@ fn extract_file(s: &mut State, tx: &mut Tx) {
     });
 }
 
-fn file_row(c: &Colors, index: usize, name: String, kind: &'static str, on: bool) -> El {
+fn file_row(s: &State, c: &Colors, index: usize, name: String, kind: &'static str, on: bool) -> El {
     let chosen = name.clone();
     row().key(format!("embedded-file-{index}"))
         .h(ROW_H)
@@ -47,7 +47,7 @@ fn file_row(c: &Colors, index: usize, name: String, kind: &'static str, on: bool
         .role("row")
         .checked(on)
         .label(name.clone())
-        .fill(if on { c.accent_wash } else { rune::Color::TRANSPARENT })
+        .fill(crate::shell::chrome::stripe(s, index, if on { c.accent_wash } else { rune::Color::TRANSPARENT }))
         .on_press(move |s: &mut State| s.embedded_files_select(&chosen))
         .child(text(name).font(ty::LABEL).color(c.ink).truncate().grow(1.0).min_w(0.0))
         .child(text(kind).font(ty::LABEL).color(c.ink_muted).w(TYPE_W))
@@ -72,7 +72,7 @@ pub fn view(s: &State, d: &EmbeddedFilesDialog, window: [f32; 2]) -> El {
     let empty = files.is_empty().then(|| text("No files are embedded.").font(ty::LABEL).color(c.ink_muted).pin(Some(12.0), Some(8.0), None, None));
     let rows = files.into_iter().enumerate().map(|(index, (name, kind))| {
         let on = d.selected.as_deref() == Some(name.as_str());
-        file_row(c, index, name, kind, on)
+        file_row(s, c, index, name, kind, on)
     });
     let list = col().key("embedded-rows").h(LIST_H).mx(16.0).my(12.0).radius(radius::ROW).fill(c.well).border(0.5, c.edge).role("list").label(TITLE).scroll(ScrollSpec { stick_bottom: false }).children(rows).children(empty);
     let fonts = s.embedded_fonts().map(|on| {

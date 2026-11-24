@@ -66,7 +66,13 @@ pub fn status(s: &State) -> String {
 
 pub fn scene(s: &mut State, state: &str) {
     s.ui.view = View::Board;
+    if state == "recent" {
+        s.tools.footprint_history = ["Resistor_SMD:R_0603_1608Metric", "Capacitor_SMD:C_0805_2012Metric"].map(str::to_owned).to_vec();
+    }
     start(s);
+    if state == "recent" || state == "unselected" {
+        return;
+    }
     if state == "browse" {
         super::super::chooser::browse_scene(s, "Resistor_SMD");
         return;

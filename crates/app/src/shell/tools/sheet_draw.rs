@@ -500,7 +500,7 @@ pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
 pub fn prime(s: &mut State, point: [f32; 2], tx: &mut Tx) {
     moved(s, point, tx.mods());
     let Some((kind, Some((at, _)))) = draw(s).map(|d| (d.kind, d.cursor)) else { return };
-    if matches!(kind, Kind::Wire | Kind::Bus | Kind::Line | Kind::Junction | Kind::NoConnect | Kind::BusEntry | Kind::Rectangle | Kind::Circle | Kind::Arc | Kind::Bezier) {
+    if !matches!(kind, Kind::SheetPin | Kind::Import) {
         press(s, kind, at, tx);
     }
 }
@@ -1583,6 +1583,43 @@ mod tests {
     }
 
     #[test]
+    fn the_hotkey_of_a_tool_that_asks_first_clicks_at_the_pointer_unless_the_first_hotkey_only_selects_the_tool() {
+        let Some(mut s) = schematic() else { return };
+        s.ui.pointer = Some([700.0, 400.0]);
+        for kind in [Kind::Text, Kind::Label, Kind::GlobalLabel, Kind::HierLabel, Kind::ClassLabel, Kind::Sheet, Kind::TextBox, Kind::Table, Kind::RuleArea] {
+            let asks = |s: &State| s.chooser.is_some() || s.palette.form.is_some() || matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.staged.is_some() || !d.corners.is_empty());
+            for (immediate, expected) in [(true, true), (false, false)] {
+                s.chooser = None;
+                s.palette.form = None;
+                s.tools.active = None;
+                s.ui.common.input_immediate_actions = immediate;
+                s.run(kind.action());
+                let mut tx = Tx::default();
+                crate::shell::tools::prime(&mut s, &mut tx);
+                assert_eq!(asks(&s), expected, "{kind:?} with immediate actions {immediate}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_symbol_and_power_tools_open_the_chooser_at_once_unless_the_first_hotkey_only_selects_the_tool() {
+        let Some(mut s) = schematic() else { return };
+        for (action, kind) in [(Action::PlaceSymbol, Kind::Symbol), (Action::PlacePower, Kind::Power)] {
+            s.chooser = None;
+            s.tools.active = None;
+            s.ui.common.input_immediate_actions = true;
+            s.run(action);
+            assert!(s.chooser.is_some(), "{action:?} opens the chooser at once");
+            s.chooser = None;
+            s.ui.common.input_immediate_actions = false;
+            s.run(action);
+            assert!(s.chooser.is_none() && matches!(&s.tools.active, Some(Active::SheetDraw(d)) if d.kind() == kind), "{action:?} waits for a click");
+            press(&mut s, kind, v(50_800, 50_800), &mut Tx::default());
+            assert!(s.chooser.is_some(), "the click opens the chooser");
+        }
+    }
+
+    #[test]
     fn a_chain_becomes_one_wire_command_and_one_undo_step_and_its_end_is_a_terminal_point() {
         let Some(mut s) = schematic() else { return };
         let before = items(&s).len();
@@ -1747,7 +1784,7 @@ mod tests {
         let mut units: Vec<i32> = lm358(&s).iter().filter(|symbol| symbol.position.y == 762_000 * row).map(|symbol| symbol.unit).collect();
         assert_eq!(units.first(), Some(&2), "the chosen unit is placed first");
         units.sort_unstable();
-        assert_eq!(units, (1..=unit_count).collect::<Vec<_>>(), "the other units follow in turn");
+        assert_eq!(units, (2..=unit_count).collect::<Vec<_>>(), "the later units follow in turn and the chain ends where the count wraps to unit 1");
         chooser::scene(&mut s, "", false);
         let library = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id.is_empty() && hit.library == "Device").expect("the library tree lists the Device library");
         chooser::pick(&mut s, Some(library));

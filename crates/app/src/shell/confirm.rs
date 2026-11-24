@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use kelvin_engine::library::pattern::PatternMatch;
 use kelvin_engine::sch::lib_symbol::str_num_cmp_ignore_case;
-use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, edit_access, el, row, spacer, text, text_input};
-use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem};
+use rune::{Cursor, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, edit_access, el, icon, row, spacer, text, text_input};
+use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem, glyphs};
 
 use super::State;
 use super::confirm_html::{self, Block};
@@ -73,6 +73,12 @@ impl List {
     }
 }
 
+struct Details {
+    label: &'static str,
+    open: bool,
+    on_select: std::rc::Rc<dyn Fn(&mut State, usize)>,
+}
+
 struct Check {
     label: &'static str,
     checked: bool,
@@ -91,6 +97,7 @@ pub struct Dialog {
     selected: usize,
     entry: Option<Entry>,
     list: Option<List>,
+    details: Option<Details>,
     reorder: Option<Reorderable>,
     html: Option<Vec<Block>>,
     cancel_means_cancel: bool,
@@ -134,6 +141,7 @@ impl Dialog {
             selected: 0,
             entry: None,
             list: None,
+            details: None,
             reorder: None,
             html: None,
             cancel_means_cancel: true,
@@ -207,6 +215,13 @@ impl Dialog {
         self
     }
 
+    pub fn items_list(title: &str, message: &str, details_label: &'static str, items: Vec<String>, on_select: impl Fn(&mut State, usize) + 'static, then: impl FnOnce(&mut State, Answer) + 'static) -> Dialog {
+        let mut dialog = Dialog::new(title, message, then).buttons(&[(Reply::Ok, "OK"), (Reply::Cancel, "Cancel")], Some(Reply::Ok));
+        dialog.list = Some(List { headers: Vec::new(), items: items.into_iter().map(|item| vec![item]).collect(), filter: TextEdit::new(""), cursor: None, sort: false, marks: None, filter_shown: false });
+        dialog.details = Some(Details { label: details_label, open: false, on_select: std::rc::Rc::new(on_select) });
+        dialog
+    }
+
     pub fn cancel_means_cancel(mut self, cancel_means_cancel: bool) -> Dialog {
         self.cancel_means_cancel = cancel_means_cancel;
         self
@@ -271,6 +286,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let reply = match ev.key {
         Key::Escape => dialog.escape_reply(),
         Key::Enter => dialog.default.or_else(|| dialog.buttons.first().map(|(reply, _)| *reply)),
+        Key::Up | Key::Down if dialog.list.is_some() => {
+            step_list(s, if ev.key == Key::Down { 1 } else { -1 });
+            None
+        }
         _ => None,
     };
     if let Some(reply) = reply {
@@ -469,9 +488,19 @@ fn step_list(s: &mut State, delta: isize) {
     list.cursor = Some(rows[next]);
 }
 
-fn select_list(s: &mut State, index: usize) {
-    if let Some(list) = s.confirm.open.as_mut().and_then(|dialog| dialog.list.as_mut()) {
+pub(crate) fn select_list(s: &mut State, index: usize) {
+    let Some(dialog) = s.confirm.open.as_mut() else { return };
+    if let Some(list) = dialog.list.as_mut() {
         list.cursor = Some(index);
+    }
+    if let Some(on_select) = dialog.details.as_ref().map(|details| details.on_select.clone()) {
+        on_select(s, index);
+    }
+}
+
+pub(crate) fn toggle_details(s: &mut State) {
+    if let Some(details) = s.confirm.open.as_mut().and_then(|dialog| dialog.details.as_mut()) {
+        details.open = !details.open;
     }
 }
 
@@ -512,7 +541,7 @@ fn list_view(s: &State, list: &List) -> El {
     let filter = row().h(space::CONTROL).px(8.0).items_center().radius(radius::ROW).fill(c.well).child(input);
     let second = list.headers.len() == 2;
     let cells = |cells: &[String], strong: bool| {
-        row().gap(8.0).children(cells.iter().take(list.headers.len().min(2)).enumerate().map(|(column, cell)| {
+        row().gap(8.0).children(cells.iter().take(list.headers.len().clamp(1, 2)).enumerate().map(|(column, cell)| {
             let font = if strong { ty::LABEL_STRONG } else { ty::LABEL };
             let width = el().min_w(0.0).child(text(cell.clone()).font(font).color(if strong { c.ink_muted } else { c.ink }).truncate());
             if !second { width.grow(1.0) } else if column == 0 { width.w(COLUMN_W) } else { width.grow(1.0) }
@@ -541,7 +570,9 @@ fn list_view(s: &State, list: &List) -> El {
             .on_press(move |s: &mut State| select_list(s, index))
             .on_double_press(move |s: &mut State| {
                 select_list(s, index);
-                answer(s, Reply::Ok);
+                if s.confirm.open.as_ref().is_some_and(|dialog| dialog.details.is_none()) {
+                    answer(s, Reply::Ok);
+                }
             })
     }));
     let body = if count > LIST_ROWS { body.max_h((space::ROW_H + 2.0) * LIST_ROWS as f32).scroll(ScrollSpec { stick_bottom: false }) } else { body };
@@ -550,7 +581,7 @@ fn list_view(s: &State, list: &List) -> El {
         let pill = |key: &'static str, label: &'static str, on: bool| Button::new(s.tr(label).to_owned()).variant(ButtonVariant::Ghost).on_press(move |s: &mut State| mark_rows(s, None, on)).build(&kit).key(key);
         row().gap(8.0).items_center().child(pill("confirm-mark-all", "Select All", true)).child(pill("confirm-mark-none", "Select None", false)).child(spacer()).child(text(format!("{selected} selected")).font(ty::LABEL).color(c.ink_muted))
     });
-    col().gap(8.0).w_full().children(list.filter_shown.then_some(filter)).children(tools).child(if marks.is_some() { el() } else { header }).child(body)
+    col().gap(8.0).w_full().children(list.filter_shown.then_some(filter)).children(tools).child(if marks.is_some() || list.headers.is_empty() { el() } else { header }).child(body)
 }
 
 pub fn ask_reorderable(s: &mut State, title: &str, all_items: &[String], enabled_items: &[String], then: impl FnOnce(&mut State, Option<Vec<String>>) + 'static) {
@@ -659,7 +690,17 @@ pub fn view(s: &State) -> Option<rune::El> {
         body = body.child(text(shown.message).font(ty::BODY).color(c.ink).wrap());
     }
     if let Some(list) = &dialog.list {
-        body = body.child(list_view(s, list));
+        match &dialog.details {
+            Some(details) => {
+                let chevron = icon(if details.open { &glyphs::CHEVRON_DOWN } else { &glyphs::CARET_RIGHT }, 12.0).color(c.ink_muted);
+                let toggle = row().key("confirm-details").h(space::ROW_H).gap(6.0).items_center().cursor(Cursor::Pointer).role("button").label(details.label).on_press(|s: &mut State| toggle_details(s)).child(chevron).child(text(s.tr(details.label).to_owned()).font(ty::LABEL_STRONG).color(c.ink));
+                body = body.child(toggle);
+                if details.open {
+                    body = body.child(list_view(s, list));
+                }
+            }
+            None => body = body.child(list_view(s, list)),
+        }
     }
     if let Some(lists) = &dialog.reorder {
         body = body.child(reorder_view(s, lists));

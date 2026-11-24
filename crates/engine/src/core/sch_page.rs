@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/dialogs/dialog_page_settings.cpp (SavePageSettings) and
 // eeschema/dialogs/dialog_eeschema_page_settings.cpp (onSavePageSettings: the settings that go to the other sheets).
 
+use crate::project::EMBED_PREFIX;
 use crate::sch::screen::{PageInfo, PageType, TitleBlock};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -10,6 +11,7 @@ use super::design::DocId;
 use super::sch_create::screen_document;
 use super::CommandError;
 
+const SCHEMATIC_KEY: &str = "schematic.page_layout_descr_file";
 const MIN_USER_SIZE_MM: f64 = 25.4;
 const MAX_USER_SIZE_MM: f64 = 120_000.0 * 0.0254;
 const EXPORTS: [&str; 14] = ["paper", "title", "date", "revision", "company", "comment1", "comment2", "comment3", "comment4", "comment5", "comment6", "comment7", "comment8", "comment9"];
@@ -40,7 +42,8 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
         ArgDef::new("comment7", ArgKind::Text, "Comment 7."),
         ArgDef::new("comment8", ArgKind::Text, "Comment 8."),
         ArgDef::new("comment9", ArgKind::Text, "Comment 9."),
-        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder; empty text selects the default drawing sheet."),
+        ArgDef::new("drawing_sheet", ArgKind::Text, "The drawing sheet file of the project, relative to the project folder, or kicad-embed://<name> for a file in the embedded files of the schematic; empty text selects the default drawing sheet."),
+        ArgDef::new("drawing_sheet_embed", ArgKind::Text, "A .kicad_wks file to embed in the schematic; the drawing sheet of the project becomes the embedded copy. Overrides drawing_sheet."),
         ArgDef::new("export", ArgKind::Texts, "The settings to copy to every other schematic document.").values(&EXPORTS),
     ],
     kicad_actions: &[],
@@ -48,8 +51,11 @@ pub(super) const SET_PAGE_SETTINGS: CommandDef = CommandDef {
 };
 
 fn set_page_settings(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    if let Some(name) = args.opt_text("drawing_sheet") {
-        super::pcb_page::set_drawing_sheet_file(commit, "schematic.page_layout_descr_file", name)?;
+    if let Some(file) = args.opt_text("drawing_sheet_embed") {
+        let name = super::sch_embedded::embed_schematic_file(commit, file)?;
+        super::pcb_page::set_drawing_sheet_file(commit, SCHEMATIC_KEY, &format!("{EMBED_PREFIX}{name}"))?;
+    } else if let Some(name) = args.opt_text("drawing_sheet") {
+        super::pcb_page::set_drawing_sheet_file(commit, SCHEMATIC_KEY, name)?;
     }
     let doc = match args.opt_text("document") {
         Some(name) => screen_document(commit.design(), name)?,

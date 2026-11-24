@@ -3,13 +3,14 @@
 
 pub mod helpers;
 mod items;
+mod plugin;
 mod write;
 #[cfg(test)]
 mod write_tests;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::font::strings::{EscapeContext, escape_string};
 use crate::geom::V2;
@@ -22,7 +23,9 @@ use crate::sch::lib_symbol::{LibSymbol, PowerKind, SymbolLib};
 use helpers::{LineReader, R, first, from_utf8, is_space, parse_char, parse_int, parse_quoted_string, parse_unquoted_string, str_compare};
 
 pub use helpers::LegacyLibError;
+pub use plugin::{create_library, delete_library, delete_symbol_from_library, format_part, save_library, save_symbol_to_library};
 pub use write::write_library;
+pub(crate) use write::{escaped_utf8, iu_to_mils};
 
 const LIBFILE_IDENT: &str = "EESchema-LIBRARY Version";
 const DOCFILE_IDENT: &str = "EESchema-DOCLIB  Version 2.0";
@@ -56,6 +59,8 @@ struct Cached {
 pub struct LegacyLibCache {
     symbols: Vec<Cached>,
     map: BTreeMap<String, usize>,
+    path: PathBuf,
+    modified: bool,
 }
 
 impl LegacyLibCache {
@@ -85,7 +90,7 @@ impl LegacyLibCache {
             return reader.error("invalid file version in header", line);
         }
         let symbol_file = str_compare("SYMBOL", line).is_some();
-        let mut cache = LegacyLibCache { symbols: Vec::new(), map: BTreeMap::new() };
+        let mut cache = LegacyLibCache { symbols: Vec::new(), map: BTreeMap::new(), path: path.to_path_buf(), modified: false };
         while let Some(line) = reader.read_line() {
             if first(line) == b'#' || is_space(first(line)) {
                 continue;

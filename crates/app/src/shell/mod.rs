@@ -50,6 +50,10 @@ pub(crate) mod layers_panel;
 mod dialog_tests;
 #[cfg(test)]
 mod page_settings_tests;
+#[cfg(all(test, windows))]
+mod send_input;
+#[cfg(all(test, windows))]
+mod shell_interactive_tests;
 #[cfg(test)]
 mod view_control_tests;
 #[cfg(test)]
@@ -98,6 +102,8 @@ mod view_events_tests;
 mod click_tests;
 #[cfg(test)]
 mod right_drag_tests;
+#[cfg(test)]
+mod mouse_drag_tests;
 #[cfg(test)]
 mod kiway_tests;
 #[cfg(test)]
@@ -1694,11 +1700,13 @@ impl State {
             Action::PlaceClassLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::ClassLabel),
             Action::PlaceSheetPin => tools::start_sheet_draw(self, tools::SheetDrawKind::SheetPin),
             Action::PlaceNextUnit => tools::start_next_unit(self),
-            Action::PlaceSymbol => chooser::open(self, false),
+            Action::PlaceSymbol if self.ui.common.input_immediate_actions => chooser::open(self, false),
+            Action::PlaceSymbol => tools::start_sheet_draw(self, tools::SheetDrawKind::Symbol),
             Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
             Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
             Action::PlaceBusEntry => tools::start_sheet_draw(self, tools::SheetDrawKind::BusEntry),
-            Action::PlacePower => chooser::open(self, true),
+            Action::PlacePower if self.ui.common.input_immediate_actions => chooser::open(self, true),
+            Action::PlacePower => tools::start_sheet_draw(self, tools::SheetDrawKind::Power),
             Action::DrawWires => tools::start_sheet_draw(self, tools::SheetDrawKind::Wire),
             Action::DrawBuses => tools::start_sheet_draw(self, tools::SheetDrawKind::Bus),
             Action::DrawGraphicLines => tools::start_sheet_draw(self, tools::SheetDrawKind::Line),
@@ -3711,6 +3719,8 @@ Produce PCB")),
     ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
     ("place-footprint-chooser-browse", |s| tools::footprint_place_scene(s, "browse")),
+    ("place-footprint-chooser-recent", |s| tools::footprint_place_scene(s, "recent")),
+    ("place-footprint-chooser-unselected", |s| tools::footprint_place_scene(s, "unselected")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
@@ -4038,6 +4048,7 @@ Produce PCB")),
     }),
     ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, "Violation Severity")),
     ("board-setup-error", crate::setup::scene_error),
+    ("board-setup-removed-layer-items", crate::setup::scene_removed_layer_items),
     ("board-setup-import", crate::setup::scene_import),
     ("schematic-setup-import", |s| {
         setup_page(s, Action::SchematicSetup, "Formatting");
@@ -4155,6 +4166,7 @@ Produce PCB")),
     ("sheet-chooser-many", |s| chooser::scene(s, "stm32f407vg", false)),
     ("sheet-chooser-empty", |s| chooser::scene(s, "", false)),
     ("sheet-chooser-tree", |s| chooser::tree_scene(s, "Device")),
+    ("sheet-chooser-units", chooser::units_scene),
     ("sheet-chooser-footprint", |s| chooser::scene(s, "NE555P", false)),
     ("sheet-chooser-none", |s| chooser::scene(s, "zzzzqq", false)),
     ("sheet-chooser-power", |s| chooser::scene(s, "power gnd", true)),
@@ -4571,6 +4583,7 @@ Produce PCB")),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
+    ("configure-paths-striped", crate::configure_paths::scenes::striped),
     ("edit-advanced-config", crate::advanced_config_dialog::scenes::open),
     ("edit-advanced-config-filtered", crate::advanced_config_dialog::scenes::changed),
     ("bom-dialog", crate::bom_dialog::scenes::open),

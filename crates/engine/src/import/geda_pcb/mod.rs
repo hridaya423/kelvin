@@ -14,7 +14,7 @@ use crate::import::geda::wx::TextFile;
 use crate::pcb::board::Board;
 use crate::pcb::footprint::Footprint;
 
-pub use library::{can_read_library, footprint_enumerate, footprint_load};
+pub use library::{can_read_library, delete_library, footprint_delete, footprint_enumerate, footprint_load};
 
 const SCANNED_LINES: usize = 20;
 

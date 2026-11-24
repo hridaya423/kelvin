@@ -22,11 +22,15 @@ impl Arguments {
         self.0.get(name).and_then(Value::as_i64).unwrap_or(0)
     }
 
+    pub(super) fn text(&self, name: &str) -> &str {
+        self.0.get(name).and_then(Value::as_str).unwrap_or_default()
+    }
+
     pub(super) fn flag(&self, name: &str) -> bool {
         self.0.get(name).and_then(Value::as_bool).unwrap_or(false)
     }
 
-    fn integers(&self, name: &str) -> Vec<i32> {
+    pub(super) fn integers(&self, name: &str) -> Vec<i32> {
         self.0.get(name).and_then(Value::as_array).map_or_else(Vec::new, |values| values.iter().filter_map(Value::as_i64).map(|value| value as i32).collect())
     }
 
@@ -46,7 +50,7 @@ fn point(position: V2) -> Value {
     json!([position.x, position.y])
 }
 
-fn answer(board: &Board, data: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+fn answer(engine: &Engine, board: &Board, data: &ConnectivityData, name: &str, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     Ok(match name {
         "connectivity.connected_items" => {
             let flags = arguments.integer("flags");
@@ -70,7 +74,7 @@ fn answer(board: &Board, data: &ConnectivityData, name: &str, arguments: &Argume
             let islands = data.zone_island_connections(arguments.item(board, "item")?, PcbLayerId(arguments.integer("layer") as i32));
             json!({ "islands": islands.iter().map(|island| identifiers(board, &island.iter().copied().collect::<Vec<_>>())).collect::<Vec<_>>() })
         }
-        _ => return super::query_board::answer(board, name, arguments),
+        _ => return super::query_board::answer(engine, board, data, name, arguments),
     })
 }
 
@@ -86,7 +90,7 @@ impl PcbHandler {
         }
         let (_, board) = board(engine);
         let data = engine.design().connectivity().ok_or_else(|| bad_request("the board has no connectivity data"))?;
-        let result = answer(board, data, &request.name, &arguments)?;
+        let result = answer(engine, board, data, &request.name, &arguments)?;
         Ok(bc::KelvinQueryResponse { header: request.header.clone(), result: result.to_string() })
     }
 }

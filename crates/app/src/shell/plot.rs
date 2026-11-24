@@ -165,7 +165,7 @@ impl Snapshot {
 fn project_drawing_sheet(root: &Path) -> String {
     let Ok(project) = Project::open(&root.with_extension("kicad_pro")) else { return String::new() };
     let name = project.file.schematic_drawing_sheet_file();
-    if name.is_empty() {
+    if name.is_empty() || name.starts_with(kelvin_engine::project::EMBED_PREFIX) {
         return name;
     }
     let expanded = project.environment.expand(&name, true);

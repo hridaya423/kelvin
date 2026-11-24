@@ -4,6 +4,8 @@
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
+use crate::libeval::units::EdaUnits;
+use crate::pcb::drc::describe::{item_description, item_map};
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
 use crate::pcb::layer::*;
@@ -16,6 +18,7 @@ use super::super::commit::Commit;
 use super::super::design::{DocId, Item};
 use super::super::pcb_item::BoardItem;
 use super::super::CommandError;
+use super::enabled_layers::remove_all_items_on_layer;
 
 const FRONT_TECH: [PcbLayerId; 6] = [F_CRTYD, F_FAB, F_ADHES, F_PASTE, F_SILKS, F_MASK];
 const BACK_TECH: [PcbLayerId; 12] = [B_MASK, B_SILKS, B_PASTE, B_ADHES, B_FAB, B_CRTYD, EDGE_CUTS, MARGIN, ECO1_USER, ECO2_USER, CMTS_USER, DWGS_USER];
@@ -73,7 +76,10 @@ pub const LAYERS: CommandDef = CommandDef {
                   absent field keeps its value. Copper types are signal, power, mixed, or jumper; user layer types are \
                   auxiliary, front, or back. The copper layer count is set by the physical stackup. A layer that \
                   still holds board items is not removed. The setup query with page board_layers returns them.",
-    args: &[ArgDef::new("layers", ArgKind::Json, "The layers: objects with id, name, type, and enabled.").required()],
+    args: &[
+        ArgDef::new("layers", ArgKind::Json, "The layers: objects with id, name, type, and enabled.").required(),
+        ArgDef::new("delete_items", ArgKind::Bool, "Delete the items on the layers that this call disables, as the Items list dialog of Board Setup does when the user answers OK.").default("false"),
+    ],
     kicad_actions: &[],
     run: layers_set,
 };
@@ -145,7 +151,10 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         seen.push(name);
     }
     let removed = removed_layers_with_items(board, enabled);
-    if !removed.is_empty() {
+    let mut deleted: Vec<PcbLayerId> = Vec::new();
+    if !removed.is_empty() && args.bool("delete_items") {
+        deleted = board.enabled_layers.without(enabled).seq().into_iter().filter(|&layer| has_items_on_layer(board, layer)).collect();
+    } else if !removed.is_empty() {
         return Err(CommandError::Refused(format!(
             "Items have been found on removed layers: {}. Kelvin does not delete them; remove the items first.",
             removed.join(", ")
@@ -153,6 +162,9 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     }
     let resolved: Vec<(PcbLayerId, String)> = enabled.seq().into_iter().map(|layer| (layer, name_of(layer))).collect();
     let layers_changed = enabled != board.enabled_layers;
+    for layer in deleted {
+        remove_all_items_on_layer(commit, layer)?;
+    }
     commit.edit_board_settings(|settings| {
         if enabled != settings.enabled_layers {
             let mut mask = enabled;
@@ -179,6 +191,52 @@ fn layers_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
         through_hole_pads_on_inner_layers(commit)?;
     }
     Ok(())
+}
+
+pub struct RemovedItem {
+    pub id: Kiid,
+    pub description: String,
+}
+
+pub fn items_on_removed_layers(board: &Board, layers: &Value, units: EdaUnits) -> Vec<RemovedItem> {
+    let mut enabled = board.enabled_layers;
+    for entry in layers.as_array().into_iter().flatten() {
+        let layer = entry.get("id").and_then(Value::as_str).and_then(PcbLayerId::name_to_layer);
+        if let (Some(layer), Some(on)) = (layer, entry.get("enabled").and_then(Value::as_bool)) {
+            if on {
+                enabled.set(layer);
+            } else {
+                enabled.reset(layer);
+            }
+        }
+    }
+    let map = item_map(board);
+    let mut found = Vec::new();
+    for layer in board.enabled_layers.without(enabled).seq() {
+        let (count, front, back) = (board.copper_layer_count, board.design.tent_vias_front, board.design.tent_vias_back);
+        let mut ids: Vec<Kiid> = Vec::new();
+        ids.extend(board.drawings.iter().filter(|drawing| drawing.layer_set().contains(layer)).map(Drawing::uuid));
+        for track in &board.tracks {
+            let on = match track {
+                BoardTrack::Via(via) if via.via_type == ViaType::Through => false,
+                BoardTrack::Via(via) => {
+                    let (top, bottom) = via.layer_pair();
+                    top == layer || bottom == layer
+                }
+                _ => track.layer_set(count, front, back).contains(layer),
+            };
+            if on {
+                ids.push(track.uuid());
+            }
+        }
+        ids.extend(board.zones.iter().filter(|zone| zone.layers.contains(layer)).map(|zone| zone.uuid));
+        for id in ids {
+            if let Some(&item) = map.get(&id) {
+                found.push(RemovedItem { id, description: item_description(board, item, units) });
+            }
+        }
+    }
+    found
 }
 
 pub(super) fn removed_layers_with_items(board: &Board, enabled: Lset) -> Vec<String> {

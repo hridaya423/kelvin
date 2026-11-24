@@ -10,6 +10,9 @@ mod footprint;
 mod net_settings_tests;
 pub mod schematic;
 mod schematic_symbol;
+pub mod schematic_write;
+#[cfg(test)]
+mod schematic_write_tests;
 
 use std::fmt;
 

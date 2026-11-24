@@ -1,0 +1,14 @@
+# Finish: schematic (lanes schematic and symedit)
+
+Worktree branch `t3/schematic-lane-implementation`. Build dir `C:/kelvin-build/target-schematic`.
+
+## Closed
+
+- Symbol chooser panel (`panel_symbol_chooser`): unit rows, preview by unit, pick by unit. The WIP commit of the stop was unchecked; it compiled, and its test assertion was wrong (KiCad ends the chain at the wrap to unit 1). Test fixed, snapshot `sheet-chooser-units` judged.
+- Symbol chooser dialog (`dialog_symbol_chooser`): was `done` without a note.
+
+## Open
+
+(see below, updated per row)
+- Click and Double-click for a running tool, Default hotkeys of the symbol editor: closed (keyboard click with no prior press, test in the symbol editor).
+- Rescue Symbols, Remap Legacy Library Symbols, Project rescue of cached symbols, Project Rescue Helper: closed (legacy rescuer ported; previews on polish-list).

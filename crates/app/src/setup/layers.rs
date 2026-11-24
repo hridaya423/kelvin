@@ -72,6 +72,12 @@ impl Draft {
         Draft { layers }
     }
 
+    pub fn set_enabled(&mut self, id: &str, on: bool) {
+        if let Some(layer) = self.layers.iter_mut().find(|layer| layer.id == id) {
+            layer.enabled = on;
+        }
+    }
+
     pub fn args(&self) -> Value {
         let layers: Vec<Value> = self
             .layers

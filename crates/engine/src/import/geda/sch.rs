@@ -707,13 +707,12 @@ impl SchIoGeda {
                 data = std::fs::read(&image_file).ok();
             }
         }
-        let density = data.as_deref().and_then(crate::sch::bitmap_base::jfif_ppi);
-        let Some(data) = data.and_then(crate::sch::bitmap_base::as_png) else { return };
+        let Some(data) = data.and_then(crate::sch::bitmap_base::read_image) else { return };
         let Some(pixels) = crate::sch::bounding_box::png_size(&data) else { return };
         let (x, y, w, h) = (x as i32, y as i32, w as i32, h as i32);
         let center = self.to_kicad(x + w / 2, y + h / 2);
         let target_width = to_kicad_dist(w);
-        let ppi = crate::sch::bitmap_base::picture_ppi(density, &data);
+        let ppi = crate::sch::items::png_ppi(&data);
         let image_width = f64::from(pixels.x) * (254_000.0 / f64::from(ppi));
         let mut bitmap = Bitmap { position: center, scale: 1.0, uuid: Kiid::random(), data, ppi, transform_origin_offset: V2::ZERO };
         if image_width > 0.0 {

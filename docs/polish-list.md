@@ -53,6 +53,18 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Apply Design Block Layout | snapshot verdict open
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
+- py-extra | pcbnew shape classes: error message text | the gate compares exception types; the message text of a TypeError differs from SWIG's in places
+- py-extra | pcbnew SHAPE_POLY_SET.ChamferPolygon, FilletPolygon | KiCad's wrapper segfaults on a valid call, so only the bad-argument calls are compared; the value of Kelvin's answer is an opaque object
+- py-extra | pcbnew UTILS_STEP_MODEL STEP functions | bounding box, Translate, Scale and SaveSTEP need OpenCascade; ledger row stays `not started`
+- pcbdlg | Geographical Reannotation | the grid is one number, not KiCad's list of board grids; the eight orders have text, not bitmaps; the change log has no Save report button
+- pcbdlg | Set Track and Via Properties | track width, via diameter and via drill are numbers, not choices from the pre-defined sizes of the board setup
+- pcbdlg | Repeat Multichannel Layout | the reasons of a topology mismatch show in the status text of the row, not in the details window that the help icon opens
+- pcbdlg | Pad Properties | the parent footprint info line and the flipped warning are not shown; the confirmation before a non-circular hole turns backdrills and post-machining off is not asked
+- pcbdlg | Tuning Pattern Properties | the skew mode keeps the labels Target length and Target delay (KiCad: Target Skew and Target Skew Delay); the length unit is the display unit of Kelvin
+- pcbdlg | Rule area properties placement | a placement source that the board lacks is not listed as Not found on board: <name>
+- pcbdlg | Display html text | the links (open in the browser) and the type-to-search bar of the HTML message box are not built
+- pcbdlg | Eda reorderable list dialog | Select Columns of the chooser is a checkbox list with Move Up and Move Down (shell/chooser_columns.rs), not the Available and Enabled lists; Up and Down are text, not arrows
+- checks | PNS regression logs | extend the recordings with start items: each case starts 0.2 to 0.3 mm beside the first pad; needs a closed-loop pointer calibration in `docs/progress/pns-logs/record.sh`
 - schematic | Project Rescue Helper | the candidate list has no previews of the cached symbol and the library symbol beside it and no second list that follows the selected row (the form has one canvas and no row cursor); the first line is cut at the width of the well when the ids are long
 - schematic | Project Rescue Helper | no Never Show Again button (KiCad shows it only on the automatic start while a legacy file loads)
 - symedit | Pin Properties | no pin preview beside the fields (`SYMBOL_PREVIEW_WIDGET`; the dialog is a palette form with one canvas)
@@ -61,3 +73,13 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - schematic | Page Settings | the Embed file check box sits under the drawing sheet field, where KiCad adds it to the file dialog
 - schematic | Properties | the Font property of a text item is a text field, where KiCad's panel has a font drop-down (the pin Font row has the list)
 - schematic | Import Sheet (03:83) | KiCad's file dialog carries the options Place as sheet, Keep annotations, Place as group and Repeated placement through a native hook; Kelvin's file dialog has none, the defaults apply, and `sheet.import` takes the options as arguments.
+- shell | Mouse settings: a running tool gets the secondary press on the release (KiCad opens its context menu on the release too) | wording of a note
+- shell | Tool framework: drop key auto-repeat on macOS and Linux (no key state of the system; KiCad keeps every press on Wayland) | platform limit
+- views | Drawing Sheet Editor toolbars | the preferences page edits the one tool strip that Kelvin draws (KiCad's right toolbar); KiCad's top main toolbar and left toolbar have no strip; the Select button is fixed
+- views | Search pane | the schematic pane is 1000 pt wide in the left column; KiCad docks the pane at the bottom
+- interchange | Choose Project to Import | the rows have no radio mark
+- interchange | Project import of non-KiCad projects | the order in which the two frames of KiCad save the shared net settings is not visible in the source; Kelvin imports the schematic first and lets the board replace the default class, the other classes and the patterns
+- output | Job set file `.kicad_jobset` | no KiCad command writes a jobset, so byte identity with a KiCad 10 file is checked by key, default and layout only
+- output | Generate Drill Files | the drill map stays a toggle of the job (KiCad has a separate button); the long Excellon form has no scroll cue
+- interchange | JPEG pictures that are rotated, mirrored or turned to grey | the JPEG decoder (`image` crate) differs from libjpeg by up to 3 levels, so the saved PNG differs by that much in a few pixels
+- interchange | gEDA project import | a file that the `.prj` lists and that is missing is skipped where KiCad asks for it in a file dialog

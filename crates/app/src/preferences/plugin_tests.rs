@@ -109,6 +109,50 @@ fn ok_saves_the_interpreter_only_when_it_is_valid_or_empty() {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn ok_with_a_new_interpreter_makes_the_stale_environment_of_a_python_plugin_again() {
+    let schema = std::path::PathBuf::from("D:/kelvin/ref/kicad/api/schemas/api.v1.schema.json");
+    if !schema.is_file() {
+        return;
+    }
+    let folder = std::env::temp_dir().join(format!("kelvin-python-stale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    let plugin = folder.join("plugins").join("good");
+    std::fs::create_dir_all(&plugin).unwrap();
+    std::fs::write(
+        plugin.join("plugin.json"),
+        r#"{ "identifier": "org.example.python", "name": "Test", "description": "A plugin", "runtime": { "type": "python" }, "actions": [{ "identifier": "run", "name": "Run", "description": "Runs", "entrypoint": "main.py", "scopes": ["pcb"] }] }"#,
+    )
+    .unwrap();
+    std::fs::write(plugin.join("main.py"), "print('hello')
+").unwrap();
+    std::fs::write(plugin.join("requirements.txt"), "requests
+").unwrap();
+    let environment = folder.join("environments").join("org.example.python");
+    let mut manager = kelvin_api::plugin::PluginManager::new(&schema, std::path::Path::new("C:/old-python/python.exe"), &folder.join("environments")).expect("the schema loads");
+    assert!(manager.reload_plugins(&[folder.join("plugins")]).is_empty());
+    std::fs::create_dir_all(&environment).unwrap();
+    std::fs::write(environment.join("pyvenv.cfg"), "home = C:/old-python
+version = 3.11.4
+").unwrap();
+
+    let fake = folder.join("python3.bat");
+    std::fs::write(&fake, "@echo Python 3.11.4
+").unwrap();
+    let name = fake.to_string_lossy().into_owned();
+    let mut s = opened();
+    s.plugins.set_manager(manager);
+    let path = row_of("api.interpreter_path");
+    s.preferences.as_mut().unwrap().edits[page()][path] = TextEdit::new(&name);
+    s.preferences_edited(page(), path);
+    s.preferences_ok();
+    assert_eq!(s.ui.common.api_interpreter_path, name, "the valid interpreter is saved");
+    let gone = !environment.join("pyvenv.cfg").is_file();
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(gone, "the plugin manager made the stale environment again: the old one was removed");
+}
+
 #[test]
 fn the_api_server_starts_with_the_box_names_its_socket_on_the_page_and_answers_a_client_through_the_session() {
     use kelvin_api::nng::RequestClient;

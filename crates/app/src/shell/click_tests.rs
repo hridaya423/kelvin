@@ -140,3 +140,87 @@ fn the_enter_key_clicks_in_the_symbol_editor_and_the_delete_tool_removes_the_sha
     s.run(Action::CursorClick);
     assert!(!s.symbol_editor.parts.iter().any(|part| part.id == id), "the Enter key clicks, and the tool deletes the shape under the cursor");
 }
+
+#[test]
+fn a_double_click_on_a_field_of_a_symbol_or_a_sheet_that_is_not_selected_yet_selects_it_and_opens_that_field() {
+    use kelvin_engine::sch::bounding_box::{field_shown_text, sheet_field_bbox, symbol_field_bbox};
+    use kelvin_engine::sch::field::FieldParent;
+    use kelvin_engine::sch::screen::SchItem;
+    if !Path::new(PIC).is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    s.set_view(View::Schematic);
+    let (symbol, sheet) = {
+        let schematic = s.engine.as_ref().unwrap().design().schematic.as_ref().unwrap();
+        let screen = s.sheets.as_ref().unwrap().screen(schematic);
+        let symbol = screen.items.iter().find_map(|item| match item {
+            SchItem::Symbol(symbol) if symbol.fields.iter().any(|f| f.text.text == "DB9-FEMAL") => {
+                let field = symbol.fields.iter().find(|f| f.text.text == "DB9-FEMAL")?;
+                Some((symbol.uuid, symbol_field_bbox(symbol, field, &field.text.text).centre(), field.display_name()))
+            }
+            _ => None,
+        });
+        let sheet = screen.items.iter().find_map(|item| match item {
+            SchItem::Sheet(sheet) => {
+                let field = sheet.fields.iter().find(|f| f.text.visible)?;
+                let bbox = sheet_field_bbox(sheet, field, &field_shown_text(field, &field.text.text));
+                Some((sheet.uuid, V2::new(bbox.position().x + bbox.width() as i32 / 8, bbox.centre().y), field.canonical_name(FieldParent::Sheet)))
+            }
+            _ => None,
+        });
+        (symbol.expect("the symbol is on the sheet"), sheet.expect("the root sheet has a sheet"))
+    };
+    for (id, center, name) in [symbol, sheet] {
+        s.set_selection(std::collections::HashSet::new());
+        s.palette.form = None;
+        s.canvases[super::SHEET].jump_to(([f64::from(center.x), f64::from(center.y)], 3e-4));
+        s.ui.pointer = Some(tools::screen(&s, center));
+        s.run(Action::CursorDblClick);
+        assert_eq!(s.shown_selection(), vec![id], "the double click selects the item under the field");
+        let form = s.palette.form.as_ref().expect("the form of Text Item Properties is open");
+        assert_eq!(form.values()["field"], name, "the form shows the field under the cursor");
+    }
+}
+
+#[test]
+#[ignore = "opens the jetson project: about 150 s in the debug profile"]
+fn a_double_click_on_the_field_of_a_directive_label_opens_that_field() {
+    use kelvin_engine::sch::bounding_box::{field_shown_text, label_field_bbox};
+    use kelvin_engine::sch::field::FieldParent;
+    use kelvin_engine::sch::label::LabelKind;
+    use kelvin_engine::sch::screen::SchItem;
+    const JETSON: &str = "D:/kelvin/shell/projects/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro";
+    if !Path::new(JETSON).is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(Path::new(JETSON), s.look(), None).unwrap());
+    s.canvases[super::SHEET].set_viewport([1200.0, 800.0]);
+    s.set_view(View::Schematic);
+    super::sheets::show_sheet_with(&mut s, super::sheets::directive_label);
+    let (id, center, name) = {
+        let design = s.engine.as_ref().unwrap().design();
+        let screen = s.sheets.as_ref().unwrap().screen(design.schematic.as_ref().unwrap());
+        screen
+            .items
+            .iter()
+            .find_map(|item| match item {
+                SchItem::Label(label) if label.kind == LabelKind::Directive => {
+                    let field = label.fields.iter().find(|f| f.text.visible && !f.text.text.is_empty())?;
+                    let bbox = label_field_bbox(label, field, &field_shown_text(field, &field.text.text), &design.drawing);
+                    Some((label.uuid, bbox.centre(), field.canonical_name(FieldParent::Label)))
+                }
+                _ => None,
+            })
+            .expect("the sheet has a directive label with a field")
+    };
+    s.canvases[super::SHEET].jump_to(([f64::from(center.x), f64::from(center.y)], 3e-4));
+    s.ui.pointer = Some(tools::screen(&s, center));
+    s.run(Action::CursorDblClick);
+    assert_eq!(s.shown_selection(), vec![id], "the double click selects the label");
+    let form = s.palette.form.as_ref().expect("the form of Text Item Properties is open");
+    assert_eq!(form.values()["field"], name, "the form shows the field of the label");
+}

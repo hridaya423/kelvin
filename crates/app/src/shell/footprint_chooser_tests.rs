@@ -116,3 +116,36 @@ fn a_right_click_on_a_row_of_the_footprint_chooser_offers_expand_all_and_collaps
     let labels: Vec<String> = s.palette.menu.as_ref().unwrap().rows.iter().filter_map(|row| if let super::palette::menu::Row::Item { label, .. } = row { Some(label.clone()) } else { None }).collect();
     assert_eq!(labels, ["Expand All", "Collapse All"]);
 }
+
+#[test]
+fn the_footprint_chooser_lists_recently_used_footprints_first_preselects_the_latest_and_says_no_footprint_selected_otherwise() {
+    let path = Path::new(PIC);
+    if !path.is_file() {
+        return;
+    }
+    let mut s = State::blank();
+    s.install(open::open(path, s.look(), None).unwrap());
+    s.ui.view = View::Board;
+    chooser::open_footprints(&mut s);
+    assert_eq!(s.chooser.as_ref().unwrap().footprint_status, "No footprint selected", "nothing is preselected without a history");
+    assert!(s.chooser.as_ref().unwrap().hits.iter().all(|hit| hit.name != "-- Recently Used --"));
+
+    for lib_id in ["Resistor_SMD:R_0603_1608Metric", "Resistor_SMD:R_0805_2012Metric", "Resistor_SMD:R_0603_1608Metric"] {
+        chooser::open_footprints(&mut s);
+        let at = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.name == "Resistor_SMD").unwrap();
+        chooser::pick(&mut s, Some(at));
+        let at = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id == lib_id).expect("the footprint is listed");
+        chooser::pick(&mut s, Some(at));
+        assert!(s.chooser.is_none());
+    }
+    assert_eq!(s.tools.footprint_history, ["Resistor_SMD:R_0603_1608Metric", "Resistor_SMD:R_0805_2012Metric"], "the latest choice moves to the front without a duplicate");
+
+    chooser::open_footprints(&mut s);
+    let opened = s.chooser.as_ref().unwrap();
+    assert_eq!(opened.hits[0].name, "-- Recently Used --");
+    assert_eq!(opened.hits[1].lib_id, "Resistor_SMD:R_0603_1608Metric");
+    assert_eq!(opened.hits[2].lib_id, "Resistor_SMD:R_0805_2012Metric");
+    assert_eq!(opened.cursor, 1, "the first recent footprint is preselected");
+    assert_eq!(opened.footprint_status, "");
+    assert!(opened.drawn, "the preview draws the preselected footprint");
+}

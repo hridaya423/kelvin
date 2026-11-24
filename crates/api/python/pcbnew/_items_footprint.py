@@ -16,7 +16,7 @@ ZONE_CONNECTION_FROM_PROTO = {
 ZONE_CONNECTION_TO_PROTO = {value: key for key, value in ZONE_CONNECTION_FROM_PROTO.items() if key}
 
 
-class FOOTPRINT(BOARD_ITEM):
+class FOOTPRINT(FOOTPRINT_VIEW, BOARD_ITEM):
     _class_name = "FOOTPRINT"
     _type = C.PCB_FOOTPRINT_T
     _position_field = "position"

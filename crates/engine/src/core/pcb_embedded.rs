@@ -117,7 +117,11 @@ pub(super) fn type_of_extension(name: &str) -> EmbeddedFileType {
 }
 
 fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
-    let given = Path::new(args.text("file"));
+    embed_board_file(commit, args.text("file")).map(|_| ())
+}
+
+pub(super) fn embed_board_file(commit: &mut Commit, file: &str) -> Result<String, CommandError> {
+    let given = Path::new(file);
     let path = if given.is_absolute() { given.to_path_buf() } else { commit.design().dir.join(given) };
     let name = path
         .file_name()
@@ -125,9 +129,9 @@ fn add_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
         .ok_or_else(|| CommandError::argument("file", "the path has no file name".to_string()))?;
     let data = std::fs::read(&path).map_err(|error| CommandError::Refused(format!("{}: {error}", path.display())))?;
     let (compressed_encoded_data, data_hash) = compress_and_encode(&data);
-    let file = EmbeddedFile { file_type: type_of_extension(&name), name, compressed_encoded_data, data_hash };
-    commit.edit_board_embedded_files(|files, _| add_file(files, file));
-    Ok(())
+    let embedded = EmbeddedFile { file_type: type_of_extension(&name), name: name.clone(), compressed_encoded_data, data_hash };
+    commit.edit_board_embedded_files(|files, _| add_file(files, embedded));
+    Ok(name)
 }
 
 fn remove_embedded_file(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {

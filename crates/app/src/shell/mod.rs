@@ -50,6 +50,10 @@ pub(crate) mod layers_panel;
 mod dialog_tests;
 #[cfg(test)]
 mod page_settings_tests;
+#[cfg(all(test, windows))]
+mod send_input;
+#[cfg(all(test, windows))]
+mod shell_interactive_tests;
 #[cfg(test)]
 mod view_control_tests;
 #[cfg(test)]
@@ -98,6 +102,8 @@ mod view_events_tests;
 mod click_tests;
 #[cfg(test)]
 mod right_drag_tests;
+#[cfg(test)]
+mod mouse_drag_tests;
 #[cfg(test)]
 mod kiway_tests;
 #[cfg(test)]
@@ -555,6 +561,7 @@ pub struct State {
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
+    pub idle_units: [(Units, Units); 6],
 }
 
 pub(crate) fn grid_nm(size: &str) -> i64 {
@@ -800,6 +807,7 @@ impl State {
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
             imperial_unit: Units::Inch,
+            idle_units: [(Units::Mm, Units::Inch); 6],
         }
     }
 }
@@ -1191,6 +1199,8 @@ impl State {
             return;
         }
         tools::selection_tool(self);
+        self.idle_units[self.ui.view as usize] = (self.doc.cursor.units, self.imperial_unit);
+        (self.doc.cursor.units, self.imperial_unit) = self.idle_units[view as usize];
         self.ui.view = view;
         self.ui.marquee = None;
         self.doc.selection = None;
@@ -1210,6 +1220,10 @@ impl State {
         if view == View::Schematic {
             self.restore_remote_panel();
         }
+    }
+
+    pub(crate) fn editor_units(&self, view: View) -> Units {
+        if view == self.ui.view { self.doc.cursor.units } else { self.idle_units[view as usize].0 }
     }
 
     fn go_to_selected_sheet(&mut self) {
@@ -1691,11 +1705,13 @@ impl State {
             Action::PlaceClassLabel => tools::start_sheet_draw(self, tools::SheetDrawKind::ClassLabel),
             Action::PlaceSheetPin => tools::start_sheet_draw(self, tools::SheetDrawKind::SheetPin),
             Action::PlaceNextUnit => tools::start_next_unit(self),
-            Action::PlaceSymbol => chooser::open(self, false),
+            Action::PlaceSymbol if self.ui.common.input_immediate_actions => chooser::open(self, false),
+            Action::PlaceSymbol => tools::start_sheet_draw(self, tools::SheetDrawKind::Symbol),
             Action::PlaceSchText => tools::start_sheet_draw(self, tools::SheetDrawKind::Text),
             Action::DrawSheet => tools::start_sheet_draw(self, tools::SheetDrawKind::Sheet),
             Action::PlaceBusEntry => tools::start_sheet_draw(self, tools::SheetDrawKind::BusEntry),
-            Action::PlacePower => chooser::open(self, true),
+            Action::PlacePower if self.ui.common.input_immediate_actions => chooser::open(self, true),
+            Action::PlacePower => tools::start_sheet_draw(self, tools::SheetDrawKind::Power),
             Action::DrawWires => tools::start_sheet_draw(self, tools::SheetDrawKind::Wire),
             Action::DrawBuses => tools::start_sheet_draw(self, tools::SheetDrawKind::Bus),
             Action::DrawGraphicLines => tools::start_sheet_draw(self, tools::SheetDrawKind::Line),
@@ -2917,6 +2933,7 @@ Produce PCB")),
     ("point-editor", tools::point_edit_scene),
     ("move-corner-to", tools::move_corner_scene),
     ("point-editor-angles", tools::polygon_point_edit_scene),
+    ("point-editor-fixed-length", tools::fixed_length_point_edit_scene),
     ("point-editor-arc-keep-center", |s| tools::point_edit_arc_scene(s, 0)),
     ("point-editor-arc-keep-endpoints", |s| tools::point_edit_arc_scene(s, 1)),
     ("point-editor-arc-keep-radius", |s| tools::point_edit_arc_scene(s, 2)),
@@ -3708,6 +3725,8 @@ Produce PCB")),
     ("place-footprint-chooser-3d", |s| tools::footprint_place_scene(s, "chooser3d")),
     ("place-footprint", |s| tools::footprint_place_scene(s, "follow")),
     ("place-footprint-chooser-browse", |s| tools::footprint_place_scene(s, "browse")),
+    ("place-footprint-chooser-recent", |s| tools::footprint_place_scene(s, "recent")),
+    ("place-footprint-chooser-unselected", |s| tools::footprint_place_scene(s, "unselected")),
     ("tune-pair-preview", |s| tools::tune_scene(s, "pair-preview")),
     ("tune-skew-preview", |s| tools::tune_scene(s, "skew-preview")),
     ("draw-zone-settings", |s| tools::draw_scene(s, "zone", "settings")),
@@ -4036,6 +4055,7 @@ Produce PCB")),
     }),
     ("board-setup-severities", |s| setup_page(s, Action::BoardSetup, "Violation Severity")),
     ("board-setup-error", crate::setup::scene_error),
+    ("board-setup-removed-layer-items", crate::setup::scene_removed_layer_items),
     ("board-setup-import", crate::setup::scene_import),
     ("schematic-setup-import", |s| {
         setup_page(s, Action::SchematicSetup, "Formatting");
@@ -4570,6 +4590,7 @@ Produce PCB")),
     ("symbol-libraries-filter", crate::library_tables::scenes::filter),
     ("footprint-libraries", crate::library_tables::scenes::footprints),
     ("configure-paths", crate::configure_paths::scenes::open),
+    ("configure-paths-striped", crate::configure_paths::scenes::striped),
     ("edit-advanced-config", crate::advanced_config_dialog::scenes::open),
     ("edit-advanced-config-filtered", crate::advanced_config_dialog::scenes::changed),
     ("bom-dialog", crate::bom_dialog::scenes::open),

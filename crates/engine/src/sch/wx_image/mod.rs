@@ -1,0 +1,88 @@
+// Port of wxWidgets 3.3 wxImage (src/common/image.cpp: Rotate90, ConvertToGreyscale; src/common/imagpng.cpp, imagbmp.cpp, imaggif.cpp, imagjpeg.cpp: the loaders) and KiCad 10.0.8 common/bitmap_base.cpp (mirrorImageInPlace): the pixels, the options and the palette flag of the image that KiCad keeps for a bitmap, and the PNG bytes that it writes after the pixels changed.
+
+mod decode;
+mod png_write;
+#[cfg(test)]
+mod tests;
+
+pub use decode::{Header, decode, header};
+pub use png_write::encode as encode_png;
+
+pub const RESOLUTION_CM: i32 = 2;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Resolution {
+    pub x: i32,
+    pub y: i32,
+    pub unit: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WxImage {
+    pub width: usize,
+    pub height: usize,
+    pub rgb: Vec<u8>,
+    pub alpha: Option<Vec<u8>>,
+    pub mask: Option<[u8; 3]>,
+    pub palette: bool,
+    pub resolution: Resolution,
+}
+
+impl WxImage {
+    pub fn rotate90(&self, clockwise: bool) -> WxImage {
+        let (width, height) = (self.height, self.width);
+        let mut rgb = vec![0u8; self.rgb.len()];
+        let mut alpha = self.alpha.as_ref().map(|alpha| vec![0u8; alpha.len()]);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let (new_x, new_y) = if clockwise { (self.height - 1 - y, x) } else { (y, self.width - 1 - x) };
+                let (from, to) = (y * self.width + x, new_y * width + new_x);
+                rgb[to * 3..to * 3 + 3].copy_from_slice(&self.rgb[from * 3..from * 3 + 3]);
+                if let (Some(new), Some(old)) = (alpha.as_mut(), self.alpha.as_ref()) {
+                    new[to] = old[from];
+                }
+            }
+        }
+        WxImage { width, height, rgb, alpha, mask: self.mask, palette: false, resolution: self.resolution }
+    }
+
+    pub fn mirror_left_right(&mut self) {
+        for y in 0..self.height {
+            for x in 0..self.width / 2 {
+                let (low, high) = (y * self.width + x, y * self.width + self.width - 1 - x);
+                for channel in 0..3 {
+                    self.rgb.swap(low * 3 + channel, high * 3 + channel);
+                }
+                if let Some(alpha) = self.alpha.as_mut() {
+                    alpha.swap(low, high);
+                }
+            }
+        }
+    }
+
+    pub fn mirror_top_bottom(&mut self) {
+        for y in 0..self.height / 2 {
+            let (low, high) = (y, self.height - 1 - y);
+            for x in 0..self.width {
+                let (a, b) = (low * self.width + x, high * self.width + x);
+                for channel in 0..3 {
+                    self.rgb.swap(a * 3 + channel, b * 3 + channel);
+                }
+                if let Some(alpha) = self.alpha.as_mut() {
+                    alpha.swap(a, b);
+                }
+            }
+        }
+    }
+
+    pub fn convert_to_greyscale(&self) -> WxImage {
+        let grey = |pixel: &[u8]| (0.299 * f64::from(pixel[0]) + 0.587 * f64::from(pixel[1]) + 0.114 * f64::from(pixel[2]) + 0.5) as u8;
+        let mut image = self.clone();
+        for pixel in image.rgb.chunks_exact_mut(3) {
+            if self.mask != Some([pixel[0], pixel[1], pixel[2]]) {
+                pixel.fill(grey(pixel));
+            }
+        }
+        image
+    }
+}

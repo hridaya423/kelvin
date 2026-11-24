@@ -6,6 +6,11 @@ pub fn open(s: &mut State) {
     s.open_configure_paths();
 }
 
+pub fn striped(s: &mut State) {
+    s.ui.common.appearance_grid_striping = true;
+    s.open_configure_paths();
+}
+
 pub fn error(s: &mut State) {
     s.open_configure_paths();
     s.configure_paths_add();

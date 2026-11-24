@@ -15,6 +15,9 @@ from ._geometry import BOX2I, EDA_ANGLE, VECTOR2I, KiROUND, euclidean_norm
 from ._arc import arc_angle_degrees, arc_radius, calc_arc_center, vector_angle_degrees
 from ._layers import canonical_layer_name, layer_from_proto, layer_to_proto
 from ._item_reads import EDA_ITEM_READS, TEARDROP_READS
+from ._items_board_extra import BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM_EXTRA
+from ._items_extra import EDA_ITEM_EXTRA
+from ._items_view import FOOTPRINT_VIEW, GROUP_VIEW, IMAGE_VIEW, PAD_VIEW, SHAPE_VIEW, TEXT_VIEW, TRACK_VIEW, VIA_VIEW, ZONE_VIEW
 from ._padstack import PADSTACK
 from ._pad_extra import PAD_EXTRA
 from ._padstack_reads import PAD_READS, PADSTACK_READS, SOLDER_MASK_READS
@@ -215,6 +218,17 @@ class PADS(ItemList):
     pass
 
 
+def _append_message(message, number, value):
+    payload = value.SerializeToString()
+    out = bytearray()
+    for item in ((number << 3) | 2, len(payload)):
+        while item > 0x7F:
+            out.append((item & 0x7F) | 0x80)
+            item >>= 7
+        out.append(item)
+    message.MergeFromString(bytes(out) + payload)
+
+
 def vector(message):
     return VECTOR2I(message.x_nm, message.y_nm)
 
@@ -224,7 +238,7 @@ def set_vector(message, value):
     message.y_nm = int(value.y)
 
 
-class EDA_ITEM(EDA_ITEM_READS):
+class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     _type = C.NOT_USED
     _class_name = "EDA_ITEM"
 
@@ -279,21 +293,6 @@ class EDA_ITEM(EDA_ITEM_READS):
     def SetFlags(self, flags):
         self._flags |= flags
 
-    def ClearFlags(self, flags=0xFFFFFFFF):
-        self._flags &= ~flags
-
-    def HasFlag(self, flag):
-        return bool(self._flags & flag)
-
-    def IsSelected(self):
-        return False
-
-    def IsNew(self):
-        return False
-
-    def IsModified(self):
-        return False
-
     def Clone(self):
         copy = self.__class__(self._proto.__class__(), None)
         copy._proto.CopyFrom(self._proto)
@@ -312,7 +311,7 @@ class EDA_ITEM(EDA_ITEM_READS):
         return hash((self._class_name, self.m_Uuid.AsString(), id(self) if not self.m_Uuid.AsString() else 0))
 
 
-class BOARD_ITEM(EDA_ITEM):
+class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
     _class_name = "BOARD_ITEM"
     _layer_field = "layer"
     _position_field = None
@@ -498,7 +497,7 @@ class BOARD_ITEM(EDA_ITEM):
         return None
 
 
-class BOARD_CONNECTED_ITEM(BOARD_ITEM, TEARDROP_READS):
+class BOARD_CONNECTED_ITEM(BOARD_CONNECTED_ITEM_EXTRA, BOARD_ITEM, TEARDROP_READS):
     def IsConnected(self):
         return True
 
@@ -565,10 +564,42 @@ class NETINFO_ITEM(BOARD_ITEM):
     _class_name = "NETINFO_ITEM"
     _type = C.PCB_NETINFO_T
 
+    _current = True
+
     def __init__(self, name="", code=0, board=None):
+        if not isinstance(name, str):
+            name, code, board = (code if isinstance(code, str) else ""), (board if isinstance(board, int) else 0), name
         super().__init__(None, board)
-        self._name = name if isinstance(name, str) else ""
+        self._name = name
         self._code = code
+
+    def IsCurrent(self):
+        return self._current
+
+    def SetIsCurrent(self, isCurrent):
+        if not isinstance(isCurrent, bool):
+            raise TypeError("in method 'NETINFO_ITEM_SetIsCurrent', argument 2 of type 'bool'")
+        self._current = isCurrent
+
+    def Clear(self):
+        return None
+
+    def GetNetClass(self):
+        from ._board_extra import pointer
+
+        return pointer("std::shared_ptr< NETCLASS > const &")
+
+    def GetNetClassSlow(self):
+        if self._board is None:
+            raise AttributeError("NETINFO_ITEM without a board has no net class")
+        return self._board._effective_net_class(self._name)
+
+    def SetNetClass(self, aNetClass):
+        from ._netclass import NETCLASS
+
+        if not isinstance(aNetClass, NETCLASS):
+            raise TypeError("in method 'NETINFO_ITEM_SetNetClass', argument 2 of type 'std::shared_ptr< NETCLASS > const &'")
+        return None
 
     def GetNetname(self):
         return self._name
@@ -599,7 +630,7 @@ class NETINFO_ITEM(BOARD_ITEM):
         return KIID._unset()
 
 
-class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
+class PCB_TRACK(TRACK_VIEW, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_TRACK"
     _type = C.PCB_TRACE_T
     _mask_field = 9
@@ -720,8 +751,6 @@ class PCB_TRACK(BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     def IsNull(self):
         return self.GetStart() == self.GetEnd()
 
-    def GetEffectiveShape(self, *_arguments):
-        raise NotImplementedError("PCB_TRACK.GetEffectiveShape")
 
 
 class PCB_ARC(PCB_TRACK):
@@ -741,6 +770,13 @@ class PCB_ARC(PCB_TRACK):
 
     def GetMid(self):
         return vector(self._proto.mid)
+
+    def GetEffectiveShape(self, *_arguments):
+        from ._shape_arc import SHAPE_ARC
+        from ._shape_base import as_shape_view
+
+        (sx, sy), (mx, my), (ex, ey) = self._points()
+        return as_shape_view(SHAPE_ARC._from_state([sx, sy, mx, my, ex, ey, self.GetWidth()]))
 
     def SetMid(self, point):
         set_vector(self._proto.mid, point)
@@ -776,7 +812,7 @@ class PCB_ARC(PCB_TRACK):
         return EDA_ANGLE(normalize_degrees(vector_angle_degrees(end.x - center.x, end.y - center.y)))
 
 
-class PCB_VIA(PADSTACK_READS, PCB_TRACK):
+class PCB_VIA(VIA_VIEW, PADSTACK_READS, PCB_TRACK):
     _class_name = "PCB_VIA"
     _type = C.PCB_VIA_T
     _mask_field = 0
@@ -927,7 +963,7 @@ class PCB_VIA(PADSTACK_READS, PCB_TRACK):
 
 
 
-class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
+class PAD(PAD_VIEW, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
     _teardrop_field = 14
 
     _class_name = "PAD"
@@ -1228,7 +1264,7 @@ class PAD(PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):
 
 
 
-class ZONE(BOARD_CONNECTED_ITEM):
+class ZONE(ZONE_VIEW, BOARD_CONNECTED_ITEM):
     _class_name = "ZONE"
     _type = C.PCB_ZONE_T
 
@@ -1243,6 +1279,16 @@ class ZONE(BOARD_CONNECTED_ITEM):
 
     def _net_message(self):
         return self._proto.copper_settings.net
+
+    def _start_area(self, aLayer, aPosition, aHatch):
+        from ._layers import layer_to_proto
+
+        del self._proto.layers[:]
+        self._proto.layers.append(layer_to_proto(aLayer))
+        point = self._proto.outline.polygons.add().outline.nodes.add().point
+        point.x_nm, point.y_nm = aPosition.x, aPosition.y
+        self._proto.border.style = int(aHatch) + 1
+        self._touch()
 
     def GetZoneName(self):
         return self._proto.name

@@ -646,16 +646,24 @@ fn global_label_text_offset(label: &Label, settings: &DrawingSettings) -> V2 {
 pub fn label_bbox(label: &Label, shown: &str, settings: &DrawingSettings, field_shown: &dyn Fn(&Field) -> String) -> Box2I {
     let mut bbox = label_body_bbox(label, shown, settings);
     for field in label.fields.iter().filter(|field| field.text.visible && !field.text.text.is_empty()) {
-        let mut field_box = field_bbox(field, &field_shown(field), field.text.pos, label.text.pos, &Transform::IDENTITY);
-        match label.kind {
-            LabelKind::Local => field_box.offset(local_label_text_offset(label, settings)),
-            LabelKind::Global => field_box.offset(global_label_text_offset(label, settings)),
-            _ => {}
-        }
-        bbox.merge(&field_box);
+        bbox.merge(&label_field_bbox(label, field, &field_shown(field), settings));
     }
     bbox.normalize();
     bbox
+}
+
+pub fn label_field_bbox(label: &Label, field: &Field, shown: &str, settings: &DrawingSettings) -> Box2I {
+    let mut field_box = field_bbox(field, shown, field.text.pos, label.text.pos, &Transform::IDENTITY);
+    match label.kind {
+        LabelKind::Local => field_box.offset(local_label_text_offset(label, settings)),
+        LabelKind::Global => field_box.offset(global_label_text_offset(label, settings)),
+        _ => {}
+    }
+    field_box
+}
+
+pub fn sheet_field_bbox(sheet: &Sheet, field: &Field, shown: &str) -> Box2I {
+    field_bbox(field, shown, field.text.pos, sheet.position, &Transform::IDENTITY)
 }
 
 pub fn sheet_pin_bbox(pin: &SheetPin, settings: &DrawingSettings) -> Box2I {
@@ -677,7 +685,7 @@ pub fn sheet_body_bbox(sheet: &Sheet, settings: &DrawingSettings) -> Box2I {
 pub fn sheet_bbox(sheet: &Sheet, settings: &DrawingSettings, field_shown: &dyn Fn(&Field) -> String) -> Box2I {
     let mut bbox = sheet_body_bbox(sheet, settings);
     for field in &sheet.fields {
-        bbox.merge(&field_bbox(field, &field_shown(field), field.text.pos, sheet.position, &Transform::IDENTITY));
+        bbox.merge(&sheet_field_bbox(sheet, field, &field_shown(field)));
     }
     bbox
 }
@@ -730,12 +738,8 @@ pub fn bus_entry_bbox(entry: &BusEntry, settings: &DrawingSettings) -> Box2I {
 }
 
 pub fn png_size(data: &[u8]) -> Option<V2> {
-    if data.len() < 24 || &data[12..16] != b"IHDR" {
-        return None;
-    }
-    let width = u32::from_be_bytes([data[16], data[17], data[18], data[19]]);
-    let height = u32::from_be_bytes([data[20], data[21], data[22], data[23]]);
-    Some(V2::new(width as i32, height as i32))
+    let header = crate::sch::wx_image::header(data)?;
+    Some(V2::new(header.width as i32, header.height as i32))
 }
 
 pub fn bitmap_size(bitmap: &Bitmap) -> V2L {

@@ -21,6 +21,8 @@ mod tests;
 pub mod viewer;
 pub mod vrml;
 mod x3d;
+#[cfg(test)]
+mod x3d_tests;
 
 use std::path::Path;
 

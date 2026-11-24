@@ -434,6 +434,9 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         return self.GetLayer()
 
     def GetComponentClassAsString(self):
+        with self._present() as present:
+            if present:
+                return self._board._session.query("footprint.component_class", footprint=self._proto.id.value)["name"]
         return ""
 
     def GetFieldsShownText(self):

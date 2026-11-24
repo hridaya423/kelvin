@@ -250,3 +250,10 @@ def pr_loose_bezier_box(rebuild):
 if pr_footprints:
     call("pr.bezier.loose.footprint.box", lambda: pr_loose_bezier_box(False))
     call("pr.bezier.rebuilt.footprint.box", lambda: pr_loose_bezier_box(True))
+
+
+for pr_item in sample(pr_footprints, uuid_of):
+    pr_id = uuid_of(pr_item)
+    call(f"pr.footprint[{pr_id}].stackup", lambda: [pr_item.GetStackupMode(), sorted(pr_item.GetStackupLayers().Seq())])
+    call(f"pr.footprint[{pr_id}].GetComponentClassAsString", lambda: pr_item.GetComponentClassAsString())
+    call(f"pr.footprint[{pr_id}].GetLink", lambda: pr_item.GetLink().AsString())

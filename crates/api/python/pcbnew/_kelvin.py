@@ -134,9 +134,12 @@ def _build():
         _field(text_box, "border_enabled", 1, _BOOL, "")
         for number, name in enumerate(("border_width", "margin_left", "margin_top", "margin_right", "margin_bottom"), start=2):
             _field(text_box, name, number, _MESSAGE, ".kiapi.common.types.Distance")
+        point = proto.message_type.add()
+        point.name = "KelvinReferencePointPosition"
+        _field(point, "position", 3, _MESSAGE, ".kiapi.common.types.Vector2")
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse", "KelvinExportSpecctraDsn", "KelvinSpecctraDsnResponse", "KelvinImportSpecctraSession", "KelvinTarget", "KelvinSetItemSettings")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse", "KelvinExportSpecctraDsn", "KelvinSpecctraDsnResponse", "KelvinImportSpecctraSession", "KelvinTarget", "KelvinSetItemSettings", "KelvinReferencePointPosition")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse, KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse, KelvinImportSpecctraSession, KelvinTarget, KelvinSetItemSettings = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse, KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse, KelvinImportSpecctraSession, KelvinTarget, KelvinSetItemSettings, KelvinReferencePointPosition = _build()

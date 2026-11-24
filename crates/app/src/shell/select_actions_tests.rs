@@ -425,6 +425,10 @@ fn select_connection_adds_the_pins_of_the_answer_by_their_uuid_and_the_other_com
     }
     let wire = found.expect("a wire that ends on a symbol pin brings that pin");
     assert!(s.selected.contains(&wire));
+    let sheets = s.sheets.as_ref().unwrap();
+    let selected_pins = sheets.sub_selected(&s.selected);
+    assert!(!selected_pins.is_empty(), "the pins of the connection are sub-items of the sheet");
+    assert!(sheets.subs.iter().filter(|sub| selected_pins.contains(&sub.id)).all(|sub| !sub.handles.is_empty()), "a selected pin has handles in the scene, so the canvas shows it emphasised");
     let before = s.selected.len();
     s.run(Action::Delete);
     assert!(s.selected.len() <= before, "Delete with a pin in the selection does not fail");

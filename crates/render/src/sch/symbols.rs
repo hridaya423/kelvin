@@ -487,6 +487,11 @@ impl Painter<'_> {
                     }
                     if self.settings.tag_parts {
                         tag_part(out, start, k);
+                    } else if self.settings.tag_pins
+                        && let Placed::Pin(pin) = entry
+                        && let Some(index) = symbol.pins.iter().position(|instance| instance.uuid == pin.uuid)
+                    {
+                        tag_part(out, start, index);
                     }
                 }
             }

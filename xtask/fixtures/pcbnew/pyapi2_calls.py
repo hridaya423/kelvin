@@ -597,3 +597,10 @@ P2_ZONE_SETTINGS = [
 for index, text in enumerate(P2_ZONE_SETTINGS):
     settings = pcbnew.ZONE_SETTINGS()
     call(f"zone_settings3.{index}.{text[:56]}", lambda text=text, settings=settings: eval(text, globals(), {"settings": settings}))
+
+call("zf.new", lambda: [type(pcbnew.ZONE_FILLER(board)).__name__, pcbnew.ZONE_FILLER(board).IsDebug(), pcbnew.ZONE_FILLER(board).SetProgressReporter(None), pcbnew.ZONE_FILLER(board).GetProgressReporter()])
+call("zf.new.none", lambda: pcbnew.ZONE_FILLER())
+call("zf.new.bad", lambda: pcbnew.ZONE_FILLER(5))
+call("zf.reporter.bad", lambda: pcbnew.ZONE_FILLER(board).SetProgressReporter(5))
+call("zf.fill.bad", lambda: pcbnew.ZONE_FILLER(board).Fill(5))
+call("zlp.new", lambda: [type(pcbnew.ZONE_LAYER_PROPERTIES()).__name__, type(pcbnew.ZONE_LAYER_PROPERTIES().hatching_offset).__name__])

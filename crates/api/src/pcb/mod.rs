@@ -6,6 +6,7 @@ mod embedded;
 mod flip;
 mod geometry;
 mod info;
+mod item_settings;
 mod items;
 mod move_items;
 mod app_actions;
@@ -50,6 +51,7 @@ pub struct PcbHandler {
     pub board_uuid: Kiid,
     commits: Commits,
     session: session::Session,
+    item_settings: BTreeMap<Kiid, item_settings::ItemSettings>,
 }
 
 fn board(engine: &Engine) -> (&Path, &Board) {
@@ -63,7 +65,7 @@ fn file_name(path: &Path) -> String {
 
 impl PcbHandler {
     pub fn new() -> PcbHandler {
-        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), session: session::Session::default() }
+        PcbHandler { board_uuid: Kiid::random(), commits: Commits::default(), session: session::Session::default(), item_settings: BTreeMap::new() }
     }
 
     pub fn handle(&mut self, type_name: &str, request: &ApiRequest, engine: &mut Engine) -> Option<ApiResult> {
@@ -118,6 +120,7 @@ impl PcbHandler {
             "kiapi.board.commands.FlipItems" => run(request, |client, request| self.handle_flip_items(engine, client, &request)),
             "kiapi.board.commands.KelvinMoveItems" => run(request, |client, request| self.handle_move_items(engine, client, &request)),
             "kiapi.board.commands.KelvinFillZones" => run(request, |_, request: bc::KelvinFillZones| self.handle_fill_zones(engine, &request)),
+            "kiapi.board.commands.KelvinSetItemSettings" => run(request, |_, request: bc::KelvinSetItemSettings| self.handle_set_item_settings(engine, &request)),
             "kiapi.board.commands.KelvinExportSpecctraDsn" => run(request, |_, request: bc::KelvinExportSpecctraDsn| self.handle_export_specctra_dsn(engine, &request)),
             "kiapi.board.commands.KelvinImportSpecctraSession" => run(request, |_, request: bc::KelvinImportSpecctraSession| self.handle_import_specctra_session(engine, &request)),
             "kiapi.board.commands.KelvinMergePrimitives" => run(request, |_, request: bc::KelvinMergePrimitives| self.handle_merge_primitives(engine, &request)),

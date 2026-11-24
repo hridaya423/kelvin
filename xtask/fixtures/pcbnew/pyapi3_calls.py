@@ -1303,3 +1303,127 @@ def shape_text_class_calls_0():
 
 
 shape_text_class_calls_0()
+
+
+import tempfile
+
+def saved_item_block(board, item, tag):
+    path = os.path.join(tempfile.mkdtemp(prefix="tb_", dir=os.environ.get("TMP")), "t.kicad_pcb")
+    pcbnew.SaveBoard(path, board)
+    text = open(path, encoding="utf-8").read().replace(item.m_Uuid.AsString(), "UUID")
+    start = text.index("(" + tag)
+    depth, end = 0, start
+    for index in range(start, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                end = index + 1
+                break
+    return text[start:end]
+
+def new_text_box(setup):
+    b = pcbnew.LoadBoard(BOARD_PATH)
+    tb = pcbnew.PCB_TEXTBOX(b)
+    tb.SetStart(pcbnew.VECTOR2I(0, 0)); tb.SetEnd(pcbnew.VECTOR2I(5000000, 2000000)); tb.SetText("Hello")
+    tb.SetLayer(pcbnew.F_SilkS)
+    setup(tb)
+    b.Add(tb)
+    return b, tb
+
+call("tbsave.default", lambda: (lambda r: saved_item_block(r[0], r[1], "gr_text_box"))(new_text_box(lambda t: None)))
+call("tbsave.margins", lambda: (lambda r: saved_item_block(r[0], r[1], "gr_text_box"))(new_text_box(lambda t: (t.SetMarginLeft(111), t.SetMarginTop(222), t.SetMarginRight(333), t.SetMarginBottom(444)))))
+call("tbsave.width", lambda: (lambda r: saved_item_block(r[0], r[1], "gr_text_box"))(new_text_box(lambda t: t.SetBorderWidth(55555))))
+call("tbsave.noborder", lambda: (lambda r: saved_item_block(r[0], r[1], "gr_text_box"))(new_text_box(lambda t: t.SetBorderEnabled(False))))
+call("tbsave.all", lambda: (lambda r: saved_item_block(r[0], r[1], "gr_text_box"))(new_text_box(lambda t: (t.SetMarginLeft(111), t.SetBorderWidth(77777), t.SetBorderEnabled(False)))))
+def text_box_after_add():
+    b, tb = new_text_box(lambda t: None)
+    tb.SetMarginLeft(999); tb.SetMarginBottom(888); tb.SetBorderWidth(33333); tb.SetBorderEnabled(False)
+    return saved_item_block(b, tb, "gr_text_box")
+call("tbsave.after_add", text_box_after_add)
+def loaded_text_box_edit():
+    b = pcbnew.LoadBoard(BOARD_PATH)
+    tb = pcbnew.PCB_TEXTBOX(b)
+    tb.SetStart(pcbnew.VECTOR2I(0, 0)); tb.SetEnd(pcbnew.VECTOR2I(5000000, 2000000)); tb.SetText("Hello")
+    b.Add(tb)
+    p = os.path.join(tempfile.mkdtemp(prefix="tb_", dir=os.environ.get("TMP")), "a.kicad_pcb")
+    pcbnew.SaveBoard(p, b)
+    b2 = pcbnew.LoadBoard(p)
+    t2 = [d for d in b2.GetDrawings() if d.GetClass() == "PCB_TEXTBOX"][0]
+    t2.SetMarginTop(7777); t2.SetBorderWidth(4444)
+    return [t2.GetMarginTop(), t2.GetBorderWidth()], saved_item_block(b2, t2, "gr_text_box")
+call("tbsave.loaded_edit", loaded_text_box_edit)
+
+def dimension_block(board, item, tag):
+    path = os.path.join(tempfile.mkdtemp(prefix="dm_", dir=os.environ.get("TMP")), "t.kicad_pcb")
+    pcbnew.SaveBoard(path, board)
+    text = open(path, encoding="utf-8").read().replace(item.m_Uuid.AsString(), "UUID")
+    start = text.index("(" + tag)
+    depth, end = 0, start
+    for index in range(start, len(text)):
+        if text[index] == "(":
+            depth += 1
+        elif text[index] == ")":
+            depth -= 1
+            if depth == 0:
+                end = index + 1
+                break
+    import re
+    return re.sub(r'\(uuid "[0-9a-f-]+"\)', '(uuid "X")', text[start:end])
+
+def dimension_case(user_units, mode_first):
+    b = pcbnew.LoadBoard(BOARD_PATH)
+    b.SetUserUnits(user_units)
+    d = pcbnew.PCB_DIM_ALIGNED(b)
+    d.SetStart(pcbnew.VECTOR2I(0, 0)); d.SetEnd(pcbnew.VECTOR2I(25400000, 0)); d.SetHeight(1000000)
+    if mode_first:
+        d.SetUnitsMode(pcbnew.DIM_UNITS_MODE_AUTOMATIC)
+    b.Add(d)
+    if not mode_first:
+        d.SetUnitsMode(pcbnew.DIM_UNITS_MODE_AUTOMATIC)
+    d.Update()
+    return [d.GetUnits(), d.GetUnitsMode(), d.GetText(), d.GetValueText() if hasattr(d, "GetValueText") else None, dimension_block(b, d, "dimension")]
+for uu, name in ((pcbnew.EDA_UNITS_INCH, "inch"), (pcbnew.EDA_UNITS_MILS, "mils"), (pcbnew.EDA_UNITS_MM, "mm")):
+    for first in (True, False):
+        call(f"dimu.{name}.{first}", lambda: dimension_case(uu, first))
+def dimension_units_switch():
+    b = pcbnew.LoadBoard(BOARD_PATH)
+    d = pcbnew.PCB_DIM_ALIGNED(b)
+    d.SetStart(pcbnew.VECTOR2I(0, 0)); d.SetEnd(pcbnew.VECTOR2I(25400000, 0)); d.SetHeight(1000000)
+    b.Add(d)
+    d.SetUnitsMode(pcbnew.DIM_UNITS_MODE_AUTOMATIC); d.Update()
+    r = [d.GetUnits(), d.GetText()]
+    b.SetUserUnits(pcbnew.EDA_UNITS_MILS)
+    r += [d.GetUnits(), d.GetText()]
+    d.UpdateUnits()
+    r += [d.GetUnits(), d.GetText()]
+    d.Update()
+    r += [d.GetUnits(), d.GetText(), dimension_block(b, d, "dimension")]
+    p = os.path.join(tempfile.mkdtemp(prefix="dm_", dir=os.environ.get("TMP")), "a.kicad_pcb")
+    pcbnew.SaveBoard(p, b)
+    b2 = pcbnew.LoadBoard(p)
+    d2 = [x for x in b2.GetDrawings() if x.GetClass().startswith("PCB_DIM")][0]
+    r += ["loaded", d2.GetUnits(), d2.GetUnitsMode(), d2.GetText()]
+    b2.SetUserUnits(pcbnew.EDA_UNITS_INCH)
+    d2.UpdateUnits(); d2.Update()
+    r += [d2.GetUnits(), d2.GetText()]
+    return r
+call("dimu.switch", dimension_units_switch)
+
+
+def text_box_loaded_text_only():
+    board_ = pcbnew.LoadBoard(BOARD_PATH)
+    box = pcbnew.PCB_TEXTBOX(board_)
+    box.SetStart(pcbnew.VECTOR2I(0, 0)); box.SetEnd(pcbnew.VECTOR2I(5000000, 2000000)); box.SetText("Hello")
+    box.SetMarginLeft(4321); box.SetBorderWidth(23456); box.SetBorderEnabled(False)
+    board_.Add(box)
+    path = os.path.join(tempfile.mkdtemp(prefix="tb_", dir=os.environ.get("TMP")), "a.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    reloaded_ = pcbnew.LoadBoard(path)
+    loaded = [item for item in reloaded_.GetDrawings() if item.GetClass() == "PCB_TEXTBOX"][0]
+    loaded.SetText("Changed")
+    return [loaded.GetMarginLeft(), loaded.GetBorderWidth(), loaded.IsBorderEnabled(), saved_item_block(reloaded_, loaded, "gr_text_box")]
+
+
+call("tbsave.loaded_text_only", text_box_loaded_text_only)

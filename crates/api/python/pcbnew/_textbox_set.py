@@ -85,6 +85,17 @@ class TEXTBOX_SET:
         margin = KiROUND(DEFAULT_BORDER_WIDTH / 2.0) + KiROUND(size * 0.75)
         self.__dict__["_slots"] = {"border": True, "width": DEFAULT_BORDER_WIDTH, "margins": [margin] * 4}
 
+    def _take_settings(self, created):
+        if "_slots" not in self.__dict__ and created:
+            return None
+        return {"text_box": self._box_slots()}
+
+    def Clone(self):
+        copy = super().Clone()
+        slots = self._box_slots()
+        copy.__dict__["_slots"] = {"border": slots["border"], "width": slots["width"], "margins": list(slots["margins"])}
+        return copy
+
     def SetStart(self, aPoint):
         if not isinstance(aPoint, VECTOR2I):
             raise _wrong("SetStart", 2, "VECTOR2I const &")
@@ -124,6 +135,7 @@ class TEXTBOX_SET:
         if not _integer(value):
             raise _wrong(method, 2, "int")
         self._box_slots()["margins"][index] = value
+        self._touch()
 
     def SetMarginLeft(self, aLeft):
         self._set_margin(0, "SetMarginLeft", aLeft)
@@ -142,6 +154,7 @@ class TEXTBOX_SET:
 
     def SetBorderEnabled(self, enabled):
         self._box_slots()["border"] = bool(enabled)
+        self._touch()
 
     def GetBorderWidth(self):
         return self._box_slots()["width"]
@@ -150,6 +163,7 @@ class TEXTBOX_SET:
         if not _integer(aSize):
             raise _wrong("SetBorderWidth", 2, "int")
         self._box_slots()["width"] = aSize
+        self._touch()
 
     def GetMinSize(self):
         answer = self._item_query("textbox.attributes", "GetMinSize", margins=list(self._box_slots()["margins"]))

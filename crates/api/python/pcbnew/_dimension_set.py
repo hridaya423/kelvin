@@ -138,17 +138,28 @@ class DIMENSION_SET:
             mode = self._proto.unit - 1 if self._proto.unit else C.DIM_UNITS_MODE_AUTOMATIC
             auto = mode == C.DIM_UNITS_MODE_AUTOMATIC
             if auto:
-                units = self._board.GetUserUnits() if self._board is not None else C.EDA_UNITS_MM
+                units = self._automatic_units()
             else:
                 units = STYLE_UNITS[mode]
             state = self.__dict__["_units"] = [units, auto, self._proto.unit]
         return state
+
+    def _automatic_units(self):
+        if self._proto.id.value and self._board is not None and self._board._session is not None:
+            return self._item_query("dimension.update", "GetUnits")["units"]
+        return self._board.GetUserUnits() if self._board is not None else C.EDA_UNITS_MM
 
     def _write_units(self, state):
         mode = C.DIM_UNITS_MODE_AUTOMATIC if state[1] else UNITS_MODE.get(state[0], C.DIM_UNITS_MODE_INCH)
         self._proto.unit = mode + 1
         state[2] = self._proto.unit
         self._touch()
+
+    def _take_settings(self, created):
+        if "_units" not in self.__dict__ and created:
+            return None
+        state = self._units_state()
+        return {"dimension_units": state[0]} if state[1] else None
 
     def GetUnits(self):
         return self._units_state()[0]

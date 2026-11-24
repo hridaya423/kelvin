@@ -17,7 +17,30 @@ use super::painter::{ColorKey, Painter};
 
 const IU_PER_INCH: f64 = 254_000.0;
 
+fn decode_other(data: &[u8], greyscale: bool) -> Option<Image> {
+    let image = kelvin_engine::sch::wx_image::decode(data)?;
+    let mut rgba = Vec::with_capacity(image.width * image.height * 4);
+    for at in 0..image.width * image.height {
+        let [r, g, b] = [image.rgb[at * 3], image.rgb[at * 3 + 1], image.rgb[at * 3 + 2]];
+        let a = match (&image.alpha, image.mask) {
+            (Some(alpha), _) => alpha[at],
+            (None, Some(mask)) if mask == [r, g, b] => 0,
+            _ => 255,
+        };
+        if greyscale {
+            let luma = (f64::from(r) * 0.299 + f64::from(g) * 0.587 + f64::from(b) * 0.114).round() as u8;
+            rgba.extend_from_slice(&[luma, luma, luma, a]);
+        } else {
+            rgba.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    Some(Image { width: image.width as u32, height: image.height as u32, rgba })
+}
+
 pub(crate) fn decode_png(data: &[u8], greyscale: bool) -> Option<Image> {
+    if !data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        return decode_other(data, greyscale);
+    }
     let mut decoder = png::Decoder::new(Cursor::new(data));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;

@@ -8,7 +8,7 @@ use crate::geom::V2;
 use crate::kiid::Kiid;
 
 use super::common::{Color, LibId, Stroke};
-use super::format::{ki_round, mils_to_iu};
+use super::format::mils_to_iu;
 use super::shape::Shape;
 use super::text::TextBox;
 
@@ -100,30 +100,7 @@ impl Bitmap {
 }
 
 pub fn png_ppi(data: &[u8]) -> i32 {
-    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-    if !data.starts_with(&SIGNATURE) {
-        return 300;
-    }
-    let mut at = SIGNATURE.len();
-    while at + 8 <= data.len() {
-        let length = u32::from_be_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as usize;
-        let kind = &data[at + 4..at + 8];
-        let body = at + 8;
-        if kind == b"pHYs" && body + 9 <= data.len() {
-            let per_unit = u32::from_be_bytes([data[body], data[body + 1], data[body + 2], data[body + 3]]);
-            let per_metre = data[body + 8] == 1;
-            let resolution = if per_metre { (per_unit / 100) as i32 } else { per_unit as i32 };
-            if resolution <= 1 {
-                return 300;
-            }
-            return if per_metre { ki_round(resolution as f64 * 2.54) } else { resolution };
-        }
-        if kind == b"IDAT" || kind == b"IEND" {
-            break;
-        }
-        at = body + length + 4;
-    }
-    300
+    crate::drawing_sheet::PngHeader::read(data).map_or(300, |header| header.ppi as i32)
 }
 
 #[derive(Debug, Clone, PartialEq)]

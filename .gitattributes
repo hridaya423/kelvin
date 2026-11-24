@@ -5,3 +5,6 @@ docs/progress/pcbnew-coverage.md merge=ours
 docs/parity/reach-*open.txt merge=lineset
 docs/parity/[0-9][0-9]-*.md merge=ledger
 docs/polish-list.md merge=union
+*.jpg binary
+*.gif binary
+*.bmp binary

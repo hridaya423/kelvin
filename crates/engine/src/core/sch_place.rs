@@ -230,7 +230,7 @@ fn image_add(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let path = Path::new(args.text("file"));
     let path = if path.is_absolute() { path.to_path_buf() } else { design.dir.join(path) };
     let refused = || CommandError::argument("file", format!("Could not load image from '{}'.", path.display()));
-    let data = super::pcb_image::as_png(std::fs::read(&path).map_err(|_| refused())?).ok_or_else(refused)?;
+    let data = super::pcb_image::read_image(std::fs::read(&path).map_err(|_| refused())?).ok_or_else(refused)?;
     if !matches!(png_size(&data), Some(size) if size.x > 0 && size.y > 0) {
         return Err(refused());
     }

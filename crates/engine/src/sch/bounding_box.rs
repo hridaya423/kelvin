@@ -738,12 +738,8 @@ pub fn bus_entry_bbox(entry: &BusEntry, settings: &DrawingSettings) -> Box2I {
 }
 
 pub fn png_size(data: &[u8]) -> Option<V2> {
-    if data.len() < 24 || &data[12..16] != b"IHDR" {
-        return None;
-    }
-    let width = u32::from_be_bytes([data[16], data[17], data[18], data[19]]);
-    let height = u32::from_be_bytes([data[20], data[21], data[22], data[23]]);
-    Some(V2::new(width as i32, height as i32))
+    let header = crate::sch::wx_image::header(data)?;
+    Some(V2::new(header.width as i32, header.height as i32))
 }
 
 pub fn bitmap_size(bitmap: &Bitmap) -> V2L {

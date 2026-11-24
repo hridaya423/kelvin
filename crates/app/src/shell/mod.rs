@@ -103,6 +103,8 @@ mod click_tests;
 #[cfg(test)]
 mod right_drag_tests;
 #[cfg(test)]
+mod mouse_drag_tests;
+#[cfg(test)]
 mod kiway_tests;
 #[cfg(test)]
 mod sync_selection_tests;

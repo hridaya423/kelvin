@@ -104,3 +104,20 @@ fn a_sheet_used_twice_lists_each_item_once_for_each_sheet_path_with_its_page_and
     assert!(groups.iter().all(|row| row[2].ends_with("mm") && row[3].ends_with("mm")), "{groups:?}");
     assert!(pane(&engine, "groups", "nosuch", json!({})).is_empty());
 }
+
+#[test]
+fn a_symbol_whose_library_symbol_is_missing_is_on_the_symbols_tab_even_when_its_link_names_a_power_symbol() {
+    static COUNT: AtomicUsize = AtomicUsize::new(100);
+    let dir = std::env::temp_dir().join(format!("kelvin-search-missing-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::SeqCst)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let symbol = "(symbol (lib_id \"power:+5V\") (at 50.8 50.8 0) (unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no) (uuid \"dddddddd-0000-4000-8000-000000000021\") \
+                  (property \"Reference\" \"#PWR01\" (at 50.8 45.72 0) (effects (font (size 1.27 1.27)))) (property \"Value\" \"+5V\" (at 50.8 55.88 0) (effects (font (size 1.27 1.27)))) \
+                  (instances (project \"t\" (path \"/dddddddd-0000-4000-8000-0000000000ff\" (reference \"#PWR01\") (unit 1)))))";
+    let root = dir.join("t.kicad_sch");
+    std::fs::write(&root, format!("(kicad_sch (version 20260306) (generator \"eeschema\") (generator_version \"10.0\") (uuid \"{ROOT}\") (paper \"A4\") (lib_symbols) {symbol} (embedded_fonts no))\n")).unwrap();
+    let engine = Engine::open(&root).unwrap();
+    let symbols = pane(&engine, "symbols", "", json!({}));
+    assert_eq!(symbols.len(), 1, "the symbol has no library symbol, so it is not a power symbol");
+    assert_eq!(&symbols[0][..2], ["#PWR01", "+5V"]);
+    assert!(pane(&engine, "power", "", json!({})).is_empty());
+}

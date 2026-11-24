@@ -54,3 +54,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - interchange | Design Block Properties | snapshot verdict open
 - interchange | Symbol library table rows of the types of the other plugins | snapshot verdict open (Library Tables dialog)
 - views | Drawing Sheet Editor toolbars | the preferences page edits the one tool strip that Kelvin draws (KiCad's right toolbar); KiCad's top main toolbar and left toolbar have no strip; the Select button is fixed
+- views | Search pane | the schematic pane is 1000 pt wide in the left column; KiCad docks the pane at the bottom

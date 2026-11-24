@@ -3,7 +3,7 @@ use rune::TextEdit;
 use serde_json::Value;
 
 use super::pages::{File, PAGES, Row};
-use crate::shell::State;
+use crate::shell::{State, View};
 use crate::shell::inspector::color::Channel;
 
 fn page() -> usize {
@@ -315,12 +315,42 @@ fn the_grid_form_takes_and_shows_the_unit_of_the_editor() {
     s.grid_form_ok();
     let at = s.preferences.as_ref().unwrap().number_of(File::Pcbnew, "window.grid.last_size_idx") as usize;
     assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "50.00 mils (1.2700 mm)", "50 mils is the grid of 1.27 mm, listed in the unit of the editor with the other unit in brackets");
-    s.preferences.as_mut().unwrap().grid_units = Units::Mm;
+    s.preferences.as_mut().unwrap().grid_units = vec![(File::Pcbnew, Units::Mm)];
     assert_eq!(s.preferences.as_ref().unwrap().grid_names(File::Pcbnew)[at], "1.2700 mm (50.00 mils)", "the list follows the unit of the editor");
-    s.preferences.as_mut().unwrap().grid_units = Units::Mil;
+    s.preferences.as_mut().unwrap().grid_units = vec![(File::Pcbnew, Units::Mil)];
     s.grid_list_select(at);
     s.grid_list_edit();
     assert_eq!(crate::preferences::grid_list::x_of(&mut s).text, "50", "the form shows the grid in mils");
+}
+
+#[test]
+fn each_editor_keeps_its_own_unit_and_its_grid_form_takes_the_unit_of_its_editor() {
+    use crate::shell::model::Units;
+    let mut s = State::blank();
+    s.set_view(View::Board);
+    s.doc.cursor.units = Units::Mil;
+    s.set_view(View::Schematic);
+    assert_eq!(s.doc.cursor.units, Units::Mm, "the schematic editor has its own unit");
+    s.set_view(View::Board);
+    assert_eq!(s.doc.cursor.units, Units::Mil, "the board editor gets its unit back");
+    s.set_view(View::Schematic);
+    s.open_preferences();
+    assert_eq!(s.preferences.as_ref().unwrap().units_of(File::Pcbnew), Units::Mil);
+    assert_eq!(s.preferences.as_ref().unwrap().units_of(File::Eeschema), Units::Mm);
+    let sheet = PAGES.iter().position(|page| page.group == "Schematic Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(sheet);
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("2"));
+    s.grid_form_ok();
+    let names = s.preferences.as_ref().unwrap().grid_names(File::Eeschema);
+    assert!(names.iter().any(|name| name.starts_with("2.00 mm")), "2 in the schematic form is 2 mm, not 2 mils: {names:?}");
+    let board = PAGES.iter().position(|page| page.group == "PCB Editor" && page.title == "Grids").expect("the page exists");
+    s.preferences_page(board);
+    s.grid_list_add();
+    crate::preferences::grid_list::x_of(&mut s).clone_from(&TextEdit::new("2"));
+    s.grid_form_ok();
+    let names = s.preferences.as_ref().unwrap().grid_names(File::Pcbnew);
+    assert!(names.iter().any(|name| name.starts_with("2.00 mils")), "2 in the board form is 2 mils: {names:?}");
 }
 
 #[test]

@@ -79,7 +79,7 @@ pub struct Preferences {
     pub adapters: Vec<String>,
     pub colors_before: (LayerPalette, Option<crate::shell::layers_panel::colors::Theme>),
     pub grid_selected: usize,
-    pub grid_units: crate::shell::model::Units,
+    pub grid_units: Vec<(File, crate::shell::model::Units)>,
     pub plugin_entries: Vec<crate::shell::plugin_runner::Entry>,
     pub plugin_selected: usize,
     pub plugin_icons: std::collections::HashMap<String, rune::Pixels>,
@@ -299,8 +299,12 @@ impl Preferences {
         }
     }
 
+    pub fn units_of(&self, file: File) -> crate::shell::model::Units {
+        self.grid_units.iter().find(|(listed, _)| *listed == file).map_or(crate::shell::model::Units::Mm, |(_, units)| *units)
+    }
+
     pub fn grid_names(&self, file: File) -> Vec<String> {
-        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, file, self.grid_units)).collect()
+        self.grid_list(file).iter().map(|grid| grid_list::label_of(grid, file, self.units_of(file))).collect()
     }
 
     fn grid_list(&self, file: File) -> Vec<kelvin_engine::settings::grid_settings::Grid> {
@@ -430,7 +434,15 @@ impl State {
             adapters,
             colors_before: (self.ui.layer_colors, self.ui.user_theme.clone()),
             grid_selected: 0,
-            grid_units: self.doc.cursor.units,
+            grid_units: [
+                (File::Pcbnew, self.editor_units(View::Board)),
+                (File::Eeschema, self.editor_units(View::Schematic)),
+                (File::SymbolEditor, self.editor_units(View::Symbol)),
+                (File::FootprintEditor, self.editor_units(View::Footprint)),
+                (File::Gerbview, self.editor_units(View::Gerber)),
+                (File::DrawingSheetEditor, self.doc.cursor.units),
+            ]
+            .to_vec(),
             plugin_entries: self.plugins.entries.clone(),
             plugin_selected: 0,
             plugin_icons: self.plugins.icons(),

@@ -562,6 +562,7 @@ pub struct State {
     pub local_origins: [V2; 5],
     pub revert_armed: bool,
     pub imperial_unit: Units,
+    pub idle_units: [(Units, Units); 6],
 }
 
 pub(crate) fn grid_nm(size: &str) -> i64 {
@@ -808,6 +809,7 @@ impl State {
             local_origins: [V2::ZERO; 5],
             revert_armed: false,
             imperial_unit: Units::Inch,
+            idle_units: [(Units::Mm, Units::Inch); 6],
         }
     }
 }
@@ -1200,6 +1202,8 @@ impl State {
             return;
         }
         tools::selection_tool(self);
+        self.idle_units[self.ui.view as usize] = (self.doc.cursor.units, self.imperial_unit);
+        (self.doc.cursor.units, self.imperial_unit) = self.idle_units[view as usize];
         self.ui.view = view;
         self.ui.marquee = None;
         self.doc.selection = None;
@@ -1219,6 +1223,10 @@ impl State {
         if view == View::Schematic {
             self.restore_remote_panel();
         }
+    }
+
+    pub(crate) fn editor_units(&self, view: View) -> Units {
+        if view == self.ui.view { self.doc.cursor.units } else { self.idle_units[view as usize].0 }
     }
 
     fn go_to_selected_sheet(&mut self) {

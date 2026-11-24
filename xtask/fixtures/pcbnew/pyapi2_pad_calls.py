@@ -9,6 +9,32 @@ PAD_LAYER = ("GetAnchorPadShape", "GetPostMachiningKnockout", "IsBackdrilledOrPo
 VIA_PLAIN = ("GetFrontPostMachining", "GetBackPostMachining")
 VIA_LAYER = ("GetPostMachiningKnockout", "IsBackdrilledOrPostMachined", "ConditionallyFlashed", "GetZoneLayerOverride", "FlashLayer", "GetMinAnnulus")
 
+
+def recombine_overlap(pad, kind):
+    footprint = pad.GetParentFootprint()
+    layer = pcbnew.F_Cu if pad.IsOnLayer(pcbnew.F_Cu) else pcbnew.B_Cu
+    shape = pcbnew.PCB_SHAPE()
+    shape.SetShape(kind)
+    shape.SetLayer(layer)
+    start = pad.GetPosition()
+    shape.SetStart(start)
+    if kind == pcbnew.SHAPE_T_POLY:
+        shape.SetPolyPoints([start, start + pcbnew.VECTOR2I(200000, 0), start + pcbnew.VECTOR2I(100000, 150000)])
+        shape.SetWidth(0)
+        shape.SetFilled(True)
+    else:
+        shape.SetEnd(start + pcbnew.VECTOR2I(200000, 150000))
+        shape.SetWidth(100000 if kind == pcbnew.SHAPE_T_SEGMENT else 0)
+        shape.SetFilled(kind != pcbnew.SHAPE_T_SEGMENT)
+    footprint.Add(shape)
+    count = len(list(footprint.GraphicalItems()))
+    dry = type(pad.Recombine(True, 5000)).__name__
+    pad.Recombine(False, 5000)
+    polygon = pad.GetCustomShapeAsPolygon(layer)
+    points = [(polygon.CVertex(index).x, polygon.CVertex(index).y) for index in range(polygon.TotalVertices())]
+    box = pad.GetBoundingBox()
+    return [count, dry, len(list(footprint.GraphicalItems())), pad.GetShape(layer), pad.GetAnchorPadShape(layer), polygon.OutlineCount(), points, [box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom()]]
+
 for item in sample(p2_pads, uuid_of):
     label = f"pad2[{uuid_of(item)}]"
     for name in PAD_PLAIN:
@@ -29,6 +55,9 @@ for item in sample(p2_pads, uuid_of):
     call(f"{label}.recombine.bad.error", lambda: item.Recombine(True, 1.5))
     call(f"{label}.recombine.missing", lambda: item.Recombine(True))
     call(f"{label}.recombine.run", lambda: [type(item.Recombine(False, 5000)).__name__, item.GetShape(pcbnew.F_Cu), item.GetCustomShapeAsPolygon(pcbnew.F_Cu).OutlineCount()])
+    for kind in (pcbnew.SHAPE_T_RECT, pcbnew.SHAPE_T_CIRCLE, pcbnew.SHAPE_T_SEGMENT, pcbnew.SHAPE_T_POLY):
+        call(f"{label}.recombine.overlap.{kind}", lambda: recombine_overlap(item, kind))
+
 
 for item in sample(p2_vias, uuid_of):
     label = f"via2[{uuid_of(item)}]"

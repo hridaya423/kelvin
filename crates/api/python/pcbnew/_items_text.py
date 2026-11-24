@@ -969,13 +969,20 @@ class PCB_DIMENSION_BASE(DIMENSION_SET, PCB_TEXT):
     _style_name = "aligned"
 
     def __init__(self, message=None, board=None):
-        fresh = message is None or not hasattr(message, "DESCRIPTOR")
+        fresh = message is None or not hasattr(message, "DESCRIPTOR") or (board is None and not message.id.value)
         super().__init__(message, board)
         if fresh:
             self._fresh_slots()
             self._shown = ""
         else:
             self._shown = self._full_text()
+
+    def Clone(self):
+        copy = super().Clone()
+        copy.__dict__["_slots"] = dict(self._dim_slots())
+        copy.__dict__["_units"] = list(self._units_state())
+        copy._shown = self._shown
+        return copy
 
     @classmethod
     def _new_message(cls):

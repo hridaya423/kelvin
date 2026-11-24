@@ -51,6 +51,7 @@ job_params! {
         parent gerber: PcbGerber;
         param create_jobs_file: bool = "create_gerber_job_file" => true;
         plain use_board_plot_params: bool = false;
+        plain plot_sequence: Option<String> = None;
         after_default |job| { job.plot.plot_drawing_sheet = false; }
     }
 }
@@ -315,6 +316,7 @@ job_params! {
     pub struct ExportPcbIpcd356 {
         base: false;
         plain filename: String = String::new();
+        plain do_not_export_unconnected_pads: bool = false;
     }
 }
 

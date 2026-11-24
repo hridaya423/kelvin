@@ -27,8 +27,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def __init__(self, message=None, board=None):
         self._source = None
+        self._origin = None
         if isinstance(message, FOOTPRINT):
             self._source = message
+            self._origin = message._origin
             copied = proto.FootprintInstance()
             copied.CopyFrom(message._proto)
             message, board = copied, message._board
@@ -291,13 +293,37 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def Add(self, item, *_mode):
         item._parent = self
+        if hasattr(item._proto, "id") and not item._proto.id.value:
+            item._proto.id.value = str(uuid.uuid4())
         if isinstance(item, PAD):
             self._pads.append(item)
         elif isinstance(item, ZONE):
             self._zones.append(item)
         else:
             self._graphics.append(item)
+        self._sync_definition()
         self._touch()
+
+    def _sync_definition(self):
+        children = (*self._pads, *self._graphics, *self._zones)
+        wanted = {child._proto.id.value for child in children if hasattr(child._proto, "id")}
+        kept, present = [], set()
+        for packed in self._proto.definition.items:
+            message = Session.unpack(packed)
+            if message is None or isinstance(message, proto.Field):
+                kept.append(packed)
+            elif message.id.value in wanted:
+                kept.append(packed)
+                present.add(message.id.value)
+        fresh = [child for child in children if hasattr(child._proto, "id") and child._proto.id.value not in present]
+        if len(kept) == len(self._proto.definition.items) and not fresh:
+            return
+        stored = [type(packed).FromString(packed.SerializeToString()) for packed in kept]
+        del self._proto.definition.items[:]
+        for packed in stored:
+            self._proto.definition.items.add().CopyFrom(packed)
+        for child in fresh:
+            self._proto.definition.items.add().Pack(child._proto)
 
     def _add_user_field(self, key, value):
         from ._layers import layer_to_proto
@@ -392,6 +418,9 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self._proto.description_field,
         ):
             transform(field)
+        if getattr(self, "_detached", False):
+            for pad in self._pads:
+                transform(pad._proto)
 
     def SetOrientation(self, angle):
         self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)
@@ -604,18 +633,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self._include_text = True
 
     def _copy_bounding_box(self, include_text, include_invisible_text):
-        source = self._source
-        box = source.GetBoundingBox(include_text, include_invisible_text)
-        origin = source.GetPosition()
-        turn = math.radians(self.GetOrientationDegrees() - source.GetOrientationDegrees())
-        cosine, sine = math.cos(turn), math.sin(turn)
-        corners = []
-        for x, y in ((box.GetX(), box.GetY()), (box.GetRight(), box.GetY()), (box.GetRight(), box.GetBottom()), (box.GetX(), box.GetBottom())):
-            dx, dy = x - origin.x, y - origin.y
-            corners.append((dx * cosine + dy * sine, -dx * sine + dy * cosine))
-        position = self.GetPosition()
-        low_x = min(corner[0] for corner in corners)
-        low_y = min(corner[1] for corner in corners)
-        high_x = max(corner[0] for corner in corners)
-        high_y = max(corner[1] for corner in corners)
-        return BOX2I(VECTOR2I(KiROUND(position.x + low_x), KiROUND(position.y + low_y)), VECTOR2I(KiROUND(high_x - low_x), KiROUND(high_y - low_y)))
+        from ._item_geometry import ask
+
+        answer = ask(self, "footprint.bbox", include_text=bool(include_text))
+        return BOX2I(VECTOR2I(answer["x"], answer["y"]), VECTOR2I(answer["width"], answer["height"]))

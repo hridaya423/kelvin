@@ -38,9 +38,10 @@ fn gcd(a: i64, b: i64) -> i64 {
     if b == 0 { a.abs() } else { gcd(b, a % b) }
 }
 
-fn tracks<'a>(items: impl Iterator<Item = &'a BoardTrack>, join: bool) -> Counts {
+fn tracks<'a>(items: impl Iterator<Item = &'a BoardTrack>, join: bool, nets: &[String]) -> Counts {
+    let net_name = |code: i32| if nets.is_empty() { code.to_string() } else { usize::try_from(code).ok().and_then(|i| nets.get(i)).cloned().unwrap_or_default() };
     let mut counts = Counts::new();
-    let mut lines: BTreeMap<(i32, i32, i32, bool, i64, i64, i64), Vec<(i64, i64)>> = BTreeMap::new();
+    let mut lines: BTreeMap<(i32, String, i32, bool, i64, i64, i64), Vec<(i64, i64)>> = BTreeMap::new();
     for track in items {
         let key = match track {
             BoardTrack::Track(t) if join && t.mid.is_none() && t.start != t.end => {
@@ -53,11 +54,11 @@ fn tracks<'a>(items: impl Iterator<Item = &'a BoardTrack>, join: bool) -> Counts
                 let along = |x: i32, y: i32| ux * i64::from(x) + uy * i64::from(y);
                 let offset = ux * i64::from(t.start.y) - uy * i64::from(t.start.x);
                 let (a, b) = (along(t.start.x, t.start.y), along(t.end.x, t.end.y));
-                lines.entry((t.layer.0, t.net, t.width, t.locked, ux, uy, offset)).or_default().push((a.min(b), a.max(b)));
+                lines.entry((t.layer.0, net_name(t.net), t.width, t.locked, ux, uy, offset)).or_default().push((a.min(b), a.max(b)));
                 continue;
             }
-            BoardTrack::Track(t) => format!("track {} {} {} {:?} {:?} {:?} {}", t.layer.0, t.net, t.width, t.start, t.mid, t.end, t.locked),
-            BoardTrack::Via(v) => format!("via {} {:?}", v.net, v.pos),
+            BoardTrack::Track(t) => format!("track {} {} {} {:?} {:?} {:?} {}", t.layer.0, net_name(t.net), t.width, t.start, t.mid, t.end, t.locked),
+            BoardTrack::Via(v) => format!("via {} {:?}", net_name(v.net), v.pos),
         };
         *counts.entry(key).or_insert(0) += 1;
     }
@@ -239,8 +240,8 @@ pub fn compare(args: &[&str]) -> ExitCode {
         for generator in &before.generators {
             let Some(rebuilt) = after.generators.iter().find(|g| g.uuid == generator.uuid) else { continue };
             let mut differing = differences(&generator.pattern, &rebuilt.pattern);
-            let old_members = tracks(members(generator, &old_tracks).into_iter(), true);
-            let new_members = tracks(members(rebuilt, &new_tracks).into_iter(), true);
+            let old_members = tracks(members(generator, &old_tracks).into_iter(), true, &[]);
+            let new_members = tracks(members(rebuilt, &new_tracks).into_iter(), true, &[]);
             if old_members != new_members {
                 differing.push("members");
             }
@@ -282,9 +283,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
         reproduced += board_reproduced;
         not_reproduced += board_not_reproduced;
 
-        let (old, new) = (tracks(before.tracks.iter(), false), tracks(after.tracks.iter(), false));
+        let (old, new) = (tracks(before.tracks.iter(), false, &[]), tracks(after.tracks.iter(), false, &[]));
         let (missing, extra) = (surplus(&old, &new), surplus(&new, &old));
-        let (old_joined, new_joined) = (tracks(before.tracks.iter(), true), tracks(after.tracks.iter(), true));
+        let (old_joined, new_joined) = (tracks(before.tracks.iter(), true, &[]), tracks(after.tracks.iter(), true, &[]));
         let (missing_joined, extra_joined) = (surplus(&old_joined, &new_joined), surplus(&new_joined, &old_joined));
         if detailed {
             for (key, count) in &old_joined {
@@ -327,6 +328,89 @@ pub fn compare(args: &[&str]) -> ExitCode {
         started.elapsed().as_secs_f64()
     );
     if different_boards == 0 && failed_boards == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+const GUI_ORACLE_NAMES: [(&str, &str); 12] = [
+    ("qa/data/pcbnew/tuning_generators_load_save.kicad_pcb", "tuning_generators_load_save"),
+    ("qa/data/pcbnew/diff_pair_uncoupled_tuning_drc.kicad_pcb", "diff_pair_uncoupled_tuning_drc"),
+    ("qa/data/pcbnew/issue17971/issue17971.kicad_pcb", "issue17971"),
+    ("qa/data/pcbnew/issue23550/issue23550.kicad_pcb", "issue23550"),
+    ("qa/data/pcbnew/issue18045/test_proj.kicad_pcb", "issue18045"),
+    ("qa/data/pcbnew/drc_skew/drc_skew.kicad_pcb", "drc_skew"),
+    ("qa/data/pcbnew/issue22536.kicad_pcb", "issue22536"),
+    ("demos/openair-max/One-Air-Max.kicad_pcb", "One-Air-Max"),
+    ("demos/cm5_minima/CM5_MINIMA_3.kicad_pcb", "CM5"),
+    ("qa/data/pcbnew/vme-wren.kicad_pcb", "vme-wren-qa"),
+    ("demos/vme-wren/vme-wren.kicad_pcb", "vme-wren-demo"),
+    ("demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb", "jetson"),
+];
+
+pub fn gui_oracle(args: &[&str]) -> ExitCode {
+    let root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
+    let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("generators-gui");
+    let (mut boards_equal, mut boards_different, mut boards_failed, mut generators, mut equal_patterns) = (0, 0, 0, 0, 0);
+    let mut fields: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for (relative, name) in GUI_ORACLE_NAMES {
+        if args.first().is_some_and(|filter| !name.contains(filter)) {
+            continue;
+        }
+        let (original, kicad) = (root.join(relative), oracle.join(format!("{name}.kicad_pcb")));
+        let (Ok(mut engine), Ok(kicad_engine)) = (Engine::open(&original), Engine::open(&kicad)) else {
+            boards_failed += 1;
+            println!("{name}: the board or the oracle file does not open");
+            continue;
+        };
+        let call = Call { command: "board.regenerate_generators".into(), args: json!({}) };
+        if let Err(error) = engine.apply_batch(&[call]) {
+            boards_failed += 1;
+            println!("{name}: refused: {}", error.error);
+            continue;
+        }
+        let (ours, theirs) = (engine.design().pcb(), kicad_engine.design().pcb());
+        let our_tracks: HashMap<Kiid, &BoardTrack> = ours.tracks.iter().map(|t| (t.uuid(), t)).collect();
+        let their_tracks: HashMap<Kiid, &BoardTrack> = theirs.tracks.iter().map(|t| (t.uuid(), t)).collect();
+        let mut equal = 0;
+        for generator in &theirs.generators {
+            let Some(rebuilt) = ours.generators.iter().find(|g| g.uuid == generator.uuid) else {
+                println!("  {}: Kelvin's board has no such generator", generator.uuid);
+                continue;
+            };
+            let mut differing = differences(&generator.pattern, &rebuilt.pattern);
+            if tracks(members(generator, &their_tracks).into_iter(), true, &theirs.nets) != tracks(members(rebuilt, &our_tracks).into_iter(), true, &ours.nets) {
+                differing.push("members");
+            }
+            if differing.is_empty() {
+                equal += 1;
+            } else {
+                println!("  {}: {} -> {}, differs {differing:?}", generator.uuid, generator.pattern.tuning_length, rebuilt.pattern.tuning_length);
+            }
+            for field in differing {
+                *fields.entry(field).or_insert(0) += 1;
+            }
+        }
+        let (kicad_joined, our_joined) = (tracks(theirs.tracks.iter(), true, &theirs.nets), tracks(ours.tracks.iter(), true, &ours.nets));
+        let (missing, extra) = (surplus(&kicad_joined, &our_joined), surplus(&our_joined, &kicad_joined));
+        if args.first().is_some() {
+            for (label, a, b) in [("KiCad only", &kicad_joined, &our_joined), ("Kelvin only", &our_joined, &kicad_joined)] {
+                for (key, count) in a.iter().filter(|(key, count)| **count > b.get(*key).copied().unwrap_or(0)).take(12) {
+                    println!("  {label} x{count}: {key}");
+                }
+            }
+        }
+        if equal == theirs.generators.len() && missing == 0 && extra == 0 {
+            boards_equal += 1;
+        } else {
+            boards_different += 1;
+        }
+        generators += theirs.generators.len();
+        equal_patterns += equal;
+        println!("{name}: generators {}, equal {equal}; tracks KiCad {} Kelvin {}, joined missing {missing} extra {extra}", theirs.generators.len(), theirs.tracks.len(), ours.tracks.len());
+    }
+    for (field, count) in &fields {
+        println!("differs {count}: {field}");
+    }
+    println!("generators-gui: boards equal {boards_equal}, different {boards_different}, failed {boards_failed}; generators {generators}, equal {equal_patterns}");
+    if boards_different == 0 && boards_failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
 
 const PCBNEW_LENGTHS: &str = include_str!("generators_pcbnew.py");

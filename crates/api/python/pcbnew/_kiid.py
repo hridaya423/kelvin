@@ -158,6 +158,16 @@ class KIID:
 
     AsStdString = AsString
 
+    def Hash(self):
+        mask = (1 << 64) - 1
+        data = self._bytes()
+        value = 0
+        for offset in range(0, 16, 4):
+            value = ((value + int.from_bytes(data[offset:offset + 4], "little")) * 0xD96AAA55) & mask
+            value ^= value >> 16
+        value = (value * 0x7DF954AB) & mask
+        return value ^ (value >> 16)
+
     def IsLegacyTimestamp(self):
         return not any(self._bytes()[8:12])
 

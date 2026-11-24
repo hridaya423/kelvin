@@ -359,7 +359,7 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
     def _on_server(self, send):
         board = self._board
         kiid = self.m_Uuid.AsString()
-        if board is None or board._session is None or not kiid or isinstance(self._parent, FOOTPRINT):
+        if board is None or board._session is None or not kiid or isinstance(self._parent, FOOTPRINT) or getattr(self, "_detached", False):
             return False
         board._flush()
         try:

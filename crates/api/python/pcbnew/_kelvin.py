@@ -73,6 +73,15 @@ def _build():
         merged.name = "KelvinMergePrimitivesResponse"
         _field(merged, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
         _field(merged, "merged", 2, _MESSAGE, ".kiapi.common.types.PolySet")
+        target = proto.message_type.add()
+        target.name = "KelvinTarget"
+        _field(target, "id", 1, _MESSAGE, ".kiapi.common.types.KIID")
+        _field(target, "shape", 2, _INT32, "")
+        _field(target, "position", 3, _MESSAGE, ".kiapi.common.types.Vector2")
+        _field(target, "size", 4, _INT32, "")
+        _field(target, "width", 5, _INT32, "")
+        _field(target, "layer", 6, _ENUM, ".kiapi.board.types.BoardLayer")
+        _field(target, "locked", 7, _BOOL, "")
         result = proto.message_type.add()
         result.name = "KelvinItemMoveResult"
         _field(result, "status", 1, _MESSAGE, ".kiapi.common.commands.ItemStatus")
@@ -114,9 +123,20 @@ def _build():
         import_ses.name = "KelvinImportSpecctraSession"
         _field(import_ses, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
         _field(import_ses, "text", 2, _STRING, "")
+        settings = proto.message_type.add()
+        settings.name = "KelvinSetItemSettings"
+        _field(settings, "header", 1, _MESSAGE, ".kiapi.common.types.ItemHeader")
+        _field(settings, "item", 2, _MESSAGE, ".kiapi.common.types.KIID")
+        _field(settings, "text_box", 3, _MESSAGE, f".{_PACKAGE}.KelvinTextBoxSettings")
+        _field(settings, "dimension_units", 4, _ENUM, ".kiapi.board.types.DimensionUnit")
+        text_box = proto.message_type.add()
+        text_box.name = "KelvinTextBoxSettings"
+        _field(text_box, "border_enabled", 1, _BOOL, "")
+        for number, name in enumerate(("border_width", "margin_left", "margin_top", "margin_right", "margin_bottom"), start=2):
+            _field(text_box, name, number, _MESSAGE, ".kiapi.common.types.Distance")
         pool.Add(proto)
-    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse", "KelvinExportSpecctraDsn", "KelvinSpecctraDsnResponse", "KelvinImportSpecctraSession")
+    names = ("KelvinMoveItems", "KelvinMoveItemsResponse", "KelvinRotateItems", "KelvinGetArcCenters", "KelvinArcCentersResponse", "KelvinMergePrimitives", "KelvinMergePrimitivesResponse", "KelvinFillZones", "KelvinPadTeardropSettings", "KelvinQuery", "KelvinQueryResponse", "KelvinExportSpecctraDsn", "KelvinSpecctraDsnResponse", "KelvinImportSpecctraSession", "KelvinTarget", "KelvinSetItemSettings")
     return [message_factory.GetMessageClass(pool.FindMessageTypeByName(f"{_PACKAGE}.{name}")) for name in names]
 
 
-KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse, KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse, KelvinImportSpecctraSession = _build()
+KelvinMoveItems, KelvinMoveItemsResponse, KelvinRotateItems, KelvinGetArcCenters, KelvinArcCentersResponse, KelvinMergePrimitives, KelvinMergePrimitivesResponse, KelvinFillZones, KelvinPadTeardropSettings, KelvinQuery, KelvinQueryResponse, KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse, KelvinImportSpecctraSession, KelvinTarget, KelvinSetItemSettings = _build()

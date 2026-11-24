@@ -44,7 +44,7 @@ use kelvin_engine::settings::kicad_settings::{KicadSettings, new_kicad_settings}
 use kelvin_engine::settings::params::Params;
 use kelvin_engine::settings::pcbnew_settings::{PcbnewSettings, new_pcbnew_settings};
 use kelvin_engine::settings::symbol_editor_settings::{SymbolEditorSettings, new_symbol_editor_settings};
-use kelvin_render::library::color_preview;
+use kelvin_render::library::{color_preview, color_preview_sheet};
 use kelvin_render::pcb::ViewOptions;
 use rune::TextEdit;
 use rune_kit::Kit;
@@ -185,8 +185,23 @@ impl State {
     }
 
     pub(crate) fn draw_color_preview(&mut self) {
-        let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
-        let Some(shown) = color_preview(view, COLOR_PREVIEW_SIZE) else { return };
+        let on_sheet = self.preferences.as_ref().is_some_and(|preferences| PAGES[preferences.page].group == "Colors" && PAGES[preferences.page].file == File::Eeschema);
+        let shown = if on_sheet {
+            let colors = sheet_colors(self.ui.layer_colors, &self.theme.c, self.ui.user_theme.as_deref());
+            let (appearance, overriding) = (&self.ui.eeschema, self.override_item_colors());
+            let drawing_sheet = kelvin_engine::project::read_drawing_sheet(None).ok();
+            drawing_sheet.and_then(|drawing_sheet| {
+                color_preview_sheet(drawing_sheet, COLOR_PREVIEW_SIZE, |render| {
+                    render.apply_appearance(appearance);
+                    render.layer_colors = colors.into_iter().collect();
+                    render.override_item_colors = overriding;
+                })
+            })
+        } else {
+            let view = ViewOptions { palette: self.ui.layer_colors.board(), theme: self.board_theme(), ..ViewOptions::default() };
+            color_preview(view, COLOR_PREVIEW_SIZE)
+        };
+        let Some(shown) = shown else { return };
         let canvas = &mut self.canvases[PREVIEW];
         canvas.scene = shown.scene;
         canvas.jump_to((shown.camera.center, shown.camera.pixels_per_nm));
@@ -537,6 +552,8 @@ impl State {
         preferences.confirm_reset = false;
         preferences.reveal = true;
         preferences.filter = TextEdit::new("");
+        self.draw_color_preview();
+        let preferences = panel(self);
         for (at, row) in PAGES[page].rows.iter().enumerate() {
             if let Row::Text(_, path @ ("git.authorName" | "git.authorEmail")) = row {
                 let shown = preferences.edits[page][at].text.clone();

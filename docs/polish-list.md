@@ -77,3 +77,7 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - output | Generate Drill Files | the drill map stays a toggle of the job (KiCad has a separate button); the long Excellon form has no scroll cue
 - interchange | JPEG pictures that are rotated, mirrored or turned to grey | the JPEG decoder (`image` crate) differs from libjpeg by up to 3 levels, so the saved PNG differs by that much in a few pixels
 - interchange | gEDA project import | a file that the `.prj` lists and that is missing is skipped where KiCad asks for it in a file dialog
+- shell | Units: the schematic, symbol and drawing sheet editors start in mm (KiCad: mils), and the unit is not saved to `system.units` of the settings file (eight schematic tests assume mm)
+- shell | Colors pages: the order of the pages in the Colors group is Kelvin's, not KiCad's tree order
+- shell | Colour page: the board and the panels show a colour edit at once; KiCad shows it after OK (Cancel puts it back)
+- shell | Scripting Console: Kelvin runs the interpreter of the setting `api.interpreter_path` (else `KELVIN_PYTHON`, else `python`), not a `kicad-python` venv of its own; there is no `wx` shell menu; the keyword colouring does not know builtin names and does not colour multi-line strings

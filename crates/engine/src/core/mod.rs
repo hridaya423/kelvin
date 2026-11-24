@@ -226,6 +226,7 @@ mod sch_pin_helper;
 pub mod sch_swap_pins;
 mod sch_remap;
 mod sch_rescue;
+mod sch_rescue_legacy;
 #[cfg(test)]
 mod sch_rescue_tests;
 #[cfg(test)]

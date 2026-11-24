@@ -170,6 +170,11 @@ pub struct Drag {
 }
 
 impl Drag {
+    /// A press or release that the program makes itself at one point of an element of the given size, as a keyboard click does.
+    pub fn at_point(phase: Phase, x: f32, y: f32, w: f32, h: f32, clicks: u32) -> Drag {
+        Drag { phase, x, y, w, h, start_x: x, start_y: y, dx: 0.0, dy: 0.0, data: 0.0, clicks, cancelled: false, window: [x, y], screen: None }
+    }
+
     /// On `Phase::Up`: the gesture ended without a drop (Escape, the window lost focus, or the
     /// pointer was taken away). Put back whatever the drag moved.
     pub fn cancelled(&self) -> bool {

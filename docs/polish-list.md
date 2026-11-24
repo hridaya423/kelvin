@@ -62,3 +62,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - pcbdlg | Display html text | the links (open in the browser) and the type-to-search bar of the HTML message box are not built
 - pcbdlg | Eda reorderable list dialog | Select Columns of the chooser is a checkbox list with Move Up and Move Down (shell/chooser_columns.rs), not the Available and Enabled lists; Up and Down are text, not arrows
 - checks | PNS regression logs | extend the recordings with start items: each case starts 0.2 to 0.3 mm beside the first pad; needs a closed-loop pointer calibration in `docs/progress/pns-logs/record.sh`
+- schematic | Project Rescue Helper | the candidate list has no previews of the cached symbol and the library symbol beside it and no second list that follows the selected row (the form has one canvas and no row cursor); the first line is cut at the width of the well when the ids are long
+- schematic | Project Rescue Helper | no Never Show Again button (KiCad shows it only on the automatic start while a legacy file loads)

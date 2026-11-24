@@ -1747,7 +1747,7 @@ mod tests {
         let mut units: Vec<i32> = lm358(&s).iter().filter(|symbol| symbol.position.y == 762_000 * row).map(|symbol| symbol.unit).collect();
         assert_eq!(units.first(), Some(&2), "the chosen unit is placed first");
         units.sort_unstable();
-        assert_eq!(units, (1..=unit_count).collect::<Vec<_>>(), "the other units follow in turn");
+        assert_eq!(units, (2..=unit_count).collect::<Vec<_>>(), "the later units follow in turn and the chain ends where the count wraps to unit 1");
         chooser::scene(&mut s, "", false);
         let library = s.chooser.as_ref().unwrap().hits.iter().position(|hit| hit.lib_id.is_empty() && hit.library == "Device").expect("the library tree lists the Device library");
         chooser::pick(&mut s, Some(library));

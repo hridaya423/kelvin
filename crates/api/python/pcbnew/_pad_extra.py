@@ -596,9 +596,7 @@ class PAD_EXTRA(PADSTACK_FORWARD):
     def PTHMask():
         from ._lset import LSET
 
-        mask = LSET.AllCuMask()
-        mask.AddLayerSet(LSET._from([C.F_Mask, C.B_Mask]))
-        return mask
+        return LSET._from(set(LSET.AllCuMask()._layers) | {C.F_Mask, C.B_Mask})
 
     @staticmethod
     def SMDMask():

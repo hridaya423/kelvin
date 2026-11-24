@@ -152,7 +152,7 @@ def descriptor(shape):
 
     kind = shape.Type()
     if kind == C.SH_RECT:
-        return {"t": "rect", "v": [shape._p0.x, shape._p0.y, shape._w, shape._h]}
+        return {"t": "rect", "v": [shape._p0.x, shape._p0.y, shape._w, shape._h, shape._radius]}
     if kind == C.SH_CIRCLE:
         return {"t": "circle", "v": [shape._center.x, shape._center.y, shape._radius]}
     if kind == C.SH_SEGMENT:
@@ -168,10 +168,18 @@ def descriptor(shape):
     raise NotImplementedError(f"{type(shape).__name__} has no engine form")
 
 
+def engine_transform_to_polygon(shape, buffer, error, error_loc):
+    from ._shape_poly import SHAPE_POLY_SET
+
+    if not isinstance(buffer, SHAPE_POLY_SET):
+        raise TypeError(f"in method '{type(shape).__name__}_TransformToPolygon', argument 2 of type 'SHAPE_POLY_SET &'")
+    buffer._append_polygons(call("shape", "TransformToPolygon", None, descriptor(shape), error, error_loc)[1])
+
+
 def engine_collide(a, b, clearance, want_actual, want_location, want_mtv):
     if want_mtv:
         raise NotImplementedError("the minimum translation vector of this pair is not ported")
-    answer = call("shape", "Collide", None, descriptor(a), descriptor(b), clearance)[1]
+    answer = call("shape", "Collide", None, descriptor(a), descriptor(b), clearance, want_actual, want_location)[1]
     if not answer["hit"]:
         return False, None, None, None
     return True, answer["actual"] if (want_actual or want_location) else None, vector(answer["location"]) if want_location else None, None

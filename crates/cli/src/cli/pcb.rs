@@ -468,9 +468,10 @@ fn ipcd356() -> Command {
             job.filename = args.input.clone();
             job.base.set_configured_output_path(&args.output);
             require_board_file(args)?;
+            job.do_not_export_unconnected_pads = args.flag("--do-not-export-unconnected-pads");
             Ok(Job::ExportPcbIpcd356(job))
         }),
-        vec![input(Io::File), output(Io::File)],
+        vec![input(Io::File), output(Io::File), Arg::flag(&["--do-not-export-unconnected-pads"], "Skip the pads without a net").hidden()],
     )
 }
 

@@ -286,13 +286,37 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def Add(self, item, *_mode):
         item._parent = self
+        if hasattr(item._proto, "id") and not item._proto.id.value:
+            item._proto.id.value = str(uuid.uuid4())
         if isinstance(item, PAD):
             self._pads.append(item)
         elif isinstance(item, ZONE):
             self._zones.append(item)
         else:
             self._graphics.append(item)
+        self._sync_definition()
         self._touch()
+
+    def _sync_definition(self):
+        children = (*self._pads, *self._graphics, *self._zones)
+        wanted = {child._proto.id.value for child in children if hasattr(child._proto, "id")}
+        kept, present = [], set()
+        for packed in self._proto.definition.items:
+            message = Session.unpack(packed)
+            if message is None or isinstance(message, proto.Field):
+                kept.append(packed)
+            elif message.id.value in wanted:
+                kept.append(packed)
+                present.add(message.id.value)
+        fresh = [child for child in children if hasattr(child._proto, "id") and child._proto.id.value not in present]
+        if len(kept) == len(self._proto.definition.items) and not fresh:
+            return
+        stored = [type(packed).FromString(packed.SerializeToString()) for packed in kept]
+        del self._proto.definition.items[:]
+        for packed in stored:
+            self._proto.definition.items.add().CopyFrom(packed)
+        for child in fresh:
+            self._proto.definition.items.add().Pack(child._proto)
 
     def _add_user_field(self, key, value):
         from ._layers import layer_to_proto

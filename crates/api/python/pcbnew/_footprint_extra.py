@@ -596,6 +596,7 @@ class FOOTPRINT_EXTRA:
             for index, child in enumerate(children):
                 if child is item:
                     del children[index]
+                    self._sync_definition()
                     self._touch()
                     return
 

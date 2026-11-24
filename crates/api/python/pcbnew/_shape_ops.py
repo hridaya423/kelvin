@@ -28,6 +28,10 @@ def _is_chain(shape):
     return shape.Type() == C.SH_LINE_CHAIN
 
 
+def _is_rounded(shape):
+    return shape.Type() == C.SH_RECT and shape._radius > 0
+
+
 def _unsupported(shape):
     raise NotImplementedError(f"{type(shape).__name__} is not ported for this operation")
 
@@ -163,7 +167,9 @@ def rect_outline(rect):
     from ._shape import SHAPE_LINE_CHAIN
 
     if rect._radius > 0:
-        raise NotImplementedError("SHAPE_RECT with rounded corners is not ported for this operation")
+        from ._shape_engine import call, descriptor
+
+        return SHAPE_LINE_CHAIN._from_state(call("shape", "RectOutline", None, descriptor(rect))[1])
     x, y = rect._p0.x, rect._p0.y
     chain = SHAPE_LINE_CHAIN()
     for corner in ((x, y), (x + rect._w, y), (x + rect._w, y + rect._h), (x, y + rect._h)):
@@ -205,7 +211,12 @@ def circle_collide_seg(circle, seg, clearance, want_actual, want_location):
 
 def rect_collide_seg(rect, seg, clearance, want_actual, want_location):
     if rect._radius > 0:
-        return chain_collide_seg(rect_outline(rect), seg, clearance, want_actual, want_location)
+        from ._shape_engine import call, encode, vector
+
+        answer = call("chain", "CollideSeg", rect_outline(rect)._state(), encode(seg), clearance, want_actual, want_location)[1]
+        if not answer["hit"]:
+            return False, None, None
+        return True, answer["actual"], vector(answer["location"])
     bbox = rect.BBox()
     if bbox.Contains(seg.A):
         return True, 0, seg.A
@@ -335,7 +346,9 @@ def _truncating_half(value):
 
 def collide_rect_circle(a, b, clearance, want_actual, want_location, want_mtv):
     if a._radius > 0:
-        raise NotImplementedError("SHAPE_RECT with rounded corners is not ported for this operation")
+        from ._shape_engine import engine_collide
+
+        return engine_collide(a, b, clearance, want_actual, want_location, want_mtv)
     center = b._center
     p0 = a._p0
     size = a.GetSize()
@@ -550,7 +563,7 @@ def collide_shapes(a, b, clearance, want_actual, want_location, want_mtv):
 
 def collide_single_shapes(a, b, clearance, want_actual, want_location, want_mtv):
     entry = _PAIRS.get((a.Type(), b.Type()))
-    if getattr(a, "_arcs", None) or getattr(b, "_arcs", None):
+    if getattr(a, "_arcs", None) or getattr(b, "_arcs", None) or _is_rounded(a) or _is_rounded(b):
         entry = None
     if a.Type() == C.SH_NULL or b.Type() == C.SH_NULL:
         return False, None, None, None
@@ -790,7 +803,7 @@ def nearest_points_call(shape, other, point_this, point_other):
         if not isinstance(value, VECTOR2I):
             raise TypeError(f"in method 'SHAPE_NearestPoints', argument {position} of type 'VECTOR2I &'")
     entry = _NEAREST.get((shape.Type(), other.Type()))
-    if getattr(shape, "_arcs", None) or getattr(other, "_arcs", None):
+    if getattr(shape, "_arcs", None) or getattr(other, "_arcs", None) or _is_rounded(shape) or _is_rounded(other):
         entry = None
     if entry is None:
         from ._shape_engine import engine_nearest_points

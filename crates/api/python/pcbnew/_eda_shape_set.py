@@ -691,6 +691,84 @@ class EDA_SHAPE_SET:
             board = self._board
             self.RebuildBezierToSegmentsPointsList(board.GetDesignSettings().m_MaxError if board is not None else 5000)
 
+    def Move(self, aMoveVector):
+        offset = _point(aMoveVector, "Move")
+        if offset.x == 0 and offset.y == 0:
+            return
+        if self._on_server(lambda session, kiid: session.move_items([kiid], offset.x, offset.y).moved_items[0].item):
+            return
+
+        def shifted(point):
+            return VECTOR2I(point.x + offset.x, point.y + offset.y)
+
+        def change(state):
+            from ._shape import SHAPE_POLY_SET
+
+            kind = state["kind"]
+            if kind == C.SHAPE_T_ARC:
+                state["center"] = shifted(state["center"])
+            if kind in (C.SHAPE_T_ARC, C.SHAPE_T_SEGMENT, C.SHAPE_T_RECT, C.SHAPE_T_CIRCLE, C.SHAPE_T_BEZIER):
+                state["start"] = shifted(state["start"])
+                state["end"] = shifted(state["end"])
+            if kind == C.SHAPE_T_BEZIER:
+                state["c1"] = shifted(state["c1"])
+                state["c2"] = shifted(state["c2"])
+                state["bezier_points"] = [shifted(point) for point in state["bezier_points"]]
+            elif kind == C.SHAPE_T_POLY:
+                poly = SHAPE_POLY_SET()
+                poly.NewOutline()
+                for point in self.GetPolyPoints():
+                    moved = shifted(point)
+                    poly.Append(moved.x, moved.y)
+                state["poly"] = poly
+
+        self._edit(change)
+
+    def Rotate(self, aRotCentre, aAngle):
+        centre = _point(aRotCentre, "Rotate")
+        if not hasattr(aAngle, "AsDegrees"):
+            raise _wrong("Rotate", 3, "EDA_ANGLE const &")
+        degrees = aAngle.AsDegrees()
+        if degrees == 0:
+            return
+        if self._on_server(lambda session, kiid: session.rotate_items([kiid], (centre.x, centre.y), degrees).moved_items[0].item):
+            return
+        from ._transform import rotate_point
+
+        def turned(point):
+            x, y = rotate_point(point.x, point.y, centre.x, centre.y, degrees)
+            return VECTOR2I(x, y)
+
+        def change(state):
+            from ._shape import SHAPE_POLY_SET
+
+            kind = state["kind"]
+            if kind == C.SHAPE_T_RECT and not aAngle.IsCardinal():
+                if state["corner"]:
+                    raise NotImplementedError("EDA_SHAPE.Rotate of a rounded rectangle by an angle that is not a multiple of 90 degrees")
+                start, end = state["start"], state["end"]
+                poly = SHAPE_POLY_SET()
+                poly.NewOutline()
+                for point in (start, VECTOR2I(end.x, start.y), end, VECTOR2I(start.x, end.y)):
+                    poly.Append(point.x, point.y)
+                poly.Rotate(aAngle, centre)
+                state["kind"] = C.SHAPE_T_POLY
+                state["poly"] = poly
+                return
+            if kind == C.SHAPE_T_ARC:
+                state["center"] = turned(state["center"])
+            if kind in (C.SHAPE_T_ARC, C.SHAPE_T_SEGMENT, C.SHAPE_T_RECT, C.SHAPE_T_CIRCLE, C.SHAPE_T_BEZIER):
+                state["start"] = turned(state["start"])
+                state["end"] = turned(state["end"])
+            if kind == C.SHAPE_T_BEZIER:
+                state["c1"] = turned(state["c1"])
+                state["c2"] = turned(state["c2"])
+                state["bezier_points"] = [turned(point) for point in state["bezier_points"]]
+            elif kind == C.SHAPE_T_POLY:
+                state["poly"].Rotate(aAngle, centre)
+
+        self._edit(change)
+
     def GetBezierPoints(self):
         state = self._ks_peek()
         return tuple(_copy(point) for point in state["bezier_points"]) if state is not None else ()

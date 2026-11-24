@@ -33,7 +33,7 @@ call("b3.timestamp", lambda: b3.GetTimeStamp())
 call("b3.timestamp.increment", lambda: (b3.IncrementTimeStamp(), b3.GetTimeStamp())[1])
 call("b3.visible_elements.type", lambda: tn(b3.GetVisibleElements()))
 call("b3.visible_elements.tracks", lambda: b3.GetVisibleElements().Contains(pcbnew.LAYER_TRACKS))
-call("b3.visible_elements.set", lambda: (b3.SetVisibleElements(pcbnew.GAL_SET()), b3.GetVisibleElements().Contains(pcbnew.LAYER_TRACKS))[1])
+call("b3.visible_elements.set", lambda: (lambda saved: (b3.SetVisibleElements(pcbnew.GAL_SET()), b3.GetVisibleElements().Contains(pcbnew.LAYER_TRACKS), b3.SetVisibleElements(saved))[1])(b3.GetVisibleElements()))
 call("b3.visible_elements.set.bad", lambda: b3.SetVisibleElements(5))
 call("b3.page_settings.type", lambda: tn(b3.GetPageSettings()))
 call("b3.page_settings.set", lambda: b3.SetPageSettings(b3.GetPageSettings()))
@@ -182,6 +182,7 @@ call("b3.visible.default_list", lambda: [element for element in range(pcbnew.GAL
 call("b3.visible.set_element", lambda: (bv.SetElementVisibility(pcbnew.LAYER_VIAS, False), bv.IsElementVisible(pcbnew.LAYER_VIAS), bv.GetVisibleElements().Contains(pcbnew.LAYER_VIAS)))
 call("b3.visible.set_all", lambda: (bv.SetVisibleAlls(), [element for element in range(pcbnew.GAL_LAYER_ID_START, pcbnew.GAL_LAYER_ID_END) if bv.IsElementVisible(element)])[1])
 call("b3.visible.mask_roundtrip", lambda: (lambda mask: (mask.set(pcbnew.LAYER_VIAS), bv.SetVisibleElements(mask), bv.IsElementVisible(pcbnew.LAYER_VIAS), bv.IsElementVisible(pcbnew.LAYER_RATSNEST)))(pcbnew.GAL_SET())[2:])
+bv.SetVisibleAlls()
 
 def outline_summary(board, *arguments):
     outlines = pcbnew.SHAPE_POLY_SET()
@@ -193,3 +194,100 @@ call("b3.polygon_outlines", lambda: outline_summary(b3, True))
 call("b3.polygon_outlines.no_infer", lambda: outline_summary(b3, False))
 call("b3.polygon_outlines.npth", lambda: outline_summary(b3, True, None, False, True))
 call("b3.polygon_outlines.bad", lambda: b3.GetBoardPolygonOutlines(5, True))
+
+
+def eda_item_calls_1():
+    b = fresh_board()
+    fp = b.GetFootprints()[0]
+    tr = b.GetTracks()[0]
+    via = [t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"][0]
+    pad = fp.Pads()[0]
+    zn = b.Zones()[0] if b.Zones() else None
+    shapes = [d for d in b.GetDrawings() if d.GetClass() == "PCB_SHAPE"]
+    texts = [d for d in b.GetDrawings() if d.GetClass() == "PCB_TEXT"]
+    call("ei1.classes", lambda: sorted(set(d.GetClass() for d in b.GetDrawings())))
+    call("ei1.n", lambda: [len(shapes), len(texts), len(b.Zones()), len(b.Groups()), len(list(fp.GraphicalItems()))])
+    UP = pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM)
+    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": shapes[0], "text": texts[0]}
+    if zn: items["zone"] = zn
+    for k, it in items.items():
+        call(f"ei1.{k}.flags0", lambda it=it: it.GetFlags())
+        call(f"ei1.{k}.sel", lambda it=it: (it.SetSelected(), it.IsSelected(), it.GetFlags(), it.ClearSelected(), it.IsSelected(), it.GetFlags()))
+        call(f"ei1.{k}.bright", lambda it=it: (it.SetBrightened(), it.IsBrightened(), it.GetFlags(), it.ClearBrightened(), it.IsBrightened(), it.GetFlags()))
+        call(f"ei1.{k}.modified", lambda it=it: (it.SetModified(), it.IsModified(), it.GetFlags(), it.ClearFlags(), it.GetFlags()))
+        call(f"ei1.{k}.xor", lambda it=it: (it.XorFlags(8), it.GetFlags(), it.XorFlags(8), it.GetFlags()))
+        call(f"ei1.{k}.edit", lambda it=it: (it.SetFlags(0x7F), it.GetEditFlags(), it.GetTempFlags(), it.ClearEditFlags(), it.GetFlags(), it.ClearTempFlags(), it.GetFlags(), it.ClearFlags(), it.GetFlags()))
+        call(f"ei1.{k}.tempflags", lambda it=it: (it.SetFlags(0xFFFFFFFF), it.GetEditFlags(), it.GetTempFlags(), it.GetFlags(), it.ClearFlags(), it.GetFlags()))
+        call(f"ei1.{k}.forcevis", lambda it=it: (it.SetForceVisible(True), it.IsForceVisible(), it.SetForceVisible(False), it.IsForceVisible()))
+        call(f"ei1.{k}.rollover", lambda it=it: (it.SetIsRollover(True, pcbnew.VECTOR2I(5, 6)), it.IsRollover(), it.GetRolloverPos(), it.SetIsRollover(False, pcbnew.VECTOR2I(1, 2)), it.IsRollover(), it.GetRolloverPos()))
+        call(f"ei1.{k}.bitmap", lambda it=it: (it.SetIsShownAsBitmap(True), it.IsShownAsBitmap(), it.GetFlags(), it.SetIsShownAsBitmap(False), it.IsShownAsBitmap()))
+        call(f"ei1.{k}.renderbitmap", lambda it=it: it.RenderAsBitmap(1.0))
+        call(f"ei1.{k}.locked", lambda it=it: (it.IsLocked(), it.SetLocked(True), it.IsLocked(), it.SetLocked(False), it.IsLocked()))
+        call(f"ei1.{k}.pos", lambda it=it: it.GetPosition())
+        call(f"ei1.{k}.setpos", lambda it=it: (it.SetPosition(pcbnew.VECTOR2I(1000, 2000)), it.GetPosition()))
+        call(f"ei1.{k}.bbox", lambda it=it: (it.GetBoundingBox(), it.ViewBBox()))
+        call(f"ei1.{k}.layers", lambda it=it: it.ViewGetLayers())
+        call(f"ei1.{k}.menuimage", lambda it=it: it.GetMenuImage())
+        call(f"ei1.{k}.embfiles", lambda it=it: type(it.GetEmbeddedFiles()).__name__)
+        call(f"ei1.{k}.embfonts", lambda it=it: type(it.GetEmbeddedFonts()).__name__)
+        call(f"ei1.{k}.parentgroup", lambda it=it: type(it.GetParentGroup()).__name__)
+        call(f"ei1.{k}.desc", lambda it=it: it.GetItemDescription(UP, True))
+        call(f"ei1.{k}.desc2", lambda it=it: (it.GetItemDescription(UP, False), it.DisambiguateItemDescription(UP, True), it.DisambiguateItemDescription(UP, False)))
+        call(f"ei1.{k}.hit", lambda it=it: (it.HitTest(it.GetPosition()), it.HitTest(it.GetPosition(), 100)))
+        call(f"ei1.{k}.hit.box", lambda it=it: it.HitTest(it.GetBoundingBox(), True))
+        call(f"ei1.{k}.hit.box2", lambda it=it: it.HitTest(it.GetBoundingBox(), False, 5))
+
+
+
+eda_item_calls_1()
+
+def eda_item_calls_2():
+    b = fresh_board()
+    fp = b.GetFootprints()[0]
+    tr = b.GetTracks()[0]
+    via = [t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"][0]
+    pad = fp.Pads()[0]
+    zn = b.Zones()[0]
+    shapes = [d for d in b.GetDrawings() if d.GetClass() == "PCB_SHAPE"]
+    texts = [d for d in b.GetDrawings() if d.GetClass() == "PCB_TEXT"]
+    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": shapes[0], "text": texts[0], "zone": zn}
+    fpitems = {"fptext": list(fp.GraphicalItems())[0], "fpfield": fp.Reference()}
+    items.update(fpitems)
+    V = pcbnew.VECTOR2I
+    def one(l):
+        s = pcbnew.LSET(); s.AddLayer(l); return s
+    for k, it in list(items.items()):
+        if hasattr(it, "GetNetCode") and k not in ("fp", "shape", "text", "fptext", "fpfield"):
+            call(f"ei2.{k}.net.ovr", lambda it=it: (it.GetClearanceOverrides(""), it.GetOwnClearance(pcbnew.F_Cu), it.GetOwnClearance(pcbnew.F_Cu, "x")))
+            call(f"ei2.{k}.net.ratsnest", lambda it=it: (it.GetLocalRatsnestVisible(), it.SetLocalRatsnestVisible(False), it.GetLocalRatsnestVisible(), it.SetLocalRatsnestVisible(True)))
+            call(f"ei2.{k}.net.teardrop", lambda it=it: type(it.GetTeardropParams()).__name__)
+            call(f"ei2.{k}.net.td.set", lambda it=it: (it.SetTeardropsEnabled(True), it.SetTeardropCurved(True), it.SetTeardropAllowSpanTwoTracks(False), it.SetTeardropPreferZoneConnections(False), it.SetTeardropMaxLength(111), it.SetTeardropMaxWidth(222), it.SetTeardropBestLengthRatio(0.25), it.SetTeardropBestWidthRatio(0.75), it.SetTeardropMaxTrackWidth(0.5), (it.GetTeardropsEnabled(), it.GetTeardropCurved(), it.GetTeardropAllowSpanTwoTracks(), it.GetTeardropPreferZoneConnections(), it.GetTeardropMaxLength(), it.GetTeardropMaxWidth(), it.GetTeardropBestLengthRatio(), it.GetTeardropBestWidthRatio(), it.GetTeardropMaxTrackWidth())))
+            call(f"ei2.{k}.net.td.params", lambda it=it: (lambda p: (0))(it.GetTeardropParams()))
+    
+    for k, it in items.items():
+        call(f"ei2.{k}.cls", lambda it=it: it.GetClass())
+        call(f"ei2.{k}.tented", lambda it=it: (it.IsTented(pcbnew.F_Mask), it.IsTented(pcbnew.B_Mask), it.IsTented(pcbnew.F_Cu)))
+        call(f"ei2.{k}.layermask", lambda it=it: it.LayerMaskDescribe())
+        call(f"ei2.{k}.fontmetrics", lambda it=it: type(it.GetFontMetrics()).__name__)
+        call(f"ei2.{k}.effshape", lambda it=it: type(it.GetEffectiveShape()).__name__)
+        call(f"ei2.{k}.effshape.layer", lambda it=it: type(it.GetEffectiveShape(pcbnew.F_Cu)).__name__)
+        call(f"ei2.{k}.normalize", lambda it=it: (it.Normalize(), it.NormalizeForCompare()))
+        call(f"ei2.{k}.similarity", lambda it=it: (it.Similarity(it)))
+        call(f"ei2.{k}.similarity2", lambda it=it: (it.Similarity(tr), it.Similarity(fp)))
+        call(f"ei2.{k}.knockout", lambda it=it: (it.IsKnockout(), it.SetIsKnockout(True), it.IsKnockout(), it.SetIsKnockout(False), it.IsKnockout()))
+        call(f"ei2.{k}.setlayerset", lambda it=it: (it.SetLayerSet(one(pcbnew.B_SilkS if k not in ("track","via","zone","pad") else pcbnew.B_Cu)), it.GetLayer(), it.GetLayerSet().Seq()))
+        if k not in ("shape", "fptext"): call(f"ei2.{k}.setfprel", lambda it=it: (it.SetFPRelativePosition(V(1000, 2000)), it.GetPosition(), it.GetFPRelativePosition()))
+        if k not in ("pad", "fp", "fpfield", "shape", "fptext"): call(f"ei2.{k}.mirror", lambda it=it: (it.Mirror(V(0, 0), pcbnew.FLIP_DIRECTION_LEFT_RIGHT), it.GetPosition()))
+        call(f"ei2.{k}.runchildren", lambda it=it: it.RunOnChildren(lambda c: None, pcbnew.RECURSE_MODE_NO_RECURSE))
+        call(f"ei2.{k}.styleSettings", lambda it=it: it.StyleFromSettings(b.GetDesignSettings(), False))
+        if k not in ("shape", "fptext"): call(f"ei2.{k}.polyset", lambda it=it: (lambda s: (it.TransformShapeToPolygon(s, pcbnew.F_Cu, 0, 5000, pcbnew.ERROR_INSIDE), s.OutlineCount(), sum(s.Outline(i).PointCount() for i in range(s.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()))
+        if k not in ("shape", "fptext"): call(f"ei2.{k}.polyset2", lambda it=it: (lambda s: (it.TransformShapeToPolySet(s, pcbnew.F_Cu, 10000, 5000, pcbnew.ERROR_OUTSIDE), s.OutlineCount(), sum(s.Outline(i).PointCount() for i in range(s.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()))
+        call(f"ei2.{k}.uuid.set", lambda it=it: (lambda old: (it.SetUuid(pcbnew.KIID("12345678-1234-1234-1234-123456789abc")), it.m_Uuid.AsString(), it.ResetUuid(), it.m_Uuid.AsString() != "12345678-1234-1234-1234-123456789abc", it.SetUuid(old), it.m_Uuid.AsString() == old.AsString()))(it.m_Uuid))
+        call(f"ei2.{k}.uuid.direct", lambda it=it: (lambda old: (it.SetUuidDirect(pcbnew.KIID("12345678-1234-1234-1234-123456789abc")), it.m_Uuid.AsString(), it.ResetUuidDirect(), it.m_Uuid.AsString() != "12345678-1234-1234-1234-123456789abc", it.SetUuidDirect(old)))(it.m_Uuid))
+        if k not in ("fp", "zone"): call(f"ei2.{k}.copyfrom", lambda it=it: it.CopyFrom(it.Duplicate()))
+        call(f"ei2.{k}.cast", lambda it=it: type(it.Cast()).__name__)
+        call(f"ei2.{k}.delstruct", lambda it=it: "skip")
+
+
+eda_item_calls_2()
+

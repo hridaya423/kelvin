@@ -245,6 +245,25 @@ class SOLDER_MASK_READS:
             return 0
         return self.GetLocalSolderMaskMargin() or 0
 
+    def SetHasSolderMask(self, aVal):
+        from ._items import _append_message, _append_varint
+
+        message = self._solder_mask()
+        _append_varint(message, 2, 1 if aVal else 0)
+        _append_message(self._proto, self._mask_field, message)
+        self._touch()
+
+    def SetLocalSolderMaskMargin(self, aMargin):
+        from ._items import _append_message
+
+        message = self._solder_mask()
+        if aMargin is None:
+            message.ClearField("solder_mask_margin")
+        else:
+            message.solder_mask_margin.value_nm = int(aMargin)
+        _append_message(self._proto, self._mask_field, message)
+        self._touch()
+
 
 PAD_ATTRIBUTE_NAMES = {C.PAD_ATTRIB_PTH: "PTH", C.PAD_ATTRIB_SMD: "SMD", C.PAD_ATTRIB_CONN: "Conn", C.PAD_ATTRIB_NPTH: "NPTH"}
 

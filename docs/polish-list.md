@@ -93,3 +93,5 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - shell | Scripting Console: Kelvin runs the interpreter of the setting `api.interpreter_path` (else `KELVIN_PYTHON`, else `python`), not a `kicad-python` venv of its own; there is no `wx` shell menu; the keyword colouring does not know builtin names and does not colour multi-line strings
 - schematic | Simulator: the plot tabs and the tuners of a multi-run are visited in creation order; KiCad's order is the order of the addresses of two `std::map` keys, which has no defined value
 - shell | Drag net collision marker: a plain move (M key) has no marker (its preview does not call the engine); the cursor is the system not-allowed cursor, not KiCad's warning icon.
+- pyapi3 | pcbnew Python: exception messages of wrong-argument calls on the members of rows 1 and 2 match KiCad by type name only; the gate compares the type, so the text of some messages (swig type names such as `BOARD_ITEM_CONTAINER` for `GetParent`) can differ
+- pyapi3 | pcbnew Python: the static element type of `DRAWINGS` items (BOARD_ITEM or PCB_SHAPE) follows the proto kind, not KiCad's swig down-cast

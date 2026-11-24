@@ -1,6 +1,10 @@
 class ZONE_FILLER:
-    def __init__(self, board):
-        self._board = board
+    def __init__(self, aBoard):
+        from ._board import BOARD
+
+        if not isinstance(aBoard, BOARD):
+            raise TypeError("in method 'new_ZONE_FILLER', argument 1 of type 'BOARD *'")
+        self._board = aBoard
         self._reporter = None
 
     def Fill(self, zones, check=False, parent=None):
@@ -22,6 +26,8 @@ class ZONE_FILLER:
         return True
 
     def SetProgressReporter(self, reporter):
+        if reporter is not None:
+            raise TypeError("in method 'ZONE_FILLER_SetProgressReporter', argument 2 of type 'PROGRESS_REPORTER *'")
         self._reporter = reporter
 
     def IsDebug(self):

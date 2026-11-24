@@ -1,5 +1,9 @@
 from . import _constants as C
 from ._geometry import EDA_ANGLE, VECTOR2I, KiROUND
+from kipy.proto.board import board_types_pb2 as proto
+from kipy.proto.common.types import base_types_pb2 as base
+from kipy.proto.common.types import enums_pb2 as enums
+
 from ._layer_ids import IsCopperLayer
 from ._layers import layer_from_proto, layer_to_proto
 from ._padstack import PADSTACK, _angle, _enum, _int, _layer, _real, _vector
@@ -32,6 +36,23 @@ def _edit(owner, change):
     result = change(model)
     stack._commit(model)
     return result
+
+
+def polygon_primitive(points, thickness, filled):
+    from ._items_text import PCB_SHAPE
+
+    message = proto.BoardGraphicShape()
+    polygon = message.shape.polygon.polygons.add()
+    for point in points:
+        node = polygon.outline.nodes.add()
+        node.point.x_nm, node.point.y_nm = point.x, point.y
+    polygon.outline.closed = True
+    attributes = message.shape.attributes
+    attributes.stroke.width.value_nm = thickness
+    attributes.stroke.style = enums.StrokeLineStyle.SLS_SOLID
+    attributes.fill.fill_type = base.GraphicFillType.GFT_FILLED if filled else base.GraphicFillType.GFT_UNFILLED
+    message.layer = layer_to_proto(C.F_Cu)
+    return PCB_SHAPE(message, None)
 
 
 def _view(owner):
@@ -98,6 +119,37 @@ def _replace_unknown(message, number, payloads):
     message.ParseFromString(bytes(kept))
 
 
+def _set_unknown_varint(message, number, value):
+    from ._items import _varint
+
+    data = message.SerializeToString()
+    position = 0
+    kept = bytearray()
+    while position < len(data):
+        start = position
+        tag, position = _varint(data, position)
+        kind = tag & 7
+        if kind == 0:
+            _, position = _varint(data, position)
+        elif kind == 1:
+            position += 8
+        elif kind == 2:
+            size, position = _varint(data, position)
+            position += size
+        elif kind == 5:
+            position += 4
+        else:
+            break
+        if tag >> 3 != number or kind != 0:
+            kept += data[start:position]
+    for item in (number << 3, int(value)):
+        while item > 0x7F:
+            kept.append((item & 0x7F) | 0x80)
+            item >>= 7
+        kept.append(item)
+    message.ParseFromString(bytes(kept))
+
+
 class ZONE_LAYER_OVERRIDES:
     _overrides_field = 0
 
@@ -145,6 +197,16 @@ class ZONE_LAYER_OVERRIDES:
         count = board.GetCopperLayerCount() if board is not None else 0
         layers = [C.F_Cu] + [4 + 2 * index for index in range(max(count - 2, 0))] + [C.B_Cu] if count else [C.F_Cu, C.B_Cu]
         self._store_overrides({layer: C.ZLO_NONE for layer in layers})
+
+
+class _Absent:
+    def __get__(self, instance, owner):
+        raise AttributeError("the name is not a member of the class in KiCad")
+
+
+def hide_members(cls, names):
+    for name in names:
+        setattr(cls, name, _Absent())
 
 
 class PADSTACK_FORWARD(ZONE_LAYER_OVERRIDES):
@@ -364,6 +426,163 @@ class PADSTACK_FORWARD(ZONE_LAYER_OVERRIDES):
 
 
 class PAD_EXTRA(PADSTACK_FORWARD):
+    def SetLayerSet(self, layers):
+        self.Padstack().SetLayerSet(layers)
+
+    def GetPrimitives(self, layer):
+        return self.Padstack().Primitives(layer)
+
+    def AddPrimitiveShape(self, layer, shape):
+        from ._items_text import PCB_SHAPE
+
+        _layer(layer)
+        if not isinstance(shape, PCB_SHAPE):
+            raise TypeError("in method 'PAD_AddPrimitiveShape', argument 3 of type 'PCB_SHAPE *'")
+        shape._parent = self
+        self.Padstack().AddPrimitive(shape, layer)
+
+    def AddPrimitive(self, *arguments):
+        if len(arguments) == 2:
+            return self.AddPrimitivePoly(C.F_Cu, *arguments, True)
+        if 3 <= len(arguments) <= 5:
+            raise TypeError("PAD.AddPrimitiveShape() missing 1 required positional argument: 'aPrimitive'")
+        raise TypeError(f"Arguments not recognized; expected 2-5 args, got {len(arguments)}")
+
+    def AddPrimitivePoly(self, layer, poly, thickness, filled):
+        from ._items_text import PCB_SHAPE
+        from ._geometry import VECTOR2I
+        from ._shape import SHAPE_POLY_SET
+
+        _layer(layer)
+        if isinstance(poly, SHAPE_POLY_SET):
+            outlines = []
+            for outline, holes in poly._outlines:
+                if holes:
+                    raise NotImplementedError("PAD.AddPrimitivePoly with holes needs SHAPE_POLY_SET.Fracture")
+                outlines.append([outline.CPoint(index) for index in range(outline.PointCount())])
+        elif isinstance(poly, (list, tuple)) and all(type(point) is VECTOR2I for point in poly):
+            outlines = [list(poly)]
+        else:
+            raise TypeError("in method 'PAD_AddPrimitivePoly', argument 3 of type 'std::vector< VECTOR2I,std::allocator< VECTOR2I > > const &'")
+        for points in outlines:
+            self.AddPrimitiveShape(layer, polygon_primitive(points, _int(thickness), _flag(filled)))
+
+    def Recombine(self, dry_run, max_error):
+        from ._geometry import EDA_ANGLE
+        from ._item_geometry import ask
+        from ._items_text import PCB_SHAPE
+        from ._shape import SHAPE_POLY_SET
+
+        if not isinstance(dry_run, bool):
+            raise TypeError("in method 'PAD_Recombine', argument 2 of type 'bool'")
+        if not isinstance(max_error, int):
+            raise TypeError("in method 'PAD_Recombine', argument 3 of type 'int'")
+        footprint = self.GetParentFootprint()
+        if footprint is None:
+            raise RuntimeError("PAD.Recombine needs a pad that is in a footprint")
+        answer = ask(self, "pad.recombine", dry_run=dry_run, error=max_error)
+        if not dry_run and answer["added"]:
+            shapes = {shape.m_Uuid.AsString(): shape for shape in footprint.GraphicalItems() if isinstance(shape, PCB_SHAPE)}
+            layer = C.F_Cu if self.IsOnLayer(C.F_Cu) else C.B_Cu if self.IsOnLayer(C.B_Cu) else self.GetLayerSet().UIOrder()[0]
+            original = self.GetShape(layer)
+            turn_back = lambda: EDA_ANGLE(-self.GetOrientation().AsDegrees())
+            if original != C.PAD_SHAPE_CUSTOM:
+                if original in (C.PAD_SHAPE_CIRCLE, C.PAD_SHAPE_RECTANGLE):
+                    self.SetAnchorPadShape(layer, original)
+                    self.SetShape(layer, C.PAD_SHAPE_CUSTOM)
+                else:
+                    existing = SHAPE_POLY_SET()
+                    self.TransformShapeToPolygon(existing, layer, 0, max_error, C.ERROR_INSIDE)
+                    size = self.GetSize(layer)
+                    extent = min(size.x, size.y)
+                    self.SetAnchorPadShape(layer, C.PAD_SHAPE_CIRCLE)
+                    self.SetSize(layer, VECTOR2I(extent, extent))
+                    self.SetShape(layer, C.PAD_SHAPE_CUSTOM)
+                    for outline, holes in existing._outlines:
+                        if holes:
+                            raise NotImplementedError("PAD.Recombine with holes in the pad outline needs SHAPE_POLY_SET.Fracture")
+                        primitive = polygon_primitive([outline.CPoint(index) for index in range(outline.PointCount())], 0, True)
+                        primitive.Move(-self.ShapePos(layer))
+                        primitive.Rotate(VECTOR2I(0, 0), turn_back())
+                        self.AddPrimitiveShape(layer, primitive)
+            for uuid in answer["added"]:
+                found = shapes[uuid]
+                group = found.GetParentGroup()
+                if group is not None:
+                    group.RemoveItem(found)
+                primitive = found.Duplicate(False)
+                if primitive.IsAnyFill():
+                    primitive.SetFillMode(C.FILL_T_FILLED_SHAPE)
+                primitive.Move(-self.ShapePos(layer))
+                primitive.Rotate(VECTOR2I(0, 0), turn_back())
+                self.AddPrimitiveShape(layer, primitive)
+            self.ClearFlags(C.ENTERED)
+        return SwigPyObject("std::vector< PCB_SHAPE *,std::allocator< PCB_SHAPE * > > *")
+
+    def DeletePrimitivesList(self, layer=C.UNDEFINED_LAYER):
+        _layer(layer)
+        if layer == C.UNDEFINED_LAYER:
+            for unique in self.Padstack().UniqueLayers():
+                self.Padstack().ClearPrimitives(unique)
+        else:
+            self.Padstack().ClearPrimitives(layer)
+
+    def AppendPrimitives(self, layer, shapes):
+        _layer(layer)
+        raise TypeError("in method 'PAD_AppendPrimitives', argument 3 of type 'std::vector< std::shared_ptr< PCB_SHAPE >,std::allocator< std::shared_ptr< PCB_SHAPE > > > const &'")
+
+    def ReplacePrimitives(self, layer, shapes):
+        _layer(layer)
+        raise TypeError("in method 'PAD_ReplacePrimitives', argument 3 of type 'std::vector< std::shared_ptr< PCB_SHAPE >,std::allocator< std::shared_ptr< PCB_SHAPE > > > const &'")
+
+    def FlipPrimitives(self, direction):
+        self.Padstack()._flip_primitives(direction)
+
+    def ImportSettingsFrom(self, master):
+        if master is None:
+            raise TypeError("invalid null reference in method 'PAD_ImportSettingsFrom', argument 2 of type 'PAD const &'")
+        if getattr(master, "GetClass", lambda: "")() != "PAD":
+            raise TypeError("in method 'PAD_ImportSettingsFrom', argument 2 of type 'PAD const &'")
+        self.SetPadstack(master.Padstack())
+        self.SetLayerSet(master.GetLayerSet())
+        self.SetAttribute(master.GetAttribute())
+        self.SetLayerSet(master.GetLayerSet())
+        self.SetProperty(master.GetProperty())
+        if not self.CanHaveNumber():
+            self.SetNumber("")
+        rotation = master.GetOrientation()
+        if master.GetParentFootprint() is not None:
+            rotation = rotation - master.GetParentFootprint().GetOrientation()
+        if self.GetParentFootprint() is not None:
+            rotation = rotation + self.GetParentFootprint().GetOrientation()
+        self.SetOrientation(rotation)
+        for layer in self.Padstack().UniqueLayers():
+            if master.GetShape(layer) == C.PAD_SHAPE_CIRCLE:
+                from ._geometry import VECTOR2I
+
+                size = self.GetSize(layer)
+                self.SetSize(layer, VECTOR2I(size.x, size.x))
+        if master.GetAttribute() in (C.PAD_ATTRIB_SMD, C.PAD_ATTRIB_CONN):
+            from ._geometry import VECTOR2I
+
+            self.SetDrillSize(VECTOR2I(0, 0))
+        self.SetLocalClearance(master.GetLocalClearance())
+        self.SetLocalSolderMaskMargin(master.GetLocalSolderMaskMargin())
+        self.SetLocalSolderPasteMargin(master.GetLocalSolderPasteMargin())
+        self.SetLocalSolderPasteMarginRatio(master.GetLocalSolderPasteMarginRatio())
+        self.SetLocalZoneConnection(master.GetLocalZoneConnection())
+        self.SetLocalThermalSpokeWidthOverride(master.GetLocalThermalSpokeWidthOverride())
+        self.SetThermalSpokeAngle(master.GetThermalSpokeAngle())
+        self.SetLocalThermalGapOverride(master.GetLocalThermalGapOverride())
+        self.SetCustomShapeInZoneOpt(master.GetCustomShapeInZoneOpt())
+        _replace_unknown(self._proto, self._teardrop_field, _unknown_entries(master._proto, self._teardrop_field))
+
+    def CheckPad(self, units, for_pad_properties, handler):
+        raise TypeError("in method 'PAD_CheckPad', argument 4 of type 'std::function< void (int,wxString const &) > const &'")
+
+    def ViewGetLOD(self, layer, view):
+        raise TypeError("in method 'PAD_ViewGetLOD', argument 3 of type 'KIGFX::VIEW const *'")
+
     _overrides_field = 15
 
     def ClonePad(self):
@@ -377,7 +596,9 @@ class PAD_EXTRA(PADSTACK_FORWARD):
     def PTHMask():
         from ._lset import LSET
 
-        return LSET.AllCuMask() | LSET._from([C.F_Mask, C.B_Mask])
+        mask = LSET.AllCuMask()
+        mask.AddLayerSet(LSET._from([C.F_Mask, C.B_Mask]))
+        return mask
 
     @staticmethod
     def SMDMask():
@@ -429,7 +650,7 @@ class PAD_EXTRA(PADSTACK_FORWARD):
         parent = self.GetParentFootprint()
         if parent is None or not parent.IsNetTie() or other.GetParentFootprint() != parent:
             return False
-        groups = parent.MapPadNumbersToNetTieGroups()
+        groups = parent._net_tie_map()
         mine, theirs = groups.get(self.GetNumber(), 0), groups.get(other.GetNumber(), 0)
         return mine >= 0 and mine == theirs
 

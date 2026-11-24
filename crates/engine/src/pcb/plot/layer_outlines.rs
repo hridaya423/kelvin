@@ -38,7 +38,7 @@ use super::stroke::stroke;
 
 const SMALL_DRILL_MARK_SIZE_MM: f64 = 0.35;
 
-pub(crate) fn track_to_polygon(board: &Board, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
+pub fn track_to_polygon(board: &Board, track: &BoardTrack, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error: i32, error_loc: ErrorLoc) {
     match track {
         BoardTrack::Via(via) => {
             let radius = via.width(layer) / 2 + clearance;
@@ -64,7 +64,7 @@ pub(super) fn transform_pads_to_poly_set(ctx: &PlotBoard, fp_index: usize, buffe
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn footprint_pads_to_poly_set(
+pub fn footprint_pads_to_poly_set(
     board: &Board,
     fp_index: usize,
     buffer: &mut ShapePolySet,
@@ -104,36 +104,51 @@ pub(crate) fn footprint_pads_to_poly_set(
     }
 }
 
-pub(crate) fn transform_fp_shapes_to_poly_set(board: &Board, footprint: &Footprint, buffer: &mut ShapePolySet, layer: PcbLayerId, error: i32, error_loc: ErrorLoc) {
+#[allow(clippy::too_many_arguments)]
+pub fn transform_fp_shapes_to_poly_set(
+    board: &Board,
+    footprint: &Footprint,
+    buffer: &mut ShapePolySet,
+    layer: PcbLayerId,
+    clearance: i32,
+    error: i32,
+    error_loc: ErrorLoc,
+    include_text: bool,
+    include_shapes: bool,
+    include_private_items: bool,
+) {
+    let on_layer = |item_layer: PcbLayerId| layer == UNDEFINED_LAYER || item_layer == layer;
     for item in &footprint.drawings {
-        if footprint.private_layers.contains(item.layer()) {
+        if footprint.private_layers.contains(item.layer()) && !include_private_items {
             continue;
         }
         match item {
-            Drawing::Text(text) if text.layer == layer => {
+            Drawing::Text(text) if include_text && on_layer(text.layer) => {
                 let shown = shown_text(board, Some(footprint), text, 0);
-                buffer.append_set(&text_to_poly_set(text, &shown, draw_rotation(&text.base, true), 0, error, error_loc));
+                buffer.append_set(&text_to_poly_set(text, &shown, draw_rotation(&text.base, true), clearance, error, error_loc));
             }
-            Drawing::Shape(shape) if shape.layer == layer => {
-                transform_shape_to_poly_set(board, shape, Some(footprint), buffer, 0, error, error_loc);
-            }
-            Drawing::TextBox(textbox) if textbox.layer == layer => {
+            Drawing::TextBox(textbox) if include_text && on_layer(textbox.layer) => {
                 if textbox.border_enabled {
                     textbox.shape.transform_shape_to_polygon(buffer, 0, error, error_loc, false);
                 }
                 let shown = textbox_shown_text(board, Some(footprint), textbox, 0);
                 buffer.append_set(&textbox_text_to_poly_set(board, textbox, &shown, error));
             }
-            Drawing::Barcode(barcode) if barcode.layer == layer => {
+            Drawing::Shape(shape) if include_shapes && on_layer(shape.layer) => {
+                transform_shape_to_poly_set(board, shape, Some(footprint), buffer, 0, error, error_loc);
+            }
+            Drawing::Barcode(barcode) if include_shapes && on_layer(barcode.layer) => {
                 barcode.transform_shape_to_polygon(board, Some(footprint), buffer, layer, 0, error, error_loc);
             }
             _ => {}
         }
     }
-    for field in &footprint.fields {
-        if field.text.layer == layer && field.text.base.visible {
-            let shown = shown_text(board, Some(footprint), &field.text, 0);
-            buffer.append_set(&text_to_poly_set(&field.text, &shown, draw_rotation(&field.text.base, true), 0, error, error_loc));
+    if include_text {
+        for field in &footprint.fields {
+            if on_layer(field.text.layer) && field.text.base.visible {
+                let shown = shown_text(board, Some(footprint), &field.text, 0);
+                buffer.append_set(&text_to_poly_set(&field.text, &shown, draw_rotation(&field.text.base, true), clearance, error, error_loc));
+            }
         }
     }
 }
@@ -158,7 +173,7 @@ pub fn convert_brd_layer_to_polygonal_contours(ctx: &PlotBoard, layer: PcbLayerI
     }
     for (fp_index, footprint) in board.footprints.iter().enumerate() {
         transform_pads_to_poly_set(ctx, fp_index, outlines, layer, 0, max_error, ErrorLoc::Inside);
-        transform_fp_shapes_to_poly_set(board, footprint, outlines, layer, max_error, ErrorLoc::Inside);
+        transform_fp_shapes_to_poly_set(board, footprint, outlines, layer, 0, max_error, ErrorLoc::Inside, true, true, false);
         for zone in &footprint.zones {
             if zone.layers.contains(layer) {
                 outlines.append_set(&zone.fill_poly_set(layer));

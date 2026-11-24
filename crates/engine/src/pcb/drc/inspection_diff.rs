@@ -34,7 +34,7 @@ impl Inspector<'_> {
             Lookup::Loaded(dir) => match read_footprint(lib_name, fp_name, &dir.join(format!("{fp_name}.kicad_mod"))) {
                 Err(_) => lines.push(format!("The library no longer contains the item {fp_name}.")),
                 Ok(library) => {
-                    if footprint_diff(board, footprint, &library, self.board.design.max_error, false, Some(lines)) == Some(false) {
+                    if footprint_diff(board, footprint, &library, self.board.design.max_error, 0, Some(lines)) == Some(false) {
                         lines.push("No relevant differences detected.".to_string());
                     }
                 }

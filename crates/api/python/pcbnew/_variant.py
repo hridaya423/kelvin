@@ -21,36 +21,46 @@ class FOOTPRINT_VARIANT:
         self._exclude_from_bom = False
         self._exclude_from_pos_files = False
         self._fields = {}
+        self._owner = None
+
+    def _changed(self):
+        if self._owner is not None:
+            self._owner._variant_changed()
 
     def GetName(self):
         return self._name
 
     def SetName(self, aName):
         self._name = str(aName)
+        self._changed()
 
     def GetDNP(self):
         return self._dnp
 
     def SetDNP(self, aDNP):
         self._dnp = _flag("SetDNP")(aDNP)
+        self._changed()
 
     def GetExcludedFromBOM(self):
         return self._exclude_from_bom
 
     def SetExcludedFromBOM(self, aExclude):
         self._exclude_from_bom = _flag("SetExcludedFromBOM")(aExclude)
+        self._changed()
 
     def GetExcludedFromPosFiles(self):
         return self._exclude_from_pos_files
 
     def SetExcludedFromPosFiles(self, aExclude):
         self._exclude_from_pos_files = _flag("SetExcludedFromPosFiles")(aExclude)
+        self._changed()
 
     def GetFieldValue(self, aFieldName):
         return self._fields.get(str(aFieldName), "")
 
     def SetFieldValue(self, aFieldName, aValue):
         self._fields[str(aFieldName)] = str(aValue)
+        self._changed()
 
     def HasFieldValue(self, aFieldName):
         return str(aFieldName) in self._fields

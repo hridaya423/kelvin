@@ -24,6 +24,22 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
             return BOARD_CONNECTED_ITEM.TransformShapeToPolygon(self, aBuffer, aLayer, aClearance, aError, aErrorLoc)
         return EDA_SHAPE.TransformShapeToPolygon(self, aBuffer, aClearance, aError, aErrorLoc, True, False)
 
+    def _unpooled_bounding_box(self):
+        from ._shape_engine import session
+
+        state = self._ks_peek()
+        if state is not None and state["kind"] == C.SHAPE_T_BEZIER:
+            half = max(0, self.GetWidth()) // 2
+            points = state["bezier_points"]
+            low = VECTOR2I(min((point.x for point in points), default=0) - half, min((point.y for point in points), default=0) - half)
+            high = VECTOR2I(max((point.x for point in points), default=0) + half, max((point.y for point in points), default=0) + half)
+            return BOX2I(low, VECTOR2I(high.x - low.x, high.y - low.y))
+        arguments = {"data": self._proto.SerializeToString().hex()}
+        if state is not None and state["kind"] == C.SHAPE_T_ARC:
+            arguments["arc_center"] = [state["center"].x, state["center"].y]
+        answer = session().query("shape.bounding_box", **arguments)
+        return BOX2I(VECTOR2I(answer["x"], answer["y"]), VECTOR2I(answer["width"], answer["height"]))
+
     def HasLineStroke(self):
         return True
 

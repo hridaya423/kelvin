@@ -34,7 +34,15 @@ Branch `t3/pcbnew-python-bindings`. Gate: `python xtask/fixtures/pcbnew/compare.
 - `PADSTACK` copy `Similarity`, `FOOTPRINT.TransformFPTextToPolySet` (declared in KiCad, never defined), `ZONE.HigherPriority` on a real zone, `ZONE.SetOutline`.
 - The oracle `Clone()` returns an `EDA_ITEM` wrapper, so fixtures do not call a member on a clone.
 
-## Found, not mine
+## Closed on 2026-11-24 (the three known gaps)
 
-- Per-arc `GetBoundingBox()` of a footprint child arc returns a degenerate box in Kelvin. No fixture reaches it.
-- `PAD.Recombine` of a pad with holes in its outline raises `NotImplementedError` (needs `SHAPE_POLY_SET.Fracture`); `EDA_SHAPE.Rotate` of a rounded rectangle by a non-right angle raises too. The corpus holds neither case.
+- Child shape `GetBoundingBox()`: the board bounding-box pool holds only board items, so a footprint child, a shape of a footprint copy, a detached shape and a pad primitive got `BOX2I(position, 0)`. `PCB_SHAPE._unpooled_bounding_box` now asks the engine (`shape.bounding_box` in `crates/api/src/pcb/query_geometry.rs`, `EdaShape::bounding_box`, the arc centre travels with the query) and computes a bezier box from the stored point list like KiCad. Fixture `p2_child_shapes` (segment, rectangle, circle, arc, polygon, bezier, rounded rectangle; widths 0 and 200000; filled and unfilled; plain and rotated by 30 degrees; footprint box included) equals the oracle.
+- `BOARD_ITEM.GetBoard()` of a child of a footprint copy falls back to the board of the footprint (the oracle copy keeps its board), so `GetMaxError` and the other `Board*` readers agree. `_touch` of a child of a boardless footprint now syncs the child into the footprint proto.
+- `EDA_SHAPE.Rotate` of a rectangle by a non-right angle follows `EDA_SHAPE::rotate`: `ROUNDRECT::TransformToPolygon(max error)` then `SHAPE_POLY_SET::Rotate` (engine query `shape.call` class `shape`, method `RoundRectToPolygon`). The corner radius 0 case goes the same way. Fixture `p2_detached_rotate` (30, 45, 90, 137.5 degrees; corner radius 0 and 400000) equals the oracle.
+- `RebuildBezierToSegmentsPointsList` works on a shape that has no board (stateless engine session).
+- `PAD.AddPrimitivePoly` of a polygon with holes follows `PAD::AddPrimitivePoly` (`Fracture`, one primitive per outline). `PAD.Recombine` of a pad whose outline has holes keeps the whole polygon set in one primitive like `PAD::Recombine` (no `Fracture` there). Fixture `recombine_holes` and the `primitives.poly.holes` mutation equal the oracle. KiCad's pad outlines of a non-custom pad have no holes, so the `Recombine` hole branch has no oracle case: it was run once on Kelvin with a patched outline.
+
+## Left
+
+- A bezier that a script builds with setters and never rebuilds: the footprint-level bounding box in the engine recomputes the points, KiCad uses the empty stored list. `PCB_SHAPE.GetBoundingBox` of the child itself is exact. Reason: the engine keeps no stored bezier point list.
+- `pcbnew.PCB_SHAPE(footprint)` (a footprint as constructor parent) mixes the parent up with the proto argument. The fixtures use `PCB_SHAPE()` and `footprint.Add`, as the earlier ones do.

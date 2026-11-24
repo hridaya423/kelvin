@@ -187,6 +187,7 @@ pub struct EdaShape {
     pub fill: FillType,
     pub fill_color: StrokeColor,
     pub proxy_item: bool,
+    pub stored_bezier_points: Option<Vec<V2>>,
 }
 
 impl EdaShape {
@@ -205,6 +206,7 @@ impl EdaShape {
             fill: FillType::NoFill,
             fill_color: StrokeColor::default(),
             proxy_item: false,
+            stored_bezier_points: None,
         }
     }
 

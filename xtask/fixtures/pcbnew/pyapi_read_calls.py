@@ -220,3 +220,40 @@ for pr_item in sample([shape for shape in list(board.GetDrawings()) + [d for fp 
     pr_id = uuid_of(pr_item)
     call(f"pr.bezier[{pr_id}].state", lambda: pr_bezier_state(pr_item))
     call(f"pr.bezier[{pr_id}].rebuild", lambda: (pr_item.RebuildBezierToSegmentsPointsList(2500), pr_bezier_state(pr_item))[1])
+
+
+def pr_parent_state(shape):
+    parent = shape.GetParent()
+    owner = shape.GetParentFootprint()
+    return [shape.GetClass(), None if parent is None else parent.GetClass(), None if owner is None else owner.GetClass(), shape.GetLayer(), shape.GetShape(), shape.GetWidth()]
+
+
+if pr_footprints:
+    call("pr.shape.parent.footprint", lambda: pr_parent_state(pcbnew.PCB_SHAPE(pr_footprints[0])))
+    call("pr.shape.parent.board", lambda: pr_parent_state(pcbnew.PCB_SHAPE(board)))
+    call("pr.shape.parent.none", lambda: pr_parent_state(pcbnew.PCB_SHAPE()))
+    call("pr.shape.parent.footprint.setters", lambda: [pr_parent_state(pr_shape) for pr_shape in [pcbnew.PCB_SHAPE(pr_footprints[0])] if (pr_shape.SetShape(pcbnew.SHAPE_T_SEGMENT), pr_shape.SetWidth(123456), True)][0])
+    pr_before = len(list(pr_footprints[0].GraphicalItems()))
+    call("pr.shape.parent.footprint.unadded", lambda: (pcbnew.PCB_SHAPE(pr_footprints[0]).SetWidth(5), len(list(pr_footprints[0].GraphicalItems())) - pr_before)[1])
+
+
+def pr_loose_bezier_box(rebuild):
+    holder = pcbnew.FOOTPRINT(pr_footprints[0])
+    shape = pr_bezier(PR_CURVES["s"])
+    shape.Move(pcbnew.VECTOR2I(300 * PR_MM, 300 * PR_MM))
+    holder.Add(shape)
+    if rebuild:
+        shape.RebuildBezierToSegmentsPointsList(5000)
+    return [pr_bezier_state(shape), [holder.GetBoundingBox(False).GetWidth(), holder.GetBoundingBox(False).GetHeight()], [holder.GetBoundingBox(True).GetWidth(), holder.GetBoundingBox(True).GetHeight()]]
+
+
+if pr_footprints:
+    call("pr.bezier.loose.footprint.box", lambda: pr_loose_bezier_box(False))
+    call("pr.bezier.rebuilt.footprint.box", lambda: pr_loose_bezier_box(True))
+
+
+for pr_item in sample(pr_footprints, uuid_of):
+    pr_id = uuid_of(pr_item)
+    call(f"pr.footprint[{pr_id}].stackup", lambda: [pr_item.GetStackupMode(), sorted(pr_item.GetStackupLayers().Seq())])
+    call(f"pr.footprint[{pr_id}].GetComponentClassAsString", lambda: pr_item.GetComponentClassAsString())
+    call(f"pr.footprint[{pr_id}].GetLink", lambda: pr_item.GetLink().AsString())

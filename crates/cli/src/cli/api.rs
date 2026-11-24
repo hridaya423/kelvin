@@ -9,11 +9,12 @@ use kelvin_engine::core::Engine;
 
 use super::common::{ERR_ARGS, ERR_INVALID_INPUT_FILE, ERR_UNKNOWN, EXIT_OK};
 
-const USAGE: &str = "usage: kelvin api serve <file.kicad_pro|.kicad_pcb|.kicad_sch> [--socket <path>]";
+const USAGE: &str = "usage: kelvin api serve <file.kicad_pro|.kicad_pcb|.kicad_sch> [--socket <path>] [--keep-nets]";
 
 pub fn run(args: &[String]) -> i32 {
     let mut file: Option<PathBuf> = None;
     let mut socket: Option<PathBuf> = None;
+    let mut keep_nets = false;
     let mut rest = args.iter();
     match rest.next().map(String::as_str) {
         Some("serve") => {}
@@ -31,6 +32,7 @@ pub fn run(args: &[String]) -> i32 {
                     return ERR_ARGS;
                 }
             },
+            "--keep-nets" => keep_nets = true,
             path if file.is_none() && !path.starts_with("--") => file = Some(PathBuf::from(path)),
             _ => {
                 eprintln!("{USAGE}");
@@ -42,13 +44,14 @@ pub fn run(args: &[String]) -> i32 {
         eprintln!("{USAGE}");
         return ERR_ARGS;
     };
-    let engine = match Engine::open(&file) {
+    let mut engine = match Engine::open(&file) {
         Ok(engine) => engine,
         Err(error) => {
             eprintln!("{error}");
             return ERR_INVALID_INPUT_FILE;
         }
     };
+    engine.set_keep_nets_on_commit(keep_nets);
     for error in engine.load_errors() {
         eprintln!("{error}");
     }

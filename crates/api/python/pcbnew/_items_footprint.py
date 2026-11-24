@@ -27,8 +27,10 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def __init__(self, message=None, board=None):
         self._source = None
+        self._origin = None
         if isinstance(message, FOOTPRINT):
             self._source = message
+            self._origin = message._origin
             copied = proto.FootprintInstance()
             copied.CopyFrom(message._proto)
             message, board = copied, message._board
@@ -408,6 +410,9 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self._proto.description_field,
         ):
             transform(field)
+        if getattr(self, "_detached", False):
+            for pad in self._pads:
+                transform(pad._proto)
 
     def SetOrientation(self, angle):
         self.SetOrientationDegrees(angle.AsDegrees() if hasattr(angle, "AsDegrees") else angle * 0.1)
@@ -620,18 +625,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self._include_text = True
 
     def _copy_bounding_box(self, include_text, include_invisible_text):
-        source = self._source
-        box = source.GetBoundingBox(include_text, include_invisible_text)
-        origin = source.GetPosition()
-        turn = math.radians(self.GetOrientationDegrees() - source.GetOrientationDegrees())
-        cosine, sine = math.cos(turn), math.sin(turn)
-        corners = []
-        for x, y in ((box.GetX(), box.GetY()), (box.GetRight(), box.GetY()), (box.GetRight(), box.GetBottom()), (box.GetX(), box.GetBottom())):
-            dx, dy = x - origin.x, y - origin.y
-            corners.append((dx * cosine + dy * sine, -dx * sine + dy * cosine))
-        position = self.GetPosition()
-        low_x = min(corner[0] for corner in corners)
-        low_y = min(corner[1] for corner in corners)
-        high_x = max(corner[0] for corner in corners)
-        high_y = max(corner[1] for corner in corners)
-        return BOX2I(VECTOR2I(KiROUND(position.x + low_x), KiROUND(position.y + low_y)), VECTOR2I(KiROUND(high_x - low_x), KiROUND(high_y - low_y)))
+        from ._item_geometry import ask
+
+        answer = ask(self, "footprint.bbox", include_text=bool(include_text))
+        return BOX2I(VECTOR2I(answer["x"], answer["y"]), VECTOR2I(answer["width"], answer["height"]))

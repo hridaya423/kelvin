@@ -53,3 +53,18 @@ call("ct.table.copy", lambda: (lambda t: [t.GetColCount(), t.GetBorderWidth()])(
 call("ct.table.bad", lambda: pcbnew.PCB_TABLE(None, "a"))
 call("ct.table.classof", lambda: [pcbnew.PCB_TABLE.ClassOf(pcbnew.PCB_TABLE(None)), pcbnew.PCB_TABLE.ClassOf(None)])
 call("ct.table.cast", lambda: [pcbnew.Cast_to_PCB_TABLE(pcbnew.PCB_TABLE(None)) is not None, pcbnew.Cast_to_PCB_TABLE(board) is None])
+
+
+def target_rows():
+    return sorted([t.GetShape(), t.GetSize(), t.GetWidth(), t.GetLayer(), t.GetPosition().x, t.GetPosition().y, t.IsLocked()] for t in board.GetDrawings() if t.GetClass() == "PCB_TARGET")
+
+
+call("ct.board.target.set", lambda: [(t.SetShape(1), t.SetSize(1234000), t.SetWidth(45000), t.SetLayer(pcbnew.F_SilkS), t.SetPosition(pcbnew.VECTOR2I(3000000, 4000000)), t.SetLocked(True), [t.GetShape(), t.GetSize(), t.GetWidth(), t.GetLayer(), t.GetPosition().x, t.GetPosition().y, t.IsLocked()])[-1] for t in BOARD_TARGETS])
+call("ct.board.target.after_set", target_rows)
+call("ct.board.target.move", lambda: [(t.Move(pcbnew.VECTOR2I(1000, 2000)), t.GetPosition().x, t.GetPosition().y)[1:] for t in BOARD_TARGETS])
+call("ct.board.target.after_move", target_rows)
+NEW_TARGET = pcbnew.PCB_TARGET(None, 1, pcbnew.F_Cu, pcbnew.VECTOR2I(1000000, 2000000), 3000000, 150000)
+call("ct.board.target.add", lambda: (board.Add(NEW_TARGET), target_rows(), NEW_TARGET.GetParent() is not None, NEW_TARGET.m_Uuid.AsString() != "")[1:])
+call("ct.board.target.add_set", lambda: (NEW_TARGET.SetSize(777000), NEW_TARGET.SetShape(0), target_rows())[-1])
+call("ct.board.target.remove", lambda: (board.Remove(NEW_TARGET), target_rows())[-1])
+

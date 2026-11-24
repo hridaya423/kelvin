@@ -7,6 +7,8 @@ use kelvin_engine::core::Engine;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::library::{LibraryKind};
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::Footprint;
+use kelvin_engine::pcb::item::Drawing;
 use kelvin_engine::pcb::layer::F_CU;
 use kelvin_engine::pcb::footprint_flip::flip_footprint;
 use kelvin_engine::pcb::{parse_footprint, write_footprint};
@@ -15,7 +17,7 @@ use prost::Message;
 use serde_json::{json, Value};
 
 use super::query::Arguments;
-use crate::board::{pack_footprint, unpack_footprint, BoardCtx, Nets};
+use crate::board::{pack_drawing, pack_footprint, pack_zone, unpack_footprint, BoardCtx, Nets};
 use crate::kiapi::board::types as bt;
 use crate::kiapi::common::ApiResponseStatus;
 use crate::utils::KeepClosingPoint;
@@ -69,10 +71,84 @@ fn load(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Value {
     let ctx = BoardCtx::new(board, board_uuid);
     let mut message = pack_footprint(&ctx, &footprint);
     message.parent = None;
-    json!({ "footprint": to_hex(&message.encode_to_vec()) })
+    json!({ "footprint": to_hex(&message.encode_to_vec()), "origin": write_footprint(&footprint) })
 }
 
-fn format(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+fn item_ids(footprint: &Footprint) -> Vec<Kiid> {
+    let mut ids: Vec<Kiid> = footprint.fields.iter().map(|field| field.text.uuid).collect();
+    ids.extend(footprint.pads.iter().map(|pad| pad.uuid));
+    ids.extend(footprint.drawings.iter().map(|drawing| drawing.uuid()));
+    ids.extend(footprint.zones.iter().map(|zone| zone.uuid));
+    ids.extend(footprint.points.iter().map(|point| point.uuid));
+    ids
+}
+
+fn zone_without_identity(ctx: &BoardCtx, footprint: Kiid, zone: &kelvin_engine::pcb::zone::Zone) -> Vec<u8> {
+    let mut message = pack_zone(ctx, zone, Some(footprint));
+    message.id = None;
+    message.encode_to_vec()
+}
+
+fn set_uuid(drawing: &mut Drawing, uuid: Kiid) {
+    match drawing {
+        Drawing::Shape(shape) => shape.uuid = uuid,
+        Drawing::Text(text) => text.uuid = uuid,
+        Drawing::Dimension(dimension) => dimension.text.uuid = uuid,
+        Drawing::Target(target) => target.uuid = uuid,
+        Drawing::TextBox(textbox) => textbox.uuid = uuid,
+        Drawing::ReferenceImage(image) => image.uuid = uuid,
+        Drawing::Table(table) => table.uuid = uuid,
+        Drawing::Barcode(barcode) => barcode.uuid = uuid,
+    }
+}
+
+fn restore_what_the_message_cannot_carry(ctx: &BoardCtx, footprint: &mut Footprint, base: &Footprint) {
+    let uuid = footprint.uuid;
+    for (zone, original) in footprint.zones.iter_mut().zip(&base.zones) {
+        if zone_without_identity(ctx, uuid, zone) == zone_without_identity(ctx, uuid, original) {
+            let zone_uuid = zone.uuid;
+            *zone = original.clone();
+            zone.uuid = zone_uuid;
+        }
+    }
+    for (drawing, original) in footprint.drawings.iter_mut().zip(&base.drawings) {
+        let mut probe = drawing.clone();
+        set_uuid(&mut probe, original.uuid());
+        if pack_drawing(ctx, &probe, Some(uuid)) == pack_drawing(ctx, original, Some(uuid)) {
+            let drawing_uuid = drawing.uuid();
+            *drawing = original.clone();
+            set_uuid(drawing, drawing_uuid);
+        }
+    }
+    for (model, original) in footprint.models.iter_mut().zip(&base.models) {
+        if model.filename == original.filename && model.offset == original.offset && model.scale == original.scale && model.rotation == original.rotation && model.opacity == original.opacity && model.show == original.show {
+            *model = original.clone();
+        }
+    }
+    let (own, theirs) = (item_ids(footprint), item_ids(base));
+    if own.len() != theirs.len() {
+        return;
+    }
+    footprint.groups = base
+        .groups
+        .iter()
+        .map(|group| {
+            let mut group = group.clone();
+            group.members = group
+                .members
+                .iter()
+                .filter_map(|member| match theirs.iter().position(|id| id == member) {
+                    Some(at) => Some(own[at]),
+                    None => base.groups.iter().any(|other| other.uuid == *member).then_some(*member),
+                })
+                .collect();
+            group
+        })
+        .filter(|group| !group.members.is_empty())
+        .collect();
+}
+
+fn format(board: &Board, board_uuid: Kiid, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     let bytes = from_hex(arguments.text("footprint")).ok_or_else(|| bad_request("the footprint is not hexadecimal"))?;
     let message = bt::FootprintInstance::decode(bytes.as_slice()).map_err(|error| bad_request(format!("the footprint does not decode: {error}")))?;
     let mut names = Vec::new();
@@ -82,6 +158,9 @@ fn format(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStat
     footprint.set_orientation(Default::default());
     if footprint.layer != F_CU {
         flip_footprint(board, &mut footprint);
+    }
+    if let Some(base) = Some(arguments.text("origin")).filter(|text| !text.is_empty()).and_then(|text| parse_footprint(text).ok()) {
+        restore_what_the_message_cannot_carry(&BoardCtx::new(board, board_uuid), &mut footprint, &base);
     }
     Ok(json!({ "text": write_footprint(&footprint) }))
 }
@@ -103,7 +182,7 @@ pub(super) fn answer(engine: &Engine, board: &Board, board_uuid: Kiid, name: &st
         "library.nickname_footprints" => nickname_footprints(engine, arguments),
         "library.footprints" => enumerate(arguments),
         "library.footprint_load" => load(board, board_uuid, arguments),
-        "library.footprint_format" => format(board, arguments)?,
+        "library.footprint_format" => format(board, board_uuid, arguments)?,
         "library.prettify" => json!({ "text": prettify(arguments.text("text"), FormatMode::Normal) }),
         _ => return Err(bad_request(format!("unknown query {name}"))),
     })
@@ -133,7 +212,7 @@ mod tests {
 
         let loaded = load(&board, Kiid::random(), &Arguments(json!({ "path": path, "item": "R_Test" })));
         let hex = loaded["footprint"].as_str().expect("the footprint loads").to_string();
-        let formatted = format(&board, &Arguments(json!({ "footprint": hex }))).expect("the footprint formats");
+        let formatted = format(&board, Kiid::random(), &Arguments(json!({ "footprint": hex }))).expect("the footprint formats");
         let expected = write_footprint(&parse_footprint(FOOTPRINT).expect("the footprint parses"));
         assert_eq!(without_uuids(formatted["text"].as_str().expect("text")), without_uuids(&expected));
         let _ = fs::remove_dir_all(&directory);

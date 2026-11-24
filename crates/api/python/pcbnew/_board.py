@@ -79,6 +79,10 @@ def _wx_text(value, method, position):
     return str(value)
 
 
+def _wire(item):
+    return item._wire() if isinstance(item, PCB_TARGET) else item._proto
+
+
 class TITLE_BLOCK:
     thisown = True
 
@@ -233,7 +237,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return items.KIID(self._uuid)
 
     def _mark_changed(self, item):
-        if item in self._added:
+        if any(item is added for added in self._added):
             return
         if item.m_Uuid.AsString() and id(item) not in self._changed:
             self._changed[id(item)] = item
@@ -725,8 +729,6 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return self._drawings()
 
     def Add(self, item, *_mode):
-        if isinstance(item, PCB_TARGET):
-            raise NotImplementedError("BOARD.Add of a PCB_TARGET is not provided: the API message has no target")
         item._board = self
         if hasattr(item._proto, "id") and not item._proto.id.value:
             item._proto.id.value = str(uuid.uuid4())
@@ -735,13 +737,12 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
 
     def Remove(self, item, *_mode):
         pool = self._pool_for(item)
-        if item in pool:
-            pool.remove(item)
+        pool[:] = [member for member in pool if member is not item]
         groups = self._cache.get("groups")
-        if groups is not None and item in groups:
-            groups.remove(item)
-        if item in self._added:
-            self._added.remove(item)
+        if groups is not None:
+            groups[:] = [member for member in groups if member is not item]
+        if any(added is item for added in self._added):
+            self._added = [added for added in self._added if added is not item]
         elif item.m_Uuid.AsString():
             self._removed.append(item)
         self._changed.pop(id(item), None)
@@ -861,13 +862,16 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         if title_block is not None:
             session.set_title_block(title_block)
         if changed:
-            session.update_items([item._proto for item in changed])
+            session.update_items([_wire(item) for item in changed])
         if created:
-            response = session.create_items([item._proto for item in created])
+            response = session.create_items([_wire(item) for item in created])
             for item, result in zip(created, response.created_items):
                 message = Session.unpack(result.item)
                 if message is not None and message.id.value:
-                    item._proto.CopyFrom(message)
+                    if isinstance(item, PCB_TARGET):
+                        item._proto.id.value = message.id.value
+                    else:
+                        item._proto.CopyFrom(message)
         if removed:
             from kipy.proto.common.types import base_types_pb2
 
@@ -893,7 +897,20 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
                 if isinstance(known, items.FOOTPRINT):
                     known._load_children()
             fresh.append(known)
+        if name == "drawings" and "targets" in self._cache:
+            fresh.extend(self._synced_targets(current))
         self._cache[name] = fresh
+
+    def _synced_targets(self, current):
+        targets = []
+        for entry in self._session.query("board.targets")["targets"]:
+            known = current.get(entry["id"])
+            if isinstance(known, PCB_TARGET):
+                known._adopt(entry)
+            else:
+                known = PCB_TARGET._from_json(entry, self)
+            targets.append(known)
+        return targets
 
     def _refresh(self):
         self._sync_pool("footprints", FOOTPRINT_KINDS)

@@ -423,6 +423,8 @@ pub struct Ui {
     pub hover: Option<(List, usize)>,
     pub layer_colors: LayerPalette,
     pub user_theme: Option<layers_panel::colors::Theme>,
+    pub user_theme_file: String,
+    pub theme_files: Vec<layers_panel::colors::ThemeFile>,
     pub footprint_theme: Option<layers_panel::colors::Theme>,
     pub layer_picker: Option<Box<inspector::color::Picker>>,
     pub selected_violation: Option<u32>,
@@ -674,6 +676,8 @@ impl State {
                 hover: None,
                 layer_colors: LayerPalette::Kelvin,
                 user_theme: layers_panel::colors::load_user_theme(),
+                user_theme_file: layers_panel::colors::USER.to_owned(),
+                theme_files: layers_panel::colors::theme_files(kelvin_engine::project::user_settings_dir()),
                 footprint_theme: layers_panel::colors::load_footprint_theme(),
                 layer_picker: None,
                 selected_violation: None,
@@ -3860,6 +3864,7 @@ Produce PCB")),
         s.rebuild_symbol(true);
     }),
     ("preferences-symbol-colors", crate::preferences::scenes::symbol_colors),
+    ("preferences-theme-files", crate::preferences::scenes::theme_files),
     ("new-symbol", |s| {
         s.show_symbol_editor();
         s.open_library_symbol("Amplifier_Operational:LM358".into(), true);

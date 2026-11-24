@@ -6,3 +6,6 @@
 ## Open, with the reason
 - Spacemouse (11-dialogs, 12-programs x2): no 3Dconnexion device.
 - Footprint viewer (12-programs): 3D models of the KiCad install are missing.
+- Common settings effect on the session (11-dialogs): priming of the schematic tools, symbol/power chooser follows `First hotkey selects tool`, more WX_GRID tables striped, real stand-in PDF viewer started.
+- Drawing Sheet Editor Toolbars (11-dialogs): placement difference, `docs/polish-list.md`.
+- Test failing on HEAD before my changes: `shell::tools::sheet_draw::tests::the_symbol_chooser_places_all_units_in_turn_repeats_copies_when_asked_and_asks_again_otherwise` (units [2,3] instead of [1,2,3]).

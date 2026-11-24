@@ -119,9 +119,11 @@ fn body_row(p: &Preferences, at: (usize, usize), c: &Colors) -> El {
         }
         Row::Name(label, path, names) => {
             let now = p.json(file, path).and_then(serde_json::Value::as_str).unwrap_or_default();
-            let chips = names.iter().filter(|(value, _)| *value != "_user" || p.colors.palettes.contains(&crate::theme::LayerPalette::User)).map(|(value, name)| {
-                let value: &'static str = value;
-                chip(format!("preferences-{page}-{index}-{value}"), (*name).to_owned(), value == now, c).on_press(move |s: &mut State| s.preferences_name(page, index, value))
+            let files = p.colors.choices.iter().filter_map(|choice| choice.file.as_ref().map(|file| (file.clone(), choice.name.clone())));
+            let listed = names.iter().flat_map(|&(value, name)| if value == super::pages::THEME_FILES { files.clone().collect::<Vec<_>>() } else { vec![(value.to_owned(), name.to_owned())] });
+            let chips = listed.map(|(value, name)| {
+                let on = value == now;
+                chip(format!("preferences-{page}-{index}-{value}"), name, on, c).on_press(move |s: &mut State| s.preferences_name(page, index, &value))
             });
             labelled(c, label, row().role("radiogroup").label(*label).flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(chips)).pb(8.0)
         }
@@ -356,8 +358,11 @@ fn grid_form(p: &Preferences, form: &super::grid_list::GridForm, c: &Colors) -> 
 }
 
 fn theme_controls(p: &Preferences, c: &Colors) -> (El, El, Option<El>) {
-    let themes = p.colors.palettes.iter().map(|&palette| {
-        chip(format!("preferences-theme-{}", palette.name()), palette.name().to_owned(), palette == p.colors.current, c).on_press(move |s: &mut State| s.preferences_theme(palette))
+    let themes = p.colors.choices.iter().map(|choice| {
+        let on = choice.palette == p.colors.current && choice.file.as_ref().is_none_or(|file| *file == p.colors.current_file);
+        let key = choice.file.as_ref().map_or_else(|| format!("preferences-theme-{}", choice.name), |file| format!("preferences-theme-file-{file}"));
+        let choice = choice.clone();
+        chip(key, choice.name.clone(), on, c).on_press(move |s: &mut State| s.preferences_theme_choice(&choice))
     });
     let themes = labelled(c, "Colour theme", row().role("radiogroup").label("Colour theme").flex_wrap().gap(6.0).grow(1.0).min_w(0.0).children(themes)).pb(8.0);
     let actions = row().gap(6.0).px(space::ROW_PAD).py(4.0)
@@ -385,7 +390,8 @@ fn schematic_colors(p: &Preferences, c: &Colors) -> El {
     let label = "Override individual item colors";
     let check = Checkbox::new(p.colors.override_item_colors).on_toggle(|s: &mut State| s.toggle_override_item_colors()).build(&p.kit).key("preferences-override-item-colors").label(label);
     let override_colors = row().gap(8.0).items_center().px(space::ROW_PAD).min_h(ROW_H).child(check).child(text(label).font(ty::LABEL).color(c.ink).wrap().grow(1.0).min_w(0.0));
-    col().gap(2.0).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(override_colors).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
+    let preview = row().key("preferences-color-preview").w_full().h(COLOR_PREVIEW_SIZE.1 as f32).radius(radius::ROW).justify_center().child(rune::effect(CANVAS_MARK + PREVIEW as u32).w(COLOR_PREVIEW_SIZE.0 as f32).h_full());
+    col().gap(2.0).child(group_label(c, "Preview").mt(10.0)).child(preview).child(group_label(c, "Theme").mt(10.0)).child(themes).child(actions).children(note).child(override_colors).child(group_label(c, "Layers and objects").mt(10.0)).children(swatches)
 }
 
 fn footprint_swatch(layer: i32, name: &str, color: &Color4d, c: &Colors) -> El {

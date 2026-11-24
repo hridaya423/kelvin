@@ -76,10 +76,13 @@ fn install(s: &mut State, engine: Engine, path: &Path) {
         save_as_requested: false,
     }));
     s.opening = Opening::Ready;
-    match s.ui.pl_editor.base.params.appearance_color_theme.as_str() {
+    let theme = s.ui.pl_editor.base.params.appearance_color_theme.clone();
+    match theme.as_str() {
         "_builtin_classic" => s.ui.layer_colors = LayerPalette::KiCadClassic,
-        "_user" if s.ui.user_theme.is_some() => s.ui.layer_colors = LayerPalette::User,
-        _ => {}
+        "_builtin_default" => {}
+        file => {
+            s.choose_theme_file(file);
+        }
     }
     rebuild(s);
     auto_layout(s);
@@ -320,6 +323,16 @@ pub fn run(s: &mut State, action: Action) -> bool {
 fn set_palette(s: &mut State, palette: LayerPalette) {
     s.ui.layer_colors = palette;
     rebuild(s);
+}
+
+fn set_theme(s: &mut State, choice: &crate::shell::layers_panel::colors::ThemeChoice) {
+    match &choice.file {
+        Some(file) => {
+            s.choose_theme_file(file);
+            rebuild(s);
+        }
+        None => set_palette(s, choice.palette),
+    }
 }
 
 fn set_edit_mode(s: &mut State, on: bool) {

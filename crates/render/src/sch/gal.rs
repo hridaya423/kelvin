@@ -11,7 +11,6 @@ use kelvin_engine::settings::color4d::Color4d;
 use crate::scene::{Image, Shape};
 
 pub const NO_PART: u32 = u32::MAX;
-pub const PIN_PART_BASE: u32 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prim {

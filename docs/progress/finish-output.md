@@ -8,6 +8,7 @@ Work area `output`, branch `t3/specctra-ses-import`, 2026-11-24.
 - Generate Drill Files: `fab-export-compare drill` 581 equal, 0 different (323 s).
 - Generate Placement Files: `fab-export-compare pos` 269 equal, 0 different (187 s).
 - Export ODB++: `fab-export-compare odb` 132 equal, 0 different, 3 KiCad failures on `tinytapeout-demo` (598 s).
+- Plot dialog: `board-plot-compare` on the whole corpus, 15 option sets, 0 different, 0 KiCad failures (2141 s).
 - BOM and netlist plugin scripts: the package stages a Python runtime (`bin/python-runtime`), the generator command gets it first on `PATH`, `package-check` runs a stock BOM script from the package with an empty environment; the CSV equals the run of KiCad's own `python.exe` except the Generator line.
 - Project local settings `.kicad_prl`: the two KiCad-written template files re-save equal except CRLF.
 - Job set file `.kicad_jobset`: no KiCad command writes a jobset; key, default and layout audit stands; polish-list line.

@@ -21,6 +21,14 @@ ZONE_CONNECTION_FROM_PROTO = {
 ZONE_CONNECTION_TO_PROTO = {value: key for key, value in ZONE_CONNECTION_FROM_PROTO.items() if key}
 
 
+def _pack(message):
+    from google.protobuf.any_pb2 import Any
+
+    packed = Any()
+    packed.Pack(message)
+    return packed
+
+
 class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_CONTAINER):
     _class_name = "FOOTPRINT"
     _type = C.PCB_FOOTPRINT_T
@@ -54,6 +62,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         self._graphics = []
         self._zones = []
         self._user_fields = []
+        self.__dict__.pop("_created_fields", None)
         for packed in self._proto.definition.items:
             child = Session.unpack(packed)
             if isinstance(child, proto.Field):
@@ -246,7 +255,8 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def _all_fields(self):
         messages = [self._proto.reference_field, self._proto.value_field, self._proto.datasheet_field, self._proto.description_field, *self._user_fields]
-        return [PCB_FIELD(message, self, self._board) for message in messages] + self.__dict__.get("_created_fields", [])
+        created = self.__dict__.get("_created_fields", {})
+        return [created.get(id(message)) or PCB_FIELD(message, self, self._board) for message in messages]
 
     def GetFields(self):
         return ItemList(self._all_fields())
@@ -264,7 +274,16 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             found = next((field for field in fields if field.GetId() == key), None)
             if found is None:
                 found = PCB_FIELD(self, int(key))
-                self.__dict__.setdefault("_created_fields", []).append(found)
+                set_vector(found._field.text.text.position, VECTOR2I(self._proto.position.x_nm, self._proto.position.y_nm))
+                found._field.text.text.attributes.keep_upright = True
+                found._field.text.layer = layer_to_proto(C.B_SilkS if self.GetLayer() == C.B_Cu else C.F_SilkS)
+                self._user_fields.append(found._field)
+                self.__dict__.setdefault("_created_fields", {})[id(found._field)] = found
+                board = self._board
+                if board is not None and board._session is not None and not self.__dict__.get("_detached") and not any(item is self for item in board._added):
+                    board._session.command("board.add_footprint_field", footprint=self._proto.id.value, field=found._field.text.id.value, id=int(key))
+                else:
+                    self._touch()
             return found
         raise TypeError("in method 'FOOTPRINT_GetField', argument 2 of type 'FIELD_T'")
 
@@ -325,6 +344,33 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             self._proto.definition.items.add().CopyFrom(packed)
         for child in fresh:
             self._proto.definition.items.add().Pack(child._proto)
+
+    def _sync_user_fields(self):
+        created = self.__dict__.get("_created_fields", {})
+
+        def wire(message):
+            made = created.get(id(message))
+            if made is None:
+                return _pack(message)
+            copy = proto.Field()
+            copy.CopyFrom(message)
+            copy.name = made.GetName(False) or f"Field{made.GetOrdinal()}"
+            copy.id.id = C.FIELD_T_USER
+            return _pack(copy)
+
+        remaining = iter(self._user_fields)
+        stored = []
+        for packed in self._proto.definition.items:
+            if isinstance(Session.unpack(packed), proto.Field):
+                message = next(remaining, None)
+                if message is None:
+                    continue
+                packed = wire(message)
+            stored.append(packed)
+        stored.extend(wire(message) for message in remaining)
+        del self._proto.definition.items[:]
+        for packed in stored:
+            self._proto.definition.items.add().CopyFrom(packed)
 
     def _add_user_field(self, key, value):
         from ._layers import layer_to_proto

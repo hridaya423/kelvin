@@ -249,6 +249,18 @@ class Session:
             command.dimension_units = DIMENSION_UNIT_OF_EDA_UNITS.get(dimension_units, board_types_pb2.DU_UNKNOWN)
         self.send(command, Empty)
 
+    def command(self, name, **arguments):
+        import json
+
+        from google.protobuf.empty_pb2 import Empty
+
+        from ._kelvin import KelvinCommand
+
+        command = KelvinCommand()
+        command.name = name
+        command.arguments = json.dumps(arguments)
+        self.send(command, Empty)
+
     def export_specctra_dsn(self, path):
         from ._kelvin import KelvinExportSpecctraDsn, KelvinSpecctraDsnResponse
 

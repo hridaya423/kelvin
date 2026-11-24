@@ -271,6 +271,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let reply = match ev.key {
         Key::Escape => dialog.escape_reply(),
         Key::Enter => dialog.default.or_else(|| dialog.buttons.first().map(|(reply, _)| *reply)),
+        Key::Up | Key::Down if dialog.list.is_some() => {
+            step_list(s, if ev.key == Key::Down { 1 } else { -1 });
+            None
+        }
         _ => None,
     };
     if let Some(reply) = reply {

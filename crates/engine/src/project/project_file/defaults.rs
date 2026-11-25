@@ -268,11 +268,27 @@ pub(crate) fn merge_missing(target: &mut Value, defaults: Value) {
     }
 }
 
+fn complete_teardrop_targets(document: &mut Value) {
+    let Some(slot) = document.pointer_mut("/board/design_settings/teardrop_parameters") else { return };
+    let present = slot.as_array().cloned().unwrap_or_default();
+    let Value::Array(targets) = teardrop_parameters() else { return };
+    let complete = targets.into_iter().map(|default| match present.iter().find(|entry| entry["td_target_name"] == default["td_target_name"]) {
+        Some(entry) => {
+            let mut entry = entry.clone();
+            merge_missing(&mut entry, default);
+            entry
+        }
+        None => default,
+    });
+    *slot = Value::Array(complete.collect());
+}
+
 impl ProjectFile {
     pub fn apply_defaults(&mut self, board: bool, schematic: bool) {
         merge_missing(&mut self.document, project());
         if board {
             merge_missing(&mut self.document, json!({ "board": { "design_settings": board_design_settings() } }));
+            complete_teardrop_targets(&mut self.document);
         }
         if schematic {
             merge_missing(&mut self.document, json!({ "schematic": schematic_settings(), "erc": erc_settings() }));

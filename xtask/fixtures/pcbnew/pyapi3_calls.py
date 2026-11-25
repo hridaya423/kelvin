@@ -17,13 +17,18 @@ def fresh_board():
     return pcbnew.LoadBoard(BOARD_PATH)
 
 
+def first_or_none(items):
+    items = list(items)
+    return items[0] if items else None
+
+
 b3 = fresh_board()
 b3_footprints = list(b3.GetFootprints())
 b3_fp = b3_footprints[0]
 b3_tracks = list(b3.GetTracks())
-b3_track = b3_tracks[0]
+b3_track = first_or_none(b3_tracks) or b3_fp
 b3_zones = list(b3.Zones())
-b3_zone = b3_zones[0] if b3_zones else None
+b3_zone = b3_zones[0] if b3_zones else b3_fp
 
 call("b3.variants.names.type", lambda: tn(b3.GetVariantNames()))
 call("b3.variants.current.default", lambda: b3.GetCurrentVariant())
@@ -128,10 +133,10 @@ def identity(item):
 
 bc = fresh_board()
 bc_fp = bc.GetFootprints()[0]
-bc_pad = bc_fp.Pads()[0]
-bc_track = bc.GetTracks()[0]
-bc_drawing = bc.GetDrawings()[0]
-bc_zone = list(bc.Zones())[0]
+bc_pad = first_or_none(bc_fp.Pads()) or bc_fp
+bc_track = first_or_none(bc.GetTracks()) or bc_fp
+bc_drawing = first_or_none(bc.GetDrawings()) or bc_fp
+bc_zone = first_or_none(bc.Zones()) or bc_fp
 call("b3.cache.footprint", lambda: identity(bc.GetCachedItemById(bc_fp.m_Uuid)))
 call("b3.cache.pad", lambda: identity(bc.GetCachedItemById(bc_pad.m_Uuid)))
 call("b3.cache.track", lambda: identity(bc.GetCachedItemById(bc_track.m_Uuid)))
@@ -210,16 +215,16 @@ call("b3.polygon_outlines.bad", lambda: b3.GetBoardPolygonOutlines(5, True))
 def eda_item_calls_1():
     b = fresh_board()
     fp = b.GetFootprints()[0]
-    tr = b.GetTracks()[0]
-    via = [t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"][0]
-    pad = fp.Pads()[0]
+    tr = first_or_none(b.GetTracks()) or fp
+    via = first_or_none([t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"]) or fp
+    pad = first_or_none(fp.Pads()) or fp
     zn = b.Zones()[0] if b.Zones() else None
     shapes = [d for d in b.GetDrawings() if d.GetClass() == "PCB_SHAPE"]
     texts = [d for d in b.GetDrawings() if d.GetClass() == "PCB_TEXT"]
     call("ei1.classes", lambda: sorted(set(d.GetClass() for d in b.GetDrawings())))
     call("ei1.n", lambda: [len(shapes), len(texts), len(b.Zones()), len(b.Groups()), len(list(fp.GraphicalItems()))])
     UP = pcbnew.UNITS_PROVIDER(pcbnew.pcbIUScale, pcbnew.EDA_UNITS_MM)
-    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": shapes[0], "text": texts[0]}
+    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": (shapes or [fp])[0], "text": (texts or [fp])[0]}
     if zn: items["zone"] = zn
     for k, it in items.items():
         call(f"ei1.{k}.flags0", lambda it=it: it.GetFlags())
@@ -255,14 +260,14 @@ eda_item_calls_1()
 def eda_item_calls_2():
     b = fresh_board()
     fp = b.GetFootprints()[0]
-    tr = b.GetTracks()[0]
-    via = [t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"][0]
-    pad = fp.Pads()[0]
-    zn = b.Zones()[0]
+    tr = first_or_none(b.GetTracks()) or fp
+    via = first_or_none([t for t in b.GetTracks() if t.GetClass() == "PCB_VIA"]) or fp
+    pad = first_or_none(fp.Pads()) or fp
+    zn = (list(b.Zones()) or [fp])[0]
     shapes = [d for d in b.GetDrawings() if d.GetClass() == "PCB_SHAPE"]
     texts = [d for d in b.GetDrawings() if d.GetClass() == "PCB_TEXT"]
-    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": shapes[0], "text": texts[0], "zone": zn}
-    fpitems = {"fptext": list(fp.GraphicalItems())[0], "fpfield": fp.Reference()}
+    items = {"track": tr, "via": via, "pad": pad, "fp": fp, "shape": (shapes or [fp])[0], "text": (texts or [fp])[0], "zone": zn}
+    fpitems = {"fptext": (list(fp.GraphicalItems()) or [fp])[0], "fpfield": fp.Reference()}
     items.update(fpitems)
     V = pcbnew.VECTOR2I
     def one(l):

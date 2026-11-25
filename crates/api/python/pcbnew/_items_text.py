@@ -16,6 +16,7 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
     _mask_field = 7
+    IsOnLayer = SOLDER_MASK_READS._is_on_layer
     Serialize = BOARD_CONNECTED_ITEM.Serialize
     Deserialize = BOARD_CONNECTED_ITEM.Deserialize
 
@@ -598,7 +599,13 @@ class PCB_TEXT(TEXT_VIEW, EDA_TEXT, BOARD_ITEM):
     def __init__(self, message=None, board=None):
         if message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
+        from ._items import FOOTPRINT
+
+        parent = None
+        if isinstance(board, FOOTPRINT):
+            parent, board = board, None
         super().__init__(message, board)
+        self._parent = parent
 
     @classmethod
     def _new_message(cls):

@@ -670,6 +670,7 @@ fn changed_value(property: &Value, rng: &mut Rng) -> Option<Value> {
             Some(json!(present.as_i64()? + step))
         }
         "number" | "angle" => Some(json!(present.as_f64()? + 1.0)),
+        "string" if property["name"] == "Hyperlink" => Some(json!(format!("https://example.org/{}", present.as_str()?.len()))),
         "string" => Some(json!(format!("{}x", present.as_str()?))),
         "enum" => {
             let choices = property["choices"].as_array()?;

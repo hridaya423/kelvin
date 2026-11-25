@@ -53,3 +53,17 @@ Open:
 - Rows with a note left (one reason each): the four-board classes row and the `EDA_TEXT` row, because the bounding box of an outline-font `PCB_TEXT` differs by 3.9 µm on issue22475 (Kelvin's glyph layout is not KiCad's font code).
 - New: `COLOR4D(index)`, `VECTOR3D.Dot`, `EDA_SHAPE` hatch fill reads (query `item.shape_fill`), arc `Duplicate` keeps its center, `GetTextBox` of one line (query `item.text_line_box`), `GetInterline` (query `font.interline`), `GetProject` and `ExpandTextVars` with a project.
 - Differences that the gate found and that are not in these rows: `lset.*` calls (static `LSET` objects that other calls change; the oracle leaks state), `edit.zone_fill.digest` on issue12831 (zone fill, row of the zone fill lane), `jobfile.*`, `plotctl` on `connect`, `board.user_units` on issue14008, `board.drawings.order` and `HasItemsOnLayer(1)` on api_kitchen_sink, an `IndexError` of the `pyapi3` calls on boards without tracks.
+
+## Update 2026-11-25, six faults of the `pcbnew` package
+
+Gate: `pyapi_plugins_only.py` (calls `sb.*`, `rs.resend`, `fi.*` at the end of `pyapi_plugins_calls.py`); test `shell::plugin_runner::tests` (fault 6).
+
+1. `SaveBoard` writes `.kicad_pro` and `.kicad_prl` beside the board (query `board.project_files`; the file text is `SETTINGS_MANAGER::SaveProjectAs` of KiCad: every default key, the four teardrop targets complete, the net maps as objects, the default top-level sheet of the source project). The plugin runner passes the skip flag, so a run on a board does not rewrite the project files.
+2. Board variants load from the board (`board.variants`) and save with `SaveBoard` (engine command `board.set_variants`). `GetVariantNamesForUI` sorts as `SortVariantNames`.
+3. A footprint that goes through the API again keeps `-0` model values, the text of `net_tie_pad_groups` and the closing point of a pad polygon (`adopt_stored_unpacked_details`). `rs.resend` on One-Air-Max: no difference.
+4. Text boxes and dimensions inside footprints receive their settings (`fi.textbox`, `fi.dimension`). `PCB_TEXT(footprint)` and the dimensions took the footprint as board and failed with `AttributeError`; they take it as parent now.
+5. `pyapi3_calls.py` falls back to the footprint where a board has no track, via, pad, zone, shape or text.
+6. KiCad's `RunActionPlugin` runs the plugin on the UI thread and then `RebuildAndRefresh` copies the `SELECTED` flags of the items into the selection: the runner sends `AddToSelection` and `RemoveFromSelection` at the end, and the app takes the selection of the API server back (`take_selection_of_api`, with the linked symbols of a footprint that leaves the selection). The UI thread of KiCad is busy during the run, so no user edit can occur: the board takes no edit and no undo while a plugin runs on the open document (`plugin_locks_board`), and the undo merge always has only the plugin's entries.
+
+Gate numbers, 2026-11-25 (oracle: KiCad's Python): `pyapi_plugins_only.py` 1836 of 1836 on 4 boards (interf_u, pic_programmer, StickHub, One-Air-Max); `pyapi2_only.py` 5013 of 5013, `pyapi3_only.py` 2000 of 2000, `pyapi_containers_only.py` 206 of 206, `pyapi_shapes_only.py` 2397 of 2397, `pyapi_only.py` 603 of 603, `pyapi_zmisc_only.py` 456 of 456, `pyapi_notes_b_only.py` 10627 of 10627, `pyapi_read_only.py` 3488 of 3488, `read_calls.py` 6762 of 6762 (all on pic_programmer).
+Limits: `SaveBoard` of a board with no loaded project writes no project files. The app test for fault 6 needs the plugin venv.

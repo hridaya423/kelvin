@@ -64,7 +64,7 @@ pub(super) fn run(
         }
         flipped
     };
-    if let Some((footprint_id, pad_id)) = board.footprints.iter().find_map(|footprint| footprint.pads.iter().find(|pad| symmetric_pad(pad)).map(|pad| (footprint.uuid, pad.uuid))) {
+    if let Some((footprint_id, pad_id)) = board.footprints.iter().find_map(|footprint| footprint.pads.iter().find(|pad| symmetric_pad(pad) && mirrored(mirrored(pad.padstack.layer_set)) == pad.padstack.layer_set).map(|pad| (footprint.uuid, pad.uuid))) {
         let footprint = footprint_of(&board, footprint_id);
         let before = footprint.pads.iter().find(|pad| pad.uuid == pad_id).expect("the pad exists").clone();
         let mut flipped = before.clone();
@@ -145,7 +145,7 @@ pub(super) fn run(
         api.engine.design().board.as_ref().and_then(|(_, board)| board.groups.last().map(|group| group.uuid))
     });
     if let Some(group_id) = group {
-        let members = |board: &Board| format!("{:?}{:?}{:?}{:?}", board.footprints, board.tracks, board.drawings, board.zones);
+        let members = |board: &Board| format!("{:?}{:?}{:?}{:?}", board.footprints, board.tracks, board.drawings, board.zones.iter().filter(|zone| !zone.is_teardrop_area()).collect::<Vec<_>>());
         let board = live();
         let before = members(&board);
         let found = board.groups.iter().find(|group| group.uuid == group_id).expect("the group exists").clone();

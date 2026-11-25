@@ -85,6 +85,11 @@ def _integer(value, method, position):
     return value
 
 
+class _MarkerData:
+    def __init__(self):
+        self.id = type("Id", (), {"value": str(uuid.uuid4())})()
+
+
 class _TargetData:
     def __init__(self):
         self.id = type("Id", (), {"value": str(uuid.uuid4())})()
@@ -336,7 +341,7 @@ class MARKER_BASE:
     def GetBoundingBoxMarker(self):
         scale = self._marker_state()["scale"]
         position = self._marker_state()["position"]
-        return BOX2I(position, VECTOR2I(scale * 1000000, scale * 1000000))
+        return BOX2I(VECTOR2I(position.x, position.y), VECTOR2I(13 * scale, 13 * scale))
 
     def HitTestMarker(self, *arguments):
         raise NotImplementedError("MARKER_BASE.HitTestMarker is not provided")
@@ -353,6 +358,18 @@ class PCB_MARKER(BOARD_ITEM, MARKER_BASE):
         if aItem is None:
             raise TypeError("invalid null reference in method 'new_PCB_MARKER', argument 1 of type 'std::shared_ptr< RC_ITEM >'\nAdditional information:\nWrong number or type of arguments for overloaded function 'new_PCB_MARKER'.\n  Possible C/C++ prototypes are:\n    PCB_MARKER::PCB_MARKER(std::shared_ptr< RC_ITEM >,VECTOR2I const &,int)\n    PCB_MARKER::PCB_MARKER(std::shared_ptr< RC_ITEM >,VECTOR2I const &)\n")
         raise NotImplementedError("PCB_MARKER needs an RC_ITEM: not provided")
+
+    @classmethod
+    def _from_exclusion(cls, board, key, position, layer, ids):
+        from ._markers import SCALING_FACTOR, marker_kind
+
+        marker = cls.__new__(cls)
+        BOARD_ITEM.__init__(marker, _MarkerData(), board)
+        state = marker._marker_state()
+        state.update(position=VECTOR2I(position.x, position.y), scale=SCALING_FACTOR, type=marker_kind(key, layer), key=key, ids=list(ids))
+        if layer != C.LAYER_DRAWINGSHEET:
+            marker.__dict__["_layer"] = layer
+        return marker
 
     def GetLayer(self):
         return self.__dict__.get("_layer", C.F_Cu)
@@ -373,7 +390,11 @@ class PCB_MARKER(BOARD_ITEM, MARKER_BASE):
         raise NotImplementedError("PCB_MARKER.SetZoom needs an RC_ITEM: not provided")
 
     def SerializeToString(self):
-        raise NotImplementedError("PCB_MARKER.SerializeToString needs an RC_ITEM: not provided")
+        from ._markers import serialize
+
+        if "key" not in self._marker_state():
+            raise NotImplementedError("PCB_MARKER.SerializeToString needs an RC_ITEM: not provided")
+        return serialize(self)
 
     def DeserializeFromString(self, aData):
         raise NotImplementedError("PCB_MARKER.DeserializeFromString needs an RC_ITEM: not provided")

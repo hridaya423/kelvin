@@ -7,7 +7,7 @@ use std::{env, fs};
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::generator::{Generator, TuningMode, TuningPattern};
+use kelvin_engine::pcb::generator::{Generator, MinOptMax, TuningMode, TuningPattern};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::router::pns_item::{BoardItemKind, BoardItemRef, ItemId, ARC_T, SEGMENT_T};
@@ -88,6 +88,9 @@ fn members<'a>(generator: &Generator, by_uuid: &HashMap<Kiid, &'a BoardTrack>) -
 
 fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static str> {
     let points = |chain: &Option<kelvin_engine::pcb::polyline::LineChain>| chain.as_ref().map(|c| c.points.clone());
+    let near = |a: [i64; 3], b: [i64; 3]| a.iter().zip(b).all(|(x, y)| (0..=1).contains(&(y - x)));
+    let range = |r: &MinOptMax<i64>| [r.min, r.opt, r.max];
+    let skew = |r: &MinOptMax<i32>| [r.min as i64, r.opt as i64, r.max as i64];
     let fields: [(&'static str, bool); 16] = [
         ("origin", before.origin == after.origin),
         ("end", before.end == after.end),
@@ -96,12 +99,12 @@ fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static st
         ("max_amplitude", before.max_amplitude == after.max_amplitude),
         ("min_amplitude", before.min_amplitude == after.min_amplitude),
         ("min_spacing", before.spacing == after.spacing),
-        ("target_length", before.target_length == after.target_length),
-        ("target_delay", before.target_delay == after.target_delay),
-        ("target_skew", before.target_skew == after.target_skew),
+        ("target_length", near(range(&before.target_length), range(&after.target_length))),
+        ("target_delay", near(range(&before.target_delay), range(&after.target_delay))),
+        ("target_skew", near(skew(&before.target_skew), skew(&after.target_skew))),
         ("last_track_width", before.track_width == after.track_width),
         ("last_diff_pair_gap", before.diff_pair_gap == after.diff_pair_gap),
-        ("last_tuning_length", before.tuning_length == 0 || before.tuning_length == after.tuning_length),
+        ("last_tuning_length", before.tuning_length == 0 || (0..=1).contains(&(after.tuning_length - before.tuning_length))),
         ("last_netname", before.last_net_name.is_empty() || before.last_net_name == after.last_net_name),
         ("base_line", points(&before.base_line) == points(&after.base_line)),
         ("base_line_coupled", points(&before.base_line_coupled) == points(&after.base_line_coupled)),

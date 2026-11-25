@@ -610,8 +610,16 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
     def IsFootprintHolder(self):
         return False
 
+    def _marker_state_of_project(self):
+        state = self.__dict__.get("_project_markers")
+        if state is None:
+            from ._markers import resolve_exclusions
+
+            state = self._project_markers = resolve_exclusions(self)
+        return state
+
     def Markers(self):
-        return ()
+        return tuple(self._marker_state_of_project()[0])
 
     def _file_header(self, name):
         try:

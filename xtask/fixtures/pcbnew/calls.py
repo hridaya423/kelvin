@@ -446,7 +446,7 @@ def class_of_matrix():
 
 
 call("ClassOf.matrix", class_of_matrix)
-call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), board.Markers()])
+call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), [[marker.GetClass(), marker.SerializeToString(), marker.IsExcluded(), marker.GetPos(), marker.GetLayer(), marker.GetMarkerType(), marker.MarkerScale(), marker.GetBoundingBoxMarker()] for marker in board.Markers()], sorted(str(text) for text in board.GetDesignSettings().m_DrcExclusions)])
 
 
 def units_round_trip():

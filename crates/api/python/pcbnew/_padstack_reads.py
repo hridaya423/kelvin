@@ -233,6 +233,12 @@ class SOLDER_MASK_READS:
 
         return _unknown_message(self._proto, self._mask_field, proto.SolderMaskOverrides)
 
+    def _is_on_layer(self, layer):
+        own = self.GetLayer()
+        if layer == own:
+            return True
+        return self.HasSolderMask() and ((layer == C.F_Mask and own == C.F_Cu) or (layer == C.B_Mask and own == C.B_Cu))
+
     def HasSolderMask(self):
         from ._items import _unknown_varint
 

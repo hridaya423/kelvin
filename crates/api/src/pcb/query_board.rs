@@ -53,6 +53,7 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "board.project" => project(engine, board),
         "board.properties" => json!({ "properties": board.properties }),
         "board.generators" => json!({ "count": board.generators.len() }),
+        "board.drawing_order" => json!({ "ids": board.drawings.iter().map(|drawing| drawing.uuid().to_string()).collect::<Vec<_>>() }),
         _ => return super::query_item::answer(engine, board, connectivity, name, arguments),
     })
 }

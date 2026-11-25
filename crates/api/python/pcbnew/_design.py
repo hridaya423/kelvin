@@ -58,6 +58,132 @@ def _read(text, key):
     return float(match.group(1)) if match else None
 
 
+LEGACY_RULES = {
+    "clearance_min": "m_MinClearance",
+    "trace_min": "m_TrackMinWidth",
+    "via_min_annulus": "m_ViasMinAnnularWidth",
+    "via_min_size": "m_ViasMinSize",
+    "through_hole_min": "m_MinThroughDrill",
+    "via_min_drill": "m_MinThroughDrill",
+    "hole_to_hole_min": "m_HoleToHoleMin",
+    "uvia_min_size": "m_MicroViasMinSize",
+    "uvia_min_drill": "m_MicroViasMinDrill",
+    "max_error": "m_MaxError",
+}
+LEGACY_MARKERS = frozenset(("trace_clearance", "zone_clearance", "zone_45_only", "via_size", "via_drill", "uvia_size", "uvia_drill", "uvias_allowed", "blind_buried_vias_allowed", "pad_size", "pad_drill", "defaults", "user_via", "user_diff_pair"))
+LEGACY_LINES = {
+    "segment_width": ("copper", "line"),
+    "edge_width": ("edges", "line"),
+    "mod_edge_width": ("silk", "line"),
+    "pcb_text_width": ("copper", "thickness"),
+    "mod_text_width": ("silk", "thickness"),
+    "pcb_text_size": ("copper", "size"),
+    "mod_text_size": ("silk", "size"),
+}
+DEFAULT_LINES = {
+    "copper_line_width": "copper",
+    "courtyard_line_width": "courtyard",
+    "edge_cuts_line_width": "edges",
+    "silk_line_width": "silk",
+    "fab_layers_line_width": "fab",
+    "other_layers_line_width": "other",
+}
+DEFAULT_TEXTS = {
+    "copper_text_dims": "copper",
+    "silk_text_dims": "silk",
+    "fab_layers_text_dims": "fab",
+    "other_layers_text_dims": "other",
+}
+
+
+def _tree(text):
+    stack = [[]]
+    for token in re.findall(r'\(|\)|"(?:[^"\\]|\\.)*"|[^\s()"]+', text):
+        if token == "(":
+            stack.append([])
+        elif token == ")":
+            if len(stack) > 1:
+                done = stack.pop()
+                stack[-1].append(done)
+        else:
+            stack[-1].append(token.strip('"'))
+    return stack[0]
+
+
+def _units(token):
+    return _kiround(float(token) * 1e6)
+
+
+def _legacy_setup(setup):
+    block = _block(setup, "setup")
+    found = {"loaded": False, "values": {}, "classes": {}, "track_widths": [], "vias": [], "pairs": []}
+    if block is None:
+        return found
+    nodes = _tree(block)
+    if not nodes or not isinstance(nodes[0], list):
+        return found
+    values = found["values"]
+    classes = found["classes"]
+
+    def update(name, field, value):
+        classes.setdefault(name, {})[field] = value
+
+    def apply(node):
+        key = node[0] if node and isinstance(node[0], str) else None
+        arguments = [argument for argument in node[1:] if isinstance(argument, str)]
+        try:
+            if key in LEGACY_RULES:
+                values[LEGACY_RULES[key]] = _units(arguments[0])
+            elif key == "user_trace_width":
+                if not found["track_widths"]:
+                    found["track_widths"].append(0)
+                found["track_widths"].append(_units(arguments[0]))
+            elif key == "user_via":
+                if not found["vias"]:
+                    found["vias"].append((0, 0))
+                found["vias"].append((_units(arguments[0]), _units(arguments[1])))
+            elif key == "user_diff_pair":
+                found["pairs"].append(tuple(_units(argument) for argument in arguments[:3]))
+            elif key in LEGACY_LINES:
+                name, field = LEGACY_LINES[key]
+                update(name, field, (_units(arguments[0]), _units(arguments[1])) if field == "size" else _units(arguments[0]))
+            elif key in DEFAULT_LINES:
+                update(DEFAULT_LINES[key], "line", _units(arguments[0]))
+            elif key in DEFAULT_TEXTS:
+                name = DEFAULT_TEXTS[key]
+                for child in node[1:]:
+                    if isinstance(child, list) and child and child[0] == "size":
+                        update(name, "size", (_units(child[1]), _units(child[2])))
+                    elif isinstance(child, list) and child and child[0] == "thickness":
+                        update(name, "thickness", _units(child[1]))
+                    elif child == "italic" or (isinstance(child, list) and child[:1] == ["italic"]):
+                        update(name, "italic", True)
+                    elif child == "keep_upright" or (isinstance(child, list) and child[:1] == ["keep_upright"]):
+                        update(name, "upright", True)
+            elif key == "edge_clearance":
+                values["m_CopperEdgeClearance"] = _units(arguments[0])
+            elif key == "dimension_units":
+                values["m_DimensionUnitsMode"] = int(arguments[0])
+            elif key == "dimension_precision":
+                values["m_DimensionPrecision"] = int(arguments[0])
+        except (IndexError, ValueError):
+            return
+
+    for node in nodes[0][1:]:
+        if not isinstance(node, list) or not node or not isinstance(node[0], str):
+            continue
+        key = node[0]
+        if key in LEGACY_RULES or key in LEGACY_MARKERS or key in LEGACY_LINES or key == "user_trace_width":
+            found["loaded"] = True
+        if key == "defaults":
+            for child in node[1:]:
+                if isinstance(child, list) and child:
+                    apply(child)
+        else:
+            apply(node)
+    return found
+
+
 class VIA_DIMENSION:
     m_Diameter = 0
     m_Drill = 0
@@ -191,6 +317,7 @@ class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
         object.__setattr__(self, "_original", {})
         object.__setattr__(self, "_aux_origin", VECTOR2I(0, 0))
         object.__setattr__(self, "_grid_origin", VECTOR2I(0, 0))
+        legacy = {"loaded": False}
         values = {"m_BoardThickness": 1600000, "m_ZoneKeepExternalFillets": False, "m_TentViasFront": True, "m_TentViasBack": True, "m_CoverViasFront": False, "m_CoverViasBack": False, "m_PlugViasFront": False, "m_PlugViasBack": False, "m_CapVias": False, "m_FillVias": False, "m_AllowSoldermaskBridgesInFPs": False, "m_HasStackup": False, "m_UseConnectedTrackWidth": False, "m_CurrentViaType": 4, "m_TempOverrideTrackWidth": False, "m_SolderMaskExpansion": 0, "m_SolderMaskMinWidth": 0, "m_SolderMaskToCopperClearance": 0, "m_SolderPasteMargin": 0, "m_SolderPasteMarginRatio": 0.0}
         if path:
             try:
@@ -199,6 +326,7 @@ class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
             except OSError:
                 text = ""
             setup = text[text.find("(setup") :] if "(setup" in text else ""
+            legacy = _legacy_setup(setup)
             general = re.search(r"\(general\s+\(thickness\s+(-?[0-9.]+)\)", text)
             if general:
                 values["m_BoardThickness"] = _nanometres(general.group(1))
@@ -223,7 +351,7 @@ class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
         rules = {}
         settings = {}
         project_loaded = False
-        if path:
+        if path and not legacy["loaded"]:
             project = os.path.splitext(path)[0] + ".kicad_pro"
             try:
                 with open(project, encoding="utf-8") as handle:
@@ -266,6 +394,16 @@ class BOARD_DESIGN_SETTINGS(BDS_EXTRA):
             values["m_DimensionUnitsFormat"] = 0
             for layer_class in values["_classes"].values():
                 layer_class["upright"] = False
+        if legacy["loaded"]:
+            values.update(legacy["values"])
+            for name, fields in legacy["classes"].items():
+                values["_classes"][name].update(fields)
+            if legacy["track_widths"]:
+                values["m_TrackWidthList"] = list(legacy["track_widths"])
+            if legacy["vias"]:
+                values["m_ViasDimensionsList"] = [VIA_DIMENSION(*via) for via in legacy["vias"]]
+            if legacy["pairs"]:
+                values["m_DiffPairDimensionsList"] = [DIFF_PAIR_DIMENSION(*pair) for pair in legacy["pairs"]]
         for attribute, value in values.items():
             object.__setattr__(self, attribute, value)
             self._original[attribute] = value

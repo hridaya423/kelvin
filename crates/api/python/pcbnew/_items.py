@@ -184,7 +184,7 @@ def _read_zone_file_values(path):
     except OSError:
         return {}
     values = {}
-    for match in re.finditer(r'\(zone\s.*?\(uuid "([^"]+)"\)(.*?)\(polygon', text, re.DOTALL):
+    for match in re.finditer(r'\(zone\s.*?\((?:uuid|tstamp) "?([0-9a-fA-F-]+)"?\)(.*?)\(polygon', text, re.DOTALL):
         entry = values.setdefault(match.group(1), {})
         thickness = re.search(r"\(min_thickness\s+(-?[0-9.]+)\)", match.group(2))
         if thickness:

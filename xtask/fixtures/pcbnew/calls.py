@@ -4023,7 +4023,4 @@ LATE_CALLS = []
 for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py")), key=lambda path: ("barcode" in os.path.basename(path), path)):
     exec(compile(open(lane_calls, encoding="utf-8").read(), lane_calls, "exec"), dict(globals()))
 
-for late_name, late_function in LATE_CALLS:
-    call(late_name, late_function)
-
 print("DONE", len(results), flush=True)

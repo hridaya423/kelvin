@@ -8,6 +8,11 @@ IU_PER_MM = 1000000
 IU_PER_MILS = 25400
 
 
+def _wrap(value, bits):
+    value &= (1 << bits) - 1
+    return value - (1 << bits) if value >> (bits - 1) else value
+
+
 def KiROUND(value):
     magnitude = abs(float(value))
     whole = math.floor(magnitude)
@@ -97,13 +102,27 @@ def _coordinate(owner, axis, c_type, bits):
 
 
 class VECTOR2I:
-    def __init__(self, x=0, y=0):
-        if isinstance(x, (VECTOR2I, wxPoint, wxSize)):
-            x, y = x.x, x.y
-        elif isinstance(x, (tuple, list)):
-            x, y = x
-        self._x = int(x)
-        self._y = int(y)
+    def __init__(self, *arguments):
+        owner = f"new_{type(self).__name__}"
+        if not arguments:
+            self._x = self._y = 0
+            return
+        if len(arguments) == 1 and type(arguments[0]) is type(self):
+            self._x, self._y = arguments[0].x, arguments[0].y
+            return
+        if len(arguments) != 2:
+            raise TypeError(f"Wrong number or type of arguments for overloaded function '{owner}'.")
+        low, high = -(1 << (self._BITS - 1)), (1 << (self._BITS - 1)) - 1
+        values = []
+        for position, value in enumerate(arguments, 1):
+            if isinstance(value, bool):
+                value = int(value)
+            if not isinstance(value, int):
+                raise TypeError(f"in method '{owner}', argument {position} of type '{self._C_TYPE}'")
+            if not low <= value <= high:
+                raise OverflowError(f"in method '{owner}', argument {position} of type '{self._C_TYPE}'")
+            values.append(value)
+        self._x, self._y = values
 
     def _make(self, x, y):
         return type(self)(x, y)
@@ -149,28 +168,43 @@ class VECTOR2I:
     def __str__(self):
         return f"({self.x}, {self.y})"
 
+    _BITS = 32
+    _C_TYPE = "int"
+
+    @classmethod
+    def _checked(cls, x, y):
+        low, high = -(1 << (cls._BITS - 1)), (1 << (cls._BITS - 1)) - 1
+        for value in (x, y):
+            if not low <= value <= high:
+                raise OverflowError(f"in method 'new_{cls.__name__}', argument 1 of type '{cls._C_TYPE}'")
+        return cls(x, y)
+
+    @classmethod
+    def _wrapped(cls, x, y):
+        return cls(_wrap(x, cls._BITS), _wrap(y, cls._BITS))
+
     def __add__(self, other):
-        return self._make(self.x + other.x, self.y + other.y)
+        return self._checked(self.x + other.x, self.y + other.y)
 
     def __sub__(self, other):
-        return self._make(self.x - other.x, self.y - other.y)
+        return self._checked(self.x - other.x, self.y - other.y)
 
     def __neg__(self):
-        return self._make(-self.x, -self.y)
+        return self._wrapped(-self.x, -self.y)
 
     def __truediv__(self, divisor):
         return self._make(KiROUND(self.x / divisor), KiROUND(self.y / divisor))
 
-    __floordiv__ = __truediv__
+    __floordiv__ = None
 
     def __iadd__(self, other):
-        self._x += other.x
-        self._y += other.y
+        self._x = _wrap(self._x + other.x, self._BITS)
+        self._y = _wrap(self._y + other.y, self._BITS)
         return self
 
     def __isub__(self, other):
-        self._x -= other.x
-        self._y -= other.y
+        self._x = _wrap(self._x - other.x, self._BITS)
+        self._y = _wrap(self._y - other.y, self._BITS)
         return self
 
     def __repr__(self):
@@ -242,15 +276,58 @@ class VECTOR2I:
 
 
 class VECTOR2L(VECTOR2I):
-    pass
+    _BITS = 64
+    _C_TYPE = "long long"
+
+    def __repr__(self):
+        return f"VECTOR2L({self.x}, {self.y})"
 
 
-class wxPoint(VECTOR2I):
+def _wxint(value, owner, position):
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)):
+        if isinstance(value, float) and not -(2.0**31) <= value < 2.0**31:
+            return -(2**31)
+        value = int(value)
+        return value if -(2**31) <= value < 2**31 else -(2**31)
+    raise TypeError(f"in method '{owner}', argument {position} of type 'int'")
+
+
+class _wxCoordinates(VECTOR2I):
+    def __init__(self, *arguments):
+        if len(arguments) != 2:
+            raise TypeError(f"Wrong number or type of arguments for overloaded function 'new_{type(self).__name__}'.")
+        self._x = _wxint(arguments[0], f"new_{type(self).__name__}", 1)
+        self._y = _wxint(arguments[1], f"new_{type(self).__name__}", 2)
+
+    @classmethod
+    def _checked(cls, x, y):
+        return cls._wrapped(x, y)
+
+
+class wxPoint(_wxCoordinates):
+    def __add__(self, other):
+        if not isinstance(other, wxPoint):
+            return NotImplemented
+        return self._wrapped(self.x + other.x, self.y + other.y)
+
+    def __sub__(self, other):
+        if not isinstance(other, wxPoint):
+            return NotImplemented
+        return self._wrapped(self.x - other.x, self.y - other.y)
+
     def __repr__(self):
         return f"wxPoint({self.x}, {self.y})"
 
 
-class wxSize(VECTOR2I):
+class wxSize(_wxCoordinates):
+    def __add__(self, other):
+        return NotImplemented
+
+    def __sub__(self, other):
+        return NotImplemented
+
     def GetWidth(self):
         return self.x
 
@@ -307,8 +384,10 @@ _INT32_MAX = 2**31 - 1
 
 class BOX2I:
     def __init__(self, origin=None, size=None):
-        self._origin = VECTOR2I(origin) if origin is not None else VECTOR2I(0, 0)
-        self._size = VECTOR2I(size) if size is not None else VECTOR2I(0, 0)
+        if origin is not None and isinstance(origin, (VECTOR2L, wxPoint, wxSize)):
+            raise TypeError("in method 'new_BOX2I', argument 2 of type 'VECTOR2I const &'")
+        self._origin = VECTOR2I(origin.x, origin.y) if origin is not None else VECTOR2I(0, 0)
+        self._size = VECTOR2L(size.x, size.y) if size is not None else VECTOR2L(0, 0)
         self._valid = origin is not None
         if self._valid:
             self.Normalize()
@@ -321,16 +400,22 @@ class BOX2I:
 
     @staticmethod
     def ByCenter(center, size):
-        box = BOX2I(VECTOR2I(center.x - size.x // 2, center.y - size.y // 2), size)
+        if not isinstance(size, VECTOR2L):
+            raise TypeError("in method 'BOX2I_ByCenter', argument 2 of type 'BOX2< VECTOR2< int > >::SizeVec const &'")
+        box = BOX2I(VECTOR2I(_wrap(center.x - size.x // 2, 32), _wrap(center.y - size.y // 2, 32)), size)
         box.Normalize()
         return box
 
+    def _shift(self, dx, dy):
+        self._origin._x = _wrap(self._origin._x + dx, 32)
+        self._origin._y = _wrap(self._origin._y + dy, 32)
+
     def Normalize(self):
         if self._size.x < 0:
-            self._origin._x += self._size.x
+            self._shift(self._size.x, 0)
             self._size._x = -self._size.x
         if self._size.y < 0:
-            self._origin._y += self._size.y
+            self._shift(0, self._size.y)
             self._size._y = -self._size.y
         return self
 
@@ -338,12 +423,12 @@ class BOX2I:
         return self._valid
 
     def GetOrigin(self):
-        return VECTOR2I(self._origin)
+        return VECTOR2I(self._origin.x, self._origin.y)
 
     GetPosition = GetOrigin
 
     def GetSize(self):
-        return VECTOR2I(self._size)
+        return VECTOR2L(self._size.x, self._size.y)
 
     def GetX(self):
         return self._origin.x
@@ -385,40 +470,46 @@ class BOX2I:
         return max(self._size.x, self._size.y)
 
     def SetOrigin(self, *args):
-        self._origin = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+        self._origin = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0].x, args[0].y)
         self._valid = True
 
     def SetSize(self, *args):
-        self._size = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+        if len(args) == 1 and not isinstance(args[0], VECTOR2L):
+            raise TypeError("in method 'BOX2I_SetSize', argument 2 of type 'BOX2< VECTOR2< int > >::SizeVec const &'")
+        self._size = VECTOR2L(*args) if len(args) == 2 else VECTOR2L(args[0].x, args[0].y)
+        self._valid = True
 
     def SetX(self, value):
-        self._origin._x = int(value)
+        self._origin._x = BOX2I._int_argument(value, "SetX", 2)
 
     def SetY(self, value):
-        self._origin._y = int(value)
+        self._origin._y = BOX2I._int_argument(value, "SetY", 2)
 
     def SetWidth(self, value):
-        self._size._x = int(value)
+        self._size._x = BOX2I._long_argument(value, "SetWidth", 2)
+        self._valid = True
 
     def SetHeight(self, value):
-        self._size._y = int(value)
+        self._size._y = BOX2I._long_argument(value, "SetHeight", 2)
+        self._valid = True
 
     def SetEnd(self, *args):
-        end = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
-        self._size = VECTOR2I(end.x - self._origin.x, end.y - self._origin.y)
+        end = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0].x, args[0].y)
+        self._size = VECTOR2L(end.x - self._origin.x, end.y - self._origin.y)
+        self._valid = True
 
     def Move(self, offset):
-        self._origin = self._origin + offset
+        self._shift(offset.x, offset.y)
 
     def Offset(self, *args):
-        offset = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
-        self._origin = self._origin + offset
+        offset = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0].x, args[0].y)
+        self._shift(offset.x, offset.y)
 
     def Contains(self, *args):
         if isinstance(args[0], BOX2I):
             other = args[0]
             return self.Contains(other.GetOrigin()) and self.Contains(other.GetEnd())
-        point = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0])
+        point = VECTOR2I(*args) if len(args) == 2 else VECTOR2I(args[0].x, args[0].y)
         start, end = self.GetOrigin(), self.GetEnd()
         return min(start.x, end.x) <= point.x <= max(start.x, end.x) and min(start.y, end.y) <= point.y <= max(start.y, end.y)
 
@@ -432,19 +523,28 @@ class BOX2I:
 
     def Inflate(self, dx, dy=None):
         dy = dx if dy is None else dy
-        self.Normalize()
-        if self._size.x < -2 * dx:
-            self._origin._x += self._size.x // 2
-            self._size._x = 0
-        else:
-            self._origin._x -= dx
-            self._size._x += 2 * dx
-        if self._size.y < -2 * dy:
-            self._origin._y += self._size.y // 2
-            self._size._y = 0
-        else:
-            self._origin._y -= dy
-            self._size._y += 2 * dy
+        for axis, delta in (("_x", dx), ("_y", dy)):
+            size = getattr(self._size, axis)
+            position = getattr(self._origin, axis)
+            twice = _wrap(2 * delta, 32)
+            if size >= 0:
+                if size < _wrap(-2 * delta, 32):
+                    position = position + int(size / 2)
+                    size = 0
+                else:
+                    position = _wrap(position - delta, 32)
+                    size = _wrap(size + twice, 64)
+            else:
+                if size > twice:
+                    position = position - int(size / 2)
+                    size = 0
+                else:
+                    position = _wrap(position + delta, 32)
+                    size = _wrap(size - twice, 64)
+            if not -(2**31) <= position < 2**31:
+                raise OverflowError("BOX2I.Inflate: the position leaves the range of int")
+            setattr(self._origin, axis, position)
+            setattr(self._size, axis, size)
         return self
 
     def GetInflated(self, dx, dy=None):
@@ -457,7 +557,7 @@ class BOX2I:
             if not other._valid:
                 return self
             if not self._valid:
-                self._origin, self._size, self._valid = VECTOR2I(other._origin), VECTOR2I(other._size), True
+                self._origin, self._size, self._valid = VECTOR2I(other._origin.x, other._origin.y), VECTOR2L(other._size.x, other._size.y), True
                 return self
             self.Normalize()
             other = BOX2I(other._origin, other._size).Normalize()
@@ -465,18 +565,18 @@ class BOX2I:
             end_x, end_y = max(self.GetRight(), other.GetRight()), max(self.GetBottom(), other.GetBottom())
         else:
             if not self._valid:
-                self._origin, self._size, self._valid = VECTOR2I(other), VECTOR2I(0, 0), True
+                self._origin, self._size, self._valid = VECTOR2I(other.x, other.y), VECTOR2L(0, 0), True
                 return self
             self.Normalize()
             start_x, start_y = min(self._origin.x, other.x), min(self._origin.y, other.y)
             end_x, end_y = max(self.GetRight(), other.x), max(self.GetBottom(), other.y)
-        self._origin = VECTOR2I(start_x, start_y)
-        self._size = VECTOR2I(end_x - start_x, end_y - start_y)
+        self._origin = VECTOR2I(_wrap(start_x, 32), _wrap(start_y, 32))
+        self._size = VECTOR2L(end_x - start_x, end_y - start_y)
         return self
 
     def SetMaximum(self):
         self._origin = VECTOR2I(-_INT32_MAX, -_INT32_MAX)
-        self._size = VECTOR2I(2 * _INT32_MAX, 2 * _INT32_MAX)
+        self._size = VECTOR2L(2 * _INT32_MAX, 2 * _INT32_MAX)
         self._valid = True
 
     def Diagonal(self):
@@ -535,6 +635,16 @@ class BOX2I:
     def _vector_argument(value, method, position):
         if type(value) is not VECTOR2I:
             raise TypeError(f"in method 'BOX2I_{method}', argument {position} of type 'VECTOR2< int > const &'")
+        return value
+
+    @staticmethod
+    def _long_argument(value, method, position):
+        if isinstance(value, bool):
+            value = int(value)
+        if not isinstance(value, int):
+            raise TypeError(f"in method 'BOX2I_{method}', argument {position} of type 'BOX2< VECTOR2< int > >::size_type'")
+        if not -(2**63) <= value < 2**63:
+            raise OverflowError(f"in method 'BOX2I_{method}', argument {position} of type 'BOX2< VECTOR2< int > >::size_type'")
         return value
 
     @staticmethod

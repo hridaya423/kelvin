@@ -84,12 +84,12 @@ class SEG:
             self._b = VECTOR2I(0, 0)
         elif len(arguments) == 1 and isinstance(arguments[0], SEG):
             other = arguments[0]
-            self._a, self._b, self._index = VECTOR2I(other.A), VECTOR2I(other.B), other._index
+            self._a, self._b, self._index = VECTOR2I(other.A.x, other.A.y), VECTOR2I(other.B.x, other.B.y), other._index
         elif len(arguments) == 4:
             self._a = VECTOR2I(arguments[0], arguments[1])
             self._b = VECTOR2I(arguments[2], arguments[3])
         elif len(arguments) in (2, 3):
-            self._a, self._b = VECTOR2I(arguments[0]), VECTOR2I(arguments[1])
+            self._a, self._b = VECTOR2I(arguments[0].x, arguments[0].y), VECTOR2I(arguments[1].x, arguments[1].y)
             if len(arguments) == 3:
                 self._index = int(arguments[2])
         else:
@@ -142,7 +142,7 @@ class SEG:
         d = self.B - self.A
         length_squared = d.Dot(d)
         if length_squared == 0:
-            return VECTOR2I(self.A)
+            return VECTOR2I(self.A.x, self.A.y)
         t = d.Dot(point - self.A)
         return VECTOR2I(self.A.x + _rescale(t, d.x, length_squared), self.A.y + _rescale(t, d.y, length_squared))
 
@@ -167,12 +167,12 @@ class SEG:
         dy = self.B.y - self.A.y
         length_squared = dx * dx + dy * dy
         if length_squared == 0:
-            return VECTOR2I(self.A)
+            return VECTOR2I(self.A.x, self.A.y)
         t = dx * (point.x - self.A.x) + dy * (point.y - self.A.y)
         if t < 0:
-            return VECTOR2I(self.A)
+            return VECTOR2I(self.A.x, self.A.y)
         if t > length_squared:
-            return VECTOR2I(self.B)
+            return VECTOR2I(self.B.x, self.B.y)
         return VECTOR2I(self.A.x + _rescale(t, dx, length_squared), self.A.y + _rescale(t, dy, length_squared))
 
     def NearestPoint(self, target):
@@ -191,7 +191,7 @@ class SEG:
         for index in range(4):
             if distances[index] < distances[best]:
                 best = index
-        return VECTOR2I(outputs[best])
+        return VECTOR2I(outputs[best].x, outputs[best].y)
 
     def ReflectPoint(self, point):
         d = self.B - self.A
@@ -302,9 +302,9 @@ class SEG:
                 return None
             if lines:
                 if other.A == other.B:
-                    return VECTOR2I(other.A)
+                    return VECTOR2I(other.A.x, other.A.y)
                 if self.A == self.B:
-                    return VECTOR2I(self.A)
+                    return VECTOR2I(self.A.x, self.A.y)
                 return (self.A + other.A) / 2
             return self._collinear_overlap(other, abs(dir1[0]) >= abs(dir1[1]), ignore_endpoints)
         param2 = _cross(dir2, offset)

@@ -122,7 +122,7 @@ class LSET(BASE_SET):
         bits = cls._statics.get(name)
         if bits is None:
             bits = cls._statics[name] = _Bits(layers)
-        return cls._wrap(bits.copy())
+        return cls._wrap(bits)
 
     @staticmethod
     def AllCuMask(*arguments):

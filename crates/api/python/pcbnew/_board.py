@@ -175,8 +175,10 @@ class TITLE_BLOCK:
 
     def TextVarResolver(self, aToken, aProject, aFlags=0):
         token = _wx_text(aToken, "TextVarResolver", 2)
-        if aProject is not None:
-            raise NotImplementedError("TITLE_BLOCK.TextVarResolver with a project: the text variables of a project are not available")
+        from ._structs import SwigPyObject
+
+        if aProject is not None and not isinstance(aProject, SwigPyObject):
+            raise TypeError("in method 'TITLE_BLOCK_TextVarResolver', argument 3 of type 'PROJECT const *'")
         if isinstance(aFlags, bool) or not isinstance(aFlags, int):
             raise TypeError("in method 'TITLE_BLOCK_TextVarResolver', argument 4 of type 'int'")
         if token in ("ISSUE_DATE", "CURRENT_DATE", "CURRENT_TIME_HH_MM_SS", "CURRENT_TIME_LOCALE", "REVISION", "TITLE", "COMPANY"):
@@ -431,9 +433,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return zones[index] if 0 <= index < len(zones) else None
 
     def Groups(self):
-        return items.ItemList(self._load("groups", [KOT.KOT_PCB_GROUP]) or [])
-
-    GetGroups = Groups
+        return tuple(self._load("groups", [KOT.KOT_PCB_GROUP]) or [])
 
     def GetNetInfo(self):
         if getattr(self, "_net_info", None) is None:

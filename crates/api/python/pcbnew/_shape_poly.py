@@ -341,9 +341,15 @@ POLY_TABLE = {
     "UnitSet": S([("i",)], "poly"),
     "Subset": S([("i", "i")], "poly"),
     "IsVertexInHole": S([("i",)], "b"),
-    "SetWidth": S([("i",)], "n"),
 }
 install(SHAPE_POLY_SET, "SHAPE_POLY_SET", "poly", POLY_TABLE)
+
+
+def _set_width(self, aWidth):
+    select("SHAPE_POLY_SET", "SetWidth", [("i",)], (aWidth,))
+
+
+SHAPE_POLY_SET.SetWidth = _set_width
 
 
 def _keep_triangulation(name):

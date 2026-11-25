@@ -56,3 +56,7 @@ Branch `t3/specctra-ses-import`, merged with `dev` (`266d44991`) at the start. G
 | `fab-parse D:/kelvin/oracle/fab` (18 s) | files parsed 833, skipped 133 (38 `.gbrjob`, 95 `.done`), with messages 0, panics 0, 2,178,882 items | skipped 133 | pass |
 | `fab-parse` over `board-plot` as well (224 s) | 1,859 parsed, 0 panics; 4 messages, all on SVG files that the file sniffer takes for Excellon (the directory holds SVG plots) | not applicable | pass (input choice, not a defect) |
 | `fab-oracle` (1 s) | failed variants 0 (all stored) | not recorded | pass |
+| `library-load` (6 s) | footprint table: 155 rows loaded, 15,468 items; symbol table 223 rows, 22,911 items; failures 0 | not recorded | pass |
+| `library-search-cases` (6 s) | runs; slowest search 208 ms | not recorded | pass |
+| `legacy-lib-compare` (1 s) | equal 19, different 0, failed 0 | equal 19 | pass |
+| `api-compare pic_programmer` (9 s) | responses 1,080, equal 1,080, failures 0 | 1,047 of 1,047 (2026-11-22) | pass |

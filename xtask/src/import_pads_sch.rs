@@ -138,8 +138,9 @@ fn sch_compare(filter: Option<&str>, pdf: bool) -> ExitCode {
         }
         let refuses = KICAD_REFUSES_ITS_OUTPUT.contains(&name.as_str());
         if refuses {
-            let expected = |problem: &String| problem.contains("contains an invalid character") || problem.starts_with("KiCad did not re-save");
-            if !problems.is_empty() && problems.iter().all(expected) && problems.iter().any(|p| p.starts_with("KiCad did not re-save")) {
+            let refused = |problem: &String| problem.starts_with("KiCad did not re-save") || (problem.starts_with("kicad-cli upgrade of ") && problem.contains("ended with exit code 3"));
+            let expected = |problem: &String| problem.contains("contains an invalid character") || refused(problem);
+            if !problems.is_empty() && problems.iter().all(expected) && problems.iter().any(refused) {
                 problems.clear();
             } else {
                 problems.push("KiCad reads the page that its importer writes, or the refusals differ".to_string());

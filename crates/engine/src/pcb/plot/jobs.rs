@@ -413,7 +413,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     if let Some(sequence) = &verbatim_sequence {
         plot_layer_sequence = vec![sequence[0]];
     }
-    let layers_to_plot = Lset::of(&plot_layer_sequence).and(board.enabled_layers);
+    let layers_to_plot = if verbatim_sequence.is_some() { Lset::of(&plot_layer_sequence) } else { Lset::of(&plot_layer_sequence).and(board.enabled_layers) };
     let date = DateTime::now();
     let ctx = loaded.plot_board(&job.plot.variant);
     let sheet_name = job.base.var_overrides.get("SHEETNAME").map(String::as_str).unwrap_or("");

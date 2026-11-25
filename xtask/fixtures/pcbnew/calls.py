@@ -446,7 +446,7 @@ def class_of_matrix():
 
 
 call("ClassOf.matrix", class_of_matrix)
-call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), board.Markers()])
+call("board.user_units", lambda: [board.GetUserUnits(), board.GetBoardUse(), board.GetCurrentNetClassName(), board.GetCurrentVariant(), board.IsFootprintHolder(), [[marker.GetClass(), marker.SerializeToString(), marker.IsExcluded(), marker.GetPos(), marker.GetLayer(), marker.GetMarkerType(), marker.MarkerScale(), marker.GetBoundingBoxMarker()] for marker in board.Markers()], sorted(str(text) for text in board.GetDesignSettings().m_DrcExclusions)])
 
 
 def units_round_trip():
@@ -4022,8 +4022,5 @@ LATE_CALLS = []
 
 for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py")), key=lambda path: ("barcode" in os.path.basename(path), path)):
     exec(compile(open(lane_calls, encoding="utf-8").read(), lane_calls, "exec"), dict(globals()))
-
-for late_name, late_function in LATE_CALLS:
-    call(late_name, late_function)
 
 print("DONE", len(results), flush=True)

@@ -60,3 +60,5 @@ Branch `t3/specctra-ses-import`, merged with `dev` (`266d44991`) at the start. G
 | `library-search-cases` (6 s) | runs; slowest search 208 ms | not recorded | pass |
 | `legacy-lib-compare` (1 s) | equal 19, different 0, failed 0 | equal 19 | pass |
 | `api-compare pic_programmer` (9 s) | responses 1,080, equal 1,080, failures 0 | 1,047 of 1,047 (2026-11-22) | pass |
+| `render3d-compare-quality` (1,046 s, after the revert) | 33 of 33 within 2 % coverage, largest colour difference 2.2, 0 failed (before the revert 6.1) | 27 of 27, 2.2 | pass |
+| `render3d-compare-step` (about 400 s, after the revert) | 24 of 24 within 2 % coverage, largest colour difference 1.3, 0 failed (before the revert 2.6) | 24 of 24, 1.2 | pass |

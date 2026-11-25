@@ -55,7 +55,7 @@ Head: `dev` `266d44991` merged into `t3/schematic-lane-implementation`. Gate pro
 | `kipy` | 147 calls, 147 passed, 0 failed | | pass |
 | `kipy-wx` | 5 plugins listed and run headless, 0 failed | | pass |
 | `api-compare` (whole corpus) | 168,458 responses, 168,415 equal, 43 failures: FlipItems pad 16 + 16, FlipItems group 6, HitTest on a tuning pattern member 5 | 165,328 of 165,328 equal (2026-11-19) | regression fixed for 38 (gate cases, below): second whole-corpus run after the fix 168,430 responses, 168,425 equal, 5 failures; the 5 HitTest tuning pattern cases are open (tuning pattern code: another agent) |
-| `properties-sweep` | first run killed at the 2,400 s limit with no output | 0 get or set errors over 422 schematics, 299 boards, 44 libraries | rerun with a 7,200 s limit (below) |
+| `properties-sweep` (schematics and libraries; the 299 boards belong to the board agent) | the plain run was killed at 2,400 s and again at 7,200 s without output (it sweeps the boards first); run in 8 shards with `KELVIN_SWEEP_KINDS=sch`/`lib`, `KELVIN_SWEEP_SKIP` and `KELVIN_SWEEP_TAKE`: 423 schematics (2 not loaded: `issue24543`, `issue24544`, newer than KiCad 10), 287,793 items, 3,702,576 properties read, 3,041,186 set; 44 libraries, 27,616 items, 370,280 read, 324,661 set; 0 getters not ported, 0 get or set errors, 0 read-back differences, 0 saved byte differences | 0 errors over 422 schematics, 299 boards, 44 libraries | pass for sch and lib; the pcb part was not run to the end (the sweep of the boards takes more than 2 hours here) |
 
 ## Regressions found and fixed
 
@@ -79,6 +79,13 @@ Head: `dev` `266d44991` merged into `t3/schematic-lane-implementation`. Gate pro
 | `--notes-b` | 42,508 calls, 42,508 equal, 0 different | pass |
 | `--plugins` | 82 calls, 82 equal, 0 different (938 s) | pass |
 | `--extra` | 72,329 calls, 72,295 equal, 34 different (2,350 s): 24 `PCB_VIA.IsPointOnEnds` (`start`, `end`, `middle` give oracle 512, 1024, 0 and Kelvin 1536 on `interf_u`, `pic_programmer`, `StickHub`, `One-Air-Max`, 6 each), 10 `GetEffectiveShape` TypeError (as above) | open (pcbnew package, another agent) |
+
+## Gates not run
+
+- Board and footprint side (the other agent): `pcb-roundtrip`, `pcb-scene-compare`, `board-plot-compare`, `fp-svg-compare`, `fab-*`, `gerber-export-roundtrip`, `drc-compare`, `drc-rules`, `zones-*`, `connectivity-compare`, `ipc356-compare`, `pcb-edit-*`, `fp-edit-oracle`, `sync-compare`, `generators-*`, `model3d-compare`, `render3d-*`, `step-check`, `idf-check`, `hyperlynx-check`, `specctra-*`, `route-oracle`, `pns-regressions`, `import-compare` for board formats, `text-vars pcb`, the pcb and footprint jobs of `cli-jobs-compare`, the board part of `properties-sweep`.
+- Not run, with reason: `gen-actions` (rewrites generated source), `parity <date>` (ran for the numbers, its write to `docs/parity.md` reverted), `frame-times`, `pcb-edit-bench`, `render3d-bench` (speed work, out of scope), `pcm-live` (network), `package`, `package-check` (packaging), `plot-order` (needs one hand-picked KiCad SVG), `erc-proof`, `erc-oracle`, `netlist-oracle` (fill or probe the oracle store; `erc-compare` and `netlist-compare` already read it), `sch-write`, `netlist-write`, `settings-migrate` ran, `properties-dump` (prints one table).
+- Tests that need the user's desktop session: 16 ignored engine tests and 21 ignored app tests (`C:/kelvin-build/run-interactive-tests.cmd`, the user starts it).
+- Gerbview, calculator and database: no `cargo xtask` gate exists; their evidence is the tests of `cargo te` (2,787 passed) and the app tests (1,518 passed).
 
 ## Ledger tools
 

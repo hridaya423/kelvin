@@ -274,3 +274,8 @@ fn an_edge_whose_pcurve_runs_past_its_vertices_is_cut_at_them() {
     let (low, high) = extent(&model(include_str!("overlong_pcurve_face.step")));
     assert!(high[2] < 14.0001 && low[1] > -3.7501, "{low:?} {high:?}");
 }
+
+#[test]
+fn the_two_faces_of_a_stock_toroid_lead_whose_meshes_leave_the_extent_of_their_shell_by_a_diameter_are_left_out() {
+    assert!(matches!(load_text(include_str!("toroid_shell.step")), Err(StepError::NoGeometry)));
+}

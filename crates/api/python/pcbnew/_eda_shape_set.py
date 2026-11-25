@@ -541,10 +541,14 @@ class EDA_SHAPE_SET:
 
     def GetStart(self):
         state = self._ks_peek()
+        if state is None and "_stale_corners" in self.__dict__ and self._proto.shape.WhichOneof("geometry") == "polygon":
+            return _copy(self.__dict__["_stale_corners"][0])
         return _copy(state["start"]) if state is not None else self._proto_start()
 
     def GetEnd(self):
         state = self._ks_peek()
+        if state is None and "_stale_corners" in self.__dict__ and self._proto.shape.WhichOneof("geometry") == "polygon":
+            return _copy(self.__dict__["_stale_corners"][1])
         return _copy(state["end"]) if state is not None else self._proto_end()
 
     def GetArcMid(self):
@@ -731,7 +735,11 @@ class EDA_SHAPE_SET:
         degrees = aAngle.AsDegrees()
         if degrees == 0:
             return
+        was_rectangle = self._proto.shape.WhichOneof("geometry") == "rectangle" and degrees % 90 != 0
+        corners = (self.GetStart(), self.GetEnd()) if was_rectangle else None
         if self._on_server(lambda session, kiid: session.rotate_items([kiid], (centre.x, centre.y), degrees).moved_items[0].item):
+            if corners is not None:
+                self.__dict__["_stale_corners"] = corners
             return
         from ._transform import rotate_point
 

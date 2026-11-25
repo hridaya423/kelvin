@@ -284,17 +284,22 @@ pub fn pack_padstack(ctx: &BoardCtx, padstack: &Padstack, footprint: Option<Kiid
             side.get_or_insert_with(Default::default).plugging_mode = pack_optional(plugging, PLUGGED);
         }
     }
-    if let Some(margin) = padstack.solder_mask_margin {
-        let settings = front.get_or_insert_with(Default::default).solder_mask_settings.get_or_insert_with(Default::default);
-        settings.solder_mask_margin = pack_distance(margin);
-    }
-    if let Some(margin) = padstack.solder_paste_margin {
-        let settings = front.get_or_insert_with(Default::default).solder_paste_settings.get_or_insert_with(Default::default);
-        settings.solder_paste_margin = pack_distance(margin);
-    }
-    if let Some(ratio) = padstack.solder_paste_margin_ratio {
-        let settings = front.get_or_insert_with(Default::default).solder_paste_settings.get_or_insert_with(Default::default);
-        settings.solder_paste_margin_ratio = Some(ct::Ratio { value: ratio });
+    for (side, mask_margin, paste_margin, paste_ratio) in [
+        (&mut front, padstack.solder_mask_margin, padstack.solder_paste_margin, padstack.solder_paste_margin_ratio),
+        (&mut back, padstack.back_solder_mask_margin, padstack.back_solder_paste_margin, padstack.back_solder_paste_margin_ratio),
+    ] {
+        if let Some(margin) = mask_margin {
+            let settings = side.get_or_insert_with(Default::default).solder_mask_settings.get_or_insert_with(Default::default);
+            settings.solder_mask_margin = pack_distance(margin);
+        }
+        if let Some(margin) = paste_margin {
+            let settings = side.get_or_insert_with(Default::default).solder_paste_settings.get_or_insert_with(Default::default);
+            settings.solder_paste_margin = pack_distance(margin);
+        }
+        if let Some(ratio) = paste_ratio {
+            let settings = side.get_or_insert_with(Default::default).solder_paste_settings.get_or_insert_with(Default::default);
+            settings.solder_paste_margin_ratio = Some(ct::Ratio { value: ratio });
+        }
     }
     proto.front_outer_layers = front;
     proto.back_outer_layers = back;
@@ -394,5 +399,9 @@ pub fn unpack_padstack(padstack: &mut Padstack, proto: &bt::PadStack, nets: &mut
     let paste = front.solder_paste_settings.unwrap_or_default();
     padstack.solder_paste_margin = paste.solder_paste_margin.map(|m| unpack_distance(Some(&m)));
     padstack.solder_paste_margin_ratio = paste.solder_paste_margin_ratio.map(|r| r.value);
+    padstack.back_solder_mask_margin = back.solder_mask_settings.and_then(|s| s.solder_mask_margin).map(|m| unpack_distance(Some(&m)));
+    let back_paste = back.solder_paste_settings.unwrap_or_default();
+    padstack.back_solder_paste_margin = back_paste.solder_paste_margin.map(|m| unpack_distance(Some(&m)));
+    padstack.back_solder_paste_margin_ratio = back_paste.solder_paste_margin_ratio.map(|r| r.value);
     true
 }

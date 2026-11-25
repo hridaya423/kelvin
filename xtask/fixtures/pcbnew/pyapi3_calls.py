@@ -30,7 +30,7 @@ b3_fp = b3_footprints[0] if b3_footprints else pcbnew.FOOTPRINT(b3)
 b3_tracks = list(b3.GetTracks())
 b3_track = b3_tracks[0] if b3_tracks else pcbnew.PCB_TRACK(b3)
 b3_zones = list(b3.Zones())
-b3_zone = b3_zones[0] if b3_zones else None
+b3_zone = b3_zones[0] if b3_zones else pcbnew.ZONE(b3)
 
 call("b3.variants.names.type", lambda: tn(b3.GetVariantNames()))
 call("b3.variants.current.default", lambda: b3.GetCurrentVariant())

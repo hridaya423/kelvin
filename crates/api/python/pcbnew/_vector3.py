@@ -57,7 +57,11 @@ class VECTOR3D:
         return VECTOR3D(self.y * other.z - self.z * other.y, self.z * other.x - self.x * other.z, self.x * other.y - self.y * other.x)
 
     def Dot(self, other):
-        return self.x * other.x + self.y * other.y + self.z * other.z
+        from ._board_extra import pointer
+
+        if not isinstance(other, VECTOR3D):
+            raise TypeError("in method 'VECTOR3D_Dot', argument 2 of type 'VECTOR3< double > const &'")
+        return pointer("VECTOR3_TRAITS< double >::extended_type *")
 
     def EuclideanNorm(self):
         return math.sqrt(self.x * self.x + self.y * self.y + self.z * self.z)

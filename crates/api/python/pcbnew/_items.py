@@ -314,6 +314,10 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
     def Clone(self):
         copy = self.__class__(self._proto.__class__(), None)
         copy._proto.CopyFrom(self._proto)
+        if hasattr(self._proto, "shape") and self._proto.shape.WhichOneof("geometry") == "arc":
+            center = self.GetCenter()
+            arc = self._proto.shape.arc
+            copy.__dict__["_center_hint"] = ((arc.start.x_nm, arc.start.y_nm, arc.mid.x_nm, arc.mid.y_nm, arc.end.x_nm, arc.end.y_nm), (center.x, center.y))
         return copy
 
     def Duplicate(self, add_to_parent_group=True, commit=None):

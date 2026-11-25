@@ -246,6 +246,14 @@ fn text_polygons(board: &Board, arguments: &Arguments) -> Result<Value, ApiRespo
     Ok(json!({ "polygons": poly_json(&buffer) }))
 }
 
+fn shape_fill(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
+    let item = item_of(board, arguments)?;
+    let ItemRef::PcbShape(shape) = item.view(board) else {
+        return Err(bad_request("item is not a shape".to_string()));
+    };
+    Ok(json!({ "fill": shape.base.fill as i32 }))
+}
+
 fn text_line_box(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     use kelvin_engine::pcb::item_bbox::text_line_box;
     let item = item_of(board, arguments)?;
@@ -363,6 +371,7 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         }
         "item.text_polygons" => text_polygons(board, arguments)?,
         "item.text_line_box" => text_line_box(board, arguments)?,
+        "item.shape_fill" => shape_fill(board, arguments)?,
         "shape.polygon" => shape_polygon(board, arguments)?,
         "textbox.attributes" => textbox_attributes(board, arguments)?,
         "dimension.update" => dimension_update(board, arguments)?,

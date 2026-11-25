@@ -246,3 +246,12 @@ call("etext.GetInterline.bad", lambda: ztext().GetInterline(5))
 call("etext.GetTextBox.bad", lambda: ztext().GetTextBox(5))
 call("etext.GetTextBox.none", lambda: [(lambda box: [box.GetX(), box.GetY(), box.GetWidth(), box.GetHeight()])(ztext().GetTextBox(None, line)) for line in (-1, 0)])
 call("etext.ValidateHyperlink", lambda: [pcbnew.EDA_TEXT.ValidateHyperlink(url) for url in ("http://a.b", "x", "", "https://example.com/p?q=1", "file:///c")])
+
+
+call("color4d.legacy_ctor", lambda: [[(color.r, color.g, color.b, color.a) for color in (pcbnew.COLOR4D(index),)][0] for index in range(-3, 40)])
+call("color4d.legacy_ctor.bool", lambda: (lambda color: (color.r, color.g, color.b, color.a))(pcbnew.COLOR4D(True)))
+call("color4d.legacy_ctor.float", lambda: pcbnew.COLOR4D(5.5))
+call("color4d.legacy_ctor.none", lambda: pcbnew.COLOR4D(None))
+call("vector3d.Dot", lambda: type(pcbnew.VECTOR3D(1, 2, 3).Dot(pcbnew.VECTOR3D(1, 1, 1))).__name__)
+call("vector3d.Dot.bad", lambda: pcbnew.VECTOR3D(1, 2, 3).Dot(5))
+call("vector3d.Dot.none", lambda: pcbnew.VECTOR3D(1, 2, 3).Dot(None))

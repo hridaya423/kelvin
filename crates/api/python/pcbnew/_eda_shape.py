@@ -80,8 +80,7 @@ class EDA_SHAPE(EDA_SHAPE_SET):
     def _geometry_center(self):
         which = self._proto.shape.WhichOneof("geometry")
         if which == "arc":
-            stored = self._board._stored_arc_center(self) if self._board is not None else None
-            return VECTOR2I(*(stored or calc_arc_center(*self._arc_points())))
+            return self._proto_center()
         if which == "circle":
             return vector(self._proto.shape.circle.center)
         return self._get_center()

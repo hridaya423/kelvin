@@ -89,6 +89,9 @@ def _channel_property(name):
     return property(getter, setter)
 
 
+LEGACY_COLORS = [(0, 0, 0), (72, 72, 72), (132, 132, 132), (194, 194, 194), (255, 255, 255), (255, 255, 194), (0, 0, 72), (0, 72, 0), (0, 72, 72), (72, 0, 0), (72, 0, 72), (72, 72, 0), (0, 0, 132), (0, 132, 0), (0, 132, 132), (132, 0, 0), (132, 0, 132), (132, 132, 0), (0, 0, 194), (0, 194, 0), (0, 194, 194), (194, 0, 0), (194, 0, 194), (194, 194, 0), (0, 0, 255), (0, 255, 0), (0, 255, 255), (255, 0, 0), (255, 0, 255), (255, 255, 0), (255, 229, 191), (128, 77, 0), (204, 102, 0), (221, 133, 0), (255, 153, 0)]
+
+
 class COLOR4D:
     r = _channel_property("r")
     g = _channel_property("g")
@@ -111,6 +114,12 @@ class COLOR4D:
         elif len(arguments) == 1 and isinstance(arguments[0], str):
             if not self.SetFromHexString(arguments[0]) and not self.SetFromWxString(arguments[0]):
                 self._label = arguments[0]
+        elif len(arguments) == 1 and isinstance(arguments[0], int):
+            if 0 <= arguments[0] < len(LEGACY_COLORS):
+                red, green, blue = LEGACY_COLORS[arguments[0]]
+                self.r, self.g, self.b, self.a = red / 255.0, green / 255.0, blue / 255.0, 1.0
+            else:
+                self.r, self.g, self.b, self.a = 0.0, 0.0, 0.0, 0.0
         elif len(arguments) != 0:
             raise TypeError("Wrong number or type of arguments for overloaded function 'new_COLOR4D'.")
 

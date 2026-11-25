@@ -312,6 +312,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         if loaded is not None and "targets" not in self._cache:
             self._cache["targets"] = True
             loaded.extend(PCB_TARGET._from_json(entry, self) for entry in self._session.query("board.targets")["targets"])
+            self._sort_drawings(loaded)
         return loaded if loaded is not None else self._detached_drawings
 
     def _zones(self):
@@ -938,7 +939,12 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             fresh.append(known)
         if name == "drawings" and "targets" in self._cache:
             fresh.extend(self._synced_targets(current))
+            self._sort_drawings(fresh)
         self._cache[name] = fresh
+
+    def _sort_drawings(self, drawings):
+        position = {identifier: index for index, identifier in enumerate(self._session.query("board.drawing_order")["ids"])}
+        drawings.sort(key=lambda item: position.get(item.m_Uuid.AsString(), len(position)))
 
     def _synced_targets(self, current):
         targets = []

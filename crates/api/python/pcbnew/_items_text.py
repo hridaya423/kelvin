@@ -16,6 +16,7 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
     _class_name = "PCB_SHAPE"
     _type = C.PCB_SHAPE_T
     _mask_field = 7
+    IsOnLayer = SOLDER_MASK_READS._is_on_layer
     Serialize = BOARD_CONNECTED_ITEM.Serialize
     Deserialize = BOARD_CONNECTED_ITEM.Deserialize
 

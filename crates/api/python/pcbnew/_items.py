@@ -670,6 +670,7 @@ class PCB_TRACK(TRACK_VIEW, TRACK_GEOMETRY, TRACK_EXTRA, BOARD_CONNECTED_ITEM, S
     _class_name = "PCB_TRACK"
     _type = C.PCB_TRACE_T
     _mask_field = 9
+    IsOnLayer = SOLDER_MASK_READS._is_on_layer
 
     def GetDelay(self):
         return 0.0

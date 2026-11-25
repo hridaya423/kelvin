@@ -331,6 +331,30 @@ impl OutlineFont {
         -offset * SIZE_COMPENSATION
     }
 
+    fn kern_table_adjustments(&self, infos: &[rustybuzz::GlyphInfo], em_mult: &dyn Fn(i64) -> i64) -> (Vec<i64>, Vec<i64>) {
+        let mut scaled = vec![0i64; infos.len()];
+        let mut font_units = vec![0i64; infos.len()];
+        let tables = self.face.tables();
+        let (Some(kern), None) = (tables.kern, tables.kerx) else { return (scaled, font_units) };
+        if tables.gpos.is_some_and(|gpos| gpos.features.find(Tag::from_bytes(b"kern")).is_some()) {
+            return (scaled, font_units);
+        }
+        for subtable in kern.subtables.into_iter().filter(|subtable| !subtable.variable && subtable.horizontal && !subtable.has_state_machine && !subtable.has_cross_stream) {
+            for (index, pair) in infos.windows(2).enumerate() {
+                let kerning = subtable.glyphs_kerning(GlyphId(pair[0].glyph_id as u16), GlyphId(pair[1].glyph_id as u16)).map_or(0, i64::from);
+                if kerning == 0 {
+                    continue;
+                }
+                let whole = em_mult(kerning);
+                scaled[index] += whole >> 1;
+                scaled[index + 1] += whole - (whole >> 1);
+                font_units[index] += kerning >> 1;
+                font_units[index + 1] += kerning - (kerning >> 1);
+            }
+        }
+        (scaled, font_units)
+    }
+
     fn scales(&self, char_size: i32) -> Scales {
         let scaled = (char_size as i64 * GLYPH_RESOLUTION + 36) / 72;
         let advance = ft_div_fix(scaled, self.units_per_em);
@@ -401,9 +425,11 @@ impl OutlineFont {
         let shaped = rustybuzz::shape(&self.face, &[], buffer);
         let hb_scale = (scales.advance * self.units_per_em + 32768) >> 16;
         let hb_multiplier = (hb_scale << 16) / self.units_per_em;
-        let advance_of = |info: &rustybuzz::GlyphInfo, position: &rustybuzz::GlyphPosition| {
+        let em_mult = |value: i64| (value * hb_multiplier + 32768) >> 16;
+        let (kern_scaled, kern_font) = self.kern_table_adjustments(shaped.glyph_infos(), &em_mult);
+        let advance_of = |index: usize, info: &rustybuzz::GlyphInfo, position: &rustybuzz::GlyphPosition| {
             let base = self.face.glyph_hor_advance(GlyphId(info.glyph_id as u16)).unwrap_or(0) as i64;
-            ft_mul_fix(base, scales.advance) + (((position.x_advance as i64 - base) * hb_multiplier + 32768) >> 16)
+            ft_mul_fix(base, scales.advance) + kern_scaled[index] + em_mult(position.x_advance as i64 - base - kern_font[index])
         };
         let scale_factor = V2D::new(size.x as f64 / face_size() as f64 * SIZE_COMPENSATION, -(size.y as f64) / face_size() as f64 * SIZE_COMPENSATION);
         let mut draw_origin = V2D::from(position);
@@ -412,11 +438,11 @@ impl OutlineFont {
         }
         let mut cursor = V2::ZERO;
         let mut sink = glyphs;
-        for (info, glyph_position) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
+        for (index, (info, glyph_position)) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()).enumerate() {
             if let Some(sink) = sink.as_deref_mut() {
                 sink.push(Glyph::Outline(self.build_glyph(info.glyph_id as u16, &scales, cursor, scale_factor, draw_origin, angle, mirror, origin)));
             }
-            cursor.x = (cursor.x as f64 + advance_of(info, glyph_position) as f64 * GLYPH_SIZE_SCALER) as i32;
+            cursor.x = (cursor.x as f64 + advance_of(index, info, glyph_position) as f64 * GLYPH_SIZE_SCALER) as i32;
             cursor.y = (cursor.y as f64 + glyph_position.y_advance as f64 * GLYPH_SIZE_SCALER) as i32;
         }
         let ascender = (scales.ascender as f64 * GLYPH_SIZE_SCALER).abs() as i32;

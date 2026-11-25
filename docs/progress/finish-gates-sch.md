@@ -67,6 +67,10 @@ Head: `dev` `266d44991` merged into `t3/schematic-lane-implementation`. Gate pro
 3c. Known, not a regression (pending since 2026-11-18 in `variants.md`): the `variants` gate prints 6 `WAITING` cases. 3 BOM cases (`complex_hierarchy`, `pic_programmer`, `ecc83-pp`, variant `Full`): the BOM export writes `FULL ` where KiCad writes `FULL Full`, so `${VARIANT}` is not expanded in a variant field of the BOM. 3 board SVG cases with variant `Lite` (board plot: the other agent). The `cli-jobs-compare` gate does not run a BOM with a scripted variant field, so it stays equal.
 4. Open, not worked on: 5 `HitTest (the middle of a member of a tuning pattern)` failures (`cm5_minima/CM5_MINIMA_3`, `drc_skew` and others): tuning pattern code.
 
+## Ledger tools
+
+- `cargo xtask parity-without-oracle` and `cargo xtask parity <date>` failed on 2026-11-25 with `a row does not have 8 cells`: 44 rows of `docs/parity/02`, `06`, `08`, `11`, `12` and `13` had a plain `|` inside a cell (the tool splits on every `|`; a `\|` is escaped) or no closing `|`. Repaired (pipes inside a note became `\|`, closing pipes added; no word of any note changed). After the repair: `parity-without-oracle` 1,199 `done` rows without a KiCad oracle, weight 2,726; `parity 2026-11-25` (not written to `docs/parity.md`, to keep the merge quiet): 2,536 rows, weight 5,735, weighted done: engine 100.0 %, app 98.7 %, both 99.5 % (99.7 % with half of partial); unweighted both 99.8 %. Open rows by area: "Actions: shared framework" 97.2 % weighted done.
+
 ## Not machine-checked by a gate (read-only checks)
 
 - Parity ledger against KiCad's lists (point 5), checked 2026-11-25 with scripts against `D:/kelvin/ref/kicad` (`kicad-cli` crawl through `C:/kelvin-build/kcli.cmd`):

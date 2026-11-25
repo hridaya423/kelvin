@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 common/api/api_server.cpp (KICAD_API_SERVER: Start, Running, SocketPath) and
 // common/dialogs/panel_plugin_settings.cpp (updateApiStatusText).
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use kelvin_api::nng::{RequestServer, StopHandle, default_socket_path};
 use kelvin_api::server::ApiServer;
 use kelvin_engine::core::{AppRequest, Engine};
+use kelvin_engine::kiid::Kiid;
 
 use rune::Waker;
 
@@ -128,6 +130,23 @@ impl State {
         Some(host.server_for(engine).token().to_owned())
     }
 
+    fn take_selection_of_api(&mut self, before: &[Kiid], after: Vec<Kiid>) {
+        let kept: HashSet<Kiid> = after.into_iter().collect();
+        if kept == before.iter().copied().collect() {
+            return;
+        }
+        let removed: HashSet<Kiid> = before.iter().filter(|id| !kept.contains(id)).copied().collect();
+        let mut ids = kept;
+        for component in &self.doc.components {
+            if component.footprint_id.is_some_and(|footprint| removed.contains(&footprint)) || component.symbols.iter().any(|symbol| removed.contains(&symbol.id)) {
+                for linked in component.footprint_id.into_iter().chain(component.symbols.iter().map(|symbol| symbol.id)) {
+                    ids.remove(&linked);
+                }
+            }
+        }
+        self.set_selection(ids);
+    }
+
     pub fn take_api(&mut self) -> bool {
         let selected: Vec<_> = self.selection_order.iter().filter(|id| self.selected.contains(id)).copied().collect();
         let Some(host) = self.api.as_mut() else { return false };
@@ -139,13 +158,14 @@ impl State {
         let engine = self.engine.as_mut().unwrap_or(&mut idle);
         engine.host_app(knows_action);
         let server = host.server_for(engine);
-        server.set_selection(selected);
+        server.set_selection(selected.clone());
         let before = engine.revision();
         let known_markers: std::collections::HashSet<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().map(|marker| marker.uuid).collect()).unwrap_or_default();
         for (bytes, reply) in requests {
             let _ = reply.send(server.handle_with(engine, &bytes));
         }
         let staged_left = server.staged_calls();
+        let selection_after = server.selection();
         let changed = engine.revision() != before;
         let injected: Vec<_> = engine.design().board.as_ref().map(|(_, board)| board.markers.iter().filter(|marker| !known_markers.contains(&marker.uuid)).cloned().collect()).unwrap_or_default();
         let requests = engine.take_app_requests();
@@ -153,6 +173,7 @@ impl State {
         if discarded {
             self.api_staged_shown = false;
         }
+        self.take_selection_of_api(&selected, selection_after);
         if changed || discarded {
             self.show_layers();
             self.rebuild_sheet();

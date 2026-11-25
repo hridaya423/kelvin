@@ -30,6 +30,9 @@ fn entries(s: &State) -> Option<(Vec<Entry>, usize)> {
 
 impl State {
     fn scrub_to(&mut self, applied: usize) {
+        if self.plugin_locks_board() {
+            return;
+        }
         let Some(engine) = self.engine.as_mut() else { return };
         let mut diffs = Vec::new();
         loop {

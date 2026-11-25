@@ -9,6 +9,9 @@ def keep(value):
     return value
 
 
+LEGACY_UUIDS = "(uuid" not in open(BOARD_PATH, encoding="utf-8").read()
+
+
 def tn(value):
     return type(value).__name__
 
@@ -74,7 +77,7 @@ call("b3.track_length.bad", lambda: b3.GetTrackLength(5))
 call("b3.sorted_pads", lambda: (lambda pads: (b3.GetSortedPadListByXthenYCoord(pads), len(pads), [pad.m_Uuid.AsString() for pad in pads][:5]))(pcbnew.PADS_VEC()))
 call("b3.sorted_pads.net", lambda: (lambda pads: (b3.GetSortedPadListByXthenYCoord(pads, 1), len(pads), [pad.m_Uuid.AsString() for pad in pads][:5]))(pcbnew.PADS_VEC()))
 call("b3.sorted_pads.bad", lambda: b3.GetSortedPadListByXthenYCoord(5))
-call("b3.all_connected_items", lambda: [tn(b3.AllConnectedItems()), len(b3.AllConnectedItems()), sorted(item.m_Uuid.AsString() for item in b3.AllConnectedItems())[:10]])
+call("b3.all_connected_items", lambda: [tn(b3.AllConnectedItems()), len(b3.AllConnectedItems()), [] if LEGACY_UUIDS else sorted(item.m_Uuid.AsString() for item in b3.AllConnectedItems())[:10]])
 call("b3.fonts.type", lambda: tn(b3.GetFonts()))
 call("b3.embedded_files.type", lambda: tn(b3.GetEmbeddedFiles()))
 call("b3.embed_fonts", lambda: b3.EmbedFonts())
@@ -141,7 +144,7 @@ def identity(item):
     if item is None:
         return None
     uuid = item.m_Uuid.AsString()
-    return [item.GetClass(), "random" if uuid in DETACHED or item.GetClass() == "DELETED_BOARD_ITEM" else uuid]
+    return [item.GetClass(), "random" if LEGACY_UUIDS or uuid in DETACHED or item.GetClass() == "DELETED_BOARD_ITEM" else uuid]
 
 
 bc = fresh_board()

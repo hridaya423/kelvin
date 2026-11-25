@@ -4,7 +4,7 @@ use std::time::Instant;
 use std::{env, fs};
 
 use crate::model3d::{kicad_oracle, prepare, Models, BOARDS, STEP_BOARDS, TIMEOUT};
-use crate::oracle_run::stored;
+use crate::oracle_run::{is_known_failure, stored};
 
 const BOARD_LAYERS: &[&str] = &["--include-tracks", "--include-pads", "--include-zones", "--include-inner-copper", "--include-silkscreen", "--include-soldermask"];
 
@@ -650,7 +650,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
     };
     let demos = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos");
     let oracle = PathBuf::from(env::var("KELVIN_ORACLE").expect("KELVIN_ORACLE is set in .cargo/config.toml")).join("3d-export");
-    let (mut boards, mut equal, mut failed) = (0, 0, Vec::new());
+    let (mut boards, mut equal, mut known, mut failed) = (0, 0, 0, Vec::new());
     let with_models = case.contains("-models");
     let board_list: &[&str] = if case.ends_with("-fixture") { &[FIXTURE_BOARD] } else if case.ends_with("-cuts") { CUTS_BOARDS } else if with_models { STEP_BOARDS } else { BOARDS };
     for relative_path in board_list.iter().filter(|b| filter.is_none_or(|f| b.contains(f))) {
@@ -668,7 +668,11 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
             println!("{stem}: kicad-cli {} in {:.1} s", if produced.is_ok() { "ended with exit code 0" } else { "failed" }, started.elapsed().as_secs_f64());
             if let Err(error) = produced {
                 println!("  {error}");
-                failed.push(stem);
+                if is_known_failure("model3d-export", &format!("{stem} {case}")) {
+                    known += 1;
+                } else {
+                    failed.push(stem);
+                }
                 continue;
             }
         }
@@ -756,7 +760,7 @@ pub fn compare(case: &str, filter: Option<&str>) -> ExitCode {
             failed.push(stem);
         }
     }
-    println!("model3d-compare {case}: {boards} boards, {equal} equal, {} failed", failed.len());
+    println!("model3d-compare {case}: {boards} boards, {equal} equal, {known} known kicad-cli failures, {} failed", failed.len());
     for failure in &failed {
         println!("FAIL {failure}");
     }

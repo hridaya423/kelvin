@@ -44,3 +44,5 @@ fab-export-empty qa-pcbnew_ipc2581_textbox-border drill-gerber
 fab-export-empty qa-pcbnew_ipc2581_thirty-copper-layers drill-gerber
 fab-export-empty qa-pcbnew_ipc2581_whitespace-text drill-gerber
 fab-export-empty microwave drill-gerber
+model3d-export video step-models
+model3d-export kit-dev-coldfire-xilinx_5213 step-models

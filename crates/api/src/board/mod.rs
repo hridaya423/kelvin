@@ -18,7 +18,7 @@ use kelvin_engine::pcb::pad::ZoneLayerOverride;
 use kelvin_engine::pcb::padstack::Teardrop;
 
 pub use dimension::{new_dimension, pack_dimension, unpack_dimension};
-pub use footprint::{adopt_arc_center, adopt_stored_arc_centers, pack_footprint, pack_pad, unpack_footprint, unpack_pad};
+pub use footprint::{adopt_arc_center, adopt_stored_arc_centers, adopt_stored_unpacked_details, pack_footprint, pack_pad, unpack_footprint, unpack_pad};
 pub use graphics::{pack_board_shape, pack_board_text, pack_board_text_box, pack_field, unpack_board_shape, unpack_board_text, unpack_board_text_box, unpack_field};
 pub use items::{pack_drawing, pack_group, pack_point, unpack_barcode, unpack_drawing, unpack_group, unpack_point};
 pub use track::{pack_arc, pack_padstack, pack_track, pack_via, unpack_arc, unpack_padstack, unpack_track, unpack_via};

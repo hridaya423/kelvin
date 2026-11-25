@@ -60,6 +60,11 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
     Ok(match name {
         "board.polygon_outlines" => polygon_outlines(board, arguments),
         "board.project" => project(engine, board),
+        "board.variants" => json!({ "variants": board.variants.iter().map(|variant| json!({ "name": variant.name, "description": variant.description })).collect::<Vec<_>>(), "current": board.current_variant }),
+        "board.project_files" => match super::document::project_texts(engine, arguments.text("stem")) {
+            Some((project, local)) => json!({ "project": project, "local_settings": local }),
+            None => Value::Null,
+        },
         "board.properties" => json!({ "properties": board.properties }),
         "board.sorted_pads" => sorted_pads(board, arguments),
         "board.generators" => json!({ "count": board.generators.len() }),

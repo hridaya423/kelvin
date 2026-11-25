@@ -98,7 +98,12 @@ impl Topology<'_> {
         let mut assembled = BTreeSet::new();
         let pcb_via = tuning_items.pcb_via(via.base.parent);
 
-        for obs in &obstacles {
+        let mut ordered: Vec<&_> = obstacles.iter().collect();
+        ordered.sort_by_key(|obstacle| match obstacle.item {
+            ItemKey::Stored(id) => (world.item(id).kind() != ARC_T, id),
+            _ => (true, ItemId(0)),
+        });
+        for obs in ordered {
             let ItemKey::Stored(linked) = obs.item else { continue };
             let linked_ref = world.item(linked);
             if linked_ref.net() != net {

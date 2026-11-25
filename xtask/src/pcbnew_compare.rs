@@ -12,6 +12,7 @@ use crate::sch::ref_root;
 const RUN_LIMIT: Duration = Duration::from_secs(4 * 60 * 60);
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/compare.py");
 const PLUGIN_FIXTURES: &str = "D:/kelvin/plugin-fixtures";
+const FONT_BOARD: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/fonts.kicad_pcb");
 const PLUGIN_LIST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/pcbnew/plugins.txt");
 const BOARDS: &[&str] = &[
     "demos/interf_u/interf_u.kicad_pcb",
@@ -39,8 +40,12 @@ fn options(arguments: &[&str]) -> Result<Options, String> {
             "--step" => parsed.calls = Some("pyapi_step_only.py"),
             "--pyapi-read" => parsed.calls = Some("pyapi_read_only.py"),
             "--notes-b" => parsed.calls = Some("pyapi_notes_b_only.py"),
+            "--font" => parsed.calls = Some("pyapi_font_only.py"),
             board => parsed.boards.push(PathBuf::from(board)),
         }
+    }
+    if parsed.boards.is_empty() && parsed.calls == Some("pyapi_font_only.py") {
+        parsed.boards = vec![PathBuf::from(FONT_BOARD), ref_root().join("qa/data/pcbnew/issue22475/issue22475.kicad_pcb")];
     }
     if parsed.boards.is_empty() {
         parsed.boards = BOARDS.iter().map(|board| ref_root().join(board)).collect();

@@ -255,6 +255,17 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             item._flags |= C.SELECTED
         return item
 
+    def _push_selection(self):
+        session = self._session
+        if session is None or session.process is not None:
+            return
+        pooled = [item for key in ("footprints", "tracks", "drawings", "zones") for item in self._cache.get(key, [])]
+        known = {item.m_Uuid.AsString() for item in pooled}
+        chosen = {item.m_Uuid.AsString() for item in pooled if item.IsSelected()}
+        previous = session.selection if session.selection is not None else session.selected_ids()
+        session.selection = previous
+        session.change_selection(chosen - previous, (known & previous) - chosen)
+
     def _selected_items(self):
         pools = (self._footprints(), self._tracks(), self._drawings(), self._zones())
         return [item for pool in pools for item in pool if item.IsSelected()]
@@ -903,9 +914,10 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             session.set_title_block(title_block)
         created_ids = {id(item) for item in created}
         for item in changed + created:
-            settings = item._take_settings(id(item) in created_ids) if hasattr(item, "_take_settings") else None
-            if settings:
-                session.set_item_settings(item._proto.id.value, **settings)
+            for owner in [item, *item._graphics] if isinstance(item, items.FOOTPRINT) else [item]:
+                settings = owner._take_settings(id(item) in created_ids) if hasattr(owner, "_take_settings") else None
+                if settings:
+                    session.set_item_settings(owner._proto.id.value, **settings)
         if changed:
             for item in changed:
                 if isinstance(item, items.FOOTPRINT):
@@ -1056,10 +1068,22 @@ def SaveBoard(filename, board, *_arguments):
         raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
     board.SynchronizeProperties()
     board._session.command("board.set_properties", properties={str(name): str(value) for name, value in board.GetProperties().asdict().items()})
+    if "_variants" in board.__dict__:
+        variants, current = board._variant_list()
+        board._session.command("board.set_variants", variants=variants, current=current)
     board._session.save_as(os.path.abspath(filename))
     if not (_arguments and _arguments[-1] is True):
+        _save_project_files(board, os.path.splitext(os.path.abspath(filename))[0])
         board._rename_project(filename)
     return True
+
+
+def _save_project_files(board, stem):
+    files = board._session.query("board.project_files", stem=os.path.basename(stem))
+    if files is not None:
+        for extension, key in (("kicad_pro", "project"), ("kicad_prl", "local_settings")):
+            with open(f"{stem}.{extension}", "w", encoding="utf-8", newline="") as handle:
+                handle.write(files[key])
 
 
 def Refresh():

@@ -278,6 +278,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
                 self._board._mark_changed(self._parent)
         elif self._board is None and isinstance(self._parent, FOOTPRINT):
             self._parent._sync_child(self)
+            self._parent._touch()
 
     @property
     def m_Uuid(self):

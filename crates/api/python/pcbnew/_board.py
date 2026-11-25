@@ -894,9 +894,10 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             session.set_title_block(title_block)
         created_ids = {id(item) for item in created}
         for item in changed + created:
-            settings = item._take_settings(id(item) in created_ids) if hasattr(item, "_take_settings") else None
-            if settings:
-                session.set_item_settings(item._proto.id.value, **settings)
+            for owner in [item, *item._graphics] if isinstance(item, items.FOOTPRINT) else [item]:
+                settings = owner._take_settings(id(item) in created_ids) if hasattr(owner, "_take_settings") else None
+                if settings:
+                    session.set_item_settings(owner._proto.id.value, **settings)
         if changed:
             for item in changed:
                 if isinstance(item, items.FOOTPRINT):

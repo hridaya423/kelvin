@@ -4,7 +4,7 @@
 use kelvin_engine::geom::V2;
 use kelvin_engine::pcb::footprint::{Footprint, LibId, Model3d, UnitInfo};
 use kelvin_engine::pcb::item::Drawing;
-use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
+use kelvin_engine::pcb::shape::{EdaShape, PolySet, ShapeType};
 use kelvin_engine::pcb::footprint_variant::FootprintVariant;
 use kelvin_engine::pcb::layer::{Lset, F_CU, UNDEFINED_LAYER};
 use kelvin_engine::pcb::pad::{Pad, PadAttrib, PadProp, ZoneLayerOverride};
@@ -415,5 +415,44 @@ pub fn adopt_stored_arc_centers(footprint: &mut Footprint, stored: &Footprint) {
         let Drawing::Shape(shape) = drawing else { continue };
         let Some(Drawing::Shape(old)) = stored.drawings.iter().find(|candidate| matches!(candidate, Drawing::Shape(old) if old.uuid == shape.uuid)) else { continue };
         adopt_arc_center(&mut shape.base, old.base.arc_center);
+    }
+}
+
+fn pad_group_tokens(group: &str) -> Vec<&str> {
+    group.split([',', ' ', '\t', '\r', '\n']).filter(|token| !token.is_empty()).collect()
+}
+
+fn adopt_closing_points(poly: &mut PolySet, stored: &PolySet) {
+    for (chains, old_chains) in poly.iter_mut().zip(stored) {
+        for (chain, old) in chains.iter_mut().zip(old_chains) {
+            if old.points.len() == chain.points.len() + 1 && old.points.first() == old.points.last() && old.points[..chain.points.len()] == chain.points[..] {
+                *chain = old.clone();
+            }
+        }
+    }
+}
+
+pub fn adopt_stored_unpacked_details(footprint: &mut Footprint, stored: &Footprint) {
+    for (model, old) in footprint.models.iter_mut().zip(&stored.models).filter(|(model, old)| model.filename == old.filename) {
+        let kept = old.offset.iter().chain(&old.rotation).chain(&old.scale);
+        for (value, kept) in model.offset.iter_mut().chain(&mut model.rotation).chain(&mut model.scale).zip(kept) {
+            if *value == 0.0 && *kept == 0.0 {
+                *value = *kept;
+            }
+        }
+    }
+    for (group, old) in footprint.net_tie_pad_groups.iter_mut().zip(&stored.net_tie_pad_groups) {
+        if pad_group_tokens(group) == pad_group_tokens(old) {
+            group.clone_from(old);
+        }
+    }
+    for pad in &mut footprint.pads {
+        let Some(old) = stored.pads.iter().find(|candidate| candidate.uuid == pad.uuid) else { continue };
+        for (layer, props) in &mut pad.padstack.copper_props {
+            let Some(old_props) = old.padstack.copper_props.get(layer) else { continue };
+            for (primitive, old_primitive) in props.custom_shapes.iter_mut().zip(&old_props.custom_shapes) {
+                adopt_closing_points(&mut primitive.shape.base.poly, &old_primitive.shape.base.poly);
+            }
+        }
     }
 }

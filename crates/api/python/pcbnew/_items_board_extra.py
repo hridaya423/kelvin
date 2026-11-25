@@ -197,9 +197,12 @@ class BOARD_ITEM_EXTRA:
             return self._hit_test("poly", points=points, contained=bool(rest[0]), accuracy=accuracy)
         raise bad
 
+    def _query_board(self):
+        return self._board if self._board is not None else getattr(self._parent, "_board", None)
+
     @contextlib.contextmanager
     def _present(self):
-        board = self._board
+        board = self._query_board()
         if board is None or board._session is None:
             yield False
         elif self._proto.id.value:
@@ -221,7 +224,7 @@ class BOARD_ITEM_EXTRA:
         with self._present() as present:
             if not present:
                 raise NotImplementedError(f"{self._class_name}.{method} needs an item of a board")
-            return self._board._session.query(name, item=self._proto.id.value, **arguments)
+            return self._query_board()._session.query(name, item=self._proto.id.value, **arguments)
 
     def _hit_test(self, mode, **arguments):
         answer = self._item_query("item.hit_test", "HitTest", mode=mode, **arguments)

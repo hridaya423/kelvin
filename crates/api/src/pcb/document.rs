@@ -39,6 +39,10 @@ pub(super) fn project_texts(engine: &Engine, name: &str) -> Option<(String, Stri
     let mut file = project.file.clone();
     file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
     file.apply_defaults(true, false);
+    if file.top_level_sheets().is_empty() {
+        let source = project.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
+        file.set("schematic.top_level_sheets", serde_json::json!([{ "filename": format!("{source}.kicad_sch"), "name": source, "uuid": "00000000-0000-0000-0000-000000000000" }]));
+    }
     let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
     local.apply_defaults();
     local.set("meta.filename", serde_json::json!(format!("{name}.kicad_prl")));

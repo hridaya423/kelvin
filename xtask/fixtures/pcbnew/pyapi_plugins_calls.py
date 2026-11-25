@@ -288,3 +288,82 @@ call("sb.variant.block", lambda: sb_variants_block(SB_VARIANT_PATH))
 call("sb.variant.files", lambda: sb_files(SB_ROOT))
 call("sb.variant.reload", lambda: (lambda reloaded: (list(reloaded.GetVariantNamesForUI()), [reloaded.GetVariantDescription(name) for name in reloaded.GetVariantNamesForUI()], reloaded.GetCurrentVariant()))(pcbnew.LoadBoard(SB_VARIANT_PATH)))
 call("sb.variant.delete", lambda: (lambda reloaded: (reloaded.DeleteVariant("beta"), pcbnew.SaveBoard(SB_ROOT + "/w.kicad_pcb", reloaded), sb_variants_block(SB_ROOT + "/w.kicad_pcb"))[2])(pcbnew.LoadBoard(SB_VARIANT_PATH)))
+
+
+def rs_footprint_blocks(path):
+    blocks, current = {}, None
+    for line in open(path, encoding="utf-8").read().split("\n"):
+        if line.startswith("\t(footprint "):
+            current = []
+        if current is not None:
+            current.append(line)
+            if line == "\t)":
+                text = re.sub(r'"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"', '"U"', "\n".join(current))
+                reference = re.search(r'\(property "Reference" "([^"]*)"', text)
+                blocks[reference.group(1) if reference else str(len(blocks))] = text
+                current = None
+    return blocks
+
+
+def rs_resend():
+    board_ = pcbnew.LoadBoard(BOARD_PATH)
+    path = os.path.join(SB_ROOT, "rs_before.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    before = rs_footprint_blocks(path)
+    for footprint in board_.GetFootprints():
+        footprint.SetValue(footprint.GetValue() + "x")
+    path = os.path.join(SB_ROOT, "rs_after.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    after = rs_footprint_blocks(path)
+    answer = []
+    for reference, text in sorted(before.items()):
+        changed = after.get(reference)
+        lines_before = text.split("\n")
+        lines_after = (changed or "").split("\n")
+        differing = [[a, b] for a, b in zip(lines_before, lines_after) if a != b and "\"Value\"" not in a]
+        if differing or len(lines_before) != len(lines_after):
+            answer.append([reference, len(lines_before), len(lines_after), differing[:3]])
+    return [len(before), len(after), answer]
+
+
+call("rs.resend", rs_resend)
+
+
+def fi_case(kind):
+    board_ = pcbnew.LoadBoard(BOARD_PATH)
+    board_.SetUserUnits(pcbnew.EDA_UNITS_MILS)
+    footprint = sorted(board_.GetFootprints(), key=lambda candidate: candidate.GetReference())[0]
+    reference = footprint.GetReference()
+    path = os.path.join(SB_ROOT, "fi_before.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    before = rs_footprint_blocks(path)[reference].split("\n")
+    if kind == "box":
+        item = pcbnew.PCB_TEXTBOX(footprint)
+        item.SetStart(pcbnew.VECTOR2I(0, 0))
+        item.SetEnd(pcbnew.VECTOR2I(5000000, 2000000))
+        item.SetText("Hello")
+        item.SetLayer(pcbnew.F_SilkS)
+        item.SetMarginLeft(4321)
+        item.SetMarginTop(1234)
+        item.SetMarginRight(2345)
+        item.SetMarginBottom(3456)
+        item.SetBorderWidth(23456)
+        item.SetBorderEnabled(False)
+    else:
+        item = pcbnew.PCB_DIM_ALIGNED(footprint)
+        item.SetStart(pcbnew.VECTOR2I(0, 0))
+        item.SetEnd(pcbnew.VECTOR2I(25400000, 0))
+        item.SetHeight(1000000)
+        item.SetLayer(pcbnew.F_SilkS)
+        item.SetUnitsMode(pcbnew.DIM_UNITS_MODE_AUTOMATIC)
+    footprint.Add(item)
+    if kind == "dimension":
+        item.Update()
+    path = os.path.join(SB_ROOT, "fi_after.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    after = rs_footprint_blocks(path)[reference].split("\n")
+    return [line for line in after if line not in before]
+
+
+call("fi.textbox", lambda: fi_case("box"))
+call("fi.dimension", lambda: fi_case("dimension"))

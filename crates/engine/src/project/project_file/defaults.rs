@@ -283,18 +283,9 @@ fn complete_teardrop_targets(document: &mut Value) {
     *slot = Value::Array(complete.collect());
 }
 
-fn store_net_maps_as_objects(document: &mut Value) {
-    for key in ["net_colors", "netclass_assignments"] {
-        if let Some(slot) = document.pointer_mut(&format!("/net_settings/{key}")).filter(|slot| slot.is_null()) {
-            *slot = json!({});
-        }
-    }
-}
-
 impl ProjectFile {
     pub fn apply_defaults(&mut self, board: bool, schematic: bool) {
         merge_missing(&mut self.document, project());
-        store_net_maps_as_objects(&mut self.document);
         if board {
             merge_missing(&mut self.document, json!({ "board": { "design_settings": board_design_settings() } }));
             complete_teardrop_targets(&mut self.document);

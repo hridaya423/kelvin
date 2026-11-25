@@ -37,3 +37,14 @@ Branch `t3/specctra-ses-import`, merged with `dev` (`266d44991`) at the start. G
 | `render3d-compare` (after the ray tracer revert) | 60 of 60 within 2 % coverage, largest colour difference 3.0 | 60 of 60, 3.0 | pass |
 | `render3d-compare-presets` (after the revert) | 18 of 18, largest colour difference 0.1 | 18 of 18, 0.1 | regression fixed |
 | `render3d-compare-models` (after the revert) | 66 of 66, largest colour difference 1.3 | 54 of 54, 0.9 (the corpus has 12 more pictures now) | pass |
+| `route-oracle 1 1` (50 s) | attempted 10, completed 10, failed 0, broken 0, oracle failed 0, pour splits 1 (One-Air-Max) | attempted 10, completed 10, broken 0, pour splits 1 | pass |
+| `pns-regressions` (2 s) | 10 of 10 test cases pass; strict: 10 of 10 commits equal the log | 2 of 4 cases pass (2026-11-21), later rounds closed | pass |
+| `text-vars pcb` (18 s) | 35 files, 0 failed, 11,299 of 11,299 texts matched | 35 files, 11,299 matched | pass |
+| `barcode-compare` (62 s) | 785 cases, 0 different, 0 harness failures | not recorded as a number | pass |
+| `render-cache-compare` (14 s) | 0 files differ | not recorded as a number | pass |
+| `cli-jobs-compare` (1,701 s) | 956 cases: 932 equal, 24 equal apart from the violation order (KiCad's own heap order; openair-max, microwave, multichannel), different 0, not run 0 | per-job runs: 0 different | pass |
+| `pcb-tables-oracle` (47 s) | boards 8, variants 12, files equal after `kicad-cli pcb upgrade` 91, skipped as refused 5, failures 0 | not recorded as a number | pass |
+| `fp-edit-oracle 1 50` (18 s) | footprints 59, calls 210, equal 56, unchanged 3, different 0, errors 0 | footprints 59, equal 56, unchanged 3 | pass |
+| `pcb-edit-oracle 1 400` (412 s) | sequences 400: files equal 367, equal after KiCad's reload order 30, equal after a reload 3, different 0; unconnected equal 393, different 0; kicad-cli failures 0; known 7 (issue24853 DRC crash 1, issue25521_zone_names 5, teardrop_arc_anchor 1); errors 0 | files equal 372, unconnected different 6, 1 DRC crash | pass (better than the record: unconnected different 0) |
+| `sync-compare` (136 s) | no-op: 11 unchanged, 28 changed only where parity does not check, 1 changed where it checks (`qa/data/pcbnew/issue21482`: rebuilt teardrop zone differs in the outline), 0 failed; repair 10 of 52 | the same line (2026-11-21 17:53), repair 10 of 52 | known difference |
+| `oracle drc` (2 s) | stored 301, failed 6: `issue24201`, `issue24201_label` (KiCad exit 3: boards of a newer format), `issue24543`, `issue24544`, `legacy_power4` (KiCad exit -1) and one more | `oracle drc` exit 1, 6 failed (2026-11-24) | known difference |

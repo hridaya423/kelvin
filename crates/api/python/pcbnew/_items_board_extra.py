@@ -198,7 +198,10 @@ class BOARD_ITEM_EXTRA:
         raise bad
 
     def _query_board(self):
-        return self._board if self._board is not None else getattr(self._parent, "_board", None)
+        parent = getattr(self, "_parent", None)
+        if self._board is not None or getattr(parent, "_detached", True):
+            return self._board
+        return getattr(parent, "_board", None)
 
     @contextlib.contextmanager
     def _present(self):

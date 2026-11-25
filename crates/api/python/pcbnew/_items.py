@@ -505,7 +505,7 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
     def GetBoundingBox(self):
         with self._present() as present:
             if present:
-                box = self._board._bounding_box(self, self._bounding_box_mode())
+                box = self._query_board()._bounding_box(self, self._bounding_box_mode())
                 if box is not None:
                     return box
         box = self._unpooled_bounding_box()

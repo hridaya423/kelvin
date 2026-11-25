@@ -225,7 +225,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let before: Board = engine.design().pcb().clone();
         let stored = stored_tunings(&fs::read_to_string(path).unwrap_or_default());
         let measured = file_tunings(path, &before);
-        let call = Call { command: "board.regenerate_generators".into(), args: json!({}) };
+        let only: Vec<String> = engine.design().pcb().generators.iter().map(|g| g.uuid.to_string()).filter(|id| args.get(1).is_some_and(|prefix| id.starts_with(prefix))).collect();
+        let call_args = if args.len() > 1 { json!({ "ids": only }) } else { json!({}) };
+        let call = Call { command: "board.regenerate_generators".into(), args: call_args };
         if let Err(error) = engine.apply_batch(&[call]) {
             failed_boards += 1;
             println!("{shown}: refused: {}", error.error);
@@ -370,7 +372,7 @@ pub fn gui_oracle(args: &[&str]) -> ExitCode {
         let our_tracks: HashMap<Kiid, &BoardTrack> = ours.tracks.iter().map(|t| (t.uuid(), t)).collect();
         let their_tracks: HashMap<Kiid, &BoardTrack> = theirs.tracks.iter().map(|t| (t.uuid(), t)).collect();
         let mut equal = 0;
-        for generator in &theirs.generators {
+        for generator in theirs.generators.iter().filter(|g| args.get(1).is_none_or(|prefix| g.uuid.to_string().starts_with(prefix))) {
             let Some(rebuilt) = ours.generators.iter().find(|g| g.uuid == generator.uuid) else {
                 println!("  {}: Kelvin's board has no such generator", generator.uuid);
                 continue;
@@ -390,12 +392,16 @@ pub fn gui_oracle(args: &[&str]) -> ExitCode {
         }
         let (kicad_joined, our_joined) = (tracks(theirs.tracks.iter(), true, &theirs.nets), tracks(ours.tracks.iter(), true, &ours.nets));
         let (missing, extra) = (surplus(&kicad_joined, &our_joined), surplus(&our_joined, &kicad_joined));
-        if args.first().is_some() {
+        if args.len() == 1 {
             for (label, a, b) in [("KiCad only", &kicad_joined, &our_joined), ("Kelvin only", &our_joined, &kicad_joined)] {
                 for (key, count) in a.iter().filter(|(key, count)| **count > b.get(*key).copied().unwrap_or(0)).take(12) {
                     println!("  {label} x{count}: {key}");
                 }
             }
+        }
+        if args.len() > 1 {
+            println!("{name}: generators selected, equal {equal}");
+            continue;
         }
         if equal == theirs.generators.len() && missing == 0 && extra == 0 {
             boards_equal += 1;

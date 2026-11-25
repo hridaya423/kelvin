@@ -509,7 +509,7 @@ fn a_run_shows_the_vectors_that_exist_while_it_goes_and_a_stop_ends_it() {
             }
         }
     })));
-    let netlist = ".title live\nV1 in 0 pulse(0 1 0 1n 1n 1u 2u)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 1\n.end\n";
+    let netlist = ".title live\nV1 in 0 pulse(0 1 0 1n 1n 1u 2u)\nR1 in out 1k\nC1 out 0 1n\n.tran 1n 5m\n.end\n";
     let session = Session { netlist: netlist.to_string(), timeout: Some(Duration::from_secs(120)), live, ..Session::default() };
     let outcome = ngspice.run_with(&session, Some(&stop));
     assert_eq!(outcome.err().map(|error| error.0), Some(CANCELLED.to_string()), "the stop ends the run");

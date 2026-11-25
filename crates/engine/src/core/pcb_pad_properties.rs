@@ -292,14 +292,20 @@ impl Edit<'_> {
         }
         if let Some(value) = nullable(args, "solder_mask_margin")? {
             pad.padstack.solder_mask_margin = value;
+            pad.padstack.back_solder_mask_margin = value;
         }
         if let Some(value) = nullable(args, "solder_paste_margin")? {
             pad.padstack.solder_paste_margin = value;
+            pad.padstack.back_solder_paste_margin = value;
         }
-        match args.opt_json("solder_paste_margin_ratio") {
-            None => {}
-            Some(Json::Null) => pad.padstack.solder_paste_margin_ratio = None,
-            Some(value) => pad.padstack.solder_paste_margin_ratio = Some(fraction(value.as_f64().ok_or_else(|| bad("solder_paste_margin_ratio", "expected null or a number"))?)),
+        let ratio = match args.opt_json("solder_paste_margin_ratio") {
+            None => None,
+            Some(Json::Null) => Some(None),
+            Some(value) => Some(Some(fraction(value.as_f64().ok_or_else(|| bad("solder_paste_margin_ratio", "expected null or a number"))?))),
+        };
+        if let Some(ratio) = ratio {
+            pad.padstack.solder_paste_margin_ratio = ratio;
+            pad.padstack.back_solder_paste_margin_ratio = ratio;
         }
         if let Some(mode) = args.opt_text("zone_custom_shape") {
             pad.padstack.custom_shape_in_zone_convexhull = mode == "convex_hull";

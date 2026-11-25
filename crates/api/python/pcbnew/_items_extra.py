@@ -211,18 +211,18 @@ class EDA_ITEM_EXTRA:
     def Sort(aLeft, aRight):
         return False
 
-    def _describe(self, provider, disambiguate, method):
+    def _describe(self, provider, disambiguate, full, method):
         check_units_provider(provider, method)
         board = self._board
         identity = self.m_Uuid.AsString()
         if board is None or board._session is None or not identity:
             return "Undefined item description for " + self._class_name
         board._flush()
-        answer = board._session.query("item.description", item=identity, units=UNITS_NAMES.get(provider.GetUserUnits(), 2), disambiguate=disambiguate)
+        answer = board._session.query("item.description", item=identity, units=UNITS_NAMES.get(provider.GetUserUnits(), 2), disambiguate=disambiguate, full=bool(full))
         return answer["text"]
 
     def GetItemDescription(self, aUnitsProvider, aFull):
-        return self._describe(aUnitsProvider, False, "GetItemDescription")
+        return self._describe(aUnitsProvider, False, aFull, "GetItemDescription")
 
     def DisambiguateItemDescription(self, aUnitsProvider, aFull):
-        return self._describe(aUnitsProvider, True, "DisambiguateItemDescription")
+        return self._describe(aUnitsProvider, True, aFull, "DisambiguateItemDescription")

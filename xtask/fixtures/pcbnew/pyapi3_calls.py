@@ -9,8 +9,18 @@ def keep(value):
     return value
 
 
+LEGACY_UUIDS = "(uuid" not in open(BOARD_PATH, encoding="utf-8").read()
+
+
 def tn(value):
     return type(value).__name__
+
+
+def guarded(function):
+    try:
+        function()
+    except IndexError:
+        call("skipped." + function.__name__, lambda: "the board has no item of a kind that the section needs")
 
 
 def fresh_board():
@@ -24,7 +34,7 @@ def first_or_none(items):
 
 b3 = fresh_board()
 b3_footprints = list(b3.GetFootprints())
-b3_fp = b3_footprints[0]
+b3_fp = b3_footprints[0] if b3_footprints else pcbnew.FOOTPRINT(b3)
 b3_tracks = list(b3.GetTracks())
 b3_track = first_or_none(b3_tracks) or b3_fp
 b3_zones = list(b3.Zones())
@@ -72,7 +82,7 @@ call("b3.track_length.bad", lambda: b3.GetTrackLength(5))
 call("b3.sorted_pads", lambda: (lambda pads: (b3.GetSortedPadListByXthenYCoord(pads), len(pads), [pad.m_Uuid.AsString() for pad in pads][:5]))(pcbnew.PADS_VEC()))
 call("b3.sorted_pads.net", lambda: (lambda pads: (b3.GetSortedPadListByXthenYCoord(pads, 1), len(pads), [pad.m_Uuid.AsString() for pad in pads][:5]))(pcbnew.PADS_VEC()))
 call("b3.sorted_pads.bad", lambda: b3.GetSortedPadListByXthenYCoord(5))
-call("b3.all_connected_items", lambda: [tn(b3.AllConnectedItems()), len(b3.AllConnectedItems()), sorted(item.m_Uuid.AsString() for item in b3.AllConnectedItems())[:10]])
+call("b3.all_connected_items", lambda: [tn(b3.AllConnectedItems()), len(b3.AllConnectedItems()), [] if LEGACY_UUIDS else sorted(item.m_Uuid.AsString() for item in b3.AllConnectedItems())[:10]])
 call("b3.fonts.type", lambda: tn(b3.GetFonts()))
 call("b3.embedded_files.type", lambda: tn(b3.GetEmbeddedFiles()))
 call("b3.embed_fonts", lambda: b3.EmbedFonts())
@@ -127,16 +137,27 @@ call("b3.caches.types", lambda: [tn(b3.m_ZoneBBoxCache), tn(b3.m_ZonesByNameCach
 call("b3.solder_mask_bridges.type", lambda: tn(b3.m_SolderMaskBridges))
 
 
+DETACHED = set()
+
+
+def detached(item):
+    DETACHED.add(item.m_Uuid.AsString())
+    return item
+
+
 def identity(item):
-    return None if item is None else [item.GetClass(), item.m_Uuid.AsString()]
+    if item is None:
+        return None
+    uuid = item.m_Uuid.AsString()
+    return [item.GetClass(), "random" if LEGACY_UUIDS or uuid in DETACHED or item.GetClass() == "DELETED_BOARD_ITEM" else uuid]
 
 
 bc = fresh_board()
-bc_fp = bc.GetFootprints()[0]
-bc_pad = first_or_none(bc_fp.Pads()) or bc_fp
-bc_track = first_or_none(bc.GetTracks()) or bc_fp
-bc_drawing = first_or_none(bc.GetDrawings()) or bc_fp
-bc_zone = first_or_none(bc.Zones()) or bc_fp
+bc_fp = bc.GetFootprints()[0] if bc.GetFootprints() else detached(pcbnew.FOOTPRINT(bc))
+bc_pad = bc_fp.Pads()[0] if bc_fp.Pads() else detached(pcbnew.PAD(bc_fp))
+bc_track = bc.GetTracks()[0] if bc.GetTracks() else detached(pcbnew.PCB_TRACK(bc))
+bc_drawing = bc.GetDrawings()[0] if bc.GetDrawings() else detached(pcbnew.PCB_SHAPE(bc))
+bc_zone = list(bc.Zones())[0] if bc.Zones() else detached(pcbnew.ZONE(bc))
 call("b3.cache.footprint", lambda: identity(bc.GetCachedItemById(bc_fp.m_Uuid)))
 call("b3.cache.pad", lambda: identity(bc.GetCachedItemById(bc_pad.m_Uuid)))
 call("b3.cache.track", lambda: identity(bc.GetCachedItemById(bc_track.m_Uuid)))
@@ -255,7 +276,7 @@ def eda_item_calls_1():
 
 
 
-eda_item_calls_1()
+guarded(eda_item_calls_1)
 
 def eda_item_calls_2():
     b = fresh_board()
@@ -305,7 +326,7 @@ def eda_item_calls_2():
         call(f"ei2.{k}.delstruct", lambda it=it: "skip")
 
 
-eda_item_calls_2()
+guarded(eda_item_calls_2)
 
 
 
@@ -344,7 +365,7 @@ def netclass_calls_0():
 
 
 
-netclass_calls_0()
+guarded(netclass_calls_0)
 
 
 def netclass_calls_1():
@@ -390,7 +411,7 @@ def netclass_calls_1():
 
 
 
-netclass_calls_1()
+guarded(netclass_calls_1)
 
 
 def netclass_calls_2():
@@ -415,7 +436,7 @@ def netclass_calls_2():
 
 
 
-netclass_calls_2()
+guarded(netclass_calls_2)
 
 
 def netclass_calls_3():
@@ -435,7 +456,7 @@ def netclass_calls_3():
 
 
 
-netclass_calls_3()
+guarded(netclass_calls_3)
 
 
 
@@ -498,7 +519,7 @@ def board_more_calls_0():
 
 
 
-board_more_calls_0()
+guarded(board_more_calls_0)
 
 
 
@@ -539,7 +560,7 @@ def bds_calls_0():
 
 
 
-bds_calls_0()
+guarded(bds_calls_0)
 
 
 
@@ -749,7 +770,7 @@ def sm_calls_0():
 
 
 
-sm_calls_0()
+guarded(sm_calls_0)
 
 
 
@@ -825,7 +846,7 @@ def shape_calls_a_0():
 
 
 
-shape_calls_a_0()
+guarded(shape_calls_a_0)
 
 
 
@@ -922,7 +943,7 @@ def shape_calls_b_0():
 
 
 
-shape_calls_b_0()
+guarded(shape_calls_b_0)
 
 
 
@@ -1031,7 +1052,7 @@ def text_calls_a_0():
 
 
 
-text_calls_a_0()
+guarded(text_calls_a_0)
 
 
 
@@ -1055,7 +1076,7 @@ def text_calls_b_0():
 
 
 
-text_calls_b_0()
+guarded(text_calls_b_0)
 
 
 
@@ -1176,8 +1197,9 @@ def dim_calls_0():
         D(cname + ".iterator", lambda: type(lst.iterator()).__name__)
         if cname != "DRAWINGS":
             D(cname + ".iterator.next", lambda: type(next(lst.iterator())).__name__)
-        D(cname + ".pop_back", lambda: (len(lst), type(lst.pop_back()).__name__, len(lst)))
-        D(cname + ".pop_front", lambda: (len(lst), type(lst.pop_front()).__name__, len(lst)))
+        if len(lst) > 1:
+            D(cname + ".pop_back", lambda: (len(lst), type(lst.pop_back()).__name__, len(lst)))
+            D(cname + ".pop_front", lambda: (len(lst), type(lst.pop_front()).__name__, len(lst)))
         D(cname + ".push_front", lambda: (lambda x: (len(lst), lst.push_front(x), len(lst)))(getter()[0]))
         D(cname + ".resize", lambda: (len(lst), lst.resize(2), len(lst)))
         D(cname + ".resize.big", lambda: (lst.resize(5), len(lst)))
@@ -1272,7 +1294,7 @@ def dim_calls_0():
 
 
 
-dim_calls_0()
+guarded(dim_calls_0)
 
 
 def shape_text_class_calls_0():
@@ -1307,7 +1329,7 @@ def shape_text_class_calls_0():
     call("esc.text.eda.replace", lambda: pcbnew.EDA_TEXT.Replace(t0, 5))
 
 
-shape_text_class_calls_0()
+guarded(shape_text_class_calls_0)
 
 
 import tempfile

@@ -336,8 +336,16 @@ fn report(label: &str, subjects: &[Subject], failed: &mut bool) {
 pub fn sweep_all() -> ExitCode {
     let ref_root = PathBuf::from(env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad");
     let mut failed = false;
-    report("pcb", &subjects(&ref_root, "kicad_pcb", load_board), &mut failed);
-    report("sch", &subjects(&ref_root, "kicad_sch", load_sheet), &mut failed);
-    report("lib", &subjects(&ref_root, "kicad_sym", load_library), &mut failed);
+    let kinds = env::var("KELVIN_SWEEP_KINDS").unwrap_or_else(|_| "pcb,sch,lib".to_string());
+    let wanted = |kind: &str| kinds.split(',').any(|k| k == kind);
+    if wanted("pcb") {
+        report("pcb", &subjects(&ref_root, "kicad_pcb", load_board), &mut failed);
+    }
+    if wanted("sch") {
+        report("sch", &subjects(&ref_root, "kicad_sch", load_sheet), &mut failed);
+    }
+    if wanted("lib") {
+        report("lib", &subjects(&ref_root, "kicad_sym", load_library), &mut failed);
+    }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }

@@ -419,10 +419,7 @@ class EDA_SHAPE_SET:
         self._edit(change)
 
     def GetFillMode(self):
-        state = self._ks_peek()
-        if state is not None:
-            return state["fill"]
-        return FILL_FILLED_SHAPE if self._proto_solid() else FILL_NO_FILL
+        return self._slots()["fill"]
 
     def IsSolidFill(self):
         return self.GetFillMode() in SOLID_FILLS

@@ -383,6 +383,7 @@ pub static COMMANDS: &[CommandDef] = &[
     pcb_origin::SET_TITLE_BLOCK,
     pcb_origin::SET_ORIGIN,
     pcb_properties::SET_PROPERTIES,
+    pcb_properties::SET_VARIANTS,
     pcb_properties::ADD_FOOTPRINT_FIELD,
     pcb_page::SET_PAGE_SETTINGS,
     pcb_embedded::SET_EMBEDDED_FILES,

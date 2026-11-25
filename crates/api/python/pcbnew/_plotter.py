@@ -168,11 +168,10 @@ def _plot_gerber_layer(board, options, layer, target, common=()):
         raise ValueError(f"no plot layer {layer}")
     source = board._export_path()
     arguments = [_program(), "pcb", "export", "gerbers", "--layers", name, "--no-protel-ext"]
-    if common:
-        names = [canonical_layer_name(item) for item in (layer, *common)]
-        if not all(names):
-            raise ValueError(f"no plot layer in {list(common)}")
-        arguments += ["--plot-sequence", ",".join(names)]
+    names = [canonical_layer_name(item) for item in (layer, *common)]
+    if not all(names):
+        raise ValueError(f"no plot layer in {list(common)}")
+    arguments += ["--plot-sequence", ",".join(names)]
     if not options.GetUseGerberX2format():
         arguments.append("--no-x2")
     if not options.GetIncludeGerberNetlistInfo():

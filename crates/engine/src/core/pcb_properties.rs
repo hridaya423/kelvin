@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::pcb::board::BoardVariant;
 use crate::pcb::text::{Field, FieldId, Text};
 
 use super::args::{ArgDef, ArgKind, Args};
@@ -18,6 +19,18 @@ pub const SET_PROPERTIES: CommandDef = CommandDef {
     args: &[ArgDef::new("properties", ArgKind::Json, "An object that maps each property name to its text value.").required()],
     kicad_actions: &[],
     run: set_properties,
+};
+
+pub const SET_VARIANTS: CommandDef = CommandDef {
+    name: "board.set_variants",
+    title: "Set the board variants",
+    description: "Replaces the variant list of the board and its current variant, as BOARD::SetVariantNames, SetVariantDescription and SetCurrentVariant leave them. The pcbnew Python module sends it before it saves a board.",
+    args: &[
+        ArgDef::new("variants", ArgKind::Json, "A list of objects with the text values name and description.").required(),
+        ArgDef::new("current", ArgKind::Text, "The current variant, empty for the default.").required(),
+    ],
+    kicad_actions: &[],
+    run: set_variants,
 };
 
 pub const ADD_FOOTPRINT_FIELD: CommandDef = CommandDef {
@@ -55,4 +68,12 @@ fn set_properties(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         settings.properties = properties;
         Ok(())
     })
+}
+
+fn set_variants(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
+    let list = args.json("variants").as_array().ok_or_else(|| CommandError::argument("variants", "expected a list of objects".to_string()))?;
+    let text = |entry: &serde_json::Value, key: &str| entry.get(key).and_then(|value| value.as_str()).map(str::to_string).ok_or_else(|| CommandError::argument("variants", format!("an entry has no text value {key:?}")));
+    let variants = list.iter().map(|entry| Ok(BoardVariant { name: text(entry, "name")?, description: text(entry, "description")? })).collect::<Result<Vec<_>, CommandError>>()?;
+    commit.set_board_variants(variants, args.text("current").to_string());
+    Ok(())
 }

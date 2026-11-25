@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::geom::shape::Shape;
+use crate::geom::shape_arc::ShapeArc;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -18,6 +19,7 @@ use crate::pcb::length_delay::tuning_profiles::{
 use crate::pcb::pad::PadAttrib;
 use crate::pcb::setup::{Stackup, StackupItem, StackupItemType};
 use crate::project::project_file::NetClass;
+use crate::router::pns_arc::Arc;
 use crate::router::pns_item::{BoardItemKind, BoardItemRef, ItemId};
 use crate::router::pns_itemset::{ItemSet, SetEntry};
 use crate::router::pns_layerset::PnsLayerRange;
@@ -184,6 +186,26 @@ fn topology_assemble_tuning_path_starts_from_via() {
     let pads = BTreeSet::from([start_pad, end_pad]);
     assert_eq!(pads, BTreeSet::from([Some(ids.pad_a), Some(ids.pad_b)]));
     assert_eq!(path.items.len(), 3);
+}
+
+#[test]
+fn topology_assemble_tuning_path_from_a_fanout_via_starts_with_the_arc() {
+    let resolver = MockRuleResolver::default();
+    let iface = MockIface::new(&resolver);
+    let mut world = world(&resolver);
+    let first = world.add_segment(World::ROOT, segment((0, 0), (3000000, 0), F_CU, NET, 200000), false).unwrap();
+    let via = world.add_via(World::ROOT, through_via((3000000, 0), NET));
+    let mut arc = Arc::new(ShapeArc::new(V2::new(5000000, 0), V2::new(4000000, 1000000), V2::new(3000000, 0), 200000), NET);
+    arc.base.layers = PnsLayerRange::single(F_CU);
+    let arc = world.add_arc(World::ROOT, arc, false).unwrap();
+    world.add_segment(World::ROOT, segment((3000000, 0), (3000000, -2000000), B_CU, NET, 200000), false).unwrap();
+
+    let topo = Topology::new(World::ROOT, Some(&iface));
+    let path = topo.assemble_tuning_path(&world, &iface, &TuningBoardItems::default(), via, None, None);
+
+    let line = path.items[0].get(&world).as_line().expect("a line");
+    assert_eq!(line.links, vec![arc]);
+    assert!(first < arc);
 }
 
 fn rect_solid(center: (i32, i32), w: i32, h: i32, uuid: u8) -> Solid {

@@ -191,20 +191,17 @@ impl Ray2d {
 
 pub fn intersect_segment(start_a: [f32; 2], end_minus_start_a: [f32; 2], start_b: [f32; 2], end_minus_start_b: [f32; 2]) -> bool {
     let rxs = end_minus_start_a[0] * end_minus_start_b[1] - end_minus_start_a[1] * end_minus_start_b[0];
-    if rxs.abs() > f32::EPSILON {
-        let inv_rxs = 1.0 / rxs;
-        let pq = [start_b[0] - start_a[0], start_b[1] - start_a[1]];
-        let t = (pq[0] * end_minus_start_b[1] - pq[1] * end_minus_start_b[0]) * inv_rxs;
-        if t < 0.0 || t > 1.0 {
-            return false;
-        }
-        let u = (pq[0] * end_minus_start_a[1] - pq[1] * end_minus_start_a[0]) * inv_rxs;
-        if u < 0.0 || u > 1.0 {
-            return false;
-        }
-        return true;
+    if rxs.abs() <= f32::EPSILON {
+        return false;
     }
-    false
+    let inv_rxs = 1.0 / rxs;
+    let pq = [start_b[0] - start_a[0], start_b[1] - start_a[1]];
+    let t = (pq[0] * end_minus_start_b[1] - pq[1] * end_minus_start_b[0]) * inv_rxs;
+    if !(0.0..=1.0).contains(&t) {
+        return false;
+    }
+    let u = (pq[0] * end_minus_start_a[1] - pq[1] * end_minus_start_a[0]) * inv_rxs;
+    (0.0..=1.0).contains(&u)
 }
 
 #[cfg(test)]

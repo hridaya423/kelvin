@@ -1,3 +1,4 @@
+import functools
 import os
 
 from . import _constants as C
@@ -70,6 +71,44 @@ def board_item_view(item):
     view = BOARD_ITEM_VIEW()
     view._target = item
     return view
+
+
+_DIGITS = frozenset("0123456789")
+
+
+def _str_num_cmp(first, second):
+    i = j = 0
+    while i < len(first) and j < len(second):
+        c1, c2 = first[i], second[j]
+        if c1 in _DIGITS and c2 in _DIGITS:
+            nb1 = nb2 = 0
+            while True:
+                nb1 = nb1 * 10 + int(first[i])
+                i += 1
+                if i >= len(first) or first[i] not in _DIGITS:
+                    break
+            while True:
+                nb2 = nb2 * 10 + int(second[j])
+                j += 1
+                if j >= len(second) or second[j] not in _DIGITS:
+                    break
+            if nb1 != nb2:
+                return -1 if nb1 < nb2 else 1
+            c1 = first[i] if i < len(first) else "\0"
+            c2 = second[j] if j < len(second) else "\0"
+        if c1 != c2:
+            return -1 if c1 < c2 else 1
+        i += i < len(first)
+        j += j < len(second)
+    if i == len(first) and j != len(second):
+        return -1
+    return 1 if i != len(first) and j == len(second) else 0
+
+
+def _sort_variant_names(first, second):
+    if (first == DEFAULT_VARIANT) != (second == DEFAULT_VARIANT):
+        return -1 if first == DEFAULT_VARIANT else 1
+    return _str_num_cmp(first, second)
 
 
 def _find_name(names, wanted):
@@ -195,7 +234,16 @@ class BOARD_EXTRA:
         state = self.__dict__.get("_variants")
         if state is None:
             state = self.__dict__["_variants"] = {"names": [], "descriptions": {}, "current": ""}
+            if self._session is not None:
+                answer = self._session.query("board.variants")
+                state["names"] = [variant["name"] for variant in answer["variants"]]
+                state["descriptions"] = {variant["name"]: variant["description"] for variant in answer["variants"] if variant["description"]}
+                state["current"] = answer["current"]
         return state
+
+    def _variant_list(self):
+        state = self._variant_state()
+        return [{"name": name, "description": state["descriptions"].get(name, "")} for name in state["names"]], state["current"]
 
     def GetVariantNames(self):
         return pointer("std::vector< wxString,std::allocator< wxString > > *", self._variant_state()["names"])
@@ -227,7 +275,7 @@ class BOARD_EXTRA:
         return state["descriptions"].get(_find_name(state["names"], name), "")
 
     def GetVariantNamesForUI(self):
-        return [DEFAULT_VARIANT] + list(self._variant_state()["names"])
+        return sorted([DEFAULT_VARIANT] + self._variant_state()["names"], key=functools.cmp_to_key(_sort_variant_names))
 
     def AddVariant(self, aVariantName):
         state = self._variant_state()

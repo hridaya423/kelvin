@@ -51,8 +51,14 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
     Ok(match name {
         "board.polygon_outlines" => polygon_outlines(board, arguments),
         "board.project" => project(engine, board),
+        "board.variants" => json!({ "variants": board.variants.iter().map(|variant| json!({ "name": variant.name, "description": variant.description })).collect::<Vec<_>>(), "current": board.current_variant }),
+        "board.project_files" => match super::document::project_texts(engine, arguments.text("stem")) {
+            Some((project, local)) => json!({ "project": project, "local_settings": local }),
+            None => Value::Null,
+        },
         "board.properties" => json!({ "properties": board.properties }),
         "board.generators" => json!({ "count": board.generators.len() }),
+        "board.drawing_order" => json!({ "ids": board.drawings.iter().map(|drawing| drawing.uuid().to_string()).collect::<Vec<_>>() }),
         _ => return super::query_item::answer(engine, board, connectivity, name, arguments),
     })
 }

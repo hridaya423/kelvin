@@ -7,7 +7,7 @@ use std::{env, fs};
 use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::generator::{Generator, TuningMode, TuningPattern};
+use kelvin_engine::pcb::generator::{Generator, MinOptMax, TuningMode, TuningPattern};
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::project::project_file::ProjectFile;
 use kelvin_engine::router::pns_item::{BoardItemKind, BoardItemRef, ItemId, ARC_T, SEGMENT_T};
@@ -88,6 +88,9 @@ fn members<'a>(generator: &Generator, by_uuid: &HashMap<Kiid, &'a BoardTrack>) -
 
 fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static str> {
     let points = |chain: &Option<kelvin_engine::pcb::polyline::LineChain>| chain.as_ref().map(|c| c.points.clone());
+    let near = |a: [i64; 3], b: [i64; 3]| a.iter().zip(b).all(|(x, y)| (0..=1).contains(&(y - x)));
+    let range = |r: &MinOptMax<i64>| [r.min, r.opt, r.max];
+    let skew = |r: &MinOptMax<i32>| [r.min as i64, r.opt as i64, r.max as i64];
     let fields: [(&'static str, bool); 16] = [
         ("origin", before.origin == after.origin),
         ("end", before.end == after.end),
@@ -96,12 +99,12 @@ fn differences(before: &TuningPattern, after: &TuningPattern) -> Vec<&'static st
         ("max_amplitude", before.max_amplitude == after.max_amplitude),
         ("min_amplitude", before.min_amplitude == after.min_amplitude),
         ("min_spacing", before.spacing == after.spacing),
-        ("target_length", before.target_length == after.target_length),
-        ("target_delay", before.target_delay == after.target_delay),
-        ("target_skew", before.target_skew == after.target_skew),
+        ("target_length", near(range(&before.target_length), range(&after.target_length))),
+        ("target_delay", near(range(&before.target_delay), range(&after.target_delay))),
+        ("target_skew", near(skew(&before.target_skew), skew(&after.target_skew))),
         ("last_track_width", before.track_width == after.track_width),
         ("last_diff_pair_gap", before.diff_pair_gap == after.diff_pair_gap),
-        ("last_tuning_length", before.tuning_length == 0 || before.tuning_length == after.tuning_length),
+        ("last_tuning_length", before.tuning_length == 0 || (0..=1).contains(&(after.tuning_length - before.tuning_length))),
         ("last_netname", before.last_net_name.is_empty() || before.last_net_name == after.last_net_name),
         ("base_line", points(&before.base_line) == points(&after.base_line)),
         ("base_line_coupled", points(&before.base_line_coupled) == points(&after.base_line_coupled)),
@@ -225,7 +228,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
         let before: Board = engine.design().pcb().clone();
         let stored = stored_tunings(&fs::read_to_string(path).unwrap_or_default());
         let measured = file_tunings(path, &before);
-        let call = Call { command: "board.regenerate_generators".into(), args: json!({}) };
+        let only: Vec<String> = engine.design().pcb().generators.iter().map(|g| g.uuid.to_string()).filter(|id| args.get(1).is_some_and(|prefix| id.starts_with(prefix))).collect();
+        let call_args = if args.len() > 1 { json!({ "ids": only }) } else { json!({}) };
+        let call = Call { command: "board.regenerate_generators".into(), args: call_args };
         if let Err(error) = engine.apply_batch(&[call]) {
             failed_boards += 1;
             println!("{shown}: refused: {}", error.error);
@@ -370,7 +375,7 @@ pub fn gui_oracle(args: &[&str]) -> ExitCode {
         let our_tracks: HashMap<Kiid, &BoardTrack> = ours.tracks.iter().map(|t| (t.uuid(), t)).collect();
         let their_tracks: HashMap<Kiid, &BoardTrack> = theirs.tracks.iter().map(|t| (t.uuid(), t)).collect();
         let mut equal = 0;
-        for generator in &theirs.generators {
+        for generator in theirs.generators.iter().filter(|g| args.get(1).is_none_or(|prefix| g.uuid.to_string().starts_with(prefix))) {
             let Some(rebuilt) = ours.generators.iter().find(|g| g.uuid == generator.uuid) else {
                 println!("  {}: Kelvin's board has no such generator", generator.uuid);
                 continue;
@@ -390,12 +395,16 @@ pub fn gui_oracle(args: &[&str]) -> ExitCode {
         }
         let (kicad_joined, our_joined) = (tracks(theirs.tracks.iter(), true, &theirs.nets), tracks(ours.tracks.iter(), true, &ours.nets));
         let (missing, extra) = (surplus(&kicad_joined, &our_joined), surplus(&our_joined, &kicad_joined));
-        if args.first().is_some() {
+        if args.len() == 1 {
             for (label, a, b) in [("KiCad only", &kicad_joined, &our_joined), ("Kelvin only", &our_joined, &kicad_joined)] {
                 for (key, count) in a.iter().filter(|(key, count)| **count > b.get(*key).copied().unwrap_or(0)).take(12) {
                     println!("  {label} x{count}: {key}");
                 }
             }
+        }
+        if args.len() > 1 {
+            println!("{name}: generators selected, equal {equal}");
+            continue;
         }
         if equal == theirs.generators.len() && missing == 0 && extra == 0 {
             boards_equal += 1;

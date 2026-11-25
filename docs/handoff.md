@@ -1,5 +1,7 @@
 # Kelvin: handoff at the stop of 2026-11-23
 
+**STOPPED on 2026-11-25 by the user's order of 2026-11-24. No agent runs. Start nothing until the user says go; the next phases (speed, then polish) are the user's to start. The state, the rows that are left, the open findings and one incident with the user's `kicad_common.json` are in the entry of 2026-11-25 in `progress.md`.**
+
 **Resumed on 2026-11-24 by the user's order. The stop of 2026-11-23 is over. The present state is the first entry of 2026-11-24 in `progress.md`; the process is `docs/briefs/finish.md`. Sections 1 and 2 below describe the state at the stop: all lane heads are merged since then.**
 
 - The relay's own handoff (the Macs, the SSH route, the desktop route, the user's open decisions): `C:\Users\mukes\AppData\Local\Temp\kelvin-relay-handoff-2026-11-23.md`. Read it too; its text is not copied here.

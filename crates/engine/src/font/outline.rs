@@ -237,7 +237,6 @@ pub struct OutlineFont {
     fake_bold: bool,
     fake_italic: bool,
     units_per_em: i64,
-    rounds_ppem: bool,
 }
 
 impl OutlineFont {
@@ -247,8 +246,6 @@ impl OutlineFont {
         let face = rustybuzz::Face::from_slice(data, found.face_index)?;
         let outlines = FontRef::from_index(data, found.face_index).ok()?.outline_glyphs();
         let units_per_em = face.units_per_em() as i64;
-        let is_truetype = face.tables().glyf.is_some();
-        let head_flags = face.raw_face().table(Tag::from_bytes(b"head")).filter(|head| head.len() >= 18).map(|head| u16::from_be_bytes([head[16], head[17]])).unwrap_or(0);
         Some(OutlineFont {
             face,
             outlines,
@@ -258,7 +255,6 @@ impl OutlineFont {
             fake_bold: matches!(found.result, FindResult::MissingBold | FindResult::MissingBoldItal),
             fake_italic: matches!(found.result, FindResult::MissingItal | FindResult::MissingBoldItal),
             units_per_em,
-            rounds_ppem: is_truetype && head_flags & 8 != 0,
         })
     }
 
@@ -338,14 +334,8 @@ impl OutlineFont {
     fn scales(&self, char_size: i32) -> Scales {
         let scaled = (char_size as i64 * GLYPH_RESOLUTION + 36) / 72;
         let advance = ft_div_fix(scaled, self.units_per_em);
-        let outline = if self.rounds_ppem { ft_div_fix(((scaled + 32) >> 6) << 6, self.units_per_em) } else { advance };
-        let ascender = ft_mul_fix(self.face.ascender() as i64, outline);
-        let descender = ft_mul_fix(self.face.descender() as i64, outline);
-        let (ascender, descender) = if self.rounds_ppem {
-            ((ascender + 32) & !63, (descender + 32) & !63)
-        } else {
-            ((ascender + 63) & !63, descender & !63)
-        };
+        let ascender = (ft_mul_fix(self.face.ascender() as i64, advance) + 63) & !63;
+        let descender = ft_mul_fix(self.face.descender() as i64, advance) & !63;
         Scales { char_size, pixels: scaled, advance, ascender: ascender as i32, descender: descender as i32 }
     }
 

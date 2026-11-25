@@ -61,3 +61,20 @@ Gate runs go through `compare.py` directly with a copy of the fixtures, the pack
 - Item 3 (`lset.*`) does not reproduce: the `lset` calls are equal on the notes-b slice of 11 corpus boards (`connect`, `issue14008`, `api_kitchen_sink`, `custom_pads`, `issue12831`, `issue10697`, `groups_load_save`, `footprints_load_save`, `issue14130`, `issue18142`, `component_classes`) and in the whole-suite runs of `connect` and `issue12831`.
 - Open, found on the way (whole suite on `connect`, 41 of 80,015 different, not in the six items): 3 `GetEffectiveShape` calls of `pad3` raise `TypeError`; `pad2.mut.clone.ZoneLayerOverride`; `b3.sorted_pads` (pad order); `ei1.text.desc2` (trailing space of a text description); `nc.ns.composite` (`netclasses_map` size 0, KiCad 6); about 30 dimension calls (`ed.PCB_DIM_*.Update*`, `ChangeHeight`, `dimu.*`) raise `ApiError`. `issue12831`: `edit.zone_fill.digest` (zone fill lane); both sides stop with exit code 1 at `pad2.mut.clone.bad.angle`.
 - User settings check: `sh C:/kelvin-build/user-files-check` reports the write time 2026-11-24 22:24:35 of the user's `kicad_common.json` or `kicad.json`, the one that the plugins agent wrote down above. I started `kicad-cli` only through `C:/kelvin-build/kcli` (once, for `export svg` and `export gerbers` on a copy of `connect`).
+
+## Update 2026-11-25, later (agent pyapi3)
+
+Done and committed on `t3/pcbnew-python-bindings-1` (merged `dev`; `cargo check --workspace --all-targets` passes; `cargo xtask comments` reports 0 forbidden):
+
+- `connect` whole suite: 80,015 of 80,015 equal (was 41 different). Fixes: `GetEffectiveShape` on pads, `PAD` copy drops the zone layer overrides, `GetSortedPadListByXthenYCoord` (query `board.sorted_pads`, MSVC sort order), item description ellipsis (`aFull`), default net class description, custom pad shapes in `PADSTACK.Compare`, pad solder mask and paste margins on both sides (engine parse, pack, unpack, setters), `BOARD_DESIGN_SETTINGS.LoadFromFile`, and the dimension calls (`commit.rs`: a Python session keeps items on layers that the board does not enable).
+- `issue12831` reaches its end: 72,572 of 72,573 equal; the one difference is `edit.zone_fill.digest` (zone fill lane).
+- `issue4257` (v20200119, no project file): 71,672 of 71,677 equal. Fixes: legacy `(setup` keys in `BOARD_DESIGN_SETTINGS` (`_design.py`, port of `parseSetup`/`parseDefaults`: track width list, via sizes, edge clearance, line and text values, dimension units and precision), the `host` token as generator, and the three legacy flags and `(visible_elements ...)` (`strtol` saturates at 0x7FFFFFFF) read from the board file (`_board_extra.py`). The last two fixes and the UUID masking came after this run; they are checked on a targeted repro (equal to KiCad), not on a whole-suite rerun.
+- Gate harness: `compare.py` turns off the Windows crash dialog for its child processes (a crashed oracle once held the run for 80 minutes). `pyapi_plugins_calls.py` skips the board DSN export on `issue4257`, where KiCad's own Python crashes.
+- `pyapi3_calls.py` masks random UUIDs on boards without `(uuid` (`LEGACY_UUIDS`).
+
+Open (no whole-suite rerun after the last fixes):
+
+- `custom_pads`, `issue22267`, `issue25580` ran at snapshot c6, before most fixes above. Their counts: 59,566 of 68,111 (oracle crash at `b3.zone_intersection.self`, 8,542 calls only on the Kelvin side), 74,360 of 78,015 (oracle crash, 3,653 calls only on the Kelvin side), 74,976 of 76,413 (712 missing; zones without uuid get random UUIDs in KiCad).
+- `issue18142` (zones with uuid, teardrops) was not run.
+- `ed.TRACKS.iterator.next` on `issue22267`: KiCad's container returns the static type `PCB_TRACK` for a via; Kelvin lists return the dynamic class.
+- `fp3.children[...]` footprint box on `issue25580`: KiCad's footprint box cache depends on call history; equal in isolation.

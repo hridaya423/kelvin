@@ -1,4 +1,5 @@
 import os
+import re
 
 from . import _constants as C
 from ._gal import GAL_SET
@@ -322,7 +323,11 @@ class BOARD_EXTRA:
             key = os.path.splitext(os.path.abspath(key))[0] if isinstance(key, str) else key
             bits = _PROJECT_VISIBLE_ITEMS.get(key)
             if bits is None:
-                bits = _PROJECT_VISIBLE_ITEMS[key] = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+                bits = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+                legacy = legacy_file_state(self)["items"]
+                if legacy is not None and 31 not in legacy._bits:
+                    bits = set(legacy._bits)
+                _PROJECT_VISIBLE_ITEMS[key] = bits
             self.__dict__["_visible_bits"] = bits
             self.__dict__["_project_key"] = key
         return bits
@@ -817,7 +822,8 @@ class BOARD_EXTRA:
 
     @property
     def m_LegacyVisibleItems(self):
-        return self.__dict__.setdefault("_legacy_visible_items", GAL_SET())
+        legacy = legacy_file_state(self)["items"]
+        return self.__dict__.setdefault("_legacy_visible_items", legacy if legacy is not None else GAL_SET())
 
     @m_LegacyVisibleItems.setter
     def m_LegacyVisibleItems(self, value):
@@ -852,9 +858,50 @@ class BOARD_EXTRA:
         return self._solder_mask_bridges
 
 
+MIN_VISIBILITY_BITS = tuple(item - C.GAL_LAYER_ID_START for item in (C.LAYER_PAD_PLATEDHOLES, C.LAYER_VIA_HOLES, C.LAYER_SELECT_OVERLAY, C.LAYER_GP_OVERLAY, C.LAYER_RATSNEST))
+LEGACY_FILE_FLAGS = {"m_LegacyDesignSettingsLoaded": "design", "m_LegacyNetclassesLoaded": "netclasses", "m_LegacyCopperEdgeClearanceLoaded": "edge"}
+
+
+def legacy_file_state(board):
+    state = board.__dict__.get("_legacy_file")
+    if state is not None:
+        return state
+    state = {"design": False, "netclasses": False, "edge": False, "items": None}
+    filename = getattr(getattr(board, "_session", None), "filename", None)
+    try:
+        with open(filename, encoding="utf-8") as handle:
+            text = handle.read()
+    except (OSError, TypeError):
+        text = ""
+    if text:
+        from ._design import _legacy_setup
+
+        setup = text[text.find("(setup") :] if "(setup" in text else ""
+        legacy = _legacy_setup(setup)
+        state["design"] = legacy["loaded"]
+        state["edge"] = legacy["edge"]
+        state["netclasses"] = re.search(r"^\s*\(net_class\s", text, re.MULTILINE) is not None
+        found = re.search(r"\(visible_elements\s+([0-9A-Fa-f]+)\)", setup)
+        if found:
+            visible = min(int(found.group(1), 16), 0x7FFFFFFF)
+            for position in MIN_VISIBILITY_BITS:
+                visible |= 1 << position
+            items = GAL_SET.DefaultVisible()
+            for position in range(32):
+                if visible & (1 << position):
+                    items._bits.add(position)
+                else:
+                    items._bits.discard(position)
+            state["items"] = items
+    board.__dict__["_legacy_file"] = state
+    return state
+
+
 def _legacy_flag(name):
     def get(self):
-        return self.__dict__.get("_" + name, False)
+        if "_" + name in self.__dict__:
+            return self.__dict__["_" + name]
+        return legacy_file_state(self)[LEGACY_FILE_FLAGS[name]]
 
     def set_(self, value):
         self.__dict__["_" + name] = _check(value, bool, name + "_set", 2, "bool")

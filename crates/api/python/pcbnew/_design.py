@@ -116,7 +116,7 @@ def _units(token):
 
 def _legacy_setup(setup):
     block = _block(setup, "setup")
-    found = {"loaded": False, "values": {}, "classes": {}, "track_widths": [], "vias": [], "pairs": []}
+    found = {"loaded": False, "edge": False, "values": {}, "classes": {}, "track_widths": [], "vias": [], "pairs": []}
     if block is None:
         return found
     nodes = _tree(block)
@@ -162,6 +162,7 @@ def _legacy_setup(setup):
                         update(name, "upright", True)
             elif key == "edge_clearance":
                 values["m_CopperEdgeClearance"] = _units(arguments[0])
+                found["edge"] = True
             elif key == "dimension_units":
                 values["m_DimensionUnitsMode"] = int(arguments[0])
             elif key == "dimension_precision":

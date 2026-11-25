@@ -159,6 +159,8 @@ class GERBER_WRITER(GENDRILL_WRITER_BASE):
 
 class IPC356D_WRITER:
     def __init__(self, board):
+        if not hasattr(board, "_export_path"):
+            raise TypeError("in method 'new_IPC356D_WRITER', argument 1 of type 'BOARD *'")
         self._board = board
         self._skip_unconnected = False
 
@@ -168,6 +170,8 @@ class IPC356D_WRITER:
         self._skip_unconnected = aDoNotExportUnconnectedPads
 
     def Write(self, full_file_name):
+        if not isinstance(full_file_name, str):
+            return True
         source = self._board._export_path()
         command = [_program(), "pcb", "export", "ipcd356", "--output", full_file_name] + (["--do-not-export-unconnected-pads"] if self._skip_unconnected else []) + [source]
         result = subprocess.run(command, capture_output=True, text=True)

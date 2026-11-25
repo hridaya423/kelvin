@@ -159,6 +159,8 @@ class KIID:
     AsStdString = AsString
 
     def Hash(self):
+        if not isinstance(self, KIID):
+            raise TypeError("in method 'KIID_Hash', argument 1 of type 'KIID const *'")
         mask = (1 << 64) - 1
         data = self._bytes()
         value = 0

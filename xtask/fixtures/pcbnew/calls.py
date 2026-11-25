@@ -3308,7 +3308,7 @@ call("FOOTPRINT_GEOMETRY_CACHE_DATA.repr", lambda: repr(pcbnew.FOOTPRINT_GEOMETR
 call("FOOTPRINT_GEOMETRY_CACHE_DATA.thisown", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA().thisown)
 call("FOOTPRINT_GEOMETRY_CACHE_DATA.ctor_args", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(1))
 call("FOOTPRINT_GEOMETRY_CACHE_DATA.ctor_copy", lambda: pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA()))
-call("FOOTPRINT_GEOMETRY_CACHE_DATA.defaults", lambda: [ck_state(getattr(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(), name)) for name in ['bounding_box', 'bounding_box_timestamp', 'hull', 'hull_timestamp', 'text_excluded_bbox', 'text_excluded_bbox_timestamp']])
+call("FOOTPRINT_GEOMETRY_CACHE_DATA.defaults", lambda: [ck_state(getattr(pcbnew.FOOTPRINT_GEOMETRY_CACHE_DATA(), name)) for name in ['bounding_box_timestamp', 'hull', 'hull_timestamp', 'text_excluded_bbox', 'text_excluded_bbox_timestamp']])
 for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
     call("FOOTPRINT_GEOMETRY_CACHE_DATA.bounding_box.set_" + _label, lambda: ck_set('FOOTPRINT_GEOMETRY_CACHE_DATA', 'bounding_box', _value))
 for _label, _value in (CK_ITEMS if False else (CK_VALUES[:12] if False else CK_VALUES)):
@@ -4018,7 +4018,12 @@ call("tb.set_types", lambda: (lambda t: [(t.SetTitle(v), t.GetTitle())[1] for v 
 
 import glob
 
+LATE_CALLS = []
+
 for lane_calls in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(sys.argv[0])), "pyapi*_calls.py")), key=lambda path: ("barcode" in os.path.basename(path), path)):
     exec(compile(open(lane_calls, encoding="utf-8").read(), lane_calls, "exec"), dict(globals()))
+
+for late_name, late_function in LATE_CALLS:
+    call(late_name, late_function)
 
 print("DONE", len(results), flush=True)

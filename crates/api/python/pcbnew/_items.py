@@ -962,10 +962,22 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
         return VIA_TYPES.get(self._proto.type, C.VIATYPE_NOT_DEFINED)
 
     def IsBlindVia(self):
-        return self.GetViaType() == C.VIATYPE_BLIND
+        if self.GetViaType() not in (C.VIATYPE_BLIND, C.VIATYPE_BURIED):
+            return False
+        return (self.TopLayer() in (C.F_Cu, C.B_Cu)) != (self.BottomLayer() in (C.F_Cu, C.B_Cu))
 
     def IsBuriedVia(self):
-        return self.GetViaType() == C.VIATYPE_BURIED
+        if self.GetViaType() not in (C.VIATYPE_BLIND, C.VIATYPE_BURIED):
+            return False
+        return self.TopLayer() not in (C.F_Cu, C.B_Cu) and self.BottomLayer() not in (C.F_Cu, C.B_Cu)
+
+    def HasDrilledHole(self):
+        return self.GetViaType() in (C.VIATYPE_THROUGH, C.VIATYPE_BLIND, C.VIATYPE_BURIED)
+
+    def GetLayerName(self):
+        if self._board is not None:
+            return self._board.GetLayerName(C.F_Cu)
+        return canonical_layer_name(C.F_Cu)
 
     def IsMicroVia(self):
         return self.GetViaType() == C.VIATYPE_MICROVIA

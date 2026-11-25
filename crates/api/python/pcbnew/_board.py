@@ -432,9 +432,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         return zones[index] if 0 <= index < len(zones) else None
 
     def Groups(self):
-        return items.ItemList(self._load("groups", [KOT.KOT_PCB_GROUP]) or [])
-
-    GetGroups = Groups
+        return tuple(self._load("groups", [KOT.KOT_PCB_GROUP]) or [])
 
     def GetNetInfo(self):
         if getattr(self, "_net_info", None) is None:

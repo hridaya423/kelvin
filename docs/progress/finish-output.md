@@ -15,7 +15,7 @@ Work area `output`, branch `t3/specctra-ses-import`, 2026-11-24.
 
 ## Open, with the reason
 
-- Package of Kelvin: needs a Linux machine and a macOS machine to build and run the Linux tar.gz and the macOS app bundle.
+- Package of Kelvin: the 3D model part is closed (2026-11-24, Windows package with `--with-3dmodels`: the packaged `kelvin-app` draws the stock bodies in the 3D viewer and in the footprint viewer 3D tab with an empty environment; the same program without the `3dmodels` folder draws none; `package-check` has the step `3d models`). Left: the packaged window on a desktop, `C:/kelvin-build/run-interactive-tests.cmd one interactive_the_packaged_app_opens_a_window` (test in `crates/app/src/package_window_tests.rs`; the user's desktop session).
 - Stock data without a KiCad install: the macOS bundle branch needs macOS.
 - Update All Tuning Patterns, Rebuild All Generators, Rebuild Selected Generators: the proof is one GUI session of KiCad 10 with the real mouse (`docs/progress/generators.md`, Remains 1); no `kicad-cli` or `pcbnew` call rebuilds a generator.
 - Show Datasheet: the native file selector needs the user's desktop session.

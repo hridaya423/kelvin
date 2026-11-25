@@ -159,9 +159,9 @@ fn a_solid_behind_a_plain_representation_relationship_takes_the_placement_of_its
 }
 
 #[test]
-fn a_face_whose_mesh_leaves_the_extent_of_its_shell_by_more_than_a_diameter_is_left_out() {
-    let result = load_text(include_str!("blown_up_face.step"));
-    assert_eq!(result.unwrap_err(), StepError::NoGeometry);
+fn a_face_whose_pcurve_edges_run_far_past_their_vertices_is_meshed_between_the_vertices_instead_of_blown_up() {
+    let (low, high) = extent(&model(include_str!("blown_up_face.step")));
+    assert!((0..3).all(|axis| high[axis] - low[axis] < 1.0), "{low:?} {high:?}");
 }
 
 fn longest_edge(model: &S3dModel) -> f32 {
@@ -249,4 +249,28 @@ fn a_scale_of_zero_has_no_solid_to_save_and_a_folder_is_not_a_file_to_write() {
     assert_eq!(model.save(Placement { scale: 0.0, offset: [0.0; 3] }, &saved), Err(SaveError::NoSolid));
     assert_eq!(model.save(Placement { scale: f64::NAN, offset: [0.0; 3] }, &saved), Err(SaveError::NonFinite));
     assert_eq!(model.save(Placement { scale: 1.0, offset: [0.0; 3] }, saved.parent().expect("a folder")), Err(SaveError::Unwritable));
+}
+
+fn extent(model: &S3dModel) -> ([f32; 3], [f32; 3]) {
+    let mut low = [f32::MAX; 3];
+    let mut high = [f32::MIN; 3];
+    for position in model.meshes.iter().flat_map(|mesh| &mesh.positions) {
+        for axis in 0..3 {
+            low[axis] = low[axis].min(position[axis]);
+            high[axis] = high[axis].max(position[axis]);
+        }
+    }
+    (low, high)
+}
+
+#[test]
+fn a_face_on_a_surface_of_revolution_between_two_parallels_is_meshed_between_its_boundary_circles() {
+    let (low, high) = extent(&model(include_str!("revolved_band_face.step")));
+    assert!(high[2] < 3.4001 && low[2] > -3.4001, "{low:?} {high:?}");
+}
+
+#[test]
+fn an_edge_whose_pcurve_runs_past_its_vertices_is_cut_at_them() {
+    let (low, high) = extent(&model(include_str!("overlong_pcurve_face.step")));
+    assert!(high[2] < 14.0001 && low[1] > -3.7501, "{low:?} {high:?}");
 }

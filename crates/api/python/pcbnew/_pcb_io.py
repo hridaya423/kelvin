@@ -5,6 +5,7 @@ import uuid
 from . import _session as session_module
 from ._board import _current
 from ._items import BOARD_ITEM, FOOTPRINT, PAD, proto
+from . import _formatter
 from ._formatter import OUTPUTFORMATTER
 from ._session import Session
 from ._structs import SwigPyObject
@@ -133,18 +134,32 @@ class PRETTIFIED_FILE_OUTPUTFORMATTER(OUTPUTFORMATTER):
             raise TypeError("in method 'new_PRETTIFIED_FILE_OUTPUTFORMATTER', argument 2 of type 'KICAD_FORMAT::FORMAT_MODE'\nAdditional information:\n" + _PRETTIFIED_PROTOTYPES)
         self._quote_char = '"'
         self._path = _text(arguments[0], "new_PRETTIFIED_FILE_OUTPUTFORMATTER", 1)
+        self._temp = f"{self._path}.kicad-save-{os.getpid()}-{next(_formatter._TEMP_COUNTER)}"
         self._buffer = []
-        self._written = False
+        try:
+            self._handle = open(self._temp, "w", encoding="utf-8", newline=None)
+        except OSError:
+            raise RuntimeError(f"Unable to open {self._path} for writing.") from None
+
+    def __del__(self):
+        handle = getattr(self, "_handle", None)
+        if handle is not None:
+            handle.close()
+            try:
+                os.remove(self._temp)
+            except OSError:
+                pass
 
     def _write(self, text):
         self._buffer.append(text)
 
     def Finish(self):
-        if not self._written:
-            self._written = True
+        if self._handle is not None:
             pretty = _library_session().query("library.prettify", text="".join(self._buffer))["text"]
-            with open(self._path, "w", encoding="utf-8", newline=None) as handle:
-                handle.write(pretty)
+            self._handle.write(pretty)
+            self._handle.close()
+            self._handle = None
+            os.replace(self._temp, self._path)
         return True
 
     def __repr__(self):

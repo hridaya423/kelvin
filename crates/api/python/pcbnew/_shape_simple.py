@@ -237,7 +237,7 @@ class SHAPE_SEGMENT(SHAPE):
 
     def BBox(self, aClearance=0):
         clearance = check_int(aClearance, "SHAPE_SEGMENT_BBox", 2)
-        box = BOX2I(VECTOR2I(self._seg.A), VECTOR2I(self._seg.B.x - self._seg.A.x, self._seg.B.y - self._seg.A.y))
+        box = BOX2I(VECTOR2I(self._seg.A.x, self._seg.A.y), VECTOR2I(self._seg.B.x - self._seg.A.x, self._seg.B.y - self._seg.A.y))
         return box.Inflate(clearance + truncating_division(self._width + 1, 2))
 
     def SetSeg(self, aSeg):

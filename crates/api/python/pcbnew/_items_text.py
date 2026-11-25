@@ -73,9 +73,15 @@ class PCB_SHAPE(SHAPE_VIEW, EDA_SHAPE, BOARD_CONNECTED_ITEM, SOLDER_MASK_READS):
         return (self.GetStart(), self.GetEnd())
 
     def __init__(self, message=None, board=None, shape_type=None):
+        parent = None
         if message is not None and not hasattr(message, "DESCRIPTOR"):
             board, message = message, None
+        from ._items import FOOTPRINT
+
+        if isinstance(board, FOOTPRINT):
+            parent, board = board, None
         super().__init__(message, board)
+        self._parent = parent
 
     @classmethod
     def _new_message(cls):

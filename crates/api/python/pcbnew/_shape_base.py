@@ -170,7 +170,7 @@ class SHAPE(SHAPE_BASE):
         from . import _shape_ops
 
         check_bool(aUseBBoxCache, f"{type(self).__name__}_PointInside", 4)
-        return _shape_ops.point_inside(self, aPt, aAccuracy)
+        return _shape_ops.point_inside(self, aPt, aAccuracy, aUseBBoxCache)
 
 
 _VIEW_NAMES = frozenset(name for cls in (SHAPE, SHAPE_BASE) for name in vars(cls) if not name.startswith("_")) | {"MIN_PRECISION_IU"}

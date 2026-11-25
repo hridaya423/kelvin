@@ -259,7 +259,9 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         return [created.get(id(message)) or PCB_FIELD(message, self, self._board) for message in messages]
 
     def GetFields(self):
-        return ItemList(self._all_fields())
+        from ._vector import PCB_FIELDS
+
+        return PCB_FIELDS(self._all_fields())
 
     def HasField(self, name):
         return any(field.GetName() == name for field in self._all_fields())
@@ -309,7 +311,9 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         return any(item.IsOnLayer(layer) for item in self._graphics)
 
     def Zones(self):
-        return ItemList(self._zones)
+        from ._vector import ZONES
+
+        return ZONES(self._zones)
 
     def Add(self, item, *_mode):
         item._parent = self
@@ -434,6 +438,9 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         return self.GetLayer()
 
     def GetComponentClassAsString(self):
+        with self._present() as present:
+            if present:
+                return self._board._session.query("footprint.component_class", footprint=self._proto.id.value)["name"]
         return ""
 
     def GetFieldsShownText(self):

@@ -77,3 +77,7 @@ Head: `dev` `266d44991` merged into `t3/schematic-lane-implementation`. Gate pro
   - Actions: 907 unique `TOOL_ACTION` names in the sources (all `.cpp` outside `qa/`, `thirdparty/`, `scripting/`); 906 appear in `docs/parity/*.md`. The one without a row is `common.Control.Fake` (`common/hotkey_store.cpp:219`), a stand-in that `HOTKEY_STORE::Init` builds on the stack to read the name of the "Common" section; it is not a user action. No row is missing.
   - `kicad-cli`: 43 leaf commands from `--help` run recursively; each has a row in `01-cli.md`. No row is missing.
   - Not redone here: the dialog list (`11-dialogs.md`, from the `*_base.fbp` files; the list check of 2026-11-23 in `docs/handoff.md` section 3 added 27 dialog rows) and the file format list.
+
+## For the orchestrator
+
+- `sh C:/kelvin-build/user-files-check` fails (checked 2026-11-25 17:27 and 20:15): the write time of the user's `kicad_common.json` is 2026-11-24 22:24:35; the baseline in `C:/kelvin-build/user-files-baseline.txt` says 2026-11-21 14:45:02. The time is earlier than this session (it began 2026-11-25 17:00), and it did not change between my two checks. My only direct `kicad-cli` calls were `C:/kelvin-build/kcli --help` and `kcli.cmd <command> --help` (a crawl of the help text, 60 calls, through the wrapper, which sets `KICAD_CONFIG_HOME` and `KICAD_CACHE_HOME`); every other call went through `cargo xtask`. I did not repair the file. Another agent or the user wrote it on 2026-11-24 at 22:24.

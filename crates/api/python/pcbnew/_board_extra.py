@@ -500,7 +500,7 @@ class BOARD_EXTRA:
         self._generator = wx_text(aGenerator)
 
     def GetGenerator(self):
-        return self.__dict__["_generator"] if "_generator" in self.__dict__ else (self._file_header("generator") or "")
+        return self.__dict__["_generator"] if "_generator" in self.__dict__ else (self._file_header("generator") or self._file_header("host") or "")
 
     def SetFileFormatVersionAtLoad(self, aVersion):
         self._format_version = _check(aVersion, int, "SetFileFormatVersionAtLoad", 2, "int")

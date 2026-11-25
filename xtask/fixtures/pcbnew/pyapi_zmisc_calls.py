@@ -118,7 +118,7 @@ for other_name, other_make in ZOTHERS.items():
 
 def zipc_run(skip):
     path = os.path.join(BOARD_FOLDER, "ipc_skip.d356" if skip else "ipc_all.d356")
-    writer = pcbnew.IPC356D_WRITER(board)
+    writer = pcbnew.IPC356D_WRITER(pcbnew.LoadBoard(BOARD_PATH))
     writer.SetDoNotExportUnconnectedPads(skip)
     result = writer.Write(path)
     return ["T", result, text_digest(path) if os.path.isfile(path) else None]

@@ -451,8 +451,13 @@ class BOARD_EXTRA:
 
         if not isinstance(aVector, PADS_VEC):
             raise TypeError("in method 'BOARD_GetSortedPadListByXthenYCoord', argument 2 of type 'PADS_VEC'")
+        self._flush()
         found = [pad for footprint in self._footprints() for pad in footprint._pads if aNetCode < 0 or pad.GetNetCode() == aNetCode]
-        found.sort(key=lambda pad: (pad.GetPosition().x, pad.GetPosition().y))
+        if self._session is not None:
+            by_id = {pad.m_Uuid.AsString(): pad for pad in found}
+            found = [by_id[identifier] for identifier in self._session.query("board.sorted_pads", net=aNetCode)["ids"] if identifier in by_id]
+        else:
+            found.sort(key=lambda pad: (pad.GetPosition().x, pad.GetPosition().y))
         for pad in found:
             aVector.append(pad)
 

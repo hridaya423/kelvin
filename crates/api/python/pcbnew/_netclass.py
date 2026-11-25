@@ -419,8 +419,13 @@ class NET_SETTINGS:
         self._load()
         return netclasses_map._from_pairs(sorted(self._classes.items(), key=lambda pair: pair[0]))
 
+    def _resolve_pending(self):
+        for name in sorted(self._pending):
+            self._resolve(name)
+
     def GetCompositeNetclasses(self):
         self._load()
+        self._resolve_pending()
         return netclasses_map._from_pairs(sorted(self._composite.items(), key=lambda pair: pair[0]))
 
     def ClearNetclasses(self):
@@ -595,6 +600,7 @@ class NET_SETTINGS:
         board = self._board
         if board is None or board._session is None:
             return None
+        self._resolve_pending()
         for composite_name, net_class in self._composite.items():
             net_class._assign(self._compute(self._composite_net[composite_name]))
         return None

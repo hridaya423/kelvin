@@ -255,6 +255,17 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             item._flags |= C.SELECTED
         return item
 
+    def _push_selection(self):
+        session = self._session
+        if session is None or session.process is not None:
+            return
+        pooled = [item for key in ("footprints", "tracks", "drawings", "zones") for item in self._cache.get(key, [])]
+        known = {item.m_Uuid.AsString() for item in pooled}
+        chosen = {item.m_Uuid.AsString() for item in pooled if item.IsSelected()}
+        previous = session.selection if session.selection is not None else session.selected_ids()
+        session.selection = previous
+        session.change_selection(chosen - previous, (known & previous) - chosen)
+
     def _selected_items(self):
         pools = (self._footprints(), self._tracks(), self._drawings(), self._zones())
         return [item for pool in pools for item in pool if item.IsSelected()]

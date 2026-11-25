@@ -89,6 +89,7 @@ def run_plugin(options, rest):
         pcbnew.SaveBoard(path, board, True)
     else:
         board._flush()
+        board._push_selection()
     return 0
 
 

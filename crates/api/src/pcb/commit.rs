@@ -385,6 +385,7 @@ impl PcbHandler {
                 None => return Err(bad_request(format!("The requested container {id} does not exist in this document"))),
             },
         };
+        let pcbnew_python_session = engine.design().keep_nets_on_commit;
         let pending = self.commits.current(client);
         let mut nets = pending.nets.take().unwrap_or_else(|| board.nets.clone());
         let ctx = BoardCtx::new(board, self.board_uuid);
@@ -429,7 +430,7 @@ impl PcbHandler {
                 results.push((item_status(cmd::ItemStatusCode::IscNonexistent, message), any.clone()));
                 continue;
             }
-            if create && !board.enabled_layers.and(item.layer_set(board)).any() {
+            if create && !pcbnew_python_session && !board.enabled_layers.and(item.layer_set(board)).any() {
                 let message = "attempted to add item with no overlapping layers with the board";
                 results.push((item_status(cmd::ItemStatusCode::IscInvalidData, message), any.clone()));
                 continue;

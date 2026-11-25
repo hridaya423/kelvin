@@ -10,6 +10,9 @@ if package_path:
 import pcbnew
 
 BOARD_PATH = sys.argv[1]
+import re as _re
+
+SOURCE_UUIDS = set(_re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", open(BOARD_PATH, encoding="utf-8", errors="replace").read()))
 SAMPLE = int(os.environ.get("KELVIN_PCBNEW_SAMPLE", "12"))
 
 
@@ -857,12 +860,20 @@ call("plotter.ctor", lambda: pcbnew.PLOTTER())
 import re
 
 VOLATILE_PATTERN = re.compile(r"(date|CreationDate|GenerationSoftware|\"Version\"|DRILL file|Created by|Created on|KiCad)", re.IGNORECASE)
+RANDOM_UUID_PATTERN = re.compile(r"\(uuid \"([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\"\)")
+
+
+def is_volatile(line):
+    if VOLATILE_PATTERN.search(line):
+        return True
+    found = RANDOM_UUID_PATTERN.search(line)
+    return found is not None and found.group(1) not in SOURCE_UUIDS
 
 
 def text_digest(path):
     with open(path, "rb") as handle:
         lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
-    kept = [line for line in lines if not VOLATILE_PATTERN.search(line)]
+    kept = [line for line in lines if not is_volatile(line)]
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
 
 
@@ -924,7 +935,7 @@ call("drill.gerber.map", lambda: drill_run("gerber_map", lambda: (lambda writer:
 
 def text_state(text):
     lines = text.replace("\r\n", "\n").split("\n")
-    kept = [line for line in lines if not VOLATILE_PATTERN.search(line)]
+    kept = [line for line in lines if not is_volatile(line)]
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
 
 

@@ -74,6 +74,11 @@ Head: `dev` `266d44991` merged into `t3/schematic-lane-implementation`. Gate pro
 | default | 320,962 calls, 320,942 equal, 20 different, 0 missing (4,096 s) | open: (a) KiCad's own `pcbnew` process crashes with 0xC0000005 on `interf_u` (after 79,441 calls) and `One-Air-Max` (after 82,099 calls) at the call `pr.bezier.loose.footprint.box`; the 4 calls after it print "only kelvin" per board (10 of the 20); (b) `item.GetEffectiveShape(F_Cu)` on a pad (`StickHub`: 6 pads + `ei2.shape.effshape` + `.layer`; `One-Air-Max`: `ei2.shape.effshape` + `.layer`): KiCad returns a `SHAPE` object, Kelvin raises `TypeError` (10 of the 20). Both are in `crates/api/python/pcbnew` (another agent). |
 | `--pyapi-read` | 14,927 calls, 14,927 equal, 0 different (12 s) | pass |
 | `--read` | 32,418 calls, 32,418 equal, 0 different (13 s) | pass |
+| `--pyapi2` | 23,176 calls, 23,170 equal, 6 different (the `GetEffectiveShape` TypeError of the default run, `StickHub` 6 pads) | open (pcbnew package, another agent) |
+| `--step` | 1,332 calls, 1,332 equal, 0 different | pass |
+| `--notes-b` | 42,508 calls, 42,508 equal, 0 different | pass |
+| `--plugins` | 82 calls, 82 equal, 0 different (938 s) | pass |
+| `--extra` | 72,329 calls, 72,295 equal, 34 different (2,350 s): 24 `PCB_VIA.IsPointOnEnds` (`start`, `end`, `middle` give oracle 512, 1024, 0 and Kelvin 1536 on `interf_u`, `pic_programmer`, `StickHub`, `One-Air-Max`, 6 each), 10 `GetEffectiveShape` TypeError (as above) | open (pcbnew package, another agent) |
 
 ## Ledger tools
 

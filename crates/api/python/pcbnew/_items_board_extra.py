@@ -199,7 +199,7 @@ class BOARD_ITEM_EXTRA:
 
     def _query_board(self):
         parent = getattr(self, "_parent", None)
-        if self._board is not None or getattr(parent, "_detached", True):
+        if self._board is not None or parent is None or getattr(parent, "_detached", False):
             return self._board
         return getattr(parent, "_board", None)
 

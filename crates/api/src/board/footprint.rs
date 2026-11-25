@@ -446,6 +446,11 @@ pub fn adopt_stored_unpacked_details(footprint: &mut Footprint, stored: &Footpri
             group.clone_from(old);
         }
     }
+    for (drawing, old) in footprint.drawings.iter_mut().zip(&stored.drawings) {
+        if let (Drawing::Shape(shape), Drawing::Shape(old_shape)) = (drawing, old) {
+            adopt_closing_points(&mut shape.base.poly, &old_shape.base.poly);
+        }
+    }
     for pad in &mut footprint.pads {
         let Some(old) = stored.pads.iter().find(|candidate| candidate.uuid == pad.uuid) else { continue };
         for (layer, props) in &mut pad.padstack.copper_props {

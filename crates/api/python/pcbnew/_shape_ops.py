@@ -90,7 +90,11 @@ def edge_containing_point(chain, point, accuracy):
     return -1
 
 
-def chain_point_inside(chain, point, accuracy=0):
+def chain_point_inside(chain, point, accuracy=0, use_bbox_cache=False):
+    if use_bbox_cache:
+        cached = chain.GetCachedBBox()
+        if cached is not None and not cached.Contains(point):
+            return False
     points = chain._points
     if not chain._closed or len(points) < 3:
         return False
@@ -840,16 +844,16 @@ def squared_distance(shape, point, outline_only):
     return chain_squared_distance(buffer.Outline(0), point, outline_only)
 
 
-def point_inside(shape, point, accuracy):
+def point_inside(shape, point, accuracy, use_bbox_cache=False):
     if not isinstance(point, VECTOR2I):
         raise TypeError(f"in method '{type(shape).__name__}_PointInside', argument 2 of type 'VECTOR2I const &'")
     accuracy = check_int(accuracy, f"{type(shape).__name__}_PointInside", 3)
     if _is_chain(shape):
-        return chain_point_inside(shape, point, accuracy)
+        return chain_point_inside(shape, point, accuracy, use_bbox_cache)
     buffer = polygon_outline(shape, accuracy)
     if buffer.OutlineCount() < 1:
         return False
-    return chain_point_inside(buffer.Outline(0), point, accuracy)
+    return chain_point_inside(buffer.Outline(0), point, accuracy, use_bbox_cache)
 
 
 def transform_circle_to_polygon(buffer, center, radius, error, error_loc, min_segment_count=0):

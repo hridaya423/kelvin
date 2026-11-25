@@ -30,7 +30,7 @@ class SHAPE_LINE_CHAIN_BASE(SHAPE):
         return VECTOR2I(0, 0)
 
     def GetWidth(self):
-        return self.Width() if hasattr(self, "Width") else self._width
+        return 0
 
     def Rotate(self, aAngle, aCenter=None):
         select(type(self).__name__, "Rotate", [("e", "v?")], (aAngle,) if aCenter is None else (aAngle, aCenter))
@@ -129,7 +129,7 @@ class SHAPE_LINE_CHAIN(SHAPE_LINE_CHAIN_BASE):
         return self.BBox(0).GetCenter()
 
     def GetWidth(self):
-        return self._width
+        return 0
 
     def Width(self):
         return self._width

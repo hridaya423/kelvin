@@ -19,7 +19,7 @@ class BOARD_READS:
         return end - start
 
     def GetFootprint(self, position, active_layer, visible_only=True, ignore_locked=False):
-        position = VECTOR2I(position)
+        position = VECTOR2I(position.x, position.y)
         active_back = self.IsBackLayer(active_layer)
         best, best_distance = None, 0x7FFFFFFF
         alternate, alternate_distance = None, 0x7FFFFFFF

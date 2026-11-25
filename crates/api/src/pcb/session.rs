@@ -103,6 +103,10 @@ impl PcbHandler {
         self.session.selection = ids;
     }
 
+    pub fn selection(&self) -> Vec<Kiid> {
+        self.session.selection.clone()
+    }
+
     fn selected_items(&self, engine: &Engine, filter: &BTreeSet<KicadT>) -> Vec<prost_types::Any> {
         let (_, board) = board(engine);
         let ctx = BoardCtx::new(board, self.board_uuid);

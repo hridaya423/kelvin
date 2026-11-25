@@ -1256,6 +1256,9 @@ impl State {
     }
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
+        if self.plugin_locks_board() {
+            return Err("A plugin is running: the board is locked until it ends.".to_owned());
+        }
         self.last_added.clear();
         let auto_fill = self.ui.pcbnew.editing_auto_fill_zones && self.ui.view != View::Footprint;
         let sent: Vec<Call> = calls
@@ -1350,6 +1353,9 @@ impl State {
     }
 
     pub(crate) fn history_apply(&mut self, redo: bool) -> Result<String, &'static str> {
+        if self.plugin_locks_board() {
+            return Err("A plugin is running: the board is locked until it ends.");
+        }
         let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
         let Some(applied) = applied else { return Err("The history has no step in that direction.") };

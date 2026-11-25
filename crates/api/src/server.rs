@@ -86,6 +86,10 @@ impl ApiServer {
         }
     }
 
+    pub fn selection(&self) -> Vec<Kiid> {
+        self.pcb.as_ref().map(PcbHandler::selection).unwrap_or_default()
+    }
+
     pub fn staged_calls(&self) -> usize {
         self.pcb.as_ref().map_or(0, PcbHandler::staged_calls)
     }

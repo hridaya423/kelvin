@@ -153,7 +153,20 @@ class BDS_EXTRA:
                 object.__setattr__(self, name, value)
 
     def LoadFromFile(self, *aDirectory):
-        return True
+        import json
+        import os
+
+        board = getattr(self, "_board", None)
+        session = getattr(board, "_session", None)
+        if session is None:
+            return False
+        project = os.path.splitext(session.filename)[0] + ".kicad_pro"
+        try:
+            with open(project, encoding="utf-8") as handle:
+                version = json.load(handle)["board"]["design_settings"]["meta"]["version"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        return isinstance(version, int)
 
 
 for _name, _type in POINTER_ATTRIBUTES.items():

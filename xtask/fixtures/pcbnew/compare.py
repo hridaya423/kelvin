@@ -143,7 +143,8 @@ def step_equal(oracle_value, kelvin_value, reference):
         return oracle_value["box"] == kelvin_value["box"]
     side = max(reference[axis + 3] - reference[axis] for axis in range(3))
     kelvin_box = kelvin_value["box"]
-    return all(abs(kelvin_box[axis] - reference[axis]) <= STEP_BOX_PER_SIDE * side and abs(kelvin_box[axis + 3] - reference[axis + 3]) <= STEP_BOX_PER_SIDE * side for axis in range(3))
+    slack = STEP_BOX_EXACT * max(1.0, abs(kelvin_value["scale"]))
+    return all(-slack <= kelvin_box[axis] - reference[axis] <= STEP_BOX_PER_SIDE * side and -slack <= reference[axis + 3] - kelvin_box[axis + 3] <= STEP_BOX_PER_SIDE * side for axis in range(3))
 
 
 def classify(oracle, kelvin, reference=None):
@@ -217,9 +218,13 @@ def fake_run(calls, done, code=0):
 
 def self_check():
     box = [0.0, 0.0, 0.0, 10.0, 10.0, 10.0]
-    assert step_equal({"box": box, "saved": True}, {"box": [0.0, 0.0, 0.0, 11.0, 10.0, 10.0], "saved": True}, box)
-    assert not step_equal({"box": box, "saved": True}, {"box": [0.0, 0.0, 0.0, 13.0, 10.0, 10.0], "saved": True}, box)
-    assert not step_equal({"box": box, "saved": True}, {"box": box, "saved": False}, box)
+    oracle = {"box": box, "saved": True, "scale": 1.0}
+    assert step_equal(oracle, dict(oracle, box=[0.0, 0.0, 0.0, 9.0, 10.0, 10.0]), box)
+    assert not step_equal(oracle, dict(oracle, box=[0.0, 0.0, 0.0, 7.0, 10.0, 10.0]), box)
+    assert not step_equal(oracle, dict(oracle, box=[0.0, 0.0, 0.0, 10.001, 10.0, 10.0]), box)
+    assert not step_equal(oracle, dict(oracle, box=[-0.001, 0.0, 0.0, 10.0, 10.0, 10.0]), box)
+    assert step_equal(oracle, dict(oracle, box=[-1e-7, 0.0, 0.0, 10.0000001, 10.0, 10.0]), box)
+    assert not step_equal(oracle, dict(oracle, saved=False), box)
     both = [("a", 1), ("b", 2)]
     totals, _ = analyse("check", fake_run(both, 2), fake_run(both, 2))
     assert totals == {"calls": 2, "equal": 2, "different": 0, "missing": 0}, totals

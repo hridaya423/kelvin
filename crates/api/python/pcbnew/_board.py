@@ -174,16 +174,15 @@ class TITLE_BLOCK:
         raise TypeError("in method 'TITLE_BLOCK_GetContextualTextVars', argument 1 of type 'wxArrayString *'")
 
     def TextVarResolver(self, aToken, aProject, aFlags=0):
-        token = _wx_text(aToken, "TextVarResolver", 2)
         from ._structs import SwigPyObject
+        from ._textvars import title_block_resolve
 
-        if aProject is not None and not isinstance(aProject, SwigPyObject):
+        token = _wx_text(aToken, "TextVarResolver", 2)
+        if aProject is not None and not (isinstance(aProject, SwigPyObject) and aProject.__type_name__ == "PROJECT *"):
             raise TypeError("in method 'TITLE_BLOCK_TextVarResolver', argument 3 of type 'PROJECT const *'")
         if isinstance(aFlags, bool) or not isinstance(aFlags, int):
             raise TypeError("in method 'TITLE_BLOCK_TextVarResolver', argument 4 of type 'int'")
-        if token in ("ISSUE_DATE", "CURRENT_DATE", "CURRENT_TIME_HH_MM_SS", "CURRENT_TIME_LOCALE", "REVISION", "TITLE", "COMPANY"):
-            return True
-        return len(token) > 1 and token[:-1] == "COMMENT" and token[-1] in "123456789"
+        return title_block_resolve(self, token, aProject) is not None
 
     def Format(self, aFormatter):
         if all(text == "" for text in self._texts):

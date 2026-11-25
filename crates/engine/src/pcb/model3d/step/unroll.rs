@@ -13,11 +13,13 @@ const SLABS_PER_PERIOD: f64 = 24.0;
 const V_CELLS_PER_PERIOD: f64 = 48.0;
 const U_UNITS: f64 = 1e6;
 const V_UNITS: f64 = 1e5;
+const PERIODIC_V_UNITS: f64 = 1e7;
 const AREA_AGREEMENT: f64 = 0.02;
 const COINCIDENT: f64 = 1e-9;
 const DOMAIN_U_CELLS: f64 = 8.0;
 const DOMAIN_V_CELLS: f64 = 48.0;
 const CLOSURE: f64 = 1e-3;
+const FULL_TURN_SLACK: f64 = 1e-9;
 
 type Uv = (f64, f64);
 
@@ -25,8 +27,12 @@ fn straight_in_v(surface: &Surface) -> bool {
     matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::CylindricalSurface(_) | ElementarySurface::ConicalSurface(_)))
 }
 
+fn closed_revolution(surface: &Surface) -> bool {
+    matches!(surface, Surface::SweptCurve(_)) && surface.u_period().is_some() && surface.v_period().is_some()
+}
+
 pub fn round_in_v(surface: &Surface) -> bool {
-    matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::ToroidalSurface(_)))
+    matches!(surface, Surface::ElementarySurface(kind) if matches!(**kind, ElementarySurface::ToroidalSurface(_))) || closed_revolution(surface)
 }
 
 fn unwrapped(surface: &Surface, points: &[Point3], period: f64, v_period: Option<f64>, limit: f64) -> Option<Vec<Uv>> {
@@ -95,8 +101,8 @@ fn v_cells(strip: &[Uv], slab: f64) -> Vec<Vec<Uv>> {
         .collect()
 }
 
-fn grid(parameter: Uv) -> V2 {
-    V2::new((parameter.0 * U_UNITS).round() as i32, (parameter.1 * V_UNITS).round() as i32)
+fn grid(parameter: Uv, v_units: f64) -> V2 {
+    V2::new((parameter.0 * U_UNITS).round() as i32, (parameter.1 * v_units).round() as i32)
 }
 
 struct Parameters {
@@ -155,7 +161,13 @@ fn u_span(polygon: &[Uv]) -> f64 {
 }
 
 pub fn winds_round(piece: &Compressed, tolerance: f64, limit: f64) -> bool {
-    straight_in_v(&piece.faces[0].surface) && parameter_polygon(piece, tolerance, limit).is_some_and(|parameters| u_span(&parameters.polygon) > parameters.u_slab * SLABS_PER_PERIOD)
+    let surface = &piece.faces[0].surface;
+    let closed = closed_revolution(surface);
+    (straight_in_v(surface) || closed)
+        && parameter_polygon(piece, tolerance, limit).is_some_and(|parameters| {
+            let (span, full_turn) = (u_span(&parameters.polygon), parameters.u_slab * SLABS_PER_PERIOD);
+            if closed { span >= full_turn * (1.0 - FULL_TURN_SLACK) } else { span > full_turn }
+        })
 }
 
 pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {
@@ -164,6 +176,8 @@ pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {
     let Parameters { polygon, u_slab: slab, v_slab } = parameter_polygon(piece, tolerance, limit).or_else(|| domain_polygon(piece, tolerance))?;
     let area = signed_area(&polygon).abs();
     let (low, high) = polygon.iter().fold((f64::MAX, f64::MIN), |(low, high), p| (low.min(p.0), high.max(p.0)));
+    let v_reach = polygon.iter().fold(0.0_f64, |reach, p| reach.max(p.1.abs()));
+    let v_units = if v_slab.is_some() && v_reach * PERIODIC_V_UNITS < f64::from(i32::MAX) / 2.0 { PERIODIC_V_UNITS } else { V_UNITS };
     let side = if face.orientation { 1.0 } else { -1.0 };
     let mut positions: Vec<[f64; 3]> = Vec::new();
     let mut triangles: Vec<[usize; 3]> = Vec::new();
@@ -182,7 +196,7 @@ pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {
         }
     }
     for piece_polygon in cells {
-        let corners: Vec<V2> = piece_polygon.iter().map(|&p| grid(p)).collect();
+        let corners: Vec<V2> = piece_polygon.iter().map(|&p| grid(p, v_units)).collect();
         let mut set = ShapePolySet::new();
         set.add_outline(&ShapeLineChain::from_points(&corners, true));
         set.cache_triangulation(false, false);
@@ -194,15 +208,15 @@ pub fn unroll(piece: &Compressed, tolerance: f64, limit: f64) -> Option<Fill> {
                 if doubled == 0 {
                     continue;
                 }
-                covered += (doubled as f64).abs() / 2.0 / (U_UNITS * V_UNITS);
+                covered += (doubled as f64).abs() / 2.0 / (U_UNITS * v_units);
                 let mut vertex = |corner: V2| {
                     *known.entry(corner).or_insert_with(|| {
-                        let lifted = surface.subs(f64::from(corner.x) / U_UNITS, f64::from(corner.y) / V_UNITS);
+                        let lifted = surface.subs(f64::from(corner.x) / U_UNITS, f64::from(corner.y) / v_units);
                         positions.push([lifted.x, lifted.y, lifted.z]);
                         positions.len() - 1
                     })
                 };
-                let (u, v) = (f64::from(a.x + b.x + c.x) / 3.0 / U_UNITS, f64::from(a.y + b.y + c.y) / 3.0 / V_UNITS);
+                let (u, v) = (f64::from(a.x + b.x + c.x) / 3.0 / U_UNITS, f64::from(a.y + b.y + c.y) / 3.0 / v_units);
                 let (a, b, c) = (vertex(a), vertex(b), vertex(c));
                 let [pa, pb, pc] = [a, b, c].map(|i| Point3::new(positions[i][0], positions[i][1], positions[i][2]));
                 let outward = side * (pb - pa).cross(pc - pa).dot(surface.normal(u, v));

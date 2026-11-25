@@ -381,7 +381,7 @@ class BOARD_EXTRA:
         self._title_block_changed(copy)
 
     def GetProject(self):
-        return pointer("PROJECT *")
+        return pointer("PROJECT *", self)
 
     def ProjectElementType(self):
         return pointer("PROJECT::ELEM *")

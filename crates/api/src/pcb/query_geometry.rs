@@ -109,6 +109,13 @@ fn unpacked_footprint(board: &Board, arguments: &Arguments) -> Result<Footprint,
             adopt_arc_center(&mut shape.base, candidate);
         }
     }
+    if let Some(stored) = arguments.value("bezier_points").and_then(Value::as_object) {
+        for drawing in &mut footprint.drawings {
+            let Drawing::Shape(shape) = drawing else { continue };
+            let Some(points) = stored.get(&shape.uuid.to_string()).and_then(Value::as_array) else { continue };
+            shape.base.stored_bezier_points = Some(points.iter().filter_map(|point| Some(V2::new(point.get(0)?.as_i64()? as i32, point.get(1)?.as_i64()? as i32))).collect());
+        }
+    }
     Ok(footprint)
 }
 

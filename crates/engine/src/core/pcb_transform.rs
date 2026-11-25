@@ -788,11 +788,10 @@ pub fn refusal(item: &BoardItem, angle: Option<EdaAngle>) -> Option<String> {
         match drawing {
             Drawing::ReferenceImage(_) => return Some("turning or flipping a reference image is not ported".to_string()),
             Drawing::Table(_) => return Some("turning or flipping a table is not ported".to_string()),
-            Drawing::Shape(shape) if rounded(&shape.base) => {}
             Drawing::TextBox(text_box) if rounded(&text_box.shape) => {}
             _ => continue,
         }
-        return Some("turning a rectangle with rounded corners by a non-cardinal angle is not ported".to_string());
+        return Some("turning a text box with rounded corners by a non-cardinal angle is not ported".to_string());
     }
     None
 }

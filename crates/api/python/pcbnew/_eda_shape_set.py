@@ -78,7 +78,7 @@ class EDA_SHAPE_SET:
         kind = self._proto_kind()
         solid = self._proto_solid()
         kept_fill = kept.get("fill")
-        fill = kept_fill if kept_fill is not None and (kept_fill in SOLID_FILLS) == solid else (FILL_FILLED_SHAPE if solid else FILL_NO_FILL)
+        fill = kept_fill if kept_fill is not None and (kept_fill in SOLID_FILLS) == solid else self._engine_fill(solid)
         proto_style = shape.attributes.stroke.style
         kept_style = kept.get("style")
         style = kept_style if kept_style is not None and STYLE_TO_PROTO.get(kept_style, 0) == proto_style else STYLE_FROM_PROTO.get(proto_style, -1)
@@ -87,7 +87,7 @@ class EDA_SHAPE_SET:
             "kind": kind,
             "start": self._proto_start(),
             "end": self._proto_end(),
-            "center": self._proto_center() if kind == C.SHAPE_T_ARC else kept.get("center", VECTOR2I(0, 0)),
+            "center": self._arc_center_kept(kept, shape) if kind == C.SHAPE_T_ARC else kept.get("center", VECTOR2I(0, 0)),
             "c1": kept.get("c1", VECTOR2I(0, 0)),
             "c2": kept.get("c2", VECTOR2I(0, 0)),
             "poly": self._proto_poly() if kind == C.SHAPE_T_POLY else kept.get("poly") or self._proto_poly(),
@@ -108,6 +108,29 @@ class EDA_SHAPE_SET:
         if kind == C.SHAPE_T_BEZIER and "bezier_points" not in kept:
             self.RebuildBezierToSegmentsPointsList(self.GetMaxError())
         return state
+
+    def _arc_center_kept(self, kept, shape):
+        cache = kept.get("mid_cache")
+        arc = shape.arc
+        if cache is not None and kept.get("kind") == C.SHAPE_T_ARC:
+            start, end, center, mid = cache
+            if (start.x, start.y, end.x, end.y, mid.x, mid.y) == (arc.start.x_nm, arc.start.y_nm, arc.end.x_nm, arc.end.y_nm, arc.mid.x_nm, arc.mid.y_nm):
+                return _copy(center)
+        return self._proto_center()
+
+    def _engine_fill(self, solid):
+        default = FILL_FILLED_SHAPE if solid else FILL_NO_FILL
+        board = self._board
+        if board is None or getattr(board, "_session", None) is None or not self._proto.id.value or self.__dict__.get("_fill_query"):
+            return default
+        self.__dict__["_fill_query"] = True
+        try:
+            fill = self._item_query("item.shape_fill", "GetFillMode")["fill"]
+        except NotImplementedError:
+            return default
+        finally:
+            self.__dict__["_fill_query"] = False
+        return fill if (fill in SOLID_FILLS) == solid else default
 
     def _proto_kind(self):
         return {
@@ -130,6 +153,9 @@ class EDA_SHAPE_SET:
         board = self._board
         stored = board._stored_arc_center(self) if board is not None else None
         arc = self._proto.shape.arc
+        hint = self.__dict__.get("_center_hint")
+        if hint is not None and hint[0] == (arc.start.x_nm, arc.start.y_nm, arc.mid.x_nm, arc.mid.y_nm, arc.end.x_nm, arc.end.y_nm):
+            return VECTOR2I(*hint[1])
         return VECTOR2I(*(stored or calc_arc_center((arc.start.x_nm, arc.start.y_nm), (arc.mid.x_nm, arc.mid.y_nm), (arc.end.x_nm, arc.end.y_nm))))
 
     def _ks_peek(self):
@@ -393,10 +419,7 @@ class EDA_SHAPE_SET:
         self._edit(change)
 
     def GetFillMode(self):
-        state = self._ks_peek()
-        if state is not None:
-            return state["fill"]
-        return FILL_FILLED_SHAPE if self._proto_solid() else FILL_NO_FILL
+        return self._slots()["fill"]
 
     def IsSolidFill(self):
         return self.GetFillMode() in SOLID_FILLS
@@ -541,10 +564,14 @@ class EDA_SHAPE_SET:
 
     def GetStart(self):
         state = self._ks_peek()
+        if state is None and "_stale_corners" in self.__dict__ and self._proto.shape.WhichOneof("geometry") == "polygon":
+            return _copy(self.__dict__["_stale_corners"][0])
         return _copy(state["start"]) if state is not None else self._proto_start()
 
     def GetEnd(self):
         state = self._ks_peek()
+        if state is None and "_stale_corners" in self.__dict__ and self._proto.shape.WhichOneof("geometry") == "polygon":
+            return _copy(self.__dict__["_stale_corners"][1])
         return _copy(state["end"]) if state is not None else self._proto_end()
 
     def GetArcMid(self):
@@ -731,7 +758,11 @@ class EDA_SHAPE_SET:
         degrees = aAngle.AsDegrees()
         if degrees == 0:
             return
+        was_rectangle = self._proto.shape.WhichOneof("geometry") == "rectangle" and degrees % 90 != 0
+        corners = (self.GetStart(), self.GetEnd()) if was_rectangle else None
         if self._on_server(lambda session, kiid: session.rotate_items([kiid], (centre.x, centre.y), degrees).moved_items[0].item):
+            if corners is not None:
+                self.__dict__["_stale_corners"] = corners
             return
         from ._transform import rotate_point
 

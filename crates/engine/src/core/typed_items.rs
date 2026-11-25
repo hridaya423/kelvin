@@ -3,6 +3,7 @@ use serde_json::Value;
 use super::commit::Commit;
 use super::design::{DocId, Item};
 use super::pcb_item::BoardItem;
+use crate::pcb::item::Drawing;
 use super::CommandError;
 
 pub const ADD_TYPED: &str = "item.add_typed";
@@ -39,7 +40,8 @@ fn replace_typed(commit: &mut Commit, args: &Value) -> Result<(), CommandError> 
     let doc = DocId::Board;
     let slot = commit.design().locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
     let current = commit.design().get(doc, slot);
-    if item.kind() != current.kind() {
+    let both_shapes = matches!((&item, &current), (&Item::Board(BoardItem::Drawing(Drawing::Shape(_))), &Item::Board(BoardItem::Drawing(Drawing::Shape(_)))));
+    if item.kind() != current.kind() && !both_shapes {
         return Err(CommandError::argument("index", format!("the item is a {}, and {id} is a {}", item.kind(), current.kind())));
     }
     if let (Some(new), Some(old)) = (item.members_mut(), current.members()) {

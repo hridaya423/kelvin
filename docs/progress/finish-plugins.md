@@ -46,3 +46,10 @@ Open:
 ## For the orchestrator
 
 - 2026-11-24 22:24: by mistake I ran `D:/KiCad/bin/kicad-cli.exe` with no arguments (not through `C:/kelvin-build/kcli`) in the shell, to print its help. It made no file. `sh C:/kelvin-build/user-files-check` then reported that the user's `kicad_common.json` or `kicad.json` has a new write time (2026-11-24 22:24:35). I did not repair it. The same program was also started at that minute by other agents, so the cause may not be mine.
+
+## Update 2026-11-25, rows at lines 144 to 154 of `docs/parity/12-programs.md`
+
+- Gate: `pcbnew-compare` ran on pic_programmer and 20 more corpus boards (each project copied to scratch). Rows `SEG`, `COLOR4D` and `VECTOR3D`, type and layer functions, units functions, small headless functions and `colorRefs` do not read the board: the `unverified: ` note is gone. Row `path and text variable functions` is closed with a call for every board token.
+- Rows with a note left (one reason each): the four-board classes row and the `EDA_TEXT` row, because the bounding box of an outline-font `PCB_TEXT` differs by 3.9 µm on issue22475 (Kelvin's glyph layout is not KiCad's font code).
+- New: `COLOR4D(index)`, `VECTOR3D.Dot`, `EDA_SHAPE` hatch fill reads (query `item.shape_fill`), arc `Duplicate` keeps its center, `GetTextBox` of one line (query `item.text_line_box`), `GetInterline` (query `font.interline`), `GetProject` and `ExpandTextVars` with a project.
+- Differences that the gate found and that are not in these rows: `lset.*` calls (static `LSET` objects that other calls change; the oracle leaks state), `edit.zone_fill.digest` on issue12831 (zone fill, row of the zone fill lane), `jobfile.*`, `plotctl` on `connect`, `board.user_units` on issue14008, `board.drawings.order` and `HasItemsOnLayer(1)` on api_kitchen_sink, an `IndexError` of the `pyapi3` calls on boards without tracks.

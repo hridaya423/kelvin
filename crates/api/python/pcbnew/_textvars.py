@@ -163,9 +163,10 @@ def project_resolver(project):
         "CURRENT_TIME_LOCALE": TITLE_BLOCK.GetCurrentTimeLocale,
     }
 
+    if data is None:
+        data = {"name": "", "vcs_hash": "no hash", "vcs_short_hash": "no hash", "text_vars": {}}
+
     def resolve(token):
-        if data is None:
-            return False
         if token[0] in fixed:
             token[0] = fixed[token[0]]()
             return True
@@ -245,20 +246,15 @@ def board_resolve(board, token, depth):
         return board.GetCurrentVariant()
     if token == "VARIANT_DESC":
         return board.GetVariantDescription(board.GetCurrentVariant())
-    project = board._project_data()
-    if token == "PROJECTNAME" and project is not None:
-        return project["name"]
-    resolved = title_block_resolve(board.GetTitleBlock(), token, None)
-    if resolved is not None:
-        if project is not None:
-            resolved = expand_text_vars(resolved, lambda cell: _project_var(project, cell), 0)
-            if resolved == "${" + token + "}":
-                return None
-        return resolved
-    if project is not None:
-        cell = [token]
-        if _project_var(project, cell):
-            return cell[0]
+    from ._board_extra import pointer
+
+    project = pointer("PROJECT *", board)
+    value = title_block_resolve(board.GetTitleBlock(), token, project)
+    if value is not None:
+        return value
+    cell = [token]
+    if project_resolver(project)(cell):
+        return cell[0]
     properties = board.GetProperties()
     return properties[token] if token in properties else None
 

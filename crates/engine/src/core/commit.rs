@@ -15,6 +15,7 @@ use crate::pcb::footprint::Footprint;
 
 use super::design::{BoardOrigin, BoardSettings, Design, DocId, DsState, Item, LibraryFootprint, LibraryTarget, Slot, ScreenSettings};
 use super::pcb_item::BoardItem;
+use crate::pcb::item::Drawing;
 use super::{CommandError, Diff, ItemChange};
 
 #[derive(Debug)]
@@ -409,7 +410,8 @@ impl<'a> Commit<'a> {
         if only_if_changed && item == unchanged {
             return Ok(());
         }
-        if item.uuid() != id || item.kind() != kind {
+        let both_shapes = matches!((&item, &unchanged), (Item::Board(BoardItem::Drawing(Drawing::Shape(_))), Item::Board(BoardItem::Drawing(Drawing::Shape(_)))));
+        if item.uuid() != id || (item.kind() != kind && !both_shapes) {
             return Err(CommandError::Refused(format!("a change keeps the identifier and the kind of {kind} {id}")));
         }
         let new_ids = item.ids();

@@ -826,9 +826,19 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
             except (OSError, AttributeError):
                 text = ""
             start = text.find("(layers")
-            end = text.find("\n\t)", start) if start >= 0 else -1
-            for number, kind in re.findall(r'\((\d+)\s+(?:"[^"]*"|\S+)\s+(\w+)', text[start:end] if end > start else ""):
-                types[int(number)] = LAYER_TYPES.get(kind, C.LT_UNDEFINED)
+            end = start
+            depth = 0
+            while start >= 0 and end < len(text):
+                depth += (text[end] == "(") - (text[end] == ")")
+                end += 1
+                if depth == 0:
+                    break
+            entries = re.findall(r'\((\d+)\s+("[^"]*"|\S+)\s+(\w+)', text[start + 1:end] if start >= 0 else "")
+            legacy = any(int(number) == 31 and name.strip('"') == "B.Cu" for number, name, kind in entries)
+            for number, name, kind in entries:
+                from ._functions import BoardLayerFromLegacyId
+
+                types[BoardLayerFromLegacyId(int(number)) if legacy else int(number)] = LAYER_TYPES.get(kind, C.LT_UNDEFINED)
             self._cache["layer_types"] = types
         return self._cache["layer_types"]
 

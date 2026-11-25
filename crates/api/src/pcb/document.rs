@@ -34,22 +34,27 @@ fn file_is_writable(file: &Path) -> bool {
     fs::metadata(file).is_ok_and(|meta| !meta.permissions().readonly())
 }
 
+pub(super) fn project_texts(engine: &Engine, name: &str) -> Option<(String, String)> {
+    let project = engine.project.as_ref()?;
+    let mut file = project.file.clone();
+    file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
+    file.apply_defaults(true, false);
+    let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
+    local.apply_defaults();
+    local.set("meta.filename", serde_json::json!(format!("{name}.kicad_prl")));
+    Some((file.write(), local.write()))
+}
+
 fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std::io::Result<()> {
     let (source, board) = board(engine);
     fs::write(destination, write_board(board))?;
     let project_file = destination.with_extension("kicad_pro");
     if include_project
         && !project_file.exists()
-        && let Some(project) = &engine.project
+        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default())
     {
-        let name = destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        let mut file = project.file.clone();
-        file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
-        fs::write(&project_file, file.write())?;
-        let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
-        local.apply_defaults();
-        local.set("meta.filename", serde_json::json!(format!("{name}.kicad_prl")));
-        fs::write(destination.with_extension("kicad_prl"), local.write())?;
+        fs::write(&project_file, project)?;
+        fs::write(destination.with_extension("kicad_prl"), local)?;
     }
     let rules = source.with_extension("kicad_dru");
     let copied_rules = destination.with_extension("kicad_dru");

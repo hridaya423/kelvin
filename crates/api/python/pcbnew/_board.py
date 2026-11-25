@@ -1042,10 +1042,22 @@ def SaveBoard(filename, board, *_arguments):
         raise NotImplementedError("SaveBoard of a board that is not loaded from a file")
     board.SynchronizeProperties()
     board._session.command("board.set_properties", properties={str(name): str(value) for name, value in board.GetProperties().asdict().items()})
+    if "_variants" in board.__dict__:
+        variants, current = board._variant_list()
+        board._session.command("board.set_variants", variants=variants, current=current)
     board._session.save_as(os.path.abspath(filename))
     if not (_arguments and _arguments[-1] is True):
+        _save_project_files(board, os.path.splitext(os.path.abspath(filename))[0])
         board._rename_project(filename)
     return True
+
+
+def _save_project_files(board, stem):
+    files = board._session.query("board.project_files", stem=os.path.basename(stem))
+    if files is not None:
+        for extension, key in (("kicad_pro", "project"), ("kicad_prl", "local_settings")):
+            with open(f"{stem}.{extension}", "w", encoding="utf-8", newline="") as handle:
+                handle.write(files[key])
 
 
 def Refresh():

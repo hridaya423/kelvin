@@ -250,3 +250,41 @@ def special_one(library):
 for special_library in sorted(entry for entry in os.listdir(BULK_ROOT) if entry.endswith(".pretty")):
     call("lib.special." + special_library, lambda: special_one(special_library))
 
+
+
+import json
+
+SB_ROOT = tempfile.mkdtemp(prefix="sb_", dir=os.environ.get("TMP"))
+SB_BOARD = pcbnew.LoadBoard(BOARD_PATH)
+
+
+def sb_files(folder):
+    return sorted(os.listdir(folder))
+
+
+def sb_json(path):
+    if not os.path.isfile(path):
+        return None
+    return json.loads(open(path, encoding="utf-8").read())
+
+
+call("sb.save", lambda: pcbnew.SaveBoard(SB_ROOT + "/s.kicad_pcb", SB_BOARD))
+call("sb.files", lambda: sb_files(SB_ROOT))
+call("sb.pro", lambda: sb_json(SB_ROOT + "/s.kicad_pro"))
+call("sb.prl", lambda: sb_json(SB_ROOT + "/s.kicad_prl"))
+
+
+def sb_variants_block(path):
+    text = open(path, encoding="utf-8").read()
+    start = text.find("\t(variants")
+    return text[start : text.index("\n\t(", start + 3)] if start >= 0 else None
+
+
+SB_VARIANT_PATH = SB_ROOT + "/v.kicad_pcb"
+SB_VARIANT_BOARD = pcbnew.LoadBoard(BOARD_PATH)
+call("sb.variant.edit", lambda: (SB_VARIANT_BOARD.AddVariant("Alpha"), SB_VARIANT_BOARD.AddVariant("Beta"), SB_VARIANT_BOARD.SetVariantDescription("Beta", "second"), SB_VARIANT_BOARD.CopyVariant("Beta", "Gamma", "third"), SB_VARIANT_BOARD.RenameVariant("Alpha", "Zeta"), SB_VARIANT_BOARD.SetCurrentVariant("gamma"), list(SB_VARIANT_BOARD.GetVariantNamesForUI())))
+call("sb.variant.save", lambda: pcbnew.SaveBoard(SB_VARIANT_PATH, SB_VARIANT_BOARD))
+call("sb.variant.block", lambda: sb_variants_block(SB_VARIANT_PATH))
+call("sb.variant.files", lambda: sb_files(SB_ROOT))
+call("sb.variant.reload", lambda: (lambda reloaded: (list(reloaded.GetVariantNamesForUI()), [reloaded.GetVariantDescription(name) for name in reloaded.GetVariantNamesForUI()], reloaded.GetCurrentVariant()))(pcbnew.LoadBoard(SB_VARIANT_PATH)))
+call("sb.variant.delete", lambda: (lambda reloaded: (reloaded.DeleteVariant("beta"), pcbnew.SaveBoard(SB_ROOT + "/w.kicad_pcb", reloaded), sb_variants_block(SB_ROOT + "/w.kicad_pcb"))[2])(pcbnew.LoadBoard(SB_VARIANT_PATH)))

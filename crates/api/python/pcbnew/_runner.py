@@ -86,7 +86,7 @@ def run_plugin(options, rest):
         traceback.print_exc(file=sys.stderr)
         return 1
     if path:
-        pcbnew.SaveBoard(path, board)
+        pcbnew.SaveBoard(path, board, True)
     else:
         board._flush()
     return 0

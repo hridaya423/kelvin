@@ -87,3 +87,29 @@ Gate runs go through `compare.py` on a snapshot (`C:/kelvin-build/tmp-pyapi3/sna
 - Item 2, `GetEffectiveShape`: `--extra` 0 different; `--pyapi2` 23,176 calls, 0 different. The default run is in the table below.
 - Item 3, `TRACKS` raw accessors (`__getitem__` with an index, `front`, `back`, `iterator`, `begin`, `end`, `rbegin`, `rend`) return an object of the static type `PCB_TRACK` for a via or an arc, as the oracle does (probe on `issue22267`: equal; `__iter__` and `list()` still return the dynamic class). Class `TRACK_STATIC_VIEW` in `_items.py` forwards to the item and hides the names that `PCB_TRACK` lacks. Insertion into a `TRACKS` stores the item, not the view (`_SwigSequence._stored`). `pyapi3_only.py`: 2,000 of 2,000 equal on `pic_programmer`, 6,024 of 6,024 on `StickHub`, `One-Air-Max`, `interf_u`.
 - Item 4, jetson `GetBoundingBox` (text `Rev. ${REV}`, size 2,384,711 nm as in the oracle): the call asked the server for the box of every footprint, pad, track, drawing and zone of the board in one request, and that request did not end in 25 minutes. `BOARD._bounding_box` asks for a chunk that starts at the item and doubles from 16 to 4,096 items per miss. The call answers in 7.6 s (the first server request after the load builds the connectivity: 7 s; each later request about 0.5 s); the next boxes come from the cache.
+
+## Final state 2026-11-26 (agent pyapi3)
+
+Gate: `compare.py` on snapshots `snap-1` (items 1 to 4, four demo boards) and `snap-5`, `snap-6`, `snap-7` (QA boards; the whole suite `calls.py` in one process). Last commit of the fixes: `7cdaf7c01` and later; `git merge dev`, `cargo check --workspace --all-targets` and `cargo xtask comments` (0 forbidden) pass.
+
+| Item | State | Gate numbers | Cause if open |
+| --- | --- | --- | --- |
+| `IsPointOnEnds` on vias | fixed | `--extra`: 72,385 of 72,385 equal (was 24 different) | |
+| `GetEffectiveShape` TypeError | fixed | default, four demo boards: 321,000 of 321,000 equal (snap-1, `runD-demo`); `--extra` 72,385 of 72,385; `--pyapi2` 23,176 of 23,176 | |
+| `TRACKS` iterator class (`PCB_TRACK` for a via) | fixed | `pyapi3_only.py`: 2,000 of 2,000 on `pic_programmer`, 6,024 of 6,024 on three more boards; `issue22267` equal | |
+| jetson `GetBoundingBox` | fixed | answers in 7.6 s, same value (2,384,711 nm) | |
+| `custom_pads` | fixed | 68,463 of 68,463 equal, 0 missing (snap-6) | |
+| `issue22267` | fixed | 78,028 of 78,028 equal (snap-5 and snap-7); the oracle exited with code 0 in both | In one of three oracle runs (snap-6) KiCad's `GetEffectiveTextShape` of the text `${DWG_NUMBER}-B_Mask.gbr` gave another box (10 calls different); the oracle result changes with the heap state, Kelvin does not, and the earlier oracle crash at this call has the same cause |
+| `issue25580` | open | snap-7: 76,120 calls, 76,093 equal, 15 different, 12 missing (was 735 different, 712 missing) | 2 `fp3.children` footprint boxes depend on the call history of KiCad's box cache; 24 calls (`GetJumperPadGroup`, `GetNetTiePads`, `GetNetTieCache` of the first six pads of two footprints) name other pads on the two sides because the pad list of the shared `board` differs after the earlier `edit.pad` mutations (not traced: the debug run stopped at `fi.dimension` on both sides); 1 digest (`pr.project.saved.digest`) of the saved board differs by one line set that I did not trace |
+| `issue4257` | fixed | 72,038 of 72,038 equal, 0 missing (snap-6; was 5 different) | |
+| `issue18142` | fixed | 68,360 of 68,360 equal, 0 missing (snap-6) | |
+
+Fixes of this session for item 5 (`crates/api`, `crates/engine`, package `pcbnew`):
+
+- Python `SaveBoard` writes the project files of a board without a project (defaults of KiCad: `meta.version` 3, empty `top_level_sheets`, pad size 1.27), keeps the visible layers of the `.kicad_prl`, writes the visible items that a script or a legacy file changed, and for a legacy `(setup` writes its design rules, defaults, pad size, zone clearance, track and via lists and its `(net_class` blocks into the `.kicad_pro` (`legacy_project_overrides`, `apply_loaded_net_settings`). Probes against the oracle: `issue4257`, `issue25580`, `custom_pads` equal.
+- `ProjectFile::complete_for_save` rounds the scaled parameters through internal units (out of range gives the default) and migrates `hole_near_hole` to `hole_to_hole`.
+- Python commits and `ZONE_FILLER.Fill` leave teardrop zones alone (`issue18142` zone fill: saved board identical to the oracle).
+- `FOOTPRINT.Duplicate(addToParentGroup, aCommit=None)` needs its first argument; `BOARD.GetTrackLength` takes a `PCB_TRACK` only.
+- Gate: names, values and file digests mask uuids that the board file does not hold (the six teardrop zones of `issue25580` get random uuids in KiCad); `to_refs.id` is skipped on a board without footprints.
+
+Calls that never ran on the KiCad side: none counted. Known gap that stays: a detached item (`FOOTPRINT(board)` and so on) has an empty uuid in Kelvin and a random one in KiCad.

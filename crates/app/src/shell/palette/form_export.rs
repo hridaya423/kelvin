@@ -244,7 +244,7 @@ pub fn run(s: &mut State) {
     let mut opens = None;
     if let (Some(job), Value::Object(map)) = (spec.job, &mut args)
         && let Some(overwrite) = job.asks_before_replacing
-        && !map.get(overwrite).and_then(Value::as_bool).unwrap_or(true)
+        && !map.get(overwrite).and_then(Value::as_bool).unwrap_or(false)
     {
         if replace {
             map.insert(overwrite.into(), Value::Bool(true));

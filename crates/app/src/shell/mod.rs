@@ -4777,6 +4777,10 @@ Produce PCB")),
     ("placement-files", fab_board::scenes::position),
     ("export-ipc2581", board_files::scenes::ipc2581),
     ("export-odb", board_files::scenes::odb),
+    ("export-gencad", |s| {
+        s.set_view(View::Board);
+        s.run(Action::ExportGencad);
+    }),
     ("export-netlist", netlist::scenes::open),
     ("export-netlist-spice", netlist::scenes::spice),
     ("export-netlist-plugin", netlist::scenes::plugin),

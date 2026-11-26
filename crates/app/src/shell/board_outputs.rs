@@ -92,7 +92,7 @@ const GENCAD_JOB: JobSpec = JobSpec {
     placeholder: "Path of the file to write",
     preview: no_preview,
     suffix: |_| None,
-    asks_before_replacing: None,
+    asks_before_replacing: Some("replace_existing_file"),
     extras: None,
 };
 

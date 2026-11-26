@@ -62,6 +62,7 @@ impl Form {
                             let picks = option.values.iter().map(|value| Pick { value: value.clone(), label: value.clone(), color: kelvin_engine::pcb::layer::PcbLayerId::name_to_layer(value).map(|layer| s.layer_color(super::super::LayerId(layer.0 as u8))) }).collect();
                             field.set_many(picks, ticked.clone());
                             field.movable = spec.job.and_then(|job| job.extras).is_some_and(|extras| extras.movable.contains(&field.def.name));
+                            field.layer_commands = spec.job.is_some_and(|job| job.name == "pcb.print");
                             if let Some(order) = s.palette.list_orders.get(field.def.name).filter(|_| field.movable) {
                                 super::form_many::arrange(&mut field, order);
                             }
@@ -243,7 +244,7 @@ pub fn run(s: &mut State) {
     let mut opens = None;
     if let (Some(job), Value::Object(map)) = (spec.job, &mut args)
         && let Some(overwrite) = job.asks_before_replacing
-        && !map.get(overwrite).and_then(Value::as_bool).unwrap_or(true)
+        && !map.get(overwrite).and_then(Value::as_bool).unwrap_or(false)
     {
         if replace {
             map.insert(overwrite.into(), Value::Bool(true));

@@ -319,3 +319,36 @@ fn interactive_print_hands_the_pdf_to_the_system_printer() {
     assert_eq!(pdf_pages(&out.join("pic_programmer.pdf")), 3, "the PDF that the print job takes");
     assert_eq!(pdf_pages(&printed), 3, "the file that the printer wrote");
 }
+
+#[test]
+fn the_print_dialog_has_the_five_layer_commands_of_kicad_and_enables_the_edges_only_with_a_page_for_each_layer() {
+    use super::palette::form_many::{select_fab_layers, set_copper};
+    let Some((directory, mut s)) = board_copy("print-commands") else { return };
+    s.print_board();
+    let at = s.palette.form.as_ref().unwrap().fields.iter().position(|field| field.def.name == "layers").unwrap();
+    assert!(s.palette.form.as_ref().unwrap().fields[at].layer_commands);
+    let ticked = |s: &State| -> Vec<String> {
+        let field = &s.palette.form.as_ref().unwrap().fields[at];
+        let Input::Many(on) = &field.input else { panic!("a list") };
+        field.picks.iter().zip(on).filter(|(_, on)| **on).map(|(pick, _)| pick.value.clone()).collect()
+    };
+    select_fab_layers(&mut s, at, "layers");
+    let fab = ticked(&s);
+    for wanted in ["F.Cu", "B.Cu", "F.SilkS", "B.Mask", "F.Paste", "B.Adhes", "F.Fab"] {
+        assert!(fab.iter().any(|name| name == wanted), "{wanted} is a fabrication layer: {fab:?}");
+    }
+    for refused in ["F.CrtYd", "B.CrtYd", "Edge.Cuts", "Dwgs.User", "Margin"] {
+        assert!(!fab.iter().any(|name| name == refused), "{refused} is not: {fab:?}");
+    }
+    set_copper(&mut s, at, "layers", false);
+    let without = ticked(&s);
+    assert!(!without.iter().any(|name| name.ends_with(".Cu")) && without.len() + 2 == fab.len());
+    set_copper(&mut s, at, "layers", true);
+    assert_eq!(ticked(&s).len(), fab.len());
+    let values = |s: &State| serde_json::Value::Object(s.palette.form.as_ref().unwrap().values());
+    s.palette.form.as_mut().unwrap().toggle("print_page_per_layer", false);
+    assert!(!super::print_board::shown(&values(&s), "print_edges_on_all_pages"));
+    s.palette.form.as_mut().unwrap().toggle("print_page_per_layer", true);
+    assert!(super::print_board::shown(&values(&s), "print_edges_on_all_pages"));
+    let _ = std::fs::remove_dir_all(&directory);
+}

@@ -79,6 +79,12 @@ impl LoadedBoard {
         }
     }
 
+    fn select_variant(&mut self, variant: &str) {
+        if !variant.is_empty() {
+            self.board.current_variant = variant.to_string();
+        }
+    }
+
     fn fill_all_zones(&mut self, reporter: &mut Reporter) {
         self.connectivity = fill_all_zones(&mut self.board, &self.file.path, reporter);
     }
@@ -269,6 +275,7 @@ fn output_directory_failed(reporter: &mut Reporter) -> i32 {
 
 fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    loaded.select_variant(&job.plot.variant);
     let single = job.gen_mode == SvgGenMode::Single;
     let out_path = job_plot_output_path(&job.base, &mut loaded, &job.plot.drawing_sheet, single, "svg", reporter);
     if !ensure_path_exists(&out_path, single) {
@@ -292,6 +299,7 @@ fn job_export_svg(job: &ExportPcbSvg, reporter: &mut Reporter) -> i32 {
 
 fn job_export_dxf(job: &ExportPcbDxf, text_mode: PlotTextMode, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
         return no_layers(reporter);
@@ -322,6 +330,7 @@ pub fn run_print_pdf(job: &ExportPcbPdf, hidden_items: &[i32]) -> JobOutcome {
 
 fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     let plot_all_layers_one_file = job.pdf_gen_mode == PdfGenMode::AllLayersOneFile;
     if layers.is_empty() {
@@ -350,6 +359,7 @@ fn job_export_pdf(job: &ExportPcbPdf, hidden_items: &[i32], reporter: &mut Repor
 
 fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    loaded.select_variant(&job.plot.variant);
     let (layers, common_layers) = job_plot_layers(&job.plot, &loaded.board, reporter);
     if layers.is_empty() {
         return no_layers(reporter);
@@ -373,6 +383,7 @@ fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
 
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
+    loaded.select_variant(&job.plot.variant);
     loaded.load_override_drawing_sheet(&job.plot.drawing_sheet, reporter);
     let out_path = full_output_path(&job.base);
     if !ensure_path_exists(&out_path, false) {

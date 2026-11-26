@@ -998,6 +998,7 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         if "footprints" in self._cache:
             self._sync_pool("pads", [KOT.KOT_PCB_PAD])
             by_id = {footprint.m_Uuid.AsString(): footprint for footprint in self._cache["footprints"]}
+            kept = {identifier: [pad.m_Uuid.AsString() for pad in footprint._pads] for identifier, footprint in by_id.items()}
             for footprint in self._cache["footprints"]:
                 footprint._pads = []
             for pad in self._cache["pads"]:
@@ -1005,6 +1006,8 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
                 if owner is not None:
                     pad._parent = owner
                     owner._pads.append(pad)
+            for identifier, footprint in by_id.items():
+                footprint._pads = items.in_kept_order(footprint._pads, kept[identifier])
         self._sync_pool("tracks", TRACK_KINDS)
         self._sync_pool("drawings", DRAWING_KINDS)
         self._sync_pool("zones", [KOT.KOT_PCB_ZONE])

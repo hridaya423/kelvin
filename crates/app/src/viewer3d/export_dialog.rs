@@ -295,4 +295,24 @@ mod tests {
         assert_eq!(get_pixel_size(original, 2.0, 3.0, 300.0, 150.0, INCHES), [600, 450]);
         assert_eq!(pixels_per_inch(10.0, PIXELS_PER_MM), 254.0);
     }
+
+    #[test]
+    fn the_lock_keeps_the_aspect_ratio_and_a_change_of_units_keeps_the_size() {
+        let state = crate::shell::State::blank();
+        let mut d = ExportDialog::new([1000, 500], 0, 0, 300.0, 300.0, PIXELS, 0, true, kit(&state.theme.c));
+        assert_eq!((d.width.text.as_str(), d.height.text.as_str(), d.x_resolution.text.as_str()), ("1000", "500", "300.000"));
+        d.width = TextEdit::new("2000");
+        d.width_changed();
+        assert_eq!(d.height.text, "1000");
+        d.lock_toggled();
+        d.height = TextEdit::new("300");
+        d.height_changed();
+        assert_eq!(d.width.text, "2000", "an unlocked height leaves the width");
+        d.lock_toggled();
+        assert_eq!(d.aspect_ratio, 2000.0 / 300.0, "locking again takes the ratio of the fields");
+        d.convert_size_units(PIXELS, MM);
+        assert_eq!(d.width.text, "169");
+        d.convert_resolution_units(0, PIXELS_PER_MM);
+        assert_eq!(d.x_resolution.text, "11.811");
+    }
 }

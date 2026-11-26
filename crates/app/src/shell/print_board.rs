@@ -43,7 +43,8 @@ const SPEC: ExportSpec = ExportSpec {
 
 pub(super) fn shown(values: &Value, name: &str) -> bool {
     match name {
-        "layers" | "print_edges_on_all_pages" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" | "print_scale" => true,
+        "print_edges_on_all_pages" => values["print_page_per_layer"].as_bool() == Some(true),
+        "layers" | "print_page_per_layer" | "as_item_checkboxes" | "send_to_printer" | "mirror" | "black_and_white" | "drill_shape" | "plot_drawing_sheet" | "print_scale" => true,
         "printer_name" | "print_output_file" => values["send_to_printer"].as_bool() == Some(true),
         "custom_scale" => values["print_scale"].as_str() == Some("custom"),
         "background_color" | "color_theme" => values["black_and_white"].as_str() != Some("Black and white"),

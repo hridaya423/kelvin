@@ -4,6 +4,7 @@ mod cleanup_graphics;
 mod cleanup_tracks;
 mod create_array;
 mod delete_items;
+mod dogbone;
 mod edit_text_and_graphics;
 mod exchange_footprints;
 pub mod filter_selection;
@@ -53,6 +54,7 @@ pub use cleanup_graphics::{CLEANUP_GRAPHICS, CLEANUP_GRAPHICS_FOOTPRINT};
 pub use cleanup_tracks::CLEANUP_TRACKS_AND_VIAS;
 pub use create_array::CREATE_ARRAY;
 pub use delete_items::DELETE_ITEMS;
+pub use dogbone::DOGBONE_CORNERS;
 pub use edit_text_and_graphics::{EDIT_TEXT_AND_GRAPHICS, EDIT_TEXT_AND_GRAPHICS_FOOTPRINT};
 pub use exchange_footprints::{CHANGE_FOOTPRINTS, UPDATE_FOOTPRINTS};
 pub use edit_tracks_and_vias::EDIT_TRACKS_AND_VIAS;
@@ -107,6 +109,7 @@ pub static DIALOGS: &[&Dialog] = &[
     &FOOTPRINT_PROPERTIES,
     &EDIT_TEXT_AND_GRAPHICS,
     &DELETE_ITEMS,
+    &DOGBONE_CORNERS,
     &IMPORTED_LAYERS,
     &REPEAT_LAYOUT,
     &GENERATE_RULE_AREAS,

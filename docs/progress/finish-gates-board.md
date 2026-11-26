@@ -63,3 +63,18 @@ Branch `t3/specctra-ses-import`, merged with `dev` (`266d44991`) at the start. G
 | `render3d-compare-quality` (1,046 s, after the revert) | 33 of 33 within 2 % coverage, largest colour difference 2.2, 0 failed (before the revert 6.1) | 27 of 27, 2.2 | pass |
 | `render3d-compare-step` (about 400 s, after the revert) | 24 of 24 within 2 % coverage, largest colour difference 1.3, 0 failed (before the revert 2.6) | 24 of 24, 1.2 | pass |
 | `generators-compare` (6,146 s, debug) | boards 13 (equal 4, different 9, failed 0); generators 379, equal 38; stored values reproduced 81, not reproduced 280 (268 differ after the rebuild) | boards 13 (equal 4, different 9), 379 patterns, 38 equal; reproduced 81, not reproduced 280 | known difference (identical to the record; the open `Rebuild All Generators` rows, 11 of the 13 boards were written by KiCad 7.99 to 9.99; not worked on) |
+| `generators-pcbnew` (5,547 s, debug; KiCad's Python as oracle) | boards 13 (equal 4, different 9, failed 0); pattern nets 262, equal 71; other nets 3,451, equal 3,416; 26 child processes, all exit code 0 | boards 13 (4 equal, 9 different); pattern nets 262 (71 equal); other nets 3,451 (3,416 equal) | known difference (identical to the record, tuning pattern code is with another agent) |
+
+## Not run
+
+- `drc-proof`, `pcb-edit-bench`, `pcb-edit-parity`, `render3d-bench`, `frame-times`: a repeat-run probe, a benchmark, an action-table check and a timing gate, not corpus comparisons (`frame-times` needs the desktop session).
+- `generators-gui`, `kipy`, `kipy-wx`: need the desktop session or the Python API (the other half).
+- `zones-oracle`, `fab-export-oracle`, `specctra-ses-make`, `fab-compare`, `fab-mutate`, `fab-vs-pbm`, `fab-render`: they write or read single files and take arguments; their stores are read by the compare gates above.
+- `route-oracle` with seeds other than 1: the record is for `1 1`.
+- `fab-export-compare` for `gerbers`, `svg`, `pdf`, `ps`, `dxf`: the cases of `fab-export-compare` are drill, pos, ipcd356, gencad, ipc2581, odb and stats; the plots are covered by `board-plot-compare` and `cli-jobs-compare`.
+- The schematic half (`sch-roundtrip`, `sym-compare`, `erc-compare`, netlists, BOM, sim, drawing sheet, project, database, gerbview, calculator, `pcbnew-compare`) belongs to the other agent.
+
+## For the orchestrator
+
+- `sh C:/kelvin-build/user-files-check` reports `USER KICAD SETTINGS FILES CHANGED: now 2026-11-20 01:23:13 2026-11-24 22:24:35, baseline 2026-11-20 01:23:13 2026-11-21 14:45:02`. The second file (the write time of 2026-11-24 22:24:35) changed before this session started (2026-11-25 17:05); this session ran `kicad-cli` through `C:/kelvin-build/kcli` (and `cargo xtask`, which sets the private folder) only, once by hand: `C:/kelvin-build/kcli pcb export step --output <scratch>/out.step <scratch copy of demos/video>/video.kicad_pcb`, and the same with `--subst-models`, and once on the copy of `demos/kit-dev-coldfire-xilinx_5213`. The queue ran the gate programs from `C:/kelvin-build/gates-gb` with `KICAD_CONFIG_HOME` unset (the programs set the private folder themselves).
+- The stricter oracle check of `b8de50f74` had left two stale oracle entries for `step-models` and `brep-models` (KiCad exit code 2); they are known failures now (see above).

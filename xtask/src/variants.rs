@@ -178,7 +178,7 @@ fn schematic_cases(variants: &[String]) -> Vec<Case> {
         let mut args: Vec<String> = ["sch", "export", "bom"].into_iter().map(String::from).collect();
         args.extend(selected);
         args.extend(["-o".to_string(), "{out}/bom.csv".to_string(), "{in}".to_string()]);
-        cases.push(Case { name: format!("{}/bom", slug(variant)), args, output: Output::Text, pending: Some("cli-jobs") });
+        cases.push(Case { name: format!("{}/bom", slug(variant)), args, output: Output::Text, pending: None });
     }
     if let [first, second, ..] = variants.iter().filter(|v| !v.is_empty() && *v != UNKNOWN_VARIANT).collect::<Vec<_>>().as_slice() {
         let mut args: Vec<String> = ["sch", "export", "netlist"].into_iter().map(String::from).collect();

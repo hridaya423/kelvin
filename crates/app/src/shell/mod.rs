@@ -4353,6 +4353,11 @@ Produce PCB")),
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
+    ("3d-export-dialog", |s| {
+        s.run(Action::View3d);
+        s.viewer3d.camera.window_size = [1200, 700];
+        s.open_export_dialog();
+    }),
     ("3d-aa-off", |s| {
         s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 0, false);
         close_up_3d(s);

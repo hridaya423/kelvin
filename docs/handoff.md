@@ -1,6 +1,6 @@
 # Kelvin: handoff at the stop of 2026-11-23
 
-**Resumed on 2026-11-25 for the small bugs and the whole-corpus gates (the first entry of `progress.md`); speed and polish are the user's to start. The state, the rows that are left, the open findings and one incident with the user's `kicad_common.json` are in the entry of 2026-11-25 in `progress.md`.**
+**STOPPED on 2026-11-26 by the user's order; no agent runs; start nothing until the user says go (the first entry of `progress.md` has the state); speed and polish are the user's to start. The state, the rows that are left, the open findings and one incident with the user's `kicad_common.json` are in the entry of 2026-11-25 in `progress.md`.**
 
 **Resumed on 2026-11-24 by the user's order. The stop of 2026-11-23 is over. The present state is the first entry of 2026-11-24 in `progress.md`; the process is `docs/briefs/finish.md`. Sections 1 and 2 below describe the state at the stop: all lane heads are merged since then.**
 

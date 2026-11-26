@@ -810,6 +810,10 @@ pub enum PatternEdit {
     MovePoint { index: usize, to: V2 },
 }
 
+pub fn outline_hit_test(generator: &Generator, position: V2, accuracy: i32) -> bool {
+    PcbTuningPattern::new(generator).get_outline().collide_point(position, accuracy, None, None)
+}
+
 pub fn edit_points(generator: &Generator) -> [V2; 4] {
     PcbTuningPattern::new(generator).make_edit_points()
 }

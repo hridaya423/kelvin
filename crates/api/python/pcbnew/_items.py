@@ -864,8 +864,45 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     def GetStartY(self):
         return self._proto.position.y_nm
 
-    GetEndX = GetStartX
-    GetEndY = GetStartY
+    def GetEndX(self):
+        return self._proto.position.x_nm + self._end_offset()[0]
+
+    def GetEndY(self):
+        return self._proto.position.y_nm + self._end_offset()[1]
+
+    def _end_offset(self):
+        return self.__dict__.get("_end_offset_nm", (0, 0))
+
+    def _set_end_offset(self, x, y):
+        self.__dict__["_end_offset_nm"] = (x, y)
+
+    def _flip_end_offset(self, direction):
+        x, y = self._end_offset()
+        self._set_end_offset(*((-x, y) if direction == C.FLIP_DIRECTION_LEFT_RIGHT else (x, -y)))
+
+    def Clone(self):
+        copy = super().Clone()
+        copy._set_end_offset(*self._end_offset())
+        return copy
+
+    def Move(self, offset):
+        end_offset = self._end_offset()
+        super().Move(offset)
+        self._set_end_offset(*end_offset)
+
+    def Rotate(self, centre, angle):
+        end = self.GetEnd()
+        super().Rotate(centre, angle)
+        if self._end_offset() != (0, 0):
+            from ._transform import rotate_point
+
+            x, y = rotate_point(end.x, end.y, centre.x, centre.y, angle.AsDegrees())
+            position = self._proto.position
+            self._set_end_offset(x - position.x_nm, y - position.y_nm)
+
+    def Flip(self, centre, direction):
+        super().Flip(centre, direction)
+        self._flip_end_offset(direction)
 
     def GetFriendlyName(self):
         return "Via"
@@ -894,17 +931,37 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
 
     GetEnd = GetStart
 
+    def GetEnd(self):
+        return VECTOR2I(self.GetEndX(), self.GetEndY())
+
     def GetPosition(self):
         return vector(self._proto.position)
 
     def SetPosition(self, position):
         set_vector(self._proto.position, position)
+        self.__dict__.pop("_end_offset_nm", None)
         self._touch()
 
     def SetStart(self, point):
-        self.SetPosition(point)
+        end = self.GetEnd()
+        set_vector(self._proto.position, point)
+        self._set_end_offset(end.x - self._proto.position.x_nm, end.y - self._proto.position.y_nm)
+        self._touch()
 
-    SetEnd = SetStart
+    def SetEnd(self, point):
+        self._set_end_offset(int(point.x) - self._proto.position.x_nm, int(point.y) - self._proto.position.y_nm)
+
+    def SetStartX(self, value):
+        self.SetStart(VECTOR2I(int(value), self._proto.position.y_nm))
+
+    def SetStartY(self, value):
+        self.SetStart(VECTOR2I(self._proto.position.x_nm, int(value)))
+
+    def SetEndX(self, value):
+        self.SetEnd(VECTOR2I(int(value), self.GetEndY()))
+
+    def SetEndY(self, value):
+        self.SetEnd(VECTOR2I(self.GetEndX(), int(value)))
 
     def GetWidth(self, *_layer):
         layers = self._proto.pad_stack.copper_layers

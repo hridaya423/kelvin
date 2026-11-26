@@ -74,7 +74,10 @@ class VIA_VIEW(TRACK_VIEW):
         return inflated(box, self.GetWidth(C.F_Cu))
 
     def Mirror(self, aCentre, aFlipDirection):
+        end_offset = self._end_offset()
         self.SetPosition(mirror_point(self.GetPosition(), aCentre, aFlipDirection))
+        self._set_end_offset(*end_offset)
+        self._flip_end_offset(aFlipDirection)
 
     def LayerMaskDescribe(self):
         board = self._board

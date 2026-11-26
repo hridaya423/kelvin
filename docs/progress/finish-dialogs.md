@@ -30,3 +30,26 @@ Rows left open: none.
 - `cargo te font`: 13 of 13 pass.
 - STEP extent guard (`Extent::holds`, `BLOW_UP_DIAMETERS`): kept. All 7141 stock models in `D:/KiCad/share/kicad/3dmodels` were loaded with a counter in the guard: one model triggers it, `Inductor_THT.3dshapes/L_CommonMode_Toroid_Vertical_..._Bourns_8100.step` (4 faces of 2 shells). Fixture `step/toroid_shell.step` (93 entities, one of those shells); test `the_two_faces_of_a_stock_toroid_lead_...` expects `NoGeometry`; without the guard the shell meshes to 51 triangles in a box of 0.07 mm. No KiCad value says which is right; the faces are tiny.
 - Open: whole-board run of `cargo xtask pcbnew-compare` on issue22475 (65,000 calls; oracle side alone over 50 minutes). Not needed for the rows: the failing call is in the `--font` gate.
+
+## Dialogs without a ledger row (2026-11-26)
+
+The 14 dialogs of `docs/parity/11-dialogs.md` (last 14 rows) were checked against the KiCad 10.0.8 source. Snapshots: `D:/kelvin/snaps/finish-dialogs/`.
+
+| Dialog | Kelvin file | Missing before | State |
+| --- | --- | --- | --- |
+| `DIALOG_EXPORT_3D_IMAGE` | `viewer3d/export_dialog.rs` | nothing | had it; behaviour test and scene `3d-export-dialog` added |
+| `DIALOG_GENCAD_EXPORT_OPTIONS` | `shell/board_outputs.rs` | the question before a file is replaced; Browse | built now (the question); Browse on the polish list |
+| `DIALOG_MAP_LAYERS` | `dialogs/pcb/imported_layers.rs` | the two lists as lists (rows with pickers instead) | had it; polish list |
+| `DIALOG_PRINT_PCBNEW` | `shell/print_board.rs` | five layer commands; edges box enabled only with one page per layer; info text; Page Setup | commands and edges rule built now; info text and Page Setup on the polish list |
+| `DIALOG_PRINT_GERBVIEW` | `gerbview/print.rs` | nothing | had it |
+| `DIALOG_SELECT_ONE_PCB_LAYER` | `gerbview/export.rs` | nothing | had it |
+| `DIALOG_MULTI_UNIT_ENTRY` | none (generic form `board_item.dogbone_corners`) | the dialog with its title, label and tooltip | built now: `dialogs/pcb/dogbone.rs` |
+| `DIALOG_GIT_PROGRESS` | none | not built by KiCad (no `CMakeLists.txt` names it, class never defined) | row closed by that evidence; progress bar on the polish list |
+| `PANEL_GIT_REPOSITORIES` | `preferences/pages.rs`, `vcs/` | nothing | had it (rows `Git repos`, `Version Control`) |
+| `PANEL_DESIGN_BLOCK_CHOOSER` | `shell/design_blocks.rs` | `-- Recently Used --` group; search string kept | built now |
+| `DIALOG_BOM_HELP_MD` | `bom_dialog/help.rs` | nothing (text compared line by line with `dialog_bom_help.md`) | had it |
+| `DIALOG_DRC_JOB_CONFIG` | `check_job/` | nothing | had it |
+| `DIALOG_ERC_JOB_CONFIG` | `check_job/` | nothing | had it |
+| `DIALOG_REMOTE_SYMBOL_CONFIG` | `remote_symbols/` | wording only | had it; polish list |
+
+Design-bar notes: the dogbone dialog and the print layer buttons use the existing form and chip components (tokens only, no new colour or size). Judged snapshots: `b-dogbone-corners.png`, `b-print-board.png`, `b-sheet-design-blocks-recent.png`, `c-export-gencad.png`, `c-3d-export-dialog.png`, `c-import-non-kicad-board-layers.png`, `c-gerber-export-pick.png`, `c-bom-dialog-help.png`. The scene `dogbone-corners` shows the engine refusal because the scene selects footprints, not lines.

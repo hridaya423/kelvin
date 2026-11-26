@@ -102,3 +102,8 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - pyapi | pcbnew Python: `VECTOR2I` and `VECTOR2L` constructors accept any object with `x` and `y` where KiCad's SWIG accepts only the class itself or two integers
 - pyapi | pcbnew Python: `FOOTPRINT.Pads()` returns one cached `PADS` object; KiCad returns a new proxy on each call
 - pyapi | pcbnew Python: an unbound member call with a wrong `self` (for example `KIID.Hash(5)`) raises `TypeError` only where the package checks it by hand
+- dialogs | Export GenCAD: the Output file is typed; KiCad has a Browse button that opens a file dialog (all output forms of the board are alike)
+- dialogs | Map imported layers: one row for each imported layer with a list, KiCad has the lists Unmatched, Matched and KiCad Layers with the buttons `>`, `<` and `<<`
+- dialogs | Print (board): KiCad shows the line `Right-click for layer selection commands.` and a Page Setup button; Kelvin has the five commands as buttons and leaves the paper to the printer of the system
+- dialogs | Remote symbol settings: other words for some labels (Folder for Destination directory, This project / All projects for the two radio buttons, Sign out, Refresh details)
+- vcs | Clone, fetch, pull and push show a busy line; KiCad shows a progress dialog with a bar and the message of each step (`WX_PROGRESS_REPORTER`)

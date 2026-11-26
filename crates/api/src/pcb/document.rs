@@ -9,6 +9,7 @@ use kelvin_engine::core::{Call, Engine};
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
 use kelvin_engine::project::local_settings::LocalSettings;
+use kelvin_engine::project::project_file::ProjectFile;
 
 use super::info::validate_document;
 use super::{board, PcbHandler};
@@ -34,15 +35,29 @@ fn file_is_writable(file: &Path) -> bool {
     fs::metadata(file).is_ok_and(|meta| !meta.permissions().readonly())
 }
 
-pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<(&str, bool)>) -> Option<(String, String)> {
-    let project = engine.project.as_ref()?;
-    let mut file = project.file.clone();
+pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<(&str, bool)>, default_project: bool) -> Option<(String, String)> {
+    let project = engine.project.as_ref();
+    if project.is_none() && !default_project {
+        return None;
+    }
+    let (mut file, source_stem) = match project {
+        Some(project) => (project.file.clone(), project.path.file_stem()),
+        None => (ProjectFile::parse("{}").ok()?, board(engine).0.file_stem()),
+    };
     file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
-    file.complete_for_save(&project.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
-    let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
+    if project.is_none() {
+        file.set("board.design_settings.defaults.pads", serde_json::json!({ "width": 1.27, "height": 1.27, "drill": 0.8 }));
+    }
+    file.complete_for_save(&source_stem.map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
+    if project.is_none() {
+        file.set("meta.version", serde_json::json!(3));
+        file.set("schematic.top_level_sheets", serde_json::json!([]));
+    }
+    let existing_local = project.and_then(|project| project.local_settings.as_ref());
+    let mut local = existing_local.cloned().unwrap_or_else(|| LocalSettings::new_default(""));
     if let Some((layers, forced)) = visible_layers
         && !layers.is_empty()
-        && (forced || project.local_settings.as_ref().is_none_or(|existing| existing.get("board.visible_layers").is_none()))
+        && (forced || existing_local.is_none_or(|existing| existing.get("board.visible_layers").is_none()))
     {
         local.set("board.visible_layers", serde_json::json!(layers));
     }
@@ -57,7 +72,7 @@ fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std
     let project_file = destination.with_extension("kicad_pro");
     if include_project
         && !project_file.exists()
-        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(), None)
+        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(), None, false)
     {
         fs::write(&project_file, project)?;
         fs::write(destination.with_extension("kicad_prl"), local)?;

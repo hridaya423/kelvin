@@ -4,9 +4,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
     MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput, VIRTUAL_KEY,
 };
-use windows::Win32::Foundation::{LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetSystemMetrics, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, WM_CLOSE};
-use windows::core::PCWSTR;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, FindWindowW, GetClassNameW, GetSystemMetrics, GetWindowTextW, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, WM_CLOSE,
+};
+use windows::core::{BOOL, PCWSTR};
 
 #[derive(Clone, Copy)]
 pub enum Button {
@@ -103,8 +105,43 @@ pub fn wait_for_window(title: &str, seconds: u64) -> bool {
     false
 }
 
-pub fn close_window(title: &str) -> bool {
-    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-    let Ok(window) = (unsafe { FindWindowW(PCWSTR::null(), PCWSTR(wide.as_ptr())) }) else { return false };
-    unsafe { PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()
+fn explorer_windows(folder: &str) -> Vec<HWND> {
+    struct Search<'a> {
+        folder: &'a str,
+        found: Vec<HWND>,
+    }
+    unsafe extern "system" fn visit(window: HWND, parameter: LPARAM) -> BOOL {
+        let search = unsafe { &mut *(parameter.0 as *mut Search) };
+        let mut class = [0u16; 64];
+        let class_length = unsafe { GetClassNameW(window, &mut class) }.max(0) as usize;
+        if String::from_utf16_lossy(&class[..class_length]) != "CabinetWClass" {
+            return BOOL(1);
+        }
+        let mut title = [0u16; 512];
+        let title_length = unsafe { GetWindowTextW(window, &mut title) }.max(0) as usize;
+        let title = String::from_utf16_lossy(&title[..title_length]);
+        if title == search.folder || title.strip_prefix(search.folder).is_some_and(|rest| rest.starts_with(" - ")) {
+            search.found.push(window);
+        }
+        BOOL(1)
+    }
+    let mut search = Search { folder, found: Vec::new() };
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut search as *mut Search as isize)) };
+    search.found
+}
+
+pub fn wait_for_explorer_window(folder: &str, seconds: u64) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(seconds) {
+        if !explorer_windows(folder).is_empty() {
+            std::thread::sleep(Duration::from_millis(400));
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+pub fn close_explorer_windows(folder: &str) -> usize {
+    explorer_windows(folder).into_iter().filter(|window| unsafe { PostMessageW(Some(*window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()).count()
 }

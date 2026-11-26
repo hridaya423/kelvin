@@ -294,4 +294,16 @@ impl ProjectFile {
             merge_missing(&mut self.document, json!({ "schematic": schematic_settings(), "erc": erc_settings() }));
         }
     }
+
+    pub fn complete_for_save(&mut self, source_stem: &str) {
+        self.apply_defaults(true, false);
+        for key in ["net_settings.net_colors", "net_settings.netclass_assignments"] {
+            if self.get(key).is_some_and(Value::is_null) {
+                self.set(key, json!({}));
+            }
+        }
+        if self.top_level_sheets().is_empty() {
+            self.set("schematic.top_level_sheets", json!([{ "filename": format!("{source_stem}.kicad_sch"), "name": source_stem, "uuid": "00000000-0000-0000-0000-000000000000" }]));
+        }
+    }
 }

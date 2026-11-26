@@ -12,7 +12,9 @@ import pcbnew
 BOARD_PATH = sys.argv[1]
 import re as _re
 
-SOURCE_UUIDS = set(_re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", open(BOARD_PATH, encoding="utf-8", errors="replace").read()))
+SOURCE_TEXT = open(BOARD_PATH, encoding="utf-8", errors="replace").read()
+SOURCE_UUIDS = set(_re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", SOURCE_TEXT))
+RANDOM_SAVE_ORDER = any("(uuid" not in block.split("(polygon")[0] for block in _re.split(r"\n(?=\t\(zone\b)", SOURCE_TEXT)[1:])
 SAMPLE = int(os.environ.get("KELVIN_PCBNEW_SAMPLE", "12"))
 
 
@@ -892,7 +894,7 @@ def text_digest(path):
     with open(path, "rb") as handle:
         lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
     kept = [line for line in lines if not is_volatile(line)]
-    if any(found not in SOURCE_UUIDS for found in UUID_PATTERN.findall("\n".join(lines))):
+    if RANDOM_SAVE_ORDER or any(found not in SOURCE_UUIDS for found in UUID_PATTERN.findall("\n".join(lines))):
         kept.sort()
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
 

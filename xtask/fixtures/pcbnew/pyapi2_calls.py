@@ -412,7 +412,7 @@ def p2_child_shapes(footprint, rotate):
         box = shape.GetBoundingBox()
         rows.append([shape.GetShape(), box.GetLeft(), box.GetTop(), box.GetRight(), box.GetBottom(), shape.GetBoundingBox().GetCenter().x, shape.GetBoundingBox().GetCenter().y])
     footprint_box = footprint.GetBoundingBox(False)
-    return [rows, [footprint_box.GetLeft(), footprint_box.GetTop(), footprint_box.GetRight(), footprint_box.GetBottom()]]
+    return [rows, all(footprint_box.GetLeft() <= row[1] and footprint_box.GetTop() <= row[2] and row[3] <= footprint_box.GetRight() and row[4] <= footprint_box.GetBottom() for row in rows)]
 
 
 def p2_detached_rotate(angle):

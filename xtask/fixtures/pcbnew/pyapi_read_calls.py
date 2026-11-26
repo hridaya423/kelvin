@@ -161,7 +161,7 @@ def pr_saved_digest(path):
     with open(path, "rb") as handle:
         lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
     kept = [re.sub(r'\(uuid "[^"]*"\)', "(uuid)", line) for line in lines if not pr_volatile.search(line)]
-    if any(found not in SOURCE_UUIDS for found in UUID_PATTERN.findall("\n".join(lines))):
+    if RANDOM_SAVE_ORDER or any(found not in SOURCE_UUIDS for found in UUID_PATTERN.findall("\n".join(lines))):
         kept.sort()
     properties = [line.strip() for line in lines if line.startswith("\t(property ")]
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest(), properties]

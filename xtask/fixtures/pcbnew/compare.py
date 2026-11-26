@@ -7,6 +7,11 @@ import subprocess
 import sys
 import tempfile
 
+if os.name == "nt":
+    import ctypes
+
+    ctypes.windll.kernel32.SetErrorMode(0x8003)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACKAGE_PATH = os.path.normpath(os.path.join(HERE, "..", "..", "..", "crates", "api", "python"))
 CALLS = os.path.join(HERE, "calls.py")

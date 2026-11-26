@@ -88,6 +88,28 @@ impl Container<'_> {
     }
 }
 
+fn apply_drawing_settings(drawing: &mut Drawing, settings: &ItemSettings) {
+    match drawing {
+        Drawing::TextBox(textbox) => {
+            if let Some(box_settings) = &settings.text_box {
+                textbox.border_enabled = box_settings.border_enabled;
+                textbox.shape.stroke.width = unpack_distance(box_settings.border_width.as_ref());
+                textbox.margin_left = unpack_distance(box_settings.margin_left.as_ref());
+                textbox.margin_top = unpack_distance(box_settings.margin_top.as_ref());
+                textbox.margin_right = unpack_distance(box_settings.margin_right.as_ref());
+                textbox.margin_bottom = unpack_distance(box_settings.margin_bottom.as_ref());
+            }
+        }
+        Drawing::Dimension(dimension) => {
+            if let Some(units) = settings.dimension_units.filter(|_| dimension.auto_units) {
+                dimension.units = units;
+                dimension.update();
+            }
+        }
+        _ => {}
+    }
+}
+
 enum NewItem {
     Track(BoardTrack),
     Drawing(Drawing),
@@ -101,24 +123,8 @@ enum NewItem {
 
 impl NewItem {
     fn apply_settings(&mut self, settings: &ItemSettings) {
-        match self {
-            NewItem::Drawing(Drawing::TextBox(textbox)) => {
-                if let Some(box_settings) = &settings.text_box {
-                    textbox.border_enabled = box_settings.border_enabled;
-                    textbox.shape.stroke.width = unpack_distance(box_settings.border_width.as_ref());
-                    textbox.margin_left = unpack_distance(box_settings.margin_left.as_ref());
-                    textbox.margin_top = unpack_distance(box_settings.margin_top.as_ref());
-                    textbox.margin_right = unpack_distance(box_settings.margin_right.as_ref());
-                    textbox.margin_bottom = unpack_distance(box_settings.margin_bottom.as_ref());
-                }
-            }
-            NewItem::Drawing(Drawing::Dimension(dimension)) => {
-                if let Some(units) = settings.dimension_units.filter(|_| dimension.auto_units) {
-                    dimension.units = units;
-                    dimension.update();
-                }
-            }
-            _ => {}
+        if let NewItem::Drawing(drawing) = self {
+            apply_drawing_settings(drawing, settings);
         }
     }
 
@@ -385,6 +391,7 @@ impl PcbHandler {
                 None => return Err(bad_request(format!("The requested container {id} does not exist in this document"))),
             },
         };
+        let pcbnew_python_session = engine.design().keep_nets_on_commit;
         let pending = self.commits.current(client);
         let mut nets = pending.nets.take().unwrap_or_else(|| board.nets.clone());
         let ctx = BoardCtx::new(board, self.board_uuid);
@@ -418,6 +425,13 @@ impl PcbHandler {
             if let Some(settings) = self.item_settings.remove(&item.uuid()) {
                 item.apply_settings(&settings);
             }
+            if let NewItem::Footprint(footprint) = &mut item {
+                for drawing in &mut footprint.drawings {
+                    if let Some(settings) = self.item_settings.remove(&drawing.uuid()) {
+                        apply_drawing_settings(drawing, &settings);
+                    }
+                }
+            }
             let existing = resolve_item(board, self.board_uuid, item.uuid());
             if create && existing.is_some() {
                 let message = format!("an item with UUID {} already exists", item.uuid());
@@ -429,7 +443,7 @@ impl PcbHandler {
                 results.push((item_status(cmd::ItemStatusCode::IscNonexistent, message), any.clone()));
                 continue;
             }
-            if create && !board.enabled_layers.and(item.layer_set(board)).any() {
+            if create && !pcbnew_python_session && !board.enabled_layers.and(item.layer_set(board)).any() {
                 let message = "attempted to add item with no overlapping layers with the board";
                 results.push((item_status(cmd::ItemStatusCode::IscInvalidData, message), any.clone()));
                 continue;
@@ -470,6 +484,7 @@ impl PcbHandler {
                         continue;
                     };
                     adopt_stored_arc_centers(&mut footprint, stored);
+                    adopt_stored_unpacked_details(&mut footprint, stored);
                     let packed = ItemRef::Footprint(&footprint).pack(&ctx);
                     pending.footprints.insert(id, footprint);
                     packed

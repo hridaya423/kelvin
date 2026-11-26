@@ -590,8 +590,14 @@ class PAD_EXTRA(PADSTACK_FORWARD):
     def ClonePad(self):
         copy = self.__class__(self._proto.__class__(), self._board)
         copy._proto.CopyFrom(self._proto)
+        _replace_unknown(copy._proto, self._overrides_field, [])
         copy._parent = self._parent
         copy._detached = True
+        return copy
+
+    def Clone(self):
+        copy = super().Clone()
+        _replace_unknown(copy._proto, self._overrides_field, [])
         return copy
 
     @staticmethod

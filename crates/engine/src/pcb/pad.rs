@@ -401,16 +401,19 @@ impl Parser<'_> {
                     let value = self.parse_board_units("local solder mask margin value")?;
                     self.need_right()?;
                     pad.padstack.solder_mask_margin = Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0));
+                    pad.padstack.back_solder_mask_margin = pad.padstack.solder_mask_margin;
                 }
                 "solder_paste_margin" => {
                     let value = self.parse_board_units("local solder paste margin value")?;
                     self.need_right()?;
                     pad.padstack.solder_paste_margin = Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0));
+                    pad.padstack.back_solder_paste_margin = pad.padstack.solder_paste_margin;
                 }
                 "solder_paste_margin_ratio" => {
                     let value = self.parse_double("local solder paste margin ratio value")?;
                     self.need_right()?;
                     pad.padstack.solder_paste_margin_ratio = Some(value).filter(|v| !(self.required_version <= 20240201 && *v == 0.0));
+                    pad.padstack.back_solder_paste_margin_ratio = pad.padstack.solder_paste_margin_ratio;
                 }
                 "clearance" => {
                     let value = self.parse_board_units("local clearance value")?;

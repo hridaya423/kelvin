@@ -1,4 +1,6 @@
+import functools
 import os
+import re
 
 from . import _constants as C
 from ._gal import GAL_SET
@@ -70,6 +72,44 @@ def board_item_view(item):
     view = BOARD_ITEM_VIEW()
     view._target = item
     return view
+
+
+_DIGITS = frozenset("0123456789")
+
+
+def _str_num_cmp(first, second):
+    i = j = 0
+    while i < len(first) and j < len(second):
+        c1, c2 = first[i], second[j]
+        if c1 in _DIGITS and c2 in _DIGITS:
+            nb1 = nb2 = 0
+            while True:
+                nb1 = nb1 * 10 + int(first[i])
+                i += 1
+                if i >= len(first) or first[i] not in _DIGITS:
+                    break
+            while True:
+                nb2 = nb2 * 10 + int(second[j])
+                j += 1
+                if j >= len(second) or second[j] not in _DIGITS:
+                    break
+            if nb1 != nb2:
+                return -1 if nb1 < nb2 else 1
+            c1 = first[i] if i < len(first) else "\0"
+            c2 = second[j] if j < len(second) else "\0"
+        if c1 != c2:
+            return -1 if c1 < c2 else 1
+        i += i < len(first)
+        j += j < len(second)
+    if i == len(first) and j != len(second):
+        return -1
+    return 1 if i != len(first) and j == len(second) else 0
+
+
+def _sort_variant_names(first, second):
+    if (first == DEFAULT_VARIANT) != (second == DEFAULT_VARIANT):
+        return -1 if first == DEFAULT_VARIANT else 1
+    return _str_num_cmp(first, second)
 
 
 def _find_name(names, wanted):
@@ -195,7 +235,16 @@ class BOARD_EXTRA:
         state = self.__dict__.get("_variants")
         if state is None:
             state = self.__dict__["_variants"] = {"names": [], "descriptions": {}, "current": ""}
+            if self._session is not None:
+                answer = self._session.query("board.variants")
+                state["names"] = [variant["name"] for variant in answer["variants"]]
+                state["descriptions"] = {variant["name"]: variant["description"] for variant in answer["variants"] if variant["description"]}
+                state["current"] = answer["current"]
         return state
+
+    def _variant_list(self):
+        state = self._variant_state()
+        return [{"name": name, "description": state["descriptions"].get(name, "")} for name in state["names"]], state["current"]
 
     def GetVariantNames(self):
         return pointer("std::vector< wxString,std::allocator< wxString > > *", self._variant_state()["names"])
@@ -227,7 +276,7 @@ class BOARD_EXTRA:
         return state["descriptions"].get(_find_name(state["names"], name), "")
 
     def GetVariantNamesForUI(self):
-        return [DEFAULT_VARIANT] + list(self._variant_state()["names"])
+        return sorted([DEFAULT_VARIANT] + self._variant_state()["names"], key=functools.cmp_to_key(_sort_variant_names))
 
     def AddVariant(self, aVariantName):
         state = self._variant_state()
@@ -322,7 +371,11 @@ class BOARD_EXTRA:
             key = os.path.splitext(os.path.abspath(key))[0] if isinstance(key, str) else key
             bits = _PROJECT_VISIBLE_ITEMS.get(key)
             if bits is None:
-                bits = _PROJECT_VISIBLE_ITEMS[key] = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+                bits = {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}
+                legacy = legacy_file_state(self)["items"]
+                if legacy is not None and 31 not in legacy._bits:
+                    bits = set(legacy._bits)
+                _PROJECT_VISIBLE_ITEMS[key] = bits
             self.__dict__["_visible_bits"] = bits
             self.__dict__["_project_key"] = key
         return bits
@@ -451,8 +504,13 @@ class BOARD_EXTRA:
 
         if not isinstance(aVector, PADS_VEC):
             raise TypeError("in method 'BOARD_GetSortedPadListByXthenYCoord', argument 2 of type 'PADS_VEC'")
+        self._flush()
         found = [pad for footprint in self._footprints() for pad in footprint._pads if aNetCode < 0 or pad.GetNetCode() == aNetCode]
-        found.sort(key=lambda pad: (pad.GetPosition().x, pad.GetPosition().y))
+        if self._session is not None:
+            by_id = {pad.m_Uuid.AsString(): pad for pad in found}
+            found = [by_id[identifier] for identifier in self._session.query("board.sorted_pads", net=aNetCode)["ids"] if identifier in by_id]
+        else:
+            found.sort(key=lambda pad: (pad.GetPosition().x, pad.GetPosition().y))
         for pad in found:
             aVector.append(pad)
 
@@ -495,7 +553,7 @@ class BOARD_EXTRA:
         self._generator = wx_text(aGenerator)
 
     def GetGenerator(self):
-        return self.__dict__["_generator"] if "_generator" in self.__dict__ else (self._file_header("generator") or "")
+        return self.__dict__["_generator"] if "_generator" in self.__dict__ else (self._file_header("generator") or self._file_header("host") or "")
 
     def SetFileFormatVersionAtLoad(self, aVersion):
         self._format_version = _check(aVersion, int, "SetFileFormatVersionAtLoad", 2, "int")
@@ -812,7 +870,8 @@ class BOARD_EXTRA:
 
     @property
     def m_LegacyVisibleItems(self):
-        return self.__dict__.setdefault("_legacy_visible_items", GAL_SET())
+        legacy = legacy_file_state(self)["items"]
+        return self.__dict__.setdefault("_legacy_visible_items", legacy if legacy is not None else GAL_SET())
 
     @m_LegacyVisibleItems.setter
     def m_LegacyVisibleItems(self, value):
@@ -847,9 +906,50 @@ class BOARD_EXTRA:
         return self._solder_mask_bridges
 
 
+MIN_VISIBILITY_BITS = tuple(item - C.GAL_LAYER_ID_START for item in (C.LAYER_PAD_PLATEDHOLES, C.LAYER_VIA_HOLES, C.LAYER_SELECT_OVERLAY, C.LAYER_GP_OVERLAY, C.LAYER_RATSNEST))
+LEGACY_FILE_FLAGS = {"m_LegacyDesignSettingsLoaded": "design", "m_LegacyNetclassesLoaded": "netclasses", "m_LegacyCopperEdgeClearanceLoaded": "edge"}
+
+
+def legacy_file_state(board):
+    state = board.__dict__.get("_legacy_file")
+    if state is not None:
+        return state
+    state = {"design": False, "netclasses": False, "edge": False, "items": None}
+    filename = getattr(getattr(board, "_session", None), "filename", None)
+    try:
+        with open(filename, encoding="utf-8") as handle:
+            text = handle.read()
+    except (OSError, TypeError):
+        text = ""
+    if text:
+        from ._design import _legacy_setup
+
+        setup = text[text.find("(setup") :] if "(setup" in text else ""
+        legacy = _legacy_setup(setup)
+        state["design"] = legacy["loaded"]
+        state["edge"] = legacy["edge"]
+        state["netclasses"] = re.search(r"^\s*\(net_class\s", text, re.MULTILINE) is not None
+        found = re.search(r"\(visible_elements\s+([0-9A-Fa-f]+)\)", setup)
+        if found:
+            visible = min(int(found.group(1), 16), 0x7FFFFFFF)
+            for position in MIN_VISIBILITY_BITS:
+                visible |= 1 << position
+            items = GAL_SET.DefaultVisible()
+            for position in range(32):
+                if visible & (1 << position):
+                    items._bits.add(position)
+                else:
+                    items._bits.discard(position)
+            state["items"] = items
+    board.__dict__["_legacy_file"] = state
+    return state
+
+
 def _legacy_flag(name):
     def get(self):
-        return self.__dict__.get("_" + name, False)
+        if "_" + name in self.__dict__:
+            return self.__dict__["_" + name]
+        return legacy_file_state(self)[LEGACY_FILE_FLAGS[name]]
 
     def set_(self, value):
         self.__dict__["_" + name] = _check(value, bool, name + "_set", 2, "bool")

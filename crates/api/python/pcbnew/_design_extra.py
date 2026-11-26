@@ -53,7 +53,11 @@ class BDS_EXTRA:
     def m_DrcExclusions(self):
         from ._maps import STRINGSET
 
-        return self.__dict__.setdefault("_drc_exclusions", STRINGSET())
+        if "_drc_exclusions" not in self.__dict__:
+            self._drc_exclusions = STRINGSET()
+            for serialized in (self._board._marker_state_of_project()[1] if getattr(self, "_board", None) is not None else ()):
+                self._drc_exclusions.add(serialized)
+        return self._drc_exclusions
 
     @m_DrcExclusions.setter
     def m_DrcExclusions(self, value):
@@ -63,7 +67,11 @@ class BDS_EXTRA:
     def m_DrcExclusionComments(self):
         from ._maps import MAP_STRING_STRING
 
-        return self.__dict__.setdefault("_drc_exclusion_comments", MAP_STRING_STRING())
+        if "_drc_exclusion_comments" not in self.__dict__:
+            self._drc_exclusion_comments = MAP_STRING_STRING()
+            for serialized, comment in (self._board._marker_state_of_project()[2].items() if getattr(self, "_board", None) is not None else ()):
+                self._drc_exclusion_comments[serialized] = comment
+        return self._drc_exclusion_comments
 
     @m_DrcExclusionComments.setter
     def m_DrcExclusionComments(self, value):
@@ -145,7 +153,20 @@ class BDS_EXTRA:
                 object.__setattr__(self, name, value)
 
     def LoadFromFile(self, *aDirectory):
-        return True
+        import json
+        import os
+
+        board = getattr(self, "_board", None)
+        session = getattr(board, "_session", None)
+        if session is None:
+            return False
+        project = os.path.splitext(session.filename)[0] + ".kicad_pro"
+        try:
+            with open(project, encoding="utf-8") as handle:
+                version = json.load(handle)["board"]["design_settings"]["meta"]["version"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        return isinstance(version, int)
 
 
 for _name, _type in POINTER_ATTRIBUTES.items():

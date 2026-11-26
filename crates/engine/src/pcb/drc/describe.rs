@@ -14,6 +14,7 @@ use crate::kiid::Kiid;
 use crate::libeval::units::{EdaDataType, EdaUnits, PCB_IU_SCALE};
 use crate::properties::units::message_text_from_value;
 use crate::properties::ItemRef;
+use crate::sch::erc::describe::ellipsize_menu_text;
 
 use super::super::board::Board;
 use super::super::expr::item::ItemId;
@@ -173,6 +174,10 @@ pub(crate) fn zone_description(board: &Board, zone: &Zone) -> String {
 }
 
 pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String {
+    item_description_full(board, item, units, true)
+}
+
+pub fn item_description_full(board: &Board, item: ItemId, units: EdaUnits, full: bool) -> String {
     let parent = item.parent_footprint().map(|fp| &board.footprints[fp]);
     match item.view(board) {
         ItemRef::Footprint(fp) => {
@@ -197,7 +202,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
         }
         ItemRef::PcbShape(shape) => shape_description(board, parent, shape, true),
         ItemRef::PcbText(text) => {
-            let content = shown_text(board, parent, text, 0);
+            let content = if full { shown_text(board, parent, text, 0) } else { ellipsize_menu_text(&text.base.text) };
             match parent {
                 Some(fp) => format!("Footprint text of {} ({content})", fp.reference()),
                 None => format!("PCB text '{content}' on {}", board.layer_name(text.layer)),
@@ -205,7 +210,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
         }
         ItemRef::PcbField(field) => {
             let fp = parent.expect("a field has a footprint");
-            let content = field_shown_text(board, fp, field, 0);
+            let content = if full { field_shown_text(board, fp, field, 0) } else { ellipsize_menu_text(&field.text.base.text) };
             let reference = fp.reference();
             match field.id {
                 FieldId::Reference => format!("Reference field of {reference}"),
@@ -216,7 +221,8 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
             }
         }
         ItemRef::PcbTextBox(textbox) => {
-            format!("PCB text box '{}' on {}", textbox_shown_text(board, parent, textbox, 0), board.layer_name(textbox.layer))
+            let content = if full { textbox_shown_text(board, parent, textbox, 0) } else { ellipsize_menu_text(&textbox.text.text) };
+            format!("PCB text box '{content}' on {}", board.layer_name(textbox.layer))
         }
         ItemRef::PcbTableCell(_) => {
             let (drawings, table, cell) = match item {
@@ -232,7 +238,8 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
         ItemRef::PcbTable(table) => format!("{} column table", table.col_count),
         ItemRef::Zone(zone) => zone_description(board, zone),
         ItemRef::Dimension(dimension) => {
-            format!("Dimension '{}' on {}", shown_text(board, parent, &dimension.text, 0), board.layer_name(dimension.text.layer))
+            let content = if full { shown_text(board, parent, &dimension.text, 0) } else { ellipsize_menu_text(&dimension.text.base.text) };
+            format!("Dimension '{content}' on {}", board.layer_name(dimension.text.layer))
         }
         ItemRef::PcbGroup(group) => {
             if group.name.is_empty() {

@@ -139,6 +139,14 @@ class Session:
         response = self.send(editor_commands_pb2.GetSelection(), editor_commands_pb2.SelectionResponse)
         return {message.id.value for message in map(self.unpack, response.items) if message is not None}
 
+    def change_selection(self, added, removed):
+        for ids, message in ((added, editor_commands_pb2.AddToSelection), (removed, editor_commands_pb2.RemoveFromSelection)):
+            if ids:
+                command = message()
+                command.items.extend(base_types_pb2.KIID(value=value) for value in sorted(ids))
+                self.send(command, editor_commands_pb2.SelectionResponse)
+        self.selection = (self.selection | added) - removed
+
     def bounding_boxes(self, ids, mode):
         command = editor_commands_pb2.GetBoundingBox()
         command.items.extend(ids)

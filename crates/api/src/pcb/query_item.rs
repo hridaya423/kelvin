@@ -8,7 +8,7 @@ use kelvin_engine::pcb::component_class::{combined_component_classes, ComponentC
 use kelvin_engine::pcb::connectivity::ConnectivityData;
 use kelvin_engine::pcb::design_settings::BoardDesignSettings;
 use kelvin_engine::pcb::drc::cache::{biggest_clearance_value, max_clearance_value};
-use kelvin_engine::pcb::drc::describe::{item_description, item_map};
+use kelvin_engine::pcb::drc::describe::{item_description_full, item_map};
 use kelvin_engine::pcb::drc::engine::DrcEngine;
 use kelvin_engine::pcb::export::vrml::layer_contours::convert_brd_layer_to_polygonal_contours;
 use kelvin_engine::pcb::expr::ExprBoard;
@@ -83,7 +83,7 @@ fn shape_json(shape: &Shape) -> Value {
         Shape::Segment(segment) => json!({ "type": "segment", "a": point(segment.get_start()), "b": point(segment.get_end()), "width": segment.width() }),
         Shape::LineChain(chain) => json!({ "type": "chain", "chain": chain_json(chain) }),
         Shape::Circle(circle) => json!({ "type": "circle", "center": point(circle.center()), "radius": circle.radius() }),
-        Shape::Simple(simple) => json!({ "type": "simple", "points": (0..simple.point_count()).map(|index| { let p = simple.cdpoint(index); json!([p.x, p.y]) }).collect::<Vec<_>>() }),
+        Shape::Simple(simple) => json!({ "type": "simple", "points": (0..simple.point_count()).map(|index| point(simple.cpoint(index))).collect::<Vec<_>>() }),
         Shape::PolySet(poly) => json!({ "type": "poly", "polygons": poly_json(poly) }),
         Shape::Compound(compound) => json!({ "type": "compound", "shapes": compound.shapes().iter().map(shape_json).collect::<Vec<_>>() }),
         Shape::Arc(arc) => json!({ "type": "arc", "start": point(arc.p0()), "mid": point(arc.arc_mid()), "end": point(arc.p1()), "width": arc.width() }),
@@ -146,7 +146,7 @@ fn layer_contours(board: &Board, connectivity: &ConnectivityData, arguments: &Ar
 fn description(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     let text = arguments.text("item");
     let item = Kiid::parse(text).and_then(|uuid| item_map(board).get(&uuid).copied()).ok_or_else(|| bad_request(format!("item is not an item of the board: {text}")))?;
-    let mut value = item_description(board, item, units(arguments.integer("units")));
+    let mut value = item_description_full(board, item, units(arguments.integer("units")), arguments.flag("full"));
     if arguments.flag("disambiguate") {
         if let Some(footprint) = board.footprints.iter().find(|footprint: &&Footprint| Kiid::parse(text).is_some_and(|uuid| footprint.uuid == uuid)) {
             value = format!("{value} ({})", footprint.fpid.format());

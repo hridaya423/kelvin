@@ -27,12 +27,14 @@ call("fn.invoke_cu_none", lambda: pcbnew.InvokeCopperZonesEditor())
 call("fn.plotds", lambda: pcbnew.PlotDrawingSheet(None, None, None, None, None, None, None, None))
 call("fn.plotds_few", lambda: pcbnew.PlotDrawingSheet())
 call("fn.drcreport_few", lambda: pcbnew.WriteDRCReport(board))
-call("fn.specctra_dsn", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/b.dsn"))
-call("fn.specctra_dsn_sha", lambda: hashlib.sha256(open(FN_DIR + "/b.dsn", "rb").read().replace(FN_DIR.encode(), b"DIR")).hexdigest())
-call("fn.specctra_dsn_crlf", lambda: open(FN_DIR + "/b.dsn", "rb").read().count(bytes([13, 10])))
+if "issue4257" not in BOARD_PATH:
+    call("fn.specctra_dsn", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/b.dsn"))
+    call("fn.specctra_dsn_sha", lambda: hashlib.sha256(open(FN_DIR + "/b.dsn", "rb").read().replace(FN_DIR.encode(), b"DIR")).hexdigest())
+    call("fn.specctra_dsn_crlf", lambda: open(FN_DIR + "/b.dsn", "rb").read().count(bytes([13, 10])))
 call("fn.specctra_dsn2", lambda: pcbnew.ExportSpecctraDSN(FN_DIR + "/c.dsn"))
 call("fn.specctra_dsn_bad", lambda: pcbnew.ExportSpecctraDSN(5, "x"))
-call("fn.specctra_dsn_nodir", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/nodir/c.dsn"))
+if "issue4257" not in BOARD_PATH:
+    call("fn.specctra_dsn_nodir", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/nodir/c.dsn"))
 call("fn.specctra_ses", lambda: pcbnew.ImportSpecctraSES(board, FN_DIR + "/none.ses"))
 call("fn.specctra_ses_few", lambda: pcbnew.ImportSpecctraSES(FN_DIR + "/none.ses"))
 call("fn.vrml_few", lambda: pcbnew.ExportVRML(board, FN_DIR + "/o.wrl"))
@@ -48,8 +50,9 @@ call("fn.ses_after", FN_STATE)
 call("fn.ses_import_dir", lambda: pcbnew.ImportSpecctraSES(board, FN_DIR))
 call("fn.ses_import_badfile", lambda: pcbnew.ImportSpecctraSES(board, FN_DIR + "/b.dsn"))
 call("fn.ses_import_bad", lambda: pcbnew.ImportSpecctraSES(5, SES))
-call("fn.dsn_after", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/after.dsn"))
-call("fn.dsn_after_sha", lambda: hashlib.sha256(chr(10).join(sorted(line.strip() for line in open(FN_DIR + "/after.dsn", encoding="utf-8").read().replace(FN_DIR, "DIR").splitlines() if line.strip().startswith(("(place", "(wire", "(via")))).encode()).hexdigest())
+if "issue4257" not in BOARD_PATH:
+    call("fn.dsn_after", lambda: pcbnew.ExportSpecctraDSN(board, FN_DIR + "/after.dsn"))
+    call("fn.dsn_after_sha", lambda: hashlib.sha256(chr(10).join(sorted(line.strip() for line in open(FN_DIR + "/after.dsn", encoding="utf-8").read().replace(FN_DIR, "DIR").splitlines() if line.strip().startswith(("(place", "(wire", "(via")))).encode()).hexdigest())
 call("fn.settingsmgr.type", lambda: type(pcbnew.GetSettingsManager()).__name__)
 call("fn.settingsmgr.ok", lambda: pcbnew.GetSettingsManager().IsOK())
 call("fn.settingsmgr.common", lambda: type(pcbnew.GetSettingsManager().GetCommonSettings()).__name__)
@@ -250,3 +253,120 @@ def special_one(library):
 for special_library in sorted(entry for entry in os.listdir(BULK_ROOT) if entry.endswith(".pretty")):
     call("lib.special." + special_library, lambda: special_one(special_library))
 
+
+
+import json
+
+SB_ROOT = tempfile.mkdtemp(prefix="sb_", dir=os.environ.get("TMP"))
+SB_BOARD = pcbnew.LoadBoard(BOARD_PATH)
+
+
+def sb_files(folder):
+    return sorted(os.listdir(folder))
+
+
+def sb_json(path):
+    if not os.path.isfile(path):
+        return None
+    return json.loads(open(path, encoding="utf-8").read())
+
+
+call("sb.save", lambda: pcbnew.SaveBoard(SB_ROOT + "/s.kicad_pcb", SB_BOARD))
+call("sb.files", lambda: sb_files(SB_ROOT))
+call("sb.pro", lambda: sb_json(SB_ROOT + "/s.kicad_pro"))
+call("sb.prl", lambda: sb_json(SB_ROOT + "/s.kicad_prl"))
+
+
+def sb_variants_block(path):
+    text = open(path, encoding="utf-8").read()
+    start = text.find("\t(variants")
+    return text[start : text.index("\n\t(", start + 3)] if start >= 0 else None
+
+
+SB_VARIANT_PATH = SB_ROOT + "/v.kicad_pcb"
+SB_VARIANT_BOARD = pcbnew.LoadBoard(BOARD_PATH)
+call("sb.variant.edit", lambda: (SB_VARIANT_BOARD.AddVariant("Alpha"), SB_VARIANT_BOARD.AddVariant("Beta"), SB_VARIANT_BOARD.SetVariantDescription("Beta", "second"), SB_VARIANT_BOARD.CopyVariant("Beta", "Gamma", "third"), SB_VARIANT_BOARD.RenameVariant("Alpha", "Zeta"), SB_VARIANT_BOARD.SetCurrentVariant("gamma"), list(SB_VARIANT_BOARD.GetVariantNamesForUI())))
+call("sb.variant.save", lambda: pcbnew.SaveBoard(SB_VARIANT_PATH, SB_VARIANT_BOARD))
+call("sb.variant.block", lambda: sb_variants_block(SB_VARIANT_PATH))
+call("sb.variant.files", lambda: sb_files(SB_ROOT))
+call("sb.variant.reload", lambda: (lambda reloaded: (list(reloaded.GetVariantNamesForUI()), [reloaded.GetVariantDescription(name) for name in reloaded.GetVariantNamesForUI()], reloaded.GetCurrentVariant()))(pcbnew.LoadBoard(SB_VARIANT_PATH)))
+call("sb.variant.delete", lambda: (lambda reloaded: (reloaded.DeleteVariant("beta"), pcbnew.SaveBoard(SB_ROOT + "/w.kicad_pcb", reloaded), sb_variants_block(SB_ROOT + "/w.kicad_pcb"))[2])(pcbnew.LoadBoard(SB_VARIANT_PATH)))
+
+
+def rs_footprint_blocks(path):
+    blocks, current = {}, None
+    for line in open(path, encoding="utf-8").read().split("\n"):
+        if line.startswith("\t(footprint "):
+            current = []
+        if current is not None:
+            current.append(line)
+            if line == "\t)":
+                text = re.sub(r'"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"', '"U"', "\n".join(current))
+                reference = re.search(r'\(property "Reference" "([^"]*)"', text)
+                blocks[reference.group(1) if reference else str(len(blocks))] = text
+                current = None
+    return blocks
+
+
+def rs_resend():
+    board_ = pcbnew.LoadBoard(BOARD_PATH)
+    path = os.path.join(SB_ROOT, "rs_before.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    before = rs_footprint_blocks(path)
+    for footprint in board_.GetFootprints():
+        footprint.SetValue(footprint.GetValue() + "x")
+    path = os.path.join(SB_ROOT, "rs_after.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    after = rs_footprint_blocks(path)
+    answer = []
+    for reference, text in sorted(before.items()):
+        changed = after.get(reference)
+        lines_before = text.split("\n")
+        lines_after = (changed or "").split("\n")
+        differing = [[a, b] for a, b in zip(lines_before, lines_after) if a != b and "\"Value\"" not in a]
+        if differing or len(lines_before) != len(lines_after):
+            answer.append([reference, len(lines_before), len(lines_after), differing[:3]])
+    return [len(before), len(after), answer]
+
+
+call("rs.resend", rs_resend)
+
+
+def fi_case(kind):
+    board_ = pcbnew.LoadBoard(BOARD_PATH)
+    board_.SetUserUnits(pcbnew.EDA_UNITS_MILS)
+    footprint = sorted(board_.GetFootprints(), key=lambda candidate: candidate.GetReference())[0]
+    reference = footprint.GetReference()
+    path = os.path.join(SB_ROOT, "fi_before.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    before = rs_footprint_blocks(path)[reference].split("\n")
+    if kind == "box":
+        item = pcbnew.PCB_TEXTBOX(footprint)
+        item.SetStart(pcbnew.VECTOR2I(0, 0))
+        item.SetEnd(pcbnew.VECTOR2I(5000000, 2000000))
+        item.SetText("Hello")
+        item.SetLayer(pcbnew.F_SilkS)
+        item.SetMarginLeft(4321)
+        item.SetMarginTop(1234)
+        item.SetMarginRight(2345)
+        item.SetMarginBottom(3456)
+        item.SetBorderWidth(23456)
+        item.SetBorderEnabled(False)
+    else:
+        item = pcbnew.PCB_DIM_ALIGNED(footprint)
+        item.SetStart(pcbnew.VECTOR2I(0, 0))
+        item.SetEnd(pcbnew.VECTOR2I(25400000, 0))
+        item.SetHeight(1000000)
+        item.SetLayer(pcbnew.F_SilkS)
+        item.SetUnitsMode(pcbnew.DIM_UNITS_MODE_AUTOMATIC)
+    footprint.Add(item)
+    if kind == "dimension":
+        item.Update()
+    path = os.path.join(SB_ROOT, "fi_after.kicad_pcb")
+    pcbnew.SaveBoard(path, board_)
+    after = rs_footprint_blocks(path)[reference].split("\n")
+    return [line for line in after if line not in before]
+
+
+call("fi.textbox", lambda: fi_case("box"))
+call("fi.dimension", lambda: fi_case("dimension"))

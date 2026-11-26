@@ -1101,7 +1101,14 @@ def _compare_copper(first, second):
         diff = _compare_opt(getattr(first, name), getattr(second, name), 0)
         if diff:
             return diff
-    return len(first.custom_shapes) - len(second.custom_shapes)
+    diff = len(first.custom_shapes) - len(second.custom_shapes)
+    if diff:
+        return diff
+    for left, right in zip(first.custom_shapes, second.custom_shapes):
+        diff = left.Compare(right)
+        if diff:
+            return diff
+    return 0
 
 
 def _copper_similarity(first, second):

@@ -278,6 +278,7 @@ class EDA_ITEM(EDA_ITEM_EXTRA, EDA_ITEM_READS):
                 self._board._mark_changed(self._parent)
         elif self._board is None and isinstance(self._parent, FOOTPRINT):
             self._parent._sync_child(self)
+            self._parent._touch()
 
     @property
     def m_Uuid(self):
@@ -504,7 +505,7 @@ class BOARD_ITEM(BOARD_ITEM_EXTRA, EDA_ITEM):
     def GetBoundingBox(self):
         with self._present() as present:
             if present:
-                box = self._board._bounding_box(self, self._bounding_box_mode())
+                box = self._query_board()._bounding_box(self, self._bounding_box_mode())
                 if box is not None:
                     return box
         box = self._unpooled_bounding_box()
@@ -670,6 +671,7 @@ class PCB_TRACK(TRACK_VIEW, TRACK_GEOMETRY, TRACK_EXTRA, BOARD_CONNECTED_ITEM, S
     _class_name = "PCB_TRACK"
     _type = C.PCB_TRACE_T
     _mask_field = 9
+    IsOnLayer = SOLDER_MASK_READS._is_on_layer
 
     def GetDelay(self):
         return 0.0
@@ -1163,11 +1165,12 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
         return settings.solder_mask_margin.value_nm if settings.HasField("solder_mask_margin") else None
 
     def SetLocalSolderMaskMargin(self, value):
-        settings = self._proto.pad_stack.front_outer_layers.solder_mask_settings
-        if value is None:
-            settings.ClearField("solder_mask_margin")
-        else:
-            settings.solder_mask_margin.value_nm = int(value)
+        for layers in (self._proto.pad_stack.front_outer_layers, self._proto.pad_stack.back_outer_layers):
+            settings = layers.solder_mask_settings
+            if value is None:
+                settings.ClearField("solder_mask_margin")
+            else:
+                settings.solder_mask_margin.value_nm = int(value)
         self._touch()
 
     def GetLocalSolderPasteMargin(self):
@@ -1175,11 +1178,12 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
         return settings.solder_paste_margin.value_nm if settings.HasField("solder_paste_margin") else None
 
     def SetLocalSolderPasteMargin(self, value):
-        settings = self._proto.pad_stack.front_outer_layers.solder_paste_settings
-        if value is None:
-            settings.ClearField("solder_paste_margin")
-        else:
-            settings.solder_paste_margin.value_nm = int(value)
+        for layers in (self._proto.pad_stack.front_outer_layers, self._proto.pad_stack.back_outer_layers):
+            settings = layers.solder_paste_settings
+            if value is None:
+                settings.ClearField("solder_paste_margin")
+            else:
+                settings.solder_paste_margin.value_nm = int(value)
         self._touch()
 
     def GetLocalSolderPasteMarginRatio(self):
@@ -1187,11 +1191,12 @@ class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CO
         return settings.solder_paste_margin_ratio.value if settings.HasField("solder_paste_margin_ratio") else None
 
     def SetLocalSolderPasteMarginRatio(self, value):
-        settings = self._proto.pad_stack.front_outer_layers.solder_paste_settings
-        if value is None:
-            settings.ClearField("solder_paste_margin_ratio")
-        else:
-            settings.solder_paste_margin_ratio.value = float(value)
+        for layers in (self._proto.pad_stack.front_outer_layers, self._proto.pad_stack.back_outer_layers):
+            settings = layers.solder_paste_settings
+            if value is None:
+                settings.ClearField("solder_paste_margin_ratio")
+            else:
+                settings.solder_paste_margin_ratio.value = float(value)
         self._touch()
 
     def GetLocalZoneConnection(self):

@@ -334,6 +334,10 @@ impl State {
         }
     }
 
+    pub(crate) fn plugin_locks_board(&self) -> bool {
+        self.plugins.running.as_ref().is_some_and(|run| run.live_from_undo_depth.is_some())
+    }
+
     pub fn python_interpreter(&self) -> PathBuf {
         let configured = &self.ui.common.api_interpreter_path;
         if configured.is_empty() { python_program() } else { PathBuf::from(configured) }
@@ -568,6 +572,11 @@ class SelectionProbe(pcbnew.ActionPlugin):
             f.SetPosition(pcbnew.VECTOR2I(f.GetPosition().x + 2000000, f.GetPosition().y))
             if number == 0:
                 pcbnew.Refresh()
+        chosen = next(ref for ref in sorted(footprints) if ref not in selected)
+        footprints[selected[1]].ClearSelected()
+        footprints[chosen].SetSelected()
+        with open(os.path.join(os.path.dirname(__file__), "chosen.json"), "w") as handle:
+            json.dump(chosen, handle)
 
 
 SelectionProbe().register()
@@ -618,6 +627,12 @@ SelectionProbe().register()
         assert_eq!(report["current"], serde_json::json!(expected), "GetCurrentSelection shows it too");
         assert_eq!(report["seen"][s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().find(|footprint| footprint.uuid == unsaved).unwrap().reference()], serde_json::json!([before[2].0, before[2].1]), "the plugin sees the change that is not saved");
         assert!(toasts.iter().any(|detail| detail == "Finished."), "the run ends well: {toasts:?}");
+        let chosen: String = serde_json::from_str(&std::fs::read_to_string(folder.join("chosen.json")).unwrap()).unwrap();
+        let mut in_app: Vec<String> = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints.iter().filter(|footprint| s.selected.contains(&footprint.uuid)).map(|footprint| footprint.reference().to_owned()).collect();
+        in_app.sort();
+        let mut wanted = vec![expected[0].clone(), chosen];
+        wanted.sort();
+        assert_eq!(in_app, wanted, "the selection that the plugin leaves is the selection of the app");
         let engine = s.engine.as_ref().unwrap();
         assert_eq!(engine.undo_depth(), depth + 1, "the two commits of the plugin are one undo step");
         assert_eq!(position(&s, first), (before[0].0 + 2_000_000, before[0].1), "the first edit is in the open document");
@@ -625,6 +640,22 @@ SelectionProbe().register()
         let undone = s.engine.as_mut().unwrap().undo().expect("the entry of the run");
         assert_eq!(undone.description, "Undo Apply Action Script");
         assert_eq!([position(&s, first), position(&s, second), position(&s, unsaved)], before, "one undo takes both edits back and keeps the earlier unsaved change");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn the_board_takes_no_edit_and_no_undo_while_a_plugin_runs_on_the_open_document() {
+        let Some((directory, mut s)) = crate::shell::plot_board_tests::board_copy("plugin-lock") else { return };
+        let (_sender, receiver) = channel();
+        s.plugins.running = Some(Running { name: "Plugin".to_owned(), receiver, live_from_undo_depth: Some(0) });
+        let footprint = s.engine.as_ref().unwrap().design().board.as_ref().unwrap().1.footprints[0].uuid;
+        let depth = s.engine.as_ref().unwrap().undo_depth();
+        let call = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint.to_string()], "dx": 1_000_000, "dy": 0 }) };
+        assert!(s.engine_apply(call.clone()).is_err(), "the edit is refused");
+        assert!(s.history_apply(false).is_err(), "the undo is refused");
+        assert_eq!(s.engine.as_ref().unwrap().undo_depth(), depth);
+        s.plugins.running = None;
+        assert!(s.engine_apply(call).is_ok(), "the edit works again when the plugin ends");
         let _ = std::fs::remove_dir_all(&directory);
     }
 

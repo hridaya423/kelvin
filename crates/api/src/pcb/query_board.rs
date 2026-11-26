@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/board.cpp (BOARD::GetBoardPolygonOutlines): the BOARD queries that the Python package pcbnew sends as KelvinQuery.
 
 use kelvin_engine::core::{DocId, Engine};
+use kelvin_engine::geom::clipper::msvc_sort_for_oracle;
 use kelvin_engine::geom::shape::ErrorLoc;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::pcb::board::Board;
@@ -40,6 +41,14 @@ fn polygon_outlines(board: &Board, arguments: &Arguments) -> Value {
     json!({ "success": success, "polygons": polygons })
 }
 
+fn sorted_pads(board: &Board, arguments: &Arguments) -> Value {
+    let net = arguments.integer("net");
+    let mut pads: Vec<_> =
+        board.footprints.iter().flat_map(|footprint| &footprint.pads).filter(|pad| net < 0 || i64::from(pad.net) == net).map(|pad| (pad.pos, pad.uuid)).collect();
+    msvc_sort_for_oracle(&mut pads, |a, b| if a.0.x == b.0.x { a.0.y < b.0.y } else { a.0.x < b.0.x });
+    json!({ "ids": pads.iter().map(|pad| pad.1.to_string()).collect::<Vec<_>>() })
+}
+
 fn project(engine: &Engine, board: &Board) -> Value {
     let mut board = board.clone();
     set_project(&mut board, &engine.design().file(DocId::Board));
@@ -51,8 +60,15 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
     Ok(match name {
         "board.polygon_outlines" => polygon_outlines(board, arguments),
         "board.project" => project(engine, board),
+        "board.variants" => json!({ "variants": board.variants.iter().map(|variant| json!({ "name": variant.name, "description": variant.description })).collect::<Vec<_>>(), "current": board.current_variant }),
+        "board.project_files" => match super::document::project_texts(engine, arguments.text("stem")) {
+            Some((project, local)) => json!({ "project": project, "local_settings": local }),
+            None => Value::Null,
+        },
         "board.properties" => json!({ "properties": board.properties }),
+        "board.sorted_pads" => sorted_pads(board, arguments),
         "board.generators" => json!({ "count": board.generators.len() }),
+        "board.drawing_order" => json!({ "ids": board.drawings.iter().map(|drawing| drawing.uuid().to_string()).collect::<Vec<_>>() }),
         _ => return super::query_item::answer(engine, board, connectivity, name, arguments),
     })
 }

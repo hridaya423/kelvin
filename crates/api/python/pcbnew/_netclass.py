@@ -4,7 +4,21 @@ from ._color import COLOR4D
 from ._maps import STRINGSET, netclasses_map
 
 DEFAULT = "Default"
+DEFAULT_DESCRIPTION = "This is the default net class."
 INT_MAX = 2147483647
+
+
+def _project_declares_default(board):
+    import json
+    import os
+
+    project = os.path.splitext(board._session.filename)[0] + ".kicad_pro"
+    try:
+        with open(project, encoding="utf-8") as handle:
+            classes = json.load(handle)["net_settings"]["classes"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    return any(isinstance(entry, dict) and entry.get("name") == DEFAULT for entry in classes)
 
 PARAMS = (
     ("Clearance", "clearance"),
@@ -358,9 +372,12 @@ class NET_SETTINGS:
         if board is None or board._session is None:
             self._default = NETCLASS(DEFAULT)
             self._default._priority = INT_MAX
+            self._default._description = DEFAULT_DESCRIPTION
             return
         dump = board._session.query("net_settings.dump")
         self._default = NETCLASS._from_detail(dump["default"], board)
+        if not _project_declares_default(board):
+            self._default._description = DEFAULT_DESCRIPTION
         self._classes = {detail["name"]: NETCLASS._from_detail(detail, board) for detail in dump["classes"]}
         self._patterns = [[pattern, name] for pattern, name in dump["patterns"]]
         self._labels = {net: set(names) for net, names in dump["labels"].items()}
@@ -419,8 +436,13 @@ class NET_SETTINGS:
         self._load()
         return netclasses_map._from_pairs(sorted(self._classes.items(), key=lambda pair: pair[0]))
 
+    def _resolve_pending(self):
+        for name in sorted(self._pending):
+            self._resolve(name)
+
     def GetCompositeNetclasses(self):
         self._load()
+        self._resolve_pending()
         return netclasses_map._from_pairs(sorted(self._composite.items(), key=lambda pair: pair[0]))
 
     def ClearNetclasses(self):
@@ -595,6 +617,7 @@ class NET_SETTINGS:
         board = self._board
         if board is None or board._session is None:
             return None
+        self._resolve_pending()
         for composite_name, net_class in self._composite.items():
             net_class._assign(self._compute(self._composite_net[composite_name]))
         return None

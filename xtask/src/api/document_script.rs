@@ -85,17 +85,25 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
     let source_project = board_file.with_extension("kicad_pro");
     if source_project.exists() {
         let project = fs::read_to_string(target.with_extension("kicad_pro")).ok().and_then(|text| kelvin_engine::project::project_file::ProjectFile::parse(&text).ok());
+        let source_stem = source_project.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         let original_project = fs::read_to_string(&source_project).ok().and_then(|text| kelvin_engine::project::project_file::ProjectFile::parse(&text).ok());
-        let same_but_name = match (project, original_project) {
+        let verdict = match (project, original_project) {
             (Some(mut copied), Some(mut source)) => {
                 source.migrate();
+                source.complete_for_save(&source_stem);
                 let filename = copied.get("meta.filename").and_then(|value| value.as_str().map(String::from));
                 copied.set("meta.filename", source.get("meta.filename").cloned().unwrap_or(serde_json::Value::Null));
-                filename.as_deref() == Some("copy.kicad_pro") && copied.write() == source.write()
+                if filename.as_deref() != Some("copy.kicad_pro") {
+                    Err(format!("the copy is named {filename:?}"))
+                } else if copied.write() == source.write() {
+                    Ok(())
+                } else {
+                    Err(super::first_line_difference(&source.write(), &copied.write()))
+                }
             }
-            _ => false,
+            _ => Err("a project file does not parse".to_string()),
         };
-        tally.check(name, "SaveCopyOfDocument (project file)", same_but_name, || "the copied project differs from the project".to_string());
+        tally.check(name, "SaveCopyOfDocument (project file)", verdict.is_ok(), || verdict.clone().unwrap_err());
         tally.check(name, "SaveCopyOfDocument (local settings written)", target.with_extension("kicad_prl").exists(), || "no .kicad_prl".to_string());
         let mut expected_local = fs::read_to_string(board_file.with_extension("kicad_prl"))
             .ok()

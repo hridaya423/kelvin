@@ -38,16 +38,7 @@ pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<
     let project = engine.project.as_ref()?;
     let mut file = project.file.clone();
     file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
-    file.apply_defaults(true, false);
-    for key in ["net_settings.net_colors", "net_settings.netclass_assignments"] {
-        if file.get(key).is_some_and(serde_json::Value::is_null) {
-            file.set(key, serde_json::json!({}));
-        }
-    }
-    if file.top_level_sheets().is_empty() {
-        let source = project.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
-        file.set("schematic.top_level_sheets", serde_json::json!([{ "filename": format!("{source}.kicad_sch"), "name": source, "uuid": "00000000-0000-0000-0000-000000000000" }]));
-    }
+    file.complete_for_save(&project.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
     let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
     if let Some((layers, forced)) = visible_layers
         && !layers.is_empty()

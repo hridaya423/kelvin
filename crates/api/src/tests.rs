@@ -380,7 +380,7 @@ fn hit_test_answers_a_table_cell_and_a_reference_image_by_their_boxes_and_the_to
 }
 
 #[test]
-fn hit_test_answers_a_tuning_pattern_by_the_copper_of_its_members_as_kicad_does_without_a_recovered_baseline() {
+fn hit_test_answers_a_tuning_pattern_by_its_outline_and_then_by_the_copper_of_its_members() {
     use kelvin_engine::pcb::track::BoardTrack;
     let source = PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/qa/data/pcbnew");
     let directory = std::env::temp_dir().join(format!("kelvin-api-hit-test-generator-{}", std::process::id()));
@@ -392,12 +392,14 @@ fn hit_test_answers_a_tuning_pattern_by_the_copper_of_its_members_as_kicad_does_
         }
     }
     let mut server = ApiServer::new(Engine::open(&directory.join("tuning_generators_load_save.kicad_pcb")).expect("the board opens"));
-    let (pattern, on_member) = {
+    let (pattern, on_member, on_baseline) = {
         let (_, board) = server.engine.design().board.as_ref().expect("a board");
         let generator = board.generators.iter().find(|generator| !generator.members.is_empty()).expect("the board has a tuning pattern with members");
         let member = board.tracks.iter().find(|track| track.uuid() == generator.members[0]).expect("a member is a track");
         let BoardTrack::Track(track) = member else { panic!("a member is a segment or an arc") };
-        (generator.uuid, V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2))
+        let baseline = generator.pattern.base_line.as_ref().expect("the pattern keeps its base line");
+        let (first, second) = (baseline.points[0], baseline.points[1]);
+        (generator.uuid, V2::new((track.start.x + track.end.x) / 2, (track.start.y + track.end.y) / 2), V2::new((first.x + second.x) / 2, (first.y + second.y) / 2))
     };
     let hit = |server: &mut ApiServer, at: V2, tolerance: i32| {
         let header = Some(ct::ItemHeader { document: Some(board_document("tuning_generators_load_save.kicad_pcb")), container: None, field_mask: None });
@@ -407,6 +409,7 @@ fn hit_test_answers_a_tuning_pattern_by_the_copper_of_its_members_as_kicad_does_
     };
     let ok = ApiStatusCode::AsOk as i32;
     assert_eq!(hit(&mut server, on_member, 0), (ok, Some(cmd::HitTestResult::HtrHit as i32)), "the middle of a member track");
+    assert_eq!(hit(&mut server, on_baseline, 0), (ok, Some(cmd::HitTestResult::HtrHit as i32)), "the middle of the first segment of the base line is inside the outline");
     assert_eq!(hit(&mut server, V2::new(on_member.x + 1_000_000_000, on_member.y), 0), (ok, Some(cmd::HitTestResult::HtrNoHit as i32)), "a metre away from the pattern");
     let _ = fs::remove_dir_all(&directory);
 }

@@ -1,0 +1,16 @@
+{
+  "board": {
+    "active_layer": 2,
+    "active_layer_preset": "",
+    "auto_track_width": false,
+    "high_contrast_mode": 1,
+    "opacity": {
+      "tracks": 0.5
+    },
+    "visible_layers": "ffffffff_ffffffff_ffffffff_ffffefff"
+  },
+  "meta": {
+    "filename": "pic_programmer.kicad_prl",
+    "version": 5
+  }
+}

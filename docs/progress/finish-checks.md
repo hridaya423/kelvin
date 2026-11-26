@@ -14,3 +14,17 @@
 ## Container
 
 - My container work is finished. No container of mine runs.
+
+## Ledger against KiCad's lists (read-only, 2026-11-26)
+
+Method: a script over `D:/kelvin/ref/kicad` (`eeschema`, `pcbnew`, `common`, `kicad`, `gerbview`, `pagelayout_editor`, `pcb_calculator`, `cvpcb`, `3d-viewer`, `include`) against the feature and source cells of every row of `docs/parity/*.md`. A KiCad entry has a row when its class name or the stem of its source file appears in the feature or source cell of a row.
+
+Dialogs and panels: 300 `dialog_*` and `panel_*` source stems, 538 `DIALOG_*` and `PANEL_*` class names (`.fbp` and headers). 268 stems have a row. These 32 have none:
+
+- Declared in KiCad and never built or used (no `.cpp`, no `.fbp` in a build list, no use): `DIALOG_IMAGE_EDITOR` (`include/dialogs/dialog_image_editor.h`), `PANEL_GENERATE_COMPONENT_CLASSES` (`include/dialogs/panel_generate_component_classes.h`), `PANEL_GLOBAL_LIB_TABLE_CONFIG` (`include/dialogs/panel_global_lib_table_config.h`), `PANEL_STARTWIZARD_PCM` (`kicad/widgets/panel_startwizard_pcm_base.fbp`), `DIALOG_CHOOSE_SYMBOL` (`eeschema/dialogs/dialog_choose_symbol.h`, header only), `DIALOG_SHIM` (base class).
+- Built dialogs with no row of their own (a row for the feature mentions the dialog in a note, or the feature has a row and the dialog has none): `DIALOG_EXPORT_3D_IMAGE` (`3d-viewer/dialogs/dialog_export_3d_image.cpp`, used by `eda_3d_controller.cpp`), `DIALOG_GENCAD_EXPORT_OPTIONS` (`pcbnew/dialogs/`), `DIALOG_MAP_LAYERS` (`pcbnew/dialogs/`), `DIALOG_PRINT_PCBNEW` (`pcbnew/dialogs/`), `DIALOG_PRINT_GERBVIEW` (`gerbview/dialogs/`), `DIALOG_SELECT_ONE_PCB_LAYER` (`gerbview/dialogs/`), `DIALOG_MULTI_UNIT_ENTRY` (`common/dialogs/`), `DIALOG_GIT_PROGRESS` (`common/dialogs/git/`), `PANEL_GIT_REPOSITORIES` (`common/dialogs/git/panel_git_repositories_base.fbp`), `PANEL_DESIGN_BLOCK_CHOOSER` (`common/widgets/`), `DIALOG_BOM_HELP_MD`, `DIALOG_DRC_JOB_CONFIG`, `DIALOG_ERC_JOB_CONFIG`, `DIALOG_REMOTE_SYMBOL_CONFIG` (named in the notes of other rows, which name the code that ports them).
+- Text pages of the custom rule help (`pcbnew/dialogs/panel_setup_rules_help_1clauses.h` to `_10documentation.h`, 10 files; `panel_setup_condition_help_1clauses.h`, `_6notes.h`): the notes name the syntax help of `panel_setup_rules` and the rule editor, not the pages.
+
+File formats: every `PCB_IO_MGR::PCB_FILE_T` (16 types) and `SCH_IO_MGR::SCH_FILE_T` (12 types) has a row in `08-formats.md`; every `PCB_IO`, `SCH_IO`, plotter, `NETLIST_EXPORTER_*` and exporter class has a row, except `SCH_IO_ALTIUM_LIB_CACHE` (`eeschema/sch_io/altium/sch_io_altium_lib_cache.h`, a helper of the Altium importer). The `.cpp` files of the plugin, plotter and exporter directories that no row names are helpers of a plugin with a row (parsers, loaders, builders, `u3d` bit writer, `step` model files, `common/io/*` parsers); none is a format of its own.
+
+Actions and `kicad-cli` commands: checked 2026-11-25 in `finish-gates-sch.md` (906 of 907 actions, 43 of 43 commands).

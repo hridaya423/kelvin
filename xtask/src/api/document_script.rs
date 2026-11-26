@@ -91,6 +91,7 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
             (Some(mut copied), Some(mut source)) => {
                 source.migrate();
                 source.complete_for_save(&source_stem);
+                source.set("meta.filename", serde_json::json!(format!("{source_stem}.kicad_pro")));
                 let filename = copied.get("meta.filename").and_then(|value| value.as_str().map(String::from));
                 if filename.as_deref() != source_project.file_name().and_then(|name| name.to_str()) {
                     Err(format!("the copy is named {filename:?}: KiCad writes the name of the project that is open"))

@@ -25,7 +25,7 @@ Desktop run 2026-11-26 (real pcbnew, 3 cases): 9 differences, the same three in 
    - Line endings: KiCad on Windows writes the board in text mode, so the lines end with CRLF. `kicad-cli pcb upgrade` on this machine does the same (20,973 CR in `interf_u`). Kelvin writes the copy with `jobs::upgrade::text_mode`, which is CRLF on Windows only, as the upgrade jobs do. After the CR is removed, the two `pic_programmer` boards were already equal.
    - 3D model paths (`interf_u`, 21 lines): not part of SaveCopy. After the load, the pcbnew frame calls `DIALOG_MIGRATE_3D_MODELS::AutoMigrateByFilename` only when `Pgm().IsGUI()` (`pcbnew/pcb_edit_frame.cpp` line 1916). The comment there says that CLI and scripting loads must not change the board. Proof: `kicad-cli pcb upgrade --force` on `interf_u` keeps 19 `KICAD6_3DMODEL_DIR` references and writes no `KICAD10_3DMODEL_DIR` one. Kelvin's headless load keeps them too, so no Kelvin change. The third case is `microwave` now (no WRL reference).
 
-`api-compare` (`xtask/src/api/document_script.rs`) expected the opposite of 1 and 2. It expects KiCad's behaviour now. Result with the fix: `cargo xtask api-compare pic_programmer`: responses 1080, equal 1080, failures 0.
+`api-compare` (`xtask/src/api/document_script.rs`) expected the opposite of 1 and 2. It expects KiCad's behaviour now. Result with the fix: `cargo xtask api-compare` on the 295 boards: responses 168,264, equal 168,264, failures 0.
 
 Check against the files of the desktop run (Kelvin half run in session 0 with the fixed `kelvin.exe`, then `savecopy_compare.py`): `pic_noprl` and `pic_prl`: `.kicad_pcb` byte-identical (664,679 bytes), `.kicad_pro` byte-identical, no `.kicad_prl` on both sides: `RESULT: 2 cases, 0 differences`.
 

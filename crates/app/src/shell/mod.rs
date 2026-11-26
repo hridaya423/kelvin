@@ -3008,6 +3008,8 @@ Produce PCB")),
     ("pick-tool", |s| pick_scene(s, false)),
     ("pick-tool-done", |s| pick_scene(s, true)),
     ("create-array-error", |s| dialog_scene(s, Action::CreateArray, &[("nx", "five")], &[])),
+    ("dogbone-corners", |s| dialog_scene(s, Action::Command("pcbnew.InteractiveEdit.dogboneCorners"), &[("radius", "0.4")], &[])),
+    ("dogbone-corners-no-slots", |s| dialog_scene(s, Action::Command("pcbnew.InteractiveEdit.dogboneCorners"), &[], &["add_slots"])),
     ("edit-text-graphics", |s| dialog_scene(s, Action::EditTextAndGraphics, &[("filter_reference", "U*"), ("text_height", "1.2")], &["selected_only"])),
     ("edit-text-graphics-defaults", |s| dialog_scene(s, Action::EditTextAndGraphics, &[], &["action"])),
     ("delete-items", |s| dialog_scene(s, Action::DeleteItems, &[], &["graphics", "layer_scope"])),
@@ -4199,6 +4201,7 @@ Produce PCB")),
     ("sheet-chooser", |s| chooser::scene(s, "lm358", false)),
     ("sheet-chooser-blocks", chooser::blocks_scene),
     ("sheet-design-blocks", design_blocks::scene),
+    ("sheet-design-blocks-recent", design_blocks::recent_scene),
     ("board-design-blocks", design_blocks::board_scene),
     ("design-block-properties", design_blocks::properties_scene),
     ("board-design-block-ghost", design_blocks::board_ghost_scene),
@@ -4350,6 +4353,11 @@ Produce PCB")),
     }),
     ("3d-raytraced", |s| turned_3d(s, &[Action::V3dToggleRaytracing])),
     ("3d-export", |s| turned_3d(s, &[Action::V3dExportImage])),
+    ("3d-export-dialog", |s| {
+        s.run(Action::View3d);
+        s.viewer3d.camera.window_size = [1200, 700];
+        s.open_export_dialog();
+    }),
     ("3d-aa-off", |s| {
         s.viewer3d.scene_options(|cfg| cfg.render_opengl_aa_mode = 0, false);
         close_up_3d(s);
@@ -4774,6 +4782,10 @@ Produce PCB")),
     ("placement-files", fab_board::scenes::position),
     ("export-ipc2581", board_files::scenes::ipc2581),
     ("export-odb", board_files::scenes::odb),
+    ("export-gencad", |s| {
+        s.set_view(View::Board);
+        s.run(Action::ExportGencad);
+    }),
     ("export-netlist", netlist::scenes::open),
     ("export-netlist-spice", netlist::scenes::spice),
     ("export-netlist-plugin", netlist::scenes::plugin),

@@ -9,7 +9,7 @@ use super::keymap::Action;
 use super::model::PropValue;
 use super::props::Edit;
 use super::{State, View, open, select_footprints};
-use crate::dialogs::pcb::{CREATE_ARRAY, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
+use crate::dialogs::pcb::{CREATE_ARRAY, DOGBONE_CORNERS, IMPORT_GRAPHICS, MOVE_EXACT, OUTSET};
 use crate::dialogs::sch::{ANNOTATE, CHANGE_SYMBOLS, INCREMENT, UPDATE_SYMBOLS};
 use crate::preferences::pages::page_in;
 
@@ -3856,4 +3856,22 @@ fn the_pin_numbers_and_pin_names_of_a_placed_symbol_are_rows_of_its_inspector_an
     assert_eq!(shown(&s, "Pin numbers"), Some(PropValue::Flag(false)));
     assert_eq!(shown(&s, "Pin names"), names, "the other setting stays");
     assert!(s.engine.as_ref().unwrap().can_undo(), "one undo step");
+}
+
+#[test]
+fn dogbone_corner_settings_start_at_one_millimetre_with_slots_and_keep_the_last_values_of_the_session() {
+    let Some(mut s) = board() else { return };
+    select_footprints(&mut s, &["U1"]);
+    s.run(Action::Command("pcbnew.InteractiveEdit.dogboneCorners"));
+    let form = s.palette.form.as_ref().expect("the action opens the dialog");
+    assert_eq!(form.dialog.map(|d| d.title), Some("Dogbone Corner Settings"));
+    let labels: Vec<&str> = form.fields.iter().filter(|f| f.def.name != "ids").map(|f| f.label.as_str()).collect();
+    assert_eq!(labels, ["Arc radius", "Add slots in acute corners"]);
+    let id = form.ids[0].clone();
+    assert_eq!(args(&s), json!({ "ids": [id], "radius": 1_000_000, "add_slots": true }));
+    fill(&mut s, "radius", "0.4");
+    toggle(&mut s, "add_slots", false);
+    assert_eq!(args(&s)["radius"], json!(400_000));
+    assert_eq!(args(&s)["add_slots"], json!(false));
+    assert!(std::ptr::eq(s.palette.form.as_ref().unwrap().dialog.unwrap(), &DOGBONE_CORNERS));
 }

@@ -125,6 +125,25 @@ fn pcbnew_editorcontrol_exportgencad_writes_a_gencad_file_with_the_chosen_option
 }
 
 #[test]
+fn the_gencad_dialog_asks_before_it_replaces_a_file_and_replaces_it_on_the_second_press() {
+    let Some((directory, mut s)) = board_copy("act-gencad-replace") else { return };
+    let file = out(&directory, "again.cad");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "KEEP").unwrap();
+    s.run(Action::ExportGencad);
+    write(&mut s, &file);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "KEEP", "the first press does not write");
+    let message = match &s.palette.form.as_ref().unwrap().outcome {
+        form::Outcome::Failed(message) => message.clone(),
+        _ => String::new(),
+    };
+    assert!(message.contains("already exists"), "{message}");
+    form::apply(&mut s);
+    assert!(std::fs::read_to_string(&file).unwrap().starts_with("$HEADER"), "the second press replaces the file");
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn pcbnew_editorcontrol_generatereportfile_writes_the_footprint_report_in_the_chosen_folder() {
     let Some((directory, mut s)) = board_copy("act-report") else { return };
     assert_eq!(row_of(&s, Action::GenerateReport), ("pcbnew.EditorControl.generateReportFile", Scope::Board));

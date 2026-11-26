@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -56,6 +57,7 @@ def enable_api(config):
     with open(path, encoding="utf8") as file:
         settings = json.load(file)
     settings.setdefault("api", {})["enable_server"] = True
+    settings.setdefault("do_not_show_again", {}).update(update_check_prompt=True, data_collection_prompt=True)
     with open(path, "w", encoding="utf8", newline="\n") as file:
         json.dump(settings, file, indent=2)
         file.write("\n")
@@ -64,6 +66,10 @@ def enable_api(config):
 def main():
     if sys.argv[1] == "config":
         enable_api(sys.argv[2])
+        for name in ("sym-lib-table", "fp-lib-table"):
+            shutil.copyfile(os.path.join(sys.argv[3], name), os.path.join(sys.argv[2], "10.0", name))
+        with open(os.path.join(sys.argv[2], "10.0", "design-block-lib-table"), "w", encoding="utf8", newline="\n") as file:
+            file.write("(design_block_lib_table\n\t(version 7)\n)\n")
         return
     mode, program, board, copy, work = sys.argv[1:6]
     if mode == "kicad":

@@ -23,7 +23,7 @@ if not exist "%pcbnew%" exit /b 1
 if exist "%run%" rmdir /s /q "%run%"
 mkdir "%run%\tmp"
 robocopy "C:\kelvin-build\kicad-config" "%run%\config" /E /NFL /NDL /NJH /NJS /NP > nul
-"%py%" -I "%here%savecopy_oracle.py" config "%run%\config"
+"%py%" -I "%here%savecopy_oracle.py" config "%run%\config" "D:\KiCad\share\kicad\template"
 set "KICAD_CONFIG_HOME=%run%\config"
 set "KICAD_CACHE_HOME=C:\kelvin-build\kicad-cache"
 set "TMP=%run%\tmp"

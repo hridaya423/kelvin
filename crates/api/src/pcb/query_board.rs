@@ -61,7 +61,7 @@ pub(super) fn answer(engine: &Engine, board: &Board, connectivity: &Connectivity
         "board.polygon_outlines" => polygon_outlines(board, arguments),
         "board.project" => project(engine, board),
         "board.variants" => json!({ "variants": board.variants.iter().map(|variant| json!({ "name": variant.name, "description": variant.description })).collect::<Vec<_>>(), "current": board.current_variant }),
-        "board.project_files" => match super::document::project_texts(engine, arguments.text("stem")) {
+        "board.project_files" => match super::document::project_texts(engine, arguments.text("stem"), Some((arguments.text("visible_layers"), arguments.flag("visible_layers_forced")))) {
             Some((project, local)) => json!({ "project": project, "local_settings": local }),
             None => Value::Null,
         },

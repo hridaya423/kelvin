@@ -1095,7 +1095,8 @@ def SaveBoard(filename, board, *_arguments):
 
 
 def _save_project_files(board, stem):
-    files = board._session.query("board.project_files", stem=os.path.basename(stem))
+    layers, forced = board._visible_layers_hex()
+    files = board._session.query("board.project_files", stem=os.path.basename(stem), visible_layers=layers, visible_layers_forced=forced)
     if files is not None:
         for extension, key in (("kicad_pro", "project"), ("kicad_prl", "local_settings")):
             with open(f"{stem}.{extension}", "w", encoding="utf-8", newline="") as handle:

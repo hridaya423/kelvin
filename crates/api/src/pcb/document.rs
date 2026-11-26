@@ -34,7 +34,7 @@ fn file_is_writable(file: &Path) -> bool {
     fs::metadata(file).is_ok_and(|meta| !meta.permissions().readonly())
 }
 
-pub(super) fn project_texts(engine: &Engine, name: &str) -> Option<(String, String)> {
+pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<(&str, bool)>) -> Option<(String, String)> {
     let project = engine.project.as_ref()?;
     let mut file = project.file.clone();
     file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
@@ -49,6 +49,12 @@ pub(super) fn project_texts(engine: &Engine, name: &str) -> Option<(String, Stri
         file.set("schematic.top_level_sheets", serde_json::json!([{ "filename": format!("{source}.kicad_sch"), "name": source, "uuid": "00000000-0000-0000-0000-000000000000" }]));
     }
     let mut local = project.local_settings.clone().unwrap_or_else(|| LocalSettings::new_default(""));
+    if let Some((layers, forced)) = visible_layers
+        && !layers.is_empty()
+        && (forced || project.local_settings.as_ref().is_none_or(|existing| existing.get("board.visible_layers").is_none()))
+    {
+        local.set("board.visible_layers", serde_json::json!(layers));
+    }
     local.apply_defaults();
     local.set("meta.filename", serde_json::json!(format!("{name}.kicad_prl")));
     Some((file.write(), local.write()))
@@ -60,7 +66,7 @@ fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std
     let project_file = destination.with_extension("kicad_pro");
     if include_project
         && !project_file.exists()
-        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default())
+        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(), None)
     {
         fs::write(&project_file, project)?;
         fs::write(destination.with_extension("kicad_prl"), local)?;

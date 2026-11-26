@@ -13,6 +13,7 @@ DEFAULT_VARIANT = "< Default >"
 PROJECT_VISIBLE_ITEMS = (261, 267, 269, 272, 273, 276, 277, 278, 279, 280, 284, 285, 291, 293, 294, 297, 298, 300, 301, 302, 305, 306)
 INITIAL_TIME_STAMP = 2
 _PROJECT_VISIBLE_ITEMS = {}
+_PROJECT_VISIBLE_LAYERS = {}
 
 
 class SwigPyObject(_SwigPyObject):
@@ -376,6 +377,9 @@ class BOARD_EXTRA:
                 if legacy is not None and 31 not in legacy._bits:
                     bits = set(legacy._bits)
                 _PROJECT_VISIBLE_ITEMS[key] = bits
+                from ._lset import LSET
+
+                _PROJECT_VISIBLE_LAYERS[key] = LSET.AllLayersMask().FmtHex()
             self.__dict__["_visible_bits"] = bits
             self.__dict__["_project_key"] = key
         return bits
@@ -388,7 +392,16 @@ class BOARD_EXTRA:
             self._project_data()["name"] = os.path.basename(key)
             _PROJECT_VISIBLE_ITEMS.pop(old_key, None)
             _PROJECT_VISIBLE_ITEMS[key] = self.__dict__["_visible_bits"]
+            _PROJECT_VISIBLE_LAYERS[key] = _PROJECT_VISIBLE_LAYERS.pop(old_key, None)
             self.__dict__["_project_key"] = key
+
+    def _visible_layers_hex(self):
+        from ._lset import LSET
+
+        self._visible_items()
+        if getattr(self, "_visible_layers", None) is not None:
+            return LSET._from(self._visible_layers).FmtHex(), True
+        return _PROJECT_VISIBLE_LAYERS.get(self.__dict__["_project_key"]) or "", False
 
     def GetVisibleElements(self):
         visible = GAL_SET()

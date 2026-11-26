@@ -221,7 +221,21 @@ def live_deque(owner, key, kind, source):
 
 
 class TRACKS(_SwigDeque):
-    pass
+    def _stored(self, value):
+        return value._target if isinstance(value, TRACK_STATIC_VIEW) else value
+
+    def __getitem__(self, index):
+        item = super().__getitem__(index)
+        return item if isinstance(index, slice) else static_track(item)
+
+    def front(self):
+        return static_track(super().front())
+
+    def back(self):
+        return static_track(super().back())
+
+    def _iterator(self, items, position):
+        return super()._iterator([static_track(item) for item in items], position)
 
 
 class DRAWINGS(_SwigDeque):
@@ -1056,6 +1070,34 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     def IsNull(self):
         return True
 
+
+
+class TRACK_STATIC_VIEW(PCB_TRACK):
+    def __init__(self, target):
+        object.__setattr__(self, "_target", target)
+
+    def __getattribute__(self, name):
+        target = object.__getattribute__(self, "_target")
+        if name == "_target":
+            return target
+        if name == "__class__":
+            return object.__getattribute__(self, name)
+        if not name.startswith("_") and not hasattr(PCB_TRACK, name) and name not in vars(target):
+            raise AttributeError(f"'PCB_TRACK' object has no attribute '{name}'")
+        return getattr(target, name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_target"), name, value)
+
+    def __delattr__(self, name):
+        delattr(object.__getattribute__(self, "_target"), name)
+
+
+TRACK_STATIC_VIEW.__name__ = TRACK_STATIC_VIEW.__qualname__ = "PCB_TRACK"
+
+
+def static_track(item):
+    return item if type(item) is PCB_TRACK or not isinstance(item, PCB_TRACK) else TRACK_STATIC_VIEW(item)
 
 
 class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):

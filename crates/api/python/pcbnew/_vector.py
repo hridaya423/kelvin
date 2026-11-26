@@ -43,6 +43,9 @@ class _SwigSequence(list):
     def _make_default(cls):
         return cls._default() if callable(cls._default) else cls._default
 
+    def _stored(self, value):
+        return value
+
     def _check(self, value):
         types = self._element_types
         if types is not None and (not isinstance(value, types) or isinstance(value, bool)):
@@ -80,6 +83,7 @@ class _SwigSequence(list):
     def __setitem__(self, index, value):
         if not isinstance(index, slice):
             self._check(value)
+            value = self._stored(value)
         try:
             super().__setitem__(index, value)
         except IndexError:
@@ -110,7 +114,7 @@ class _SwigSequence(list):
 
     def append(self, value):
         self._check(value)
-        super().append(value)
+        super().append(self._stored(value))
 
     push_back = append
 
@@ -128,11 +132,12 @@ class _SwigSequence(list):
 
     def assign(self, count, value):
         self._check(value)
-        self[:] = [value] * count
+        self[:] = [self._stored(value)] * count
 
     def resize(self, new_size, value=None):
         if value is not None:
             self._check(value)
+            value = self._stored(value)
         while len(self) > new_size:
             super().pop()
         while len(self) < new_size:
@@ -167,7 +172,7 @@ class _SwigSequence(list):
     def insert(self, iterator, value):
         self._check(value)
         position = iterator._position
-        list.insert(self, position, value)
+        list.insert(self, position, self._stored(value))
         return self._iterator(list(self), position)
 
     def erase(self, iterator, last=None):
@@ -190,7 +195,7 @@ class _SwigVector(_SwigSequence):
 class _SwigDeque(_SwigSequence):
     def push_front(self, value):
         self._check(value)
-        list.insert(self, 0, value)
+        list.insert(self, 0, self._stored(value))
 
     def pop_front(self):
         if self:

@@ -69,8 +69,16 @@ pub struct FillReport {
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
     update_teardrops(board, rules);
+    fill_every_zone(board, rules)
+}
+
+fn fill_every_zone(board: &mut Board, rules: &FillRules) -> FillReport {
     let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
     fill(board, rules, &zones)
+}
+
+pub fn fill_board_zones_without_teardrops(board: &mut Board, path: &Path) -> FillReport {
+    with_board_rules(board, path, fill_every_zone)
 }
 
 pub fn fill_board_zones(board: &mut Board, path: &Path) -> FillReport {

@@ -471,7 +471,8 @@ class BOARD_EXTRA:
         return pointer("LENGTH_DELAY_CALCULATION *")
 
     def GetTrackLength(self, aTrack):
-        _item_text(aTrack, "GetTrackLength")
+        if not hasattr(aTrack, "GetClass") or aTrack.GetClass() not in ("PCB_TRACK", "PCB_VIA", "PCB_ARC"):
+            raise TypeError("in method 'BOARD_GetTrackLength', argument 2 of type 'PCB_TRACK const &'")
         return pointer("std::tuple< int,double,double,double,double > *")
 
     def GetFonts(self):

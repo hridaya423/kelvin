@@ -788,7 +788,11 @@ pub(super) fn zone_fill(commit: &mut Commit, _args: &Args) -> Result<(), Command
         return Err(CommandError::Refused("the project has no board".to_string()));
     };
     let mut filled = board.clone();
-    crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+    if commit.design().keep_nets_on_commit {
+        crate::pcb::zone_fill::fill_board_zones_without_teardrops(&mut filled, path);
+    } else {
+        crate::pcb::zone_fill::fill_board_zones(&mut filled, path);
+    }
     merge_filled(commit, &filled)
 }
 

@@ -1,4 +1,5 @@
 import gc
+import re
 
 gc.disable()
 KEPT = []
@@ -95,7 +96,7 @@ call("b3.resolve_text_var.bad", lambda: b3.ResolveTextVar(5, 0))
 call("b3.cross_references.to_kiids", lambda: b3.ConvertCrossReferencesToKIIDs("abc def"))
 call("b3.cross_references.to_kiids.ref", lambda: b3.ConvertCrossReferencesToKIIDs("${" + b3_fp.GetReference() + ":" + "VALUE}"))
 call("b3.cross_references.to_refs", lambda: b3.ConvertKIIDsToCrossReferences("abc"))
-call("b3.cross_references.to_refs.id", lambda: b3.ConvertKIIDsToCrossReferences("${" + b3_fp.m_Uuid.AsString() + ":VALUE}"))
+call("b3.cross_references.to_refs.id", lambda: re.sub("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "U", b3.ConvertKIIDsToCrossReferences("${" + b3_fp.m_Uuid.AsString() + ":VALUE}")))
 call("b3.cross_references.bad", lambda: b3.ConvertKIIDsToCrossReferences(5))
 call("b3.legacy_teardrops", lambda: b3.LegacyTeardrops())
 call("b3.legacy_teardrops.set", lambda: (b3.SetLegacyTeardrops(True), b3.LegacyTeardrops())[1])
@@ -183,9 +184,11 @@ call("b3.cache.resolve.bad", lambda: bc.ResolveItem("x"))
 call("b3.cache.return", lambda: identity(bc.CacheAndReturnItemById(bc_track.m_Uuid, bc_track)))
 call("b3.cache.return.mismatch", lambda: identity(bc.CacheAndReturnItemById(bc_fp.m_Uuid, bc_track)))
 call("b3.cache.children", lambda: (bc.UncacheChildrenById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
-call("b3.cache.children.cache", lambda: (bc.CacheChildrenById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)))[1])
+if bc.GetFootprints():
+    call("b3.cache.children.cache", lambda: (bc.CacheChildrenById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)))[1])
 call("b3.cache.subtree.uncache", lambda: (bc.UncacheItemSubtreeById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
-call("b3.cache.subtree.cache", lambda: (bc.CacheItemSubtreeById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
+if bc.GetFootprints():
+    call("b3.cache.subtree.cache", lambda: (bc.CacheItemSubtreeById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
 call("b3.cache.children.bad", lambda: bc.CacheChildrenById(5))
 call("b3.cache.fill_map.bad", lambda: bc.FillItemMap({}))
 

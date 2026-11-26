@@ -295,8 +295,23 @@ impl ProjectFile {
         }
     }
 
+    fn normalize_teardrop_options(&mut self) {
+        let mut targets = [("td_onvia", true), ("td_onpthpad", true), ("td_onsmdpad", true), ("td_ontrackend", false), ("td_onroundshapesonly", false)];
+        let Some(entries) = self.get("board.design_settings.teardrop_options").and_then(Value::as_array).cloned() else { return };
+        for entry in entries.iter().filter_map(Value::as_object) {
+            for (name, value) in &mut targets {
+                if let Some(read) = entry.get(*name).and_then(Value::as_bool) {
+                    *value = read;
+                }
+            }
+        }
+        let normalized: serde_json::Map<String, Value> = targets.iter().map(|(name, value)| (name.to_string(), json!(value))).collect();
+        self.set("board.design_settings.teardrop_options", json!([normalized]));
+    }
+
     pub fn complete_for_save(&mut self, source_stem: &str) {
         self.apply_defaults(true, false);
+        self.normalize_teardrop_options();
         for key in ["net_settings.net_colors", "net_settings.netclass_assignments"] {
             if self.get(key).is_some_and(Value::is_null) {
                 self.set(key, json!({}));

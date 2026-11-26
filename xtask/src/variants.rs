@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
 use std::time::{Duration, Instant};
@@ -41,7 +40,6 @@ struct Case {
     name: String,
     args: Vec<String>,
     output: Output,
-    pending: Option<&'static str>,
 }
 
 fn reference() -> PathBuf {
@@ -169,26 +167,26 @@ fn schematic_cases(variants: &[String]) -> Vec<Case> {
             let mut args = vec!["sch", "export", "netlist", "--format", format].into_iter().map(String::from).collect::<Vec<_>>();
             args.extend(selected.clone());
             args.extend(["-o".to_string(), format!("{{out}}/netlist.{extension}"), "{in}".to_string()]);
-            cases.push(Case { name: format!("{}/netlist-{format}", slug(variant)), args, output: Output::Text, pending: None });
+            cases.push(Case { name: format!("{}/netlist-{format}", slug(variant)), args, output: Output::Text });
         }
         let mut args: Vec<String> = ["sch", "export", "svg"].into_iter().map(String::from).collect();
         args.extend(selected.clone());
         args.extend(["-o".to_string(), "{out}".to_string(), "{in}".to_string()]);
-        cases.push(Case { name: format!("{}/svg", slug(variant)), args, output: Output::Dir("svg"), pending: None });
+        cases.push(Case { name: format!("{}/svg", slug(variant)), args, output: Output::Dir("svg") });
         let mut args: Vec<String> = ["sch", "export", "bom"].into_iter().map(String::from).collect();
         args.extend(selected);
         args.extend(["-o".to_string(), "{out}/bom.csv".to_string(), "{in}".to_string()]);
-        cases.push(Case { name: format!("{}/bom", slug(variant)), args, output: Output::Text, pending: None });
+        cases.push(Case { name: format!("{}/bom", slug(variant)), args, output: Output::Text });
     }
     if let [first, second, ..] = variants.iter().filter(|v| !v.is_empty() && *v != UNKNOWN_VARIANT).collect::<Vec<_>>().as_slice() {
         let mut args: Vec<String> = ["sch", "export", "netlist"].into_iter().map(String::from).collect();
         args.extend(variant_args(&[first, second]));
         args.extend(["-o".to_string(), "{out}/netlist.net".to_string(), "{in}".to_string()]);
-        cases.push(Case { name: "two-variants/netlist-without-placeholder".to_string(), args, output: Output::Text, pending: None });
+        cases.push(Case { name: "two-variants/netlist-without-placeholder".to_string(), args, output: Output::Text });
         let mut args: Vec<String> = ["sch", "export", "netlist"].into_iter().map(String::from).collect();
         args.extend(variant_args(&[first, second]));
         args.extend(["-o".to_string(), "{out}/netlist-${VARIANT}.net".to_string(), "{in}".to_string()]);
-        cases.push(Case { name: "two-variants/netlist-placeholder".to_string(), args, output: Output::Dir("net"), pending: None });
+        cases.push(Case { name: "two-variants/netlist-placeholder".to_string(), args, output: Output::Dir("net") });
     }
     cases
 }
@@ -202,12 +200,12 @@ fn board_cases(variants: &[String]) -> Vec<Case> {
             args.extend(extra.into_iter().map(String::from));
             args.extend(selected.clone());
             args.extend(["-o".to_string(), "{out}/board.pos".to_string(), "{in}".to_string()]);
-            cases.push(Case { name: format!("{}/{name}", slug(variant)), args, output: Output::Text, pending: None });
+            cases.push(Case { name: format!("{}/{name}", slug(variant)), args, output: Output::Text });
         }
         let mut args: Vec<String> = ["pcb", "export", "svg", "--layers", "F.Fab,F.SilkS", "--mode-single"].into_iter().map(String::from).collect();
         args.extend(selected);
         args.extend(["-o".to_string(), "{out}/board.svg".to_string(), "{in}".to_string()]);
-        cases.push(Case { name: format!("{}/svg-fab", slug(variant)), args, output: Output::Dir("svg"), pending: Some("board-plot") });
+        cases.push(Case { name: format!("{}/svg-fab", slug(variant)), args, output: Output::Dir("svg") });
     }
     cases
 }
@@ -321,8 +319,6 @@ struct Tally {
     equal: usize,
     different: Vec<String>,
     kicad_failed: Vec<String>,
-    pending: BTreeMap<&'static str, (usize, usize)>,
-    pending_different: Vec<String>,
 }
 
 fn schematic_variants(input: &Path) -> Vec<String> {
@@ -398,14 +394,9 @@ pub fn compare(args: &[&str]) -> ExitCode {
             } else {
                 compare_outputs(case, &ours, &theirs)
             };
-            match (case.pending, result) {
-                (Some(stream), Ok(())) => tally.pending.entry(stream).or_default().0 += 1,
-                (Some(stream), Err(reason)) => {
-                    tally.pending.entry(stream).or_default().1 += 1;
-                    tally.pending_different.push(format!("{stream} {label}: {reason}"));
-                }
-                (None, Ok(())) => tally.equal += 1,
-                (None, Err(reason)) => tally.different.push(format!("{label}: {reason}")),
+            match result {
+                Ok(()) => tally.equal += 1,
+                Err(reason) => tally.different.push(format!("{label}: {reason}")),
             }
         }
     }
@@ -415,12 +406,6 @@ pub fn compare(args: &[&str]) -> ExitCode {
     for line in &tally.kicad_failed {
         println!("  KICAD {line}");
     }
-    for line in &tally.pending_different {
-        println!("  WAITING {line}");
-    }
     println!("variants: equal {}, different {}, kicad failed {}", tally.equal, tally.different.len(), tally.kicad_failed.len());
-    for (stream, (equal, different)) in &tally.pending {
-        println!("  waiting for {stream}: equal {equal}, different {different}");
-    }
     if tally.different.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }

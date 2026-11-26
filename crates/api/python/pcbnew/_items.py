@@ -221,7 +221,21 @@ def live_deque(owner, key, kind, source):
 
 
 class TRACKS(_SwigDeque):
-    pass
+    def _stored(self, value):
+        return value._target if isinstance(value, TRACK_STATIC_VIEW) else value
+
+    def __getitem__(self, index):
+        item = super().__getitem__(index)
+        return item if isinstance(index, slice) else static_track(item)
+
+    def front(self):
+        return static_track(super().front())
+
+    def back(self):
+        return static_track(super().back())
+
+    def _iterator(self, items, position):
+        return super()._iterator([static_track(item) for item in items], position)
 
 
 class DRAWINGS(_SwigDeque):
@@ -864,8 +878,45 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     def GetStartY(self):
         return self._proto.position.y_nm
 
-    GetEndX = GetStartX
-    GetEndY = GetStartY
+    def GetEndX(self):
+        return self._proto.position.x_nm + self._end_offset()[0]
+
+    def GetEndY(self):
+        return self._proto.position.y_nm + self._end_offset()[1]
+
+    def _end_offset(self):
+        return self.__dict__.get("_end_offset_nm", (0, 0))
+
+    def _set_end_offset(self, x, y):
+        self.__dict__["_end_offset_nm"] = (x, y)
+
+    def _flip_end_offset(self, direction):
+        x, y = self._end_offset()
+        self._set_end_offset(*((-x, y) if direction == C.FLIP_DIRECTION_LEFT_RIGHT else (x, -y)))
+
+    def Clone(self):
+        copy = super().Clone()
+        copy._set_end_offset(*self._end_offset())
+        return copy
+
+    def Move(self, offset):
+        end_offset = self._end_offset()
+        super().Move(offset)
+        self._set_end_offset(*end_offset)
+
+    def Rotate(self, centre, angle):
+        end = self.GetEnd()
+        super().Rotate(centre, angle)
+        if self._end_offset() != (0, 0):
+            from ._transform import rotate_point
+
+            x, y = rotate_point(end.x, end.y, centre.x, centre.y, angle.AsDegrees())
+            position = self._proto.position
+            self._set_end_offset(x - position.x_nm, y - position.y_nm)
+
+    def Flip(self, centre, direction):
+        super().Flip(centre, direction)
+        self._flip_end_offset(direction)
 
     def GetFriendlyName(self):
         return "Via"
@@ -894,17 +945,37 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
 
     GetEnd = GetStart
 
+    def GetEnd(self):
+        return VECTOR2I(self.GetEndX(), self.GetEndY())
+
     def GetPosition(self):
         return vector(self._proto.position)
 
     def SetPosition(self, position):
         set_vector(self._proto.position, position)
+        self.__dict__.pop("_end_offset_nm", None)
         self._touch()
 
     def SetStart(self, point):
-        self.SetPosition(point)
+        end = self.GetEnd()
+        set_vector(self._proto.position, point)
+        self._set_end_offset(end.x - self._proto.position.x_nm, end.y - self._proto.position.y_nm)
+        self._touch()
 
-    SetEnd = SetStart
+    def SetEnd(self, point):
+        self._set_end_offset(int(point.x) - self._proto.position.x_nm, int(point.y) - self._proto.position.y_nm)
+
+    def SetStartX(self, value):
+        self.SetStart(VECTOR2I(int(value), self._proto.position.y_nm))
+
+    def SetStartY(self, value):
+        self.SetStart(VECTOR2I(self._proto.position.x_nm, int(value)))
+
+    def SetEndX(self, value):
+        self.SetEnd(VECTOR2I(int(value), self.GetEndY()))
+
+    def SetEndY(self, value):
+        self.SetEnd(VECTOR2I(self.GetEndX(), int(value)))
 
     def GetWidth(self, *_layer):
         layers = self._proto.pad_stack.copper_layers
@@ -999,6 +1070,34 @@ class PCB_VIA(VIA_VIEW, VIA_EXTRA, PADSTACK_READS, PCB_TRACK):
     def IsNull(self):
         return True
 
+
+
+class TRACK_STATIC_VIEW(PCB_TRACK):
+    def __init__(self, target):
+        object.__setattr__(self, "_target", target)
+
+    def __getattribute__(self, name):
+        target = object.__getattribute__(self, "_target")
+        if name == "_target":
+            return target
+        if name == "__class__":
+            return object.__getattribute__(self, name)
+        if not name.startswith("_") and not hasattr(PCB_TRACK, name) and name not in vars(target):
+            raise AttributeError(f"'PCB_TRACK' object has no attribute '{name}'")
+        return getattr(target, name)
+
+    def __setattr__(self, name, value):
+        setattr(object.__getattribute__(self, "_target"), name, value)
+
+    def __delattr__(self, name):
+        delattr(object.__getattribute__(self, "_target"), name)
+
+
+TRACK_STATIC_VIEW.__name__ = TRACK_STATIC_VIEW.__qualname__ = "PCB_TRACK"
+
+
+def static_track(item):
+    return item if type(item) is PCB_TRACK or not isinstance(item, PCB_TRACK) else TRACK_STATIC_VIEW(item)
 
 
 class PAD(PAD_VIEW, PAD_GEOMETRY, PAD_EXTRA, PAD_READS, PADSTACK_READS, BOARD_CONNECTED_ITEM):

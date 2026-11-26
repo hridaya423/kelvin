@@ -116,7 +116,7 @@ def _units(token):
 
 def _legacy_setup(setup):
     block = _block(setup, "setup")
-    found = {"loaded": False, "edge": False, "values": {}, "classes": {}, "track_widths": [], "vias": [], "pairs": []}
+    found = {"loaded": False, "edge": False, "values": {}, "classes": {}, "track_widths": [], "vias": [], "pairs": [], "pad": {}, "zone_clearance": None}
     if block is None:
         return found
     nodes = _tree(block)
@@ -138,6 +138,12 @@ def _legacy_setup(setup):
                 if not found["track_widths"]:
                     found["track_widths"].append(0)
                 found["track_widths"].append(_units(arguments[0]))
+            elif key == "pad_size":
+                found["pad"]["size"] = (_units(arguments[0]), _units(arguments[1]))
+            elif key == "pad_drill":
+                found["pad"]["drill"] = _units(arguments[0])
+            elif key == "zone_clearance":
+                found["zone_clearance"] = _units(arguments[0])
             elif key == "user_via":
                 if not found["vias"]:
                     found["vias"].append((0, 0))

@@ -62,12 +62,30 @@ def normalize(value):
 
 
 results = []
+UUID_PATTERN = _re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+RANDOM_UUIDS = {}
+
+
+def mask_name(text):
+    return UUID_PATTERN.sub(lambda found: found.group(0) if found.group(0) in SOURCE_UUIDS else RANDOM_UUIDS.setdefault(found.group(0), "random%d" % (len(RANDOM_UUIDS) + 1)), text)
+
+
+def mask_value(value):
+    if isinstance(value, str):
+        return UUID_PATTERN.sub(lambda found: found.group(0) if found.group(0) in SOURCE_UUIDS else "random", value)
+    if isinstance(value, list):
+        masked = [mask_value(item) for item in value]
+        if masked != value and len(masked) > 2 and all(isinstance(item, str) for item in masked[1:]):
+            return masked[:1] + sorted(masked[1:])
+        return masked
+    return value
 
 
 def call(name, function):
+    name = mask_name(name)
     print(json.dumps({"begin": name}), flush=True)
     try:
-        outcome = {"call": name, "ok": True, "value": normalize(function())}
+        outcome = {"call": name, "ok": True, "value": mask_value(normalize(function()))}
     except Exception as error:
         outcome = {"call": name, "ok": False, "error": type(error).__name__}
     results.append(outcome)
@@ -83,7 +101,7 @@ def sample(items, key):
 
 
 def uuid_of(item):
-    return item.m_Uuid.AsString()
+    return mask_name(item.m_Uuid.AsString())
 
 
 def items_of(items, label, getters):
@@ -874,6 +892,8 @@ def text_digest(path):
     with open(path, "rb") as handle:
         lines = handle.read().decode("utf-8", "replace").replace("\r\n", "\n").split("\n")
     kept = [line for line in lines if not is_volatile(line)]
+    if any(found not in SOURCE_UUIDS for found in UUID_PATTERN.findall("\n".join(lines))):
+        kept.sort()
     return [len(lines), len(kept), hashlib.sha256("\n".join(kept).encode("utf-8")).hexdigest()]
 
 

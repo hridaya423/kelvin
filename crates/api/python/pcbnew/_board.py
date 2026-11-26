@@ -15,7 +15,7 @@ from . import _items as items
 from . import _layer_ids as layer_ids
 from . import _session as _session_module
 from ._board_more import BOARD_MORE
-from ._board_extra import BOARD_EXTRA
+from ._board_extra import BOARD_EXTRA, legacy_project_overrides
 from ._board_reads import BOARD_LAYER_WRITES, BOARD_READS
 from ._connectivity import CONNECTIVITY_DATA
 from ._containers import BOARD_ITEM_CONTAINER, PCB_TARGET
@@ -1095,7 +1095,8 @@ def SaveBoard(filename, board, *_arguments):
 
 
 def _save_project_files(board, stem):
-    files = board._session.query("board.project_files", stem=os.path.basename(stem))
+    layers, forced = board._visible_layers_hex()
+    files = board._session.query("board.project_files", stem=os.path.basename(stem), visible_layers=layers, visible_layers_forced=forced, visible_items=board._changed_visible_items(), design_overrides=legacy_project_overrides(board))
     if files is not None:
         for extension, key in (("kicad_pro", "project"), ("kicad_prl", "local_settings")):
             with open(f"{stem}.{extension}", "w", encoding="utf-8", newline="") as handle:

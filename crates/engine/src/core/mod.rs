@@ -167,6 +167,7 @@ mod project_import_board;
 mod project_import_geda;
 mod project_import_libs;
 mod project_import_settings;
+pub use project_import_settings::apply_loaded_net_settings;
 mod project_import_sch;
 mod project_pcm;
 pub mod queries;

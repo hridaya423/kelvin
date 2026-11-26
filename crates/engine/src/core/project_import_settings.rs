@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::pcb::board::Board;
 use crate::pcb::item::Drawing;
+use crate::pcb::legacy_settings::LoadedNetSettings;
 use crate::pcb::layer::EDGE_CUTS;
 use crate::project::local_settings::LocalSettings;
 use crate::project::project_file::{NetClassPattern, ProjectFile};
@@ -46,6 +47,15 @@ fn store_legacy_view(project_file: &Path, board: &mut Board) -> Result<(), Comma
     write(&local_path, &local.write())
 }
 
+pub fn apply_loaded_net_settings(project: &mut ProjectFile, loaded: LoadedNetSettings, default_priority: i32) {
+    let mut settings = project.net_settings();
+    let mut default = loaded.default_net_class;
+    default.priority = default_priority;
+    settings.classes = std::iter::once(default).chain(loaded.net_classes.into_values()).map(|class| project_net_class(&class)).collect();
+    settings.netclass_patterns = loaded.pattern_assignments.into_iter().map(|(pattern, netclass)| NetClassPattern { pattern, netclass }).collect();
+    project.set_net_settings(&settings);
+}
+
 pub(super) fn store_loaded_settings(project_file: &Path, board: &mut Board) -> Result<(), CommandError> {
     store_legacy_view(project_file, board)?;
     let loaded = board.legacy.loaded_net_settings.take();
@@ -54,12 +64,7 @@ pub(super) fn store_loaded_settings(project_file: &Path, board: &mut Board) -> R
     }
     let mut project = ProjectFile::parse(&fs::read_to_string(project_file).map_err(refused)?).map_err(refused)?;
     if let Some(loaded) = loaded {
-        let mut settings = project.net_settings();
-        let mut default = loaded.default_net_class.clone();
-        default.priority = i32::MAX;
-        settings.classes = std::iter::once(default).chain(loaded.net_classes.into_values()).map(|class| project_net_class(&class)).collect();
-        settings.netclass_patterns = loaded.pattern_assignments.into_iter().map(|(pattern, netclass)| NetClassPattern { pattern, netclass }).collect();
-        project.set_net_settings(&settings);
+        apply_loaded_net_settings(&mut project, loaded, i32::MAX);
     }
     if board.legacy.design_settings_loaded {
         let legacy = &board.legacy;

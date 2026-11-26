@@ -97,7 +97,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
             child._board = None
         return copy
 
-    def Duplicate(self, add_to_parent_group=True, commit=None):
+    def Duplicate(self, addToParentGroup, aCommit=None):
         copy = self.Clone()
         copy._proto.id.value = str(uuid.uuid4())
         for child in (*copy._pads, *copy._graphics, *copy._zones):

@@ -283,7 +283,70 @@ fn complete_teardrop_targets(document: &mut Value) {
     *slot = Value::Array(complete.collect());
 }
 
+const STROKE: (f64, f64) = (1e-6, 100.0);
+const TEXT: (f64, f64) = (0.001, 250.0);
+
+const SCALED_RULES: [(&str, f64, f64, f64); 17] = [
+    ("min_clearance", 0.0, 0.0, 25.0),
+    ("min_connection", 0.0, 0.0, 100.0),
+    ("min_track_width", 0.2, 0.0, 25.0),
+    ("min_via_annular_width", 0.5, 0.0, 25.0),
+    ("min_via_diameter", 0.5, 0.0, 25.0),
+    ("min_through_hole_diameter", 0.3, 0.0, 25.0),
+    ("min_microvia_diameter", 0.2, 0.0, 10.0),
+    ("min_microvia_drill", 0.1, 0.0, 10.0),
+    ("min_hole_to_hole", 0.25, 0.0, 10.0),
+    ("min_hole_clearance", 0.25, 0.0, 100.0),
+    ("min_silk_clearance", 0.0, -10.0, 100.0),
+    ("min_groove_width", 0.0, 0.0, 25.0),
+    ("min_text_height", 0.8, 0.0, 100.0),
+    ("min_text_thickness", 0.08, 0.0, 25.0),
+    ("min_copper_edge_clearance", 0.5, -0.01, 25.0),
+    ("max_error", 0.005, 0.0001, 1.0),
+    ("solder_mask_to_copper_clearance", 0.0, 0.0, 25.0),
+];
+
+const SCALED_CLASSES: [(&str, f64, f64, f64); 6] = [
+    ("silk", 0.1, 1.0, 0.1),
+    ("copper", 0.2, 1.5, 0.3),
+    ("fab", 0.1, 1.0, 0.15),
+    ("other", 0.1, 1.0, 0.15),
+    ("courtyard", 0.05, 1.0, 0.15),
+    ("board_outline", 0.05, 1.0, 0.15),
+];
+
+fn scaled_value(millimetres: f64, default: f64, (low, high): (f64, f64)) -> f64 {
+    let to_units = |value: f64| (value * 1e6).round();
+    let units = to_units(millimetres);
+    let units = if units > to_units(high) || units < to_units(low) { to_units(default) } else { units };
+    units / 1e6
+}
+
 impl ProjectFile {
+    fn normalize_scaled_parameters(&mut self) {
+        let mut targets: Vec<(String, f64, (f64, f64))> = SCALED_RULES.iter().map(|&(key, default, low, high)| (format!("rules.{key}"), default, (low, high))).collect();
+        for (class, line, size, thickness) in SCALED_CLASSES {
+            targets.push((format!("defaults.{class}_line_width"), line, STROKE));
+            if !matches!(class, "courtyard" | "board_outline") {
+                targets.push((format!("defaults.{class}_text_size_h"), size, TEXT));
+                targets.push((format!("defaults.{class}_text_size_v"), size, TEXT));
+                targets.push((format!("defaults.{class}_text_thickness"), thickness, STROKE));
+            }
+        }
+        for (key, default, limits) in targets {
+            let path = format!("board.design_settings.{key}");
+            if let Some(value) = self.get(&path).and_then(Value::as_f64) {
+                self.set(&path, json!(scaled_value(value, default, limits)));
+            }
+        }
+        let legacy = self.get("board.design_settings.rule_severities.hole_near_hole").cloned();
+        if let Some(legacy) = legacy
+            && self.get("board.design_settings.rule_severities.hole_to_hole").is_none()
+        {
+            self.set("board.design_settings.rule_severities.hole_to_hole", legacy);
+        }
+    }
+
     pub fn apply_defaults(&mut self, board: bool, schematic: bool) {
         merge_missing(&mut self.document, project());
         if board {
@@ -295,8 +358,24 @@ impl ProjectFile {
         }
     }
 
+    fn normalize_teardrop_options(&mut self) {
+        let mut targets = [("td_onvia", true), ("td_onpthpad", true), ("td_onsmdpad", true), ("td_ontrackend", false), ("td_onroundshapesonly", false)];
+        let Some(entries) = self.get("board.design_settings.teardrop_options").and_then(Value::as_array).cloned() else { return };
+        for entry in entries.iter().filter_map(Value::as_object) {
+            for (name, value) in &mut targets {
+                if let Some(read) = entry.get(*name).and_then(Value::as_bool) {
+                    *value = read;
+                }
+            }
+        }
+        let normalized: serde_json::Map<String, Value> = targets.iter().map(|(name, value)| (name.to_string(), json!(value))).collect();
+        self.set("board.design_settings.teardrop_options", json!([normalized]));
+    }
+
     pub fn complete_for_save(&mut self, source_stem: &str) {
+        self.normalize_scaled_parameters();
         self.apply_defaults(true, false);
+        self.normalize_teardrop_options();
         for key in ["net_settings.net_colors", "net_settings.netclass_assignments"] {
             if self.get(key).is_some_and(Value::is_null) {
                 self.set(key, json!({}));

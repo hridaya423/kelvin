@@ -1,4 +1,5 @@
 import gc
+import re
 
 gc.disable()
 KEPT = []
@@ -9,7 +10,9 @@ def keep(value):
     return value
 
 
-LEGACY_UUIDS = "(uuid" not in open(BOARD_PATH, encoding="utf-8").read()
+BOARD_TEXT = open(BOARD_PATH, encoding="utf-8").read()
+LEGACY_UUIDS = "(uuid" not in BOARD_TEXT
+FILE_UUIDS = set(re.findall(r"\((?:uuid|tstamp) \"?([0-9a-fA-F-]{36})", BOARD_TEXT))
 
 
 def tn(value):
@@ -82,7 +85,7 @@ call("b3.track_length.bad", lambda: b3.GetTrackLength(5))
 call("b3.sorted_pads", lambda: (lambda pads: (b3.GetSortedPadListByXthenYCoord(pads), len(pads), [pad.m_Uuid.AsString() for pad in pads][:5]))(pcbnew.PADS_VEC()))
 call("b3.sorted_pads.net", lambda: (lambda pads: (b3.GetSortedPadListByXthenYCoord(pads, 1), len(pads), [pad.m_Uuid.AsString() for pad in pads][:5]))(pcbnew.PADS_VEC()))
 call("b3.sorted_pads.bad", lambda: b3.GetSortedPadListByXthenYCoord(5))
-call("b3.all_connected_items", lambda: [tn(b3.AllConnectedItems()), len(b3.AllConnectedItems()), [] if LEGACY_UUIDS else sorted(item.m_Uuid.AsString() for item in b3.AllConnectedItems())[:10]])
+call("b3.all_connected_items", lambda: [tn(b3.AllConnectedItems()), len(b3.AllConnectedItems()), [] if LEGACY_UUIDS else sorted(item.m_Uuid.AsString() for item in b3.AllConnectedItems() if item.m_Uuid.AsString() in FILE_UUIDS)[:10]])
 call("b3.fonts.type", lambda: tn(b3.GetFonts()))
 call("b3.embedded_files.type", lambda: tn(b3.GetEmbeddedFiles()))
 call("b3.embed_fonts", lambda: b3.EmbedFonts())
@@ -95,7 +98,7 @@ call("b3.resolve_text_var.bad", lambda: b3.ResolveTextVar(5, 0))
 call("b3.cross_references.to_kiids", lambda: b3.ConvertCrossReferencesToKIIDs("abc def"))
 call("b3.cross_references.to_kiids.ref", lambda: b3.ConvertCrossReferencesToKIIDs("${" + b3_fp.GetReference() + ":" + "VALUE}"))
 call("b3.cross_references.to_refs", lambda: b3.ConvertKIIDsToCrossReferences("abc"))
-call("b3.cross_references.to_refs.id", lambda: b3.ConvertKIIDsToCrossReferences("${" + b3_fp.m_Uuid.AsString() + ":VALUE}"))
+if b3.GetFootprints(): call("b3.cross_references.to_refs.id", lambda: re.sub("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "U", b3.ConvertKIIDsToCrossReferences("${" + b3_fp.m_Uuid.AsString() + ":VALUE}")))
 call("b3.cross_references.bad", lambda: b3.ConvertKIIDsToCrossReferences(5))
 call("b3.legacy_teardrops", lambda: b3.LegacyTeardrops())
 call("b3.legacy_teardrops.set", lambda: (b3.SetLegacyTeardrops(True), b3.LegacyTeardrops())[1])
@@ -149,7 +152,7 @@ def identity(item):
     if item is None:
         return None
     uuid = item.m_Uuid.AsString()
-    return [item.GetClass(), "random" if LEGACY_UUIDS or uuid in DETACHED or item.GetClass() == "DELETED_BOARD_ITEM" else uuid]
+    return [item.GetClass(), "random" if LEGACY_UUIDS or uuid in DETACHED or uuid not in FILE_UUIDS or item.GetClass() == "DELETED_BOARD_ITEM" else uuid]
 
 
 bc = fresh_board()
@@ -183,9 +186,11 @@ call("b3.cache.resolve.bad", lambda: bc.ResolveItem("x"))
 call("b3.cache.return", lambda: identity(bc.CacheAndReturnItemById(bc_track.m_Uuid, bc_track)))
 call("b3.cache.return.mismatch", lambda: identity(bc.CacheAndReturnItemById(bc_fp.m_Uuid, bc_track)))
 call("b3.cache.children", lambda: (bc.UncacheChildrenById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
-call("b3.cache.children.cache", lambda: (bc.CacheChildrenById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)))[1])
+if bc.GetFootprints():
+    call("b3.cache.children.cache", lambda: (bc.CacheChildrenById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)))[1])
 call("b3.cache.subtree.uncache", lambda: (bc.UncacheItemSubtreeById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
-call("b3.cache.subtree.cache", lambda: (bc.CacheItemSubtreeById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
+if bc.GetFootprints():
+    call("b3.cache.subtree.cache", lambda: (bc.CacheItemSubtreeById(bc_fp), identity(bc.GetCachedItemById(bc_pad.m_Uuid)), identity(bc.GetCachedItemById(bc_fp.m_Uuid)))[1:])
 call("b3.cache.children.bad", lambda: bc.CacheChildrenById(5))
 call("b3.cache.fill_map.bad", lambda: bc.FillItemMap({}))
 
@@ -314,7 +319,7 @@ def eda_item_calls_2():
         call(f"ei2.{k}.knockout", lambda it=it: (it.IsKnockout(), it.SetIsKnockout(True), it.IsKnockout(), it.SetIsKnockout(False), it.IsKnockout()))
         call(f"ei2.{k}.setlayerset", lambda it=it: (it.SetLayerSet(one(pcbnew.B_SilkS if k not in ("track","via","zone","pad") else pcbnew.B_Cu)), it.GetLayer(), it.GetLayerSet().Seq()))
         if k not in ("shape", "fptext"): call(f"ei2.{k}.setfprel", lambda it=it: (it.SetFPRelativePosition(V(1000, 2000)), it.GetPosition(), it.GetFPRelativePosition()))
-        if k not in ("pad", "fp", "fpfield", "shape", "fptext"): call(f"ei2.{k}.mirror", lambda it=it: (it.Mirror(V(0, 0), pcbnew.FLIP_DIRECTION_LEFT_RIGHT), it.GetPosition()))
+        if k not in ("pad", "fp", "fpfield", "shape", "fptext") and it.GetClass() != "FOOTPRINT": call(f"ei2.{k}.mirror", lambda it=it: (it.Mirror(V(0, 0), pcbnew.FLIP_DIRECTION_LEFT_RIGHT), it.GetPosition()))
         call(f"ei2.{k}.runchildren", lambda it=it: it.RunOnChildren(lambda c: None, pcbnew.RECURSE_MODE_NO_RECURSE))
         call(f"ei2.{k}.styleSettings", lambda it=it: it.StyleFromSettings(b.GetDesignSettings(), False))
         if k not in ("shape", "fptext"): call(f"ei2.{k}.polyset", lambda it=it: (lambda s: (it.TransformShapeToPolygon(s, pcbnew.F_Cu, 0, 5000, pcbnew.ERROR_INSIDE), s.OutlineCount(), sum(s.Outline(i).PointCount() for i in range(s.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()))

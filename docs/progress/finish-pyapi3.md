@@ -78,3 +78,12 @@ Open (no whole-suite rerun after the last fixes):
 - `issue18142` (zones with uuid, teardrops) was not run.
 - `ed.TRACKS.iterator.next` on `issue22267`: KiCad's container returns the static type `PCB_TRACK` for a via; Kelvin lists return the dynamic class.
 - `fp3.children[...]` footprint box on `issue25580`: KiCad's footprint box cache depends on call history; equal in isolation.
+
+## Update 2026-11-26 (agent pyapi3, branch `t3/pcbnew-python-bindings-1`)
+
+Gate runs go through `compare.py` on a snapshot (`C:/kelvin-build/tmp-pyapi3/snap-1`: fixtures, package, binary), four demo boards unless noted.
+
+- Item 1, `PCB_VIA.IsPointOnEnds`: KiCad's via keeps `m_Start` and `m_End` apart. `SetStartEnd(a, b)` on a via (call `bc3.base.via.start_end`) leaves the end at `b`, so the later `IsPointOnEnds` calls of the same via give 512, 1024 and 0. The Python via has one position now plus an end offset (`_end_offset_nm`): `SetStart`, `SetEnd`, `SetStartX/Y`, `SetEndX/Y`, `GetEnd*`, `SetPosition` (clears the offset), `Move`, `Rotate`, `Flip`, `Mirror`, `Clone` follow `PCB_TRACK` and `PCB_VIA`. Probe on `pic_programmer` (oracle against Kelvin, 11 states): equal. `--extra`: 72,385 calls, 72,385 equal, 0 different (was 24 different).
+- Item 2, `GetEffectiveShape`: `--extra` 0 different; `--pyapi2` 23,176 calls, 0 different. The default run is in the table below.
+- Item 3, `TRACKS` raw accessors (`__getitem__` with an index, `front`, `back`, `iterator`, `begin`, `end`, `rbegin`, `rend`) return an object of the static type `PCB_TRACK` for a via or an arc, as the oracle does (probe on `issue22267`: equal; `__iter__` and `list()` still return the dynamic class). Class `TRACK_STATIC_VIEW` in `_items.py` forwards to the item and hides the names that `PCB_TRACK` lacks. Insertion into a `TRACKS` stores the item, not the view (`_SwigSequence._stored`). `pyapi3_only.py`: 2,000 of 2,000 equal on `pic_programmer`, 6,024 of 6,024 on `StickHub`, `One-Air-Max`, `interf_u`.
+- Item 4, jetson `GetBoundingBox` (text `Rev. ${REV}`, size 2,384,711 nm as in the oracle): the call asked the server for the box of every footprint, pad, track, drawing and zone of the board in one request, and that request did not end in 25 minutes. `BOARD._bounding_box` asks for a chunk that starts at the item and doubles from 16 to 4,096 items per miss. The call answers in 7.6 s (the first server request after the load builds the connectivity: 7 s; each later request about 0.5 s); the next boxes come from the cache.

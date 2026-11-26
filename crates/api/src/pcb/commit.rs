@@ -484,7 +484,9 @@ impl PcbHandler {
                         continue;
                     };
                     adopt_stored_arc_centers(&mut footprint, stored);
-                    adopt_stored_unpacked_details(&mut footprint, stored);
+                    if pcbnew_python_session {
+                        adopt_stored_unpacked_details(&mut footprint, stored);
+                    }
                     let packed = ItemRef::Footprint(&footprint).pack(&ctx);
                     pending.footprints.insert(id, footprint);
                     packed

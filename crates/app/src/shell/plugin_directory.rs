@@ -134,10 +134,18 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "opens the file manager on the desktop of the user; run it from run-interactive-tests.cmd"]
+    #[ignore = "opens the file manager on the desktop of the user; run it from run-interactive-tests.cmd; the test closes the window again"]
     fn the_file_manager_opens_the_plugin_directory() {
         let directory = plugin_directory().expect("the documents folder is known");
         assert_eq!(launch_directory(&directory, |path| crate::project_manager::files::open_in_system(path.as_os_str())), None);
+        #[cfg(windows)]
+        {
+            use crate::shell::send_input::{close_explorer_windows, wait_for_explorer_window};
+            let title = directory.file_name().unwrap().to_string_lossy().into_owned();
+            let shown = wait_for_explorer_window(&title, 15);
+            close_explorer_windows(&title);
+            assert!(shown, "a window of the file explorer shows the folder {title}");
+        }
     }
 
     #[test]

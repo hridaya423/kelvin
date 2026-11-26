@@ -6,7 +6,7 @@ use serde_json::json;
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
 
 use super::palette::form::{self, Input};
-use super::send_input::{close_window, key_press, type_text, wait_for_window};
+use super::send_input::{close_explorer_windows, key_press, type_text, wait_for_explorer_window, wait_for_window};
 use super::{State, View, open};
 use crate::dialogs::page_settings::{BOARD, chosen, file_options};
 
@@ -61,8 +61,8 @@ fn interactive_open_theme_folder_opens_the_colors_folder_of_the_settings_in_the_
     std::fs::create_dir_all(&folder).unwrap();
     let title = folder.file_name().unwrap().to_string_lossy().into_owned();
     assert!(crate::project_manager::files::open_in_system(folder.as_os_str()), "the explorer started");
-    let shown = wait_for_window(&title, 15);
-    close_window(&title);
+    let shown = wait_for_explorer_window(&title, 15);
+    close_explorer_windows(&title);
     let _ = std::fs::remove_dir_all(base.parent().unwrap());
     assert!(shown, "a window of the file explorer shows the folder {title}");
 }

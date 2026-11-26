@@ -37,11 +37,30 @@ pub fn pick_files(options: FileDialogOptions, directory: Option<PathBuf>, kind: 
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
-    #[ignore = "opens a file dialog on the desktop of the user: run C:/kelvin-build/run-interactive-tests.cmd, choose two files, and the test sees both"]
+    #[ignore = "opens a file dialog on the desktop of the user and types into it with SendInput: run C:/kelvin-build/run-interactive-tests.cmd one interactive_the_dialog_of_the_viewer; do not touch the keyboard for 15 seconds"]
     fn interactive_the_dialog_of_the_viewer_answers_with_every_file_that_the_user_chooses() {
-        let picking = pick_files(FileDialogOptions { title: "Choose two or more Gerber files".into(), ..FileDialogOptions::default() }, None, Kind::Gerber, None);
-        let paths = picking.receive.recv().expect("the dialog answers");
-        assert!(paths.len() >= 2, "the dialog allows several files: {paths:?}");
+        use crate::shell::send_input::{key_press, type_text, wait_for_window};
+        use std::time::Duration;
+        use windows::Win32::UI::Input::KeyboardAndMouse::VK_RETURN;
+
+        let directory = std::env::temp_dir().join(format!("kelvin-interactive-gerber-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let files: Vec<PathBuf> = ["one.gbr", "two.gbr"].iter().map(|name| directory.join(name)).collect();
+        for file in &files {
+            std::fs::write(file, "G04 test*
+M02*
+").unwrap();
+        }
+        let title = "Choose two or more Gerber files";
+        let picking = pick_files(FileDialogOptions { title: title.into(), ..FileDialogOptions::default() }, Some(directory.clone()), Kind::Gerber, None);
+        assert!(wait_for_window(title, 15), "the dialog of Windows opened");
+        type_text(&files.iter().map(|file| format!("\"{}\"", file.display())).collect::<Vec<_>>().join(" "));
+        key_press(VK_RETURN);
+        let paths = picking.receive.recv_timeout(Duration::from_secs(15)).expect("the dialog answers");
+        let _ = std::fs::remove_dir_all(&directory);
+        let canonical = |paths: &[PathBuf]| paths.iter().map(|path| path.canonicalize().unwrap_or_else(|_| path.clone())).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(canonical(&paths), canonical(&files), "the dialog answers with both files");
     }
 }

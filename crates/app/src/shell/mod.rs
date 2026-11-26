@@ -52,7 +52,7 @@ mod dialog_tests;
 #[cfg(test)]
 mod page_settings_tests;
 #[cfg(all(test, windows))]
-mod send_input;
+pub(crate) mod send_input;
 #[cfg(all(test, windows))]
 mod shell_interactive_tests;
 #[cfg(test)]

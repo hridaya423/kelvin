@@ -43,19 +43,28 @@ impl Panel {
         self.blocks.iter().filter(move |block| [&block.name, &block.library, &block.description, &block.keywords].iter().any(|field| field.to_lowercase().contains(&wanted)))
     }
 
+    fn recent<'a>(&'a self, history: &'a [String]) -> Vec<&'a Block> {
+        let shown: Vec<&Block> = self.shown().collect();
+        history.iter().filter_map(|id| shown.iter().copied().find(|block| &block.id == id)).collect()
+    }
+
     pub fn block(&self) -> Option<&Block> {
         self.selected.as_ref().and_then(|id| self.blocks.iter().find(|block| &block.id == id))
     }
 }
 
+const HISTORY: usize = 7;
+const RECENT: &str = "-- Recently Used --";
+
 pub fn toggle(s: &mut State) {
-    if s.design_blocks.take().is_some() {
+    if let Some(panel) = s.design_blocks.take() {
+        s.tools.design_block_search = panel.filter.text.clone();
         return;
     }
     if s.engine.is_none() {
         return;
     }
-    s.design_blocks = Some(Box::new(Panel { filter: TextEdit::new(""), libraries: Vec::new(), blocks: Vec::new(), selected: None, drawn: false }));
+    s.design_blocks = Some(Box::new(Panel { filter: TextEdit::new(&s.tools.design_block_search), libraries: Vec::new(), blocks: Vec::new(), selected: None, drawn: false }));
     reload(s);
 }
 
@@ -205,11 +214,11 @@ fn act_on_block(s: &mut State, command: &str) {
     open_command(s, command, &[("block", id)]);
 }
 
-fn block_row(s: &State, block: &Block) -> El {
+fn block_row(s: &State, block: &Block, group: &str) -> El {
     let c = &s.theme.c;
     let lit = s.design_blocks.as_ref().is_some_and(|panel| panel.selected.as_deref() == Some(block.id.as_str()));
     let (id, placed) = (block.id.clone(), block.id.clone());
-    row().key(format!("design-block-{}", block.id))
+    row().key(format!("design-block{group}-{}", block.id))
         .h(space::ROW_H)
         .pl(16.0)
         .pr(space::ROW_PAD)
@@ -231,6 +240,9 @@ fn double_press(s: &mut State, id: &str) {
     let placeable = s.design_blocks.as_ref().and_then(|panel| panel.block()).is_some_and(|block| if s.ui.view == View::Board { block.has_board } else { block.has_schematic });
     if placeable {
         place(s, false);
+        s.tools.design_block_history.retain(|known| known != id);
+        s.tools.design_block_history.insert(0, id.to_owned());
+        s.tools.design_block_history.truncate(HISTORY);
     }
 }
 
@@ -239,12 +251,16 @@ fn tree(s: &State, panel: &Panel) -> El {
     let shown: Vec<&Block> = panel.shown().collect();
     let filtering = !panel.filter.text.trim().is_empty();
     let mut list = col().key("design-blocks-list").px(4.0).pb(4.0);
+    let recent = panel.recent(&s.tools.design_block_history);
+    if !recent.is_empty() {
+        list = list.child(group_label(c, RECENT)).children(recent.into_iter().map(|block| block_row(s, block, "-recent")));
+    }
     for library in &panel.libraries {
         let mine: Vec<&&Block> = shown.iter().filter(|block| &block.library == library).collect();
         if filtering && mine.is_empty() {
             continue;
         }
-        list = list.child(group_label(c, &format!("{library} \u{b7} {}", mine.len()))).children(mine.into_iter().map(|block| block_row(s, block)));
+        list = list.child(group_label(c, &format!("{library} \u{b7} {}", mine.len()))).children(mine.into_iter().map(|block| block_row(s, block, "")));
     }
     let note = match (panel.libraries.is_empty(), shown.is_empty(), filtering) {
         (true, _, _) => Some("No design block library is set up. New library creates one.".to_owned()),
@@ -570,6 +586,33 @@ mod tests {
     }
 
     #[test]
+    fn a_placed_block_enters_the_recently_used_group_without_a_duplicate_and_the_search_survives_the_panel() {
+        let (dir, mut s) = project("the_recent");
+        call(&mut s, "design_block.create_library", json!({ "path": "Blocks.kicad_blocks", "description": "test" }));
+        let root = s.engine.as_ref().unwrap().design().schematic().hierarchy[0].path.as_string();
+        for name in ["Amp", "Filter"] {
+            call(&mut s, "design_block.save_sheet", json!({ "sheet": root, "library": "Blocks", "name": name, "description": "", "keywords": "" }));
+        }
+        s.run(Action::ToggleDesignBlocks);
+        let recent = |s: &State| s.design_blocks.as_ref().unwrap().recent(&s.tools.design_block_history).iter().map(|block| block.id.clone()).collect::<Vec<_>>();
+        assert!(recent(&s).is_empty(), "nothing is chosen yet, the group is not listed");
+        for id in ["Blocks:Amp", "Blocks:Filter", "Blocks:Amp"] {
+            super::double_press(&mut s, id);
+            tools::selection_tool(&mut s);
+        }
+        assert_eq!(recent(&s), ["Blocks:Amp", "Blocks:Filter"], "the latest choice moves to the front");
+        s.design_blocks.as_mut().unwrap().filter = rune::TextEdit::new("filt");
+        assert_eq!(recent(&s), ["Blocks:Filter"], "the search applies to the group too");
+        s.run(Action::ToggleDesignBlocks);
+        s.run(Action::ToggleDesignBlocks);
+        assert_eq!(s.design_blocks.as_ref().unwrap().filter.text, "filt", "the search string of the last panel comes back");
+        s.tools.design_block_history = (0..12).map(|i| format!("Blocks:B{i}")).collect();
+        super::double_press(&mut s, "Blocks:Amp");
+        assert_eq!(s.tools.design_block_history.len(), 7, "the history keeps seven entries");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_board_panel_saves_the_board_places_a_copy_with_one_click_and_links_the_group() {
         let (dir, mut s) = project("the_board_panel");
         s.set_view(View::Board);
@@ -597,5 +640,15 @@ mod tests {
         s.run(Action::PlaceLinkedDesignBlock);
         assert!(s.tools.active.is_none(), "the keymap action does nothing without a linked group");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+pub fn recent_scene(s: &mut State) {
+    super::chooser::make_blocks(s);
+    toggle(s);
+    let ids: Vec<String> = s.design_blocks.as_ref().map(|panel| panel.blocks.iter().map(|block| block.id.clone()).collect()).unwrap_or_default();
+    s.tools.design_block_history = ids.iter().rev().take(2).cloned().collect();
+    if let Some(id) = ids.first() {
+        select(s, id);
     }
 }

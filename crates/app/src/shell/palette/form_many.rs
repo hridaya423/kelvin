@@ -69,6 +69,28 @@ fn set_all(s: &mut State, index: usize, name: &'static str, on: impl Fn(&str) ->
     changed(s, name);
 }
 
+fn is_fab_layer(value: &str) -> bool {
+    value.ends_with(".Cu") || ["Adhes", "Paste", "SilkS", "Mask", "Fab"].iter().any(|kind| value.strip_prefix("F.").or_else(|| value.strip_prefix("B.")).is_some_and(|rest| rest.starts_with(kind)))
+}
+
+pub fn select_fab_layers(s: &mut State, index: usize, name: &'static str) {
+    set_all(s, index, name, is_fab_layer);
+}
+
+pub fn set_copper(s: &mut State, index: usize, name: &'static str, on: bool) {
+    if let Some(form) = s.palette.form.as_mut() {
+        let field = &mut form.fields[index];
+        if let Input::Many(ticked) = &mut field.input {
+            for (tick, pick) in ticked.iter_mut().zip(&field.picks) {
+                if pick.value.ends_with(".Cu") {
+                    *tick = on;
+                }
+            }
+        }
+    }
+    changed(s, name);
+}
+
 pub fn arrange(field: &mut Field, order: &[String]) {
     let Input::Many(ticked) = &mut field.input else { return };
     let mut entries: Vec<_> = std::mem::take(&mut field.picks).into_iter().zip(ticked.drain(..)).collect();
@@ -143,11 +165,15 @@ pub fn many_field(field: &Field, index: usize, ticked: &[bool], c: &Colors) -> E
     let all = count == ticked.len() && count > 0;
     let none = count == 0;
     let copper_only = has_copper && count > 0 && field.picks.iter().zip(ticked).all(|(pick, on)| *on == pick.value.ends_with(".Cu"));
+    let fab = field.layer_commands.then(|| field.picks.iter().zip(ticked).all(|(pick, on)| *on == is_fab_layer(&pick.value)) && count > 0);
     let quick_row = row()
         .gap(6.0)
         .items_center()
         .child(quick(format!("arg-{name}-all"), "All", all, c).on_press(move |s: &mut State| set_all(s, index, name, |_| true)))
-        .children((has_copper && !field.movable).then(|| quick(format!("arg-{name}-copper"), "Copper", copper_only, c).on_press(move |s: &mut State| set_all(s, index, name, |value| value.ends_with(".Cu")))))
+        .children(fab.map(|on| quick(format!("arg-{name}-fab"), "Fab layers", on, c).on_press(move |s: &mut State| select_fab_layers(s, index, name))))
+        .children((has_copper && field.layer_commands).then(|| quick(format!("arg-{name}-add-copper"), "Add copper", false, c).on_press(move |s: &mut State| set_copper(s, index, name, true))))
+        .children((has_copper && field.layer_commands).then(|| quick(format!("arg-{name}-drop-copper"), "Drop copper", false, c).on_press(move |s: &mut State| set_copper(s, index, name, false))))
+        .children((has_copper && !field.movable && !field.layer_commands).then(|| quick(format!("arg-{name}-copper"), "Copper", copper_only, c).on_press(move |s: &mut State| set_all(s, index, name, |value| value.ends_with(".Cu")))))
         .child(quick(format!("arg-{name}-none"), "None", none, c).on_press(move |s: &mut State| set_all(s, index, name, |_| false)))
         .children(field.movable.then(|| quick(format!("arg-{name}-stackup"), "Stackup order", false, c).on_press(move |s: &mut State| stackup_order(s, index, name))))
         .child(el().grow(1.0))

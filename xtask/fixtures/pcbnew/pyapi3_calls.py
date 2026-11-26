@@ -314,7 +314,7 @@ def eda_item_calls_2():
         call(f"ei2.{k}.knockout", lambda it=it: (it.IsKnockout(), it.SetIsKnockout(True), it.IsKnockout(), it.SetIsKnockout(False), it.IsKnockout()))
         call(f"ei2.{k}.setlayerset", lambda it=it: (it.SetLayerSet(one(pcbnew.B_SilkS if k not in ("track","via","zone","pad") else pcbnew.B_Cu)), it.GetLayer(), it.GetLayerSet().Seq()))
         if k not in ("shape", "fptext"): call(f"ei2.{k}.setfprel", lambda it=it: (it.SetFPRelativePosition(V(1000, 2000)), it.GetPosition(), it.GetFPRelativePosition()))
-        if k not in ("pad", "fp", "fpfield", "shape", "fptext"): call(f"ei2.{k}.mirror", lambda it=it: (it.Mirror(V(0, 0), pcbnew.FLIP_DIRECTION_LEFT_RIGHT), it.GetPosition()))
+        if k not in ("pad", "fp", "fpfield", "shape", "fptext") and it.GetClass() != "FOOTPRINT": call(f"ei2.{k}.mirror", lambda it=it: (it.Mirror(V(0, 0), pcbnew.FLIP_DIRECTION_LEFT_RIGHT), it.GetPosition()))
         call(f"ei2.{k}.runchildren", lambda it=it: it.RunOnChildren(lambda c: None, pcbnew.RECURSE_MODE_NO_RECURSE))
         call(f"ei2.{k}.styleSettings", lambda it=it: it.StyleFromSettings(b.GetDesignSettings(), False))
         if k not in ("shape", "fptext"): call(f"ei2.{k}.polyset", lambda it=it: (lambda s: (it.TransformShapeToPolygon(s, pcbnew.F_Cu, 0, 5000, pcbnew.ERROR_INSIDE), s.OutlineCount(), sum(s.Outline(i).PointCount() for i in range(s.OutlineCount()))))(pcbnew.SHAPE_POLY_SET()))

@@ -8,7 +8,7 @@ conn_pads = list(board.GetPads())
 conn_tracks = list(board.GetTracks())
 conn_vias = [t for t in conn_tracks if t.GetClass() == "PCB_VIA"]
 conn_segments = [t for t in conn_tracks if t.GetClass() != "PCB_VIA"]
-conn_footprint = list(board.GetFootprints())[0]
+conn_footprint = list(board.GetFootprints())[0] if len(board.GetFootprints()) else board
 conn_layers = [pcbnew.F_Cu, pcbnew.B_Cu] + ([pcbnew.In1_Cu] if board.GetCopperLayerCount() > 2 else [])
 conn_nets = sorted(net.GetNetCode() for net in board.GetNetInfo().NetsByNetcode().values())
 

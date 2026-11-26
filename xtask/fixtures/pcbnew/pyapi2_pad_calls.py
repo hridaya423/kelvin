@@ -2,7 +2,7 @@ board = pcbnew.LoadBoard(BOARD_PATH)
 p2_pads = sorted(board.GetPads(), key=uuid_of)
 p2_vias = sorted((t for t in board.GetTracks() if t.GetClass() == "PCB_VIA"), key=uuid_of)
 p2_layers = [pcbnew.F_Cu, pcbnew.B_Cu, pcbnew.In1_Cu, pcbnew.F_Mask, pcbnew.B_Mask, pcbnew.Edge_Cuts]
-p2_clone = p2_pads[0].ClonePad()
+p2_clone = p2_pads[0].ClonePad() if p2_pads else None
 PAD_PLAIN = ("GetFrontPostMachining", "GetBackPostMachining", "GetCustomShapeInZoneOpt", "IsDirty", "GetSubRatsnest", "GetBoundingRadius")
 PAD_OPAQUE = ("GetPrimaryDrillCapped", "GetPrimaryDrillFilled")
 PAD_LAYER = ("GetAnchorPadShape", "GetPostMachiningKnockout", "IsBackdrilledOrPostMachined", "ConditionallyFlashed", "HasExplicitDefinitionForLayer", "ShowPadShape", "ShowLegacyPadShape", "CanFlashLayer", "ShapePos", "GetZoneLayerOverride", "GetSolderMaskExpansion", "GetSolderPasteMargin")
@@ -163,4 +163,5 @@ def pad_mutations(pad, tag):
         call(f"pad2.mut.{tag}.{step}", action)
 
 
-pad_mutations(p2_clone, "clone")
+if p2_clone is not None:
+    pad_mutations(p2_clone, "clone")

@@ -57,6 +57,8 @@ __all__ = [
 
 _current = {"board": None}
 
+BOX_CHUNK_FIRST = 16
+BOX_CHUNK_LAST = 4096
 FOOTPRINT_KINDS = [KOT.KOT_PCB_FOOTPRINT]
 TRACK_KINDS = [KOT.KOT_PCB_TRACE, KOT.KOT_PCB_ARC, KOT.KOT_PCB_VIA]
 DRAWING_KINDS = [
@@ -367,15 +369,29 @@ class BOARD(BOARD_MORE, BOARD_EXTRA, BOARD_READS, BOARD_LAYER_WRITES, BOARD_ITEM
         if identity not in boxes:
             from kipy.proto.common.types import base_types_pb2
 
-            pools = {
-                editor_commands.BoundingBoxMode.BBM_ITEM_ONLY: (self._footprints(), self._all_pads(), self._tracks(), self._drawings(), self._zones()),
-                editor_commands.BoundingBoxMode.BBM_ITEM_AND_CHILD_TEXT: (self._footprints(),),
-            }[mode]
+            order_key = ("box_order", mode)
+            if order_key not in self._cache:
+                pools = {
+                    editor_commands.BoundingBoxMode.BBM_ITEM_ONLY: (self._footprints(), self._all_pads(), self._tracks(), self._drawings(), self._zones()),
+                    editor_commands.BoundingBoxMode.BBM_ITEM_AND_CHILD_TEXT: (self._footprints(),),
+                }[mode]
+                identities = [member.m_Uuid.AsString() for pool in pools for member in pool]
+                positions = {}
+                for index, value in enumerate(identities):
+                    positions.setdefault(value, index)
+                self._cache[order_key] = (identities, positions)
+            identities, positions = self._cache[order_key]
+            if identity not in positions:
+                return None
+            chunk_key = ("box_chunk", mode)
+            size = self._cache.get(chunk_key, BOX_CHUNK_FIRST)
+            self._cache[chunk_key] = min(size * 2, BOX_CHUNK_LAST)
+            start = positions[identity]
             ids = []
-            for pool in pools:
-                for member in pool:
+            for value in identities[start:start + size]:
+                if value not in boxes:
                     kiid = base_types_pb2.KIID()
-                    kiid.value = member.m_Uuid.AsString()
+                    kiid.value = value
                     ids.append(kiid)
             for value, box in self._session.bounding_boxes(ids, mode).items():
                 boxes[value] = BOX2I(VECTOR2I(box.position.x_nm, box.position.y_nm), VECTOR2I(box.size.x_nm, box.size.y_nm))

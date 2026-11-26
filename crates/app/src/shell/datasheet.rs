@@ -202,6 +202,10 @@ impl State {
         if rune::is_headless() || cfg!(test) {
             return;
         }
+        self.launch_document(found);
+    }
+
+    pub(crate) fn launch_document(&mut self, found: Document) {
         let common = &self.ui.common;
         match launch_of(found, common.system_use_system_pdf_viewer, &common.system_pdf_viewer_name) {
             Launch::System(target) => {
@@ -321,5 +325,28 @@ echo \"$1\" > \"{}\"
         assert_eq!(std::fs::read(&file).unwrap(), b"datasheet text");
         assert!(file.file_name().unwrap().to_string_lossy().starts_with("kicad_embedded_") && file.extension().is_some_and(|extension| extension == "txt"));
         assert_eq!(document("kicad-embed://other.txt", &[], &BTreeMap::new(), "none", &found).err().as_deref(), Some(""), "a name that no file of the stack holds opens nothing");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "opens a text file in the program of the system on the desktop of the user and closes the window again: run C:/kelvin-build/run-interactive-tests.cmd one interactive_show_datasheet; do not touch the keyboard for 20 seconds"]
+    fn interactive_show_datasheet_opens_a_local_file_in_the_program_of_the_system() {
+        use crate::shell::send_input::{close_windows_titled_containing, visible_titles_containing, wait_for_title_containing};
+        let name = format!("kelvin-datasheet-{}", std::process::id());
+        let file = std::env::temp_dir().join(format!("{name}.txt"));
+        std::fs::write(&file, "Kelvin datasheet test file.
+").unwrap();
+        let Ok(found) = document(&file.to_string_lossy(), &[], &BTreeMap::new(), NO_DATASHEET, &|_| None) else { panic!("the file is found") };
+        State::blank().launch_document(found);
+        let shown = wait_for_title_containing(&name, 20);
+        close_windows_titled_containing(&name);
+        let closed = (0..50).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            visible_titles_containing(&name).is_empty()
+        });
+        let _ = std::fs::remove_file(&file);
+        println!("interactive: window title {shown:?}, closed again: {closed}");
+        assert!(shown.is_some(), "a window of the system program shows the file {name}.txt");
+        assert!(closed, "the window of the system program closed again");
     }
 }

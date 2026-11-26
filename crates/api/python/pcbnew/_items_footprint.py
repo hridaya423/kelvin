@@ -106,10 +106,11 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
         return copy
 
     def _swap_children(self, image):
-        for name in ("_pads", "_graphics", "_zones", "_user_fields"):
+        for name in ("_pads", "_graphics", "_zones"):
             mine, theirs = getattr(self, name), getattr(image, name)
-            setattr(self, name, theirs)
+            setattr(self, name, theirs[::-1])
             setattr(image, name, mine)
+        self._user_fields, image._user_fields = image._user_fields, self._user_fields
         for owner in (self, image):
             for child in (*owner._pads, *owner._graphics, *owner._zones):
                 child._parent = owner

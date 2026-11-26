@@ -110,7 +110,7 @@ Fixes in round 1:
 
 ## Remaining
 
-- BOM `--variant`: `sch export bom` is on `t3/cli-jobs`, not on `dev-next`. The gate runs the cases and counts them under "waiting for cli-jobs". After the merge: pass `GetSelectedVariant` to the fields data model, read the field and attribute values through `Symbol::get_field_text` and `get_attribute`.
+- BOM `--variant`: done 2026-11-26. `JobExportBom` selects the variant on the schematic (`sch->SetCurrentVariant`) before the data model; the job loaded it through `with_netlist` and never set it, so `${VARIANT}` in a variant field stayed empty (`FULL ` for `FULL Full`). `cargo xtask variants`: equal 280, different 0, kicad failed 0; the 30 BOM cases count.
 - Board plot `--variant` (DNP marks on fab layers, field text): `pcb export svg/gerbers/pdf/…` with a variant belong to board-plot; the gate counts them under "waiting for board-plot". After the merge: `Board::set_current_variant( job.variant )` and `PCB_FIELD::GetShownText` with the current variant.
 - Position file `--variant`: the engine part on `dev-next` takes the variant; the CLI part is on `t3/implement-fab-exporters`. The gate compares it now; its numbers show what `dev-next` does.
 - IPC-2581, ODB++, STEP, VRML, IDF, `pcb render`: owned by fab-export and the 3D streams, none on `dev-next` with a variant argument.

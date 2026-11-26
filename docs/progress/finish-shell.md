@@ -2,7 +2,7 @@
 
 Branch `t3/shell-symbol-properties`. Five `unverified: ` rows. State at commit `53741ab23`.
 
-## Ready for the desktop run
+## Rows 1 and 2: passed on the desktop 2026-11-26 (rows closed)
 
 The orchestrator runs each test with `C:/kelvin-build/run-interactive-tests.cmd one <name>`. The test program is `kelvin_app` built from this branch. After a pass, remove the `unverified: ` text of the row.
 
@@ -15,21 +15,21 @@ Change that the second test needed: Kelvin had one fixed window title (`Kelvin`)
 
 New helpers in `shell/send_input.rs`: `top_windows`, `visible_titles_containing`, `wait_for_title_containing`, `close_windows_titled_containing`, `process_window_titles`, `wait_for_process_window_title`. `explorer_windows` uses `top_windows` now.
 
-## Row 3: `SaveCopyOfDocument` (`12-programs.md` 120), open until the desktop run
+## Row 3: `SaveCopyOfDocument` (`12-programs.md` 120), fixed, waits for the rerun of the desktop oracle
 
-The open part needs two things.
+Desktop run 2026-11-26 (real pcbnew, 3 cases): 9 differences, the same three in each case. Each is traced in KiCad's source.
 
-1. KiCad's own `.kicad_prl` copy. KiCad writes it in `PCB_EDIT_FRAME::SavePcbCopy`, which first runs `SaveProjectLocalSettings` and so writes the live state of the open board window. Only a running pcbnew process holds that state, and its API server answers `SaveCopyOfDocument`. No headless route exists: `kicad-cli` and the `pcbnew` Python module have no API server and no `SETTINGS_MANAGER::SaveProjectCopy`.
-2. The 295-board run of `cargo xtask api-compare` for the new check of the `.kicad_prl` copy. A full run needs about 20 minutes. Done 2026-11-26 on this branch (`api-compare` on `ed0d82eeb`): `boards: 295, over 4000000 bytes: 9, kicad-cli failed: 3, unreadable: 0`, `responses: 168430, equal: 168430`, `failures: 0`. So only part 1 stays open.
+1. `.kicad_pro` `/meta/filename`: Kelvin was wrong. `PROJECT_FILE::SaveToFile` (`common/project/project_file.cpp`) sets `meta.filename` to `m_project->GetProjectName()` of the open project. `SaveProjectCopy` only changes the file name with `SetFilename`, which does not touch `meta.filename`. The copy keeps the name of the source project. Fix: `write_copy` in `crates/api/src/pcb/document.rs` passes the stem of the source project.
+2. `.kicad_prl`: Kelvin was wrong. `PCB_EDIT_FRAME::SavePcbCopy` calls `SaveProjectLocalSettings` first. When the project file exists, it runs `SaveProject`, which writes the live local settings to the source project and clears the modified flag (the desktop run shows a new `pic_programmer.kicad_prl` in the source folder). `PROJECT_LOCAL_SETTINGS` has `aCreateIfDefault = false`, so the later `SaveToFile` of `SaveProjectCopy` returns before it writes (`JSON_SETTINGS::SaveToFile`: not modified, not forced, no file). What decides it: a project file on the disk. The earlier `api-compare` expected a copy of the source values; that was a reading of `SaveProjectCopy` without `SavePcbCopy`. A board with no project file on disk was not seen; Kelvin writes no project files then, as before. Kelvin does not write the live settings to the source folder (a headless session has none).
+3. `.kicad_pcb`:
+   - Line endings: KiCad on Windows writes the board in text mode, so the lines end with CRLF. `kicad-cli pcb upgrade` on this machine does the same (20,973 CR in `interf_u`). Kelvin writes the copy with `jobs::upgrade::text_mode`, which is CRLF on Windows only, as the upgrade jobs do. After the CR is removed, the two `pic_programmer` boards were already equal.
+   - 3D model paths (`interf_u`, 21 lines): not part of SaveCopy. After the load, the pcbnew frame calls `DIALOG_MIGRATE_3D_MODELS::AutoMigrateByFilename` only when `Pgm().IsGUI()` (`pcbnew/pcb_edit_frame.cpp` line 1916). The comment there says that CLI and scripting loads must not change the board. Proof: `kicad-cli pcb upgrade --force` on `interf_u` keeps 19 `KICAD6_3DMODEL_DIR` references and writes no `KICAD10_3DMODEL_DIR` one. Kelvin's headless load keeps them too, so no Kelvin change. The third case is `microwave` now (no WRL reference).
 
-Script for part 1, in the desktop session: `C:/kelvin-build/tmp-shell/savecopy-oracle.cmd` (copy in the repository: `xtask/fixtures/savecopy/`). Do not run it from session 0.
+`api-compare` (`xtask/src/api/document_script.rs`) expected the opposite of 1 and 2. It expects KiCad's behaviour now. Result with the fix: `cargo xtask api-compare pic_programmer`: responses 1080, equal 1080, failures 0.
 
-- It copies `C:/kelvin-build/kicad-config` to `savecopy-run/config` and sets `api.enable_server` there only. `KICAD_CONFIG_HOME` points to the copy, so the shared private folder stays unchanged. `KICAD_CACHE_HOME` is `C:/kelvin-build/kicad-cache`, `TMP` and `TEMP` are `savecopy-run/tmp` (the API socket is `savecopy-run/tmp/kicad/api.sock`). The user's `%APPDATA%/kicad` is not used.
-- Three cases, each on copies of the demo project in scratch: `pic_noprl` (pic_programmer, no `.kicad_prl`), `pic_prl` (pic_programmer plus `pic_programmer.kicad_prl` with active layer B.Cu, high contrast, tracks opacity 0.5, one layer hidden) and `interf_u`.
-- Per case: `savecopy_oracle.py kicad` starts `D:/KiCad/bin/pcbnew.exe <board>`, waits up to 240 s for the API server (kipy from `C:/kelvin-build/kipy-venv`), calls `Board.save_as(copy.kicad_pcb, overwrite, include_project)`, then ends pcbnew with `taskkill /PID <id>` (without `/F`) and kills it after 30 s. `savecopy_oracle.py kelvin` does the same call against `kelvin api serve` (`KELVIN_EXE`, default `C:/kelvin-build/target-shell/debug/kelvin.exe`, built from this branch). I ran the Kelvin half in session 0: it works.
-- Compare step: `savecopy_compare.py <savecopy-run>` runs at the end of the script and writes `savecopy-result.txt`. For `.kicad_pcb` and `.kicad_dru` it compares bytes. For `.kicad_pro` and `.kicad_prl` it lists each JSON key that differs. Run it again by hand: `C:/kelvin-build/kipy-venv/Scripts/python.exe -I C:/kelvin-build/tmp-shell/savecopy_compare.py C:/kelvin-build/tmp-shell/savecopy-run`. It ends with `RESULT: <cases> cases, <n> differences`; exit code 0 means equal.
-- After the run: `sh C:/kelvin-build/user-files-check` (the script cannot run it).
-- Expected risk: the live state that KiCad flushes (visible layers, opacity, selection filter, layer presets) can differ from the source values that Kelvin keeps. A difference in `.kicad_prl` or `.kicad_pro` is a real finding for `crates/api/src/pcb/document.rs` and `LocalSettings`, not a script fault.
+Check against the files of the desktop run (Kelvin half run in session 0 with the fixed `kelvin.exe`, then `savecopy_compare.py`): `pic_noprl` and `pic_prl`: `.kicad_pcb` byte-identical (664,679 bytes), `.kicad_pro` byte-identical, no `.kicad_prl` on both sides: `RESULT: 2 cases, 0 differences`.
+
+The `unverified: ` note stays until the rerun is equal. Copy the new `xtask/fixtures/savecopy/savecopy-oracle.cmd` (case `microwave`) into the desktop folder before the rerun.
 
 ## Row 4a: Apply Design Block Layout (`14-unassigned.md` 128), closed
 

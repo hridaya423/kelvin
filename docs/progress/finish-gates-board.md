@@ -50,3 +50,31 @@ Branch `t3/specctra-ses-import`, merged with `dev` (`266d44991`) at the start. G
 | `oracle drc` (2 s) | stored 301, failed 6: `issue24201`, `issue24201_label` (KiCad exit 3: boards of a newer format), `issue24543`, `issue24544`, `legacy_power4` (KiCad exit -1), and `plugins/fakeboard` (not a board file) | `oracle drc` exit 1, 6 failed (2026-11-24) | known difference |
 | `drc-compare` (1,505 s) | boards equal 301, different 0, no oracle 6, errors 0; every violation type has equal counts for Kelvin and KiCad (clearance 4,282, unconnected_items 1,931, track_width 1,090, drill_out_of_range 1,247 ...); the differences file is empty | boards equal 301, different 0 | pass |
 | `zones-compare` (1,507 s) | boards 159 equal, 0 different, 0 without oracle; zones 6,769 equal, 0 different, 0 open; fill 1,469 s, KiCad 6,880 s | zones 6,764 equal, 5 open (2026-11-21 19:26) | pass (the 5 open zones are closed) |
+| `step-check 3dshapes 1` (1,990 s; every STEP file of the installed 3D model library, stride 1) | 7,141 files, 7,141 loaded, 0 not loaded (unreadable 0, syntax 0, non-finite 0, panic 0, no geometry 0); 22,360,120 triangles; slowest 51.7 s (`L_Wurth_WE-HCFT-3533_LeadDiameter2.0mm`) | stride 25: 286 files, 286 loaded, 725,323 triangles, slowest 30.2 s | pass (the install lacks the 3D folders after `Transformer_THT`) |
+| `pcb-scene-compare` (about 1,850 s; `pcb_snap` of this build) | 220 layers passed, 0 failed; 220 child processes with exit code 0 | 209 of 210 layers passed (`microwave` F.SilkS open), then 208 + 2 | pass (the open layer is closed; the board painter compares pixels, no picture was judged by eye in this run) |
+| `fab-store-check` (19 s) | 95 variants checked (19 boards), 0 incomplete; known: `microwave/drill-gerber` without marker | not recorded as a number | pass |
+| `fab-parse D:/kelvin/oracle/fab` (18 s) | files parsed 833, skipped 133 (38 `.gbrjob`, 95 `.done`), with messages 0, panics 0, 2,178,882 items | skipped 133 | pass |
+| `fab-parse` over `board-plot` as well (224 s) | 1,859 parsed, 0 panics; 4 messages, all on SVG files that the file sniffer takes for Excellon (the directory holds SVG plots) | not applicable | pass (input choice, not a defect) |
+| `fab-oracle` (1 s) | failed variants 0 (all stored) | not recorded | pass |
+| `library-load` (6 s) | footprint table: 155 rows loaded, 15,468 items; symbol table 223 rows, 22,911 items; failures 0 | not recorded | pass |
+| `library-search-cases` (6 s) | runs; slowest search 208 ms | not recorded | pass |
+| `legacy-lib-compare` (1 s) | equal 19, different 0, failed 0 | equal 19 | pass |
+| `api-compare pic_programmer` (9 s) | responses 1,080, equal 1,080, failures 0 | 1,047 of 1,047 (2026-11-22) | pass |
+| `render3d-compare-quality` (1,046 s, after the revert) | 33 of 33 within 2 % coverage, largest colour difference 2.2, 0 failed (before the revert 6.1) | 27 of 27, 2.2 | pass |
+| `render3d-compare-step` (about 400 s, after the revert) | 24 of 24 within 2 % coverage, largest colour difference 1.3, 0 failed (before the revert 2.6) | 24 of 24, 1.2 | pass |
+| `generators-compare` (6,146 s, debug) | boards 13 (equal 4, different 9, failed 0); generators 379, equal 38; stored values reproduced 81, not reproduced 280 (268 differ after the rebuild) | boards 13 (equal 4, different 9), 379 patterns, 38 equal; reproduced 81, not reproduced 280 | known difference (identical to the record; the open `Rebuild All Generators` rows, 11 of the 13 boards were written by KiCad 7.99 to 9.99; not worked on) |
+| `generators-pcbnew` (5,547 s, debug; KiCad's Python as oracle) | boards 13 (equal 4, different 9, failed 0); pattern nets 262, equal 71; other nets 3,451, equal 3,416; 26 child processes, all exit code 0 | boards 13 (4 equal, 9 different); pattern nets 262 (71 equal); other nets 3,451 (3,416 equal) | known difference (identical to the record, tuning pattern code is with another agent) |
+
+## Not run
+
+- `drc-proof`, `pcb-edit-bench`, `pcb-edit-parity`, `render3d-bench`, `frame-times`: a repeat-run probe, a benchmark, an action-table check and a timing gate, not corpus comparisons (`frame-times` needs the desktop session).
+- `generators-gui`, `kipy`, `kipy-wx`: need the desktop session or the Python API (the other half).
+- `zones-oracle`, `fab-export-oracle`, `specctra-ses-make`, `fab-compare`, `fab-mutate`, `fab-vs-pbm`, `fab-render`: they write or read single files and take arguments; their stores are read by the compare gates above.
+- `route-oracle` with seeds other than 1: the record is for `1 1`.
+- `fab-export-compare` for `gerbers`, `svg`, `pdf`, `ps`, `dxf`: the cases of `fab-export-compare` are drill, pos, ipcd356, gencad, ipc2581, odb and stats; the plots are covered by `board-plot-compare` and `cli-jobs-compare`.
+- The schematic half (`sch-roundtrip`, `sym-compare`, `erc-compare`, netlists, BOM, sim, drawing sheet, project, database, gerbview, calculator, `pcbnew-compare`) belongs to the other agent.
+
+## For the orchestrator
+
+- `sh C:/kelvin-build/user-files-check` reports `USER KICAD SETTINGS FILES CHANGED: now 2026-11-20 01:23:13 2026-11-24 22:24:35, baseline 2026-11-20 01:23:13 2026-11-21 14:45:02`. The second file (the write time of 2026-11-24 22:24:35) changed before this session started (2026-11-25 17:05); this session ran `kicad-cli` through `C:/kelvin-build/kcli` (and `cargo xtask`, which sets the private folder) only, once by hand: `C:/kelvin-build/kcli pcb export step --output <scratch>/out.step <scratch copy of demos/video>/video.kicad_pcb`, and the same with `--subst-models`, and once on the copy of `demos/kit-dev-coldfire-xilinx_5213`. The queue ran the gate programs from `C:/kelvin-build/gates-gb` with `KICAD_CONFIG_HOME` unset (the programs set the private folder themselves).
+- The stricter oracle check of `b8de50f74` had left two stale oracle entries for `step-models` and `brep-models` (KiCad exit code 2); they are known failures now (see above).

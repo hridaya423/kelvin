@@ -29,6 +29,11 @@ def _pack(message):
     return packed
 
 
+def in_kept_order(children, identifiers):
+    rank = {identifier: index for index, identifier in enumerate(identifiers)}
+    return sorted(children, key=lambda child: rank.get(child.m_Uuid.AsString(), len(rank)))
+
+
 class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_CONTAINER):
     _class_name = "FOOTPRINT"
     _type = C.PCB_FOOTPRINT_T
@@ -59,6 +64,7 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
 
     def _load_children(self):
         board = self._board
+        kept = {name: [child.m_Uuid.AsString() for child in getattr(self, name, ())] for name in ("_graphics", "_zones")}
         self._graphics = []
         self._zones = []
         self._user_fields = []
@@ -73,6 +79,8 @@ class FOOTPRINT(FOOTPRINT_VIEW, FOOTPRINT_GEOMETRY, FOOTPRINT_EXTRA, BOARD_ITEM_
                 continue
             wrapped._parent = self
             (self._zones if isinstance(wrapped, ZONE) else self._graphics).append(wrapped)
+        for name, identifiers in kept.items():
+            setattr(self, name, in_kept_order(getattr(self, name), identifiers))
 
     @classmethod
     def _new_message(cls):

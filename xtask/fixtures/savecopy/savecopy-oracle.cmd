@@ -32,7 +32,7 @@ set "KICAD_CLI=D:/KiCad/bin/kicad-cli.exe"
 
 call :one pic_noprl "%demos%\pic_programmer" pic_programmer ""
 call :one pic_prl "%demos%\pic_programmer" pic_programmer "%here%pic_programmer.kicad_prl"
-call :one interf_u "%demos%\interf_u" interf_u ""
+call :one microwave "%demos%\microwave" microwave ""
 
 "%py%" -I "%here%savecopy_compare.py" "%run%" > "%here%savecopy-result.txt" 2>&1
 type "%here%savecopy-result.txt"

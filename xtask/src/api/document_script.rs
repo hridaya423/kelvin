@@ -81,7 +81,7 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
     let response = api.handle(&save_copy(&document, &shown(&target), None));
     tally.response(name, "SaveCopyOfDocument", &response, &ok(&token, &()));
     let written = fs::read_to_string(&target).unwrap_or_default();
-    tally.check(name, "SaveCopyOfDocument (board file)", written == original, || "the copied board differs from the board".to_string());
+    tally.check(name, "SaveCopyOfDocument (board file, text mode: CRLF on Windows)", written.replace("\r\n", "\n") == original.replace("\r\n", "\n"), || "the copied board differs from the board".to_string());
     let source_project = board_file.with_extension("kicad_pro");
     if source_project.exists() {
         let project = fs::read_to_string(target.with_extension("kicad_pro")).ok().and_then(|text| kelvin_engine::project::project_file::ProjectFile::parse(&text).ok());
@@ -91,10 +91,10 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
             (Some(mut copied), Some(mut source)) => {
                 source.migrate();
                 source.complete_for_save(&source_stem);
+                source.set("meta.filename", serde_json::json!(format!("{source_stem}.kicad_pro")));
                 let filename = copied.get("meta.filename").and_then(|value| value.as_str().map(String::from));
-                copied.set("meta.filename", source.get("meta.filename").cloned().unwrap_or(serde_json::Value::Null));
-                if filename.as_deref() != Some("copy.kicad_pro") {
-                    Err(format!("the copy is named {filename:?}"))
+                if filename.as_deref() != source_project.file_name().and_then(|name| name.to_str()) {
+                    Err(format!("the copy is named {filename:?}: KiCad writes the name of the project that is open"))
                 } else if copied.write() == source.write() {
                     Ok(())
                 } else {
@@ -104,20 +104,7 @@ pub fn run(tally: &mut Tally, name: &str, copy: &Path, scratch: &Path) {
             _ => Err("a project file does not parse".to_string()),
         };
         tally.check(name, "SaveCopyOfDocument (project file)", verdict.is_ok(), || verdict.clone().unwrap_err());
-        tally.check(name, "SaveCopyOfDocument (local settings written)", target.with_extension("kicad_prl").exists(), || "no .kicad_prl".to_string());
-        let mut expected_local = fs::read_to_string(board_file.with_extension("kicad_prl"))
-            .ok()
-            .and_then(|text| kelvin_engine::project::local_settings::LocalSettings::parse(&text).ok())
-            .unwrap_or_else(|| kelvin_engine::project::local_settings::LocalSettings::new_default(""));
-        expected_local.apply_defaults();
-        expected_local.set("meta.filename", serde_json::json!("copy.kicad_prl"));
-        let expected_local = expected_local.write();
-        tally.check(
-            name,
-            "SaveCopyOfDocument (local settings: source values, every default key, new name)",
-            fs::read_to_string(target.with_extension("kicad_prl")).is_ok_and(|text| text == expected_local),
-            || "the copied .kicad_prl differs from the source settings with defaults".to_string(),
-        );
+        tally.check(name, "SaveCopyOfDocument (no local settings: SaveProjectLocalSettings saved them before the copy)", !target.with_extension("kicad_prl").exists(), || "a .kicad_prl was written".to_string());
     }
     if board_file.with_extension("kicad_dru").exists() {
         tally.check(

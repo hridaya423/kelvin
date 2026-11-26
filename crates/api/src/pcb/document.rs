@@ -7,6 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use kelvin_engine::core::{apply_loaded_net_settings, Call, Engine};
+use kelvin_engine::jobs::upgrade::text_mode;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
@@ -82,14 +83,14 @@ pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<
 
 fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std::io::Result<()> {
     let (source, board) = board(engine);
-    fs::write(destination, write_board(board))?;
+    fs::write(destination, text_mode(&write_board(board)))?;
     let project_file = destination.with_extension("kicad_pro");
     if include_project
         && !project_file.exists()
-        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(), None, None, false, &serde_json::Value::Null)
+        && let Some(source_project) = engine.project.as_ref()
+        && let Some((project, _)) = project_texts(engine, &source_project.path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(), None, None, false, &serde_json::Value::Null)
     {
         fs::write(&project_file, project)?;
-        fs::write(destination.with_extension("kicad_prl"), local)?;
     }
     let rules = source.with_extension("kicad_dru");
     let copied_rules = destination.with_extension("kicad_dru");

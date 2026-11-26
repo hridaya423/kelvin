@@ -15,9 +15,9 @@ use crate::pcb::item_polygons::geom_angle;
 use crate::pcb::layer::*;
 use crate::pcb::polyline::LineChain;
 use crate::pcb::shape::PolySet;
-use crate::pcb::text::{EdaText, FieldId, Text};
+use crate::pcb::text::{EdaText, Field, FieldId, Text};
 use crate::pcb::text_polygons::{attributes, draw_rotation};
-use crate::pcb::text_vars::shown_text;
+use crate::pcb::text_vars::{field_shown_text, shown_text};
 use crate::pcb::textbox::TextBox;
 use crate::pcb::trigo::{rotate_point_about, EdaAngle};
 use crate::pcb::units::ki_round;
@@ -159,8 +159,9 @@ impl BrdItemsPlotter<'_> {
         }
         let fp = &self.board.footprints[footprint];
         let dnp = fp.dnp_for_variant(self.variant);
-        let field = |id: FieldId| &fp.fields.iter().find(|f| f.id == id).expect("a mandatory field").text;
-        let reference = field(FieldId::Reference);
+        let field = |id: FieldId| fp.fields.iter().find(|f| f.id == id).expect("a mandatory field");
+        let reference_field = field(FieldId::Reference);
+        let reference = &reference_field.text;
         let ref_layer = reference.layer;
         if self.opts.plot_reference
             && self.layer_mask.contains(ref_layer)
@@ -168,22 +169,23 @@ impl BrdItemsPlotter<'_> {
             && !(dnp && self.hide_dnp_items(ref_layer))
         {
             self.mark_footprint_plotted(footprint);
-            self.plot_text(reference, Some(footprint), ref_layer, reference.knockout, dnp && self.crossout_dnp_items(ref_layer));
+            self.plot_field_text(reference_field, footprint, ref_layer, reference.knockout, dnp && self.crossout_dnp_items(ref_layer));
         }
-        let value = field(FieldId::Value);
+        let value_field = field(FieldId::Value);
+        let value = &value_field.text;
         let value_layer = value.layer;
         if self.opts.plot_value && self.layer_mask.contains(value_layer) && value.base.visible && !(dnp && self.hide_dnp_items(value_layer)) {
             self.mark_footprint_plotted(footprint);
-            self.plot_text(value, Some(footprint), value_layer, value.knockout, false);
+            self.plot_field_text(value_field, footprint, value_layer, value.knockout, false);
         }
-        let fields = fp.fields.iter().filter(|f| f.id != FieldId::Reference && f.id != FieldId::Value && f.text.base.visible).map(|f| &f.text);
+        let fields = fp.fields.iter().filter(|f| f.id != FieldId::Reference && f.id != FieldId::Value && f.text.base.visible).map(|f| (&f.text, Some(f)));
         let graphics = fp.drawings.iter().filter_map(|d| match d {
-            Drawing::Text(text) => Some(text),
-            Drawing::Dimension(dim) => Some(&dim.text),
+            Drawing::Text(text) => Some((text, None)),
+            Drawing::Dimension(dim) => Some((&dim.text, None)),
             _ => None,
         });
-        let texts: Vec<&Text> = fields.chain(graphics).collect();
-        for text in texts {
+        let texts: Vec<(&Text, Option<&Field>)> = fields.chain(graphics).collect();
+        for (text, field) in texts {
             let text_layer = text.layer;
             let mut strikeout = false;
             if text_layer == EDGE_CUTS || text_layer.0 >= PCB_LAYER_ID_COUNT {
@@ -205,8 +207,18 @@ impl BrdItemsPlotter<'_> {
                 continue;
             }
             self.mark_footprint_plotted(footprint);
-            self.plot_text(text, Some(footprint), text_layer, text.knockout, strikeout);
+            match field {
+                Some(field) => self.plot_field_text(field, footprint, text_layer, text.knockout, strikeout),
+                None => self.plot_text(text, Some(footprint), text_layer, text.knockout, strikeout),
+            }
         }
+    }
+
+    fn plot_field_text(&mut self, field: &Field, footprint: usize, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
+        let board = self.board;
+        let shown = field_shown_text(board, &board.footprints[footprint], field, 0);
+        let rotation = draw_rotation(&field.text.base, true);
+        self.plot_shown_text(&field.text, None, &shown, rotation, layer, is_knockout, strikeout);
     }
 
     pub fn plot_text(&mut self, text: &Text, footprint: Option<usize>, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {

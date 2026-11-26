@@ -2,11 +2,13 @@
 // handleSaveDocumentToString, handleParseAndCreateItemsFromString, handleInjectDrcError) with PCB_EDIT_FRAME::SavePcbCopy of pcbnew/files.cpp,
 // SETTINGS_MANAGER::SaveProjectCopy of common/settings/settings_manager.cpp and CLIPBOARD_IO::SaveBoard of pcbnew/kicad_clipboard.cpp.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use kelvin_engine::core::{Call, Engine};
+use kelvin_engine::core::{apply_loaded_net_settings, Call, Engine};
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::{write_board, write_board_for_clipboard};
 use kelvin_engine::project::local_settings::LocalSettings;
 use kelvin_engine::project::project_file::ProjectFile;
@@ -35,7 +37,7 @@ fn file_is_writable(file: &Path) -> bool {
     fs::metadata(file).is_ok_and(|meta| !meta.permissions().readonly())
 }
 
-pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<(&str, bool)>, default_project: bool) -> Option<(String, String)> {
+pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<(&str, bool)>, visible_items: Option<&BTreeSet<i32>>, default_project: bool, design_overrides: &serde_json::Value) -> Option<(String, String)> {
     let project = engine.project.as_ref();
     if project.is_none() && !default_project {
         return None;
@@ -47,6 +49,15 @@ pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<
     file.set("meta.filename", serde_json::json!(format!("{name}.kicad_pro")));
     if project.is_none() {
         file.set("board.design_settings.defaults.pads", serde_json::json!({ "width": 1.27, "height": 1.27, "drill": 0.8 }));
+    }
+    if let Some(overrides) = design_overrides.as_object() {
+        for (path, value) in overrides {
+            file.set(path, value.clone());
+        }
+    }
+    let legacy = &board(engine).1.legacy;
+    if !legacy.net_classes.is_empty() {
+        apply_loaded_net_settings(&mut file, NetSettings::load(None, legacy).loaded(), -1);
     }
     file.complete_for_save(&source_stem.map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default());
     if project.is_none() {
@@ -61,6 +72,9 @@ pub(super) fn project_texts(engine: &Engine, name: &str, visible_layers: Option<
     {
         local.set("board.visible_layers", serde_json::json!(layers));
     }
+    if let Some(items) = visible_items {
+        local.set_legacy_view(None, Some(items));
+    }
     local.apply_defaults();
     local.set("meta.filename", serde_json::json!(format!("{name}.kicad_prl")));
     Some((file.write(), local.write()))
@@ -72,7 +86,7 @@ fn write_copy(engine: &Engine, destination: &Path, include_project: bool) -> std
     let project_file = destination.with_extension("kicad_pro");
     if include_project
         && !project_file.exists()
-        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(), None, false)
+        && let Some((project, local)) = project_texts(engine, &destination.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default(), None, None, false, &serde_json::Value::Null)
     {
         fs::write(&project_file, project)?;
         fs::write(destination.with_extension("kicad_prl"), local)?;

@@ -403,6 +403,12 @@ class BOARD_EXTRA:
             return LSET._from(self._visible_layers).FmtHex(), True
         return _PROJECT_VISIBLE_LAYERS.get(self.__dict__["_project_key"]) or "", False
 
+    def _changed_visible_items(self):
+        bits = self._visible_items()
+        if bits == {item - C.GAL_LAYER_ID_START for item in PROJECT_VISIBLE_ITEMS}:
+            return None
+        return sorted(C.GAL_LAYER_ID_START + bit for bit in bits)
+
     def GetVisibleElements(self):
         visible = GAL_SET()
         visible._bits = set(self._visible_items())
@@ -927,7 +933,7 @@ def legacy_file_state(board):
     state = board.__dict__.get("_legacy_file")
     if state is not None:
         return state
-    state = {"design": False, "netclasses": False, "edge": False, "items": None}
+    state = {"design": False, "netclasses": False, "edge": False, "items": None, "setup": None}
     filename = getattr(getattr(board, "_session", None), "filename", None)
     try:
         with open(filename, encoding="utf-8") as handle:
@@ -939,6 +945,7 @@ def legacy_file_state(board):
 
         setup = text[text.find("(setup") :] if "(setup" in text else ""
         legacy = _legacy_setup(setup)
+        state["setup"] = legacy
         state["design"] = legacy["loaded"]
         state["edge"] = legacy["edge"]
         state["netclasses"] = re.search(r"^\s*\(net_class\s", text, re.MULTILINE) is not None
@@ -956,6 +963,53 @@ def legacy_file_state(board):
             state["items"] = items
     board.__dict__["_legacy_file"] = state
     return state
+
+
+CLASS_KEYS = {"copper": "copper", "silk": "silk", "fab": "fab", "other": "other", "courtyard": "courtyard", "edges": "board_outline"}
+
+
+def legacy_project_overrides(board):
+    legacy = legacy_file_state(board)["setup"]
+    if not legacy or not legacy["loaded"]:
+        return {}
+    from ._design import DEFAULT_INTEGERS, SCALED_RULES
+
+    settings = board.GetDesignSettings()
+    prefix = "board.design_settings."
+    found = {prefix + "meta.filename": "board_design_settings.json"}
+    rules = {attribute: key for key, (attribute, *_limits) in SCALED_RULES.items()}
+    integers = {attribute: keys for attribute, keys, _default in DEFAULT_INTEGERS}
+    for attribute in legacy["values"]:
+        value = getattr(settings, attribute)
+        if attribute in rules:
+            found[prefix + "rules." + rules[attribute]] = value / 1e6
+        elif attribute in integers:
+            found[prefix + "defaults." + ".".join(integers[attribute])] = value
+    for name in legacy["classes"]:
+        fields = settings._classes[name]
+        key = CLASS_KEYS[name]
+        found[prefix + "defaults." + key + "_line_width"] = fields["line"] / 1e6
+        if name in ("copper", "silk", "fab", "other"):
+            found[prefix + "defaults." + key + "_text_size_h"] = fields["size"][0] / 1e6
+            found[prefix + "defaults." + key + "_text_size_v"] = fields["size"][1] / 1e6
+            found[prefix + "defaults." + key + "_text_thickness"] = fields["thickness"] / 1e6
+            found[prefix + "defaults." + key + "_text_italic"] = fields["italic"]
+            found[prefix + "defaults." + key + "_text_upright"] = fields["upright"]
+    if legacy["track_widths"]:
+        found[prefix + "track_widths"] = [width / 1e6 for width in settings.m_TrackWidthList]
+    if legacy["vias"]:
+        found[prefix + "via_dimensions"] = [{"diameter": via.m_Diameter / 1e6, "drill": via.m_Drill / 1e6} for via in settings.m_ViasDimensionsList]
+    if legacy["pairs"]:
+        found[prefix + "diff_pair_dimensions"] = [{"gap": pair.m_Gap / 1e6, "via_gap": pair.m_ViaGap / 1e6, "width": pair.m_Width / 1e6} for pair in settings.m_DiffPairDimensionsList]
+    pad = legacy["pad"]
+    if "size" in pad:
+        found[prefix + "defaults.pads.width"] = pad["size"][0] / 1e6
+        found[prefix + "defaults.pads.height"] = pad["size"][1] / 1e6
+    if "drill" in pad:
+        found[prefix + "defaults.pads.drill"] = pad["drill"] / 1e6
+    if legacy["zone_clearance"] is not None:
+        found[prefix + "defaults.zones.min_clearance"] = legacy["zone_clearance"] / 1e6
+    return found
 
 
 def _legacy_flag(name):

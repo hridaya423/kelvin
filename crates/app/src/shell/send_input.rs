@@ -6,7 +6,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GetClassNameW, GetSystemMetrics, GetWindowTextW, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, WM_CLOSE,
+    EnumWindows, FindWindowW, GetClassNameW, GetSystemMetrics, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SM_CXSCREEN, SM_CYSCREEN, WM_CLOSE,
 };
 use windows::core::{BOOL, PCWSTR};
 
@@ -105,29 +105,79 @@ pub fn wait_for_window(title: &str, seconds: u64) -> bool {
     false
 }
 
-fn explorer_windows(folder: &str) -> Vec<HWND> {
-    struct Search<'a> {
-        folder: &'a str,
-        found: Vec<HWND>,
-    }
+pub struct TopWindow {
+    pub window: HWND,
+    pub class: String,
+    pub title: String,
+    pub process: u32,
+    pub visible: bool,
+}
+
+pub fn top_windows() -> Vec<TopWindow> {
     unsafe extern "system" fn visit(window: HWND, parameter: LPARAM) -> BOOL {
-        let search = unsafe { &mut *(parameter.0 as *mut Search) };
+        let found = unsafe { &mut *(parameter.0 as *mut Vec<TopWindow>) };
         let mut class = [0u16; 64];
         let class_length = unsafe { GetClassNameW(window, &mut class) }.max(0) as usize;
-        if String::from_utf16_lossy(&class[..class_length]) != "CabinetWClass" {
-            return BOOL(1);
-        }
         let mut title = [0u16; 512];
         let title_length = unsafe { GetWindowTextW(window, &mut title) }.max(0) as usize;
-        let title = String::from_utf16_lossy(&title[..title_length]);
-        if title == search.folder || title.strip_prefix(search.folder).is_some_and(|rest| rest.starts_with(" - ")) {
-            search.found.push(window);
-        }
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+        found.push(TopWindow {
+            window,
+            class: String::from_utf16_lossy(&class[..class_length]),
+            title: String::from_utf16_lossy(&title[..title_length]),
+            process,
+            visible: unsafe { IsWindowVisible(window) }.as_bool(),
+        });
         BOOL(1)
     }
-    let mut search = Search { folder, found: Vec::new() };
-    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut search as *mut Search as isize)) };
-    search.found
+    let mut found = Vec::new();
+    let _ = unsafe { EnumWindows(Some(visit), LPARAM(&mut found as *mut Vec<TopWindow> as isize)) };
+    found
+}
+
+fn explorer_windows(folder: &str) -> Vec<HWND> {
+    top_windows()
+        .into_iter()
+        .filter(|top| top.class == "CabinetWClass" && (top.title == folder || top.title.strip_prefix(folder).is_some_and(|rest| rest.starts_with(" - "))))
+        .map(|top| top.window)
+        .collect()
+}
+
+pub fn visible_titles_containing(fragment: &str) -> Vec<String> {
+    top_windows().into_iter().filter(|top| top.visible && top.title.contains(fragment)).map(|top| top.title).collect()
+}
+
+pub fn wait_for_title_containing(fragment: &str, seconds: u64) -> Option<String> {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(seconds) {
+        if let Some(title) = visible_titles_containing(fragment).into_iter().next() {
+            std::thread::sleep(Duration::from_millis(400));
+            return Some(title);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+pub fn close_windows_titled_containing(fragment: &str) -> usize {
+    let windows = top_windows().into_iter().filter(|top| top.visible && top.title.contains(fragment));
+    windows.filter(|top| unsafe { PostMessageW(Some(top.window), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()).count()
+}
+
+pub fn process_window_titles(process: u32) -> Vec<String> {
+    top_windows().into_iter().filter(|top| top.process == process && top.visible && !top.title.is_empty()).map(|top| top.title).collect()
+}
+
+pub fn wait_for_process_window_title(process: u32, wanted: &str, seconds: u64) -> bool {
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(seconds) {
+        if process_window_titles(process).iter().any(|title| title == wanted) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
 }
 
 pub fn wait_for_explorer_window(folder: &str, seconds: u64) -> bool {

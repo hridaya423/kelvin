@@ -460,8 +460,14 @@ pub fn scene(s: &mut State, name: &str) {
     }
 }
 
-pub fn poll(s: &mut State, now: f64) -> bool {
+pub fn window_title(project: &str, dirty: bool) -> String {
+    let name = if project.is_empty() { "[no drawing sheet loaded]" } else { project };
+    format!("{}{name} \u{2014} Drawing Sheet Editor", if dirty { "*" } else { "" })
+}
+
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     s.ui.now = now;
+    tx.set_title(window_title(&s.doc.project, s.doc.dirty));
     let before = s.ui.toasts.len();
     s.ui.toasts.retain(|t| now - t.born < toasts::LIFETIME);
     auto_layout(s);

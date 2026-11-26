@@ -8,3 +8,4 @@ docs/polish-list.md merge=union
 *.jpg binary
 *.gif binary
 *.bmp binary
+*.cmd text eol=crlf

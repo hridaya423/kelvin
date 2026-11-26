@@ -2324,7 +2324,7 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.ds.is_some() {
-        return drawing_sheet_editor::poll(s, now);
+        return drawing_sheet_editor::poll(s, now, tx);
     }
     s.ui.now = now;
     let opened = s.take_opened(now);

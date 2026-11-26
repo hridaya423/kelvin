@@ -107,3 +107,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - dialogs | Print (board): KiCad shows the line `Right-click for layer selection commands.` and a Page Setup button; Kelvin has the five commands as buttons and leaves the paper to the printer of the system
 - dialogs | Remote symbol settings: other words for some labels (Folder for Destination directory, This project / All projects for the two radio buttons, Sign out, Refresh details)
 - vcs | Clone, fetch, pull and push show a busy line; KiCad shows a progress dialog with a bar and the message of each step (`WX_PROGRESS_REPORTER`)
+- shell | Apply Design Block Layout: the summary is a message in the command output, not the dialog of KiCad

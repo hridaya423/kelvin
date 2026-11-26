@@ -8,6 +8,8 @@ pub(in crate::core) mod pcb;
 pub(super) use pcb::appended_items;
 pub(super) mod sch;
 #[cfg(test)]
+mod apply_qa_tests;
+#[cfg(test)]
 mod tests;
 
 use std::path::PathBuf;

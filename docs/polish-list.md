@@ -102,3 +102,4 @@ The relay's ruling of 2026-11-23 19:58 on the user's word ("if its really a text
 - pyapi | pcbnew Python: `VECTOR2I` and `VECTOR2L` constructors accept any object with `x` and `y` where KiCad's SWIG accepts only the class itself or two integers
 - pyapi | pcbnew Python: `FOOTPRINT.Pads()` returns one cached `PADS` object; KiCad returns a new proxy on each call
 - pyapi | pcbnew Python: an unbound member call with a wrong `self` (for example `KIID.Hash(5)`) raises `TypeError` only where the package checks it by hand
+- shell | Apply Design Block Layout: the summary is a message in the command output, not the dialog of KiCad

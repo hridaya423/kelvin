@@ -11,11 +11,11 @@ use super::super::{Call, Engine};
 const R1: &str = "dddddddd-0000-4000-8000-000000000001";
 const FOOTPRINT: &str = "dddddddd-0000-4000-8000-000000000010";
 
-fn call(command: &str, args: Value) -> Call {
+pub(super) fn call(command: &str, args: Value) -> Call {
     Call { command: command.to_string(), args }
 }
 
-fn project(name: &str) -> (PathBuf, Engine) {
+pub(super) fn project(name: &str) -> (PathBuf, Engine) {
     static OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let index = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!("kelvin-blocks-{name}-{}-{index}", std::process::id()));

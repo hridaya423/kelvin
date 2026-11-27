@@ -1,6 +1,6 @@
 # Kelvin: handoff at the stop of 2026-11-23
 
-**Idle since 2026-11-26 (late): the user's last order (fix the six small bugs, run the desktop tests) is finished; no agent runs; start nothing until the user gives the next order. State: first bullet of `progress.md`.**
+**Idle since 2026-11-27: the user's last order (fix the open items: `issue25580`, board SVG variants, 14 dialogs, the noted rows) is finished; no agent runs; start nothing until the user gives the next order. State: first bullet of `progress.md`.**
 
 **Resumed on 2026-11-24 by the user's order. The stop of 2026-11-23 is over. The present state is the first entry of 2026-11-24 in `progress.md`; the process is `docs/briefs/finish.md`. Sections 1 and 2 below describe the state at the stop: all lane heads are merged since then.**
 

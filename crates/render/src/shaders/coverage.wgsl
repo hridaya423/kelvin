@@ -238,8 +238,8 @@ fn segment_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     let vb = dot(b, dir);
     let radius = length(view.size) + length(view.anchor) + 4.0;
     var half = vec2<f32>(0.0, 1.0);
-    var v0 = max(va, -radius);
-    var v1 = min(vb, radius);
+    var v0 = max(va - 0.5, -radius);
+    var v1 = min(vb + 0.5, radius);
     let slack = reach * 4.8e-7;
     var w = vec2<f32>(-1.0, 1.0 + slack);
     if (p.kind & 255u) == KIND_SEGMENT {
@@ -439,7 +439,7 @@ fn prim_out(vi: u32, ii: u32) -> PrimOut {
         return culled();
     }
     var out = culled();
-    let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u));
+    let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u)) * 2.0;
     switch kind {
         case 1u, 2u: { segment_vertex(p, corner, &out); }
         case 3u: { arc_vertex(p, corner, &out); }

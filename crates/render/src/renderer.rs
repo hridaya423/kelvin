@@ -13,6 +13,7 @@ const PLACEMENTS: u32 = 16;
 const HIGHLIGHT_LIFT: f32 = 0.55;
 const TARGET_STEP: u32 = 256;
 const CULL_GROUP: u32 = 64;
+const PRIM_VERTICES: u32 = 3;
 const CULL_WHEN_SEEN_BELOW: f64 = 0.85;
 const DRAW_STRIDE: u64 = 256;
 const SHRINK_SLACK: u32 = 3 * TARGET_STEP;
@@ -302,15 +303,14 @@ impl Renderer {
                 cache: None,
             })
         };
-        let strip = wgpu::PrimitiveTopology::TriangleStrip;
         let list = wgpu::PrimitiveTopology::TriangleList;
         let pipelines = |layout: &wgpu::PipelineLayout, vertex: &str, cover: &str, lit: &str, topology| {
             let [r, g, b, a] = single.map(|m| coverage_pipeline(layout, vertex, cover, topology, m));
             let [rg, ba] = paired.map(|m| coverage_pipeline(layout, vertex, lit, topology, m));
             [r, g, b, a, rg, ba]
         };
-        let prim_pipelines = pipelines(&coverage_pipeline_layout, "prim_vertex", "prim_cover_fragment", "prim_fragment", strip);
-        let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment", "prim_fragment", strip);
+        let prim_pipelines = pipelines(&coverage_pipeline_layout, "prim_vertex", "prim_cover_fragment", "prim_fragment", list);
+        let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment", "prim_fragment", list);
         let tri_pipelines = pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment", "tri_fragment", list);
         let clear_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kelvin clear"), bind_group_layouts: &[], immediate_size: 0 });
         let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -337,7 +337,7 @@ impl Renderer {
             compilation_options: Default::default(),
             cache: None,
         });
-        let tint_pipelines = [tint_pipeline("prim_vertex", "prim_tint_fragment", strip), tint_pipeline("tri_vertex", "tri_tint_fragment", list)];
+        let tint_pipelines = [tint_pipeline("prim_vertex", "prim_tint_fragment", list), tint_pipeline("tri_vertex", "tri_tint_fragment", list)];
         let view = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("kelvin view"),
             size: std::mem::size_of::<View>() as u64,
@@ -705,7 +705,7 @@ impl Renderer {
                     pass.draw_indirect(&culls.draws, index as u64 * DRAW_STRIDE);
                 } else if layer.prim_count > 0 {
                     pass.set_pipeline(&self.prim_pipelines[pipeline]);
-                    pass.draw(0..4, 0..layer.prim_count);
+                    pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
                 }
                 if layer.tri_count > 0 {
                     pass.set_pipeline(&self.tri_pipelines[pipeline]);
@@ -758,7 +758,7 @@ impl Renderer {
         let mut draws = vec![0u32; culls.counts.len() * DRAW_STRIDE as usize / 4];
         for (i, &count) in culls.counts.iter().enumerate() {
             let at = i * DRAW_STRIDE as usize / 4;
-            draws[at] = 4;
+            draws[at] = PRIM_VERTICES;
             draws[at + 4] = count;
         }
         queue.write_buffer(&culls.draws, 0, bytemuck::cast_slice(&draws));
@@ -849,7 +849,7 @@ impl Renderer {
                 pass.set_bind_group(1, &layer.bind, &[]);
                 if layer.prim_count > 0 {
                     pass.set_pipeline(&self.tint_pipelines[0]);
-                    pass.draw(0..4, 0..layer.prim_count);
+                    pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
                 }
                 if layer.tri_count > 0 {
                     pass.set_pipeline(&self.tint_pipelines[1]);

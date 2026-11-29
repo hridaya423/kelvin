@@ -38,6 +38,8 @@ mod project_manager;
 mod shell;
 #[cfg(all(test, windows))]
 mod package_window_tests;
+#[cfg(all(test, windows))]
+mod interactive_bench;
 mod simulator;
 mod start_wizard;
 mod theme;
@@ -54,6 +56,7 @@ use shell::{State, Viewer3dGpu};
 struct ShellCompositor {
     canvas: CanvasCompositor<State>,
     viewer3d: Viewer3dGpu,
+    drawn: bool,
 }
 
 impl Compositor<State> for ShellCompositor {
@@ -76,6 +79,12 @@ impl Compositor<State> for ShellCompositor {
         self.canvas.render_with(f, &mut |pass, site| {
             viewer3d.composite(device, queue, pass, site);
         });
+        if !self.drawn {
+            self.drawn = true;
+            if let Some(started) = shell::STARTED.get() {
+                eprintln!("kelvin: first frame {:.0} ms after start", started.elapsed().as_secs_f64() * 1000.0);
+            }
+        }
         shell::frame_drawn(&mut f.rt.state);
         #[cfg(windows)]
         remote_panel::host::frame(f.rt);
@@ -107,5 +116,5 @@ fn main() {
         remote_panel::host::connect(std::rc::Rc::new(move || handle.wake()));
         app.on_window(remote_panel::host::on_window)
     };
-    app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases), viewer3d: Viewer3dGpu::default() }).run();
+    app.compositor(ShellCompositor { canvas: CanvasCompositor::new(shell::canvases), viewer3d: Viewer3dGpu::default(), drawn: false }).run();
 }

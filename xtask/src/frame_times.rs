@@ -15,12 +15,13 @@ const PROJECT: &str = "jetson-agx-thor-baseboard.kicad_pro";
 const USAGE: &str = "usage: cargo xtask frame-times <kelvin-app.exe> [--adapter NAME] [--runs N]";
 
 #[derive(Clone, Copy)]
-enum Action {
+pub(crate) enum Action {
     Click,
     Pan,
     ZoomStep,
     Resize,
     ZoomFit,
+    Drag,
 }
 
 struct Measure {
@@ -37,9 +38,9 @@ const MEASURES: &[Measure] = &[
     Measure { name: "click", fixture: "click.json", action: Action::Click },
 ];
 
-struct Frame {
-    t_ms: f64,
-    cpu_ms: f64,
+pub(crate) struct Frame {
+    pub(crate) t_ms: f64,
+    pub(crate) cpu_ms: f64,
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
@@ -111,7 +112,7 @@ fn copy_project(source: &Path, destination: &Path) -> Result<PathBuf, String> {
     Ok(destination.join(PROJECT))
 }
 
-fn build_processes() -> usize {
+pub(crate) fn build_processes() -> usize {
     let listing = Command::new("tasklist").output().ok().map(|output| String::from_utf8_lossy(&output.stdout).to_lowercase()).unwrap_or_default();
     listing.lines().filter(|line| line.starts_with("cargo.exe") || line.starts_with("rustc.exe")).count()
 }
@@ -151,7 +152,7 @@ fn field<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     text[from..].split_whitespace().next()
 }
 
-fn read_frames(trace: &Path) -> Vec<Frame> {
+pub(crate) fn read_frames(trace: &Path) -> Vec<Frame> {
     let text = fs::read_to_string(trace).unwrap_or_default();
     text.lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
@@ -159,7 +160,7 @@ fn read_frames(trace: &Path) -> Vec<Frame> {
         .collect()
 }
 
-fn windows(action: Action, script: &[Value]) -> Vec<(f64, f64)> {
+pub(crate) fn windows(action: Action, script: &[Value]) -> Vec<(f64, f64)> {
     script
         .iter()
         .filter_map(|event| {
@@ -169,6 +170,7 @@ fn windows(action: Action, script: &[Value]) -> Vec<(f64, f64)> {
                 (Action::ZoomStep, "wheel") => Some((start, start + ZOOM_WINDOW_MS)),
                 (Action::Resize, "resize") => Some((start, start + event["dur"].as_f64().unwrap_or(0.3) * 1000.0 + PAN_TAIL_MS)),
                 (Action::ZoomFit, "key") => Some((start, start + ZOOM_WINDOW_MS)),
+                (Action::Drag, "move") => Some((start, start + 1000.0 / FPS)),
                 (Action::Pan, "drag") => Some((start, start + event["dur"].as_f64().unwrap_or(0.0) * 1000.0 + PAN_TAIL_MS)),
                 _ => None,
             }
@@ -176,7 +178,7 @@ fn windows(action: Action, script: &[Value]) -> Vec<(f64, f64)> {
         .collect()
 }
 
-fn percentile(sorted: &[f64], p: f64) -> f64 {
+pub(crate) fn percentile(sorted: &[f64], p: f64) -> f64 {
     sorted[((p / 100.0) * (sorted.len() - 1) as f64).round() as usize]
 }
 

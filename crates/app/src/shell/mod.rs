@@ -2280,7 +2280,7 @@ pub fn frame_drawn(s: &mut State) {
     }
     s.first_frame = true;
     if let Some(started) = STARTED.get() {
-        eprintln!("kelvin: first full frame {:.0} ms after start", started.elapsed().as_secs_f64() * 1000.0);
+        eprintln!("kelvin: first full frame {:.0} ms after start, board upload {:.1} ms", started.elapsed().as_secs_f64() * 1000.0, s.canvases[BOARD].timing.upload_cpu_ms);
     }
 }
 
@@ -3063,6 +3063,7 @@ Produce PCB")),
     ("ratsnest-local", |s| s.ratsnest_scene(true)),
     ("route-drag-ratsnest", |s| s.drag_ratsnest_scene()),
     ("move-individually", |s| tools::individually_scene(s)),
+    ("bench-drag", tools::bench_drag_scene),
     ("move-free-pad", tools::free_pad_scene),
     ("move-reference", |s| tools::reference_scene(s)),
     ("layer-presets", |s| layers_panel::presets::scene(s, false)),

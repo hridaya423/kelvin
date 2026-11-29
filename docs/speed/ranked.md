@@ -24,11 +24,11 @@ Kelvin is faster than KiCad on 115 of the 140 rows (exports 2 to 20 times). The 
 | --- | --- | --- | --- | --- | --- | --- |
 | B1 | Zone fill (one thread in Kelvin) | jetson 16.22 s; vme-wren 89.76 s; video 1.77 s | 50.41 s; 127.73 s; 6.42 s | faster than KiCad on every board, 2 times on jetson; identical fills | `speed/zone-fill` | in work |
 | B2 | Connectivity build; engine open in the app (A4, A5) | vme-wren 0.63 s; jetson 0.50 s; video 0.11 s | 4.50 s; 1.03 s; 0.39 s | faster than KiCad; under 0.3 s on vme-wren | `speed/connectivity` | in work |
-| B3 | 3D render (`pcb render`) | jetson 11.41 s; vme-wren 27.24 s; kit-dev 1.53 s | 26.47 s (peak memory 14,476 MB); 39.48 s (8,068 MB); 4.63 s | faster than KiCad; memory under 2 GB | | waits for disk space |
+| B3 | 3D render (`pcb render`) | jetson 11.41 s; vme-wren 27.24 s; kit-dev 1.53 s | 26.47 s (peak memory 14,476 MB); 39.48 s (8,068 MB); 4.63 s | faster than KiCad; memory under 2 GB | `speed/render3d` | in work |
 | B4 | DRC (one thread in Kelvin) | vme-wren 54.28 s; jetson 32.99 s | 65.89 s; 28.78 s | 4 times faster than KiCad on both | `speed/drc` | in work |
 | B5 | `sch export svg` on jetson and vme-wren | 2.77 s; 4.68 s | 3.82 s; 5.16 s | faster than KiCad | | not started |
 | B6 | `sch export netlist` on vme-wren | 2.97 s | 3.30 s | faster than KiCad | | not started |
 
-Work check that failed: `pcb export ipc2581` on jetson: KiCad wrote 0 files, Kelvin 1 (not traced: KiCad's side may fail on that board).
+Rows without a ratio: `pcb export ipc2581` on jetson (KiCad did not finish in 600 s, two times; Kelvin takes 7 to 9 s). `pcb export step` on video: KiCad exits 2 for a 3D model that the partial KiCad install lacks, Kelvin exits 0: a parity question, not a speed item. `cargo xtask kicad-cli-check` fails on `dev` for `xtask/fixtures/savecopy/savecopy-oracle.cmd:31` (older than the speed phase). The machine was not quiet during the run: ratios within 20 % of 1.0 on the slow rows are noise.
 
 Found by A2, not ranked yet: the headless first frame waits for the connectivity thread (`take_connected`), so open is now bound by engine open plus connectivity (A4, A5); a triangulation cache for zone repaints at a layer toggle (200 to 370 ms on jetson); an allocator for the app (the Windows heap slows repeated builds).

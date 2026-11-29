@@ -1,0 +1,45 @@
+# Speed item B3: `kelvin pcb render`
+
+Branch `speed/render3d` (worktree `dev-next`). Build directory `C:/kelvin-build/target-bench`, profile `perf`. Scratch `C:/kelvin-build/tmp-bench/rt`.
+
+## Split before the change (2026-11-29, `perf` build of `dev` 9a5f36e1e)
+
+Job: `kelvin pcb render --width 1600 --height 900` (top view, basic quality), boards in `C:/kelvin-build/bench/boards`. Stage times come from temporary timers (not committed). Peak memory: the peak working set of the process, sampled every 50 ms.
+
+| Stage | pic_programmer | kit-dev | video | jetson | vme-wren |
+| --- | --- | --- | --- | --- | --- |
+| board load (`get_board`) | 0.01 s | 0.04 s | 0.05 s | 0.59 s | 0.45 s |
+| `loaded_board` (zone fill and connectivity of the export path) | 0.07 s | 0.18 s | 0.43 s | 0.98 s | 2.89 s |
+| layer shapes, engine (`BoardAdapter::init_settings`: polygon unions, hole subtraction, 2D objects) | 0.09 s | 0.51 s | 0.95 s | 5.34 s | 24.56 s |
+| 2D containers and their BVH (`containers_of`) | 0.00 s | 0.04 s | 0.05 s | 0.25 s | 0.48 s |
+| layer items (`create_layers`, CSG per object) | 0.00 s | 0.12 s | 0.20 s | 5.97 s | 5.54 s |
+| plated copper and mask layers | 0.03 s | 0.05 s | 0.08 s | 1.27 s | 0.48 s |
+| 3D models (STEP files, one thread) | 1.25 s | 4.82 s | 3.07 s | 0.04 s | 1.94 s |
+| 3D BVH | 0.04 s | 0.12 s | 0.13 s | 0.35 s | 0.76 s |
+| trace (first hits, shadows, AA, post process; all cores already) | 0.15 s | 0.58 s | 0.24 s | 1.05 s | 1.37 s |
+| PNG encode | 0.04 s | 0.05 s | 0.03 s | 0.05 s | 0.08 s |
+| whole process | 1.91 s | 6.6 s | 5.7 s | 24.7 s | 43.3 s |
+| peak working set | 186 MB | 377 MB | 835 MB | 14,472 MB | 8,065 MB |
+| 3D objects | 109,827 | 225,471 | 300,292 | 666,249 | 1,272,290 |
+
+The gap between the sum of the stages and the whole process (about 8 s on jetson, 4 s on vme-wren) is mostly the drop of the scene and the adapter at the end of `trace_picture`.
+
+### Where the memory is
+
+A 3D object is 208 bytes: 666,249 objects on jetson are 138 MB. The 14 GB are in the CSG layer items. `create_items_from_container` collects, for each 2D object of a layer, the hole, cut-out, anti-outline and solder mask objects that meet its box, and the port clones each of them into the item (`Vec<Object2dTraced>`, a deep copy of each polygon block). KiCad keeps pointers (`std::vector<const OBJECT_2D*>`). Counted copies: video 231,198 objects with 10,994,536 polygon segments; vme-wren 1,229,768 objects with 306,959,546 segments (about 7 GB at 16 to 32 bytes a segment). The layer-item time is the same copying.
+
+### One thread
+
+- The 3D models: each STEP file is read and tessellated in turn (`ModelCache::get_model`). The STEP tessellation is the largest stage on the small boards (kit-dev 4.8 s of 6.6 s).
+- The layer shapes of the engine (`init_settings`): KiCad runs the zones and the copper layer unions on all cores (`create_layer_items.cpp`, the two loops with `parallelThreadCount`).
+- The trace and the post process already use all cores, with one random generator per block: the picture does not depend on the thread count.
+
+## Reference pictures
+
+`C:/kelvin-build/tmp-bench/rt/ref`: 19 boards (the 6 bench boards, 9 demos, 2 `qa/data` boards; copies in `C:/kelvin-build/tmp-bench/rt/corpus`), 3 views each: top 1600 x 900; bottom 800 x 450; perspective 800 x 450 with `--rotate "-45,0,45" --quality high --floor` (shadows, reflections, procedural textures, post process). Scripts: `rt/refs.sh <dir>` (the `--rotate` of its third view is broken; `rt/persp.sh <dir>` renders that view). Two repeated renders were byte-identical to the first.
+
+## Plan, in the order of gain
+
+1. Share the 2D objects between the containers and the CSG items (`Arc`), as KiCad shares pointers.
+2. Load the STEP and VRML files of the 3D models on all cores; the scene build keeps its order.
+3. The engine layer shapes on all cores where KiCad uses threads, with KiCad's order of results kept.

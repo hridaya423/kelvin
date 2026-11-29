@@ -68,7 +68,7 @@ struct Containers {
     plated_pads_front: Option<BvhContainer2d>,
     plated_pads_back: Option<BvhContainer2d>,
     antioutline: BvhContainer2d,
-    outline: Vec<Object2dTraced>,
+    outline: Vec<Arc<Object2dTraced>>,
 }
 
 fn bvh(objects: &[Object2d]) -> BvhContainer2d {
@@ -110,7 +110,7 @@ impl Builder<'_> {
         self.objects.add(object);
     }
 
-    fn csg_or_single(object_a: Object2dTraced, object_b: Vec<Object2dTraced>) -> Item2d {
+    fn csg_or_single(object_a: Arc<Object2dTraced>, object_b: Vec<Arc<Object2dTraced>>) -> Item2d {
         if object_b.is_empty() {
             Item2d::Single(object_a)
         } else {
@@ -118,14 +118,14 @@ impl Builder<'_> {
         }
     }
 
-    fn intersecting(container: &BvhContainer2d, bbox: &BoundingBox2d) -> Vec<Object2dTraced> {
+    fn intersecting(container: &BvhContainer2d, bbox: &BoundingBox2d) -> Vec<Arc<Object2dTraced>> {
         if container.objects().is_empty() {
             return Vec::new();
         }
         container.get_intersecting_objects(bbox).into_iter().cloned().collect()
     }
 
-    fn intersecting_that_intersect(container: &BvhContainer2d, object_a: &Object2dTraced, bbox: &BoundingBox2d) -> Vec<Object2dTraced> {
+    fn intersecting_that_intersect(container: &BvhContainer2d, object_a: &Object2dTraced, bbox: &BoundingBox2d) -> Vec<Arc<Object2dTraced>> {
         Builder::intersecting(container, bbox).into_iter().filter(|hole| object_a.intersects(&hole.bbox)).collect()
     }
 
@@ -137,7 +137,7 @@ impl Builder<'_> {
         let mut items = Vec::new();
         for object_a in container.objects() {
             let bbox = object_a.bbox;
-            let mut object_b: Vec<Object2dTraced> = Vec::new();
+            let mut object_b: Vec<Arc<Object2dTraced>> = Vec::new();
             if !(layer_id == B_PASTE || layer_id == F_PASTE) {
                 if let Some(holes) = self.containers.layer_hole_map.get(&layer_id) {
                     object_b.extend(Builder::intersecting(holes, &bbox));
@@ -195,7 +195,7 @@ impl Builder<'_> {
             object_b.extend(Builder::intersecting(&self.containers.antioutline, &bbox));
             self.add_layer_item(Builder::csg_or_single(object_a.clone(), object_b), z_top, z_bottom, &epoxy, body_color);
         }
-        let holes: Vec<Object2dTraced> = self.containers.th_ods.objects().to_vec();
+        let holes: Vec<Arc<Object2dTraced>> = self.containers.th_ods.objects().to_vec();
         for hole in &holes {
             if !self.containers.antioutline.objects().is_empty() && !self.containers.antioutline.get_intersecting_objects(&hole.bbox).is_empty() {
                 continue;
@@ -303,7 +303,7 @@ impl Builder<'_> {
             outer_radius: (radius_bui + adapter.hole_plating_thickness()) as f32 * unit_scale,
         });
         let copper = self.materials.copper.clone();
-        self.add_layer_item(Item2d::Single(ring), top_z, bot_z, &copper, rgb(adapter.copper_color));
+        self.add_layer_item(Item2d::Single(Arc::new(ring)), top_z, bot_z, &copper, rgb(adapter.copper_color));
         let hole_inner_radius = radius_bui as f32 * unit_scale;
         let sides = [(&via.padstack.front_post_machining, front_depth, top_z + front_depth, true), (&via.padstack.back_post_machining, back_depth, bot_z - back_depth, false)];
         for (machining, depth, surface_z, is_front) in sides {
@@ -337,7 +337,7 @@ impl Builder<'_> {
         let ring = Object2dTraced::from_object(&Object2d::Ring { center, inner_radius, outer_radius });
         let copper = self.materials.copper.clone();
         let color = rgb(self.adapter.copper_color);
-        self.add_layer_item(Item2d::Single(ring), surface_z.min(z_other), surface_z.max(z_other), &copper, color);
+        self.add_layer_item(Item2d::Single(Arc::new(ring)), surface_z.min(z_other), surface_z.max(z_other), &copper, color);
     }
 
     fn add_countersink_plating(&mut self, center: [f32; 2], top_inner_radius: f32, bottom_inner_radius: f32, surface_z: f32, depth: f32, is_front: bool) {
@@ -398,7 +398,7 @@ impl Builder<'_> {
         let is_round_hole = drill.x == drill.y;
         let hole_center = [pad.pos.x as f32 * unit_scale, -(pad.pos.y as f32) * unit_scale];
         let mut hole_inner_radius = 0.0;
-        let (item_a, anti_outline_hits): (Item2d, Vec<Object2dTraced>) = if is_round_hole {
+        let (item_a, anti_outline_hits): (Item2d, Vec<Arc<Object2dTraced>>) = if is_round_hole {
             let inner_radius = drill.x / 2;
             let outer_radius = inner_radius + plating;
             hole_inner_radius = inner_radius as f32 * unit_scale;
@@ -409,11 +409,11 @@ impl Builder<'_> {
             });
             let hits = Builder::intersecting(&self.containers.antioutline, &ring.bbox);
             if hits.is_empty() {
-                (Item2d::Single(ring), hits)
+                (Item2d::Single(Arc::new(ring)), hits)
             } else {
                 let inner_circle = Object2dTraced::from_object(&Object2d::FilledCircle { center: hole_center, radius: inner_radius as f32 * unit_scale });
                 let outer_circle = Object2dTraced::from_object(&Object2d::FilledCircle { center: hole_center, radius: outer_radius as f32 * unit_scale });
-                (Item2d::Csg(Box::new(LayerItem2d::new(outer_circle, vec![inner_circle]))), hits)
+                (Item2d::Csg(Box::new(LayerItem2d::new(Arc::new(outer_circle), vec![Arc::new(inner_circle)]))), hits)
             }
         } else {
             let slot = pad.effective_hole_shape();
@@ -427,11 +427,11 @@ impl Builder<'_> {
                 end,
                 (width + plating * 2) as f32 * unit_scale,
             ));
-            let item = Item2d::Csg(Box::new(LayerItem2d::new(outer_seg, vec![inner_seg])));
+            let item = Item2d::Csg(Box::new(LayerItem2d::new(Arc::new(outer_seg), vec![Arc::new(inner_seg)])));
             let hits = Builder::intersecting(&self.containers.antioutline, &item.bbox());
             (item, hits)
         };
-        let mut object_b: Vec<Object2dTraced> = Builder::intersecting(&self.containers.th_ids, &item_a.bbox()).into_iter().filter(|hole| item_a.intersects(&hole.bbox)).collect();
+        let mut object_b: Vec<Arc<Object2dTraced>> = Builder::intersecting(&self.containers.th_ids, &item_a.bbox()).into_iter().filter(|hole| item_a.intersects(&hole.bbox)).collect();
         object_b.extend(anti_outline_hits);
         let item = if object_b.is_empty() { item_a } else { Item2d::Csg(Box::new(LayerItem2d::from_item(item_a, object_b))) };
         let copper = self.materials.copper.clone();
@@ -488,7 +488,7 @@ impl Builder<'_> {
         let ring = Object2dTraced::from_object(&Object2d::Ring { center, inner_radius, outer_radius });
         let epoxy = self.materials.epoxy_board.clone();
         let color = rgb(self.adapter.board_body_color);
-        self.add_layer_item(Item2d::Single(ring), z_min, z_max, &epoxy, color);
+        self.add_layer_item(Item2d::Single(Arc::new(ring)), z_min, z_max, &epoxy, color);
     }
 
     fn add_plug_cone(&mut self, center: [f32; 2], z_min: f32, z_max: f32, radius_min: f32, radius_max: f32) {
@@ -870,9 +870,11 @@ pub fn reload(adapter: &BoardAdapter, cache: &mut ModelCache, camera: &mut Track
         }
         containers.antioutline.build_bvh();
         board_poly_copy.fracture(true);
+        let mut outline = Vec::new();
         for index in 0..board_poly_copy.outline_count() {
-            convert_polygon_to_blocks(&board_poly_copy, &mut containers.outline, biu, div_factor, index);
+            convert_polygon_to_blocks(&board_poly_copy, &mut outline, biu, div_factor, index);
         }
+        containers.outline = outline.into_iter().map(Arc::new).collect();
     }
     let mut builder = Builder { adapter, materials: &materials, containers, objects: Container3d::new(), bevel_thickness_3du };
     if layer_flags.test(LAYER_3D_BOARD) && !builder.containers.outline.is_empty() {

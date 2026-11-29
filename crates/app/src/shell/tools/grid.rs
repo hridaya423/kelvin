@@ -138,6 +138,14 @@ pub fn best_snap_on(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
 }
 
 pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool, kind: GridHelperGrids, now_ms: u64) -> (V2, Option<Anchor>) {
+    snap(s, at, mods, snapper, keep, kind, now_ms, true)
+}
+
+pub fn snap_point(s: &State, at: V2, mods: Mods) -> V2 {
+    snap(s, at, mods, &mut Snapper::default(), &|_| true, GridHelperGrids::Current, construction::now_ms(), false).0
+}
+
+fn snap(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: &dyn Fn(Kiid) -> bool, kind: GridHelperGrids, now_ms: u64, proposes: bool) -> (V2, Option<Anchor>) {
     let editor = super::editor(s);
     let use_grid = !mods.cmd && super::grid_snapping(s);
     let pixel = per_point(s);
@@ -218,7 +226,7 @@ pub fn best_snap_at(s: &State, at: V2, mods: Mods, snapper: &mut Snapper, keep: 
         }
         _ => {
             snapper.lines.set_snap_line_end(None);
-            if extensions && reference.is_none() {
+            if extensions && reference.is_none() && proposes {
                 let hovered = construction::hover_batch(s, at, keep);
                 if hovered.is_empty() || !s.ui.advanced.extension_snap_activate_on_hover {
                     snapper.construction.cancel_proposal();

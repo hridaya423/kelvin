@@ -73,7 +73,7 @@ Tried and dropped, with numbers: dropping the painted data on a background threa
 
 The first build in a fresh process (`pcb_snap` of jetson): 1,759 ms before, 494 ms after. The hit index that `Pcb::new` builds after the scene: jetson 491 ms before, 106 to 150 ms after; vme-wren 352 ms before, 69 to 85 ms after.
 
-`cargo xtask bench-app`, whole run, 2026-11-29 17:12 to 17:33, 3 `cargo`/`rustc` processes at the start; the output is kept in `C:/kelvin-build/tmp-speed-scene/scoreboard-app.md` and not committed (the other two agents of the round write the same file). p50 against the scoreboard of `e91b4687f`:
+`cargo xtask bench-app`, whole run on 2026-11-29 (about 20 minutes), 3 `cargo`/`rustc` processes at the start; the output is kept in `C:/kelvin-build/tmp-speed-scene/scoreboard-app.md` and not committed (the other two agents of the round write the same file). p50 against the scoreboard of `e91b4687f`:
 
 | Row | Board | Adapter | before | after |
 | --- | --- | --- | --- | --- |
@@ -92,7 +92,7 @@ The first build in a fresh process (`pcb_snap` of jetson): 1,759 ms before, 494 
 | open: first frame CPU | jetson | RTX 4070 Ti | 732 | 891 |
 | open: first frame CPU | vme-wren | RTX 4070 Ti | 976 | 2,223 |
 
-The `pcb_bench` rows of `bench-app` include the scene drop of the old example until `69b9d0f5b` only in the "before" column. `Pcb::new` runs beside the connectivity thread, so it is slower than `pcb_bench`.
+In the "before" column, the `pcb_bench` rows also contain the drop of the previous scene: the example timed it until `69b9d0f5b`. `Pcb::new` runs beside the connectivity thread, so it is slower than `pcb_bench`.
 
 ## The first frame CPU
 

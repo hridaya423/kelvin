@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use rayon::prelude::*;
+
 use kelvin_engine::geom::shape_line_chain::ShapeLineChain;
 use kelvin_engine::geom::shape_poly_set::ShapePolySet;
 use kelvin_engine::geom::V2;
@@ -134,36 +136,40 @@ impl Builder<'_> {
         let is_silk = layer_id == B_SILKS || layer_id == F_SILKS;
         let z_bottom = self.adapter.layer_bottom_z_pos(layer_id) - layer_z_offset;
         let z_top = self.adapter.layer_top_z_pos(layer_id) + layer_z_offset;
-        let mut items = Vec::new();
-        for object_a in container.objects() {
-            let bbox = object_a.bbox;
-            let mut object_b: Vec<Arc<Object2dTraced>> = Vec::new();
-            if !(layer_id == B_PASTE || layer_id == F_PASTE) {
-                if let Some(holes) = self.containers.layer_hole_map.get(&layer_id) {
-                    object_b.extend(Builder::intersecting(holes, &bbox));
+        let containers = &self.containers;
+        let items: Vec<Item2d> = container
+            .objects()
+            .par_iter()
+            .map(|object_a| {
+                let bbox = object_a.bbox;
+                let mut object_b: Vec<Arc<Object2dTraced>> = Vec::new();
+                if !(layer_id == B_PASTE || layer_id == F_PASTE) {
+                    if let Some(holes) = containers.layer_hole_map.get(&layer_id) {
+                        object_b.extend(Builder::intersecting(holes, &bbox));
+                    }
+                    let through_hole_outer = if cfg.render_clip_silk_on_via_annulus && is_silk { &containers.via_annuli } else { &containers.th_ods };
+                    object_b.extend(Builder::intersecting(through_hole_outer, &bbox));
+                    let cutouts: Vec<&BvhContainer2d> = if layer_id == F_CU {
+                        vec![&containers.front_counterbore_cutouts, &containers.front_countersink_cutouts, &containers.tertiary_drill_cutouts]
+                    } else if layer_id == B_CU {
+                        vec![&containers.back_counterbore_cutouts, &containers.back_countersink_cutouts, &containers.backdrill_cutouts]
+                    } else {
+                        Vec::new()
+                    };
+                    for cutout in cutouts {
+                        object_b.extend(Builder::intersecting(cutout, &bbox));
+                    }
                 }
-                let through_hole_outer = if cfg.render_clip_silk_on_via_annulus && is_silk { &self.containers.via_annuli } else { &self.containers.th_ods };
-                object_b.extend(Builder::intersecting(through_hole_outer, &bbox));
-                let cutouts: Vec<&BvhContainer2d> = if layer_id == F_CU {
-                    vec![&self.containers.front_counterbore_cutouts, &self.containers.front_countersink_cutouts, &self.containers.tertiary_drill_cutouts]
-                } else if layer_id == B_CU {
-                    vec![&self.containers.back_counterbore_cutouts, &self.containers.back_countersink_cutouts, &self.containers.backdrill_cutouts]
-                } else {
-                    Vec::new()
-                };
-                for cutout in cutouts {
-                    object_b.extend(Builder::intersecting(cutout, &bbox));
+                object_b.extend(Builder::intersecting(&containers.antioutline, &bbox));
+                if cfg.render_subtract_mask_from_silk && (layer_id == B_SILKS || layer_id == F_SILKS) {
+                    let mask_layer = if layer_id == B_SILKS { B_MASK } else { F_MASK };
+                    if let Some(mask) = containers.layer_map.get(&mask_layer) {
+                        object_b.extend(Builder::intersecting(mask, &bbox));
+                    }
                 }
-            }
-            object_b.extend(Builder::intersecting(&self.containers.antioutline, &bbox));
-            if cfg.render_subtract_mask_from_silk && (layer_id == B_SILKS || layer_id == F_SILKS) {
-                let mask_layer = if layer_id == B_SILKS { B_MASK } else { F_MASK };
-                if let Some(mask) = self.containers.layer_map.get(&mask_layer) {
-                    object_b.extend(Builder::intersecting(mask, &bbox));
-                }
-            }
-            items.push(Builder::csg_or_single(object_a.clone(), object_b));
-        }
+                Builder::csg_or_single(object_a.clone(), object_b)
+            })
+            .collect();
         for item in items {
             self.add_layer_item(item, z_bottom, z_top, material, layer_color);
         }
@@ -592,8 +598,8 @@ fn containers_of(adapter: &BoardAdapter) -> Containers {
     let to_bvh = |objects: &Vec<Object2d>| bvh(objects);
     let no_runs = ItemRuns::default();
     Containers {
-        layer_map: layers.layer_map.iter().map(|(layer, objects)| (*layer, tagged_bvh(objects, layers.layer_item_runs.get(layer).unwrap_or(&no_runs)))).collect(),
-        layer_hole_map: layers.layer_hole_map.iter().map(|(layer, objects)| (*layer, to_bvh(objects))).collect(),
+        layer_map: layers.layer_map.par_iter().map(|(layer, objects)| (*layer, tagged_bvh(objects, layers.layer_item_runs.get(layer).unwrap_or(&no_runs)))).collect(),
+        layer_hole_map: layers.layer_hole_map.par_iter().map(|(layer, objects)| (*layer, to_bvh(objects))).collect(),
         th_ods: bvh(&layers.th_ods),
         th_ids: bvh(&layers.th_ids),
         via_annuli: bvh(&layers.via_annuli),

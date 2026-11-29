@@ -44,6 +44,19 @@ A 3D object is 208 bytes: 666,249 objects on jetson are 138 MB. The 14 GB are in
 2. The 3D models load on all cores: `ModelCache::preload` loads the files of the board with rayon before the scene loop (IDF and EMN stay in the loop: their colour counter depends on the load order), and the STEP loader meshes the faces of a shell with rayon and adds them in face order. kit-dev model stage 4.8 s to 0.9 to 1.6 s (machine at 84 to 99 % CPU from other builds); the long pole is now the ruststep parse of the largest file (0.54 s for the 1.9 MB TQFP-144).
 3. The zone fills are triangulated per (zone, layer) on all cores and appended in the old order, as KiCad's zone loop of `create_layer_items.cpp` runs on threads. vme-wren 43.3 s to 24.0 s, peak 8,065 MB to 1,634 MB (with 1 and 2). 57 of 57 reference pictures byte-identical with all threads and with `RAYON_NUM_THREADS=1`.
 
+4. The STEP data section parses in chunks on all cores: the text splits at the `;` of each statement (outside strings and comments), each chunk goes through ruststep's own `entity_instance_list`, and the rest of the file through `ruststep::parser::parse`; any doubt (a comment or another byte before a statement, a chunk that does not parse whole, a second data section with entities) falls back to the whole-file parse. A test compares both parses on six STEP fixtures. Largest kit-dev file (1.9 MB): parse 0.54 s to 0.09 s.
+5. A fractured zone fill with several outlines triangulates its outlines on all cores and keeps the serial order and the serial rule for empty results; when one outline fails, the serial code runs from the start, so the failure path is unchanged.
+6. The four hole-outline unions, the front and back plated copper and the hole contours of each layer simplify in parallel (`rayon::join`, `par_iter_mut`): each polygon is computed alone, as before.
+7. Ray tracer scene: the 3D BVH builds its two halves with `rayon::join` above 4,096 objects (a leaf's offset is the start of its slice, so the primitive order and the tree are unchanged); the 2D BVH of each layer builds in parallel; the CSG items of a layer collect their hole objects in parallel and are added in the old order.
+8. The STEP catalog for missing `.wrl` files takes the directory flag from the directory entry (`DirEntry::file_type`), not from one `stat` per file; a link still follows its target. pic_programmer model stage 0.55 s to 0.23 s.
+
+57 of 57 reference pictures byte-identical after 4 to 8, with all threads and with `RAYON_NUM_THREADS=1`.
+
+### Found, not changed
+
+- vme-wren: zone 115 on layer 14 is one outline of 167,342 points; its earcut takes 7.1 s (one thread, no split keeps the same triangles). kicad-cli does the same unpartitioned triangulation in `ConvertPolygonToTriangles` (no triangulation cache without a GUI or a refill), so the port is faithful; a faster earcut port (`geom/polygon_triangulation.rs`, `vertex_set.rs`) is the remaining gain there.
+- `loaded_board` (board copy and `ConnectivityData::build`): jetson 1.0 to 3.4 s, vme-wren 2.9 to 7.7 s under load; item B2.
+
 ## Plan, in the order of gain
 
 1. Share the 2D objects between the containers and the CSG items (`Arc`), as KiCad shares pointers.

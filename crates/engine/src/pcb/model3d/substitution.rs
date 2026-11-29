@@ -42,6 +42,13 @@ pub fn parent_dir_name(path: &str) -> &str {
     parts.into_iter().rev().find(|part| !part.is_empty()).unwrap_or("")
 }
 
+fn is_directory(entry: &fs::DirEntry) -> bool {
+    match entry.file_type() {
+        Ok(file_type) if !file_type.is_symlink() => file_type.is_dir(),
+        _ => entry.path().is_dir(),
+    }
+}
+
 fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
     let Ok(canonical) = fs::canonicalize(directory) else { return };
     if !visited.insert(canonical) {
@@ -51,7 +58,7 @@ fn collect_files(directory: &Path, visited: &mut HashSet<PathBuf>, files: &mut V
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| (entry.file_name().to_string_lossy().to_lowercase(), entry.path(), entry.path().is_dir()))
+        .map(|entry| (entry.file_name().to_string_lossy().to_lowercase(), entry.path(), is_directory(&entry)))
         .collect();
     entries.sort();
     files.extend(entries.iter().filter(|entry| !entry.2).map(|entry| entry.1.clone()));

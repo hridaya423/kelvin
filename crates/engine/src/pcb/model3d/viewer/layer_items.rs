@@ -575,10 +575,10 @@ impl BoardAdapter {
             }
         }
 
-        layers.th_od_polys.simplify();
-        layers.npth_od_polys.simplify();
-        layers.via_th_od_polys.simplify();
-        layers.via_annuli_polys.simplify();
+        rayon::join(
+            || rayon::join(|| layers.th_od_polys.simplify(), || layers.npth_od_polys.simplify()),
+            || rayon::join(|| layers.via_th_od_polys.simplify(), || layers.via_annuli_polys.simplify()),
+        );
 
         let mut enabled_flags = visibility_flags.clone();
         if self.cfg.render_subtract_mask_from_silk || differentiate {
@@ -727,20 +727,27 @@ impl BoardAdapter {
             status.report("Calculating plated copper", Severity::Info);
             let mut front = layers.front_plated_copper_polys.take().expect("plated polygons");
             let mut back = layers.back_plated_copper_polys.take().expect("plated polygons");
-            if let Some(mask) = layers.layers_poly.get(&F_MASK) {
-                front.boolean_intersection(mask);
-            }
-            if let Some(mask) = layers.layers_poly.get(&B_MASK) {
-                back.boolean_intersection(mask);
-            }
+            let (front_mask, back_mask) = (layers.layers_poly.get(&F_MASK), layers.layers_poly.get(&B_MASK));
+            rayon::join(
+                || {
+                    if let Some(mask) = front_mask {
+                        front.boolean_intersection(mask);
+                    }
+                },
+                || {
+                    if let Some(mask) = back_mask {
+                        back.boolean_intersection(mask);
+                    }
+                },
+            );
             if let Some(poly) = layers.layers_poly.get_mut(&F_CU) {
                 poly.boolean_subtract(&front);
             }
             if let Some(poly) = layers.layers_poly.get_mut(&B_CU) {
                 poly.boolean_subtract(&back);
             }
-            convert_polygon_to_triangles(&mut front, layers.plated_pads_front.as_mut().expect("plated pads"), biu as f32);
-            convert_polygon_to_triangles(&mut back, layers.plated_pads_back.as_mut().expect("plated pads"), biu as f32);
+            let (front_pads, back_pads) = (layers.plated_pads_front.as_mut().expect("plated pads"), layers.plated_pads_back.as_mut().expect("plated pads"));
+            rayon::join(|| convert_polygon_to_triangles(&mut front, front_pads, biu as f32), || convert_polygon_to_triangles(&mut back, back_pads, biu as f32));
             layers.front_plated_copper_polys = Some(front);
             layers.back_plated_copper_polys = Some(back);
         }
@@ -762,12 +769,10 @@ impl BoardAdapter {
         }
 
         status.report("Simplify holes contours", Severity::Info);
-        for layer in &layer_ids {
-            if let Some(poly) = layers.layer_hole_od_polys.get_mut(layer) {
-                poly.simplify();
-                layers.layer_hole_id_polys.get_mut(layer).expect("an inner hole polygon").simplify();
-            }
-        }
+        let hole_layers: Vec<PcbLayerId> = layer_ids.iter().copied().filter(|layer| layers.layer_hole_od_polys.contains_key(layer)).collect();
+        let mut hole_polys: Vec<&mut ShapePolySet> = layers.layer_hole_od_polys.iter_mut().filter(|(layer, _)| hole_layers.contains(layer)).map(|(_, poly)| poly).collect();
+        hole_polys.extend(layers.layer_hole_id_polys.iter_mut().filter(|(layer, _)| hole_layers.contains(layer)).map(|(_, poly)| poly));
+        hole_polys.par_iter_mut().for_each(|poly| poly.simplify());
         status.report("Build BVH for holes and vias", Severity::Info);
         self.layers = layers;
         Ok(())

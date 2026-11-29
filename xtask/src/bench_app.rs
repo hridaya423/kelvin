@@ -483,9 +483,20 @@ fn measure_gesture(app: &Path, adapter: &Adapter, gesture: &Gesture, board: &str
         return vec![unavailable(&cpu, board, adapter, "ms", format!("the app exited with {}", run.status))];
     }
     let spans = frame_times::windows(gesture.action, &script);
-    let samples: Vec<f64> = frame_times::read_frames(&trace).iter().filter(|frame| spans.iter().any(|(from, to)| frame.t_ms >= *from && frame.t_ms <= *to)).map(|frame| frame.cpu_ms).collect();
+    let waits = headless_waits(&run);
+    let mut frames = frame_times::read_frames(&trace);
+    for &(at, waited) in &waits {
+        if let Some(frame) = frames.iter_mut().find(|frame| frame.t_ms >= at - 0.5) {
+            frame.cpu_ms = (frame.cpu_ms - waited).max(0.0);
+        }
+    }
+    let samples: Vec<f64> = frames.iter().filter(|frame| spans.iter().any(|(from, to)| frame.t_ms >= *from && frame.t_ms <= *to)).map(|frame| frame.cpu_ms).collect();
     println!("bench-app: {} on {}: {} frames", gesture.name, adapter.label, samples.len());
-    let mut rows = vec![Row { measurement: cpu, board: board.into(), adapter: adapter.label.into(), unit: "ms", samples, summary: None, bar: Some(adapter.bar_ms), note: String::new() }];
+    let note = match waits.iter().map(|&(_, waited)| waited).reduce(f64::max) {
+        Some(longest) => format!("{} headless waits for the pick thread taken out of their frames, longest {longest:.1} ms", waits.len()),
+        None => String::new(),
+    };
+    let mut rows = vec![Row { measurement: cpu, board: board.into(), adapter: adapter.label.into(), unit: "ms", samples, summary: None, bar: Some(adapter.bar_ms), note }];
     if let (Some(scene), Some(ui)) = (gpu_stats(&run, "scene gpu"), gpu_stats(&run, "ui+composite gpu")) {
         rows.push(Row {
             measurement: gpu,
@@ -499,6 +510,17 @@ fn measure_gesture(app: &Path, adapter: &Adapter, gesture: &Gesture, board: &str
         });
     }
     rows
+}
+
+fn headless_waits(run: &Run) -> Vec<(f64, f64)> {
+    run.lines
+        .iter()
+        .filter_map(|(_, line)| {
+            let rest = line.strip_prefix("kelvin: headless pick wait ")?;
+            let (waited, at) = rest.split_once(" ms at ")?;
+            Some((at.strip_suffix(" ms")?.parse().ok()?, waited.parse().ok()?))
+        })
+        .collect()
 }
 
 fn measure_memory(app: &Path, adapter: &Adapter, board: &str, project: &Path, runs: usize, evidence: &mut Vec<String>) -> Row {

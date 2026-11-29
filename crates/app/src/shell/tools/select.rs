@@ -3,7 +3,10 @@
 // eeschema/tools/sch_selection_tool.cpp.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
+
+use kelvin_engine::core::PickGeometry;
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
@@ -76,11 +79,16 @@ struct Press {
     mods: Modifiers,
 }
 
+enum Stage {
+    Warm(Receiver<()>),
+    Guess(Receiver<board::Decided>, Arc<PickGeometry>, V2),
+}
+
 struct Pending {
     at: [f32; 2],
     mods: Modifiers,
     since: f64,
-    warmed: Receiver<()>,
+    stage: Stage,
 }
 
 struct CellDrag {
@@ -427,30 +435,58 @@ fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
 
 fn pick(s: &mut State, point: [f32; 2], mods: Modifiers) {
     s.tools.select.pending = None;
-    if !cfg!(test)
-        && s.ui.view == View::Board
-        && let Some(warmed) = board::warm_later(s, world(s, point), ACCURACY_PIXELS * per_point(s))
-    {
-        s.tools.select.pending = Some(Pending { at: point, mods, since: s.ui.now, warmed });
+    if cfg!(test) || s.ui.view != View::Board {
+        select_point(s, point, mods);
         return;
     }
-    select_point(s, point, mods);
+    let (at, accuracy) = (world(s, point), ACCURACY_PIXELS * per_point(s));
+    if let Some(warmed) = board::warm_later(s, at, accuracy) {
+        s.tools.select.pending = Some(Pending { at: point, mods, since: s.ui.now, stage: Stage::Warm(warmed) });
+        return;
+    }
+    board::leave_group_outside(s, at);
+    match board::gather(s, at, accuracy, mods) {
+        board::Gathered::Picked(picked) => choose(s, point, at, mods, picked, |_, _| true, |_, _, _| {}),
+        board::Gathered::Guess(guess) => {
+            let (decided, geometry) = board::guess_later(s, guess);
+            s.tools.select.pending = Some(Pending { at: point, mods, since: s.ui.now, stage: Stage::Guess(decided, geometry, at) });
+        }
+    }
+}
+
+fn wait<T>(done: &Receiver<T>, since: f64, now: f64) -> Result<T, TryRecvError> {
+    match (rune::is_headless(), now >= since + HEADLESS_PICK_WAIT) {
+        (true, false) => Err(TryRecvError::Empty),
+        (true, true) => {
+            let started = std::time::Instant::now();
+            let found = done.recv().map_err(|_| TryRecvError::Disconnected);
+            eprintln!("kelvin: headless pick wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, now * 1000.0);
+            found
+        }
+        (false, _) => done.try_recv(),
+    }
 }
 
 pub fn take_pick(s: &mut State, tx: &mut Tx) -> bool {
     let Some(pending) = &s.tools.select.pending else { return false };
-    let warmed = match (rune::is_headless(), s.ui.now >= pending.since + HEADLESS_PICK_WAIT) {
-        (true, false) => Err(TryRecvError::Empty),
-        (true, true) => pending.warmed.recv().map_err(|_| TryRecvError::Disconnected),
-        (false, _) => pending.warmed.try_recv(),
+    let waited = match &pending.stage {
+        Stage::Warm(warmed) => wait(warmed, pending.since, s.ui.now).map(|()| None),
+        Stage::Guess(decided, ..) => wait(decided, pending.since, s.ui.now).map(Some),
     };
-    if warmed == Err(TryRecvError::Empty) {
+    if matches!(waited, Err(TryRecvError::Empty)) {
         let busy_at = pending.since + BUSY_DELAY;
         tx.wake_at(if rune::is_headless() || s.ui.now >= busy_at { s.ui.now + BUSY_DELAY } else { busy_at });
         return s.ui.now >= busy_at;
     }
-    let Some(Pending { at, mods, .. }) = s.tools.select.pending.take() else { return false };
-    pick(s, at, mods);
+    let Some(Pending { at, mods, stage, .. }) = s.tools.select.pending.take() else { return false };
+    let finished = match (waited, stage) {
+        (Ok(Some(decided)), Stage::Guess(_, geometry, world)) => board::finish_later(s, &geometry, decided).map(|picked| (picked, world)),
+        _ => None,
+    };
+    match finished {
+        Some((picked, world)) => choose(s, at, world, mods, picked, |_, _| true, |_, _, _| {}),
+        None => pick(s, at, mods),
+    }
     true
 }
 
@@ -467,7 +503,11 @@ pub fn select_point_trimmed(s: &mut State, point: [f32; 2], mods: Modifiers, kee
     if matches!(s.ui.view, View::Board | View::Footprint) {
         board::leave_group_outside(s, at);
     }
-    let mut picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
+    let picked = editor(s).point(s, at, ACCURACY_PIXELS * per_point(s), mods);
+    choose(s, point, at, mods, picked, keep, trim);
+}
+
+fn choose(s: &mut State, point: [f32; 2], at: V2, mods: Modifiers, mut picked: Picked, keep: impl Fn(&State, &Candidate) -> bool, trim: impl Fn(&State, V2, &mut Vec<Candidate>)) {
     picked.kept.retain(|c| keep(s, c));
     trim(s, at, &mut picked.kept);
     if picked.kept.is_empty() && !picked.rejected.is_empty() {

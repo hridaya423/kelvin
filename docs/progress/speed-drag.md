@@ -78,3 +78,5 @@ UI pass on the UHD 770 (`ui+composite` p50 over the whole run): click 8.7 ms (13
 - **The start of a move** builds the courtyard session, the snap index and the uuid map once per engine revision (from the timers: the board clone 76 ms, the snap index 135 ms in its first form, the footprint boxes about 40 ms). It is one frame at the press, not a drag frame; it was the cost of every drag frame before.
 - **The max of the drag run** (108 ms RTX, 130 ms UHD 770) is not explained; the drag runs of the loop had a max of 22 ms (RTX) and 61 ms (UHD 770).
 - The canvas GPU time of the drag on the UHD 770 (scene p50 36.7 ms) is the board re-render of the moving footprint: `crates/render`, item of `speed/uhd-gpu-3`.
+- **Memory:** the courtyard session keeps one clone of the board from the first move until the next move after an edit (before, each call made and dropped one). Not measured; the memory-at-rest rows of `bench-app` do not move a footprint.
+- Not started: Rune's `memo` for the static panels (item 6 (b)); the hit index of `Scene::translate` (`crates/render/src/scene.rs`, `hit.rs`).

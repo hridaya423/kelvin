@@ -190,15 +190,28 @@ pub fn shape_hit_area(shape: &EdaShape, area: Area, accuracy: i32, max_error: i3
     }
 }
 
-pub fn text_hit_point(board: &Board, footprint: Option<&Footprint>, text: &Text, position: V2, accuracy: i32) -> bool {
-    let base = &text.base;
-    let mut accuracy = accuracy;
-    if text.knockout {
-        accuracy += knockout_text_margin(base.size, base.effective_pen_width());
+pub struct TextHitBox {
+    rect: Box2I,
+    margin: i32,
+    pos: V2,
+    rotation: crate::geom::eda_angle::EdaAngle,
+}
+
+impl TextHitBox {
+    pub fn of(board: &Board, footprint: Option<&Footprint>, text: &Text) -> TextHitBox {
+        let base = &text.base;
+        let margin = if text.knockout { knockout_text_margin(base.size, base.effective_pen_width()) } else { 0 };
+        let angle = draw_rotation(base, footprint.is_some());
+        TextHitBox { rect: text_box(board, footprint, text), margin, pos: base.pos, rotation: geom_angle(-angle) }
     }
-    let rect = text_box(board, footprint, text).inflated_by(accuracy);
-    let angle = draw_rotation(base, footprint.is_some());
-    rect.contains(get_rotated_around(position, base.pos, geom_angle(-angle)))
+
+    pub fn hit(&self, position: V2, accuracy: i32) -> bool {
+        self.rect.inflated_by(accuracy + self.margin).contains(get_rotated_around(position, self.pos, self.rotation))
+    }
+}
+
+pub fn text_hit_point(board: &Board, footprint: Option<&Footprint>, text: &Text, position: V2, accuracy: i32) -> bool {
+    TextHitBox::of(board, footprint, text).hit(position, accuracy)
 }
 
 fn box_hit(rect: &Box2I, bbox: &Box2I, area: Area, accuracy: i32) -> bool {

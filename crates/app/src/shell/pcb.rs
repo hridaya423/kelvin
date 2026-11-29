@@ -3,7 +3,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
 use kelvin_app::canvas::fit_scale;
-use kelvin_engine::core::{DocId, Engine};
+use kelvin_engine::core::{DocId, Engine, PickGeometry};
 use kelvin_engine::geom::V2;
 use kelvin_engine::geom::box2::Box2I;
 use kelvin_engine::kiid::Kiid;
@@ -58,6 +58,7 @@ pub struct Pcb {
     marker_zoom: f64,
     pub extent: (V2, V2),
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
+    geometry: PickGeometry,
     picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
     nets: HashMap<i32, Vec<ItemId>>,
 }
@@ -127,6 +128,7 @@ impl Pcb {
             marker_zoom: zoom,
             extent,
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
+            geometry: PickGeometry::new(board),
             picks: picks(board),
             nets: nets(board),
         };
@@ -564,6 +566,10 @@ impl Pcb {
         let side = self.side();
         let (a, c) = (side(V2::new(b.left(), b.top())), side(V2::new(b.right(), b.bottom())));
         Some((V2::new(a.x.min(c.x), a.y.min(c.y)), V2::new(a.x.max(c.x), a.y.max(c.y))))
+    }
+
+    pub fn geometry(&self) -> &PickGeometry {
+        &self.geometry
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {

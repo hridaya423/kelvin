@@ -866,7 +866,7 @@ mod tests {
             while at.y <= hi.y {
                 at.x = lo.x;
                 while at.x <= hi.x {
-                    let distance = board::footprint_hull_distance(board, footprint, at, slop).unwrap();
+                    let distance = board::footprint_hull_distance(s.pcb.as_ref().unwrap().geometry(), board, f, at, slop).unwrap();
                     if hull.collide_point(at, 0, None, None) {
                         assert_eq!(distance, 0.0, "a point inside the hull is at distance 0");
                         inside += 1;

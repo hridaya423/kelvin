@@ -250,6 +250,21 @@ impl BoardScene {
         self.items.get(&item).map_or(0, |e| e.handles.len())
     }
 
+    pub fn digest(&self) -> Vec<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut out = self.scene.digest();
+        let mut h = DefaultHasher::new();
+        let mut layers: Vec<_> = self.layers.iter().collect();
+        layers.sort_unstable();
+        layers.hash(&mut h);
+        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (item, &e.handles, e.deps)).collect();
+        items.sort_unstable();
+        items.hash(&mut h);
+        (&self.owners, self.bounds).hash(&mut h);
+        out.push(h.finish());
+        out
+    }
+
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
         if let Some(e) = self.items.get(&item) {
             for &h in &e.handles {

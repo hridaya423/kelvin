@@ -452,6 +452,49 @@ impl Scene {
         }
     }
 
+    pub fn digest(&self) -> Vec<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let floats = |h: &mut DefaultHasher, values: &[f32]| values.iter().for_each(|v| v.to_bits().hash(h));
+        let mut out: Vec<u64> = self
+            .layers
+            .iter()
+            .map(|layer| {
+                let mut h = DefaultHasher::new();
+                floats(&mut h, &layer.style.color);
+                floats(&mut h, &[layer.style.opacity]);
+                layer.style.visible.hash(&mut h);
+                layer.palette.iter().for_each(|c| floats(&mut h, c));
+                bytemuck::cast_slice::<GpuPrim, u8>(&layer.prims.items).hash(&mut h);
+                bytemuck::cast_slice::<GpuTri, u8>(&layer.tris.items).hash(&mut h);
+                layer.prims.live.hash(&mut h);
+                layer.tris.live.hash(&mut h);
+                layer.prims.free.hash(&mut h);
+                layer.tris.free.hash(&mut h);
+                merge_dirty(layer.prims.dirty.clone()).hash(&mut h);
+                merge_dirty(layer.tris.dirty.clone()).hash(&mut h);
+                for placed in &layer.images {
+                    (placed.handle, placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba).hash(&mut h);
+                }
+                layer.knockout.map(|k| (k.group, k.clear)).hash(&mut h);
+                layer.diff.hash(&mut h);
+                h.finish()
+            })
+            .collect();
+        let mut h = DefaultHasher::new();
+        floats(&mut h, &self.background);
+        floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
+        (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
+        for slot in &self.slots {
+            (slot.layer, &slot.prims, &slot.tris, slot.bounds).hash(&mut h);
+        }
+        self.emphasis.items.hash(&mut h);
+        self.lods.items.iter().for_each(|l| floats(&mut h, l));
+        self.tints.items.hash(&mut h);
+        (merge_dirty(self.emphasis.dirty.clone()), merge_dirty(self.lods.dirty.clone()), merge_dirty(self.tints.dirty.clone())).hash(&mut h);
+        out.push(h.finish());
+        out
+    }
+
     fn encode(&mut self, shape: &Shape, id: u32) {
         self.scratch_prims.clear();
         self.scratch_tris.clear();
@@ -532,17 +575,20 @@ impl<T: Pod + Zeroable> Pool<T> {
     }
 
     pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
-        let mut dirty = std::mem::take(&mut self.dirty);
-        dirty.sort_by_key(|r| r.start);
-        let mut merged: Vec<Range<u32>> = Vec::with_capacity(dirty.len());
-        for r in dirty {
-            match merged.last_mut() {
-                Some(last) if r.start <= last.end + 64 => last.end = last.end.max(r.end),
-                _ => merged.push(r),
-            }
-        }
-        merged
+        merge_dirty(std::mem::take(&mut self.dirty))
     }
+}
+
+fn merge_dirty(mut dirty: Vec<Range<u32>>) -> Vec<Range<u32>> {
+    dirty.sort_by_key(|r| r.start);
+    let mut merged: Vec<Range<u32>> = Vec::with_capacity(dirty.len());
+    for r in dirty {
+        match merged.last_mut() {
+            Some(last) if r.start <= last.end + 64 => last.end = last.end.max(r.end),
+            _ => merged.push(r),
+        }
+    }
+    merged
 }
 
 #[cfg(test)]

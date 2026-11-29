@@ -6,7 +6,7 @@ The orchestrator of the speed phase keeps this list. Source of each number: `doc
 
 | Rank | Item | Measured now | Target | Branch | State |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Click freezes the app at button release: 5 of 15 single clicks | 2.8 to 24.5 s, both adapters | every click frame under 8.33 ms; work that is longer runs off the frame with feedback | `speed/click` | in work |
+| A1 | Click freezes the app at button release: 5 of 15 single clicks | 2.8 to 24.5 s, both adapters | every click frame under 8.33 ms; work that is longer runs off the frame with feedback | `speed/click`, then `speed/click-2` | first cure merged 2026-11-29 (`78692626c`): click frame max 22,937 ms to 781 ms (RTX), 24,511 to 862 ms (UHD 770), the agent's numbers on a loaded machine. Still over the bar: 0.1 to 0.8 s on a dense spot. A1b in work: fill the pick cache in the background, cheaper coverage ratio, pick off the frame |
 | A2 | `BoardScene::build` and the CPU part of the first frame | 2,495 to 2,881 ms; vme-wren 5,470 ms; first frame CPU 732 ms | under 500 ms on jetson (all cores, same scene bytes) | `speed/scene-build` | merged 2026-11-29: build 2,646 to 490-684 ms (orchestrator's run), vme-wren 5,807 to 1,235 ms (agent); scene digests equal on 30 boards. Rest: one earcut of a 167,342-point polygon, 0.7 to 1.0 s |
 | A3 | GPU time of a frame on the UHD 770 | scene pass 49 ms, UI and composite 23 to 28 ms: 13 frames a second | under 16.7 ms for the sum | `speed/uhd-gpu` | in work |
 | A4 | Engine open of a board | 2,120 ms (the parse alone is 553 ms); vme-wren 4,773 ms | waits for the batch scoreboard (load against KiCad) | | not started |

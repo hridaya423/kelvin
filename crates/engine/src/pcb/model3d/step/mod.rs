@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
+use rayon::prelude::*;
 use truck_meshalgo::prelude::*;
 use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
 use truck_stepio::r#in::ruststep::{
@@ -386,13 +387,16 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
             meshes.edge_extremes.extend(extremes.iter().map(|p| apply(matrix, *p).map(|c| c * scale)));
         }
     }
-    for entry in &shell.cfs_faces {
-        let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
-        let Ok(mut piece) = table.to_compressed_shell(&one) else { continue };
-        if piece.faces.len() != 1 {
-            continue;
-        }
-        let Some((corners, triangles)) = mesh_piece(&mut piece, &extent, tolerance) else { continue };
+    let faces: Vec<_> = shell
+        .cfs_faces
+        .par_iter()
+        .map(|entry| {
+            let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
+            let mut piece = table.to_compressed_shell(&one).ok().filter(|piece| piece.faces.len() == 1)?;
+            mesh_piece(&mut piece, &extent, tolerance).map(|mesh| (entry, mesh))
+        })
+        .collect();
+    for (entry, (corners, triangles)) in faces.into_iter().flatten() {
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         for matrix in &matrices {
             let positions: Vec<[f64; 3]> = corners.iter().map(|p| apply(matrix, *p).map(|c| c * scale)).collect();

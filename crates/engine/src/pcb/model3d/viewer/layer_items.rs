@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use rayon::prelude::*;
+
 use crate::geom::convert_basic_shapes_to_polygon::{
     transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon, transform_ring_to_polygon,
 };
@@ -549,17 +551,25 @@ impl BoardAdapter {
                     }
                 }
             }
-            for (zone_index, zone) in self.board.zones.iter().enumerate() {
-                for layer in zone.layers.seq() {
-                    if let Some(mut container) = layers.layer_map.remove(&layer) {
-                        layers.layer_item_runs.entry(layer).or_default().mark(container.len(), BoardItemRef::Zone(zone_index as u32));
-                        self.add_solid_areas_shapes(zone, &mut container, layer);
-                        layers.layer_map.insert(layer, container);
-                    }
-                    if opengl_thickness {
-                        if let Some(poly) = layers.layers_poly.get_mut(&layer) {
-                            poly.append_set(&zone.fill_poly_set(layer));
-                        }
+            let zone_layers: Vec<(usize, PcbLayerId)> = self.board.zones.iter().enumerate().flat_map(|(zone_index, zone)| zone.layers.seq().into_iter().map(move |layer| (zone_index, layer))).collect();
+            let zone_shapes: Vec<Option<Vec<Object2d>>> = zone_layers
+                .par_iter()
+                .map(|&(zone_index, layer)| {
+                    layers.layer_map.contains_key(&layer).then(|| {
+                        let mut shapes = Vec::new();
+                        self.add_solid_areas_shapes(&self.board.zones[zone_index], &mut shapes, layer);
+                        shapes
+                    })
+                })
+                .collect();
+            for (&(zone_index, layer), shapes) in zone_layers.iter().zip(zone_shapes) {
+                if let (Some(container), Some(shapes)) = (layers.layer_map.get_mut(&layer), shapes) {
+                    layers.layer_item_runs.entry(layer).or_default().mark(container.len(), BoardItemRef::Zone(zone_index as u32));
+                    container.extend(shapes);
+                }
+                if opengl_thickness {
+                    if let Some(poly) = layers.layers_poly.get_mut(&layer) {
+                        poly.append_set(&self.board.zones[zone_index].fill_poly_set(layer));
                     }
                 }
             }

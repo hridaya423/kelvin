@@ -676,8 +676,20 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
     let material_mode = MaterialMode::from_setting(render.render_material_mode);
     let mut material_map: HashMap<String, Vec<Arc<Material>>> = HashMap::new();
     let biu = adapter.biu_to_3d_units;
+    let base_paths: Vec<String> = adapter.board.footprints.iter().map(|footprint| cache.footprint_library_path(footprint)).collect();
+    let shown: Vec<bool> = adapter.board.footprints.iter().map(|footprint| !footprint.models.is_empty() && adapter.is_footprint_shown(footprint)).collect();
+    let requests: Vec<(&str, &str)> = adapter
+        .board
+        .footprints
+        .iter()
+        .zip(&base_paths)
+        .zip(&shown)
+        .filter(|(_, shown)| **shown)
+        .flat_map(|((footprint, base_path), _)| footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()).map(move |model| (model.filename.as_str(), base_path.as_str())))
+        .collect();
+    cache.preload(&requests);
     for (footprint_index, footprint) in adapter.board.footprints.iter().enumerate() {
-        if footprint.models.is_empty() || !adapter.is_footprint_shown(footprint) {
+        if !shown[footprint_index] {
             continue;
         }
         let zpos = adapter.footprint_z_pos(footprint.is_flipped());
@@ -691,9 +703,9 @@ fn load_3d_models(builder: &mut Builder, cache: &mut ModelCache) {
         }
         let modelunit_to_3d_units_factor = (biu * IU_PER_MM) as f32;
         fp_matrix = glm::scale_matrix(&fp_matrix, [modelunit_to_3d_units_factor; 3]);
-        let footprint_base_path = cache.footprint_library_path(footprint);
+        let footprint_base_path = &base_paths[footprint_index];
         for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
-            let Some(loaded) = cache.get_model(&model.filename, &footprint_base_path) else { continue };
+            let Some(loaded) = cache.get_model(&model.filename, footprint_base_path) else { continue };
             let [offset, rotation, scale] = [model.offset, model.rotation, model.scale].map(|v| v.map(|x| x as f32));
             let mut model_matrix = glm::translate(&fp_matrix, offset);
             model_matrix = glm::rotate(&model_matrix, -(rotation[2] / 180.0) * std::f32::consts::PI, [0.0, 0.0, 1.0]);

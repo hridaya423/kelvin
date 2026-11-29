@@ -38,6 +38,12 @@ A 3D object is 208 bytes: 666,249 objects on jetson are 138 MB. The 14 GB are in
 
 `C:/kelvin-build/tmp-bench/rt/ref`: 19 boards (the 6 bench boards, 9 demos, 2 `qa/data` boards; copies in `C:/kelvin-build/tmp-bench/rt/corpus`), 3 views each: top 1600 x 900; bottom 800 x 450; perspective 800 x 450 with `--rotate "-45,0,45" --quality high --floor` (shadows, reflections, procedural textures, post process). Scripts: `rt/refs.sh <dir>` (the `--rotate` of its third view is broken; `rt/persp.sh <dir>` renders that view). Two repeated renders were byte-identical to the first.
 
+## Done
+
+1. `1f1db5020`: the CSG layer items share their 2D objects (`Arc<Object2dTraced>` in `BvhContainer2d`, `Item2d::Single` and `LayerItem2d::object_b`). jetson 24.7 s to 11.4 s, peak working set 14,472 MB to 1,260 MB; video 835 MB to 396 MB. 57 of 57 reference pictures byte-identical.
+2. The 3D models load on all cores: `ModelCache::preload` loads the files of the board with rayon before the scene loop (IDF and EMN stay in the loop: their colour counter depends on the load order), and the STEP loader meshes the faces of a shell with rayon and adds them in face order. kit-dev model stage 4.8 s to 0.9 to 1.6 s (machine at 84 to 99 % CPU from other builds); the long pole is now the ruststep parse of the largest file (0.54 s for the 1.9 MB TQFP-144).
+3. The zone fills are triangulated per (zone, layer) on all cores and appended in the old order, as KiCad's zone loop of `create_layer_items.cpp` runs on threads. vme-wren 43.3 s to 24.0 s, peak 8,065 MB to 1,634 MB (with 1 and 2). 57 of 57 reference pictures byte-identical with all threads and with `RAYON_NUM_THREADS=1`.
+
 ## Plan, in the order of gain
 
 1. Share the 2D objects between the containers and the CSG items (`Arc`), as KiCad shares pointers.

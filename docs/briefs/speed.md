@@ -4,6 +4,24 @@ This brief is for the orchestrator session that starts after correctness is 100 
 
 Read `AGENTS.md` and `docs/handoff.md` first. The safety rules stay: the user's files, the session boundary (rule 31), the network rule, the disk floor of drive C, every child agent on `claude-sonnet-5-5`, at most fifteen child agents.
 
+## Start of the phase: 2026-11-29
+
+The user started the phase on 2026-11-29 with these words: "ok start on the speed & performance/optimization phase. make it feel incredibly done." This section wins where it conflicts with the text below it.
+
+**State.** Parity work is finished (first bullet of `progress.md`). `dev` compiles and its tests pass (engine 2,799, other crates 1,691, integration 100). No agent runs. Drive C had 77 GB free on 2026-11-29; the floor is 20 GB. No relay thread exists any more: the orchestrator decides, and reports to the user.
+
+**How to work.** No lane process: no rounds, no tags, no reports for their own sake. The orchestrator (Fable) does not implement; it measures, profiles, ranks and merges. Child agents on `claude-sonnet-5-5` build one item each (`delegate_task`, target `{"providerInstanceId":"claudeAgent","model":"claude-sonnet-5-5"}`), at most fifteen at one time, each in an existing worktree under `C:/Users/mukes/.t3/worktrees/kicadrust/` with its own build directory. Each brief has a time limit, names the benchmark and the gate that prove the item, and says "never end your turn while a run is in progress". The user complained on 2026-11-26 about a small job that took 5 hours because an agent repeated hour-long gate runs: an agent loops on a small cut and runs the whole gate once at the end. Merge flow and gate commands: `docs/handoff.md`.
+
+**Order of work.**
+1. The scoreboard, before any optimization: one command (`cargo xtask bench`, new) that runs each job of the benchmark set in Kelvin's `perf` build and in KiCad 10.0.8 on the same boards copied to drive C, and writes one table (`docs/speed/scoreboard.md`: job, board, KiCad time, Kelvin time, ratio, Kelvin peak memory). KiCad side: `kicad-cli` through `xtask/src/kicad_cli.rs` for the jobs it has; KiCad's Python (`C:/kelvin-build/kpy`) for board load, zone fill, connectivity and DRC timing where `kicad-cli` cannot isolate them. App side: start to first frame, open board to first frame, scene build, frame times of pan, zoom, click, drag, resize on both GPUs.
+2. Profile the worst ratios and the slowest absolute times that a user feels (open a large board, refill zones, run DRC, move a footprint with live checks, pan and zoom, start the app). Write the ranked list in `docs/speed/ranked.md` with the expected gain of each item.
+3. Give each item to an agent. An item merges when the scoreboard shows its gain and its gate gives identical results.
+4. Repeat from 2 until no ranked item has a measured gain of 10 % or more. Then report to the user: the polish phase is the user's.
+
+**The bar.** "Feel incredibly done" means the felt things, not only ratios: no user action on the largest corpus board waits without feedback; every frame of pan, zoom, click and drag is under 8.33 ms on the RTX card and under 16.7 ms on the UHD 770; the app shows its first frame fast; every batch job is faster than KiCad, and by a wide margin where KiCad already uses all cores.
+
+**Measurements that need the desktop.** An agent runs in session 0. Offscreen wgpu timing worked there before (`cargo xtask frame-times`). For a measurement that needs a real window or the KiCad GUI, write an `#[ignore]` test or a script; the orchestrator runs it in the user's session through `C:/kelvin-build/run-interactive-tests.cmd` and a one-time Interactive scheduled task that it removes after the run (the user ordered this route for the interactive tests on 2026-11-26; `progress.md` has the method). Agents never use that route. A KiCad GUI oracle needs the settings copy of `xtask/fixtures/savecopy/savecopy_oracle.py` (prompt flags and global library tables), else pcbnew shows its setup wizard.
+
 ## The rulings (the relay, 2026-11-23 19:42)
 
 1. **A speed change does not change a result.** No file that Kelvin writes, and no number or order in an output, differs after it. The full gates on the whole corpus prove it for each change: `cargo xtask roundtrip`, each `cargo xtask oracle <kind>` that the change can reach, and the test suite.

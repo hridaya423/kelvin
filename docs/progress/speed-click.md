@@ -55,3 +55,20 @@ Split of the slowest pick in t6 (519 ms): the hull test loop 162 ms (the first h
 ## Proof of identical results
 
 - Snapshots: `C:/kelvin-build/tmp-bench-app/click/snap.sh <tag>` runs the `perf` app on jetson with (a) one click on the module connector, which opens the disambiguation menu (J1, C404), and (b) the 15 clicks of the bench, which end with a selected segment and its properties panel. The baseline came from the unchanged code (the change stashed, a `perf` build of `0fd68a764`); `menu-before.png` and `menu-after.png` are byte-identical, `end-before.png` and `end-after.png` are byte-identical. Judged by eye: the menu shows "Footprint J1", "Footprint C404"; the end state shows "/Recovery USB/USBC2_ID Segment" on In7.Cu with its fields.
+- Tests: `cargo te pcb_select_point` 7 passed; `cargo test -p kelvin-app --bin kelvin-app -- tools::board tools::select board_pick click` 96 passed, 1 ignored (not a touched test), among them `the_distance_of_a_footprint_is_the_distance_to_its_hull_and_nothing_beyond_the_slop`. `cargo check --workspace --all-targets` passes. `cargo xtask comments`: 0 forbidden.
+
+## Results: the whole `cargo xtask bench-app` (2026-11-29 17:52, measured from `0fd68a764` plus this change, 1 `cargo`/`rustc` process at the start)
+
+| Row (jetson) | Adapter | Before p50 / p95 / max | After p50 / p95 / max |
+| --- | --- | --- | --- |
+| click (selection) frame CPU | RTX 4070 Ti | 5.4 / 9.5 / 22,937 ms | 7.9 / 14.6 / 781 ms |
+| click (selection) frame CPU | UHD 770 | 8.6 / 12.3 / 24,511 ms | 11.2 / 18.3 / 862 ms |
+
+The machine was busier during the after run than during the before run: rows that this change does not touch got slower too (pan frame CPU on the RTX card p50 7.3 → 10.4 ms, p95 10.0 → 13.8 ms; drag p50 8.5 → 10.1 ms). The p50 and p95 of the click rows rose by the same factor, so the change did not raise them; the max fell by a factor of 29.
+
+## What is still over the bar, and why
+
+- A click on a dense spot still takes one frame of 0.1 to 0.8 s. The rest is work that the exact port does once per new spot: the first convex hull of each footprint under the cursor (the 699-pad connector takes about 35 ms alone), and KiCad's coverage ratio of each footprint candidate (a boolean intersection of the hull with the pads, texts and other candidates; it depends on the set of candidates, so no cache across clicks can hold it). The coverage pass runs on all cores; one ratio of the connector is its floor.
+- Next steps, in order of gain: (1) build every footprint hull and text box on a background thread right after `Pcb::new` (needs the cache behind an `Arc` and a board copy for that thread; the connectivity thread already gets one); (2) run the pick of the select tool off the frame at `Phase::Up`, with a busy cursor, when the candidate count is high: the pick reads `State`, so it needs a snapshot of the inputs of `tools::board::point`; (3) the `Pcb` rebuild after every board change throws the cache away; the incremental scene work of A2 (`speed/scene-build`) should keep `PickGeometry` entries of untouched footprints.
+- The p95 of the click rows (14.6 ms RTX) is the frame cost of the canvas around a click (the same as pan at 13.8 ms in the same run), not the pick: A6 owns it.
+- The address-keyed parts of `PickGeometry` (text areas, own covers, text outlines) and the index-keyed parts rely on `Pcb` being built again after each board change, as `footprint_boxes` and `picks` do already.

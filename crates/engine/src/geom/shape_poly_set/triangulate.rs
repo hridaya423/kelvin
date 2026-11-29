@@ -96,24 +96,16 @@ impl ShapePolySet {
                     flattened.add_hole(self.chole(ii, jj), -1);
                 }
                 flattened.clear_arcs();
-                let started = std::time::Instant::now();
                 if flattened.has_holes() || flattened.is_self_intersecting() {
                     flattened.fracture(true);
-                    crate::pcb::zone_fill::profile::add("tri_fracture", started.elapsed());
-                    let started = std::time::Instant::now();
                     flattened.split_self_touching_outlines();
-                    crate::pcb::zone_fill::profile::add("tri_split_touching", started.elapsed());
                 } else if simplify {
                     flattened.simplify();
                 }
-                let started = std::time::Instant::now();
                 let mut partitions = partition_poly_into_regular_cell_grid(&flattened, 10_000_000);
-                crate::pcb::zone_fill::profile::add("tri_partition", started.elapsed());
-                let started = std::time::Instant::now();
                 if triangulate(&mut partitions, ii, &mut triangulated_polys) {
                     self.triangulation_valid = true;
                 }
-                crate::pcb::zone_fill::profile::add("tri_triangulate", started.elapsed());
             }
         } else {
             let mut tmp_set = self.clone();

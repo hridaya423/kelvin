@@ -156,9 +156,7 @@ impl ShapePolySet {
         if simplify {
             self.simplify();
         }
-        let started = std::time::Instant::now();
         self.polys.par_iter_mut().for_each(fracture_single_cache_friendly);
-        crate::pcb::zone_fill::profile::add("geom_fracture_loop", started.elapsed());
     }
 
     pub fn rebuild_holes_from_contours(&mut self) {

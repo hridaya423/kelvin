@@ -101,7 +101,7 @@ impl Filler<'_> {
         let max_extents = with_fillets.as_ref().unwrap_or(&flat);
         let mut smoothed = flat.clone();
 
-        let (same_net, other_net) = super::profile::time("smoothed_interacting", || self.interacting_zones(zone, layer));
+        let (same_net, other_net) = self.interacting_zones(zone, layer);
         for &same in &same_net {
             let same_info = &self.zones[same];
             let same_poly = flattened(self, same);

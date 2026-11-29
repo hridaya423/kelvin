@@ -117,14 +117,6 @@ fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
     None
 }
 
-struct SearchTimer(std::time::Instant);
-
-impl Drop for SearchTimer {
-    fn drop(&mut self) {
-        crate::pcb::zone_fill::profile::add("scw_search", self.0.elapsed());
-    }
-}
-
 struct OutlineIndex {
     edges: Vec<(V2, V2, u32)>,
     tree: RTree<usize, i32>,
@@ -219,18 +211,14 @@ impl ShapePolySet {
     fn find_exterior_waist(&self, index: &OnceCell<OutlineIndex>, outline: &ShapeLineChain) -> Option<(usize, usize)> {
         let count = outline.point_count() as usize;
         if count < BRUTE_FORCE_WAIST_LIMIT && !may_have_waist(outline) {
-            crate::pcb::zone_fill::profile::add("scw_brute_skip", std::time::Duration::ZERO);
             return None;
         }
-        let started = std::time::Instant::now();
         let mut rtree: RTree<usize, i64> = RTree::new();
         let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
         for i in 0..count {
             let (a, b) = seg_at(i);
             rtree.insert([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], i);
         }
-        crate::pcb::zone_fill::profile::add("scw_rtree_build", started.elapsed());
-        let _search = SearchTimer(std::time::Instant::now());
         for i in 0..count {
             let (a, b) = seg_at(i);
             let seg = Seg::new(a, b);
@@ -244,7 +232,7 @@ impl ShapePolySet {
                 if (oa == a && ob == b) || (oa == b && ob == a) {
                     return true;
                 }
-                if seg.approx_collinear(&other, 10) && crate::pcb::zone_fill::profile::time("scw_waist_check", || self.is_exterior_waist(index, &seg, &other)) {
+                if seg.approx_collinear(&other, 10) && self.is_exterior_waist(index, &seg, &other) {
                     found = Some((i, j));
                     return false;
                 }
@@ -275,7 +263,6 @@ impl ShapePolySet {
                 let size2 = if b1 <= a0 { a0 - b1 + 1 } else { count - b1 + a0 + 1 };
                 let lc1 = ring(outline, a1, size1);
                 let lc2 = ring(outline, b1, size2);
-                crate::pcb::zone_fill::profile::add("scw_split", std::time::Duration::ZERO);
                 index = OnceCell::new();
                 self.polys[poly_idx][0] = lc1;
                 self.polys.push(vec![lc2]);

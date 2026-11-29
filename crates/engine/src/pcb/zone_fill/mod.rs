@@ -4,7 +4,6 @@
 mod connect;
 mod copper;
 mod hatch;
-pub mod profile;
 pub(crate) mod items;
 mod spokes;
 #[cfg(test)]
@@ -74,9 +73,8 @@ pub struct FillReport {
 }
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
-    profile::time("update_teardrops", || update_teardrops(board, rules));
+    update_teardrops(board, rules);
     let report = fill_every_zone(board, rules);
-    profile::dump();
     report
 }
 
@@ -317,7 +315,7 @@ impl<'a> Filler<'a> {
 
     fn fill_single_zone(&self, zone: usize, layer: PcbLayerId, caches: &mut FillCaches) -> Option<ShapePolySet> {
         let board_outline = self.state.board_outline_valid.then(|| self.state.board_outline.clone());
-        let (max_extents, smoothed) = profile::time("smoothed_poly", || self.build_smoothed_poly(zone, layer, board_outline.as_ref(), true))?;
+        let (max_extents, smoothed) = self.build_smoothed_poly(zone, layer, board_outline.as_ref(), true)?;
         let smoothed = smoothed.unwrap_or_default();
         if self.zones[zone].zone.is_on_copper_layer() {
             Some(self.fill_copper_zone(zone, layer, &smoothed, &max_extents, caches))
@@ -465,7 +463,7 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     let order = fill_order(&zones, to_fill);
     let index: HashMap<FillKey, usize> = order.iter().enumerate().map(|(i, &key)| (key, i)).collect();
     let state_view: &FillState = state;
-    let successors: Vec<Vec<usize>> = profile::time("first_pass_dependencies", || {
+    let successors: Vec<Vec<usize>> = {
         order
             .par_iter()
             .map(|&dependency| {
@@ -473,7 +471,7 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
                 candidates.map(|(waiter, _)| waiter).collect()
             })
             .collect()
-    });
+    };
     let in_degree: Vec<AtomicUsize> = (0..order.len()).map(|_| AtomicUsize::new(0)).collect();
     for &waiter in successors.iter().flatten() {
         in_degree[waiter].fetch_add(1, AtomicOrdering::Relaxed);
@@ -483,21 +481,19 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     let live = LiveFills { index, slots: (0..order.len()).map(|_| OnceLock::new()).collect() };
     let caches: Vec<Mutex<FillCaches>> = (0..order.len()).map(|_| Mutex::default()).collect();
     let workers = Workers::new(board, rules, connectivity, parts);
-    let index = profile::time("item_boxes", || BoardIndex::new(board, &workers));
+    let index = BoardIndex::new(board, &workers);
     let work = |i: usize| {
         if cancelled(rules) {
             return;
         }
         let (z, layer) = order[i];
-        let started = std::time::Instant::now();
         let filled = workers.with(|worker| {
             let filler = Filler::new(worker, &zones, Some(&index), state_view, Some(&live), rules.iterative_refill);
             let mut item_caches = FillCaches::default();
-            let filled = profile::time("first_pass_total", || filler.fill_single_zone(z, layer, &mut item_caches));
+            let filled = filler.fill_single_zone(z, layer, &mut item_caches);
             *caches[i].lock().expect("no fill panics") = item_caches;
             filled
         });
-        profile::item(format!("fill {z} {layer:?}"), started.elapsed());
         if let Some(fill) = filled {
             let _ = live.slots[i].set(fill);
             if let Some(progress) = rules.progress {
@@ -505,7 +501,7 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
             }
         }
     };
-    profile::time("first_pass_wall", || run_dag(&successors, &in_degree, &seeds, &work));
+    run_dag(&successors, &in_degree, &seeds, &work);
     if cancelled(rules) {
         return None;
     }
@@ -518,9 +514,9 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
 }
 
 pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
-    let mut connectivity = profile::time("connectivity_build", || ConnectivityData::build(board));
+    let mut connectivity = ConnectivityData::build(board);
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
-    profile::time("set_conditional_flashing", || set_conditional_flashing(board, board_cu, rules.design.max_error));
+    set_conditional_flashing(board, board_cu, rules.design.max_error);
 
     let mut to_fill: Vec<FillKey> = Vec::new();
     let mut islands_map: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>> = BTreeMap::new();
@@ -544,13 +540,11 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     }
 
     let parts = {
-        let setup = std::time::Instant::now();
         let expr = expr_board(board, rules, &connectivity);
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
         state.worst_clearance = max_clearance_value(&engine, &expr);
         state.biggest_clearance = biggest_clearance_value(&engine, &expr);
         let (valid, outline) = board_polygon_outlines(board, true);
-        profile::item("setup expr engine outline".into(), setup.elapsed());
         state.board_outline_valid = valid;
         state.board_outline = outline;
         RuleParts { courtyards: expr.courtyards, component_classes: expr.component_classes }
@@ -578,8 +572,8 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         progress.keep_refreshing();
     }
 
-    profile::time("islands_refresh_connectivity", || refresh_zones_in_connectivity(&mut connectivity, board, islands_map.keys().copied()));
-    profile::time("islands_map", || connectivity.fill_isolated_islands_map(board, &mut islands_map));
+    refresh_zones_in_connectivity(&mut connectivity, board, islands_map.keys().copied());
+    connectivity.fill_isolated_islands_map(board, &mut islands_map);
     if cancelled(rules) {
         return FillReport { refill_converged: true };
     }
@@ -609,7 +603,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
                 continue;
             }
             let poly = state.fills.get_mut(&(z as usize, layer)).expect("every fill item has a fill");
-            if profile::time("remove_islands", || remove_islands(&mut board.zones[z as usize], layer, poly, &layer_islands.isolated_outlines)) {
+            if remove_islands(&mut board.zones[z as usize], layer, poly, &layer_islands.isolated_outlines) {
                 removed_island_layers.insert((z, layer));
             }
             if cancelled(rules) {
@@ -619,7 +613,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
     }
 
     let mut refill = Refill { board, rules, parts: &parts, connectivity: &mut connectivity, zones, state: &mut state };
-    let refill_converged = profile::time("refill_total", || refill.run(&removed_island_layers, &initially_fully_isolated));
+    let refill_converged = refill.run(&removed_island_layers, &initially_fully_isolated);
     if cancelled(rules) {
         return FillReport { refill_converged };
     }
@@ -628,9 +622,9 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         progress.keep_refreshing();
     }
 
-    profile::time("remove_islands_outside_board", || remove_islands_outside_board(board, zones, &mut state));
-    profile::time("publish", || publish_fills(board, &state, &to_fill));
-    profile::time("reevaluate_flashing", || reevaluate_flashing(board, board_cu));
+    remove_islands_outside_board(board, zones, &mut state);
+    publish_fills(board, &state, &to_fill);
+    reevaluate_flashing(board, board_cu);
     FillReport { refill_converged }
 }
 
@@ -907,7 +901,7 @@ impl Refill<'_> {
         if !self.rules.iterative_refill {
             return true;
         }
-        let seeds = profile::time("refill_seeds", || self.same_net_overlap_seeds());
+        let seeds = self.same_net_overlap_seeds();
         if removed_island_layers.is_empty() && seeds.is_empty() {
             return true;
         }
@@ -915,10 +909,7 @@ impl Refill<'_> {
         changed.extend(seeds);
         let mut progress_reported = false;
         for iteration in 0..MAX_REFILL_ITERATIONS {
-            let to_refill = profile::time("refill_candidates", || self.candidates(&changed));
-            if profile::enabled() {
-                eprintln!("zone-profile refill iteration {iteration} items {}", to_refill.len());
-            }
+            let to_refill = self.candidates(&changed);
             if to_refill.is_empty() {
                 break;
             }
@@ -933,11 +924,11 @@ impl Refill<'_> {
                 }
             }
             let before: Vec<u128> = to_refill.iter().map(|&(z, layer)| hash_of(&self.state.fills[&(z as usize, layer)])).collect();
-            profile::time("refill_wave", || self.refill_wave(&to_refill));
+            self.refill_wave(&to_refill);
             if cancelled(self.rules) {
                 return true;
             }
-            profile::time("refill_islands", || self.remove_refill_islands(&to_refill, initially_fully_isolated));
+            self.remove_refill_islands(&to_refill, initially_fully_isolated);
             if cancelled(self.rules) {
                 return true;
             }
@@ -1030,7 +1021,6 @@ impl Refill<'_> {
         let board: &Board = self.board;
         let state: &FillState = self.state;
         let zones = zone_infos(board);
-        let snapshot_started = std::time::Instant::now();
         let mut snapshot: HashMap<FillKey, ShapePolySet> = HashMap::new();
         for (i, info) in zones.iter().enumerate() {
             if info.zone.is_rule_area {
@@ -1044,18 +1034,15 @@ impl Refill<'_> {
                 }
             }
         }
-        profile::item("refill snapshot".into(), snapshot_started.elapsed());
         let iterative = self.rules.iterative_refill;
         let workers = Workers::new(board, self.rules, connectivity, self.parts);
         let refilled: Vec<Option<Refilled>> = items
             .par_iter()
             .map(|&(z, layer)| {
-                let started = std::time::Instant::now();
                 let refilled = workers.with(|worker| {
                     let filler = Filler::new(worker, &zones, None, state, None, iterative);
                     filler.refill_zone_from_cache(z as usize, layer, &snapshot)
                 });
-                profile::item(format!("refill {z} {layer:?}"), started.elapsed());
                 refilled
             })
             .collect();

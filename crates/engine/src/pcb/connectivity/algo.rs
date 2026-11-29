@@ -200,7 +200,6 @@ impl ConnectivityAlgo {
             .collect();
         let jobs: Vec<(u32, PcbLayerId)> =
             zones.iter().flat_map(|&z| board.enabled_layers.and(board.zones[z as usize].layers).seq().into_iter().map(move |layer| (z, layer))).collect();
-        let triangulate_started = std::time::Instant::now();
         let zone_layers: Vec<Vec<ZoneLayer>> = jobs
             .par_iter()
             .map(|&(z, layer)| {
@@ -209,8 +208,6 @@ impl ConnectivityAlgo {
                 (0..fill.outline_count()).map(|j| ZoneLayer::new(&fill, layer, j, is_teardrop(zone))).collect()
             })
             .collect();
-        crate::pcb::zone_fill::profile::add("conn_triangulate", triangulate_started.elapsed());
-        let insert_started = std::time::Instant::now();
         let mut zone_layers = jobs.iter().map(|&(z, _)| z).zip(zone_layers).peekable();
         for &z in &zones {
             let item = ItemRef::Zone(z);
@@ -224,7 +221,6 @@ impl ConnectivityAlgo {
             }
             self.mark_item_net_as_dirty(board, item);
         }
-        crate::pcb::zone_fill::profile::add("conn_insert", insert_started.elapsed());
     }
 
     pub fn remove(&mut self, board: &Board, item: ItemRef) -> bool {

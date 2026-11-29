@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use rayon::prelude::*;
+
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
 use crate::geom::shape::{Shape, ShapeRef, ShapeType};
@@ -37,9 +39,9 @@ impl ParentShape {
 #[derive(Clone)]
 enum Subshape {
     Whole,
-    Compound(usize),
-    Triangle { poly: i32, triangle: usize },
-    Hole(ShapeSegment),
+    Compound(u32),
+    Triangle { poly: i32, triangle: u32 },
+    Hole(Box<ShapeSegment>),
 }
 
 #[derive(Clone)]
@@ -54,17 +56,17 @@ impl ItemWithShape {
         match &self.subshape {
             Subshape::Whole => self.parent_shape.as_ref(),
             Subshape::Compound(index) => match self.parent_shape.as_ref() {
-                ShapeRef::Compound(compound) => compound.shapes()[*index].as_ref(),
+                ShapeRef::Compound(compound) => compound.shapes()[*index as usize].as_ref(),
                 _ => unreachable!("a compound subshape has a compound parent"),
             },
             Subshape::Triangle { poly, triangle } => match self.parent_shape.as_ref() {
                 ShapeRef::PolySet(set) => {
                     let tpoly = set.triangulated_polygon(*poly);
-                    ShapeRef::Tri(TriRef { tri: tpoly.triangles()[*triangle], parent: tpoly })
+                    ShapeRef::Tri(TriRef { tri: tpoly.triangles()[*triangle as usize], parent: tpoly })
                 }
                 _ => unreachable!("a triangle has a polygon parent"),
             },
-            Subshape::Hole(hole) => ShapeRef::Segment(hole),
+            Subshape::Hole(hole) => ShapeRef::Segment(&**hole),
         }
     }
 
@@ -101,6 +103,57 @@ pub fn effective_parent_shape(board: &ExprBoard, item: ItemId, layer: PcbLayerId
         return ParentShape::Shape(Arc::new(Shape::Null));
     }
     ParentShape::Shape(Arc::new(board.effective_shape(item, layer)))
+}
+
+fn entries_of(
+    board: &ExprBoard,
+    item: ItemId,
+    shape: ParentShape,
+    worst_clearance: i32,
+    atomic_tables: bool,
+    mut emit: impl FnMut(Box2I, ItemWithShape),
+) {
+    let kicad_type = item.kicad_type(board.board);
+    let parent = match item {
+        ItemId::TableCell { table, .. } if atomic_tables => ItemId::Drawing(table),
+        ItemId::FpTableCell { footprint, table, .. } if atomic_tables => ItemId::FpDrawing { footprint, drawing: table },
+        _ => item,
+    };
+    let subshapes: Vec<Subshape> = match shape.as_ref() {
+        whole if !whole.has_indexable_subshapes() => vec![Subshape::Whole],
+        ShapeRef::Compound(compound) => (0..compound.shapes().len() as u32).map(Subshape::Compound).collect(),
+        ShapeRef::PolySet(set) => (0..set.triangulated_poly_count() as i32)
+            .flat_map(|poly| (0..set.triangulated_polygon(poly).get_triangle_count() as u32).map(move |triangle| Subshape::Triangle { poly, triangle }))
+            .collect(),
+        _ => vec![Subshape::Whole],
+    };
+    for subshape in subshapes {
+        let entry = ItemWithShape { parent, parent_shape: shape.clone(), subshape };
+        if entry.shape().shape_type() == ShapeType::Null {
+            continue;
+        }
+        let mut bbox = entry.shape().bbox(0);
+        bbox.inflate_by(worst_clearance);
+        emit(bbox, entry);
+    }
+    if kicad_type == PCB_PAD_T && pad_has_hole(board, item) {
+        if let Some(hole) = board.effective_hole_shape(item) {
+            let mut bbox = hole.bbox(0);
+            bbox.inflate_by(worst_clearance);
+            emit(bbox, ItemWithShape { parent, parent_shape: shape, subshape: Subshape::Hole(Box::new(hole)) });
+        }
+    }
+}
+
+pub fn entry_shape(board: &ExprBoard, item: ItemId, ref_layer: PcbLayerId) -> Option<ParentShape> {
+    if item.kicad_type(board.board) == PCB_FIELD_T {
+        if let ItemRef::PcbField(field) = item.view(board.board) {
+            if !field.text.base.visible {
+                return None;
+            }
+        }
+    }
+    Some(effective_parent_shape(board, item, ref_layer))
 }
 
 fn pad_has_hole(board: &ExprBoard, item: ItemId) -> bool {
@@ -140,44 +193,39 @@ impl DrcRtree {
         atomic_tables: bool,
     ) {
         assert!(target_layer != UNDEFINED_LAYER, "an R-tree entry has a layer");
-        let kicad_type = item.kicad_type(board.board);
-        if kicad_type == PCB_FIELD_T {
-            if let ItemRef::PcbField(field) = item.view(board.board) {
-                if !field.text.base.visible {
-                    return;
-                }
-            }
+        if let Some(shape) = entry_shape(board, item, ref_layer) {
+            self.insert_shape(board, item, target_layer, shape, worst_clearance, atomic_tables);
         }
-        let parent = match item {
-            ItemId::TableCell { table, .. } if atomic_tables => ItemId::Drawing(table),
-            ItemId::FpTableCell { footprint, table, .. } if atomic_tables => ItemId::FpDrawing { footprint, drawing: table },
-            _ => item,
-        };
-        let shape = effective_parent_shape(board, item, ref_layer);
-        let subshapes: Vec<Subshape> = match shape.as_ref() {
-            whole if !whole.has_indexable_subshapes() => vec![Subshape::Whole],
-            ShapeRef::Compound(compound) => (0..compound.shapes().len()).map(Subshape::Compound).collect(),
-            ShapeRef::PolySet(set) => (0..set.triangulated_poly_count() as i32)
-                .flat_map(|poly| (0..set.triangulated_polygon(poly).get_triangle_count()).map(move |triangle| Subshape::Triangle { poly, triangle }))
-                .collect(),
-            _ => vec![Subshape::Whole],
-        };
-        for subshape in subshapes {
-            let entry = ItemWithShape { parent, parent_shape: shape.clone(), subshape };
-            if entry.shape().shape_type() == ShapeType::Null {
-                continue;
-            }
-            let mut bbox = entry.shape().bbox(0);
-            bbox.inflate_by(worst_clearance);
-            self.push(target_layer, &bbox, entry);
+    }
+
+    pub fn insert_shape(
+        &mut self,
+        board: &ExprBoard,
+        item: ItemId,
+        target_layer: PcbLayerId,
+        shape: ParentShape,
+        worst_clearance: i32,
+        atomic_tables: bool,
+    ) {
+        entries_of(board, item, shape, worst_clearance, atomic_tables, |bbox, entry| self.push(target_layer, &bbox, entry));
+    }
+
+    pub fn insert_shapes(&mut self, board: &ExprBoard, shapes: Vec<(ItemId, PcbLayerId, ParentShape)>, worst_clearance: i32, atomic_tables: bool) {
+        let mut pending: Vec<Vec<([i32; 2], [i32; 2], u32)>> = (0..self.trees.len()).map(|_| Vec::new()).collect();
+        let items = &mut self.items;
+        for (item, target_layer, shape) in shapes {
+            let layer_pending = &mut pending[target_layer.0 as usize];
+            entries_of(board, item, shape, worst_clearance, atomic_tables, |bbox, entry| {
+                items.push(entry);
+                let (min, max) = rect(&bbox);
+                layer_pending.push((min, max, (items.len() - 1) as u32));
+            });
         }
-        if kicad_type == PCB_PAD_T && pad_has_hole(board, item) {
-            if let Some(hole) = board.effective_hole_shape(item) {
-                let mut bbox = hole.bbox(0);
-                bbox.inflate_by(worst_clearance);
-                self.push(target_layer, &bbox, ItemWithShape { parent, parent_shape: shape.clone(), subshape: Subshape::Hole(hole) });
+        self.trees.par_iter_mut().zip(pending).for_each(|(tree, entries)| {
+            for (min, max, index) in entries {
+                tree.insert(min, max, index);
             }
-        }
+        });
     }
 
     pub fn clear(&mut self) {
@@ -351,24 +399,7 @@ impl DrcRtree {
         max_clearance: i32,
         mut progress_reporter: impl FnMut(&mut C, usize, usize) -> bool,
     ) {
-        let mut pairs: Vec<(LayerPair, u32, u32)> = Vec::new();
-        for &pair in layer_pairs {
-            let (ref_layer, target_layer) = pair;
-            for ref_index in ref_tree.on_layer_indices(ref_layer) {
-                let ref_entry = &ref_tree.items[ref_index as usize];
-                let mut bbox = ref_entry.shape().bbox(0);
-                bbox.inflate_by(max_clearance);
-                let (min, max) = rect(&bbox);
-                if let Some(tree) = self.tree(target_layer) {
-                    tree.search(min, max, |test_index| {
-                        if self.items[test_index as usize].parent != ref_entry.parent {
-                            pairs.push((pair, ref_index, test_index));
-                        }
-                        true
-                    });
-                }
-            }
-        }
+        let pairs = self.colliding_pair_candidates(ref_tree, layer_pairs, max_clearance);
         let mut colliding: HashSet<(ItemId, ItemId)> = HashSet::new();
         let count = pairs.len();
         for (done, (pair, ref_index, test_index)) in pairs.into_iter().enumerate() {
@@ -393,6 +424,40 @@ impl DrcRtree {
                 colliding.insert(key);
             }
         }
+    }
+
+    pub fn colliding_pair_candidates(&self, ref_tree: &DrcRtree, layer_pairs: &[LayerPair], max_clearance: i32) -> Vec<(LayerPair, u32, u32)> {
+        let per_pair: Vec<Vec<(LayerPair, u32, u32)>> = layer_pairs
+            .par_iter()
+            .map(|&pair| {
+                let (ref_layer, target_layer) = pair;
+                let Some(tree) = self.tree(target_layer) else { return Vec::new() };
+                let ref_indices = ref_tree.on_layer_indices(ref_layer);
+                let found: Vec<Vec<(LayerPair, u32, u32)>> = ref_indices
+                    .par_iter()
+                    .map(|&ref_index| {
+                        let ref_entry = &ref_tree.items[ref_index as usize];
+                        let mut bbox = ref_entry.shape().bbox(0);
+                        bbox.inflate_by(max_clearance);
+                        let (min, max) = rect(&bbox);
+                        let mut pairs = Vec::new();
+                        tree.search(min, max, |test_index| {
+                            if self.items[test_index as usize].parent != ref_entry.parent {
+                                pairs.push((pair, ref_index, test_index));
+                            }
+                            true
+                        });
+                        pairs
+                    })
+                    .collect();
+                found.concat()
+            })
+            .collect();
+        per_pair.concat()
+    }
+
+    pub fn entry(&self, index: u32) -> &ItemWithShape {
+        &self.items[index as usize]
     }
 
     pub fn size(&self) -> usize {

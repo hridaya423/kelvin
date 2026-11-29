@@ -58,6 +58,7 @@ pub struct Board {
     pub legacy: LegacySettings,
     pub file_name: String,
     pub project: Option<super::text_vars::BoardProject>,
+    pub zone_triangulations: super::connectivity::algo::ZoneTriangulations,
 }
 
 impl Default for Board {
@@ -108,6 +109,7 @@ impl Default for Board {
             legacy: LegacySettings::default(),
             file_name: String::new(),
             project: None,
+            zone_triangulations: Default::default(),
         }
     }
 }

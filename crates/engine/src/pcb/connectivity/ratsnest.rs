@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/ratsnest/ratsnest_data.cpp and ratsnest_data.h, with CN_EDGE from pcbnew/connectivity/connectivity_algo.h and CN_ANCHOR::ConnectedItemsCount from connectivity_items.cpp.
 
+use std::collections::HashMap;
+
 use crate::geom::stl_sort;
 use crate::geom::{V2, V2L};
 
@@ -148,49 +150,48 @@ impl RnNet {
         }
     }
 
-    pub fn update_net(&mut self, list: &mut CnList, board: &Board) {
-        self.compute(list, board);
+    pub fn update_net(&mut self, list: &CnList, board: &Board) -> Vec<(AnchorId, i32)> {
+        let tags = self.compute(list, board);
         self.dirty = false;
+        tags
     }
 
-    fn compute(&mut self, list: &mut CnList, board: &Board) {
+    fn compute(&mut self, list: &CnList, board: &Board) -> Vec<(AnchorId, i32)> {
         if self.nodes.len() <= 2 {
             self.rn_edges.clear();
             if self.board_edges.is_empty() && self.nodes.len() == 2 {
                 let (source, target) = (self.nodes[0], self.nodes[1]);
-                list.anchors[source].tag = 0;
-                list.anchors[target].tag = 1;
                 self.rn_edges.push(CnEdge::new(source, target, 0));
-            } else {
-                for &node in &self.nodes {
-                    list.anchors[node].tag = 0;
-                }
+                return vec![(source, 0), (target, 1)];
             }
-            return;
+            return self.nodes.iter().map(|&node| (node, 0)).collect();
         }
         let mut triang_edges = Vec::with_capacity(self.nodes.len() + self.board_edges.len());
         triangulate(&self.nodes, list, board, &mut triang_edges);
         triang_edges.extend_from_slice(&self.board_edges);
         stl_sort::sort_by(&mut triang_edges, |a, b| a.weight < b.weight);
-        self.kruskal_mst(&triang_edges, list);
+        self.kruskal_mst(&triang_edges, list)
     }
 
-    fn kruskal_mst(&mut self, edges: &[CnEdge], list: &mut CnList) {
+    fn kruskal_mst(&mut self, edges: &[CnEdge], list: &CnList) -> Vec<(AnchorId, i32)> {
         let mut dset = DisjointSet::new(self.nodes.len());
         self.rn_edges.clear();
-        for (i, &node) in self.nodes.iter().enumerate() {
-            list.anchors[node].tag = i as i32;
-        }
+        let tags: Vec<(AnchorId, i32)> = self.nodes.iter().enumerate().map(|(i, &node)| (node, i as i32)).collect();
+        let tag_of: HashMap<AnchorId, usize> = tags.iter().map(|&(node, tag)| (node, tag as usize)).collect();
         for edge in edges {
             let (Some(source), Some(target)) = (edge.source, edge.target) else { continue };
             if self.node_dirty(source, list) || self.node_dirty(target, list) {
                 continue;
             }
-            let tag = |n: NodeRef| self.anchor(n, list).tag as usize;
+            let tag = |n: NodeRef| match n {
+                NodeRef::Anchor(id) => tag_of[&id],
+                NodeRef::Made(i) => self.made[i].tag as usize,
+            };
             if dset.unite(tag(source), tag(target)) && edge.weight > 0 {
                 self.rn_edges.push(*edge);
             }
         }
+        tags
     }
 
     fn connected_items_count(&self, node: NodeRef, list: &CnList, board: &Board) -> usize {

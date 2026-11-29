@@ -25,14 +25,50 @@ impl FractureEdge {
     }
 }
 
-fn process_hole(edges: &mut [FractureEdge], provoking_index: i32, edge_index: i32, bridge_index: i32) -> bool {
+struct EdgeBuckets {
+    y0: i64,
+    step: i64,
+    buckets: Vec<Vec<u32>>,
+}
+
+impl EdgeBuckets {
+    fn new(paths: &Polygon, edge_count: usize) -> EdgeBuckets {
+        let (mut low, mut high) = (i32::MAX, i32::MIN);
+        for point in paths.iter().flat_map(|path| path.cpoints()) {
+            low = low.min(point.y);
+            high = high.max(point.y);
+        }
+        let count = (edge_count / 8).max(1);
+        let step = (high as i64 - low as i64).max(0) / count as i64 + 1;
+        EdgeBuckets { y0: low as i64, step, buckets: vec![Vec::new(); count] }
+    }
+
+    fn bucket(&self, y: i32) -> usize {
+        ((y as i64 - self.y0).max(0) / self.step).min(self.buckets.len() as i64 - 1) as usize
+    }
+
+    fn insert(&mut self, edges: &[FractureEdge], range: std::ops::Range<usize>) {
+        for index in range {
+            let edge = edges[index];
+            for bucket in self.bucket(edge.p1.y.min(edge.p2.y))..=self.bucket(edge.p1.y.max(edge.p2.y)) {
+                self.buckets[bucket].push(index as u32);
+            }
+        }
+    }
+}
+
+fn process_hole(edges: &mut [FractureEdge], buckets: &mut EdgeBuckets, provoking_index: i32, edge_index: i32, bridge_index: i32) -> bool {
     let edge = edges[edge_index as usize];
     let x = edge.p1.x;
     let y = edge.p1.y;
     let mut min_dist = i32::MAX;
     let mut x_nearest = 0;
     let mut e_nearest: Option<usize> = None;
-    for i in 0..provoking_index as usize {
+    for &i in &buckets.buckets[buckets.bucket(y)] {
+        let i = i as usize;
+        if i >= provoking_index as usize {
+            continue;
+        }
         let e = edges[i];
         if !e.matches(y) {
             continue;
@@ -47,7 +83,7 @@ fn process_hole(edges: &mut [FractureEdge], provoking_index: i32, edge_index: i3
             ))
         };
         let dist = x.wrapping_sub(x_intersect);
-        if dist >= 0 && dist < min_dist {
+        if dist >= 0 && (dist < min_dist || (dist == min_dist && e_nearest.is_some_and(|nearest| i < nearest))) {
             min_dist = dist;
             x_nearest = x_intersect;
             e_nearest = Some(i);
@@ -70,6 +106,7 @@ fn process_hole(edges: &mut [FractureEdge], provoking_index: i32, edge_index: i3
         last = edges[last].next as usize;
     }
     edges[last].next = hole2outline_index;
+    buckets.insert(edges, provoking_index as usize..split_index as usize + 1);
     true
 }
 
@@ -127,9 +164,12 @@ fn fracture_single_cache_friendly(paths: &mut Polygon) {
         }
         outline = false;
     }
+    let mut buckets = EdgeBuckets::new(paths, edges.len());
+    buckets.insert(&edges, 0..paths[0].point_count() as usize);
     for info in &sorted_paths[1..] {
         if !process_hole(
             &mut edges,
+            &mut buckets,
             info.path_or_provoking_index,
             info.path_or_provoking_index + info.leftmost,
             info.y_or_bridge,

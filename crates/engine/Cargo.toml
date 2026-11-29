@@ -25,6 +25,7 @@ libloading = "0.8"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp"] }
 png = "0.17"
 libz-sys = { version = "1", default-features = false, features = ["static"] }
+rayon = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_Graphics_Printing", "Win32_Security_Credentials"] }

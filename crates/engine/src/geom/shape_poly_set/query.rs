@@ -23,22 +23,21 @@ impl ShapePolySet {
 
     pub fn is_polygon_self_intersecting(&self, polygon_index: i32) -> bool {
         let mut segments = self.collect_segments(self.citerate_segments_with_holes_outline(polygon_index));
-        sort_by(&mut segments, |a, b| {
-            let min_a_x = a.a.x.min(a.b.x);
-            let min_b_x = b.a.x.min(b.b.x);
-            min_a_x < min_b_x || (min_a_x == min_b_x && a.a.y.min(a.b.y) < b.a.y.min(b.b.y))
-        });
+        let count = segments.len() as i32;
+        segments.sort_unstable_by_key(|s| s.a.y.min(s.b.y));
         for (i, first_segment) in segments.iter().enumerate() {
+            let min_x = first_segment.a.x.min(first_segment.b.x);
             let max_x = first_segment.a.x.max(first_segment.b.x);
             let max_y = first_segment.a.y.max(first_segment.b.y);
             for second_segment in &segments[i + 1..] {
-                let min_x = second_segment.a.x.min(second_segment.b.x);
-                let min_y = second_segment.a.y.min(second_segment.b.y);
-                if max_x < min_x || (max_x == min_x && max_y < min_y) {
+                if second_segment.a.y.min(second_segment.b.y) > max_y {
                     break;
                 }
+                if second_segment.a.x.max(second_segment.b.x) < min_x || second_segment.a.x.min(second_segment.b.x) > max_x {
+                    continue;
+                }
                 let index_diff = (first_segment.index - second_segment.index).abs();
-                let adjacent = index_diff == 1 || index_diff == segments.len() as i32 - 1;
+                let adjacent = index_diff == 1 || index_diff == count - 1;
                 if !adjacent && first_segment.collide(second_segment, 0, None) {
                     return true;
                 }

@@ -32,3 +32,12 @@ Kelvin is faster than KiCad on 115 of the 140 rows (exports 2 to 20 times). The 
 Rows without a ratio: `pcb export ipc2581` on jetson (KiCad did not finish in 600 s, two times; Kelvin takes 7 to 9 s). `pcb export step` on video: KiCad exits 2 for a 3D model that the partial KiCad install lacks, Kelvin exits 0: a parity question, not a speed item. `cargo xtask kicad-cli-check` fails on `dev` for `xtask/fixtures/savecopy/savecopy-oracle.cmd:31` (older than the speed phase). The machine was not quiet during the run: ratios within 20 % of 1.0 on the slow rows are noise.
 
 Found by A2, not ranked yet: the headless first frame waits for the connectivity thread (`take_connected`), so open is now bound by engine open plus connectivity (A4, A5); a triangulation cache for zone repaints at a layer toggle (200 to 370 ms on jetson); an allocator for the app (the Windows heap slows repeated builds).
+
+## The bar since 2026-11-29 19:10 (the user: "much faster than kicad in everything")
+
+Every row of `docs/speed/scoreboard.md` at a ratio of 0.5 or lower, on a quiet machine (`docs/briefs/speed.md`, "The bar against KiCad"). 25 rows are over 1.0 and 28 rows are between 0.5 and 1.0 in the run of 2026-11-29. B1 to B4 cover zone fill, connectivity, the 3D render and DRC. The other rows over 0.5:
+
+| Rank | Item | Rows over 0.5 (ratio) | Branch | State |
+| --- | --- | --- | --- | --- |
+| B5 | Schematic jobs: load, `sch export svg`, `pdf`, `netlist`, `bom` | svg jetson 1.38, vme-wren 1.10, video 0.74, kit-dev 0.58; netlist vme-wren 1.11, jetson 0.93; bom vme-wren 0.76, jetson 0.70; pdf vme-wren 0.68, jetson 0.61; sch-load vme-wren 0.64 | `speed/sch-jobs` | in work |
+| B7 | Board jobs: load, plots, `upgrade`, STEP | board-load pic_programmer 0.81, video 0.75, kit-dev 0.74; `pcb export pdf` video 0.73, kit-dev 0.54; dxf video 0.73, kit-dev 0.59; svg video 0.67; gerbers video 0.55; `pcb upgrade --force` video 0.68; `pcb export step` pic_programmer 0.77 | `speed/board-jobs` | in work |

@@ -18,7 +18,7 @@ The orchestrator of the speed phase keeps this list. Source of each number: `doc
 
 ## Round 1, batch side against KiCad 10.0.8 (2026-11-29, `docs/speed/scoreboard.md`)
 
-Kelvin is faster than KiCad on 110 of the 137 rows (exports 2 to 20 times). The rows where Kelvin loses, or wins by too little where KiCad uses all cores:
+Kelvin is faster than KiCad on 115 of the 140 rows (exports 2 to 20 times). The rows where Kelvin loses, or wins by too little where KiCad uses all cores:
 
 | Rank | Item | KiCad | Kelvin | Target | Branch | State |
 | --- | --- | --- | --- | --- | --- | --- |

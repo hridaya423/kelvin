@@ -129,11 +129,10 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
-    for (index, item) in items.into_iter().enumerate() {
+    let units: Vec<(usize, ItemId)> = items.into_iter().enumerate().collect();
+    run.for_each_unit(&units, |run, &(index, item)| {
         check_item(run, &anti_track_keepouts, item);
-        if !run.report_progress_every(cached + index, total, 250) {
-            return false;
-        }
-    }
-    true
+        run.report_progress_every(cached + index, total, 250);
+    });
+    !run.cancelled
 }

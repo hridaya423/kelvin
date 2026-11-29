@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rayon::prelude::*;
+
 use crate::geom::shape::ErrorLoc;
 use crate::geom::shape_circle::ShapeCircle;
 use crate::geom::shape_poly_set::ShapePolySet;
@@ -262,18 +264,24 @@ pub fn run(run: &mut DrcRun) -> bool {
         items.push(item);
         true
     });
-    for (index, &item) in items.iter().enumerate() {
+    let shared = &*run;
+    let item_rules: Vec<Vec<usize>> = items
+        .par_iter()
+        .map(|&item| {
+            [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount]
+                .into_iter()
+                .map(|ty| shared.engine.eval_rules(shared.board, ty, Some(item), None, item.layer(pcb)))
+                .filter(|constraint| !constraint.is_null())
+                .filter_map(|constraint| constraint.parent_rule)
+                .collect()
+        })
+        .collect();
+    for (index, (&item, rules)) in items.iter().zip(item_rules).enumerate() {
         if !run.report_progress_every(index, items.len(), 100) {
             return false;
         }
-        for ty in [DrcConstraintType::Length, DrcConstraintType::Skew, DrcConstraintType::ViaCount] {
-            let constraint = run.engine.eval_rules(run.board, ty, Some(item), None, item.layer(pcb));
-            if constraint.is_null() {
-                continue;
-            }
-            if let Some(rule) = constraint.parent_rule {
-                item_sets.entry(rule).or_default().insert(item);
-            }
+        for rule in rules {
+            item_sets.entry(rule).or_default().insert(item);
         }
     }
     let tuning_items = length_records(run, &item_sets);

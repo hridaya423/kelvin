@@ -5,18 +5,22 @@
 
 use std::collections::HashMap;
 
+use rayon::prelude::*;
+
 use crate::progress_reporter::ProgressReporter;
 
 use super::super::expr::item::ItemId;
-use super::super::expr::ExprBoard;
+use super::super::expr::{ExprBoard, PcbExpr};
+use super::super::layer::{Lset, PcbLayerId};
 use super::super::track::BoardTrack;
 use super::cache::DrcCaches;
-use crate::libeval::drc_rule::DrcConstraintType;
+use crate::libeval::drc_rule::{DrcConstraintType, DrcRuleCondition};
 
 use super::engine::DrcEngine;
-use super::provider::{BoardState, DrcRun, RunOptions};
-use super::registry::PROVIDERS;
+use super::provider::{BoardState, DrcRun, Provider, RunOptions};
+use super::registry::{ProviderEntry, PROVIDERS};
 use super::report::Violation;
+use super::sliver_checker::find_slivers;
 
 pub fn phase_count() -> i32 {
     1 + PROVIDERS.iter().filter(|provider| provider.run.is_some() && provider.phase.is_some()).count() as i32
@@ -36,34 +40,64 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
         board.set_track_mask_margins(track_mask_margins(engine, board));
     }
     let caches = DrcCaches::generate(engine, board);
-    let mut run = DrcRun { engine, board, caches, state, options, violations: Vec::new(), progress, cancelled: false };
-    for provider in PROVIDERS {
-        let Some(func) = provider.run else { continue };
+    let copper = Lset::all_cu_mask(board.board.copper_layer_count).seq();
+    let fills: Vec<(ItemId, PcbLayerId)> = caches
+        .copper_zones
+        .iter()
+        .flat_map(|&zone| copper.iter().filter(move |&&layer| zone.is_on_layer(board.board, layer)).map(move |&layer| (zone, layer)))
+        .collect();
+    board.cache_zone_fills(&fills);
+    let mut run = DrcRun::new(engine, board, &caches, state, options, progress);
+    let providers: Vec<(&ProviderEntry, Provider)> = PROVIDERS.iter().filter_map(|provider| Some((provider, provider.run?))).collect();
+    let run_provider = |run: &mut DrcRun, &(provider, func): &(&ProviderEntry, Provider)| {
         if let Some(phase) = provider.phase
             && !report_phase(phase)
         {
-            break;
+            run.cancelled = true;
+            return;
         }
         let started = std::time::Instant::now();
-        let keep_going = func(&mut run);
+        if !func(run) {
+            run.cancelled = true;
+        }
         if std::env::var_os("KELVIN_DRC_TRACE").is_some() {
             eprintln!("provider {}: {:.2} s, {} violations", provider.name, started.elapsed().as_secs_f64(), run.violations.len());
         }
-        if !keep_going || run.cancelled {
-            break;
+    };
+    if calls_from_to(engine) {
+        let first_from_to = providers.iter().position(|(provider, _)| provider.name == "matched_length").unwrap_or(providers.len());
+        let (before, after) = providers.split_at(first_from_to);
+        rayon::join(
+            || caches.copper_slivers.get_or_init(|| find_slivers(board)),
+            || run.for_each_unit(before, run_provider),
+        );
+        if !run.cancelled {
+            board.rebuild_from_to_cache();
+            run.for_each_unit(after, run_provider);
         }
+    } else {
+        run.for_each_unit(&providers, run_provider);
     }
     run.violations
 }
 
+fn calls_from_to(engine: &DrcEngine) -> bool {
+    let mentions = |condition: Option<&DrcRuleCondition<PcbExpr>>| condition.is_some_and(|c| c.expression().to_lowercase().contains("fromto"));
+    engine.rules.iter().any(|rule| mentions(rule.condition.as_ref()) || rule.constraints.iter().any(|constraint| mentions(constraint.test.as_ref())))
+}
+
 fn track_mask_margins(engine: &DrcEngine, board: &ExprBoard) -> HashMap<ItemId, i32> {
-    let mut margins = HashMap::new();
-    for (index, entry) in board.board.tracks.iter().enumerate() {
-        let BoardTrack::Track(track) = entry else { continue };
-        let item = ItemId::Track(index as u32);
-        let constraint = engine.eval_rules(board, DrcConstraintType::SolderMaskExpansion, Some(item), None, track.layer);
-        let margin = if constraint.value.has_opt() { constraint.value.opt() } else { 0 };
-        margins.insert(item, track.clamped_mask_margin(margin));
-    }
-    margins
+    board
+        .board
+        .tracks
+        .par_iter()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let BoardTrack::Track(track) = entry else { return None };
+            let item = ItemId::Track(index as u32);
+            let constraint = engine.eval_rules(board, DrcConstraintType::SolderMaskExpansion, Some(item), None, track.layer);
+            let margin = if constraint.value.has_opt() { constraint.value.opt() } else { 0 };
+            Some((item, track.clamped_mask_margin(margin)))
+        })
+        .collect()
 }

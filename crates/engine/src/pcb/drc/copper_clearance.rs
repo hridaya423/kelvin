@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_copper_clearance.cpp.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Mutex;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
@@ -373,57 +374,6 @@ impl Clearance<'_, '_> {
         }
     }
 
-    fn test_track_clearances(&mut self) {
-        let board = self.board;
-        let pcb = board.board;
-        let copper = Lset::all_cu_mask(pcb.copper_layer_count);
-        let tree = self.run.caches.copper_item_tree(board);
-        let max_clearance = self.run.caches.max_clearance;
-        let copper_zones = self.run.caches.copper_zones.clone();
-        let mut free_pads_usage: HashMap<ItemId, i32> = HashMap::new();
-        for index in 0..pcb.tracks.len() as u32 {
-            if !self.run.report_progress(index as usize, pcb.tracks.len()) {
-                return;
-            }
-            let track = ItemId::Track(index);
-            let track_net = track.net(pcb).unwrap_or(0);
-            let track_uuid = track.uuid(pcb);
-            for layer in track.layer_set(pcb).and(copper).seq() {
-                let track_shape = board.effective_shape(track, layer);
-                let mut filter = |other: ItemId| {
-                    if is_connected(pcb, other) && other.net(pcb) == Some(track_net) {
-                        return false;
-                    }
-                    !(is_track_type(other.kicad_type(pcb)) && track_uuid > other.uuid(pcb))
-                };
-                let mut visitor = |other: ItemId| {
-                    if let ItemRef::Pad(pad) = other.view(pcb) {
-                        if pad.is_free_pad(&other.net_name(pcb))
-                            && board.effective_shape(other, layer).as_ref().collide(&track_shape.as_ref(), 0, None, None)
-                        {
-                            match free_pads_usage.get(&other) {
-                                None => {
-                                    free_pads_usage.insert(other, track_net);
-                                    return true;
-                                }
-                                Some(&net) if net == track_net => return true,
-                                Some(_) => {}
-                            }
-                        }
-                    }
-                    if !self.test_single_layer_item_against_item(track, &track_shape, layer, other) && !self.run.options.report_all_track_errors {
-                        return false;
-                    }
-                    true
-                };
-                tree.query_colliding(board, track, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
-                for &zone in &copper_zones {
-                    self.test_item_against_zone(track, zone, layer);
-                }
-            }
-        }
-    }
-
     fn test_pad_against_item(&mut self, pad_item: ItemId, pad_shape: &Shape, layer: PcbLayerId, other: ItemId) -> bool {
         let board = self.board;
         let pcb = board.board;
@@ -566,39 +516,6 @@ impl Clearance<'_, '_> {
             }
         }
         !has_error
-    }
-
-    fn test_pad_clearances(&mut self) {
-        if self.run.cancelled {
-            return;
-        }
-        let board = self.board;
-        let pcb = board.board;
-        let copper = Lset::all_cu_mask(pcb.copper_layer_count);
-        let tree = self.run.caches.copper_item_tree(board);
-        let max_clearance = self.run.caches.max_clearance;
-        let copper_zones = self.run.caches.copper_zones.clone();
-        for (f, fp) in pcb.footprints.iter().enumerate() {
-            if !self.run.report_progress(f, pcb.footprints.len()) {
-                return;
-            }
-            for p in 0..fp.pads.len() as u32 {
-                let pad = ItemId::Pad { footprint: f as u32, pad: p };
-                let pad_uuid = pad.uuid(pcb);
-                for layer in pad.layer_set(pcb).and(copper).seq() {
-                    let pad_shape = board.effective_shape(pad, layer);
-                    let mut filter = |other: ItemId| !(other.kicad_type(pcb) == PCB_PAD_T && pad_uuid > other.uuid(pcb));
-                    let mut visitor = |other: ItemId| {
-                        self.test_pad_against_item(pad, &pad_shape, layer, other);
-                        true
-                    };
-                    tree.query_colliding(board, pad, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
-                    for &zone in &copper_zones {
-                        self.test_item_against_zone(pad, zone, layer);
-                    }
-                }
-            }
-        }
     }
 
     fn is_knockout_text(&self, item: ItemId) -> bool {
@@ -857,23 +774,121 @@ fn segment_tree(segments: &[Seg]) -> RTree<u32, i32> {
     tree
 }
 
+fn test_track_clearances(run: &mut DrcRun, epsilon: i32) {
+    let board = run.board;
+    let pcb = board.board;
+    let copper = Lset::all_cu_mask(pcb.copper_layer_count);
+    let caches = run.caches;
+    let tree = caches.copper_item_tree(board);
+    let max_clearance = caches.max_clearance;
+    let free_pads_usage: Mutex<HashMap<ItemId, i32>> = Mutex::default();
+    let tracks: Vec<u32> = (0..pcb.tracks.len() as u32).collect();
+    run.for_each_unit(&tracks, |run, &index| {
+        if !run.report_progress(index as usize, pcb.tracks.len()) {
+            return;
+        }
+        let mut free_pads = if run.is_speculative() { None } else { Some(free_pads_usage.lock().expect("the lock is not poisoned")) };
+        let mut needs_ordered_run = false;
+        let mut test = Clearance { run, board, epsilon };
+        let track = ItemId::Track(index);
+        let track_net = track.net(pcb).unwrap_or(0);
+        let track_uuid = track.uuid(pcb);
+        for layer in track.layer_set(pcb).and(copper).seq() {
+            let track_shape = board.effective_shape(track, layer);
+            let mut filter = |other: ItemId| {
+                if is_connected(pcb, other) && other.net(pcb) == Some(track_net) {
+                    return false;
+                }
+                !(is_track_type(other.kicad_type(pcb)) && track_uuid > other.uuid(pcb))
+            };
+            let mut visitor = |other: ItemId| {
+                if let ItemRef::Pad(pad) = other.view(pcb) {
+                    if pad.is_free_pad(&other.net_name(pcb))
+                        && board.effective_shape(other, layer).as_ref().collide(&track_shape.as_ref(), 0, None, None)
+                    {
+                        let Some(free_pads_usage) = free_pads.as_mut() else {
+                            needs_ordered_run = true;
+                            return false;
+                        };
+                        match free_pads_usage.get(&other) {
+                            None => {
+                                free_pads_usage.insert(other, track_net);
+                                return true;
+                            }
+                            Some(&net) if net == track_net => return true,
+                            Some(_) => {}
+                        }
+                    }
+                }
+                if !test.test_single_layer_item_against_item(track, &track_shape, layer, other) && !test.run.options.report_all_track_errors {
+                    return false;
+                }
+                true
+            };
+            tree.query_colliding(board, track, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
+            if needs_ordered_run {
+                test.run.require_ordered_run();
+                return;
+            }
+            for &zone in &caches.copper_zones {
+                test.test_item_against_zone(track, zone, layer);
+            }
+        }
+    });
+}
+
+fn test_pad_clearances(run: &mut DrcRun, epsilon: i32) {
+    if run.cancelled {
+        return;
+    }
+    let board = run.board;
+    let pcb = board.board;
+    let copper = Lset::all_cu_mask(pcb.copper_layer_count);
+    let caches = run.caches;
+    let tree = caches.copper_item_tree(board);
+    let max_clearance = caches.max_clearance;
+    let footprints: Vec<usize> = (0..pcb.footprints.len()).collect();
+    run.for_each_unit(&footprints, |run, &f| {
+        if !run.report_progress(f, pcb.footprints.len()) {
+            return;
+        }
+        let mut test = Clearance { run, board, epsilon };
+        for p in 0..pcb.footprints[f].pads.len() as u32 {
+            let pad = ItemId::Pad { footprint: f as u32, pad: p };
+            let pad_uuid = pad.uuid(pcb);
+            for layer in pad.layer_set(pcb).and(copper).seq() {
+                let pad_shape = board.effective_shape(pad, layer);
+                let mut filter = |other: ItemId| !(other.kicad_type(pcb) == PCB_PAD_T && pad_uuid > other.uuid(pcb));
+                let mut visitor = |other: ItemId| {
+                    test.test_pad_against_item(pad, &pad_shape, layer, other);
+                    true
+                };
+                tree.query_colliding(board, pad, layer, layer, Some(&mut filter), Some(&mut visitor), max_clearance);
+                for &zone in &caches.copper_zones {
+                    test.test_item_against_zone(pad, zone, layer);
+                }
+            }
+        }
+    });
+}
+
 pub fn run(run: &mut DrcRun) -> bool {
     if run.caches.max_clearance <= 0 {
         return true;
     }
     let board = run.board;
     let epsilon = board.drc_epsilon();
+    if !run.is_error_limit_exceeded(DrcCode::Clearance) || !run.is_error_limit_exceeded(DrcCode::HoleClearance) {
+        test_track_clearances(run, epsilon);
+    }
+    if !run.is_error_limit_exceeded(DrcCode::Clearance)
+        || !run.is_error_limit_exceeded(DrcCode::ShortingItems)
+        || !run.is_error_limit_exceeded(DrcCode::HoleClearance)
+    {
+        test_pad_clearances(run, epsilon);
+    }
     let mut test = Clearance { run, board, epsilon };
     let exceeded = |test: &Clearance, code: DrcCode| test.limit_exceeded(code);
-    if !exceeded(&test, DrcCode::Clearance) || !exceeded(&test, DrcCode::HoleClearance) {
-        { let t = std::time::Instant::now(); test.test_track_clearances(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_track_clearances: {:.2} s", t.elapsed().as_secs_f64()); } }
-    }
-    if !exceeded(&test, DrcCode::Clearance)
-        || !exceeded(&test, DrcCode::ShortingItems)
-        || !exceeded(&test, DrcCode::HoleClearance)
-    {
-        { let t = std::time::Instant::now(); test.test_pad_clearances(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_pad_clearances: {:.2} s", t.elapsed().as_secs_f64()); } }
-    }
     if !exceeded(&test, DrcCode::Clearance) || !exceeded(&test, DrcCode::HoleClearance) {
         { let t = std::time::Instant::now(); test.test_graphic_clearances(); if std::env::var_os("KELVIN_DRC_TRACE").is_some() { eprintln!("  test_graphic_clearances: {:.2} s", t.elapsed().as_secs_f64()); } }
     }

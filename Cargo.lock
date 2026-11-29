@@ -2372,6 +2372,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "native-tls",
  "png 0.17.16",
+ "rayon",
  "regex",
  "rusqlite",
  "rustybuzz",

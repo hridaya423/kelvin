@@ -3,6 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use rayon::prelude::*;
+
 use crate::geom::eda_angle::EdaAngle;
 use crate::kiid::Kiid;
 use crate::geom::shape::ShapeRef;
@@ -27,7 +31,7 @@ use super::super::netlist_reader::Netlist;
 use super::super::track::{Via, ViaType};
 use super::cache::DrcCaches;
 use super::code::DrcCode;
-use super::engine::{Constraint, DrcEngine};
+use super::engine::{Constraint, DrcEngine, ErrorLimits};
 use super::library_parity::FootprintLibraries;
 use super::report::{MarkerLayer, Violation, ViolatingRule};
 
@@ -58,12 +62,28 @@ pub struct BoardState {
 pub struct DrcRun<'a> {
     pub engine: &'a DrcEngine,
     pub board: &'a ExprBoard<'a>,
-    pub caches: DrcCaches,
+    pub caches: &'a DrcCaches,
     pub state: &'a BoardState,
     pub options: RunOptions,
     pub violations: Vec<Violation>,
     pub progress: Option<&'a crate::progress_reporter::ProgressReporter>,
     pub cancelled: bool,
+    speculative_limits: Option<ErrorLimits>,
+    parallel_unit: bool,
+    ordered_run: bool,
+    used_codes: [AtomicU64; 2],
+}
+
+const _: () = assert!(std::mem::size_of::<ErrorLimits>() / std::mem::size_of::<i32>() <= 128);
+
+fn changed_codes(limits: &ErrorLimits, start: &ErrorLimits) -> u128 {
+    let mut changed = 0;
+    for (code, (&limit, &first)) in limits.iter().zip(start).enumerate() {
+        if (limit <= 0) != (first <= 0) {
+            changed |= 1 << code;
+        }
+    }
+    changed
 }
 
 pub type Provider = fn(&mut DrcRun) -> bool;
@@ -109,6 +129,136 @@ pub fn item_of(item: CnItemRef) -> ItemId {
 }
 
 impl<'a> DrcRun<'a> {
+    pub fn new(
+        engine: &'a DrcEngine,
+        board: &'a ExprBoard<'a>,
+        caches: &'a DrcCaches,
+        state: &'a BoardState,
+        options: RunOptions,
+        progress: Option<&'a crate::progress_reporter::ProgressReporter>,
+    ) -> DrcRun<'a> {
+        DrcRun {
+            engine,
+            board,
+            caches,
+            state,
+            options,
+            violations: Vec::new(),
+            progress,
+            cancelled: false,
+            speculative_limits: None,
+            parallel_unit: false,
+            ordered_run: false,
+            used_codes: Default::default(),
+        }
+    }
+
+    fn mark_used(&self, codes: u128) {
+        if self.speculative_limits.is_some() {
+            self.used_codes[0].fetch_or(codes as u64, Ordering::Relaxed);
+            self.used_codes[1].fetch_or((codes >> 64) as u64, Ordering::Relaxed);
+        }
+    }
+
+    fn used(&self) -> u128 {
+        self.used_codes[0].load(Ordering::Relaxed) as u128 | (self.used_codes[1].load(Ordering::Relaxed) as u128) << 64
+    }
+
+    pub fn is_speculative(&self) -> bool {
+        self.parallel_unit
+    }
+
+    pub fn require_ordered_run(&mut self) {
+        if self.parallel_unit {
+            self.ordered_run = true;
+        }
+    }
+
+    fn error_limits(&self) -> ErrorLimits {
+        self.speculative_limits.unwrap_or_else(|| self.engine.error_limits())
+    }
+
+    fn set_error_limits(&mut self, limits: ErrorLimits) {
+        match &mut self.speculative_limits {
+            Some(speculative) => *speculative = limits,
+            None => self.engine.set_error_limits(limits),
+        }
+    }
+
+    fn take_error_slot(&mut self, code: DrcCode) -> bool {
+        self.mark_used(1 << code as usize);
+        match &mut self.speculative_limits {
+            Some(limits) => {
+                let limit = &mut limits[code as usize];
+                let taken = *limit > 0;
+                if taken {
+                    *limit -= 1;
+                }
+                taken
+            }
+            None => self.engine.take_error_slot(code),
+        }
+    }
+
+    pub fn for_each_unit<T: Sync>(&mut self, units: &[T], work: impl Fn(&mut DrcRun<'a>, &T) + Sync) {
+        let mut rest = units;
+        while !rest.is_empty() && !self.cancelled {
+            rest = self.run_units(rest, &work);
+        }
+    }
+
+    fn run_units<'u, T: Sync>(&mut self, units: &'u [T], work: &(impl Fn(&mut DrcRun<'a>, &T) + Sync)) -> &'u [T] {
+        let start = self.error_limits();
+        let shared = &*self;
+        let results: Vec<(Vec<Violation>, bool, bool, u128)> = units
+            .par_iter()
+            .map(|unit| {
+                let mut child = DrcRun {
+                    violations: Vec::new(),
+                    cancelled: false,
+                    speculative_limits: Some(start),
+                    parallel_unit: true,
+                    ordered_run: false,
+                    used_codes: Default::default(),
+                    ..*shared
+                };
+                work(&mut child, unit);
+                let used = child.used();
+                (child.violations, child.ordered_run, child.cancelled, used)
+            })
+            .collect();
+        let used: Vec<u128> = results.iter().map(|result| result.3).collect();
+        for (index, (violations, ordered_run, cancelled, unit_used)) in results.into_iter().enumerate() {
+            if cancelled || self.cancelled {
+                self.cancelled = true;
+                return &[];
+            }
+            if !ordered_run {
+                let before = self.error_limits();
+                let mut kept = Vec::with_capacity(violations.len());
+                for violation in violations {
+                    if self.take_error_slot(violation.code) {
+                        kept.push(violation);
+                    }
+                }
+                if changed_codes(&self.error_limits(), &start) & unit_used == 0 {
+                    self.mark_used(unit_used);
+                    self.violations.append(&mut kept);
+                    continue;
+                }
+                self.set_error_limits(before);
+            }
+            let parallel_unit = std::mem::replace(&mut self.parallel_unit, false);
+            work(self, &units[index]);
+            self.parallel_unit = parallel_unit;
+            let changed = changed_codes(&self.error_limits(), &start);
+            if used[index + 1..].iter().any(|&later| later & changed != 0) {
+                return &units[index + 1..];
+            }
+        }
+        &[]
+    }
+
     pub fn report_progress_every(&mut self, done: usize, count: usize, delta: usize) -> bool {
         if done % delta == 0 || done + 1 == count {
             return self.report_progress(done, count);
@@ -128,13 +278,17 @@ impl<'a> DrcRun<'a> {
     }
 
     pub fn report_violation(&mut self, violation: Violation) {
-        if self.engine.take_error_slot(violation.code) {
+        if self.take_error_slot(violation.code) {
             self.violations.push(violation);
         }
     }
 
     pub fn is_error_limit_exceeded(&self, code: DrcCode) -> bool {
-        self.engine.is_error_limit_exceeded(code)
+        self.mark_used(1 << code as usize);
+        match &self.speculative_limits {
+            Some(limits) => limits[code as usize] <= 0,
+            None => self.engine.is_error_limit_exceeded(code),
+        }
     }
 
     pub fn item(&self, code: DrcCode, items: &[ItemId], position: V2, layer: PcbLayerId) -> Violation {

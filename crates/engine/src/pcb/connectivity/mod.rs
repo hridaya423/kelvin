@@ -9,6 +9,8 @@ pub mod topo_match;
 
 use std::collections::BTreeSet;
 
+use rayon::prelude::*;
+
 use crate::geom::seg::Seg;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_circle::ShapeCircle;
@@ -255,13 +257,15 @@ impl ConnectivityData {
     }
 
     fn update_ratsnest(&mut self, board: &Board) {
-        let dirty: Vec<usize> = (1..self.nets.len()).filter(|&i| self.nets[i].is_dirty() && self.nets[i].node_count() > 0).collect();
-        for &i in &dirty {
-            self.nets[i].update_net(&mut self.algo.list, board);
+        let dirty: Vec<bool> = self.nets.iter().enumerate().map(|(i, net)| i > 0 && net.is_dirty() && net.node_count() > 0).collect();
+        let list = &self.algo.list;
+        let tags: Vec<Vec<(usize, i32)>> =
+            self.nets.par_iter_mut().enumerate().filter(|(i, _)| dirty[*i]).map(|(_, net)| net.update_net(list, board)).collect();
+        for (anchor, tag) in tags.into_iter().flatten() {
+            self.algo.list.anchors[anchor].tag = tag;
         }
-        for &i in &dirty {
-            self.nets[i].optimize_rn_edges(&self.algo.list, board);
-        }
+        let list = &self.algo.list;
+        self.nets.par_iter_mut().enumerate().filter(|(i, _)| dirty[*i]).for_each(|(_, net)| net.optimize_rn_edges(list, board));
     }
 
     pub fn clear_ratsnest(&mut self) {

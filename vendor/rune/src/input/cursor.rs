@@ -33,6 +33,8 @@ pub enum Cursor {
     ZoomIn,
     /// The magnifier with a minus (CSS `zoom-out`).
     ZoomOut,
+    /// The arrow with a busy sign (CSS `progress`): the app works on something and still takes input.
+    Progress,
     /// No OS cursor (CSS `none`), for views that draw their own. It shows again as soon as the
     /// pointer leaves the element or the window, the element goes away, or the host loses the
     /// pointer: a window losing focus, an overlay hiding.

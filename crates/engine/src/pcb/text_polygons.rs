@@ -176,15 +176,35 @@ pub fn text_to_poly_set(
     text: &Text,
     knockout: bool,
     buffer: &mut ShapePolySet,
-    mut clearance: i32,
+    clearance: i32,
     max_error: i32,
     error_loc: ErrorLoc,
 ) {
+    let shape = simplified_rendered_text(board, footprint, text, max_error, error_loc);
+    rendered_text_to_poly_set(text, footprint.is_some(), shape, knockout, buffer, clearance, max_error, error_loc);
+}
+
+pub fn simplified_rendered_text(board: &Board, footprint: Option<&Footprint>, text: &Text, max_error: i32, error_loc: ErrorLoc) -> ShapePolySet {
     let shown = shown_text(board, footprint, text, 0);
     let rotation = draw_rotation(&text.base, footprint.is_some());
     let mut shape = rendered_text(&text.base, &shown, rotation, max_error, error_loc);
     shape.simplify();
+    shape
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn rendered_text_to_poly_set(
+    text: &Text,
+    in_footprint: bool,
+    mut shape: ShapePolySet,
+    knockout: bool,
+    buffer: &mut ShapePolySet,
+    mut clearance: i32,
+    max_error: i32,
+    error_loc: ErrorLoc,
+) {
     if knockout {
+        let rotation = draw_rotation(&text.base, in_footprint);
         let margin = knockout_text_margin(text.base.size, text.base.effective_pen_width());
         let mut hull = ShapePolySet::new();
         build_bounding_hull(&mut hull, &shape, margin + clearance, rotation, text.base.pos);

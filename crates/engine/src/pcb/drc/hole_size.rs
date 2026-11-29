@@ -13,27 +13,29 @@ use super::provider::DrcRun;
 pub fn run(run: &mut DrcRun) -> bool {
     let board = run.board.board;
     if !run.is_error_limit_exceeded(DrcCode::DrillOutOfRange) {
-        for (f, fp) in board.footprints.iter().enumerate() {
-            for pad in 0..fp.pads.len() as u32 {
+        let footprints: Vec<u32> = (0..board.footprints.len() as u32).collect();
+        run.for_each_unit(&footprints, |run, &footprint| {
+            for pad in 0..board.footprints[footprint as usize].pads.len() as u32 {
                 if !run.is_error_limit_exceeded(DrcCode::DrillOutOfRange) {
-                    check_pad_hole(run, ItemId::Pad { footprint: f as u32, pad });
+                    check_pad_hole(run, ItemId::Pad { footprint, pad });
                 }
             }
-        }
+        });
     }
     if !run.is_error_limit_exceeded(DrcCode::MicroviaDrillOutOfRange) || !run.is_error_limit_exceeded(DrcCode::DrillOutOfRange) {
-        for index in 0..board.tracks.len() as u32 {
+        let tracks: Vec<u32> = (0..board.tracks.len() as u32).collect();
+        run.for_each_unit(&tracks, |run, &index| {
             let item = ItemId::Track(index);
             if !matches!(item.view(board), ItemRef::Via(_)) {
-                continue;
+                return;
             }
             let exceed_micro = run.is_error_limit_exceeded(DrcCode::MicroviaDrillOutOfRange);
             let exceed_std = run.is_error_limit_exceeded(DrcCode::DrillOutOfRange);
             if exceed_micro && exceed_std {
-                break;
+                return;
             }
             check_via_hole(run, item, exceed_micro, exceed_std);
-        }
+        });
     }
     true
 }

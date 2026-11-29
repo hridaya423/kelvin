@@ -1,6 +1,6 @@
 // Port of KiCad 10.0.8 eeschema/netlist_exporters/netlist_exporter_xml.cpp (makeRoot and the parts it builds).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::geom::V2;
 use crate::kiid::Kiid;
@@ -33,13 +33,25 @@ pub struct XmlExporter<'n, 'a> {
     references_found: HashSet<String>,
     lib_parts: BTreeMap<(String, String), (usize, String)>,
     sheet_classes: Vec<(Vec<Kiid>, Vec<String>)>,
+    symbols_by_reference: HashMap<String, Vec<(usize, SymbolRef<'a>)>>,
 }
 
 impl<'n, 'a> XmlExporter<'n, 'a> {
     pub fn new(n: &'n Netlist<'a>) -> XmlExporter<'n, 'a> {
-        let mut exporter = XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new(), sheet_classes: Vec::new() };
+        let mut symbols_by_reference: HashMap<String, Vec<(usize, SymbolRef<'a>)>> = HashMap::new();
+        for sheet in n.hierarchy() {
+            for s in n.sheet_symbols(sheet) {
+                symbols_by_reference.entry(n.reference(s, sheet).to_ascii_lowercase()).or_default().push((sheet, s));
+            }
+        }
+        let mut exporter =
+            XmlExporter { n, references_found: HashSet::new(), lib_parts: BTreeMap::new(), sheet_classes: Vec::new(), symbols_by_reference };
         exporter.sheet_classes = exporter.sheet_component_classes();
         exporter
+    }
+
+    fn same_reference(&self, reference: &str) -> Vec<(usize, SymbolRef<'a>)> {
+        self.symbols_by_reference.get(&reference.to_ascii_lowercase()).cloned().unwrap_or_default()
     }
 
     fn graph(&self) -> &'n ConnectionGraph<'a> {
@@ -102,38 +114,33 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
             let reference = self.n.reference(s, sheet);
             let mut min_unit = d.unit_selection(s.2, sheet);
-            for other_sheet in self.n.hierarchy() {
-                for s2 in self.n.sheet_symbols(other_sheet) {
-                    if !self.n.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) {
-                        continue;
-                    }
-                    let unit = d.unit_selection(s2.2, sheet);
-                    let better = |current: &String| unit < min_unit || current.is_empty();
-                    let candidate = d.symbol_value(s2.0, s2.2, other_sheet);
-                    if !candidate.is_empty() && better(&value) {
-                        value = candidate;
-                    }
-                    let candidate = self.shown(s2, field_text(s2.2, FieldId::Footprint), other_sheet);
-                    if !candidate.is_empty() && better(&footprint) {
-                        footprint = candidate;
-                    }
-                    let candidate = self.shown(s2, field_text(s2.2, FieldId::Datasheet), other_sheet);
-                    if !candidate.is_empty() && better(&datasheet) {
-                        datasheet = candidate;
-                    }
-                    let candidate = self.shown(s2, field_text(s2.2, FieldId::Description), other_sheet);
-                    if !candidate.is_empty() && better(&description) {
-                        description = candidate;
-                    }
-                    for field in user_fields(s2.2) {
-                        let name = field.display_name();
-                        let present = fields.iter().any(|(n, _)| *n == name);
-                        if unit < min_unit || !present {
-                            set_field(&mut fields, name, self.shown(s2, &field.text.text, sheet));
-                        }
-                    }
-                    min_unit = min_unit.min(unit);
+            for (other_sheet, s2) in self.same_reference(&reference) {
+                let unit = d.unit_selection(s2.2, sheet);
+                let better = |current: &String| unit < min_unit || current.is_empty();
+                let candidate = d.symbol_value(s2.0, s2.2, other_sheet);
+                if !candidate.is_empty() && better(&value) {
+                    value = candidate;
                 }
+                let candidate = self.shown(s2, field_text(s2.2, FieldId::Footprint), other_sheet);
+                if !candidate.is_empty() && better(&footprint) {
+                    footprint = candidate;
+                }
+                let candidate = self.shown(s2, field_text(s2.2, FieldId::Datasheet), other_sheet);
+                if !candidate.is_empty() && better(&datasheet) {
+                    datasheet = candidate;
+                }
+                let candidate = self.shown(s2, field_text(s2.2, FieldId::Description), other_sheet);
+                if !candidate.is_empty() && better(&description) {
+                    description = candidate;
+                }
+                for field in user_fields(s2.2) {
+                    let name = field.display_name();
+                    let present = fields.iter().any(|(n, _)| *n == name);
+                    if unit < min_unit || !present {
+                        set_field(&mut fields, name, self.shown(s2, &field.text.text, sheet));
+                    }
+                }
+                min_unit = min_unit.min(unit);
             }
         } else {
             let symbol = s.2;
@@ -433,14 +440,12 @@ impl<'n, 'a> XmlExporter<'n, 'a> {
         if self.lib_symbol(s).is_some_and(|lib| lib.unit_count > 1) {
             let reference = self.n.reference(s, sheet);
             let primary = d.unit_selection(s.2, sheet);
-            for other_sheet in self.n.hierarchy() {
-                for s2 in self.n.sheet_symbols(other_sheet) {
-                    if !self.n.reference(s2, other_sheet).eq_ignore_ascii_case(&reference) || d.unit_selection(s2.2, other_sheet) == primary {
-                        continue;
-                    }
-                    symbol_sheets.push(other_sheet);
-                    names.extend(self.symbol_component_classes(s2, other_sheet));
+            for (other_sheet, s2) in self.same_reference(&reference) {
+                if d.unit_selection(s2.2, other_sheet) == primary {
+                    continue;
                 }
+                symbol_sheets.push(other_sheet);
+                names.extend(self.symbol_component_classes(s2, other_sheet));
             }
         }
         for (path, classes) in &self.sheet_classes {

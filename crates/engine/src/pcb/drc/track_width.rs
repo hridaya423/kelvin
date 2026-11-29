@@ -11,15 +11,16 @@ pub fn run(run: &mut DrcRun) -> bool {
     if run.is_error_limit_exceeded(DrcCode::TrackWidth) || !run.engine.has_rules_for_constraint_type(DrcConstraintType::TrackWidth) {
         return true;
     }
-    for index in 0..run.board.board.tracks.len() as u32 {
+    let tracks: Vec<u32> = (0..run.board.board.tracks.len() as u32).collect();
+    run.for_each_unit(&tracks, |run, &index| {
         if !run.report_progress_every(index as usize, run.board.board.tracks.len(), 250) {
-            break;
+            return;
         }
         if run.is_error_limit_exceeded(DrcCode::TrackWidth) {
-            break;
+            return;
         }
         let item = ItemId::Track(index);
-        let ItemRef::Track(track) = item.view(run.board.board) else { continue };
+        let ItemRef::Track(track) = item.view(run.board.board) else { return };
         let actual = track.width;
         let p0 = if track.mid.is_some() { track.start } else { (track.start + track.end) / 2.0 };
         let constraint = run.engine.eval_rules(run.board, DrcConstraintType::TrackWidth, Some(item), None, track.layer);
@@ -37,7 +38,7 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
         if !fail_min && !fail_max {
-            continue;
+            return;
         }
         let mut violation = run.item(DrcCode::TrackWidth, &[item], p0, track.layer);
         let mut name = constraint.name(run.engine);
@@ -51,6 +52,6 @@ pub fn run(run: &mut DrcRun) -> bool {
         }
         violation.rule = run.violating_rule(&constraint);
         run.report_violation(violation);
-    }
+    });
     true
 }

@@ -471,3 +471,95 @@ mod tests {
         let _ = fs::remove_dir_all(&folder);
     }
 }
+
+pub fn digest(args: &[&str]) -> ExitCode {
+    let [out, boards @ ..] = args else {
+        eprintln!("usage: xtask connectivity-digest <out-dir> <board.kicad_pcb>...");
+        return ExitCode::FAILURE;
+    };
+    let out = PathBuf::from(out);
+    if let Err(e) = fs::create_dir_all(&out) {
+        eprintln!("{}: {e}", out.display());
+        return ExitCode::FAILURE;
+    }
+    let mut failed = false;
+    for board_path in boards {
+        let path = PathBuf::from(board_path);
+        let mut board = match fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| pcb::parse_board(&s).map_err(|e| e.to_string())) {
+            Ok(board) => board,
+            Err(e) => {
+                println!("ERROR {}: {e}", path.display());
+                failed = true;
+                continue;
+            }
+        };
+        let mut text = String::new();
+        let started = Instant::now();
+        let mut first = build_connectivity(&mut board);
+        let seconds = started.elapsed().as_secs_f64();
+        connectivity_text(&mut text, &mut board, &mut first);
+        let started = Instant::now();
+        let mut second = build_connectivity(&mut board);
+        let second_seconds = started.elapsed().as_secs_f64();
+        connectivity_text(&mut text, &mut board, &mut second);
+        let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+        let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        if let Err(e) = fs::write(out.join(format!("{name}.txt")), &text) {
+            println!("ERROR {}: {e}", path.display());
+            failed = true;
+        }
+        println!("{hash:016x} {seconds:.3} s {second_seconds:.3} s {name}");
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+fn connectivity_text(text: &mut String, board: &mut Board, data: &mut ConnectivityData) {
+    use std::fmt::Write;
+    let list = &data.algo.list;
+    for &id in &list.order {
+        let item = &list.items[id];
+        let connected: Vec<ItemRef> = item.connected_items().iter().map(|&c| list.items[c].parent).collect();
+        let anchors: Vec<(V2, i32, Option<u64>)> = item.anchors().iter().map(|&a| (list.anchors[a].pos, list.anchors[a].tag, list.anchors[a].cluster)).collect();
+        let island = item.zone.as_ref().map(|z| z.subpoly_index);
+        let _ = writeln!(text, "item {id} {:?} t{} l{} n{} v{} board-net {} island {island:?} connected {connected:?} anchors {anchors:?}", item.parent, item.kicad_type, item.layer(), item.net(), item.valid(), board.item_net(item.parent));
+    }
+    for (label, clusters) in [("conn", &data.algo.conn_clusters), ("rats", &data.algo.ratsnest_clusters)] {
+        for cluster in clusters {
+            let _ = writeln!(text, "{label} {} net {} orphan {} conflict {} items {:?}", cluster.serial, cluster.origin_net(), cluster.is_orphaned(), cluster.is_conflicting(), cluster.items());
+        }
+    }
+    let _ = writeln!(text, "net-changes {:?}", data.algo.net_changes);
+    for net in 0..data.net_count() as i32 {
+        let _ = writeln!(text, "net {net} nodes {}", data.node_count(net));
+    }
+    for edge in data.unconnected_edges() {
+        let _ = writeln!(text, "edge {edge:?}");
+    }
+    let mut map = BTreeMap::new();
+    for (index, zone) in board.zones.iter().enumerate() {
+        if !zone.is_rule_area && zone.teardrop_type == kelvin_engine::pcb::zone::TeardropType::None {
+            let layers: &mut BTreeMap<_, _> = map.entry(index as u32).or_default();
+            for layer in zone.layers.seq() {
+                layers.insert(layer, Default::default());
+            }
+        }
+    }
+    data.fill_isolated_islands_map(board, &mut map);
+    let _ = writeln!(text, "islands {map:?}");
+    let _ = writeln!(text, "edges after islands {}", data.unconnected_edges().len());
+}
+
+pub fn engine_open_time(file: &str) -> ExitCode {
+    let started = Instant::now();
+    match kelvin_engine::core::Engine::open(std::path::Path::new(file)) {
+        Ok(engine) => {
+            println!("engine open {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+            drop(engine);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            println!("ERROR {file}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

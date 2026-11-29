@@ -494,9 +494,13 @@ pub fn plot_screen_item(plotter: &mut dyn Plotter, item: &SchItem, background: b
 }
 
 pub fn plot_screen(plotter: &mut dyn Plotter, ctx: &PlotContext) {
-    let items = &ctx.screen().items;
     let tree = tree::ScreenTree::at_plot(ctx);
     let order = plot_order(ctx, &tree);
+    plot_screen_in_order(plotter, ctx, &tree, &order);
+}
+
+pub fn plot_screen_in_order(plotter: &mut dyn Plotter, ctx: &PlotContext, tree: &tree::ScreenTree, order: &PlotOrder) {
+    let items = &ctx.screen().items;
     for &index in &order.bitmaps {
         plot_screen_item(plotter, &items[index], true, ctx);
     }

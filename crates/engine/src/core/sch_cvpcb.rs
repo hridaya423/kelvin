@@ -183,7 +183,7 @@ pub(super) fn loaded_schematic(design: &Design, project: Option<&Project>) -> Re
     let top_names = vec!["Root".to_string(); schematic.top_levels.len()];
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
-    Ok(LoadedSchematic { schematic, top_names, hierarchy, project: project.map(|project| project.file.clone()), project_dir: design.dir.clone() })
+    Ok(LoadedSchematic { schematic, top_names, hierarchy, project: project.map(|project| project.file.clone()), project_dir: design.dir.clone(), parsed_symbols: None })
 }
 
 fn component_list(design: &Design, project: Option<&Project>) -> Result<Netlist, CommandError> {

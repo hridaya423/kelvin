@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
@@ -27,6 +28,7 @@ use super::layers_panel::colors::Theme;
 use super::model::{LayerRow, Severity};
 use super::ratsnest::{self, Edge, Local, NetColorMode, Rules};
 use super::sheets::{box_of, join};
+use super::tools::board::footprint_owners;
 use super::tools::engine_item;
 
 const MARKER_ZOOM_STEP: f64 = 0.05;
@@ -58,7 +60,9 @@ pub struct Pcb {
     marker_zoom: f64,
     pub extent: (V2, V2),
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    geometry: PickGeometry,
+    geometry: Arc<PickGeometry>,
+    snapshot: Arc<Board>,
+    owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
     nets: HashMap<i32, Vec<ItemId>>,
 }
@@ -67,6 +71,54 @@ pub fn board_page_source(engine: &Engine) -> (Option<std::sync::Arc<DrawingSheet
     let sheet = engine.project.as_ref().and_then(|project| project.board_drawing_sheet_file.as_deref()).and_then(|path| read_drawing_sheet(Some(path)).ok());
     let file_name = engine.design().board.is_some().then(|| engine.design().file(DocId::Board).to_string_lossy().into_owned());
     (sheet.map(std::sync::Arc::new), file_name.unwrap_or_default())
+}
+
+fn spawn_pick_fill(board: &Board, owners: Arc<OnceLock<HashMap<Kiid, usize>>>) -> (Arc<PickGeometry>, Arc<Board>) {
+    let geometry = Arc::new(PickGeometry::new(board));
+    let snapshot = Arc::new(board.clone());
+    let (filling, board) = (geometry.clone(), snapshot.clone());
+    std::thread::Builder::new()
+        .name("kelvin-pick-fill".into())
+        .spawn(move || {
+            let started = Instant::now();
+            owners.get_or_init(|| footprint_owners(&board));
+            filling.fill(&board, || Arc::strong_count(&filling) > 1);
+            eprintln!("kelvin: pick geometry {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
+        })
+        .expect("the pick fill thread starts");
+    (geometry, snapshot)
+}
+
+pub fn spawn_pick_job<T: Send + 'static>(pcb: &Pcb, job: impl FnOnce(&Board, &PickGeometry) -> T + Send + 'static, waker: Option<Waker>) -> (Receiver<T>, Arc<PickGeometry>) {
+    let (send, done) = channel();
+    let (geometry, board) = (pcb.geometry.clone(), pcb.snapshot.clone());
+    let held = geometry.clone();
+    std::thread::Builder::new()
+        .name("kelvin-pick".into())
+        .spawn(move || {
+            let _ = send.send(job(&board, &geometry));
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the pick thread starts");
+    (done, held)
+}
+
+pub fn spawn_pick_warm(pcb: &Pcb, items: Vec<kelvin_engine::pcb::expr::item::ItemId>, pixel: f64, waker: Option<Waker>) -> Receiver<()> {
+    let (send, done) = channel();
+    let (geometry, board) = (pcb.geometry.clone(), pcb.snapshot.clone());
+    std::thread::Builder::new()
+        .name("kelvin-pick-warm".into())
+        .spawn(move || {
+            geometry.warm(&board, &items, pixel);
+            let _ = send.send(());
+            if let Some(waker) = waker {
+                waker();
+            }
+        })
+        .expect("the pick warm thread starts");
+    done
 }
 
 pub struct Connected {
@@ -104,6 +156,8 @@ impl Pcb {
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
         scene.build_hit_index();
+        let owners = Arc::new(OnceLock::new());
+        let (geometry, snapshot) = spawn_pick_fill(board, owners.clone());
         let pcb = Pcb {
             builder,
             inputs,
@@ -128,7 +182,9 @@ impl Pcb {
             marker_zoom: zoom,
             extent,
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
-            geometry: PickGeometry::new(board),
+            geometry,
+            snapshot,
+            owners,
             picks: picks(board),
             nets: nets(board),
         };
@@ -570,6 +626,14 @@ impl Pcb {
 
     pub fn geometry(&self) -> &PickGeometry {
         &self.geometry
+    }
+
+    pub fn holds(&self, geometry: &Arc<PickGeometry>) -> bool {
+        Arc::ptr_eq(&self.geometry, geometry)
+    }
+
+    pub fn footprint_owners(&self, build: impl FnOnce() -> HashMap<Kiid, usize>) -> &HashMap<Kiid, usize> {
+        self.owners.get_or_init(build)
     }
 
     pub fn step_layer_alpha(&mut self, scene: &mut Scene, layer: i32, up: bool) -> bool {

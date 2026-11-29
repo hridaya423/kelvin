@@ -4,6 +4,7 @@
 // TopLevelGroup, WithinScope), for the board editor with every layer that the board enables visible.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use serde_json::{Value as Json, json};
 
@@ -198,8 +199,8 @@ impl<'a> Candidate<'a> {
 
 pub(super) struct Scope<'a> {
     pub board: &'a Board,
-    pub connectivity: &'a ConnectivityData,
-    items: HashMap<Kiid, BoardRef<'a>>,
+    connectivity: Option<&'a ConnectivityData>,
+    items: OnceLock<HashMap<Kiid, BoardRef<'a>>>,
     parents: HashMap<Kiid, Kiid>,
     locked_groups: HashSet<Kiid>,
     generators: HashSet<Kiid>,
@@ -220,8 +221,10 @@ impl<'a> Scope<'a> {
 
     pub(super) fn with_design(design: &'a Design, filter: SelectionFilter, entered: Option<Kiid>) -> Result<Scope<'a>, CommandError> {
         let connectivity = design.connectivity().ok_or_else(|| CommandError::Refused("the design has no board".to_string()))?;
-        let board = design.pcb();
-        let items: HashMap<Kiid, BoardRef> = design.board_items().map(|(_, item)| (item.uuid(), item)).collect();
+        Scope::of_board(design.pcb(), Some(connectivity), filter, entered)
+    }
+
+    pub(super) fn of_board(board: &'a Board, connectivity: Option<&'a ConnectivityData>, filter: SelectionFilter, entered: Option<Kiid>) -> Result<Scope<'a>, CommandError> {
         let mut parents = HashMap::new();
         let mut locked_groups = HashSet::new();
         let footprint_groups = board.footprints.iter().flat_map(|footprint| footprint.groups.iter());
@@ -243,15 +246,27 @@ impl<'a> Scope<'a> {
             return Err(CommandError::argument("entered_group", format!("{id} is not a group of the board")));
         }
         let generators = board.generators.iter().map(|generator| generator.uuid).collect();
-        Ok(Scope { board, connectivity, items, parents, locked_groups, generators, hidden: Lset::EMPTY, contrast: None, filter, entered })
+        Ok(Scope { board, connectivity, items: OnceLock::new(), parents, locked_groups, generators, hidden: Lset::EMPTY, contrast: None, filter, entered })
     }
 
-    pub(super) fn members(&self, members: &'a [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + '_ {
-        members.iter().filter_map(|id| self.items.get(id).copied())
+    fn items(&self) -> &HashMap<Kiid, BoardRef<'a>> {
+        self.items.get_or_init(|| board_refs(self.board).map(|item| (item.uuid(), item)).collect())
+    }
+
+    pub(super) fn connectivity(&self) -> &'a ConnectivityData {
+        self.connectivity.expect("a scope of a design holds its connectivity")
+    }
+
+    pub(super) fn has_connectivity(&self) -> Option<&'a ConnectivityData> {
+        self.connectivity
+    }
+
+    pub(super) fn members<'s>(&'s self, members: &'s [Kiid]) -> impl Iterator<Item = BoardRef<'a>> + 's {
+        members.iter().filter_map(|id| self.items().get(id).copied())
     }
 
     pub fn item(&self, id: Kiid) -> Option<BoardRef<'a>> {
-        self.items.get(&id).copied()
+        self.items().get(&id).copied()
     }
 
     pub fn connected(&self, item: ItemRef) -> Candidate<'a> {
@@ -524,7 +539,7 @@ impl<'a> Scope<'a> {
         let board = self.board;
         let index = board.footprints.iter().position(|item| std::ptr::eq(item, footprint)).expect("a footprint of the board");
         let pad = footprint.pads.iter().position(|item| std::ptr::eq(item, pad)).expect("a pad of the footprint");
-        self.connectivity.flash_layer(board, ItemRef::Pad { footprint: index as u32, pad: pad as u32 }, layer)
+        self.connectivity().flash_layer(board, ItemRef::Pad { footprint: index as u32, pad: pad as u32 }, layer)
     }
 
     pub(super) fn group_bbox(&self, members: &'a [Kiid]) -> Option<Box2I> {
@@ -765,7 +780,7 @@ fn select_net(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
     let scope = Scope::new(engine, args, None)?;
     let net = net_code(scope.board, args.text("net"))?;
     let mut selection = Selection::default();
-    for item in scope.connectivity.net_items(net, &[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_SHAPE_T]) {
+    for item in scope.connectivity().net_items(net, &[PCB_TRACE_T, PCB_ARC_T, PCB_VIA_T, PCB_SHAPE_T]) {
         let candidate = scope.connected(item);
         if scope.passes(candidate, true) {
             selection.select(&scope, candidate);
@@ -824,7 +839,7 @@ pub(super) fn select_pad_connections(scope: &Scope, selection: &mut Selection, m
     nets.sort();
     nets.dedup();
     select_all_connected_tracks(scope, selection, &pads, StopCondition::StopAtPad)?;
-    let data = scope.connectivity;
+    let data = scope.connectivity();
     nets.retain(|&net| data.net_items(net, &[PCB_PAD_T]).iter().all(|pad| pads.binary_search(pad).is_ok()));
     let mut local: Vec<ItemRef> = Vec::new();
     for net in nets {
@@ -838,4 +853,15 @@ pub(super) fn select_pad_connections(scope: &Scope, selection: &mut Selection, m
         selection.select(scope, scope.connected(item));
     }
     Ok(())
+}
+
+fn board_refs(board: &Board) -> impl Iterator<Item = BoardRef<'_>> {
+    let footprints = board.footprints.iter().map(BoardRef::Footprint);
+    let drawings = board.drawings.iter().map(BoardRef::Drawing);
+    let tracks = board.tracks.iter().map(BoardRef::Track);
+    let zones = board.zones.iter().map(BoardRef::Zone);
+    let points = board.points.iter().map(BoardRef::Point);
+    let groups = board.groups.iter().map(BoardRef::Group);
+    let generators = board.generators.iter().map(BoardRef::Generator);
+    footprints.chain(drawings).chain(tracks).chain(zones).chain(points).chain(groups).chain(generators)
 }

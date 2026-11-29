@@ -14,15 +14,16 @@ pub fn run(run: &mut DrcRun) -> bool {
         return true;
     }
     let board = run.board.board;
-    for index in 0..board.tracks.len() as u32 {
+    let tracks: Vec<u32> = (0..board.tracks.len() as u32).collect();
+    run.for_each_unit(&tracks, |run, &index| {
         if !run.report_progress_every(index as usize, board.tracks.len(), 500) {
-            break;
+            return;
         }
         if run.is_error_limit_exceeded(DrcCode::ViaDiameter) {
-            break;
+            return;
         }
         let item = ItemId::Track(index);
-        let ItemRef::Via(via) = item.view(board) else { continue };
+        let ItemRef::Via(via) = item.view(board) else { return };
         for layer in via.padstack.unique_layers() {
             let constraint = run.engine.eval_rules(run.board, DrcConstraintType::ViaDiameter, Some(item), None, layer);
             let mut fail_min = false;
@@ -73,6 +74,6 @@ pub fn run(run: &mut DrcRun) -> bool {
             violation.rule = run.violating_rule(&constraint);
             run.report_violation(violation);
         }
-    }
+    });
     true
 }

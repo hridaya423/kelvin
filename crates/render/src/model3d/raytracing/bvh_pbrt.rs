@@ -10,6 +10,7 @@ use super::object_3d::Object3d;
 use super::ray::Ray;
 
 const MAX_TODOS: usize = 64;
+const PARALLEL_BUILD_MIN: usize = 4096;
 
 struct PrimitiveInfo {
     primitive_number: usize,
@@ -41,44 +42,42 @@ fn leaf(bounds: BoundingBox3d, first_prim_offset: usize, n_primitives: usize) ->
     BuildNode { bounds, children: None, split_axis: 0, first_prim_offset, n_primitives }
 }
 
-fn recursive_build(primitive_info: &mut [PrimitiveInfo], start: usize, end: usize, ordered_prims: &mut Vec<usize>) -> BuildNode {
+fn recursive_build(primitive_info: &mut [PrimitiveInfo], start: usize) -> BuildNode {
     let mut bounds = BoundingBox3d::reset();
-    for info in &primitive_info[start..end] {
+    for info in primitive_info.iter() {
         bounds.union(&info.bounds);
     }
-    let n_primitives = end - start;
-    let push_leaf = |primitive_info: &[PrimitiveInfo], ordered_prims: &mut Vec<usize>| {
-        let first_prim_offset = ordered_prims.len();
-        ordered_prims.extend(primitive_info[start..end].iter().map(|info| info.primitive_number));
-        leaf(bounds, first_prim_offset, n_primitives)
-    };
+    let n_primitives = primitive_info.len();
     if n_primitives == 1 {
-        return push_leaf(primitive_info, ordered_prims);
+        return leaf(bounds, start, n_primitives);
     }
     let mut centroid_bounds = BoundingBox3d::reset();
-    for info in &primitive_info[start..end] {
+    for info in primitive_info.iter() {
         centroid_bounds.union_point(info.centroid);
     }
     let dim = centroid_bounds.max_dimension();
     if (centroid_bounds.max[dim] - centroid_bounds.min[dim]).abs() < (f32::EPSILON + f32::EPSILON) {
-        return push_leaf(primitive_info, ordered_prims);
+        return leaf(bounds, start, n_primitives);
     }
     let pmid = centroid_bounds.center_axis(dim);
-    let slice = &mut primitive_info[start..end];
     let mut split = 0;
-    for position in 0..slice.len() {
-        if slice[position].centroid[dim] < pmid {
-            slice.swap(split, position);
+    for position in 0..primitive_info.len() {
+        if primitive_info[position].centroid[dim] < pmid {
+            primitive_info.swap(split, position);
             split += 1;
         }
     }
-    let mut mid = start + split;
-    if mid == start || mid == end {
-        mid = (start + end) / 2;
-        primitive_info[start..end].select_nth_unstable_by(mid - start, |a, b| a.centroid[dim].partial_cmp(&b.centroid[dim]).unwrap_or(std::cmp::Ordering::Equal));
+    let mut mid = split;
+    if mid == 0 || mid == n_primitives {
+        mid = n_primitives / 2;
+        primitive_info.select_nth_unstable_by(mid, |a, b| a.centroid[dim].partial_cmp(&b.centroid[dim]).unwrap_or(std::cmp::Ordering::Equal));
     }
-    let left = recursive_build(primitive_info, start, mid, ordered_prims);
-    let right = recursive_build(primitive_info, mid, end, ordered_prims);
+    let (left_info, right_info) = primitive_info.split_at_mut(mid);
+    let (left, right) = if n_primitives > PARALLEL_BUILD_MIN {
+        rayon::join(|| recursive_build(left_info, start), || recursive_build(right_info, start + mid))
+    } else {
+        (recursive_build(left_info, start), recursive_build(right_info, start + mid))
+    };
     let mut node_bounds = left.bounds;
     node_bounds.union(&right.bounds);
     BuildNode { bounds: node_bounds, children: Some(Box::new([left, right])), split_axis: dim, first_prim_offset: 0, n_primitives: 0 }
@@ -117,9 +116,8 @@ impl BvhPbrt {
                 centroid: std::array::from_fn(|axis| 0.5 * object.bbox.min[axis] + 0.5 * object.bbox.max[axis]),
             })
             .collect();
-        let mut ordered_prims = Vec::with_capacity(primitive_info.len());
-        let count = primitive_info.len();
-        let root = recursive_build(&mut primitive_info, 0, count, &mut ordered_prims);
+        let root = recursive_build(&mut primitive_info, 0);
+        let ordered_prims = primitive_info.iter().map(|info| info.primitive_number).collect();
         let mut nodes = Vec::new();
         flatten_bvh_tree(&root, &mut nodes);
         BvhPbrt { primitives: ordered_prims, nodes }

@@ -148,7 +148,7 @@ mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
-pub use pcb_select_point::{Coverage, PickGeometry, coverage, text_hits};
+pub use pcb_select_point::{Coverage, Flashes, PickGeometry, coverage, coverage_ratios, pad_flashes, text_box_hits, text_hits};
 pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;
@@ -636,12 +636,16 @@ impl Engine {
                 true => Some(project_file.with_extension("kicad_sch")).filter(|file| file.is_file()),
                 false => sheets.iter().map(|sheet| dir.join(&sheet.file_name)).find(|file| file.is_file()),
             };
-            let schematic = match (root, extension.as_str()) {
+            let (schematic, board) = rayon::join(
+                || root.map(|root| load_fixed(&root)),
+                || project.board_file.clone().map(|file| load_board(file).inspect(|(_, board)| crate::pcb::connectivity::algo::cache_zone_triangulations(board))),
+            );
+            let schematic = match (schematic, extension.as_str()) {
                 (None, _) => None,
-                (Some(root), "kicad_sch") => Some(load_fixed(&root).map_err(OpenError::Schematic)?),
-                (Some(root), _) => load_fixed(&root).map_err(|error| load_errors.push(error.to_string())).ok(),
+                (Some(schematic), "kicad_sch") => Some(schematic.map_err(OpenError::Schematic)?),
+                (Some(schematic), _) => schematic.map_err(|error| load_errors.push(error.to_string())).ok(),
             };
-            let board = match project.board_file.clone().map(load_board) {
+            let board = match board {
                 Some(Ok(board)) => Some(board),
                 Some(Err(error)) if extension == "kicad_pcb" => return Err(error),
                 Some(Err(error)) => {

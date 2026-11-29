@@ -87,6 +87,9 @@ pub fn cursor(s: &State) -> Cursor {
     if super::edit::warns(s) {
         return Cursor::NotAllowed;
     }
+    if s.tools.select.busy(s.ui.now) {
+        return Cursor::Progress;
+    }
     match s.tools.select.autostart {
         Some(Kind::Wire) => Cursor::Image(WIRE_CURSOR),
         Some(Kind::Bus) => Cursor::Image(BUS_CURSOR),

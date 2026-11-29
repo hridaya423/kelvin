@@ -71,6 +71,31 @@ impl RingAreas<'_> {
     }
 }
 
+fn overlapping_pairs(boxes: &[[i32; 4]], mut visit: impl FnMut(usize, usize) -> bool) -> bool {
+    let mut order: Vec<usize> = (0..boxes.len()).collect();
+    order.sort_unstable_by_key(|&i| boxes[i][1]);
+    for (at, &i) in order.iter().enumerate() {
+        let [min_x, _, max_x, max_y] = boxes[i];
+        for &j in &order[at + 1..] {
+            let other = boxes[j];
+            if other[1] > max_y {
+                break;
+            }
+            if other[2] < min_x || other[0] > max_x {
+                continue;
+            }
+            if visit(i, j) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn segment_box(a: crate::geom::V2, b: crate::geom::V2) -> [i32; 4] {
+    [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]
+}
+
 const RTREE_THRESHOLD: usize = 32;
 
 fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
@@ -88,6 +113,22 @@ fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
                 }
             }
         }
+        return None;
+    }
+    let mut boxes: Vec<[i32; 4]> = (0..count).map(|i| segment_box(outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32))).collect();
+    boxes.extend((0..count).map(|i| {
+        let pt = outline.cpoint(i as i32);
+        [pt.x, pt.y, pt.x, pt.y]
+    }));
+    let any_pinch = overlapping_pairs(&boxes, |i, j| {
+        let (seg_idx, vert_idx) = match (i < count, j < count) {
+            (true, false) => (i, j - count),
+            (false, true) => (j, i - count),
+            _ => return false,
+        };
+        seg_idx != (vert_idx + count - 1) % count && seg_idx != vert_idx && areas.is_pinch(vert_idx, seg_idx)
+    });
+    if !any_pinch {
         return None;
     }
     let mut rtree: RTree<usize, i32> = RTree::new();
@@ -160,30 +201,6 @@ impl OutlineIndex {
     }
 }
 
-fn may_have_waist(outline: &ShapeLineChain) -> bool {
-    let count = outline.point_count() as usize;
-    let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
-    for i in 0..count {
-        let (a, b) = seg_at(i);
-        let seg = Seg::new(a, b);
-        for j in 0..count {
-            if j == i || j == (i + 1) % count || j == (i + count - 1) % count {
-                continue;
-            }
-            let (oa, ob) = seg_at(j);
-            if (oa == a && ob == b) || (oa == b && ob == a) {
-                continue;
-            }
-            if seg.approx_collinear(&Seg::new(oa, ob), 10) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-const BRUTE_FORCE_WAIST_LIMIT: usize = 32;
-
 impl ShapePolySet {
     fn is_exterior_waist(&self, index: &OnceCell<OutlineIndex>, seg_a: &Seg, seg_b: &Seg) -> bool {
         let da = seg_a.b - seg_a.a;
@@ -210,29 +227,32 @@ impl ShapePolySet {
 
     fn find_exterior_waist(&self, index: &OnceCell<OutlineIndex>, outline: &ShapeLineChain) -> Option<(usize, usize)> {
         let count = outline.point_count() as usize;
-        if count < BRUTE_FORCE_WAIST_LIMIT && !may_have_waist(outline) {
+        let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
+        let is_waist = |i: usize, j: usize| {
+            if j == i || j == (i + 1) % count || j == (i + count - 1) % count {
+                return false;
+            }
+            let ((a, b), (oa, ob)) = (seg_at(i), seg_at(j));
+            if (oa == a && ob == b) || (oa == b && ob == a) {
+                return false;
+            }
+            let (seg, other) = (Seg::new(a, b), Seg::new(oa, ob));
+            seg.approx_collinear(&other, 10) && self.is_exterior_waist(index, &seg, &other)
+        };
+        let boxes: Vec<[i32; 4]> = (0..count).map(|i| segment_box(seg_at(i).0, seg_at(i).1)).collect();
+        if !overlapping_pairs(&boxes, |i, j| is_waist(i, j) || is_waist(j, i)) {
             return None;
         }
         let mut rtree: RTree<usize, i64> = RTree::new();
-        let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
         for i in 0..count {
             let (a, b) = seg_at(i);
             rtree.insert([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], i);
         }
         for i in 0..count {
             let (a, b) = seg_at(i);
-            let seg = Seg::new(a, b);
             let mut found = None;
             rtree.search([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], |j| {
-                if j == i || j == (i + 1) % count || j == (i + count - 1) % count {
-                    return true;
-                }
-                let (oa, ob) = seg_at(j);
-                let other = Seg::new(oa, ob);
-                if (oa == a && ob == b) || (oa == b && ob == a) {
-                    return true;
-                }
-                if seg.approx_collinear(&other, 10) && self.is_exterior_waist(index, &seg, &other) {
+                if is_waist(i, j) {
                     found = Some((i, j));
                     return false;
                 }

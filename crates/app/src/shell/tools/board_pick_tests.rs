@@ -133,3 +133,44 @@ fn high_contrast_leaves_only_the_active_layer_to_the_pick_of_the_app_and_of_the_
         assert_same(&s, json!({ "high_contrast": true }), &format!("in {mode:?} contrast"));
     }
 }
+
+fn replay(s: &State) -> Vec<String> {
+    let design = s.engine.as_ref().unwrap().design();
+    let board = design.pcb();
+    let pcb = s.pcb.as_ref().unwrap();
+    let mut at: Vec<V2> = board.footprints.iter().step_by(2).filter_map(|footprint| footprint.pads.first().map(|pad| pad.pos)).collect();
+    at.extend(board.footprints.iter().skip(1).step_by(3).map(|footprint| footprint.pos));
+    at.iter()
+        .map(|&point| {
+            let picked = board::point(s, point, ACCURACY_PIXELS * per_point(s), Modifiers::default());
+            let ids = |list: &[super::select::Candidate]| list.iter().map(|c| c.id.to_string()).collect::<Vec<_>>().join(" ");
+            let mut items = Vec::new();
+            for f in (0..board.footprints.len()).filter(|&f| pcb.footprint_box(f, true).is_some_and(|(lo, hi)| point.x >= lo.x && point.x <= hi.x && point.y >= lo.y && point.y <= hi.y)) {
+                items.push(ItemId::Footprint(f as u32));
+                items.extend((0..board.footprints[f].fields.len()).filter(|&k| board.footprints[f].fields[k].text.base.visible).map(|k| ItemId::Field { footprint: f as u32, field: k as u32 }));
+            }
+            let flashes = kelvin_engine::core::pad_flashes(design, &items).expect("the design has connectivity");
+            let measured = kelvin_engine::core::coverage(design.pcb(), &flashes, pcb.geometry(), &items, point, per_point(s), None, true);
+            let footprints: Vec<usize> = items.iter().filter_map(|item| if let ItemId::Footprint(f) = item { Some(*f as usize) } else { None }).collect();
+            let mut ratios = kelvin_engine::core::coverage_ratios(design.pcb(), pcb.geometry(), &items, &footprints, per_point(s)).into_iter();
+            let mut ratio = |item: &ItemId| if matches!(item, ItemId::Footprint(_)) { ratios.next().flatten() } else { None };
+            let bits = measured.iter().zip(&items).map(|(c, item)| format!("{:?}/{:x}/{:x}", c.distance, c.area.map_or(0, f64::to_bits), ratio(item).map_or(0, f64::to_bits))).collect::<Vec<_>>().join(" ");
+            format!("{} {} | {} | {} | {} | {}", point.x, point.y, ids(&picked.kept), ids(&picked.more), engine_pick(s, point, json!({})).join(" "), bits)
+        })
+        .collect()
+}
+
+#[test]
+fn clicks_on_fixed_points_choose_the_recorded_candidates_in_the_recorded_order() {
+    let Some(mut s) = board_state() else { return };
+    let mut lines = replay(&s);
+    s.canvases[BOARD].points_per_nm *= 6.0;
+    lines.extend(replay(&s));
+    let recorded = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/shell/tools/board_pick_record.txt")).unwrap_or_default();
+    let recorded: Vec<&str> = recorded.lines().collect();
+    if lines != recorded {
+        std::fs::write(std::env::temp_dir().join("board_pick_record.txt"), lines.join("\n") + "\n").unwrap();
+    }
+    assert!(lines.len() >= 40, "the replay has {} clicks", lines.len());
+    assert_eq!(lines, recorded);
+}

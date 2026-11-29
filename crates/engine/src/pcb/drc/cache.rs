@@ -1,14 +1,15 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_cache_generator.cpp, with BOARD::GetMaxClearanceValue and
 // BOARD_DESIGN_SETTINGS::GetBiggestClearanceValue.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::geom::box2::Box2I;
+use crate::geom::vector2d::V2;
 use crate::libeval::drc_rule::DrcConstraintType;
 
 use super::super::expr::item::ItemId;
+use super::super::expr::sharded::OnceMap;
 use super::super::expr::ExprBoard;
 use super::super::item::{
     PCB_ARC_T, PCB_BARCODE_T, PCB_DIMENSION_T, PCB_FIELD_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TABLECELL_T, PCB_TABLE_T, PCB_TEXTBOX_T, PCB_TEXT_T,
@@ -39,8 +40,9 @@ pub struct DrcCaches {
     pub zones: Vec<ItemId>,
     pub copper_zones: Vec<ItemId>,
     zone_bboxes: HashMap<ItemId, Box2I>,
-    copper_items: RefCell<Option<Arc<DrcRtree>>>,
-    copper_zone_trees: RefCell<HashMap<ItemId, Arc<DrcRtree>>>,
+    copper_items: OnceLock<Arc<DrcRtree>>,
+    copper_zone_trees: OnceMap<ItemId, Option<Arc<DrcRtree>>>,
+    pub copper_slivers: OnceLock<Vec<Vec<V2>>>,
 }
 
 const COPPER_ITEM_TYPES: [i32; 12] = [
@@ -161,8 +163,9 @@ impl DrcCaches {
             zones,
             copper_zones,
             zone_bboxes,
-            copper_items: RefCell::new(None),
-            copper_zone_trees: RefCell::new(HashMap::new()),
+            copper_items: OnceLock::new(),
+            copper_zone_trees: OnceMap::default(),
+            copper_slivers: OnceLock::new(),
         }
     }
 
@@ -171,46 +174,42 @@ impl DrcCaches {
     }
 
     pub fn copper_item_tree(&self, board: &ExprBoard) -> Arc<DrcRtree> {
-        if let Some(tree) = self.copper_items.borrow().as_ref() {
-            return tree.clone();
-        }
-        let pcb = board.board;
-        let copper = Lset::all_cu_mask(pcb.copper_layer_count);
-        let mut tree = DrcRtree::new();
-        for_each_geometry_item(board, &COPPER_ITEM_TYPES, copper, &mut |item| {
-            let mut layers = item.layer_set(pcb).and(copper);
-            if let crate::properties::ItemRef::Pad(pad) = item.view(pcb) {
-                if pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0 {
-                    layers = copper;
-                }
-            }
-            for layer in layers.seq() {
-                tree.insert(board, item, layer, self.max_clearance, false);
-            }
-            true
-        });
-        let tree = Arc::new(tree);
-        *self.copper_items.borrow_mut() = Some(tree.clone());
-        tree
+        self.copper_items
+            .get_or_init(|| {
+                let pcb = board.board;
+                let copper = Lset::all_cu_mask(pcb.copper_layer_count);
+                let mut tree = DrcRtree::new();
+                for_each_geometry_item(board, &COPPER_ITEM_TYPES, copper, &mut |item| {
+                    let mut layers = item.layer_set(pcb).and(copper);
+                    if let crate::properties::ItemRef::Pad(pad) = item.view(pcb) {
+                        if pad.padstack.drill.size.x > 0 && pad.padstack.drill.size.y > 0 {
+                            layers = copper;
+                        }
+                    }
+                    for layer in layers.seq() {
+                        tree.insert(board, item, layer, self.max_clearance, false);
+                    }
+                    true
+                });
+                Arc::new(tree)
+            })
+            .clone()
     }
 
     pub fn copper_zone_tree(&self, board: &ExprBoard, zone: ItemId) -> Option<Arc<DrcRtree>> {
-        if let Some(tree) = self.copper_zone_trees.borrow().get(&zone) {
-            return Some(tree.clone());
-        }
-        let pcb = board.board;
-        let data = zone_of(pcb, zone)?;
-        if data.is_rule_area || !is_on_copper_layer(pcb, zone) {
-            return None;
-        }
-        let mut tree = DrcRtree::new();
-        for layer in data.layers.seq() {
-            if layer.is_copper() {
-                tree.insert(board, zone, layer, 0, false);
+        self.copper_zone_trees.get_or_init(zone, || {
+            let pcb = board.board;
+            let data = zone_of(pcb, zone)?;
+            if data.is_rule_area || !is_on_copper_layer(pcb, zone) {
+                return None;
             }
-        }
-        let tree = Arc::new(tree);
-        self.copper_zone_trees.borrow_mut().insert(zone, tree.clone());
-        Some(tree)
+            let mut tree = DrcRtree::new();
+            for layer in data.layers.seq() {
+                if layer.is_copper() {
+                    tree.insert(board, zone, layer, 0, false);
+                }
+            }
+            Some(Arc::new(tree))
+        })
     }
 }

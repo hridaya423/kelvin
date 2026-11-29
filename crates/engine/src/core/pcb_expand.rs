@@ -164,7 +164,7 @@ pub(super) fn select_all_connected_tracks(
         let mut via_map: BTreeMap<(i32, i32), ItemRef> = BTreeMap::new();
         let mut pad_map: BTreeMap<(i32, i32), ItemRef> = BTreeMap::new();
         let mut shape_map: BTreeMap<(i32, i32), Vec<ItemRef>> = BTreeMap::new();
-        for item in connected_items(scope.connectivity, start)? {
+        for item in connected_items(scope.connectivity(), start)? {
             match board.item(item) {
                 Item::Track(track) => {
                     track_map.entry(key(track.start)).or_default().push(item);

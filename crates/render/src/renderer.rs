@@ -24,6 +24,7 @@ const PART_BUDGET_MS: f32 = 6.0;
 const CLEAR_UNITS: f64 = 15_000.0;
 const LAYER_PIXELS_PER_UNIT: f64 = 110.0;
 const MEASURED_SHARE: f32 = 0.15;
+const REST_FRAMES: u32 = 3;
 
 fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> (u32, u32) {
     let axis = |have: Option<u32>, need: u32| {
@@ -133,6 +134,7 @@ pub struct Renderer {
     full_ms: Option<f32>,
     share: f32,
     exact_due: bool,
+    still_frames: u32,
 }
 
 struct Pending {
@@ -512,6 +514,7 @@ impl Renderer {
             full_ms: None,
             share: 0.0,
             exact_due: false,
+            still_frames: 0,
         }
     }
 
@@ -677,8 +680,8 @@ impl Renderer {
         let size = (size.0.max(1), size.1.max(1));
         let normal = camera.view(size, scene);
         let still = self.camera == Some(*camera) && self.used == size;
-        let due = std::mem::take(&mut self.exact_due);
-        let exact = due && still;
+        self.still_frames = if still { self.still_frames + 1 } else { 0 };
+        let exact = self.exact_due && (self.still_frames >= REST_FRAMES || (still && self.base.is_none()));
         let mut new_targets = false;
         let shift = self.base.as_ref().filter(|_| !exact).and_then(|base| pan_shift(base, camera, size));
         let view = match (&self.base, shift) {
@@ -789,7 +792,6 @@ impl Renderer {
         self.share = 0.0;
         let kept = self.board.as_ref().is_some_and(|b| b.fresh && b.size == capacity && self.target == Some((b.format, b.linear)));
         if unchanged && kept && !continuing {
-            self.exact_due = due;
             return;
         }
         let moved = shift.zip(previous).map(|(k, p)| [k[0] - p[0], k[1] - p[1]]);
@@ -845,6 +847,7 @@ impl Renderer {
             }
             let composite_units = f64::from(size.0) * f64::from(size.1) * visible.len() as f64 / LAYER_PIXELS_PER_UNIT;
             if self.pending.is_none() {
+                self.exact_due = false;
                 let total = units.iter().sum::<f64>() + composite_units;
                 let budget = total / f64::from(parts);
                 let bands = (composite_units / budget).ceil().clamp(1.0, f64::from(size.1)) as u32;

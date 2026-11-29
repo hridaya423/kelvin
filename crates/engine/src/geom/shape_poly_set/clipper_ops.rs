@@ -94,8 +94,12 @@ fn execute_offset(mut c: ClipperOffset<'_>, amount: i32, circle_seg_count: i32, 
 
 impl ShapePolySet {
     fn boolean_op(&mut self, clip_type: ClipType, other_shape: &ShapePolySet) {
+        let started = std::time::Instant::now();
         let (tree, buffers) = boolean_op_tree(clip_type, self, other_shape);
+        crate::pcb::zone_fill::profile::add("clip_bool_execute", started.elapsed());
+        let started = std::time::Instant::now();
         self.import_tree(&tree, &buffers);
+        crate::pcb::zone_fill::profile::add("clip_bool_import", started.elapsed());
     }
 
     fn boolean_op_from(&mut self, clip_type: ClipType, shape: &ShapePolySet, other_shape: &ShapePolySet) {
@@ -143,14 +147,20 @@ impl ShapePolySet {
 
     fn inflate2(&mut self, amount: i32, circle_seg_count: i32, corner_strategy: CornerStrategy, simplify: bool) {
         let (join_type, miter_limit) = join_type_and_miter_limit(corner_strategy);
+        let started = std::time::Instant::now();
         let mut buffers = ClipperBuffers::new();
         let mut c = ClipperOffset::default();
         for poly in &self.polys {
             let paths = buffers.convert_polygon(poly);
             c.add_paths(&paths, join_type, EndType::Polygon);
         }
+        crate::pcb::zone_fill::profile::add("clip_offset_convert", started.elapsed());
+        let started = std::time::Instant::now();
         let tree = execute_offset(c, amount, circle_seg_count, miter_limit, simplify);
+        crate::pcb::zone_fill::profile::add("clip_offset_execute", started.elapsed());
+        let started = std::time::Instant::now();
         self.import_tree(&tree, &buffers);
+        crate::pcb::zone_fill::profile::add("clip_offset_import", started.elapsed());
     }
 
     fn inflate_line2(&mut self, line: &ShapeLineChain, amount: i32, circle_seg_count: i32, corner_strategy: CornerStrategy, simplify: bool) {
@@ -201,7 +211,9 @@ impl ShapePolySet {
     }
 
     pub fn simplify(&mut self) {
+        let started = std::time::Instant::now();
         self.split_collinear_outlines();
+        crate::pcb::zone_fill::profile::add("geom_split_collinear", started.elapsed());
         let empty = ShapePolySet::new();
         self.boolean_op(ClipType::Union, &empty);
     }

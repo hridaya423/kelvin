@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 
+use rayon::prelude::*;
+
 use crate::geom::box2::Box2I;
 use crate::geom::convert_basic_shapes_to_polygon::transform_circle_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
@@ -292,6 +294,7 @@ impl Filler<'_> {
         if !z.is_teardrop_area() && z.net == 0 {
             same_net = false;
         }
+        let eval_started = std::time::Instant::now();
         let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, info.item, item, layer);
         let via = match item.view(board) {
             ItemRef::Via(via) => Some(via),
@@ -303,9 +306,10 @@ impl Filler<'_> {
         if !same_net {
             gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, info.item, item, layer));
         }
+        super::profile::add("ic_track_eval", eval_started.elapsed());
         let Some(via) = via else {
             if gap >= 0 {
-                self.expr.transform_shape_to_polygon(item, holes, layer, gap + EXTRA_CLEARANCE, self.max_error, ErrorLoc::Outside);
+                super::profile::time("ic_track_poly", || self.expr.transform_shape_to_polygon(item, holes, layer, gap + EXTRA_CLEARANCE, self.max_error, ErrorLoc::Outside));
             }
             return;
         };
@@ -358,7 +362,7 @@ impl Filler<'_> {
             gap = gap.max(self.eval_rules_for_items(DrcConstraintType::EdgeClearance, info.item, item, layer));
         }
         if gap >= 0 {
-            self.add_graphic_knockout(item, layer, gap + EXTRA_CLEARANCE, ignore_line_widths, holes);
+            super::profile::time("ic_graphic_poly", || self.add_graphic_knockout(item, layer, gap + EXTRA_CLEARANCE, ignore_line_widths, holes));
         }
     }
 
@@ -407,8 +411,9 @@ impl Filler<'_> {
                     continue;
                 }
             }
-            self.knockout_pad_clearance(info.item, item, pad, layer, holes);
+            super::profile::time("ic_nc_pads", || self.knockout_pad_clearance(info.item, item, pad, layer, holes));
         }
+        let tracks_started = std::time::Instant::now();
 
         let mut processed_vias: HashSet<ViaKnockoutKey> = HashSet::new();
         let mut processed_tracks: HashSet<TrackKnockoutKey> = HashSet::new();
@@ -425,11 +430,18 @@ impl Filler<'_> {
                 self.knockout_track_clearance(zone, item, layer, &zone_boundingbox, holes);
             }
         }
+        super::profile::add("ic_tracks", tracks_started.elapsed());
+        let footprints_started = std::time::Instant::now();
 
         for (f, fp) in board.footprints.iter().enumerate() {
             let footprint_item = ItemId::Footprint(f as u32);
-            if self.item_bbox(footprint_item).intersects(&zone_boundingbox) {
+            let started = std::time::Instant::now();
+            let hit = self.item_bbox(footprint_item).intersects(&zone_boundingbox);
+            super::profile::add("icf_bbox", started.elapsed());
+            if hit {
+                let started = std::time::Instant::now();
                 let gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, info.item, footprint_item, layer);
+                super::profile::add("icf_eval", started.elapsed());
                 let courtyard_side = if is_inner_copper(layer) { fp.layer } else { layer };
                 if gap == 0 {
                     holes.append_set(self.expr.courtyard(f, courtyard_side));
@@ -444,9 +456,18 @@ impl Filler<'_> {
                     self.knockout_graphic_clearance(zone, ItemId::Field { footprint: f as u32, field: field as u32 }, layer, &zone_boundingbox, holes);
                 }
             }
-            let allowed_net_tie_pads = self.allowed_net_tie_pads(zone, f, layer);
-            for d in 0..fp.drawings.len() {
-                let item = ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 };
+            let allowed_net_tie_pads = super::profile::time("icf_net_tie", || self.allowed_net_tie_pads(zone, f, layer));
+            let drawings_started = std::time::Instant::now();
+            let all_drawings: Vec<u32>;
+            let drawings = match self.index {
+                Some(index) => &index.copper_drawings[f],
+                None => {
+                    all_drawings = (0..fp.drawings.len() as u32).collect();
+                    &all_drawings
+                }
+            };
+            for &d in drawings {
+                let item = ItemId::FpDrawing { footprint: f as u32, drawing: d };
                 let item_bbox = self.item_bbox(item);
                 if !zone_boundingbox.intersects(&item_bbox) {
                     continue;
@@ -464,10 +485,14 @@ impl Filler<'_> {
                     self.knockout_graphic_clearance(zone, item, layer, &zone_boundingbox, holes);
                 }
             }
+            super::profile::add("icf_drawings", drawings_started.elapsed());
         }
+        super::profile::add("ic_footprints", footprints_started.elapsed());
+        let drawings_started = std::time::Instant::now();
         for d in 0..board.drawings.len() {
             self.knockout_graphic_clearance(zone, ItemId::Drawing(d as u32), layer, &zone_boundingbox, holes);
         }
+        super::profile::add("ic_board_drawings", drawings_started.elapsed());
         if include_zone_clearances {
             for knockout in 0..self.zones.len() {
                 let k = &self.zones[knockout];
@@ -495,6 +520,7 @@ impl Filler<'_> {
 
     fn build_different_net_zone_clearances(&self, zone: usize, layer: PcbLayerId, holes: &mut ShapePolySet) {
         let info = &self.zones[zone];
+        let mut knockouts = Vec::new();
         for knockout in 0..self.zones.len() {
             let k = &self.zones[knockout];
             if k.zone.is_rule_area || !k.zone.layers.contains(layer) {
@@ -508,9 +534,21 @@ impl Filler<'_> {
             if gap < 0 {
                 continue;
             }
-            let mut poly = ShapePolySet::new();
-            self.transform_zone_to_polygon(knockout, &mut poly, layer, gap + EXTRA_CLEARANCE, ErrorLoc::Outside);
-            holes.append_set(&poly);
+            if let Some(fill) = self.live_fill(knockout, layer) {
+                knockouts.push((fill, gap + EXTRA_CLEARANCE));
+            }
+        }
+        let max_error = self.max_error;
+        let polys: Vec<ShapePolySet> = knockouts
+            .par_iter()
+            .map(|(fill, clearance)| {
+                let mut poly = ShapePolySet::new();
+                super::zone_geom::zone_fill_to_polygon(fill, &mut poly, *clearance, ErrorLoc::Outside, max_error);
+                poly
+            })
+            .collect();
+        for poly in &polys {
+            holes.append_set(poly);
         }
         holes.simplify();
     }
@@ -587,36 +625,38 @@ impl Filler<'_> {
         }
 
         let thermal_spokes = super::profile::time("cz_spokes", || self.build_thermal_spokes(zone, layer, &connections.thermal));
-        let mut test_areas = fill.clone_drop_triangulation();
-        super::profile::time("op_test_subtract", || test_areas.boolean_subtract(&clearance_holes));
         let mut zone_clearances = ShapePolySet::new();
         if iterative {
             super::profile::time("cz_diff_net_zone_clearances", || self.build_different_net_zone_clearances(zone, layer, &mut zone_clearances));
+        }
+        if !thermal_spokes.is_empty() {
+            let mut test_areas = fill.clone_drop_triangulation();
+            super::profile::time("op_test_subtract", || test_areas.boolean_subtract(&clearance_holes));
             if zone_clearances.outline_count() > 0 {
                 test_areas.boolean_subtract(&zone_clearances);
             }
-        }
-        if half_min_width - epsilon > epsilon {
-            super::profile::time("op_test_deflate", || test_areas.deflate(half_min_width - epsilon, fast_corner_strategy, max_error));
-            super::profile::time("op_test_inflate", || test_areas.inflate(half_min_width - epsilon, fast_corner_strategy, max_error, false));
-        }
-        test_areas.build_bbox_caches();
-        let spokes_started = std::time::Instant::now();
-        for (s, spoke) in thermal_spokes.iter().enumerate() {
-            let test_pt = spoke.cpoint(3);
-            if test_areas.contains(test_pt, -1, 1, true) {
-                fill.add_outline(spoke);
-                continue;
+            if half_min_width - epsilon > epsilon {
+                super::profile::time("op_test_deflate", || test_areas.deflate(half_min_width - epsilon, fast_corner_strategy, max_error));
+                super::profile::time("op_test_inflate", || test_areas.inflate(half_min_width - epsilon, fast_corner_strategy, max_error, false));
             }
-            for (o, other) in thermal_spokes.iter().enumerate() {
-                if o != s && other.point_inside(test_pt, 1, true) && spoke.point_inside(other.cpoint(3), 1, true) {
+            test_areas.build_bbox_caches();
+            let spokes_started = std::time::Instant::now();
+            for (s, spoke) in thermal_spokes.iter().enumerate() {
+                let test_pt = spoke.cpoint(3);
+                if test_areas.contains(test_pt, -1, 1, true) {
                     fill.add_outline(spoke);
-                    break;
+                    continue;
+                }
+                for (o, other) in thermal_spokes.iter().enumerate() {
+                    if o != s && other.point_inside(test_pt, 1, true) && spoke.point_inside(other.cpoint(3), 1, true) {
+                        fill.add_outline(spoke);
+                        break;
+                    }
                 }
             }
+            super::profile::add("op_spoke_tests", spokes_started.elapsed());
         }
 
-        super::profile::add("op_spoke_tests", spokes_started.elapsed());
         super::profile::time("op_fill_subtract_holes", || fill.boolean_subtract(&clearance_holes));
         if half_min_width - epsilon > epsilon {
             super::profile::time("op_fill_deflate", || fill.deflate(half_min_width - epsilon, fast_corner_strategy, max_error));

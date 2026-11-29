@@ -2,6 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rayon::prelude::*;
+
 use super::{Polygon, ShapePolySet};
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::stl_sort::sort_by;
@@ -154,9 +156,9 @@ impl ShapePolySet {
         if simplify {
             self.simplify();
         }
-        for paths in &mut self.polys {
-            fracture_single_cache_friendly(paths);
-        }
+        let started = std::time::Instant::now();
+        self.polys.par_iter_mut().for_each(fracture_single_cache_friendly);
+        crate::pcb::zone_fill::profile::add("geom_fracture_loop", started.elapsed());
     }
 
     pub fn rebuild_holes_from_contours(&mut self) {

@@ -41,7 +41,7 @@ use super::drc::engine::DrcEngine;
 use super::drc::geometry::{zone_bbox, zone_outline_poly_set, Courtyard};
 use super::expr::item::ItemId;
 use super::expr::ExprBoard;
-use super::layer::{Lset, PcbLayerId};
+use super::layer::{Lset, PcbLayerId, EDGE_CUTS, MARGIN};
 use super::net_settings::NetSettings;
 use super::pad::ZoneLayerOverride;
 use super::polyline::{LineChain, SHAPE_IS_PT};
@@ -270,12 +270,13 @@ struct Filler<'a> {
     max_error: i32,
     iterative_refill: bool,
     bboxes: &'a RefCell<HashMap<ItemId, Box2I>>,
+    index: Option<&'a BoardIndex>,
     state: &'a FillState,
     live: Option<&'a LiveFills>,
 }
 
 impl<'a> Filler<'a> {
-    fn new(worker: &'a Worker<'a>, zones: &'a [ZoneInfo<'a>], state: &'a FillState, live: Option<&'a LiveFills>, iterative_refill: bool) -> Filler<'a> {
+    fn new(worker: &'a Worker<'a>, zones: &'a [ZoneInfo<'a>], index: Option<&'a BoardIndex>, state: &'a FillState, live: Option<&'a LiveFills>, iterative_refill: bool) -> Filler<'a> {
         let max_error = worker.expr.design.max_error;
         Filler {
             expr: &worker.expr,
@@ -284,6 +285,7 @@ impl<'a> Filler<'a> {
             max_error,
             iterative_refill,
             bboxes: &worker.bboxes,
+            index,
             state,
             live,
         }
@@ -294,6 +296,9 @@ impl<'a> Filler<'a> {
     }
 
     fn item_bbox(&self, item: ItemId) -> Box2I {
+        if let Some(bbox) = self.index.and_then(|index| index.boxes.get(&item)) {
+            return *bbox;
+        }
         if let Some(bbox) = self.bboxes.borrow().get(&item) {
             return *bbox;
         }
@@ -380,7 +385,7 @@ pub fn zone_smoothed_poly(board: &mut Board, rules: &FillRules, zone: usize, lay
     let connectivity = ConnectivityData::build(board);
     let worker = single_worker(board, rules, &connectivity);
     let (zones, state) = (zone_infos(board), FillState::default());
-    let filler = Filler::new(&worker, &zones, &state, None, false);
+    let filler = Filler::new(&worker, &zones, None, &state, None, false);
     filler.build_smoothed_poly(zone, layer, board_outline, with_apron).map(|(polygon, apron)| SmoothedPoly { polygon, apron })
 }
 
@@ -388,7 +393,7 @@ pub fn zone_smoothed_outline_polygon(board: &mut Board, rules: &FillRules, zone:
     let connectivity = ConnectivityData::build(board);
     let worker = single_worker(board, rules, &connectivity);
     let (zones, state) = (zone_infos(board), FillState::default());
-    let filler = Filler::new(&worker, &zones, &state, None, false);
+    let filler = Filler::new(&worker, &zones, None, &state, None, false);
     let mut buffer = ShapePolySet::new();
     filler.transform_smoothed_outline_with_board_outline(zone, &mut buffer, clearance, error_loc, board_outline);
     buffer
@@ -398,7 +403,7 @@ pub fn zone_interacting_zones(board: &mut Board, rules: &FillRules, zone: usize,
     let connectivity = ConnectivityData::build(board);
     let worker = single_worker(board, rules, &connectivity);
     let (zones, state) = (zone_infos(board), FillState::default());
-    let filler = Filler::new(&worker, &zones, &state, None, false);
+    let filler = Filler::new(&worker, &zones, None, &state, None, false);
     filler.interacting_zones(zone, layer)
 }
 
@@ -417,6 +422,42 @@ pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivit
 struct RuleParts {
     courtyards: Vec<Courtyard>,
     component_classes: Vec<Arc<ComponentClass>>,
+}
+
+struct BoardIndex {
+    boxes: HashMap<ItemId, Box2I>,
+    copper_drawings: Vec<Vec<u32>>,
+}
+
+impl BoardIndex {
+    fn new(board: &Board, workers: &Workers) -> BoardIndex {
+        let mut items: Vec<ItemId> = (0..board.tracks.len() as u32).map(ItemId::Track).collect();
+        items.extend((0..board.drawings.len() as u32).map(ItemId::Drawing));
+        for (f, fp) in board.footprints.iter().enumerate() {
+            let footprint = f as u32;
+            items.push(ItemId::Footprint(footprint));
+            items.extend((0..fp.pads.len() as u32).map(|pad| ItemId::Pad { footprint, pad }));
+            items.extend((0..fp.fields.len() as u32).map(|field| ItemId::Field { footprint, field }));
+            items.extend((0..fp.drawings.len() as u32).map(|drawing| ItemId::FpDrawing { footprint, drawing }));
+        }
+        let boxes: Vec<Vec<(ItemId, Box2I)>> =
+            items.par_chunks(64).map(|chunk| workers.with(|worker| chunk.iter().map(|&item| (item, worker.expr.bounding_box(item))).collect())).collect();
+        let knockout_layers: Vec<PcbLayerId> = Lset::all_cu().seq().into_iter().chain([EDGE_CUTS, MARGIN]).collect();
+        let copper_drawings = board
+            .footprints
+            .par_iter()
+            .enumerate()
+            .map(|(f, fp)| {
+                (0..fp.drawings.len() as u32)
+                    .filter(|&drawing| {
+                        let item = ItemId::FpDrawing { footprint: f as u32, drawing };
+                        knockout_layers.iter().any(|&layer| item.is_on_layer(board, layer))
+                    })
+                    .collect()
+            })
+            .collect();
+        BoardIndex { boxes: boxes.into_iter().flatten().collect(), copper_drawings }
+    }
 }
 
 fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData, parts: &RuleParts, state: &mut FillState, to_fill: &[FillKey]) -> Option<Vec<(FillKey, FillCaches)>> {
@@ -442,6 +483,7 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     let live = LiveFills { index, slots: (0..order.len()).map(|_| OnceLock::new()).collect() };
     let caches: Vec<Mutex<FillCaches>> = (0..order.len()).map(|_| Mutex::default()).collect();
     let workers = Workers::new(board, rules, connectivity, parts);
+    let index = profile::time("item_boxes", || BoardIndex::new(board, &workers));
     let work = |i: usize| {
         if cancelled(rules) {
             return;
@@ -449,7 +491,7 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
         let (z, layer) = order[i];
         let started = std::time::Instant::now();
         let filled = workers.with(|worker| {
-            let filler = Filler::new(worker, &zones, state_view, Some(&live), rules.iterative_refill);
+            let filler = Filler::new(worker, &zones, Some(&index), state_view, Some(&live), rules.iterative_refill);
             let mut item_caches = FillCaches::default();
             let filled = profile::time("first_pass_total", || filler.fill_single_zone(z, layer, &mut item_caches));
             *caches[i].lock().expect("no fill panics") = item_caches;
@@ -822,31 +864,26 @@ fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillSt
     }
     let outline = &state.board_outline;
     let fills = &state.fills;
-    let deletions: Vec<Vec<i32>> = keys
+    let tests: Vec<(usize, i32)> = keys.iter().enumerate().flat_map(|(k, (key, _))| (0..fills[key].outline_count()).rev().map(move |jj| (k, jj))).collect();
+    let outside: Vec<bool> = tests
         .par_iter()
-        .map(|(key, min_area)| {
-            let poly = &fills[key];
-            (0..poly.outline_count())
-                .rev()
-                .filter(|&jj| {
-                    let test_poly = poly.coutline(jj);
-                    let island_area = test_poly.area(true);
-                    if island_area < *min_area {
-                        return false;
-                    }
-                    let mut island = ShapePolySet::new();
-                    island.add_outline(test_poly);
-                    let mut intersection = ShapePolySet::new();
-                    intersection.boolean_intersection_from(outline, &island);
-                    intersection.area() < island_area / 2.0
-                })
-                .collect()
+        .map(|&(k, jj)| {
+            let (key, min_area) = &keys[k];
+            let test_poly = fills[key].coutline(jj);
+            let island_area = test_poly.area(true);
+            if island_area < *min_area {
+                return false;
+            }
+            let mut island = ShapePolySet::new();
+            island.add_outline(test_poly);
+            let mut intersection = ShapePolySet::new();
+            intersection.boolean_intersection_from(outline, &island);
+            intersection.area() < island_area / 2.0
         })
         .collect();
-    for ((key, _), outlines) in keys.iter().zip(deletions) {
-        let poly = state.fills.get_mut(key).expect("a listed fill exists");
-        for jj in outlines {
-            poly.delete_polygon(jj);
+    for (&(k, jj), delete) in tests.iter().zip(outside) {
+        if delete {
+            state.fills.get_mut(&keys[k].0).expect("a listed fill exists").delete_polygon(jj);
         }
     }
 }
@@ -1015,7 +1052,7 @@ impl Refill<'_> {
             .map(|&(z, layer)| {
                 let started = std::time::Instant::now();
                 let refilled = workers.with(|worker| {
-                    let filler = Filler::new(worker, &zones, state, None, iterative);
+                    let filler = Filler::new(worker, &zones, None, state, None, iterative);
                     filler.refill_zone_from_cache(z as usize, layer, &snapshot)
                 });
                 profile::item(format!("refill {z} {layer:?}"), started.elapsed());

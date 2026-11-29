@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use rayon::prelude::*;
+
 use crate::geom::convert_basic_shapes_to_polygon::transform_ring_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::eda_angle::EdaAngle;
@@ -226,7 +228,7 @@ impl Filler<'_> {
         let mut zone_bbox = this.bbox;
         zone_bbox.inflate_by(self.state.worst_clearance + EXTRA_CLEARANCE);
 
-        let mut knockouts_applied = false;
+        let mut diff_net_sources: Vec<(&ShapePolySet, i32)> = Vec::new();
         let mut diff_net_knockouts = ShapePolySet::new();
         let mut same_net_knockouts = ShapePolySet::new();
         for other in 0..self.zones.len() {
@@ -260,12 +262,22 @@ impl Filler<'_> {
             } else {
                 let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, this.item, other_info.item, layer).max(0);
                 gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, this.item, other_info.item, layer));
-                let mut inflated = other_fill.clone();
-                inflated.inflate(gap + EXTRA_CLEARANCE + self.max_error, CornerStrategy::RoundAllCorners, self.max_error, false);
-                diff_net_knockouts.append_set(&inflated);
-                knockouts_applied = true;
+                diff_net_sources.push((other_fill, gap + EXTRA_CLEARANCE + self.max_error));
             }
         }
+        let max_error = self.max_error;
+        let inflated: Vec<ShapePolySet> = diff_net_sources
+            .par_iter()
+            .map(|&(other_fill, amount)| {
+                let mut inflated = other_fill.clone();
+                inflated.inflate(amount, CornerStrategy::RoundAllCorners, max_error, false);
+                inflated
+            })
+            .collect();
+        for poly in &inflated {
+            diff_net_knockouts.append_set(poly);
+        }
+        let knockouts_applied = !inflated.is_empty();
 
         let mut hash = Mmh3Hash::new(REFILL_HASH_SEED);
         add_hash(&mut hash, &diff_net_knockouts);

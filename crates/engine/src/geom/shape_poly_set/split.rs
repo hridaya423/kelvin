@@ -1,10 +1,14 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_poly_set.cpp (outline splitting before Simplify and triangulation).
 
+use std::cell::OnceCell;
+
 use super::ShapePolySet;
 use crate::geom::rtree::RTree;
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::stl_sort;
+use crate::geom::util::rescale;
+use crate::geom::vector2d::V2;
 
 fn ring(outline: &ShapeLineChain, start: usize, size: usize) -> ShapeLineChain {
     let count = outline.point_count() as usize;
@@ -113,8 +117,83 @@ fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
     None
 }
 
+struct SearchTimer(std::time::Instant);
+
+impl Drop for SearchTimer {
+    fn drop(&mut self) {
+        crate::pcb::zone_fill::profile::add("scw_search", self.0.elapsed());
+    }
+}
+
+struct OutlineIndex {
+    edges: Vec<(V2, V2, u32)>,
+    tree: RTree<usize, i32>,
+}
+
+impl OutlineIndex {
+    fn new(polys: &[super::Polygon]) -> OutlineIndex {
+        let mut index = OutlineIndex { edges: Vec::new(), tree: RTree::new() };
+        for (outline_idx, poly) in polys.iter().enumerate() {
+            let outline = &poly[0];
+            let count = outline.point_count();
+            if !outline.is_closed() || count < 3 {
+                continue;
+            }
+            for j in 0..count {
+                let p1 = outline.cpoint(j);
+                let p2 = outline.cpoint(if j + 1 == count { 0 } else { j + 1 });
+                index.tree.insert([p1.x.min(p2.x), p1.y.min(p2.y)], [p1.x.max(p2.x), p1.y.max(p2.y)], index.edges.len());
+                index.edges.push((p1, p2, outline_idx as u32));
+            }
+        }
+        index
+    }
+
+    fn any_outline_contains(&self, pt: V2) -> bool {
+        let mut toggled: Vec<u32> = Vec::new();
+        self.tree.search([pt.x, pt.y], [i32::MAX, pt.y], |idx| {
+            let (p1, p2, outline_idx) = self.edges[idx];
+            if (p1.y >= pt.y) == (p2.y >= pt.y) {
+                return true;
+            }
+            let diff = p2 - p1;
+            let d = rescale(diff.x, pt.y.wrapping_sub(p1.y), diff.y);
+            if pt.x.wrapping_sub(p1.x) < d {
+                toggled.push(outline_idx);
+            }
+            true
+        });
+        toggled.sort_unstable();
+        toggled.chunk_by(|a, b| a == b).any(|run| run.len() % 2 == 1)
+    }
+}
+
+fn may_have_waist(outline: &ShapeLineChain) -> bool {
+    let count = outline.point_count() as usize;
+    let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
+    for i in 0..count {
+        let (a, b) = seg_at(i);
+        let seg = Seg::new(a, b);
+        for j in 0..count {
+            if j == i || j == (i + 1) % count || j == (i + count - 1) % count {
+                continue;
+            }
+            let (oa, ob) = seg_at(j);
+            if (oa == a && ob == b) || (oa == b && ob == a) {
+                continue;
+            }
+            if seg.approx_collinear(&Seg::new(oa, ob), 10) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+const BRUTE_FORCE_WAIST_LIMIT: usize = 32;
+
 impl ShapePolySet {
-    fn is_exterior_waist(&self, seg_a: &Seg, seg_b: &Seg) -> bool {
+    fn is_exterior_waist(&self, index: &OnceCell<OutlineIndex>, seg_a: &Seg, seg_b: &Seg) -> bool {
         let da = seg_a.b - seg_a.a;
         let axis = if da.x.wrapping_abs() >= da.y.wrapping_abs() { 0 } else { 1 };
         let mut pts = [seg_a.a, seg_a.b, seg_b.a, seg_b.b];
@@ -127,8 +206,9 @@ impl ShapePolySet {
         let seg_dir = e - s;
         if seg_dir.euclidean_norm() > 25 {
             let perp = seg_dir.perpendicular().resize(10);
-            let side1 = self.point_inside(midpoint + perp, 0, false);
-            let side2 = self.point_inside(midpoint - perp, 0, false);
+            let index = index.get_or_init(|| OutlineIndex::new(&self.polys));
+            let side1 = index.any_outline_contains(midpoint + perp);
+            let side2 = index.any_outline_contains(midpoint - perp);
             if !side1 && !side2 {
                 return true;
             }
@@ -136,14 +216,21 @@ impl ShapePolySet {
         false
     }
 
-    fn find_exterior_waist(&self, outline: &ShapeLineChain) -> Option<(usize, usize)> {
+    fn find_exterior_waist(&self, index: &OnceCell<OutlineIndex>, outline: &ShapeLineChain) -> Option<(usize, usize)> {
         let count = outline.point_count() as usize;
+        if count < BRUTE_FORCE_WAIST_LIMIT && !may_have_waist(outline) {
+            crate::pcb::zone_fill::profile::add("scw_brute_skip", std::time::Duration::ZERO);
+            return None;
+        }
+        let started = std::time::Instant::now();
         let mut rtree: RTree<usize, i64> = RTree::new();
         let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
         for i in 0..count {
             let (a, b) = seg_at(i);
             rtree.insert([a.x.min(b.x) as i64, a.y.min(b.y) as i64], [a.x.max(b.x) as i64, a.y.max(b.y) as i64], i);
         }
+        crate::pcb::zone_fill::profile::add("scw_rtree_build", started.elapsed());
+        let _search = SearchTimer(std::time::Instant::now());
         for i in 0..count {
             let (a, b) = seg_at(i);
             let seg = Seg::new(a, b);
@@ -157,7 +244,7 @@ impl ShapePolySet {
                 if (oa == a && ob == b) || (oa == b && ob == a) {
                     return true;
                 }
-                if seg.approx_collinear(&other, 10) && self.is_exterior_waist(&seg, &other) {
+                if seg.approx_collinear(&other, 10) && crate::pcb::zone_fill::profile::time("scw_waist_check", || self.is_exterior_waist(index, &seg, &other)) {
                     found = Some((i, j));
                     return false;
                 }
@@ -171,11 +258,12 @@ impl ShapePolySet {
     }
 
     pub(super) fn split_collinear_outlines(&mut self) {
+        let mut index = OnceCell::new();
         let mut poly_idx = 0;
         while poly_idx < self.polys.len() {
             loop {
                 let outline = &self.polys[poly_idx][0];
-                let Some((seg_a, seg_b)) = self.find_exterior_waist(outline) else {
+                let Some((seg_a, seg_b)) = self.find_exterior_waist(&index, outline) else {
                     break;
                 };
                 let count = outline.point_count() as usize;
@@ -187,6 +275,8 @@ impl ShapePolySet {
                 let size2 = if b1 <= a0 { a0 - b1 + 1 } else { count - b1 + a0 + 1 };
                 let lc1 = ring(outline, a1, size1);
                 let lc2 = ring(outline, b1, size2);
+                crate::pcb::zone_fill::profile::add("scw_split", std::time::Duration::ZERO);
+                index = OnceCell::new();
                 self.polys[poly_idx][0] = lc1;
                 self.polys.push(vec![lc2]);
             }

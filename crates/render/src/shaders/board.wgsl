@@ -6,6 +6,7 @@ struct Placement {
     background: vec4<f32>,
     mirror: u32,
     used: vec2<u32>,
+    warp: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> place: Placement;
@@ -18,8 +19,31 @@ fn board_vertex(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> 
     return vec4<f32>(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, 0.0, 1.0);
 }
 
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
+}
+
+fn texel(px: vec2<i32>) -> vec4<f32> {
+    if any(px < vec2<i32>(0)) || any(px >= vec2<i32>(place.used)) {
+        var c = place.background.rgb;
+        if place.linear_out != 0u {
+            c = to_linear(c);
+        }
+        return vec4<f32>(c, 1.0);
+    }
+    return textureLoad(board, px, 0);
+}
+
 @fragment
 fn board_fragment(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let px = clamp(vec2<i32>(floor(pos.xy - place.rect.xy)), vec2<i32>(0), vec2<i32>(place.used) - 1);
-    return textureLoad(board, px, 0);
+    let p = (pos.xy - place.rect.xy) * place.warp.x + place.warp.yz;
+    if place.warp.w != 0.0 {
+        return texel(vec2<i32>(floor(p)));
+    }
+    let q = p - 0.5;
+    let i = vec2<i32>(floor(q));
+    let f = q - floor(q);
+    let top = mix(texel(i), texel(i + vec2<i32>(1, 0)), f.x);
+    let bottom = mix(texel(i + vec2<i32>(0, 1)), texel(i + vec2<i32>(1, 1)), f.x);
+    return mix(top, bottom, f.y);
 }

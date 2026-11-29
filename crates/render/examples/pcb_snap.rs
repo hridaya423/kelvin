@@ -12,7 +12,7 @@ const TILE_FINE_PX: u32 = 4096;
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N] [--pans dx,dy;dx,dy;.. (draw the view, then one frame for each camera move in pixels)] [--redraw-all (draw each of those frames whole)]";
+[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N] [--pans dx,dy;dx,dy;.. (draw the view, then one frame for each camera move in pixels)] [--redraw-all (draw each of those frames whole)] [--zooms f;f;.. (one frame for each zoom by f about the centre)] [--split-ms MS (spread a full draw over frames as if it cost MS)] [--rest (draw the last view until nothing is pending)] [--last (draw only the last view, in one fresh frame)]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -37,6 +37,10 @@ fn main() {
     let mut supersample = 1u32;
     let mut pans: Vec<[f64; 2]> = Vec::new();
     let mut redraw_all = false;
+    let mut zooms: Vec<f64> = Vec::new();
+    let mut split_ms: Option<f32> = None;
+    let mut rest = false;
+    let mut last = false;
     let mut i = 2;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -86,6 +90,16 @@ fn main() {
                         [x.parse().expect("pan dx"), y.parse().expect("pan dy")]
                     })
                     .collect()
+            }
+            "--zooms" => zooms = value.split(';').map(|f| f.parse().expect("--zooms f;f;..")).collect(),
+            "--split-ms" => split_ms = Some(value.parse().expect("--split-ms MS")),
+            "--last" => {
+                last = true;
+                i -= 1;
+            }
+            "--rest" => {
+                rest = true;
+                i -= 1;
             }
             "--redraw-all" => {
                 redraw_all = true;
@@ -179,14 +193,23 @@ fn main() {
     }
     let t_build = t1.elapsed();
     let t2 = Instant::now();
-    let png = if !pans.is_empty() {
+    let png = if !pans.is_empty() || !zooms.is_empty() {
+        let half = [f64::from(size.0) / 2.0, f64::from(size.1) / 2.0];
         let cameras: Vec<Camera> = std::iter::once(camera)
             .chain(pans.iter().scan(camera, |at, pan| {
                 at.center = [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm];
                 Some(*at)
             }))
+            .chain(zooms.iter().scan(camera, |at, &f| {
+                at.zoom_about([half[0] + 37.0, half[1] - 23.0], size, f);
+                Some(*at)
+            }))
             .collect();
-        render_png_moves(&scene.scene, &cameras, size, redraw_all)
+        if last {
+            render_png(&scene.scene, cameras.last().expect("one camera or more"), size)
+        } else {
+            render_png_moves(&scene.scene, &cameras, size, redraw_all, split_ms, rest)
+        }
     } else if factor > 1 {
         supersampled_png(&scene.scene, &camera, size, factor)
     } else {

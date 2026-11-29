@@ -71,6 +71,23 @@ impl<'b> Out<'b> {
         Out { w: Writer::new(), ctl, copper_layer_count, board_layers: None, nets, group_locked: Default::default(), legacy: None, board: None }
     }
 
+    pub fn format_in_parallel<T: Sync>(&mut self, items: &[T], chunk: usize, format: impl Fn(&mut Out<'b>, &T) + Sync) {
+        use rayon::prelude::*;
+        let parts: Vec<Writer> = items
+            .par_chunks(chunk)
+            .map(|items| {
+                let mut part = Out { w: Writer::new(), group_locked: self.group_locked.clone(), ..*self };
+                for item in items {
+                    format(&mut part, item);
+                }
+                part.w
+            })
+            .collect();
+        for part in parts {
+            self.w.append(part);
+        }
+    }
+
     pub fn print(&mut self, text: &str) {
         self.w.raw(text);
     }

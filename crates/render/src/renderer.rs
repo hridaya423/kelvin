@@ -3,7 +3,7 @@ use std::ops::Range;
 use bytemuck::{Pod, Zeroable};
 
 use crate::camera::{Camera, View};
-use crate::encode::{GpuPrim, GpuTri};
+use crate::encode::{GpuPrim, GpuTri, KIND_EDGE, KIND_SEGMENT};
 use crate::scene::{PlacedImage, Scene};
 
 const COVERAGE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -20,6 +20,11 @@ const SHRINK_SLACK: u32 = 3 * TARGET_STEP;
 const VIEW_STRIDE: u64 = 256;
 const VIEW_SLOTS: u64 = 3;
 const PAN_REBASE_PX: f64 = 2048.0;
+const PART_BUDGET_MS: f32 = 6.0;
+const CLEAR_UNITS: f64 = 15_000.0;
+const LAYER_PIXELS_PER_UNIT: f64 = 110.0;
+const MEASURED_SHARE: f32 = 0.15;
+const REST_FRAMES: u32 = 3;
 
 fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> (u32, u32) {
     let axis = |have: Option<u32>, need: u32| {
@@ -90,6 +95,7 @@ pub struct Renderer {
     clear_pipeline: wgpu::RenderPipeline,
     listed_pipelines: [wgpu::RenderPipeline; 6],
     listed_tri_pipelines: [wgpu::RenderPipeline; 6],
+    lean_pipelines: [wgpu::RenderPipeline; 4],
     cull_pipeline: wgpu::ComputePipeline,
     cull_tri_pipeline: wgpu::ComputePipeline,
     list_layout: wgpu::BindGroupLayout,
@@ -123,6 +129,23 @@ pub struct Renderer {
     board_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     spare: Option<Board>,
     base: Option<Base>,
+    pending: Option<Pending>,
+    camera: Option<Camera>,
+    full_ms: Option<f32>,
+    share: f32,
+    exact_due: bool,
+    still_frames: u32,
+}
+
+struct Pending {
+    view: View,
+    camera: Camera,
+    culled: Vec<bool>,
+    budget: f64,
+    total: f64,
+    bands: u32,
+    slices_done: u32,
+    bands_done: u32,
 }
 
 struct Base {
@@ -157,6 +180,15 @@ struct LayerBuffers {
     lod_floor: f32,
     extent: Extent,
     scanned: bool,
+    lean: Lists,
+}
+
+struct Lists {
+    of: Vec<bool>,
+    lean: Grown,
+    rest: Grown,
+    counts: [u32; 2],
+    binds: [wgpu::BindGroup; 2],
 }
 
 struct GpuImage {
@@ -189,6 +221,8 @@ struct Board {
     linear: bool,
     size: (u32, u32),
     fresh: bool,
+    camera: Camera,
+    used: (u32, u32),
 }
 
 struct Coverage {
@@ -218,6 +252,7 @@ struct Placement {
     mirror: u32,
     pad: u32,
     used: [u32; 2],
+    warp: [f32; 4],
 }
 
 impl Renderer {
@@ -365,6 +400,25 @@ impl Renderer {
         let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment", "prim_fragment", list);
         let tri_pipelines = pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment", "tri_fragment", list);
         let listed_tri_pipelines = pipelines(&listed_pipeline_layout, "tri_listed_vertex", "tri_cover_fragment", "tri_fragment", list);
+        let lean_pipelines = single.map(|m| {
+            let max = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("kelvin lean"),
+                layout: Some(&listed_pipeline_layout),
+                vertex: wgpu::VertexState { module: &coverage_shader, entry_point: Some("lean_listed_vertex"), compilation_options: Default::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { topology: list, ..Default::default() },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &coverage_shader,
+                    entry_point: Some("lean_fragment"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState { format: COVERAGE_FORMAT, blend: Some(wgpu::BlendState { color: max, alpha: max }), write_mask: m })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        });
         let clear_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kelvin clear"), bind_group_layouts: &[], immediate_size: 0 });
         let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("kelvin clear"),
@@ -425,6 +479,7 @@ impl Renderer {
             clear_pipeline,
             listed_pipelines,
             listed_tri_pipelines,
+            lean_pipelines,
             cull_pipeline,
             cull_tri_pipeline,
             list_layout,
@@ -454,6 +509,12 @@ impl Renderer {
             board_pipelines: Vec::new(),
             spare: None,
             base: None,
+            pending: None,
+            camera: None,
+            full_ms: None,
+            share: 0.0,
+            exact_due: false,
+            still_frames: 0,
         }
     }
 
@@ -517,7 +578,8 @@ impl Renderer {
             let tris = Grown::new(device, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
             let palette = Grown::new(device, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
             let bind = layer_bind(device, &self.layer_layout, &prims, &tris, &palette);
-            self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false });
+            let lean = Lists::new(device, &self.list_layout, self.max_binding);
+            self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
         }
         if let Some(images) = images {
             let uploaded = images.iter().map(|placed| self.upload_image(device, queue, placed)).collect();
@@ -533,6 +595,10 @@ impl Renderer {
             _ => scan_layer(prims, tris, &whole, &whole, lods),
         };
         layer.scanned = true;
+        let sorted = match &dirty {
+            Some((p, _)) => layer.lean.of.len() == prims.len() && p.iter().all(|r| layer.lean.holds(prims, r)),
+            None => false,
+        };
         let (prim_dirty, tri_dirty) = match dirty {
             Some((p, t)) => (Some(p), Some(t)),
             None => (None, None),
@@ -554,6 +620,9 @@ impl Renderer {
         let tri_room = (self.max_binding / std::mem::size_of::<GpuTri>() as u64) as usize;
         layer.prim_count = prims.len().min(prim_room) as u32;
         layer.tri_count = tris.len().min(tri_room) as u32;
+        if !sorted || grew_prims {
+            layer.lean.sort(device, queue, &self.list_layout, &prims[..layer.prim_count as usize]);
+        }
         if prims.len() > prim_room || tris.len() > tri_room {
             let room = if prims.len() > prim_room { prim_room } else { tri_room };
             let primitives = if prims.len() > prim_room { prims.len() } else { tris.len() };
@@ -610,7 +679,11 @@ impl Renderer {
     ) {
         let size = (size.0.max(1), size.1.max(1));
         let normal = camera.view(size, scene);
-        let shift = self.base.as_ref().and_then(|base| pan_shift(base, camera, size));
+        let still = self.camera == Some(*camera) && self.used == size;
+        self.still_frames = if still { self.still_frames + 1 } else { 0 };
+        let exact = self.exact_due && (self.still_frames >= REST_FRAMES || (still && self.base.is_none()));
+        let mut new_targets = false;
+        let shift = self.base.as_ref().filter(|_| !exact).and_then(|base| pan_shift(base, camera, size));
         let view = match (&self.base, shift) {
             (Some(base), Some(k)) => View { center: base.view.center, anchor: [base.view.anchor[0] + k[0] as f32, base.view.anchor[1] + k[1] as f32], ..normal },
             _ => normal,
@@ -651,7 +724,7 @@ impl Renderer {
         if self.coverage.as_ref().is_none_or(|c| c.size != capacity || (c.slices.len() as u32) < slices) {
             self.coverage = Some(Coverage::new(device, capacity, slices, COVERAGE_FORMAT, "kelvin coverage"));
             self.composite_bind = None;
-            self.changed = true;
+            new_targets = true;
         }
         self.painted = visible.iter().map(|&(i, _)| i).filter(|&i| painted(i)).collect();
         let paint_size = if self.painted.is_empty() { (1, 1) } else { capacity };
@@ -659,7 +732,7 @@ impl Renderer {
         if self.paint.as_ref().is_none_or(|p| p.size != paint_size || (p.slices.len() as u32) < paint_slices) {
             self.paint = Some(Coverage::new(device, paint_size, paint_slices, PAINT_FORMAT, "kelvin paint"));
             self.composite_bind = None;
-            self.changed = true;
+            new_targets = true;
         }
         let mut tones: Vec<Tone> = visible
             .iter()
@@ -701,21 +774,37 @@ impl Renderer {
         key.extend_from_slice(bytemuck::cast_slice(&[u32::from(scene.mirror), size.0, size.1]));
         let view_bytes = std::mem::size_of::<View>();
         let same_rest = key.len() == self.key.len() && key[view_bytes..] == self.key[view_bytes..];
-        let changed = std::mem::take(&mut self.changed);
+        let edited = std::mem::take(&mut self.changed);
+        let changed = edited || exact || new_targets;
         let unchanged = !changed && key == self.key;
         self.key = key;
+        let continuing = self.pending.is_some() && !changed && same_rest && shift.is_some();
+        if !continuing {
+            self.pending = None;
+        }
         let previous = self.base.as_ref().map(|b| b.shift);
         match (&mut self.base, shift) {
+            (Some(_), Some(_)) if continuing => {}
             (Some(base), Some(k)) => base.shift = k,
             _ => self.base = Some(Base { camera: *camera, view: normal, shift: [0, 0] }),
         }
+        self.camera = Some(*camera);
+        self.share = 0.0;
         let kept = self.board.as_ref().is_some_and(|b| b.fresh && b.size == capacity && self.target == Some((b.format, b.linear)));
-        if unchanged && kept {
+        if unchanged && kept && !continuing {
             return;
         }
         let moved = shift.zip(previous).map(|(k, p)| [k[0] - p[0], k[1] - p[1]]);
-        let reuse = moved.filter(|d| kept && !changed && same_rest && *d != [0, 0] && d[0].unsigned_abs() < size.0 && d[1].unsigned_abs() < size.1);
-        if let Some(board) = &mut self.board {
+        let reuse = moved.filter(|d| kept && !changed && !continuing && same_rest && *d != [0, 0] && d[0].unsigned_abs() < size.0 && d[1].unsigned_abs() < size.1);
+        let parts = self.full_ms.map_or(1, |ms| (ms / PART_BUDGET_MS).ceil().max(1.0) as u32);
+        let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
+        let split = continuing || (reuse.is_none() && !edited && parts > 1 && preview);
+        if split && !continuing && !still {
+            self.base = None;
+            self.exact_due = true;
+            return;
+        }
+        if !split && let Some(board) = &mut self.board {
             board.fresh = false;
         }
         if self.shared.is_none() {
@@ -749,6 +838,61 @@ impl Renderer {
             })
             .collect();
         let culling: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| culled[i] && !hidden[i]).collect();
+        if split {
+            let mut units: Vec<f64> = vec![CLEAR_UNITS; slices as usize];
+            for (&(i, _), &(channel, _)) in visible.iter().zip(&channels) {
+                if !hidden[i] {
+                    units[(channel / 4) as usize] += f64::from(self.layers[i].prim_count + self.layers[i].tri_count);
+                }
+            }
+            let composite_units = f64::from(size.0) * f64::from(size.1) * visible.len() as f64 / LAYER_PIXELS_PER_UNIT;
+            if self.pending.is_none() {
+                self.exact_due = false;
+                let total = units.iter().sum::<f64>() + composite_units;
+                let budget = total / f64::from(parts);
+                let bands = (composite_units / budget).ceil().clamp(1.0, f64::from(size.1)) as u32;
+                self.pending = Some(Pending { view, camera: *camera, culled: culled.clone(), budget, total, bands, slices_done: 0, bands_done: 0 });
+                queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
+                if !culling.is_empty() {
+                    self.cull(device, encoder, &culling, 0);
+                }
+                self.render_paint(queue, encoder, camera, size, 0, None);
+            }
+            let mut pending = self.pending.take().expect("a split draw has its pending frame");
+            queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&pending.view));
+            let mut spent = 0.0;
+            let first = pending.slices_done;
+            while pending.slices_done < slices && (spent == 0.0 || spent + units[pending.slices_done as usize] <= pending.budget) {
+                spent += units[pending.slices_done as usize];
+                pending.slices_done += 1;
+            }
+            self.draw_coverage(encoder, &visible, &channels, first..pending.slices_done, &hidden, &pending.culled, 0, None);
+            if pending.slices_done == slices {
+                let band = composite_units / f64::from(pending.bands);
+                let first = pending.bands_done;
+                while pending.bands_done < pending.bands && (spent == 0.0 || spent + band <= pending.budget) {
+                    spent += band;
+                    pending.bands_done += 1;
+                }
+                let rows = |k: u32| (u64::from(size.1) * u64::from(k) / u64::from(pending.bands)) as u32;
+                let bands: Vec<[u32; 4]> = (first..pending.bands_done).map(|k| [0, rows(k), size.0, rows(k + 1)]).filter(|r| r[3] > r[1]).collect();
+                let (format, linear) = self.target.expect("a split draw has a target");
+                self.compose_board(device, queue, encoder, format, linear, capacity, Some(&bands), true);
+            }
+            self.share = (spent / pending.total) as f32;
+            if pending.bands_done < pending.bands {
+                self.pending = Some(pending);
+                return;
+            }
+            std::mem::swap(&mut self.board, &mut self.spare);
+            if let Some(board) = &mut self.board {
+                board.fresh = true;
+                board.camera = pending.camera;
+                board.used = size;
+            }
+            self.exact_due = pending.camera != *camera;
+            return;
+        }
         let regions = match reuse {
             Some(d) => strips(d, size),
             None => vec![[0, 0, size.0, size.1]],
@@ -762,7 +906,7 @@ impl Renderer {
             if !culling.is_empty() {
                 self.cull(device, encoder, &culling, offset);
             }
-            self.draw_coverage(encoder, &visible, &channels, slices, &hidden, &culled, offset, scissor);
+            self.draw_coverage(encoder, &visible, &channels, 0..slices, &hidden, &culled, offset, scissor);
             self.render_paint(queue, encoder, camera, size, offset, scissor);
         }
         if let Some((format, linear)) = self.target {
@@ -770,8 +914,32 @@ impl Renderer {
                 self.shift_board(device, encoder, d);
             }
             let screen: Vec<[u32; 4]> = regions.iter().map(|&[x0, y0, x1, y1]| if self.mirror { [size.0 - x1, y0, size.0 - x0, y1] } else { [x0, y0, x1, y1] }).collect();
-            self.compose_board(device, queue, encoder, format, linear, capacity, reuse.map(|_| &screen[..]));
+            self.compose_board(device, queue, encoder, format, linear, capacity, reuse.map(|_| &screen[..]), false);
+            if let Some(board) = &mut self.board {
+                board.camera = *camera;
+                board.used = size;
+            }
         }
+        self.share = if reuse.is_some() { 0.0 } else { 1.0 };
+        self.exact_due = reuse.is_some();
+    }
+
+    pub fn set_full_draw_ms(&mut self, ms: f32) {
+        self.full_ms = Some(ms);
+    }
+
+    pub fn share(&self) -> f32 {
+        self.share
+    }
+
+    pub fn measured(&mut self, gpu_ms: f32, share: f32) {
+        if share >= MEASURED_SHARE {
+            self.full_ms = Some(gpu_ms / share);
+        }
+    }
+
+    pub fn pending(&self) -> bool {
+        self.pending.is_some() || self.exact_due
     }
 
     pub(crate) fn redraw_all(&mut self) {
@@ -783,15 +951,15 @@ impl Renderer {
         encoder: &mut wgpu::CommandEncoder,
         visible: &[(usize, bool)],
         channels: &[(u32, bool)],
-        slices: u32,
+        slices: Range<u32>,
         hidden: &[bool],
         culled: &[bool],
         offset: u32,
         scissor: Option<[u32; 4]>,
     ) {
         let coverage = self.coverage.as_ref().expect("coverage target made in render_layers");
-        let mut next = visible.iter().zip(channels).peekable();
-        for (slice, view) in coverage.slices.iter().enumerate().take(slices as usize) {
+        let mut next = visible.iter().zip(channels).skip_while(|item| item.1.0 / 4 < slices.start).peekable();
+        for (slice, view) in coverage.slices.iter().enumerate().take(slices.end as usize).skip(slices.start as usize) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("kelvin coverage"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -832,9 +1000,20 @@ impl Renderer {
                     }
                     continue;
                 }
-                if layer.prim_count > 0 {
+                if lit && layer.prim_count > 0 {
                     pass.set_pipeline(&self.prim_pipelines[pipeline]);
                     pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
+                }
+                let [lean, rest] = layer.lean.counts;
+                if !lit && lean > 0 {
+                    pass.set_pipeline(&self.lean_pipelines[pipeline]);
+                    pass.set_bind_group(2, &layer.lean.binds[0], &[]);
+                    pass.draw(0..PRIM_VERTICES, 0..lean);
+                }
+                if !lit && rest > 0 {
+                    pass.set_pipeline(&self.listed_pipelines[pipeline]);
+                    pass.set_bind_group(2, &layer.lean.binds[1], &[]);
+                    pass.draw(0..PRIM_VERTICES, 0..rest);
                 }
                 if layer.tri_count > 0 {
                     pass.set_pipeline(&self.tri_pipelines[pipeline]);
@@ -934,7 +1113,7 @@ impl Renderer {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
             ],
         });
-        Board { texture, view, bind, format, linear, size, fresh: false }
+        Board { texture, view, bind, format, linear, size, fresh: false, camera: Camera { center: [0.0; 2], pixels_per_nm: 1.0 }, used: (1, 1) }
     }
 
     fn shift_board(&mut self, device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, moved: [i32; 2]) {
@@ -963,11 +1142,16 @@ impl Renderer {
         linear: bool,
         capacity: (u32, u32),
         regions: Option<&[[u32; 4]]>,
+        spare: bool,
     ) {
-        if self.board.as_ref().is_none_or(|b| b.format != format || b.linear != linear || b.size != capacity) {
+        let mismatched = |b: &Option<Board>| b.as_ref().is_none_or(|b| b.format != format || b.linear != linear || b.size != capacity);
+        if spare && mismatched(&self.spare) {
+            self.spare = Some(self.make_board(device, format, linear, capacity));
+        }
+        if !spare && mismatched(&self.board) {
             self.board = Some(self.make_board(device, format, linear, capacity));
         }
-        let view = self.board.as_ref().expect("board made above").view.clone();
+        let view = if spare { &self.spare } else { &self.board }.as_ref().expect("board made above").view.clone();
         let load = if regions.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("kelvin board"),
@@ -994,7 +1178,7 @@ impl Renderer {
             None => self.draw_composite(device, queue, &mut pass, target, rect),
         }
         drop(pass);
-        if let Some(board) = &mut self.board {
+        if let Some(board) = self.board.as_mut().filter(|_| !spare) {
             board.fresh = true;
         }
     }
@@ -1064,7 +1248,12 @@ impl Renderer {
             let pipeline = self.board_pipeline(device, target.format);
             self.board_pipelines.push((target.format, pipeline));
         }
-        let offset = self.place(queue, target, rect);
+        let board = self.board.as_ref().expect("checked above");
+        let (warp, used) = match self.camera {
+            Some(now) if now != board.camera || self.used != board.used => (warp(board, &now, self.used, self.mirror), board.used),
+            _ => ([1.0, 0.0, 0.0, 1.0], self.used),
+        };
+        let offset = self.place_warped(queue, target, rect, warp, used);
         let pipeline = &self.board_pipelines.iter().find(|(f, _)| *f == target.format).expect("pipeline made above").1;
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &self.board.as_ref().expect("checked above").bind, &[offset]);
@@ -1072,6 +1261,10 @@ impl Renderer {
     }
 
     fn place(&mut self, queue: &wgpu::Queue, target: CompositeTarget, rect: [f32; 4]) -> u32 {
+        self.place_warped(queue, target, rect, [1.0, 0.0, 0.0, 1.0], self.used)
+    }
+
+    fn place_warped(&mut self, queue: &wgpu::Queue, target: CompositeTarget, rect: [f32; 4], warp: [f32; 4], used: (u32, u32)) -> u32 {
         let [r, g, b] = self.background;
         let placement = Placement {
             rect,
@@ -1081,7 +1274,8 @@ impl Renderer {
             background: [r, g, b, 1.0],
             mirror: u32::from(self.mirror),
             pad: 0,
-            used: [self.used.0, self.used.1],
+            used: [used.0, used.1],
+            warp,
         };
         let offset = u64::from(self.placement_cursor % PLACEMENTS) * PLACEMENT_STRIDE;
         self.placement_cursor += 1;
@@ -1140,6 +1334,16 @@ impl Renderer {
     }
 }
 
+fn warp(board: &Board, now: &Camera, used: (u32, u32), mirror: bool) -> [f32; 4] {
+    let k = board.camera.pixels_per_nm / now.pixels_per_nm;
+    let side = if mirror { -1.0 } else { 1.0 };
+    let offset = |axis: usize, sign: f64, have: u32, need: u32| {
+        f64::from(have) / 2.0 - f64::from(need) / 2.0 * k + sign * (now.center[axis] - board.camera.center[axis]) * board.camera.pixels_per_nm
+    };
+    let t = [offset(0, side, board.used.0, used.0), offset(1, 1.0, board.used.1, used.1)];
+    [k as f32, t[0] as f32, t[1] as f32, if k == 1.0 { 1.0 } else { 0.0 }]
+}
+
 fn target_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader: &wgpu::ShaderModule, name: &str, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(name),
@@ -1190,6 +1394,41 @@ impl Grown {
         }
         grew
     }
+}
+
+fn is_lean(kind: u32) -> bool {
+    matches!(kind & 0xFF, KIND_SEGMENT | KIND_EDGE)
+}
+
+impl Lists {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, limit: u64) -> Lists {
+        let lean = Grown::new(device, "kelvin lean list", 64 * 4, limit);
+        let rest = Grown::new(device, "kelvin rest list", 64 * 4, limit);
+        let binds = [list_bind(device, layout, &lean), list_bind(device, layout, &rest)];
+        Lists { of: Vec::new(), lean, rest, counts: [0; 2], binds }
+    }
+
+    fn holds(&self, prims: &[GpuPrim], range: &Range<u32>) -> bool {
+        let end = (range.end as usize).min(prims.len());
+        let start = (range.start as usize).min(end);
+        prims[start..end].iter().zip(&self.of[start..end]).all(|(p, &lean)| p.kind & 0xFF == 0 || is_lean(p.kind) == lean)
+    }
+
+    fn sort(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, prims: &[GpuPrim]) {
+        self.of = prims.iter().map(|p| is_lean(p.kind)).collect();
+        let (lean, rest): (Vec<u32>, Vec<u32>) = (0..prims.len() as u32).partition(|&k| self.of[k as usize]);
+        if self.lean.write(device, queue, &lean, None) {
+            self.binds[0] = list_bind(device, layout, &self.lean);
+        }
+        if self.rest.write(device, queue, &rest, None) {
+            self.binds[1] = list_bind(device, layout, &self.rest);
+        }
+        self.counts = [lean.len() as u32, rest.len() as u32];
+    }
+}
+
+fn list_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, list: &Grown) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin list"), layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: list.buffer.as_entire_binding() }] })
 }
 
 impl Coverage {

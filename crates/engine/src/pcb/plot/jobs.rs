@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
+
 use crate::jobs::{
     DxfGenMode, ExportPcbDxf, FpExportSvg, ExportPcbGerbers, ExportPcbPdf, ExportPcbPos, ExportPcbPs, ExportPcbSvg, Job, JobBase, LayerRef, PcbPlot, PdfGenMode, PosFormat,
     PosSide, PsGenMode, SvgGenMode,
@@ -381,6 +383,15 @@ fn job_export_ps(job: &ExportPcbPs, reporter: &mut Reporter) -> i32 {
     OK
 }
 
+struct GerberLayerPlan {
+    layer: PcbLayerId,
+    layer_name: String,
+    plot_sequence: Vec<PcbLayerId>,
+    plot_opts: PlotParams,
+    path: PathBuf,
+    reporter: Reporter,
+}
+
 fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     let Some(mut loaded) = get_board(&job.plot.filename, reporter) else { return ERR_INVALID_INPUT_FILE };
     loaded.select_variant(&job.plot.variant);
@@ -431,7 +442,9 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
     let sheet_path = job.base.var_overrides.get("SHEETPATH").map(String::as_str).unwrap_or("");
     let page = PlotPage { sheet_name, sheet_path, page_name: "1", page_number: "", page_count: 1 };
     let mut exit_code = OK;
+    let mut plans = Vec::new();
     for layer in ui_order(layers_to_plot) {
+        let mut layer_reporter = Reporter::default();
         let mut plot_sequence = vec![layer];
         for &layer_all in &plot_on_all_layers_sequence {
             if !plot_sequence.contains(&layer_all) {
@@ -446,7 +459,7 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
             board_plot_options.clone()
         } else {
             let mut opts = PlotParams::default();
-            plot_job_to_plot_opts(&mut opts, &PlotJob::Gerber(job), &plot_layer_sequence, &plot_on_all_layers_sequence, reporter);
+            plot_job_to_plot_opts(&mut opts, &PlotJob::Gerber(job), &plot_layer_sequence, &plot_on_all_layers_sequence, &mut layer_reporter);
             opts
         };
         let file_ext = if plot_opts.use_gerber_protel_extensions { gerber_protel_extension(layer) } else { "gbr".to_string() };
@@ -456,14 +469,26 @@ fn job_export_gerbers(job: &ExportPcbGerbers, reporter: &mut Reporter) -> i32 {
         if let Some(value) = job.base.var_overrides.get("LAYER") {
             layer_name = value.clone();
         }
-        let plotted = start_plot_board(&ctx, &plot_opts, layer, &layer_name, &path, &page, &date).and_then(|mut plotter| {
-            reporter.report(format!("Plotted to '{}'.\n", native(&path)), Severity::Action);
-            plot_board_layers(&mut plotter, &ctx, &plot_sequence, &plot_opts);
-            plotter.p().end_plot();
-            fs::write(&path, plotter.take_output()).ok()
-        });
-        if plotted.is_none() {
-            reporter.report(format!("Failed to plot to '{}'.\n", native(&path)), Severity::Error);
+        plans.push(GerberLayerPlan { layer, layer_name, plot_sequence, plot_opts, path, reporter: layer_reporter });
+    }
+    let results: Vec<(bool, bool)> = plans
+        .par_iter()
+        .map(|plan| match start_plot_board(&ctx, &plan.plot_opts, plan.layer, &plan.layer_name, &plan.path, &page, &date) {
+            Some(mut plotter) => {
+                plot_board_layers(&mut plotter, &ctx, &plan.plot_sequence, &plan.plot_opts);
+                plotter.p().end_plot();
+                (true, fs::write(&plan.path, plotter.take_output()).is_ok())
+            }
+            None => (false, false),
+        })
+        .collect();
+    for (plan, (started, written)) in plans.into_iter().zip(results) {
+        reporter.messages.extend(plan.reporter.messages);
+        if started {
+            reporter.report(format!("Plotted to '{}'.\n", native(&plan.path)), Severity::Action);
+        }
+        if !written {
+            reporter.report(format!("Failed to plot to '{}'.\n", native(&plan.path)), Severity::Error);
             exit_code = ERR_INVALID_OUTPUT_CONFLICT;
         }
     }

@@ -133,6 +133,26 @@ impl StripeIndex {
 }
 
 pub(super) fn point_in_op_polygon(ops: &[OutPt], pt: Point64, op_in: u32) -> PointInPolygonResult {
+    point_in_op_polygon_with(ops, pt, op_in, |mut op2, op, is_above| {
+        if is_above {
+            while op2 != op && ops[op2 as usize].pt.y < pt.y {
+                op2 = ops[op2 as usize].next;
+            }
+        } else {
+            while op2 != op && ops[op2 as usize].pt.y > pt.y {
+                op2 = ops[op2 as usize].next;
+            }
+        }
+        op2
+    })
+}
+
+pub(super) fn point_in_op_polygon_with(
+    ops: &[OutPt],
+    pt: Point64,
+    op_in: u32,
+    mut skip_same_side: impl FnMut(u32, u32, bool) -> u32,
+) -> PointInPolygonResult {
     let mut op = op_in;
     let o = &ops[op as usize];
     if op == o.next || o.prev == o.next {
@@ -158,15 +178,7 @@ pub(super) fn point_in_op_polygon(ops: &[OutPt], pt: Point64, op_in: u32) -> Poi
     let mut val = 0;
     op2 = ops[op as usize].next;
     while op2 != op {
-        if is_above {
-            while op2 != op && ops[op2 as usize].pt.y < pt.y {
-                op2 = ops[op2 as usize].next;
-            }
-        } else {
-            while op2 != op && ops[op2 as usize].pt.y > pt.y {
-                op2 = ops[op2 as usize].next;
-            }
-        }
+        op2 = skip_same_side(op2, op, is_above);
         if op2 == op {
             break;
         }
@@ -244,10 +256,19 @@ pub(super) fn get_clean_path(ops: &[OutPt], op: u32) -> Path64 {
 }
 
 pub(super) fn path2_contains_path1_ops(ops: &[OutPt], op1: u32, op2: u32) -> bool {
+    path2_contains_path1_ops_with(ops, op1, op2, |pt| point_in_op_polygon(ops, pt, op2))
+}
+
+pub(super) fn path2_contains_path1_ops_with(
+    ops: &[OutPt],
+    op1: u32,
+    op2: u32,
+    mut point_in_path2: impl FnMut(Point64) -> PointInPolygonResult,
+) -> bool {
     let mut pip = PointInPolygonResult::IsOn;
     let mut op = op1;
     loop {
-        match point_in_op_polygon(ops, ops[op as usize].pt, op2) {
+        match point_in_path2(ops[op as usize].pt) {
             PointInPolygonResult::IsOutside => {
                 if pip == PointInPolygonResult::IsOutside {
                     return false;

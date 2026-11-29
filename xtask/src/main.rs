@@ -62,6 +62,7 @@ mod properties;
 mod properties_sweep;
 mod pcb_scene;
 mod connectivity;
+mod triangulation;
 mod drc;
 mod drc_rules;
 mod font;
@@ -204,6 +205,8 @@ fn run() -> ExitCode {
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
         ["connectivity-digest", rest @ ..] => connectivity::digest(rest),
         ["engine-open-time", file] => connectivity::engine_open_time(file),
+        ["triangulation-digest", rest @ ..] => triangulation::digest(rest),
+        ["triangulation-time", rest @ ..] => triangulation::time(rest),
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-tables-oracle", rest @ ..] if rest.len() <= 1 => pcb_edit::tables(rest),

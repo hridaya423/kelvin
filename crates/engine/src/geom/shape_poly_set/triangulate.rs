@@ -1,15 +1,11 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_poly_set.cpp (cacheTriangulation, partitionPolyIntoRegularCellGrid).
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use rayon::prelude::*;
 
 use super::{ShapePolySet, TriangulatedPolygon};
 use crate::geom::polygon_triangulation::{PolygonTriangulation, TRIANGULATESIMPLIFICATIONLEVEL};
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::vector2d::V2;
-
-const PARALLEL_PARTITION_POINTS: i32 = 4096;
 
 fn partition_poly_into_regular_cell_grid(poly: &ShapePolySet, size: i32) -> ShapePolySet {
     let bb = poly.bbox(0);
@@ -25,6 +21,8 @@ fn partition_poly_into_regular_cell_grid(poly: &ShapePolySet, size: i32) -> Shap
         let n_cells_y = (h / size as f64) as i32;
         (((w / h * n_cells_y as f64).floor() + 1.0) as i32, n_cells_y)
     };
+    let mut ps1 = poly.clone();
+    let mut ps2 = poly.clone();
     let mut mask_set_odd = ShapePolySet::new();
     let mut mask_set_even = ShapePolySet::new();
     let cell_x = |xx: i32| (bb.x() as f64 + w * xx as f64 / n_cells_x as f64) as i32;
@@ -46,25 +44,63 @@ fn partition_poly_into_regular_cell_grid(poly: &ShapePolySet, size: i32) -> Shap
             }
         }
     }
-    let cells = |masks: &ShapePolySet| {
-        let mut part = poly.clone();
-        part.boolean_intersection(masks);
-        part.fracture(true);
-        part
+    let cut = |ps: &mut ShapePolySet, mask: &ShapePolySet| {
+        ps.boolean_intersection(mask);
+        ps.fracture(true);
     };
-    let (mut ps1, ps2) = if poly.full_point_count() >= PARALLEL_PARTITION_POINTS {
+    if poly.total_vertices() >= PARALLEL_POINTS {
         std::thread::scope(|scope| {
-            let odd = scope.spawn(|| cells(&mask_set_odd));
-            let even = cells(&mask_set_even);
-            (odd.join().expect("a partition thread finishes"), even)
-        })
+            scope.spawn(|| cut(&mut ps2, &mask_set_even));
+            cut(&mut ps1, &mask_set_odd);
+        });
     } else {
-        (cells(&mask_set_odd), cells(&mask_set_even))
-    };
+        cut(&mut ps1, &mask_set_odd);
+        cut(&mut ps2, &mask_set_even);
+    }
     for i in 0..ps2.outline_count() {
         ps1.add_outline(ps2.coutline(i));
     }
     if ps1.outline_count() > 0 { ps1 } else { poly.clone() }
+}
+
+const PARALLEL_POINTS: i32 = 20_000;
+
+fn tesselate(polygon: &[ShapeLineChain], for_outline: i32) -> Option<TriangulatedPolygon> {
+    let mut result = TriangulatedPolygon::new(for_outline);
+    PolygonTriangulation::new(&mut result).tesselate_polygon(&polygon[0], None).then_some(result)
+}
+
+fn tesselate_on_threads(polys: &[Vec<ShapeLineChain>], for_outline: i32) -> Vec<Option<TriangulatedPolygon>> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(polys.len());
+    let chunk = polys.len().div_ceil(threads.max(1)).max(1);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = polys.chunks(chunk).map(|part| scope.spawn(move || part.iter().map(|p| tesselate(p, for_outline)).collect::<Vec<_>>())).collect();
+        handles.into_iter().flat_map(|handle| handle.join().expect("an earcut thread does not panic")).collect()
+    })
+}
+
+fn triangulate_cells(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<TriangulatedPolygon>) -> bool {
+    if poly_set.total_vertices() < PARALLEL_POINTS {
+        return triangulate(poly_set, for_outline, dest);
+    }
+    let results = tesselate_on_threads(&poly_set.polys, for_outline);
+    let mut done = 0;
+    for result in results {
+        let Some(result) = result else {
+            break;
+        };
+        if dest.last().is_some_and(|t| t.get_triangle_count() == 0) {
+            dest.pop();
+        }
+        dest.push(result);
+        done += 1;
+    }
+    if done == poly_set.polys.len() {
+        poly_set.polys.clear();
+        return done > 0;
+    }
+    poly_set.polys.drain(..done);
+    triangulate(poly_set, for_outline, dest)
 }
 
 fn triangulate(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<TriangulatedPolygon>) -> bool {
@@ -90,41 +126,6 @@ fn triangulate(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<Tri
         triangulation_valid = true;
     }
     triangulation_valid
-}
-
-fn triangulate_partitions(partitions: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<TriangulatedPolygon>) -> bool {
-    let count = partitions.outline_count() as usize;
-    if count < 2 || partitions.full_point_count() < PARALLEL_PARTITION_POINTS {
-        return triangulate(partitions, for_outline, dest);
-    }
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(count);
-    let polys = &partitions.polys;
-    let worker = || {
-        let mut done = Vec::new();
-        loop {
-            let index = next.fetch_add(1, Ordering::Relaxed);
-            let Some(poly) = polys.get(index) else { return done };
-            let mut tri = TriangulatedPolygon::new(for_outline);
-            let tesselated = PolygonTriangulation::new(&mut tri).tesselate_polygon(&poly[0], None);
-            done.push((index, tesselated.then_some(tri)));
-        }
-    };
-    let mut done: Vec<(usize, Option<TriangulatedPolygon>)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(worker)).collect();
-        workers.into_iter().flat_map(|w| w.join().expect("a triangulation thread finishes")).collect()
-    });
-    done.sort_by_key(|(index, _)| *index);
-    let Some(tris) = done.into_iter().map(|(_, tri)| tri).collect::<Option<Vec<_>>>() else {
-        return triangulate(partitions, for_outline, dest);
-    };
-    for tri in tris {
-        if dest.last().is_some_and(|t| t.get_triangle_count() == 0) {
-            dest.pop();
-        }
-        dest.push(tri);
-    }
-    true
 }
 
 fn triangulate_each_outline(poly_set: &ShapePolySet, for_outline: i32) -> Option<Vec<TriangulatedPolygon>> {
@@ -172,7 +173,7 @@ impl ShapePolySet {
                     flattened.simplify();
                 }
                 let mut partitions = partition_poly_into_regular_cell_grid(&flattened, 10_000_000);
-                if triangulate_partitions(&mut partitions, ii, &mut triangulated_polys) {
+                if triangulate_cells(&mut partitions, ii, &mut triangulated_polys) {
                     self.triangulation_valid = true;
                 }
             }

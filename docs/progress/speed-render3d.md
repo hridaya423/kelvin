@@ -64,7 +64,9 @@ The after run (2026-11-29 20:55) had 6 compiler processes of other agents beside
 | video | 2.52 s | 5.73 s | 836 MB | 12.55 s | 3.27 s | 0.26 | 425 MB |
 | pic_programmer | 0.92 s | 1.34 s | 186 MB | 2.04 s | 0.71 s | 0.35 | 147 MB |
 
-Against KiCad's quiet scoreboard times, the loaded Kelvin times are below KiCad on pic_programmer and vme-wren and above it on jetson, kit-dev and video; a quiet run decides those three.
+Second sample (21:25, 2 to 4 compiler processes beside it): kit-dev KiCad 7.80 s, Kelvin 1.83 s, 291 MB; video KiCad 4.94 s, Kelvin 2.91 s, 419 MB; jetson KiCad 17.32 s, Kelvin 7.46 s, 1,278 MB.
+
+Against KiCad's quiet scoreboard times, the loaded Kelvin times are below KiCad on jetson (7.46 s against 11.41 s), vme-wren (26.49 s against 27.24 s) and pic_programmer (0.71 s against 0.92 s), and above it on kit-dev (1.83 s against 1.53 s) and video (2.91 s against 2.52 s); a quiet run decides those two.
 
 ## Gates (perf `xtask.exe` of `1c243fa7f`, 2026-11-29 20:57 to 21:03, whole render corpus)
 

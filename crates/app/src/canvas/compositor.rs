@@ -25,6 +25,7 @@ struct Gpu {
     key: DeviceKey,
     renderers: Vec<Renderer>,
     timer: Option<Timer>,
+    recorded_shares: Vec<f32>,
 }
 
 impl<S: 'static> CanvasCompositor<S> {
@@ -81,7 +82,7 @@ impl<S: 'static> CanvasCompositor<S> {
         let started = Instant::now();
         let key = f.device_key();
         if self.gpu.as_ref().is_none_or(|g| g.key != key) {
-            self.gpu = Some(Gpu { key, renderers: Vec::new(), timer: Timer::new(f.device, f.queue) });
+            self.gpu = Some(Gpu { key, renderers: Vec::new(), timer: Timer::new(f.device, f.queue), recorded_shares: Vec::new() });
         }
         let _ = f.device.poll(wgpu::PollType::Poll);
         let gpu = self.gpu.as_mut().expect("made above");
@@ -95,6 +96,11 @@ impl<S: 'static> CanvasCompositor<S> {
             gpu.renderers.push(Renderer::new(device));
         }
         if let Some([scene, ui]) = reading {
+            let shares = std::mem::take(&mut gpu.recorded_shares);
+            let mut sharing = gpu.renderers.iter_mut().zip(&shares).filter(|(_, s)| **s > 0.0);
+            if let (Some((renderer, &share)), None) = (sharing.next(), sharing.next()) {
+                renderer.measured(scene, share);
+            }
             self.stats.scene_gpu_ms.push(scene);
             self.stats.ui_gpu_ms.push(ui);
             for canvas in canvases.iter_mut() {
@@ -119,6 +125,10 @@ impl<S: 'static> CanvasCompositor<S> {
                 canvas.timing.clipped = Some(overflow);
             }
             renderer.render_layers(device, queue, f.encoder, &canvas.scene, &canvas.camera(scale), size);
+            self.moving |= renderer.pending();
+        }
+        if gpu.timer.as_ref().is_some_and(Timer::recording) {
+            gpu.recorded_shares = gpu.renderers.iter().map(Renderer::share).collect();
         }
         if let Some(t) = &gpu.timer {
             t.stamp(f.encoder, 1);

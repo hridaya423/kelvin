@@ -480,6 +480,61 @@ fn prim_out(vi: u32, ii: u32) -> PrimOut {
     return out;
 }
 
+struct LeanOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) a: vec4<f32>,
+    @location(1) @interpolate(flat) b: vec4<f32>,
+};
+
+@vertex
+fn lean_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LeanOut {
+    var out: LeanOut;
+    out.pos = CULLED;
+    let p = prims[listed[ii]];
+    let kind = p.kind & 255u;
+    if (kind != KIND_SEGMENT && kind != KIND_EDGE) || zoomed_out(p.shape) || off_screen(p, kind) {
+        return out;
+    }
+    var full = culled();
+    segment_vertex(p, vec2<f32>(f32(vi & 1u), f32(vi >> 1u)) * 2.0, &full);
+    let tone = tone(p.shape).x;
+    out.pos = full.pos;
+    out.a = full.a;
+    out.b = full.b;
+    if kind == KIND_EDGE {
+        out.b.z = tone;
+    } else {
+        out.b.w = tone;
+    }
+    return out;
+}
+
+fn lean_cover(i: LeanOut) -> f32 {
+    let d = i.pos.xy - view.anchor;
+    let dir = i.a.xy;
+    let n = vec2<f32>(-dir.y, dir.x);
+    let v = dot(d, dir);
+    let w = dot(d, n) - i.a.z;
+    if i.a.w == 0.0 {
+        if v < i.b.x || v > i.b.y || w > i.b.w {
+            return 0.0;
+        }
+        return clamp(0.5 + w, 0.0, 1.0);
+    }
+    let along = clamp(v, i.b.x, i.b.y);
+    let dist = length(vec2<f32>(v - along, w)) - i.a.w;
+    return clamp(0.5 - dist, 0.0, 1.0) * i.b.z;
+}
+
+@fragment
+fn lean_fragment(i: LeanOut) -> @location(0) vec4<f32> {
+    let c = lean_cover(i);
+    if c <= 0.0 {
+        discard;
+    }
+    return vec4<f32>(c * select(i.b.w, i.b.z, i.a.w == 0.0));
+}
+
 fn segment_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
     let dir = i.a.xy;
     let n = vec2<f32>(-dir.y, dir.x);

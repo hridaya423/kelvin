@@ -5,7 +5,7 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::{render_timings, Camera};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -19,6 +19,9 @@ fn main() {
     let mut build_count = 2usize;
     let mut digest_path: Option<String> = None;
     let mut pan = 1.0f64;
+    let mut zoom_steps = 0usize;
+    let mut resize = 0usize;
+    let mut split = false;
     let mut i = 1;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -32,6 +35,12 @@ fn main() {
             "--builds" => build_count = value.parse().expect("--builds N"),
             "--digest" => digest_path = Some(value),
             "--pan" => pan = value.parse().expect("--pan PX"),
+            "--zoom-steps" => zoom_steps = value.parse().expect("--zoom-steps N"),
+            "--resize" => resize = value.parse().expect("--resize N"),
+            "--split" => {
+                split = true;
+                i -= 1;
+            }
             other => panic!("unknown option {other}\n{USAGE}"),
         }
         i += 2;
@@ -80,9 +89,56 @@ fn main() {
         );
         return;
     }
-    let mut times = render_timings(&scene.scene, &camera, size, frames, pan);
+    let rest_frames = 64;
+    let warm = 3;
+    let sequence: Vec<(Camera, (u32, u32))> = if zoom_steps > 0 || resize > 0 {
+        let mut at = camera;
+        let start = std::iter::repeat_n((camera, size), warm);
+        let half = [f64::from(size.0) / 2.0, f64::from(size.1) / 2.0];
+        let gesture: Vec<(Camera, (u32, u32))> = (1..=zoom_steps.max(resize))
+            .map(|k| {
+                if zoom_steps > 0 {
+                    at.zoom_about([half[0] + 37.0, half[1] - 23.0], size, if k % 8 < 4 { 1.12 } else { 1.0 / 1.12 });
+                    (at, size)
+                } else {
+                    let k = k as u32;
+                    (at, (size.0 - 6 * (k % 40), size.1 - 4 * (k % 40)))
+                }
+            })
+            .collect();
+        let last = *gesture.last().expect("a gesture of one frame or more");
+        start.chain(gesture).chain(std::iter::repeat_n(last, rest_frames)).collect()
+    } else {
+        (0..frames)
+            .map(|frame| {
+                let step = if frame % 2 == 0 { pan } else { 0.0 };
+                (Camera { center: [camera.center[0] + step / camera.pixels_per_nm, camera.center[1]], pixels_per_nm: camera.pixels_per_nm }, size)
+            })
+            .collect()
+    };
+    let mut times = render_timings(&scene.scene, &sequence, split);
+    if zoom_steps > 0 || resize > 0 {
+        let gesture = &times[warm..warm + zoom_steps.max(resize)];
+        let mut gpu: Vec<f64> = gesture.iter().filter_map(|t| t.gpu).collect();
+        gpu.sort_by(f64::total_cmp);
+        let rest = &times[warm + gesture.len()..];
+        let settle = rest.iter().position(|t| !t.pending).map_or(rest.len(), |k| k + 1);
+        let rest_gpu: Vec<f64> = rest[..settle].iter().filter_map(|t| t.gpu).collect();
+        println!(
+            "{} frames: GPU p50 {:.2} ms, max {:.2} ms; exact after {} more frames, their GPU max {:.2} ms, sum {:.2} ms; at {}x{} zoom {zoom} split {split}",
+            if zoom_steps > 0 { "zoom gesture" } else { "resize gesture" },
+            gpu[gpu.len() / 2],
+            gpu[gpu.len() - 1],
+            settle,
+            rest_gpu.iter().copied().fold(0.0, f64::max),
+            rest_gpu.iter().sum::<f64>(),
+            size.0,
+            size.1
+        );
+        return;
+    }
     times.remove(0);
-    let median = |pick: &dyn Fn(&(f64, f64, Option<f64>, f64, Option<f64>)) -> Option<f64>| {
+    let median = |pick: &dyn Fn(&kelvin_render::FrameTiming) -> Option<f64>| {
         let mut values: Vec<f64> = times.iter().filter_map(pick).collect();
         values.sort_by(f64::total_cmp);
         values.get(values.len() / 2).copied()
@@ -94,11 +150,11 @@ fn main() {
         builds[1],
         scene.scene.layer_count(),
         scene.scene.primitive_count(),
-        show(median(&|t| Some(t.0))),
-        show(median(&|t| Some(t.3))),
-        show(median(&|t| Some(t.1))),
-        show(median(&|t| t.2)),
-        show(median(&|t| t.4)),
+        show(median(&|t| Some(t.encoded))),
+        show(median(&|t| Some(t.submitted))),
+        show(median(&|t| Some(t.wall))),
+        show(median(&|t| t.gpu)),
+        show(median(&|t| t.scene)),
         size.0,
         size.1
     );

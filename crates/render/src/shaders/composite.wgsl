@@ -6,6 +6,7 @@ struct Placement {
     background: vec4<f32>,
     mirror: u32,
     used: vec2<u32>,
+    warp: vec4<f32>,
 };
 
 struct Tone {

@@ -8,8 +8,8 @@ pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
     png_of(&render_rgba(scene, camera, size), size)
 }
 
-pub fn render_png_moves(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool) -> Vec<u8> {
-    png_of(&render_rgba_cameras(scene, cameras, size, redraw_all), size)
+pub fn render_png_moves(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool) -> Vec<u8> {
+    png_of(&render_rgba_cameras(scene, cameras, size, redraw_all, split_ms, rest), size)
 }
 
 fn png_of(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
@@ -29,13 +29,16 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
 }
 
 fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize) -> Vec<u8> {
-    render_rgba_cameras(scene, &vec![*camera; frames], size, false)
+    render_rgba_cameras(scene, &vec![*camera; frames], size, false, None, false)
 }
 
-fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool) -> Vec<u8> {
+const REST_FRAMES: usize = 64;
+
+fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool) -> Vec<u8> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
     renderer.upload(&device, &queue, scene);
+    let mut cameras = cameras.to_vec();
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("kelvin png"),
         size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
@@ -54,9 +57,18 @@ fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redr
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    for (frame, camera) in cameras.iter().enumerate() {
+    let mut frame = 0;
+    let mut extra = 0;
+    while frame < cameras.len() {
+        let camera = cameras[frame];
+        let camera = &camera;
         if redraw_all {
             renderer.redraw_all();
+        }
+        if frame == 1 {
+            if let Some(ms) = split_ms {
+                renderer.set_full_draw_ms(ms);
+            }
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin png") });
         renderer.render_layers(&device, &queue, &mut encoder, scene, camera, size);
@@ -76,6 +88,10 @@ fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redr
         let placed = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
         renderer.composite(&device, &queue, &mut pass, placed, [0.0, 0.0, size.0 as f32, size.1 as f32]);
         drop(pass);
+        if rest && frame + 1 == cameras.len() && renderer.pending() && extra < REST_FRAMES {
+            extra += 1;
+            cameras.push(*camera);
+        }
         if frame + 1 == cameras.len() {
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -84,6 +100,7 @@ fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redr
             );
         }
         queue.submit([encoder.finish()]);
+        frame += 1;
     }
     let slice = readback.slice(..);
     slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the PNG readback"));
@@ -97,13 +114,24 @@ fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redr
     rgba
 }
 
-pub fn render_timings(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize, pan_px: f64) -> Vec<(f64, f64, Option<f64>, f64, Option<f64>)> {
+#[derive(Clone, Copy, Debug)]
+pub struct FrameTiming {
+    pub encoded: f64,
+    pub wall: f64,
+    pub gpu: Option<f64>,
+    pub submitted: f64,
+    pub scene: Option<f64>,
+    pub pending: bool,
+}
+
+pub fn render_timings(scene: &Scene, frames: &[(Camera, (u32, u32))], split: bool) -> Vec<FrameTiming> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
     renderer.upload(&device, &queue, scene);
+    let widest = frames.iter().fold((1, 1), |m, f| (m.0.max(f.1.0), m.1.max(f.1.1)));
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("kelvin timing"),
-        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d { width: widest.0, height: widest.1, depth_or_array_layers: 1 },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -117,10 +145,10 @@ pub fn render_timings(scene: &Scene, camera: &Camera, size: (u32, u32), frames: 
     let resolve = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin timing"), size: 24, usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
     let read = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin timing"), size: 24, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let period = f64::from(queue.get_timestamp_period());
-    (0..frames)
-        .map(|frame| {
-            let step = if frame % 2 == 0 { pan_px } else { 0.0 };
-            let camera = &Camera { center: [camera.center[0] + step / camera.pixels_per_nm, camera.center[1]], pixels_per_nm: camera.pixels_per_nm };
+    frames
+        .iter()
+        .map(|&(camera, size)| {
+            let camera = &camera;
             let started = std::time::Instant::now();
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin timing") });
             if stamps {
@@ -172,7 +200,10 @@ pub fn render_timings(scene: &Scene, camera: &Camera, size: (u32, u32), frames: 
             let ms = |from: u64, to: u64| to.saturating_sub(from) as f64 * period / 1e6;
             let gpu = ticks.map(|k| ms(k[0], k[1]));
             let scene_ms = ticks.map(|k| ms(k[0], k[2]));
-            (encoded, wall, gpu, submitted, scene_ms)
+            if let Some(ms) = scene_ms.filter(|_| split) {
+                renderer.measured(ms as f32, renderer.share());
+            }
+            FrameTiming { encoded, wall, gpu, submitted, scene: scene_ms, pending: renderer.pending() }
         })
         .collect()
 }
@@ -414,41 +445,72 @@ mod tests {
         assert_eq!(different, 0, "pixels that differ between the drawn and the cached frame");
     }
 
-    #[test]
-    fn frames_after_pans_equal_whole_draws_of_the_same_pixel_snapped_views() {
+    fn busy_scene(mirror: bool) -> Scene {
         use crate::scene::{Emphasis, Knockout};
+        let mut scene = Scene::new([0.1, 0.1, 0.1]);
+        scene.mirror = mirror;
+        let style = |color| LayerStyle { color, opacity: 0.8, visible: true };
+        let plain = scene.add_layer(style([0.9, 0.2, 0.2]));
+        let lit = scene.add_layer(style([0.2, 0.9, 0.2]));
+        let fill = scene.add_layer(style([0.2, 0.2, 0.9]));
+        let hole = scene.add_layer(style([0.9, 0.2, 0.9]));
+        let tinted = tinted_layer(&mut scene, 2);
+        scene.set_layer_knockout(fill, Some(Knockout { group: 1, clear: false }));
+        scene.set_layer_knockout(hole, Some(Knockout { group: 1, clear: true }));
+        for k in 0..40_i32 {
+            let at = V2::new((k * 37_000) % 1_400_000 - 700_000, (k * 23_000) % 900_000 - 450_000);
+            scene.insert(plain, &Shape::Segment { a: at, b: V2::new(at.x + 90_000, at.y + 31_000), width: 6_000 });
+            let handle = scene.insert(lit, &Shape::Circle { center: V2::new(at.y, at.x / 2), radius: 25_000 });
+            if k % 3 == 0 {
+                scene.set_emphasis(handle, Emphasis::Highlight);
+            }
+            scene.insert(fill, &Shape::Polygon { outline: vec![at, V2::new(at.x + 120_000, at.y), V2::new(at.x, at.y + 80_000)], holes: Vec::new() });
+            scene.insert(hole, &Shape::Rect { center: V2::new(at.x + 20_000, at.y + 15_000), size: V2::new(18_000, 9_000), rotation: 0.3 });
+            let tint = scene.insert(tinted, &Shape::Arc { center: V2::new(-at.x, at.y), radius: 40_000, start: V2::new(-at.x + 40_000, at.y), end: V2::new(-at.x, at.y + 40_000), width: 5_000 });
+            scene.set_tint(tint, 1 + (k as u32 % 2));
+        }
+        scene
+    }
+
+    #[test]
+    fn the_frame_at_the_rest_of_a_split_zoom_and_pan_gesture_equals_a_whole_draw_of_its_camera() {
         let size = (120, 80);
         let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
         for mirror in [false, true] {
-            let mut scene = Scene::new([0.1, 0.1, 0.1]);
-            scene.mirror = mirror;
-            let style = |color| LayerStyle { color, opacity: 0.8, visible: true };
-            let plain = scene.add_layer(style([0.9, 0.2, 0.2]));
-            let lit = scene.add_layer(style([0.2, 0.9, 0.2]));
-            let fill = scene.add_layer(style([0.2, 0.2, 0.9]));
-            let hole = scene.add_layer(style([0.9, 0.2, 0.9]));
-            let tinted = tinted_layer(&mut scene, 2);
-            scene.set_layer_knockout(fill, Some(Knockout { group: 1, clear: false }));
-            scene.set_layer_knockout(hole, Some(Knockout { group: 1, clear: true }));
-            for k in 0..40_i32 {
-                let at = V2::new((k * 37_000) % 1_400_000 - 700_000, (k * 23_000) % 900_000 - 450_000);
-                scene.insert(plain, &Shape::Segment { a: at, b: V2::new(at.x + 90_000, at.y + 31_000), width: 6_000 });
-                let handle = scene.insert(lit, &Shape::Circle { center: V2::new(at.y, at.x / 2), radius: 25_000 });
-                if k % 3 == 0 {
-                    scene.set_emphasis(handle, Emphasis::Highlight);
-                }
-                scene.insert(fill, &Shape::Polygon { outline: vec![at, V2::new(at.x + 120_000, at.y), V2::new(at.x, at.y + 80_000)], holes: Vec::new() });
-                scene.insert(hole, &Shape::Rect { center: V2::new(at.x + 20_000, at.y + 15_000), size: V2::new(18_000, 9_000), rotation: 0.3 });
-                let tint = scene.insert(tinted, &Shape::Arc { center: V2::new(-at.x, at.y), radius: 40_000, start: V2::new(-at.x + 40_000, at.y), end: V2::new(-at.x, at.y + 40_000), width: 5_000 });
-                scene.set_tint(tint, 1 + (k as u32 % 2));
+            let scene = busy_scene(mirror);
+            let mut cameras = vec![start, start];
+            for factor in [1.15, 1.15, 0.8, 1.3] {
+                let mut at: Camera = *cameras.last().expect("a start camera");
+                at.zoom_about([70.0, 30.0], size, factor);
+                cameras.push(at);
             }
+            for pan in [[2.4, -1.7], [0.3, 0.2]] {
+                let at: Camera = *cameras.last().expect("a start camera");
+                cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
+            }
+            let last = cameras.last().expect("a gesture");
+            let whole = render_rgba(&scene, last, size);
+            let preview = render_rgba_cameras(&scene, &cameras, size, false, Some(40.0), false);
+            let rested = render_rgba_cameras(&scene, &cameras, size, false, Some(40.0), true);
+            let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+            assert!(differ(&preview, &whole) > 100, "the gesture's last frame shows the preview, mirror {mirror}");
+            assert_eq!(differ(&rested, &whole), 0, "pixels that differ between the rested and the whole frame, mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn frames_after_pans_equal_whole_draws_of_the_same_pixel_snapped_views() {
+        let size = (120, 80);
+        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        for mirror in [false, true] {
+            let scene = busy_scene(mirror);
             let mut cameras = vec![start];
             for pan in [[7.0, 0.0], [0.0, -5.0], [-3.0, 4.0], [12.0, 9.0], [-30.0, -2.0], [2.4, -1.7], [0.3, 0.2]] {
                 let at: Camera = *cameras.last().expect("a start camera");
                 cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
             }
-            let panned = render_rgba_cameras(&scene, &cameras, size, false);
-            let whole = render_rgba_cameras(&scene, &cameras, size, true);
+            let panned = render_rgba_cameras(&scene, &cameras, size, false, None, false);
+            let whole = render_rgba_cameras(&scene, &cameras, size, true, None, false);
             assert!(whole.chunks(4).filter(|p| p[1] > 150).count() > 50, "the scene draws");
             let different = panned.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
             assert_eq!(different, 0, "pixels that differ between the panned and the whole frame, mirror {mirror}");

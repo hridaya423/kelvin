@@ -4,8 +4,9 @@
 // selectAllItemsOnNet; with the menu text of SELECTION_TOOL::doSelectionMenu.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::mpsc::Receiver;
 
-use kelvin_engine::core::{Coverage, Design, PickGeometry, coverage, pcb_item, text_hits};
+use kelvin_engine::core::{Coverage, Design, PickGeometry, coverage, coverage_ratios, pcb_item, text_box_hits, text_hits};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
@@ -32,7 +33,7 @@ use kelvin_render::{Handle, Scene};
 
 use super::super::groups::{Groups, board_group_item};
 use super::super::model::Units;
-use super::super::pcb::{Pcb, visible_layers};
+use super::super::pcb::{Pcb, spawn_pick_warm, visible_layers};
 use super::super::sheets::box_of;
 use super::super::{BOARD, FOOTPRINT, State, View};
 use super::board_prune::{Entry, obscured};
@@ -231,6 +232,30 @@ fn candidates(board: &Board, hits: &[Hit], units: EdaUnits) -> Vec<Candidate> {
         .collect()
 }
 
+pub fn warm_later(s: &State, at: V2, accuracy: f64) -> Option<Receiver<()>> {
+    let host = host(s).filter(|host| !host.footprint_editor && s.engine.is_some())?;
+    let (pcb, board) = (host.pcb, host.board);
+    let reach = accuracy.round() as i32;
+    let scene = &s.canvases[host.canvas].scene;
+    let mut items: Vec<ItemId> = scene.hit_test(at, reach).into_iter().filter_map(|(h, _)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
+    items.extend(text_box_hits(board, pcb.geometry(), at, reach));
+    for (f, footprint) in board.footprints.iter().enumerate() {
+        let Some((lo, hi)) = pcb.footprint_box(f, true) else { continue };
+        if at.x < lo.x - reach || at.x > hi.x + reach || at.y < lo.y - reach || at.y > hi.y + reach {
+            continue;
+        }
+        let fp = f as u32;
+        items.push(ItemId::Footprint(fp));
+        items.extend((0..footprint.fields.len()).filter(|&field| footprint.fields[field].text.base.visible).map(|field| ItemId::Field { footprint: fp, field: field as u32 }));
+        items.extend((0..footprint.drawings.len()).map(|drawing| ItemId::FpDrawing { footprint: fp, drawing: drawing as u32 }));
+    }
+    items.sort();
+    items.dedup();
+    let pixel = 1.0 / s.canvases[host.canvas].points_per_nm;
+    let cold = pcb.geometry().cold(board, &items, pixel);
+    (!cold.is_empty()).then(|| spawn_pick_warm(pcb, cold, pixel, s.waker.clone()))
+}
+
 pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     let Some(host) = host(s) else { return Picked::default() };
     let (pcb, board) = (host.pcb, host.board);
@@ -313,7 +338,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         let viewport = Box2I::by_corners(V2::new((canvas.center[0] - half[0]) as i32, (canvas.center[1] - half[1]) as i32), V2::new((canvas.center[0] + half[0]) as i32, (canvas.center[1] + half[1]) as i32));
         let narrowing = !mods.additive && !mods.subtractive && !mods.exclusive_or;
         let selected = if narrowing { pcb.on_board(&s.selected) } else { Vec::new() };
-        let single = if selected.is_empty() { None } else { single_footprint_of(board, &selected) };
+        let single = if selected.is_empty() { None } else { single_footprint_of(pcb, board, &selected) };
         hits.retain(|h| match h.item {
             ItemId::Footprint(f) => footprint_in_visible_layers(board, &board.footprints[f as usize], at, reach, layers, viewport, !selected.is_empty() && single != Some(f as usize)),
             _ => true,
@@ -322,7 +347,7 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
     if !host.footprint_editor && !mods.additive && !mods.subtractive && !mods.exclusive_or {
         let selected = pcb.on_board(&s.selected);
         if !selected.is_empty() {
-            let single = single_footprint_of(board, &selected);
+            let single = single_footprint_of(pcb, board, &selected);
             hits.retain(|h| !matches!(h.item, ItemId::Footprint(f) if h.distance.is_infinite() && single != Some(f as usize)));
         }
     }
@@ -412,13 +437,18 @@ fn footprint_in_visible_layers(board: &Board, footprint: &Footprint, at: V2, rea
         && (!direct_hit || layers.seq().into_iter().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
 }
 
-fn single_footprint_of(board: &Board, selected: &[Kiid]) -> Option<usize> {
-    let owner = |id: Kiid| {
-        (0..board.footprints.len()).find(|&f| {
+fn single_footprint_of(pcb: &Pcb, board: &Board, selected: &[Kiid]) -> Option<usize> {
+    let owners = pcb.footprint_owners(|| {
+        let mut owners = HashMap::new();
+        for f in 0..board.footprints.len() {
             let fields = (0..board.footprints[f].fields.len()).map(move |k| Painted::FpField(f, k));
-            footprint_parts(board, f).chain(fields).filter_map(engine_item).any(|item| item.uuid(board) == id)
-        })
-    };
+            for item in footprint_parts(board, f).chain(fields).filter_map(engine_item) {
+                owners.entry(item.uuid(board)).or_insert(f);
+            }
+        }
+        owners
+    });
+    let owner = |id: Kiid| owners.get(&id).copied();
     let mut single = None;
     for &id in selected {
         let found = owner(id)?;
@@ -562,7 +592,7 @@ fn guess(board: &Board, geometry: &PickGeometry, design: Option<&Design>, hits: 
     let view = Box2I::by_corners(V2::new(0, 0), V2::new(screen[0] as i32, screen[1] as i32));
     let measure = |hits: &[Hit], with_area: bool| {
         let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
-        design.map_or_else(|| items.iter().map(|_| Coverage { distance: None, area: None, ratio: None }).collect(), |design| coverage(design, geometry, &items, at, pixel, Some(view), with_area))
+        design.map_or_else(|| items.iter().map(|_| Coverage { distance: None, area: None }).collect(), |design| coverage(design, geometry, &items, at, pixel, Some(view), with_area))
     };
     let slop: Vec<f64> = measure(hits, false).iter().zip(hits.iter()).map(|(exact, h)| exact.distance.map_or_else(|| hit_distance(board, geometry, h, at, max_slop, screen), f64::from)).collect();
     let min_slop = slop.iter().copied().fold(f64::INFINITY, f64::min);
@@ -580,10 +610,16 @@ fn guess(board: &Board, geometry: &PickGeometry, design: Option<&Design>, hits: 
             rejected.insert(by_area[k].0);
         }
     }
-    for (k, h) in hits.iter().enumerate() {
-        if let ItemId::Footprint(f) = h.item
-            && exact[k].ratio.unwrap_or_else(|| coverage_ratio(board, geometry, hits, h, f)) > MAX_COVER_RATIO
-        {
+    let footprints: Vec<(usize, u32)> = (0..hits.len()).filter(|k| rejected.contains(k)).filter_map(|k| if let ItemId::Footprint(f) = hits[k].item { Some((k, f)) } else { None }).collect();
+    let ratios = match design {
+        Some(design) => {
+            let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
+            coverage_ratios(design, geometry, &items, &footprints.iter().map(|&(_, f)| f as usize).collect::<Vec<_>>(), pixel)
+        }
+        None => footprints.iter().map(|_| None).collect(),
+    };
+    for (&(k, f), ratio) in footprints.iter().zip(ratios) {
+        if ratio.unwrap_or_else(|| coverage_ratio(board, geometry, hits, &hits[k], f)) > MAX_COVER_RATIO {
             rejected.remove(&k);
         }
     }

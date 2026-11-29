@@ -3,17 +3,20 @@
 // eeschema/tools/sch_selection_tool.cpp.
 
 use std::collections::HashSet;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_render::Handle;
-use rune::{Drag, El, Key, KeyEvent, LineCap, Mods, Phase, Shape, canvas};
+use rune::{Drag, El, Key, KeyEvent, LineCap, Mods, Phase, Shape, Tx, canvas};
 
 use super::super::{State, View};
 use super::{board, clarify, edit, editor, filter, per_point, screen, world};
 
 pub(super) const DRAG_SLOP: f32 = 4.0;
 const DISAMBIGUATION_DELAY: f64 = 0.5;
+const BUSY_DELAY: f64 = 0.1;
+const HEADLESS_PICK_WAIT: f64 = 0.5;
 pub const ACCURACY_PIXELS: f64 = 5.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,6 +76,13 @@ struct Press {
     mods: Modifiers,
 }
 
+struct Pending {
+    at: [f32; 2],
+    mods: Modifiers,
+    since: f64,
+    warmed: Receiver<()>,
+}
+
 struct CellDrag {
     table: usize,
     anchor: V2,
@@ -98,11 +108,13 @@ pub struct Select {
     pub filter_open: bool,
     pub entered: Option<Kiid>,
     pub autostart: Option<super::sheet_draw::Kind>,
+    pending: Option<Pending>,
 }
 
 impl Select {
     pub fn cancel(&mut self) {
         self.press = None;
+        self.pending = None;
         self.cells = None;
         self.area = None;
         self.lasso = None;
@@ -111,6 +123,10 @@ impl Select {
 
     pub fn press_due(&self) -> Option<f64> {
         self.press.as_ref().map(|p| p.due)
+    }
+
+    pub fn busy(&self, now: f64) -> bool {
+        self.pending.as_ref().is_some_and(|pending| now >= pending.since + BUSY_DELAY)
     }
 }
 
@@ -139,6 +155,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
     match d.phase {
         Phase::Down => {
             s.ui.marquee = None;
+            s.tools.select.pending = None;
             if s.tools.select.clarify.take().is_some() {
                 s.emphasize();
                 return;
@@ -180,7 +197,7 @@ pub fn primary(s: &mut State, d: &Drag, tx: &mut rune::Tx) {
                 _ if pressed.is_some() && mods.highlight_net && toggle_cell(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.additive && extend_cells(s, [d.x, d.y]) => {}
                 _ if pressed.is_some() && mods.highlight_net => s.highlight_net_at([d.x, d.y]),
-                _ if pressed.is_some() => select_point(s, [d.x, d.y], mods),
+                _ if pressed.is_some() => pick(s, [d.x, d.y], mods),
                 _ => {}
             }
         }
@@ -406,6 +423,35 @@ fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn pick(s: &mut State, point: [f32; 2], mods: Modifiers) {
+    s.tools.select.pending = None;
+    if !cfg!(test)
+        && s.ui.view == View::Board
+        && let Some(warmed) = board::warm_later(s, world(s, point), ACCURACY_PIXELS * per_point(s))
+    {
+        s.tools.select.pending = Some(Pending { at: point, mods, since: s.ui.now, warmed });
+        return;
+    }
+    select_point(s, point, mods);
+}
+
+pub fn take_pick(s: &mut State, tx: &mut Tx) -> bool {
+    let Some(pending) = &s.tools.select.pending else { return false };
+    let warmed = match (rune::is_headless(), s.ui.now >= pending.since + HEADLESS_PICK_WAIT) {
+        (true, false) => Err(TryRecvError::Empty),
+        (true, true) => pending.warmed.recv().map_err(|_| TryRecvError::Disconnected),
+        (false, _) => pending.warmed.try_recv(),
+    };
+    if warmed == Err(TryRecvError::Empty) {
+        let busy_at = pending.since + BUSY_DELAY;
+        tx.wake_at(if rune::is_headless() || s.ui.now >= busy_at { s.ui.now + BUSY_DELAY } else { busy_at });
+        return s.ui.now >= busy_at;
+    }
+    let Some(Pending { at, mods, .. }) = s.tools.select.pending.take() else { return false };
+    pick(s, at, mods);
+    true
 }
 
 pub fn select_point(s: &mut State, point: [f32; 2], mods: Modifiers) {

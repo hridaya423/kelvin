@@ -70,3 +70,48 @@ The cache generator (`DrcCaches::generate` and the copper item R-tree): jetson 0
 - The providers themselves are units of one `for_each_unit` (`run.rs`). When a rule calls `fromTo`, the from-to cache is empty before `matched_length` and built after it; then the providers before `matched_length` form one parallel group, the cache is built, and the rest form a second group, while the sliver polygons are computed beside the first group.
 - Thread safety: the lazy caches of `ExprBoard` (zone outlines, deflated outlines, zone fills), `DrcEngine` (own clearance) and `DrcCaches` (copper zone trees) are `expr::sharded::OnceMap` (64 shards, each key built once); the function memo of the rule functions is a `ShardedMap`; the other cells are `OnceLock`, `RwLock` or `Mutex`. The traits `VarRef` and `Resolver` of `libeval/vm.rs` require `Send + Sync` (shared code outside `drc`; all implementations were plain data already). `rayon = "1"` was added to the engine manifest (already in the lock file through the render crate).
 - No change to the zone filler, the connectivity build or the geometry code.
+- With a progress reporter (the app), the providers run one after another as before, so the phase messages and the cancel points between providers stay in KiCad's order; the loops inside each provider stay parallel (commit after `7401e45e9`). Without a reporter (`kelvin pcb drc`, jobs, the bench) the providers run at the same time. Cause: the test `core::checks_tests::reporter_cancels_and_filters_after_the_run` checks the last phase message.
+
+## Proof (commit `7401e45e9`, `perf` build)
+
+- Reports of `kelvin pcb drc --format json --severity-all`, compared with the baseline (`proof/compare.py`; it compares the whole JSON with the violation order):
+  - all threads, without refill: 50 of 50 equal; 49 byte-identical, and `issue23515` equal after masking the UUID of the board item of its `invalid_outline` violation. That UUID is `Kiid::random()` (`BoardState::board_uuid`, `pcb/drc/job.rs`): the base binary writes a new one on each run too (checked with two runs of `kelvin-base.exe`). Exit codes equal.
+  - all threads, with `--refill-zones`: 45 of 45 equal, exit codes equal.
+  - `RAYON_NUM_THREADS=1`, without refill: 50 of 50 equal; with refill: 45 of 45 equal; exit codes equal.
+- Gate `drc-compare` (the comparison of `oracle drc`, whole corpus, run from the `perf` `xtask.exe` with the environment of `.cargo/config.toml`): boards equal 301, different 0, no oracle 6, errors 0, in 6 min 14 s. Recorded result of `dev` (`docs/progress/pcb-io-2.md`): equal 301, different 0, no oracle 6, errors 0.
+- Engine tests (`cargo test --profile perf -p kelvin-engine --lib`) on the final commit: 2,798 passed, 1 failed, 16 ignored. The failure is `core::sch_symbol_editor_tests::the_save_takes_the_current_sheet_path_...`: its project file in the temp folder was empty ("EOF while parsing"); it passed in the run before and three times alone, and it does not reach DRC code, so it is flaky. The DRC filter alone: 236 passed, 0 failed. `cargo check --workspace --all-targets`: passes.
+- The final binary on the 50 boards with all threads: 50 of 50 equal, exit codes equal.
+
+## Numbers
+
+Machine: i9-13900K, 32 logical processors. Other agents compiled during every measurement (4 to 23 `rustc.exe` processes), so absolute times are high; the base and new binaries ran back to back.
+
+`pcb drc` process time (`--format json --severity-all`, base `60525951d` and new, alternating on the same board):
+
+| Board | Base | New | KiCad (scoreboard) |
+| --- | ---: | ---: | ---: |
+| vme-wren | 137.88 s | 31.10 s | 70.46 s |
+| jetson-agx-thor-baseboard | 38.52 s | 9.11 s | 39.05 s |
+| video | 4.26, 4.81, 4.02 s | 2.85, 2.83, 2.74 s | 2.03 s |
+| kit-dev-coldfire-xilinx_5213 | 2.34, 1.73, 1.66 s | 1.06, 0.90, 0.90 s | 1.03 s |
+| pic_programmer | 0.99, 0.74, 0.73 s | 0.75, 0.62, 0.50 s | 0.73 s |
+| complex_hierarchy | 0.72, 0.80, 0.71 s | 0.60, 0.59, 0.52 s | n/a |
+
+`phase drc` (Kelvin: `xtask bench-phases pcb`, the `drc` timer: the second connectivity build, the rule engine, the providers and the report; 4 to 6 `rustc.exe` processes running). Before: the scoreboard of 2026-11-29 18:14.
+
+| Board | KiCad | Kelvin before | Kelvin after | After / KiCad |
+| --- | ---: | ---: | ---: | ---: |
+| vme-wren | 54.28 s | 65.89 s | 21.46 s | 0.40 |
+| jetson-agx-thor-baseboard | 32.99 s | 28.78 s | 7.65 s | 0.23 |
+| video | 1.32 s | 1.45 s | 1.58 s | 1.20 |
+| kit-dev-coldfire-xilinx_5213 | 0.74 s | 0.59 s | 0.35 s | 0.47 |
+| pic_programmer | 0.53 s | 0.19 s | 0.21 s | 0.40 |
+
+The same run measured board load and connectivity at 1.5 to 2.5 times their scoreboard times (vme-wren load 9.00 s against 3.60 s), so the after column is high by about that factor.
+
+## What remains
+
+- The `phase drc` timer includes `DrcBoard::rebuild_connectivity` (vme-wren 8 s, video 0.66 s in this run). That is the item of `speed/connectivity`; it is why video stays over KiCad, where the providers together take about 0.3 s.
+- vme-wren is bound by single units: the edge clearance of the large zones (each zone item collides its whole fill with each board edge, about 8 s while the other providers run), one `fracture` of a plane in connection width (5 to 6 s) and one layer union in the sliver checker (5 s). The union and the fracture are Clipper2 calls (`geom::clipper`), at about half the speed of the C++ library; KiCad has the same single units. Next cut for edge clearance: compute the collision and the constraint of each (layer, edge) of a large item in parallel, then run the report logic in order.
+- `solder_mask` and `silk_clearance` keep shared per-run state (the colliding-pair set, the mask trees); they still run on one thread inside, but at the same time as the other providers.
+- The whole bench (`cargo xtask bench --job drc`) was not rerun: its KiCad side takes about 10 minutes for vme-wren with refill alone. The orchestrator's next scoreboard run gives the quiet-machine numbers.

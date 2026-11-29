@@ -37,6 +37,15 @@ type ViaKnockoutKey = (V2, i32, i32);
 
 type TrackKnockoutKey = (V2, V2, i32);
 
+enum Knockout {
+    Pad(ItemId),
+    Track(ItemId),
+    Courtyard(usize),
+    Graphic(ItemId),
+    FootprintDrawings(usize, Vec<u32>),
+    Zone(usize),
+}
+
 fn pad_knockout_key(pad: &Pad, layer: PcbLayerId) -> Option<PadKnockoutKey> {
     let shape = &pad.padstack.copper_layer(layer).shape;
     if shape.shape == PadShape::Custom {
@@ -401,6 +410,7 @@ impl Filler<'_> {
         let mut zone_boundingbox = info.bbox;
         zone_boundingbox.inflate_by(self.state.worst_clearance + EXTRA_CLEARANCE);
 
+        let mut jobs: Vec<Knockout> = Vec::new();
         let mut processed_pads: HashSet<PadKnockoutKey> = HashSet::new();
         for &item in no_connection_pads {
             let ItemRef::Pad(pad) = item.view(board) else { unreachable!("a no-connection pad is a pad") };
@@ -409,7 +419,7 @@ impl Filler<'_> {
                     continue;
                 }
             }
-            self.knockout_pad_clearance(info.item, item, pad, layer, holes);
+            jobs.push(Knockout::Pad(item));
         }
 
         let mut processed_vias: HashSet<ViaKnockoutKey> = HashSet::new();
@@ -424,83 +434,114 @@ impl Filler<'_> {
                 BoardTrack::Track(track) => processed_tracks.insert(track_knockout_key(track.start, track.end, track.width)),
             };
             if fresh {
-                self.knockout_track_clearance(zone, item, layer, &zone_boundingbox, holes);
+                jobs.push(Knockout::Track(item));
             }
         }
 
         for (f, fp) in board.footprints.iter().enumerate() {
-            let footprint_item = ItemId::Footprint(f as u32);
-            if self.item_bbox(footprint_item).intersects(&zone_boundingbox) {
-                let gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, info.item, footprint_item, layer);
-                let courtyard_side = if is_inner_copper(layer) { fp.layer } else { layer };
-                if gap == 0 {
-                    holes.append_set(self.expr.courtyard(f, courtyard_side));
-                } else if gap > 0 {
-                    let mut hole = self.expr.courtyard(f, courtyard_side).clone_drop_triangulation();
-                    hole.inflate(gap, CornerStrategy::RoundAllCorners, self.max_error, false);
-                    holes.append_set(&hole);
-                }
-            }
+            jobs.push(Knockout::Courtyard(f));
             for id in [FieldId::Reference, FieldId::Value] {
                 if let Some(field) = fp.fields.iter().position(|field| field.id == id) {
-                    self.knockout_graphic_clearance(zone, ItemId::Field { footprint: f as u32, field: field as u32 }, layer, &zone_boundingbox, holes);
+                    jobs.push(Knockout::Graphic(ItemId::Field { footprint: f as u32, field: field as u32 }));
                 }
             }
-            let allowed_net_tie_pads = self.allowed_net_tie_pads(zone, f, layer);
-            let all_drawings: Vec<u32>;
-            let drawings = match self.index {
-                Some(index) => &index.copper_drawings[f],
-                None => {
-                    all_drawings = (0..fp.drawings.len() as u32).collect();
-                    &all_drawings
-                }
+            let drawings: Vec<u32> = match self.index {
+                Some(index) => index.copper_drawings[f].clone(),
+                None => (0..fp.drawings.len() as u32).collect(),
             };
-            for &d in drawings {
-                let item = ItemId::FpDrawing { footprint: f as u32, drawing: d };
-                let item_bbox = self.item_bbox(item);
-                if !zone_boundingbox.intersects(&item_bbox) {
-                    continue;
-                }
-                let mut skip_item = false;
-                if item.is_on_layer(board, layer) && !allowed_net_tie_pads.is_empty() {
-                    let item_shape = self.expr.effective_shape(item, UNDEFINED_LAYER);
-                    skip_item = allowed_net_tie_pads.iter().any(|&p| {
-                        let pad_item = ItemId::Pad { footprint: f as u32, pad: p as u32 };
-                        self.item_bbox(pad_item).intersects(&item_bbox)
-                            && self.expr.effective_shape(pad_item, layer).as_ref().collide(&item_shape.as_ref(), 0, None, None)
-                    });
-                }
-                if !skip_item {
-                    self.knockout_graphic_clearance(zone, item, layer, &zone_boundingbox, holes);
-                }
+            if !drawings.is_empty() {
+                jobs.push(Knockout::FootprintDrawings(f, drawings));
             }
         }
-        for d in 0..board.drawings.len() {
-            self.knockout_graphic_clearance(zone, ItemId::Drawing(d as u32), layer, &zone_boundingbox, holes);
-        }
+        jobs.extend((0..board.drawings.len()).map(|d| Knockout::Graphic(ItemId::Drawing(d as u32))));
         if include_zone_clearances {
-            for knockout in 0..self.zones.len() {
-                let k = &self.zones[knockout];
+            jobs.extend((0..self.zones.len()).map(Knockout::Zone));
+        }
+        let parts: Vec<ShapePolySet> = super::inner_pool().install(|| {
+            jobs.par_chunks(16)
+                .map(|chunk| {
+                    let mut part = ShapePolySet::new();
+                    for job in chunk {
+                        self.knockout(zone, layer, job, &zone_boundingbox, &mut part);
+                    }
+                    part
+                })
+                .collect()
+        });
+        for part in &parts {
+            holes.append_set(part);
+        }
+        holes.simplify();
+    }
+
+    fn knockout(&self, zone: usize, layer: PcbLayerId, job: &Knockout, zone_boundingbox: &Box2I, holes: &mut ShapePolySet) {
+        let board = self.board();
+        let info = &self.zones[zone];
+        match job {
+            Knockout::Pad(item) => {
+                let ItemRef::Pad(pad) = item.view(board) else { unreachable!("a no-connection pad is a pad") };
+                self.knockout_pad_clearance(info.item, *item, pad, layer, holes);
+            }
+            Knockout::Track(item) => self.knockout_track_clearance(zone, *item, layer, zone_boundingbox, holes),
+            Knockout::Courtyard(f) => {
+                let fp = &board.footprints[*f];
+                let footprint_item = ItemId::Footprint(*f as u32);
+                if self.item_bbox(footprint_item).intersects(zone_boundingbox) {
+                    let gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, info.item, footprint_item, layer);
+                    let courtyard_side = if is_inner_copper(layer) { fp.layer } else { layer };
+                    if gap == 0 {
+                        holes.append_set(self.expr.courtyard(*f, courtyard_side));
+                    } else if gap > 0 {
+                        let mut hole = self.expr.courtyard(*f, courtyard_side).clone_drop_triangulation();
+                        hole.inflate(gap, CornerStrategy::RoundAllCorners, self.max_error, false);
+                        holes.append_set(&hole);
+                    }
+                }
+            }
+            Knockout::Graphic(item) => self.knockout_graphic_clearance(zone, *item, layer, zone_boundingbox, holes),
+            Knockout::FootprintDrawings(f, drawings) => {
+                let allowed_net_tie_pads = self.allowed_net_tie_pads(zone, *f, layer);
+                for &d in drawings {
+                    let item = ItemId::FpDrawing { footprint: *f as u32, drawing: d };
+                    let item_bbox = self.item_bbox(item);
+                    if !zone_boundingbox.intersects(&item_bbox) {
+                        continue;
+                    }
+                    let mut skip_item = false;
+                    if item.is_on_layer(board, layer) && !allowed_net_tie_pads.is_empty() {
+                        let item_shape = self.expr.effective_shape(item, UNDEFINED_LAYER);
+                        skip_item = allowed_net_tie_pads.iter().any(|&p| {
+                            let pad_item = ItemId::Pad { footprint: *f as u32, pad: p as u32 };
+                            self.item_bbox(pad_item).intersects(&item_bbox)
+                                && self.expr.effective_shape(pad_item, layer).as_ref().collide(&item_shape.as_ref(), 0, None, None)
+                        });
+                    }
+                    if !skip_item {
+                        self.knockout_graphic_clearance(zone, item, layer, zone_boundingbox, holes);
+                    }
+                }
+            }
+            Knockout::Zone(knockout) => {
+                let k = &self.zones[*knockout];
                 if !k.zone.layers.contains(layer) {
-                    continue;
+                    return;
                 }
                 if k.zone.is_rule_area {
-                    if k.bbox.intersects(&zone_boundingbox) && k.zone.do_not_allow_zone_fills && !info.zone.is_teardrop_area() {
-                        self.transform_smoothed_outline_to_polygon(knockout, holes, 0, ErrorLoc::Outside);
+                    if k.bbox.intersects(zone_boundingbox) && k.zone.do_not_allow_zone_fills && !info.zone.is_teardrop_area() {
+                        self.transform_smoothed_outline_to_polygon(*knockout, holes, 0, ErrorLoc::Outside);
                     }
-                } else if higher_priority(k.zone, info.zone) && k.zone.net != info.zone.net && self.zone_knockout_may_interact(zone, knockout) {
+                } else if higher_priority(k.zone, info.zone) && k.zone.net != info.zone.net && self.zone_knockout_may_interact(zone, *knockout) {
                     let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, info.item, k.item, layer).max(0);
                     gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, info.item, k.item, layer));
                     if gap < 0 {
-                        continue;
+                        return;
                     }
                     let mut poly = ShapePolySet::new();
-                    self.transform_zone_to_polygon(knockout, &mut poly, layer, gap + EXTRA_CLEARANCE, ErrorLoc::Outside);
+                    self.transform_zone_to_polygon(*knockout, &mut poly, layer, gap + EXTRA_CLEARANCE, ErrorLoc::Outside);
                     holes.append_set(&poly);
                 }
             }
         }
-        holes.simplify();
     }
 
     fn build_different_net_zone_clearances(&self, zone: usize, layer: PcbLayerId, holes: &mut ShapePolySet) {
@@ -591,28 +632,37 @@ impl Filler<'_> {
             self.build_hatch_zone_thermal_rings(zone, layer, smoothed_outline, &connections.thermal, &mut fill, &mut thermal_rings);
         }
 
-        let mut clearance_holes = ShapePolySet::new();
         let iterative = self.iterative_refill;
-        self.build_copper_item_clearances(zone, layer, &connections.no_connection_pads, &mut clearance_holes, !iterative);
-        if iterative && !z.is_teardrop_area() {
-            let zone_boundingbox = self.zones[zone].bbox;
-            let mut added_keepout_holes = false;
-            for candidate in 0..self.zones.len() {
-                if is_zone_fill_keepout(&self.zones[candidate], layer, &zone_boundingbox) {
-                    self.transform_smoothed_outline_to_polygon(candidate, &mut clearance_holes, 0, ErrorLoc::Outside);
-                    added_keepout_holes = true;
-                }
-            }
-            if added_keepout_holes {
-                clearance_holes.simplify();
-            }
-        }
-
-        let thermal_spokes = self.build_thermal_spokes(zone, layer, &connections.thermal);
-        let mut zone_clearances = ShapePolySet::new();
-        if iterative {
-            self.build_different_net_zone_clearances(zone, layer, &mut zone_clearances);
-        }
+        let (mut clearance_holes, (thermal_spokes, zone_clearances)) = super::inner_pool().install(|| {
+            rayon::join(
+                || {
+                    let mut clearance_holes = ShapePolySet::new();
+                    self.build_copper_item_clearances(zone, layer, &connections.no_connection_pads, &mut clearance_holes, !iterative);
+                    if iterative && !z.is_teardrop_area() {
+                        let zone_boundingbox = self.zones[zone].bbox;
+                        let mut added_keepout_holes = false;
+                        for candidate in 0..self.zones.len() {
+                            if is_zone_fill_keepout(&self.zones[candidate], layer, &zone_boundingbox) {
+                                self.transform_smoothed_outline_to_polygon(candidate, &mut clearance_holes, 0, ErrorLoc::Outside);
+                                added_keepout_holes = true;
+                            }
+                        }
+                        if added_keepout_holes {
+                            clearance_holes.simplify();
+                        }
+                    }
+                    clearance_holes
+                },
+                || {
+                    let thermal_spokes = self.build_thermal_spokes(zone, layer, &connections.thermal);
+                    let mut zone_clearances = ShapePolySet::new();
+                    if iterative {
+                        self.build_different_net_zone_clearances(zone, layer, &mut zone_clearances);
+                    }
+                    (thermal_spokes, zone_clearances)
+                },
+            )
+        });
         if !thermal_spokes.is_empty() {
             let mut test_areas = fill.clone_drop_triangulation();
             test_areas.boolean_subtract(&clearance_holes);

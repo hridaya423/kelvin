@@ -11,7 +11,6 @@ mod tests;
 mod zone_geom;
 
 use std::borrow::Cow;
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
@@ -213,34 +212,21 @@ fn live_fill<'f>(zones: &[ZoneInfo<'f>], state: &'f FillState, live: Option<&'f 
 struct Worker<'a> {
     expr: ExprBoard<'a>,
     engine: DrcEngine,
-    bboxes: RefCell<HashMap<ItemId, Box2I>>,
+    bboxes: Mutex<HashMap<ItemId, Box2I>>,
 }
 
-struct Workers<'a> {
-    board: &'a Board,
-    rules: &'a FillRules<'a>,
-    connectivity: &'a ConnectivityData,
-    parts: &'a RuleParts,
-    idle: Mutex<Vec<Worker<'a>>>,
+impl<'a> Worker<'a> {
+    fn new(board: &'a Board, rules: &'a FillRules<'a>, connectivity: &'a ConnectivityData, parts: &RuleParts) -> Worker<'a> {
+        let mut expr = ExprBoard::with_courtyards(board, rules.design, rules.net_settings, connectivity, parts.courtyards.clone());
+        expr.component_classes = parts.component_classes.clone();
+        let engine = DrcEngine::new(&expr, rules.rules_path).0;
+        Worker { expr, engine, bboxes: Mutex::default() }
+    }
 }
 
-impl<'a> Workers<'a> {
-    fn new(board: &'a Board, rules: &'a FillRules<'a>, connectivity: &'a ConnectivityData, parts: &'a RuleParts) -> Workers<'a> {
-        Workers { board, rules, connectivity, parts, idle: Mutex::new(Vec::new()) }
-    }
-
-    fn with<R>(&self, run: impl FnOnce(&Worker<'a>) -> R) -> R {
-        let idle = self.idle.lock().expect("no worker panics").pop();
-        let worker = idle.unwrap_or_else(|| {
-            let mut expr = ExprBoard::with_courtyards(self.board, self.rules.design, self.rules.net_settings, self.connectivity, self.parts.courtyards.clone());
-            expr.component_classes = self.parts.component_classes.clone();
-            let engine = DrcEngine::new(&expr, self.rules.rules_path).0;
-            Worker { expr, engine, bboxes: RefCell::default() }
-        });
-        let result = run(&worker);
-        self.idle.lock().expect("no worker panics").push(worker);
-        result
-    }
+pub(super) fn inner_pool() -> &'static rayon::ThreadPool {
+    static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().build().expect("the zone fill thread pool starts"))
 }
 
 fn run_dag(successors: &[Vec<usize>], in_degree: &[AtomicUsize], seeds: &[usize], work: &(dyn Fn(usize) + Sync)) {
@@ -267,7 +253,7 @@ struct Filler<'a> {
     zones: &'a [ZoneInfo<'a>],
     max_error: i32,
     iterative_refill: bool,
-    bboxes: &'a RefCell<HashMap<ItemId, Box2I>>,
+    bboxes: &'a Mutex<HashMap<ItemId, Box2I>>,
     index: Option<&'a BoardIndex>,
     state: &'a FillState,
     live: Option<&'a LiveFills>,
@@ -297,11 +283,11 @@ impl<'a> Filler<'a> {
         if let Some(bbox) = self.index.and_then(|index| index.boxes.get(&item)) {
             return *bbox;
         }
-        if let Some(bbox) = self.bboxes.borrow().get(&item) {
+        if let Some(bbox) = self.bboxes.lock().expect("no fill panics").get(&item) {
             return *bbox;
         }
         let bbox = self.expr.bounding_box(item);
-        self.bboxes.borrow_mut().insert(item, bbox);
+        self.bboxes.lock().expect("no fill panics").insert(item, bbox);
         bbox
     }
 
@@ -376,7 +362,7 @@ pub struct SmoothedPoly {
 fn single_worker<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> Worker<'a> {
     let expr = expr_board(board, rules, connectivity);
     let engine = DrcEngine::new(&expr, rules.rules_path).0;
-    Worker { expr, engine, bboxes: RefCell::default() }
+    Worker { expr, engine, bboxes: Mutex::default() }
 }
 
 pub fn zone_smoothed_poly(board: &mut Board, rules: &FillRules, zone: usize, layer: PcbLayerId, board_outline: Option<&ShapePolySet>, with_apron: bool) -> Option<SmoothedPoly> {
@@ -428,7 +414,7 @@ struct BoardIndex {
 }
 
 impl BoardIndex {
-    fn new(board: &Board, workers: &Workers) -> BoardIndex {
+    fn new(board: &Board, worker: &Worker) -> BoardIndex {
         let mut items: Vec<ItemId> = (0..board.tracks.len() as u32).map(ItemId::Track).collect();
         items.extend((0..board.drawings.len() as u32).map(ItemId::Drawing));
         for (f, fp) in board.footprints.iter().enumerate() {
@@ -439,7 +425,7 @@ impl BoardIndex {
             items.extend((0..fp.drawings.len() as u32).map(|drawing| ItemId::FpDrawing { footprint, drawing }));
         }
         let boxes: Vec<Vec<(ItemId, Box2I)>> =
-            items.par_chunks(64).map(|chunk| workers.with(|worker| chunk.iter().map(|&item| (item, worker.expr.bounding_box(item))).collect())).collect();
+            items.par_chunks(64).map(|chunk| chunk.iter().map(|&item| (item, worker.expr.bounding_box(item))).collect()).collect();
         let knockout_layers: Vec<PcbLayerId> = Lset::all_cu().seq().into_iter().chain([EDGE_CUTS, MARGIN]).collect();
         let copper_drawings = board
             .footprints
@@ -480,21 +466,21 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
     seeds.sort_by_key(|&i| std::cmp::Reverse(zones[order[i].0].bbox.area()));
     let live = LiveFills { index, slots: (0..order.len()).map(|_| OnceLock::new()).collect() };
     let caches: Vec<Mutex<FillCaches>> = (0..order.len()).map(|_| Mutex::default()).collect();
-    let workers = Workers::new(board, rules, connectivity, parts);
-    let index = BoardIndex::new(board, &workers);
+    let worker = Worker::new(board, rules, connectivity, parts);
+    let index = BoardIndex::new(board, &worker);
     let work = |i: usize| {
         if cancelled(rules) {
             return;
         }
         let (z, layer) = order[i];
-        let filled = workers.with(|worker| {
-            let filler = Filler::new(worker, &zones, Some(&index), state_view, Some(&live), rules.iterative_refill);
-            let mut item_caches = FillCaches::default();
-            let filled = filler.fill_single_zone(z, layer, &mut item_caches);
-            *caches[i].lock().expect("no fill panics") = item_caches;
-            filled
-        });
+        let filler = Filler::new(&worker, &zones, Some(&index), state_view, Some(&live), rules.iterative_refill);
+        let mut item_caches = FillCaches::default();
+        let filled = filler.fill_single_zone(z, layer, &mut item_caches);
+        *caches[i].lock().expect("no fill panics") = item_caches;
         if let Some(fill) = filled {
+            if board.zones.get(z).is_some_and(|zone| zone.is_on_copper_layer()) {
+                cache_fill_triangulation(board, z, layer, &fill);
+            }
             let _ = live.slots[i].set(fill);
             if let Some(progress) = rules.progress {
                 progress.advance_progress();
@@ -632,16 +618,23 @@ fn cancelled(rules: &FillRules) -> bool {
     rules.progress.is_some_and(|progress| progress.is_cancelled())
 }
 
+fn published_outlines(fill: &ShapePolySet) -> Vec<LineChain> {
+    (0..fill.outline_count())
+        .map(|i| {
+            let points = fill.coutline(i).cpoints().to_vec();
+            LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true }
+        })
+        .collect()
+}
+
+fn cache_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, fill: &ShapePolySet) {
+    super::connectivity::algo::cache_zone_fill_triangulation(board, zone, layer, published_outlines(fill));
+}
+
 fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {
     for &(z, layer) in items {
         let fill = &state.fills[&(z, layer)];
-        let entry = board.zones[z].fills.entry(layer).or_default();
-        entry.outlines = (0..fill.outline_count())
-            .map(|i| {
-                let points = fill.coutline(i).cpoints().to_vec();
-                LineChain { shapes: vec![(SHAPE_IS_PT, SHAPE_IS_PT); points.len()], points, arcs: Vec::new(), closed: true }
-            })
-            .collect();
+        board.zones[z].fills.entry(layer).or_default().outlines = published_outlines(fill);
     }
 }
 
@@ -783,18 +776,21 @@ fn set_conditional_flashing(board: &mut Board, board_cu: Lset, max_error: i32) {
 }
 
 fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
-    let mut filled: HashMap<(i32, PcbLayerId), Vec<(Box2I, PolyContainmentIndex)>> = HashMap::new();
-    for zone in &board.zones {
-        if zone.is_rule_area {
-            continue;
-        }
-        for layer in zone.layers.seq() {
+    let jobs: Vec<(&Zone, PcbLayerId)> = board.zones.iter().filter(|zone| !zone.is_rule_area).flat_map(|zone| zone.layers.seq().into_iter().map(move |layer| (zone, layer))).collect();
+    let indexes: Vec<Option<PolyContainmentIndex>> = jobs
+        .par_iter()
+        .map(|&(zone, layer)| {
             let fill = zone.fill_poly_set(layer);
-            if fill.is_empty() {
-                continue;
-            }
-            let mut index = PolyContainmentIndex::default();
-            index.build(&fill);
+            (!fill.is_empty()).then(|| {
+                let mut index = PolyContainmentIndex::default();
+                index.build(&fill);
+                index
+            })
+        })
+        .collect();
+    let mut filled: HashMap<(i32, PcbLayerId), Vec<(Box2I, PolyContainmentIndex)>> = HashMap::new();
+    for ((zone, layer), index) in jobs.into_iter().zip(indexes) {
+        if let Some(index) = index {
             filled.entry((zone.net, layer)).or_default().push((zone_bbox(zone), index));
         }
     }
@@ -1035,18 +1031,19 @@ impl Refill<'_> {
             }
         }
         let iterative = self.rules.iterative_refill;
-        let workers = Workers::new(board, self.rules, connectivity, self.parts);
+        let worker = Worker::new(board, self.rules, connectivity, self.parts);
         let refilled: Vec<Option<Refilled>> = items
             .par_iter()
             .map(|&(z, layer)| {
-                let refilled = workers.with(|worker| {
-                    let filler = Filler::new(worker, &zones, None, state, None, iterative);
-                    filler.refill_zone_from_cache(z as usize, layer, &snapshot)
-                });
+                let filler = Filler::new(&worker, &zones, None, state, None, iterative);
+                let refilled = filler.refill_zone_from_cache(z as usize, layer, &snapshot);
+                if let Some(refilled) = &refilled {
+                    cache_fill_triangulation(board, z as usize, layer, &refilled.fill);
+                }
                 refilled
             })
             .collect();
-        drop(workers);
+        drop(worker);
         drop(zones);
         for (&(z, layer), refilled) in items.iter().zip(refilled) {
             let Some(refilled) = refilled else { continue };

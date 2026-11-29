@@ -11,6 +11,7 @@ use super::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_SHAPE_T, PCB_TRACE_T, PCB_V
 use super::layer::{Lset, PcbLayerId};
 use super::pad::Pad;
 use super::shape::Shape;
+use super::polyline::LineChain;
 use super::track::{BoardTrack, Track, Via};
 use super::zone::Zone;
 
@@ -190,16 +191,20 @@ impl Board {
 
 impl Zone {
     pub fn fill_poly_set(&self, layer: PcbLayerId) -> ShapePolySet {
-        let mut poly = ShapePolySet::new();
-        for outline in self.fills.get(&layer).into_iter().flat_map(|f| f.outlines.iter()) {
-            let mut chain = geom_chain(outline);
-            chain.set_closed(true);
-            poly.add_outline(&chain);
-        }
-        poly
+        fill_outlines_poly_set(self.fills.get(&layer).map_or(&[][..], |f| &f.outlines[..]))
     }
 
     pub fn hit_test_filled_area(&self, layer: PcbLayerId, position: V2, accuracy: i32) -> bool {
         self.fills.contains_key(&layer) && self.fill_poly_set(layer).contains(position, -1, accuracy, false)
     }
+}
+
+pub fn fill_outlines_poly_set(outlines: &[LineChain]) -> ShapePolySet {
+    let mut poly = ShapePolySet::new();
+    for outline in outlines {
+        let mut chain = geom_chain(outline);
+        chain.set_closed(true);
+        poly.add_outline(&chain);
+    }
+    poly
 }

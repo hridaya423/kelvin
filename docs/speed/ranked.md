@@ -16,6 +16,19 @@ The orchestrator of the speed phase keeps this list. Source of each number: `doc
 | A8 | App start to first frame, no board | 529 ms, of it GPU init 289 ms | under 300 ms | | not started |
 | A9 | Memory at rest | 1,352 MB (RTX), 2,111 MB (UHD 770) | after A2 (scene data layout) | | not started |
 
-The batch side gets its rows when `cargo xtask bench` has run.
+## Round 1, batch side against KiCad 10.0.8 (2026-11-29, `docs/speed/scoreboard.md`)
+
+Kelvin is faster than KiCad on 110 of the 137 rows (exports 2 to 20 times). The rows where Kelvin loses, or wins by too little where KiCad uses all cores:
+
+| Rank | Item | KiCad | Kelvin | Target | Branch | State |
+| --- | --- | --- | --- | --- | --- | --- |
+| B1 | Zone fill (one thread in Kelvin) | jetson 16.22 s; vme-wren 89.76 s; video 1.77 s | 50.41 s; 127.73 s; 6.42 s | faster than KiCad on every board, 2 times on jetson; identical fills | `speed/zone-fill` | in work |
+| B2 | Connectivity build; engine open in the app (A4, A5) | vme-wren 0.63 s; jetson 0.50 s; video 0.11 s | 4.50 s; 1.03 s; 0.39 s | faster than KiCad; under 0.3 s on vme-wren | `speed/connectivity` | in work |
+| B3 | 3D render (`pcb render`) | jetson 11.41 s; vme-wren 27.24 s; kit-dev 1.53 s | 26.47 s (peak memory 14,476 MB); 39.48 s (8,068 MB); 4.63 s | faster than KiCad; memory under 2 GB | | waits for disk space |
+| B4 | DRC (one thread in Kelvin) | vme-wren 54.28 s; jetson 32.99 s | 65.89 s; 28.78 s | 4 times faster than KiCad on both | `speed/drc` | in work |
+| B5 | `sch export svg` on jetson and vme-wren | 2.77 s; 4.68 s | 3.82 s; 5.16 s | faster than KiCad | | not started |
+| B6 | `sch export netlist` on vme-wren | 2.97 s | 3.30 s | faster than KiCad | | not started |
+
+Work check that failed: `pcb export ipc2581` on jetson: KiCad wrote 0 files, Kelvin 1 (not traced: KiCad's side may fail on that board).
 
 Found by A2, not ranked yet: the headless first frame waits for the connectivity thread (`take_connected`), so open is now bound by engine open plus connectivity (A4, A5); a triangulation cache for zone repaints at a layer toggle (200 to 370 ms on jetson); an allocator for the app (the Windows heap slows repeated builds).

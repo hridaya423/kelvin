@@ -20,7 +20,7 @@ const SHRINK_SLACK: u32 = 3 * TARGET_STEP;
 const VIEW_STRIDE: u64 = 256;
 const VIEW_SLOTS: u64 = 3;
 const PAN_REBASE_PX: f64 = 2048.0;
-const PART_BUDGET_MS: f32 = 8.0;
+const PART_BUDGET_MS: f32 = 6.0;
 const CLEAR_UNITS: f64 = 15_000.0;
 const LAYER_PIXELS_PER_UNIT: f64 = 110.0;
 const MEASURED_SHARE: f32 = 0.15;
@@ -797,6 +797,11 @@ impl Renderer {
         let parts = self.full_ms.map_or(1, |ms| (ms / PART_BUDGET_MS).ceil().max(1.0) as u32);
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
         let split = continuing || (reuse.is_none() && !edited && parts > 1 && preview);
+        if split && !continuing && !still {
+            self.base = None;
+            self.exact_due = true;
+            return;
+        }
         if !split && let Some(board) = &mut self.board {
             board.fresh = false;
         }

@@ -52,13 +52,43 @@ A 3D object is 208 bytes: 666,249 objects on jetson are 138 MB. The 14 GB are in
 
 57 of 57 reference pictures byte-identical after 4 to 8, with all threads and with `RAYON_NUM_THREADS=1`.
 
+## Before and after (`cargo xtask bench --job "pcb render" --runs 1`, perf build of `1c243fa7f`)
+
+The after run (2026-11-29 20:55) had 6 compiler processes of other agents beside it; KiCad's own times rose 2 to 7 times over the scoreboard run. The two sides of a row ran back to back under the same load.
+
+| Board | KiCad, scoreboard | Kelvin, scoreboard | peak, scoreboard | KiCad, after run | Kelvin, after run | ratio, after run | peak, after run |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| jetson-agx-thor-baseboard | 11.41 s | 26.47 s | 14,476 MB | 83.07 s | 15.90 s | 0.19 | 1,277 MB |
+| vme-wren | 27.24 s | 39.48 s | 8,068 MB | 85.40 s | 26.49 s | 0.31 | 1,634 MB |
+| kit-dev-coldfire-xilinx_5213 | 1.53 s | 4.63 s | 377 MB | 9.76 s | 1.77 s | 0.18 | 326 MB |
+| video | 2.52 s | 5.73 s | 836 MB | 12.55 s | 3.27 s | 0.26 | 425 MB |
+| pic_programmer | 0.92 s | 1.34 s | 186 MB | 2.04 s | 0.71 s | 0.35 | 147 MB |
+
+Against KiCad's quiet scoreboard times, the loaded Kelvin times are below KiCad on pic_programmer and vme-wren and above it on jetson, kit-dev and video; a quiet run decides those three.
+
+## Gates (perf `xtask.exe` of `1c243fa7f`, 2026-11-29 20:57 to 21:03, whole render corpus)
+
+| Gate | Time | Result | Record (`docs/progress/finish-gates-board.md`) |
+| --- | --- | --- | --- |
+| `render3d-compare` | 38 s | 60 of 60 within 2 % coverage, largest colour difference 3.0, 0 failed | 60 of 60, 3.0 |
+| `render3d-compare-presets` | 17 s | 18 of 18, 0.1, 0 failed | 18 of 18, 0.1 |
+| `render3d-compare-models` | 52 s | 66 of 66, 1.3, 0 failed | 66 of 66, 1.3 |
+| `render3d-compare-quality` | 166 s | 33 of 33, 2.2, 0 failed | 33 of 33, 2.2 |
+| `render3d-compare-step` | 48 s | 24 of 24, 1.3, 0 failed | 24 of 24, 1.3 |
+
 ### Found, not changed
 
 - vme-wren: zone 115 on layer 14 is one outline of 167,342 points; its earcut takes 7.1 s (one thread, no split keeps the same triangles). kicad-cli does the same unpartitioned triangulation in `ConvertPolygonToTriangles` (no triangulation cache without a GUI or a refill), so the port is faithful; a faster earcut port (`geom/polygon_triangulation.rs`, `vertex_set.rs`) is the remaining gain there.
 - `loaded_board` (board copy and `ConnectivityData::build`): jetson 1.0 to 3.4 s, vme-wren 2.9 to 7.7 s under load; item B2.
 
-## Plan, in the order of gain
+## Tests and checks
 
-1. Share the 2D objects between the containers and the CSG items (`Arc`), as KiCad shares pointers.
-2. Load the STEP and VRML files of the 3D models on all cores; the scene build keeps its order.
-3. The engine layer shapes on all cores where KiCad uses threads, with KiCad's order of results kept.
+`cargo check --workspace --all-targets` passes. `xtask comments` passes. `cargo test --profile perf --lib`: `kelvin-render raytracing` 38 passed; `kelvin-cli pcb_render` 2 passed; `kelvin-engine model3d` 59 passed (with the new chunked-parse test); `kelvin-engine shape_poly_set` 23 passed; `kelvin-engine polygon_triangulation` 1 passed.
+
+## Remains
+
+1. A quiet bench of the five rows: every run of this item had 3 to 6 compiler processes of other agents beside it (CPU 84 to 100 %).
+2. vme-wren: the earcut of one 167,342-point zone outline (7.1 s, one thread). The cure is a faster earcut port with the same triangles, in `crates/engine/src/geom/polygon_triangulation.rs` and `vertex_set.rs`.
+3. `loaded_board` (board copy and connectivity build) is now the largest stage on jetson after the layer build: item B2.
+4. Each kit-dev, video and pic_programmer run still parses and meshes every STEP file (0.2 to 0.5 s of model stage); KiCad reads its `.3dc` cache. A port of KiCad's 3D cache would write cache files and needs the orchestrator's decision.
+5. The OpenGL scene of the app (`create_scene::load_3d_models`) still loads its models one by one; `ModelCache::preload` can serve it too.

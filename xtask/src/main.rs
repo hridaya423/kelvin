@@ -202,6 +202,8 @@ fn run() -> ExitCode {
         ["drc-rules", rest @ ..] => drc_rules::compare(rest),
         ["connectivity-compare", rest @ ..] if rest.len() <= 1 => connectivity::compare(rest.first().copied()),
         ["ipc356-compare", rest @ ..] if rest.len() <= 1 => connectivity::ipc356_compare(rest.first().copied()),
+        ["connectivity-digest", rest @ ..] => connectivity::digest(rest),
+        ["engine-open-time", file] => connectivity::engine_open_time(file),
         ["pcb-edit-bench", board] => pcb_edit::bench(board),
         ["pcb-edit-oracle", rest @ ..] => pcb_edit::oracle(rest),
         ["pcb-tables-oracle", rest @ ..] if rest.len() <= 1 => pcb_edit::tables(rest),

@@ -1,7 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_algo.cpp and connectivity_algo.h.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use rayon::prelude::*;
 
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::stl_sort;
@@ -11,9 +13,12 @@ use crate::pcb::board_connected_item::{Item, ItemRef};
 use crate::pcb::item::{Drawing, PCB_PAD_T, PCB_VIA_T, PCB_ZONE_T};
 use crate::pcb::layer::*;
 use crate::pcb::pad::ZoneLayerOverride;
+use crate::pcb::polyline::LineChain;
 use crate::pcb::zone::{TeardropType, Zone};
 
 use super::items::{CnCluster, CnItem, CnList, ItemId, ZoneLayer};
+
+type Link = (ItemId, ItemId, Option<(ItemId, i32)>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClusterSearchMode {
@@ -40,9 +45,32 @@ pub struct ConnectivityAlgo {
     next_cluster_serial: u64,
 }
 
-fn zone_fill_poly_set(zone: &Zone, layer: PcbLayerId) -> ShapePolySet {
-    let mut poly = zone.fill_poly_set(layer);
+#[derive(Default)]
+pub struct ZoneTriangulations(Mutex<HashMap<(usize, PcbLayerId), (Vec<LineChain>, Arc<ShapePolySet>)>>);
+
+impl Clone for ZoneTriangulations {
+    fn clone(&self) -> ZoneTriangulations {
+        ZoneTriangulations(Mutex::new(self.0.lock().expect("no thread panics while it holds the zone triangulations").clone()))
+    }
+}
+
+impl std::fmt::Debug for ZoneTriangulations {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ZoneTriangulations")
+    }
+}
+
+fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) -> Arc<ShapePolySet> {
+    let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
+    let cache = &board.zone_triangulations.0;
+    let cached = cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).filter(|(source, _)| source == outlines).map(|(_, poly)| poly.clone());
+    if let Some(poly) = cached {
+        return poly;
+    }
+    let mut poly = board.zones[zone].fill_poly_set(layer);
     poly.cache_triangulation(true, false);
+    let poly = Arc::new(poly);
+    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outlines.to_vec(), poly.clone()));
     poly
 }
 
@@ -50,25 +78,46 @@ fn is_teardrop(zone: &Zone) -> bool {
     zone.teardrop_type != TeardropType::None
 }
 
-fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<Vec<ZoneLayer>> {
-    let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(jobs.len());
-    let worker = || {
-        let mut done = Vec::new();
-        loop {
-            let job = next.fetch_add(1, Ordering::Relaxed);
-            let Some(&(zi, layer)) = jobs.get(job) else { return done };
-            let zone = &board.zones[zi];
-            let fill = zone_fill_poly_set(zone, layer);
-            done.push((job, (0..fill.outline_count()).map(|j| ZoneLayer::new(&fill, layer, j, is_teardrop(zone))).collect()));
+fn zone_layer_jobs(board: &Board) -> Vec<(usize, PcbLayerId)> {
+    let mut jobs = Vec::new();
+    for (zi, zone) in board.zones.iter().enumerate() {
+        if zone.layers.and(Lset::all_cu()).any() {
+            let layers = board.enabled_layers.and(zone.layers).and(Lset::all_cu());
+            jobs.extend(layers.seq().into_iter().map(|layer| (zi, layer)));
         }
-    };
-    let mut done: Vec<(usize, Vec<ZoneLayer>)> = std::thread::scope(|scope| {
-        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(worker)).collect();
-        workers.into_iter().flat_map(|w| w.join().expect("a triangulation thread finishes")).collect()
+    }
+    jobs
+}
+
+fn largest_first<T: Send>(board: &Board, jobs: &[(usize, PcbLayerId)], job: impl Fn(usize, PcbLayerId) -> T + Sync) -> Vec<T> {
+    let points = |&(zi, layer): &(usize, PcbLayerId)| board.zones[zi].fills.get(&layer).map_or(0, |fill| fill.outlines.iter().map(|o| o.points.len()).sum::<usize>());
+    let mut order: Vec<usize> = (0..jobs.len()).collect();
+    order.sort_by_key(|&j| std::cmp::Reverse(points(&jobs[j])));
+    let slots: Vec<Mutex<Option<T>>> = jobs.iter().map(|_| Mutex::new(None)).collect();
+    rayon::scope_fifo(|scope| {
+        for &j in &order {
+            let (slots, job) = (&slots, &job);
+            scope.spawn_fifo(move |_| {
+                let (zi, layer) = jobs[j];
+                *slots[j].lock().expect("a zone job slot is written once") = Some(job(zi, layer));
+            });
+        }
     });
-    done.sort_by_key(|(job, _)| *job);
-    done.into_iter().map(|(_, zitems)| zitems).collect()
+    slots.into_iter().map(|slot| slot.into_inner().expect("a zone job slot is written once").expect("each zone job runs")).collect()
+}
+
+pub fn cache_zone_triangulations(board: &Board) {
+    largest_first(board, &zone_layer_jobs(board), |zi, layer| {
+        zone_fill_poly_set(board, zi, layer);
+    });
+}
+
+fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<Vec<ZoneLayer>> {
+    largest_first(board, jobs, |zi, layer| {
+        let zone = &board.zones[zi];
+        let fill = zone_fill_poly_set(board, zi, layer);
+        (0..fill.outline_count()).map(|j| ZoneLayer::new(&fill, layer, j, is_teardrop(zone))).collect()
+    })
 }
 
 impl ConnectivityAlgo {
@@ -112,16 +161,14 @@ impl ConnectivityAlgo {
     }
 
     pub fn build(&mut self, board: &Board) {
-        let mut jobs = Vec::new();
         for (zi, zone) in board.zones.iter().enumerate() {
             if !zone.layers.and(Lset::all_cu()).any() {
                 continue;
             }
             self.item_map.insert(ItemRef::Zone(zi as u32), Vec::new());
             self.mark_net_as_dirty(zone.net);
-            let layers = board.enabled_layers.and(zone.layers).and(Lset::all_cu());
-            jobs.extend(layers.seq().into_iter().map(|layer| (zi, layer)));
         }
+        let jobs = zone_layer_jobs(board);
         for (&(zi, _), zitems) in jobs.iter().zip(zone_layers_in_parallel(board, &jobs)) {
             let parent = ItemRef::Zone(zi as u32);
             for zitem in zitems {
@@ -176,8 +223,9 @@ impl ConnectivityAlgo {
             Item::Zone(zone) => {
                 self.item_map.insert(item, Vec::new());
                 let layers = board.enabled_layers.and(zone.layers);
+                let ItemRef::Zone(zi) = item else { unreachable!() };
                 for layer in layers.seq() {
-                    let fill = zone_fill_poly_set(zone, layer);
+                    let fill = zone_fill_poly_set(board, zi as usize, layer);
                     for j in 0..fill.outline_count() {
                         let zl = ZoneLayer::new(&fill, layer, j, is_teardrop(zone));
                         let id = self.list.add_zone_layer(board, item, zl);
@@ -221,13 +269,20 @@ impl ConnectivityAlgo {
         self.list.remove_invalid_items();
         let dirty_items: Vec<ItemId> = self.list.order.iter().copied().filter(|&id| self.list.items[id].dirty()).collect();
         if self.list.is_dirty() {
+            let shared: &Board = board;
+            let pairs: Vec<(ItemId, ItemId)> = dirty_items
+                .par_iter()
+                .flat_map_iter(|&id| {
+                    let mut found = Vec::new();
+                    self.list.find_nearby(id, |candidate| found.push((id, candidate)));
+                    found
+                })
+                .collect();
+            let links: Vec<Link> = pairs.par_iter().filter_map(|&(id, candidate)| self.link(shared, id, candidate)).collect();
             let mut deferred: Vec<(ItemId, i32)> = Vec::new();
-            for &id in &dirty_items {
-                let mut candidates = Vec::new();
-                self.list.find_nearby(id, |c| candidates.push(c));
-                for candidate in candidates {
-                    self.visit(board, id, candidate, &mut deferred);
-                }
+            for (a, b, defer) in links {
+                deferred.extend(defer);
+                self.connect(a, b);
             }
             stl_sort::sort_by(&mut deferred, |a, b| a.0 < b.0);
             let mut it = 0;
@@ -268,35 +323,30 @@ impl ConnectivityAlgo {
         self.list.items[b].connect(a);
     }
 
-    fn visit(&mut self, board: &Board, item: ItemId, candidate: ItemId, deferred: &mut Vec<(ItemId, i32)>) {
+    fn link(&self, board: &Board, item: ItemId, candidate: ItemId) -> Option<Link> {
         let items = &self.list.items;
         let (ci, mi) = (&items[candidate], &items[item]);
         if !ci.valid() || !mi.valid() {
-            return;
+            return None;
         }
         if ci.parent == mi.parent {
-            return;
+            return None;
         }
         if !ci.can_change_net() && !mi.can_change_net() && ci.net() != mi.net() {
-            return;
+            return None;
         }
         if ci.dirty() && candidate < item {
-            return;
+            return None;
         }
         let (a_zone, b_zone) = (ci.kicad_type == PCB_ZONE_T, mi.kicad_type == PCB_ZONE_T);
         if a_zone && b_zone {
-            if check_zone_zone_connection(mi, ci) {
-                self.connect(item, candidate);
-            }
-            return;
+            return check_zone_zone_connection(mi, ci).then_some((item, candidate, None));
         }
         if a_zone {
-            self.check_zone_item_connection(board, candidate, item, deferred);
-            return;
+            return self.zone_item_link(board, candidate, item);
         }
         if b_zone {
-            self.check_zone_item_connection(board, item, candidate, deferred);
-            return;
+            return self.zone_item_link(board, item, candidate);
         }
         let common = board
             .item_layer_set(ci.parent)
@@ -306,49 +356,46 @@ impl ConnectivityAlgo {
             let shape_a = ci.effective_shape(board, layer, !conditionally_flashed(board, ci.parent, layer));
             let shape_b = mi.effective_shape(board, layer, !conditionally_flashed(board, mi.parent, layer));
             if shape_a.collide(&shape_b) {
-                self.connect(item, candidate);
-                return;
+                return Some((item, candidate, None));
             }
         }
+        None
     }
 
-    fn check_zone_item_connection(&mut self, board: &Board, zone_id: ItemId, item_id: ItemId, deferred: &mut Vec<(ItemId, i32)>) {
+    fn zone_item_link(&self, board: &Board, zone_id: ItemId, item_id: ItemId) -> Option<Link> {
         let items = &self.list.items;
         let (zone_item, item) = (&items[zone_id], &items[item_id]);
         let zl = zone_item.zone.as_ref().expect("a zone item has a zone layer");
         let layer = zl.layer;
         if !board.item_is_on_layer(item.parent, layer) {
-            return;
+            return None;
         }
         match board.item(item.parent) {
             Item::Pad(pad) => {
                 if pad.conditionally_flashed(layer) && pad.zone_layer_override(layer) == ZoneLayerOverride::ForceNoZoneConnection {
-                    return;
+                    return None;
                 }
                 if pad.is_backdrilled_or_post_machined(layer, board) {
-                    return;
+                    return None;
                 }
             }
             Item::Via(via) => {
                 if via.conditionally_flashed(layer) && via.zone_layer_override(layer) == ZoneLayerOverride::ForceNoZoneConnection {
-                    return;
+                    return None;
                 }
                 if via.is_backdrilled_or_post_machined(layer, board) {
-                    return;
+                    return None;
                 }
             }
             _ => {}
         }
-        let mut hit = (0..item.anchor_count()).any(|i| zl.contains_point(item.get_anchor(i, board, &self.list.anchors)));
+        let hit = (0..item.anchor_count()).any(|i| zl.contains_point(item.get_anchor(i, board, &self.list.anchors)))
+            || item.effective_shape(board, layer, true).as_ref().is_some_and(|s| zl.collide(s));
         if !hit {
-            hit = item.effective_shape(board, layer, true).as_ref().is_some_and(|s| zl.collide(s));
+            return None;
         }
-        if hit {
-            if item.kicad_type == PCB_VIA_T && item.can_change_net() {
-                deferred.push((item_id, zone_item.net()));
-            }
-            self.connect(zone_id, item_id);
-        }
+        let defer = (item.kicad_type == PCB_VIA_T && item.can_change_net()).then(|| (item_id, zone_item.net()));
+        Some((zone_id, item_id, defer))
     }
 
     pub fn search_clusters(&mut self, board: &mut Board, mode: ClusterSearchMode) -> Vec<CnCluster> {

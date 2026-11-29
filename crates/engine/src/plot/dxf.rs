@@ -15,7 +15,7 @@ use crate::sch::common::LineStyle;
 use crate::settings::color4d::Color4d;
 
 use super::dxf_colors::{DXF_COLOR_NAMES, DXF_COLOR_VALUES};
-use super::fmt::general;
+use super::fmt::{fixed, general};
 use super::plotter::{self, FillT, HAlign, PlotData, PlotFormat, PlotTextMode, Plotter, PlotterBase, TextSpec, VAlign, clamp_to_i32};
 use super::DO_NOT_SET_LINE_WIDTH;
 
@@ -55,8 +55,9 @@ fn dxf_line_type(style: LineStyle) -> &'static str {
 }
 
 fn format_coord(value: f64) -> String {
-    let text = format!("{value:.16}");
-    text.trim_end_matches('0').to_string()
+    let mut text = fixed(value, 16);
+    text.truncate(text.trim_end_matches('0').len());
+    text
 }
 
 fn to_v2i(v: V2D) -> V2 {

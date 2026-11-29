@@ -16,7 +16,8 @@ const SUPERSCRIPT_BASELINE_OFFSET: f64 = -0.35;
 const NEWSTROKE_FONT: &str = include_str!("newstroke_font.txt");
 
 pub struct StrokeFont {
-    glyphs: Vec<StrokeGlyph>,
+    entries: Vec<&'static str>,
+    glyphs: Vec<OnceLock<StrokeGlyph>>,
 }
 
 pub struct TextRun {
@@ -57,15 +58,23 @@ fn load_glyph(entry: &[u8]) -> StrokeGlyph {
 impl StrokeFont {
     pub fn default_font() -> &'static StrokeFont {
         static FONT: OnceLock<StrokeFont> = OnceLock::new();
-        FONT.get_or_init(|| StrokeFont { glyphs: NEWSTROKE_FONT.lines().map(|line| load_glyph(line.as_bytes())).collect() })
+        FONT.get_or_init(|| {
+            let entries: Vec<&'static str> = NEWSTROKE_FONT.lines().collect();
+            let glyphs = entries.iter().map(|_| OnceLock::new()).collect();
+            StrokeFont { entries, glyphs }
+        })
     }
 
     pub fn glyph_count(&self) -> usize {
-        self.glyphs.len()
+        self.entries.len()
     }
 
     pub fn glyph(&self, index: usize) -> Option<&StrokeGlyph> {
-        self.glyphs.get(index)
+        (index < self.entries.len()).then(|| self.loaded(index))
+    }
+
+    fn loaded(&self, index: usize) -> &StrokeGlyph {
+        self.glyphs[index].get_or_init(|| load_glyph(self.entries[index].as_bytes()))
     }
 
     pub fn interline(&self, glyph_height: f64, metrics: &super::attributes::Metrics) -> f64 {
@@ -93,7 +102,7 @@ impl StrokeFont {
         let mut cursor = position;
         let mut glyph_size = V2D::from(size);
         let tilt = if style.italic() { ITALIC_TILT } else { 0.0 };
-        let space_width = self.glyphs[0].bounding_box.width();
+        let space_width = self.loaded(0).bounding_box.width();
         let mut char_count: i32 = 0;
         if style.subscript() || style.superscript() {
             glyph_size = V2D::new(glyph_size.x * SUPER_SUB_SIZE, glyph_size.y * SUPER_SUB_SIZE);
@@ -112,10 +121,10 @@ impl StrokeFont {
                 cursor.x += ki_round(glyph_size.x * space_width);
             } else {
                 let mut dd = c as i64 - ' ' as i64;
-                if dd < 0 || dd >= self.glyphs.len() as i64 {
+                if dd < 0 || dd >= self.entries.len() as i64 {
                     dd = '?' as i64 - ' ' as i64;
                 }
-                let source = &self.glyphs[dd as usize];
+                let source = self.loaded(dd as usize);
                 if let Some(sink) = sink.as_deref_mut() {
                     sink.push(Glyph::Stroke(source.transform(glyph_size, cursor, tilt, angle, mirror, origin)));
                 }

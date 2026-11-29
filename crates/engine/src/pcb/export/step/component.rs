@@ -156,6 +156,43 @@ pub struct ComponentSettings<'a> {
     pub mesh_format: bool,
 }
 
+enum ModelSource {
+    Missing,
+    VrmlWithoutMesh(PathBuf),
+    File(PathBuf, [f64; 3]),
+}
+
+fn model_source(cache: &ModelCache, settings: &ComponentSettings<'_>, model: &Model3d, base_path: &str) -> ModelSource {
+    let Some(main_path) = cache.resolve(&model.filename, base_path).filter(|path| path.is_file()) else {
+        return ModelSource::Missing;
+    };
+    if !is_vrml(&main_path) {
+        return ModelSource::File(main_path, model.scale);
+    }
+    match if settings.params.subst_models { substitute(&main_path) } else { None } {
+        Some(replacement) => ModelSource::File(replacement, [1.0; 3]),
+        None if settings.mesh_format => ModelSource::File(main_path, model.scale),
+        None => ModelSource::VrmlWithoutMesh(main_path),
+    }
+}
+
+pub fn prefetch_models(settings: &ComponentSettings<'_>, cache: &mut ModelCache) {
+    if settings.params.board_only || !settings.params.export_components {
+        return;
+    }
+    let mut files = Vec::new();
+    for footprint in &settings.board.footprints {
+        let base_path = cache.footprint_library_path(footprint);
+        for model in footprint.models.iter().filter(|model| model.show && !model.filename.is_empty()) {
+            if let ModelSource::File(file, _) = model_source(cache, settings, model, &base_path) {
+                files.push(file.to_string_lossy().into_owned());
+            }
+        }
+    }
+    let requests: Vec<(&str, &str)> = files.iter().map(|file| (file.as_str(), "")).collect();
+    cache.preload(&requests);
+}
+
 pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, footprint: &Footprint, bodies: &mut Vec<Body>, warnings: &mut Vec<String>) {
     let params = settings.params;
     if footprint.attributes & (FP_THROUGH_HOLE | FP_SMD) == 0 && !params.include_unspecified {
@@ -177,26 +214,17 @@ pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, 
     let reference = footprint.reference().to_string();
     let position = [f64::from(footprint.pos.x.wrapping_sub(settings.origin.x)) / 1e6, f64::from(footprint.pos.y.wrapping_sub(settings.origin.y)) / 1e6];
     for model in footprint.models.iter().filter(|model: &&Model3d| model.show && !model.filename.is_empty()) {
-        let Some(main_path) = cache.resolve(&model.filename, &base_path).filter(|path| path.is_file()) else {
-            warnings.push(format!("Could not add 3D model for {reference}.\nFile not found: {}\n", model.filename));
-            continue;
-        };
-        let mut file = main_path.clone();
-        let mut scale = model.scale;
-        if is_vrml(&main_path) {
-            let replacement = if params.subst_models { substitute(&main_path) } else { None };
-            match replacement {
-                Some(replacement) => {
-                    file = replacement;
-                    scale = [1.0; 3];
-                }
-                None if settings.mesh_format => {}
-                None => {
-                    warnings.push(format!("Cannot use VRML models when exporting to non-mesh formats.\nNo model for filename '{}'.\n", main_path.to_string_lossy()));
-                    continue;
-                }
+        let (file, scale) = match model_source(cache, settings, model, &base_path) {
+            ModelSource::Missing => {
+                warnings.push(format!("Could not add 3D model for {reference}.\nFile not found: {}\n", model.filename));
+                continue;
             }
-        }
+            ModelSource::VrmlWithoutMesh(main_path) => {
+                warnings.push(format!("Cannot use VRML models when exporting to non-mesh formats.\nNo model for filename '{}'.\n", main_path.to_string_lossy()));
+                continue;
+            }
+            ModelSource::File(file, scale) => (file, scale),
+        };
         let Some(loaded) = cache.get_model(&file.to_string_lossy(), "") else {
             warnings.push(format!("readSTEP() failed on filename '{}'.\n", file.to_string_lossy()));
             continue;

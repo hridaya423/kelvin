@@ -65,6 +65,7 @@ mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
 mod pcb_courtyard_conflicts;
+mod revision_cache;
 #[cfg(test)]
 mod pcb_courtyard_conflicts_tests;
 #[cfg(test)]
@@ -581,6 +582,8 @@ pub struct Engine {
     free_pads: bool,
     pending_fill: Option<Board>,
     courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
+    snap_index: revision_cache::RevisionCache<pcb_snap::SnapIndex>,
+    board_items: revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
 }
@@ -610,6 +613,8 @@ impl Engine {
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            snap_index: Default::default(),
+            board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
         }
@@ -705,6 +710,8 @@ impl Engine {
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            snap_index: Default::default(),
+            board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
         })
@@ -756,6 +763,28 @@ impl Engine {
         let project = self.project.as_ref().map(|project| crate::sch::field::template_field_names(project.file.get("schematic.drawing.field_names"))).unwrap_or_default();
         self.design.drawing.template_field_names = crate::sch::field::resolve_templates(project, &globals);
         self.design.drawing.global_template_fields = globals;
+    }
+
+    pub fn board_item(&self, uuid: &crate::kiid::Kiid) -> Option<crate::pcb::expr::item::ItemId> {
+        self.board_items().get(uuid).copied()
+    }
+
+    fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
+        let board = self.design.pcb();
+        self.board_items.get(self.revision, || {
+            let mut map = std::collections::HashMap::new();
+            for item in crate::pcb::expr::item::all_items(board) {
+                map.entry(item.uuid(board)).or_insert(item);
+            }
+            map
+        })
+    }
+
+    pub fn prepare_board_lookups(&self) {
+        if self.design.board.is_some() {
+            self.board_items();
+            pcb_snap::snap_index(self);
+        }
     }
 
     pub fn revision(&self) -> u64 {
@@ -1332,6 +1361,8 @@ fn drawing_sheet_engine(path: PathBuf, dir: PathBuf, sheet: DrawingSheet) -> Eng
             free_pads: false,
             pending_fill: None,
             courtyard_cache: Default::default(),
+            snap_index: Default::default(),
+            board_items: Default::default(),
             app_host: None,
             app_requests: Vec::new(),
     }

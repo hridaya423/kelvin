@@ -208,6 +208,14 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         api_client: None,
         net_collision: Default::default(),
     }));
+    if let Some(Active::Move(m)) = &s.tools.active {
+        super::courtyard::init(s, &m.ids);
+    }
+    if s.ui.view == View::Board
+        && let Some(engine) = &s.engine
+    {
+        engine.prepare_board_lookups();
+    }
 }
 
 pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {

@@ -103,6 +103,13 @@ pub fn host(s: &State) -> Option<Host<'_>> {
     Some(Host { pcb: s.pcb.as_ref()?, board, canvas: BOARD, footprint_editor: false, free_pads: s.ui.pcbnew.editing_allow_free_pads })
 }
 
+pub fn item_by_uuid(s: &State, host: &Host, id: &Kiid) -> Option<ItemId> {
+    match s.engine.as_ref().filter(|_| !host.footprint_editor) {
+        Some(engine) => engine.board_item(id),
+        None => kelvin_engine::pcb::expr::item::find_by_uuid(host.board, id),
+    }
+}
+
 pub fn engine_item(painted: Painted) -> Option<ItemId> {
     let n = |i: usize| i as u32;
     Some(match painted {

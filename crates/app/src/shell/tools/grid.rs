@@ -16,7 +16,7 @@ use kelvin_engine::geom::vector2d::V2D;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::geom::point_types::{PT_CENTER, PT_CORNER, PT_END, PT_INTERSECTION, PT_MID, PT_NONE, PT_ON_ELEMENT, PT_QUADRANT};
 use kelvin_engine::pcb::board::Board;
-use kelvin_engine::pcb::expr::item::{ItemId, find_by_uuid};
+use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
@@ -110,7 +110,7 @@ pub fn with_sheet_grids(s: &State, mut args: serde_json::Value) -> serde_json::V
 pub fn selection_grid(s: &State, ids: &[Kiid]) -> GridHelperGrids {
     let Some(host) = board::host(s) else { return GridHelperGrids::Current };
     let b = host.board;
-    let mut kinds = ids.iter().filter_map(|id| find_by_uuid(b, id)).map(|item| get_item_grid(Some(&item.view(b))));
+    let mut kinds = ids.iter().filter_map(|id| board::item_by_uuid(s, &host, id)).map(|item| get_item_grid(Some(&item.view(b))));
     let Some(first) = kinds.next() else { return GridHelperGrids::Current };
     std::iter::once(first).chain(kinds).fold(first, |largest, kind| if grid_size(s, kind) > grid_size(s, largest) { kind } else { largest })
 }

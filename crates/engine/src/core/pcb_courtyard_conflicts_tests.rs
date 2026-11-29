@@ -106,3 +106,98 @@ fn the_cached_conflicts_equal_those_of_a_fresh_engine_on_the_boards_of_the_corpu
     }
     assert_eq!(compared, 16 * used, "{used} boards");
 }
+
+fn conflicts_on_a_fresh_board(engine: &super::Engine, moving: &[usize], offset: crate::geom::V2, highlight_moved: bool) -> Value {
+    use crate::pcb::component_class::{combined_component_classes, ComponentClassSettings};
+    use crate::pcb::connectivity::ConnectivityData;
+    use crate::pcb::design_settings::BoardDesignSettings;
+    use crate::pcb::drc::engine::DrcEngine;
+    use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
+    use crate::pcb::expr::item::ItemId;
+    use crate::pcb::expr::ExprBoard;
+    use crate::pcb::layer::{B_CRTYD, F_CRTYD};
+    use crate::pcb::net_settings::NetSettings;
+    let rules_path = engine.design().file(super::design::DocId::Board).with_extension("kicad_dru");
+    let mut board = engine.design().pcb().clone();
+    for &index in moving {
+        super::pcb_item::move_footprint(&mut board.footprints[index], offset);
+    }
+    let file = engine.project.as_ref().map(|project| &project.file);
+    let design = BoardDesignSettings::load(file, &board);
+    let net_settings = NetSettings::load(file, &board.legacy);
+    let connectivity = ConnectivityData::default();
+    let mut expr = ExprBoard::new(&board, &design, &net_settings, &connectivity);
+    let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
+    expr.set_component_classes(classes);
+    let (drc, _) = DrcEngine::new(&expr, rules_path.is_file().then_some(rules_path.as_path()));
+    let points = |chain: &[crate::geom::V2]| chain.iter().map(|point| [point.x, point.y]).collect::<Vec<_>>();
+    let mut conflicts = Vec::new();
+    for item in interactive_courtyard_conflicts(&drc, &expr, moving) {
+        match item {
+            ItemId::Footprint(index) if highlight_moved || !moving.contains(&(index as usize)) => {
+                let outlines: Vec<Vec<[i32; 2]>> = [F_CRTYD, B_CRTYD]
+                    .into_iter()
+                    .flat_map(|layer| {
+                        let courtyard = expr.courtyard(index as usize, layer);
+                        (0..courtyard.outline_count()).map(|outline| points(courtyard.coutline(outline).cpoints())).collect::<Vec<_>>()
+                    })
+                    .collect();
+                conflicts.push(json!({ "item": board.footprints[index as usize].uuid.to_string(), "kind": "footprint", "outlines": outlines }));
+            }
+            ItemId::Zone(index) => {
+                let outline = expr.zone_outline(item);
+                let outlines = if outline.outline_count() > 0 { vec![points(outline.coutline(0).cpoints())] } else { Vec::new() };
+                conflicts.push(json!({ "item": board.zones[index as usize].uuid.to_string(), "kind": "zone", "outlines": outlines }));
+            }
+            _ => {}
+        }
+    }
+    json!({ "conflicts": conflicts })
+}
+
+#[test]
+fn a_drag_of_three_footprints_gives_the_conflicts_and_snaps_of_a_fresh_board_on_each_frame() {
+    let boards = [
+        "C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb",
+        "D:/kelvin/checks/menu-corpus/openair-max/One-Air-Max.kicad_pcb",
+    ];
+    let (mut frames, mut with_conflicts, mut used) = (0, 0, 0);
+    for name in boards {
+        let path = std::path::Path::new(name);
+        if !path.is_file() {
+            continue;
+        }
+        used += 1;
+        let engine = super::Engine::open(path).unwrap();
+        let board = engine.design().pcb();
+        let mut by_pads: Vec<usize> = (0..board.footprints.len()).collect();
+        by_pads.sort_by_key(|&index| std::cmp::Reverse(board.footprints[index].pads.len()));
+        let layer = board.layer_name(crate::pcb::layer::F_CU);
+        for &index in by_pads.iter().take(3) {
+            let footprint = &board.footprints[index];
+            let id = footprint.uuid.to_string();
+            for step in 0..32 {
+                let angle = f64::from(step) * 0.7;
+                let reach = 400_000.0 * f64::from(step);
+                let offset = crate::geom::V2::new((reach * angle.cos()) as i32, (reach * angle.sin()) as i32);
+                for highlight_moved in [true, false] {
+                    let args = json!({ "items": [id], "offset": [offset.x, offset.y], "highlight_moved": highlight_moved });
+                    let shown = engine.query("pcb.courtyard_conflicts", &args).unwrap();
+                    assert_eq!(shown, conflicts_on_a_fresh_board(&engine, &[index], offset, highlight_moved), "{name} {id} step {step}");
+                    with_conflicts += usize::from(!shown["conflicts"].as_array().unwrap().is_empty());
+                }
+                let cursor = footprint.pos + offset;
+                for use_grid in [true, false] {
+                    let args = json!({
+                        "point": [cursor.x, cursor.y], "layers": [layer], "pixel": 20_000.0, "grid": [500_000, 500_000],
+                        "use_grid": use_grid, "magnetic_pads": true, "magnetic_tracks": true, "skip": [id],
+                    });
+                    assert_eq!(engine.query("board.snap", &args).unwrap(), super::snap_board(board, &args).unwrap(), "{name} {id} step {step} grid {use_grid}");
+                }
+                frames += 1;
+            }
+        }
+    }
+    assert_eq!(frames, 96 * used, "{used} boards");
+    assert!(used == 0 || with_conflicts > 0, "the drags cross other courtyards");
+}

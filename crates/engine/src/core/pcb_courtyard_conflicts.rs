@@ -5,16 +5,18 @@ use std::time::SystemTime;
 
 use serde_json::{json, Value};
 
+use crate::geom::box2::Box2I;
 use crate::geom::V2;
 use crate::kiid::Kiid;
+use crate::pcb::board::Board;
 use crate::pcb::component_class::{combined_component_classes, ComponentClassSettings};
 use crate::pcb::connectivity::ConnectivityData;
 use crate::pcb::design_settings::BoardDesignSettings;
 use crate::pcb::drc::engine::DrcEngine;
 use crate::pcb::drc::geometry::Courtyard;
-use crate::pcb::drc::interactive_courtyard_clearance::interactive_courtyard_conflicts;
+use crate::pcb::drc::interactive_courtyard_clearance::{courtyard_conflicts_of, worst_courtyard_clearance};
 use crate::pcb::expr::item::ItemId;
-use crate::pcb::expr::ExprBoard;
+use crate::pcb::expr::{ExprBoard, ExprState};
 use crate::pcb::layer::{B_CRTYD, F_CRTYD};
 use crate::pcb::net_settings::NetSettings;
 
@@ -45,7 +47,14 @@ pub(super) const COURTYARD_CONFLICTS: QueryDef = QueryDef {
 pub(super) struct Cached {
     pub(super) revision: u64,
     rules_stamp: Option<SystemTime>,
-    courtyards: Vec<Courtyard>,
+    board: Board,
+    design: BoardDesignSettings,
+    net_settings: NetSettings,
+    connectivity: ConnectivityData,
+    state: Option<ExprState>,
+    largest: i32,
+    footprint_bboxes: Vec<Box2I>,
+    displaced: Vec<usize>,
     pub(super) last: Option<(Vec<Kiid>, V2, bool, Value)>,
 }
 
@@ -63,11 +72,32 @@ fn rules_stamp(path: &std::path::Path) -> Option<SystemTime> {
 }
 
 fn fresh(engine: &Engine, rules_path: &std::path::Path) -> Cached {
-    let source = engine.design().pcb();
+    let board = engine.design().pcb().clone();
     let file = engine.project.as_ref().map(|project| &project.file);
-    let design = BoardDesignSettings::load(file, source);
-    let courtyards = source.footprints.iter().map(|footprint| Courtyard::build(footprint, design.max_error)).collect();
-    Cached { revision: engine.revision(), rules_stamp: rules_stamp(rules_path), courtyards, last: None }
+    let design = BoardDesignSettings::load(file, &board);
+    let net_settings = NetSettings::load(file, &board.legacy);
+    let connectivity = ConnectivityData::default();
+    let courtyards = board.footprints.iter().map(|footprint| Courtyard::build(footprint, design.max_error)).collect();
+    let mut expr = ExprBoard::with_courtyards(&board, &design, &net_settings, &connectivity, courtyards);
+    let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
+    expr.set_component_classes(classes);
+    let (drc, _) = DrcEngine::new(&expr, rules_path.is_file().then_some(rules_path));
+    let largest = worst_courtyard_clearance(&drc);
+    let footprint_bboxes = (0..board.footprints.len()).map(|index| expr.bounding_box(ItemId::Footprint(index as u32))).collect();
+    let state = Some(expr.into_state());
+    Cached {
+        revision: engine.revision(),
+        rules_stamp: rules_stamp(rules_path),
+        board,
+        design,
+        net_settings,
+        connectivity,
+        state,
+        largest,
+        footprint_bboxes,
+        displaced: Vec::new(),
+        last: None,
+    }
 }
 
 fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
@@ -84,7 +114,7 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     let rules_path = engine.design().file(DocId::Board).with_extension("kicad_dru");
     let mut guard = engine.courtyard_cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let stamp = rules_stamp(&rules_path);
-    if !guard.as_ref().is_some_and(|cached| cached.revision == engine.revision() && cached.rules_stamp == stamp) {
+    if !guard.as_ref().is_some_and(|cached| cached.revision == engine.revision() && cached.rules_stamp == stamp && cached.state.is_some()) {
         *guard = Some(fresh(engine, &rules_path));
     }
     let cached = guard.as_mut().expect("the cache was just filled");
@@ -94,24 +124,24 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     {
         return Ok(value.clone());
     }
-    let mut board = source.clone();
-    for &index in &moving {
-        move_footprint(&mut board.footprints[index], offset);
+    let touched: Vec<usize> = cached.displaced.iter().chain(&moving).copied().collect();
+    for &index in &touched {
+        cached.board.footprints[index] = source.footprints[index].clone();
     }
-    let file = engine.project.as_ref().map(|project| &project.file);
-    let design = BoardDesignSettings::load(file, &board);
-    let net_settings = NetSettings::load(file, &board.legacy);
-    let connectivity = ConnectivityData::default();
-    let mut courtyards = cached.courtyards.clone();
     for &index in &moving {
-        courtyards[index] = Courtyard::build(&board.footprints[index], design.max_error);
+        move_footprint(&mut cached.board.footprints[index], offset);
     }
-    let mut expr = ExprBoard::with_courtyards(&board, &design, &net_settings, &connectivity, courtyards);
-    let classes = combined_component_classes(&expr, &ComponentClassSettings::load(file));
-    expr.set_component_classes(classes);
-    let (drc, _) = DrcEngine::new(&expr, rules_path.is_file().then_some(rules_path.as_path()));
+    let state = cached.state.take().expect("the cache holds the rule state");
+    let mut expr = ExprBoard::with_state(&cached.board, &cached.design, &cached.net_settings, &cached.connectivity, state);
+    for &index in &touched {
+        expr.footprint_changed(index, Courtyard::build(&cached.board.footprints[index], cached.design.max_error));
+    }
+    let mut footprint_bboxes = cached.footprint_bboxes.clone();
+    for &index in &moving {
+        footprint_bboxes[index] = expr.bounding_box(ItemId::Footprint(index as u32));
+    }
     let mut conflicts = Vec::new();
-    for item in interactive_courtyard_conflicts(&drc, &expr, &moving) {
+    for item in courtyard_conflicts_of(&expr, &moving, cached.largest, &footprint_bboxes) {
         match item {
             ItemId::Footprint(index) if highlight_moved || !moving.contains(&(index as usize)) => {
                 let outlines: Vec<Vec<[i32; 2]>> = [F_CRTYD, B_CRTYD]
@@ -121,16 +151,18 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
                         (0..courtyard.outline_count()).map(|outline| points(courtyard.coutline(outline).cpoints())).collect::<Vec<_>>()
                     })
                     .collect();
-                conflicts.push(conflict(board.footprints[index as usize].uuid, "footprint", outlines));
+                conflicts.push(conflict(cached.board.footprints[index as usize].uuid, "footprint", outlines));
             }
             ItemId::Zone(index) => {
                 let outline = expr.zone_outline(item);
                 let outlines = if outline.outline_count() > 0 { vec![points(outline.coutline(0).cpoints())] } else { Vec::new() };
-                conflicts.push(conflict(board.zones[index as usize].uuid, "zone", outlines));
+                conflicts.push(conflict(cached.board.zones[index as usize].uuid, "zone", outlines));
             }
             _ => {}
         }
     }
+    cached.state = Some(expr.into_state());
+    cached.displaced = moving;
     let value = json!({ "conflicts": conflicts });
     cached.last = Some((key.0, key.1, key.2, value.clone()));
     Ok(value)

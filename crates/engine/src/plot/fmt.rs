@@ -4,11 +4,67 @@
 use std::fmt::Write;
 
 pub fn fixed(value: f64, precision: usize) -> String {
-    format!("{value:.precision$}")
+    exact_fixed(value, precision).unwrap_or_else(|| format!("{value:.precision$}"))
 }
 
 pub fn f6(value: f64) -> String {
-    format!("{value:.6}")
+    fixed(value, 6)
+}
+
+fn exact_fixed(value: f64, precision: usize) -> Option<String> {
+    const POWERS: [u64; 18] = [
+        1,
+        10,
+        100,
+        1_000,
+        10_000,
+        100_000,
+        1_000_000,
+        10_000_000,
+        100_000_000,
+        1_000_000_000,
+        10_000_000_000,
+        100_000_000_000,
+        1_000_000_000_000,
+        10_000_000_000_000,
+        100_000_000_000_000,
+        1_000_000_000_000_000,
+        10_000_000_000_000_000,
+        100_000_000_000_000_000,
+    ];
+    let scale = *POWERS.get(precision)?;
+    if !value.is_finite() {
+        return None;
+    }
+    let bits = value.to_bits();
+    let biased = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1 << 52) - 1);
+    let (mantissa, shift) = if biased == 0 { (fraction, -1074) } else { (fraction | (1 << 52), biased - 1075) };
+    let product = mantissa as u128 * scale as u128;
+    let scaled = match shift {
+        0..=9 => product << shift,
+        10..=i32::MAX => return None,
+        _ if mantissa == 0 => 0,
+        -126..=-1 => {
+            let down = -shift;
+            let quotient = product >> down;
+            let remainder = product - (quotient << down);
+            let half = 1u128 << (down - 1);
+            if remainder > half || (remainder == half && quotient & 1 == 1) { quotient + 1 } else { quotient }
+        }
+        _ => return None,
+    };
+    let whole = u64::try_from(scaled / scale as u128).ok()?;
+    let part = (scaled % scale as u128) as u64;
+    let mut text = String::with_capacity(24 + precision);
+    if value.is_sign_negative() {
+        text.push('-');
+    }
+    let _ = write!(text, "{whole}");
+    if precision > 0 {
+        let _ = write!(text, ".{part:0precision$}");
+    }
+    Some(text)
 }
 
 pub fn general(value: f64, precision: usize) -> String {
@@ -29,7 +85,7 @@ pub fn general(value: f64, precision: usize) -> String {
         out
     } else {
         let decimals = (precision as i32 - 1 - exponent).max(0) as usize;
-        trim_zeros(&format!("{value:.decimals$}")).to_string()
+        trim_zeros(&fixed(value, decimals)).to_string()
     }
 }
 
@@ -51,6 +107,37 @@ fn trim_zeros(text: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_fixed_equals_the_formatter() {
+        let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..200_000 {
+            let r = next();
+            let value = match r % 7 {
+                0 => (r >> 11) as f64 / (1u64 << 53) as f64 * 400.0 - 200.0,
+                1 => ((r >> 20) % 1_000_000_000) as f64 / 1e6,
+                2 => -(((r >> 20) % 100_000_000) as f64) * 0.0254 / 1000.0,
+                3 => f64::from_bits(r),
+                4 => ((r >> 30) % 100_000) as f64 * 0.5 - 25_000.0,
+                5 => -(((r >> 20) % 1000) as f64) * 1e-17,
+                _ => ((r >> 20) % 1_000_000) as f64 * 0.0000005,
+            };
+            for precision in [0, 1, 4, 6, 10, 16, 17] {
+                assert_eq!(fixed(value, precision), format!("{value:.precision$}"), "{value:e} at {precision}");
+            }
+        }
+        for value in [0.0, -0.0, 0.5, 1.5, 2.5, -2.5, 0.125, 1e-300, -1e-300, 5e-324, 1e15, 4503599627370495.5] {
+            for precision in [0, 1, 2, 6, 16] {
+                assert_eq!(fixed(value, precision), format!("{value:.precision$}"), "{value:e} at {precision}");
+            }
+        }
+    }
 
     #[test]
     fn general_matches_printf() {

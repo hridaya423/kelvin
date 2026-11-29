@@ -115,6 +115,20 @@ fn cached<K: Hash + Eq, T: Clone>(cache: &Mutex<(i32, HashMap<K, T>)>, margin: i
     made
 }
 
+fn holds<K: Hash + Eq, T>(cache: &Mutex<(i32, HashMap<K, T>)>, margin: i32, key: &K) -> bool {
+    let entries = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    entries.0 == margin && entries.1.contains_key(key)
+}
+
+fn text_of(board: &Board, item: ItemId) -> Option<(Option<&Footprint>, &Text)> {
+    match candidate_of(board, item)? {
+        Candidate::Field(footprint, field) => Some((Some(footprint), &field.text)),
+        Candidate::FpDrawing(footprint, Drawing::Text(text)) => Some((Some(footprint), text)),
+        Candidate::Item(BoardRef::Drawing(Drawing::Text(text))) => Some((None, text)),
+        _ => None,
+    }
+}
+
 fn index_in<T>(items: &[T], item: &T) -> Option<usize> {
     let offset = (item as *const T as usize).checked_sub(items.as_ptr() as usize)?;
     let index = offset / std::mem::size_of::<T>().max(1);
@@ -175,7 +189,7 @@ impl PickGeometry {
         self.texts.get_or_init(|| hit_boxes(board, &texts));
         let jobs: Vec<FillJob> =
             (0..board.footprints.len()).map(FillJob::Hull).chain((0..texts.len()).map(FillJob::Text)).chain((0..board.zones.len()).map(FillJob::Zone)).collect();
-        par_map(&jobs, cores().saturating_sub(2).max(1), |job| {
+        par_map(&jobs, (cores() / 2).max(1), |job| {
             if !going() {
                 return;
             }
@@ -193,6 +207,40 @@ impl PickGeometry {
                 }
                 FillJob::Zone(z) => {
                     self.zone_area(board, &board.zones[z]);
+                }
+            }
+        });
+    }
+
+    pub fn cold(&self, board: &Board, items: &[ItemId], pixel: f64) -> Vec<ItemId> {
+        let margin = ki_round(f64::from(MAX_SLOP) * pixel);
+        items
+            .iter()
+            .copied()
+            .filter(|&item| match item {
+                ItemId::Footprint(f) => self.hulls.get(f as usize).is_some_and(|hull| hull.get().is_none()) || !holds(&self.own_covers, margin, &(f as usize)),
+                ItemId::Zone(z) => self.zone_areas.get(z as usize).is_some_and(|area| area.get().is_none()),
+                _ => text_of(board, item).is_some() && (!holds(&self.text_areas, margin, &item) || !holds(&self.text_covers, 0, &item)),
+            })
+            .collect()
+    }
+
+    pub fn warm(&self, board: &Board, items: &[ItemId], pixel: f64) {
+        let margin = ki_round(f64::from(MAX_SLOP) * pixel);
+        par_map(items, cores(), |&item| match item {
+            ItemId::Footprint(f) if (f as usize) < board.footprints.len() => {
+                self.hull(board, f as usize);
+                self.own_cover(board, f as usize, margin);
+            }
+            ItemId::Zone(z) => {
+                if let Some(zone) = board.zones.get(z as usize) {
+                    self.zone_area(board, zone);
+                }
+            }
+            _ => {
+                if let Some((footprint, text)) = text_of(board, item) {
+                    self.text_area(board, footprint, text, item, margin);
+                    self.text_cover(board, footprint, text, item);
                 }
             }
         });
@@ -579,6 +627,11 @@ fn hit_boxes(board: &Board, texts: &[(ItemId, Option<&Footprint>, &Text)]) -> Ve
     texts.iter().map(|&(item, footprint, text)| (item, TextHitBox::of(board, footprint, text))).collect()
 }
 
+pub fn text_box_hits(board: &Board, geometry: &PickGeometry, position: V2, accuracy: i32) -> Vec<ItemId> {
+    let boxes = geometry.texts.get_or_init(|| hit_boxes(board, &board_texts(board)));
+    boxes.iter().filter(|(_, hit_box)| hit_box.hit(position, accuracy)).map(|&(item, _)| item).collect()
+}
+
 pub fn text_hits(board: &Board, geometry: &PickGeometry, position: V2, accuracy: i32, max_distance: i32) -> Vec<(ItemId, i32)> {
     let texts = board_texts(board);
     let boxes = geometry.texts.get_or_init(|| hit_boxes(board, &texts));
@@ -755,7 +808,10 @@ fn coverage_ratio(scope: &Scope, geometry: &PickGeometry, footprint: &Footprint,
         };
         match candidate {
             Candidate::Item(BoardRef::Footprint(other)) if !std::ptr::eq(other, footprint) => {
-                covered.add_outline(geometry.hull_of(board, other)?.coutline(0));
+                match index_in(&board.footprints, other) {
+                    Some(index) => covered.add_outline(geometry.hull(board, index)?.coutline(0)),
+                    None => covered.add_outline(bounding_hull(board, other)?.coutline(0)),
+                };
             }
             _ if !own => cover_polygon(board, geometry, candidate, &mut covered)?,
             _ => {}
@@ -810,7 +866,7 @@ pub fn coverage(design: &Design, geometry: &PickGeometry, items: &[ItemId], posi
     let guide = Guide { geometry, layer: UNDEFINED_LAYER, pixel, accuracy, zone_fills: true, viewport };
     let Ok(scope) = Scope::with_design(design, SelectionFilter::ALL, None) else { return items.iter().map(|_| Coverage { distance: None, area: None }).collect() };
     let candidates: Vec<Option<Candidate>> = items.iter().map(|&item| candidate_of(scope.board, item)).collect();
-    par_map(&candidates, if with_area { cores() } else { 1 }, |&candidate| {
+    par_map(&candidates, cores(), |&candidate| {
         let Some(candidate) = candidate else { return Coverage { distance: None, area: None } };
         let distance = hit_test_distance(&scope, &guide, candidate, position, accuracy);
         let area = if with_area { coverage_area(&scope, geometry, candidate, accuracy) } else { None };

@@ -218,6 +218,7 @@ fn icon(c: Cursor) -> CursorIcon {
         Cursor::Cell => CursorIcon::Cell,
         Cursor::ZoomIn => CursorIcon::ZoomIn,
         Cursor::ZoomOut => CursorIcon::ZoomOut,
+        Cursor::Progress => CursorIcon::Progress,
     }
 }
 

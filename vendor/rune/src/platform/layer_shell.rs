@@ -294,6 +294,7 @@ fn shape(c: crate::el::Cursor) -> Shape {
         Cursor::Cell => Shape::Cell,
         Cursor::ZoomIn => Shape::ZoomIn,
         Cursor::ZoomOut => Shape::ZoomOut,
+        Cursor::Progress => Shape::Progress,
     }
 }
 impl Dispatch<WlSurface, ()> for State {

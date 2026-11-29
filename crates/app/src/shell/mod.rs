@@ -2331,7 +2331,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_connected() | s.take_libraries();
+    let connected = s.take_connected() | s.take_libraries() | tools::select::take_pick(s, tx);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);

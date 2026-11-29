@@ -112,7 +112,9 @@ impl<S: 'static> CanvasCompositor<S> {
             let Some(rect) = slot else { continue };
             let size = (rect[2].round().max(1.0) as u32, rect[3].round().max(1.0) as u32);
             canvas.set_viewport([f64::from(size.0) / scale, f64::from(size.1) / scale]);
+            let synced = Instant::now();
             renderer.sync(device, queue, &mut canvas.scene);
+            canvas.timing.upload_cpu_ms = synced.elapsed().as_secs_f32() * 1000.0;
             if let Some(overflow) = renderer.overflow.take() {
                 canvas.timing.clipped = Some(overflow);
             }

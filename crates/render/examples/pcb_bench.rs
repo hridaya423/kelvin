@@ -30,9 +30,14 @@ fn main() {
         }
         i += 2;
     }
+    println!("adapters: {}", kelvin_render::adapter_names().join("; "));
+    let started = Instant::now();
     let text = std::fs::read_to_string(input).expect("read board");
     let mut board = kelvin_engine::pcb::parse_board(&text).expect("parse board");
+    let parse_ms = started.elapsed().as_secs_f64() * 1e3;
+    let started = Instant::now();
     let connectivity = kelvin_engine::pcb::connectivity::build_connectivity(&mut board);
+    let connectivity_ms = started.elapsed().as_secs_f64() * 1e3;
     let inputs = Inputs::from_connectivity(&board, &connectivity);
     let pts: Vec<V2> = board_outline_loops(&board, board.design.max_error).into_iter().flatten().collect();
     let lo = pts.iter().fold(V2::new(i32::MAX, i32::MAX), |m, p| V2::new(m.x.min(p.x), m.y.min(p.y)));
@@ -56,7 +61,7 @@ fn main() {
     };
     let show = |value: Option<f64>| value.map_or("n/a".to_string(), |v| format!("{v:.2}"));
     println!(
-        "build {:.0} / {:.0} ms, {} layers, {} primitives; encode p50 {} ms, submitted p50 {} ms, wall p50 {} ms, GPU p50 {} ms (layers {} ms) at {}x{} zoom {zoom}",
+        "parse {parse_ms:.0} ms, connectivity {connectivity_ms:.0} ms, build {:.0} / {:.0} ms, {} layers, {} primitives; encode p50 {} ms, submitted p50 {} ms, wall p50 {} ms, GPU p50 {} ms (layers {} ms) at {}x{} zoom {zoom}",
         builds[0],
         builds[1],
         scene.scene.layer_count(),

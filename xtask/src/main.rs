@@ -65,6 +65,7 @@ mod drc;
 mod drc_rules;
 mod font;
 mod frame_times;
+mod bench_app;
 mod pcb_edit;
 mod pcm_live;
 mod pns;
@@ -161,6 +162,7 @@ fn run() -> ExitCode {
         ["core-fuzz", rest @ ..] => core::fuzz(rest),
         ["sch-scene-compare", filter @ ..] => sch_scene::compare(filter.first().copied()),
         ["frame-times", rest @ ..] => frame_times::run(rest),
+        ["bench-app", rest @ ..] => bench_app::run(rest),
         ["settings"] => settings::corpus(),
         ["settings-migrate", rest @ ..] if rest.len() <= 1 => settings_migrate::compare_all(rest.first().copied()),
         ["properties-check"] => properties::check(),

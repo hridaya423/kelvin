@@ -25,6 +25,7 @@ pub struct Timing {
     pub scene_gpu_ms: f32,
     pub ui_gpu_ms: f32,
     pub encode_cpu_ms: f32,
+    pub upload_cpu_ms: f32,
     pub readings: u64,
     pub clipped: Option<kelvin_render::Overflow>,
 }

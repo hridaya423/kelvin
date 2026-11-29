@@ -37,6 +37,20 @@ struct Tri {
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
 @group(1) @binding(2) var<storage, read> palette: array<vec4<f32>>;
+@group(2) @binding(0) var<storage, read> listed: array<u32>;
+@group(2) @binding(1) var<storage, read_write> kept: array<u32>;
+@group(2) @binding(2) var<storage, read_write> draw: Draw;
+
+struct Draw {
+    vertex_count: u32,
+    instance_count: atomic<u32>,
+    first_vertex: u32,
+    first_instance: u32,
+    total: u32,
+};
+
+var<workgroup> group_kept: atomic<u32>;
+var<workgroup> group_base: u32;
 
 const KIND_SEGMENT: u32 = 1u;
 const KIND_EDGE: u32 = 2u;
@@ -382,8 +396,43 @@ fn off_screen(p: Prim, kind: u32) -> bool {
     return any(center + pad < screen_lo()) || any(center - pad > screen_hi());
 }
 
+@compute @workgroup_size(64)
+fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+    if local == 0u {
+        atomicStore(&group_kept, 0u);
+    }
+    workgroupBarrier();
+    var keep = false;
+    if id.x < draw.total {
+        let p = prims[id.x];
+        let kind = p.kind & 255u;
+        keep = kind != 0u && !zoomed_out(p.shape) && !off_screen(p, kind);
+    }
+    var at = 0u;
+    if keep {
+        at = atomicAdd(&group_kept, 1u);
+    }
+    workgroupBarrier();
+    if local == 0u {
+        group_base = atomicAdd(&draw.instance_count, atomicLoad(&group_kept));
+    }
+    workgroupBarrier();
+    if keep {
+        kept[group_base + at] = id.x;
+    }
+}
+
 @vertex
 fn prim_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
+    return prim_out(vi, ii);
+}
+
+@vertex
+fn prim_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
+    return prim_out(vi, listed[ii]);
+}
+
+fn prim_out(vi: u32, ii: u32) -> PrimOut {
     let p = prims[ii];
     let kind = p.kind & 255u;
     if kind == 0u || zoomed_out(p.shape) || off_screen(p, kind) {
@@ -510,6 +559,15 @@ fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn prim_cover_fragment(i: PrimOut) -> @location(0) vec4<f32> {
+    let c = prim_cover(i);
+    if c <= 0.0 {
+        discard;
+    }
+    return vec4<f32>(c * i.tone.x);
+}
+
+@fragment
 fn prim_tint_fragment(i: PrimOut) -> @location(0) vec4<f32> {
     if i.tint == 0u || i.tone.x <= 0.0 || prim_cover(i) <= 0.0 {
         discard;
@@ -596,9 +654,29 @@ fn tri_fragment(i: TriOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn tri_cover_fragment(i: TriOut) -> @location(0) vec4<f32> {
+    let c = tri_cover(i);
+    if c <= 0.0 {
+        discard;
+    }
+    return vec4<f32>(c * i.tone.x);
+}
+
+@fragment
 fn tri_tint_fragment(i: TriOut) -> @location(0) vec4<f32> {
     if i.tint == 0u || i.tone.x <= 0.0 || tri_cover(i) <= 0.0 {
         discard;
     }
     return palette[i.tint];
+}
+
+@vertex
+fn clear_vertex(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((vi << 1u) & 2u), f32(vi & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn clear_fragment() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
 }

@@ -173,6 +173,7 @@ pub(crate) struct Layer {
     pub(crate) diff: bool,
     pub(crate) palette: Vec<[f32; 4]>,
     pub(crate) palette_dirty: bool,
+    pub(crate) highlighted: u32,
 }
 
 #[derive(Clone)]
@@ -206,7 +207,7 @@ impl Scene {
     }
 
     pub fn add_layer(&mut self, style: LayerStyle) -> LayerId {
-        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false, palette: Vec::new(), palette_dirty: false });
+        self.layers.push(Layer { style, prims: Pool::default(), tris: Pool::default(), images: Vec::new(), images_dirty: true, knockout: None, diff: false, palette: Vec::new(), palette_dirty: false, highlighted: 0 });
         LayerId(self.layers.len() as u32 - 1)
     }
 
@@ -444,8 +445,8 @@ impl Scene {
         target.prims.release(slot.prims);
         target.tris.release(slot.tris);
         self.place_image(slot.layer, handle.0, None);
-        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
         self.write_emphasis(handle.0, Emphasis::Normal);
+        self.slots[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
         self.tints.write(handle.0, 0);
         self.free_slots.push(handle.0);
     }
@@ -538,6 +539,11 @@ impl Scene {
         let word = id / 4;
         let shift = (id % 4) * 8;
         let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | (code << shift);
+        let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;
+        if (was == 1) != (code == 1) {
+            let layer = &mut self.layers[self.slots[id as usize].layer as usize];
+            layer.highlighted = if code == 1 { layer.highlighted + 1 } else { layer.highlighted.saturating_sub(1) };
+        }
         if value != self.emphasis.items[word as usize] {
             self.emphasis.write(word, value);
         }

@@ -5,7 +5,7 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::{render_timings, Camera};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -18,6 +18,7 @@ fn main() {
     let mut zoom = 1.0f64;
     let mut build_count = 2usize;
     let mut digest_path: Option<String> = None;
+    let mut pan = 1.0f64;
     let mut i = 1;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -30,6 +31,7 @@ fn main() {
             "--zoom" => zoom = value.parse().expect("--zoom F"),
             "--builds" => build_count = value.parse().expect("--builds N"),
             "--digest" => digest_path = Some(value),
+            "--pan" => pan = value.parse().expect("--pan PX"),
             other => panic!("unknown option {other}\n{USAGE}"),
         }
         i += 2;
@@ -78,7 +80,7 @@ fn main() {
         );
         return;
     }
-    let mut times = render_timings(&scene.scene, &camera, size, frames);
+    let mut times = render_timings(&scene.scene, &camera, size, frames, pan);
     times.remove(0);
     let median = |pick: &dyn Fn(&(f64, f64, Option<f64>, f64, Option<f64>)) -> Option<f64>| {
         let mut values: Vec<f64> = times.iter().filter_map(pick).collect();
@@ -87,7 +89,7 @@ fn main() {
     };
     let show = |value: Option<f64>| value.map_or("n/a".to_string(), |v| format!("{v:.2}"));
     println!(
-        "parse {parse_ms:.0} ms, connectivity {connectivity_ms:.0} ms, build {:.0} / {:.0} ms, {} layers, {} primitives; encode p50 {} ms, submitted p50 {} ms, wall p50 {} ms, GPU p50 {} ms (layers {} ms) at {}x{} zoom {zoom}",
+        "parse {parse_ms:.0} ms, connectivity {connectivity_ms:.0} ms, build {:.0} / {:.0} ms, {} layers, {} primitives; encode p50 {} ms, submitted p50 {} ms, wall p50 {} ms, GPU p50 {} ms (layers {} ms) at {}x{} zoom {zoom} pan {pan}",
         builds[0],
         builds[1],
         scene.scene.layer_count(),

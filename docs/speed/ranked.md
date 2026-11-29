@@ -41,3 +41,15 @@ Every row of `docs/speed/scoreboard.md` at a ratio of 0.5 or lower, on a quiet m
 | --- | --- | --- | --- | --- |
 | B5 | Schematic jobs: load, `sch export svg`, `pdf`, `netlist`, `bom` | svg jetson 1.38, vme-wren 1.10, video 0.74, kit-dev 0.58; netlist vme-wren 1.11, jetson 0.93; bom vme-wren 0.76, jetson 0.70; pdf vme-wren 0.68, jetson 0.61; sch-load vme-wren 0.64 | `speed/sch-jobs` | merged 2026-11-29 (`caad8cdba`). The agent's run under load, ratio in the same run: svg jetson 0.17, vme-wren 0.16, video 0.30, kit-dev 0.34; netlist 0.27 and 0.26; bom 0.29 and 0.23; pdf 0.29 and 0.33; sch-load vme-wren 0.14; erc 0.12 to 0.15; highest schematic row 0.39. Causes: each sheet parsed 2 or 3 times, a quadratic connection graph, serial SVG sheets. Output of 27 projects byte-identical; `plot-compare`, `netlist-compare`, `erc-compare`, `cli-jobs-compare` on the whole corpus equal their records. Quiet run: open |
 | B7 | Board jobs: load, plots, `upgrade`, STEP | board-load pic_programmer 0.81, video 0.75, kit-dev 0.74; `pcb export pdf` video 0.73, kit-dev 0.54; dxf video 0.73, kit-dev 0.59; svg video 0.67; gerbers video 0.55; `pcb upgrade --force` video 0.68; `pcb export step` pic_programmer 0.77 | `speed/board-jobs` | B7 merged 2026-11-30 (`257ae541e`) after B7b resolved the conflicts in `triangulate.rs` and `model3d/cache.rs` (2,032 output files and 57 render PNG files identical, engine tests 2,802 passed). The agent's estimates (old and new binary in turn, loaded machine): gerbers video 0.55 to 0.33, pdf kit-dev 0.36, dxf kit-dev 0.44, svg video 0.48, step pic_programmer 0.46, board-load kit-dev 0.48; still over 0.5: board-load pic_programmer 0.58 and video 0.52, pdf video 0.51, dxf video 0.54, upgrade video 0.53: all wait on the first triangulation of the fills (B2b). 2,032 output files identical; `roundtrip` 768, `board-plot-compare` 4,210 equal |
+
+## State at 2026-11-29 23:45
+
+Merged since the tables above: B2b `speed/triangulation` (`03c6c4ad4`). The orchestrator's run on the merged `dev`, loaded machine: engine open vme-wren 4,301 to 1,419 ms, jetson 2,283 to 1,145 ms; first connectivity build vme-wren 4.88 to 0.98 s, jetson 1.14 to 0.36 s; second build 0.238 s and 0.113 s (KiCad 0.63 s and 0.50 s); triangle and connectivity digests of 27 boards equal the baselines. `tools/clipper-oracle` did not run on the changed Clipper port: it is the first step of C1.
+
+| Rank | Item | Branch | State |
+| --- | --- | --- | --- |
+| C1 | The Clipper port at the speed of the C++ library or better (booleans and offsets; real inputs captured from zone fill and DRC) | `speed/clipper` | in work |
+| A1d | Click: release frame, apply frame, memory, cache across edits | | waits for A11 and a quiet machine |
+| A4 | Board parse, about 1.0 s on jetson and vme-wren: now the largest part of the engine open | | not started |
+| D1 | DRC and the board scene reuse `Board::zone_triangulations` | | not started |
+| D2 | KiCad's 3D model cache (`.3dc`) | | not decided |

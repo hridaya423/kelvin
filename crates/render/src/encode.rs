@@ -187,22 +187,11 @@ fn simplify(ring: &[V2]) -> Vec<V2> {
     while out.len() > 1 && out.first() == out.last() {
         out.pop();
     }
-    let mut changed = true;
-    while changed && out.len() >= 3 {
-        changed = false;
-        let mut i = 0;
-        while i < out.len() && out.len() >= 3 {
-            let n = out.len();
-            let (a, b, c) = (out[(i + n - 1) % n], out[i], out[(i + 1) % n]);
-            if collinear_between(a, b, c) {
-                out.remove(i);
-                changed = true;
-            } else {
-                i += 1;
-            }
-        }
+    let n = out.len();
+    if n < 3 {
+        return out;
     }
-    out
+    (0..n).filter(|&i| !collinear_between(out[(i + n - 1) % n], out[i], out[(i + 1) % n])).map(|i| out[i]).collect()
 }
 
 fn collinear_between(a: V2, b: V2, c: V2) -> bool {

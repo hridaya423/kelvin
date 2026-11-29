@@ -5,7 +5,6 @@ mod headless;
 mod hit;
 pub mod library;
 pub mod model3d;
-mod parallel;
 pub mod pcb;
 mod renderer;
 mod scene;

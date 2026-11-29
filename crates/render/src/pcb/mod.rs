@@ -9,6 +9,8 @@ pub mod paint;
 
 use std::collections::{HashMap, HashSet};
 
+use rayon::prelude::*;
+
 use kelvin_engine::kiid::Kiid;
 
 use kelvin_engine::geom::V2;
@@ -21,7 +23,7 @@ pub use page::BoardPage;
 pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
-use crate::scene::{Corners, Emphasis, Encoded, Handle, LayerId, LayerStyle, Scene, Shape};
+use crate::scene::{Corners, Emphasis, Encoded, Handle, Insert, LayerId, LayerStyle, Scene, Shape};
 use paint::gal::Prim;
 use paint::{deps, view_scale, PaintState, Painter};
 
@@ -199,10 +201,9 @@ impl BoardScene {
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
-        let painted = crate::parallel::map(&items, |&item| bs.painted(board, inputs, item));
-        for (item, painted) in items.into_iter().zip(painted) {
-            bs.commit(item, painted);
-        }
+        let painted = bs.paint_all(board, inputs, &items);
+        bs.commit_all(&items, &painted);
+        painted.into_par_iter().for_each(drop);
         bs.restyle();
         bs
     }
@@ -330,22 +331,69 @@ impl BoardScene {
         }
     }
 
+    fn paint_all(&self, board: &Board, inputs: &Inputs, items: &[ItemId]) -> Vec<Painted> {
+        let is_zone = |item: &ItemId| matches!(item, ItemId::Zone(_) | ItemId::FpZone(..));
+        let (zones, rest): (Vec<ItemId>, Vec<ItemId>) = items.iter().partition(|item| is_zone(item));
+        let paint = |items: &[ItemId]| items.par_iter().map(|&item| self.painted(board, inputs, item)).collect::<Vec<Painted>>();
+        let (zones, rest) = rayon::join(|| paint(&zones), || paint(&rest));
+        let (mut zones, mut rest) = (zones.into_iter(), rest.into_iter());
+        items.iter().map(|item| if is_zone(item) { zones.next() } else { rest.next() }.expect("one painted entry for each item")).collect()
+    }
+
     fn painted(&self, board: &Board, inputs: &Inputs, item: ItemId) -> Painted {
         let st = self.state(board, inputs, &self.view);
         let mut painter = Painter::new(&st);
         let (prims, deps) = paint::paint_item(&mut painter, item);
         let scale = view_scale(self.pixels_per_nm);
-        let mut encoded = Encoded::default();
-        let prims = prims
+        let prims: Vec<PaintedPrim> = prims
             .into_iter()
             .map(|Prim { layer, paint, lod, fade, shape }| {
                 let shape = if self.view.flipped { mirror(&shape) } else { shape };
                 let bounds = (lod < scale).then(|| shape_bounds(&shape));
-                encoded.push(&shape);
                 PaintedPrim { layer, paint, lod, fade, shape, bounds }
             })
             .collect();
+        let encoded = Encoded::of(prims.iter().map(|p| &p.shape));
         Painted { prims, encoded, deps }
+    }
+
+    fn grow_bounds(&mut self, b: (V2, V2)) {
+        self.bounds = Some(match self.bounds {
+            None => b,
+            Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
+        });
+    }
+
+    fn commit_all(&mut self, items: &[ItemId], painted: &[Painted]) {
+        let mut inserts: Vec<Insert> = Vec::with_capacity(painted.iter().map(|p| p.prims.len()).sum());
+        let mut last: Option<((i32, Paint), LayerId)> = None;
+        for prim in painted.iter().flat_map(|p| &p.prims) {
+            let tint = u32::from(prim.paint.net_color);
+            let key = (prim.layer, Paint { net_color: u16::from(tint != 0), ..prim.paint });
+            let layer = match last {
+                Some((known, id)) if known == key => id,
+                _ => {
+                    let id = self.layer_for(key.0, key.1);
+                    last = Some((key, id));
+                    id
+                }
+            };
+            if let Some(b) = prim.bounds {
+                self.grow_bounds(b);
+            }
+            inserts.push(Insert { layer, shape: &prim.shape, lod: prim.lod, fade: prim.fade, tint });
+        }
+        let parts: Vec<&Encoded> = painted.iter().map(|p| &p.encoded).collect();
+        self.scene.insert_all(&parts, &inserts);
+        self.owners.reserve(inserts.len());
+        self.items.reserve(items.len());
+        let mut next = 0u32;
+        for (&item, p) in items.iter().zip(painted) {
+            let count = p.prims.len() as u32;
+            self.items.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps: p.deps });
+            self.owners.extend(std::iter::repeat_n(Some(item), count as usize));
+            next += count;
+        }
     }
 
     fn commit(&mut self, item: ItemId, painted: Painted) {
@@ -354,10 +402,7 @@ impl BoardScene {
             let tint = u32::from(paint.net_color);
             let paint = Paint { net_color: u16::from(tint != 0), ..paint };
             if let Some(b) = bounds {
-                self.bounds = Some(match self.bounds {
-                    None => b,
-                    Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
-                });
+                self.grow_bounds(b);
             }
             let id = self.layer_for(layer, paint);
             let handle = self.scene.insert_lod_encoded(id, &shape, &painted.encoded, k, lod, fade);
@@ -380,7 +425,7 @@ impl BoardScene {
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
         let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(&i, _)| i).collect();
-        let painted = crate::parallel::map(&items, |&item| self.painted(board, inputs, item));
+        let painted = self.paint_all(board, inputs, &items);
         for (item, painted) in items.into_iter().zip(painted) {
             self.release(item);
             self.commit(item, painted);

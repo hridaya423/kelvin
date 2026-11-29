@@ -2,12 +2,14 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
+use rayon::prelude::*;
 use kelvin_engine::geom::V2;
 
 use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex, join};
 
 const CHUNK: usize = 32;
+const PARALLEL_ENCODE_POINTS: usize = 20_000;
 const TRIS: u32 = 1 << 31;
 
 pub type Rgb = [f32; 3];
@@ -31,6 +33,14 @@ pub struct Knockout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Handle(pub u32);
 
+pub struct Insert<'a> {
+    pub layer: LayerId,
+    pub shape: &'a Shape,
+    pub lod: f64,
+    pub fade: f64,
+    pub tint: u32,
+}
+
 #[derive(Default)]
 pub struct Encoded {
     prims: Vec<GpuPrim>,
@@ -39,6 +49,30 @@ pub struct Encoded {
 }
 
 impl Encoded {
+    pub fn of<'a>(shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone) -> Encoded {
+        let points: usize = shapes.clone().map(|shape| if let Shape::Polygon { outline, holes } = shape { outline.len() + holes.iter().map(Vec::len).sum::<usize>() } else { 1 }).sum();
+        let mut encoded = Encoded::default();
+        if points < PARALLEL_ENCODE_POINTS || shapes.len() < 2 {
+            shapes.for_each(|shape| encoded.push(shape));
+            return encoded;
+        }
+        let shapes: Vec<&Shape> = shapes.collect();
+        let parts: Vec<Encoded> = shapes
+            .par_iter()
+            .map(|shape| {
+                let mut part = Encoded::default();
+                part.push(shape);
+                part
+            })
+            .collect();
+        for part in parts {
+            encoded.prims.extend_from_slice(&part.prims);
+            encoded.tris.extend_from_slice(&part.tris);
+            encoded.ends.push((encoded.prims.len(), encoded.tris.len()));
+        }
+        encoded
+    }
+
     pub fn push(&mut self, shape: &Shape) {
         encode::encode(shape, 0, &mut self.prims, &mut self.tris);
         self.ends.push((self.prims.len(), self.tris.len()));
@@ -271,6 +305,64 @@ impl Scene {
         self.tints.write(id, 0);
         self.place_box(id);
         Handle(id)
+    }
+
+    pub fn insert_all(&mut self, parts: &[&Encoded], inserts: &[Insert]) {
+        assert!(self.slots.is_empty() && self.layers.iter().all(|l| l.prims.items.is_empty() && l.tris.items.is_empty()), "insert_all fills an empty scene");
+        let mut prim_ends = vec![0u32; self.layers.len()];
+        let mut tri_ends = vec![0u32; self.layers.len()];
+        let mut by_layer: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
+        let mut sources: Vec<(u32, u32)> = Vec::with_capacity(inserts.len());
+        let mut slots: Vec<Slot> = Vec::with_capacity(inserts.len());
+        for (p, part) in parts.iter().enumerate() {
+            for k in 0..part.ends.len() {
+                let id = slots.len() as u32;
+                let layer = inserts[id as usize].layer.0;
+                let (prims, tris) = part.part(k);
+                let take = |ends: &mut [u32], n: usize| {
+                    let start = ends[layer as usize];
+                    ends[layer as usize] += n as u32;
+                    if n == 0 { 0..0 } else { start..start + n as u32 }
+                };
+                let prims = take(&mut prim_ends, prims.len());
+                let tris = take(&mut tri_ends, tris.len());
+                slots.push(Slot { layer, prims, tris, bounds: None });
+                by_layer[layer as usize].push(id);
+                sources.push((p as u32, k as u32));
+            }
+        }
+        assert_eq!(slots.len(), inserts.len(), "one insert for each encoded shape");
+        self.layers.par_iter_mut().zip(by_layer.par_iter().zip(prim_ends.par_iter().zip(tri_ends.par_iter()))).for_each(|(layer, (ids, (&prim_count, &tri_count)))| {
+            layer.prims.items.reserve_exact(prim_count as usize);
+            layer.tris.items.reserve_exact(tri_count as usize);
+            for &id in ids {
+                let (p, k) = sources[id as usize];
+                let (prims, tris) = parts[p as usize].part(k as usize);
+                layer.prims.items.extend(prims.iter().map(|q| GpuPrim { shape: id, ..*q }));
+                layer.tris.items.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+                if let Shape::Image { min, max, image } = inserts[id as usize].shape {
+                    layer.images.push(PlacedImage { handle: id, min: *min, max: *max, image: image.clone() });
+                    layer.images_dirty = true;
+                }
+            }
+            layer.prims.append_marked(prim_count as usize);
+            layer.tris.append_marked(tri_count as usize);
+        });
+        let layers = &self.layers;
+        slots.par_iter_mut().for_each(|slot| {
+            let layer = &layers[slot.layer as usize];
+            let prims = &layer.prims.items[slot.prims.start as usize..slot.prims.end as usize];
+            let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
+            slot.bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
+        });
+        self.slots = slots;
+        self.emphasis.items.resize(inserts.len().div_ceil(4), 0);
+        self.emphasis.append_marked(inserts.len().div_ceil(4));
+        self.lods.items.extend(inserts.iter().map(|insert| [insert.lod as f32, insert.fade as f32]));
+        self.lods.append_marked(inserts.len());
+        self.tints.items.extend(inserts.iter().map(|insert| insert.tint));
+        self.tints.append_marked(inserts.len());
+        self.index.take();
     }
 
     pub fn insert_lod(&mut self, layer: LayerId, shape: &Shape, lod: f64, fade: f64) -> Handle {
@@ -560,6 +652,14 @@ impl<T: Pod + Zeroable> Pool<T> {
         }
         self.release(range);
         self.alloc(items)
+    }
+
+    fn append_marked(&mut self, count: usize) {
+        if count > 0 {
+            let end = self.items.len() as u32;
+            self.mark(end - count as u32..end);
+            self.live += count;
+        }
     }
 
     fn write(&mut self, index: u32, item: T) {

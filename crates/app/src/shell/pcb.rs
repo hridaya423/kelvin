@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
@@ -58,7 +59,7 @@ pub struct Pcb {
     marker_zoom: f64,
     pub extent: (V2, V2),
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
-    geometry: PickGeometry,
+    geometry: Arc<PickGeometry>,
     picks: HashMap<Kiid, (usize, Vec<ItemId>)>,
     nets: HashMap<i32, Vec<ItemId>>,
 }
@@ -67,6 +68,20 @@ pub fn board_page_source(engine: &Engine) -> (Option<std::sync::Arc<DrawingSheet
     let sheet = engine.project.as_ref().and_then(|project| project.board_drawing_sheet_file.as_deref()).and_then(|path| read_drawing_sheet(Some(path)).ok());
     let file_name = engine.design().board.is_some().then(|| engine.design().file(DocId::Board).to_string_lossy().into_owned());
     (sheet.map(std::sync::Arc::new), file_name.unwrap_or_default())
+}
+
+fn spawn_pick_fill(board: &Board) -> Arc<PickGeometry> {
+    let geometry = Arc::new(PickGeometry::new(board));
+    let (filling, board) = (geometry.clone(), board.clone());
+    std::thread::Builder::new()
+        .name("kelvin-pick-fill".into())
+        .spawn(move || {
+            let started = Instant::now();
+            filling.fill(&board, || Arc::strong_count(&filling) > 1);
+            eprintln!("kelvin: pick geometry {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
+        })
+        .expect("the pick fill thread starts");
+    geometry
 }
 
 pub struct Connected {
@@ -128,7 +143,7 @@ impl Pcb {
             marker_zoom: zoom,
             extent,
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
-            geometry: PickGeometry::new(board),
+            geometry: spawn_pick_fill(board),
             picks: picks(board),
             nets: nets(board),
         };

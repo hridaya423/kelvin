@@ -4,6 +4,8 @@
 // pruneObscuredSelectionCandidates changes nothing and no selection restricts FilterCollectorForFootprints.
 
 use std::collections::HashMap;
+use std::hash::Hash;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde_json::{Value as Json, json};
@@ -22,7 +24,7 @@ use crate::pcb::board_connected_item::ItemRef as ConnRef;
 use crate::pcb::drc::geometry::zone_outline_poly_set;
 use crate::pcb::expr::item::ItemId;
 use crate::pcb::footprint::Footprint;
-use crate::pcb::footprint_hull::{bounding_hull, polygon_area, transform_fp_texts_to_poly_set, transform_pads_to_poly_set};
+use crate::pcb::footprint_hull::{bounding_hull, polygon_area, transform_pads_to_poly_set};
 use crate::pcb::item::Drawing;
 use crate::pcb::footprint_layers::{hit_test_on_layer_rect, layer_bounding_box};
 use crate::pcb::item_bbox::{footprint_bbox, point_bbox};
@@ -35,7 +37,7 @@ use crate::pcb::pad::{Pad, PadAttrib};
 use crate::pcb::pad_geom::PadEffectiveShape;
 use crate::pcb::shape::ShapeType;
 use crate::pcb::text::Text;
-use crate::pcb::text_polygons::{effective_text_shape, text_to_poly_set, text_to_polygon};
+use crate::pcb::text_polygons::{effective_text_shape, rendered_text_to_poly_set, simplified_rendered_text, text_to_polygon};
 use crate::pcb::track::BoardTrack;
 use crate::pcb::units::ki_round;
 use crate::pcb::zone::Zone;
@@ -89,12 +91,13 @@ pub struct PickGeometry {
     hulls: Vec<OnceLock<Option<ShapePolySet>>>,
     zone_areas: Vec<OnceLock<f64>>,
     texts: OnceLock<Vec<(ItemId, TextHitBox)>>,
-    text_areas: Mutex<(i32, HashMap<usize, Option<f64>>)>,
+    rendered: Mutex<(i32, HashMap<(ItemId, bool), ShapePolySet>)>,
+    text_covers: Mutex<(i32, HashMap<ItemId, ShapePolySet>)>,
+    text_areas: Mutex<(i32, HashMap<ItemId, f64>)>,
     own_covers: Mutex<(i32, HashMap<usize, Option<ShapePolySet>>)>,
-    text_covers: Mutex<(i32, HashMap<usize, ShapePolySet>)>,
 }
 
-fn cached<T: Clone>(cache: &Mutex<(i32, HashMap<usize, T>)>, margin: i32, key: usize, make: impl FnOnce() -> T) -> T {
+fn cached<K: Hash + Eq, T: Clone>(cache: &Mutex<(i32, HashMap<K, T>)>, margin: i32, key: K, make: impl FnOnce() -> T) -> T {
     {
         let mut entries = cache.lock().unwrap_or_else(PoisonError::into_inner);
         if entries.0 != margin {
@@ -112,14 +115,46 @@ fn cached<T: Clone>(cache: &Mutex<(i32, HashMap<usize, T>)>, margin: i32, key: u
     made
 }
 
-fn address<T>(item: &T) -> usize {
-    item as *const T as usize
-}
-
 fn index_in<T>(items: &[T], item: &T) -> Option<usize> {
     let offset = (item as *const T as usize).checked_sub(items.as_ptr() as usize)?;
     let index = offset / std::mem::size_of::<T>().max(1);
     items.get(index).filter(|found| std::ptr::eq(*found, item)).map(|_| index)
+}
+
+fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, work: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let threads = threads.min(items.len());
+    if threads <= 1 {
+        return items.iter().map(work).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let k = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(k) else { break };
+                        out.push((k, work(item)));
+                    }
+                    out
+                })
+            })
+            .collect();
+        workers.into_iter().flat_map(|worker| worker.join().expect("a pick worker finishes")).collect()
+    });
+    done.sort_by_key(|&(k, _)| k);
+    done.into_iter().map(|(_, result)| result).collect()
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+enum FillJob {
+    Hull(usize),
+    Text(usize),
+    Zone(usize),
 }
 
 impl PickGeometry {
@@ -128,10 +163,39 @@ impl PickGeometry {
             hulls: board.footprints.iter().map(|_| OnceLock::new()).collect(),
             zone_areas: board.zones.iter().map(|_| OnceLock::new()).collect(),
             texts: OnceLock::new(),
+            rendered: Mutex::default(),
+            text_covers: Mutex::default(),
             text_areas: Mutex::default(),
             own_covers: Mutex::default(),
-            text_covers: Mutex::default(),
         }
+    }
+
+    pub fn fill(&self, board: &Board, going: impl Fn() -> bool + Sync) {
+        let texts = board_texts(board);
+        self.texts.get_or_init(|| hit_boxes(board, &texts));
+        let jobs: Vec<FillJob> =
+            (0..board.footprints.len()).map(FillJob::Hull).chain((0..texts.len()).map(FillJob::Text)).chain((0..board.zones.len()).map(FillJob::Zone)).collect();
+        par_map(&jobs, cores().saturating_sub(2).max(1), |job| {
+            if !going() {
+                return;
+            }
+            match *job {
+                FillJob::Hull(f) => {
+                    self.hull(board, f);
+                }
+                FillJob::Text(k) => {
+                    let (item, footprint, text) = texts[k];
+                    if footprint.is_some() {
+                        self.rendered(board, footprint, text, item, ErrorLoc::Outside);
+                    }
+                    self.rendered(board, footprint, text, item, ErrorLoc::Inside);
+                    self.text_cover(board, footprint, text, item);
+                }
+                FillJob::Zone(z) => {
+                    self.zone_area(board, &board.zones[z]);
+                }
+            }
+        });
     }
 
     pub fn hull(&self, board: &Board, footprint: usize) -> Option<&ShapePolySet> {
@@ -149,11 +213,63 @@ impl PickGeometry {
         }
     }
 
-    fn zone_area(&self, board: &Board, zone: &Zone, area: impl FnOnce() -> f64) -> f64 {
+    fn zone_area(&self, board: &Board, zone: &Zone) -> f64 {
         match index_in(&board.zones, zone).and_then(|index| self.zone_areas.get(index)) {
-            Some(cell) => *cell.get_or_init(area),
-            None => area(),
+            Some(cell) => *cell.get_or_init(|| zone_coverage_area(zone)),
+            None => zone_coverage_area(zone),
         }
+    }
+
+    fn rendered(&self, board: &Board, footprint: Option<&Footprint>, text: &Text, item: ItemId, error_loc: ErrorLoc) -> ShapePolySet {
+        cached(&self.rendered, 0, (item, error_loc == ErrorLoc::Outside), || simplified_rendered_text(board, footprint, text, ARC_LOW_DEF, error_loc))
+    }
+
+    fn text_cover(&self, board: &Board, footprint: Option<&Footprint>, text: &Text, item: ItemId) -> ShapePolySet {
+        cached(&self.text_covers, 0, item, || {
+            let mut polygon = ShapePolySet::new();
+            text_to_polygon(board, footprint, text, &mut polygon, 0, ARC_LOW_DEF, ErrorLoc::Outside);
+            polygon
+        })
+    }
+
+    fn text_area(&self, board: &Board, footprint: Option<&Footprint>, text: &Text, item: ItemId, text_margin: i32) -> f64 {
+        cached(&self.text_areas, text_margin, item, || {
+            let mut poly = ShapePolySet::new();
+            let shape = self.rendered(board, footprint, text, item, ErrorLoc::Inside);
+            rendered_text_to_poly_set(text, footprint.is_some(), shape, text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside);
+            polygon_area(&mut poly)
+        })
+    }
+
+    fn own_cover(&self, board: &Board, f: usize, text_margin: i32) -> Option<ShapePolySet> {
+        cached(&self.own_covers, text_margin, f, || {
+            let footprint = &board.footprints[f];
+            let mut texts: Vec<(ItemId, &Text)> = Vec::new();
+            for (d, drawing) in footprint.drawings.iter().enumerate() {
+                if footprint.private_layers.contains(drawing.layer()) {
+                    continue;
+                }
+                match drawing {
+                    Drawing::Text(text) => texts.push((ItemId::FpDrawing { footprint: f as u32, drawing: d as u32 }, text)),
+                    Drawing::TextBox(_) => return None,
+                    _ => {}
+                }
+            }
+            let fields = footprint.fields.iter().enumerate().filter(|(_, field)| field.text.base.visible);
+            texts.extend(fields.map(|(k, field)| (ItemId::Field { footprint: f as u32, field: k as u32 }, &field.text)));
+            let mut covered = ShapePolySet::new();
+            transform_pads_to_poly_set(board, footprint, &mut covered, ARC_LOW_DEF, ErrorLoc::Outside);
+            let inflated = par_map(&texts, cores(), |&(item, text)| {
+                let mut buffer = ShapePolySet::new();
+                let shape = self.rendered(board, Some(footprint), text, item, ErrorLoc::Outside);
+                rendered_text_to_poly_set(text, true, shape, text.knockout, &mut buffer, text_margin, ARC_LOW_DEF, ErrorLoc::Outside);
+                buffer
+            });
+            for buffer in &inflated {
+                covered.append_set(buffer);
+            }
+            Some(covered)
+        })
     }
 }
 
@@ -459,9 +575,13 @@ fn board_texts(board: &Board) -> Vec<(ItemId, Option<&Footprint>, &Text)> {
     texts
 }
 
+fn hit_boxes(board: &Board, texts: &[(ItemId, Option<&Footprint>, &Text)]) -> Vec<(ItemId, TextHitBox)> {
+    texts.iter().map(|&(item, footprint, text)| (item, TextHitBox::of(board, footprint, text))).collect()
+}
+
 pub fn text_hits(board: &Board, geometry: &PickGeometry, position: V2, accuracy: i32, max_distance: i32) -> Vec<(ItemId, i32)> {
-    let boxes = geometry.texts.get_or_init(|| board_texts(board).into_iter().map(|(item, footprint, text)| (item, TextHitBox::of(board, footprint, text))).collect());
     let texts = board_texts(board);
+    let boxes = geometry.texts.get_or_init(|| hit_boxes(board, &texts));
     boxes
         .iter()
         .zip(&texts)
@@ -542,21 +662,11 @@ fn members_distance(scope: &Scope, guide: &Guide, members: &[Kiid], position: V2
 }
 
 fn coverage_area(scope: &Scope, geometry: &PickGeometry, candidate: Candidate, text_margin: i32) -> Option<f64> {
-    match candidate {
-        Candidate::Field(_, field) => cached(&geometry.text_areas, text_margin, address(field), || measured_area(scope, geometry, candidate, text_margin)),
-        Candidate::FpDrawing(_, Drawing::Text(text)) | Candidate::Item(BoardRef::Drawing(Drawing::Text(text))) => {
-            cached(&geometry.text_areas, text_margin, address(text), || measured_area(scope, geometry, candidate, text_margin))
-        }
-        _ => measured_area(scope, geometry, candidate, text_margin),
-    }
-}
-
-fn measured_area(scope: &Scope, geometry: &PickGeometry, candidate: Candidate, text_margin: i32) -> Option<f64> {
     let board = scope.board;
     let mut poly = ShapePolySet::new();
     match candidate {
-        Candidate::Field(footprint, field) => text_to_poly_set(board, Some(footprint), &field.text, field.text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside),
-        Candidate::FpDrawing(footprint, Drawing::Text(text)) => text_to_poly_set(board, Some(footprint), text, text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside),
+        Candidate::Field(footprint, field) => return Some(geometry.text_area(board, Some(footprint), &field.text, item_id(board, candidate), text_margin)),
+        Candidate::FpDrawing(footprint, Drawing::Text(text)) => return Some(geometry.text_area(board, Some(footprint), text, item_id(board, candidate), text_margin)),
         Candidate::FpDrawing(..) => return None,
         Candidate::Pad(_, pad) => {
             for layer in pad.padstack.unique_layers() {
@@ -569,7 +679,7 @@ fn measured_area(scope: &Scope, geometry: &PickGeometry, candidate: Candidate, t
             BoardRef::Group(group) => return members_area(scope, geometry, &group.members, text_margin),
             BoardRef::Generator(generator) => return members_area(scope, geometry, &generator.members, text_margin),
             BoardRef::Footprint(footprint) => poly = geometry.hull_of(board, footprint)?,
-            BoardRef::Drawing(Drawing::Text(text)) => text_to_poly_set(board, None, text, text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside),
+            BoardRef::Drawing(Drawing::Text(text)) => return Some(geometry.text_area(board, None, text, item_id(board, candidate), text_margin)),
             BoardRef::Drawing(Drawing::Shape(shape)) => {
                 let width = shape.base.width();
                 match shape.base.shape {
@@ -583,7 +693,7 @@ fn measured_area(scope: &Scope, geometry: &PickGeometry, candidate: Candidate, t
             BoardRef::Drawing(_) => return None,
             BoardRef::Track(BoardTrack::Track(track)) => return Some(f64::from(track.width) * f64::from(track.width)),
             BoardRef::Track(BoardTrack::Via(via)) => transform_circle_to_polygon(&mut poly, via.pos, via.width(UNDEFINED_LAYER) / 2, ARC_LOW_DEF, ErrorLoc::Outside),
-            BoardRef::Zone(zone) => return Some(geometry.zone_area(board, zone, || zone_coverage_area(zone))),
+            BoardRef::Zone(zone) => return Some(geometry.zone_area(board, zone)),
             BoardRef::Point(_) => {}
         },
     }
@@ -615,21 +725,12 @@ fn members_area(scope: &Scope, geometry: &PickGeometry, members: &[Kiid], text_m
     Some(area)
 }
 
-fn text_cover(board: &Board, geometry: &PickGeometry, footprint: Option<&Footprint>, text: &Text, buffer: &mut ShapePolySet) {
-    let polygon = cached(&geometry.text_covers, 0, address(text), || {
-        let mut polygon = ShapePolySet::new();
-        text_to_polygon(board, footprint, text, &mut polygon, 0, ARC_LOW_DEF, ErrorLoc::Outside);
-        polygon
-    });
-    buffer.append_set(&polygon);
-}
-
 fn cover_polygon(board: &Board, geometry: &PickGeometry, candidate: Candidate, buffer: &mut ShapePolySet) -> Option<()> {
     let (error, outside) = (ARC_LOW_DEF, ErrorLoc::Outside);
     match candidate {
-        Candidate::Field(footprint, field) => text_cover(board, geometry, Some(footprint), &field.text, buffer),
-        Candidate::FpDrawing(footprint, Drawing::Text(text)) => text_cover(board, geometry, Some(footprint), text, buffer),
-        Candidate::Item(BoardRef::Drawing(Drawing::Text(text))) => text_cover(board, geometry, None, text, buffer),
+        Candidate::Field(footprint, field) => buffer.append_set(&geometry.text_cover(board, Some(footprint), &field.text, item_id(board, candidate))),
+        Candidate::FpDrawing(footprint, Drawing::Text(text)) => buffer.append_set(&geometry.text_cover(board, Some(footprint), text, item_id(board, candidate))),
+        Candidate::Item(BoardRef::Drawing(Drawing::Text(text))) => buffer.append_set(&geometry.text_cover(board, None, text, item_id(board, candidate))),
         Candidate::Item(BoardRef::Drawing(Drawing::Shape(shape))) => shape.base.transform_shape_to_polygon(buffer, 0, error, outside, false),
         Candidate::Item(BoardRef::Drawing(Drawing::TextBox(_) | Drawing::Barcode(_))) | Candidate::FpDrawing(..) => return None,
         Candidate::Item(BoardRef::Track(BoardTrack::Track(track))) => match track.mid {
@@ -645,12 +746,8 @@ fn cover_polygon(board: &Board, geometry: &PickGeometry, candidate: Candidate, b
 fn coverage_ratio(scope: &Scope, geometry: &PickGeometry, footprint: &Footprint, collector: &[Candidate], text_margin: i32) -> Option<f64> {
     let board = scope.board;
     let mut footprint_region = geometry.hull_of(board, footprint)?;
-    let mut covered = cached(&geometry.own_covers, text_margin, address(footprint), || {
-        let mut covered = ShapePolySet::new();
-        transform_pads_to_poly_set(board, footprint, &mut covered, ARC_LOW_DEF, ErrorLoc::Outside);
-        transform_fp_texts_to_poly_set(board, footprint, &mut covered, text_margin, ARC_LOW_DEF, ErrorLoc::Outside)?;
-        Some(covered)
-    })?;
+    let index = index_in(&board.footprints, footprint).expect("a candidate footprint is a footprint of the board");
+    let mut covered = geometry.own_cover(board, index, text_margin)?;
     for &candidate in collector {
         let own = match candidate {
             Candidate::Field(parent, _) | Candidate::FpDrawing(parent, _) => std::ptr::eq(parent, footprint),
@@ -681,7 +778,6 @@ fn coverage_ratio(scope: &Scope, geometry: &PickGeometry, footprint: &Footprint,
 pub struct Coverage {
     pub distance: Option<i32>,
     pub area: Option<f64>,
-    pub ratio: Option<f64>,
 }
 
 fn candidate_of(board: &Board, item: ItemId) -> Option<Candidate<'_>> {
@@ -710,37 +806,21 @@ fn candidate_of(board: &Board, item: ItemId) -> Option<Candidate<'_>> {
 }
 
 pub fn coverage(design: &Design, geometry: &PickGeometry, items: &[ItemId], position: V2, pixel: f64, viewport: Option<Box2I>, with_area: bool) -> Vec<Coverage> {
-    let none = || items.iter().map(|_| Coverage { distance: None, area: None, ratio: None }).collect();
     let accuracy = ki_round(f64::from(MAX_SLOP) * pixel);
     let guide = Guide { geometry, layer: UNDEFINED_LAYER, pixel, accuracy, zone_fills: true, viewport };
-    let Ok(scope) = Scope::with_design(design, SelectionFilter::ALL, None) else { return none() };
+    let Ok(scope) = Scope::with_design(design, SelectionFilter::ALL, None) else { return items.iter().map(|_| Coverage { distance: None, area: None }).collect() };
     let candidates: Vec<Option<Candidate>> = items.iter().map(|&item| candidate_of(scope.board, item)).collect();
-    let collector: Vec<Candidate> = candidates.iter().flatten().copied().collect();
-    let measure = |candidate: Option<Candidate>| {
-        let Some(candidate) = candidate else { return Coverage { distance: None, area: None, ratio: None } };
+    par_map(&candidates, if with_area { cores() } else { 1 }, |&candidate| {
+        let Some(candidate) = candidate else { return Coverage { distance: None, area: None } };
         let distance = hit_test_distance(&scope, &guide, candidate, position, accuracy);
-        if !with_area {
-            return Coverage { distance, area: None, ratio: None };
-        }
-        let ratio = match candidate {
-            Candidate::Item(BoardRef::Footprint(footprint)) => coverage_ratio(&scope, geometry, footprint, &collector, accuracy),
-            _ => None,
-        };
-        Coverage { distance, area: coverage_area(&scope, geometry, candidate, accuracy), ratio }
-    };
-    let threads = if with_area { std::thread::available_parallelism().map_or(1, |n| n.get()).min(candidates.len()) } else { 1 };
-    if threads <= 1 {
-        return candidates.iter().map(|&candidate| measure(candidate)).collect();
-    }
-    let mut measured: Vec<(usize, Coverage)> = std::thread::scope(|threads_scope| {
-        let workers: Vec<_> = (0..threads)
-            .map(|first| {
-                let (candidates, measure) = (&candidates, &measure);
-                threads_scope.spawn(move || (first..candidates.len()).step_by(threads).map(|k| (k, measure(candidates[k]))).collect::<Vec<_>>())
-            })
-            .collect();
-        workers.into_iter().flat_map(|worker| worker.join().expect("a coverage worker finishes")).collect()
-    });
-    measured.sort_by_key(|&(k, _)| k);
-    measured.into_iter().map(|(_, coverage)| coverage).collect()
+        let area = if with_area { coverage_area(&scope, geometry, candidate, accuracy) } else { None };
+        Coverage { distance, area }
+    })
+}
+
+pub fn coverage_ratios(design: &Design, geometry: &PickGeometry, collector: &[ItemId], footprints: &[usize], pixel: f64) -> Vec<Option<f64>> {
+    let accuracy = ki_round(f64::from(MAX_SLOP) * pixel);
+    let Ok(scope) = Scope::with_design(design, SelectionFilter::ALL, None) else { return footprints.iter().map(|_| None).collect() };
+    let candidates: Vec<Candidate> = collector.iter().filter_map(|&item| candidate_of(scope.board, item)).collect();
+    par_map(footprints, cores(), |&f| coverage_ratio(&scope, geometry, scope.board.footprints.get(f)?, &candidates, accuracy))
 }

@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use kelvin_engine::core::{Coverage, Design, PickGeometry, coverage, pcb_item, text_hits};
+use kelvin_engine::core::{Coverage, Design, PickGeometry, coverage, coverage_ratios, pcb_item, text_hits};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
@@ -562,7 +562,7 @@ fn guess(board: &Board, geometry: &PickGeometry, design: Option<&Design>, hits: 
     let view = Box2I::by_corners(V2::new(0, 0), V2::new(screen[0] as i32, screen[1] as i32));
     let measure = |hits: &[Hit], with_area: bool| {
         let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
-        design.map_or_else(|| items.iter().map(|_| Coverage { distance: None, area: None, ratio: None }).collect(), |design| coverage(design, geometry, &items, at, pixel, Some(view), with_area))
+        design.map_or_else(|| items.iter().map(|_| Coverage { distance: None, area: None }).collect(), |design| coverage(design, geometry, &items, at, pixel, Some(view), with_area))
     };
     let slop: Vec<f64> = measure(hits, false).iter().zip(hits.iter()).map(|(exact, h)| exact.distance.map_or_else(|| hit_distance(board, geometry, h, at, max_slop, screen), f64::from)).collect();
     let min_slop = slop.iter().copied().fold(f64::INFINITY, f64::min);
@@ -580,10 +580,16 @@ fn guess(board: &Board, geometry: &PickGeometry, design: Option<&Design>, hits: 
             rejected.insert(by_area[k].0);
         }
     }
-    for (k, h) in hits.iter().enumerate() {
-        if let ItemId::Footprint(f) = h.item
-            && exact[k].ratio.unwrap_or_else(|| coverage_ratio(board, geometry, hits, h, f)) > MAX_COVER_RATIO
-        {
+    let footprints: Vec<(usize, u32)> = (0..hits.len()).filter(|k| rejected.contains(k)).filter_map(|k| if let ItemId::Footprint(f) = hits[k].item { Some((k, f)) } else { None }).collect();
+    let ratios = match design {
+        Some(design) => {
+            let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
+            coverage_ratios(design, geometry, &items, &footprints.iter().map(|&(_, f)| f as usize).collect::<Vec<_>>(), pixel)
+        }
+        None => footprints.iter().map(|_| None).collect(),
+    };
+    for (&(k, f), ratio) in footprints.iter().zip(ratios) {
+        if ratio.unwrap_or_else(|| coverage_ratio(board, geometry, hits, &hits[k], f)) > MAX_COVER_RATIO {
             rejected.remove(&k);
         }
     }

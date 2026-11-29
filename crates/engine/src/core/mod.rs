@@ -148,7 +148,7 @@ mod pcb_associations;
 mod pcb_reannotate;
 mod pcb_position_relative;
 pub use pcb_position_relative::selection_anchor;
-pub use pcb_select_point::{Coverage, PickGeometry, coverage, text_hits};
+pub use pcb_select_point::{Coverage, PickGeometry, coverage, coverage_ratios, text_hits};
 pub use pcb_via::ViaMagnetic;
 mod pcb_zone_manager;
 mod pcb_zone_priorities;

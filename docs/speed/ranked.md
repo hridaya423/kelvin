@@ -53,3 +53,5 @@ Merged since the tables above: B2b `speed/triangulation` (`03c6c4ad4`). The orch
 | A4 | Board parse, about 1.0 s on jetson and vme-wren: now the largest part of the engine open | | not started |
 | D1 | DRC and the board scene reuse `Board::zone_triangulations` | | not started |
 | D2 | KiCad's 3D model cache (`.3dc`) | | not decided |
+
+A3c `speed/uhd-gpu-3` merged 2026-11-29 23:22 (`806cf59b9`), the agent's numbers on the UHD 770: zoom gesture frame 46.7 to 0.89 ms and resize gesture frame 44.3 to 0.38 ms (the kept board scaled in one quad), the exact frame 8 to 11 frames after the gesture rests; full draw 47.6 to 44.2 ms; 0 different pixels in every exact frame. The orchestrator looked at the preview pictures: zoom in is good; zoom out shows the old picture in a field of background colour, which is a visible flash. A3d in work (`speed/uhd-gpu-4`): an overview texture under the preview, selection, highlight and edit frames under 16.7 ms (44 ms now), the exact frame within 4 frames.

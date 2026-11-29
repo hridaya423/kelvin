@@ -2,13 +2,12 @@
 // (m_IntersectsCourtyardCache, m_IntersectsAreaCache, m_EnclosedByAreaCache and their result caches), and
 // pcbnew/footprint_courtyard_index.cpp.
 
-use std::collections::HashMap;
-
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
 
 use super::super::layer::{PcbLayerId, B_CU, F_CU};
 use super::item::ItemId;
+use super::sharded::ShardedMap;
 use super::ExprBoard;
 
 pub type ResultKey = (ItemId, String, PcbLayerId, i32);
@@ -22,12 +21,25 @@ pub enum CourtyardSide {
 
 #[derive(Default)]
 pub struct FunctionMemo {
-    pub courtyard: [HashMap<(usize, ItemId), bool>; 3],
-    pub courtyard_results: [HashMap<ResultKey, bool>; 3],
-    pub area: HashMap<(ItemId, ItemId, PcbLayerId), bool>,
-    pub area_results: HashMap<ResultKey, bool>,
-    pub enclosed: HashMap<(ItemId, ItemId, PcbLayerId), bool>,
-    pub enclosed_results: HashMap<ResultKey, bool>,
+    pub courtyard: [ShardedMap<(usize, ItemId), bool>; 3],
+    pub courtyard_results: [ShardedMap<ResultKey, bool>; 3],
+    pub area: ShardedMap<(ItemId, ItemId, PcbLayerId), bool>,
+    pub area_results: ShardedMap<ResultKey, bool>,
+    pub enclosed: ShardedMap<(ItemId, ItemId, PcbLayerId), bool>,
+    pub enclosed_results: ShardedMap<ResultKey, bool>,
+}
+
+impl FunctionMemo {
+    fn clear(&self) {
+        for (courtyard, results) in self.courtyard.iter().zip(&self.courtyard_results) {
+            courtyard.clear();
+            results.clear();
+        }
+        self.area.clear();
+        self.area_results.clear();
+        self.enclosed.clear();
+        self.enclosed_results.clear();
+    }
 }
 
 pub fn courtyard_index(board: &ExprBoard) -> RTree<u32, i32> {
@@ -55,7 +67,7 @@ pub fn courtyard_index(board: &ExprBoard) -> RTree<u32, i32> {
 
 impl ExprBoard<'_> {
     pub fn increment_time_stamp(&self) {
-        *self.memo.borrow_mut() = FunctionMemo::default();
+        self.memo.clear();
     }
 
     pub fn query_courtyard_index(&self, bbox: &Box2I, mut visitor: impl FnMut(usize) -> bool) {

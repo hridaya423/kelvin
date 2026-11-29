@@ -38,7 +38,7 @@ impl EnvFamily for () {
     type Env<'a> = ();
 }
 
-pub trait VarRef<F: EnvFamily> {
+pub trait VarRef<F: EnvFamily>: Send + Sync {
     fn var_type(&self) -> VarType;
     fn get_value(&self, ctx: &mut Context<'_, F>) -> Value;
     fn as_any(&self) -> &dyn Any;
@@ -46,7 +46,7 @@ pub trait VarRef<F: EnvFamily> {
 
 pub type FuncCall<F> = Arc<dyn Fn(&mut Context<'_, F>, Option<&dyn VarRef<F>>) + Send + Sync>;
 
-pub trait Resolver<F: EnvFamily> {
+pub trait Resolver<F: EnvFamily>: Send + Sync {
     fn create_var_ref(&mut self, var: &str, field: &str) -> Option<Box<dyn VarRef<F>>>;
     fn create_func_call(&mut self, name: &str) -> Option<FuncCall<F>>;
 

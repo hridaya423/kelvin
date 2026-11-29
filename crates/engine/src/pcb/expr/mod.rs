@@ -5,12 +5,14 @@ pub mod functions;
 pub mod item;
 pub mod memo;
 pub mod resolver;
+pub mod sharded;
 #[cfg(test)]
 mod tests;
 
-use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
+
+use rayon::prelude::*;
 
 use crate::libeval::drc_rule::{DrcRuleCondition, ExprHost};
 use crate::libeval::units::wild_compare_string;
@@ -77,16 +79,16 @@ pub struct ExprBoard<'a> {
     pub component_classes: Vec<Arc<ComponentClass>>,
     pub layer_choices: Arc<LayerChoices>,
     pub courtyards: Vec<Courtyard>,
-    pub(crate) pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
-    pub(crate) zone_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
-    pub(crate) deflated_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
-    pub(crate) zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Arc<ShapePolySet>>>,
-    pub(crate) net_ties: Vec<OnceCell<NetTieCache>>,
-    pub(crate) memo: RefCell<memo::FunctionMemo>,
-    pub(crate) courtyard_index: OnceCell<RTree<u32, i32>>,
-    items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
-    from_to: RefCell<Option<FromToCache>>,
-    track_mask_margins: RefCell<HashMap<ItemId, i32>>,
+    pub(crate) pad_shapes: Vec<Vec<OnceLock<PadShapes>>>,
+    pub(crate) zone_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
+    pub(crate) deflated_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
+    pub(crate) zone_fills: sharded::OnceMap<(ItemId, PcbLayerId), Arc<ShapePolySet>>,
+    pub(crate) net_ties: Vec<OnceLock<NetTieCache>>,
+    pub(crate) memo: memo::FunctionMemo,
+    pub(crate) courtyard_index: OnceLock<RTree<u32, i32>>,
+    items_by_uuid: OnceLock<HashMap<Kiid, ItemId>>,
+    from_to: Mutex<Option<FromToCache>>,
+    track_mask_margins: RwLock<HashMap<ItemId, i32>>,
     transient_tracks_from: usize,
     pub untriangulated_teardrops: bool,
 }
@@ -96,17 +98,17 @@ pub struct ExprState {
     component_classes: Vec<Arc<ComponentClass>>,
     layer_choices: Arc<LayerChoices>,
     courtyards: Vec<Courtyard>,
-    pad_shapes: Vec<Vec<OnceCell<PadShapes>>>,
-    zone_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
-    deflated_outlines: RefCell<HashMap<ItemId, Arc<ShapePolySet>>>,
-    zone_fills: RefCell<HashMap<(ItemId, PcbLayerId), Arc<ShapePolySet>>>,
-    net_ties: Vec<OnceCell<NetTieCache>>,
-    memo: RefCell<memo::FunctionMemo>,
-    courtyard_index: OnceCell<RTree<u32, i32>>,
-    items_by_uuid: OnceCell<HashMap<Kiid, ItemId>>,
+    pad_shapes: Vec<Vec<OnceLock<PadShapes>>>,
+    zone_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
+    deflated_outlines: sharded::OnceMap<ItemId, Arc<ShapePolySet>>,
+    zone_fills: sharded::OnceMap<(ItemId, PcbLayerId), Arc<ShapePolySet>>,
+    net_ties: Vec<OnceLock<NetTieCache>>,
+    memo: memo::FunctionMemo,
+    courtyard_index: OnceLock<RTree<u32, i32>>,
+    items_by_uuid: OnceLock<HashMap<Kiid, ItemId>>,
     transient_tracks_from: usize,
-    from_to: RefCell<Option<FromToCache>>,
-    track_mask_margins: RefCell<HashMap<ItemId, i32>>,
+    from_to: Mutex<Option<FromToCache>>,
+    track_mask_margins: RwLock<HashMap<ItemId, i32>>,
 }
 
 impl<'a> ExprBoard<'a> {
@@ -116,7 +118,7 @@ impl<'a> ExprBoard<'a> {
         net_settings: &'a NetSettings,
         connectivity: &'a ConnectivityData,
     ) -> ExprBoard<'a> {
-        let courtyards = board.footprints.iter().map(|fp| Courtyard::build(fp, design.max_error)).collect();
+        let courtyards = board.footprints.par_iter().map(|fp| Courtyard::build(fp, design.max_error)).collect();
         ExprBoard::with_courtyards(board, design, net_settings, connectivity, courtyards)
     }
 
@@ -141,18 +143,18 @@ impl<'a> ExprBoard<'a> {
                 .collect(),
             layer_choices: Arc::new(LayerChoices::new(board)),
             courtyards,
-            pad_shapes: board.footprints.iter().map(|fp| fp.pads.iter().map(|_| OnceCell::new()).collect()).collect(),
-            zone_outlines: RefCell::default(),
-            deflated_outlines: RefCell::default(),
-            zone_fills: RefCell::default(),
-            net_ties: board.footprints.iter().map(|_| OnceCell::new()).collect(),
-            memo: RefCell::default(),
-            courtyard_index: OnceCell::new(),
-            items_by_uuid: OnceCell::new(),
+            pad_shapes: board.footprints.iter().map(|fp| fp.pads.iter().map(|_| OnceLock::new()).collect()).collect(),
+            zone_outlines: Default::default(),
+            deflated_outlines: Default::default(),
+            zone_fills: Default::default(),
+            net_ties: board.footprints.iter().map(|_| OnceLock::new()).collect(),
+            memo: Default::default(),
+            courtyard_index: OnceLock::new(),
+            items_by_uuid: OnceLock::new(),
             transient_tracks_from: usize::MAX,
             untriangulated_teardrops: false,
-            from_to: RefCell::default(),
-            track_mask_margins: RefCell::default(),
+            from_to: Default::default(),
+            track_mask_margins: Default::default(),
         }
     }
 
@@ -216,22 +218,22 @@ impl<'a> ExprBoard<'a> {
     }
 
     pub fn set_track_mask_margins(&self, margins: HashMap<ItemId, i32>) {
-        *self.track_mask_margins.borrow_mut() = margins;
+        *self.track_mask_margins.write().expect("the lock is not poisoned") = margins;
     }
 
     pub fn track_mask_margin(&self, item: ItemId) -> Option<i32> {
-        self.track_mask_margins.borrow().get(&item).copied()
+        self.track_mask_margins.read().expect("the lock is not poisoned").get(&item).copied()
     }
 
     pub fn rebuild_from_to_cache(&self) {
         let mut cache = FromToCache::default();
         cache.rebuild(self.board);
-        *self.from_to.borrow_mut() = Some(cache);
+        *self.from_to.lock().expect("the lock is not poisoned") = Some(cache);
     }
 
     pub fn is_on_from_to_path(&self, item: ItemId, from: &str, to: &str) -> bool {
         let Some(item) = cn_item(item) else { return false };
-        match self.from_to.borrow_mut().as_mut() {
+        match self.from_to.lock().expect("the lock is not poisoned").as_mut() {
             Some(cache) => cache.is_on_from_to_path(self.board, self.connectivity, item, from, to),
             None => false,
         }

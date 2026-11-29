@@ -1,28 +1,31 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_sliver_checker.cpp.
 
+use rayon::prelude::*;
+
 use crate::geom::shape::{ErrorLoc, ARC_LOW_DEF};
 use crate::geom::shape_poly_set::ShapePolySet;
 use crate::geom::trigo::deg2rad;
 use crate::geom::vector2d::{V2, V2L};
 use crate::properties::ItemRef;
 
+use super::super::expr::ExprBoard;
 use super::super::layer::{Lset, PcbLayerId};
 use super::super::text_polygons::text_to_polygon;
 use super::code::DrcCode;
 use super::item_props::zone_of;
 use super::misc::ALL_BASIC_ITEMS;
-use super::provider::DrcRun;
+use super::provider::{for_each_geometry_item, DrcRun};
 
 const SLIVER_WIDTH_TOLERANCE: i64 = 80_000;
 const SLIVER_MINIMUM_LENGTH: i32 = 800;
 const SLIVER_ANGLE_TOLERANCE: f64 = 20.0;
 
-fn layer_poly(run: &DrcRun, layer: PcbLayerId) -> ShapePolySet {
-    let pcb = run.board.board;
+fn layer_poly(board: &ExprBoard, layer: PcbLayerId) -> ShapePolySet {
+    let pcb = board.board;
     let mut poly = ShapePolySet::new();
     let mut layer_set = Lset::default();
     layer_set.set(layer);
-    run.for_each_geometry_item(&ALL_BASIC_ITEMS, layer_set, |item| {
+    for_each_geometry_item(board, &ALL_BASIC_ITEMS, layer_set, &mut |item| {
         let footprint = item.parent_footprint().map(|fp| &pcb.footprints[fp]);
         match item.view(pcb) {
             ItemRef::Zone(_) => {
@@ -33,7 +36,7 @@ fn layer_poly(run: &DrcRun, layer: PcbLayerId) -> ShapePolySet {
             }
             ItemRef::PcbText(text) => text_to_polygon(pcb, footprint, text, &mut poly, 0, ARC_LOW_DEF, ErrorLoc::Inside),
             ItemRef::PcbField(field) => text_to_polygon(pcb, footprint, &field.text, &mut poly, 0, ARC_LOW_DEF, ErrorLoc::Inside),
-            _ => run.board.transform_shape_to_polygon(item, &mut poly, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside),
+            _ => board.transform_shape_to_polygon(item, &mut poly, layer, 0, ARC_LOW_DEF, ErrorLoc::Inside),
         }
         true
     });
@@ -104,6 +107,17 @@ fn slivers(pts: &[V2]) -> Vec<V2> {
     found
 }
 
+pub fn find_slivers(board: &ExprBoard) -> Vec<Vec<V2>> {
+    let layers = Lset::all_cu_mask(board.board.copper_layer_count).seq();
+    layers
+        .par_iter()
+        .map(|&layer| {
+            let poly = layer_poly(board, layer);
+            (0..poly.outline_count()).flat_map(|jj| slivers(poly.coutline(jj).cpoints())).collect()
+        })
+        .collect()
+}
+
 pub fn run(run: &mut DrcRun) -> bool {
     if run.is_error_limit_exceeded(DrcCode::CopperSliver) {
         return true;
@@ -112,29 +126,27 @@ pub fn run(run: &mut DrcRun) -> bool {
     let layers = Lset::all_cu_mask(pcb.copper_layer_count).seq();
     let on_layer = |layer: PcbLayerId| pcb.zones.iter().filter(|zone| !zone.is_rule_area && zone.layers.contains(layer)).count();
     let zone_layer_count: usize = layers.iter().map(|&layer| on_layer(layer)).sum();
+    if run.cancelled {
+        return false;
+    }
+    let caches = run.caches;
+    let found = caches.copper_slivers.get_or_init(|| find_slivers(run.board));
     let mut done = 1;
-    let mut polys: Vec<ShapePolySet> = Vec::with_capacity(layers.len());
     for &layer in &layers {
-        if run.cancelled {
-            return false;
-        }
-        polys.push(layer_poly(run, layer));
         done += on_layer(layer);
         run.report_progress(zone_layer_count, done);
     }
     if run.cancelled {
         return false;
     }
-    for (&layer, poly) in layers.iter().zip(&polys) {
+    for (&layer, found) in layers.iter().zip(found) {
         if run.is_error_limit_exceeded(DrcCode::CopperSliver) {
             continue;
         }
-        for jj in 0..poly.outline_count() {
-            for pt in slivers(poly.coutline(jj).cpoints()) {
-                let mut violation = run.item(DrcCode::CopperSliver, &[], pt, layer);
-                violation.set_error_detail(&format!("({})", pcb.layer_name(layer)));
-                run.report_violation(violation);
-            }
+        for &pt in found {
+            let mut violation = run.item(DrcCode::CopperSliver, &[], pt, layer);
+            violation.set_error_detail(&format!("({})", pcb.layer_name(layer)));
+            run.report_violation(violation);
         }
     }
     true

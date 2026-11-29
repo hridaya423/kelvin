@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_test_provider_edge_clearance.cpp.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
@@ -125,8 +126,8 @@ fn shape_get_center(shape: &EdaShape, bbox: &Box2I) -> V2 {
 
 struct EdgeClearance<'r, 'a> {
     run: &'r mut DrcRun<'a>,
-    tree: EdgeTree,
-    castellated_pads: Vec<ItemId>,
+    tree: &'r EdgeTree,
+    castellated_pads: &'r [ItemId],
     largest_edge_clearance: i32,
     epsilon: i32,
     silk_disposition: HashMap<ItemId, SilkDisposition>,
@@ -174,7 +175,7 @@ impl EdgeClearance<'_, '_> {
             let mut pos = V2::ZERO;
             if item_shape.as_ref().collide(&shape.as_ref(), (min_clearance - self.epsilon).max(0), Some(&mut actual), Some(&mut pos)) {
                 if is_track {
-                    for &pad in &self.castellated_pads {
+                    for &pad in self.castellated_pads {
                         if let Some(hole) = board.effective_hole_shape(pad) {
                             if ShapeRef::Segment(&hole).collide_point(pos, 0, None, None) {
                                 return true;
@@ -397,80 +398,103 @@ pub fn run(run: &mut DrcRun) -> bool {
         outline.fracture(false);
     }
     let epsilon = board.drc_epsilon();
-    let mut test = EdgeClearance {
-        run,
-        tree,
-        castellated_pads,
-        largest_edge_clearance,
-        epsilon,
-        silk_disposition: HashMap::new(),
-        emitted_edge_reports: HashSet::new(),
-    };
     let mut items = Vec::new();
-    test.run.for_each_geometry_item(&ALL_BASIC_ITEMS, Lset(u128::MAX), |item| {
+    run.for_each_geometry_item(&ALL_BASIC_ITEMS, Lset(u128::MAX), |item| {
         items.push(item);
         true
     });
     let count = items.len();
-    for (done, item) in items.into_iter().enumerate() {
-        let test_copper = !test.run.is_error_limit_exceeded(DrcCode::EdgeClearance);
-        let test_silk = !test.run.is_error_limit_exceeded(DrcCode::SilkEdgeClearance);
-        if !test_copper && !test_silk {
-            break;
+    let mut uuid_counts: HashMap<Kiid, usize> = HashMap::new();
+    for item in &items {
+        *uuid_counts.entry(item.uuid(pcb)).or_default() += 1;
+    }
+    let shared_reports = Mutex::new(HashSet::new());
+    let units: Vec<(usize, ItemId)> = items.into_iter().enumerate().collect();
+    run.for_each_unit(&units, |run, &(done, item)| {
+        let shared_uuid = uuid_counts[&item.uuid(pcb)] > 1;
+        if shared_uuid && run.is_speculative() {
+            run.require_ordered_run();
+            return;
         }
-        if !test.run.report_progress_every(done, count, 200) {
-            return false;
-        }
-        if test.run.is_invisible_text(item) {
-            continue;
-        }
-        if zone_of(pcb, item).is_some_and(|zone| zone.is_rule_area) {
-            continue;
-        }
-        if let Some((_, pad)) = pad_of(pcb, item) {
-            if pad.property == PadProp::Castellated || pad.attribute == PadAttrib::Conn {
-                continue;
-            }
-        }
-        let layers_to_test: Vec<PcbLayerId> = match item.view(pcb) {
-            ItemRef::Pad(pad) => pad.padstack.unique_layers(),
-            ItemRef::Via(via) => via.padstack.unique_layers(),
-            ItemRef::Zone(zone) => zone.layers.seq(),
-            _ => vec![UNDEFINED_LAYER],
+        let mut test = EdgeClearance {
+            run,
+            tree: &tree,
+            castellated_pads: &castellated_pads,
+            largest_edge_clearance,
+            epsilon,
+            silk_disposition: HashMap::new(),
+            emitted_edge_reports: HashSet::new(),
         };
-        let on_silk = item.is_on_layer(pcb, F_SILKS) || item.is_on_layer(pcb, B_SILKS);
-        let on_copper = is_on_copper_layer(pcb, item);
-        let item_bbox = board.bounding_box(item);
-        for shape_layer in layers_to_test {
-            let item_shape = board.effective_shape(item, shape_layer);
-            let clearance = test.largest_edge_clearance;
-            for test_layer in [EDGE_CUTS, MARGIN] {
-                for (wanted, ty, code) in [
-                    (test_copper && on_copper, DrcConstraintType::EdgeClearance, DrcCode::EdgeClearance),
-                    (test_silk && on_silk, DrcConstraintType::SilkClearance, DrcCode::SilkEdgeClearance),
-                ] {
-                    if !wanted {
-                        continue;
-                    }
-                    let mut hits = Vec::new();
-                    test.tree.query_colliding(&item_bbox, item_shape.as_ref(), test_layer, clearance, |edge| {
-                        hits.push(edge);
-                        true
-                    });
-                    for edge in hits {
-                        if !test.test_against_edge(item, &item_shape, shape_layer, edge, ty, code) {
-                            break;
-                        }
+        if shared_uuid {
+            test.emitted_edge_reports = std::mem::take(&mut *shared_reports.lock().expect("the lock is not poisoned"));
+        }
+        test_item(&mut test, item, done, count, &outline);
+        if shared_uuid {
+            *shared_reports.lock().expect("the lock is not poisoned") = test.emitted_edge_reports;
+        }
+    });
+    !run.cancelled
+}
+
+fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, outline: &ShapePolySet) {
+    let board = test.run.board;
+    let pcb = board.board;
+    let test_copper = !test.run.is_error_limit_exceeded(DrcCode::EdgeClearance);
+    let test_silk = !test.run.is_error_limit_exceeded(DrcCode::SilkEdgeClearance);
+    if !test_copper && !test_silk {
+        return;
+    }
+    if !test.run.report_progress_every(done, count, 200) {
+        return;
+    }
+    if test.run.is_invisible_text(item) {
+        return;
+    }
+    if zone_of(pcb, item).is_some_and(|zone| zone.is_rule_area) {
+        return;
+    }
+    if let Some((_, pad)) = pad_of(pcb, item) {
+        if pad.property == PadProp::Castellated || pad.attribute == PadAttrib::Conn {
+            return;
+        }
+    }
+    let layers_to_test: Vec<PcbLayerId> = match item.view(pcb) {
+        ItemRef::Pad(pad) => pad.padstack.unique_layers(),
+        ItemRef::Via(via) => via.padstack.unique_layers(),
+        ItemRef::Zone(zone) => zone.layers.seq(),
+        _ => vec![UNDEFINED_LAYER],
+    };
+    let on_silk = item.is_on_layer(pcb, F_SILKS) || item.is_on_layer(pcb, B_SILKS);
+    let on_copper = is_on_copper_layer(pcb, item);
+    let item_bbox = board.bounding_box(item);
+    for shape_layer in layers_to_test {
+        let item_shape = board.effective_shape(item, shape_layer);
+        let clearance = test.largest_edge_clearance;
+        for test_layer in [EDGE_CUTS, MARGIN] {
+            for (wanted, ty, code) in [
+                (test_copper && on_copper, DrcConstraintType::EdgeClearance, DrcCode::EdgeClearance),
+                (test_silk && on_silk, DrcConstraintType::SilkClearance, DrcCode::SilkEdgeClearance),
+            ] {
+                if !wanted {
+                    continue;
+                }
+                let mut hits = Vec::new();
+                test.tree.query_colliding(&item_bbox, item_shape.as_ref(), test_layer, clearance, |edge| {
+                    hits.push(edge);
+                    true
+                });
+                for edge in hits {
+                    if !test.test_against_edge(item, &item_shape, shape_layer, edge, ty, code) {
+                        break;
                     }
                 }
             }
-            if test_silk && on_silk {
-                let unknown = test.silk_disposition.get(&item).is_none_or(|&d| d == SilkDisposition::Unknown);
-                if unknown && !outline.is_empty() {
-                    test.resolve_silk_disposition(item, &item_shape, &outline);
-                }
+        }
+        if test_silk && on_silk {
+            let unknown = test.silk_disposition.get(&item).is_none_or(|&d| d == SilkDisposition::Unknown);
+            if unknown && !outline.is_empty() {
+                test.resolve_silk_disposition(item, &item_shape, outline);
             }
         }
     }
-    true
 }

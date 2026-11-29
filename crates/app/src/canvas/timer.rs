@@ -66,6 +66,10 @@ impl Timer {
         reading
     }
 
+    pub(crate) fn recording(&self) -> bool {
+        self.recording
+    }
+
     pub(crate) fn stamp(&self, encoder: &mut wgpu::CommandEncoder, index: u32) {
         if self.recording {
             encoder.write_timestamp(&self.queries, index);

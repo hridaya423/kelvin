@@ -94,3 +94,29 @@ The scaled numbers are estimates: the bench (`cargo xtask bench`, quiet machine)
 - Shared code touched: `font/stroke.rs` (stroke font), `geom/shape_poly_set/triangulate.rs` (partition and earcut), `sexpr.rs` (prettify, `Writer::append`), `plot/fmt.rs` and `plot/dxf.rs` (plotter number formatting). Each change keeps the result of the old code exactly.
 - `sh C:/kelvin-build/user-files-check` reports the user's `kicad_common.json` with a write time of 2026-11-24 22:24:35 against a baseline of 2026-11-21 14:45:02. That time is five days before this session (2026-11-29 19:05 to 22:20). This session started `kicad-cli` only through `cargo xtask` (`gerber-export-roundtrip`, 16 child processes, private settings folder); no direct call. The file was not repaired.
 - Binaries for a re-measure: `C:/kelvin-build/tmp-speed-board/base/` (`dev` b85177d42) and `cand3/` (head `54678a388`); `timing2.py <exe,exe> <runs> <jobs> [boards]` runs them in turn.
+
+## Merge with dev (2026-11-29, `dev` 2999a56ba)
+
+Merge commit `bcf21f1dc`. Two files conflicted.
+
+- `geom/shape_poly_set/triangulate.rs`: both sides stay. The partitioned path of `cache_triangulation` (the connectivity build, through `Board::zone_triangulations`) keeps this branch's code: the cell grid splits on two scoped threads, and `triangulate_partitions` earcuts the cells on up to 8 threads. The unpartitioned path (the 3D render) keeps dev's `triangulate_each_outline` on rayon. One call takes one path only, so no pool runs inside the other.
+- `pcb/model3d/cache.rs`: dev's version (`ModelCache::preload`, `is_stale`, `load`, `loads_alone`). This branch's `ModelCache::prefetch` and its two helpers are gone. `prefetch_models` of the STEP export (`pcb/export/step/component.rs`) passes its resolved file names to `preload` with an empty base path, the same call that the component loop makes in `get_model`. Each model loads once. A model already in the cache with the same modification time is not loaded again.
+- `crates/engine/Cargo.toml`: one `rayon` line.
+
+Proof, `perf` binaries (`C:/kelvin-build/tmp-speed-board/merged/`):
+
+- 37-board proof (`proof-merge.sh`, baseline the branch head binary `cand3/`): all threads 2,032 same, 0 different; `RAYON_NUM_THREADS=1` 2,032 same, 0 different (the known teardrop zone order of two upgraded boards counts as same).
+- 3D render (`render-proof.sh`, references `C:/kelvin-build/tmp-bench/rt/ref`): 57 of 57 byte-identical, with all threads and with `RAYON_NUM_THREADS=1`.
+- `connectivity-digest` on the six bench boards: the merged hashes equal those of the branch head binary, which carries dev's connectivity code (B2); also with `RAYON_NUM_THREADS=1`. No binary of `dev` after B2 recorded its digests, so the branch head stands for dev here.
+- Engine lib tests (`perf`): 2,802 passed, 0 failed, 16 ignored (the geometry, plot, model3d, S-expression and board writer filters: 375 passed). `cargo check --profile perf --workspace --all-targets`: exit 0. `xtask comments`: 0.
+
+Time, whole process, median, three binaries in turn (branch head `cand3/`, dev `2999a56ba` `devbin/`, merged), machine loaded by other agents (5 `rustc` processes):
+
+| row | runs | branch | dev | merged |
+| --- | --- | --- | --- | --- |
+| `pcb export pdf` video | 11 | 0.645 s | 0.845 s | 0.660 s |
+| `pcb export gerbers` video | 11 | 0.605 s | 0.958 s | 0.622 s |
+| `pcb export step` pic_programmer | 7 | 1.401 s | 1.403 s | 1.242 s |
+| `pcb render` kit-dev-coldfire | 5 | 6.274 s | 1.568 s | 1.406 s |
+
+The video rows are within the noise of the machine: an alternating run of 20 (`abba.py`) gave pdf 0.854 s branch against 0.834 s merged, gerbers 0.505 s against 0.514 s; the first connectivity build of video (the only shared code that the merge touched on that path) measured 0.317 to 0.461 s branch and 0.325 to 0.399 s merged in six alternating runs.

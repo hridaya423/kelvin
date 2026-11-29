@@ -30,6 +30,17 @@ fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
+fn load_model(plugins: &mut PluginManager, full: &Path) -> Option<S3dModel> {
+    plugins.load_3d_model(full).and_then(|mut scene| {
+        scene.swap_parents_as_cached();
+        scene.get_model()
+    })
+}
+
+fn loads_without_plugin_state(full: &Path) -> bool {
+    full.extension().is_some_and(|ext| !["idf", "emn"].contains(&ext.to_string_lossy().to_lowercase().as_str()))
+}
+
 impl ModelCache {
     pub fn new(project: Option<&Project>, board_dir: &Path) -> ModelCache {
         let environment = project.map_or_else(Environment::from_process, |project| project.environment.clone());
@@ -61,12 +72,29 @@ impl ModelCache {
         let mod_time = modified(&full);
         let stale = self.entries.get(&full).is_none_or(|entry| entry.mod_time != mod_time);
         if stale {
-            let model = self.plugins.load_3d_model(&full).and_then(|mut scene| {
-                scene.swap_parents_as_cached();
-                scene.get_model()
-            });
+            let model = load_model(&mut self.plugins, &full);
             self.entries.insert(full.clone(), CacheEntry { mod_time, model });
         }
         self.entries[&full].model.as_ref()
+    }
+
+    pub fn prefetch(&mut self, file_names: &[String]) {
+        use rayon::prelude::*;
+        let mut wanted: Vec<PathBuf> = file_names
+            .iter()
+            .filter_map(|file_name| self.resolver.resolve_for_load(file_name, ""))
+            .filter(|full| !self.entries.contains_key(full) && loads_without_plugin_state(full))
+            .collect();
+        wanted.sort();
+        wanted.dedup();
+        let loaded: Vec<(PathBuf, CacheEntry)> = wanted
+            .into_par_iter()
+            .map(|full| {
+                let mod_time = modified(&full);
+                let model = load_model(&mut PluginManager::default(), &full);
+                (full, CacheEntry { mod_time, model })
+            })
+            .collect();
+        self.entries.extend(loaded);
     }
 }

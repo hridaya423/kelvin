@@ -37,7 +37,7 @@ use crate::pcb::export::ExportError;
 
 use crate::pcb::model3d::cache::ModelCache;
 
-use super::component::{add_components, ComponentSettings};
+use super::component::{add_components, prefetch_models, ComponentSettings};
 use super::cuts::is_layer_in_backdrill_span;
 use super::model::{Body, StepModel};
 use crate::geom::shape_segment::ShapeSegment;
@@ -105,6 +105,8 @@ pub fn build_board_3d_shapes(board: &Board, connectivity: &ConnectivityData, par
     let mut model = model;
     model.fuse_shapes = params.fuse_shapes;
     let mut collector = Collector { board, connectivity, params, layers, model, poly_shapes: BTreeMap::new(), poly_holes: BTreeMap::new(), cache, components: Vec::new(), warnings: Vec::new(), mesh_format };
+    let settings = ComponentSettings { board, params, z: collector.model.z(), origin: origin_for(board, params), mesh_format };
+    prefetch_models(&settings, collector.cache);
     for (index, footprint) in board.footprints.iter().enumerate() {
         collector.build_footprint_3d_shapes(index, footprint, &outlines_no_arcs)?;
     }

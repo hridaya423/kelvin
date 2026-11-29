@@ -130,6 +130,7 @@ fn connect(s: &mut State) -> bool {
     if wanted == s.navlib.focused {
         return false;
     }
+    let before = s.navlib.focused;
     if let Some(previous) = s.navlib.focused.take() {
         if let Some(session) = s.navlib.sessions.get(&previous) {
             let _ = session.set_focus(false);
@@ -150,7 +151,7 @@ fn connect(s: &mut State) -> bool {
         let _ = session.set_focus(true);
         s.navlib.focused = Some(profile);
     }
-    true
+    s.navlib.focused != before
 }
 
 fn open_session(navlib: &mut Navlib, profile: Profile) -> Option<Session> {

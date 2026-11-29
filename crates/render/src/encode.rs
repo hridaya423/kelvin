@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 
 use bytemuck::{Pod, Zeroable};
 use kelvin_engine::geom::V2;
@@ -132,9 +131,6 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
         }
         rings.push(ring);
     }
-    let directed: HashSet<(V2, V2)> = rings.iter().flat_map(|r| ring_edges(r)).collect();
-    let slit = |a: V2, b: V2| directed.contains(&(a, b)) && directed.contains(&(b, a));
-
     let mut points: Vec<[f64; 2]> = Vec::new();
     let mut starts: Vec<u32> = Vec::new();
     let mut ring_of: Vec<(u32, u32)> = Vec::new();
@@ -145,26 +141,36 @@ fn polygon(outline: &[V2], holes: &[Vec<V2>], id: u32, prims: &mut Vec<GpuPrim>,
         }
         points.extend(ring.iter().map(|p| [f64::from(p.x), f64::from(p.y)]));
         ring_of.extend(std::iter::repeat_n((start, ring.len() as u32), ring.len()));
-        for (a, b) in ring_edges(ring) {
-            if !slit(a, b) {
-                prims.push(GpuPrim { p0: [a.x, a.y], p1: [b.x, b.y], kind: KIND_EDGE, shape: id, ..GpuPrim::default() });
-            }
-        }
     }
     let flat: Vec<V2> = rings.concat();
+    let next = |k: u32| {
+        let (start, len) = ring_of[k as usize];
+        start + (k - start + 1) % len
+    };
+    let mut directed: Vec<(V2, V2)> = (0..flat.len() as u32).map(|k| (flat[k as usize], flat[next(k) as usize])).collect();
+    directed.sort_unstable();
+    let slit_after: Vec<bool> = (0..flat.len() as u32).map(|k| directed.binary_search(&(flat[next(k) as usize], flat[k as usize])).is_ok()).collect();
+    for k in 0..flat.len() as u32 {
+        if !slit_after[k as usize] {
+            let (a, b) = (flat[k as usize], flat[next(k) as usize]);
+            prims.push(GpuPrim { p0: [a.x, a.y], p1: [b.x, b.y], kind: KIND_EDGE, shape: id, ..GpuPrim::default() });
+        }
+    }
     let mut indices: Vec<u32> = Vec::new();
     earcut::Earcut::new().earcut(points, &starts, &mut indices);
-    let on_ring = |i: u32, j: u32| {
-        let (start, len) = ring_of[i as usize];
-        let next = |k: u32| start + (k - start + 1) % len;
-        ring_of[j as usize].0 == start && (next(i) == j || next(j) == i)
+    let boundary = |i: u32, j: u32| {
+        if ring_of[i as usize].0 != ring_of[j as usize].0 {
+            false
+        } else if next(i) == j {
+            !slit_after[i as usize]
+        } else {
+            next(j) == i && !slit_after[j as usize]
+        }
     };
     for t in indices.chunks_exact(3) {
         let mut edges = 0;
         for k in 0..3 {
-            let (i, j) = (t[k], t[(k + 1) % 3]);
-            let (a, b) = (flat[i as usize], flat[j as usize]);
-            if on_ring(i, j) && !slit(a, b) {
+            if boundary(t[k], t[(k + 1) % 3]) {
                 edges |= 1 << k;
             }
         }
@@ -187,22 +193,11 @@ fn simplify(ring: &[V2]) -> Vec<V2> {
     while out.len() > 1 && out.first() == out.last() {
         out.pop();
     }
-    let mut changed = true;
-    while changed && out.len() >= 3 {
-        changed = false;
-        let mut i = 0;
-        while i < out.len() && out.len() >= 3 {
-            let n = out.len();
-            let (a, b, c) = (out[(i + n - 1) % n], out[i], out[(i + 1) % n]);
-            if collinear_between(a, b, c) {
-                out.remove(i);
-                changed = true;
-            } else {
-                i += 1;
-            }
-        }
+    let n = out.len();
+    if n < 3 {
+        return out;
     }
-    out
+    (0..n).filter(|&i| !collinear_between(out[(i + n - 1) % n], out[i], out[(i + 1) % n])).map(|i| out[i]).collect()
 }
 
 fn collinear_between(a: V2, b: V2, c: V2) -> bool {

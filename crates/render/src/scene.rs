@@ -2,12 +2,14 @@ use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use bytemuck::{Pod, Zeroable};
+use rayon::prelude::*;
 use kelvin_engine::geom::V2;
 
 use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex, join};
 
 const CHUNK: usize = 32;
+const PARALLEL_ENCODE_POINTS: usize = 20_000;
 const TRIS: u32 = 1 << 31;
 
 pub type Rgb = [f32; 3];
@@ -31,6 +33,14 @@ pub struct Knockout {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Handle(pub u32);
 
+pub struct Insert<'a> {
+    pub layer: LayerId,
+    pub image: Option<&'a Shape>,
+    pub lod: f64,
+    pub fade: f64,
+    pub tint: u32,
+}
+
 #[derive(Default)]
 pub struct Encoded {
     prims: Vec<GpuPrim>,
@@ -39,6 +49,28 @@ pub struct Encoded {
 }
 
 impl Encoded {
+    pub fn extend<'a>(&mut self, shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone) {
+        let points: usize = shapes.clone().map(|shape| if let Shape::Polygon { outline, holes } = shape { outline.len() + holes.iter().map(Vec::len).sum::<usize>() } else { 1 }).sum();
+        if points < PARALLEL_ENCODE_POINTS || shapes.len() < 2 {
+            shapes.for_each(|shape| self.push(shape));
+            return;
+        }
+        let shapes: Vec<&Shape> = shapes.collect();
+        let parts: Vec<Encoded> = shapes
+            .par_iter()
+            .map(|shape| {
+                let mut part = Encoded::default();
+                part.push(shape);
+                part
+            })
+            .collect();
+        for part in parts {
+            self.prims.extend_from_slice(&part.prims);
+            self.tris.extend_from_slice(&part.tris);
+            self.ends.push((self.prims.len(), self.tris.len()));
+        }
+    }
+
     pub fn push(&mut self, shape: &Shape) {
         encode::encode(shape, 0, &mut self.prims, &mut self.tris);
         self.ends.push((self.prims.len(), self.tris.len()));
@@ -234,11 +266,13 @@ impl Scene {
     }
 
     pub fn insert(&mut self, layer: LayerId, shape: &Shape) -> Handle {
-        self.insert_encoded(layer, shape, None)
+        let id = self.new_slot();
+        self.encode(shape, id);
+        self.place(layer, id, Some(shape))
     }
 
-    fn insert_encoded(&mut self, layer: LayerId, shape: &Shape, encoded: Option<(&Encoded, usize)>) -> Handle {
-        let id = match self.free_slots.pop() {
+    fn new_slot(&mut self) -> u32 {
+        match self.free_slots.pop() {
             Some(id) => id,
             None => {
                 self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
@@ -250,27 +284,78 @@ impl Scene {
                 self.tints.alloc(&[0]);
                 id
             }
-        };
-        match encoded {
-            Some((encoded, k)) => {
-                let (prims, tris) = encoded.part(k);
-                self.scratch_prims.clear();
-                self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
-                self.scratch_tris.clear();
-                self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
-            }
-            None => self.encode(shape, id),
         }
+    }
+
+    fn place(&mut self, layer: LayerId, id: u32, shape: Option<&Shape>) -> Handle {
         let target = &mut self.layers[layer.0 as usize];
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
         self.slots[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
-        self.place_image(layer.0, id, Some(shape));
+        self.place_image(layer.0, id, shape);
         self.write_emphasis(id, Emphasis::Normal);
         self.lods.write(id, [0.0; 2]);
         self.tints.write(id, 0);
         self.place_box(id);
         Handle(id)
+    }
+
+    pub fn insert_all(&mut self, parts: &[&Encoded], inserts: &[Insert]) {
+        assert!(self.slots.is_empty() && self.layers.iter().all(|l| l.prims.items.is_empty() && l.tris.items.is_empty()), "insert_all fills an empty scene");
+        let mut prim_ends = vec![0u32; self.layers.len()];
+        let mut tri_ends = vec![0u32; self.layers.len()];
+        let mut by_layer: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
+        let mut sources: Vec<(u32, u32)> = Vec::with_capacity(inserts.len());
+        let mut slots: Vec<Slot> = Vec::with_capacity(inserts.len());
+        for (p, part) in parts.iter().enumerate() {
+            for k in 0..part.ends.len() {
+                let id = slots.len() as u32;
+                let layer = inserts[id as usize].layer.0;
+                let (prims, tris) = part.part(k);
+                let take = |ends: &mut [u32], n: usize| {
+                    let start = ends[layer as usize];
+                    ends[layer as usize] += n as u32;
+                    if n == 0 { 0..0 } else { start..start + n as u32 }
+                };
+                let prims = take(&mut prim_ends, prims.len());
+                let tris = take(&mut tri_ends, tris.len());
+                slots.push(Slot { layer, prims, tris, bounds: None });
+                by_layer[layer as usize].push(id);
+                sources.push((p as u32, k as u32));
+            }
+        }
+        assert_eq!(slots.len(), inserts.len(), "one insert for each encoded shape");
+        self.layers.par_iter_mut().zip(by_layer.par_iter().zip(prim_ends.par_iter().zip(tri_ends.par_iter()))).for_each(|(layer, (ids, (&prim_count, &tri_count)))| {
+            layer.prims.items.reserve_exact(prim_count as usize);
+            layer.tris.items.reserve_exact(tri_count as usize);
+            for &id in ids {
+                let (p, k) = sources[id as usize];
+                let (prims, tris) = parts[p as usize].part(k as usize);
+                layer.prims.items.extend(prims.iter().map(|q| GpuPrim { shape: id, ..*q }));
+                layer.tris.items.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+                if let Some(Shape::Image { min, max, image }) = inserts[id as usize].image {
+                    layer.images.push(PlacedImage { handle: id, min: *min, max: *max, image: image.clone() });
+                    layer.images_dirty = true;
+                }
+            }
+            layer.prims.append_marked(prim_count as usize);
+            layer.tris.append_marked(tri_count as usize);
+        });
+        let layers = &self.layers;
+        slots.par_iter_mut().for_each(|slot| {
+            let layer = &layers[slot.layer as usize];
+            let prims = &layer.prims.items[slot.prims.start as usize..slot.prims.end as usize];
+            let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
+            slot.bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
+        });
+        self.slots = slots;
+        self.emphasis.items.resize(inserts.len().div_ceil(4), 0);
+        self.emphasis.append_marked(inserts.len().div_ceil(4));
+        self.lods.items.extend(inserts.iter().map(|insert| [insert.lod as f32, insert.fade as f32]));
+        self.lods.append_marked(inserts.len());
+        self.tints.items.extend(inserts.iter().map(|insert| insert.tint));
+        self.tints.append_marked(inserts.len());
+        self.index.take();
     }
 
     pub fn insert_lod(&mut self, layer: LayerId, shape: &Shape, lod: f64, fade: f64) -> Handle {
@@ -279,8 +364,14 @@ impl Scene {
         handle
     }
 
-    pub fn insert_lod_encoded(&mut self, layer: LayerId, shape: &Shape, encoded: &Encoded, k: usize, lod: f64, fade: f64) -> Handle {
-        let handle = self.insert_encoded(layer, shape, Some((encoded, k)));
+    pub fn insert_lod_encoded(&mut self, layer: LayerId, image: Option<&Shape>, encoded: &Encoded, k: usize, lod: f64, fade: f64) -> Handle {
+        let id = self.new_slot();
+        let (prims, tris) = encoded.part(k);
+        self.scratch_prims.clear();
+        self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
+        self.scratch_tris.clear();
+        self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+        let handle = self.place(layer, id, image);
         self.lods.write(handle.0, [lod as f32, fade as f32]);
         handle
     }
@@ -317,7 +408,7 @@ impl Scene {
         if self.index.get().is_none() {
             return;
         }
-        let chunks = self.chunk_boxes(id);
+        let chunks: Vec<(u32, (V2, V2))> = self.chunk_boxes(id).collect();
         if let Some(index) = self.index.get_mut()
             && !chunks.into_iter().all(|(chunk, b)| index.add((id, chunk), b))
         {
@@ -331,11 +422,11 @@ impl Scene {
         (&layer.prims.items[slot.prims.start as usize..slot.prims.end as usize], &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize])
     }
 
-    fn chunk_boxes(&self, id: u32) -> Vec<(u32, (V2, V2))> {
+    fn chunk_boxes(&self, id: u32) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {
         let (prims, tris) = self.elements(id);
         let prims = prims.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((k as u32, c.iter().map(hit::prim_bounds).reduce(join)?)));
         let tris = tris.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((TRIS | k as u32, c.iter().map(hit::tri_bounds).reduce(join)?)));
-        prims.chain(tris).collect()
+        prims.chain(tris)
     }
 
     fn chunk(&self, id: u32, chunk: u32) -> (&[GpuPrim], &[GpuTri]) {
@@ -395,7 +486,7 @@ impl Scene {
     }
 
     fn index(&self) -> &HitIndex {
-        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).flat_map(|id| self.chunk_boxes(id).into_iter().map(move |(chunk, b)| ((id, chunk), b))).collect()))
+        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).into_par_iter().flat_map_iter(|id| self.chunk_boxes(id).map(move |(chunk, b)| ((id, chunk), b))).collect()))
     }
 
     pub fn build_hit_index(&self) {
@@ -450,6 +541,49 @@ impl Scene {
         if value != self.emphasis.items[word as usize] {
             self.emphasis.write(word, value);
         }
+    }
+
+    pub fn digest(&self) -> Vec<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let floats = |h: &mut DefaultHasher, values: &[f32]| values.iter().for_each(|v| v.to_bits().hash(h));
+        let mut out: Vec<u64> = self
+            .layers
+            .iter()
+            .map(|layer| {
+                let mut h = DefaultHasher::new();
+                floats(&mut h, &layer.style.color);
+                floats(&mut h, &[layer.style.opacity]);
+                layer.style.visible.hash(&mut h);
+                layer.palette.iter().for_each(|c| floats(&mut h, c));
+                bytemuck::cast_slice::<GpuPrim, u8>(&layer.prims.items).hash(&mut h);
+                bytemuck::cast_slice::<GpuTri, u8>(&layer.tris.items).hash(&mut h);
+                layer.prims.live.hash(&mut h);
+                layer.tris.live.hash(&mut h);
+                layer.prims.free.hash(&mut h);
+                layer.tris.free.hash(&mut h);
+                merge_dirty(layer.prims.dirty.clone()).hash(&mut h);
+                merge_dirty(layer.tris.dirty.clone()).hash(&mut h);
+                for placed in &layer.images {
+                    (placed.handle, placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba).hash(&mut h);
+                }
+                layer.knockout.map(|k| (k.group, k.clear)).hash(&mut h);
+                layer.diff.hash(&mut h);
+                h.finish()
+            })
+            .collect();
+        let mut h = DefaultHasher::new();
+        floats(&mut h, &self.background);
+        floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
+        (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
+        for slot in &self.slots {
+            (slot.layer, &slot.prims, &slot.tris, slot.bounds).hash(&mut h);
+        }
+        self.emphasis.items.hash(&mut h);
+        self.lods.items.iter().for_each(|l| floats(&mut h, l));
+        self.tints.items.hash(&mut h);
+        (merge_dirty(self.emphasis.dirty.clone()), merge_dirty(self.lods.dirty.clone()), merge_dirty(self.tints.dirty.clone())).hash(&mut h);
+        out.push(h.finish());
+        out
     }
 
     fn encode(&mut self, shape: &Shape, id: u32) {
@@ -519,6 +653,14 @@ impl<T: Pod + Zeroable> Pool<T> {
         self.alloc(items)
     }
 
+    fn append_marked(&mut self, count: usize) {
+        if count > 0 {
+            let end = self.items.len() as u32;
+            self.mark(end - count as u32..end);
+            self.live += count;
+        }
+    }
+
     fn write(&mut self, index: u32, item: T) {
         self.items[index as usize] = item;
         self.mark(index..index + 1);
@@ -532,17 +674,20 @@ impl<T: Pod + Zeroable> Pool<T> {
     }
 
     pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
-        let mut dirty = std::mem::take(&mut self.dirty);
-        dirty.sort_by_key(|r| r.start);
-        let mut merged: Vec<Range<u32>> = Vec::with_capacity(dirty.len());
-        for r in dirty {
-            match merged.last_mut() {
-                Some(last) if r.start <= last.end + 64 => last.end = last.end.max(r.end),
-                _ => merged.push(r),
-            }
-        }
-        merged
+        merge_dirty(std::mem::take(&mut self.dirty))
     }
+}
+
+fn merge_dirty(mut dirty: Vec<Range<u32>>) -> Vec<Range<u32>> {
+    dirty.sort_by_key(|r| r.start);
+    let mut merged: Vec<Range<u32>> = Vec::with_capacity(dirty.len());
+    for r in dirty {
+        match merged.last_mut() {
+            Some(last) if r.start <= last.end + 64 => last.end = last.end.max(r.end),
+            _ => merged.push(r),
+        }
+    }
+    merged
 }
 
 #[cfg(test)]

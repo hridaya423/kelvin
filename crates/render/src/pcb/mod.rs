@@ -9,6 +9,8 @@ pub mod paint;
 
 use std::collections::{HashMap, HashSet};
 
+use rayon::prelude::*;
+
 use kelvin_engine::kiid::Kiid;
 
 use kelvin_engine::geom::V2;
@@ -21,7 +23,7 @@ pub use page::BoardPage;
 pub use paint::{board_items, DisplayOptions, Inputs, ItemId, TrackClearanceMode, ZoneDisplayMode};
 
 use crate::gerber::Page;
-use crate::scene::{Corners, Emphasis, Encoded, Handle, LayerId, LayerStyle, Scene, Shape};
+use crate::scene::{Corners, Emphasis, Encoded, Handle, Insert, LayerId, LayerStyle, Scene, Shape};
 use paint::gal::Prim;
 use paint::{deps, view_scale, PaintState, Painter};
 
@@ -74,15 +76,18 @@ struct PaintedPrim {
     paint: Paint,
     lod: f64,
     fade: f64,
-    shape: Shape,
+}
+
+#[derive(Default)]
+struct Painted {
+    prims: Vec<PaintedPrim>,
+    images: Vec<(usize, Shape)>,
+    encoded: Encoded,
+    items: Vec<(usize, u8)>,
     bounds: Option<(V2, V2)>,
 }
 
-struct Painted {
-    prims: Vec<PaintedPrim>,
-    encoded: Encoded,
-    deps: u8,
-}
+const RUN_ITEMS: usize = 256;
 
 pub struct BoardScene {
     pub scene: Scene,
@@ -147,6 +152,13 @@ pub fn mirror(shape: &Shape) -> Shape {
     }
 }
 
+fn join_bounds(bounds: Option<(V2, V2)>, b: (V2, V2)) -> (V2, V2) {
+    match bounds {
+        None => b,
+        Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
+    }
+}
+
 pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
     let mut lo = V2::new(i32::MAX, i32::MAX);
     let mut hi = V2::new(i32::MIN, i32::MIN);
@@ -199,10 +211,8 @@ impl BoardScene {
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
-        let painted = crate::parallel::map(&items, |&item| bs.painted(board, inputs, item));
-        for (item, painted) in items.into_iter().zip(painted) {
-            bs.commit(item, painted);
-        }
+        let runs = bs.paint_runs(board, inputs, &items);
+        bs.commit_all(&items, &runs);
         bs.restyle();
         bs
     }
@@ -248,6 +258,21 @@ impl BoardScene {
 
     pub fn handle_count(&self, item: ItemId) -> usize {
         self.items.get(&item).map_or(0, |e| e.handles.len())
+    }
+
+    pub fn digest(&self) -> Vec<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut out = self.scene.digest();
+        let mut h = DefaultHasher::new();
+        let mut layers: Vec<_> = self.layers.iter().collect();
+        layers.sort_unstable();
+        layers.hash(&mut h);
+        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (item, &e.handles, e.deps)).collect();
+        items.sort_unstable();
+        items.hash(&mut h);
+        (&self.owners, self.bounds).hash(&mut h);
+        out.push(h.finish());
+        out
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
@@ -315,37 +340,96 @@ impl BoardScene {
         }
     }
 
+    fn paint_runs(&self, board: &Board, inputs: &Inputs, items: &[ItemId]) -> Vec<Painted> {
+        let is_zone = |item: &ItemId| matches!(item, ItemId::Zone(_) | ItemId::FpZone(..));
+        let runs: Vec<&[ItemId]> = items.chunk_by(|a, b| !is_zone(a) && !is_zone(b)).flat_map(|run| run.chunks(RUN_ITEMS)).collect();
+        let (zones, rest): (Vec<&[ItemId]>, Vec<&[ItemId]>) = runs.iter().partition(|run| is_zone(&run[0]));
+        let paint = |runs: &[&[ItemId]]| {
+            runs.par_iter()
+                .map(|run| {
+                    let mut out = Painted::default();
+                    run.iter().for_each(|&item| self.paint_into(board, inputs, item, &mut out));
+                    out
+                })
+                .collect::<Vec<Painted>>()
+        };
+        let (zones, rest) = rayon::join(|| paint(&zones), || paint(&rest));
+        let (mut zones, mut rest) = (zones.into_iter(), rest.into_iter());
+        runs.iter().map(|run| if is_zone(&run[0]) { zones.next() } else { rest.next() }.expect("one painted run for each run")).collect()
+    }
+
     fn painted(&self, board: &Board, inputs: &Inputs, item: ItemId) -> Painted {
+        let mut out = Painted::default();
+        self.paint_into(board, inputs, item, &mut out);
+        out
+    }
+
+    fn paint_into(&self, board: &Board, inputs: &Inputs, item: ItemId, out: &mut Painted) {
         let st = self.state(board, inputs, &self.view);
         let mut painter = Painter::new(&st);
-        let (prims, deps) = paint::paint_item(&mut painter, item);
+        let (mut prims, deps) = paint::paint_item(&mut painter, item);
+        if self.view.flipped {
+            prims.iter_mut().for_each(|prim| prim.shape = mirror(&prim.shape));
+        }
+        out.encoded.extend(prims.iter().map(|prim| &prim.shape));
+        out.items.push((prims.len(), deps));
         let scale = view_scale(self.pixels_per_nm);
-        let mut encoded = Encoded::default();
-        let prims = prims
-            .into_iter()
-            .map(|Prim { layer, paint, lod, fade, shape }| {
-                let shape = if self.view.flipped { mirror(&shape) } else { shape };
-                let bounds = (lod < scale).then(|| shape_bounds(&shape));
-                encoded.push(&shape);
-                PaintedPrim { layer, paint, lod, fade, shape, bounds }
-            })
-            .collect();
-        Painted { prims, encoded, deps }
+        for Prim { layer, paint, lod, fade, shape } in prims {
+            if lod < scale {
+                out.bounds = Some(join_bounds(out.bounds, shape_bounds(&shape)));
+            }
+            if matches!(shape, Shape::Image { .. }) {
+                out.images.push((out.prims.len(), shape));
+            }
+            out.prims.push(PaintedPrim { layer, paint, lod, fade });
+        }
+    }
+
+    fn commit_all(&mut self, items: &[ItemId], runs: &[Painted]) {
+        let mut inserts: Vec<Insert> = Vec::with_capacity(runs.iter().map(|run| run.prims.len()).sum());
+        let mut last: Option<((i32, Paint), LayerId)> = None;
+        for run in runs {
+            if let Some(b) = run.bounds {
+                self.bounds = Some(join_bounds(self.bounds, b));
+            }
+            let mut images = run.images.iter().peekable();
+            for (k, prim) in run.prims.iter().enumerate() {
+                let tint = u32::from(prim.paint.net_color);
+                let key = (prim.layer, Paint { net_color: u16::from(tint != 0), ..prim.paint });
+                let layer = match last {
+                    Some((known, id)) if known == key => id,
+                    _ => {
+                        let id = self.layer_for(key.0, key.1);
+                        last = Some((key, id));
+                        id
+                    }
+                };
+                let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
+                inserts.push(Insert { layer, image, lod: prim.lod, fade: prim.fade, tint });
+            }
+        }
+        let parts: Vec<&Encoded> = runs.iter().map(|run| &run.encoded).collect();
+        self.scene.insert_all(&parts, &inserts);
+        self.owners.reserve(inserts.len());
+        self.items.reserve(items.len());
+        let mut next = 0u32;
+        for (&item, &(count, deps)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
+            let count = count as u32;
+            self.items.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps });
+            self.owners.extend(std::iter::repeat_n(Some(item), count as usize));
+            next += count;
+        }
     }
 
     fn commit(&mut self, item: ItemId, painted: Painted) {
         let mut handles = Vec::with_capacity(painted.prims.len());
-        for (k, PaintedPrim { layer, paint, lod, fade, shape, bounds }) in painted.prims.into_iter().enumerate() {
-            let tint = u32::from(paint.net_color);
-            let paint = Paint { net_color: u16::from(tint != 0), ..paint };
-            if let Some(b) = bounds {
-                self.bounds = Some(match self.bounds {
-                    None => b,
-                    Some((lo, hi)) => (V2::new(lo.x.min(b.0.x), lo.y.min(b.0.y)), V2::new(hi.x.max(b.1.x), hi.y.max(b.1.y))),
-                });
-            }
-            let id = self.layer_for(layer, paint);
-            let handle = self.scene.insert_lod_encoded(id, &shape, &painted.encoded, k, lod, fade);
+        let mut images = painted.images.iter().peekable();
+        for (k, prim) in painted.prims.iter().enumerate() {
+            let tint = u32::from(prim.paint.net_color);
+            let paint = Paint { net_color: u16::from(tint != 0), ..prim.paint };
+            let id = self.layer_for(prim.layer, paint);
+            let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
+            let handle = self.scene.insert_lod_encoded(id, image, &painted.encoded, k, prim.lod, prim.fade);
             if tint != 0 {
                 self.scene.set_tint(handle, tint);
             }
@@ -355,7 +439,10 @@ impl BoardScene {
             self.owners[handle.0 as usize] = Some(item);
             handles.push(handle);
         }
-        self.items.insert(item, Entry { handles, deps: painted.deps });
+        if let Some(b) = painted.bounds {
+            self.bounds = Some(join_bounds(self.bounds, b));
+        }
+        self.items.insert(item, Entry { handles, deps: painted.items[0].1 });
     }
 
     fn paint(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
@@ -365,7 +452,7 @@ impl BoardScene {
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
         let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(&i, _)| i).collect();
-        let painted = crate::parallel::map(&items, |&item| self.painted(board, inputs, item));
+        let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
         for (item, painted) in items.into_iter().zip(painted) {
             self.release(item);
             self.commit(item, painted);

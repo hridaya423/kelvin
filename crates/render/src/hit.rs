@@ -1,4 +1,5 @@
 use kelvin_engine::geom::V2;
+use rayon::prelude::*;
 
 use crate::encode::{GpuPrim, GpuTri, KIND_ARC, KIND_CROSS, KIND_DISC, KIND_EDGE, KIND_RECT, KIND_SEGMENT};
 
@@ -124,6 +125,7 @@ pub(crate) fn tri_distance(tri: &GpuTri, at: V2) -> f64 {
 
 const MAX_CELLS_PER_SIDE: i64 = 512;
 const BIG_ITEM_CELLS: i64 = 256;
+const BUILD_BANDS: usize = 64;
 
 pub(crate) type Entry = (u32, u32);
 
@@ -139,16 +141,41 @@ pub(crate) struct HitIndex {
 
 impl HitIndex {
     pub(crate) fn build(boxes: Vec<(Entry, (V2, V2))>) -> HitIndex {
-        let (lo, hi) = boxes.iter().map(|&(_, b)| b).reduce(join).unwrap_or((V2::ZERO, V2::ZERO));
+        let (lo, hi) = boxes.par_iter().map(|&(_, b)| b).reduce_with(join).unwrap_or((V2::ZERO, V2::ZERO));
         let span = (i64::from(hi.x) - i64::from(lo.x)).max(i64::from(hi.y) - i64::from(lo.y)).max(1);
         let side = ((boxes.len() as f64).sqrt().ceil() as i64).clamp(1, MAX_CELLS_PER_SIDE);
         let cell = (span / side).max(1) + 1;
         let dims = [(i64::from(hi.x) - i64::from(lo.x)) / cell + 1, (i64::from(hi.y) - i64::from(lo.y)) / cell + 1];
-        let cells = vec![Vec::new(); (dims[0] * dims[1]) as usize];
-        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, cells, big: Vec::new(), built: boxes.len(), added: 0 };
-        for (entry, b) in boxes {
-            index.place(entry, b);
+        let mut index = HitIndex { origin: [i64::from(lo.x), i64::from(lo.y)], cell, dims, cells: Vec::new(), big: Vec::new(), built: boxes.len(), added: 0 };
+        let ranges: Vec<([i64; 2], [i64; 2])> = boxes.par_iter().map(|&(_, (lo, hi))| index.range(lo, hi)).collect();
+        let big = |(a, b): &([i64; 2], [i64; 2])| (b[0] - a[0] + 1) * (b[1] - a[1] + 1) > BIG_ITEM_CELLS;
+        index.big = boxes.iter().zip(&ranges).filter(|(_, r)| big(r)).map(|(&placed, _)| placed).collect();
+        let (width, height) = (dims[0] as usize, dims[1] as usize);
+        let rows_per_band = height.div_ceil(BUILD_BANDS);
+        let mut bands: Vec<Vec<u32>> = vec![Vec::new(); BUILD_BANDS];
+        for (k, r) in ranges.iter().enumerate().filter(|(_, r)| !big(r)) {
+            for band in &mut bands[r.0[1] as usize / rows_per_band..=r.1[1] as usize / rows_per_band] {
+                band.push(k as u32);
+            }
         }
+        let banded: Vec<Vec<Vec<Entry>>> = bands
+            .par_iter()
+            .enumerate()
+            .map(|(band, members)| {
+                let (first, last) = ((band * rows_per_band).min(height), ((band + 1) * rows_per_band).min(height));
+                let mut cells = vec![Vec::new(); (last - first) * width];
+                for &k in members {
+                    let (a, b) = ranges[k as usize];
+                    for y in (a[1] as usize).max(first)..(b[1] as usize + 1).min(last) {
+                        for x in a[0] as usize..=b[0] as usize {
+                            cells[(y - first) * width + x].push(boxes[k as usize].0);
+                        }
+                    }
+                }
+                cells
+            })
+            .collect();
+        index.cells = banded.into_iter().flatten().collect();
         index
     }
 

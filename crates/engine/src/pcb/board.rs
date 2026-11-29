@@ -717,9 +717,7 @@ impl Out<'_> {
         }
         self.format_variants(&board.variants);
         let cu_stack = board.enabled_layers.cu_stack();
-        for footprint in &footprints {
-            self.format_footprint(footprint, Some(&cu_stack));
-        }
+        self.format_in_parallel(&footprints, 16, |out, footprint| out.format_footprint(footprint, Some(&cu_stack)));
         for drawing in drawings {
             match drawing {
                 Drawing::Shape(shape) => self.format_shape(shape, None),
@@ -735,14 +733,10 @@ impl Out<'_> {
         for point in points {
             self.format_point(point);
         }
-        for track in tracks {
-            self.format_track(track, &cu_stack);
-        }
+        self.format_in_parallel(&tracks, 512, |out, track| out.format_track(track, &cu_stack));
         let mut zones: Vec<&Zone> = board.zones.iter().collect();
         stable_sort_by_less(&mut zones, &ptr_cmp_zones);
-        for zone in zones {
-            self.format_zone(zone);
-        }
+        self.format_in_parallel(&zones, 1, |out, zone| out.format_zone(zone));
         let mut items: HashMap<Kiid, Lset> = board.child_items().collect();
         let generator_sets: Vec<(Kiid, Lset)> = board.generators.iter().map(|g| (g.uuid, g.layer_set(&items))).collect();
         items.extend(generator_sets);

@@ -285,6 +285,14 @@ impl Writer {
         self
     }
 
+    pub fn append(&mut self, part: Writer) -> &mut Writer {
+        if !part.out.is_empty() {
+            self.separate();
+            self.out.push_str(&part.out);
+        }
+        self
+    }
+
     pub fn finish(self, mode: FormatMode) -> String {
         prettify(&self.out, mode)
     }
@@ -301,121 +309,240 @@ const TOKEN_WRAP_COLUMN: usize = 72;
 
 pub fn prettify(source: &str, mode: FormatMode) -> String {
     let src = source.as_bytes();
-    let text_special_case = mode == FormatMode::CompactTextProperties;
-    let lib_special_case = mode == FormatMode::LibraryTable;
+    let out = if mode == FormatMode::Normal && src.len() >= PARALLEL_PRETTIFY_BYTES {
+        prettify_in_parallel(src).unwrap_or_else(|| prettify_bytes(src, mode))
+    } else {
+        prettify_bytes(src, mode)
+    };
+    String::from_utf8(out).expect("prettify moves only ASCII whitespace and brackets")
+}
 
-    let mut out: Vec<u8> = Vec::with_capacity(src.len());
-    let mut list_depth = 0usize;
-    let mut lib_depth = 0usize;
-    let mut last_non_whitespace = 0u8;
+const PARALLEL_PRETTIFY_BYTES: usize = 1 << 20;
+const PRETTIFY_PART_BYTES: usize = 1 << 18;
+
+fn prettify_bytes(src: &[u8], mode: FormatMode) -> Vec<u8> {
+    let mut pretty = Pretty::new(src.len(), false);
+    pretty.run(src, 0..src.len(), mode);
+    let mut out = pretty.out;
+    out.push(b'\n');
+    out
+}
+
+fn top_level_item_starts(src: &[u8]) -> Vec<usize> {
+    let mut starts = Vec::new();
+    let mut depth = 0usize;
     let mut in_quote = false;
-    let mut has_inserted_space = false;
-    let mut in_multi_line_list = false;
-    let mut in_xy = false;
-    let mut in_short_form = false;
-    let mut in_lib_row = false;
-    let mut short_form_depth = 0usize;
-    let mut column = 0usize;
     let mut backslash_count = 0usize;
-
-    let is_xy = |at: usize| src[at + 1..].starts_with(b"xy ");
-    let list_name = |at: usize| {
-        let rest = &src[at + 1..];
-        &rest[..rest.iter().position(|b| !b.is_ascii_alphabetic()).unwrap_or(rest.len())]
-    };
-    let is_short_form =
-        |at: usize| matches!(list_name(at), b"font" | b"stroke" | b"fill" | b"teardrop" | b"offset" | b"rotate" | b"scale");
-    let newline = |out: &mut Vec<u8>, depth: usize| {
-        out.push(b'\n');
-        out.resize(out.len() + depth, b'\t');
-    };
-
+    let mut last_start = 0usize;
     for (cursor, &byte) in src.iter().enumerate() {
-        if is_whitespace(byte) && !in_quote {
-            let next = src[cursor..].iter().copied().find(|b| !is_whitespace(*b)).unwrap_or(0);
-            if !has_inserted_space && list_depth > 0 && last_non_whitespace != b'(' && next != b')' && next != b'(' {
-                if in_xy || column < TOKEN_WRAP_COLUMN {
-                    out.push(b' ');
-                    column += 1;
-                } else if in_short_form || in_lib_row {
-                    out.push(b' ');
-                } else {
-                    newline(&mut out, list_depth);
-                    column = list_depth;
-                    in_multi_line_list = true;
-                }
-                has_inserted_space = true;
-            }
-            continue;
-        }
-
-        has_inserted_space = false;
-        if byte == b'(' && !in_quote {
-            let current_is_xy = is_xy(cursor);
-            let current_is_short_form = text_special_case && is_short_form(cursor);
-            let current_is_lib = lib_special_case && list_name(cursor) == b"lib";
-
-            if out.is_empty() {
-                out.push(b'(');
-                column += 1;
-            } else if (in_xy && current_is_xy && column < XY_COLUMN_LIMIT) || in_short_form || in_lib_row {
-                out.extend_from_slice(b" (");
-                column += 2;
-            } else {
-                newline(&mut out, list_depth);
-                out.push(b'(');
-                column = list_depth + 1;
-            }
-
-            in_xy = current_is_xy;
-            if current_is_short_form {
-                in_short_form = true;
-                short_form_depth = list_depth;
-            } else if current_is_lib {
-                in_lib_row = true;
-                lib_depth = list_depth;
-            }
-            list_depth += 1;
-        } else if byte == b')' && !in_quote {
-            list_depth = list_depth.saturating_sub(1);
-
-            if in_short_form {
-                out.push(b')');
-                column += 1;
-            } else if in_lib_row && list_depth == lib_depth {
-                out.push(b')');
-                in_lib_row = false;
-            } else if last_non_whitespace == b')' || in_multi_line_list {
-                newline(&mut out, list_depth);
-                out.push(b')');
-                column = list_depth + 1;
-                in_multi_line_list = false;
-            } else {
-                out.push(b')');
-                column += 1;
-            }
-
-            if short_form_depth == list_depth {
-                in_short_form = false;
-                short_form_depth = 0;
-            }
-        } else {
+        if in_quote {
             if byte == b'\\' {
                 backslash_count += 1;
-            } else {
-                if byte == b'"' && backslash_count & 1 == 0 {
-                    in_quote = !in_quote;
-                }
-                backslash_count = 0;
+                continue;
             }
-            out.push(byte);
-            column += 1;
+            if byte == b'"' && backslash_count & 1 == 0 {
+                in_quote = false;
+            }
+            backslash_count = 0;
+            continue;
         }
-        last_non_whitespace = byte;
+        match byte {
+            b'(' => {
+                if depth == 1 && cursor - last_start >= PRETTIFY_PART_BYTES && !src[cursor + 1..].starts_with(b"xy ") {
+                    starts.push(cursor);
+                    last_start = cursor;
+                }
+                depth += 1;
+            }
+            b')' => depth = depth.saturating_sub(1),
+            b'"' => in_quote = true,
+            _ => {}
+        }
+    }
+    starts
+}
+
+fn prettify_in_parallel(src: &[u8]) -> Option<Vec<u8>> {
+    use rayon::prelude::*;
+    let starts = top_level_item_starts(src);
+    if starts.is_empty() {
+        return None;
+    }
+    let mut bounds = vec![0];
+    bounds.extend(starts);
+    bounds.push(src.len());
+    let parts: Vec<Pretty> = bounds
+        .par_windows(2)
+        .enumerate()
+        .map(|(index, range)| {
+            let mut pretty = Pretty::new(range[1] - range[0], index > 0);
+            pretty.run(src, range[0]..range[1], FormatMode::Normal);
+            pretty
+        })
+        .collect();
+    if !parts[..parts.len() - 1].iter().all(Pretty::ends_between_top_level_items) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(parts.iter().map(|part| part.out.len()).sum::<usize>() + 1);
+    for part in parts {
+        out.extend_from_slice(&part.out);
+    }
+    out.push(b'\n');
+    Some(out)
+}
+
+struct Pretty {
+    out: Vec<u8>,
+    started: bool,
+    list_depth: usize,
+    lib_depth: usize,
+    last_non_whitespace: u8,
+    in_quote: bool,
+    has_inserted_space: bool,
+    in_multi_line_list: bool,
+    in_xy: bool,
+    in_short_form: bool,
+    in_lib_row: bool,
+    short_form_depth: usize,
+    column: usize,
+    backslash_count: usize,
+}
+
+impl Pretty {
+    fn new(capacity: usize, between_top_level_items: bool) -> Pretty {
+        Pretty {
+            out: Vec::with_capacity(capacity),
+            started: between_top_level_items,
+            list_depth: usize::from(between_top_level_items),
+            lib_depth: 0,
+            last_non_whitespace: 0,
+            in_quote: false,
+            has_inserted_space: false,
+            in_multi_line_list: false,
+            in_xy: false,
+            in_short_form: false,
+            in_lib_row: false,
+            short_form_depth: 0,
+            column: 0,
+            backslash_count: 0,
+        }
     }
 
-    out.push(b'\n');
-    String::from_utf8(out).expect("prettify moves only ASCII whitespace and brackets")
+    fn ends_between_top_level_items(&self) -> bool {
+        self.list_depth == 1
+            && !self.in_quote
+            && !self.in_multi_line_list
+            && !self.in_short_form
+            && !self.in_lib_row
+            && self.short_form_depth == 0
+            && self.backslash_count == 0
+    }
+
+    fn newline(&mut self, depth: usize) {
+        self.out.push(b'\n');
+        self.out.resize(self.out.len() + depth, b'\t');
+    }
+
+    fn run(&mut self, src: &[u8], range: Range<usize>, mode: FormatMode) {
+        let text_special_case = mode == FormatMode::CompactTextProperties;
+        let lib_special_case = mode == FormatMode::LibraryTable;
+        let is_xy = |at: usize| src[at + 1..].starts_with(b"xy ");
+        let list_name = |at: usize| {
+            let rest = &src[at + 1..];
+            &rest[..rest.iter().position(|b| !b.is_ascii_alphabetic()).unwrap_or(rest.len())]
+        };
+        let is_short_form =
+            |at: usize| matches!(list_name(at), b"font" | b"stroke" | b"fill" | b"teardrop" | b"offset" | b"rotate" | b"scale");
+
+        for cursor in range {
+            let byte = src[cursor];
+            if is_whitespace(byte) && !self.in_quote {
+                let next = src[cursor..].iter().copied().find(|b| !is_whitespace(*b)).unwrap_or(0);
+                if !self.has_inserted_space && self.list_depth > 0 && self.last_non_whitespace != b'(' && next != b')' && next != b'(' {
+                    if self.in_xy || self.column < TOKEN_WRAP_COLUMN {
+                        self.out.push(b' ');
+                        self.column += 1;
+                    } else if self.in_short_form || self.in_lib_row {
+                        self.out.push(b' ');
+                    } else {
+                        let depth = self.list_depth;
+                        self.newline(depth);
+                        self.column = depth;
+                        self.in_multi_line_list = true;
+                    }
+                    self.has_inserted_space = true;
+                }
+                continue;
+            }
+
+            self.has_inserted_space = false;
+            if byte == b'(' && !self.in_quote {
+                let current_is_xy = is_xy(cursor);
+                let current_is_short_form = text_special_case && is_short_form(cursor);
+                let current_is_lib = lib_special_case && list_name(cursor) == b"lib";
+
+                if !self.started && self.out.is_empty() {
+                    self.out.push(b'(');
+                    self.column += 1;
+                    self.started = true;
+                } else if (self.in_xy && current_is_xy && self.column < XY_COLUMN_LIMIT) || self.in_short_form || self.in_lib_row {
+                    self.out.extend_from_slice(b" (");
+                    self.column += 2;
+                } else {
+                    let depth = self.list_depth;
+                    self.newline(depth);
+                    self.out.push(b'(');
+                    self.column = depth + 1;
+                }
+
+                self.in_xy = current_is_xy;
+                if current_is_short_form {
+                    self.in_short_form = true;
+                    self.short_form_depth = self.list_depth;
+                } else if current_is_lib {
+                    self.in_lib_row = true;
+                    self.lib_depth = self.list_depth;
+                }
+                self.list_depth += 1;
+            } else if byte == b')' && !self.in_quote {
+                self.list_depth = self.list_depth.saturating_sub(1);
+
+                if self.in_short_form {
+                    self.out.push(b')');
+                    self.column += 1;
+                } else if self.in_lib_row && self.list_depth == self.lib_depth {
+                    self.out.push(b')');
+                    self.in_lib_row = false;
+                } else if self.last_non_whitespace == b')' || self.in_multi_line_list {
+                    let depth = self.list_depth;
+                    self.newline(depth);
+                    self.out.push(b')');
+                    self.column = depth + 1;
+                    self.in_multi_line_list = false;
+                } else {
+                    self.out.push(b')');
+                    self.column += 1;
+                }
+
+                if self.short_form_depth == self.list_depth {
+                    self.in_short_form = false;
+                    self.short_form_depth = 0;
+                }
+            } else {
+                if byte == b'\\' {
+                    self.backslash_count += 1;
+                } else {
+                    if byte == b'"' && self.backslash_count & 1 == 0 {
+                        self.in_quote = !self.in_quote;
+                    }
+                    self.backslash_count = 0;
+                }
+                self.out.push(byte);
+                self.column += 1;
+            }
+            self.last_non_whitespace = byte;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -457,6 +584,15 @@ mod tests {
             w.finish(FormatMode::Normal),
             "(kicad_pcb\n\t(version 20241229)\n\t(generator \"pcbnew\")\n\t(segment\n\t\t(start 1 2)\n\t\t(net \"a\\\"b\")\n\t)\n)\n"
         );
+    }
+
+    #[test]
+    fn parallel_prettify_equals_the_sequential_pass() {
+        let item = "(footprint \"R_0805\" (layer \"F.Cu\") (uuid \"a\\\"b\") (at 1 2 90) (property \"Reference\" \"R1\" (effects (font (size 1 1)))) (fp_poly (pts (xy 1 2) (xy 3 4) (xy 5 6) (xy 7 8) (xy 9 10) (xy 11 12) (xy 13 14) (xy 15 16))) (pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"F.Paste\" \"F.Mask\") (net 1 \"GND\")))";
+        let source = format!("(kicad_pcb (version 20241229) {})", vec![item; 12_000].join(" "));
+        assert!(source.len() >= PARALLEL_PRETTIFY_BYTES);
+        let parallel = prettify_in_parallel(source.as_bytes()).expect("the parts join");
+        assert_eq!(parallel, prettify_bytes(source.as_bytes(), FormatMode::Normal));
     }
 
     #[test]

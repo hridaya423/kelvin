@@ -19,8 +19,7 @@ const MILS_TO_NM: i32 = 25_400;
 const FRAME_WIDTH: f32 = 2.0;
 const CHARACTER_WIDTH: f32 = 6.0;
 
-fn framed(s: &State, groups: &[&Group], tree: &Groups) -> Vec<Kiid> {
-    let entered = s.entered_group();
+fn framed(s: &State, groups: &[&Group], tree: &Groups, entered: Option<Kiid>) -> Vec<Kiid> {
     groups
         .iter()
         .map(|group| group.uuid)
@@ -35,7 +34,11 @@ pub fn overlay(s: &State) -> Vec<El> {
     let Some(host) = board::host(s).filter(|_| matches!(s.ui.view, View::Board | View::Footprint)) else { return Vec::new() };
     let Some(color) = s.element_color(LAYER_ANCHOR) else { return Vec::new() };
     let board = host.board;
-    let groups: Vec<&Group> = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).collect();
+    let entered = s.entered_group();
+    let groups: Vec<&Group> = board.groups.iter().chain(board.footprints.iter().flat_map(|footprint| footprint.groups.iter())).filter(|group| s.selected.contains(&group.uuid) || entered == Some(group.uuid)).collect();
+    if groups.is_empty() {
+        return Vec::new();
+    }
     let tree = Groups::of_board(board);
     let scene = &s.canvases[host.canvas].scene;
     let per_pixel = per_point(s);
@@ -43,7 +46,7 @@ pub fn overlay(s: &State) -> Vec<El> {
     let text_size = (scaled + NAME_POINT_SIZE * MILS_TO_NM * 2) / 3;
     let mut shape = Shape::new();
     let mut labels = Vec::new();
-    for id in framed(s, &groups, &tree) {
+    for id in framed(s, &groups, &tree, entered) {
         let Some((lo, hi)) = host.pcb.bounds(scene, &HashSet::from([id])) else { continue };
         let corner = |p: V2| screen(s, p);
         let rectangle = [lo, V2::new(hi.x, lo.y), hi, V2::new(lo.x, hi.y)].map(corner);

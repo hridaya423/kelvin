@@ -172,41 +172,39 @@ impl ExprBoard<'_> {
     }
 
     pub fn zone_outline(&self, item: ItemId) -> std::sync::Arc<ShapePolySet> {
-        if let Some(outline) = self.zone_outlines.borrow().get(&item) {
-            return outline.clone();
-        }
-        let zone = zone_of(self.board, item).expect("a zone outline names a zone");
-        let mut poly = zone_outline_poly_set(zone);
-        poly.cache_triangulation(false, false);
-        let poly = std::sync::Arc::new(poly);
-        self.zone_outlines.borrow_mut().insert(item, poly.clone());
-        poly
+        self.zone_outlines.get_or_init(item, || {
+            let zone = zone_of(self.board, item).expect("a zone outline names a zone");
+            let mut poly = zone_outline_poly_set(zone);
+            poly.cache_triangulation(false, false);
+            std::sync::Arc::new(poly)
+        })
     }
 
     pub fn deflated_zone_outline(&self, item: ItemId) -> std::sync::Arc<ShapePolySet> {
-        if let Some(outline) = self.deflated_outlines.borrow().get(&item) {
-            return outline.clone();
-        }
-        let zone = zone_of(self.board, item).expect("a rule area names a zone");
-        let mut poly = zone_outline_poly_set(zone);
-        poly.clear_arcs();
-        poly.deflate(self.drc_epsilon(), CornerStrategy::AllowAcuteCorners, crate::geom::shape::ARC_LOW_DEF);
-        poly.cache_triangulation(false, false);
-        let poly = std::sync::Arc::new(poly);
-        self.deflated_outlines.borrow_mut().insert(item, poly.clone());
-        poly
+        self.deflated_outlines.get_or_init(item, || {
+            let zone = zone_of(self.board, item).expect("a rule area names a zone");
+            let mut poly = zone_outline_poly_set(zone);
+            poly.clear_arcs();
+            poly.deflate(self.drc_epsilon(), CornerStrategy::AllowAcuteCorners, crate::geom::shape::ARC_LOW_DEF);
+            poly.cache_triangulation(false, false);
+            std::sync::Arc::new(poly)
+        })
     }
 
     pub fn zone_fill(&self, item: ItemId, layer: PcbLayerId) -> std::sync::Arc<ShapePolySet> {
-        if let Some(fill) = self.zone_fills.borrow().get(&(item, layer)) {
-            return fill.clone();
-        }
-        let zone = zone_of(self.board, item).expect("a zone fill names a zone");
-        let mut poly = zone.fill_poly_set(layer);
-        poly.cache_triangulation(true, false);
-        let poly = std::sync::Arc::new(poly);
-        self.zone_fills.borrow_mut().insert((item, layer), poly.clone());
-        poly
+        self.zone_fills.get_or_init((item, layer), || {
+            let zone = zone_of(self.board, item).expect("a zone fill names a zone");
+            let mut poly = zone.fill_poly_set(layer);
+            poly.cache_triangulation(true, false);
+            std::sync::Arc::new(poly)
+        })
+    }
+
+    pub fn cache_zone_fills(&self, fills: &[(ItemId, PcbLayerId)]) {
+        use rayon::prelude::*;
+        fills.par_iter().for_each(|&(item, layer)| {
+            self.zone_fill(item, layer);
+        });
     }
 
     pub fn courtyard(&self, footprint: usize, layer: PcbLayerId) -> &ShapePolySet {

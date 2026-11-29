@@ -1,10 +1,9 @@
 // Port of KiCad 10.0.8 pcbnew/drc/drc_engine.cpp (InitEngine, loadImplicitRules, loadRules, compileRules, the
 // constraint queries and the error limits) and pcbnew/drc/drc_engine.h.
 
-use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use crate::libeval::drc_rule::{
     DrcConstraint, DrcConstraintType, DrcImplicitSource, DrcRule, DrcRuleCondition, MinOptMax, Reporter, Severity,
@@ -22,6 +21,7 @@ use super::super::board::Board;
 use super::super::design_settings::BoardDesignSettings;
 use super::super::text_vars::board_resolve;
 use super::super::expr::item::ItemId;
+use super::super::expr::sharded::ShardedMap;
 use super::super::expr::{ExprBoard, PcbExpr, PcbExprHost};
 use super::super::layer::{Lset, PcbLayerId, B_SILKS, F_SILKS};
 use super::super::length_delay::tuning_profiles::ProfileType;
@@ -36,6 +36,8 @@ pub const EXTENDED_ERROR_LIMIT: i32 = 499;
 
 const CONSTRAINT_TYPE_COUNT: usize = DrcConstraintType::SolderMaskSliver as usize + 1;
 const DRC_CODE_COUNT: usize = DrcCode::ALL.len() + 1;
+
+pub type ErrorLimits = [i32; DRC_CODE_COUNT];
 
 pub struct EngineConstraint {
     pub rule: usize,
@@ -99,8 +101,8 @@ pub struct DrcEngine {
     pub(crate) has_diff_pair_clearance_overrides: bool,
     pub has_geometry_dependent_rules: bool,
     pub(crate) netclass_clearances: HashMap<String, i32>,
-    pub(crate) own_clearance_cache: RefCell<HashMap<(Kiid, PcbLayerId), i32>>,
-    error_limits: RefCell<[i32; DRC_CODE_COUNT]>,
+    pub(crate) own_clearance_cache: ShardedMap<(Kiid, PcbLayerId), i32>,
+    error_limits: Mutex<ErrorLimits>,
     keepout_zones: HashMap<usize, ItemId>,
 }
 
@@ -124,8 +126,8 @@ impl DrcEngine {
             has_diff_pair_clearance_overrides: false,
             has_geometry_dependent_rules: false,
             netclass_clearances: HashMap::new(),
-            own_clearance_cache: RefCell::default(),
-            error_limits: RefCell::new([ERROR_LIMIT; DRC_CODE_COUNT]),
+            own_clearance_cache: ShardedMap::default(),
+            error_limits: Mutex::new([ERROR_LIMIT; DRC_CODE_COUNT]),
             keepout_zones: HashMap::new(),
         };
         engine.load_implicit_rules(board);
@@ -334,7 +336,7 @@ impl DrcEngine {
     }
 
     pub fn reset_error_limits(&self, design: &BoardDesignSettings) {
-        let mut limits = self.error_limits.borrow_mut();
+        let mut limits = self.error_limits.lock().expect("the lock is not poisoned");
         limits[0] = ERROR_LIMIT;
         for code in DrcCode::ALL {
             limits[code as usize] = if design.ignore(code) {
@@ -348,7 +350,15 @@ impl DrcEngine {
     }
 
     pub fn is_error_limit_exceeded(&self, code: DrcCode) -> bool {
-        self.error_limits.borrow()[code as usize] <= 0
+        self.error_limits.lock().expect("the lock is not poisoned")[code as usize] <= 0
+    }
+
+    pub fn error_limits(&self) -> ErrorLimits {
+        *self.error_limits.lock().expect("the lock is not poisoned")
+    }
+
+    pub fn set_error_limits(&self, limits: ErrorLimits) {
+        *self.error_limits.lock().expect("the lock is not poisoned") = limits;
     }
 
     pub fn implicit_keepout(&self, rule: usize) -> Option<ItemId> {
@@ -356,7 +366,7 @@ impl DrcEngine {
     }
 
     pub fn take_error_slot(&self, code: DrcCode) -> bool {
-        let mut limits = self.error_limits.borrow_mut();
+        let mut limits = self.error_limits.lock().expect("the lock is not poisoned");
         if limits[code as usize] <= 0 {
             return false;
         }
@@ -365,7 +375,7 @@ impl DrcEngine {
     }
 
     pub fn clear_clearance_cache(&self) {
-        self.own_clearance_cache.borrow_mut().clear();
+        self.own_clearance_cache.clear();
     }
 }
 

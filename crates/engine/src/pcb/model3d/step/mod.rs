@@ -15,11 +15,13 @@ use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 
+use rayon::prelude::*;
 use truck_meshalgo::prelude::*;
 use truck_stepio::r#in::alias::{Curve3D, ElementarySurface, Surface};
 use truck_stepio::r#in::ruststep::{
     self,
-    ast::{EntityInstance, Name, Parameter},
+    ast::{EntityInstance, Exchange, Name, Parameter},
+    parser::exchange::entity_instance_list,
     tables::PlaceHolder,
 };
 use truck_stepio::r#in::{ShellHolder, Table};
@@ -71,7 +73,7 @@ fn build(text: &str) -> Result<Scene, StepError> {
 }
 
 fn build_meshes(text: &str, measure_edges: bool) -> Result<Meshes, StepError> {
-    let exchange = ruststep::parser::parse(text).map_err(|_| StepError::Syntax)?;
+    let exchange = parse_exchange(text)?;
     let section = exchange.data.first().ok_or(StepError::Syntax)?;
     let table = Table::from_data_section(section);
     let colours = Colours::read(&section.entities);
@@ -85,6 +87,90 @@ fn build_meshes(text: &str, measure_edges: bool) -> Result<Meshes, StepError> {
         add_shell(&table, &colours, &placements, &guard, *id, shell, scale, &mut meshes)?;
     }
     Ok(meshes)
+}
+
+fn parse_exchange(text: &str) -> Result<Exchange, StepError> {
+    match parse_in_chunks(text) {
+        Some(exchange) => Ok(exchange),
+        None => ruststep::parser::parse(text).map_err(|_| StepError::Syntax),
+    }
+}
+
+const QUOTE: u8 = b'\'';
+
+fn is_step_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\r' | b'\n')
+}
+
+fn statement_ends(text: &str) -> Vec<usize> {
+    let bytes = text.as_bytes();
+    let mut ends = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            QUOTE => {
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == QUOTE {
+                        if bytes.get(i + 1) == Some(&QUOTE) {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i += 1;
+            }
+            b';' => ends.push(i + 1),
+            _ => {}
+        }
+        i += 1;
+    }
+    ends
+}
+
+fn parse_in_chunks(text: &str) -> Option<Exchange> {
+    let mut start = 0;
+    let statements: Vec<(usize, usize)> = statement_ends(text)
+        .into_iter()
+        .map(|end| {
+            let skipped = text.as_bytes()[start..end].iter().take_while(|byte| is_step_space(**byte)).count();
+            let statement = (start + skipped, end);
+            start = end;
+            statement
+        })
+        .collect();
+    let data = statements.iter().position(|&(first, end)| &text[first..end] == "DATA;")?;
+    let count = statements[data + 1..].iter().position(|&(first, end)| &text[first..end] == "ENDSEC;")?;
+    let entities = &statements[data + 1..data + 1 + count];
+    let (first, last) = (entities.first()?.0, entities.last()?.1);
+    let reduced = format!("{}{}", &text[..first], &text[last..]);
+    let mut exchange = ruststep::parser::parse(&reduced).ok()?;
+    if !exchange.data.first()?.entities.is_empty() {
+        return None;
+    }
+    let chunk_len = count.div_ceil(rayon::current_num_threads() * 4);
+    let parsed: Vec<Option<Vec<EntityInstance>>> = entities
+        .par_chunks(chunk_len)
+        .map(|chunk| {
+            let source = &text[chunk[0].0..chunk[chunk.len() - 1].1];
+            let (residual, list) = entity_instance_list(source).ok()?;
+            (residual.bytes().all(is_step_space) && list.len() == chunk.len()).then_some(list)
+        })
+        .collect();
+    let mut all = Vec::with_capacity(count);
+    for list in parsed {
+        all.extend(list?);
+    }
+    exchange.data[0].entities = all;
+    Some(exchange)
 }
 
 fn length_unit_scale(entities: &[EntityInstance]) -> f64 {
@@ -386,13 +472,16 @@ fn add_shell(table: &Table, colours: &Colours, placements: &Placements, guard: &
             meshes.edge_extremes.extend(extremes.iter().map(|p| apply(matrix, *p).map(|c| c * scale)));
         }
     }
-    for entry in &shell.cfs_faces {
-        let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
-        let Ok(mut piece) = table.to_compressed_shell(&one) else { continue };
-        if piece.faces.len() != 1 {
-            continue;
-        }
-        let Some((corners, triangles)) = mesh_piece(&mut piece, &extent, tolerance) else { continue };
+    let faces: Vec<_> = shell
+        .cfs_faces
+        .par_iter()
+        .map(|entry| {
+            let one = ShellHolder { label: shell.label.clone(), cfs_faces: vec![entry.clone()] };
+            let mut piece = table.to_compressed_shell(&one).ok().filter(|piece| piece.faces.len() == 1)?;
+            mesh_piece(&mut piece, &extent, tolerance).map(|mesh| (entry, mesh))
+        })
+        .collect();
+    for (entry, (corners, triangles)) in faces.into_iter().flatten() {
         let colour = face_entity(table, entry).and_then(|face| colours.of_face(face, shell_id));
         for matrix in &matrices {
             let positions: Vec<[f64; 3]> = corners.iter().map(|p| apply(matrix, *p).map(|c| c * scale)).collect();

@@ -202,7 +202,6 @@ impl PickGeometry {
                     if footprint.is_some() {
                         self.rendered(board, footprint, text, item, ErrorLoc::Outside);
                     }
-                    self.rendered(board, footprint, text, item, ErrorLoc::Inside);
                     self.text_cover(board, footprint, text, item);
                 }
                 FillJob::Zone(z) => {
@@ -283,7 +282,7 @@ impl PickGeometry {
     fn text_area(&self, board: &Board, footprint: Option<&Footprint>, text: &Text, item: ItemId, text_margin: i32) -> f64 {
         cached(&self.text_areas, text_margin, item, || {
             let mut poly = ShapePolySet::new();
-            let shape = self.rendered(board, footprint, text, item, ErrorLoc::Inside);
+            let shape = simplified_rendered_text(board, footprint, text, ARC_LOW_DEF, ErrorLoc::Inside);
             rendered_text_to_poly_set(text, footprint.is_some(), shape, text.knockout, &mut poly, text_margin, ARC_LOW_DEF, ErrorLoc::Inside);
             polygon_area(&mut poly)
         })
@@ -321,8 +320,35 @@ impl PickGeometry {
     }
 }
 
+pub struct Flashes(HashMap<(ConnRef, PcbLayerId), bool>);
+
+pub fn pad_flashes(design: &Design, items: &[ItemId]) -> Option<Flashes> {
+    let (connectivity, (_, board)) = design.connectivity().zip(design.board.as_ref())?;
+    let mut flashes = HashMap::new();
+    for &item in items {
+        let ItemId::Pad { footprint, pad } = item else { continue };
+        let Some(found) = board.footprints.get(footprint as usize).and_then(|f| f.pads.get(pad as usize)) else { continue };
+        if found.attribute != PadAttrib::Pth {
+            continue;
+        }
+        let at = ConnRef::Pad { footprint, pad };
+        for layer in found.padstack.unique_layers() {
+            flashes.insert((at, layer), connectivity.flash_layer(board, at, layer));
+        }
+    }
+    Some(Flashes(flashes))
+}
+
+fn flashed(scope: &Scope, guide: &Guide, item: ConnRef, layer: PcbLayerId) -> bool {
+    match scope.has_connectivity() {
+        Some(connectivity) => connectivity.flash_layer(scope.board, item, layer),
+        None => layer == UNDEFINED_LAYER || guide.flashes.expect("a scope without connectivity has the flashes of its pads").0[&(item, layer)],
+    }
+}
+
 struct Guide<'a> {
     geometry: &'a PickGeometry,
+    flashes: Option<&'a Flashes>,
     layer: PcbLayerId,
     pixel: f64,
     accuracy: i32,
@@ -365,7 +391,7 @@ fn select_point(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
         scope.contrast = Some(Lset::of(&[layer]));
     }
     let geometry = PickGeometry::new(board);
-    let guide = Guide { geometry: &geometry, layer, pixel, accuracy: ki_round(5.0 * pixel), zone_fills: args.bool("zone_fills"), viewport };
+    let guide = Guide { geometry: &geometry, flashes: None, layer, pixel, accuracy: ki_round(5.0 * pixel), zone_fills: args.bool("zone_fills"), viewport };
     let mut untested = Vec::new();
     let mut collector = collect(&scope, &guide, position, &mut untested);
     let on_drag = args.bool("on_drag");
@@ -633,21 +659,22 @@ pub fn text_box_hits(board: &Board, geometry: &PickGeometry, position: V2, accur
 }
 
 pub fn text_hits(board: &Board, geometry: &PickGeometry, position: V2, accuracy: i32, max_distance: i32) -> Vec<(ItemId, i32)> {
-    let texts = board_texts(board);
-    let boxes = geometry.texts.get_or_init(|| hit_boxes(board, &texts));
+    let boxes = geometry.texts.get_or_init(|| hit_boxes(board, &board_texts(board)));
     boxes
         .iter()
-        .zip(&texts)
-        .filter(|((_, hit_box), _)| hit_box.hit(position, accuracy))
-        .map(|(&(item, _), &(_, footprint, text))| (item, text_glyph_distance(board, footprint, text, position, max_distance).unwrap_or(i32::MAX)))
+        .filter(|(_, hit_box)| hit_box.hit(position, accuracy))
+        .filter_map(|&(item, _)| {
+            let (footprint, text) = text_of(board, item)?;
+            Some((item, text_glyph_distance(board, footprint, text, position, max_distance).unwrap_or(i32::MAX)))
+        })
         .collect()
 }
 
-fn pad_effective_shape(scope: &Scope, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> Shape {
+fn pad_effective_shape(scope: &Scope, guide: &Guide, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> Shape {
     let board = scope.board;
     let shapes = pad.build_effective_shapes(board.design.max_error);
     let ItemId::Pad { footprint: fp, pad: index } = item_id(board, Candidate::Pad(footprint, pad)) else { unreachable!("a pad is a pad") };
-    let flash = pad.attribute != PadAttrib::Pth || scope.connectivity.flash_layer(board, ConnRef::Pad { footprint: fp, pad: index }, layer);
+    let flash = pad.attribute != PadAttrib::Pth || flashed(scope, guide, ConnRef::Pad { footprint: fp, pad: index }, layer);
     match pad.effective_shape(&shapes, layer, flash, board) {
         PadEffectiveShape::Null => Shape::Null,
         PadEffectiveShape::Hole(hole) => Shape::Segment(hole),
@@ -666,7 +693,7 @@ fn hit_test_distance(scope: &Scope, guide: &Guide, candidate: Candidate, positio
             .padstack
             .unique_layers()
             .into_iter()
-            .map(|layer| collide(&pad_effective_shape(scope, footprint, pad, layer), position, max_distance))
+            .map(|layer| collide(&pad_effective_shape(scope, guide, footprint, pad, layer), position, max_distance))
             .min()
             .unwrap_or(i32::MAX),
         Candidate::Item(item) => match item {
@@ -698,7 +725,7 @@ fn hit_test_distance(scope: &Scope, guide: &Guide, candidate: Candidate, positio
             BoardRef::Track(BoardTrack::Track(track)) => collide(&track.effective_shape(UNDEFINED_LAYER, board), position, max_distance),
             BoardRef::Track(track @ BoardTrack::Via(via)) => {
                 let ItemId::Track(index) = item_id(board, Candidate::Item(BoardRef::Track(track))) else { unreachable!("a via is a track") };
-                let flash = scope.connectivity.flash_layer(board, ConnRef::Track(index), UNDEFINED_LAYER);
+                let flash = flashed(scope, guide, ConnRef::Track(index), UNDEFINED_LAYER);
                 collide(&Shape::Circle(via.effective_shape(UNDEFINED_LAYER, flash, board)), position, max_distance)
             }
             BoardRef::Point(point) => collide(&Shape::Rect(ShapeRect::from_box(&point_bbox(point))), position, max_distance),
@@ -861,10 +888,11 @@ fn candidate_of(board: &Board, item: ItemId) -> Option<Candidate<'_>> {
     })
 }
 
-pub fn coverage(design: &Design, geometry: &PickGeometry, items: &[ItemId], position: V2, pixel: f64, viewport: Option<Box2I>, with_area: bool) -> Vec<Coverage> {
+#[allow(clippy::too_many_arguments)]
+pub fn coverage(board: &Board, flashes: &Flashes, geometry: &PickGeometry, items: &[ItemId], position: V2, pixel: f64, viewport: Option<Box2I>, with_area: bool) -> Vec<Coverage> {
     let accuracy = ki_round(f64::from(MAX_SLOP) * pixel);
-    let guide = Guide { geometry, layer: UNDEFINED_LAYER, pixel, accuracy, zone_fills: true, viewport };
-    let Ok(scope) = Scope::with_design(design, SelectionFilter::ALL, None) else { return items.iter().map(|_| Coverage { distance: None, area: None }).collect() };
+    let guide = Guide { geometry, flashes: Some(flashes), layer: UNDEFINED_LAYER, pixel, accuracy, zone_fills: true, viewport };
+    let Ok(scope) = Scope::of_board(board, None, SelectionFilter::ALL, None) else { return items.iter().map(|_| Coverage { distance: None, area: None }).collect() };
     let candidates: Vec<Option<Candidate>> = items.iter().map(|&item| candidate_of(scope.board, item)).collect();
     par_map(&candidates, cores(), |&candidate| {
         let Some(candidate) = candidate else { return Coverage { distance: None, area: None } };
@@ -874,9 +902,9 @@ pub fn coverage(design: &Design, geometry: &PickGeometry, items: &[ItemId], posi
     })
 }
 
-pub fn coverage_ratios(design: &Design, geometry: &PickGeometry, collector: &[ItemId], footprints: &[usize], pixel: f64) -> Vec<Option<f64>> {
+pub fn coverage_ratios(board: &Board, geometry: &PickGeometry, collector: &[ItemId], footprints: &[usize], pixel: f64) -> Vec<Option<f64>> {
     let accuracy = ki_round(f64::from(MAX_SLOP) * pixel);
-    let Ok(scope) = Scope::with_design(design, SelectionFilter::ALL, None) else { return footprints.iter().map(|_| None).collect() };
+    let Ok(scope) = Scope::of_board(board, None, SelectionFilter::ALL, None) else { return footprints.iter().map(|_| None).collect() };
     let candidates: Vec<Candidate> = collector.iter().filter_map(|&item| candidate_of(scope.board, item)).collect();
     par_map(footprints, cores(), |&f| coverage_ratio(&scope, geometry, scope.board.footprints.get(f)?, &candidates, accuracy))
 }

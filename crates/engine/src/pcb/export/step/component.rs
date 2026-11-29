@@ -189,7 +189,8 @@ pub fn prefetch_models(settings: &ComponentSettings<'_>, cache: &mut ModelCache)
             }
         }
     }
-    cache.prefetch(&files);
+    let requests: Vec<(&str, &str)> = files.iter().map(|file| (file.as_str(), "")).collect();
+    cache.preload(&requests);
 }
 
 pub fn add_components(settings: &ComponentSettings<'_>, cache: &mut ModelCache, footprint: &Footprint, bodies: &mut Vec<Body>, warnings: &mut Vec<String>) {

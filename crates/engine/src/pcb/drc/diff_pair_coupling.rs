@@ -2,6 +2,8 @@
 
 use std::collections::BTreeSet;
 
+use rayon::prelude::*;
+
 use crate::geom::eda_angle::EdaAngle;
 use crate::geom::seg::Seg;
 use crate::geom::shape::ShapeRef;
@@ -345,8 +347,9 @@ pub fn run(run: &mut DrcRun) -> bool {
             }
         }
     }
+    let shared = &*run;
+    dp_rule_matches.par_iter_mut().for_each(|(_, item_set)| extract_diff_pair_coupled_items(shared, item_set));
     for (key, item_set) in &mut dp_rule_matches {
-        extract_diff_pair_coupled_items(run, item_set);
         let mut total_coupled = 0i32;
         let mut all_items = BTreeSet::new();
         let mut total_length = |indices: &BTreeSet<u32>| {

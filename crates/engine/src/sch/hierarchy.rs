@@ -2,8 +2,11 @@
 // eeschema/sch_sheet_path.cpp (BuildSheetList, SortByPageNumbers, ComparePageNum, GetOrdinalPath).
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
+
+use rayon::prelude::*;
 
 use crate::kiid::Kiid;
 
@@ -185,13 +188,20 @@ fn take_embedded(schematic: &mut Schematic, screen: &Screen) {
 
 pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors: &mut Vec<usize>, legacy_root: Option<Kiid>) {
     let directory = schematic.screens[parent].file.parent().map(Path::to_path_buf).unwrap_or_default();
-    let sheets: Vec<Sheet> = schematic.screens[parent].screen.sheets().cloned().collect();
-    for sheet in sheets {
-        let file_name = PathBuf::from(sheet.file_name());
-        let mut file = normalize(&if file_name.is_absolute() { file_name } else { directory.join(file_name) });
-        if legacy_root.is_some() {
-            file.set_extension("sch");
-        }
+    let files: Vec<PathBuf> = schematic.screens[parent]
+        .screen
+        .sheets()
+        .map(|sheet| {
+            let file_name = PathBuf::from(sheet.file_name());
+            let mut file = normalize(&if file_name.is_absolute() { file_name } else { directory.join(file_name) });
+            if legacy_root.is_some() {
+                file.set_extension("sch");
+            }
+            file
+        })
+        .collect();
+    let mut read_ahead = read_new_screens(schematic, &files, legacy_root);
+    for file in files {
         if ancestors.iter().any(|&a| schematic.screens[a].file == file) {
             schematic.errors.push(format!(
                 "Could not load sheet '{}' because it already appears as a direct ancestor in the schematic hierarchy.",
@@ -209,7 +219,8 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
             Some(root_uuid) => Reader::Legacy { root_uuid: Some(root_uuid) },
             None => Reader::SExpr { root: false },
         };
-        let screen = match read_screen(&file, reader) {
+        let read = read_ahead.remove(&file).unwrap_or_else(|| read_screen(&file, reader));
+        let screen = match read {
             Ok(mut screen) => {
                 take_embedded(schematic, &screen);
                 fixup_embedded_data(&mut screen, &schematic.embedded_files);
@@ -226,6 +237,19 @@ pub(crate) fn load_children(schematic: &mut Schematic, parent: usize, ancestors:
         load_children(schematic, index, ancestors, legacy_root);
         ancestors.pop();
     }
+}
+
+fn read_new_screens(schematic: &Schematic, files: &[PathBuf], legacy_root: Option<Kiid>) -> HashMap<PathBuf, Result<Screen, LoadError>> {
+    if legacy_root.is_some() {
+        return HashMap::new();
+    }
+    let mut new_files: Vec<&PathBuf> = Vec::new();
+    for file in files {
+        if !new_files.contains(&file) && !schematic.screens.iter().any(|loaded| loaded.file == *file) {
+            new_files.push(file);
+        }
+    }
+    new_files.into_par_iter().map(|file| (file.clone(), read_screen(file, Reader::SExpr { root: false }))).collect()
 }
 
 fn is_legacy_file(file: &Path) -> bool {

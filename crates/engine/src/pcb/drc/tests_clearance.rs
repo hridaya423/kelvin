@@ -282,7 +282,7 @@ fn footprint_level_solder_mask_expansion_issue22751() {
     let engine = drc.engine(&board);
     let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
     let caches = DrcCaches::generate(&engine, &board);
-    let run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: None, cancelled: false };
+    let run = DrcRun::new(&engine, &board, &caches, &drc.state, options, None);
     let pad_one = |name: &str| {
         let (index, footprint) = drc.board.footprints.iter().enumerate().find(|(_, fp)| fp.fpid.item == name).expect(name);
         let pad = footprint.pads.iter().position(|pad| pad.number == "1").expect("pad 1");
@@ -513,7 +513,7 @@ fn the_track_width_via_diameter_courtyard_hole_to_hole_annular_width_and_edge_cl
     let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: false };
     let counts = |reporter: Option<&ProgressReporter>| {
         let caches = DrcCaches::generate(&engine, &board);
-        let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: reporter, cancelled: false };
+        let mut run = DrcRun::new(&engine, &board, &caches, &drc.state, options, reporter);
         super::track_width::run(&mut run);
         super::via_diameter::run(&mut run);
         let courtyard = super::courtyard_clearance::run(&mut run);
@@ -558,7 +558,7 @@ fn every_provider_with_progress_ends_the_run_at_a_cancel_and_finishes_when_the_r
         let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
         let outcome = |reporter: &ProgressReporter| {
             let caches = DrcCaches::generate(&engine, &board);
-            let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(reporter), cancelled: false };
+            let mut run = DrcRun::new(&engine, &board, &caches, &drc.state, options, Some(reporter));
             run_provider(&mut run)
         };
         let cancelled = ProgressReporter::new(1);
@@ -582,7 +582,7 @@ fn the_mask_bridge_sweep_reports_its_progress_item_by_item() {
     let options = RunOptions { units: crate::libeval::units::EdaUnits::Mm, report_all_track_errors: true, test_footprints: true };
     let reporter = ProgressReporter::new(1);
     let caches = DrcCaches::generate(&engine, &board);
-    let mut run = DrcRun { engine: &engine, board: &board, caches, state: &drc.state, options, violations: Vec::new(), progress: Some(&reporter), cancelled: false };
+    let mut run = DrcRun::new(&engine, &board, &caches, &drc.state, options, Some(&reporter));
     let types: Vec<i32> = ALL_BASIC_ITEMS.iter().copied().filter(|&ty| ty != PCB_ZONE_T).collect();
     let mut count = 0;
     run.for_each_geometry_item(&types, Lset::of(&[F_MASK, B_MASK, F_CU, B_CU]), |_| {

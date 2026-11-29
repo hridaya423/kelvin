@@ -2,7 +2,7 @@
 // eeschema/sch_sheet_path.cpp (UpdateSymbolInstanceData, UpdateSheetInstanceData, CheckForMissingSymbolInstances,
 // SetInitialPageNumbers, RepairPageNumbers) and eeschema/sch_screen.cpp (FixLegacyPowerSymbolMismatches).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::kiid::Kiid;
@@ -16,7 +16,7 @@ use super::hierarchy::{
 use super::lib_symbol::{LibItem, PinType, PowerKind};
 use super::screen::{LegacySymbolInstance, SchItem};
 use super::sheet::SheetInstance;
-use super::symbol::SymbolInstance;
+use super::symbol::{Symbol, SymbolInstance};
 
 pub struct LoadedSchematic {
     pub schematic: Schematic,
@@ -24,10 +24,33 @@ pub struct LoadedSchematic {
     pub hierarchy: Vec<usize>,
     pub project: Option<ProjectFile>,
     pub project_dir: PathBuf,
+    pub parsed_symbols: Option<BTreeMap<(usize, usize), Symbol>>,
 }
 
 pub fn load_schematic(file: &Path) -> Result<LoadedSchematic, LoadError> {
-    load_schematic_with(file, load_top_level_sheets)
+    let mut parsed = None;
+    let mut loaded = load_schematic_with(file, |files, project_name| {
+        let schematic = load_top_level_sheets(files, project_name)?;
+        parsed = Some(schematic.clone());
+        Ok(schematic)
+    })?;
+    loaded.parsed_symbols = parsed.map(|parsed| changed_symbols(&parsed, &loaded.schematic));
+    Ok(loaded)
+}
+
+pub fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {
+    let mut symbols = BTreeMap::new();
+    for (screen, (before, after)) in parsed.screens.iter().zip(&loaded.screens).enumerate() {
+        for (index, (before, after)) in before.screen.items.iter().zip(&after.screen.items).enumerate() {
+            if let (SchItem::Symbol(before), SchItem::Symbol(after)) = (before, after)
+                && before.uuid == after.uuid
+                && (before.fields != after.fields || before.prefix != after.prefix)
+            {
+                symbols.insert((screen, index), before.clone());
+            }
+        }
+    }
+    symbols
 }
 
 pub fn load_schematic_with(
@@ -91,7 +114,7 @@ pub fn loaded_from(
     }
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
-    LoadedSchematic { schematic, top_names, hierarchy, project, project_dir }
+    LoadedSchematic { schematic, top_names, hierarchy, project, project_dir, parsed_symbols: None }
 }
 
 fn update_sheet_instance_data(schematic: &mut Schematic, instances: &[(KiidPath, String)]) {

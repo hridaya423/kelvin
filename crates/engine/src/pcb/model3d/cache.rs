@@ -6,6 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use rayon::prelude::*;
+
 use crate::pcb::footprint::Footprint;
 use crate::project::env_vars::Environment;
 use crate::project::Project;
@@ -28,17 +30,6 @@ pub struct ModelCache {
 
 fn modified(path: &Path) -> Option<SystemTime> {
     fs::metadata(path).and_then(|m| m.modified()).ok()
-}
-
-fn load_model(plugins: &mut PluginManager, full: &Path) -> Option<S3dModel> {
-    plugins.load_3d_model(full).and_then(|mut scene| {
-        scene.swap_parents_as_cached();
-        scene.get_model()
-    })
-}
-
-fn loads_without_plugin_state(full: &Path) -> bool {
-    full.extension().is_some_and(|ext| !["idf", "emn"].contains(&ext.to_string_lossy().to_lowercase().as_str()))
 }
 
 impl ModelCache {
@@ -70,31 +61,41 @@ impl ModelCache {
     pub fn get_model(&mut self, file_name: &str, base_path: &str) -> Option<&S3dModel> {
         let full = self.resolver.resolve_for_load(file_name, base_path)?;
         let mod_time = modified(&full);
-        let stale = self.entries.get(&full).is_none_or(|entry| entry.mod_time != mod_time);
-        if stale {
-            let model = load_model(&mut self.plugins, &full);
+        if self.is_stale(&full, mod_time) {
+            let model = load(&mut self.plugins, &full);
             self.entries.insert(full.clone(), CacheEntry { mod_time, model });
         }
         self.entries[&full].model.as_ref()
     }
 
-    pub fn prefetch(&mut self, file_names: &[String]) {
-        use rayon::prelude::*;
-        let mut wanted: Vec<PathBuf> = file_names
-            .iter()
-            .filter_map(|file_name| self.resolver.resolve_for_load(file_name, ""))
-            .filter(|full| !self.entries.contains_key(full) && loads_without_plugin_state(full))
-            .collect();
-        wanted.sort();
-        wanted.dedup();
-        let loaded: Vec<(PathBuf, CacheEntry)> = wanted
-            .into_par_iter()
-            .map(|full| {
-                let mod_time = modified(&full);
-                let model = load_model(&mut PluginManager::default(), &full);
-                (full, CacheEntry { mod_time, model })
-            })
-            .collect();
-        self.entries.extend(loaded);
+    fn is_stale(&self, full: &Path, mod_time: Option<SystemTime>) -> bool {
+        self.entries.get(full).is_none_or(|entry| entry.mod_time != mod_time)
     }
+
+    pub fn preload(&mut self, requests: &[(&str, &str)]) {
+        let mut pending: Vec<(PathBuf, Option<SystemTime>)> = Vec::new();
+        for (file_name, base_path) in requests {
+            let Some(full) = self.resolver.resolve_for_load(file_name, base_path) else { continue };
+            let mod_time = modified(&full);
+            if loads_alone(&full) && self.is_stale(&full, mod_time) && !pending.iter().any(|(path, _)| *path == full) {
+                pending.push((full, mod_time));
+            }
+        }
+        let loaded: Vec<Option<S3dModel>> = pending.par_iter().map(|(full, _)| load(&mut PluginManager::default(), full)).collect();
+        for ((full, mod_time), model) in pending.into_iter().zip(loaded) {
+            self.entries.insert(full, CacheEntry { mod_time, model });
+        }
+    }
+}
+
+fn load(plugins: &mut PluginManager, full: &Path) -> Option<S3dModel> {
+    plugins.load_3d_model(full).and_then(|mut scene| {
+        scene.swap_parents_as_cached();
+        scene.get_model()
+    })
+}
+
+fn loads_alone(full: &Path) -> bool {
+    let ext = full.extension().map(|ext| ext.to_string_lossy().to_lowercase()).unwrap_or_default();
+    !matches!(ext.as_str(), "idf" | "emn")
 }

@@ -152,7 +152,7 @@ fn gerber_snapped(s: &State, at: V2) -> V2 {
 }
 
 pub(super) fn snapped(s: &State, at: V2, mods: Mods) -> V2 {
-    grid::best_snap(s, at, mods, &mut Snapper::default(), &|_| true).0
+    grid::snap_point(s, at, mods)
 }
 
 fn item_at(s: &State, at: V2) -> Option<Kiid> {

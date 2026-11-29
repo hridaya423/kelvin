@@ -4,9 +4,10 @@
 // selectAllItemsOnNet; with the menu text of SELECTION_TOOL::doSelectionMenu.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 
-use kelvin_engine::core::{Coverage, Design, PickGeometry, coverage, coverage_ratios, pcb_item, text_box_hits, text_hits};
+use kelvin_engine::core::{Coverage, Flashes, PickGeometry, coverage, coverage_ratios, pad_flashes, pcb_item, text_box_hits, text_hits};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::libeval::units::EdaUnits;
@@ -33,7 +34,7 @@ use kelvin_render::{Handle, Scene};
 
 use super::super::groups::{Groups, board_group_item};
 use super::super::model::Units;
-use super::super::pcb::{Pcb, spawn_pick_warm, visible_layers};
+use super::super::pcb::{Pcb, spawn_pick_job, spawn_pick_warm, visible_layers};
 use super::super::sheets::box_of;
 use super::super::{BOARD, FOOTPRINT, State, View};
 use super::board_prune::{Entry, obscured};
@@ -45,6 +46,27 @@ use super::{Editor, Moving};
 const MAX_SLOP: f64 = 5.0;
 const SIZE_RATIO: f64 = 1.5;
 const MAX_COVER_RATIO: f64 = 0.70;
+
+pub struct Guess {
+    hits: Vec<Hit>,
+    at: V2,
+    pixel: f64,
+    screen: [f64; 2],
+    active: PcbLayerId,
+    flashes: Option<Flashes>,
+    units: EdaUnits,
+}
+
+pub struct Decided {
+    kept: Vec<Hit>,
+    more: Vec<Hit>,
+    labels: (Vec<String>, Vec<String>),
+}
+
+pub enum Gathered {
+    Picked(Picked),
+    Guess(Guess),
+}
 
 struct Hit {
     item: ItemId,
@@ -216,20 +238,49 @@ fn units(s: &State) -> EdaUnits {
     }
 }
 
-fn candidates(board: &Board, hits: &[Hit], units: EdaUnits) -> Vec<Candidate> {
+fn labels(board: &Board, hits: &[Hit], units: EdaUnits) -> Vec<String> {
     let labels: Vec<String> = hits.iter().map(|h| item_description(board, h.item, units)).collect();
     hits.iter()
         .zip(&labels)
         .enumerate()
         .map(|(k, (hit, label))| {
             let twin = matches!(hit.item, ItemId::Footprint(_)) && labels.iter().enumerate().any(|(j, other)| j != k && other == label);
-            let label = match hit.item {
+            match hit.item {
                 ItemId::Footprint(f) if twin => format!("{label} ({})", board.footprints[f as usize].fpid.format()),
                 _ => label.clone(),
-            };
-            Candidate { id: hit.item.uuid(board), label, handles: hit.handles.clone() }
+            }
         })
         .collect()
+}
+
+fn candidates(board: &Board, hits: Vec<Hit>, labels: Vec<String>) -> Vec<Candidate> {
+    hits.into_iter().zip(labels).map(|(hit, label)| Candidate { id: hit.item.uuid(board), label, handles: hit.handles }).collect()
+}
+
+pub fn decide(board: &Board, geometry: &PickGeometry, mut guess: Guess) -> Decided {
+    let more = self::guess(board, geometry, guess.flashes.as_ref(), &mut guess.hits, guess.at, guess.pixel, guess.screen, guess.active);
+    let labels = (labels(board, &guess.hits, guess.units), labels(board, &more, guess.units));
+    Decided { kept: guess.hits, more, labels }
+}
+
+pub fn finish(pcb: &Pcb, board: &Board, mut decided: Decided) -> Picked {
+    for hit in decided.kept.iter_mut().chain(&mut decided.more) {
+        if let ItemId::Footprint(f) = hit.item {
+            hit.handles = footprint_handles(pcb, board, f as usize);
+        }
+    }
+    let (kept, more) = decided.labels;
+    Picked { kept: candidates(board, decided.kept, kept), more: candidates(board, decided.more, more), rejected: Vec::new() }
+}
+
+pub fn guess_later(s: &State, guess: Guess) -> (Receiver<Decided>, Arc<PickGeometry>) {
+    let host = host(s).expect("a guess comes from a board host");
+    spawn_pick_job(host.pcb, move |board, geometry| decide(board, geometry, guess), s.waker.clone())
+}
+
+pub fn finish_later(s: &State, geometry: &Arc<PickGeometry>, decided: Decided) -> Option<Picked> {
+    let host = host(s).filter(|host| !host.footprint_editor && host.pcb.holds(geometry))?;
+    Some(finish(host.pcb, host.board, decided))
 }
 
 pub fn warm_later(s: &State, at: V2, accuracy: f64) -> Option<Receiver<()>> {
@@ -257,7 +308,17 @@ pub fn warm_later(s: &State, at: V2, accuracy: f64) -> Option<Receiver<()>> {
 }
 
 pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
-    let Some(host) = host(s) else { return Picked::default() };
+    match gather(s, at, accuracy, mods) {
+        Gathered::Picked(picked) => picked,
+        Gathered::Guess(guess) => {
+            let host = host(s).expect("a guess comes from a board host");
+            finish(host.pcb, host.board, decide(host.board, host.pcb.geometry(), guess))
+        }
+    }
+}
+
+pub fn gather(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Gathered {
+    let Some(host) = host(s) else { return Gathered::Picked(Picked::default()) };
     let (pcb, board) = (host.pcb, host.board);
     let scene = &s.canvases[host.canvas].scene;
     let reach = accuracy.round() as i32;
@@ -368,16 +429,16 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         None => true,
     });
     if hits.is_empty() {
-        return Picked { rejected, ..Picked::default() };
+        return Gathered::Picked(Picked { rejected, ..Picked::default() });
     }
     hits = filter_for_hierarchy(&host, scene, s.tools.select.entered, hits);
     if hits.is_empty() {
-        return Picked::default();
+        return Gathered::Picked(Picked::default());
     }
     if mods.subtractive {
         hits.retain(|h| s.selected.contains(&h.item.uuid(board)));
     }
-    let mut more = Vec::new();
+    let units = units(s);
     if hits.len() > 1 && !mods.skip_heuristics {
         for hit in &mut hits {
             if let ItemId::Footprint(f) = hit.item {
@@ -392,16 +453,12 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
         if ratio != 1.0 {
             prune_obscured(s, &host, &mut hits, active, ratio);
         }
-        let design = if host.footprint_editor { None } else { s.engine.as_ref().map(|engine| engine.design()) };
-        more = guess(board, pcb.geometry(), design, &mut hits, at, per_point, screen, active);
+        let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
+        let flashes = if host.footprint_editor { None } else { s.engine.as_ref().and_then(|engine| pad_flashes(engine.design(), &items)) };
+        return Gathered::Guess(Guess { hits, at, pixel: per_point, screen, active, flashes, units });
     }
-    for hit in hits.iter_mut().chain(&mut more) {
-        if let ItemId::Footprint(f) = hit.item {
-            hit.handles = footprint_handles(pcb, board, f as usize);
-        }
-    }
-    let units = units(s);
-    Picked { kept: candidates(board, &hits, units), more: candidates(board, &more, units), rejected: Vec::new() }
+    let labels = (labels(board, &hits, units), Vec::new());
+    Gathered::Picked(finish(pcb, board, Decided { kept: hits, more: Vec::new(), labels }))
 }
 
 fn prune_obscured(s: &State, host: &Host, hits: &mut Vec<Hit>, active: PcbLayerId, ratio: f64) {
@@ -437,17 +494,19 @@ fn footprint_in_visible_layers(board: &Board, footprint: &Footprint, at: V2, rea
         && (!direct_hit || layers.seq().into_iter().any(|layer| hit_test_on_layer(board, footprint, at, reach, layer)))
 }
 
-fn single_footprint_of(pcb: &Pcb, board: &Board, selected: &[Kiid]) -> Option<usize> {
-    let owners = pcb.footprint_owners(|| {
-        let mut owners = HashMap::new();
-        for f in 0..board.footprints.len() {
-            let fields = (0..board.footprints[f].fields.len()).map(move |k| Painted::FpField(f, k));
-            for item in footprint_parts(board, f).chain(fields).filter_map(engine_item) {
-                owners.entry(item.uuid(board)).or_insert(f);
-            }
+pub fn footprint_owners(board: &Board) -> HashMap<Kiid, usize> {
+    let mut owners = HashMap::new();
+    for f in 0..board.footprints.len() {
+        let fields = (0..board.footprints[f].fields.len()).map(move |k| Painted::FpField(f, k));
+        for item in footprint_parts(board, f).chain(fields).filter_map(engine_item) {
+            owners.entry(item.uuid(board)).or_insert(f);
         }
-        owners
-    });
+    }
+    owners
+}
+
+fn single_footprint_of(pcb: &Pcb, board: &Board, selected: &[Kiid]) -> Option<usize> {
+    let owners = pcb.footprint_owners(|| footprint_owners(board));
     let owner = |id: Kiid| owners.get(&id).copied();
     let mut single = None;
     for &id in selected {
@@ -571,7 +630,8 @@ fn coverage_ratio(board: &Board, geometry: &PickGeometry, hits: &[Hit], footprin
     (polygon_area(&mut covered) / area).min(1.0)
 }
 
-fn guess(board: &Board, geometry: &PickGeometry, design: Option<&Design>, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2], active: PcbLayerId) -> Vec<Hit> {
+#[allow(clippy::too_many_arguments)]
+fn guess(board: &Board, geometry: &PickGeometry, flashes: Option<&Flashes>, hits: &mut Vec<Hit>, at: V2, pixel: f64, screen: [f64; 2], active: PcbLayerId) -> Vec<Hit> {
     let mut set_aside = Vec::new();
     if active == F_SILKS || active == B_SILKS {
         let silk_types = [PCB_FIELD_T, PCB_TEXT_T, PCB_TEXTBOX_T, PCB_TABLE_T, PCB_TABLECELL_T, PCB_SHAPE_T, PCB_BARCODE_T];
@@ -592,7 +652,7 @@ fn guess(board: &Board, geometry: &PickGeometry, design: Option<&Design>, hits: 
     let view = Box2I::by_corners(V2::new(0, 0), V2::new(screen[0] as i32, screen[1] as i32));
     let measure = |hits: &[Hit], with_area: bool| {
         let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
-        design.map_or_else(|| items.iter().map(|_| Coverage { distance: None, area: None }).collect(), |design| coverage(design, geometry, &items, at, pixel, Some(view), with_area))
+        flashes.map_or_else(|| items.iter().map(|_| Coverage { distance: None, area: None }).collect(), |flashes| coverage(board, flashes, geometry, &items, at, pixel, Some(view), with_area))
     };
     let slop: Vec<f64> = measure(hits, false).iter().zip(hits.iter()).map(|(exact, h)| exact.distance.map_or_else(|| hit_distance(board, geometry, h, at, max_slop, screen), f64::from)).collect();
     let min_slop = slop.iter().copied().fold(f64::INFINITY, f64::min);
@@ -611,10 +671,10 @@ fn guess(board: &Board, geometry: &PickGeometry, design: Option<&Design>, hits: 
         }
     }
     let footprints: Vec<(usize, u32)> = (0..hits.len()).filter(|k| rejected.contains(k)).filter_map(|k| if let ItemId::Footprint(f) = hits[k].item { Some((k, f)) } else { None }).collect();
-    let ratios = match design {
-        Some(design) => {
+    let ratios = match flashes {
+        Some(_) => {
             let items: Vec<ItemId> = hits.iter().map(|h| h.item).collect();
-            coverage_ratios(design, geometry, &items, &footprints.iter().map(|&(_, f)| f as usize).collect::<Vec<_>>(), pixel)
+            coverage_ratios(board, geometry, &items, &footprints.iter().map(|&(_, f)| f as usize).collect::<Vec<_>>(), pixel)
         }
         None => footprints.iter().map(|_| None).collect(),
     };

@@ -149,9 +149,10 @@ fn replay(s: &State) -> Vec<String> {
                 items.push(ItemId::Footprint(f as u32));
                 items.extend((0..board.footprints[f].fields.len()).filter(|&k| board.footprints[f].fields[k].text.base.visible).map(|k| ItemId::Field { footprint: f as u32, field: k as u32 }));
             }
-            let measured = kelvin_engine::core::coverage(design, pcb.geometry(), &items, point, per_point(s), None, true);
+            let flashes = kelvin_engine::core::pad_flashes(design, &items).expect("the design has connectivity");
+            let measured = kelvin_engine::core::coverage(design.pcb(), &flashes, pcb.geometry(), &items, point, per_point(s), None, true);
             let footprints: Vec<usize> = items.iter().filter_map(|item| if let ItemId::Footprint(f) = item { Some(*f as usize) } else { None }).collect();
-            let mut ratios = kelvin_engine::core::coverage_ratios(design, pcb.geometry(), &items, &footprints, per_point(s)).into_iter();
+            let mut ratios = kelvin_engine::core::coverage_ratios(design.pcb(), pcb.geometry(), &items, &footprints, per_point(s)).into_iter();
             let mut ratio = |item: &ItemId| if matches!(item, ItemId::Footprint(_)) { ratios.next().flatten() } else { None };
             let bits = measured.iter().zip(&items).map(|(c, item)| format!("{:?}/{:x}/{:x}", c.distance, c.area.map_or(0, f64::to_bits), ratio(item).map_or(0, f64::to_bits))).collect::<Vec<_>>().join(" ");
             format!("{} {} | {} | {} | {} | {}", point.x, point.y, ids(&picked.kept), ids(&picked.more), engine_pick(s, point, json!({})).join(" "), bits)

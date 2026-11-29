@@ -5,14 +5,21 @@ use crate::scene::Scene;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
-    let rgba = render_rgba(scene, camera, size);
+    png_of(&render_rgba(scene, camera, size), size)
+}
+
+pub fn render_png_moves(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool) -> Vec<u8> {
+    png_of(&render_rgba_cameras(scene, cameras, size, redraw_all), size)
+}
+
+fn png_of(rgba: &[u8], size: (u32, u32)) -> Vec<u8> {
     let mut png = Vec::new();
     let mut encoder = png::Encoder::new(&mut png, size.0, size.1);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
     let mut writer = encoder.write_header().expect("PNG header into memory");
-    writer.write_image_data(&rgba).expect("PNG data into memory");
+    writer.write_image_data(rgba).expect("PNG data into memory");
     writer.finish().expect("PNG end into memory");
     png
 }
@@ -22,6 +29,10 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
 }
 
 fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize) -> Vec<u8> {
+    render_rgba_cameras(scene, &vec![*camera; frames], size, false)
+}
+
+fn render_rgba_cameras(scene: &Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool) -> Vec<u8> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
     renderer.upload(&device, &queue, scene);
@@ -43,7 +54,10 @@ fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: 
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    for frame in 0..frames {
+    for (frame, camera) in cameras.iter().enumerate() {
+        if redraw_all {
+            renderer.redraw_all();
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin png") });
         renderer.render_layers(&device, &queue, &mut encoder, scene, camera, size);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -62,7 +76,7 @@ fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: 
         let placed = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
         renderer.composite(&device, &queue, &mut pass, placed, [0.0, 0.0, size.0 as f32, size.1 as f32]);
         drop(pass);
-        if frame + 1 == frames {
+        if frame + 1 == cameras.len() {
             encoder.copy_texture_to_buffer(
                 wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
                 wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
@@ -398,6 +412,47 @@ mod tests {
         assert!(drawn.chunks(4).any(|p| p[1] > 200), "the highlighted disc draws");
         let different = drawn.chunks(4).zip(cached.chunks(4)).filter(|(a, b)| a != b).count();
         assert_eq!(different, 0, "pixels that differ between the drawn and the cached frame");
+    }
+
+    #[test]
+    fn frames_after_pans_equal_whole_draws_of_the_same_pixel_snapped_views() {
+        use crate::scene::{Emphasis, Knockout};
+        let size = (120, 80);
+        let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        for mirror in [false, true] {
+            let mut scene = Scene::new([0.1, 0.1, 0.1]);
+            scene.mirror = mirror;
+            let style = |color| LayerStyle { color, opacity: 0.8, visible: true };
+            let plain = scene.add_layer(style([0.9, 0.2, 0.2]));
+            let lit = scene.add_layer(style([0.2, 0.9, 0.2]));
+            let fill = scene.add_layer(style([0.2, 0.2, 0.9]));
+            let hole = scene.add_layer(style([0.9, 0.2, 0.9]));
+            let tinted = tinted_layer(&mut scene, 2);
+            scene.set_layer_knockout(fill, Some(Knockout { group: 1, clear: false }));
+            scene.set_layer_knockout(hole, Some(Knockout { group: 1, clear: true }));
+            for k in 0..40_i32 {
+                let at = V2::new((k * 37_000) % 1_400_000 - 700_000, (k * 23_000) % 900_000 - 450_000);
+                scene.insert(plain, &Shape::Segment { a: at, b: V2::new(at.x + 90_000, at.y + 31_000), width: 6_000 });
+                let handle = scene.insert(lit, &Shape::Circle { center: V2::new(at.y, at.x / 2), radius: 25_000 });
+                if k % 3 == 0 {
+                    scene.set_emphasis(handle, Emphasis::Highlight);
+                }
+                scene.insert(fill, &Shape::Polygon { outline: vec![at, V2::new(at.x + 120_000, at.y), V2::new(at.x, at.y + 80_000)], holes: Vec::new() });
+                scene.insert(hole, &Shape::Rect { center: V2::new(at.x + 20_000, at.y + 15_000), size: V2::new(18_000, 9_000), rotation: 0.3 });
+                let tint = scene.insert(tinted, &Shape::Arc { center: V2::new(-at.x, at.y), radius: 40_000, start: V2::new(-at.x + 40_000, at.y), end: V2::new(-at.x, at.y + 40_000), width: 5_000 });
+                scene.set_tint(tint, 1 + (k as u32 % 2));
+            }
+            let mut cameras = vec![start];
+            for pan in [[7.0, 0.0], [0.0, -5.0], [-3.0, 4.0], [12.0, 9.0], [-30.0, -2.0], [2.4, -1.7], [0.3, 0.2]] {
+                let at: Camera = *cameras.last().expect("a start camera");
+                cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
+            }
+            let panned = render_rgba_cameras(&scene, &cameras, size, false);
+            let whole = render_rgba_cameras(&scene, &cameras, size, true);
+            assert!(whole.chunks(4).filter(|p| p[1] > 150).count() > 50, "the scene draws");
+            let different = panned.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
+            assert_eq!(different, 0, "pixels that differ between the panned and the whole frame, mirror {mirror}");
+        }
     }
 
     #[test]

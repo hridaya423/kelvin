@@ -220,13 +220,13 @@ impl<'a> ExprBoard<'a> {
     pub fn footprint_changed(&mut self, index: usize, courtyard: Courtyard) {
         let in_footprint = |item: &ItemId| item.parent_footprint() == Some(index);
         self.courtyards[index] = courtyard;
-        self.pad_shapes[index] = self.board.footprints[index].pads.iter().map(|_| OnceCell::new()).collect();
-        self.net_ties[index] = OnceCell::new();
-        self.courtyard_index = OnceCell::new();
-        self.memo = RefCell::default();
-        self.zone_outlines.get_mut().retain(|item, _| !in_footprint(item));
-        self.deflated_outlines.get_mut().retain(|item, _| !in_footprint(item));
-        self.zone_fills.get_mut().retain(|(item, _), _| !in_footprint(item));
+        self.pad_shapes[index] = self.board.footprints[index].pads.iter().map(|_| OnceLock::new()).collect();
+        self.net_ties[index] = OnceLock::new();
+        self.courtyard_index = OnceLock::new();
+        self.memo = memo::FunctionMemo::default();
+        self.zone_outlines.retain(|item| !in_footprint(item));
+        self.deflated_outlines.retain(|item| !in_footprint(item));
+        self.zone_fills.retain(|(item, _)| !in_footprint(item));
     }
 
     pub fn set_track_mask_margins(&self, margins: HashMap<ItemId, i32>) {

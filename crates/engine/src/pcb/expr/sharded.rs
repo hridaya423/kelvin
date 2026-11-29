@@ -31,6 +31,12 @@ impl<K: Hash + Eq, V: Clone> ShardedMap<K, V> {
         self.shard(&key).insert(key, value);
     }
 
+    pub fn retain(&self, keep: impl Fn(&K) -> bool) {
+        for shard in &self.shards {
+            shard.lock().expect("the lock is not poisoned").retain(|key, _| keep(key));
+        }
+    }
+
     pub fn clear(&self) {
         for shard in &self.shards {
             shard.lock().expect("the lock is not poisoned").clear();

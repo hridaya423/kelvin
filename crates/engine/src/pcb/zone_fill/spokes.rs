@@ -83,7 +83,7 @@ fn build_spokes_from_origin(spokes: &mut Vec<ShapeLineChain>, spokes_box: &Box2I
     }
 }
 
-impl Filler<'_, '_> {
+impl Filler<'_> {
     pub(super) fn build_thermal_spokes(&self, zone: usize, layer: PcbLayerId, spoked: &[ItemId]) -> Vec<ShapeLineChain> {
         let board = self.board();
         let info = &self.zones[zone];

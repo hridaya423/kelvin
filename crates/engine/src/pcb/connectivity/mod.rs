@@ -196,6 +196,10 @@ impl ConnectivityData {
         true
     }
 
+    pub fn add_zones(&mut self, board: &Board, zones: &[u32]) {
+        self.algo.add_zones(board, zones);
+    }
+
     pub fn update(&mut self, board: &Board, item: ItemRef) -> bool {
         self.algo.remove(board, item);
         self.algo.add(board, item);

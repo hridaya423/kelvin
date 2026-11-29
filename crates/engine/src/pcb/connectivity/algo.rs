@@ -191,6 +191,38 @@ impl ConnectivityAlgo {
         true
     }
 
+    pub fn add_zones(&mut self, board: &Board, zones: &[u32]) {
+        use rayon::prelude::*;
+        let zones: Vec<u32> = zones
+            .iter()
+            .copied()
+            .filter(|&z| board.item_is_on_copper(ItemRef::Zone(z)) && !self.item_map.get(&ItemRef::Zone(z)).is_some_and(|e| !e.is_empty()))
+            .collect();
+        let jobs: Vec<(u32, PcbLayerId)> =
+            zones.iter().flat_map(|&z| board.enabled_layers.and(board.zones[z as usize].layers).seq().into_iter().map(move |layer| (z, layer))).collect();
+        let zone_layers: Vec<Vec<ZoneLayer>> = jobs
+            .par_iter()
+            .map(|&(z, layer)| {
+                let zone = &board.zones[z as usize];
+                let fill = zone_fill_poly_set(zone, layer);
+                (0..fill.outline_count()).map(|j| ZoneLayer::new(&fill, layer, j, is_teardrop(zone))).collect()
+            })
+            .collect();
+        let mut zone_layers = jobs.iter().map(|&(z, _)| z).zip(zone_layers).peekable();
+        for &z in &zones {
+            let item = ItemRef::Zone(z);
+            self.item_map.insert(item, Vec::new());
+            while let Some((_, layers)) = zone_layers.next_if(|(owner, _)| *owner == z) {
+                for zl in layers {
+                    let id = self.list.add_zone_layer(board, item, zl);
+                    self.list.add_zone_layer_anchors(id);
+                    self.item_map.entry(item).or_default().push(id);
+                }
+            }
+            self.mark_item_net_as_dirty(board, item);
+        }
+    }
+
     pub fn remove(&mut self, board: &Board, item: ItemRef) -> bool {
         self.mark_item_net_as_dirty(board, item);
         let Some(entry) = self.item_map.remove(&item) else { return true };

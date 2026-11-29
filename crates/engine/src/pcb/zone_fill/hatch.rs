@@ -20,7 +20,7 @@ use super::super::padstack::PadShape;
 use super::super::units::{ki_round, mm_to_iu};
 use super::super::zone::ZoneFillMode;
 use super::copper::drop_sub_resolution_outlines;
-use super::{Filler, FillKey, EXTRA_CLEARANCE};
+use super::{FillKey, Filler, Refilled, EXTRA_CLEARANCE};
 
 const SMOOTH_MIN_VAL_MM: f64 = 0.02;
 const SMOOTH_SMALL_VAL_MM: f64 = 0.04;
@@ -34,7 +34,7 @@ fn add_hash(hash: &mut Mmh3Hash, poly: &ShapePolySet) {
     }
 }
 
-impl Filler<'_, '_> {
+impl Filler<'_> {
     pub(super) fn build_hatch_zone_thermal_rings(
         &self,
         zone: usize,
@@ -219,7 +219,7 @@ impl Filler<'_, '_> {
         fill.boolean_subtract(&holes);
     }
 
-    pub(super) fn refill_zone_from_cache(&mut self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<ShapePolySet> {
+    pub(super) fn refill_zone_from_cache(&self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<Refilled> {
         let key = (zone, layer);
         let mut fill = self.state.pre_knockout_fill.get(&key)?.clone();
         let this = &self.zones[zone];
@@ -274,7 +274,7 @@ impl Filler<'_, '_> {
         let knockout_hash = (digest.value64[0] as u128) | ((digest.value64[1] as u128) << 64);
         if let Some((cached_hash, cached)) = self.state.refill_results.get(&key) {
             if *cached_hash == knockout_hash {
-                return Some(cached.clone());
+                return Some(Refilled { fill: cached.clone(), cache: None });
             }
         }
 
@@ -305,7 +305,6 @@ impl Filler<'_, '_> {
         }
         drop_sub_resolution_outlines(&mut fill, self.max_error);
         fill.fracture(true);
-        self.state.refill_results.insert(key, (knockout_hash, fill.clone()));
-        Some(fill)
+        Some(Refilled { cache: Some((knockout_hash, fill.clone())), fill })
     }
 }

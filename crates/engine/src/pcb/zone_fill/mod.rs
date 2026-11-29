@@ -4,15 +4,21 @@
 mod connect;
 mod copper;
 mod hatch;
+pub mod profile;
 pub(crate) mod items;
 mod spokes;
 #[cfg(test)]
 mod tests;
 mod zone_geom;
 
-use std::cell::{OnceCell, RefCell};
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use rayon::prelude::*;
 
 use crate::geom::box2::Box2I;
 use crate::geom::poly_containment_index::PolyContainmentIndex;
@@ -26,13 +32,13 @@ use crate::project::project_file::ProjectFile;
 use super::board::Board;
 use super::board_connected_item::ItemRef;
 use super::board_outline::board_polygon_outlines;
-use super::component_class::{combined_component_classes, ComponentClassSettings};
+use super::component_class::{combined_component_classes, ComponentClass, ComponentClassSettings};
 use super::connectivity::algo::IsolatedIslands;
 use super::connectivity::ConnectivityData;
 use super::design_settings::BoardDesignSettings;
 use super::drc::cache::{biggest_clearance_value, max_clearance_value};
 use super::drc::engine::DrcEngine;
-use super::drc::geometry::{zone_bbox, zone_outline_poly_set};
+use super::drc::geometry::{zone_bbox, zone_outline_poly_set, Courtyard};
 use super::expr::item::ItemId;
 use super::expr::ExprBoard;
 use super::layer::{Lset, PcbLayerId};
@@ -68,8 +74,10 @@ pub struct FillReport {
 }
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
-    update_teardrops(board, rules);
-    fill_every_zone(board, rules)
+    profile::time("update_teardrops", || update_teardrops(board, rules));
+    let report = fill_every_zone(board, rules);
+    profile::dump();
+    report
 }
 
 fn fill_every_zone(board: &mut Board, rules: &FillRules) -> FillReport {
@@ -136,7 +144,7 @@ pub(crate) struct ZoneInfo<'a> {
     pub item: ItemId,
     pub zone: &'a Zone,
     pub bbox: Box2I,
-    outline: OnceCell<ShapePolySet>,
+    outline: OnceLock<ShapePolySet>,
 }
 
 impl ZoneInfo<'_> {
@@ -152,12 +160,12 @@ impl ZoneInfo<'_> {
 fn zone_infos(board: &Board) -> Vec<ZoneInfo<'_>> {
     let mut zones = Vec::new();
     for (index, zone) in board.zones.iter().enumerate() {
-        zones.push(ZoneInfo { item: ItemId::Zone(index as u32), zone, bbox: zone_bbox(zone), outline: OnceCell::new() });
+        zones.push(ZoneInfo { item: ItemId::Zone(index as u32), zone, bbox: zone_bbox(zone), outline: OnceLock::new() });
     }
     for (f, fp) in board.footprints.iter().enumerate() {
         for (z, zone) in fp.zones.iter().enumerate() {
             let item = ItemId::FpZone { footprint: f as u32, zone: z as u32 };
-            zones.push(ZoneInfo { item, zone, bbox: zone_bbox(zone), outline: OnceCell::new() });
+            zones.push(ZoneInfo { item, zone, bbox: zone_bbox(zone), outline: OnceLock::new() });
         }
     }
     zones
@@ -179,22 +187,106 @@ struct FillState {
     refill_results: HashMap<FillKey, (u128, ShapePolySet)>,
 }
 
-struct Filler<'a, 's> {
-    expr: &'a ExprBoard<'a>,
-    engine: &'a DrcEngine,
-    zones: Vec<ZoneInfo<'a>>,
-    max_error: i32,
-    zone_knockout_slack: i32,
-    iterative_refill: bool,
-    bboxes: RefCell<HashMap<ItemId, Box2I>>,
-    state: &'s mut FillState,
+#[derive(Default)]
+struct FillCaches {
+    pre_knockout_fill: Option<ShapePolySet>,
+    same_net_apron: Option<ShapePolySet>,
+    pre_hatch_solid_fill: Option<ShapePolySet>,
 }
 
-impl<'a, 's> Filler<'a, 's> {
-    fn new(expr: &'a ExprBoard<'a>, engine: &'a DrcEngine, state: &'s mut FillState, iterative_refill: bool) -> Filler<'a, 's> {
-        let max_error = expr.design.max_error;
-        let zones = zone_infos(expr.board);
-        Filler { expr, engine, zones, max_error, zone_knockout_slack: EXTRA_CLEARANCE + max_error, iterative_refill, bboxes: RefCell::default(), state }
+struct LiveFills {
+    index: HashMap<FillKey, usize>,
+    slots: Vec<OnceLock<ShapePolySet>>,
+}
+
+fn live_fill<'f>(zones: &[ZoneInfo<'f>], state: &'f FillState, live: Option<&'f LiveFills>, zone: usize, layer: PcbLayerId) -> Option<Cow<'f, ShapePolySet>> {
+    if let Some(live) = live {
+        if let Some(&slot) = live.index.get(&(zone, layer)) {
+            return Some(live.slots[slot].get().map_or_else(|| Cow::Owned(ShapePolySet::new()), Cow::Borrowed));
+        }
+    }
+    if let Some(fill) = state.fills.get(&(zone, layer)) {
+        return Some(Cow::Borrowed(fill));
+    }
+    let info = &zones[zone];
+    info.zone.layers.contains(layer).then(|| Cow::Owned(info.zone.fill_poly_set(layer)))
+}
+
+struct Worker<'a> {
+    expr: ExprBoard<'a>,
+    engine: DrcEngine,
+    bboxes: RefCell<HashMap<ItemId, Box2I>>,
+}
+
+struct Workers<'a> {
+    board: &'a Board,
+    rules: &'a FillRules<'a>,
+    connectivity: &'a ConnectivityData,
+    parts: &'a RuleParts,
+    idle: Mutex<Vec<Worker<'a>>>,
+}
+
+impl<'a> Workers<'a> {
+    fn new(board: &'a Board, rules: &'a FillRules<'a>, connectivity: &'a ConnectivityData, parts: &'a RuleParts) -> Workers<'a> {
+        Workers { board, rules, connectivity, parts, idle: Mutex::new(Vec::new()) }
+    }
+
+    fn with<R>(&self, run: impl FnOnce(&Worker<'a>) -> R) -> R {
+        let idle = self.idle.lock().expect("no worker panics").pop();
+        let worker = idle.unwrap_or_else(|| {
+            let mut expr = ExprBoard::with_courtyards(self.board, self.rules.design, self.rules.net_settings, self.connectivity, self.parts.courtyards.clone());
+            expr.component_classes = self.parts.component_classes.clone();
+            let engine = DrcEngine::new(&expr, self.rules.rules_path).0;
+            Worker { expr, engine, bboxes: RefCell::default() }
+        });
+        let result = run(&worker);
+        self.idle.lock().expect("no worker panics").push(worker);
+        result
+    }
+}
+
+fn run_dag(successors: &[Vec<usize>], in_degree: &[AtomicUsize], seeds: &[usize], work: &(dyn Fn(usize) + Sync)) {
+    fn spawn<'s>(scope: &rayon::ScopeFifo<'s>, item: usize, successors: &'s [Vec<usize>], in_degree: &'s [AtomicUsize], work: &'s (dyn Fn(usize) + Sync)) {
+        scope.spawn_fifo(move |scope| {
+            work(item);
+            for &next in &successors[item] {
+                if in_degree[next].fetch_sub(1, AtomicOrdering::AcqRel) == 1 {
+                    spawn(scope, next, successors, in_degree, work);
+                }
+            }
+        });
+    }
+    rayon::scope_fifo(|scope| {
+        for &item in seeds {
+            spawn(scope, item, successors, in_degree, work);
+        }
+    });
+}
+
+struct Filler<'a> {
+    expr: &'a ExprBoard<'a>,
+    engine: &'a DrcEngine,
+    zones: &'a [ZoneInfo<'a>],
+    max_error: i32,
+    iterative_refill: bool,
+    bboxes: &'a RefCell<HashMap<ItemId, Box2I>>,
+    state: &'a FillState,
+    live: Option<&'a LiveFills>,
+}
+
+impl<'a> Filler<'a> {
+    fn new(worker: &'a Worker<'a>, zones: &'a [ZoneInfo<'a>], state: &'a FillState, live: Option<&'a LiveFills>, iterative_refill: bool) -> Filler<'a> {
+        let max_error = worker.expr.design.max_error;
+        Filler {
+            expr: &worker.expr,
+            engine: &worker.engine,
+            zones,
+            max_error,
+            iterative_refill,
+            bboxes: &worker.bboxes,
+            state,
+            live,
+        }
     }
 
     fn board(&self) -> &'a Board {
@@ -210,57 +302,67 @@ impl<'a, 's> Filler<'a, 's> {
         bbox
     }
 
-    fn live_fill(&self, zone: usize, layer: PcbLayerId) -> Option<ShapePolySet> {
-        if let Some(fill) = self.state.fills.get(&(zone, layer)) {
-            return Some(fill.clone());
-        }
-        let info = &self.zones[zone];
-        info.zone.layers.contains(layer).then(|| info.zone.fill_poly_set(layer))
+    fn live_fill(&self, zone: usize, layer: PcbLayerId) -> Option<Cow<'a, ShapePolySet>> {
+        live_fill(self.zones, self.state, self.live, zone, layer)
     }
 
     fn zone_knockout_may_interact(&self, zone: usize, knockout: usize) -> bool {
-        let (a, b) = (&self.zones[zone], &self.zones[knockout]);
-        let mut reach = self.state.worst_clearance + self.zone_knockout_slack + a.zone.min_thickness;
-        if self.expr.design.zone_keep_external_fillets {
-            for z in [a.zone, b.zone] {
-                if z.corner_smoothing != CornerSmoothing::None {
-                    reach += z.corner_radius;
-                }
-            }
-        }
-        let mut bbox = a.bbox;
-        bbox.inflate_by(reach);
-        if !bbox.intersects(&b.bbox) {
-            return false;
-        }
-        a.outline().collide_shape(ShapeRef::PolySet(b.outline()), reach, None, None)
+        zone_knockout_may_interact(self.zones, self.state, self.expr.design, zone, knockout)
     }
 
-    fn fill_single_zone(&mut self, zone: usize, layer: PcbLayerId) -> Option<ShapePolySet> {
+    fn fill_single_zone(&self, zone: usize, layer: PcbLayerId, caches: &mut FillCaches) -> Option<ShapePolySet> {
         let board_outline = self.state.board_outline_valid.then(|| self.state.board_outline.clone());
-        let (max_extents, smoothed) = self.build_smoothed_poly(zone, layer, board_outline.as_ref(), true)?;
+        let (max_extents, smoothed) = profile::time("smoothed_poly", || self.build_smoothed_poly(zone, layer, board_outline.as_ref(), true))?;
         let smoothed = smoothed.unwrap_or_default();
         if self.zones[zone].zone.is_on_copper_layer() {
-            Some(self.fill_copper_zone(zone, layer, &smoothed, &max_extents))
+            Some(self.fill_copper_zone(zone, layer, &smoothed, &max_extents, caches))
         } else {
             Some(self.fill_non_copper_zone(zone, layer, &smoothed))
         }
     }
+}
 
-    fn fill_order(&self, to_fill: &[FillKey]) -> Vec<FillKey> {
-        let mut order = to_fill.to_vec();
-        order.sort_by(|a, b| {
-            let (za, zb) = (self.zones[a.0].zone, self.zones[b.0].zone);
-            if higher_priority(za, zb) {
-                std::cmp::Ordering::Less
-            } else if higher_priority(zb, za) {
-                std::cmp::Ordering::Greater
-            } else {
-                std::cmp::Ordering::Equal
+fn zone_knockout_may_interact(zones: &[ZoneInfo], state: &FillState, design: &BoardDesignSettings, zone: usize, knockout: usize) -> bool {
+    let (a, b) = (&zones[zone], &zones[knockout]);
+    let mut reach = state.worst_clearance + EXTRA_CLEARANCE + design.max_error + a.zone.min_thickness;
+    if design.zone_keep_external_fillets {
+        for z in [a.zone, b.zone] {
+            if z.corner_smoothing != CornerSmoothing::None {
+                reach += z.corner_radius;
             }
-        });
-        order
+        }
     }
+    let mut bbox = a.bbox;
+    bbox.inflate_by(reach);
+    if !bbox.intersects(&b.bbox) {
+        return false;
+    }
+    a.outline().collide_shape(ShapeRef::PolySet(b.outline()), reach, None, None)
+}
+
+fn fill_order(zones: &[ZoneInfo], to_fill: &[FillKey]) -> Vec<FillKey> {
+    let mut order = to_fill.to_vec();
+    order.sort_by(|a, b| {
+        let (za, zb) = (zones[a.0].zone, zones[b.0].zone);
+        if higher_priority(za, zb) {
+            std::cmp::Ordering::Less
+        } else if higher_priority(zb, za) {
+            std::cmp::Ordering::Greater
+        } else {
+            std::cmp::Ordering::Equal
+        }
+    });
+    order
+}
+
+fn reads_fill_of(zones: &[ZoneInfo], state: &FillState, design: &BoardDesignSettings, waiter: FillKey, dependency: FillKey) -> bool {
+    let (zone, layer) = waiter;
+    let (other, other_layer) = dependency;
+    if zone == other || layer != other_layer {
+        return false;
+    }
+    let (z, k) = (zones[zone].zone, zones[other].zone);
+    !k.is_rule_area && k.layers.contains(layer) && higher_priority(k, z) && k.net != z.net && zone_knockout_may_interact(zones, state, design, zone, other)
 }
 
 pub struct SmoothedPoly {
@@ -268,21 +370,25 @@ pub struct SmoothedPoly {
     pub apron: Option<ShapePolySet>,
 }
 
+fn single_worker<'a>(board: &'a Board, rules: &'a FillRules, connectivity: &'a ConnectivityData) -> Worker<'a> {
+    let expr = expr_board(board, rules, connectivity);
+    let engine = DrcEngine::new(&expr, rules.rules_path).0;
+    Worker { expr, engine, bboxes: RefCell::default() }
+}
+
 pub fn zone_smoothed_poly(board: &mut Board, rules: &FillRules, zone: usize, layer: PcbLayerId, board_outline: Option<&ShapePolySet>, with_apron: bool) -> Option<SmoothedPoly> {
     let connectivity = ConnectivityData::build(board);
-    let expr = expr_board(board, rules, &connectivity);
-    let engine = DrcEngine::new(&expr, rules.rules_path).0;
-    let mut state = FillState::default();
-    let filler = Filler::new(&expr, &engine, &mut state, false);
+    let worker = single_worker(board, rules, &connectivity);
+    let (zones, state) = (zone_infos(board), FillState::default());
+    let filler = Filler::new(&worker, &zones, &state, None, false);
     filler.build_smoothed_poly(zone, layer, board_outline, with_apron).map(|(polygon, apron)| SmoothedPoly { polygon, apron })
 }
 
 pub fn zone_smoothed_outline_polygon(board: &mut Board, rules: &FillRules, zone: usize, clearance: i32, error_loc: crate::geom::shape::ErrorLoc, board_outline: Option<&ShapePolySet>) -> ShapePolySet {
     let connectivity = ConnectivityData::build(board);
-    let expr = expr_board(board, rules, &connectivity);
-    let engine = DrcEngine::new(&expr, rules.rules_path).0;
-    let mut state = FillState::default();
-    let filler = Filler::new(&expr, &engine, &mut state, false);
+    let worker = single_worker(board, rules, &connectivity);
+    let (zones, state) = (zone_infos(board), FillState::default());
+    let filler = Filler::new(&worker, &zones, &state, None, false);
     let mut buffer = ShapePolySet::new();
     filler.transform_smoothed_outline_with_board_outline(zone, &mut buffer, clearance, error_loc, board_outline);
     buffer
@@ -290,10 +396,9 @@ pub fn zone_smoothed_outline_polygon(board: &mut Board, rules: &FillRules, zone:
 
 pub fn zone_interacting_zones(board: &mut Board, rules: &FillRules, zone: usize, layer: PcbLayerId) -> (Vec<usize>, Vec<usize>) {
     let connectivity = ConnectivityData::build(board);
-    let expr = expr_board(board, rules, &connectivity);
-    let engine = DrcEngine::new(&expr, rules.rules_path).0;
-    let mut state = FillState::default();
-    let filler = Filler::new(&expr, &engine, &mut state, false);
+    let worker = single_worker(board, rules, &connectivity);
+    let (zones, state) = (zone_infos(board), FillState::default());
+    let filler = Filler::new(&worker, &zones, &state, None, false);
     filler.interacting_zones(zone, layer)
 }
 
@@ -309,10 +414,71 @@ pub(crate) fn expr_board<'a>(board: &'a Board, rules: &'a FillRules, connectivit
     expr
 }
 
+struct RuleParts {
+    courtyards: Vec<Courtyard>,
+    component_classes: Vec<Arc<ComponentClass>>,
+}
+
+fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData, parts: &RuleParts, state: &mut FillState, to_fill: &[FillKey]) -> Option<Vec<(FillKey, FillCaches)>> {
+    let zones = zone_infos(board);
+    let order = fill_order(&zones, to_fill);
+    let index: HashMap<FillKey, usize> = order.iter().enumerate().map(|(i, &key)| (key, i)).collect();
+    let state_view: &FillState = state;
+    let successors: Vec<Vec<usize>> = profile::time("first_pass_dependencies", || {
+        order
+            .par_iter()
+            .map(|&dependency| {
+                let candidates = order.iter().enumerate().filter(|&(_, &waiter)| reads_fill_of(&zones, state_view, rules.design, waiter, dependency));
+                candidates.map(|(waiter, _)| waiter).collect()
+            })
+            .collect()
+    });
+    let in_degree: Vec<AtomicUsize> = (0..order.len()).map(|_| AtomicUsize::new(0)).collect();
+    for &waiter in successors.iter().flatten() {
+        in_degree[waiter].fetch_add(1, AtomicOrdering::Relaxed);
+    }
+    let mut seeds: Vec<usize> = (0..order.len()).filter(|&i| in_degree[i].load(AtomicOrdering::Relaxed) == 0).collect();
+    seeds.sort_by_key(|&i| std::cmp::Reverse(zones[order[i].0].bbox.area()));
+    let live = LiveFills { index, slots: (0..order.len()).map(|_| OnceLock::new()).collect() };
+    let caches: Vec<Mutex<FillCaches>> = (0..order.len()).map(|_| Mutex::default()).collect();
+    let workers = Workers::new(board, rules, connectivity, parts);
+    let work = |i: usize| {
+        if cancelled(rules) {
+            return;
+        }
+        let (z, layer) = order[i];
+        let started = std::time::Instant::now();
+        let filled = workers.with(|worker| {
+            let filler = Filler::new(worker, &zones, state_view, Some(&live), rules.iterative_refill);
+            let mut item_caches = FillCaches::default();
+            let filled = profile::time("first_pass_total", || filler.fill_single_zone(z, layer, &mut item_caches));
+            *caches[i].lock().expect("no fill panics") = item_caches;
+            filled
+        });
+        profile::item(format!("fill {z} {layer:?}"), started.elapsed());
+        if let Some(fill) = filled {
+            let _ = live.slots[i].set(fill);
+            if let Some(progress) = rules.progress {
+                progress.advance_progress();
+            }
+        }
+    };
+    profile::time("first_pass_wall", || run_dag(&successors, &in_degree, &seeds, &work));
+    if cancelled(rules) {
+        return None;
+    }
+    let mut results = Vec::new();
+    for ((key, slot), item_caches) in order.iter().zip(live.slots).zip(caches) {
+        state.fills.insert(*key, slot.into_inner().unwrap_or_default());
+        results.push((*key, item_caches.into_inner().expect("no fill panics")));
+    }
+    Some(results)
+}
+
 pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
-    let mut connectivity = ConnectivityData::build(board);
+    let mut connectivity = profile::time("connectivity_build", || ConnectivityData::build(board));
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
-    set_conditional_flashing(board, board_cu, rules.design.max_error);
+    profile::time("set_conditional_flashing", || set_conditional_flashing(board, board_cu, rules.design.max_error));
 
     let mut to_fill: Vec<FillKey> = Vec::new();
     let mut islands_map: BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>> = BTreeMap::new();
@@ -325,7 +491,6 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         for layer in zone.layers.seq() {
             to_fill.push((z as usize, layer));
             islands_map.entry(z).or_default().insert(layer, IsolatedIslands::default());
-            state.fills.insert((z as usize, layer), ShapePolySet::new());
         }
         zone.un_fill();
     }
@@ -336,28 +501,32 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         progress.keep_refreshing();
     }
 
-    let engine = {
+    let parts = {
+        let setup = std::time::Instant::now();
         let expr = expr_board(board, rules, &connectivity);
         let engine = DrcEngine::new(&expr, rules.rules_path).0;
         state.worst_clearance = max_clearance_value(&engine, &expr);
         state.biggest_clearance = biggest_clearance_value(&engine, &expr);
         let (valid, outline) = board_polygon_outlines(board, true);
+        profile::item("setup expr engine outline".into(), setup.elapsed());
         state.board_outline_valid = valid;
         state.board_outline = outline;
-        let mut filler = Filler::new(&expr, &engine, &mut state, rules.iterative_refill);
-        for (z, layer) in filler.fill_order(&to_fill) {
-            if cancelled(rules) {
-                return FillReport { refill_converged: true };
-            }
-            if let Some(fill) = filler.fill_single_zone(z, layer) {
-                filler.state.fills.insert((z, layer), fill);
-                if let Some(progress) = rules.progress {
-                    progress.advance_progress();
-                }
-            }
-        }
-        engine
+        RuleParts { courtyards: expr.courtyards, component_classes: expr.component_classes }
     };
+    let Some(first) = first_pass(board, rules, &connectivity, &parts, &mut state, &to_fill) else {
+        return FillReport { refill_converged: true };
+    };
+    for (key, caches) in first {
+        if let Some(fill) = caches.pre_knockout_fill {
+            state.pre_knockout_fill.insert(key, fill);
+        }
+        if let Some(apron) = caches.same_net_apron {
+            state.same_net_apron.insert(key, apron);
+        }
+        if let Some(solid) = caches.pre_hatch_solid_fill {
+            state.pre_hatch_solid_fill.insert(key, solid);
+        }
+    }
     publish_fills(board, &state, &to_fill);
     if cancelled(rules) {
         return FillReport { refill_converged: true };
@@ -367,8 +536,8 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         progress.keep_refreshing();
     }
 
-    refresh_zones_in_connectivity(&mut connectivity, board, islands_map.keys().copied());
-    connectivity.fill_isolated_islands_map(board, &mut islands_map);
+    profile::time("islands_refresh_connectivity", || refresh_zones_in_connectivity(&mut connectivity, board, islands_map.keys().copied()));
+    profile::time("islands_map", || connectivity.fill_isolated_islands_map(board, &mut islands_map));
     if cancelled(rules) {
         return FillReport { refill_converged: true };
     }
@@ -398,7 +567,7 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
                 continue;
             }
             let poly = state.fills.get_mut(&(z as usize, layer)).expect("every fill item has a fill");
-            if remove_islands(&mut board.zones[z as usize], layer, poly, &layer_islands.isolated_outlines) {
+            if profile::time("remove_islands", || remove_islands(&mut board.zones[z as usize], layer, poly, &layer_islands.isolated_outlines)) {
                 removed_island_layers.insert((z, layer));
             }
             if cancelled(rules) {
@@ -407,8 +576,8 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         }
     }
 
-    let mut refill = Refill { board, rules, engine: &engine, connectivity: &mut connectivity, zones, state: &mut state };
-    let refill_converged = refill.run(&removed_island_layers, &initially_fully_isolated);
+    let mut refill = Refill { board, rules, parts: &parts, connectivity: &mut connectivity, zones, state: &mut state };
+    let refill_converged = profile::time("refill_total", || refill.run(&removed_island_layers, &initially_fully_isolated));
     if cancelled(rules) {
         return FillReport { refill_converged };
     }
@@ -417,9 +586,9 @@ pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
         progress.keep_refreshing();
     }
 
-    remove_islands_outside_board(board, zones, &mut state);
-    publish_fills(board, &state, &to_fill);
-    reevaluate_flashing(board, board_cu);
+    profile::time("remove_islands_outside_board", || remove_islands_outside_board(board, zones, &mut state));
+    profile::time("publish", || publish_fills(board, &state, &to_fill));
+    profile::time("reevaluate_flashing", || reevaluate_flashing(board, board_cu));
     FillReport { refill_converged }
 }
 
@@ -441,10 +610,11 @@ fn publish_fills(board: &mut Board, state: &FillState, items: &[FillKey]) {
 }
 
 fn refresh_zones_in_connectivity(connectivity: &mut ConnectivityData, board: &Board, zones: impl Iterator<Item = u32>) {
-    for z in zones {
+    let zones: Vec<u32> = zones.collect();
+    for &z in &zones {
         connectivity.remove(board, ItemRef::Zone(z));
-        connectivity.add(board, ItemRef::Zone(z));
     }
+    connectivity.add_zones(board, &zones);
 }
 
 fn remove_islands(zone: &mut Zone, layer: PcbLayerId, poly: &mut ShapePolySet, isolated: &[i32]) -> bool {
@@ -640,34 +810,56 @@ fn reevaluate_flashing(board: &mut Board, board_cu: Lset) {
 
 fn remove_islands_outside_board(board: &Board, zones: &[u32], state: &mut FillState) {
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
-    let outline = state.board_outline.clone();
+    let mut keys: Vec<(FillKey, f64)> = Vec::new();
     for &z in zones {
         let zone = &board.zones[z as usize];
         let min_area = zone.min_thickness as f64 * zone.min_thickness as f64 * 3.0;
         for layer in zone.layers.and(board_cu).seq() {
-            let Some(poly) = state.fills.get_mut(&(z as usize, layer)) else { continue };
-            for jj in (0..poly.outline_count()).rev() {
-                let test_poly = poly.coutline(jj).clone();
-                let island_area = test_poly.area(true);
-                if island_area < min_area {
-                    continue;
-                }
-                let mut island = ShapePolySet::new();
-                island.add_outline(&test_poly);
-                let mut intersection = ShapePolySet::new();
-                intersection.boolean_intersection_from(&outline, &island);
-                if intersection.area() < island_area / 2.0 {
-                    poly.delete_polygon(jj);
-                }
+            if state.fills.contains_key(&(z as usize, layer)) {
+                keys.push(((z as usize, layer), min_area));
             }
         }
     }
+    let outline = &state.board_outline;
+    let fills = &state.fills;
+    let deletions: Vec<Vec<i32>> = keys
+        .par_iter()
+        .map(|(key, min_area)| {
+            let poly = &fills[key];
+            (0..poly.outline_count())
+                .rev()
+                .filter(|&jj| {
+                    let test_poly = poly.coutline(jj);
+                    let island_area = test_poly.area(true);
+                    if island_area < *min_area {
+                        return false;
+                    }
+                    let mut island = ShapePolySet::new();
+                    island.add_outline(test_poly);
+                    let mut intersection = ShapePolySet::new();
+                    intersection.boolean_intersection_from(outline, &island);
+                    intersection.area() < island_area / 2.0
+                })
+                .collect()
+        })
+        .collect();
+    for ((key, _), outlines) in keys.iter().zip(deletions) {
+        let poly = state.fills.get_mut(key).expect("a listed fill exists");
+        for jj in outlines {
+            poly.delete_polygon(jj);
+        }
+    }
+}
+
+struct Refilled {
+    fill: ShapePolySet,
+    cache: Option<(u128, ShapePolySet)>,
 }
 
 struct Refill<'r> {
     board: &'r mut Board,
     rules: &'r FillRules<'r>,
-    engine: &'r DrcEngine,
+    parts: &'r RuleParts,
     connectivity: &'r mut ConnectivityData,
     zones: &'r [u32],
     state: &'r mut FillState,
@@ -678,7 +870,7 @@ impl Refill<'_> {
         if !self.rules.iterative_refill {
             return true;
         }
-        let seeds = self.same_net_overlap_seeds();
+        let seeds = profile::time("refill_seeds", || self.same_net_overlap_seeds());
         if removed_island_layers.is_empty() && seeds.is_empty() {
             return true;
         }
@@ -686,7 +878,10 @@ impl Refill<'_> {
         changed.extend(seeds);
         let mut progress_reported = false;
         for iteration in 0..MAX_REFILL_ITERATIONS {
-            let to_refill = self.candidates(&changed);
+            let to_refill = profile::time("refill_candidates", || self.candidates(&changed));
+            if profile::enabled() {
+                eprintln!("zone-profile refill iteration {iteration} items {}", to_refill.len());
+            }
             if to_refill.is_empty() {
                 break;
             }
@@ -701,11 +896,11 @@ impl Refill<'_> {
                 }
             }
             let before: Vec<u128> = to_refill.iter().map(|&(z, layer)| hash_of(&self.state.fills[&(z as usize, layer)])).collect();
-            self.refill_wave(&to_refill);
+            profile::time("refill_wave", || self.refill_wave(&to_refill));
             if cancelled(self.rules) {
                 return true;
             }
-            self.remove_refill_islands(&to_refill, initially_fully_isolated);
+            profile::time("refill_islands", || self.remove_refill_islands(&to_refill, initially_fully_isolated));
             if cancelled(self.rules) {
                 return true;
             }
@@ -757,17 +952,15 @@ impl Refill<'_> {
     }
 
     fn candidates(&mut self, changed: &BTreeSet<(u32, PcbLayerId)>) -> Vec<(u32, PcbLayerId)> {
-        let connectivity: &ConnectivityData = self.connectivity;
-        let expr = expr_board(self.board, self.rules, connectivity);
-        let filler = Filler::new(&expr, self.engine, self.state, self.rules.iterative_refill);
+        let zones = zone_infos(self.board);
         let mut list = Vec::new();
         let mut seen = BTreeSet::new();
         for &(changed_zone, changed_layer) in changed {
-            let changed_info = &filler.zones[changed_zone as usize];
+            let changed_info = &zones[changed_zone as usize];
             let mut bbox = changed_info.bbox;
-            bbox.inflate_by(filler.state.worst_clearance);
+            bbox.inflate_by(self.state.worst_clearance);
             for &z in self.zones {
-                let info = &filler.zones[z as usize];
+                let info = &zones[z as usize];
                 if info.zone.is_rule_area || !info.zone.layers.contains(changed_layer) {
                     continue;
                 }
@@ -776,7 +969,7 @@ impl Refill<'_> {
                     continue;
                 }
                 if z != changed_zone && !same_net {
-                    if !filler.zone_knockout_may_interact(z as usize, changed_zone as usize) {
+                    if !zone_knockout_may_interact(&zones, self.state, self.rules.design, z as usize, changed_zone as usize) {
                         continue;
                     }
                 } else if !info.bbox.intersects(&bbox) {
@@ -797,27 +990,47 @@ impl Refill<'_> {
             snapshot_layers.set(layer);
         }
         let connectivity: &ConnectivityData = self.connectivity;
-        let expr = expr_board(self.board, self.rules, connectivity);
-        let mut filler = Filler::new(&expr, self.engine, self.state, self.rules.iterative_refill);
+        let board: &Board = self.board;
+        let state: &FillState = self.state;
+        let zones = zone_infos(board);
+        let snapshot_started = std::time::Instant::now();
         let mut snapshot: HashMap<FillKey, ShapePolySet> = HashMap::new();
-        for (i, info) in filler.zones.iter().enumerate() {
+        for (i, info) in zones.iter().enumerate() {
             if info.zone.is_rule_area {
                 continue;
             }
             for layer in info.zone.layers.and(board_cu).and(snapshot_layers).seq() {
-                if let Some(fill) = filler.live_fill(i, layer) {
+                if let Some(fill) = live_fill(&zones, state, None, i, layer) {
                     if fill.outline_count() > 0 {
                         snapshot.insert((i, layer), fill.clone_drop_triangulation());
                     }
                 }
             }
         }
-        for &(z, layer) in items {
-            if let Some(fill) = filler.refill_zone_from_cache(z as usize, layer, &snapshot) {
-                filler.state.fills.insert((z as usize, layer), fill);
+        profile::item("refill snapshot".into(), snapshot_started.elapsed());
+        let iterative = self.rules.iterative_refill;
+        let workers = Workers::new(board, self.rules, connectivity, self.parts);
+        let refilled: Vec<Option<Refilled>> = items
+            .par_iter()
+            .map(|&(z, layer)| {
+                let started = std::time::Instant::now();
+                let refilled = workers.with(|worker| {
+                    let filler = Filler::new(worker, &zones, state, None, iterative);
+                    filler.refill_zone_from_cache(z as usize, layer, &snapshot)
+                });
+                profile::item(format!("refill {z} {layer:?}"), started.elapsed());
+                refilled
+            })
+            .collect();
+        drop(workers);
+        drop(zones);
+        for (&(z, layer), refilled) in items.iter().zip(refilled) {
+            let Some(refilled) = refilled else { continue };
+            if let Some(cached) = refilled.cache {
+                self.state.refill_results.insert((z as usize, layer), cached);
             }
+            self.state.fills.insert((z as usize, layer), refilled.fill);
         }
-        drop(filler);
         let keys: Vec<FillKey> = items.iter().map(|&(z, layer)| (z as usize, layer)).collect();
         publish_fills(self.board, self.state, &keys);
     }

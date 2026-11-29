@@ -117,7 +117,7 @@ struct Connections {
     solid: Vec<ItemId>,
 }
 
-impl Filler<'_, '_> {
+impl Filler<'_> {
     pub(super) fn eval_rules_for_items(&self, ty: DrcConstraintType, a: ItemId, b: ItemId, layer: PcbLayerId) -> i32 {
         let constraint = self.engine.eval_rules(self.expr, ty, Some(a), Some(b), layer);
         if constraint.is_null() { -1 } else { constraint.value.min() }
@@ -490,7 +490,7 @@ impl Filler<'_, '_> {
                 }
             }
         }
-        holes.simplify();
+        super::profile::time("op_item_holes_simplify", || holes.simplify());
     }
 
     fn build_different_net_zone_clearances(&self, zone: usize, layer: PcbLayerId, holes: &mut ShapePolySet) {
@@ -518,7 +518,7 @@ impl Filler<'_, '_> {
     fn subtract_higher_priority_zones(&self, zone: usize, layer: PcbLayerId, raw_fill: &mut ShapePolySet) {
         let info = &self.zones[zone];
         let mut knockouts = ShapePolySet::new();
-        for other in &self.zones {
+        for other in self.zones.iter() {
             let o = other.zone;
             if o.net == info.zone.net && o.priority > info.zone.priority && !o.is_teardrop_area() && o.layers.contains(layer) && other.bbox.intersects(&info.bbox) {
                 knockouts.append_set(&outline_without_arcs(other.outline()));
@@ -550,7 +550,7 @@ impl Filler<'_, '_> {
         fill.boolean_intersection(&pre_deflate);
     }
 
-    pub(super) fn fill_copper_zone(&mut self, zone: usize, layer: PcbLayerId, smoothed_outline: &ShapePolySet, max_extents: &ShapePolySet) -> ShapePolySet {
+    pub(super) fn fill_copper_zone(&self, zone: usize, layer: PcbLayerId, smoothed_outline: &ShapePolySet, max_extents: &ShapePolySet, caches: &mut super::FillCaches) -> ShapePolySet {
         let z = self.zones[zone].zone;
         let half_min_width = z.min_thickness / 2;
         let epsilon = mm_to_iu(0.001);
@@ -561,7 +561,7 @@ impl Filler<'_, '_> {
 
         let mut fill = smoothed_outline.clone();
         let mut connections = Connections::default();
-        self.knockout_thermal_reliefs(zone, layer, &mut fill, &mut connections);
+        super::profile::time("cz_thermal_reliefs", || self.knockout_thermal_reliefs(zone, layer, &mut fill, &mut connections));
 
         let mut thermal_rings = ShapePolySet::new();
         if hatch {
@@ -570,7 +570,8 @@ impl Filler<'_, '_> {
 
         let mut clearance_holes = ShapePolySet::new();
         let iterative = self.iterative_refill;
-        self.build_copper_item_clearances(zone, layer, &connections.no_connection_pads, &mut clearance_holes, !iterative);
+        super::profile::time("cz_item_clearances", || self.build_copper_item_clearances(zone, layer, &connections.no_connection_pads, &mut clearance_holes, !iterative));
+        let rest_started = std::time::Instant::now();
         if iterative && !z.is_teardrop_area() {
             let zone_boundingbox = self.zones[zone].bbox;
             let mut added_keepout_holes = false;
@@ -585,21 +586,22 @@ impl Filler<'_, '_> {
             }
         }
 
-        let thermal_spokes = self.build_thermal_spokes(zone, layer, &connections.thermal);
+        let thermal_spokes = super::profile::time("cz_spokes", || self.build_thermal_spokes(zone, layer, &connections.thermal));
         let mut test_areas = fill.clone_drop_triangulation();
-        test_areas.boolean_subtract(&clearance_holes);
+        super::profile::time("op_test_subtract", || test_areas.boolean_subtract(&clearance_holes));
         let mut zone_clearances = ShapePolySet::new();
         if iterative {
-            self.build_different_net_zone_clearances(zone, layer, &mut zone_clearances);
+            super::profile::time("cz_diff_net_zone_clearances", || self.build_different_net_zone_clearances(zone, layer, &mut zone_clearances));
             if zone_clearances.outline_count() > 0 {
                 test_areas.boolean_subtract(&zone_clearances);
             }
         }
         if half_min_width - epsilon > epsilon {
-            test_areas.deflate(half_min_width - epsilon, fast_corner_strategy, max_error);
-            test_areas.inflate(half_min_width - epsilon, fast_corner_strategy, max_error, false);
+            super::profile::time("op_test_deflate", || test_areas.deflate(half_min_width - epsilon, fast_corner_strategy, max_error));
+            super::profile::time("op_test_inflate", || test_areas.inflate(half_min_width - epsilon, fast_corner_strategy, max_error, false));
         }
         test_areas.build_bbox_caches();
+        let spokes_started = std::time::Instant::now();
         for (s, spoke) in thermal_spokes.iter().enumerate() {
             let test_pt = spoke.cpoint(3);
             if test_areas.contains(test_pt, -1, 1, true) {
@@ -614,14 +616,15 @@ impl Filler<'_, '_> {
             }
         }
 
-        fill.boolean_subtract(&clearance_holes);
+        super::profile::add("op_spoke_tests", spokes_started.elapsed());
+        super::profile::time("op_fill_subtract_holes", || fill.boolean_subtract(&clearance_holes));
         if half_min_width - epsilon > epsilon {
-            fill.deflate(half_min_width - epsilon, fast_corner_strategy, max_error);
+            super::profile::time("op_fill_deflate", || fill.deflate(half_min_width - epsilon, fast_corner_strategy, max_error));
             if thermal_rings.outline_count() > 0 {
                 thermal_rings.deflate(half_min_width - epsilon, fast_corner_strategy, max_error);
             }
         }
-        delete_blobs(&mut fill, z.min_thickness);
+        super::profile::time("op_delete_blobs", || delete_blobs(&mut fill, z.min_thickness));
 
         if hatch && !self.state.prototype_zone_fill {
             let mut rings_to_protect = thermal_rings.clone();
@@ -644,18 +647,18 @@ impl Filler<'_, '_> {
                 }
                 solid.boolean_intersection(max_extents);
                 solid.boolean_subtract(&clearance_holes);
-                self.state.pre_hatch_solid_fill.insert((zone, layer), solid);
+                caches.pre_hatch_solid_fill = Some(solid);
             }
             self.add_hatch_fill_type_on_zone(zone, layer, &mut fill, &rings_to_protect);
         } else {
-            fill.fracture(true);
-            connect_nearby_polys(&mut fill, z.min_thickness);
+            super::profile::time("op_fracture_mid", || fill.fracture(true));
+            super::profile::time("op_connect_nearby", || connect_nearby_polys(&mut fill, z.min_thickness));
         }
 
         if half_min_width - epsilon > epsilon {
-            fill.inflate(half_min_width - epsilon, corner_strategy, max_error, true);
+            super::profile::time("op_fill_inflate", || fill.inflate(half_min_width - epsilon, corner_strategy, max_error, true));
         }
-        fill.boolean_add(&thermal_rings);
+        super::profile::time("op_add_rings", || fill.boolean_add(&thermal_rings));
 
         let board = self.board();
         for &item in &connections.thermal {
@@ -663,8 +666,9 @@ impl Filler<'_, '_> {
                 self.add_hole_knockout(pad, 0, &mut clearance_holes);
             }
         }
-        fill.boolean_intersection(max_extents);
-        fill.boolean_subtract(&clearance_holes);
+        super::profile::time("op_intersect_extents", || fill.boolean_intersection(max_extents));
+        super::profile::time("op_subtract_holes_2", || fill.boolean_subtract(&clearance_holes));
+        let apron_started = std::time::Instant::now();
 
         let mut same_net_apron = ShapePolySet::new();
         let mut knockouts_applied = false;
@@ -672,20 +676,23 @@ impl Filler<'_, '_> {
             same_net_apron = smoothed_outline.clone_drop_triangulation();
             same_net_apron.boolean_subtract(max_extents);
             same_net_apron.boolean_subtract(&clearance_holes);
-            self.state.pre_knockout_fill.insert((zone, layer), fill.clone());
-            self.state.same_net_apron.insert((zone, layer), same_net_apron.clone());
+            caches.pre_knockout_fill = Some(fill.clone());
+            caches.same_net_apron = Some(same_net_apron.clone());
             if zone_clearances.outline_count() > 0 {
                 fill.boolean_subtract(&zone_clearances);
                 same_net_apron.boolean_subtract(&zone_clearances);
                 knockouts_applied = true;
             }
         }
+        super::profile::add("op_apron_and_knockouts", apron_started.elapsed());
         if knockouts_applied {
-            self.post_knockout_min_width_prune(zone, &mut fill, &same_net_apron);
+            super::profile::time("cz_min_width_prune", || self.post_knockout_min_width_prune(zone, &mut fill, &same_net_apron));
         }
-        self.subtract_higher_priority_zones(zone, layer, &mut fill);
-        drop_sub_resolution_outlines(&mut fill, max_error);
-        fill.fracture(true);
+        super::profile::time("cz_higher_priority", || self.subtract_higher_priority_zones(zone, layer, &mut fill));
+        super::profile::time("cz_rest_total", || ());
+        super::profile::item(format!("rest of fill_copper_zone {zone} {layer:?}"), rest_started.elapsed());
+        super::profile::time("op_drop_sub_resolution", || drop_sub_resolution_outlines(&mut fill, max_error));
+        super::profile::time("op_fracture_final", || fill.fracture(true));
         fill
     }
 
@@ -717,7 +724,7 @@ impl Filler<'_, '_> {
         let mut fill = smoothed_outline.clone();
         fill.boolean_subtract(&clearance_holes);
         let mut keepout_holes = ShapePolySet::new();
-        for candidate in &self.zones {
+        for candidate in self.zones.iter() {
             if is_zone_fill_keepout(candidate, layer, &zone_boundingbox) {
                 keepout_holes.append_set(&outline_without_arcs(candidate.outline()));
             }

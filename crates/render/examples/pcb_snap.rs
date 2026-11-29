@@ -6,13 +6,13 @@ use kelvin_engine::pcb::layer::{Lset, PcbLayerId};
 use kelvin_engine::settings::layer_ids::*;
 use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, HighContrastMode, Inputs, Palette, ViewOptions, ZoneDisplayMode};
-use kelvin_render::{render_png, render_rgba, Camera, LayerStyle};
+use kelvin_render::{render_png, render_png_moves, render_rgba, Camera, LayerStyle};
 
 const TILE_FINE_PX: u32 = 4096;
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N]";
+[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N] [--pans dx,dy;dx,dy;.. (draw the view, then one frame for each camera move in pixels)] [--redraw-all (draw each of those frames whole)]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -35,6 +35,8 @@ fn main() {
     let mut holes = false;
     let mut pitch_um: Option<f64> = None;
     let mut supersample = 1u32;
+    let mut pans: Vec<[f64; 2]> = Vec::new();
+    let mut redraw_all = false;
     let mut i = 2;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -76,6 +78,19 @@ fn main() {
             "--margin" => margin = value.parse().expect("--margin PX"),
             "--pitch" => pitch_um = Some(value.parse().expect("--pitch UM")),
             "--supersample" => supersample = value.parse().expect("--supersample N"),
+            "--pans" => {
+                pans = value
+                    .split(';')
+                    .map(|pan| {
+                        let (x, y) = pan.split_once(',').expect("--pans dx,dy;..");
+                        [x.parse().expect("pan dx"), y.parse().expect("pan dy")]
+                    })
+                    .collect()
+            }
+            "--redraw-all" => {
+                redraw_all = true;
+                i -= 1;
+            }
             "--flip" => {
                 view.flipped = true;
                 i -= 1;
@@ -164,7 +179,19 @@ fn main() {
     }
     let t_build = t1.elapsed();
     let t2 = Instant::now();
-    let png = if factor > 1 { supersampled_png(&scene.scene, &camera, size, factor) } else { render_png(&scene.scene, &camera, size) };
+    let png = if !pans.is_empty() {
+        let cameras: Vec<Camera> = std::iter::once(camera)
+            .chain(pans.iter().scan(camera, |at, pan| {
+                at.center = [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm];
+                Some(*at)
+            }))
+            .collect();
+        render_png_moves(&scene.scene, &cameras, size, redraw_all)
+    } else if factor > 1 {
+        supersampled_png(&scene.scene, &camera, size, factor)
+    } else {
+        render_png(&scene.scene, &camera, size)
+    };
     let t_render = t2.elapsed();
     std::fs::write(output, png).expect("write png");
     eprintln!(

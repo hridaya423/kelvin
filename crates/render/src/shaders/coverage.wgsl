@@ -8,6 +8,7 @@ struct View {
     faint_alpha: f32,
     min_line_px: f32,
     spare: f32,
+    clip: vec4<f32>,
 };
 
 struct Prim {
@@ -63,6 +64,7 @@ const POINTS_PER_VIEW_SCALE: f32 = 3.583e-6;
 const AXIS_ALIGNED: u32 = 4096u;
 const ARC_WIDE: u32 = 8192u;
 const EXACT_PX: f32 = 131072.0;
+const EDGE_INNER_PX: f32 = 0.0625;
 const DIM: f32 = 0.28;
 const CULLED: vec4<f32> = vec4<f32>(-4.0, -4.0, 0.0, 1.0);
 
@@ -171,11 +173,11 @@ fn base_tone(shape: u32) -> vec2<f32> {
 }
 
 fn screen_lo() -> vec2<f32> {
-    return -view.anchor - vec2<f32>(2.0);
+    return view.clip.xy - view.anchor - vec2<f32>(2.0);
 }
 
 fn screen_hi() -> vec2<f32> {
-    return view.size - view.anchor + vec2<f32>(2.0);
+    return view.clip.zw - view.anchor + vec2<f32>(2.0);
 }
 
 fn box_corner(lo: vec2<f32>, hi: vec2<f32>, corner: vec2<f32>) -> vec4<f32> {
@@ -240,7 +242,7 @@ fn segment_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     var half = vec2<f32>(0.0, 1.0);
     var v0 = max(va - 0.5, -radius);
     var v1 = min(vb + 0.5, radius);
-    let slack = reach * 4.8e-7;
+    let slack = max(reach * 4.8e-7, EDGE_INNER_PX);
     var w = vec2<f32>(-1.0, 1.0 + slack);
     if (p.kind & 255u) == KIND_SEGMENT {
         half = thin(f32(p.i0) * 0.5 * s);
@@ -396,18 +398,43 @@ fn off_screen(p: Prim, kind: u32) -> bool {
     return any(center + pad < screen_lo()) || any(center - pad > screen_hi());
 }
 
+fn tri_off_screen(t: Tri) -> bool {
+    let s = view.scale;
+    let q0 = rel(t.v0) * s;
+    let q1 = rel(t.v1) * s;
+    let q2 = rel(t.v2) * s;
+    let lo = min(q0, min(q1, q2));
+    let hi = max(q0, max(q1, q2));
+    let pad = 4.0 + max(max_abs(lo), max_abs(hi)) * 4.8e-7;
+    return any(hi + pad < screen_lo()) || any(lo - pad > screen_hi());
+}
+
 @compute @workgroup_size(64)
 fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
-    if local == 0u {
-        atomicStore(&group_kept, 0u);
-    }
-    workgroupBarrier();
     var keep = false;
     if id.x < draw.total {
         let p = prims[id.x];
         let kind = p.kind & 255u;
         keep = kind != 0u && !zoomed_out(p.shape) && !off_screen(p, kind);
     }
+    keep_listed(keep, id.x, local);
+}
+
+@compute @workgroup_size(64)
+fn cull_tris(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
+    var keep = false;
+    if id.x < draw.total {
+        let t = tris[id.x];
+        keep = !zoomed_out(t.shape) && !tri_off_screen(t);
+    }
+    keep_listed(keep, id.x, local);
+}
+
+fn keep_listed(keep: bool, index: u32, local: u32) {
+    if local == 0u {
+        atomicStore(&group_kept, 0u);
+    }
+    workgroupBarrier();
     var at = 0u;
     if keep {
         at = atomicAdd(&group_kept, 1u);
@@ -418,7 +445,7 @@ fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invoc
     }
     workgroupBarrier();
     if keep {
-        kept[group_base + at] = id.x;
+        kept[group_base + at] = index;
     }
 }
 
@@ -595,8 +622,17 @@ fn edge_line(a: vec2<i32>, b: vec2<i32>, far: bool, sign: f32) -> vec4<f32> {
 
 @vertex
 fn tri_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
+    return tri_out(vi % 3u, vi / 3u);
+}
+
+@vertex
+fn tri_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> TriOut {
+    return tri_out(vi, listed[ii]);
+}
+
+fn tri_out(corner: u32, index: u32) -> TriOut {
     var out: TriOut;
-    let t = tris[vi / 3u];
+    let t = tris[index];
     let s = view.scale;
     if zoomed_out(t.shape) {
         out.pos = CULLED;
@@ -620,7 +656,6 @@ fn tri_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
         out.e1 = edge_line(t.v1, t.v2, far, sign);
         out.e2 = edge_line(t.v2, t.v0, far, sign);
     }
-    let corner = vi % 3u;
     out.pos = clip_of(select(select(q2, q1, corner == 1u), q0, corner == 0u));
     return out;
 }

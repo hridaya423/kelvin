@@ -415,7 +415,7 @@ mod tests {
     }
 
     #[test]
-    fn frames_after_pans_by_whole_pixels_equal_whole_draws_of_the_same_views() {
+    fn frames_after_pans_equal_whole_draws_of_the_same_pixel_snapped_views() {
         use crate::scene::{Emphasis, Knockout};
         let size = (120, 80);
         let start = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
@@ -443,7 +443,7 @@ mod tests {
                 scene.set_tint(tint, 1 + (k as u32 % 2));
             }
             let mut cameras = vec![start];
-            for pan in [[7.0, 0.0], [0.0, -5.0], [-3.0, 4.0], [12.0, 9.0], [-30.0, -2.0]] {
+            for pan in [[7.0, 0.0], [0.0, -5.0], [-3.0, 4.0], [12.0, 9.0], [-30.0, -2.0], [2.4, -1.7], [0.3, 0.2]] {
                 let at: Camera = *cameras.last().expect("a start camera");
                 cameras.push(Camera { center: [at.center[0] + pan[0] / at.pixels_per_nm, at.center[1] + pan[1] / at.pixels_per_nm], pixels_per_nm: at.pixels_per_nm });
             }

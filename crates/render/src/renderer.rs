@@ -19,7 +19,7 @@ const DRAW_STRIDE: u64 = 256;
 const SHRINK_SLACK: u32 = 3 * TARGET_STEP;
 const VIEW_STRIDE: u64 = 256;
 const VIEW_SLOTS: u64 = 3;
-const PAN_SNAP_PX: f64 = 1e-3;
+const PAN_REBASE_PX: f64 = 2048.0;
 
 fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> (u32, u32) {
     let axis = |have: Option<u32>, need: u32| {
@@ -38,10 +38,9 @@ fn pan_shift(base: &Base, camera: &Camera, size: (u32, u32)) -> Option<[i32; 2]>
     }
     let mut shift = [0; 2];
     for k in 0..2 {
-        let moved = (base.camera.center[k] - camera.center[k]) * camera.pixels_per_nm;
-        let whole = moved.round();
+        let whole = ((base.camera.center[k] - camera.center[k]) * camera.pixels_per_nm).round();
         let anchor = f64::from(base.view.anchor[k]) + whole;
-        if (moved - whole).abs() > PAN_SNAP_PX || f64::from(anchor as f32) != anchor {
+        if whole.abs() > PAN_REBASE_PX || f64::from(anchor as f32) != anchor {
             return None;
         }
         shift[k] = whole as i32;

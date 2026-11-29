@@ -59,3 +59,31 @@ Other agents' builds ran during every run: the `cargo`/`rustc` process count at 
 Split of the frame of the pick when it runs again after the warm-up (d2): total 15 to 48 ms; candidate loop 1 to 3 ms, `text_hits` 2.5 to 4.5 ms, footprint boxes 0.3 to 22 ms (`single_footprint_of`, cured in e1), `guess` 11 to 20 ms (distances 2 to 5 ms, areas 3 to 15 ms, ratios 3 to 8 ms). The first click, made while the fill still ran: 105 ms (ratios 74 ms).
 
 The frames over 100 ms in d1, d2 and e1 are headless waits: the warm-up thread had not finished 0.5 s after the release because the fill and up to 15 compiler processes shared the cores. In a window the frame does not wait.
+
+## Results: the whole `cargo xtask bench-app` (2026-11-29 20:00 to 20:18, `speed/click-2` `804f61011`, 15 `cargo`/`rustc` processes of other agents at the start)
+
+Before: the run of `docs/progress/speed-click.md` (A1 alone, 1 process at the start).
+
+| Row (jetson) | Adapter | Before p50 / p95 / max | After p50 / p95 / max |
+| --- | --- | --- | --- |
+| click (selection) frame CPU | RTX 4070 Ti | 7.9 / 14.6 / 780.9 ms | 8.9 / 18.5 / 46.6 ms |
+| click (selection) frame CPU | UHD 770 | 11.2 / 18.3 / 862.0 ms | 12.4 / 22.5 / 38.6 ms |
+| pan frame CPU (load reference, untouched) | RTX 4070 Ti | 10.4 / 13.8 / 25.5 ms | 10.9 / 14.3 / 22.6 ms |
+| pan frame CPU (load reference, untouched) | UHD 770 | 11.7 / 14.5 / 23.9 ms | 14.0 / 19.2 / 46.5 ms |
+| memory at rest (working set) | RTX 4070 Ti | 1,173 MB | 1,661 MB |
+| memory at rest (working set) | UHD 770 | 2,114 MB | 2,492 MB |
+
+The max of a click frame fell by a factor of 17 (RTX) and 22 (UHD 770). The p50 and p95 rose with the load, as the pan row did. Memory at rest on jetson rose by 380 to 490 MB: the board snapshot that the fill and the warm-up threads read, and the filled caches (5,659 text shapes in two error modes, 5,659 text outlines, 1,125 hulls). If that cost is too high, the snapshot can go once the engine keeps its board behind an `Arc`, and the inside-error text shapes can go (they serve only the area of a text candidate).
+
+## Proof of identical results
+
+- The recorded replay `clicks_on_fixed_points_choose_the_recorded_candidates_in_the_recorded_order` (`crates/app/src/shell/tools/board_pick_tests.rs`, list `board_pick_record.txt`, recorded with the code of `dev` `4ea084135` before any change): 106 clicks on `pic_programmer` at two zooms; per click the app's kept and more candidates in order, the engine query's ids, and for every footprint and visible field under the point the distance, the area bits and the ratio bits. Equal after the change.
+- Snapshots of `C:/kelvin-build/tmp-bench-app/click/snap.sh e1`: `menu-e1.png` equals `menu-before.png` byte for byte, `end-e1.png` equals `end-before.png` byte for byte. Judged by eye: the menu offers Footprint J1 and Footprint C404; the end state shows the segment /Recovery USB/USBC2_ID on In7.Cu with its properties.
+- Tests: `cargo test -p kelvin-app --bin kelvin-app -- tools::board tools::select board_pick click autostart select_actions` 126 passed, 2 ignored; `cargo te -- pcb_select_point knockout text_polygons footprint_hull` 9 passed; `cargo te -- text plot drc` 392 passed (the `text_to_poly_set` split reaches plotting and DRC). `cargo check --workspace --all-targets` passes. `cargo xtask comments`: 0 forbidden.
+- Not run: the oracle gates on the whole corpus. The split of `text_to_poly_set` keeps the same operations in the same order; the pick code writes no file.
+
+## What is still over the bar, and why
+
+- The frame that runs the pick again after the warm-up costs 15 to 48 ms on a loaded machine (`guess` 11 to 20 ms: the distance, area and ratio passes with cached geometry, each starting its threads; `text_hits` 2.5 to 4.5 ms). Under 8.33 ms needs the pick itself off the frame. The pick reads `State` (scene, layers, selection, filter), so that needs a snapshot of those inputs, or results of `coverage` and `coverage_ratios` memoized by their exact inputs and computed with the warm-up (the area and ratio passes need only the board; the distance pass needs the connectivity for flashed layers).
+- In headless runs a frame waits when the warm-up has not ended 0.5 s after the release (seen with the fill still running and 15 compiler processes). In a window no frame waits.
+- Item 5 (keep the cache across edits): see "The cure".

@@ -35,7 +35,7 @@ pub struct Handle(pub u32);
 
 pub struct Insert<'a> {
     pub layer: LayerId,
-    pub shape: &'a Shape,
+    pub image: Option<&'a Shape>,
     pub lod: f64,
     pub fade: f64,
     pub tint: u32,
@@ -49,12 +49,11 @@ pub struct Encoded {
 }
 
 impl Encoded {
-    pub fn of<'a>(shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone) -> Encoded {
+    pub fn extend<'a>(&mut self, shapes: impl ExactSizeIterator<Item = &'a Shape> + Clone) {
         let points: usize = shapes.clone().map(|shape| if let Shape::Polygon { outline, holes } = shape { outline.len() + holes.iter().map(Vec::len).sum::<usize>() } else { 1 }).sum();
-        let mut encoded = Encoded::default();
         if points < PARALLEL_ENCODE_POINTS || shapes.len() < 2 {
-            shapes.for_each(|shape| encoded.push(shape));
-            return encoded;
+            shapes.for_each(|shape| self.push(shape));
+            return;
         }
         let shapes: Vec<&Shape> = shapes.collect();
         let parts: Vec<Encoded> = shapes
@@ -66,11 +65,10 @@ impl Encoded {
             })
             .collect();
         for part in parts {
-            encoded.prims.extend_from_slice(&part.prims);
-            encoded.tris.extend_from_slice(&part.tris);
-            encoded.ends.push((encoded.prims.len(), encoded.tris.len()));
+            self.prims.extend_from_slice(&part.prims);
+            self.tris.extend_from_slice(&part.tris);
+            self.ends.push((self.prims.len(), self.tris.len()));
         }
-        encoded
     }
 
     pub fn push(&mut self, shape: &Shape) {
@@ -268,11 +266,13 @@ impl Scene {
     }
 
     pub fn insert(&mut self, layer: LayerId, shape: &Shape) -> Handle {
-        self.insert_encoded(layer, shape, None)
+        let id = self.new_slot();
+        self.encode(shape, id);
+        self.place(layer, id, Some(shape))
     }
 
-    fn insert_encoded(&mut self, layer: LayerId, shape: &Shape, encoded: Option<(&Encoded, usize)>) -> Handle {
-        let id = match self.free_slots.pop() {
+    fn new_slot(&mut self) -> u32 {
+        match self.free_slots.pop() {
             Some(id) => id,
             None => {
                 self.slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
@@ -284,22 +284,15 @@ impl Scene {
                 self.tints.alloc(&[0]);
                 id
             }
-        };
-        match encoded {
-            Some((encoded, k)) => {
-                let (prims, tris) = encoded.part(k);
-                self.scratch_prims.clear();
-                self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
-                self.scratch_tris.clear();
-                self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
-            }
-            None => self.encode(shape, id),
         }
+    }
+
+    fn place(&mut self, layer: LayerId, id: u32, shape: Option<&Shape>) -> Handle {
         let target = &mut self.layers[layer.0 as usize];
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
         self.slots[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
-        self.place_image(layer.0, id, Some(shape));
+        self.place_image(layer.0, id, shape);
         self.write_emphasis(id, Emphasis::Normal);
         self.lods.write(id, [0.0; 2]);
         self.tints.write(id, 0);
@@ -340,7 +333,7 @@ impl Scene {
                 let (prims, tris) = parts[p as usize].part(k as usize);
                 layer.prims.items.extend(prims.iter().map(|q| GpuPrim { shape: id, ..*q }));
                 layer.tris.items.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
-                if let Shape::Image { min, max, image } = inserts[id as usize].shape {
+                if let Some(Shape::Image { min, max, image }) = inserts[id as usize].image {
                     layer.images.push(PlacedImage { handle: id, min: *min, max: *max, image: image.clone() });
                     layer.images_dirty = true;
                 }
@@ -371,8 +364,14 @@ impl Scene {
         handle
     }
 
-    pub fn insert_lod_encoded(&mut self, layer: LayerId, shape: &Shape, encoded: &Encoded, k: usize, lod: f64, fade: f64) -> Handle {
-        let handle = self.insert_encoded(layer, shape, Some((encoded, k)));
+    pub fn insert_lod_encoded(&mut self, layer: LayerId, image: Option<&Shape>, encoded: &Encoded, k: usize, lod: f64, fade: f64) -> Handle {
+        let id = self.new_slot();
+        let (prims, tris) = encoded.part(k);
+        self.scratch_prims.clear();
+        self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
+        self.scratch_tris.clear();
+        self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+        let handle = self.place(layer, id, image);
         self.lods.write(handle.0, [lod as f32, fade as f32]);
         handle
     }

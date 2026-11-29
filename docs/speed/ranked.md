@@ -7,7 +7,7 @@ The orchestrator of the speed phase keeps this list. Source of each number: `doc
 | Rank | Item | Measured now | Target | Branch | State |
 | --- | --- | --- | --- | --- | --- |
 | A1 | Click freezes the app at button release: 5 of 15 single clicks | 2.8 to 24.5 s, both adapters | every click frame under 8.33 ms; work that is longer runs off the frame with feedback | `speed/click` | in work |
-| A2 | `BoardScene::build` and the CPU part of the first frame | 2,495 to 2,881 ms; vme-wren 5,470 ms; first frame CPU 732 ms | under 500 ms on jetson (all cores, same scene bytes) | `speed/scene-build` | in work |
+| A2 | `BoardScene::build` and the CPU part of the first frame | 2,495 to 2,881 ms; vme-wren 5,470 ms; first frame CPU 732 ms | under 500 ms on jetson (all cores, same scene bytes) | `speed/scene-build` | merged 2026-11-29: build 2,646 to 490-684 ms (orchestrator's run), vme-wren 5,807 to 1,235 ms (agent); scene digests equal on 30 boards. Rest: one earcut of a 167,342-point polygon, 0.7 to 1.0 s |
 | A3 | GPU time of a frame on the UHD 770 | scene pass 49 ms, UI and composite 23 to 28 ms: 13 frames a second | under 16.7 ms for the sum | `speed/uhd-gpu` | in work |
 | A4 | Engine open of a board | 2,120 ms (the parse alone is 553 ms); vme-wren 4,773 ms | waits for the batch scoreboard (load against KiCad) | | not started |
 | A5 | Connectivity build at open | 991 ms; vme-wren 4,204 ms | waits for the batch scoreboard | | not started |
@@ -17,3 +17,5 @@ The orchestrator of the speed phase keeps this list. Source of each number: `doc
 | A9 | Memory at rest | 1,352 MB (RTX), 2,111 MB (UHD 770) | after A2 (scene data layout) | | not started |
 
 The batch side gets its rows when `cargo xtask bench` has run.
+
+Found by A2, not ranked yet: the headless first frame waits for the connectivity thread (`take_connected`), so open is now bound by engine open plus connectivity (A4, A5); a triangulation cache for zone repaints at a layer toggle (200 to 370 ms on jetson); an allocator for the app (the Windows heap slows repeated builds).

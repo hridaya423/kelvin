@@ -83,9 +83,12 @@ fn composite_fragment(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f3
             continue;
         }
         for (; i < end; i += 1u) {
-            let tone = tones[i];
-            let head = tone.head;
+            let head = tones[i].head;
             let cover = vec2<f32>(lane_of(texel, head.y), select(0.0, lane_of(texel, head.z), head.z >= 0));
+            if head.w == 0 && cover.x <= 0.0 {
+                continue;
+            }
+            let tone = tones[i];
             if head.w == 0 {
                 out = over(out, tone, cover, px);
                 continue;

@@ -12,6 +12,9 @@ const PLACEMENT_STRIDE: u64 = 256;
 const PLACEMENTS: u32 = 16;
 const HIGHLIGHT_LIFT: f32 = 0.55;
 const TARGET_STEP: u32 = 256;
+const CULL_GROUP: u32 = 64;
+const CULL_WHEN_SEEN_BELOW: f64 = 0.85;
+const DRAW_STRIDE: u64 = 256;
 const SHRINK_SLACK: u32 = 3 * TARGET_STEP;
 
 fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> (u32, u32) {
@@ -43,6 +46,11 @@ pub struct Renderer {
     max_binding: u64,
     pub overflow: Option<Overflow>,
     prim_pipelines: [wgpu::RenderPipeline; 6],
+    listed_pipelines: [wgpu::RenderPipeline; 6],
+    cull_pipeline: wgpu::ComputePipeline,
+    list_layout: wgpu::BindGroupLayout,
+    cull_layout: wgpu::BindGroupLayout,
+    culls: Option<Culls>,
     tri_pipelines: [wgpu::RenderPipeline; 6],
     tint_pipelines: [wgpu::RenderPipeline; 2],
     composite_shader: wgpu::ShaderModule,
@@ -95,6 +103,7 @@ struct LayerBuffers {
     tri_count: u32,
     images: Vec<GpuImage>,
     lod_floor: f32,
+    extent: Extent,
     scanned: bool,
 }
 
@@ -111,6 +120,12 @@ struct Quad {
     rect: [f32; 4],
     target_size: [f32; 2],
     pad: [f32; 2],
+}
+
+struct Culls {
+    counts: Vec<u32>,
+    draws: wgpu::Buffer,
+    binds: Vec<(wgpu::BindGroup, wgpu::BindGroup)>,
 }
 
 struct Board {
@@ -230,13 +245,26 @@ impl Renderer {
             bind_group_layouts: &[Some(&shared_layout), Some(&layer_layout)],
             immediate_size: 0,
         });
+        let list_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("kelvin list"), entries: &[storage(0)] });
+        let writable = |binding| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::COMPUTE, ty: buffer_type(wgpu::BufferBindingType::Storage { read_only: false }, false), count: None };
+        let cull_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("kelvin cull"), entries: &[writable(1), writable(2)] });
+        let listed_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kelvin listed"),
+            bind_group_layouts: &[Some(&shared_layout), Some(&layer_layout), Some(&list_layout)],
+            immediate_size: 0,
+        });
+        let cull_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("kelvin cull"),
+            bind_group_layouts: &[Some(&shared_layout), Some(&layer_layout), Some(&cull_layout)],
+            immediate_size: 0,
+        });
         let single = [wgpu::ColorWrites::RED, wgpu::ColorWrites::GREEN, wgpu::ColorWrites::BLUE, wgpu::ColorWrites::ALPHA];
         let paired = [wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN, wgpu::ColorWrites::BLUE | wgpu::ColorWrites::ALPHA];
-        let coverage_pipeline = |vertex: &str, fragment: &str, topology, mask| {
+        let coverage_pipeline = |layout: &wgpu::PipelineLayout, vertex: &str, fragment: &str, topology, mask| {
             let max = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(vertex),
-                layout: Some(&coverage_pipeline_layout),
+                layout: Some(layout),
                 vertex: wgpu::VertexState { module: &coverage_shader, entry_point: Some(vertex), compilation_options: Default::default(), buffers: &[] },
                 primitive: wgpu::PrimitiveState { topology, ..Default::default() },
                 depth_stencil: None,
@@ -275,13 +303,22 @@ impl Renderer {
         };
         let strip = wgpu::PrimitiveTopology::TriangleStrip;
         let list = wgpu::PrimitiveTopology::TriangleList;
-        let pipelines = |vertex: &str, cover: &str, lit: &str, topology| {
-            let [r, g, b, a] = single.map(|m| coverage_pipeline(vertex, cover, topology, m));
-            let [rg, ba] = paired.map(|m| coverage_pipeline(vertex, lit, topology, m));
+        let pipelines = |layout: &wgpu::PipelineLayout, vertex: &str, cover: &str, lit: &str, topology| {
+            let [r, g, b, a] = single.map(|m| coverage_pipeline(layout, vertex, cover, topology, m));
+            let [rg, ba] = paired.map(|m| coverage_pipeline(layout, vertex, lit, topology, m));
             [r, g, b, a, rg, ba]
         };
-        let prim_pipelines = pipelines("prim_vertex", "prim_cover_fragment", "prim_fragment", strip);
-        let tri_pipelines = pipelines("tri_vertex", "tri_cover_fragment", "tri_fragment", list);
+        let prim_pipelines = pipelines(&coverage_pipeline_layout, "prim_vertex", "prim_cover_fragment", "prim_fragment", strip);
+        let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment", "prim_fragment", strip);
+        let tri_pipelines = pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment", "tri_fragment", list);
+        let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("kelvin cull"),
+            layout: Some(&cull_pipeline_layout),
+            module: &coverage_shader,
+            entry_point: Some("cull_prims"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
         let tint_pipelines = [tint_pipeline("prim_vertex", "prim_tint_fragment", strip), tint_pipeline("tri_vertex", "tri_tint_fragment", list)];
         let view = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("kelvin view"),
@@ -310,6 +347,11 @@ impl Renderer {
             paint: None,
             painted: Vec::new(),
             prim_pipelines,
+            listed_pipelines,
+            cull_pipeline,
+            list_layout,
+            cull_layout,
+            culls: None,
             tri_pipelines,
             tint_pipelines,
             composite_shader,
@@ -395,7 +437,7 @@ impl Renderer {
             let tris = Grown::new(device, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
             let palette = Grown::new(device, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
             let bind = layer_bind(device, &self.layer_layout, &prims, &tris, &palette);
-            self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, scanned: false });
+            self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false });
         }
         if let Some(images) = images {
             let uploaded = images.iter().map(|placed| self.upload_image(device, queue, placed)).collect();
@@ -403,9 +445,12 @@ impl Renderer {
         }
         let layer = &mut self.layers[index];
         let whole = [0..u32::MAX];
-        layer.lod_floor = match &dirty {
-            Some((p, t)) if layer.scanned => layer.lod_floor.min(lod_floor(prims, tris, p, t, lods)),
-            _ => lod_floor(prims, tris, &whole, &whole, lods),
+        (layer.lod_floor, layer.extent) = match &dirty {
+            Some((p, t)) if layer.scanned => {
+                let (floor, extent) = scan_layer(prims, tris, p, t, lods);
+                (layer.lod_floor.min(floor), layer.extent.join(extent))
+            }
+            _ => scan_layer(prims, tris, &whole, &whole, lods),
         };
         layer.scanned = true;
         let (prim_dirty, tri_dirty) = match dirty {
@@ -415,7 +460,7 @@ impl Renderer {
         let grew_prims = layer.prims.write(device, queue, prims, prim_dirty);
         let grew_tris = layer.tris.write(device, queue, tris, tri_dirty);
         if grew_prims || grew_tris {
-            layer.lod_floor = lod_floor(prims, tris, &whole, &whole, lods);
+            (layer.lod_floor, layer.extent) = scan_layer(prims, tris, &whole, &whole, lods);
         }
         let mut grew_palette = false;
         if let Some(palette) = palette {
@@ -496,7 +541,8 @@ impl Renderer {
                 style.visible && style.opacity > 0.0 && gpu.prim_count + gpu.tri_count > 0
             })
             .collect();
-        let hidden = |i: usize| scene.lod_scale <= self.layers[i].lod_floor;
+        let hidden_by_lod: Vec<bool> = self.layers.iter().map(|l| scene.lod_scale <= l.lod_floor).collect();
+        let hidden = |i: usize| hidden_by_lod[i];
         let painted = |i: usize| !self.layers[i].images.is_empty() || self.layers[i].tinted;
         let group = |index: Option<&usize>| index.and_then(|&j| scene.layers[j].knockout).map(|k| k.group);
         let visible: Vec<(usize, bool)> = order
@@ -590,6 +636,22 @@ impl Renderer {
                 ],
             }));
         }
+        let groups_limit = device.limits().max_compute_workgroups_per_dimension;
+        let half = [f64::from(size.0) / 2.0 / camera.pixels_per_nm, f64::from(size.1) / 2.0 / camera.pixels_per_nm];
+        let window = Extent { lo: [camera.center[0] - half[0], camera.center[1] - half[1]], hi: [camera.center[0] + half[0], camera.center[1] + half[1]] };
+        let mostly_off_screen = |extent: Extent| {
+            let seen = Extent { lo: [extent.lo[0].max(window.lo[0]), extent.lo[1].max(window.lo[1])], hi: [extent.hi[0].min(window.hi[0]), extent.hi[1].min(window.hi[1])] };
+            seen.area() < extent.area() * CULL_WHEN_SEEN_BELOW
+        };
+        let culled: Vec<bool> = (0..self.layers.len())
+            .map(|i| {
+                let layer = &self.layers[i];
+                layer.prim_count > 0 && layer.prim_count.div_ceil(CULL_GROUP) <= groups_limit && mostly_off_screen(layer.extent)
+            })
+            .collect();
+        let culling: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| culled[i] && !hidden(i)).collect();
+        self.cull(device, queue, encoder, &culling);
+        let culls = self.culls.as_ref().expect("cull buffers made in cull");
         let coverage = self.coverage.as_ref().expect("coverage target made above");
         let mut next = visible.iter().zip(&channels).peekable();
         for (slice, view) in coverage.slices.iter().enumerate().take(slices as usize) {
@@ -615,7 +677,11 @@ impl Renderer {
                 let pipeline = if lit { 4 + (channel % 4) as usize / 2 } else { (channel % 4) as usize };
                 let layer = &self.layers[index];
                 pass.set_bind_group(1, &layer.bind, &[]);
-                if layer.prim_count > 0 {
+                if culled[index] {
+                    pass.set_pipeline(&self.listed_pipelines[pipeline]);
+                    pass.set_bind_group(2, &culls.binds[index].1, &[]);
+                    pass.draw_indirect(&culls.draws, index as u64 * DRAW_STRIDE);
+                } else if layer.prim_count > 0 {
                     pass.set_pipeline(&self.prim_pipelines[pipeline]);
                     pass.draw(0..4, 0..layer.prim_count);
                 }
@@ -628,6 +694,59 @@ impl Renderer {
         self.render_paint(queue, encoder, camera, size);
         if let Some((format, linear)) = self.target {
             self.compose_board(device, queue, encoder, format, linear, capacity);
+        }
+    }
+
+    fn cull(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, encoder: &mut wgpu::CommandEncoder, layers: &[usize]) {
+        let counts: Vec<u32> = self.layers.iter().map(|l| l.prim_count).collect();
+        if self.culls.as_ref().is_none_or(|c| c.counts != counts) {
+            let rooms: Vec<u64> = counts.iter().map(|&n| u64::from(n.max(1).div_ceil(CULL_GROUP) * CULL_GROUP) * 4).collect();
+            let list = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("kelvin cull list"),
+                size: rooms.iter().sum::<u64>().max(4),
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            });
+            let draws = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("kelvin cull draws"),
+                size: (counts.len().max(1) as u64) * DRAW_STRIDE,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            let mut start = 0;
+            let binds = rooms
+                .iter()
+                .enumerate()
+                .map(|(i, &room)| {
+                    let region = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &list, offset: start, size: wgpu::BufferSize::new(room) });
+                    let draw = wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &draws, offset: i as u64 * DRAW_STRIDE, size: wgpu::BufferSize::new(32) });
+                    start += room;
+                    let cull = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("kelvin cull"),
+                        layout: &self.cull_layout,
+                        entries: &[wgpu::BindGroupEntry { binding: 1, resource: region.clone() }, wgpu::BindGroupEntry { binding: 2, resource: draw }],
+                    });
+                    let listed = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin list"), layout: &self.list_layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: region }] });
+                    (cull, listed)
+                })
+                .collect();
+            self.culls = Some(Culls { counts, draws, binds });
+        }
+        let culls = self.culls.as_ref().expect("cull buffers made above");
+        let mut draws = vec![0u32; culls.counts.len() * DRAW_STRIDE as usize / 4];
+        for (i, &count) in culls.counts.iter().enumerate() {
+            let at = i * DRAW_STRIDE as usize / 4;
+            draws[at] = 4;
+            draws[at + 4] = count;
+        }
+        queue.write_buffer(&culls.draws, 0, bytemuck::cast_slice(&draws));
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("kelvin cull"), timestamp_writes: None });
+        pass.set_pipeline(&self.cull_pipeline);
+        pass.set_bind_group(0, self.shared.as_ref(), &[]);
+        for &i in layers {
+            pass.set_bind_group(1, &self.layers[i].bind, &[]);
+            pass.set_bind_group(2, &culls.binds[i].0, &[]);
+            pass.dispatch_workgroups(culls.counts[i].div_ceil(CULL_GROUP), 1, 1);
         }
     }
 
@@ -900,12 +1019,35 @@ impl Coverage {
     }
 }
 
-fn lod_floor(prims: &[GpuPrim], tris: &[GpuTri], prim_ranges: &[Range<u32>], tri_ranges: &[Range<u32>], lods: &[[f32; 2]]) -> f32 {
+#[derive(Clone, Copy)]
+struct Extent {
+    lo: [f64; 2],
+    hi: [f64; 2],
+}
+
+impl Extent {
+    const EMPTY: Extent = Extent { lo: [f64::INFINITY; 2], hi: [f64::NEG_INFINITY; 2] };
+
+    fn join(self, other: Extent) -> Extent {
+        Extent { lo: [self.lo[0].min(other.lo[0]), self.lo[1].min(other.lo[1])], hi: [self.hi[0].max(other.hi[0]), self.hi[1].max(other.hi[1])] }
+    }
+
+    fn add(self, p: [i32; 2]) -> Extent {
+        let p = [f64::from(p[0]), f64::from(p[1])];
+        Extent { lo: [self.lo[0].min(p[0]), self.lo[1].min(p[1])], hi: [self.hi[0].max(p[0]), self.hi[1].max(p[1])] }
+    }
+
+    fn area(self) -> f64 {
+        (self.hi[0] - self.lo[0]).max(0.0) * (self.hi[1] - self.lo[1]).max(0.0)
+    }
+}
+
+fn scan_layer(prims: &[GpuPrim], tris: &[GpuTri], prim_ranges: &[Range<u32>], tri_ranges: &[Range<u32>], lods: &[[f32; 2]]) -> (f32, Extent) {
     let shape_lod = |shape: u32| lods.get(shape as usize).map_or(f32::NEG_INFINITY, |l| l[0]);
     let clip = |len: usize, r: &Range<u32>| (r.start as usize).min(len)..(r.end as usize).min(len);
-    let live_prims = prim_ranges.iter().flat_map(|r| &prims[clip(prims.len(), r)]).filter(|p| p.kind & 0xFF != 0).map(|p| shape_lod(p.shape));
-    let all_tris = tri_ranges.iter().flat_map(|r| &tris[clip(tris.len(), r)]).map(|t| shape_lod(t.shape));
-    live_prims.chain(all_tris).fold(f32::INFINITY, f32::min)
+    let live_prims = prim_ranges.iter().flat_map(|r| &prims[clip(prims.len(), r)]).filter(|p| p.kind & 0xFF != 0).map(|p| (shape_lod(p.shape), p.p0));
+    let all_tris = tri_ranges.iter().flat_map(|r| &tris[clip(tris.len(), r)]).map(|t| (shape_lod(t.shape), t.v[0]));
+    live_prims.chain(all_tris).fold((f32::INFINITY, Extent::EMPTY), |(floor, extent), (lod, at)| (floor.min(lod), extent.add(at)))
 }
 
 fn storage_buffer(device: &wgpu::Device, label: &'static str, bytes: u64) -> wgpu::Buffer {
@@ -938,7 +1080,7 @@ fn buffer_type(ty: wgpu::BufferBindingType, has_dynamic_offset: bool) -> wgpu::B
 }
 
 fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
-    wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT, ty, count: None }
+    wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::COMPUTE, ty, count: None }
 }
 
 #[cfg(test)]

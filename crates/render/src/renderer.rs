@@ -233,7 +233,8 @@ struct Pending {
     view: View,
     camera: Camera,
     culled: Vec<bool>,
-    budget: f64,
+    parts_left: u32,
+    left: f64,
     total: f64,
     bands: u32,
     slices_done: u32,
@@ -951,7 +952,7 @@ impl Renderer {
         }
         let moved = shift.zip(previous).map(|(k, p)| [k[0] - p[0], k[1] - p[1]]);
         let reuse = moved.filter(|d| kept && !changed && !continuing && same_rest && *d != [0, 0] && d[0].unsigned_abs() < size.0 && d[1].unsigned_abs() < size.1);
-        let parts = self.full_ms.map_or(1, |ms| (ms / PART_BUDGET_MS).ceil().max(1.0) as u32);
+        let parts = self.full_ms.map_or(1, |ms| (ms / PART_BUDGET_MS).round().max(1.0) as u32);
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
         let split = continuing || (reuse.is_none() && !edited && parts > 1 && preview);
         if split && !continuing && !still {
@@ -991,7 +992,7 @@ impl Renderer {
                 let total = units.iter().sum::<f64>() + composite_units;
                 let budget = total / f64::from(parts);
                 let bands = (composite_units / budget).ceil().clamp(1.0, f64::from(size.1)) as u32;
-                self.pending = Some(Pending { key: self.key.clone(), view, camera: *camera, culled: culled.clone(), budget, total, bands, slices_done: 0, bands_done: 0 });
+                self.pending = Some(Pending { key: self.key.clone(), view, camera: *camera, culled: culled.clone(), parts_left: parts, left: total, total, bands, slices_done: 0, bands_done: 0 });
                 self.slices_key = None;
                 queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
                 if !culling.is_empty() {
@@ -1002,8 +1003,9 @@ impl Renderer {
             let mut pending = self.pending.take().expect("a split draw has its pending frame");
             queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&pending.view));
             let mut spent = 0.0;
+            let budget = if pending.parts_left > 1 { pending.left / f64::from(pending.parts_left) } else { f64::INFINITY };
             let first = pending.slices_done;
-            while pending.slices_done < slices && (spent == 0.0 || spent + units[pending.slices_done as usize] <= pending.budget) {
+            while pending.slices_done < slices && (spent == 0.0 || spent + units[pending.slices_done as usize] / 2.0 <= budget) {
                 spent += units[pending.slices_done as usize];
                 pending.slices_done += 1;
             }
@@ -1011,7 +1013,7 @@ impl Renderer {
             if pending.slices_done == slices {
                 let band = composite_units / f64::from(pending.bands);
                 let first = pending.bands_done;
-                while pending.bands_done < pending.bands && (spent == 0.0 || spent + band <= pending.budget) {
+                while pending.bands_done < pending.bands && (spent == 0.0 || spent + band / 2.0 <= budget) {
                     spent += band;
                     pending.bands_done += 1;
                 }
@@ -1021,6 +1023,8 @@ impl Renderer {
                 self.compose_board(device, queue, encoder, format, linear, capacity, Some(&bands), true);
             }
             self.share = (spent / pending.total) as f32;
+            pending.left -= spent;
+            pending.parts_left = pending.parts_left.saturating_sub(1).max(1);
             if pending.bands_done < pending.bands {
                 self.pending = Some(pending);
                 return;
@@ -1145,7 +1149,8 @@ impl Renderer {
         let half = [f64::from(size.0) / 2.0 / camera.pixels_per_nm, f64::from(size.1) / 2.0 / camera.pixels_per_nm];
         let window = Extent { lo: [camera.center[0] - half[0], camera.center[1] - half[1]], hi: [camera.center[0] + half[0], camera.center[1] + half[1]] };
         let inside = extent.area() > 0.0 && (0..2).all(|k| extent.lo[k] >= window.lo[k] && extent.hi[k] <= window.hi[k]);
-        if inside {
+        let wider = self.overview.as_ref().is_none_or(|o| camera.pixels_per_nm <= o.camera.pixels_per_nm);
+        if inside || wider {
             let (format, linear, capacity) = (board.format, board.linear, board.size);
             if self.overview.as_ref().is_none_or(|o| o.format != format || o.linear != linear || o.size != capacity) {
                 self.overview = Some(self.make_board(device, format, linear, capacity));

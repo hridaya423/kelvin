@@ -538,6 +538,60 @@ mod tests {
         }
     }
 
+    fn edited_against_whole(mirror: bool, edit: &mut dyn FnMut(usize, &mut Scene, &[crate::scene::Handle])) -> (usize, usize) {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let mut scene = busy_scene(mirror);
+        scene.dim_normal = true;
+        let probe = scene.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
+        let handles: Vec<crate::scene::Handle> = (0..6).map(|k| scene.insert(probe, &Shape::Circle { center: V2::new(-500_000 + k * 190_000, 300_000), radius: 30_000 })).collect();
+        scene.set_emphasis(handles[5], crate::scene::Emphasis::Highlight);
+        let before = render_rgba(&scene, &camera, size);
+        let mut step = |frame: usize, s: &mut Scene| edit(frame.saturating_sub(1), s, &handles);
+        let edited = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 5], size, false, None, false);
+        let whole = render_rgba(&scene, &camera, size);
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        (differ(&before, &whole), differ(&edited, &whole))
+    }
+
+    #[test]
+    fn a_selection_drawn_in_place_equals_a_whole_draw_of_the_selected_scene() {
+        for mirror in [false, true] {
+            let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {
+                use crate::scene::Emphasis;
+                match frame {
+                    1 => scene.set_emphasis(handles[0], Emphasis::Highlight),
+                    2 => {
+                        scene.set_emphasis(handles[0], Emphasis::Normal);
+                        scene.set_emphasis(handles[3], Emphasis::Highlight);
+                    }
+                    _ => {}
+                }
+            });
+            assert!(changed > 20, "the selection changes the picture: {changed} pixels, mirror {mirror}");
+            assert_eq!(wrong, 0, "pixels that differ between the selection drawn in place and a whole draw, mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn an_edit_drawn_in_place_equals_a_whole_draw_of_the_edited_scene() {
+        for mirror in [false, true] {
+            let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| match frame {
+                1 => scene.translate(handles[1], V2::new(60_000, -40_000)),
+                2 => {
+                    scene.remove(handles[2]);
+                    scene.replace(handles[4], &Shape::Segment { a: V2::new(200_000, 100_000), b: V2::new(400_000, 350_000), width: 20_000 });
+                }
+                3 => {
+                    scene.insert(crate::scene::LayerId(0), &Shape::Circle { center: V2::new(-300_000, -200_000), radius: 50_000 });
+                }
+                _ => {}
+            });
+            assert!(changed > 20, "the edit changes the picture: {changed} pixels, mirror {mirror}");
+            assert_eq!(wrong, 0, "pixels that differ between the edit drawn in place and a whole draw, mirror {mirror}");
+        }
+    }
+
     #[test]
     fn a_highlighted_tinted_shape_lifts_its_colour_toward_white_and_the_shape_beside_it_keeps_its_own() {
         let size = (64, 64);

@@ -46,6 +46,7 @@ pub struct Renderer {
     max_binding: u64,
     pub overflow: Option<Overflow>,
     prim_pipelines: [wgpu::RenderPipeline; 6],
+    clear_pipeline: wgpu::RenderPipeline,
     listed_pipelines: [wgpu::RenderPipeline; 6],
     cull_pipeline: wgpu::ComputePipeline,
     list_layout: wgpu::BindGroupLayout,
@@ -311,6 +312,23 @@ impl Renderer {
         let prim_pipelines = pipelines(&coverage_pipeline_layout, "prim_vertex", "prim_cover_fragment", "prim_fragment", strip);
         let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment", "prim_fragment", strip);
         let tri_pipelines = pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment", "tri_fragment", list);
+        let clear_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kelvin clear"), bind_group_layouts: &[], immediate_size: 0 });
+        let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("kelvin clear"),
+            layout: Some(&clear_layout),
+            vertex: wgpu::VertexState { module: &coverage_shader, entry_point: Some("clear_vertex"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &coverage_shader,
+                entry_point: Some("clear_fragment"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: COVERAGE_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let cull_pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("kelvin cull"),
             layout: Some(&cull_pipeline_layout),
@@ -347,6 +365,7 @@ impl Renderer {
             paint: None,
             painted: Vec::new(),
             prim_pipelines,
+            clear_pipeline,
             listed_pipelines,
             cull_pipeline,
             list_layout,
@@ -650,8 +669,9 @@ impl Renderer {
             })
             .collect();
         let culling: Vec<usize> = visible.iter().map(|&(i, _)| i).filter(|&i| culled[i] && !hidden(i)).collect();
-        self.cull(device, queue, encoder, &culling);
-        let culls = self.culls.as_ref().expect("cull buffers made in cull");
+        if !culling.is_empty() {
+            self.cull(device, queue, encoder, &culling);
+        }
         let coverage = self.coverage.as_ref().expect("coverage target made above");
         let mut next = visible.iter().zip(&channels).peekable();
         for (slice, view) in coverage.slices.iter().enumerate().take(slices as usize) {
@@ -661,7 +681,7 @@ impl Renderer {
                     view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -669,6 +689,8 @@ impl Renderer {
                 multiview_mask: None,
             });
             pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
+            pass.set_pipeline(&self.clear_pipeline);
+            pass.draw(0..3, 0..1);
             pass.set_bind_group(0, self.shared.as_ref(), &[]);
             while let Some((&(index, _), &(channel, lit))) = next.next_if(|item| item.1.0 / 4 == slice as u32) {
                 if hidden(index) {
@@ -677,7 +699,7 @@ impl Renderer {
                 let pipeline = if lit { 4 + (channel % 4) as usize / 2 } else { (channel % 4) as usize };
                 let layer = &self.layers[index];
                 pass.set_bind_group(1, &layer.bind, &[]);
-                if culled[index] {
+                if let Some(culls) = self.culls.as_ref().filter(|_| culled[index]) {
                     pass.set_pipeline(&self.listed_pipelines[pipeline]);
                     pass.set_bind_group(2, &culls.binds[index].1, &[]);
                     pass.draw_indirect(&culls.draws, index as u64 * DRAW_STRIDE);

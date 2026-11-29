@@ -5,7 +5,12 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::{render_timings, Camera};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)]";
+
+fn mm_box(value: &str) -> (V2, V2) {
+    let v: Vec<i32> = value.split(',').map(|s| (s.parse::<f64>().expect("box number") * 1e6).round() as i32).collect();
+    (V2::new(v[0].min(v[2]), v[1].min(v[3])), V2::new(v[0].max(v[2]), v[1].max(v[3])))
+}
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -22,6 +27,10 @@ fn main() {
     let mut zoom_steps = 0usize;
     let mut resize = 0usize;
     let mut split = false;
+    let mut select: Option<(V2, V2)> = None;
+    let mut moved: Option<(V2, V2)> = None;
+    let mut dim = false;
+    let mut keep: Option<(V2, V2)> = None;
     let mut i = 1;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -41,6 +50,13 @@ fn main() {
                 split = true;
                 i -= 1;
             }
+            "--dim" => {
+                dim = true;
+                i -= 1;
+            }
+            "--select" => select = Some(mm_box(&value)),
+            "--move" => moved = Some(mm_box(&value)),
+            "--keep" => keep = Some(mm_box(&value)),
             other => panic!("unknown option {other}\n{USAGE}"),
         }
         i += 2;
@@ -71,7 +87,7 @@ fn main() {
         builds.push(started.elapsed().as_secs_f64() * 1e3);
     }
     builds.remove(0);
-    let scene = built.expect("a scene is built");
+    let mut scene = built.expect("a scene is built");
     if let Some(path) = digest_path {
         let started = Instant::now();
         scene.scene.build_hit_index();
@@ -91,6 +107,34 @@ fn main() {
     }
     let rest_frames = 64;
     let warm = 3;
+    scene.scene.dim_normal = dim;
+    let pick = |area: Option<(V2, V2)>| -> Vec<kelvin_render::Handle> {
+        area.map_or(Vec::new(), |(lo, hi)| {
+            let inside = |h: &kelvin_render::Handle| scene.scene.bounds(*h).is_some_and(|(a, b)| a.x >= lo.x && a.y >= lo.y && b.x <= hi.x && b.y <= hi.y);
+            scene.scene.query(lo, hi).into_iter().filter(inside).collect()
+        })
+    };
+    let picked = pick(select.or(moved));
+    for h in pick(keep) {
+        scene.scene.set_emphasis(h, kelvin_render::Emphasis::Highlight);
+    }
+    let editing = select.is_some() || moved.is_some();
+    if editing {
+        pan = 0.0;
+    }
+    let mut edit = |frame: usize, s: &mut kelvin_render::Scene| {
+        if frame < warm {
+            return;
+        }
+        let on = (frame - warm) % 2 == 0;
+        for &h in &picked {
+            if select.is_some() {
+                s.set_emphasis(h, if on { kelvin_render::Emphasis::Highlight } else { kelvin_render::Emphasis::Normal });
+            } else {
+                s.translate(h, V2::new(if on { 100_000 } else { -100_000 }, 0));
+            }
+        }
+    };
     let sequence: Vec<(Camera, (u32, u32))> = if zoom_steps > 0 || resize > 0 {
         let mut at = camera;
         let start = std::iter::repeat_n((camera, size), warm);
@@ -116,7 +160,23 @@ fn main() {
             })
             .collect()
     };
-    let mut times = render_timings(&scene.scene, &sequence, split);
+    let mut times = render_timings(&mut scene.scene, &sequence, split, &mut edit);
+    if editing {
+        let mut gpu: Vec<f64> = times[warm..].iter().filter_map(|t| t.gpu).collect();
+        gpu.sort_by(f64::total_cmp);
+        println!(
+            "{} frames ({} shapes): GPU p50 {:.2} ms, max {:.2} ms; first frame {:.2} ms; at {}x{} zoom {zoom} dim {dim}",
+            if select.is_some() { "selection" } else { "move" },
+            picked.len(),
+            gpu[gpu.len() / 2],
+            gpu[gpu.len() - 1],
+            times[0].gpu.unwrap_or(f64::NAN),
+            size.0,
+            size.1
+        );
+        return;
+    }
+    println!("first frame GPU {:.2} ms", times[0].gpu.unwrap_or(f64::NAN));
     if zoom_steps > 0 || resize > 0 {
         let gesture = &times[warm..warm + zoom_steps.max(resize)];
         let mut gpu: Vec<f64> = gesture.iter().filter_map(|t| t.gpu).collect();

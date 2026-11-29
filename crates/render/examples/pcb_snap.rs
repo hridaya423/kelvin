@@ -12,7 +12,7 @@ const TILE_FINE_PX: u32 = 4096;
 
 const USAGE: &str = "usage: pcb_snap <board.kicad_pcb> <out.png> [--size WxH] [--scale N] [--palette kelvin|kicad|classic] \
 [--layers L1,L2,..] [--hide-elements id,..] [--active LAYER] [--contrast normal|dimmed|hidden] [--flip] \
-[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N] [--pans dx,dy;dx,dy;.. (draw the view, then one frame for each camera move in pixels)] [--redraw-all (draw each of those frames whole)] [--zooms f;f;.. (one frame for each zoom by f about the centre)] [--split-ms MS (spread a full draw over frames as if it cost MS)] [--rest (draw the last view until nothing is pending)] [--last (draw only the last view, in one fresh frame)]";
+[--zones filled|outline|fracture|triangulation] [--view x0,y0,x1,y1 (mm)] [--plot] [--holes] [--mono] [--margin PX] [--pitch UM] [--supersample N] [--pans dx,dy;dx,dy;.. (draw the view, then one frame for each camera move in pixels)] [--redraw-all (draw each of those frames whole)] [--zooms f;f;.. (one frame for each zoom by f about the centre)] [--split-ms MS (spread a full draw over frames as if it cost MS)] [--rest (draw the last view until nothing is pending)] [--last (draw only the last view, in one fresh frame)] [--select x0,y0,x1,y1 (mm; highlight the shapes in the box after the first frame)] [--move dx,dy (mm; move the shapes of the box after the first frame)] [--dim (dim the shapes that are not highlighted)] [--keep x0,y0,x1,y1 (mm; highlight the shapes in the box from the start)]";
 
 fn layer(name: &str) -> PcbLayerId {
     PcbLayerId::name_to_layer(name).unwrap_or_else(|| panic!("unknown layer {name}"))
@@ -41,6 +41,10 @@ fn main() {
     let mut split_ms: Option<f32> = None;
     let mut rest = false;
     let mut last = false;
+    let mut select: Option<[f64; 4]> = None;
+    let mut shift: Option<V2> = None;
+    let mut dim = false;
+    let mut keep: Option<[f64; 4]> = None;
     let mut i = 2;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -93,6 +97,23 @@ fn main() {
             }
             "--zooms" => zooms = value.split(';').map(|f| f.parse().expect("--zooms f;f;..")).collect(),
             "--split-ms" => split_ms = Some(value.parse().expect("--split-ms MS")),
+            "--select" => {
+                let v: Vec<f64> = value.split(',').map(|s| s.parse().expect("--select number")).collect();
+                select = Some([v[0], v[1], v[2], v[3]]);
+            }
+            "--move" => {
+                let (x, y) = value.split_once(',').expect("--move dx,dy");
+                let mm = |v: &str| (v.parse::<f64>().expect("--move number") * 1e6).round() as i32;
+                shift = Some(V2::new(mm(x), mm(y)));
+            }
+            "--dim" => {
+                dim = true;
+                i -= 1;
+            }
+            "--keep" => {
+                let v: Vec<f64> = value.split(',').map(|s| s.parse().expect("--keep number")).collect();
+                keep = Some([v[0], v[1], v[2], v[3]]);
+            }
             "--last" => {
                 last = true;
                 i -= 1;
@@ -143,7 +164,8 @@ fn main() {
     let t_parse = t0.elapsed();
     let connectivity = kelvin_engine::pcb::connectivity::build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);
-    let flip = |p: V2| if view.flipped { V2::new(-p.x, p.y) } else { p };
+    let flipped = view.flipped;
+    let flip = move |p: V2| if flipped { V2::new(-p.x, p.y) } else { p };
     let (lo, hi) = match box_mm {
         Some([x0, y0, x1, y1]) => {
             let mm = |v: f64| (v * 1e6).round() as i32;
@@ -193,7 +215,33 @@ fn main() {
     }
     let t_build = t1.elapsed();
     let t2 = Instant::now();
-    let png = if !pans.is_empty() || !zooms.is_empty() {
+    let pick = |area: Option<[f64; 4]>| -> Vec<kelvin_render::Handle> { area.map_or(Vec::new(), |[x0, y0, x1, y1]| {
+        let mm = |v: f64| (v * 1e6).round() as i32;
+        let (a, b) = (flip(V2::new(mm(x0), mm(y0))), flip(V2::new(mm(x1), mm(y1))));
+        let (lo, hi) = (V2::new(a.x.min(b.x), a.y.min(b.y)), V2::new(a.x.max(b.x), a.y.max(b.y)));
+        let inside = |h: &kelvin_render::Handle| scene.scene.bounds(*h).is_some_and(|(a, b)| a.x >= lo.x && a.y >= lo.y && b.x <= hi.x && b.y <= hi.y);
+        scene.scene.query(lo, hi).into_iter().filter(inside).collect()
+    }) };
+    let picked = pick(select);
+    for h in pick(keep) {
+        scene.scene.set_emphasis(h, kelvin_render::Emphasis::Highlight);
+    }
+    scene.scene.dim_normal = dim;
+    let mut edit = |frame: usize, s: &mut kelvin_render::Scene| {
+        if frame != 1 {
+            return;
+        }
+        for &h in &picked {
+            match shift {
+                Some(by) => s.translate(h, by),
+                None => s.set_emphasis(h, kelvin_render::Emphasis::Highlight),
+            }
+        }
+    };
+    if last && select.is_some() {
+        edit(1, &mut scene.scene);
+    }
+    let png = if !pans.is_empty() || !zooms.is_empty() || (select.is_some() && !last) {
         let half = [f64::from(size.0) / 2.0, f64::from(size.1) / 2.0];
         let cameras: Vec<Camera> = std::iter::once(camera)
             .chain(pans.iter().scan(camera, |at, pan| {
@@ -208,8 +256,11 @@ fn main() {
         if last {
             render_png(&scene.scene, cameras.last().expect("one camera or more"), size)
         } else {
-            render_png_moves(&scene.scene, &cameras, size, redraw_all, split_ms, rest)
+            let cameras = if cameras.len() == 1 { vec![camera, camera] } else { cameras };
+            render_png_moves(&mut scene.scene, &cameras, size, redraw_all, split_ms, rest, &mut edit)
         }
+    } else if select.is_some() {
+        render_png(&scene.scene, &camera, size)
     } else if factor > 1 {
         supersampled_png(&scene.scene, &camera, size, factor)
     } else {

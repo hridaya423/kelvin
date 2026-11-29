@@ -11,6 +11,7 @@ use crate::hit::{self, HitIndex, join};
 const CHUNK: usize = 32;
 const PARALLEL_ENCODE_POINTS: usize = 20_000;
 const TRIS: u32 = 1 << 31;
+const DAMAGE_LIMIT: usize = 1 << 16;
 
 pub type Rgb = [f32; 3];
 
@@ -161,6 +162,7 @@ pub struct Scene {
     scratch_prims: Vec<GpuPrim>,
     scratch_tris: Vec<GpuTri>,
     index: OnceLock<HitIndex>,
+    damage: Option<Vec<(u32, (V2, V2))>>,
 }
 
 pub(crate) struct Layer {
@@ -203,6 +205,7 @@ impl Scene {
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             index: OnceLock::new(),
+            damage: None,
         }
     }
 
@@ -220,12 +223,14 @@ impl Scene {
         if target.palette != palette {
             target.palette = palette;
             target.palette_dirty = true;
+            self.damage = None;
         }
     }
 
     pub fn set_tint(&mut self, handle: Handle, tint: u32) {
         if self.tints.items[handle.0 as usize] != tint {
             self.tints.write(handle.0, tint);
+            self.damage_slot(handle.0);
         }
     }
 
@@ -298,6 +303,7 @@ impl Scene {
         self.lods.write(id, [0.0; 2]);
         self.tints.write(id, 0);
         self.place_box(id);
+        self.damage_slot(id);
         Handle(id)
     }
 
@@ -357,6 +363,7 @@ impl Scene {
         self.tints.items.extend(inserts.iter().map(|insert| insert.tint));
         self.tints.append_marked(inserts.len());
         self.index.take();
+        self.damage = None;
     }
 
     pub fn insert_lod(&mut self, layer: LayerId, shape: &Shape, lod: f64, fade: f64) -> Handle {
@@ -393,6 +400,7 @@ impl Scene {
     }
 
     pub fn replace(&mut self, handle: Handle, shape: &Shape) {
+        self.damage_slot(handle.0);
         self.encode(shape, handle.0);
         let slot = self.slots[handle.0 as usize].clone();
         let target = &mut self.layers[slot.layer as usize];
@@ -401,6 +409,7 @@ impl Scene {
         self.slots[handle.0 as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
         self.place_image(slot.layer, handle.0, Some(shape));
         self.place_box(handle.0);
+        self.damage_slot(handle.0);
     }
 
     fn place_box(&mut self, id: u32) {
@@ -440,6 +449,7 @@ impl Scene {
     }
 
     pub fn remove(&mut self, handle: Handle) {
+        self.damage_slot(handle.0);
         let slot = self.slots[handle.0 as usize].clone();
         let target = &mut self.layers[slot.layer as usize];
         target.prims.release(slot.prims);
@@ -456,6 +466,7 @@ impl Scene {
     }
 
     pub fn translate(&mut self, handle: Handle, by: V2) {
+        self.damage_slot(handle.0);
         let slot = self.slots[handle.0 as usize].clone();
         let layer = &mut self.layers[slot.layer as usize];
         let shift = |p: &mut [i32; 2]| {
@@ -484,6 +495,7 @@ impl Scene {
             layer.images_dirty = true;
         }
         self.place_box(handle.0);
+        self.damage_slot(handle.0);
     }
 
     fn index(&self) -> &HitIndex {
@@ -546,7 +558,22 @@ impl Scene {
         }
         if value != self.emphasis.items[word as usize] {
             self.emphasis.write(word, value);
+            self.damage_slot(id);
         }
+    }
+
+    fn damage_slot(&mut self, id: u32) {
+        let slot = &self.slots[id as usize];
+        if let (Some(list), Some(bounds)) = (self.damage.as_mut(), slot.bounds) {
+            list.push((slot.layer, bounds));
+            if list.len() > DAMAGE_LIMIT {
+                self.damage = None;
+            }
+        }
+    }
+
+    pub(crate) fn take_damage(&mut self) -> Option<Vec<(u32, (V2, V2))>> {
+        self.damage.replace(Vec::new())
     }
 
     pub fn digest(&self) -> Vec<u64> {

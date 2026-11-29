@@ -73,6 +73,8 @@ Second build on the same board (the bench row "phase connectivity" measures this
 | kit-dev-coldfire-xilinx_5213 | 0.04 s | 0.09 s / 0.13 s | 0.02 s | 0.07 s |
 | pic_programmer | 0.01 s | 0.04 s / 0.06 s | 0.007 s | 0.013 s |
 
+`bench-phases pcb` (the program of the scoreboard row), one run each, the `dev` binary of `target-bench` and this branch back to back, machine at 92 % to 97 % CPU from other processes: video 0.84 → 0.12 s, kit-dev-coldfire 0.18 → 0.08 s, pic_programmer 0.085 → 0.038 s. Under this load the small boards do not beat KiCad's scoreboard times (0.11, 0.04 and 0.01 s, measured on a quieter machine). On pic_programmer the one-thread digest run (0.013 s) is faster than the loaded parallel run, so the parallel overhead on tiny boards needs a quiet measurement. vme-wren and jetson were not run through `bench-phases`: their zone fill phase takes 50 to 130 s.
+
 First build (the one inside the engine open, no cache): vme-wren 3.73 s to 2.43 s, jetson 1.28 s to 1.45 s (no gain under this load), video 0.58 to 0.61 s. Engine open (`engine-open-time`): vme-wren 4,694 ms before, 4,810 / 7,636 / 6,537 ms after; jetson 2,046 ms before, 1,754 / 3,081 / 2,633 ms after. These runs give no reliable result: a quiet machine must measure them again. The first build is bound by the slowest single fill: on vme-wren one fill of 167,342 points needs about 2.4 s on one thread (Clipper2 union 0.7 to 1.0 s, waist search 0.7 to 1.2 s, partition about 0.2 s).
 
 ## Proof

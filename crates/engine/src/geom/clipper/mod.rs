@@ -10,6 +10,7 @@ mod msvc_sort;
 mod offset;
 mod polytree;
 mod rectclip;
+mod ring_index;
 mod scanbeam;
 mod stripe;
 

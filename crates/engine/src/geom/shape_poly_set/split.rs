@@ -5,6 +5,8 @@ use crate::geom::rtree::RTree;
 use crate::geom::seg::Seg;
 use crate::geom::shape_line_chain::ShapeLineChain;
 use crate::geom::stl_sort;
+use crate::geom::util::rescale;
+use crate::geom::vector2d::V2;
 
 fn ring(outline: &ShapeLineChain, start: usize, size: usize) -> ShapeLineChain {
     let count = outline.point_count() as usize;
@@ -88,7 +90,7 @@ fn overlapping_pairs(boxes: &[[i32; 4]], mut visit: impl FnMut(usize, usize) -> 
     false
 }
 
-fn segment_box(a: crate::geom::V2, b: crate::geom::V2) -> [i32; 4] {
+fn segment_box(a: V2, b: V2) -> [i32; 4] {
     [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]
 }
 
@@ -154,32 +156,107 @@ fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
     None
 }
 
-impl ShapePolySet {
-    fn is_exterior_waist(&self, seg_a: &Seg, seg_b: &Seg) -> bool {
-        let da = seg_a.b - seg_a.a;
-        let axis = if da.x.wrapping_abs() >= da.y.wrapping_abs() { 0 } else { 1 };
-        let mut pts = [seg_a.a, seg_a.b, seg_b.a, seg_b.b];
-        stl_sort::sort_by(&mut pts, |p, q| {
-            if axis == 0 { p.x < q.x || (p.x == q.x && p.y < q.y) } else { p.y < q.y || (p.y == q.y && p.x < q.x) }
-        });
-        let s = pts[1];
-        let e = pts[2];
-        let midpoint = (s + e) / 2.0;
-        let seg_dir = e - s;
-        if seg_dir.euclidean_norm() > 25 {
-            let perp = seg_dir.perpendicular().resize(10);
-            let side1 = self.point_inside(midpoint + perp, 0, false);
-            let side2 = self.point_inside(midpoint - perp, 0, false);
-            if !side1 && !side2 {
-                return true;
+struct CrossingChain<'a> {
+    points: &'a [V2],
+    y0: i64,
+    step: i64,
+    buckets: Vec<Vec<u32>>,
+}
+
+impl<'a> CrossingChain<'a> {
+    fn new(chain: &'a ShapeLineChain) -> CrossingChain<'a> {
+        let points = if chain.is_closed() && chain.point_count() >= 3 { chain.cpoints() } else { &[] };
+        let count = points.len();
+        let edge_y = |i: usize| {
+            let (p1, p2) = (points[i], points[if i + 1 == count { 0 } else { i + 1 }]);
+            (p1.y.min(p2.y) as i64, p1.y.max(p2.y) as i64, p1.y == p2.y)
+        };
+        let (low, high) = points.iter().fold((i64::MAX, i64::MIN), |(lo, hi), p| (lo.min(p.y as i64), hi.max(p.y as i64)));
+        let mut bucket_count = (count / 8).max(1);
+        let mut step;
+        loop {
+            step = (high - low).max(0) / bucket_count as i64 + 1;
+            let entries: i64 = (0..count).filter(|&i| !edge_y(i).2).map(|i| (edge_y(i).1 - low) / step - (edge_y(i).0 - low) / step + 1).sum();
+            if entries <= 8 * count as i64 + 64 || bucket_count == 1 {
+                break;
+            }
+            bucket_count /= 2;
+        }
+        let mut buckets = vec![Vec::new(); if count == 0 { 0 } else { bucket_count }];
+        for i in 0..count {
+            let (min_y, max_y, flat) = edge_y(i);
+            if flat {
+                continue;
+            }
+            for bucket in &mut buckets[((min_y - low) / step) as usize..=((max_y - low) / step) as usize] {
+                bucket.push(i as u32);
             }
         }
-        false
+        CrossingChain { points, y0: low, step, buckets }
     }
 
+    fn point_inside(&self, pt: V2) -> bool {
+        let y = pt.y as i64;
+        if self.buckets.is_empty() || y < self.y0 {
+            return false;
+        }
+        let Some(bucket) = self.buckets.get(((y - self.y0) / self.step) as usize) else {
+            return false;
+        };
+        let count = self.points.len();
+        let mut inside = false;
+        for &i in bucket {
+            let i = i as usize;
+            let p1 = self.points[i];
+            let p2 = self.points[if i + 1 == count { 0 } else { i + 1 }];
+            let diff = p2 - p1;
+            if ((p1.y >= pt.y) != (p2.y >= pt.y)) && (pt.x.wrapping_sub(p1.x) < rescale(diff.x, pt.y.wrapping_sub(p1.y), diff.y)) {
+                inside = !inside;
+            }
+        }
+        inside
+    }
+}
+
+struct CrossingIndex<'a>(Vec<CrossingChain<'a>>);
+
+impl<'a> CrossingIndex<'a> {
+    fn new(set: &'a ShapePolySet) -> CrossingIndex<'a> {
+        CrossingIndex(set.polys.iter().map(|polygon| CrossingChain::new(&polygon[0])).collect())
+    }
+
+    fn point_inside(&self, pt: V2) -> bool {
+        self.0.iter().any(|chain| chain.point_inside(pt))
+    }
+}
+
+fn is_exterior_waist(index: &CrossingIndex, seg_a: &Seg, seg_b: &Seg) -> bool {
+    let da = seg_a.b - seg_a.a;
+    let axis = if da.x.wrapping_abs() >= da.y.wrapping_abs() { 0 } else { 1 };
+    let mut pts = [seg_a.a, seg_a.b, seg_b.a, seg_b.b];
+    stl_sort::sort_by(&mut pts, |p, q| {
+        if axis == 0 { p.x < q.x || (p.x == q.x && p.y < q.y) } else { p.y < q.y || (p.y == q.y && p.x < q.x) }
+    });
+    let s = pts[1];
+    let e = pts[2];
+    let midpoint = (s + e) / 2.0;
+    let seg_dir = e - s;
+    if seg_dir.euclidean_norm() > 25 {
+        let perp = seg_dir.perpendicular().resize(10);
+        let side1 = index.point_inside(midpoint + perp);
+        let side2 = index.point_inside(midpoint - perp);
+        if !side1 && !side2 {
+            return true;
+        }
+    }
+    false
+}
+
+impl ShapePolySet {
     fn find_exterior_waist(&self, outline: &ShapeLineChain) -> Option<(usize, usize)> {
         let count = outline.point_count() as usize;
         let seg_at = |i: usize| (outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32));
+        let index = std::cell::OnceCell::new();
         let is_waist = |i: usize, j: usize| {
             if j == i || j == (i + 1) % count || j == (i + count - 1) % count {
                 return false;
@@ -189,7 +266,7 @@ impl ShapePolySet {
                 return false;
             }
             let (seg, other) = (Seg::new(a, b), Seg::new(oa, ob));
-            seg.approx_collinear(&other, 10) && self.is_exterior_waist(&seg, &other)
+            seg.approx_collinear(&other, 10) && is_exterior_waist(index.get_or_init(|| CrossingIndex::new(self)), &seg, &other)
         };
         let boxes: Vec<[i32; 4]> = (0..count).map(|i| segment_box(seg_at(i).0, seg_at(i).1)).collect();
         if !overlapping_pairs(&boxes, |i, j| is_waist(i, j) || is_waist(j, i)) {

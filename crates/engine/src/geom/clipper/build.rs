@@ -9,7 +9,8 @@ use super::core::{
 };
 use super::engine::{ClipType, Clipper64, HorzJoin, HorzSegment, OutPt, ZCallback, ZCallbackD};
 use super::polytree::{PolyTree64, PolyTreeD};
-use super::stripe::{StripeIndex, path2_contains_path1_ops};
+use super::ring_index::RingIndex;
+use super::stripe::{StripeIndex, path2_contains_path1_ops, path2_contains_path1_ops_with};
 
 #[inline]
 fn pts_really_close(pt1: Point64, pt2: Point64) -> bool {
@@ -451,10 +452,12 @@ impl<'a> Clipper64<'a> {
     }
 
     pub(super) fn process_horz_joins(&mut self) {
+        let mut rings = RingIndex::default();
         for k in 0..self.horz_join_list.len() {
             let j = self.horz_join_list[k];
             let or1 = self.get_real_outrec(Some(self.op[j.op1 as usize].outrec)).unwrap();
             let mut or2 = self.get_real_outrec(Some(self.op[j.op2 as usize].outrec)).unwrap();
+            rings.relink(j.op1, j.op2);
 
             let op1b = self.op[j.op1 as usize].next;
             let op2b = self.op[j.op2 as usize].prev;
@@ -477,13 +480,14 @@ impl<'a> Clipper64<'a> {
                 if self.using_polytree {
                     let (p1, p2) =
                         (self.outrec_list[or1 as usize].pts.unwrap(), self.outrec_list[or2 as usize].pts.unwrap());
-                    if path2_contains_path1_ops(&self.op, p1, p2) {
+                    let ops = &self.op;
+                    if path2_contains_path1_ops_with(ops, p1, p2, |pt| rings.point_in_polygon(ops, pt, p2)) {
                         self.outrec_list[or1 as usize].pts = Some(p2);
                         self.outrec_list[or2 as usize].pts = Some(p1);
                         self.fix_outrec_pts(or1);
                         self.fix_outrec_pts(or2);
                         self.outrec_list[or2 as usize].owner = Some(or1);
-                    } else if path2_contains_path1_ops(&self.op, p2, p1) {
+                    } else if path2_contains_path1_ops_with(&self.op, p2, p1, |pt| rings.point_in_polygon(&self.op, pt, p1)) {
                         self.outrec_list[or2 as usize].owner = Some(or1);
                     } else {
                         self.outrec_list[or2 as usize].owner = self.outrec_list[or1 as usize].owner;

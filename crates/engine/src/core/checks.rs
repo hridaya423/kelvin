@@ -467,7 +467,7 @@ pub fn erc_input(engine: &Engine) -> Result<LoadedSchematic, CommandError> {
     };
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
-    Ok(LoadedSchematic { top_names: top_names(engine), schematic, hierarchy, project: project_file(engine), project_dir: engine.design().dir.clone() })
+    Ok(LoadedSchematic { top_names: top_names(engine), schematic, hierarchy, project: project_file(engine), project_dir: engine.design().dir.clone(), parsed_symbols: None })
 }
 
 pub fn run_erc<T>(

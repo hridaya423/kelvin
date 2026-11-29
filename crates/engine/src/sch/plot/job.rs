@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use rayon::prelude::*;
+
 use crate::drawing_sheet::{self as ds, Clock, PageSizeType, ProjectVars, SheetContext, build_draw_items};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
@@ -25,7 +27,7 @@ use crate::project::embedded_sheet::embedded_sheet_path;
 use crate::font::strings::{ExpandFlags, expand_text_vars};
 use crate::project::env_vars::Environment;
 use crate::project::{Project, user_settings_dir};
-use crate::sch::eeschema_helpers::{LoadedSchematic, load_schematic_with};
+use crate::sch::eeschema_helpers::{LoadedSchematic, changed_symbols, load_schematic};
 use crate::kiid::Kiid;
 use crate::sch::bbox::label_text_box;
 use crate::sch::label::LabelKind;
@@ -43,7 +45,7 @@ use super::label::label_shown_text;
 use super::resolve::{FieldOwner, project_var};
 use super::{
     Connectivity, EeschemaDrawingDefaults, PageSizeSelect, PlotContext, PlotOrder, ProjectInfo, SchPlotOpts,
-    SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_item,
+    SchRenderSettings, SchematicSettings, plot_order, plot_screen, plot_screen_in_order, plot_screen_item,
 };
 
 const KICAD_VERSION: &str = "10.0.8";
@@ -119,14 +121,8 @@ pub fn open_session(job: &ExportSchPlot) -> Result<SchPlotSession, SchPlotError>
     } else {
         None
     };
-    let mut parsed = None;
-    let loaded = load_schematic_with(&root_file, |files, project_name| {
-        let schematic = load_top_level_sheets(files, project_name)?;
-        parsed = Some(schematic.clone());
-        Ok(schematic)
-    })
-    .map_err(SchPlotError::Load)?;
-    let parsed_symbols = parsed.map(|parsed| changed_symbols(&parsed, &loaded.schematic)).unwrap_or_default();
+    let loaded = load_schematic(&root_file).map_err(SchPlotError::Load)?;
+    let parsed_symbols = loaded.parsed_symbols.clone().unwrap_or_default();
     Ok(session_of(job, root_file, project, loaded, parsed_symbols))
 }
 
@@ -147,22 +143,12 @@ fn session_of(job: &ExportSchPlot, root_file: PathBuf, project: Option<Project>,
     session
 }
 
-fn changed_symbols(parsed: &Schematic, loaded: &Schematic) -> BTreeMap<(usize, usize), Symbol> {
-    let mut symbols = BTreeMap::new();
-    for (screen, (before, after)) in parsed.screens.iter().zip(&loaded.screens).enumerate() {
-        for (index, (before, after)) in before.screen.items.iter().zip(&after.screen.items).enumerate() {
-            if let (SchItem::Symbol(before), SchItem::Symbol(after)) = (before, after)
-                && before.uuid == after.uuid
-                && (before.fields != after.fields || before.prefix != after.prefix)
-            {
-                symbols.insert((screen, index), before.clone());
-            }
-        }
-    }
-    symbols
-}
-
-pub fn screen_load_trees(file: &Path, schematic: &Schematic, top_level_names: Vec<String>) -> Vec<RTree<usize, i32, 3>> {
+pub fn screen_load_trees(
+    file: &Path,
+    schematic: &Schematic,
+    top_level_names: Vec<String>,
+    parsed_symbols: Option<&BTreeMap<(usize, usize), Symbol>>,
+) -> Vec<RTree<usize, i32, 3>> {
     let mut job = ExportSchPlot::new(SchPlotFormat::Svg);
     job.plot.filename = file.to_string_lossy().into_owned();
     let root_file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
@@ -170,10 +156,14 @@ pub fn screen_load_trees(file: &Path, schematic: &Schematic, top_level_names: Ve
     let project = if project_file.exists() { Project::open(&project_file).ok() } else { None };
     let files: Vec<(PathBuf, Kiid)> = schematic.top_levels.iter().map(|top| (schematic.screens[top.screen].file.clone(), top.uuid)).collect();
     let project_name = project.as_ref().map_or("", |project| project.name.as_str());
-    let parsed_symbols = load_top_level_sheets(&files, project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(&parsed, schematic));
+    let parsed_symbols = match parsed_symbols {
+        Some(parsed_symbols) => parsed_symbols.clone(),
+        None => load_top_level_sheets(&files, project_name).map_or_else(|_| BTreeMap::new(), |parsed| changed_symbols(&parsed, schematic)),
+    };
     let mut session = session_for(&job, root_file, project, schematic.clone(), top_level_names);
     session.parsed_symbols = parsed_symbols;
     (0..schematic.screens.len())
+        .into_par_iter()
         .map(|screen| {
             session.schematic.hierarchy.iter().position(|entry| entry.screen == screen).map_or_else(RTree::new, |sheet| {
                 crate::sch::tree::ScreenTree::at_load(&session.context(sheet)).into_rtree()
@@ -583,7 +573,17 @@ impl SchPlotSession {
         plotter.base.title = self.context(0).expand_project_text(&root_screen.title_block.title);
         plotter.creation_date = pdf_date(unix_seconds());
         plotter.resolve_uri = self.uri_resolver();
-        for (i, index) in self.plot_sheets().into_iter().enumerate() {
+        let sheets = self.plot_sheets();
+        let orders: Vec<_> = sheets
+            .par_iter()
+            .map(|&index| {
+                let ctx = self.context(index);
+                let tree = crate::sch::tree::ScreenTree::at_plot(&ctx);
+                let order = plot_order(&ctx, &tree);
+                (tree, order)
+            })
+            .collect();
+        for (i, index) in sheets.into_iter().enumerate() {
             let ctx = self.context(index);
             let len = ctx.sheet().path.0.len();
             let sheet_name = sheet_shown_name(&ctx, len);
@@ -614,7 +614,7 @@ impl SchPlotSession {
             if self.opts.plot_drawing_sheet {
                 self.plot_sheet_frame(&mut plotter, &ctx, &actual_page);
             }
-            plot_screen(&mut plotter, &ctx);
+            plot_screen_in_order(&mut plotter, &ctx, &orders[i].0, &orders[i].1);
         }
         plotter.end_plot();
         std::mem::take(&mut plotter.output)
@@ -684,12 +684,21 @@ pub fn run_export_in(job: &ExportSchPlot, dxf_units: DxfUnits) -> Result<(Vec<St
     };
     std::fs::create_dir_all(&output_dir).map_err(|error| SchPlotError::Write { file: output_dir.clone(), error })?;
     let mut plotted = Vec::new();
-    for index in session.plot_sheets() {
-        let name = session.unique_file_name(index);
-        let file = output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
-        let data = text_mode(plot_one(&session, index, &file));
-        std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
-        plotted.push(native(&file));
+    let sheets = session.plot_sheets();
+    for chunk in sheets.chunks(2 * rayon::current_num_threads()) {
+        let outputs: Vec<(PathBuf, Vec<u8>)> = chunk
+            .par_iter()
+            .map(|&index| {
+                let name = session.unique_file_name(index);
+                let file = output_dir.join(format!("{}.{extension}", if name.is_empty() { "Schematic" } else { &name }));
+                let data = text_mode(plot_one(&session, index, &file));
+                (file, data)
+            })
+            .collect();
+        for (file, data) in outputs {
+            std::fs::write(&file, data).map_err(|error| SchPlotError::Write { file: file.clone(), error })?;
+            plotted.push(native(&file));
+        }
     }
     Ok((plotted, session.errors))
 }

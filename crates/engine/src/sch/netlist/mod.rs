@@ -45,6 +45,7 @@ pub struct Netlist<'a> {
     net_classes: NetClasses,
     pub rule_areas: Vec<Vec<RuleArea<'a>>>,
     pub item_orders: Vec<Vec<usize>>,
+    trees: Vec<RTree<usize, i32, 3>>,
 }
 
 pub fn load_with_variant(file: &Path, variant_names: &[String]) -> Result<LoadedSchematic, String> {
@@ -108,11 +109,15 @@ pub fn new_design(loaded: &LoadedSchematic) -> Design<'_> {
 fn load_trees(loaded: &LoadedSchematic) -> Vec<RTree<usize, i32, 3>> {
     let schematic = &loaded.schematic;
     let root_file = &schematic.screens[schematic.top_levels[0].screen].file;
-    screen_load_trees(root_file, schematic, loaded.top_names.clone())
+    screen_load_trees(root_file, schematic, loaded.top_names.clone(), loaded.parsed_symbols.as_ref())
 }
 
 pub fn load_item_orders(loaded: &LoadedSchematic) -> Vec<Vec<usize>> {
-    load_trees(loaded)
+    item_orders_of(&load_trees(loaded), loaded)
+}
+
+fn item_orders_of(trees: &[RTree<usize, i32, 3>], loaded: &LoadedSchematic) -> Vec<Vec<usize>> {
+    trees
         .iter()
         .zip(&loaded.schematic.screens)
         .map(|(tree, screen)| {
@@ -125,17 +130,19 @@ pub fn load_item_orders(loaded: &LoadedSchematic) -> Vec<Vec<usize>> {
 impl<'a> Netlist<'a> {
     pub fn new(loaded: &'a LoadedSchematic, design: &'a Design<'a>) -> Netlist<'a> {
         let table = build_items(design, DEFAULT_WIRE_WIDTH, DEFAULT_BUS_WIDTH);
-        let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), load_item_orders(loaded));
+        let trees = load_trees(loaded);
+        let orders = item_orders_of(&trees, loaded);
+        let graph = ConnectionGraph::recalculate(design, table, bus_aliases(loaded), orders);
         let lib_table = LibraryTable::read(&loaded.project_dir.join("sym-lib-table"), LibraryTableType::Symbol).ok();
         let net_settings = loaded.project.as_ref().map(|p| p.net_settings()).unwrap_or_default();
         let rule_areas: Vec<Vec<RuleArea<'a>>> = loaded.schematic.screens.iter().map(|s| screen_rule_areas(&s.screen.items)).collect();
         let net_classes = NetClasses::new(&net_settings, label_assignments(&graph, &rule_areas));
         design.set_pin_nets(pin_nets(design, &graph, &net_classes));
-        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new() }
+        Netlist { loaded, design, graph, date: iso8601_now(), lib_table, net_classes, rule_areas, item_orders: Vec::new(), trees }
     }
 
     pub fn load_trees(&self) -> Vec<RTree<usize, i32, 3>> {
-        load_trees(self.loaded)
+        self.trees.clone()
     }
 
     pub fn write(&self, format: SchNetlistFormat) -> Result<String, String> {

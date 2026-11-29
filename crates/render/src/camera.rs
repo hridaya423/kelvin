@@ -50,6 +50,7 @@ impl Camera {
             faint_alpha: scene.faint_alpha,
             min_line_px: scene.min_line_px,
             spare: 0.0,
+            clip: [0.0, 0.0, size.0 as f32, size.1 as f32],
         }
     }
 }
@@ -66,4 +67,5 @@ pub(crate) struct View {
     pub faint_alpha: f32,
     pub min_line_px: f32,
     pub spare: f32,
+    pub clip: [f32; 4],
 }

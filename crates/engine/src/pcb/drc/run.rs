@@ -64,7 +64,14 @@ pub fn run_tests(engine: &DrcEngine, board: &ExprBoard, state: &BoardState, opti
             eprintln!("provider {}: {:.2} s, {} violations", provider.name, started.elapsed().as_secs_f64(), run.violations.len());
         }
     };
-    if calls_from_to(engine) {
+    if progress.is_some() {
+        for unit in &providers {
+            run_provider(&mut run, unit);
+            if run.cancelled {
+                break;
+            }
+        }
+    } else if calls_from_to(engine) {
         let first_from_to = providers.iter().position(|(provider, _)| provider.name == "matched_length").unwrap_or(providers.len());
         let (before, after) = providers.split_at(first_from_to);
         rayon::join(

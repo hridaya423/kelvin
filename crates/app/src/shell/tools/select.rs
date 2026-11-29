@@ -434,6 +434,11 @@ fn field_at(s: &State, id: Kiid, at: V2) -> Option<String> {
 }
 
 fn pick(s: &mut State, point: [f32; 2], mods: Modifiers) {
+    let now = s.ui.now;
+    pick_since(s, point, mods, now);
+}
+
+fn pick_since(s: &mut State, point: [f32; 2], mods: Modifiers, since: f64) {
     s.tools.select.pending = None;
     if cfg!(test) || s.ui.view != View::Board {
         select_point(s, point, mods);
@@ -441,7 +446,7 @@ fn pick(s: &mut State, point: [f32; 2], mods: Modifiers) {
     }
     let (at, accuracy) = (world(s, point), ACCURACY_PIXELS * per_point(s));
     if let Some(warmed) = board::warm_later(s, at, accuracy) {
-        s.tools.select.pending = Some(Pending { at: point, mods, since: s.ui.now, stage: Stage::Warm(warmed) });
+        s.tools.select.pending = Some(Pending { at: point, mods, since, stage: Stage::Warm(warmed) });
         return;
     }
     board::leave_group_outside(s, at);
@@ -449,7 +454,7 @@ fn pick(s: &mut State, point: [f32; 2], mods: Modifiers) {
         board::Gathered::Picked(picked) => choose(s, point, at, mods, picked, |_, _| true, |_, _, _| {}),
         board::Gathered::Guess(guess) => {
             let (decided, geometry) = board::guess_later(s, guess);
-            s.tools.select.pending = Some(Pending { at: point, mods, since: s.ui.now, stage: Stage::Guess(decided, geometry, at) });
+            s.tools.select.pending = Some(Pending { at: point, mods, since, stage: Stage::Guess(decided, geometry, at) });
         }
     }
 }
@@ -478,14 +483,14 @@ pub fn take_pick(s: &mut State, tx: &mut Tx) -> bool {
         tx.wake_at(if rune::is_headless() || s.ui.now >= busy_at { s.ui.now + BUSY_DELAY } else { busy_at });
         return s.ui.now >= busy_at;
     }
-    let Some(Pending { at, mods, stage, .. }) = s.tools.select.pending.take() else { return false };
+    let Some(Pending { at, mods, stage, since }) = s.tools.select.pending.take() else { return false };
     let finished = match (waited, stage) {
         (Ok(Some(decided)), Stage::Guess(_, geometry, world)) => board::finish_later(s, &geometry, decided).map(|picked| (picked, world)),
         _ => None,
     };
     match finished {
         Some((picked, world)) => choose(s, at, world, mods, picked, |_, _| true, |_, _, _| {}),
-        None => pick(s, at, mods),
+        None => pick_since(s, at, mods, since),
     }
     true
 }

@@ -1,0 +1,19 @@
+# Ranked speed items
+
+The orchestrator of the speed phase keeps this list. Source of each number: `docs/speed/scoreboard-app.md` (app) and `docs/speed/scoreboard.md` (batch jobs against KiCad). Board `jetson-agx-thor-baseboard` unless the row names another. An item merges when the scoreboard shows its gain and the gate of the touched code gives identical results.
+
+## Round 1, app side (2026-11-29)
+
+| Rank | Item | Measured now | Target | Branch | State |
+| --- | --- | --- | --- | --- | --- |
+| A1 | Click freezes the app at button release: 5 of 15 single clicks | 2.8 to 24.5 s, both adapters | every click frame under 8.33 ms; work that is longer runs off the frame with feedback | `speed/click` | in work |
+| A2 | `BoardScene::build` and the CPU part of the first frame | 2,495 to 2,881 ms; vme-wren 5,470 ms; first frame CPU 732 ms | under 500 ms on jetson (all cores, same scene bytes) | `speed/scene-build` | in work |
+| A3 | GPU time of a frame on the UHD 770 | scene pass 49 ms, UI and composite 23 to 28 ms: 13 frames a second | under 16.7 ms for the sum | `speed/uhd-gpu` | in work |
+| A4 | Engine open of a board | 2,120 ms (the parse alone is 553 ms); vme-wren 4,773 ms | waits for the batch scoreboard (load against KiCad) | | not started |
+| A5 | Connectivity build at open | 991 ms; vme-wren 4,204 ms | waits for the batch scoreboard | | not started |
+| A6 | Pan and drag frame CPU on the RTX card | pan p95 10.0 ms; drag p50 8.5 ms, p95 12.7 ms | p95 under 8.33 ms | | after A1 and A2 (same files) |
+| A7 | GPU upload on the UHD 770 | 568 ms (RTX 128 ms) | after A2 and A3 | | not started |
+| A8 | App start to first frame, no board | 529 ms, of it GPU init 289 ms | under 300 ms | | not started |
+| A9 | Memory at rest | 1,352 MB (RTX), 2,111 MB (UHD 770) | after A2 (scene data layout) | | not started |
+
+The batch side gets its rows when `cargo xtask bench` has run.

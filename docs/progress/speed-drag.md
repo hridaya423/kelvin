@@ -48,3 +48,33 @@ Frame CPU of the 41 drag frames: p50 13.6 ms, p95 20.4 ms, max 22.2 ms (UHD 770,
 | dynamic ratsnest | 0.7 | 0.7 |
 
 UI pass on the UHD 770 (`ui+composite` p50): drag 13.6 to 7.7 ms, click 9.5 to 7.1 ms. Item 6 (a) of the brief, the format of the composed board texture, is already on `dev`: `render_layers` compares the target format and its linear flag since `b9cb30b0b` ("Reuse the composed board on a pan by whole pixels", merged after the run of `speed-ui-pass`). `crates/render` is not changed on this branch.
+
+## What is left of a drag frame (Rune's profiler build, RTX 4070 Ti, 41 frames)
+
+Frame CPU p50 13.2 ms: update 10.8 ms (move tool 6.4 ms, the commit of the view 2.4 ms with the view build 1.5 ms, the rest of the poll about 2 ms), encode and submit of the board 3.3 ms (the moving footprint changes the scene on each frame), paint 1.1 ms, apply 0.4 ms. In the move tool: `Scene::translate` of the handles of U21 2.2 ms (p95 4.3 ms), snap 1.9 ms (the scene query of `board_anchors` 0.4 ms, p95 4.0 ms; `board.snap` 0.7 ms), courtyard check 0.9 ms, dynamic ratsnest 0.9 ms.
+
+The p95 spikes of the scene query and of the translate: `Scene::translate` adds the new boxes of each handle to the hit index (`crates/render/src/hit.rs`, `HitIndex::add`) and never removes the old ones; after `max(built, 1024)` additions the index is dropped and the next query rebuilds it for the whole scene.
+
+## `cargo xtask bench-app` (2026-11-29 22:47, branch head without the timers, 6 compiler processes at the start)
+
+Table: `C:/kelvin-build/tmp-speed-ui/scoreboard-app-drag.md` (`docs/speed/scoreboard-app.md` is not changed on this branch). Load reference, a row that this branch does not change: pan on jetson, frame CPU p50 / p95 7.1 / 9.8 ms on the RTX card (the run of `speed-ui-pass`: 5.5 / 8.6 ms; the committed scoreboard: 10.9 / 14.3 ms).
+
+| Drag of one footprint, jetson, frame CPU p50 / p95 / max ms | before (run of `speed-ui-pass`, U21) | after |
+| --- | --- | --- |
+| RTX 4070 Ti | 320.4 / 457.3 / 630.2 | 11.8 / 18.9 / 107.7 |
+| UHD 770 | 358.1 / 587.5 / 957.0 | 13.8 / 22.4 / 130.1 |
+
+UI pass on the UHD 770 (`ui+composite` p50 over the whole run): click 8.7 ms (13.35 in the run of `speed-ui-pass`), drag 7.5 ms (15.9).
+
+## Proof of identical results
+
+- `core::pcb_courtyard_conflicts_tests::a_drag_of_three_footprints_gives_the_conflicts_and_snaps_of_a_fresh_board_on_each_frame`: on jetson and on `openair-max`, the three footprints with the most pads each move over 32 offsets (a spiral out to 12.4 mm). For each offset, the conflicts of the cached query (with and without `highlight_moved`) equal those of the old path (a test copy of the old query: a moved board clone, fresh settings, a DRC rules engine, `interactive_courtyard_conflicts`), in order and with the outlines; and `board.snap` through the cached index equals `snap_board` with an index built for that call (grid on and off, pads and tracks magnetic). 192 frames; some of them have conflicts. Passes.
+- The tests of the touched code, `perf` profile: engine (filters courtyard, snap, move, construction, grid, crosshair, pick) 228 passed; app 203 passed, 1 ignored (bin) and 2 passed (lib).
+- `tools/snaps.py`: jetson at 1440x900 on the RTX card with the program before (`dev` with only the timers) and after: the board open, a selection, a menu, and a drag in progress (30 pointer moves, U21 with its conflict shade). 0 different pixels in each of the 4 pairs. Files: `C:/kelvin-build/tmp-speed-ui/snaps/drag-before/*.png`, `.../drag-after/*.png`.
+
+## Still over the bar, and why
+
+- **Drag frame CPU 11.8 ms (RTX) and 13.8 ms (UHD 770) at p50**, bar 8.33 ms on the RTX card. What is left is spread: `Scene::translate` with the hit index (2.2 ms, and the rebuilds of the index in the p95), the encode of the changed board scene (3.3 ms, `crates/render`), the view commit and paint (3.5 ms; Rune's `memo` for the static panels, item 6 (b), was not started), snap, courtyard check and ratsnest (3.7 ms together).
+- **The start of a move** builds the courtyard session, the snap index and the uuid map once per engine revision (from the timers: the board clone 76 ms, the snap index 135 ms in its first form, the footprint boxes about 40 ms). It is one frame at the press, not a drag frame; it was the cost of every drag frame before.
+- **The max of the drag run** (108 ms RTX, 130 ms UHD 770) is not explained; the drag runs of the loop had a max of 22 ms (RTX) and 61 ms (UHD 770).
+- The canvas GPU time of the drag on the UHD 770 (scene p50 36.7 ms) is the board re-render of the moving footprint: `crates/render`, item of `speed/uhd-gpu-3`.

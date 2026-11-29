@@ -52,9 +52,12 @@ struct Row {
     adapter: String,
     unit: &'static str,
     samples: Vec<f64>,
+    summary: Option<Figures>,
     bar: Option<f64>,
     note: String,
 }
+
+type Figures = (usize, f64, f64, f64);
 
 struct Run {
     lines: Vec<(f64, String)>,
@@ -111,7 +114,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         for (board, project) in boards.iter().zip(&projects) {
             let (row, split) = measure_open(&tools.app, adapter, board, project, starts, &work, &mut evidence);
             rows.push(row);
-            rows.extend(split.iter().map(|(name, samples)| Row { measurement: format!("open: {name}"), board: board.to_string(), adapter: adapter.label.into(), unit: "ms", samples: samples.clone(), bar: None, note: String::new() }));
+            rows.extend(split.iter().map(|(name, samples)| Row { measurement: format!("open: {name}"), board: board.to_string(), adapter: adapter.label.into(), unit: "ms", samples: samples.clone(), summary: None, bar: None, note: String::new() }));
             splits.push(json!({ "board": board, "adapter": adapter.label, "parts": split.iter().map(|(name, samples)| json!({ "part": name, "ms": samples })).collect::<Vec<_>>() }));
         }
     }
@@ -213,6 +216,7 @@ fn launch(program: &Path, args: &[String], adapter: &Adapter, watch_memory: bool
         if watch_memory && run.working_set_mb.is_none() && line.starts_with("kelvin: first full frame") {
             thread::sleep(REST);
             run.working_set_mb = working_set_mb(child.id());
+            let _ = child.kill();
         }
         run.lines.push((at, line));
     }
@@ -267,7 +271,7 @@ fn snap_args(work: &Path, name: &str) -> Vec<String> {
 }
 
 fn unavailable(measurement: &str, board: &str, adapter: &Adapter, unit: &'static str, note: String) -> Row {
-    Row { measurement: measurement.into(), board: board.into(), adapter: adapter.label.into(), unit, samples: Vec::new(), bar: None, note }
+    Row { measurement: measurement.into(), board: board.into(), adapter: adapter.label.into(), unit, samples: Vec::new(), summary: None, bar: None, note }
 }
 
 fn measure_start(app: &Path, adapter: &Adapter, runs: usize, work: &Path, evidence: &mut Vec<String>) -> Row {
@@ -284,7 +288,7 @@ fn measure_start(app: &Path, adapter: &Adapter, runs: usize, work: &Path, eviden
         }
     }
     println!("bench-app: start, {}: {samples:.0?} ms", adapter.label);
-    Row { measurement: "app start to first frame".into(), board: "none".into(), adapter: adapter.label.into(), unit: "ms", samples, bar: None, note }
+    Row { measurement: "app start to first frame".into(), board: "none".into(), adapter: adapter.label.into(), unit: "ms", samples, summary: None, bar: None, note }
 }
 
 type Split = Vec<(&'static str, Vec<f64>)>;
@@ -332,7 +336,7 @@ fn measure_open(app: &Path, adapter: &Adapter, board: &str, project: &Path, runs
     }
     println!("bench-app: open {board}, {}: {samples:.0?} ms", adapter.label);
     split.retain(|(_, list)| !list.is_empty());
-    (Row { measurement: "open board to first frame".into(), board: board.into(), adapter: adapter.label.into(), unit: "ms", samples, bar: None, note }, split)
+    (Row { measurement: "open board to first frame".into(), board: board.into(), adapter: adapter.label.into(), unit: "ms", samples, summary: None, bar: None, note }, split)
 }
 
 fn measure_scene_build(pcb_bench: &Path, adapter: &Adapter, board: &str, project: &Path, runs: usize, evidence: &mut Vec<String>) -> Vec<Row> {
@@ -364,7 +368,7 @@ fn measure_scene_build(pcb_bench: &Path, adapter: &Adapter, board: &str, project
         builds.extend(pair.split(" ms").next().unwrap_or("").split(" / ").filter_map(|value| value.trim().parse::<f64>().ok()));
     }
     println!("bench-app: scene build {board}: {builds:.0?} ms");
-    let row = |measurement: &str, samples: Vec<f64>| Row { measurement: measurement.into(), board: board.into(), adapter: "CPU".into(), unit: "ms", samples, bar: None, note: note.clone() };
+    let row = |measurement: &str, samples: Vec<f64>| Row { measurement: measurement.into(), board: board.into(), adapter: "CPU".into(), unit: "ms", samples, summary: None, bar: None, note: note.clone() };
     vec![row("scene build (BoardScene::build)", builds), row("board parse (file read and parse_board)", parses), row("connectivity build", connectivity)]
 }
 
@@ -393,6 +397,7 @@ fn measure_schematic(sch_snap: &Path, board: &str, project: &Path, runs: usize, 
         adapter: "CPU".into(),
         unit: "ms",
         samples,
+        summary: None,
         bar: None,
         note: format!("largest sheet: page {}, {} primitives", largest.1, largest.0),
     }
@@ -425,7 +430,7 @@ fn gesture_script(action: Action) -> Vec<Value> {
         Action::Click => {
             for i in 0..15_u32 {
                 let (column, row) = (f64::from(i % 5), f64::from(i / 5));
-                script.push(json!({ "t": 0.6 + f64::from(i) * 0.25, "type": "click", "x": 480.0 + column * 120.0, "y": 300.0 + row * 140.0 }));
+                script.push(json!({ "t": 0.6 + f64::from(i) * 0.7, "type": "click", "x": 480.0 + column * 120.0, "y": 300.0 + row * 140.0 }));
             }
         }
         Action::Drag => {
@@ -444,9 +449,9 @@ fn gesture_script(action: Action) -> Vec<Value> {
     script
 }
 
-fn gpu_stats(run: &Run, name: &str) -> Option<(f64, f64, f64)> {
+fn gpu_stats(run: &Run, name: &str) -> Option<Figures> {
     let line = run.lines.iter().find_map(|(_, line)| line.strip_prefix(&format!("canvas: {name}: ")))?;
-    Some((number_after(line, "p50=")?, number_after(line, "p95=")?, number_after(line, "max=")?))
+    Some((number_after(line, "n=")? as usize, number_after(line, "p50=")?, number_after(line, "p95=")?, number_after(line, "max=")?))
 }
 
 fn measure_gesture(app: &Path, adapter: &Adapter, gesture: &Gesture, board: &str, project: &Path, work: &Path, evidence: &mut Vec<String>) -> Vec<Row> {
@@ -480,16 +485,17 @@ fn measure_gesture(app: &Path, adapter: &Adapter, gesture: &Gesture, board: &str
     let spans = frame_times::windows(gesture.action, &script);
     let samples: Vec<f64> = frame_times::read_frames(&trace).iter().filter(|frame| spans.iter().any(|(from, to)| frame.t_ms >= *from && frame.t_ms <= *to)).map(|frame| frame.cpu_ms).collect();
     println!("bench-app: {} on {}: {} frames", gesture.name, adapter.label, samples.len());
-    let mut rows = vec![Row { measurement: cpu, board: board.into(), adapter: adapter.label.into(), unit: "ms", samples, bar: Some(adapter.bar_ms), note: String::new() }];
+    let mut rows = vec![Row { measurement: cpu, board: board.into(), adapter: adapter.label.into(), unit: "ms", samples, summary: None, bar: Some(adapter.bar_ms), note: String::new() }];
     if let (Some(scene), Some(ui)) = (gpu_stats(&run, "scene gpu"), gpu_stats(&run, "ui+composite gpu")) {
         rows.push(Row {
             measurement: gpu,
             board: board.into(),
             adapter: adapter.label.into(),
             unit: "ms",
-            samples: vec![scene.0 + ui.0, scene.1 + ui.1, scene.2 + ui.2],
+            samples: Vec::new(),
+            summary: Some((scene.0.min(ui.0), scene.1 + ui.1, scene.2 + ui.2, scene.3 + ui.3)),
             bar: Some(adapter.bar_ms),
-            note: format!("scene p50 {:.2} p95 {:.2} max {:.2}; ui+composite p50 {:.2} p95 {:.2} max {:.2}; summed per column", scene.0, scene.1, scene.2, ui.0, ui.1, ui.2),
+            note: format!("scene p50 {:.2} p95 {:.2} max {:.2}; ui+composite p50 {:.2} p95 {:.2} max {:.2}; summed per column", scene.1, scene.2, scene.3, ui.1, ui.2, ui.3),
         });
     }
     rows
@@ -499,7 +505,7 @@ fn measure_memory(app: &Path, adapter: &Adapter, board: &str, project: &Path, ru
     let mut samples = Vec::new();
     let mut note = String::new();
     for _ in 0..runs {
-        let args = vec![project.display().to_string(), "--size".into(), SIZE.into(), "--scale".into(), "1".into(), "--realtime".into(), "--fps".into(), "30".into(), "--frames".into(), "120".into()];
+        let args = vec![project.display().to_string(), "--size".into(), SIZE.into(), "--scale".into(), "1".into(), "--realtime".into(), "--fps".into(), "30".into(), "--frames".into(), "3600".into()];
         match launch(app, &args, adapter, true) {
             Ok(run) if !adapter_matches(&run, adapter, evidence) => return unavailable("memory at rest (working set)", board, adapter, "MB", format!("adapter not offered: got {}", gpu_name(&run))),
             Ok(run) => match run.working_set_mb {
@@ -510,24 +516,24 @@ fn measure_memory(app: &Path, adapter: &Adapter, board: &str, project: &Path, ru
         }
     }
     println!("bench-app: memory {board}, {}: {samples:.0?} MB", adapter.label);
-    Row { measurement: "memory at rest (working set)".into(), board: board.into(), adapter: adapter.label.into(), unit: "MB", samples, bar: None, note }
+    Row { measurement: "memory at rest (working set)".into(), board: board.into(), adapter: adapter.label.into(), unit: "MB", samples, summary: None, bar: None, note }
 }
 
-fn stats(samples: &[f64]) -> Option<(f64, f64, f64)> {
-    if samples.is_empty() {
-        return None;
+fn figures(row: &Row) -> Option<Figures> {
+    if row.samples.is_empty() {
+        return row.summary;
     }
-    let mut sorted = samples.to_vec();
+    let mut sorted = row.samples.clone();
     sorted.sort_by(f64::total_cmp);
-    Some((frame_times::percentile(&sorted, 50.0), frame_times::percentile(&sorted, 95.0), sorted[sorted.len() - 1]))
+    Some((sorted.len(), frame_times::percentile(&sorted, 50.0), frame_times::percentile(&sorted, 95.0), sorted[sorted.len() - 1]))
 }
 
 fn verdict(row: &Row) -> &'static str {
-    match (row.bar, stats(&row.samples)) {
+    match (row.bar, figures(row)) {
         (_, None) => "not measured",
         (None, Some(_)) => "",
-        (Some(bar), Some((_, p95, max))) if p95 <= bar && max <= bar => "pass",
-        (Some(bar), Some((_, p95, _))) if p95 <= bar => "fail (max)",
+        (Some(bar), Some((_, _, p95, max))) if p95 <= bar && max <= bar => "pass",
+        (Some(bar), Some((_, _, p95, _))) if p95 <= bar => "fail (max)",
         _ => "fail",
     }
 }
@@ -558,7 +564,7 @@ fn write_scoreboard(out: &Path, rows: &[Row], splits: &[Value], evidence: &[Stri
     );
     let mut table = Vec::new();
     for row in rows {
-        let figures = stats(&row.samples);
+        let figures = figures(row);
         let cell = |value: Option<f64>| value.map_or("".to_string(), |value| format!("{value:.1}"));
         let bar = row.bar.map_or("".to_string(), |bar| format!("{bar}"));
         md.push_str(&format!(
@@ -566,21 +572,21 @@ fn write_scoreboard(out: &Path, rows: &[Row], splits: &[Value], evidence: &[Stri
             row.measurement,
             row.board,
             row.adapter,
-            row.samples.len(),
-            cell(figures.map(|f| f.0)),
+            figures.map_or(0, |f| f.0),
             cell(figures.map(|f| f.1)),
             cell(figures.map(|f| f.2)),
+            cell(figures.map(|f| f.3)),
             row.unit,
             verdict(row),
             row.note
         ));
         table.push(json!({
             "measurement": row.measurement, "board": row.board, "adapter": row.adapter, "unit": row.unit,
-            "samples": row.samples, "p50": figures.map(|f| f.0), "p95": figures.map(|f| f.1), "max": figures.map(|f| f.2),
+            "samples": row.samples, "n": figures.map(|f| f.0), "p50": figures.map(|f| f.1), "p95": figures.map(|f| f.2), "max": figures.map(|f| f.3),
             "bar": row.bar, "result": verdict(row), "note": row.note,
         }));
     }
-    md.push_str("\nGPU rows: the canvas GPU timer over the whole run of the gesture (scene pass plus UI and composite), from the app's `canvas:` summary lines; their n counts the three statistics, not frames.\n");
+    md.push_str("\nGPU rows: the canvas GPU timer over the whole run of the gesture (scene pass plus UI and composite), from the app's `canvas:` summary lines; n is the count of GPU timer readings over the run. Each figure of a GPU row is the sum of that figure of the scene pass and of the UI and composite pass: an approximation of the frame's GPU time, and an upper bound for p95 and max.\n");
     if !evidence.is_empty() {
         md.push_str("\nAdapters:\n\n");
         for line in evidence {

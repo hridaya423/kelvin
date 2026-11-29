@@ -510,6 +510,15 @@ fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn prim_cover_fragment(i: PrimOut) -> @location(0) vec4<f32> {
+    let c = prim_cover(i);
+    if c <= 0.0 {
+        discard;
+    }
+    return vec4<f32>(c * i.tone.x);
+}
+
+@fragment
 fn prim_tint_fragment(i: PrimOut) -> @location(0) vec4<f32> {
     if i.tint == 0u || i.tone.x <= 0.0 || prim_cover(i) <= 0.0 {
         discard;
@@ -593,6 +602,15 @@ fn tri_fragment(i: TriOut) -> @location(0) vec4<f32> {
         discard;
     }
     return emit(c, i.tone);
+}
+
+@fragment
+fn tri_cover_fragment(i: TriOut) -> @location(0) vec4<f32> {
+    let c = tri_cover(i);
+    if c <= 0.0 {
+        discard;
+    }
+    return vec4<f32>(c * i.tone.x);
 }
 
 @fragment

@@ -9,10 +9,11 @@ struct Placement {
 };
 
 struct Tone {
+    head: vec4<i32>,
+    run: vec4<i32>,
     color: vec4<f32>,
     bright: vec4<f32>,
     paint: vec4<i32>,
-    tint: vec4<i32>,
 };
 
 const HIGHLIGHT_LIFT: f32 = 0.55;
@@ -33,27 +34,33 @@ fn to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));
 }
 
+fn lane_of(texel: vec4<f32>, lane: i32) -> f32 {
+    return select(select(texel.x, texel.y, lane == 1), select(texel.z, texel.w, lane == 3), lane >= 2);
+}
+
 fn over(under: vec3<f32>, tone: Tone, cover: vec2<f32>, px: vec2<i32>) -> vec3<f32> {
     if cover.x <= 0.0 {
         return under;
     }
-    if tone.paint.x >= 0 {
-        let p = textureLoad(paint, px, tone.paint.x, 0);
-        let k = min(cover.x, 1.0) * tone.color.a;
+    let paint_of = tone.paint;
+    let color = tone.color;
+    if paint_of.x >= 0 {
+        let p = textureLoad(paint, px, paint_of.x, 0);
+        let k = min(cover.x, 1.0) * color.a;
         var rgb = p.rgb;
-        if tone.tint.x != 0 {
+        if paint_of.y != 0 {
             let lit = min(cover.y / cover.x, 1.0);
             rgb = mix(rgb, rgb + (vec3<f32>(p.a) - rgb) * HIGHLIGHT_LIFT, lit);
         }
         return under * (1.0 - p.a * k) + rgb * k;
     }
     let lit = min(cover.y / cover.x, 1.0);
-    let colour = mix(tone.color.rgb, tone.bright.rgb, lit);
-    let k = min(cover.x, 1.0) * tone.color.a;
-    if tone.paint.w != 0 {
+    let colour = mix(color.rgb, tone.bright.rgb, lit);
+    let k = min(cover.x, 1.0) * color.a;
+    if paint_of.w != 0 {
         return abs(colour * k - under);
     }
-    return mix(under, colour, cover.x * tone.color.a);
+    return mix(under, colour, cover.x * color.a);
 }
 
 @fragment
@@ -66,23 +73,33 @@ fn composite_fragment(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f3
     var out = place.background.rgb;
     var group = vec2<f32>(0.0);
     var group_tone = 0u;
-    for (var i = 0u; i < place.layer_count; i += 1u) {
-        let texel = textureLoad(coverage, px, i32(i >> 1u), 0);
-        let cover = select(texel.xy, texel.zw, (i & 1u) == 1u);
-        let tone = tones[i];
-        if tone.paint.y == 0 {
-            out = over(out, tone, cover, px);
+    var i = 0u;
+    while i < place.layer_count {
+        let run = tones[i].run;
+        let texel = textureLoad(coverage, px, tones[i].head.x, 0);
+        let end = i + u32(run.x);
+        if run.y != 0 && all(texel == vec4<f32>(0.0)) {
+            i = end;
             continue;
         }
-        if tone.paint.y == 1 {
-            group = vec2<f32>(group.x + cover.x * (1.0 - group.x), group.y + cover.y * (1.0 - group.y));
-            group_tone = i;
-        } else {
-            group = group * (1.0 - cover.x);
-        }
-        if tone.paint.z != 0 {
-            out = over(out, tones[group_tone], group, px);
-            group = vec2<f32>(0.0);
+        for (; i < end; i += 1u) {
+            let tone = tones[i];
+            let head = tone.head;
+            let cover = vec2<f32>(lane_of(texel, head.y), select(0.0, lane_of(texel, head.z), head.z >= 0));
+            if head.w == 0 {
+                out = over(out, tone, cover, px);
+                continue;
+            }
+            if head.w == 1 {
+                group = vec2<f32>(group.x + cover.x * (1.0 - group.x), group.y + cover.y * (1.0 - group.y));
+                group_tone = i;
+            } else {
+                group = group * (1.0 - cover.x);
+            }
+            if tone.paint.z != 0 {
+                out = over(out, tones[group_tone], group, px);
+                group = vec2<f32>(0.0);
+            }
         }
     }
     if place.linear_out != 0u {

@@ -18,6 +18,10 @@ pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
 }
 
 pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
+    render_rgba_frames(scene, camera, size, 1)
+}
+
+fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize) -> Vec<u8> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
     renderer.upload(&device, &queue, scene);
@@ -39,9 +43,9 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin png") });
-    renderer.render_layers(&device, &queue, &mut encoder, scene, camera, size);
-    {
+    for frame in 0..frames {
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin png") });
+        renderer.render_layers(&device, &queue, &mut encoder, scene, camera, size);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("kelvin png"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -55,15 +59,18 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let target = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
-        renderer.composite(&device, &queue, &mut pass, target, [0.0, 0.0, size.0 as f32, size.1 as f32]);
+        let placed = CompositeTarget { format: TARGET_FORMAT, linear: false, size: [size.0, size.1] };
+        renderer.composite(&device, &queue, &mut pass, placed, [0.0, 0.0, size.0 as f32, size.1 as f32]);
+        drop(pass);
+        if frame + 1 == frames {
+            encoder.copy_texture_to_buffer(
+                wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+                wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            );
+        }
+        queue.submit([encoder.finish()]);
     }
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo { texture: &target, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-        wgpu::TexelCopyBufferInfo { buffer: &readback, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
-        wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-    );
-    queue.submit([encoder.finish()]);
     let slice = readback.slice(..);
     slice.map_async(wgpu::MapMode::Read, |result| result.expect("map the PNG readback"));
     device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None }).expect("GPU finishes the PNG frame");
@@ -76,7 +83,7 @@ pub fn render_rgba(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> 
     rgba
 }
 
-pub fn render_timings(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize) -> Vec<(f64, f64, Option<f64>, f64, Option<f64>)> {
+pub fn render_timings(scene: &Scene, camera: &Camera, size: (u32, u32), frames: usize, pan_px: f64) -> Vec<(f64, f64, Option<f64>, f64, Option<f64>)> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
     renderer.upload(&device, &queue, scene);
@@ -97,7 +104,9 @@ pub fn render_timings(scene: &Scene, camera: &Camera, size: (u32, u32), frames: 
     let read = device.create_buffer(&wgpu::BufferDescriptor { label: Some("kelvin timing"), size: 24, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
     let period = f64::from(queue.get_timestamp_period());
     (0..frames)
-        .map(|_| {
+        .map(|frame| {
+            let step = if frame % 2 == 0 { pan_px } else { 0.0 };
+            let camera = &Camera { center: [camera.center[0] + step / camera.pixels_per_nm, camera.center[1]], pixels_per_nm: camera.pixels_per_nm };
             let started = std::time::Instant::now();
             let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin timing") });
             if stamps {
@@ -356,6 +365,39 @@ mod tests {
         scene.set_emphasis(over, crate::scene::Emphasis::Hidden);
         let found = pixel(&render_rgba(&scene, &camera, size), size, 32, 32);
         assert!(near(found, tint_colour(1)), "{found:?} against {:?}", tint_colour(1));
+    }
+
+    #[test]
+    fn a_still_frame_drawn_again_from_the_board_cache_has_the_pixels_of_the_first_frame() {
+        use crate::scene::{Emphasis, Knockout};
+        let size = (96, 64);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 96.0 / 1_000_000.0 };
+        let mut scene = Scene::new([0.1, 0.1, 0.1]);
+        let style = |color| LayerStyle { color, opacity: 0.8, visible: true };
+        let plain = scene.add_layer(style([0.9, 0.2, 0.2]));
+        let lit = scene.add_layer(style([0.2, 0.9, 0.2]));
+        let fill = scene.add_layer(style([0.2, 0.2, 0.9]));
+        let hidden = scene.add_layer(style([0.9, 0.9, 0.2]));
+        let hole = scene.add_layer(style([0.9, 0.2, 0.9]));
+        let tinted = tinted_layer(&mut scene, 2);
+        scene.set_layer_knockout(fill, Some(Knockout { group: 1, clear: false }));
+        scene.set_layer_knockout(hole, Some(Knockout { group: 1, clear: true }));
+        for (k, layer) in [plain, lit, fill, hidden, hole, tinted].into_iter().enumerate() {
+            let center = V2::new(k as i32 * 120_000 - 300_000, (k as i32 % 2) * 80_000 - 40_000);
+            let shape = Shape::Circle { center, radius: 150_000 };
+            let handle = if layer == hidden { scene.insert_lod(layer, &shape, 2.0, 0.0) } else { scene.insert(layer, &shape) };
+            if layer == lit {
+                scene.set_emphasis(handle, Emphasis::Highlight);
+            }
+            if layer == tinted {
+                scene.set_tint(handle, 1);
+            }
+        }
+        let drawn = render_rgba_frames(&scene, &camera, size, 1);
+        let cached = render_rgba_frames(&scene, &camera, size, 3);
+        assert!(drawn.chunks(4).any(|p| p[1] > 200), "the highlighted disc draws");
+        let different = drawn.chunks(4).zip(cached.chunks(4)).filter(|(a, b)| a != b).count();
+        assert_eq!(different, 0, "pixels that differ between the drawn and the cached frame");
     }
 
     #[test]

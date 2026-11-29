@@ -193,6 +193,9 @@ impl ExprBoard<'_> {
 
     pub fn zone_fill(&self, item: ItemId, layer: PcbLayerId) -> std::sync::Arc<ShapePolySet> {
         self.zone_fills.get_or_init((item, layer), || {
+            if let ItemId::Zone(index) = item {
+                return crate::pcb::connectivity::algo::zone_fill_poly_set(self.board, index as usize, layer);
+            }
             let zone = zone_of(self.board, item).expect("a zone fill names a zone");
             let mut poly = zone.fill_poly_set(layer);
             poly.cache_triangulation(true, false);

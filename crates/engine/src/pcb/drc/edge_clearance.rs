@@ -46,6 +46,8 @@ pub const ALL_BASIC_ITEMS: [i32; 14] = [
 
 const CLEARANCE_FORMAT: &str = "(%s clearance %s; actual %s)";
 
+const REACH_MARGIN: i32 = 10_000;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SilkDisposition {
     Unknown,
@@ -63,6 +65,51 @@ struct EdgeTree {
     edges: Vec<Edge>,
     entries: Vec<(usize, Shape)>,
     trees: HashMap<PcbLayerId, RTree<u32, i32>>,
+}
+
+fn collide_item(item_shape: ShapeRef, edge: ShapeRef, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
+    match item_shape {
+        ShapeRef::PolySet(fill) if !matches!(edge, ShapeRef::Segment(_) | ShapeRef::Circle(_)) && fill.is_triangulation_up_to_date() => {
+            collide_fill_triangles(fill, edge, clearance, actual, location)
+        }
+        _ => item_shape.collide(&edge, clearance, actual, location),
+    }
+}
+
+fn collide_fill_triangles(fill: &ShapePolySet, edge: ShapeRef, clearance: i32, actual: Option<&mut i32>, location: Option<&mut V2>) -> bool {
+    let mut reach = edge.bbox(0);
+    reach.inflate_by(clearance.max(0) + REACH_MARGIN);
+    let wants_nearest = actual.is_some() || location.is_some();
+    let mut best_actual = i32::MAX;
+    let mut best_location = V2::ZERO;
+    for index in 0..fill.triangulated_poly_count() as i32 {
+        for tri in fill.triangulated_polygon(index).tri_refs() {
+            if !reach.intersects(&tri.bbox(0)) {
+                continue;
+            }
+            let tri = ShapeRef::Tri(tri);
+            if wants_nearest {
+                let mut tri_actual = 0;
+                let mut tri_location = V2::ZERO;
+                if edge.collide(&tri, clearance, Some(&mut tri_actual), Some(&mut tri_location)) && tri_actual < best_actual {
+                    best_actual = tri_actual;
+                    best_location = tri_location;
+                }
+            } else if edge.collide(&tri, clearance, None, None) {
+                return true;
+            }
+        }
+    }
+    if best_actual == i32::MAX {
+        return false;
+    }
+    if let Some(a) = actual {
+        *a = 0.max(best_actual);
+    }
+    if let Some(l) = location {
+        *l = best_location;
+    }
+    true
 }
 
 fn subshapes(shape: &Shape) -> Vec<Shape> {
@@ -92,7 +139,7 @@ impl EdgeTree {
             if colliding.contains(edge) {
                 return true;
             }
-            if ref_shape.collide(&shape.as_ref(), clearance, None, None) {
+            if collide_item(ref_shape, shape.as_ref(), clearance, None, None) {
                 colliding.insert(*edge);
                 return visitor(*edge);
             }
@@ -157,7 +204,7 @@ impl EdgeClearance<'_, '_> {
     fn test_against_edge(
         &mut self,
         item: ItemId,
-        item_shape: &Shape,
+        item_shape: ShapeRef,
         shape_layer: PcbLayerId,
         edge: usize,
         ty: DrcConstraintType,
@@ -173,7 +220,7 @@ impl EdgeClearance<'_, '_> {
         if constraint.severity(self.run.engine) != Severity::Ignore && min_clearance >= 0 {
             let mut actual = 0;
             let mut pos = V2::ZERO;
-            if item_shape.as_ref().collide(&shape.as_ref(), (min_clearance - self.epsilon).max(0), Some(&mut actual), Some(&mut pos)) {
+            if collide_item(item_shape, shape.as_ref(), (min_clearance - self.epsilon).max(0), Some(&mut actual), Some(&mut pos)) {
                 if is_track {
                     for &pad in self.castellated_pads {
                         if let Some(hole) = board.effective_hole_shape(pad) {
@@ -207,11 +254,11 @@ impl EdgeClearance<'_, '_> {
         true
     }
 
-    fn resolve_silk_disposition(&mut self, item: ItemId, item_shape: &Shape, outline: &ShapePolySet) {
+    fn resolve_silk_disposition(&mut self, item: ItemId, item_shape: ShapeRef, outline: &ShapePolySet) {
         let mut disposition = SilkDisposition::Unknown;
         let contains = |p: V2| outline.contains(p, -1, 0, false);
         match item_shape {
-            Shape::Compound(compound) => {
+            ShapeRef::Compound(compound) => {
                 for elem in compound.shapes() {
                     let elem_disposition =
                         if contains(elem.as_ref().centre()) { SilkDisposition::OnBoard } else { SilkDisposition::OffBoard };
@@ -224,7 +271,7 @@ impl EdgeClearance<'_, '_> {
                 }
             }
             shape => {
-                disposition = if contains(shape.as_ref().centre()) { SilkDisposition::OnBoard } else { SilkDisposition::OffBoard };
+                disposition = if contains(shape.centre()) { SilkDisposition::OnBoard } else { SilkDisposition::OffBoard };
             }
         }
         self.silk_disposition.insert(item, disposition);
@@ -468,7 +515,9 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
     let on_copper = is_on_copper_layer(pcb, item);
     let item_bbox = board.bounding_box(item);
     for shape_layer in layers_to_test {
-        let item_shape = board.effective_shape(item, shape_layer);
+        let fill = zone_of(pcb, item).filter(|zone| zone.fills.contains_key(&shape_layer)).map(|_| board.zone_fill(item, shape_layer));
+        let owned_shape = if fill.is_some() { Shape::Null } else { board.effective_shape(item, shape_layer) };
+        let item_shape = fill.as_deref().map_or(owned_shape.as_ref(), ShapeRef::PolySet);
         let clearance = test.largest_edge_clearance;
         for test_layer in [EDGE_CUTS, MARGIN] {
             for (wanted, ty, code) in [
@@ -479,12 +528,12 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
                     continue;
                 }
                 let mut hits = Vec::new();
-                test.tree.query_colliding(&item_bbox, item_shape.as_ref(), test_layer, clearance, |edge| {
+                test.tree.query_colliding(&item_bbox, item_shape, test_layer, clearance, |edge| {
                     hits.push(edge);
                     true
                 });
                 for edge in hits {
-                    if !test.test_against_edge(item, &item_shape, shape_layer, edge, ty, code) {
+                    if !test.test_against_edge(item, item_shape, shape_layer, edge, ty, code) {
                         break;
                     }
                 }
@@ -493,7 +542,7 @@ fn test_item(test: &mut EdgeClearance, item: ItemId, done: usize, count: usize, 
         if test_silk && on_silk {
             let unknown = test.silk_disposition.get(&item).is_none_or(|&d| d == SilkDisposition::Unknown);
             if unknown && !outline.is_empty() {
-                test.resolve_silk_disposition(item, &item_shape, outline);
+                test.resolve_silk_disposition(item, item_shape, outline);
             }
         }
     }

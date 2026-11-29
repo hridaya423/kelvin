@@ -60,7 +60,7 @@ impl std::fmt::Debug for ZoneTriangulations {
     }
 }
 
-fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) -> Arc<ShapePolySet> {
+pub(crate) fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) -> Arc<ShapePolySet> {
     let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
     let cache = &board.zone_triangulations.0;
     let cached = cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).filter(|(source, _)| source == outlines).map(|(_, poly)| poly.clone());

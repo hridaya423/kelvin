@@ -1,5 +1,8 @@
 // Port of KiCad 10.0.8 common/plotters/SVG_plotter.cpp.
 
+use std::fmt::Write as _;
+use std::io::Write as _;
+
 use crate::font::{self, Font, Metrics, TextAttributes};
 use crate::geom::box2::Box2D;
 use crate::geom::eda_angle::{ANGLE_180, EdaAngle};
@@ -386,9 +389,10 @@ impl Plotter for SvgPlotter {
         }
         let pos = self.base.user_to_device_coordinates(corner_list[0]);
         let mut s = format!("d=\"M {},{}\n", self.p(pos.x), self.p(pos.y));
+        let precision = self.precision;
         for corner in &corner_list[1..corner_list.len() - 1] {
             let pos = self.base.user_to_device_coordinates(*corner);
-            s.push_str(&format!("{},{}\n", self.p(pos.x), self.p(pos.y)));
+            let _ = writeln!(s, "{:.precision$},{:.precision$}", pos.x, pos.y);
         }
         if corner_list.first() == corner_list.last() {
             s.push_str("Z\" /> \n");
@@ -440,13 +444,13 @@ impl Plotter for SvgPlotter {
                 self.set_fill_mode(FillT::NoFill);
             }
             self.flush_style();
-            let line = format!("<path d=\"M{} {}\n", self.p(pos_dev.x), self.p(pos_dev.y));
-            self.base.write(&line);
+            let precision = self.precision;
+            let _ = writeln!(self.base.out, "<path d=\"M{:.precision$} {:.precision$}", pos_dev.x, pos_dev.y);
         } else if self.base.pen_state != plume || pos != self.base.pen_lastpos {
             self.flush_style();
             let pos_dev = self.base.user_to_device_coordinates(pos);
-            let line = format!("L{} {}\n", self.p(pos_dev.x), self.p(pos_dev.y));
-            self.base.write(&line);
+            let precision = self.precision;
+            let _ = writeln!(self.base.out, "L{:.precision$} {:.precision$}", pos_dev.x, pos_dev.y);
         }
         self.base.pen_state = plume;
         self.base.pen_lastpos = pos;

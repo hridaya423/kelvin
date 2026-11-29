@@ -108,6 +108,7 @@ pub struct ConnectionGraph<'a> {
     pub(super) last_bus_code: i32,
     last_subgraph_code: i64,
     pub item_orders: Vec<Vec<usize>>,
+    screen_lines: Vec<Vec<ItemId>>,
 }
 
 fn net_name_code_hash(key: &(String, i32)) -> u64 {
@@ -123,6 +124,12 @@ impl<'a> ConnectionGraph<'a> {
     ) -> ConnectionGraph<'a> {
         let item_count = table.items.len();
         let sheet_paths = (0..design.sheets.len()).map(|s| design.path_human_readable(s, false, true)).collect();
+        let mut screen_lines = vec![Vec::new(); design.schematic.screens.len()];
+        for (id, item) in table.items.iter().enumerate() {
+            if matches!(item.ty, ItemType::Wire | ItemType::Bus | ItemType::Notes) {
+                screen_lines[item.screen].push(id);
+            }
+        }
         let mut graph = ConnectionGraph {
             design,
             table,
@@ -146,6 +153,7 @@ impl<'a> ConnectionGraph<'a> {
             last_bus_code: 1,
             last_subgraph_code: 1,
             item_orders,
+            screen_lines,
         };
         graph.mark_bus_junctions();
         for sheet in 0..design.sheets.len() {
@@ -250,19 +258,19 @@ impl<'a> ConnectionGraph<'a> {
         self.connected.get(&(item, sheet)).cloned().unwrap_or_default()
     }
 
-    fn screen_item_ids(&self, screen: usize) -> impl Iterator<Item = ItemId> + '_ {
-        self.table.items.iter().enumerate().filter(move |(_, item)| item.screen == screen).map(|(id, _)| id)
+    fn screen_line_ids(&self, screen: usize) -> impl Iterator<Item = ItemId> + '_ {
+        self.screen_lines[screen].iter().copied()
     }
 
     pub(super) fn get_bus(&self, screen: usize, point: V2) -> Option<ItemId> {
-        self.screen_item_ids(screen).find(|&id| {
+        self.screen_line_ids(screen).find(|&id| {
             let item = &self.table.items[id];
             item.ty == ItemType::Bus && item.line_hit_test(point, 1)
         })
     }
 
     fn buses_and_wires_through(&self, screen: usize, point: V2) -> Vec<ItemId> {
-        self.screen_item_ids(screen)
+        self.screen_line_ids(screen)
             .filter(|&id| {
                 let item = &self.table.items[id];
                 matches!(item.ty, ItemType::Wire | ItemType::Bus)
@@ -310,7 +318,7 @@ impl<'a> ConnectionGraph<'a> {
                     if item.is_label() {
                         let point = item.start;
                         let overlapping: Vec<ItemId> = self
-                            .screen_item_ids(screen_index)
+                            .screen_line_ids(screen_index)
                             .filter(|&other| {
                                 let o = &self.table.items[other];
                                 matches!(o.ty, ItemType::Wire | ItemType::Bus | ItemType::Notes) && o.line_hit_test(point, -1)

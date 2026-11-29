@@ -123,7 +123,7 @@ fn loaded_schematic(design: &Design, project: Option<&Project>) -> Result<Loaded
     let mut hierarchy: Vec<usize> = (0..schematic.hierarchy.len()).collect();
     hierarchy.sort_by(|&a, &b| compare_page_num(&schematic.hierarchy[a].page_number, &schematic.hierarchy[b].page_number));
     let project_file = project.map(|project| project.file.clone());
-    Ok(LoadedSchematic { schematic, top_names, hierarchy, project: project_file, project_dir: design.dir.clone() })
+    Ok(LoadedSchematic { schematic, top_names, hierarchy, project: project_file, project_dir: design.dir.clone(), parsed_symbols: None })
 }
 
 fn netlist_text(design: &Design, project: Option<&Project>) -> Result<String, CommandError> {

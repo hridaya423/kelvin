@@ -107,6 +107,7 @@ struct PartitionVars<E: RTreeElem, D, const N: usize> {
     cover_split_area: E::Real,
 }
 
+#[derive(Clone)]
 pub struct RTree<D, E: RTreeElem, const N: usize = 2> {
     nodes: Vec<Node<E, D, N>>,
     root: usize,

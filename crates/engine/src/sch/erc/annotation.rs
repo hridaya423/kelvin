@@ -2,12 +2,15 @@
 // error handler of DIALOG_ERC::OnRunERCClick in eeschema/dialogs/dialog_erc.cpp, and the warnings of JobExportNetlist
 // and JobExportPythonBom in eeschema/eeschema_jobs_handler.cpp.
 
-use crate::sch::annotate::{AnnotationErrorKind, AnnotationSettings, Reference, SymbolFilter, check_annotation, sheet_symbols};
-use crate::sch::netlist::Netlist;
+use std::collections::HashSet;
 
-use super::Erc;
+use crate::sch::annotate::{AnnotationErrorKind, AnnotationSettings, Reference, SymbolFilter, check_annotation, sheet_symbols};
+use crate::sch::field::FieldId;
+use crate::sch::netlist::Netlist;
+use crate::sch::screen::SchItem;
+
+use super::describe::shown_text;
 use super::item::{ErcCode, ErcItem, ItemRef, Marker};
-use super::settings::ErcSettings;
 
 pub fn project_annotation_settings(netlist: &Netlist) -> AnnotationSettings {
     AnnotationSettings::from_project(|key| netlist.loaded.project.as_ref().and_then(|project| project.get(key)).and_then(|value| value.as_i64()))
@@ -59,9 +62,15 @@ pub fn export_job_warnings(netlist: &mut Netlist) -> Vec<&'static str> {
     warnings
 }
 
-pub fn has_duplicate_sheet_names(netlist: &mut Netlist) -> bool {
-    let settings = ErcSettings::from_project(netlist.loaded.project.as_ref());
-    let mut erc = Erc::new(netlist, &settings);
-    erc.test_duplicate_sheet_names();
-    !erc.screens.markers.is_empty()
+pub fn has_duplicate_sheet_names(netlist: &Netlist) -> bool {
+    let design = netlist.design;
+    (0..design.schematic.screens.len()).any(|screen| {
+        let Some(text_sheet) = (0..design.sheets.len()).find(|&sheet| design.sheets[sheet].screen == screen) else { return false };
+        let mut names = HashSet::new();
+        design.screen(screen).items.iter().enumerate().filter(|(_, item)| matches!(item, SchItem::Sheet(_))).any(|(index, _)| {
+            let sheet = design.sheet_item(screen, index);
+            let name = sheet.field(FieldId::SheetName).map_or(String::new(), |field| shown_text(design, &field.text.text, text_sheet));
+            !names.insert(name.to_lowercase())
+        })
+    })
 }

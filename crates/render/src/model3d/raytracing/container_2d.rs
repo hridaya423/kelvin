@@ -1,6 +1,8 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/raytracing/accelerators/container_2d.cpp (CONTAINER_2D_BASE and
 // BVH_CONTAINER_2D) and of raytracing/shapes2D/layer_item_2d.cpp (LAYER_ITEM_2D).
 
+use std::sync::Arc;
+
 use kelvin_engine::pcb::model3d::viewer::object_2d::RaySeg2d;
 
 use super::bbox_2d::BoundingBox2d;
@@ -11,7 +13,7 @@ const BVH_CONTAINER2D_MAX_OBJ_PER_LEAF: usize = 4;
 
 #[derive(Debug, Clone, Default)]
 pub struct Container2d {
-    pub objects: Vec<Object2dTraced>,
+    pub objects: Vec<Arc<Object2dTraced>>,
     pub bbox: BoundingBox2d,
 }
 
@@ -22,7 +24,7 @@ impl Container2d {
 
     pub fn add(&mut self, object: Object2dTraced) {
         self.bbox.union(&object.bbox);
-        self.objects.push(object);
+        self.objects.push(Arc::new(object));
     }
 
     pub fn clear(&mut self) {
@@ -54,7 +56,7 @@ impl BvhContainer2d {
         self.container.add(object);
     }
 
-    pub fn objects(&self) -> &[Object2dTraced] {
+    pub fn objects(&self) -> &[Arc<Object2dTraced>] {
         &self.container.objects
     }
 
@@ -129,7 +131,7 @@ impl BvhContainer2d {
         false
     }
 
-    pub fn get_intersecting_objects(&self, bbox: &BoundingBox2d) -> Vec<&Object2dTraced> {
+    pub fn get_intersecting_objects(&self, bbox: &BoundingBox2d) -> Vec<&Arc<Object2dTraced>> {
         let mut out = Vec::new();
         if let Some(root) = self.tree {
             self.recursive_get_list_objects_intersects(root, bbox, &mut out);
@@ -137,7 +139,7 @@ impl BvhContainer2d {
         out
     }
 
-    fn recursive_get_list_objects_intersects<'a>(&'a self, node: usize, bbox: &BoundingBox2d, out: &mut Vec<&'a Object2dTraced>) {
+    fn recursive_get_list_objects_intersects<'a>(&'a self, node: usize, bbox: &BoundingBox2d, out: &mut Vec<&'a Arc<Object2dTraced>>) {
         let node = &self.nodes[node];
         if node.bbox.intersects(bbox) {
             match node.children {
@@ -161,17 +163,17 @@ impl BvhContainer2d {
 #[derive(Debug, Clone)]
 pub struct LayerItem2d {
     pub object_a: Box<Item2d>,
-    pub object_b: Vec<Object2dTraced>,
+    pub object_b: Vec<Arc<Object2dTraced>>,
     pub bbox: BoundingBox2d,
     pub centroid: [f32; 2],
 }
 
 impl LayerItem2d {
-    pub fn new(object_a: Object2dTraced, object_b: Vec<Object2dTraced>) -> LayerItem2d {
+    pub fn new(object_a: Arc<Object2dTraced>, object_b: Vec<Arc<Object2dTraced>>) -> LayerItem2d {
         LayerItem2d::from_item(Item2d::Single(object_a), object_b)
     }
 
-    pub fn from_item(object_a: Item2d, object_b: Vec<Object2dTraced>) -> LayerItem2d {
+    pub fn from_item(object_a: Item2d, object_b: Vec<Arc<Object2dTraced>>) -> LayerItem2d {
         let mut bbox = object_a.bbox();
         bbox.scale_next_up();
         let centroid = bbox.center();
@@ -240,6 +242,10 @@ mod tests {
         Object2dTraced::from_object(&Object2d::FilledCircle { center: [x, y], radius })
     }
 
+    fn shared_circle(x: f32, y: f32, radius: f32) -> Arc<Object2dTraced> {
+        Arc::new(circle(x, y, radius))
+    }
+
     #[test]
     fn the_bvh_returns_the_objects_that_meet_a_box_and_answers_the_any_hit_test() {
         let mut container = BvhContainer2d::new();
@@ -257,7 +263,7 @@ mod tests {
 
     #[test]
     fn a_csg_item_moves_the_ray_through_the_subtracted_hole_and_reports_the_hole_wall_normal() {
-        let item = LayerItem2d::new(circle(0.0, 0.0, 4.0), vec![circle(0.0, 0.0, 1.0)]);
+        let item = LayerItem2d::new(shared_circle(0.0, 0.0, 4.0), vec![shared_circle(0.0, 0.0, 1.0)]);
         assert!(item.is_point_inside([2.0, 0.0]));
         assert!(!item.is_point_inside([0.5, 0.0]));
         let (t, normal) = item.intersect(&RaySeg2d::new([-6.0, 0.0], [6.0, 0.0])).unwrap();

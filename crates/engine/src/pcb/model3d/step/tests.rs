@@ -279,3 +279,16 @@ fn an_edge_whose_pcurve_runs_past_its_vertices_is_cut_at_them() {
 fn the_two_faces_of_a_stock_toroid_lead_whose_meshes_leave_the_extent_of_their_shell_by_a_diameter_are_left_out() {
     assert!(matches!(load_text(include_str!("toroid_shell.step")), Err(StepError::NoGeometry)));
 }
+
+#[test]
+fn the_data_section_parsed_in_chunks_equals_the_whole_file_parse_and_a_comment_between_statements_falls_back() {
+    let files = [CUBE, include_str!("unclamped_curves.step"), include_str!("coil_strip_face.step"), include_str!("revolved_band_face.step"), include_str!("toroid_shell.step")];
+    for text in files {
+        let chunked = parse_in_chunks(text).expect("the data section splits into statements");
+        assert_eq!(chunked, ruststep::parser::parse(text).expect("the file parses"));
+    }
+    let quoted = CUBE.replacen("MANIFOLD_SOLID_BREP(''", "MANIFOLD_SOLID_BREP('a;b''c'", 1);
+    assert_eq!(parse_in_chunks(&quoted), ruststep::parser::parse(&quoted).ok());
+    let commented = CUBE.replacen("\n#132 =", "\n/* note; */ #132 =", 1);
+    assert_eq!(parse_exchange(&commented).ok(), ruststep::parser::parse(&commented).ok());
+}

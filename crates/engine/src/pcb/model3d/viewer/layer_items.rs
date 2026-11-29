@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+use rayon::prelude::*;
+
 use crate::geom::convert_basic_shapes_to_polygon::{
     transform_arc_to_polygon, transform_circle_to_polygon, transform_oval_to_polygon, transform_ring_to_polygon,
 };
@@ -549,26 +551,34 @@ impl BoardAdapter {
                     }
                 }
             }
-            for (zone_index, zone) in self.board.zones.iter().enumerate() {
-                for layer in zone.layers.seq() {
-                    if let Some(mut container) = layers.layer_map.remove(&layer) {
-                        layers.layer_item_runs.entry(layer).or_default().mark(container.len(), BoardItemRef::Zone(zone_index as u32));
-                        self.add_solid_areas_shapes(zone, &mut container, layer);
-                        layers.layer_map.insert(layer, container);
-                    }
-                    if opengl_thickness {
-                        if let Some(poly) = layers.layers_poly.get_mut(&layer) {
-                            poly.append_set(&zone.fill_poly_set(layer));
-                        }
+            let zone_layers: Vec<(usize, PcbLayerId)> = self.board.zones.iter().enumerate().flat_map(|(zone_index, zone)| zone.layers.seq().into_iter().map(move |layer| (zone_index, layer))).collect();
+            let zone_shapes: Vec<Option<Vec<Object2d>>> = zone_layers
+                .par_iter()
+                .map(|&(zone_index, layer)| {
+                    layers.layer_map.contains_key(&layer).then(|| {
+                        let mut shapes = Vec::new();
+                        self.add_solid_areas_shapes(&self.board.zones[zone_index], &mut shapes, layer);
+                        shapes
+                    })
+                })
+                .collect();
+            for (&(zone_index, layer), shapes) in zone_layers.iter().zip(zone_shapes) {
+                if let (Some(container), Some(shapes)) = (layers.layer_map.get_mut(&layer), shapes) {
+                    layers.layer_item_runs.entry(layer).or_default().mark(container.len(), BoardItemRef::Zone(zone_index as u32));
+                    container.extend(shapes);
+                }
+                if opengl_thickness {
+                    if let Some(poly) = layers.layers_poly.get_mut(&layer) {
+                        poly.append_set(&self.board.zones[zone_index].fill_poly_set(layer));
                     }
                 }
             }
         }
 
-        layers.th_od_polys.simplify();
-        layers.npth_od_polys.simplify();
-        layers.via_th_od_polys.simplify();
-        layers.via_annuli_polys.simplify();
+        rayon::join(
+            || rayon::join(|| layers.th_od_polys.simplify(), || layers.npth_od_polys.simplify()),
+            || rayon::join(|| layers.via_th_od_polys.simplify(), || layers.via_annuli_polys.simplify()),
+        );
 
         let mut enabled_flags = visibility_flags.clone();
         if self.cfg.render_subtract_mask_from_silk || differentiate {
@@ -717,20 +727,27 @@ impl BoardAdapter {
             status.report("Calculating plated copper", Severity::Info);
             let mut front = layers.front_plated_copper_polys.take().expect("plated polygons");
             let mut back = layers.back_plated_copper_polys.take().expect("plated polygons");
-            if let Some(mask) = layers.layers_poly.get(&F_MASK) {
-                front.boolean_intersection(mask);
-            }
-            if let Some(mask) = layers.layers_poly.get(&B_MASK) {
-                back.boolean_intersection(mask);
-            }
+            let (front_mask, back_mask) = (layers.layers_poly.get(&F_MASK), layers.layers_poly.get(&B_MASK));
+            rayon::join(
+                || {
+                    if let Some(mask) = front_mask {
+                        front.boolean_intersection(mask);
+                    }
+                },
+                || {
+                    if let Some(mask) = back_mask {
+                        back.boolean_intersection(mask);
+                    }
+                },
+            );
             if let Some(poly) = layers.layers_poly.get_mut(&F_CU) {
                 poly.boolean_subtract(&front);
             }
             if let Some(poly) = layers.layers_poly.get_mut(&B_CU) {
                 poly.boolean_subtract(&back);
             }
-            convert_polygon_to_triangles(&mut front, layers.plated_pads_front.as_mut().expect("plated pads"), biu as f32);
-            convert_polygon_to_triangles(&mut back, layers.plated_pads_back.as_mut().expect("plated pads"), biu as f32);
+            let (front_pads, back_pads) = (layers.plated_pads_front.as_mut().expect("plated pads"), layers.plated_pads_back.as_mut().expect("plated pads"));
+            rayon::join(|| convert_polygon_to_triangles(&mut front, front_pads, biu as f32), || convert_polygon_to_triangles(&mut back, back_pads, biu as f32));
             layers.front_plated_copper_polys = Some(front);
             layers.back_plated_copper_polys = Some(back);
         }
@@ -752,12 +769,10 @@ impl BoardAdapter {
         }
 
         status.report("Simplify holes contours", Severity::Info);
-        for layer in &layer_ids {
-            if let Some(poly) = layers.layer_hole_od_polys.get_mut(layer) {
-                poly.simplify();
-                layers.layer_hole_id_polys.get_mut(layer).expect("an inner hole polygon").simplify();
-            }
-        }
+        let hole_layers: Vec<PcbLayerId> = layer_ids.iter().copied().filter(|layer| layers.layer_hole_od_polys.contains_key(layer)).collect();
+        let mut hole_polys: Vec<&mut ShapePolySet> = layers.layer_hole_od_polys.iter_mut().filter(|(layer, _)| hole_layers.contains(layer)).map(|(_, poly)| poly).collect();
+        hole_polys.extend(layers.layer_hole_id_polys.iter_mut().filter(|(layer, _)| hole_layers.contains(layer)).map(|(_, poly)| poly));
+        hole_polys.par_iter_mut().for_each(|poly| poly.simplify());
         status.report("Build BVH for holes and vias", Severity::Info);
         self.layers = layers;
         Ok(())

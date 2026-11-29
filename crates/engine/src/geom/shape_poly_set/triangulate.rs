@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 libs/kimath/src/geometry/shape_poly_set.cpp (cacheTriangulation, partitionPolyIntoRegularCellGrid).
 
+use rayon::prelude::*;
+
 use super::{ShapePolySet, TriangulatedPolygon};
 use crate::geom::polygon_triangulation::{PolygonTriangulation, TRIANGULATESIMPLIFICATIONLEVEL};
 use crate::geom::shape_line_chain::ShapeLineChain;
@@ -77,6 +79,25 @@ fn triangulate(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<Tri
     triangulation_valid
 }
 
+fn triangulate_each_outline(poly_set: &ShapePolySet, for_outline: i32) -> Option<Vec<TriangulatedPolygon>> {
+    let tessellated: Vec<Option<TriangulatedPolygon>> = poly_set
+        .polys
+        .par_iter()
+        .map(|polygon| {
+            let mut result = TriangulatedPolygon::new(for_outline);
+            PolygonTriangulation::new(&mut result).tesselate_polygon(&polygon[0], None).then_some(result)
+        })
+        .collect();
+    let mut dest: Vec<TriangulatedPolygon> = Vec::with_capacity(tessellated.len());
+    for result in tessellated {
+        if dest.last().is_some_and(|t| t.get_triangle_count() == 0) {
+            dest.pop();
+        }
+        dest.push(result?);
+    }
+    Some(dest)
+}
+
 impl ShapePolySet {
     pub fn cache_triangulation(&mut self, partition: bool, simplify: bool) {
         if self.triangulation_valid && self.hash_valid && self.hash == self.checksum() {
@@ -112,8 +133,16 @@ impl ShapePolySet {
             tmp_set.clear_arcs();
             tmp_set.fracture(true);
             tmp_set.split_self_touching_outlines();
-            if triangulate(&mut tmp_set, -1, &mut triangulated_polys) {
-                self.triangulation_valid = true;
+            match triangulate_each_outline(&tmp_set, -1) {
+                Some(each) => {
+                    self.triangulation_valid = !each.is_empty();
+                    triangulated_polys = each;
+                }
+                None => {
+                    if triangulate(&mut tmp_set, -1, &mut triangulated_polys) {
+                        self.triangulation_valid = true;
+                    }
+                }
             }
         }
         self.triangulated_polys = triangulated_polys;

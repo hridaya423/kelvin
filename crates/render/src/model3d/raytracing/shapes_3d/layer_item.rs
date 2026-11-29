@@ -1,5 +1,7 @@
 // Port of KiCad 10.0.8 3d-viewer/3d_rendering/raytracing/shapes3D/layer_item_3d.cpp.
 
+use std::sync::Arc;
+
 use kelvin_engine::pcb::model3d::viewer::board_item_ref::BoardItemRef;
 use kelvin_engine::pcb::model3d::viewer::object_2d::RaySeg2d;
 
@@ -17,7 +19,7 @@ const BEVEL_EXTENT_FACTOR: f32 = 1.0 / 16.0;
 
 #[derive(Debug, Clone)]
 pub enum Item2d {
-    Single(Object2dTraced),
+    Single(Arc<Object2dTraced>),
     Csg(Box<LayerItem2d>),
 }
 
@@ -253,7 +255,7 @@ mod tests {
 
     fn disc() -> Object3d {
         let circle = Object2dTraced::from_object(&Object2d::FilledCircle { center: [0.0, 0.0], radius: 2.0 });
-        LayerItem::object(Item2d::Single(circle), 0.0, 1.0, 0.03)
+        LayerItem::object(Item2d::Single(Arc::new(circle)), 0.0, 1.0, 0.03)
     }
 
     #[test]

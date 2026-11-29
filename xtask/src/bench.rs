@@ -23,7 +23,7 @@ const SCH_ONLY_BOARDS: [&str; 1] = ["complex_hierarchy"];
 const PHASE_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/bench/pcbnew_phases.py");
 const BOARDS_HOME: &str = "C:/kelvin-build/bench/boards";
 const COMMAND: &str = "TMP=C:/kelvin-build/tmp-bench TEMP=C:/kelvin-build/tmp-bench CARGO_TARGET_DIR=C:/kelvin-build/target-bench sh -c 'cargo build --profile perf -p kelvin-cli -p xtask && cargo xtask bench'";
-const USAGE: &str = "usage: cargo xtask bench [--job <name part>] [--board <name part>] [--runs N] [--timeout SECONDS]";
+const USAGE: &str = "usage: cargo xtask bench [--job <name part>] [--board <name part>] [--runs N] [--timeout SECONDS] [--reuse <scoreboard.json>]";
 const SEVERITY_ALL: i32 = RPT_SEVERITY_ERROR | RPT_SEVERITY_WARNING | RPT_SEVERITY_EXCLUSION;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -77,6 +77,7 @@ struct Options {
     board: Option<String>,
     runs: usize,
     timeout: Duration,
+    reuse: Option<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -184,12 +185,23 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    let (mut reused, reused_date) = match options.reuse.as_deref().map(reused_rows).transpose() {
+        Ok(found) => found.unwrap_or_default(),
+        Err(message) => {
+            eprintln!("bench: {message}");
+            return ExitCode::FAILURE;
+        }
+    };
     let machine = machine();
     let scratch = env::temp_dir().join("bench-work");
     let mut rows = Vec::new();
     let started = Instant::now();
     for job in JOBS.iter().filter(|job| options.job.as_deref().is_none_or(|part| job.name.contains(part))) {
         for board in boards_of(job.source, &options) {
+            if let Some(index) = reused.iter().position(|row| row.job == job.name && row.board == board.unwrap_or("-")) {
+                rows.push(reused.swap_remove(index));
+                continue;
+            }
             let mut row = Row::new(job.name, board.unwrap_or("-"), "process");
             for _ in 0..options.runs {
                 for kelvin_side in [false, true] {
@@ -218,7 +230,7 @@ pub fn run(args: &[&str]) -> ExitCode {
     let cut = options.job.is_some() || options.board.is_some();
     let target = if cut { env::temp_dir() } else { Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/speed") };
     let _ = fs::create_dir_all(&target);
-    let (markdown, value) = report(&mut rows, &machine, &options, started.elapsed());
+    let (markdown, value) = report(&mut rows, &machine, &options, started.elapsed(), &reused_date);
     let written = fs::write(target.join("scoreboard.md"), markdown).and_then(|_| fs::write(target.join("scoreboard.json"), serde_json::to_string_pretty(&value).expect("the scoreboard serialises")));
     match written {
         Ok(()) => {
@@ -232,8 +244,38 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
+fn reused_rows(path: &Path) -> Result<(Vec<Row>, String), String> {
+    let text = fs::read_to_string(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let value: Value = serde_json::from_str(&text).map_err(|error| format!("{} is not a scoreboard: {error}", path.display()))?;
+    let side = |side: &Value| Side {
+        runs: side["runs_s"].as_array().map(|runs| runs.iter().filter_map(Value::as_f64).collect()).unwrap_or_default(),
+        peak: side["peak_bytes"].as_u64(),
+        status: side["status"].as_str().map(|text| match text {
+            "ok" => Status::Ok,
+            "timeout" => Status::Timeout,
+            _ => text.strip_prefix("exit ").and_then(|code| code.parse().ok()).map_or_else(|| Status::NoStart(text.to_string()), Status::Exit),
+        }),
+        counts: side["counts"].clone(),
+    };
+    let rows = value["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["kind"] == "process")
+        .map(|row| Row {
+            job: row["job"].as_str().unwrap_or_default().to_string(),
+            board: row["board"].as_str().unwrap_or_default().to_string(),
+            kind: "process",
+            kicad: side(&row["kicad"]),
+            kelvin: side(&row["kelvin"]),
+            note: String::new(),
+        })
+        .collect();
+    Ok((rows, value["date"].as_str().unwrap_or("unknown").to_string()))
+}
+
 fn parse(args: &[&str]) -> Option<Options> {
-    let mut options = Options { job: None, board: None, runs: 3, timeout: Duration::from_secs(600) };
+    let mut options = Options { job: None, board: None, runs: 3, timeout: Duration::from_secs(600), reuse: None };
     let mut rest = args.iter();
     while let Some(&flag) = rest.next() {
         let value = rest.next()?;
@@ -242,6 +284,7 @@ fn parse(args: &[&str]) -> Option<Options> {
             "--board" => options.board = Some(value.to_string()),
             "--runs" => options.runs = value.parse().ok().filter(|runs| *runs > 0)?,
             "--timeout" => options.timeout = Duration::from_secs(value.parse().ok()?),
+            "--reuse" => options.reuse = Some(PathBuf::from(value)),
             _ => return None,
         }
     }
@@ -604,7 +647,7 @@ fn megabytes(bytes: Option<u64>) -> String {
     bytes.map_or("n/a".into(), |bytes| format!("{:.0} MB", bytes as f64 / 1_048_576.0))
 }
 
-fn report(rows: &mut Vec<Row>, machine: &Machine, options: &Options, elapsed: Duration) -> (String, Value) {
+fn report(rows: &mut Vec<Row>, machine: &Machine, options: &Options, elapsed: Duration, reused_date: &str) -> (String, Value) {
     derive_drc(rows);
     rows.sort_by(|a, b| match (a.ratio(), b.ratio()) {
         (Some(a), Some(b)) => b.total_cmp(&a),
@@ -622,6 +665,9 @@ fn report(rows: &mut Vec<Row>, machine: &Machine, options: &Options, elapsed: Du
     md.push_str(&format!("- Runs per job and side: {}, median wall time; timeout {} s; whole run took {:.1} min\n", options.runs, options.timeout.as_secs(), elapsed.as_secs_f64() / 60.0));
     if options.job.is_some() || options.board.is_some() {
         md.push_str(&format!("- Cut: job `{}`, board `{}`\n", options.job.as_deref().unwrap_or("all"), options.board.as_deref().unwrap_or("all")));
+    }
+    if let Some(path) = &options.reuse {
+        md.push_str(&format!("- The `process` rows come from the run of {reused_date} (`{}`); this run measured the other rows\n", path.display()));
     }
     md.push_str(&format!("- Command: `{COMMAND}`\n"));
     md.push_str("- Kelvin: `perf` profile. KiCad: 10.0.8 `kicad-cli`, and KiCad's Python for the `phase` rows. Boards: copies on drive C.\n");

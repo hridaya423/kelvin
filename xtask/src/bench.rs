@@ -193,6 +193,9 @@ pub fn run(args: &[&str]) -> ExitCode {
             let mut row = Row::new(job.name, board.unwrap_or("-"), "process");
             for _ in 0..options.runs {
                 for kelvin_side in [false, true] {
+                    if matches!((if kelvin_side { &row.kelvin } else { &row.kicad }).status, Some(Status::Timeout)) {
+                        continue;
+                    }
                     let program = if kelvin_side { Command::new(&kelvin) } else { crate::kicad_cli::command() };
                     let sample = run_job(program, job, board, boards, &scratch, options.timeout);
                     println!("{} | {} | {} | {:.2} s | {}", job.name, board.unwrap_or("-"), if kelvin_side { "kelvin" } else { "kicad" }, sample.seconds, sample.status.text());
@@ -258,20 +261,27 @@ fn perf_binaries() -> Result<(PathBuf, PathBuf), String> {
     let own = env::current_exe().map_err(|error| format!("cannot find this program: {error}"))?;
     let target = own.parent().and_then(Path::parent).ok_or("this program is not in a cargo build directory")?;
     let perf = target.join("perf");
-    let commit_time = Command::new("git")
-        .args(["log", "-1", "--format=%ct"])
-        .output()
-        .ok()
-        .and_then(|output| String::from_utf8(output.stdout).ok()?.trim().parse::<u64>().ok())
-        .ok_or("git does not give the time of the source commit")?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let commit_time = |sources: &[&str]| {
+        Command::new("git")
+            .current_dir(&root)
+            .args(["log", "-1", "--format=%ct", "--"])
+            .args(sources)
+            .output()
+            .ok()
+            .and_then(|output| String::from_utf8(output.stdout).ok()?.trim().parse::<u64>().ok())
+            .ok_or("git does not give the time of the source commit")
+    };
     let build = format!("build them first: CARGO_TARGET_DIR={} cargo build --profile perf -p kelvin-cli -p xtask", target.display());
+    let cli_sources = ["crates/engine", "crates/render", "crates/api", "crates/cli", "vendor", "Cargo.lock"];
     let mut found = Vec::new();
-    for name in ["kelvin", "xtask"] {
+    for (name, extra) in [("kelvin", None), ("xtask", Some("xtask/src"))] {
         let path = perf.join(format!("{name}{}", env::consts::EXE_SUFFIX));
         let modified = fs::metadata(&path).and_then(|metadata| metadata.modified()).map_err(|_| format!("{} is absent; {build}", path.display()))?;
         let seconds = modified.duration_since(SystemTime::UNIX_EPOCH).map_or(0, |since| since.as_secs());
-        if seconds < commit_time {
-            return Err(format!("{} is older than the source commit; {build}", path.display()));
+        let sources: Vec<&str> = cli_sources.iter().copied().chain(extra).collect();
+        if seconds < commit_time(&sources)? {
+            return Err(format!("{} is older than the last commit of its sources; {build}", path.display()));
         }
         found.push(path);
     }

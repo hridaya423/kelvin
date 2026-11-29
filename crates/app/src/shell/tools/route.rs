@@ -253,7 +253,7 @@ pub fn steppable(s: &State) -> Option<Vec<Kiid>> {
     if s.ui.view != super::super::View::Board || s.tools.active.is_some() {
         return None;
     }
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
     let selection = s.shown_selection();
     (!selection.is_empty() && selection.iter().all(|id| board.tracks.iter().any(|track| track.uuid() == *id))).then_some(selection)
 }
@@ -364,7 +364,7 @@ pub fn drag(s: &mut State, point: [f32; 2], free_angle: bool) -> bool {
 
 pub fn unrouted_pad(s: &mut State) -> (Kiid, usize) {
     let track = {
-        let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board).unwrap();
+        let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| &**board).unwrap();
         board.tracks.iter().find_map(|t| match t {
             BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
             _ => None,
@@ -374,7 +374,7 @@ pub fn unrouted_pad(s: &mut State) -> (Kiid, usize) {
     s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": [track.to_string()] }) }).unwrap();
     let design = s.engine.as_ref().unwrap().design();
     let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().expect("the deleted track left an unrouted connection");
-    let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+    let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
     (board.item_uuid(edge.source), board.tracks.len())
 }
 
@@ -758,7 +758,7 @@ fn step(s: &mut State, name: &str, args: Value) -> bool {
             if let Some(applied) = step.applied {
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
                 s.toast(applied.description, format!("{count} {} changed.", if count == 1 { "item" } else { "items" }), true);
-                s.refresh(true);
+                s.refresh(crate::shell::BoardChange::Whole);
             }
             if let Some(note) = step.note {
                 s.toast("Routing", note, false);
@@ -1054,7 +1054,7 @@ mod settings_tests {
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
         let width = |s: &State, id: Kiid| {
-            let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| board).unwrap();
+            let board = s.engine.as_ref().unwrap().design().board.as_ref().map(|(_, board)| &**board).unwrap();
             board.tracks.iter().find_map(|track| match track {
                 BoardTrack::Track(track) if track.uuid == id => Some(track.width),
                 _ => None,
@@ -1111,7 +1111,7 @@ mod settings_tests {
         s.install(crate::shell::open::open(path, s.look(), None).unwrap());
         s.ui.view = crate::shell::View::Board;
         let track = {
-            let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| board).unwrap();
+            let board = s.engine.as_ref().and_then(|e| e.design().board.as_ref()).map(|(_, board)| &**board).unwrap();
             board.tracks.iter().find_map(|t| match t {
                 BoardTrack::Track(t) if t.mid.is_none() && t.start.y == t.end.y && (t.end.x - t.start.x).abs() > 3_000_000 => Some(t.uuid),
                 _ => None,
@@ -1122,7 +1122,7 @@ mod settings_tests {
         let (id, before) = {
             let design = s.engine.as_ref().unwrap().design();
             let edge = design.connectivity().unwrap().unconnected_edges().into_iter().next().expect("the deleted track left an unrouted connection");
-            let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+            let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
             (board.item_uuid(edge.source), board.tracks.len())
         };
         s.set_selection(std::collections::HashSet::from([id]));

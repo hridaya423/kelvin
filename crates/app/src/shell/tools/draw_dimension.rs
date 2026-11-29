@@ -111,7 +111,7 @@ pub fn overlay(s: &State, d: &Draw, mut out: Vec<El>) -> Vec<El> {
     }
     let Some(engine) = s.engine.as_ref() else { return out };
     let Ok(dimension) = engine.dimension_preview(command(d.kind), &args) else { return out };
-    let board = if footprint { s.footprint_editor.board.as_ref() } else { engine.design().board.as_ref().map(|(_, board)| board) };
+    let board = if footprint { s.footprint_editor.board.as_ref() } else { engine.design().board.as_ref().map(|(_, board)| &**board) };
     let Some(board) = board else { return out };
     let c = &s.theme.c;
     let scale = view_canvas(s).points_per_nm as f32;

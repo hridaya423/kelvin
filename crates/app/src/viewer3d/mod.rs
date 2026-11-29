@@ -158,7 +158,7 @@ fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
 }
 
-fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);

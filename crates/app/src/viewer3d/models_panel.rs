@@ -143,7 +143,7 @@ fn row_of(s: &mut State, index: usize) -> &mut ModelRow {
 
 impl State {
     pub fn open_footprint_models(&mut self, ids: &[String]) {
-        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board)) else { return };
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| &**board)) else { return };
         let Some(footprint) = board.footprints.iter().find(|footprint| ids.iter().any(|id| *id == footprint.uuid.to_string())) else { return };
         let panel = ModelsPanel {
             kit: kit(&self.theme.c),

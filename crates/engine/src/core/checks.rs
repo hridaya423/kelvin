@@ -278,7 +278,7 @@ impl DrcInput {
         };
         Ok(DrcInput {
             path: path.clone(),
-            board: board.clone(),
+            board: (**board).clone(),
             project: project_file(engine),
             rules: design.drc_rules.clone(),
             rules_file: design.drc_rules_file().map(|file| file.to_string_lossy().into_owned()).unwrap_or_default(),

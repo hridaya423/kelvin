@@ -15,6 +15,14 @@ impl<T> std::fmt::Debug for RevisionCache<T> {
 }
 
 impl<T> RevisionCache<T> {
+    pub(super) fn prepare(&self, revision: u64, build: impl FnOnce() -> T) {
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if guard.as_ref().is_some_and(|(built_at, _)| *built_at >= revision) {
+            return;
+        }
+        *guard = Some((revision, Arc::new(build())));
+    }
+
     pub(super) fn get(&self, revision: u64, build: impl FnOnce() -> T) -> Arc<T> {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((built_at, value)) = guard.as_ref()

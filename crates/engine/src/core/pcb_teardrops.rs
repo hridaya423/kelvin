@@ -118,7 +118,7 @@ pub(super) fn push_hook(commit: &mut Commit) -> Result<(), CommandError> {
     if edit.copper.is_empty() && edit.pads_and_vias.is_empty() && edit.tracks.is_empty() {
         return Ok(());
     }
-    let (path, mut rebuilt) = (path.clone(), board.clone());
+    let (path, mut rebuilt) = (path.clone(), (**board).clone());
     let mut taken = commit.design().reader_ids(DocId::Board);
     for id in teardrop_zones(board).keys() {
         taken.remove(id);

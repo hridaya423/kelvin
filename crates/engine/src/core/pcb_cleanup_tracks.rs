@@ -582,7 +582,7 @@ fn cleanup_tracks_and_vias(commit: &mut Commit, args: &Args) -> Result<(), Comma
     };
     let selected = args.bool("selected_only").then(|| with_group_members(board, args.opt_ids("selection").unwrap_or_default().to_vec()));
     let filter = Filter { selected, net, netclass: net_settings.as_ref().zip(netclass), layer };
-    let mut work = board.clone();
+    let mut work = crate::pcb::board::Board::clone(board);
     let data = ConnectivityData::build(&mut work);
     let mut cleaner = Cleaner { board: work, data, filter, dry_run, deleted: HashSet::new(), removed: Vec::new(), merged: HashMap::new(), rows: Vec::new(), connected: HashMap::new() };
     cleaner.clean_board(&options);

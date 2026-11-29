@@ -275,7 +275,7 @@ fn draw(s: &mut State) -> Option<&mut Draw> {
 }
 
 pub fn selected_zone(s: &State) -> Option<Kiid> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
     let [id] = s.shown_selection()[..] else { return None };
     board.zones.iter().any(|zone| zone.uuid == id && zone.teardrop_type == TeardropType::None).then_some(id)
 }
@@ -322,7 +322,7 @@ pub fn start(s: &mut State, kind: Kind) {
 
 fn ink_layer(s: &State, d: &Draw) -> LayerId {
     let source = d.source.and_then(|id| {
-        let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+        let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
         board.zones.iter().find(|zone| zone.uuid == id).map(|zone| zone.first_layer())
     });
     source.and_then(|layer| s.doc.layers.iter().find(|row| i32::from(row.id.0) == layer.0)).map_or(s.doc.active_layer, |row| row.id)

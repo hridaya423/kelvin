@@ -227,7 +227,7 @@ fn apply(s: &mut State, calls: Vec<Call>) {
     if let Err(error) = engine.apply_batch(&calls) {
         s.toast("Not done", error.error.to_string(), false);
     }
-    s.refresh(false);
+    s.refresh(crate::shell::BoardChange::None);
 }
 
 fn exclude_call(checker: Checker, key: &str, comment: &str) -> Call {

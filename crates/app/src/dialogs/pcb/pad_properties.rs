@@ -266,7 +266,7 @@ fn shown(values: &Values, name: &str) -> bool {
 }
 
 fn selected(s: &State, ids: &[String]) -> Option<Pad> {
-    let boards = [s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board), s.footprint_editor.board.as_ref()];
+    let boards = [s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board), s.footprint_editor.board.as_ref()];
     boards.into_iter().flatten().find_map(|board| {
         board.footprints.iter().find_map(|footprint| {
             let mut pad = footprint.pads.iter().find(|pad| ids.iter().any(|id| *id == pad.uuid.to_string()))?.clone();

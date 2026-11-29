@@ -258,7 +258,7 @@ fn arc_points(start: V2, mid: V2, end: V2) -> Vec<V2> {
 }
 
 pub(super) fn track_at(s: &State, at: V2) -> Option<Kiid> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
     let accuracy = (per_point(s) * PICK_SLOP) as i32;
     let active = i32::from(s.doc.active_layer.0);
     let hits: Vec<&Track> = board.tracks.iter().filter_map(|track| match track {
@@ -430,7 +430,7 @@ pub fn overlay(s: &State, m: &Meander) -> Vec<El> {
     let line = |shape: Shape, stroke: &Stroke, width: f32, color: rune::Color| stroke_line(s, shape, stroke, width, color);
     if m.picked.is_none() {
         let hovered = m.hover.and_then(|id| {
-            let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+            let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
             board.tracks.iter().find_map(|track| match track {
                 BoardTrack::Track(track) if track.uuid == id => Some(stroke(track)),
                 _ => None,
@@ -487,7 +487,7 @@ pub fn status(s: &State, m: &Meander) -> String {
 
 fn candidate(s: &mut State, mode: Mode, only: Option<&[Kiid]>) -> Option<(Kiid, V2, V2)> {
     let engine = s.engine.as_mut()?;
-    let board = engine.design().board.as_ref().map(|(_, board)| board)?;
+    let board = engine.design().board.as_ref().map(|(_, board)| &**board)?;
     let mut straight: Vec<(Kiid, V2, V2, i64)> = board
         .tracks
         .iter()

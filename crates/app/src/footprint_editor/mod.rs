@@ -190,7 +190,7 @@ impl State {
                 self.toast(format!("{lib_id} did not open"), error.error.to_string(), false);
                 return;
             }
-            self.refresh(false);
+            self.refresh(crate::shell::BoardChange::None);
         }
         let Some((nickname, _)) = lib_id.split_once(':') else { return };
         let fe = &mut self.footprint_editor;
@@ -251,7 +251,7 @@ impl State {
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
-                self.refresh(false);
+                self.refresh(crate::shell::BoardChange::None);
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
         }
@@ -427,7 +427,7 @@ impl State {
         board.design.grid_origin = self.footprint_editor.grid_origin;
         let view = ViewOptions { palette: self.footprint_palette().board(), theme: self.footprint_theme_chosen().or_else(|| self.board_theme().filter(|_| self.footprint_palette() == self.ui.layer_colors)), display: self.footprint_display_options(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, ..ViewOptions::default() };
         let canvas = &mut self.canvases[FOOTPRINT];
-        let (pcb, scene) = Pcb::new(&board, view, canvas.viewport(), FIT_MARGIN);
+        let (pcb, scene) = Pcb::new(&std::sync::Arc::new(board.clone()), view, canvas.viewport(), FIT_MARGIN);
         canvas.scene = scene;
         let fe = &mut self.footprint_editor;
         fe.board = Some(board);

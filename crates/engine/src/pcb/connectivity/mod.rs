@@ -11,6 +11,8 @@ use std::collections::BTreeSet;
 
 use rayon::prelude::*;
 
+use self::algo::NetTarget;
+
 use crate::geom::seg::Seg;
 use crate::geom::shape::{ErrorLoc, ShapeRef};
 use crate::geom::shape_circle::ShapeCircle;
@@ -122,17 +124,17 @@ pub fn pad_flash_layer(pad: &Pad, layer: PcbLayerId, is_connected: impl FnOnce(P
 }
 
 impl ConnectivityData {
-    pub fn build(board: &mut Board) -> ConnectivityData {
+    pub fn build(board: &mut impl NetTarget) -> ConnectivityData {
         let mut data = ConnectivityData::default();
-        data.algo.build(board);
+        data.algo.build(board.board());
         data.internal_recalculate_ratsnest(board);
         data
     }
 
-    pub fn local_build(board: &mut Board, local_items: &[ItemRef]) -> ConnectivityData {
+    pub fn local_build(board: &mut impl NetTarget, local_items: &[ItemRef]) -> ConnectivityData {
         let mut data = ConnectivityData::default();
         for &item in local_items.iter().filter(|i| !matches!(i, ItemRef::Zone(_))) {
-            data.algo.add(board, item);
+            data.algo.add(board.board(), item);
         }
         data.internal_recalculate_ratsnest(board);
         data
@@ -212,7 +214,7 @@ impl ConnectivityData {
         }
     }
 
-    pub fn propagate_nets(&mut self, board: &mut Board) {
+    pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {
         self.remove_invalid_net_refs();
         self.algo.propagate_nets(board);
     }
@@ -221,7 +223,7 @@ impl ConnectivityData {
         self.internal_recalculate_ratsnest(board);
     }
 
-    fn internal_recalculate_ratsnest(&mut self, board: &mut Board) {
+    fn internal_recalculate_ratsnest(&mut self, board: &mut impl NetTarget) {
         self.propagate_nets(board);
         let last_net = self.algo.net_count();
         if last_net >= self.nets.len() {
@@ -249,7 +251,7 @@ impl ConnectivityData {
         }
         self.algo.ratsnest_clusters = clusters;
         self.algo.clear_dirty_flags();
-        self.update_ratsnest(board);
+        self.update_ratsnest(board.board());
     }
 
     fn update_ratsnest(&mut self, board: &Board) {

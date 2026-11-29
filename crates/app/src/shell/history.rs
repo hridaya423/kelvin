@@ -1,7 +1,7 @@
 use rune::{Cursor, Drag, El, Tx, el, row, text};
 use serde_json::json;
 
-use super::State;
+use super::{BoardChange, State};
 use super::chrome::{caps, pill};
 use super::keymap::Action;
 use crate::theme::{motion, text as ty};
@@ -46,7 +46,7 @@ impl State {
             diffs.push(step.diff);
         }
         if !diffs.is_empty() {
-            let board = diffs.iter().any(|diff| self.touches_board(diff));
+            let board = diffs.iter().fold(BoardChange::None, |change, diff| change.and(self.board_change(diff)));
             self.refresh(board);
         }
     }

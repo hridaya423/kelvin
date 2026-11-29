@@ -130,7 +130,7 @@ mod tests {
         s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
         let (first, second) = {
             let design = s.engine.as_ref().unwrap().design();
-            let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+            let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
             let edges = design.connectivity().unwrap().unconnected_edges();
             let first = edges.first().expect("the deleted tracks left connections");
             let second = edges.iter().find(|edge| edge.source != first.source && edge.source != first.target && edge.target != first.source && edge.target != first.target).expect("a second connection on other pads");
@@ -177,7 +177,7 @@ mod tests {
         s.engine_apply(Call { command: "board_item.delete".into(), args: json!({ "ids": ids }) }).unwrap();
         let pads: Vec<Kiid> = {
             let design = s.engine.as_ref().unwrap().design();
-            let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+            let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
             let edges = design.connectivity().unwrap().unconnected_edges();
             let first = edges.first().expect("the deleted tracks left connections");
             let second = edges.iter().find(|edge| edge.source != first.source && edge.source != first.target && edge.target != first.source && edge.target != first.target).expect("a second connection on other pads");

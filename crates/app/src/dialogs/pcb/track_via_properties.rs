@@ -185,7 +185,7 @@ fn fill_choice(form: &mut Form, name: &str, value: Option<&str>) {
 }
 
 fn selected<'a>(s: &'a State, ids: &[String]) -> Vec<&'a BoardTrack> {
-    let Some(board) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return Vec::new() };
+    let Some(board) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board) else { return Vec::new() };
     board.tracks.iter().filter(|track| ids.iter().any(|id| *id == track.uuid().to_string())).collect()
 }
 
@@ -283,7 +283,7 @@ fn load(s: &State, form: &mut Form) {
         (true, false) => "vias",
         _ => "both",
     });
-    let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board);
+    let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board);
     let name_of = |code: i32| board.and_then(|board| usize::try_from(code).ok().and_then(|at| board.nets.get(at))).cloned().unwrap_or_default();
     let nets = common(items.iter().map(|item| match item {
         BoardTrack::Track(track) => track.net,
@@ -485,7 +485,7 @@ fn changed(form: &mut Form, name: &str) {
 pub fn scene(s: &mut State, tracks: usize, vias: usize) {
     s.set_view(crate::shell::View::Board);
     let ids: Vec<_> = {
-        let Some(board) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };
+        let Some(board) = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board) else { return };
         let picked = |want_via: bool, count: usize| board.tracks.iter().filter(move |track| matches!(track, BoardTrack::Via(_)) == want_via).take(count).map(BoardTrack::uuid).collect::<Vec<_>>();
         picked(false, tracks).into_iter().chain(picked(true, vias)).collect()
     };

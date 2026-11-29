@@ -631,7 +631,7 @@ pub(super) struct SnapIndex {
 }
 
 impl SnapIndex {
-    fn build(board: &Board) -> SnapIndex {
+    pub(super) fn build(board: &Board) -> SnapIndex {
         let keys = view_keys(board);
         let ids: HashMap<Kiid, usize> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index)).collect();
         let lookup = Lookup { board, keys: &keys, ids: &ids };

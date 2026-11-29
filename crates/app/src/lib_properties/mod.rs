@@ -392,7 +392,7 @@ impl State {
             Ok(()) => {
                 if let Some(new_name) = renamed {
                     self.symbol_editor.open = Some(format!("{library}:{}", escape_string(&new_name, EscapeContext::LibId)));
-                    self.refresh(false);
+                    self.refresh(crate::shell::BoardChange::None);
                 }
                 self.close_lib_properties();
             }

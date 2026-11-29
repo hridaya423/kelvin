@@ -71,7 +71,7 @@ fn render_sheet(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
 
 fn render_board(engine: &Engine, args: &Value) -> Result<ToolOutput, String> {
     let (_, board) = engine.design().board.as_ref().ok_or("the project has no board")?;
-    let mut connected = board.clone();
+    let mut connected = kelvin_engine::pcb::board::Board::clone(board);
     let connectivity = ConnectivityData::build(&mut connected);
     let inputs = Inputs::from_connectivity(&connected, &connectivity);
     drop(connected);

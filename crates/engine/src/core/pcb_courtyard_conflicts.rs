@@ -19,6 +19,8 @@ use crate::pcb::expr::item::ItemId;
 use crate::pcb::expr::{ExprBoard, ExprState};
 use crate::pcb::layer::{B_CRTYD, F_CRTYD};
 use crate::pcb::net_settings::NetSettings;
+use crate::pcb::zone::Zone;
+use crate::project::project_file::ProjectFile;
 
 use super::args::{ArgDef, ArgKind, Args};
 use super::design::DocId;
@@ -71,9 +73,17 @@ fn rules_stamp(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
 }
 
-fn fresh(engine: &Engine, rules_path: &std::path::Path) -> Cached {
-    let board = engine.design().pcb().clone();
-    let file = engine.project.as_ref().map(|project| &project.file);
+pub(super) fn prepare(cache: &CourtyardCache, revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) {
+    let mut guard = cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if guard.as_ref().is_some_and(|cached| cached.revision >= revision) {
+        return;
+    }
+    *guard = Some(fresh(revision, source, file, rules_path));
+}
+
+fn fresh(revision: u64, source: &Board, file: Option<&ProjectFile>, rules_path: &std::path::Path) -> Cached {
+    let zones = source.zones.iter().map(|zone| Zone { fills: Default::default(), ..zone.clone() }).collect();
+    let board = Board { tracks: Vec::new(), zones, markers: Vec::new(), zone_triangulations: Default::default(), ..source.clone() };
     let design = BoardDesignSettings::load(file, &board);
     let net_settings = NetSettings::load(file, &board.legacy);
     let connectivity = ConnectivityData::default();
@@ -86,7 +96,7 @@ fn fresh(engine: &Engine, rules_path: &std::path::Path) -> Cached {
     let footprint_bboxes = (0..board.footprints.len()).map(|index| expr.bounding_box(ItemId::Footprint(index as u32))).collect();
     let state = Some(expr.into_state());
     Cached {
-        revision: engine.revision(),
+        revision,
         rules_stamp: rules_stamp(rules_path),
         board,
         design,
@@ -115,7 +125,7 @@ fn courtyard_conflicts(engine: &Engine, args: &Args) -> Result<Value, CommandErr
     let mut guard = engine.courtyard_cache.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let stamp = rules_stamp(&rules_path);
     if !guard.as_ref().is_some_and(|cached| cached.revision == engine.revision() && cached.rules_stamp == stamp && cached.state.is_some()) {
-        *guard = Some(fresh(engine, &rules_path));
+        *guard = Some(fresh(engine.revision(), source, engine.project.as_ref().map(|project| &project.file), &rules_path));
     }
     let cached = guard.as_mut().expect("the cache was just filled");
     let key = (args.ids("items").to_vec(), offset, highlight_moved);

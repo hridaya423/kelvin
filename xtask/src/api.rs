@@ -429,7 +429,7 @@ pub(crate) struct Snapshot {
 
 impl Snapshot {
     fn of(engine: &Engine) -> Snapshot {
-        let (path, board) = engine.design().board.clone().expect("the server holds a board");
+        let (path, board) = engine.design().board.clone().map(|(path, board)| (path, Board::clone(&board))).expect("the server holds a board");
         let project_name = match &engine.project {
             Some(project) => project.name.clone(),
             None => path.file_stem().expect("a board file").to_string_lossy().into_owned(),

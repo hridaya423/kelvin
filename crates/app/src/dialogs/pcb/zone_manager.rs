@@ -62,7 +62,7 @@ pub fn manager_zones(board: &Board) -> Vec<&Zone> {
 }
 
 fn board(s: &State) -> Option<&Board> {
-    s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)
+    s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)
 }
 
 pub fn pick(s: &State, row: usize) -> Option<Pick> {

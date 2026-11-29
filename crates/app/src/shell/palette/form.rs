@@ -594,7 +594,7 @@ impl Form {
                     }
                     Picker::Sheets(none) => {
                         field.pick_empty = none;
-                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| &**board));
                         let names: std::collections::BTreeSet<_> = board.into_iter().flat_map(|board| board.footprints.iter().map(|footprint| footprint.sheetname.clone())).filter(|name| !name.is_empty()).collect();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
                     }
@@ -606,20 +606,20 @@ impl Form {
                     }
                     Picker::Groups(none) => {
                         field.pick_empty = none;
-                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| &**board));
                         let names: std::collections::BTreeSet<_> = board.into_iter().flat_map(|board| board.groups.iter().map(|group| group.name.clone())).filter(|name| !name.is_empty()).collect();
                         field.picks = names.into_iter().map(|name| Pick { label: name.clone(), value: name, color: None }).collect();
                     }
                     Picker::Footprints(none) => {
                         field.pick_empty = none;
                         field.by_label = true;
-                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| &**board));
                         let mut footprints: Vec<_> = board.into_iter().flat_map(|board| board.footprints.iter()).collect();
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.uuid.to_string(), color: None }).collect();
                     }
                     Picker::References => {
-                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| board));
+                        let board = s.engine.as_ref().and_then(|engine| engine.design().board.as_ref().map(|(_, board)| &**board));
                         let mut footprints: Vec<_> = board.into_iter().flat_map(|board| board.footprints.iter()).collect();
                         footprints.sort_by(|left, right| left.reference().cmp(right.reference()));
                         field.picks = footprints.into_iter().map(|footprint| Pick { label: format!("{}  {}", footprint.reference(), footprint.value()), value: footprint.reference().to_owned(), color: None }).collect();

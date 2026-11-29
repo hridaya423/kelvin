@@ -18,7 +18,7 @@ use super::State;
 use super::fab_board::{no_options, output_directory};
 
 fn board_of(engine: &Engine) -> Option<&kelvin_engine::pcb::board::Board> {
-    engine.design().board.as_ref().map(|(_, board)| board)
+    engine.design().board.as_ref().map(|(_, board)| &**board)
 }
 
 fn board_path(engine: &Engine) -> Option<&Path> {

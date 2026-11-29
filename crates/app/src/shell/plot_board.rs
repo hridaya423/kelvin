@@ -170,7 +170,7 @@ pub(super) fn shown(values: &Value, name: &str) -> bool {
 }
 
 fn board_of(engine: &Engine) -> Option<(&Path, &kelvin_engine::pcb::board::Board)> {
-    engine.design().board.as_ref().map(|(path, board)| (path.as_path(), board))
+    engine.design().board.as_ref().map(|(path, board)| (path.as_path(), &**board))
 }
 
 fn plot_layers(board: &kelvin_engine::pcb::board::Board) -> Vec<PcbLayerId> {

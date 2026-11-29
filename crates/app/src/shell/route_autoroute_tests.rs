@@ -87,7 +87,7 @@ fn a_real_run_that_fails_shows_the_failed_connection_in_the_card_and_a_run_witho
     let (mut s, _) = board_with_one_open_connection();
     let pad = {
         let design = s.engine.as_ref().unwrap().design();
-        let board = design.board.as_ref().map(|(_, board)| board).unwrap();
+        let board = design.board.as_ref().map(|(_, board)| &**board).unwrap();
         board.item_uuid(design.connectivity().unwrap().unconnected_edges()[0].source)
     };
     s.set_selection(std::iter::once(pad).collect());

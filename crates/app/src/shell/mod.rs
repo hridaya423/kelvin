@@ -870,6 +870,9 @@ impl State {
             self.canvases[BOARD].scene = scene;
             self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
+            if let Some(engine) = &self.engine {
+                engine.prepare_board_lookups_later();
+            }
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
         self.show_appearance();
@@ -1014,9 +1017,9 @@ impl State {
         true
     }
 
-    pub(crate) fn refresh(&mut self, board_changed: bool) {
-        if board_changed {
-            self.rebuild_board();
+    pub(crate) fn refresh(&mut self, board: BoardChange) {
+        if board != BoardChange::None {
+            self.rebuild_board(board);
             self.viewer3d.board_changed();
             if self.ui.view == View::Board3d && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
@@ -1062,7 +1065,7 @@ impl State {
         search_pane::refresh(self);
     }
 
-    fn rebuild_board(&mut self) {
+    fn rebuild_board(&mut self, change: BoardChange) {
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
@@ -1070,21 +1073,36 @@ impl State {
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
-        let (pcb, scene) = Pcb::new(board, view, canvas.viewport(), FIT_MARGIN);
+        let carried = match (change, self.pcb.take()) {
+            (BoardChange::Items(ids), Some(old)) => old.carry(board, &ids),
+            _ => None,
+        };
+        let (pcb, scene) = Pcb::rebuilt(board, view, canvas.viewport(), FIT_MARGIN, carried);
         canvas.scene = scene;
         self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
+        if let Some(engine) = &self.engine {
+            engine.prepare_board_lookups_later();
+        }
         self.read_layer_alphas();
         self.mark_board();
     }
 
-    fn touches_board(&self, diff: &Diff) -> bool {
-        let Some(engine) = &self.engine else { return false };
+    fn board_change(&self, diff: &Diff) -> BoardChange {
+        let Some(engine) = &self.engine else { return BoardChange::None };
         let design = engine.design();
-        let Some(_) = &design.board else { return false };
+        let Some(_) = &design.board else { return BoardChange::None };
         let name = design.name(DocId::Board);
         let project = engine.project.as_ref().and_then(|project| project.path.file_name()).map(|name| name.to_string_lossy().into_owned());
-        diff.added.iter().chain(&diff.removed).chain(&diff.modified).any(|change| change.document == name || project.as_deref() == Some(change.document.as_str()))
+        let all = || diff.added.iter().chain(&diff.removed).chain(&diff.modified);
+        if !all().any(|change| change.document == name || project.as_deref() == Some(change.document.as_str())) {
+            return BoardChange::None;
+        }
+        if project.as_deref().is_some_and(|project| all().any(|change| change.document == project)) || diff.added.iter().chain(&diff.removed).any(|change| change.document == name) {
+            return BoardChange::Whole;
+        }
+        let ids: Option<Vec<Kiid>> = diff.modified.iter().filter(|change| change.document == name).map(|change| Kiid::parse(&change.id)).collect();
+        ids.map_or(BoardChange::Whole, BoardChange::Items)
     }
 
     fn sheet_paths(&self) -> Vec<String> {
@@ -1300,7 +1318,7 @@ impl State {
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 repeat::remember(self, calls, &applied.diff);
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
-                let board = self.touches_board(&applied.diff);
+                let board = self.board_change(&applied.diff);
                 self.refresh(board);
                 Ok(Some((applied.description, count)))
             }
@@ -1359,7 +1377,7 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
         let Some(applied) = applied else { return Err("The history has no step in that direction.") };
-        let board = self.touches_board(&applied.diff);
+        let board = self.board_change(&applied.diff);
         self.refresh(board);
         Ok(applied.description)
     }
@@ -1411,7 +1429,7 @@ impl State {
         }
         let names: Vec<String> = written.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
         self.toast("Saved", names.join(", "), false);
-        self.refresh(false);
+        self.refresh(BoardChange::None);
     }
 
     fn expand_all_libraries(&mut self, expand: bool) {
@@ -1855,7 +1873,7 @@ impl State {
             Action::CollapseAll => self.expand_all_libraries(false),
             Action::Revert => self.revert(),
             Action::ZoomFit => self.fit(self.ui.view, true),
-            Action::ZoomRedraw => self.refresh(self.ui.view == View::Board),
+            Action::ZoomRedraw => self.refresh(if self.ui.view == View::Board { BoardChange::Whole } else { BoardChange::None }),
             Action::ZoomFitObjects => self.zoom_to_objects(),
             Action::ZoomSelection => self.zoom_to_selection(true),
             Action::ZoomIn | Action::ZoomOut => {
@@ -5020,6 +5038,26 @@ impl State {
         match self.waker.clone() {
             Some(waker) => self.open_project(path, waker),
             None => self.pending = Some(path),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum BoardChange {
+    None,
+    Items(Vec<Kiid>),
+    Whole,
+}
+
+impl BoardChange {
+    fn and(self, other: BoardChange) -> BoardChange {
+        match (self, other) {
+            (BoardChange::None, other) | (other, BoardChange::None) => other,
+            (BoardChange::Items(mut ids), BoardChange::Items(more)) => {
+                ids.extend(more);
+                BoardChange::Items(ids)
+            }
+            _ => BoardChange::Whole,
         }
     }
 }

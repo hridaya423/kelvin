@@ -14,10 +14,18 @@ use super::engine::DrcEngine;
 use super::item_props::has_hole;
 
 pub fn interactive_courtyard_conflicts(engine: &DrcEngine, board: &ExprBoard, moving: &[usize]) -> BTreeSet<ItemId> {
+    let all_bboxes: Vec<Box2I> = (0..board.board.footprints.len()).map(|index| board.bounding_box(ItemId::Footprint(index as u32))).collect();
+    courtyard_conflicts_of(board, moving, worst_courtyard_clearance(engine), &all_bboxes)
+}
+
+pub fn worst_courtyard_clearance(engine: &DrcEngine) -> i32 {
+    engine.query_worst_constraint(DrcConstraintType::CourtyardClearance, false).map_or(0, |worst| worst.value.min())
+}
+
+pub fn courtyard_conflicts_of(board: &ExprBoard, moving: &[usize], largest: i32, all_bboxes: &[Box2I]) -> BTreeSet<ItemId> {
     let pcb = board.board;
-    let largest = engine.query_worst_constraint(DrcConstraintType::CourtyardClearance, false).map_or(0, |worst| worst.value.min());
     let mut conflicts = BTreeSet::new();
-    let footprint_bboxes: Vec<Box2I> = moving.iter().map(|&index| board.bounding_box(ItemId::Footprint(index as u32))).collect();
+    let footprint_bboxes: Vec<Box2I> = moving.iter().map(|&index| all_bboxes[index]).collect();
     let mut moving_bbox = Box2I::default();
     for bbox in &footprint_bboxes {
         moving_bbox.merge(bbox);
@@ -36,7 +44,7 @@ pub fn interactive_courtyard_conflicts(engine: &DrcEngine, board: &ExprBoard, mo
         if moving.contains(&a) {
             continue;
         }
-        let fp_a_bbox = board.bounding_box(ItemId::Footprint(a as u32));
+        let fp_a_bbox = all_bboxes[a];
         if !moving_bbox.intersects(&fp_a_bbox) {
             continue;
         }

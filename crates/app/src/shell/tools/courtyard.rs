@@ -33,6 +33,10 @@ pub fn shades(s: &State, ids: &[Kiid], offset: (i64, i64), highlight_moved: bool
         .collect()
 }
 
+pub fn init(s: &State, ids: &[Kiid]) {
+    shades(s, ids, (0, 0), true);
+}
+
 pub fn overlay(s: &State, shades: &[Vec<V2>]) -> Vec<El> {
     let Some(color) = s.element_color(LAYER_CONFLICTS_SHADOW).filter(|_| !shades.is_empty()) else { return Vec::new() };
     let mut shape = Shape::new();

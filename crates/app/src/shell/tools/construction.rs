@@ -7,9 +7,7 @@ use std::time::Instant;
 use kelvin_engine::action::construction_manager::{ConstructionItem, ConstructionItemBatch};
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
-use kelvin_engine::pcb::expr::item::find_by_uuid;
 use kelvin_engine::pcb::layer::PcbLayerId;
-use kelvin_engine::pcb::board::Board;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
 use rune::{Color, LineCap, Shape};
@@ -110,7 +108,7 @@ struct Geometry {
     radius: f64,
 }
 
-fn geometry_of(b: &Board, entry: &ConstructionItem, clones: &[(Kiid, Value)]) -> Option<Geometry> {
+fn geometry_of(s: &State, host: &board::Host, entry: &ConstructionItem, clones: &[(Kiid, Value)]) -> Option<Geometry> {
     if let Some((_, geometry)) = clones.iter().find(|(id, _)| *id == entry.item) {
         let point = |name: &str| Some(V2::new(i32::try_from(geometry[name][0].as_i64()?).ok()?, i32::try_from(geometry[name][1].as_i64()?).ok()?));
         let kind = match geometry["kind"].as_str()? {
@@ -122,7 +120,8 @@ fn geometry_of(b: &Board, entry: &ConstructionItem, clones: &[(Kiid, Value)]) ->
         let (start, center) = (point("start")?, point("center")?);
         return Some(Geometry { kind, start, end: point("end")?, center, mid: point("mid")?, radius: f64::from(center.x - start.x).hypot(f64::from(center.y - start.y)) });
     }
-    let found = find_by_uuid(b, &entry.item)?;
+    let b = host.board;
+    let found = board::item_by_uuid(s, host, &entry.item)?;
     let ItemRef::PcbShape(item) = found.view(b) else { return None };
     let drawing = &item.base;
     let arc = drawing.shape == ShapeType::Arc;
@@ -155,9 +154,8 @@ pub fn clone_geometry(shape: &EdaShape) -> Option<Value> {
 
 pub fn draw(s: &State, items: &[ConstructionItem], clones: &[(Kiid, Value)], mut shape: Shape, color: Color) -> Shape {
     let Some(host) = board::host(s) else { return shape };
-    let b = host.board;
     for entry in items {
-        let Some(found) = geometry_of(b, entry, clones) else { continue };
+        let Some(found) = geometry_of(s, &host, entry, clones) else { continue };
         let (start, end, center, radius) = (found.start, found.end, found.center, found.radius);
         match found.kind {
             ShapeType::Segment if entry.extension_only => {
@@ -197,7 +195,7 @@ pub fn propose_clone(s: &State, id: Kiid, snapper: &mut Snapper) {
         return;
     }
     let Some(host) = board::host(s) else { return };
-    let Some(found) = find_by_uuid(host.board, &id) else { return };
+    let Some(found) = board::item_by_uuid(s, &host, &id) else { return };
     let ItemRef::PcbShape(item) = found.view(host.board) else { return };
     let Some(geometry) = clone_geometry(&item.base) else { return };
     let clone = Kiid::random();

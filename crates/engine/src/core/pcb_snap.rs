@@ -12,6 +12,7 @@ use crate::action::grid_helper::{GridHelper, SNAPPABLE};
 use crate::action::pcb_grid_helper::{pad_anchors, track_anchors};
 use crate::geom::V2;
 use crate::geom::box2::Box2I;
+use crate::geom::rtree::RTree;
 use crate::geom::circle::Circle;
 use crate::geom::half_line::HalfLine;
 use crate::geom::line::Line;
@@ -119,21 +120,58 @@ impl<'a> View<'a> {
     }
 }
 
-fn view_items(board: &Board) -> Vec<View<'_>> {
-    let mut list = Vec::new();
-    for footprint in &board.footprints {
-        list.push(View::Footprint(footprint));
-        list.extend(footprint.pads.iter().map(View::Pad));
-        list.extend(footprint.drawings.iter().filter(|drawing| !matches!(drawing, Drawing::Text(_))).map(|drawing| View::Drawing(Some(footprint), drawing)));
-        list.extend(footprint.zones.iter().map(|zone| View::Zone(Some(footprint), zone)));
-        list.extend(footprint.points.iter().map(|point| View::Point(Some(footprint), point)));
-        list.extend(footprint.groups.iter().map(View::Group));
+#[derive(Clone, Copy)]
+enum Key {
+    Footprint(u32),
+    Pad(u32, u32),
+    FpDrawing(u32, u32),
+    FpZone(u32, u32),
+    FpPoint(u32, u32),
+    FpGroup(u32, u32),
+    Drawing(u32),
+    Track(u32),
+    Zone(u32),
+    Point(u32),
+    Group(u32),
+}
+
+impl Key {
+    fn view(self, board: &Board) -> View<'_> {
+        let footprint = |index: u32| &board.footprints[index as usize];
+        match self {
+            Key::Footprint(f) => View::Footprint(footprint(f)),
+            Key::Pad(f, k) => View::Pad(&footprint(f).pads[k as usize]),
+            Key::FpDrawing(f, k) => View::Drawing(Some(footprint(f)), &footprint(f).drawings[k as usize]),
+            Key::FpZone(f, k) => View::Zone(Some(footprint(f)), &footprint(f).zones[k as usize]),
+            Key::FpPoint(f, k) => View::Point(Some(footprint(f)), &footprint(f).points[k as usize]),
+            Key::FpGroup(f, k) => View::Group(&footprint(f).groups[k as usize]),
+            Key::Drawing(k) => View::Drawing(None, &board.drawings[k as usize]),
+            Key::Track(k) => View::Track(&board.tracks[k as usize]),
+            Key::Zone(k) => View::Zone(None, &board.zones[k as usize]),
+            Key::Point(k) => View::Point(None, &board.points[k as usize]),
+            Key::Group(k) => View::Group(&board.groups[k as usize]),
+        }
     }
-    list.extend(board.drawings.iter().filter(|drawing| !matches!(drawing, Drawing::Text(_))).map(|drawing| View::Drawing(None, drawing)));
-    list.extend(board.tracks.iter().map(View::Track));
-    list.extend(board.zones.iter().map(|zone| View::Zone(None, zone)));
-    list.extend(board.points.iter().map(|point| View::Point(None, point)));
-    list.extend(board.groups.iter().map(View::Group));
+}
+
+fn view_keys(board: &Board) -> Vec<Key> {
+    let n = |index: usize| index as u32;
+    let shown = |drawings: &[Drawing]| -> Vec<u32> { drawings.iter().enumerate().filter(|(_, drawing)| !matches!(drawing, Drawing::Text(_))).map(|(k, _)| n(k)).collect() };
+    let mut list = Vec::new();
+    for (f, footprint) in board.footprints.iter().enumerate() {
+        let f = n(f);
+        list.push(Key::Footprint(f));
+        list.extend((0..footprint.pads.len()).map(|k| Key::Pad(f, n(k))));
+        list.extend(shown(&footprint.drawings).into_iter().map(|k| Key::FpDrawing(f, k)));
+        list.extend((0..footprint.zones.len()).map(|k| Key::FpZone(f, n(k))));
+        list.extend((0..footprint.points.len()).map(|k| Key::FpPoint(f, n(k))));
+        list.extend((0..footprint.groups.len()).map(|k| Key::FpGroup(f, n(k))));
+    }
+    list.extend(shown(&board.drawings).into_iter().map(Key::Drawing));
+    list.extend((0..board.tracks.len()).map(|k| Key::Track(n(k))));
+    list.extend((0..board.zones.len()).map(|k| Key::Zone(n(k))));
+    list.extend((0..board.points.len()).map(|k| Key::Point(n(k))));
+    list.extend((0..board.groups.len()).map(|k| Key::Group(n(k))));
     list
 }
 
@@ -156,10 +194,76 @@ struct Magnetic {
     all_layers: bool,
 }
 
-struct Snapper<'a> {
+#[derive(Clone, Copy)]
+struct Lookup<'a, 'i> {
+    board: &'a Board,
+    keys: &'i [Key],
+    ids: &'i HashMap<Kiid, usize>,
+}
+
+impl<'a, 'i> Lookup<'a, 'i> {
+    fn get(&self, id: &Kiid) -> Option<View<'a>> {
+        self.ids.get(id).map(|&index| self.keys[index].view(self.board))
+    }
+
+    fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    fn layer_set(&self, view: View<'a>, depth: usize) -> Lset {
+        match view {
+            View::Footprint(footprint) => Lset::of(&[footprint.layer]),
+            View::Pad(pad) => pad.padstack.layer_set,
+            View::Drawing(_, drawing) => drawing.layer_set(),
+            View::Track(BoardTrack::Track(track)) => track.layer_set(),
+            View::Track(BoardTrack::Via(via)) => via.board_layer_set(self.board),
+            View::Zone(_, zone) => zone.layers,
+            View::Point(_, point) => Lset::of(&[point.layer]),
+            View::Group(group) if depth < self.len() => group
+                .members
+                .iter()
+                .filter_map(|member| self.get(member))
+                .fold(Lset::EMPTY, |layers, member| layers.or(self.layer_set(member, depth + 1))),
+            View::Group(_) => Lset::EMPTY,
+        }
+    }
+
+    fn bounding_box(&self, view: View<'a>, depth: usize) -> Option<Box2I> {
+        let board = self.board;
+        match view {
+            View::Footprint(footprint) => footprint_bbox(board, footprint, true),
+            View::Pad(pad) => Some(pad_bbox(pad, board.design.max_error)),
+            View::Drawing(footprint, drawing) => drawing_bbox(board, footprint, drawing),
+            View::Track(track) => Some(track_bbox(board, track)),
+            View::Zone(_, zone) => Some(zone_bbox(zone)),
+            View::Point(_, point) => Some(point_bbox(point)),
+            View::Group(group) => {
+                let mut bbox = Box2I::default();
+                for member in group.members.iter().filter_map(|member| self.get(member)) {
+                    if depth >= self.len() {
+                        return None;
+                    }
+                    bbox.merge(&self.bounding_box(member, depth + 1)?);
+                }
+                bbox.inflate_by(mm_to_iu(0.25));
+                Some(bbox)
+            }
+        }
+    }
+
+    fn view_bbox(&self, view: View<'a>) -> Option<Box2I> {
+        let bbox = self.bounding_box(view, 0)?;
+        Some(match view {
+            View::Drawing(_, Drawing::Shape(shape)) => bbox.inflated_by(shape.base.width()),
+            _ => bbox,
+        })
+    }
+}
+
+struct Snapper<'a, 'i> {
     involved: HashSet<Kiid>,
     board: &'a Board,
-    lookup: HashMap<Kiid, View<'a>>,
+    lookup: Lookup<'a, 'i>,
     cursor: V2,
     grid: V2,
     magnetic: Magnetic,
@@ -169,7 +273,7 @@ struct Snapper<'a> {
     untested: Vec<Kiid>,
 }
 
-impl<'a> Snapper<'a> {
+impl<'a, 'i> Snapper<'a, 'i> {
     fn source(&mut self, view: View<'a>) -> usize {
         let id = view.uuid();
         if let Some(&index) = self.source_index.get(&id) {
@@ -188,55 +292,6 @@ impl<'a> Snapper<'a> {
     fn anchor(&mut self, pos: V2, view: View<'a>, types: i32) {
         let item = self.source(view);
         self.anchors.push(Anchor { pos, constructed: false, types, items: vec![item] });
-    }
-
-    fn layer_set(&self, view: View<'a>, depth: usize) -> Lset {
-        match view {
-            View::Footprint(footprint) => Lset::of(&[footprint.layer]),
-            View::Pad(pad) => pad.padstack.layer_set,
-            View::Drawing(_, drawing) => drawing.layer_set(),
-            View::Track(BoardTrack::Track(track)) => track.layer_set(),
-            View::Track(BoardTrack::Via(via)) => via.board_layer_set(self.board),
-            View::Zone(_, zone) => zone.layers,
-            View::Point(_, point) => Lset::of(&[point.layer]),
-            View::Group(group) if depth < self.lookup.len() => group
-                .members
-                .iter()
-                .filter_map(|member| self.lookup.get(member))
-                .fold(Lset::EMPTY, |layers, &member| layers.or(self.layer_set(member, depth + 1))),
-            View::Group(_) => Lset::EMPTY,
-        }
-    }
-
-    fn bounding_box(&self, view: View<'a>, depth: usize) -> Option<Box2I> {
-        let board = self.board;
-        match view {
-            View::Footprint(footprint) => footprint_bbox(board, footprint, true),
-            View::Pad(pad) => Some(pad_bbox(pad, board.design.max_error)),
-            View::Drawing(footprint, drawing) => drawing_bbox(board, footprint, drawing),
-            View::Track(track) => Some(track_bbox(board, track)),
-            View::Zone(_, zone) => Some(zone_bbox(zone)),
-            View::Point(_, point) => Some(point_bbox(point)),
-            View::Group(group) => {
-                let mut bbox = Box2I::default();
-                for member in group.members.iter().filter_map(|member| self.lookup.get(member)) {
-                    if depth >= self.lookup.len() {
-                        return None;
-                    }
-                    bbox.merge(&self.bounding_box(*member, depth + 1)?);
-                }
-                bbox.inflate_by(mm_to_iu(0.25));
-                Some(bbox)
-            }
-        }
-    }
-
-    fn view_bbox(&self, view: View<'a>) -> Option<Box2I> {
-        let bbox = self.bounding_box(view, 0)?;
-        Some(match view {
-            View::Drawing(_, Drawing::Shape(shape)) => bbox.inflated_by(shape.base.width()),
-            _ => bbox,
-        })
     }
 
     fn compute_anchors(&mut self, view: View<'a>, depth: usize) {
@@ -280,7 +335,7 @@ impl<'a> Snapper<'a> {
             View::Point(_, point) => self.anchor(point.pos, view, PT_CENTER),
             View::Group(group) => {
                 if depth < self.lookup.len() {
-                    for member in group.members.iter().filter_map(|member| self.lookup.get(member).copied()).collect::<Vec<_>>() {
+                    for member in group.members.iter().filter_map(|member| self.lookup.get(member)).collect::<Vec<_>>() {
                         self.compute_anchors(member, depth + 1);
                     }
                 }
@@ -566,15 +621,68 @@ fn type_names(types: i32) -> Vec<&'static str> {
     .collect()
 }
 
+pub(super) struct SnapIndex {
+    keys: Vec<Key>,
+    ids: HashMap<Kiid, usize>,
+    layer_sets: Vec<Lset>,
+    bboxes: Vec<Option<Box2I>>,
+    boxed: RTree<usize, i64>,
+    unboxed: Vec<usize>,
+}
+
+impl SnapIndex {
+    fn build(board: &Board) -> SnapIndex {
+        let keys = view_keys(board);
+        let ids: HashMap<Kiid, usize> = keys.iter().enumerate().map(|(index, key)| (key.view(board).uuid(), index)).collect();
+        let lookup = Lookup { board, keys: &keys, ids: &ids };
+        let layer_sets = keys.iter().map(|key| lookup.layer_set(key.view(board), 0)).collect();
+        let bboxes: Vec<Option<Box2I>> = keys.iter().map(|key| lookup.view_bbox(key.view(board))).collect();
+        let (mut boxed, mut unboxed) = (RTree::new(), Vec::new());
+        for (index, bbox) in bboxes.iter().enumerate() {
+            match bbox {
+                Some(bbox) => {
+                    let (lo, hi) = corners(bbox);
+                    boxed.insert(lo, hi, index);
+                }
+                None => unboxed.push(index),
+            }
+        }
+        SnapIndex { keys, ids, layer_sets, bboxes, boxed, unboxed }
+    }
+
+    fn near(&self, horizon: &Box2I) -> Vec<usize> {
+        let (lo, hi) = corners(horizon);
+        let mut found = self.unboxed.clone();
+        self.boxed.search(lo, hi, |index| {
+            found.push(index);
+            true
+        });
+        found.sort_unstable();
+        found
+    }
+}
+
+fn corners(bbox: &Box2I) -> ([i64; 2], [i64; 2]) {
+    let mut bbox = *bbox;
+    bbox.normalize();
+    let (origin, size) = (bbox.origin(), bbox.size());
+    let (x, y) = (i64::from(origin.x), i64::from(origin.y));
+    ([x, y], [x + size.x, y + size.y])
+}
+
+pub(super) fn snap_index(engine: &Engine) -> std::sync::Arc<SnapIndex> {
+    engine.snap_index.get(engine.revision(), || SnapIndex::build(engine.design().pcb()))
+}
+
 fn snap(engine: &Engine, args: &Args) -> Result<Json, CommandError> {
-    snap_on(engine.design().pcb(), args)
+    snap_on(engine.design().pcb(), args, &snap_index(engine))
 }
 
 pub fn snap_board(board: &Board, args: &Json) -> Result<Json, CommandError> {
-    snap_on(board, &Args::parse(SNAP.args, args)?)
+    snap_on(board, &Args::parse(SNAP.args, args)?, &SnapIndex::build(board))
 }
 
-fn snap_on(board: &Board, args: &Args) -> Result<Json, CommandError> {
+fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, CommandError> {
     let cursor = to_v2(args.point("point"), "point")?;
     let grid = to_v2(args.point("grid"), "grid")?;
     if grid.x <= 0 || grid.y <= 0 {
@@ -597,12 +705,10 @@ fn snap_on(board: &Board, args: &Args) -> Result<Json, CommandError> {
         all_layers: args.bool("all_layers"),
     };
 
-    let items = view_items(board);
-    let lookup: HashMap<Kiid, View> = items.iter().map(|&view| (view.uuid(), view)).collect();
     let mut snapper = Snapper {
         involved: HashSet::new(),
         board,
-        lookup,
+        lookup: Lookup { board, keys: &index.keys, ids: &index.ids },
         cursor,
         grid,
         magnetic,
@@ -642,8 +748,10 @@ fn snap_on(board: &Board, args: &Args) -> Result<Json, CommandError> {
     );
 
     let mut intersectables: Vec<(usize, IntersectableGeom)> = Vec::new();
-    for &view in &items {
-        if skipped.contains(&view.uuid()) {
+    for at in index.near(&horizon) {
+        let view = index.keys[at].view(board);
+        let bbox = index.bboxes[at];
+        if bbox.is_some_and(|bbox| !bbox.intersects(&horizon)) || skipped.contains(&view.uuid()) {
             continue;
         }
         let private = match view {
@@ -652,14 +760,11 @@ fn snap_on(board: &Board, args: &Args) -> Result<Json, CommandError> {
             View::Point(Some(footprint), point) => footprint.private_layers.contains(point.layer),
             _ => false,
         };
-        if private || !(snapper.magnetic.all_layers || layers.and(snapper.layer_set(view, 0)).any()) {
+        if private || !(snapper.magnetic.all_layers || layers.and(index.layer_sets[at]).any()) {
             continue;
         }
-        let Some(bbox) = snapper.view_bbox(view) else {
+        if bbox.is_none() {
             snapper.untested.push(view.uuid());
-            continue;
-        };
-        if !bbox.intersects(&horizon) {
             continue;
         }
         snapper.compute_anchors(view, 0);
@@ -674,7 +779,7 @@ fn snap_on(board: &Board, args: &Args) -> Result<Json, CommandError> {
             let Some(shape) = construction_shape_from(&entry["geometry"]) else { continue };
             (shape, snapper.virtual_source(id))
         } else {
-            let Some(&view) = snapper.lookup.get(&id) else { continue };
+            let Some(view) = snapper.lookup.get(&id) else { continue };
             if skipped.contains(&id) {
                 continue;
             }

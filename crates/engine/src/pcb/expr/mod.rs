@@ -215,6 +215,18 @@ impl<'a> ExprBoard<'a> {
         }
     }
 
+    pub fn footprint_changed(&mut self, index: usize, courtyard: Courtyard) {
+        let in_footprint = |item: &ItemId| item.parent_footprint() == Some(index);
+        self.courtyards[index] = courtyard;
+        self.pad_shapes[index] = self.board.footprints[index].pads.iter().map(|_| OnceCell::new()).collect();
+        self.net_ties[index] = OnceCell::new();
+        self.courtyard_index = OnceCell::new();
+        self.memo = RefCell::default();
+        self.zone_outlines.get_mut().retain(|item, _| !in_footprint(item));
+        self.deflated_outlines.get_mut().retain(|item, _| !in_footprint(item));
+        self.zone_fills.get_mut().retain(|(item, _), _| !in_footprint(item));
+    }
+
     pub fn set_track_mask_margins(&self, margins: HashMap<ItemId, i32>) {
         *self.track_mask_margins.borrow_mut() = margins;
     }

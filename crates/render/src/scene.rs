@@ -409,7 +409,7 @@ impl Scene {
         if self.index.get().is_none() {
             return;
         }
-        let chunks = self.chunk_boxes(id);
+        let chunks: Vec<(u32, (V2, V2))> = self.chunk_boxes(id).collect();
         if let Some(index) = self.index.get_mut()
             && !chunks.into_iter().all(|(chunk, b)| index.add((id, chunk), b))
         {
@@ -423,11 +423,11 @@ impl Scene {
         (&layer.prims.items[slot.prims.start as usize..slot.prims.end as usize], &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize])
     }
 
-    fn chunk_boxes(&self, id: u32) -> Vec<(u32, (V2, V2))> {
+    fn chunk_boxes(&self, id: u32) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {
         let (prims, tris) = self.elements(id);
         let prims = prims.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((k as u32, c.iter().map(hit::prim_bounds).reduce(join)?)));
         let tris = tris.chunks(CHUNK).enumerate().filter_map(|(k, c)| Some((TRIS | k as u32, c.iter().map(hit::tri_bounds).reduce(join)?)));
-        prims.chain(tris).collect()
+        prims.chain(tris)
     }
 
     fn chunk(&self, id: u32, chunk: u32) -> (&[GpuPrim], &[GpuTri]) {
@@ -487,7 +487,7 @@ impl Scene {
     }
 
     fn index(&self) -> &HitIndex {
-        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).flat_map(|id| self.chunk_boxes(id).into_iter().map(move |(chunk, b)| ((id, chunk), b))).collect()))
+        self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).into_par_iter().flat_map_iter(|id| self.chunk_boxes(id).map(move |(chunk, b)| ((id, chunk), b))).collect()))
     }
 
     pub fn build_hit_index(&self) {

@@ -165,6 +165,7 @@ impl Renderer {
                     wgpu::BindGroupEntry { binding: 1, resource: self.emphasis.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: self.lods.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 3, resource: self.tints.buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 4, resource: self.moved.as_entire_binding() },
                 ],
             }));
         }

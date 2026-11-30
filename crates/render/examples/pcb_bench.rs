@@ -132,10 +132,12 @@ fn main() {
     if editing {
         pan = 0.0;
     }
+    let mut edit_ms: Vec<f64> = Vec::new();
     let mut edit = |frame: usize, s: &mut kelvin_render::Scene| {
         if frame < warm {
             return;
         }
+        let started = Instant::now();
         let period = if first { 8 } else { 1 };
         if (frame - warm) % period != 0 {
             return;
@@ -144,13 +146,14 @@ fn main() {
         if first {
             s.dim_normal = on;
         }
-        for &h in &picked {
-            if select.is_some() {
+        if select.is_some() {
+            for &h in &picked {
                 s.set_emphasis(h, if on { kelvin_render::Emphasis::Highlight } else { kelvin_render::Emphasis::Normal });
-            } else {
-                s.translate(h, V2::new(if on { 100_000 } else { -100_000 }, 0));
             }
+        } else {
+            s.translate_all(&picked, V2::new(if on { 100_000 } else { -100_000 }, 0));
         }
+        edit_ms.push(started.elapsed().as_secs_f64() * 1e3);
     };
     let sequence: Vec<(Camera, (u32, u32))> = if zoom_steps > 0 || resize > 0 {
         let mut at = camera;
@@ -185,12 +188,16 @@ fn main() {
     if editing {
         let mut gpu: Vec<f64> = times[warm..].iter().filter_map(|t| t.gpu).collect();
         gpu.sort_by(f64::total_cmp);
+        let mut cpu: Vec<f64> = times[warm..].iter().zip(&edit_ms).map(|(t, e)| t.encoded + e).collect();
+        cpu.sort_by(f64::total_cmp);
         println!(
-            "{} frames ({} shapes): GPU p50 {:.2} ms, max {:.2} ms; first frame {:.2} ms; at {}x{} zoom {zoom} dim {dim}",
+            "{} frames ({} shapes): GPU p50 {:.2} ms, max {:.2} ms; CPU (edit, sync, encode) p50 {:.2} ms, max {:.2} ms; first frame {:.2} ms; at {}x{} zoom {zoom} dim {dim}",
             if select.is_some() { "selection" } else { "move" },
             picked.len(),
             gpu[gpu.len() / 2],
             gpu[gpu.len() - 1],
+            cpu[cpu.len() / 2],
+            cpu[cpu.len() - 1],
             times[0].gpu.unwrap_or(f64::NAN),
             size.0,
             size.1

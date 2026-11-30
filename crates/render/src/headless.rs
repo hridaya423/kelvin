@@ -597,6 +597,48 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_drawn_with_the_moving_offset_equals_the_shapes_moved_one_by_one_in_picture_hits_and_queries() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let steps = [V2::new(30_000, 10_000), V2::new(25_000, -40_000), V2::new(-5_000, 60_000)];
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        let points: Vec<V2> = (-20..20).flat_map(|x| (-15..15).map(move |y| V2::new(x * 35_000 + 3_000, y * 30_000 - 7_000))).collect();
+        let boxes = [(V2::new(-700_000, -450_000), V2::new(700_000, 450_000)), (V2::new(-300_000, -200_000), V2::new(-100_000, 50_000)), (V2::new(-120_000, -60_000), V2::new(-110_000, -50_000))];
+        for mirror in [false, true] {
+            for (lo, hi, many) in [(V2::new(-700_000, -450_000), V2::new(0, 0), true), (V2::new(-200_000, -100_000), V2::new(-60_000, 0), false)] {
+                let mut eager = busy_scene(mirror);
+                let handles = eager.query(lo, hi);
+                assert_eq!(handles.len() > 32, many, "{} shapes picked", handles.len());
+                let before = render_rgba(&eager, &camera, size);
+                for by in steps {
+                    handles.iter().for_each(|&h| eager.translate(h, by));
+                }
+                let mut dragged = busy_scene(mirror);
+                dragged.build_hit_index();
+                let edited = render_rgba_cameras(Frames::Edited(&mut dragged, &mut |frame, s| if let Some(&by) = steps.get(frame.wrapping_sub(1)) { s.translate_all(&handles, by) }), &[camera; 5], size, false, None, false);
+                let whole = render_rgba(&eager, &camera, size);
+                assert!(differ(&before, &whole) > 20, "the drag changes the picture, mirror {mirror}, many {many}");
+                assert_eq!(differ(&edited, &whole), 0, "pixels that differ between the drag drawn in place and the shapes moved one by one, mirror {mirror}, many {many}");
+                for settled in [false, true] {
+                    if settled {
+                        dragged.settle();
+                    }
+                    for &p in &points {
+                        assert_eq!(dragged.hit_test(p, 9_000), eager.hit_test(p, 9_000), "hits at {p:?}, settled {settled}");
+                    }
+                    for (lo, hi) in boxes {
+                        assert_eq!(dragged.query(lo, hi), eager.query(lo, hi), "query {lo:?} {hi:?}, settled {settled}");
+                    }
+                    for &h in &handles {
+                        assert_eq!(dragged.bounds(h), eager.bounds(h));
+                    }
+                }
+                assert_eq!(differ(&render_rgba(&dragged, &camera, size), &whole), 0, "the settled scene draws the same picture");
+            }
+        }
+    }
+
+    #[test]
     fn a_layer_that_gains_or_loses_its_highlight_is_drawn_in_place_equal_to_a_whole_draw() {
         for mirror in [false, true] {
             let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {

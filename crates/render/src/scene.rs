@@ -15,6 +15,8 @@ const TRIS: u32 = 1 << 31;
 const DAMAGE_LIMIT: usize = 1 << 16;
 const LIT_RANGE_GAP: u32 = 256;
 const LIT_RANGES: usize = 64;
+const MOVING: u32 = 0x80;
+const FEW_MOVING: usize = 32;
 
 pub type Rgb = [f32; 3];
 
@@ -166,6 +168,15 @@ pub struct Scene {
     scratch_tris: Vec<GpuTri>,
     index: OnceLock<HitIndex>,
     damage: Option<Vec<(u32, (V2, V2))>>,
+    moving: Option<Moving>,
+}
+
+struct Moving {
+    ids: Vec<u32>,
+    by: V2,
+    boxes: Vec<(u32, (V2, V2))>,
+    points: Vec<(u32, (V2, V2))>,
+    chunks: Vec<(u32, u32, (V2, V2))>,
 }
 
 pub(crate) struct Layer {
@@ -209,6 +220,7 @@ impl Scene {
             scratch_tris: Vec::new(),
             index: OnceLock::new(),
             damage: None,
+            moving: None,
         }
     }
 
@@ -403,6 +415,7 @@ impl Scene {
     }
 
     pub fn replace(&mut self, handle: Handle, shape: &Shape) {
+        self.settle();
         self.damage_slot(handle.0);
         self.encode(shape, handle.0);
         let slot = self.slots[handle.0 as usize].clone();
@@ -452,6 +465,7 @@ impl Scene {
     }
 
     pub fn remove(&mut self, handle: Handle) {
+        self.settle();
         self.damage_slot(handle.0);
         let slot = self.slots[handle.0 as usize].clone();
         let target = &mut self.layers[slot.layer as usize];
@@ -469,8 +483,112 @@ impl Scene {
     }
 
     pub fn translate(&mut self, handle: Handle, by: V2) {
+        self.settle();
         self.damage_slot(handle.0);
-        let slot = self.slots[handle.0 as usize].clone();
+        self.shift_slot(handle.0, by);
+        self.damage_slot(handle.0);
+    }
+
+    pub fn translate_all(&mut self, handles: &[Handle], by: V2) {
+        if by == V2::ZERO {
+            return;
+        }
+        let same = self.moving.as_ref().is_some_and(|m| m.ids.len() == handles.len() && m.ids.iter().zip(handles).all(|(&id, h)| id == h.0));
+        if !same {
+            self.settle();
+            if !self.start_moving(handles) {
+                handles.iter().for_each(|&h| self.translate(h, by));
+                return;
+            }
+        }
+        let moving = self.moving.as_mut().expect("a moving set exists here");
+        let before = moving.by;
+        moving.by += by;
+        self.damage_moving(before);
+    }
+
+    fn start_moving(&mut self, handles: &[Handle]) -> bool {
+        for (k, h) in handles.iter().enumerate() {
+            if self.is_moving(h.0) {
+                handles[..k].iter().for_each(|h| self.set_moving(h.0, false));
+                return false;
+            }
+            self.set_moving(h.0, true);
+        }
+        if self.layers.iter().flat_map(|l| &l.images).any(|placed| self.is_moving(placed.handle)) {
+            handles.iter().for_each(|h| self.set_moving(h.0, false));
+            return false;
+        }
+        let mut boxes: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
+        let mut points: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
+        let mut chunks = Vec::new();
+        for h in handles {
+            let layer = self.slots[h.0 as usize].layer as usize;
+            if let Some(b) = self.slots[h.0 as usize].bounds {
+                boxes[layer] = Some(boxes[layer].map_or(b, |known| join(known, b)));
+            }
+            let (prims, tris) = self.elements(h.0);
+            let firsts = prims.iter().filter(|p| p.kind & 0xFF != 0).map(|p| p.p0).chain(tris.iter().map(|t| t.v[0])).map(|p| (V2::new(p[0], p[1]), V2::new(p[0], p[1])));
+            if let Some(b) = firsts.reduce(join) {
+                points[layer] = Some(points[layer].map_or(b, |known| join(known, b)));
+            }
+            chunks.extend(self.chunk_boxes(h.0).map(|(chunk, b)| (h.0, chunk, b)));
+        }
+        let listed = |all: Vec<Option<(V2, V2)>>| all.into_iter().enumerate().filter_map(|(layer, b)| Some((layer as u32, b?))).collect();
+        self.moving = Some(Moving { ids: handles.iter().map(|h| h.0).collect(), by: V2::ZERO, boxes: listed(boxes), points: listed(points), chunks });
+        true
+    }
+
+    pub fn settle(&mut self) {
+        let Some(moving) = self.moving.take() else { return };
+        for &id in &moving.ids {
+            self.set_moving(id, false);
+            self.shift_slot(id, moving.by);
+        }
+    }
+
+    fn damage_moving(&mut self, before: V2) {
+        let (Some(moving), Some(list)) = (&self.moving, self.damage.as_mut()) else { return };
+        let shift = |(lo, hi): (V2, V2), by: V2| (lo + by, hi + by);
+        if moving.ids.len() <= FEW_MOVING {
+            for &id in &moving.ids {
+                let slot = &self.slots[id as usize];
+                if let Some(b) = slot.bounds {
+                    list.push((slot.layer, shift(b, before)));
+                    list.push((slot.layer, shift(b, moving.by)));
+                }
+            }
+        } else if let Some(all) = moving.boxes.iter().map(|&(_, b)| b).reduce(join) {
+            let union = join(shift(all, before), shift(all, moving.by));
+            list.extend(moving.boxes.iter().map(|&(layer, _)| (layer, union)));
+        }
+        if list.len() > DAMAGE_LIMIT {
+            self.damage = None;
+        }
+    }
+
+    pub(crate) fn moved(&self) -> V2 {
+        self.moving.as_ref().map_or(V2::ZERO, |m| m.by)
+    }
+
+    pub(crate) fn moving_points(&self) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {
+        self.moving.iter().flat_map(|m| m.points.iter().map(move |&(layer, (lo, hi))| (layer, (lo + m.by, hi + m.by))))
+    }
+
+    fn is_moving(&self, id: u32) -> bool {
+        (self.emphasis.items[id as usize / 4] >> ((id % 4) * 8)) & MOVING != 0
+    }
+
+    fn set_moving(&mut self, id: u32, on: bool) {
+        let (word, bit) = ((id / 4) as usize, MOVING << ((id % 4) * 8));
+        let value = if on { self.emphasis.items[word] | bit } else { self.emphasis.items[word] & !bit };
+        if value != self.emphasis.items[word] {
+            self.emphasis.write(word as u32, value);
+        }
+    }
+
+    fn shift_slot(&mut self, id: u32, by: V2) {
+        let slot = self.slots[id as usize].clone();
         let layer = &mut self.layers[slot.layer as usize];
         let shift = |p: &mut [i32; 2]| {
             p[0] = p[0].saturating_add(by.x);
@@ -492,13 +610,23 @@ impl Scene {
         if !slot.tris.is_empty() {
             layer.tris.mark(slot.tris.clone());
         }
-        for placed in layer.images.iter_mut().filter(|p| p.handle == handle.0) {
+        for placed in layer.images.iter_mut().filter(|p| p.handle == id) {
             placed.min += by;
             placed.max += by;
             layer.images_dirty = true;
         }
-        self.place_box(handle.0);
-        self.damage_slot(handle.0);
+        self.place_box(id);
+    }
+
+    fn entries(&self, lo: V2, hi: V2) -> Vec<(u32, u32)> {
+        let index = self.index();
+        let mut entries = index.query(lo, hi);
+        if let Some(m) = &self.moving {
+            entries.retain(|&(id, _)| !self.is_moving(id));
+            entries.extend(m.chunks.iter().filter(|&&(_, _, (a, b))| index.admits((a + m.by, b + m.by), lo, hi)).map(|&(id, chunk, _)| (id, chunk)));
+            entries.sort_unstable();
+        }
+        entries
     }
 
     fn index(&self) -> &HitIndex {
@@ -514,11 +642,14 @@ impl Scene {
         let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
         let slop = f64::from(slop);
         let mut found = Vec::new();
-        for run in self.index().query(lo, hi).chunk_by(|a, b| a.0 == b.0) {
+        let moved = self.moved();
+        let target = at;
+        for run in self.entries(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
             if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) {
                 continue;
             }
+            let at = if self.is_moving(id) { target - moved } else { target };
             let chunks = || run.iter().map(|&(_, chunk)| self.chunk(id, chunk));
             if !chunks().any(|(prims, tris)| prims.iter().any(|p| hit::prim_hit(p, at, slop)) || tris.iter().any(|t| hit::tri_hit(t, at))) {
                 continue;
@@ -534,13 +665,15 @@ impl Scene {
             let visible = self.layers[self.slots[id as usize].layer as usize].style.visible;
             visible && !self.zoomed_out(id) && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
         };
-        let mut ids: Vec<u32> = self.index().query(lo, hi).into_iter().map(|(id, _)| id).collect();
+        let mut ids: Vec<u32> = self.entries(lo, hi).into_iter().map(|(id, _)| id).collect();
         ids.dedup();
         ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
-        self.slots[handle.0 as usize].bounds
+        let (lo, hi) = self.slots[handle.0 as usize].bounds?;
+        let by = if self.is_moving(handle.0) { self.moved() } else { V2::ZERO };
+        Some((lo + by, hi + by))
     }
 
     fn write_emphasis(&mut self, id: u32, emphasis: Emphasis) {
@@ -553,9 +686,9 @@ impl Scene {
         };
         let word = id / 4;
         let shift = (id % 4) * 8;
-        let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | (code << shift);
         let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;
-        if (was == 1) != (code == 1) {
+        let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | ((code | (was & MOVING)) << shift);
+        if (was & !MOVING == 1) != (code == 1) {
             let layer = &mut self.layers[self.slots[id as usize].layer as usize];
             if code == 1 {
                 layer.highlighted.insert(id);
@@ -583,9 +716,9 @@ impl Scene {
     }
 
     fn damage_slot(&mut self, id: u32) {
-        let slot = &self.slots[id as usize];
-        if let (Some(list), Some(bounds)) = (self.damage.as_mut(), slot.bounds) {
-            list.push((slot.layer, bounds));
+        let (layer, bounds) = (self.slots[id as usize].layer, self.bounds(Handle(id)));
+        if let (Some(list), Some(bounds)) = (self.damage.as_mut(), bounds) {
+            list.push((layer, bounds));
             if list.len() > DAMAGE_LIMIT {
                 self.damage = None;
             }

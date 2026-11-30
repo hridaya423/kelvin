@@ -82,6 +82,8 @@ pub struct Renderer {
     composite_shader: wgpu::ShaderModule,
     composite_pipelines: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     view: wgpu::Buffer,
+    moved: wgpu::Buffer,
+    moved_by: [i32; 2],
     emphasis: Grown,
     lods: Grown,
     tints: Grown,
@@ -243,7 +245,7 @@ impl Renderer {
         let storage = |binding| layout_entry(binding, buffer_type(wgpu::BufferBindingType::Storage { read_only: true }, false));
         let shared_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin shared"),
-            entries: &[layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, true)), storage(1), storage(2), storage(3)],
+            entries: &[layout_entry(0, buffer_type(wgpu::BufferBindingType::Uniform, true)), storage(1), storage(2), storage(3), layout_entry(4, buffer_type(wgpu::BufferBindingType::Uniform, false))],
         });
         let layer_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("kelvin layer"),
@@ -438,6 +440,12 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let moved = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("kelvin moved"),
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let placements = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("kelvin placements"),
             size: PLACEMENT_STRIDE * u64::from(PLACEMENTS),
@@ -447,6 +455,8 @@ impl Renderer {
         Renderer {
             max_binding,
             overflow: None,
+            moved,
+            moved_by: [0; 2],
             emphasis: Grown::new(device, "kelvin emphasis", 4096, max_binding),
             lods: Grown::new(device, "kelvin lods", 4096, max_binding),
             tints: Grown::new(device, "kelvin tints", 4096, max_binding),
@@ -544,8 +554,26 @@ impl Renderer {
             if images.is_some() || palette.is_some() {
                 self.damage = None;
             }
+            if i < self.layers.len() && prims.is_empty() && tris.is_empty() && images.is_none() && palette.is_none() {
+                continue;
+            }
             self.changed |= !prims.is_empty() || !tris.is_empty() || images.is_some() || palette.is_some();
             self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, Some((prims, tris)), images, palette, lods);
+        }
+        self.write_moved(queue, scene, false);
+    }
+
+    fn write_moved(&mut self, queue: &wgpu::Queue, scene: &Scene, always: bool) {
+        let by = scene.moved();
+        if always || [by.x, by.y] != self.moved_by {
+            self.moved_by = [by.x, by.y];
+            self.changed = true;
+            queue.write_buffer(&self.moved, 0, bytemuck::cast_slice(&[by.x, by.y, i32::from(by != V2::ZERO), 0]));
+        }
+        for (i, (lo, hi)) in scene.moving_points() {
+            if let Some(layer) = self.layers.get_mut(i as usize) {
+                layer.extent = layer.extent.add([lo.x, lo.y]).add([hi.x, hi.y]);
+            }
         }
     }
 
@@ -564,6 +592,7 @@ impl Renderer {
         for (i, layer) in scene.layers.iter().enumerate() {
             self.write_layer(device, queue, i, &layer.prims.items, &layer.tris.items, None, Some(&layer.images), Some(&layer.palette), &scene.lods.items);
         }
+        self.write_moved(queue, scene, true);
     }
 
     fn write_layer(

@@ -35,6 +35,7 @@ struct Tri {
 @group(0) @binding(1) var<storage, read> emphasis: array<u32>;
 @group(0) @binding(2) var<storage, read> lods: array<vec2<f32>>;
 @group(0) @binding(3) var<storage, read> tints: array<u32>;
+@group(0) @binding(4) var<uniform> moved: vec4<i32>;
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
 @group(1) @binding(2) var<storage, read> palette: array<vec4<f32>>;
@@ -67,6 +68,42 @@ const EXACT_PX: f32 = 131072.0;
 const EDGE_INNER_PX: f32 = 0.0625;
 const DIM: f32 = 0.28;
 const CULLED: vec4<f32> = vec4<f32>(-4.0, -4.0, 0.0, 1.0);
+const MOVING: u32 = 128u;
+
+fn emphasis_of(shape: u32) -> u32 {
+    return (emphasis[shape >> 2u] >> ((shape & 3u) * 8u)) & 255u;
+}
+
+fn is_moving(shape: u32) -> bool {
+    return moved.z != 0 && (emphasis_of(shape) & MOVING) != 0u;
+}
+
+fn placed(p: Prim) -> Prim {
+    if !is_moving(p.shape) {
+        return p;
+    }
+    var q = p;
+    let kind = p.kind & 255u;
+    q.p0 = p.p0 + moved.xy;
+    if kind == KIND_SEGMENT || kind == KIND_EDGE || kind == KIND_ARC {
+        q.p1 = p.p1 + moved.xy;
+    }
+    if kind == KIND_ARC {
+        q.p2 = p.p2 + moved.xy;
+    }
+    return q;
+}
+
+fn placed_tri(t: Tri) -> Tri {
+    if !is_moving(t.shape) {
+        return t;
+    }
+    var q = t;
+    q.v0 = t.v0 + moved.xy;
+    q.v1 = t.v1 + moved.xy;
+    q.v2 = t.v2 + moved.xy;
+    return q;
+}
 
 fn rel(p: vec2<i32>) -> vec2<f32> {
     let high = (p >> vec2<u32>(16u)) - (view.center >> vec2<u32>(16u));
@@ -156,7 +193,7 @@ fn tone(shape: u32) -> vec2<f32> {
 }
 
 fn base_tone(shape: u32) -> vec2<f32> {
-    let e = (emphasis[shape >> 2u] >> ((shape & 3u) * 8u)) & 255u;
+    let e = emphasis_of(shape) & ~MOVING;
     if e == 1u {
         return vec2<f32>(1.0, 1.0);
     }
@@ -413,7 +450,7 @@ fn tri_off_screen(t: Tri) -> bool {
 fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
     var keep = false;
     if id.x < draw.total {
-        let p = prims[id.x];
+        let p = placed(prims[id.x]);
         let kind = p.kind & 255u;
         keep = kind != 0u && !zoomed_out(p.shape) && !off_screen(p, kind);
     }
@@ -424,7 +461,7 @@ fn cull_prims(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invoc
 fn cull_tris(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) local: u32) {
     var keep = false;
     if id.x < draw.total {
-        let t = tris[id.x];
+        let t = placed_tri(tris[id.x]);
         keep = !zoomed_out(t.shape) && !tri_off_screen(t);
     }
     keep_listed(keep, id.x, local);
@@ -477,7 +514,7 @@ fn prim_lit_out(vi: u32, ii: u32) -> PrimOut {
 }
 
 fn prim_out(vi: u32, ii: u32) -> PrimOut {
-    let p = prims[ii];
+    let p = placed(prims[ii]);
     let kind = p.kind & 255u;
     if kind == 0u || zoomed_out(p.shape) || off_screen(p, kind) {
         return culled();
@@ -507,7 +544,7 @@ struct LeanOut {
 fn lean_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LeanOut {
     var out: LeanOut;
     out.pos = CULLED;
-    let p = prims[listed[ii]];
+    let p = placed(prims[listed[ii]]);
     let kind = p.kind & 255u;
     if (kind != KIND_SEGMENT && kind != KIND_EDGE) || zoomed_out(p.shape) || off_screen(p, kind) {
         return out;
@@ -717,7 +754,7 @@ fn tri_lit_out(corner: u32, index: u32) -> TriOut {
 
 fn tri_out(corner: u32, index: u32) -> TriOut {
     var out: TriOut;
-    let t = tris[index];
+    let t = placed_tri(tris[index]);
     let s = view.scale;
     if zoomed_out(t.shape) {
         out.pos = CULLED;

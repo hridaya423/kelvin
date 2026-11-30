@@ -100,7 +100,20 @@ Files in `C:/kelvin-build/tmp-speed-gpu/look4`: `out-pair.png` (preview left, ex
 
 ## bench-app
 
-See the section below (filled at the end of the run).
+One whole run of `xtask bench-app` at head `c0d573fb9` (9 `cargo`/`rustc` processes of other agents at the start). The table is kept in `C:/kelvin-build/tmp-speed-gpu/scoreboard-app-run5.md` and `.json`; `docs/speed/scoreboard-app.*` is not changed on this branch. Canvas GPU rows on jetson, p50 / p95 / max ms, whole run (scene part p50 / p95 / max in brackets). "Run 4" is the last run of A3c (`scoreboard-app-run4.md`).
+
+| Gesture | UHD 770 run 4 | UHD 770 run 5 | RTX run 4 | RTX run 5 |
+| --- | --- | --- | --- | --- |
+| pan | 16.6 / 21.2 (8.8 / 10.4 / 34.0) | 19.8 / 31.0 / 67.8 (9.7 / 13.2 / 45.9) | 1.2 / 4.0 (1.1 / 2.7 / 31.2) | 1.3 / 12.4 / 17.2 (1.1 / 11.6 / 14.0) |
+| zoom step | 9.0 / 15.8 (0.0 / 5.1 / 40.1) | 6.7 / 10.0 / 57.7 (0.0 / 0.0 / 40.5) | 1.1 / 5.0 | 0.2 / 6.8 / 13.9 (0.0 / 6.3 / 12.8) |
+| zoom to fit | 9.7 / 18.0 (0.0 / 6.4 / 25.9) | 8.2 / 20.2 / 50.3 (0.0 / 10.2 / 32.9) | 0.3 / 4.5 | 0.1 / 3.2 / 14.5 |
+| click (selection) | 15.0 / 16.8 (0.0 / 0.0 / 34.4) | 10.0 / 12.6 / 50.6 (0.0 / 0.0 / 33.4) | 0.1 / 1.1 | 0.7 / 1.0 / 7.8 |
+| drag of one footprint | 9.8 / 19.4 (0.0 / 0.0 / 28.2) | 20.3 / 26.8 / 49.2 (3.7 / 4.7 / 27.1) | 0.1 / 0.6 | 8.0 / 15.2 / 25.9 (6.6 / 13.2 / 21.8) |
+| window resize | 10.8 / 21.8 (0.0 / 6.9 / 33.8) | 8.1 / 10.3 / 50.8 (0.0 / 0.0 / 33.6) | 1.5 / 2.6 | 1.7 / 8.6 / 13.5 |
+
+- On the UHD 770 the scene p95 of zoom step and resize fell to 0.0 (the parts no longer reach the 95th percentile), zoom to fit p95 rose to 10.2 (the 12 ms parts, by design). The scene maxima of 33 to 46 ms are single whole draws: the first frame, and the frames whose key changes (the first selection, a layer that gets its first highlighted shape).
+- **The drag rows are not comparable with run 4:** the drag scene of the bench changed in `dev` between the two runs (`ddd2d7fb3`, the footprint with the most pads), and in run 5 the drag changes the board scene on its frames (scene p50 3.7 ms on the UHD 770, where a whole draw costs 44 ms: the in-place path). On the RTX card the drag scene part is 6.6 / 13.2 ms, more than a whole draw there (2 ms in `pcb_bench`), and the RTX pan scene p95 is 11.6 ms against 2.7 in run 4 on a path this branch does not change. Both point at load from other GPU users during the run, but the RTX drag row must be measured again on a quiet machine: if the in-place draw of a large footprint is slower than a whole draw on the RTX card, the fix is to take the in-place path only when the estimated whole draw is over the part budget.
+- The UI and composite part (Rune's UI pass, item A6) is 6.7 to 16.7 ms p50 on the UHD 770 and sets most of every UHD row.
 
 ## What is still over the bar, and why
 

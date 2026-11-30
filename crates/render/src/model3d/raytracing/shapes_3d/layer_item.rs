@@ -96,7 +96,7 @@ impl LayerItem {
         let centroid_2d = object_2d.centroid();
         let centroid = [centroid_2d[0], centroid_2d[1], (z_max + z_min) * 0.5];
         let board_item = object_2d.board_item();
-        let mut object = Object3d::new(Shape3d::LayerItem(Box::new(LayerItem { object_2d, diffuse_color: [0.0; 3], bevel_thickness_3du })), bbox, centroid);
+        let mut object = Object3d::new(Shape3d::LayerItem(LayerItem { object_2d, diffuse_color: [0.0; 3], bevel_thickness_3du }), bbox, centroid);
         object.board_item = board_item;
         object
     }

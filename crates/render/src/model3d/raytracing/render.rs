@@ -255,20 +255,17 @@ impl Tracer<'_> {
         out_color
     }
 
-    fn init_rays(&self, window_position: [f32; 2], displacement: [f32; 2], rng: &mut FastRand) -> Vec<Ray> {
-        let mut rays = Vec::with_capacity(RAYPACKET_RAYS_PER_PACKET);
-        for y in 0..RAYPACKET_DIM {
-            for x in 0..RAYPACKET_DIM {
-                let position = [window_position[0] + x as f32 + rng.rand_float() * displacement[0], window_position[1] + y as f32 + rng.rand_float() * displacement[1]];
-                let (origin, direction) = self.camera.make_ray_f(position);
-                rays.push(Ray::init(origin, direction));
-            }
-        }
-        rays
+    fn init_rays(&self, window_position: [f32; 2], displacement: [f32; 2], rng: &mut FastRand) -> [Ray; RAYPACKET_RAYS_PER_PACKET] {
+        std::array::from_fn(|i| {
+            let (x, y) = (i % RAYPACKET_DIM, i / RAYPACKET_DIM);
+            let position = [window_position[0] + x as f32 + rng.rand_float() * displacement[0], window_position[1] + y as f32 + rng.rand_float() * displacement[1]];
+            let (origin, direction) = self.camera.make_ray_f(position);
+            Ray::init(origin, direction)
+        })
     }
 
-    fn intersect_packet(&self, rays: &[Ray]) -> (Vec<PacketHit>, bool) {
-        let mut hits = vec![packet_init(); RAYPACKET_RAYS_PER_PACKET];
+    fn intersect_packet(&self, rays: &[Ray; RAYPACKET_RAYS_PER_PACKET]) -> ([PacketHit; RAYPACKET_RAYS_PER_PACKET], bool) {
+        let mut hits = [packet_init(); RAYPACKET_RAYS_PER_PACKET];
         let mut any_hit = false;
         for (ray, hit) in rays.iter().zip(hits.iter_mut()) {
             if self.intersect(ray, &mut hit.hit_info) {
@@ -279,19 +276,11 @@ impl Tracer<'_> {
         (hits, any_hit)
     }
 
-    fn render_ray_packets(&self, bg_color_y: &[Vec4; RAYPACKET_DIM], rays: &[Ray], hits: &mut [PacketHit], is_test_shadow: bool, rng: &mut FastRand) -> Vec<Vec4> {
-        let mut out = Vec::with_capacity(RAYPACKET_RAYS_PER_PACKET);
-        for y in 0..RAYPACKET_DIM {
-            for x in 0..RAYPACKET_DIM {
-                let i = y * RAYPACKET_DIM + x;
-                if hits[i].hit_result {
-                    out.push(self.shade_hit(bg_color_y[y], &rays[i], &mut hits[i].hit_info, false, 0, is_test_shadow, rng));
-                } else {
-                    out.push(bg_color_y[y]);
-                }
-            }
-        }
-        out
+    fn render_ray_packets(&self, bg_color_y: &[Vec4; RAYPACKET_DIM], rays: &[Ray; RAYPACKET_RAYS_PER_PACKET], hits: &mut [PacketHit; RAYPACKET_RAYS_PER_PACKET], is_test_shadow: bool, rng: &mut FastRand) -> [Vec4; RAYPACKET_RAYS_PER_PACKET] {
+        std::array::from_fn(|i| {
+            let y = i / RAYPACKET_DIM;
+            if hits[i].hit_result { self.shade_hit(bg_color_y[y], &rays[i], &mut hits[i].hit_info, false, 0, is_test_shadow, rng) } else { bg_color_y[y] }
+        })
     }
 
     fn render_anti_alias_packets(&self, bg_color_y: &[Vec4; RAYPACKET_DIM], hit_x0y0: &[PacketHit], hit_aa_x1y1: &[PacketHit], rays: &[Ray], out: &mut [Vec4], rng: &mut FastRand) {
@@ -367,14 +356,14 @@ impl Tracer<'_> {
         if self.settings.anti_aliasing {
             let rays_aa_x1y1 = self.init_rays([block_pos_i[0] as f32 + 0.5, block_pos_i[1] as f32 + 0.5], rand_disp, &mut rng);
             let (mut hits_aa_x1y1, any_aa) = self.intersect_packet(&rays_aa_x1y1);
-            let hit_color_aa_x1y1: Vec<Vec4> = if !any_aa {
-                (0..RAYPACKET_RAYS_PER_PACKET).map(|i| bg_color[i / RAYPACKET_DIM]).collect()
+            let hit_color_aa_x1y1: [Vec4; RAYPACKET_RAYS_PER_PACKET] = if !any_aa {
+                std::array::from_fn(|i| bg_color[i / RAYPACKET_DIM])
             } else {
                 self.render_ray_packets(&bg_color, &rays_aa_x1y1, &mut hits_aa_x1y1, self.settings.shadows, &mut rng)
             };
-            let average: Vec<Vec4> = (0..RAYPACKET_RAYS_PER_PACKET).map(|i| v4_scale(v4_add(hit_color_x0y0[i], hit_color_aa_x1y1[i]), 0.5)).collect();
-            let mut hit_color_aa_x1y0 = average.clone();
-            let mut hit_color_aa_x0y1 = average.clone();
+            let average: [Vec4; RAYPACKET_RAYS_PER_PACKET] = std::array::from_fn(|i| v4_scale(v4_add(hit_color_x0y0[i], hit_color_aa_x1y1[i]), 0.5));
+            let mut hit_color_aa_x1y0 = average;
+            let mut hit_color_aa_x0y1 = average;
             let mut hit_color_aa_x0y1_half = average;
             let rays_x1y0 = self.init_rays([block_pos_i[0] as f32 + 0.5 - rand_disp[0], block_pos_i[1] as f32 + rand_disp[1]], rand_disp, &mut rng);
             let rays_x0y1 = self.init_rays([block_pos_i[0] as f32 + rand_disp[0], block_pos_i[1] as f32 + 0.5 - rand_disp[1]], rand_disp, &mut rng);

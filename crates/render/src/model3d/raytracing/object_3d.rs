@@ -22,7 +22,7 @@ use super::shapes_3d::triangle::Triangle;
 #[derive(Debug, Clone)]
 pub enum Shape3d {
     Cylinder(Cylinder),
-    LayerItem(Box<LayerItem>),
+    LayerItem(LayerItem),
     RoundSegment(RoundSegment),
     DummyBlock(DummyBlock),
     XyPlane(XyPlane),

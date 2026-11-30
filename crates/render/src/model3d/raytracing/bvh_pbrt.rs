@@ -3,7 +3,7 @@
 // std::partition and std::nth_element of the C++ do not fix the order of equal elements; the tree can differ from
 // KiCad's in that order, the nearest hit does not.
 
-use super::bbox_3d::BoundingBox3d;
+use super::bbox_3d::{by_sign_class, BoundingBox3d};
 use super::container_3d::Container3d;
 use super::hit_info::HitInfo;
 use super::object_3d::Object3d;
@@ -28,16 +28,32 @@ struct BuildNode {
     node_count: usize,
 }
 
+const LEAF: u32 = 3;
+
 #[derive(Clone, Copy)]
+#[repr(C, align(32))]
 struct LinearNode {
     bounds: BoundingBox3d,
-    offset: usize,
-    n_primitives: usize,
-    axis: usize,
+    offset: u32,
+    axis_or_leaf_size: u32,
+}
+
+impl LinearNode {
+    fn leaf(bounds: BoundingBox3d, first_prim_offset: usize, n_primitives: usize) -> LinearNode {
+        LinearNode { bounds, offset: index_u32(first_prim_offset), axis_or_leaf_size: LEAF + index_u32(n_primitives) }
+    }
+
+    fn interior(bounds: BoundingBox3d, second_child_offset: usize, axis: usize) -> LinearNode {
+        LinearNode { bounds, offset: index_u32(second_child_offset), axis_or_leaf_size: axis as u32 }
+    }
+}
+
+fn index_u32(value: usize) -> u32 {
+    u32::try_from(value).expect("the tree holds fewer than 2^32 - 4 primitives")
 }
 
 pub struct BvhPbrt {
-    primitives: Vec<usize>,
+    primitives: Vec<u32>,
     nodes: Vec<LinearNode>,
 }
 
@@ -89,13 +105,13 @@ fn recursive_build(primitive_info: &mut [PrimitiveInfo], start: usize) -> BuildN
 
 fn flatten_bvh_tree(node: &BuildNode, nodes: &mut [LinearNode], my_offset: usize) {
     let Some(children) = &node.children else {
-        nodes[0] = LinearNode { bounds: node.bounds, offset: node.first_prim_offset, n_primitives: node.n_primitives, axis: 0 };
+        nodes[0] = LinearNode::leaf(node.bounds, node.first_prim_offset, node.n_primitives);
         return;
     };
     let first_count = children[0].node_count;
     let second = my_offset + 1 + first_count;
     let (head, rest) = nodes.split_at_mut(1);
-    head[0] = LinearNode { bounds: node.bounds, offset: second, n_primitives: 0, axis: node.split_axis };
+    head[0] = LinearNode::interior(node.bounds, second, node.split_axis);
     let (first_nodes, second_nodes) = rest.split_at_mut(first_count);
     if node.node_count > PARALLEL_FLATTEN_MIN {
         rayon::join(|| flatten_bvh_tree(&children[0], first_nodes, my_offset + 1), || flatten_bvh_tree(&children[1], second_nodes, second));
@@ -121,8 +137,8 @@ impl BvhPbrt {
             })
             .collect();
         let root = recursive_build(&mut primitive_info, 0);
-        let ordered_prims = primitive_info.iter().map(|info| info.primitive_number).collect();
-        let mut nodes = vec![LinearNode { bounds: root.bounds, offset: 0, n_primitives: 0, axis: 0 }; root.node_count];
+        let ordered_prims = primitive_info.iter().map(|info| index_u32(info.primitive_number)).collect();
+        let mut nodes = vec![LinearNode::interior(root.bounds, 0, 0); root.node_count];
         flatten_bvh_tree(&root, &mut nodes, 0);
         std::thread::spawn(move || drop(root));
         BvhPbrt { primitives: ordered_prims, nodes }
@@ -140,17 +156,22 @@ impl BvhPbrt {
         if self.nodes.is_empty() {
             return false;
         }
+        by_sign_class!(ray.sign_class, Self::traverse_signed(self, objects, ray, hit_info, start_node, record_node))
+    }
+
+    fn traverse_signed<const SX: i8, const SY: i8, const SZ: i8>(&self, objects: &[Object3d], ray: &Ray, hit_info: &mut HitInfo, start_node: usize, record_node: bool) -> bool {
         let mut hit = false;
         let mut todo = [0usize; MAX_TODOS];
         let mut todo_offset = 0;
         let mut node_num = start_node;
         loop {
             let node = &self.nodes[node_num];
-            let hit_box = node.bounds.intersect(ray);
+            let hit_box = node.bounds.slope_test::<SX, SY, SZ>(ray);
             if hit_box.is_some_and(|distance| distance < hit_info.t_hit) {
-                if node.n_primitives > 0 {
-                    for i in 0..node.n_primitives {
-                        let index = self.primitives[node.offset + i];
+                if node.axis_or_leaf_size > LEAF {
+                    let first = node.offset as usize;
+                    for &index in &self.primitives[first..first + (node.axis_or_leaf_size - LEAF) as usize] {
+                        let index = index as usize;
                         if objects[index].intersect(index, ray, hit_info) {
                             if record_node {
                                 hit_info.acc_node_info = node_num as u32;
@@ -159,11 +180,11 @@ impl BvhPbrt {
                         }
                     }
                 } else {
-                    if ray.dir_is_neg[node.axis] {
+                    if ray.dir_is_neg[node.axis_or_leaf_size as usize] {
                         todo[todo_offset] = node_num + 1;
-                        node_num = node.offset;
+                        node_num = node.offset as usize;
                     } else {
-                        todo[todo_offset] = node.offset;
+                        todo[todo_offset] = node.offset as usize;
                         node_num += 1;
                     }
                     todo_offset += 1;
@@ -183,26 +204,31 @@ impl BvhPbrt {
         if self.nodes.is_empty() {
             return false;
         }
+        by_sign_class!(ray.sign_class, Self::intersect_p_signed(self, objects, ray, max_distance))
+    }
+
+    fn intersect_p_signed<const SX: i8, const SY: i8, const SZ: i8>(&self, objects: &[Object3d], ray: &Ray, max_distance: f32) -> bool {
         let mut todo = [0usize; MAX_TODOS];
         let mut todo_offset = 0;
         let mut node_num = 0;
         loop {
             let node = &self.nodes[node_num];
-            let hit_box = node.bounds.intersect(ray);
+            let hit_box = node.bounds.slope_test::<SX, SY, SZ>(ray);
             if hit_box.is_some_and(|distance| distance < max_distance) {
-                if node.n_primitives > 0 {
-                    for i in 0..node.n_primitives {
-                        let object = &objects[self.primitives[node.offset + i]];
+                if node.axis_or_leaf_size > LEAF {
+                    let first = node.offset as usize;
+                    for &index in &self.primitives[first..first + (node.axis_or_leaf_size - LEAF) as usize] {
+                        let object = &objects[index as usize];
                         if object.material.cast_shadows && object.intersect_p(ray, max_distance) {
                             return true;
                         }
                     }
                 } else {
-                    if ray.dir_is_neg[node.axis] {
+                    if ray.dir_is_neg[node.axis_or_leaf_size as usize] {
                         todo[todo_offset] = node_num + 1;
-                        node_num = node.offset;
+                        node_num = node.offset as usize;
                     } else {
-                        todo[todo_offset] = node.offset;
+                        todo[todo_offset] = node.offset as usize;
                         node_num += 1;
                     }
                     todo_offset += 1;

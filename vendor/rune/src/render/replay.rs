@@ -259,16 +259,17 @@ impl Replay {
 
     /// Finds each candidate among the held instances, and picks those whose colours are in place:
     /// the steady candidates, those not held, and the held pixels this frame draws.
-    fn pick(&mut self, instances: &[Instance], steady: impl Fn(usize) -> bool) -> (usize, usize, i64) {
+    fn pick(&mut self, instances: &[Instance], steady: impl Fn(usize) -> bool) -> (usize, usize, i64, usize) {
         self.at.clear();
         self.found.clear();
         let ready = self.ready();
-        let (mut wanted, mut missing, mut used_px) = (0usize, 0usize, 0i64);
+        let (mut wanted, mut missing, mut used_px, mut matched) = (0usize, 0usize, 0i64, 0usize);
         for k in 0..self.candidates.len() {
             let slot = self.lookup(instances, k);
             self.found.push(slot.unwrap_or(u32::MAX));
             if let Some(slot) = slot {
                 used_px += parts(&self.held_pieces, &self.held_piece_at, slot as usize).iter().map(area).sum::<i64>();
+                matched += 1;
                 if slot < ready { self.at.push((self.candidates[k], slot)); }
             }
             if steady(k) {
@@ -276,7 +277,7 @@ impl Replay {
                 missing += usize::from(slot.is_none());
             }
         }
-        (wanted, missing, used_px)
+        (wanted, missing, used_px, matched)
     }
 
     fn lookup(&self, instances: &[Instance], k: usize) -> Option<u32> {
@@ -422,7 +423,7 @@ impl Renderer {
         }
         let usable = r.key == Some(key) && r.gpu.as_ref().is_some_and(|g| g.texture.is_some());
         if usable { r.plan(); }
-        let (wanted, missing, used_px) = if usable { r.pick(instances, steady) } else { (n, n, 0) };
+        let (wanted, missing, used_px, matched) = if usable { r.pick(instances, steady) } else { (n, n, 0, 0) };
         let wanted = if usable { wanted } else { (0..n).filter(|&k| steady(k)).count() };
         let still = r.still;
         let settled = still_key && still >= STILL_FRAMES;
@@ -431,7 +432,7 @@ impl Renderer {
         if usable && used_px == 0 && wanted == 0 && settled {
             r.at.clear();
             r.free();
-        } else if (!usable && wanted > 0 && quick(wanted)) || (usable && used_px * 2 < r.held_px && settled) {
+        } else if (!usable && wanted > 0 && quick(wanted)) || (usable && settled && ((r.held_px - used_px) * 4 > r.held_px || r.held.len() > 2 * matched)) {
             let keep: Vec<usize> = (0..n).filter(|&k| steady(k) || (usable && r.found[k] != u32::MAX)).collect();
             r.at.clear();
             r.free();

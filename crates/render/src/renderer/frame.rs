@@ -181,6 +181,16 @@ impl Renderer {
         }
         self.overview_outdated |= edited;
         let extent = visible.iter().filter(|&&(i, _)| !hidden[i]).fold(Extent::EMPTY, |e, &(i, _)| e.join(self.layers[i].extent));
+        let mut units: Vec<f64> = vec![CLEAR_UNITS; slices as usize];
+        for (channel, &(i, _)) in visible.iter().enumerate() {
+            if !hidden[i] {
+                units[channel / 4] += f64::from(self.layers[i].prim_count + self.layers[i].tri_count);
+            }
+        }
+        let composite_units = f64::from(size.0) * f64::from(size.1) * visible.len() as f64 / LAYER_PIXELS_PER_UNIT;
+        let total = units.iter().sum::<f64>() + composite_units;
+        let full_ms = self.full_ms.unwrap_or((total * self.guess_ms_per_unit) as f32);
+        let budget_ms = self.part_budget_ms();
         let in_place = edited
             && !exact
             && !new_targets
@@ -190,11 +200,13 @@ impl Renderer {
         if let (true, Some(damage)) = (in_place, &damage) {
             let mut changed = vec![false; self.layers.len()];
             let regions = damage_regions(damage, &view, size, &visible, &mut changed);
-            if !regions.is_empty() {
-                self.draw_in_place(device, queue, encoder, camera, size, &regions, &changed, &visible, &lit, &fresh, slices, &hidden, capacity);
+            if in_place_fits(&regions, size, full_ms, budget_ms) {
+                if !regions.is_empty() {
+                    self.draw_in_place(device, queue, encoder, camera, size, &regions, &changed, &visible, &lit, &fresh, slices, &hidden, capacity);
+                }
+                self.keep_overview(device, queue, encoder, camera, size, extent, rest);
+                return;
             }
-            self.keep_overview(device, queue, encoder, camera, size, extent, rest);
-            return;
         }
         if !changed && !kept && !continuing && self.slices_key.as_deref() == Some(&self.key[..]) && let Some((format, linear)) = self.target {
             self.compose_board(device, queue, encoder, format, linear, capacity, None, false);
@@ -207,16 +219,6 @@ impl Renderer {
         }
         let moved = shift.zip(previous).map(|(k, p)| [k[0] - p[0], k[1] - p[1]]);
         let reuse = moved.filter(|d| kept && !changed && !continuing && same_rest && *d != [0, 0] && d[0].unsigned_abs() < size.0 && d[1].unsigned_abs() < size.1);
-        let mut units: Vec<f64> = vec![CLEAR_UNITS; slices as usize];
-        for (channel, &(i, _)) in visible.iter().enumerate() {
-            if !hidden[i] {
-                units[channel / 4] += f64::from(self.layers[i].prim_count + self.layers[i].tri_count);
-            }
-        }
-        let composite_units = f64::from(size.0) * f64::from(size.1) * visible.len() as f64 / LAYER_PIXELS_PER_UNIT;
-        let total = units.iter().sum::<f64>() + composite_units;
-        let full_ms = self.full_ms.unwrap_or((total * self.guess_ms_per_unit) as f32);
-        let budget_ms = self.part_budget_ms();
         let parts = (full_ms / budget_ms).ceil().max(1.0) as u32;
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
         let opening = self.board.is_none();
@@ -340,6 +342,12 @@ impl Renderer {
             self.keep_overview(device, queue, encoder, camera, size, extent, rest);
         }
     }
+}
+
+pub(super) fn in_place_fits(regions: &[[u32; 4]], size: (u32, u32), full_ms: f32, budget_ms: f32) -> bool {
+    let area: u64 = regions.iter().map(|r| u64::from(r[2] - r[0]) * u64::from(r[3] - r[1])).sum();
+    let screen = u64::from(size.0) * u64::from(size.1);
+    f64::from(full_ms) * area as f64 <= f64::from(budget_ms) * screen as f64
 }
 
 pub(super) fn target_capacity(current: Option<(u32, u32)>, size: (u32, u32)) -> (u32, u32) {

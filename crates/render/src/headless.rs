@@ -603,6 +603,36 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_whose_damage_costs_more_than_a_part_is_drawn_split_and_rests_on_a_whole_draw() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        let by = V2::new(30_000, -20_000);
+        for mirror in [false, true] {
+            for wide in [false, true] {
+                let (scene, handles) = probed_scene(mirror);
+                let moved = if wide { scene.query(V2::new(-800_000, -500_000), V2::new(800_000, 500_000)) } else { vec![handles[1]] };
+                let mut edited = scene.clone();
+                moved.iter().for_each(|&h| edited.translate(h, by));
+                let (before, whole) = (render_rgba(&scene, &camera, size), render_rgba(&edited, &camera, size));
+                let mut step = |frame: usize, s: &mut Scene| {
+                    if frame == 2 {
+                        moved.iter().for_each(|&h| s.translate(h, by));
+                    }
+                };
+                let at_edit = render_rgba_cameras(Frames::Edited(&mut scene.clone(), &mut step), &[camera; 3], size, false, Some((1, 40.0)), false);
+                let rested = render_rgba_cameras(Frames::Edited(&mut scene.clone(), &mut step), &[camera; 3], size, false, Some((1, 40.0)), true);
+                assert!(differ(&before, &whole) > 20, "the edit changes the picture, mirror {mirror}, wide {wide}");
+                match wide {
+                    true => assert_eq!(differ(&at_edit, &before), 0, "a wide edit keeps the shown picture while its split draw runs, mirror {mirror}"),
+                    false => assert_eq!(differ(&at_edit, &whole), 0, "a small edit is drawn in place at once, mirror {mirror}"),
+                }
+                assert_eq!(differ(&rested, &whole), 0, "pixels that differ between the rested and a whole draw, mirror {mirror}, wide {wide}");
+            }
+        }
+    }
+
+    #[test]
     fn a_new_scene_that_inherits_the_upload_of_the_shown_scene_draws_the_pixels_of_a_whole_upload() {
         use crate::scene::{Emphasis, Handle};
         let (tinted, written) = (Handle(54), Handle(50));

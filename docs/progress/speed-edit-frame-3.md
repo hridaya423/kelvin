@@ -89,6 +89,20 @@ The UHD max of 92.48 ms is one frame; the p50 equals the start.
 
 Parts at the start (RTX, p50, timers): all 4.1–4.2 (the move), snap 2.6 (anchors 0.68, engine 0.55, hover 1.3, of which the hit test 1.1–1.3: entries 0.3, the loop over the shapes 0.8), shades 1.3–1.5, view 1.5, render 0.5. Change 7 removes most of the loop over the shapes: the hit test now runs the exact shape test only on shapes whose bounds hold the point. The parts after the change were not timed again; the p50 of the whole frame fell 2.1 ms on the RTX card.
 
+## Resize (`pcb_bench <jetson> --resize 20 --grow --split`, GPU ms)
+
+Start and end programs back to back, 13:50–13:54, 1 `rustc` beside.
+
+| | gesture frames p50 / max | exact after | exact frames max / sum |
+| --- | --- | --- | --- |
+| RTX start, run 1 | 2.00 / 2.18 | 1 frame | 0.02 / 0.02 |
+| RTX start, run 2 | 0.05 / 0.05 | 1 frame | 10.23 / 10.23 |
+| RTX end, runs 1 and 2 | 2.00 / 2.17–2.28 | 1 frame | 0.02 / 0.02 |
+| UHD start, 3 runs | 0.43–0.46 / 0.48–0.51 | 4 frames | 14.92–15.09 / 48.2–48.8 |
+| UHD end, 3 runs | 11.52–11.87 / 12.24–13.39 | 4 frames | 10.84–11.64 / 35.7–38.7 |
+
+The start program sometimes draws the exact board in one frame after the gesture (RTX run 2: 10.23 ms, over the bar). With `ceil`, the draw is split in parts, and the gesture frames draw those parts, so the exact board is ready when the gesture ends. The largest frame falls from 10.23 to 2.28 ms (RTX) and from 15.09 to 13.39 ms (UHD). The gesture frames on the UHD 770 do more GPU work (0.4 → 11.9 ms each), but they stay under 16.7 ms. A test build of the end state with `round` in place of `ceil` gave the start numbers again (UHD gesture 0.44–0.47 ms, exact max 15.11–16.23 ms), so the change comes from `ceil`.
+
 ## Measured parts (timers, RTX)
 
 - Rotate action frame: repaint 17–20 ms (paint 2 ms in parallel; 530 of 675 items do not fit their old place, so release 2.5–3.7 and place 7–15 ms), refresh 25 ms, sync 8–11 ms (pools 2.5–3.6, the sort of a layer of 240,000 shapes up to 3.3 ms), render 6 ms, view 1.6 ms.

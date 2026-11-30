@@ -8,6 +8,7 @@ use kelvin_engine::geom::V2;
 use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex, join};
 
+mod digest;
 mod pool;
 
 pub(crate) use pool::Pool;
@@ -83,12 +84,6 @@ impl Encoded {
 
     pub fn push(&mut self, shape: &Shape) {
         encode::encode(shape, 0, &mut self.prims, &mut self.tris);
-        self.ends.push((self.prims.len(), self.tris.len()));
-    }
-
-    pub(crate) fn push_encoded(&mut self, prims: &[GpuPrim], tris: &[GpuTri]) {
-        self.prims.extend_from_slice(prims);
-        self.tris.extend_from_slice(tris);
         self.ends.push((self.prims.len(), self.tris.len()));
     }
 
@@ -688,14 +683,6 @@ impl Scene {
         self.lods.items[handle.0 as usize][0]
     }
 
-    pub(crate) fn placed(&self, handle: Handle) -> Placed<'_> {
-        let id = handle.0;
-        let (prims, tris) = self.elements(id);
-        let layer = self.slots[id as usize].layer;
-        let image = self.layers[layer as usize].images.iter().find(|placed| placed.handle == id).map(|placed| Shape::Image { min: placed.min, max: placed.max, image: placed.image.clone() });
-        Placed { layer: LayerId(layer), prims, tris, lod: self.lods.items[id as usize], tint: self.tints.items[id as usize], image }
-    }
-
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
         let (lo, hi) = self.slots[handle.0 as usize].bounds?;
         let by = if self.is_moving(handle.0) { self.moved() } else { V2::ZERO };
@@ -755,60 +742,18 @@ impl Scene {
         self.damage.replace(Vec::new())
     }
 
-    pub fn digest(&self) -> Vec<u64> {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let floats = |h: &mut DefaultHasher, values: &[f32]| values.iter().for_each(|v| v.to_bits().hash(h));
-        let mut out: Vec<u64> = self
-            .layers
-            .iter()
-            .map(|layer| {
-                let mut h = DefaultHasher::new();
-                floats(&mut h, &layer.style.color);
-                floats(&mut h, &[layer.style.opacity]);
-                layer.style.visible.hash(&mut h);
-                layer.palette.iter().for_each(|c| floats(&mut h, c));
-                bytemuck::cast_slice::<GpuPrim, u8>(&layer.prims.items).hash(&mut h);
-                bytemuck::cast_slice::<GpuTri, u8>(&layer.tris.items).hash(&mut h);
-                layer.prims.live.hash(&mut h);
-                layer.tris.live.hash(&mut h);
-                layer.prims.free.hash(&mut h);
-                layer.tris.free.hash(&mut h);
-                merge_dirty(layer.prims.dirty.clone()).hash(&mut h);
-                merge_dirty(layer.tris.dirty.clone()).hash(&mut h);
-                for placed in &layer.images {
-                    (placed.handle, placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba).hash(&mut h);
-                }
-                layer.knockout.map(|k| (k.group, k.clear)).hash(&mut h);
-                layer.diff.hash(&mut h);
-                h.finish()
-            })
-            .collect();
-        let mut h = DefaultHasher::new();
-        floats(&mut h, &self.background);
-        floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
-        (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
-        for slot in self.slots.iter() {
-            (slot.layer, &slot.prims, &slot.tris, slot.bounds).hash(&mut h);
+    pub fn clear_emphasis(&mut self) {
+        self.settle();
+        let lit: Vec<u32> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, _)| k as u32).collect();
+        for word in lit {
+            self.emphasis.write(word, 0);
         }
-        self.emphasis.items.hash(&mut h);
-        self.lods.items.iter().for_each(|l| floats(&mut h, l));
-        self.tints.items.hash(&mut h);
-        (merge_dirty(self.emphasis.dirty.clone()), merge_dirty(self.lods.dirty.clone()), merge_dirty(self.tints.dirty.clone())).hash(&mut h);
-        out.push(h.finish());
-        out
+        self.layers.iter_mut().for_each(|layer| layer.highlighted.clear());
+        self.dim_normal = false;
     }
 
-    pub fn digest_drawn(&self) -> Vec<u64> {
-        let mut drawn = self.clone();
-        for pool in [&mut drawn.emphasis.dirty, &mut drawn.tints.dirty] {
-            pool.clear();
-        }
-        drawn.lods.dirty.clear();
-        for layer in &mut drawn.layers {
-            layer.prims.dirty.clear();
-            layer.tris.dirty.clear();
-        }
-        drawn.digest()
+    pub(crate) fn redraw_whole(&mut self) {
+        self.damage = None;
     }
 
     pub fn share_with(&mut self, base: &Scene) {
@@ -885,15 +830,6 @@ impl Clone for Scene {
             moving: self.moving.clone(),
         }
     }
-}
-
-pub(crate) struct Placed<'a> {
-    pub(crate) layer: LayerId,
-    pub(crate) prims: &'a [GpuPrim],
-    pub(crate) tris: &'a [GpuTri],
-    pub(crate) lod: [f32; 2],
-    pub(crate) tint: u32,
-    pub(crate) image: Option<Shape>,
 }
 
 #[cfg(test)]

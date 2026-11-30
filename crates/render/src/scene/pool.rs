@@ -94,11 +94,14 @@ impl<T: Pod + Zeroable> Pool<T> {
     where
         T: Sync,
     {
-        if self.items.len() != base.items.len() {
+        let (len, shown) = (self.items.len(), base.items.len());
+        if len < shown {
             return;
         }
-        let ranges = differing(&self.items, &base.items);
-        if ranges.is_empty() {
+        let mut ranges = if Arc::ptr_eq(&self.items, &base.items) { Vec::new() } else { differing(&self.items[..shown], &base.items) };
+        if len > shown {
+            ranges.push(shown as u32..len as u32);
+        } else if ranges.is_empty() {
             self.items = base.items.clone();
         }
         self.base = Some((base.items.clone(), ranges));

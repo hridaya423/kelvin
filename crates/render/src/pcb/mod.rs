@@ -201,10 +201,6 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
 
 impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
-        BoardScene::build_with(board, inputs, view, pixels_per_nm, |bs, items| bs.paint_runs(board, inputs, items))
-    }
-
-    fn build_with(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, runs: impl FnOnce(&BoardScene, &[ItemId]) -> Vec<Painted>) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
         let board_page = BoardPage::of(board, view.drawing_sheet.clone(), &view.file_name);
         let built = rebuild::Built::of(board, inputs, &view, pixels_per_nm);
@@ -225,7 +221,7 @@ impl BoardScene {
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
-        let runs = runs(&bs, &items);
+        let runs = bs.paint_runs(board, inputs, &items);
         bs.commit_all(&items, &runs);
         bs.restyle();
         bs
@@ -287,6 +283,37 @@ impl BoardScene {
         (&self.owners, self.bounds).hash(&mut h);
         out.push(h.finish());
         out
+    }
+
+    pub fn drawn_digest(&self) -> Vec<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let contents = self.scene.slot_contents();
+        let mut by_layer: Vec<Vec<u64>> = vec![Vec::new(); self.scene.layer_count()];
+        contents.iter().flatten().for_each(|&(layer, h)| by_layer[layer as usize].push(h));
+        let drawn: Vec<bool> = by_layer.iter().map(|shapes| !shapes.is_empty()).collect();
+        let mut names: HashMap<u32, (i32, Option<Paint>)> = self.layers.iter().map(|(&(layer, paint), id)| (id.0, (layer, Some(paint)))).collect();
+        names.extend(self.page.layers().into_iter().filter(|id| drawn[id.0 as usize]).enumerate().map(|(k, id)| (id.0, (k as i32, None))));
+        let name = |layer: u32| names.get(&layer).copied().expect("a drawn layer belongs to the board or the page");
+        let mut layers: Vec<((i32, Option<Paint>), u64, Vec<u64>)> = by_layer
+            .into_iter()
+            .enumerate()
+            .filter(|(_, shapes)| !shapes.is_empty())
+            .map(|(i, mut shapes)| {
+                shapes.sort_unstable();
+                (name(i as u32), self.scene.layer_look(i), shapes)
+            })
+            .collect();
+        layers.sort_unstable();
+        let order: Vec<(i32, Option<Paint>)> = self.scene.draw_order().into_iter().filter(|&i| drawn[i]).map(|i| name(i as u32)).collect();
+        let shape = |h: &Handle| contents[h.0 as usize].map(|(layer, content)| (name(layer), content));
+        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (*item, e.handles.iter().map(shape).collect::<Vec<_>>(), e.deps, e.bounds)).collect();
+        items.sort_unstable();
+        let hash = |value: &dyn Fn(&mut DefaultHasher)| {
+            let mut h = DefaultHasher::new();
+            value(&mut h);
+            h.finish()
+        };
+        vec![hash(&|h| layers.hash(h)), hash(&|h| order.hash(h)), hash(&|h| items.hash(h)), hash(&|h| self.bounds.hash(h)), self.scene.look()]
     }
 
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {

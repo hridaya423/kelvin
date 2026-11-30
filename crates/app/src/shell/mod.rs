@@ -1159,12 +1159,24 @@ impl State {
                 (BoardChange::Items(ids), Some(old)) => old.carry(board, ids, &mut canvas.scene),
                 _ => None,
             };
-            if carry.is_none()
-                && let Some(mut old) = self.pcb.take()
-            {
-                old.hide_removed(&mut canvas.scene, board);
-                drop_later(old);
-            }
+            let carry = match (carry, self.pcb.take()) {
+                (Some(carry), old) => {
+                    self.pcb = old;
+                    Some(carry)
+                }
+                (None, Some(mut old)) => {
+                    let carry = match &change {
+                        BoardChange::Items(ids) => Some(old.hand_over(&mut canvas.scene, board, ids)),
+                        _ => {
+                            old.hide_removed(&mut canvas.scene, board);
+                            None
+                        }
+                    };
+                    drop_later(old);
+                    carry
+                }
+                (None, None) => None,
+            };
             let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, uploaded: canvas.scene.clone() };
             self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
             self.connecting = None;
@@ -1175,9 +1187,9 @@ impl State {
         }
         let carried = match (change, self.pcb.take()) {
             (BoardChange::Items(ids), Some(mut old)) => {
-                let carry = old.carry(board, &ids, &mut canvas.scene);
+                let carry = old.carry(board, &ids, &mut canvas.scene).unwrap_or_else(|| old.hand_over(&mut canvas.scene, board, &ids));
                 drop_later(old);
-                carry.map(|carry| carry.carried(board))
+                Some(carry.carried(board))
             }
             (_, old) => {
                 drop_later(old);
@@ -1205,10 +1217,10 @@ impl State {
         if !all().any(|change| change.document == name || project.as_deref() == Some(change.document.as_str())) {
             return BoardChange::None;
         }
-        if project.as_deref().is_some_and(|project| all().any(|change| change.document == project)) || diff.added.iter().chain(&diff.removed).any(|change| change.document == name) {
+        if project.as_deref().is_some_and(|project| all().any(|change| change.document == project)) {
             return BoardChange::Whole;
         }
-        let ids: Option<Vec<Kiid>> = diff.modified.iter().filter(|change| change.document == name).map(|change| Kiid::parse(&change.id)).collect();
+        let ids: Option<Vec<Kiid>> = all().filter(|change| change.document == name).map(|change| Kiid::parse(&change.id)).collect();
         ids.map_or(BoardChange::Whole, BoardChange::Items)
     }
 

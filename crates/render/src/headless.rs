@@ -547,6 +547,7 @@ mod tests {
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
         let mut scene = busy_scene(mirror);
         scene.dim_normal = true;
+        scene.lod_scale = 40.0;
         let probe = scene.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
         let handles: Vec<crate::scene::Handle> = (0..6).map(|k| scene.insert(probe, &Shape::Circle { center: V2::new(-500_000 + k * 190_000, 300_000), radius: 30_000 })).collect();
         scene.set_emphasis(handles[5], crate::scene::Emphasis::Highlight);
@@ -644,7 +645,6 @@ mod tests {
             let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {
                 use crate::scene::Emphasis;
                 match frame {
-                    0 => scene.lod_scale = 40.0,
                     1 => scene.set_emphasis(handles[5], Emphasis::Normal),
                     2 => scene.set_emphasis(handles[2], Emphasis::Highlight),
                     3 => {

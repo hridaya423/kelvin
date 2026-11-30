@@ -1141,14 +1141,21 @@ impl State {
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
-        let in_background = self.waker.is_some() && !tools::any_active(self);
+        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
         let rules = self.ratsnest_rules();
         let canvas = &mut self.canvases[BOARD];
-        if let (true, BoardChange::Items(ids), Some(old)) = (in_background, &change, self.pcb.as_mut())
-            && let Some(carry) = old.carry(board, ids)
-        {
-            old.repaint(&mut canvas.scene, board, ids);
-            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry: Some(carry), rules };
+        if in_background {
+            let carry = match (&change, self.pcb.as_mut()) {
+                (BoardChange::Items(ids), Some(old)) => old.carry(board, ids).inspect(|_| old.repaint(&mut canvas.scene, board, ids)),
+                _ => None,
+            };
+            if carry.is_none()
+                && let Some(mut old) = self.pcb.take()
+            {
+                old.hide_removed(&mut canvas.scene, board);
+                drop_later(old);
+            }
+            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules };
             self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
             self.connecting = None;
             if let Some(engine) = &self.engine {

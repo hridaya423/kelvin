@@ -875,6 +875,12 @@ impl Pcb {
         }
     }
 
+    pub fn hide_removed(&mut self, scene: &mut Scene, board: &Board) {
+        let kept: HashSet<Kiid> = top_level_ids(board).collect();
+        let removed: Vec<Kiid> = top_level_ids(&self.snapshot.clone()).filter(|id| !kept.contains(id)).collect();
+        self.hide(scene, &removed);
+    }
+
     pub fn hide(&mut self, scene: &mut Scene, ids: &[Kiid]) {
         let hidden: Vec<ItemId> = ids.iter().flat_map(|id| self.painted(id).to_vec()).collect();
         let shown = std::mem::replace(&mut self.hidden, hidden);
@@ -946,18 +952,22 @@ fn nets(board: &Board) -> HashMap<i32, Vec<ItemId>> {
     nets
 }
 
+fn top_level_ids(board: &Board) -> impl Iterator<Item = Kiid> + '_ {
+    let footprints = board.footprints.iter().map(|f| f.uuid);
+    let drawings = board.drawings.iter().map(Drawing::uuid);
+    let tracks = board.tracks.iter().map(BoardTrack::uuid);
+    let zones = board.zones.iter().map(|z| z.uuid);
+    let points = board.points.iter().map(|p| p.uuid);
+    footprints.chain(drawings).chain(tracks).chain(zones).chain(points)
+}
+
 fn picks(board: &Board) -> HashMap<Kiid, (usize, Vec<ItemId>)> {
     let mut picks: HashMap<Kiid, (usize, Vec<ItemId>)> = HashMap::new();
     let mut add = |id: Kiid, item: Option<ItemId>| {
         let next = picks.len();
         picks.entry(id).or_insert_with(|| (next, Vec::new())).1.extend(item);
     };
-    let footprints = board.footprints.iter().map(|f| f.uuid);
-    let drawings = board.drawings.iter().map(Drawing::uuid);
-    let tracks = board.tracks.iter().map(BoardTrack::uuid);
-    let zones = board.zones.iter().map(|z| z.uuid);
-    let points = board.points.iter().map(|p| p.uuid);
-    for id in footprints.chain(drawings).chain(tracks).chain(zones).chain(points) {
+    for id in top_level_ids(board) {
         add(id, None);
     }
     for drawing in &board.drawings {

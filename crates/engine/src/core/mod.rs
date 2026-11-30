@@ -261,6 +261,8 @@ mod pcb_vrml_tests;
 #[cfg(test)]
 mod checks_tests;
 #[cfg(test)]
+mod save_board_later_tests;
+#[cfg(test)]
 mod inspection_tests;
 #[cfg(test)]
 mod pcb_snap_tests;
@@ -974,15 +976,36 @@ impl Engine {
     }
 
     pub fn save(&mut self) -> Result<Vec<PathBuf>, SaveError> {
+        self.save_writing_board(true).map(|(written, _)| written)
+    }
+
+    pub fn save_board_later(&mut self) -> Result<(Vec<PathBuf>, Option<BoardWrite>), SaveError> {
+        self.save_writing_board(false)
+    }
+
+    pub fn mark_unsaved(&mut self, doc: DocId) {
+        self.modified.insert(doc);
+    }
+
+    fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<BoardWrite>), SaveError> {
         if let Some(schematic) = &self.design.schematic
             && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
         }
         let mut written = Vec::new();
+        let mut board_later = None;
         while let Some(&doc) = self.modified.first() {
             if let DocId::Footprint(_) = doc {
                 written.extend(self.save_footprint(doc)?);
+                continue;
+            }
+            if let (false, DocId::Board, Some(board)) = (board_now, doc, self.design.board_snapshot())
+                && !self.design.file(doc).as_os_str().is_empty()
+            {
+                written.push(self.design.file(doc).to_path_buf());
+                board_later = Some(BoardWrite { path: self.design.file(doc).to_path_buf(), board });
+                self.modified.remove(&doc);
                 continue;
             }
             written.extend(self.write_document(doc)?);
@@ -998,7 +1021,7 @@ impl Engine {
             written.push(path);
         }
         written.extend(self.save_project()?);
-        Ok(written)
+        Ok((written, board_later))
     }
 
     pub fn use_empty_drawing_sheet(&mut self) {
@@ -1411,6 +1434,18 @@ fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {
 pub fn describe(calls: &[Call]) -> String {
     let titles: Vec<&str> = calls.iter().map(|call| find_command(&call.command).map_or(call.command.as_str(), |def| def.title)).collect();
     titles.join(", ")
+}
+
+pub struct BoardWrite {
+    pub path: PathBuf,
+    board: std::sync::Arc<Board>,
+}
+
+impl BoardWrite {
+    pub fn write(&self) -> Result<PathBuf, SaveError> {
+        write_replacing(&self.path, &crate::pcb::write_board(&self.board)).map_err(|error| SaveError { path: self.path.clone(), error })?;
+        Ok(self.path.clone())
+    }
 }
 
 fn write_replacing(path: &Path, text: &str) -> std::io::Result<()> {

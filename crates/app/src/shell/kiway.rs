@@ -71,7 +71,7 @@ impl State {
                 }
             }
             (Frame::Schematic, Mail::SchSave) | (Frame::Board, Mail::PcbSave) => {
-                if self.save() {
+                if self.save_now() {
                     *payload = "success".to_owned();
                 }
             }

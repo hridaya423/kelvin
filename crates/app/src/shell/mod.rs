@@ -307,6 +307,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use kelvin_app::canvas::{Canvas, FIT_MARGIN};
@@ -487,6 +488,7 @@ pub struct State {
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
+    saving: Option<Saving>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
     pub navlib: crate::navlib::Navlib,
@@ -737,6 +739,7 @@ impl State {
             report: None,
             connecting: None,
             rebuilding: None,
+            saving: None,
             library_load: None,
             waker: None,
             navlib: crate::navlib::Navlib::default(),
@@ -847,6 +850,8 @@ impl State {
     }
 
     pub(crate) fn install(&mut self, mut opened: Opened) {
+        self.finish_saving();
+        self.rebuilding = None;
         if std::mem::take(&mut self.empty_drawing_sheet_pending) {
             opened.engine.use_empty_drawing_sheet();
             let colors = self.look();
@@ -892,6 +897,7 @@ impl State {
     }
 
     pub fn reopen(&mut self) {
+        self.finish_saving();
         let Some(dir) = self.engine.as_ref().map(|engine| engine.design().dir.clone()) else { return };
         match self.waker.clone() {
             Some(waker) if !rune::is_headless() => self.opening = open::spawn(dir, self.look(), waker),
@@ -1573,27 +1579,87 @@ impl State {
     }
 
     pub(super) fn save(&mut self) -> bool {
+        self.finish_saving();
         let Some(engine) = self.engine.as_mut() else { return false };
-        let saved = engine.save().map_err(|error| error.to_string());
+        let saved = engine.save_board_later().map_err(|error| error.to_string());
         let local = layers_panel::save_local(engine, &self.appearance, &self.doc.layers, i32::from(self.doc.active_layer.0));
-        match saved.and_then(|files| Ok(files.into_iter().chain(local?).collect::<Vec<_>>())) {
-            Ok(files) if files.is_empty() => {
+        match saved.and_then(|(files, board)| Ok((files.into_iter().chain(local?).collect::<Vec<_>>(), board))) {
+            Ok((files, None)) if files.is_empty() => {
                 self.toast("Nothing to save", "No document changed since the last save.", false);
                 true
             }
-            Ok(files) => {
-                let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
-                self.toast("Saved", names.join(", "), false);
-                self.doc.dirty = false;
-                self.autosave_saved();
-                self.vcs_refresh();
-                crate::project_manager::saved(self);
+            Ok((files, None)) => {
+                self.saved(&files);
                 true
+            }
+            Ok((files, Some(board))) => {
+                let waker = self.waker.clone();
+                let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
+                    let written = board.write().map_err(|error| error.to_string());
+                    if let Some(waker) = waker {
+                        waker();
+                    }
+                    written
+                });
+                match writing {
+                    Ok(writing) => self.saving = Some(Saving { files, writing: Some(writing) }),
+                    Err(error) => self.save_failed(error.to_string()),
+                }
+                if self.waker.is_some() && self.first_frame {
+                    return true;
+                }
+                self.finish_saving();
+                self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
             }
             Err(error) => {
                 self.toast("Not saved", error.to_string(), false);
                 false
             }
+        }
+    }
+
+    pub(super) fn save_now(&mut self) -> bool {
+        let saved = self.save();
+        self.finish_saving();
+        saved && self.engine.as_ref().is_some_and(|engine| !engine.modified().contains(&DocId::Board))
+    }
+
+    fn saved(&mut self, files: &[PathBuf]) {
+        let names: Vec<String> = files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+        self.toast("Saved", names.join(", "), false);
+        self.doc.dirty = self.engine.as_ref().is_some_and(|engine| !engine.modified().is_empty() || engine.drc_rules_modified());
+        self.autosave_saved();
+        self.vcs_refresh();
+        crate::project_manager::saved(self);
+    }
+
+    fn save_failed(&mut self, error: String) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.mark_unsaved(DocId::Board);
+        }
+        self.toast("Not saved", error, false);
+    }
+
+    fn take_saved(&mut self) -> bool {
+        let finished = self.saving.as_ref().and_then(|saving| saving.writing.as_ref()).is_some_and(JoinHandle::is_finished);
+        if self.saving.is_none() || !(finished || rune::is_headless()) {
+            return false;
+        }
+        self.finish_saving();
+        true
+    }
+
+    pub(crate) fn finish_saving(&mut self) {
+        let Some(mut saving) = self.saving.take() else { return };
+        let Some(writing) = saving.writing.take() else { return };
+        let started = std::time::Instant::now();
+        let written = writing.join().unwrap_or_else(|_| Err("The save stopped before it finished.".into()));
+        if rune::is_headless() {
+            eprintln!("kelvin: headless save wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
+        }
+        match written {
+            Ok(_) => self.saved(&saving.files),
+            Err(error) => self.save_failed(error),
         }
     }
 
@@ -2438,6 +2504,19 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+struct Saving {
+    files: Vec<PathBuf>,
+    writing: Option<JoinHandle<Result<PathBuf, String>>>,
+}
+
+impl Drop for Saving {
+    fn drop(&mut self) {
+        if let Some(writing) = self.writing.take() {
+            let _ = writing.join();
+        }
+    }
+}
+
 fn drop_later<T: Send + 'static>(value: T) {
     let _ = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || drop(value));
 }
@@ -2461,7 +2540,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     }
     let copied = s.take_clipboard(tx) | s.take_footprint_export(tx) | s.take_workbook_save_as(tx) | s.take_symbol_svg(tx) | s.take_symbol_import(tx) | s.take_symbol_view_png(tx) | s.take_footprint_view_png(tx) | s.take_append_board(tx) | s.take_migrate_3d_file(tx) | s.take_datasheet_choice(tx) | s.take_save_board(tx) | tools::take_sheet_file(s, tx) | drawing_sheet_editor::take_save_as(s, tx);
     let checked = s.take_check(tx) | s.take_simulation(tx) | s.take_footprints(tx) | s.take_autoplace(tx);
-    let versioned = s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
+    let versioned = s.take_saved() | s.vcs_take() | s.vcs_tick() | s.autosave_tick(now);
     let asked = crate::project_manager::poll(s, now, tx) | s.take_python_check() | palette::form_export::poll(s) | crate::pcm_dialog::poll(s) | crate::remote_symbols::poll(s) | crate::remote_panel::poll(s);
     let built = s.take_3d_build(now) | s.take_footprint_3d(now) | s.take_3d_export(tx) | s.take_models_browse(tx) | s.take_3d_scene_aim() | s.take_3d_scene_viewports() | s.viewer3d.step_move(now);
     let gerbers = s.take_gerbers(tx) | s.track_measure() | crate::navlib::poll(s);

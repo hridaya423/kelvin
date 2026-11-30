@@ -224,6 +224,7 @@ impl State {
     }
 
     pub fn open_project(&mut self, path: PathBuf, waker: Waker) {
+        self.finish_saving();
         let directory = if path.is_dir() { path.clone() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
         self.check_autosave(&directory, move |s, cancelled| {
             if !cancelled {

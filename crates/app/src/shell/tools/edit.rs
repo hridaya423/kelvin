@@ -43,6 +43,7 @@ pub struct Move {
     axis: AxisLock,
     api_client: Option<String>,
     pub(super) net_collision: super::net_collision::NetCollision,
+    pub(super) boxes: Option<grid::PartBoxes>,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -207,6 +208,7 @@ fn begin(s: &mut State, point: [f32; 2], from_drag: bool, reference: Option<V2>)
         axis: AxisLock::default(),
         api_client: None,
         net_collision: Default::default(),
+        boxes: None,
     }));
     if let Some(Active::Move(m)) = &s.tools.active {
         super::courtyard::init(s, &m.ids);
@@ -253,6 +255,7 @@ pub fn start_placing(s: &mut State, lib_id: String, at: V2) -> bool {
         axis: AxisLock::default(),
         api_client: None,
         net_collision: Default::default(),
+        boxes: None,
     }));
     true
 }
@@ -331,6 +334,7 @@ fn carry(s: &mut State, placing: Placing, at: V2) {
         axis: AxisLock::default(),
         api_client: None,
         net_collision: Default::default(),
+        boxes: None,
     }));
 }
 
@@ -397,7 +401,8 @@ pub fn skip(s: &mut State) {
     if !matches!(&s.tools.active, Some(Active::Move(m)) if m.individually()) {
         return;
     }
-    let Some(Active::Move(m)) = s.tools.active.take() else { return };
+    let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
+    m.boxes = None;
     restore(s, &m);
     next_item(s, m);
 }
@@ -432,6 +437,7 @@ fn next_item(s: &mut State, m: Move) {
         axis: AxisLock::default(),
         api_client: None,
         net_collision: Default::default(),
+        boxes: None,
     }));
     if let Some(point) = s.ui.pointer.or(cursor.map(|(at, _)| screen(s, at))) {
         moved(s, point, Mods::default());
@@ -493,6 +499,11 @@ fn drag_origin(s: &State, handles: &[Handle], moving: &HashSet<Kiid>, mouse: V2)
 }
 
 pub fn moved(s: &mut State, point: [f32; 2], mods: Mods) -> bool {
+    let Some(Active::Move(m)) = &mut s.tools.active else { return false };
+    let kept = m.boxes.take();
+    let boxes = grid::PartBoxes::current(s, kept);
+    let Some(Active::Move(m)) = &mut s.tools.active else { return false };
+    m.boxes = boxes;
     let Some(Active::Move(m)) = &s.tools.active else { return false };
     let at = world(s, point) + m.grip;
     let mut snapper = m.snapper.clone();
@@ -588,7 +599,8 @@ pub(in crate::shell) fn set_api_client(s: &mut State, client: String) {
 }
 
 pub fn cancel(s: &mut State) {
-    let Some(Active::Move(m)) = s.tools.active.take() else { return };
+    let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
+    m.boxes = None;
     if let Some(placing) = &m.placing {
         put_back(s);
         if let Placing::Duplicate(_, originals) = placing {
@@ -665,7 +677,8 @@ fn lone_pattern(s: &State, ids: &[Kiid]) -> Option<Kiid> {
 }
 
 pub(in crate::shell) fn commit(s: &mut State) {
-    let Some(Active::Move(m)) = s.tools.active.take() else { return };
+    let Some(Active::Move(mut m)) = s.tools.active.take() else { return };
+    m.boxes = None;
     if let Some(placing) = &m.placing {
         put_back(s);
         let at = m.origin + m.shown;

@@ -7,7 +7,7 @@ use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_set
 use kelvin_engine::settings::gerbview_settings::new_gerbview_settings;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
 use kelvin_engine::settings::symbol_editor_settings::new_symbol_editor_settings;
-use rune::{El, LineCap, Shape, canvas};
+use rune::{El, LineCap, Shape, canvas, memo};
 
 use super::{editor, screen};
 use crate::dialogs::save_app_settings;
@@ -143,9 +143,14 @@ pub fn paint(settings: &GridSettings, lattice: &Lattice, color: rune::Color) -> 
     }
     let at = |i: i64, j: i64| [o[0] + ((i as f64 * step + ox) * per_x) as f32, o[1] + ((j as f64 * step + oy) * per_y) as f32];
     let width = settings.line_width.max(1.0) as f32;
+    let version = ([step, ox, oy, per_x, per_y].map(f64::to_bits), [o[0], o[1], width, color.r, color.g, color.b, color.a].map(f32::to_bits), [i0, i1, j0, j1], settings.style);
+    Some(memo("grid", version, || marks(settings.style, at, (i0, i1), (j0, j1), width, color)))
+}
+
+fn marks(style: i32, at: impl Fn(i64, i64) -> [f32; 2], (i0, i1): (i64, i64), (j0, j1): (i64, i64), width: f32, color: rune::Color) -> El {
     let heavy = |on: bool| if on { width * 2.0 } else { width };
     let mut shape = Shape::new();
-    match settings.style {
+    match style {
         STYLE_LINES => {
             for j in j0..=j1 {
                 shape = shape.line(at(i0, j), at(i1, j), heavy(j % TICK == 0), LineCap::Butt, color);
@@ -173,5 +178,5 @@ pub fn paint(settings: &GridSettings, lattice: &Lattice, color: rune::Color) -> 
             }
         }
     }
-    Some(canvas(shape).key("grid").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)))
+    canvas(shape).key("grid").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
 }

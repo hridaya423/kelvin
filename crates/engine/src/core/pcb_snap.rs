@@ -5,6 +5,7 @@
 // no snap lines; the items whose construction geometry is active come in as an argument.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
 
@@ -628,6 +629,7 @@ pub(super) struct SnapIndex {
     bboxes: Vec<Option<Box2I>>,
     boxed: RTree<usize, i64>,
     unboxed: Vec<usize>,
+    skips: Mutex<Option<(Vec<Kiid>, Arc<HashSet<Kiid>>)>>,
 }
 
 impl SnapIndex {
@@ -647,7 +649,38 @@ impl SnapIndex {
                 None => unboxed.push(index),
             }
         }
-        SnapIndex { keys, ids, layer_sets, bboxes, boxed, unboxed }
+        SnapIndex { keys, ids, layer_sets, bboxes, boxed, unboxed, skips: Mutex::new(None) }
+    }
+
+    fn skipped(&self, board: &Board, ids: &[Kiid]) -> Arc<HashSet<Kiid>> {
+        let mut last = self.skips.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((key, set)) = last.as_ref()
+            && key.as_slice() == ids
+        {
+            return set.clone();
+        }
+        let lookup = Lookup { board, keys: &self.keys, ids: &self.ids };
+        let mut skipped: HashSet<Kiid> = HashSet::new();
+        let mut pending: Vec<Kiid> = ids.to_vec();
+        while let Some(id) = pending.pop() {
+            if !skipped.insert(id) {
+                continue;
+            }
+            match lookup.get(&id) {
+                Some(View::Footprint(footprint)) => {
+                    pending.extend(footprint.pads.iter().map(|pad| pad.uuid));
+                    pending.extend(footprint.drawings.iter().map(Drawing::uuid));
+                    pending.extend(footprint.zones.iter().map(|zone| zone.uuid));
+                    pending.extend(footprint.points.iter().map(|point| point.uuid));
+                    pending.extend(footprint.groups.iter().map(|group| group.uuid));
+                }
+                Some(View::Group(group)) => pending.extend(group.members.iter().copied()),
+                _ => {}
+            }
+        }
+        let skipped = Arc::new(skipped);
+        *last = Some((ids.to_vec(), skipped.clone()));
+        skipped
     }
 
     fn near(&self, horizon: &Box2I) -> Vec<usize> {
@@ -718,24 +751,7 @@ fn snap_on(board: &Board, args: &Args, index: &SnapIndex) -> Result<Json, Comman
         untested: Vec::new(),
     };
 
-    let mut skipped: HashSet<Kiid> = HashSet::new();
-    let mut pending: Vec<Kiid> = args.opt_ids("skip").unwrap_or_default().to_vec();
-    while let Some(id) = pending.pop() {
-        if !skipped.insert(id) {
-            continue;
-        }
-        match snapper.lookup.get(&id) {
-            Some(View::Footprint(footprint)) => {
-                pending.extend(footprint.pads.iter().map(|pad| pad.uuid));
-                pending.extend(footprint.drawings.iter().map(Drawing::uuid));
-                pending.extend(footprint.zones.iter().map(|zone| zone.uuid));
-                pending.extend(footprint.points.iter().map(|point| point.uuid));
-                pending.extend(footprint.groups.iter().map(|group| group.uuid));
-            }
-            Some(View::Group(group)) => pending.extend(group.members.iter().copied()),
-            _ => {}
-        }
-    }
+    let skipped = index.skipped(board, args.opt_ids("skip").unwrap_or_default());
 
     let snap_scale = SNAP_SIZE * pixel;
     let snap_range = ki_round(if use_grid { snap_scale.min(visible_grid(grid, pixel).0) } else { snap_scale });

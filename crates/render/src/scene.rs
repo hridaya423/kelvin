@@ -179,6 +179,15 @@ pub struct Scene {
 }
 
 #[derive(Clone)]
+pub struct SlotsStamp(Arc<Vec<Slot>>);
+
+impl PartialEq for SlotsStamp {
+    fn eq(&self, other: &SlotsStamp) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+#[derive(Clone)]
 struct Moving {
     ids: Vec<u32>,
     by: V2,
@@ -660,8 +669,20 @@ impl Scene {
         }
     }
 
-    pub(crate) fn moved(&self) -> V2 {
+    pub fn moved(&self) -> V2 {
         self.moving.as_ref().map_or(V2::ZERO, |m| m.by)
+    }
+
+    pub fn moving_handles(&self) -> &[u32] {
+        self.moving.as_ref().map_or(&[], |m| &m.ids)
+    }
+
+    pub fn handle_moves(&self, handle: Handle) -> bool {
+        self.is_moving(handle.0)
+    }
+
+    pub fn slots_stamp(&self) -> SlotsStamp {
+        SlotsStamp(self.slots.clone())
     }
 
     pub(crate) fn moving_points(&self) -> impl Iterator<Item = (u32, (V2, V2))> + '_ {

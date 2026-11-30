@@ -65,6 +65,7 @@ pub struct Renderer {
     paint: Option<Coverage>,
     painted: Vec<usize>,
     max_binding: u64,
+    empty: wgpu::Buffer,
     pub overflow: Option<Overflow>,
     clear_pipeline: wgpu::RenderPipeline,
     clear_masked: Vec<Option<wgpu::RenderPipeline>>,
@@ -465,6 +466,7 @@ impl Renderer {
         });
         Renderer {
             max_binding,
+            empty: storage_buffer(device, "kelvin empty", 64),
             overflow: None,
             moved,
             moved_by: [0; 2],
@@ -621,11 +623,11 @@ impl Renderer {
         lods: (&[u32], &[Look]),
     ) {
         while self.layers.len() <= index {
-            let prims = Grown::new(device, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
-            let tris = Grown::new(device, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
-            let palette = Grown::new(device, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
+            let prims = Grown::empty(&self.empty, "kelvin prims", 64 * std::mem::size_of::<GpuPrim>() as u64, self.max_binding);
+            let tris = Grown::empty(&self.empty, "kelvin tris", 64 * std::mem::size_of::<GpuTri>() as u64, self.max_binding);
+            let palette = Grown::empty(&self.empty, "kelvin palette", 16 * std::mem::size_of::<[f32; 4]>() as u64, self.max_binding);
             let bind = layer_bind(device, &self.layer_layout, &prims, &tris, &palette);
-            let lean = Lists::new(device, &self.list_layout, self.max_binding);
+            let lean = Lists::new(device, &self.list_layout, self.max_binding, &self.empty);
             self.layers.push(LayerBuffers { prims, tris, palette, tinted: false, bind, prim_count: 0, tri_count: 0, images: Vec::new(), lod_floor: f32::INFINITY, extent: Extent::EMPTY, scanned: false, lean });
         }
         if let Some(images) = images {

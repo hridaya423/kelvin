@@ -7,6 +7,7 @@ pub(super) struct Grown {
     pub(super) bytes: u64,
     pub(super) label: &'static str,
     pub(super) limit: u64,
+    pub(super) floor: u64,
 }
 
 pub(super) struct Lists {
@@ -26,7 +27,11 @@ pub(super) struct Coverage {
 
 impl Grown {
     pub(super) fn new(device: &wgpu::Device, label: &'static str, bytes: u64, limit: u64) -> Grown {
-        Grown { buffer: storage_buffer(device, label, bytes.min(limit)), bytes: bytes.min(limit), label, limit }
+        Grown { buffer: storage_buffer(device, label, bytes.min(limit)), bytes: bytes.min(limit), label, limit, floor: 0 }
+    }
+
+    pub(super) fn empty(empty: &wgpu::Buffer, label: &'static str, floor: u64, limit: u64) -> Grown {
+        Grown { buffer: empty.clone(), bytes: 0, label, limit, floor: floor.min(limit) }
     }
 
     pub(super) fn write<T: Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T], dirty: Option<Vec<Range<u32>>>) -> bool {
@@ -35,7 +40,7 @@ impl Grown {
         let needed = items.len() as u64 * item;
         let grew = needed > self.bytes;
         if grew {
-            self.bytes = (needed + needed / 8).max(self.bytes + self.bytes / 8).next_multiple_of(16).min(self.limit);
+            self.bytes = (needed + needed / 8).max(self.bytes + self.bytes / 8).max(self.floor).next_multiple_of(16).min(self.limit);
             self.buffer = storage_buffer(device, self.label, self.bytes);
         }
         match dirty {
@@ -62,9 +67,9 @@ pub(super) fn is_lean(kind: u32) -> bool {
 }
 
 impl Lists {
-    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, limit: u64) -> Lists {
-        let lean = Grown::new(device, "kelvin lean list", 64 * 4, limit);
-        let rest = Grown::new(device, "kelvin rest list", 64 * 4, limit);
+    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, limit: u64, empty: &wgpu::Buffer) -> Lists {
+        let lean = Grown::empty(empty, "kelvin lean list", 64 * 4, limit);
+        let rest = Grown::empty(empty, "kelvin rest list", 64 * 4, limit);
         let binds = [list_bind(device, layout, &lean), list_bind(device, layout, &rest)];
         Lists { of: Vec::new(), lean, rest, counts: [0; 2], binds }
     }

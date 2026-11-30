@@ -6,7 +6,6 @@ use bytemuck::{Pod, Zeroable};
 use rayon::prelude::*;
 
 const COMPARED: usize = 512;
-const ROOM_SHARE: usize = 16;
 
 #[derive(Clone)]
 pub(crate) struct Pool<T> {
@@ -102,7 +101,6 @@ impl<T: Pod + Zeroable> Pool<T> {
     where
         T: Sync,
     {
-        keep_room(&mut self.items);
         let (len, shown) = (self.items.len(), base.items.len());
         if len < shown {
             return;
@@ -132,18 +130,6 @@ impl<T: Pod + Zeroable> Pool<T> {
 
     pub(crate) fn take_dirty(&mut self) -> Vec<Range<u32>> {
         merge_dirty(std::mem::take(&mut self.dirty))
-    }
-}
-
-pub(super) fn with_room(len: usize) -> usize {
-    len + len / ROOM_SHARE + COMPARED
-}
-
-pub(super) fn keep_room<T>(items: &mut Arc<Vec<T>>) {
-    if let Some(items) = Arc::get_mut(items)
-        && items.capacity() < with_room(items.len()) - (with_room(items.len()) - items.len()) / 2
-    {
-        items.reserve_exact(with_room(items.len()) - items.len());
     }
 }
 

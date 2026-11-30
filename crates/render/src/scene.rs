@@ -357,8 +357,8 @@ impl Scene {
         assert_eq!(slots.len(), inserts.len(), "one insert for each encoded shape");
         self.layers.par_iter_mut().zip(by_layer.par_iter().zip(prim_ends.par_iter().zip(tri_ends.par_iter()))).for_each(|(layer, (ids, (&prim_count, &tri_count)))| {
             let (prims_out, tris_out) = (Arc::make_mut(&mut layer.prims.items), Arc::make_mut(&mut layer.tris.items));
-            prims_out.reserve_exact(pool::with_room(prim_count as usize));
-            tris_out.reserve_exact(pool::with_room(tri_count as usize));
+            prims_out.reserve_exact(prim_count as usize);
+            tris_out.reserve_exact(tri_count as usize);
             for &id in ids {
                 let (p, k) = sources[id as usize];
                 let (prims, tris) = parts[p as usize].part(k as usize);
@@ -805,7 +805,6 @@ impl Scene {
     }
 
     pub fn share_with(&mut self, base: &Scene) {
-        pool::keep_room(&mut self.slots);
         self.emphasis.share_with(&base.emphasis);
         self.lods.share_with(&base.lods);
         self.tints.share_with(&base.tints);

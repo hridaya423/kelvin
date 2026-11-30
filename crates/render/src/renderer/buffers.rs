@@ -7,14 +7,14 @@ pub(super) struct Grown {
     pub(super) bytes: u64,
     pub(super) label: &'static str,
     pub(super) limit: u64,
+    pub(super) floor: u64,
 }
 
 pub(super) struct Lists {
     pub(super) of: Vec<bool>,
-    pub(super) lean: Grown,
     pub(super) rest: Grown,
     pub(super) counts: [u32; 2],
-    pub(super) binds: [wgpu::BindGroup; 2],
+    pub(super) bind: wgpu::BindGroup,
 }
 
 pub(super) struct Coverage {
@@ -26,7 +26,11 @@ pub(super) struct Coverage {
 
 impl Grown {
     pub(super) fn new(device: &wgpu::Device, label: &'static str, bytes: u64, limit: u64) -> Grown {
-        Grown { buffer: storage_buffer(device, label, bytes.min(limit)), bytes: bytes.min(limit), label, limit }
+        Grown { buffer: storage_buffer(device, label, bytes.min(limit)), bytes: bytes.min(limit), label, limit, floor: 0 }
+    }
+
+    pub(super) fn empty(empty: &wgpu::Buffer, label: &'static str, floor: u64, limit: u64) -> Grown {
+        Grown { buffer: empty.clone(), bytes: 0, label, limit, floor: floor.min(limit) }
     }
 
     pub(super) fn write<T: Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T], dirty: Option<Vec<Range<u32>>>) -> bool {
@@ -35,7 +39,8 @@ impl Grown {
         let needed = items.len() as u64 * item;
         let grew = needed > self.bytes;
         if grew {
-            self.bytes = (needed + needed / 8).max(self.bytes + self.bytes / 8).next_multiple_of(16).min(self.limit);
+            let slack = if self.bytes == 0 { needed / 64 } else { needed / 8 };
+            self.bytes = (needed + slack).max(self.bytes + self.bytes / 8).max(self.floor).next_multiple_of(16).min(self.limit);
             self.buffer = storage_buffer(device, self.label, self.bytes);
         }
         match dirty {
@@ -62,11 +67,10 @@ pub(super) fn is_lean(kind: u32) -> bool {
 }
 
 impl Lists {
-    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, limit: u64) -> Lists {
-        let lean = Grown::new(device, "kelvin lean list", 64 * 4, limit);
-        let rest = Grown::new(device, "kelvin rest list", 64 * 4, limit);
-        let binds = [list_bind(device, layout, &lean), list_bind(device, layout, &rest)];
-        Lists { of: Vec::new(), lean, rest, counts: [0; 2], binds }
+    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, limit: u64, empty: &wgpu::Buffer) -> Lists {
+        let rest = Grown::empty(empty, "kelvin rest list", 64 * 4, limit);
+        let bind = list_bind(device, layout, &rest);
+        Lists { of: Vec::new(), rest, counts: [0; 2], bind }
     }
 
     pub(super) fn holds(&self, prims: &[GpuPrim], range: &Range<u32>) -> bool {
@@ -77,14 +81,11 @@ impl Lists {
 
     pub(super) fn sort(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, prims: &[GpuPrim]) {
         self.of = prims.iter().map(|p| is_lean(p.kind)).collect();
-        let (lean, rest): (Vec<u32>, Vec<u32>) = (0..prims.len() as u32).partition(|&k| self.of[k as usize]);
-        if self.lean.write(device, queue, &lean, None) {
-            self.binds[0] = list_bind(device, layout, &self.lean);
-        }
+        let rest: Vec<u32> = (0..prims.len() as u32).filter(|&k| !self.of[k as usize]).collect();
         if self.rest.write(device, queue, &rest, None) {
-            self.binds[1] = list_bind(device, layout, &self.rest);
+            self.bind = list_bind(device, layout, &self.rest);
         }
-        self.counts = [lean.len() as u32, rest.len() as u32];
+        self.counts = [(prims.len() - rest.len()) as u32, rest.len() as u32];
     }
 }
 
@@ -145,8 +146,8 @@ impl Extent {
     }
 }
 
-pub(super) fn scan_layer(prims: &[GpuPrim], tris: &[GpuTri], prim_ranges: &[Range<u32>], tri_ranges: &[Range<u32>], lods: &[[f32; 2]]) -> (f32, Extent) {
-    let shape_lod = |shape: u32| lods.get(shape as usize).map_or(f32::NEG_INFINITY, |l| l[0]);
+pub(super) fn scan_layer(prims: &[GpuPrim], tris: &[GpuTri], prim_ranges: &[Range<u32>], tri_ranges: &[Range<u32>], (look_of, looks): (&[u32], &[Look])) -> (f32, Extent) {
+    let shape_lod = |shape: u32| look_of.get(shape as usize).map_or(f32::NEG_INFINITY, |&k| looks[k as usize].lod[0]);
     let clip = |len: usize, r: &Range<u32>| (r.start as usize).min(len)..(r.end as usize).min(len);
     let live_prims = prim_ranges.iter().flat_map(|r| &prims[clip(prims.len(), r)]).filter(|p| p.kind & 0xFF != 0).map(|p| (shape_lod(p.shape), p.p0));
     let all_tris = tri_ranges.iter().flat_map(|r| &tris[clip(tris.len(), r)]).map(|t| (shape_lod(t.shape), t.v[0]));

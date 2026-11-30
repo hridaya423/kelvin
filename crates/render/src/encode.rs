@@ -22,10 +22,14 @@ pub(crate) struct GpuPrim {
     pub p2: [i32; 2],
     pub i0: i32,
     pub i1: i32,
-    pub f0: f32,
-    pub f1: f32,
     pub kind: u32,
     pub shape: u32,
+}
+
+impl GpuPrim {
+    pub(crate) fn rotation(&self) -> (f32, f32) {
+        (f32::from_bits(self.p2[0] as u32), f32::from_bits(self.p2[1] as u32))
+    }
 }
 
 #[repr(C)]
@@ -108,8 +112,7 @@ fn rect(center: V2, size: V2, radius: i32, chamfer: i32, corners: Corners, rotat
         p1: half,
         i0: radius.clamp(0, half[0].min(half[1])),
         i1: chamfer.clamp(0, half[0].min(half[1])),
-        f0: cos,
-        f1: sin,
+        p2: [cos.to_bits() as i32, sin.to_bits() as i32],
         kind: KIND_RECT | aligned | (u32::from(corners.0 & 15) << CORNERS_SHIFT),
         shape: id,
         ..GpuPrim::default()

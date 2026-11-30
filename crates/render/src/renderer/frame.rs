@@ -163,8 +163,8 @@ impl Renderer {
                         resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &self.view, offset: 0, size: wgpu::BufferSize::new(std::mem::size_of::<View>() as u64) }),
                     },
                     wgpu::BindGroupEntry { binding: 1, resource: self.emphasis.buffer.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: self.lods.buffer.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 3, resource: self.tints.buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: self.looks.buffer.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: self.look_of.buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 4, resource: self.moved.as_entire_binding() },
                 ],
             }));

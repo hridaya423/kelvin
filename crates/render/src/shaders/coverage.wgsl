@@ -17,10 +17,14 @@ struct Prim {
     p2: vec2<i32>,
     i0: i32,
     i1: i32,
-    f0: f32,
-    f1: f32,
     kind: u32,
     shape: u32,
+};
+
+struct Look {
+    lod: vec2<f32>,
+    tint: u32,
+    spare: u32,
 };
 
 struct Tri {
@@ -33,8 +37,8 @@ struct Tri {
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var<storage, read> emphasis: array<u32>;
-@group(0) @binding(2) var<storage, read> lods: array<vec2<f32>>;
-@group(0) @binding(3) var<storage, read> tints: array<u32>;
+@group(0) @binding(2) var<storage, read> looks: array<Look>;
+@group(0) @binding(3) var<storage, read> look_of: array<u32>;
 @group(0) @binding(4) var<uniform> moved: vec4<i32>;
 @group(1) @binding(0) var<storage, read> prims: array<Prim>;
 @group(1) @binding(1) var<storage, read> tris: array<Tri>;
@@ -183,11 +187,11 @@ fn clip_of(q: vec2<f32>) -> vec4<f32> {
 }
 
 fn zoomed_out(shape: u32) -> bool {
-    return view.lod_scale <= lods[shape].x;
+    return view.lod_scale <= looks[look_of[shape]].lod.x;
 }
 
 fn tone(shape: u32) -> vec2<f32> {
-    let faint = select(1.0, view.faint_alpha, view.lod_scale < lods[shape].y);
+    let faint = select(1.0, view.faint_alpha, view.lod_scale < looks[look_of[shape]].lod.y);
     let t = base_tone(shape);
     return vec2<f32>(t.x * faint, t.y);
 }
@@ -361,7 +365,7 @@ fn disc_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
 fn rect_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     let s = view.scale;
     let o = rel(p.p0) * s;
-    let rot = vec2<f32>(p.f0, p.f1);
+    let rot = bitcast<vec2<f32>>(p.p2);
     let h = vec2<f32>(p.p1) * s;
     let he = max(h, vec2<f32>(0.5));
     let fade = min(h.x * 2.0, 1.0) * min(h.y * 2.0, 1.0);
@@ -530,7 +534,7 @@ fn prim_out(vi: u32, ii: u32) -> PrimOut {
     }
     out.kind = p.kind;
     out.tone = tone(p.shape);
-    out.tint = tints[p.shape];
+    out.tint = looks[look_of[p.shape]].tint;
     return out;
 }
 
@@ -541,10 +545,10 @@ struct LeanOut {
 };
 
 @vertex
-fn lean_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LeanOut {
+fn lean_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LeanOut {
     var out: LeanOut;
     out.pos = CULLED;
-    let p = placed(prims[listed[ii]]);
+    let p = placed(prims[ii]);
     let kind = p.kind & 255u;
     if (kind != KIND_SEGMENT && kind != KIND_EDGE) || zoomed_out(p.shape) || off_screen(p, kind) {
         return out;
@@ -766,7 +770,7 @@ fn tri_out(corner: u32, index: u32) -> TriOut {
     let area = cross2(q1 - q0, q2 - q0);
     out.edges = t.edges;
     out.tone = tone(t.shape);
-    out.tint = tints[t.shape];
+    out.tint = looks[look_of[t.shape]].tint;
     if area == 0.0 {
         out.pos = CULLED;
         return out;

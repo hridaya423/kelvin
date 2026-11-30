@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
@@ -16,13 +16,18 @@ use pool::merge_dirty;
 
 const CHUNK: usize = 32;
 const PARALLEL_ENCODE_POINTS: usize = 20_000;
-const TRIS: u32 = 1 << 31;
+pub(crate) const TRIS: u32 = 1 << 31;
 const DAMAGE_LIMIT: usize = 1 << 16;
 const BOUNDS_SLACK: i32 = 2;
 const LIT_RANGE_GAP: u32 = 256;
 const LIT_RANGES: usize = 64;
 const MOVING: u32 = 0x80;
 const FEW_MOVING: usize = 32;
+const BIG_SLOT: usize = 2 * CHUNK;
+const ONE_PRIM: u32 = 1 << 30;
+const ONE_TRI: u32 = 2 << 30;
+const LISTED: u32 = 3 << 30;
+const FORM: u32 = 3 << 30;
 
 pub type Rgb = [f32; 3];
 
@@ -93,6 +98,14 @@ impl Encoded {
         let (prims_start, tris_start) = if k == 0 { (0, 0) } else { self.ends[k - 1] };
         (&self.prims[prims_start..prims], &self.tris[tris_start..tris])
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct Look {
+    pub(crate) lod: [f32; 2],
+    pub(crate) tint: u32,
+    spare: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -166,10 +179,13 @@ pub struct Scene {
     pub(crate) layers: Vec<Layer>,
     order: Vec<u32>,
     slots: Arc<Vec<Slot>>,
+    listed: Arc<HashMap<u32, (Range<u32>, Range<u32>)>>,
+    big_bounds: Arc<HashMap<u32, (V2, V2)>>,
     free_slots: Vec<u32>,
     pub(crate) emphasis: Pool<u32>,
-    pub(crate) lods: Pool<[f32; 2]>,
-    pub(crate) tints: Pool<u32>,
+    pub(crate) looks: Pool<Look>,
+    pub(crate) look_of: Pool<u32>,
+    look_ids: HashMap<[u32; 3], u32>,
     scratch_prims: Vec<GpuPrim>,
     scratch_tris: Vec<GpuTri>,
     scratch_boxes: Vec<(u32, (V2, V2))>,
@@ -210,12 +226,43 @@ pub(crate) struct Layer {
     pub(crate) highlighted: BTreeSet<u32>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq)]
 struct Slot {
+    code: u32,
+    start: u32,
+}
+
+impl Slot {
+    const EMPTY: Slot = Slot { code: 0, start: 0 };
+
+    fn of(layer: u32, prims: &Range<u32>, tris: &Range<u32>) -> Slot {
+        match (prims.len(), tris.len()) {
+            (0, 0) => Slot { code: layer, start: 0 },
+            (1, 0) => Slot { code: layer | ONE_PRIM, start: prims.start },
+            (0, 1) => Slot { code: layer | ONE_TRI, start: tris.start },
+            _ => Slot { code: layer | LISTED, start: 0 },
+        }
+    }
+
+    fn layer(self) -> u32 {
+        self.code & !FORM
+    }
+
+    fn listed(self) -> bool {
+        self.code & FORM == LISTED
+    }
+}
+
+struct Placed {
     layer: u32,
     prims: Range<u32>,
     tris: Range<u32>,
-    bounds: Option<(V2, V2)>,
+}
+
+impl Placed {
+    fn is_big(&self) -> bool {
+        self.prims.len() + self.tris.len() > BIG_SLOT
+    }
 }
 
 impl Scene {
@@ -230,10 +277,13 @@ impl Scene {
             layers: Vec::new(),
             order: Vec::new(),
             slots: Arc::default(),
+            listed: Arc::default(),
+            big_bounds: Arc::default(),
             free_slots: Vec::new(),
             emphasis: Pool::default(),
-            lods: Pool::default(),
-            tints: Pool::default(),
+            looks: Pool::default(),
+            look_of: Pool::default(),
+            look_ids: HashMap::new(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             scratch_boxes: Vec::new(),
@@ -262,8 +312,9 @@ impl Scene {
     }
 
     pub fn set_tint(&mut self, handle: Handle, tint: u32) {
-        if self.tints.items[handle.0 as usize] != tint {
-            self.tints.write(handle.0, tint);
+        let look = self.look_at(handle.0);
+        if look.tint != tint {
+            self.set_look(handle.0, look.lod, tint);
             self.damage_slot(handle.0);
         }
     }
@@ -317,13 +368,13 @@ impl Scene {
             None => {
                 let slots = Arc::make_mut(&mut self.slots);
                 pool::reserve_slowly(slots, 1);
-                slots.push(Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None });
+                slots.push(Slot::EMPTY);
                 let id = self.slots.len() as u32 - 1;
                 if id % 4 == 0 {
                     self.emphasis.alloc(&[0]);
                 }
-                self.lods.alloc(&[[0.0; 2]]);
-                self.tints.alloc(&[0]);
+                let plain = self.look_id([0.0; 2], 0);
+                self.look_of.alloc(&[plain]);
                 id
             }
         }
@@ -333,11 +384,11 @@ impl Scene {
         let target = &mut self.layers[layer.0 as usize];
         let prims = target.prims.alloc(&self.scratch_prims);
         let tris = target.tris.alloc(&self.scratch_tris);
-        Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer: layer.0, prims, tris, bounds: None };
+        self.set_slot(id, layer.0, prims, tris);
         self.place_image(layer.0, id, shape);
         self.write_emphasis(id, Emphasis::Normal);
-        self.lods.write(id, [0.0; 2]);
-        self.tints.write(id, 0);
+        let plain = self.look_id([0.0; 2], 0);
+        self.look_of.write(id, plain);
         self.place_box(id);
         self.damage_slot(id);
         Handle(id)
@@ -350,6 +401,7 @@ impl Scene {
         let mut by_layer: Vec<Vec<u32>> = vec![Vec::new(); self.layers.len()];
         let mut sources: Vec<(u32, u32)> = Vec::with_capacity(inserts.len());
         let mut slots: Vec<Slot> = Vec::with_capacity(inserts.len());
+        let mut listed: HashMap<u32, (Range<u32>, Range<u32>)> = HashMap::new();
         for (p, part) in parts.iter().enumerate() {
             for k in 0..part.ends.len() {
                 let id = slots.len() as u32;
@@ -362,7 +414,11 @@ impl Scene {
                 };
                 let prims = take(&mut prim_ends, prims.len());
                 let tris = take(&mut tri_ends, tris.len());
-                slots.push(Slot { layer, prims, tris, bounds: None });
+                let slot = Slot::of(layer, &prims, &tris);
+                if slot.listed() {
+                    listed.insert(id, (prims, tris));
+                }
+                slots.push(slot);
                 by_layer[layer as usize].push(id);
                 sources.push((p as u32, k as u32));
             }
@@ -386,26 +442,39 @@ impl Scene {
             layer.tris.append_marked(tri_count as usize);
         });
         let layers = &self.layers;
-        slots.par_iter_mut().for_each(|slot| {
-            let layer = &layers[slot.layer as usize];
-            let prims = &layer.prims.items[slot.prims.start as usize..slot.prims.end as usize];
-            let tris = &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize];
-            slot.bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
+        let big = listed.par_iter().filter(|(_, (prims, tris))| prims.len() + tris.len() > BIG_SLOT).filter_map(|(&id, (prims, tris))| {
+            let layer = &layers[slots[id as usize].layer() as usize];
+            let prims = &layer.prims.items[prims.start as usize..prims.end as usize];
+            let tris = &layer.tris.items[tris.start as usize..tris.end as usize];
+            Some((id, bounds_of(prims, tris)?))
         });
+        self.big_bounds = Arc::new(big.collect());
+        self.listed = Arc::new(listed);
         self.slots = Arc::new(slots);
         Arc::make_mut(&mut self.emphasis.items).resize(inserts.len().div_ceil(4), 0);
         self.emphasis.append_marked(inserts.len().div_ceil(4));
-        Arc::make_mut(&mut self.lods.items).extend(inserts.iter().map(|insert| [insert.lod as f32, insert.fade as f32]));
-        self.lods.append_marked(inserts.len());
-        Arc::make_mut(&mut self.tints.items).extend(inserts.iter().map(|insert| insert.tint));
-        self.tints.append_marked(inserts.len());
+        let mut ids: Vec<u32> = Vec::with_capacity(inserts.len());
+        let mut last: Option<([u32; 2], u32, u32)> = None;
+        for insert in inserts {
+            let lod = [insert.lod as f32, insert.fade as f32];
+            let id = match last {
+                Some((l, t, id)) if l == lod.map(f32::to_bits) && t == insert.tint => id,
+                _ => self.look_id(lod, insert.tint),
+            };
+            last = Some((lod.map(f32::to_bits), insert.tint, id));
+            ids.push(id);
+        }
+        Arc::make_mut(&mut self.look_of.items).extend(ids);
+        self.look_of.append_marked(inserts.len());
         self.index.take();
         self.damage = None;
     }
 
     pub fn insert_lod(&mut self, layer: LayerId, shape: &Shape, lod: f64, fade: f64) -> Handle {
         let handle = self.insert(layer, shape);
-        self.lods.write(handle.0, [lod as f32, fade as f32]);
+        let tint = self.look_at(handle.0).tint;
+        let look = self.look_id([lod as f32, fade as f32], tint);
+        self.look_of.write(handle.0, look);
         handle
     }
 
@@ -429,7 +498,8 @@ impl Scene {
             chunks.clear();
             chunks.extend(chunk_boxes_of(&self.scratch_prims, &self.scratch_tris));
             let bounds = chunks.iter().map(|&(_, b)| b).reduce(join);
-            Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer, prims, tris, bounds };
+            self.set_slot(id, layer, prims, tris);
+            self.keep_bounds(id, bounds);
             if insert.image.is_some() {
                 self.place_image(layer, id, insert.image);
             }
@@ -437,12 +507,7 @@ impl Scene {
                 self.write_emphasis(id, Emphasis::Normal);
             }
             let lod = [insert.lod as f32, insert.fade as f32];
-            if self.lods.items[id as usize] != lod {
-                self.lods.write(id, lod);
-            }
-            if self.tints.items[id as usize] != insert.tint {
-                self.tints.write(id, insert.tint);
-            }
+            self.set_look(id, lod, insert.tint);
             self.index_boxes(id, &chunks);
             self.scratch_boxes = chunks;
             self.damage_slot(id);
@@ -451,7 +516,7 @@ impl Scene {
     }
 
     pub(crate) fn shape_of(&self, handle: Handle) -> (LayerId, usize, usize) {
-        let slot = &self.slots[handle.0 as usize];
+        let slot = self.slot(handle.0);
         (LayerId(slot.layer), slot.prims.len(), slot.tris.len())
     }
 
@@ -463,13 +528,13 @@ impl Scene {
         self.scratch_tris.clear();
         self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
         let lod = [lod as f32, fade as f32];
-        let slot = self.slots[id as usize].clone();
+        let slot = self.slot(id);
         let had_image = self.layers[slot.layer as usize].images.iter().any(|placed| placed.handle == id);
         let (old_prims, old_tris) = self.elements(id);
         let same = bytemuck::cast_slice::<GpuPrim, u8>(old_prims) == bytemuck::cast_slice::<GpuPrim, u8>(&self.scratch_prims)
             && bytemuck::cast_slice::<GpuTri, u8>(old_tris) == bytemuck::cast_slice::<GpuTri, u8>(&self.scratch_tris)
-            && self.lods.items[id as usize] == lod
-            && self.tints.items[id as usize] == tint
+            && self.look_at(id).lod == lod
+            && self.look_at(id).tint == tint
             && !had_image
             && image.is_none();
         if same {
@@ -480,24 +545,38 @@ impl Scene {
         let target = &mut self.layers[slot.layer as usize];
         let prims = target.prims.rewrite(slot.prims.clone(), &self.scratch_prims);
         let tris = target.tris.rewrite(slot.tris.clone(), &self.scratch_tris);
-        if (&prims, &tris) != (&slot.prims, &slot.tris) {
-            Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
-        }
+        self.set_slot(id, slot.layer, prims, tris);
         if had_image || image.is_some() {
             self.place_image(slot.layer, id, image);
         }
         self.place_box(id);
-        if self.lods.items[id as usize] != lod {
-            self.lods.write(id, lod);
-        }
-        if self.tints.items[id as usize] != tint {
-            self.tints.write(id, tint);
-        }
+        self.set_look(id, lod, tint);
         self.damage_slot(id);
     }
 
     fn zoomed_out(&self, id: u32) -> bool {
-        self.lod_scale <= self.lods.items[id as usize][0]
+        self.lod_scale <= self.look_at(id).lod[0]
+    }
+
+    pub(crate) fn look_at(&self, id: u32) -> Look {
+        self.looks.items[self.look_of.items[id as usize] as usize]
+    }
+
+    fn look_id(&mut self, lod: [f32; 2], tint: u32) -> u32 {
+        let key = [lod[0].to_bits(), lod[1].to_bits(), tint];
+        if let Some(&id) = self.look_ids.get(&key) {
+            return id;
+        }
+        let id = self.looks.alloc(&[Look { lod, tint, spare: 0 }]).start;
+        self.look_ids.insert(key, id);
+        id
+    }
+
+    fn set_look(&mut self, id: u32, lod: [f32; 2], tint: u32) {
+        let look = self.look_id(lod, tint);
+        if self.look_of.items[id as usize] != look {
+            self.look_of.write(id, look);
+        }
     }
 
     fn place_image(&mut self, layer: u32, id: u32, shape: Option<&Shape>) {
@@ -515,11 +594,11 @@ impl Scene {
         self.settle();
         self.damage_slot(handle.0);
         self.encode(shape, handle.0);
-        let slot = self.slots[handle.0 as usize].clone();
+        let slot = self.slot(handle.0);
         let target = &mut self.layers[slot.layer as usize];
         let prims = target.prims.rewrite(slot.prims, &self.scratch_prims);
         let tris = target.tris.rewrite(slot.tris, &self.scratch_tris);
-        Arc::make_mut(&mut self.slots)[handle.0 as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
+        self.set_slot(handle.0, slot.layer, prims, tris);
         self.place_image(slot.layer, handle.0, Some(shape));
         self.place_box(handle.0);
         self.damage_slot(handle.0);
@@ -531,11 +610,53 @@ impl Scene {
         let (prims, tris) = self.elements(id);
         chunks.extend(chunk_boxes_of(prims, tris));
         let bounds = chunks.iter().map(|&(_, b)| b).reduce(join);
-        if self.slots[id as usize].bounds != bounds {
-            Arc::make_mut(&mut self.slots)[id as usize].bounds = bounds;
-        }
+        self.keep_bounds(id, bounds);
         self.index_boxes(id, &chunks);
         self.scratch_boxes = chunks;
+    }
+
+    fn slot(&self, id: u32) -> Placed {
+        let slot = self.slots[id as usize];
+        let (prims, tris) = match slot.code & FORM {
+            0 => (0..0, 0..0),
+            ONE_PRIM => (slot.start..slot.start + 1, 0..0),
+            ONE_TRI => (0..0, slot.start..slot.start + 1),
+            _ => self.listed[&id].clone(),
+        };
+        Placed { layer: slot.layer(), prims, tris }
+    }
+
+    fn set_slot(&mut self, id: u32, layer: u32, prims: Range<u32>, tris: Range<u32>) {
+        let slot = Slot::of(layer, &prims, &tris);
+        if slot.listed() {
+            if self.listed.get(&id) != Some(&(prims.clone(), tris.clone())) {
+                Arc::make_mut(&mut self.listed).insert(id, (prims, tris));
+            }
+        } else if self.listed.contains_key(&id) {
+            Arc::make_mut(&mut self.listed).remove(&id);
+        }
+        if self.slots[id as usize] != slot {
+            Arc::make_mut(&mut self.slots)[id as usize] = slot;
+        }
+    }
+
+    fn keep_bounds(&mut self, id: u32, bounds: Option<(V2, V2)>) {
+        let kept = bounds.filter(|_| self.slot(id).is_big());
+        if self.big_bounds.get(&id).copied() != kept {
+            let big = Arc::make_mut(&mut self.big_bounds);
+            match kept {
+                Some(b) => big.insert(id, b),
+                None => big.remove(&id),
+            };
+        }
+    }
+
+    fn slot_bounds(&self, id: u32) -> Option<(V2, V2)> {
+        if self.slot(id).is_big() {
+            return self.big_bounds.get(&id).copied();
+        }
+        let (prims, tris) = self.elements(id);
+        bounds_of(prims, tris)
     }
 
     fn index_boxes(&mut self, id: u32, chunks: &[(u32, (V2, V2))]) {
@@ -547,7 +668,7 @@ impl Scene {
     }
 
     fn elements(&self, id: u32) -> (&[GpuPrim], &[GpuTri]) {
-        let slot = &self.slots[id as usize];
+        let slot = self.slot(id);
         let layer = &self.layers[slot.layer as usize];
         (&layer.prims.items[slot.prims.start as usize..slot.prims.end as usize], &layer.tris.items[slot.tris.start as usize..slot.tris.end as usize])
     }
@@ -569,14 +690,16 @@ impl Scene {
     pub fn remove(&mut self, handle: Handle) {
         self.settle();
         self.damage_slot(handle.0);
-        let slot = self.slots[handle.0 as usize].clone();
+        let slot = self.slot(handle.0);
         let target = &mut self.layers[slot.layer as usize];
         target.prims.release(slot.prims);
         target.tris.release(slot.tris);
         self.place_image(slot.layer, handle.0, None);
         self.write_emphasis(handle.0, Emphasis::Normal);
-        Arc::make_mut(&mut self.slots)[handle.0 as usize] = Slot { layer: 0, prims: 0..0, tris: 0..0, bounds: None };
-        self.tints.write(handle.0, 0);
+        self.set_slot(handle.0, 0, 0..0, 0..0);
+        self.keep_bounds(handle.0, None);
+        let lod = self.look_at(handle.0).lod;
+        self.set_look(handle.0, lod, 0);
         self.free_slots.push(handle.0);
     }
 
@@ -625,8 +748,8 @@ impl Scene {
         let mut points: Vec<Option<(V2, V2)>> = vec![None; self.layers.len()];
         let mut chunks = Vec::new();
         for h in handles {
-            let layer = self.slots[h.0 as usize].layer as usize;
-            if let Some(b) = self.slots[h.0 as usize].bounds {
+            let layer = self.slots[h.0 as usize].layer() as usize;
+            if let Some(b) = self.slot_bounds(h.0) {
                 boxes[layer] = Some(boxes[layer].map_or(b, |known| join(known, b)));
             }
             let (prims, tris) = self.elements(h.0);
@@ -650,15 +773,14 @@ impl Scene {
     }
 
     fn damage_moving(&mut self, before: V2) {
-        let (Some(moving), Some(list)) = (&self.moving, self.damage.as_mut()) else { return };
+        let (Some(moving), Some(_)) = (&self.moving, &self.damage) else { return };
         let shift = |(lo, hi): (V2, V2), by: V2| (lo + by, hi + by);
+        let few: Vec<(u32, (V2, V2))> = if moving.ids.len() <= FEW_MOVING { moving.ids.iter().filter_map(|&id| Some((self.slots[id as usize].layer(), self.slot_bounds(id)?))).collect() } else { Vec::new() };
+        let list = self.damage.as_mut().expect("damage is listed here");
         if moving.ids.len() <= FEW_MOVING {
-            for &id in &moving.ids {
-                let slot = &self.slots[id as usize];
-                if let Some(b) = slot.bounds {
-                    list.push((slot.layer, shift(b, before)));
-                    list.push((slot.layer, shift(b, moving.by)));
-                }
+            for (layer, b) in few {
+                list.push((layer, shift(b, before)));
+                list.push((layer, shift(b, moving.by)));
             }
         } else if let Some(all) = moving.boxes.iter().map(|&(_, b)| b).reduce(join) {
             let union = join(shift(all, before), shift(all, moving.by));
@@ -702,7 +824,7 @@ impl Scene {
     }
 
     fn shift_slot(&mut self, id: u32, by: V2) {
-        let slot = self.slots[id as usize].clone();
+        let slot = self.slot(id);
         let layer = &mut self.layers[slot.layer as usize];
         let shift = |p: &mut [i32; 2]| {
             p[0] = p[0].saturating_add(by.x);
@@ -744,6 +866,7 @@ impl Scene {
     }
 
     fn index(&self) -> &HitIndex {
+        assert!(self.slots.len() <= TRIS as usize, "a slot id leaves the top bit free");
         self.index.get_or_init(|| HitIndex::build((0..self.slots.len() as u32).into_par_iter().flat_map_iter(|id| self.chunk_boxes(id).map(move |(chunk, b)| ((id, chunk), b))).collect()))
     }
 
@@ -770,7 +893,7 @@ impl Scene {
         let near = |(lo, hi): (V2, V2)| lo.x.saturating_sub(margin) <= target.x && target.x <= hi.x.saturating_add(margin) && lo.y.saturating_sub(margin) <= target.y && target.y <= hi.y.saturating_add(margin);
         for run in self.entries(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
-            if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) || !accept(Handle(id)) {
+            if !self.layers[self.slots[id as usize].layer() as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) || !accept(Handle(id)) {
                 continue;
             }
             let at = if self.is_moving(id) { target - moved } else { target };
@@ -789,7 +912,7 @@ impl Scene {
 
     pub fn query(&self, lo: V2, hi: V2) -> Vec<Handle> {
         let meets = |id: u32| {
-            let visible = self.layers[self.slots[id as usize].layer as usize].style.visible;
+            let visible = self.layers[self.slots[id as usize].layer() as usize].style.visible;
             visible && !self.zoomed_out(id) && self.bounds(Handle(id)).is_some_and(|(a, b)| a.x <= hi.x && b.x >= lo.x && a.y <= hi.y && b.y >= lo.y)
         };
         let mut ids: Vec<u32> = self.entries(lo, hi).into_iter().map(|(id, _)| id).collect();
@@ -798,11 +921,11 @@ impl Scene {
     }
 
     pub(crate) fn lod_of(&self, handle: Handle) -> f32 {
-        self.lods.items[handle.0 as usize][0]
+        self.look_at(handle.0).lod[0]
     }
 
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
-        let (lo, hi) = self.slots[handle.0 as usize].bounds?;
+        let (lo, hi) = self.slot_bounds(handle.0)?;
         let by = if self.is_moving(handle.0) { self.moved() } else { V2::ZERO };
         Some((lo + by, hi + by))
     }
@@ -820,7 +943,7 @@ impl Scene {
         let was = (self.emphasis.items[word as usize] >> shift) & 0xFF;
         let value = (self.emphasis.items[word as usize] & !(0xFF << shift)) | ((code | (was & MOVING)) << shift);
         if (was & !MOVING == 1) != (code == 1) {
-            let layer = &mut self.layers[self.slots[id as usize].layer as usize];
+            let layer = &mut self.layers[self.slots[id as usize].layer() as usize];
             if code == 1 {
                 layer.highlighted.insert(id);
             } else {
@@ -836,7 +959,7 @@ impl Scene {
     pub(crate) fn highlighted_ranges(&self, layer: usize) -> [Vec<Range<u32>>; 2] {
         let mut kinds = [Vec::new(), Vec::new()];
         for &id in &self.layers[layer].highlighted {
-            let slot = &self.slots[id as usize];
+            let slot = self.slot(id);
             for (ranges, range) in kinds.iter_mut().zip([&slot.prims, &slot.tris]) {
                 if !range.is_empty() {
                     ranges.push(range.clone());
@@ -847,7 +970,7 @@ impl Scene {
     }
 
     fn damage_slot(&mut self, id: u32) {
-        let (layer, bounds) = (self.slots[id as usize].layer, self.bounds(Handle(id)));
+        let (layer, bounds) = (self.slots[id as usize].layer(), self.bounds(Handle(id)));
         if let (Some(list), Some(bounds)) = (self.damage.as_mut(), bounds) {
             list.push((layer, bounds));
             if list.len() > DAMAGE_LIMIT {
@@ -873,8 +996,8 @@ impl Scene {
 
     pub fn share_with(&mut self, base: &Scene) {
         self.emphasis.share_with(&base.emphasis);
-        self.lods.share_with(&base.lods);
-        self.tints.share_with(&base.tints);
+        self.looks.share_with(&base.looks);
+        self.look_of.share_with(&base.look_of);
         self.layers.par_iter_mut().zip(base.layers.par_iter()).for_each(|(layer, old)| {
             layer.prims.share_with(&old.prims);
             layer.tris.share_with(&old.tris);
@@ -882,7 +1005,7 @@ impl Scene {
     }
 
     pub fn inherit_upload(&mut self, mut uploaded: Scene) {
-        let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.lods.inherit(&mut uploaded.lods), self.tints.inherit(&mut uploaded.tints)].iter().all(|&kept| kept);
+        let mut exact = [self.emphasis.inherit(&mut uploaded.emphasis), self.looks.inherit(&mut uploaded.looks), self.look_of.inherit(&mut uploaded.look_of)].iter().all(|&kept| kept);
         exact &= self.layers.len() == uploaded.layers.len();
         for (layer, old) in self.layers.iter_mut().zip(&mut uploaded.layers) {
             exact &= layer.prims.inherit(&mut old.prims);
@@ -918,6 +1041,10 @@ fn chunk_boxes_of<'a>(prims: &'a [GpuPrim], tris: &'a [GpuTri]) -> impl Iterator
     prims.chain(tris)
 }
 
+fn bounds_of(prims: &[GpuPrim], tris: &[GpuTri]) -> Option<(V2, V2)> {
+    prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join)
+}
+
 fn merge_lit_ranges(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
     ranges.sort_by_key(|r| r.start);
     let mut merged: Vec<Range<u32>> = Vec::new();
@@ -946,10 +1073,13 @@ impl Clone for Scene {
             layers: self.layers.clone(),
             order: self.order.clone(),
             slots: self.slots.clone(),
+            listed: self.listed.clone(),
+            big_bounds: self.big_bounds.clone(),
             free_slots: self.free_slots.clone(),
             emphasis: self.emphasis.clone(),
-            lods: self.lods.clone(),
-            tints: self.tints.clone(),
+            looks: self.looks.clone(),
+            look_of: self.look_of.clone(),
+            look_ids: self.look_ids.clone(),
             scratch_prims: Vec::new(),
             scratch_tris: Vec::new(),
             scratch_boxes: Vec::new(),

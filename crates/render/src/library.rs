@@ -207,7 +207,7 @@ pub fn footprints_preview(footprints: &[(&Footprint, u8)], size: (u32, u32)) -> 
 fn preview_of(footprints: Vec<(Footprint, u8)>, nets: Vec<String>, size: (u32, u32)) -> Option<Preview> {
     let mut board = Board::default();
     let transparencies: Vec<u8> = footprints.iter().map(|(_, transparency)| *transparency).collect();
-    board.footprints = footprints.into_iter().map(|(footprint, _)| footprint).collect();
+    board.footprints = footprints.into_iter().map(|(footprint, _)| footprint.into()).collect();
     board.nets = nets;
     let connectivity = build_connectivity(&mut board);
     let inputs = Inputs::from_connectivity(&board, &connectivity);

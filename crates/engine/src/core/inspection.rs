@@ -132,7 +132,7 @@ impl Engine {
         let source = board.footprints.iter().find(|footprint| footprint.uuid == id)?;
         let library = self.design.library_manager.footprint(&format!("{}:{}", source.fpid.library, source.fpid.item)).ok()?;
         let context = FlipContext::new(board);
-        let mut item = BoardItem::Footprint(source.clone());
+        let mut item = BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(source));
         let delta = -source.pos;
         move_item(&mut item, delta);
         if source.layer != F_CU {

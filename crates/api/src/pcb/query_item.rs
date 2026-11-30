@@ -12,7 +12,7 @@ use kelvin_engine::pcb::drc::describe::{item_description_full, item_map};
 use kelvin_engine::pcb::drc::engine::DrcEngine;
 use kelvin_engine::pcb::export::vrml::layer_contours::convert_brd_layer_to_polygonal_contours;
 use kelvin_engine::pcb::expr::ExprBoard;
-use kelvin_engine::pcb::footprint::{Footprint, StackupMode};
+use kelvin_engine::pcb::footprint::StackupMode;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::text_polygons::{text_to_polygon, transform_text_to_poly_set};
 use kelvin_engine::properties::ItemRef;
@@ -108,7 +108,7 @@ fn polygon(engine: &Engine, board: &Board, connectivity: &ConnectivityData, argu
     let error_loc = if arguments.integer("error_loc") == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside };
     let mut buffer = ShapePolySet::new();
     let (clearance, error) = (arguments.integer("clearance") as i32, arguments.integer("error") as i32);
-    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
     match item.view(board) {
         ItemRef::PcbText(text) => text_to_polygon(board, footprint, text, &mut buffer, clearance, error, error_loc),
         ItemRef::PcbField(field) => text_to_polygon(board, footprint, &field.text, &mut buffer, clearance, error, error_loc),
@@ -148,7 +148,7 @@ fn description(board: &Board, arguments: &Arguments) -> Result<Value, ApiRespons
     let item = Kiid::parse(text).and_then(|uuid| item_map(board).get(&uuid).copied()).ok_or_else(|| bad_request(format!("item is not an item of the board: {text}")))?;
     let mut value = item_description_full(board, item, units(arguments.integer("units")), arguments.flag("full"));
     if arguments.flag("disambiguate") {
-        if let Some(footprint) = board.footprints.iter().find(|footprint: &&Footprint| Kiid::parse(text).is_some_and(|uuid| footprint.uuid == uuid)) {
+        if let Some(footprint) = board.footprints.iter().find(|footprint| Kiid::parse(text).is_some_and(|uuid| footprint.uuid == uuid)) {
             value = format!("{value} ({})", footprint.fpid.format());
         }
     }
@@ -167,7 +167,7 @@ fn hit_test(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseSt
     let mut poly = ShapeLineChain::from_points(&points, true);
     poly.set_closed(true);
     let mode = arguments.text("mode");
-    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
     let hit = match item.view(board) {
         ItemRef::Track(_) | ItemRef::Via(_) => {
             let ItemId::Track(index) = item else { return Ok(json!({ "hit": null })) };
@@ -238,7 +238,7 @@ fn text_polygons(board: &Board, arguments: &Arguments) -> Result<Value, ApiRespo
     let error_loc = if arguments.integer("error_loc") == 0 { ErrorLoc::Outside } else { ErrorLoc::Inside };
     let mut buffer = ShapePolySet::new();
     let (clearance, error) = (arguments.integer("clearance") as i32, arguments.integer("error") as i32);
-    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
     match item.view(board) {
         ItemRef::PcbText(text) => transform_text_to_poly_set(board, footprint, text, &mut buffer, clearance, error, error_loc),
         _ => return Err(bad_request("item is not a text".to_string())),
@@ -257,7 +257,7 @@ fn shape_fill(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponse
 fn text_line_box(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     use kelvin_engine::pcb::item_bbox::text_line_box;
     let item = item_of(board, arguments)?;
-    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
     let ItemRef::PcbText(text) = item.view(board) else {
         return Err(bad_request("item is not a text".to_string()));
     };
@@ -292,7 +292,7 @@ fn shape_polygon(board: &Board, arguments: &Arguments) -> Result<Value, ApiRespo
 fn textbox_attributes(board: &Board, arguments: &Arguments) -> Result<Value, ApiResponseStatus> {
     use kelvin_engine::pcb::item_bbox::textbox_min_size;
     let item = item_of(board, arguments)?;
-    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
     let ItemRef::PcbTextBox(original) = item.view(board) else {
         return Err(bad_request("item is not a text box".to_string()));
     };
@@ -313,7 +313,7 @@ fn dimension_update(board: &Board, arguments: &Arguments) -> Result<Value, ApiRe
     use kelvin_engine::pcb::dimension::DimensionKind;
     use kelvin_engine::pcb::dimension_geom::{dimension_shapes, DimShape};
     let item = item_of(board, arguments)?;
-    let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+    let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
     let ItemRef::Dimension(original) = item.view(board) else {
         return Err(bad_request("item is not a dimension".to_string()));
     };

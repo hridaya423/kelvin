@@ -98,7 +98,7 @@ impl PcbHandler {
                 if let Some(parent) = parent {
                     let mut footprint = match parents.remove(&parent).or_else(|| self.commits.current(client).footprints.get(&parent).cloned()) {
                         Some(footprint) => footprint,
-                        None => board.footprints.iter().find(|footprint| footprint.uuid == parent).expect("the parent of a resolved child exists").clone(),
+                        None => board.footprints.iter().find(|footprint| footprint.uuid == parent).map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).expect("the parent of a resolved child exists"),
                     };
                     flip_footprint_child(&mut footprint, uuid, direction, &context);
                     let packed = child_ref(&footprint, uuid).map(|item| item.pack(&ctx));

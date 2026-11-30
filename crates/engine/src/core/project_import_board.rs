@@ -207,7 +207,7 @@ pub(super) fn import_board(format: SchematicFormat, input: &Path, project_file: 
         if instances[1..].iter().any(|&index| placed_signature(&board, &board.footprints[index]) != first) {
             report(&mut reports, "warning", format!("Imported footprint '{name}' has conflicting placed definitions; keeping the first."));
         }
-        definitions.insert(name.clone(), board.footprints[instances[0]].clone());
+        definitions.insert(name.clone(), Footprint::clone(&board.footprints[instances[0]]));
     }
     let library_dir = if definitions.is_empty() { None } else { write_and_register_cache(dir, cache, &definitions, &mut reports)? };
 

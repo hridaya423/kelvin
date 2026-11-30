@@ -149,10 +149,10 @@ mod tests {
 
     fn moved(board: &Board, f: usize, delta: V2) -> Board {
         let mut edited = board.clone();
-        let mut item = BoardItem::Footprint(edited.footprints[f].clone());
+        let mut item = BoardItem::Footprint((*edited.footprints[f]).clone());
         move_item(&mut item, delta);
         let BoardItem::Footprint(footprint) = item else { unreachable!("a footprint stays a footprint") };
-        edited.footprints[f] = footprint;
+        edited.footprints[f] = footprint.into();
         let mut track = BoardItem::Track(edited.tracks[0].clone());
         move_item(&mut track, delta);
         let BoardItem::Track(track) = track else { unreachable!("a track stays a track") };

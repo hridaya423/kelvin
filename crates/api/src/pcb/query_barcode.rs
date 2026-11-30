@@ -29,7 +29,7 @@ fn unpacked_barcode(arguments: &Arguments) -> Result<Barcode, ApiResponseStatus>
 
 fn footprint_of<'a>(board: &'a Board, arguments: &Arguments) -> Option<&'a Footprint> {
     let uuid = Kiid::parse(arguments.text("footprint"))?;
-    board.footprints.iter().find(|footprint| footprint.uuid == uuid)
+    board.footprints.iter().find(|footprint| footprint.uuid == uuid).map(|footprint| &**footprint)
 }
 
 fn set_argument(arguments: &Arguments, name: &str) -> ShapePolySet {

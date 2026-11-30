@@ -20,10 +20,10 @@ fn rebuild_bench(board: &kelvin_engine::pcb::board::Board, spec: &str, options: 
     let plain = Inputs::default();
     let mut edited = board.clone();
     let f = edited.footprints.iter().position(|fp| fp.reference() == parts[0]).expect("--rebuild reference on the board");
-    let mut moved = BoardItem::Footprint(edited.footprints[f].clone());
+    let mut moved = BoardItem::Footprint((*edited.footprints[f]).clone());
     move_item(&mut moved, delta);
     let BoardItem::Footprint(footprint) = moved else { unreachable!("a footprint stays a footprint") };
-    edited.footprints[f] = footprint;
+    edited.footprints[f] = footprint.into();
     let mut changed = vec![edited.footprints[f].uuid];
     if !edited.tracks.is_empty() {
         let mut track = BoardItem::Track(edited.tracks[0].clone());

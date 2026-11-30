@@ -223,7 +223,7 @@ impl BrdItemsPlotter<'_> {
 
     pub fn plot_text(&mut self, text: &Text, footprint: Option<usize>, layer: PcbLayerId, is_knockout: bool, strikeout: bool) {
         let board = self.board;
-        let shown = shown_text(board, footprint.map(|i| &board.footprints[i]), text, 0);
+        let shown = shown_text(board, footprint.map(|i| &*board.footprints[i]), text, 0);
         let rotation = draw_rotation(&text.base, footprint.is_some());
         self.plot_shown_text(text, None, &shown, rotation, layer, is_knockout, strikeout);
     }

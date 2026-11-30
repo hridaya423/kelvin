@@ -151,7 +151,7 @@ fn shown(values: &Values, name: &str) -> bool {
 
 fn selected<'a>(s: &'a State, ids: &[String]) -> Option<&'a Footprint> {
     let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
-    board.footprints.iter().find(|footprint| ids.iter().any(|id| *id == footprint.uuid.to_string()))
+    board.footprints.iter().find(|footprint| ids.iter().any(|id| *id == footprint.uuid.to_string())).map(|footprint| &**footprint)
 }
 
 fn load(s: &State, form: &mut Form) {

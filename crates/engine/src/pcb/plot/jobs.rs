@@ -573,7 +573,7 @@ fn do_fp_export_svg(job: &FpExportSvg, footprint: &Footprint, out_path: &Path, l
         reporter.report(format!("The footprint '{}' is not at the origin of its library; Kelvin exports only footprints that are.\n", footprint.fpid.item), Severity::Error);
         return ERR_UNKNOWN;
     }
-    board.footprints.push(fp);
+    board.footprints.push(fp.into());
     let output_file = out_path.join(format!("{}.svg", footprint.fpid.item));
     reporter.report(format!("Plotting footprint '{}' to '{}'\n", footprint.fpid.item, native(&output_file)), Severity::Action);
     let mut plot_opts = PlotParams::default();

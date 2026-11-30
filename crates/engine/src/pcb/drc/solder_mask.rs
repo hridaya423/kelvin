@@ -214,7 +214,7 @@ impl SolderMask<'_, '_> {
             if self.web_width > 0 {
                 let expansion = if matches!(item.view(pcb), ItemRef::Track(_)) { 0 } else { solder_mask_expansion(self.run, item, layer) };
                 let clearance = self.web_width / 2 + expansion;
-                let footprint = item.parent_footprint().map(|fp| &pcb.footprints[fp]);
+                let footprint = item.parent_footprint().map(|fp| &*pcb.footprints[fp]);
                 match item.view(pcb) {
                     ItemRef::PcbText(text) => text_to_poly_set(
                         pcb,
@@ -352,7 +352,7 @@ impl SolderMask<'_, '_> {
             return None;
         }
         let mask_layer = if test_layer.is_front() { F_MASK } else { B_MASK };
-        let fp = mask_item.parent_footprint().map(|index| &pcb.footprints[index]);
+        let fp = mask_item.parent_footprint().map(|index| &*pcb.footprints[index]);
         if fp.is_some_and(|fp| fp.allow_solder_mask_bridges) {
             return None;
         }

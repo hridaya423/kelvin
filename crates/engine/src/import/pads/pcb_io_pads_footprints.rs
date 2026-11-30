@@ -624,7 +624,7 @@ impl PcbIoPads<'_> {
             }
 
             let Some(decal) = decal else {
-                self.board.footprints.push(footprint);
+                self.board.footprints.push(footprint.into());
                 continue;
             };
 
@@ -750,7 +750,7 @@ impl PcbIoPads<'_> {
                 footprint = flipped;
             }
 
-            self.board.footprints.push(footprint);
+            self.board.footprints.push(footprint.into());
         }
     }
 
@@ -858,7 +858,7 @@ impl PcbIoPads<'_> {
 
             add_user_field(&mut footprint, "Test_Point", &from_utf8(&tp.point_type));
 
-            self.board.footprints.push(footprint);
+            self.board.footprints.push(footprint.into());
         }
     }
 }

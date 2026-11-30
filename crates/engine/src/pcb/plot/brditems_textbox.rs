@@ -18,7 +18,7 @@ impl BrdItemsPlotter<'_> {
     pub fn plot_textbox(&mut self, textbox: &TextBox, footprint: Option<usize>) {
         self.out.p().set_text_mode(PlotTextMode::Stroke);
         let board = self.board;
-        let shown = textbox_shown_text(board, footprint.map(|index| &board.footprints[index]), textbox, 0);
+        let shown = textbox_shown_text(board, footprint.map(|index| &*board.footprints[index]), textbox, 0);
         self.plot_textbox_text(textbox, &shown);
         if textbox.border_enabled {
             let mut shape = Shape::new(textbox.shape.shape);

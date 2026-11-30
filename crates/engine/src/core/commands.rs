@@ -831,7 +831,7 @@ pub(super) fn merge_filled(commit: &mut Commit, filled: &crate::pcb::board::Boar
     }
     for (old, new) in board.footprints.iter().zip(&filled.footprints) {
         if old != new {
-            changes.push((new.uuid, BoardItem::Footprint(new.clone())));
+            changes.push((new.uuid, BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(new))));
         }
     }
     for (id, item) in changes {

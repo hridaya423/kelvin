@@ -116,7 +116,7 @@ impl State {
 
     pub fn selected_footprint(&self) -> Option<&Footprint> {
         let (_, board) = self.engine.as_ref()?.design().board.as_ref()?;
-        board.footprints.iter().find(|fp| self.selected.contains(&fp.uuid))
+        board.footprints.iter().find(|fp| self.selected.contains(&fp.uuid)).map(|fp| &**fp)
     }
 
     pub fn footprint_rows(&mut self) {

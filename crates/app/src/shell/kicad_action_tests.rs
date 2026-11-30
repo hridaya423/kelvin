@@ -77,7 +77,7 @@ fn loaded() -> Option<State> {
 }
 
 fn footprint(s: &State, reference: &str) -> kelvin_engine::pcb::footprint::Footprint {
-    s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == reference).unwrap().clone()
+    s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|f| f.reference() == reference).map(|f| kelvin_engine::pcb::footprint::Footprint::clone(f)).unwrap()
 }
 
 fn select(s: &mut State, references: &[&str]) {

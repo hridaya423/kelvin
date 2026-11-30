@@ -178,7 +178,7 @@ pub fn item_description(board: &Board, item: ItemId, units: EdaUnits) -> String 
 }
 
 pub fn item_description_full(board: &Board, item: ItemId, units: EdaUnits, full: bool) -> String {
-    let parent = item.parent_footprint().map(|fp| &board.footprints[fp]);
+    let parent = item.parent_footprint().map(|fp| &*board.footprints[fp]);
     match item.view(board) {
         ItemRef::Footprint(fp) => {
             let reference = fp.reference();

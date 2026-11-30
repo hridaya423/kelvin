@@ -498,7 +498,7 @@ mod tests {
             pad.net = net;
             fp.pads.push(pad);
         }
-        board.footprints.push(fp);
+        board.footprints.push(fp.into());
         board.footprints.len() - 1
     }
 

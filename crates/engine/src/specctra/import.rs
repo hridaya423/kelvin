@@ -258,7 +258,7 @@ fn from_session(board: &mut Board, project: Option<&ProjectFile>, session: &Sess
                 T::back => (place.rotation + 180.0, B_CU),
                 _ => continue,
             };
-            let mut footprint = std::mem::replace(&mut board.footprints[index], Footprint::new());
+            let mut footprint = std::mem::replace(&mut board.footprints[index], Footprint::new().into()).into_inner();
             let delta = map_pt(place.vertex, resolution) - footprint.pos;
             move_footprint(&mut footprint, delta);
             if footprint.layer != side_layer {
@@ -266,7 +266,7 @@ fn from_session(board: &mut Board, project: Option<&ProjectFile>, session: &Sess
             }
             let rotated = set_footprint_orientation(&mut footprint, EdaAngle(orientation), board.design.max_error);
             let reference = footprint.reference().to_string();
-            board.footprints[index] = footprint;
+            board.footprints[index] = footprint.into();
             if !rotated {
                 return Err(SessionError::UnportedRotation(reference));
             }

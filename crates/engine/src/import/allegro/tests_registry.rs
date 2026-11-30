@@ -605,7 +605,7 @@ fn collect_items<'a>(board: &'a Board, item_type: &str) -> Vec<Item<'a>> {
     match item_type {
         "track" => board.tracks.iter().filter_map(|item| if let BoardTrack::Track(track) = item { Some(Item::Track(track)) } else { None }).collect(),
         "via" => board.tracks.iter().filter_map(|item| if let BoardTrack::Via(via) = item { Some(Item::Via(via)) } else { None }).collect(),
-        "footprint" => board.footprints.iter().map(Item::Footprint).collect(),
+        "footprint" => board.footprints.iter().map(|footprint| Item::Footprint(footprint)).collect(),
         "board_graphic" => board.drawings.iter().filter_map(|drawing| if let Drawing::Shape(shape) = drawing { Some(Item::Shape(shape)) } else { None }).collect(),
         "pad" => board.footprints.iter().flat_map(|footprint| footprint.pads.iter().map(move |pad| Item::Pad(pad, footprint))).collect(),
         other => panic!("no registered expectation uses the item type {other:?}"),

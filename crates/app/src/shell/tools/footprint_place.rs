@@ -98,7 +98,7 @@ mod tests {
     use kelvin_engine::pcb::footprint::Footprint;
 
     fn footprints(s: &State) -> Vec<Footprint> {
-        s.engine.as_ref().unwrap().design().pcb().footprints.clone()
+        s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| Footprint::clone(footprint)).collect()
     }
 
     #[test]

@@ -12,7 +12,7 @@ const AT: [i64; 2] = [10_000_000, 10_000_000];
 
 fn added(engine: &mut Engine, command: &str, args: serde_json::Value) -> Footprint {
     engine.apply_batch(&[call(command, args)]).unwrap_or_else(|error| panic!("{command}: {error:?}"));
-    engine.design().pcb().footprints.last().expect("the command adds a footprint").clone()
+    crate::pcb::footprint::Footprint::clone(engine.design().pcb().footprints.last().expect("the command adds a footprint"))
 }
 
 fn refused(engine: &mut Engine, command: &str, args: serde_json::Value) -> String {

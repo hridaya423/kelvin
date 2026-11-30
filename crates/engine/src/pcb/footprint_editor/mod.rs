@@ -208,7 +208,7 @@ pub fn holder_board(footprint: &Footprint, original: Option<&Footprint>, setting
         }
     }
     board.enabled_layers = enabled;
-    board.footprints.push(footprint.clone());
+    board.footprints.push(footprint.clone().into());
     board
 }
 

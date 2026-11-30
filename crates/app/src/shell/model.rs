@@ -1,4 +1,8 @@
 use kelvin_engine::core::Engine;
+use kelvin_engine::core::design::DocId;
+use kelvin_engine::core::listing::symbol_path;
+use kelvin_engine::sch::field::FieldId;
+use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
 use serde_json::{Value, json};
@@ -271,10 +275,10 @@ fn text(v: &Value) -> String {
 
 impl Document {
     pub fn from_engine(engine: &Engine, hierarchy: &[String]) -> Document {
-        let summary = query(engine, "summary");
-        let directory = text(&summary["directory"]);
-        let project = summary["project"].as_str().map(str::to_owned).unwrap_or_else(|| {
-            std::path::Path::new(&directory).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        let design = engine.design();
+        let directory = design.dir.to_string_lossy();
+        let project = engine.project.as_ref().map(|project| project.name.clone()).unwrap_or_else(|| {
+            std::path::Path::new(directory.as_ref()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
         });
         let layer_info = query(engine, "layers");
         let mut layers: Vec<LayerRow> = layer_info["layers"]
@@ -304,32 +308,36 @@ impl Document {
                 class: text(&n["class"]),
             })
             .collect();
-        let listed = query(engine, "components");
         let mut components: Vec<ComponentEntry> = Vec::new();
         let mut by_path: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-        for f in listed["footprints"].as_array().into_iter().flatten() {
-            by_path.insert(text(&f["path"]), components.len());
+        for footprint in design.board.iter().flat_map(|(_, board)| &board.footprints) {
+            by_path.insert(footprint.path.clone(), components.len());
             components.push(ComponentEntry {
-                reference: text(&f["reference"]),
-                value: text(&f["value"]),
-                footprint: text(&f["footprint"]),
-                footprint_id: f["id"].as_str().and_then(Kiid::parse),
+                reference: footprint.reference().to_owned(),
+                value: footprint.value().to_owned(),
+                footprint: footprint.fpid.format(),
+                footprint_id: Some(footprint.uuid),
                 symbols: Vec::new(),
             });
         }
-        for s in listed["symbols"].as_array().into_iter().flatten() {
-            let Some(id) = s["id"].as_str().and_then(Kiid::parse) else { continue };
-            let sheet = hierarchy.iter().position(|path| *path == text(&s["sheet"])).unwrap_or(0);
-            let reference = text(&s["reference"]);
-            if reference.starts_with('#') {
-                continue;
-            }
-            let symbol = SymbolRef { id, sheet };
-            match by_path.get(&text(&s["path"])) {
-                Some(&k) => components[k].symbols.push(symbol),
-                None => {
-                    by_path.insert(text(&s["path"]), components.len());
-                    components.push(ComponentEntry { reference, value: text(&s["value"]), footprint: String::new(), footprint_id: None, symbols: vec![symbol] });
+        for sheet_path in design.schematic.iter().flat_map(|schematic| &schematic.hierarchy) {
+            let sheet_name = sheet_path.path.as_string();
+            let sheet = hierarchy.iter().position(|path| *path == sheet_name).unwrap_or(0);
+            for item in &design.screen(DocId::Screen(sheet_path.screen)).items {
+                let SchItem::Symbol(symbol) = item else { continue };
+                let field = |id| symbol.fields.iter().find(|field| field.id == id).map_or("", |field| field.text.text.as_str());
+                let reference = symbol.instance(&sheet_path.path).map_or(field(FieldId::Reference), |instance| instance.reference.as_str());
+                if reference.starts_with('#') {
+                    continue;
+                }
+                let entry = SymbolRef { id: symbol.uuid, sheet };
+                let path = symbol_path(&sheet_path.path, symbol.uuid);
+                match by_path.get(&path) {
+                    Some(&k) => components[k].symbols.push(entry),
+                    None => {
+                        by_path.insert(path, components.len());
+                        components.push(ComponentEntry { reference: reference.to_owned(), value: field(FieldId::Value).to_owned(), footprint: String::new(), footprint_id: None, symbols: vec![entry] });
+                    }
                 }
             }
         }
@@ -340,7 +348,7 @@ impl Document {
             active_layer: LayerId(layer_info["active"].as_u64().unwrap_or(0) as u8),
             nets,
             components,
-            dirty: summary["documents"].as_array().into_iter().flatten().any(|d| d["modified"].as_bool() == Some(true)) || engine.drc_rules_modified(),
+            dirty: design.documents().iter().any(|doc| engine.modified().contains(doc)) || engine.drc_rules_modified(),
             ..Document::default()
         }
     }

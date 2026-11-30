@@ -979,7 +979,7 @@ impl Engine {
         self.save_writing_board(true).map(|(written, _)| written)
     }
 
-    pub fn save_board_later(&mut self) -> Result<(Vec<PathBuf>, Option<BoardWrite>), SaveError> {
+    pub fn save_board_later(&mut self) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
         self.save_writing_board(false)
     }
 
@@ -987,26 +987,32 @@ impl Engine {
         self.modified.insert(doc);
     }
 
-    fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<BoardWrite>), SaveError> {
+    fn save_writing_board(&mut self, board_now: bool) -> Result<(Vec<PathBuf>, Option<LaterWrites>), SaveError> {
         if let Some(schematic) = &self.design.schematic
             && schematic.screens[schematic.top_levels[0].screen].screen.version < sch::SEXPR_SCHEMATIC_FILE_VERSION
         {
             self.modified.extend((0..schematic.screens.len()).map(DocId::Screen));
         }
         let mut written = Vec::new();
-        let mut board_later = None;
+        let mut later = LaterWrites::default();
         while let Some(&doc) = self.modified.first() {
             if let DocId::Footprint(_) = doc {
                 written.extend(self.save_footprint(doc)?);
                 continue;
             }
-            if let (false, DocId::Board, Some(board)) = (board_now, doc, self.design.board_snapshot())
-                && !self.design.file(doc).as_os_str().is_empty()
-            {
-                written.push(self.design.file(doc).to_path_buf());
-                board_later = Some(BoardWrite { path: self.design.file(doc).to_path_buf(), board });
-                self.modified.remove(&doc);
-                continue;
+            let path = self.design.file(doc).to_path_buf();
+            if !board_now && !path.as_os_str().is_empty() {
+                let write = match doc {
+                    DocId::Board => self.design.board_snapshot().map(LaterWrite::Board),
+                    DocId::Screen(index) => self.design.schematic.as_ref().map(|schematic| LaterWrite::Screen(Box::new(schematic.screens[index].screen.clone()), schematic.save_context(index))),
+                    _ => None,
+                };
+                if let Some(write) = write {
+                    written.push(path.clone());
+                    later.writes.push((doc, path, write));
+                    self.modified.remove(&doc);
+                    continue;
+                }
             }
             written.extend(self.write_document(doc)?);
         }
@@ -1021,7 +1027,7 @@ impl Engine {
             written.push(path);
         }
         written.extend(self.save_project()?);
-        Ok((written, board_later))
+        Ok((written, (!later.writes.is_empty()).then_some(later)))
     }
 
     pub fn use_empty_drawing_sheet(&mut self) {
@@ -1436,15 +1442,30 @@ pub fn describe(calls: &[Call]) -> String {
     titles.join(", ")
 }
 
-pub struct BoardWrite {
-    pub path: PathBuf,
-    board: std::sync::Arc<Board>,
+enum LaterWrite {
+    Board(std::sync::Arc<Board>),
+    Screen(Box<sch::screen::Screen>, sch::SaveContext),
 }
 
-impl BoardWrite {
-    pub fn write(&self) -> Result<PathBuf, SaveError> {
-        write_replacing(&self.path, &crate::pcb::write_board(&self.board)).map_err(|error| SaveError { path: self.path.clone(), error })?;
-        Ok(self.path.clone())
+#[derive(Default)]
+pub struct LaterWrites {
+    writes: Vec<(DocId, PathBuf, LaterWrite)>,
+}
+
+impl LaterWrites {
+    pub fn documents(&self) -> Vec<DocId> {
+        self.writes.iter().map(|(doc, _, _)| *doc).collect()
+    }
+
+    pub fn write(&self) -> Result<(), SaveError> {
+        for (_, path, write) in &self.writes {
+            let text = match write {
+                LaterWrite::Board(board) => crate::pcb::write_board(board),
+                LaterWrite::Screen(screen, context) => sch::write_screen(screen, context),
+            };
+            write_replacing(path, &text).map_err(|error| SaveError { path: path.clone(), error })?;
+        }
+        Ok(())
     }
 }
 

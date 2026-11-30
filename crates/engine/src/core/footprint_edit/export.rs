@@ -51,7 +51,7 @@ fn export_footprints(commit: &mut Commit, args: &Args) -> Result<(), CommandErro
             continue;
         }
         check_name(&name)?;
-        let mut item = BoardItem::Footprint(footprint.clone());
+        let mut item = BoardItem::Footprint(Footprint::clone(footprint));
         reset_uuids(&mut item);
         let BoardItem::Footprint(mut copy) = item else { unreachable!("the item is a footprint") };
         set_field_text(&mut copy, FieldId::Reference, "REF**");

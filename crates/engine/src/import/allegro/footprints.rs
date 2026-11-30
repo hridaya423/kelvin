@@ -181,7 +181,7 @@ impl<'a> Builder<'a> {
                     continue;
                 }
                 let footprint = self.build_footprint(instance_block)?;
-                self.board.footprints.push(footprint);
+                self.board.footprints.push(footprint.into());
             }
         }
         Ok(())

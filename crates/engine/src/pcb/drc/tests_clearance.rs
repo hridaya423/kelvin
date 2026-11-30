@@ -354,7 +354,7 @@ fn courtyard_index_matches_a_brute_force_scan() {
         (Some((0.0, 50.0)), (60.0, 60.0)),
         (None, (0.0, 0.0)),
     ] {
-        board.footprints.push(courtyard_footprint(position, size));
+        board.footprints.push(courtyard_footprint(position, size).into());
     }
     let drc = DrcBoard::from_board(board);
     let expr = drc.expr_board();
@@ -398,7 +398,7 @@ fn interactive_courtyard_conflicts_of_overlapping_footprints() {
 
     let mut board = crate::pcb::board::Board::default();
     for position in [(0.0, 0.0), (1.0, 0.0), (20.0, 0.0), (2.0, 0.0)] {
-        board.footprints.push(courtyard_footprint(Some(position), (2.0, 2.0)));
+        board.footprints.push(courtyard_footprint(Some(position), (2.0, 2.0)).into());
     }
     let drc = DrcBoard::from_board(board);
     let expr = drc.expr_board();
@@ -453,7 +453,7 @@ fn interactive_courtyard_conflicts_with_a_footprint_keepout() {
 
     let mut board = crate::pcb::board::Board::default();
     for position in [(0.0, 0.0), (20.0, 0.0)] {
-        board.footprints.push(courtyard_footprint(Some(position), (2.0, 2.0)));
+        board.footprints.push(courtyard_footprint(Some(position), (2.0, 2.0)).into());
     }
     let mut zone = Zone::new();
     zone.is_rule_area = true;

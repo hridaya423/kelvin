@@ -7,6 +7,7 @@ use crate::kiid::Kiid;
 use super::board_pieces::is_piece_item;
 use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::footprint::Footprint;
+use super::shared::Shared;
 use super::generator::Generator;
 use super::group::{resolve_groups, Group};
 use super::item::Drawing;
@@ -47,7 +48,7 @@ pub struct Board {
     pub variants: Vec<BoardVariant>,
     pub current_variant: String,
     pub nets: Vec<String>,
-    pub footprints: Vec<Footprint>,
+    pub footprints: Vec<Shared<Footprint>>,
     pub drawings: Vec<Drawing>,
     pub tracks: Vec<BoardTrack>,
     pub embedded_fonts: bool,
@@ -426,7 +427,7 @@ impl Parser<'_> {
             }
             "module" | "footprint" => {
                 let footprint = self.parse_footprint_body(Vec::new())?;
-                self.board_mut().footprints.push(footprint);
+                self.board_mut().footprints.push(footprint.into());
             }
             "segment" | "arc" => {
                 if let Some(track) = self.parse_track(key == "arc")? {
@@ -733,7 +734,7 @@ fn cmp_drawings(a: &&Drawing, b: &&Drawing) -> bool {
 
 impl Out<'_> {
     pub fn format_board(&mut self, board: &Board) {
-        let mut footprints: Vec<&Footprint> = board.footprints.iter().collect();
+        let mut footprints: Vec<&Footprint> = board.footprints.iter().map(|footprint| &**footprint).collect();
         stable_sort_by_less(&mut footprints, &ptr_cmp_footprints);
         let drawings = ordered_set_by_less(board.drawings.iter().collect(), cmp_drawings);
         let mut tracks: Vec<&BoardTrack> = board.tracks.iter().collect();

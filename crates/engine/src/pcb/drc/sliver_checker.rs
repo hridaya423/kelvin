@@ -26,7 +26,7 @@ fn layer_poly(board: &ExprBoard, layer: PcbLayerId) -> ShapePolySet {
     let mut layer_set = Lset::default();
     layer_set.set(layer);
     for_each_geometry_item(board, &ALL_BASIC_ITEMS, layer_set, &mut |item| {
-        let footprint = item.parent_footprint().map(|fp| &pcb.footprints[fp]);
+        let footprint = item.parent_footprint().map(|fp| &*pcb.footprints[fp]);
         match item.view(pcb) {
             ItemRef::Zone(_) => {
                 let zone = zone_of(pcb, item).expect("a zone item names a zone");

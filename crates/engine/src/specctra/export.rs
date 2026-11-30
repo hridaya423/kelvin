@@ -39,7 +39,7 @@ pub struct DsnExport {
 pub fn export_board_to_specctra_file(board: &Board, project: Option<&ProjectFile>, file_name: &str) -> DsnExport {
     let (outline_ok, brd_outlines) = board_polygon_outlines(board, true);
 
-    let mut footprints = board.footprints.clone();
+    let mut footprints: Vec<Footprint> = board.footprints.iter().map(|footprint| Footprint::clone(footprint)).collect();
     let mut flipped = Vec::with_capacity(footprints.len());
     for footprint in &mut footprints {
         let bottom = footprint.layer == B_CU;

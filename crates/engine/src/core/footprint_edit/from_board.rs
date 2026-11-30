@@ -40,7 +40,7 @@ fn load_from_board(commit: &mut Commit, args: &Args) -> Result<(), CommandError>
     }
     let context = FlipContext::new(board);
     let before = pcb_item::ids(BoardRef::Footprint(source));
-    let mut item = BoardItem::Footprint(source.clone());
+    let mut item = BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(source));
     reset_uuids(&mut item);
     let BoardItem::Footprint(footprint) = &mut item else { unreachable!("the item is a footprint") };
     let uuids = before.into_iter().zip(pcb_item::ids(BoardRef::Footprint(footprint))).collect();

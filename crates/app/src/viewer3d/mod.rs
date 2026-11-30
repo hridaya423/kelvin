@@ -824,7 +824,7 @@ mod tests {
         let footprint = engine.libraries().footprint("Package_TO_SOT_THT:TO-92_Inline").expect("the stock library has the footprint");
         assert!(!footprint.models.is_empty(), "the footprint names a model");
         let mut board = Board::default();
-        board.footprints.push(footprint);
+        board.footprints.push(footprint.into());
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
         let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");

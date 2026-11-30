@@ -86,7 +86,7 @@ fn net_names(board: &Board) -> Vec<String> {
 
 fn footprint_of<'a>(board: &'a Board, arguments: &Arguments) -> Option<&'a Footprint> {
     let uuid = Kiid::parse(&arguments.text("footprint"))?;
-    board.footprints.iter().find(|footprint| footprint.uuid == uuid)
+    board.footprints.iter().find(|footprint| footprint.uuid == uuid).map(|footprint| &**footprint)
 }
 
 fn unpacked_pad(board: &Board, arguments: &Arguments) -> Result<Pad, ApiResponseStatus> {
@@ -240,7 +240,7 @@ fn footprint_answer(board: &Board, name: &str, arguments: &Arguments) -> Result<
         }
         "footprint.transform_pads" => {
             let mut with_footprint = board.clone();
-            with_footprint.footprints.push(footprint.clone());
+            with_footprint.footprints.push(footprint.clone().into());
             let index = with_footprint.footprints.len() - 1;
             let flashed = arguments.integers("flashed");
             let is_flashed = |pad: usize| flashed.get(pad).is_some_and(|&value| value != 0);

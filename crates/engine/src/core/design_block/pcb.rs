@@ -133,7 +133,7 @@ fn block_board_text(design: &Design, ids: &[Kiid]) -> Result<String, CommandErro
     board.nets = nets;
     for item in items {
         match item {
-            BoardItem::Footprint(footprint) => board.footprints.push(cloned_footprint(footprint)),
+            BoardItem::Footprint(footprint) => board.footprints.push(cloned_footprint(footprint).into()),
             item => push_item(&mut board, item),
         }
     }
@@ -150,7 +150,7 @@ fn cloned_footprint(mut footprint: Footprint) -> Footprint {
 
 pub(super) fn push_item(board: &mut Board, item: BoardItem) {
     match item {
-        BoardItem::Footprint(footprint) => board.footprints.push(footprint),
+        BoardItem::Footprint(footprint) => board.footprints.push(footprint.into()),
         BoardItem::Drawing(drawing) => board.drawings.push(drawing),
         BoardItem::Track(track) => board.tracks.push(track),
         BoardItem::Zone(zone) => board.zones.push(zone),
@@ -298,7 +298,7 @@ pub(super) fn parsed_appended(board: &Board, block: &Board) -> Result<(Vec<Board
     let refs = block
         .footprints
         .iter()
-        .map(BoardRef::Footprint)
+        .map(|footprint| BoardRef::Footprint(footprint))
         .chain(block.drawings.iter().map(BoardRef::Drawing))
         .chain(block.tracks.iter().map(BoardRef::Track))
         .chain(block.zones.iter().map(BoardRef::Zone))
@@ -349,7 +349,7 @@ pub(super) fn layout(block: &DesignBlock) -> Result<serde_json::Value, CommandEr
     let all: Vec<BoardRef> = loaded
         .footprints
         .iter()
-        .map(BoardRef::Footprint)
+        .map(|footprint| BoardRef::Footprint(footprint))
         .chain(loaded.drawings.iter().map(BoardRef::Drawing))
         .chain(loaded.tracks.iter().map(BoardRef::Track))
         .chain(loaded.zones.iter().map(BoardRef::Zone))

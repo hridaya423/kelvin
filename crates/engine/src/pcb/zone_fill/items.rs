@@ -96,7 +96,7 @@ impl Filler<'_> {
     pub(super) fn add_graphic_knockout(&self, item: ItemId, layer: PcbLayerId, gap: i32, ignore_line_width: bool, holes: &mut ShapePolySet) {
         let board = self.board();
         let max_error = self.max_error;
-        let footprint = item.parent_footprint().map(|f| &board.footprints[f]);
+        let footprint = item.parent_footprint().map(|f| &*board.footprints[f]);
         let text = match item.view(board) {
             ItemRef::PcbText(text) => text,
             ItemRef::PcbField(field) => &field.text,

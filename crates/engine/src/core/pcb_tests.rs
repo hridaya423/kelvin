@@ -85,7 +85,7 @@ fn kitchen_sink() -> (crate::pcb::board::Board, Vec<BoardItem>) {
     let path = std::path::Path::new(&reference).join("kicad/qa/data/pcbnew/api_kitchen_sink.kicad_pcb");
     let board = crate::pcb::parse_board(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut items: Vec<BoardItem> = Vec::new();
-    items.extend(board.footprints.iter().cloned().map(BoardItem::Footprint));
+    items.extend(board.footprints.iter().map(|footprint| BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(footprint))));
     items.extend(board.drawings.iter().cloned().map(BoardItem::Drawing));
     items.extend(board.tracks.iter().cloned().map(BoardItem::Track));
     items.extend(board.zones.iter().cloned().map(|mut zone| {

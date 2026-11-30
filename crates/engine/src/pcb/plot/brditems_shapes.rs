@@ -62,7 +62,7 @@ impl BrdItemsPlotter<'_> {
         temp_item.base.stroke = Stroke::new(dim.line_thickness, LineStyle::Solid);
         temp_item.set_layer(layer);
         let board = self.board;
-        for shape in dimension_shapes(board, footprint.map(|i| &board.footprints[i]), dim) {
+        for shape in dimension_shapes(board, footprint.map(|i| &*board.footprints[i]), dim) {
             match shape {
                 DimShape::Segment(seg) => {
                     temp_item.base.shape = ShapeType::Segment;
@@ -149,7 +149,7 @@ impl BrdItemsPlotter<'_> {
         dummy.layer = barcode.layer;
         dummy.base.fill = FillType::FilledShape;
         dummy.base.stroke.width = 0;
-        dummy.base.poly = file_poly(&barcode.plot_polygons(self.board, footprint.map(|index| &self.board.footprints[index])));
+        dummy.base.poly = file_poly(&barcode.plot_polygons(self.board, footprint.map(|index| &*self.board.footprints[index])));
         self.plot_shape(&dummy, footprint);
     }
 
@@ -177,7 +177,7 @@ impl BrdItemsPlotter<'_> {
         let color = self.get_color(shape.layer.0);
         self.out.p().set_color(&color);
         let mut gbr_metadata = GbrMetadata::default();
-        let parent_fp = parent.map(|i| &board.footprints[i]);
+        let parent_fp = parent.map(|i| &*board.footprints[i]);
         let parent_dnp = parent_fp.is_some_and(|fp| fp.dnp_for_variant(self.variant));
         if let Some(fp) = parent_fp {
             gbr_metadata.set_cmp_reference(fp.reference());

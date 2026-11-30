@@ -159,7 +159,7 @@ fn board_with_pad(pad: Pad) -> Board {
     let mut board = Board::default();
     let mut footprint = Footprint::new();
     footprint.pads.push(pad);
-    board.footprints.push(footprint);
+    board.footprints.push(footprint.into());
     board
 }
 

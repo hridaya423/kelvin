@@ -18,7 +18,7 @@ impl BrdItemsPlotter<'_> {
         self.out.p().set_text_mode(PlotTextMode::Stroke);
         let board = self.board;
         for (index, cell) in table.cells.iter().enumerate() {
-            let shown = table_cell_shown_text(board, footprint.map(|i| &board.footprints[i]), table, index, 0);
+            let shown = table_cell_shown_text(board, footprint.map(|i| &*board.footprints[i]), table, index, 0);
             self.plot_textbox_text(&cell.textbox, &shown);
         }
         self.plot_table_borders(table, footprint);

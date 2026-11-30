@@ -270,7 +270,7 @@ impl PcbHandler {
                 }
                 KicadT::PcbFootprint => {
                     handled_anything = true;
-                    items.extend(board.footprints.iter().map(ItemRef::Footprint));
+                    items.extend(board.footprints.iter().map(|footprint| ItemRef::Footprint(footprint)));
                     types_inserted.insert(KicadT::PcbFootprint);
                 }
                 KicadT::PcbShape | KicadT::PcbTable | KicadT::PcbText | KicadT::PcbTextbox | KicadT::PcbBarcode | KicadT::PcbReferenceImage => {

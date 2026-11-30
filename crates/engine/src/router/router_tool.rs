@@ -221,7 +221,7 @@ impl RouterTool {
             let Some(first) = items.first() else {
                 return Err(RouteFailure::new("Nothing to drag.", at));
             };
-            let footprints: Vec<&Footprint> = items.iter().filter_map(|uuid| board.footprints.iter().find(|f| f.uuid == *uuid)).collect();
+            let footprints: Vec<&Footprint> = items.iter().filter_map(|uuid| board.footprints.iter().find(|f| f.uuid == *uuid).map(|f| &**f)).collect();
             let first_is_footprint = footprints.first().is_some_and(|footprint| footprint.uuid == *first);
             if !first_is_footprint && !board.tracks.iter().any(|track| track.uuid() == *first) {
                 return Err(RouteFailure::new("Only tracks, vias and footprints can be dragged.", at));

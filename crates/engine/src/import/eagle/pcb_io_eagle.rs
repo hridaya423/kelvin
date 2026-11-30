@@ -499,7 +499,7 @@ impl PcbIoEagle {
                     field_mut(&mut footprint, FieldId::Reference).text.base.visible = false;
                     footprint.fpid = LibId { library: String::new(), item: format!("dummyfp{hole_count}") };
                     self.package_hole(&mut footprint, gr, true)?;
-                    self.board.footprints.push(footprint);
+                    self.board.footprints.push(footprint.into());
                 }
                 "polygon" => {
                     if let Some(zone) = self.load_polygon(gr)? {

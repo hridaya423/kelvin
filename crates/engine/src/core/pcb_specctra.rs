@@ -43,7 +43,7 @@ fn import_session(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
     let removed: Vec<Kiid> = board.tracks.iter().map(BoardTrack::uuid).filter(|id| !kept.contains(id)).collect();
     let added: Vec<BoardTrack> = imported.tracks.iter().filter(|track| !old.contains_key(&track.uuid())).cloned().collect();
     let changed: Vec<BoardTrack> = imported.tracks.iter().filter(|track| old.get(&track.uuid()).is_some_and(|before| *before != *track)).cloned().collect();
-    let moved: Vec<_> = board.footprints.iter().zip(&imported.footprints).filter(|(before, after)| before != after).map(|(_, after)| after.clone()).collect();
+    let moved: Vec<_> = board.footprints.iter().zip(&imported.footprints).filter(|(before, after)| before != after).map(|(_, after)| crate::pcb::footprint::Footprint::clone(after)).collect();
 
     for id in removed {
         commit.remove(DocId::Board, id)?;

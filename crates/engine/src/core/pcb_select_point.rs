@@ -129,6 +129,10 @@ fn text_of(board: &Board, item: ItemId) -> Option<(Option<&Footprint>, &Text)> {
     }
 }
 
+fn footprint_index(board: &Board, footprint: &Footprint) -> Option<usize> {
+    board.footprints.iter().position(|candidate| std::ptr::eq(&**candidate, footprint))
+}
+
 fn index_in<T>(items: &[T], item: &T) -> Option<usize> {
     let offset = (item as *const T as usize).checked_sub(items.as_ptr() as usize)?;
     let index = offset / std::mem::size_of::<T>().max(1);
@@ -331,7 +335,7 @@ impl PickGeometry {
     }
 
     fn hull_of(&self, board: &Board, footprint: &Footprint) -> Option<ShapePolySet> {
-        match index_in(&board.footprints, footprint) {
+        match footprint_index(board, footprint) {
             Some(index) => self.hull(board, index).cloned(),
             None => bounding_hull(board, footprint),
         }
@@ -706,7 +710,7 @@ fn text_distance(board: &Board, footprint: Option<&Footprint>, text: &Text, posi
 }
 
 fn board_texts(board: &Board) -> Vec<(ItemId, Option<&Footprint>, &Text)> {
-    let mut texts = Vec::new();
+    let mut texts: Vec<(ItemId, Option<&Footprint>, &Text)> = Vec::new();
     for (index, drawing) in board.drawings.iter().enumerate() {
         if let Drawing::Text(text) = drawing {
             texts.push((ItemId::Drawing(index as u32), None, text));
@@ -903,7 +907,7 @@ fn cover_polygon(board: &Board, geometry: &PickGeometry, candidate: Candidate, b
 fn coverage_ratio(scope: &Scope, geometry: &PickGeometry, footprint: &Footprint, collector: &[Candidate], text_margin: i32) -> Option<f64> {
     let board = scope.board;
     let mut footprint_region = geometry.hull_of(board, footprint)?;
-    let index = index_in(&board.footprints, footprint).expect("a candidate footprint is a footprint of the board");
+    let index = footprint_index(board, footprint).expect("a candidate footprint is a footprint of the board");
     let mut covered = geometry.own_cover(board, index, text_margin)?;
     for &candidate in collector {
         let own = match candidate {
@@ -912,7 +916,7 @@ fn coverage_ratio(scope: &Scope, geometry: &PickGeometry, footprint: &Footprint,
         };
         match candidate {
             Candidate::Item(BoardRef::Footprint(other)) if !std::ptr::eq(other, footprint) => {
-                match index_in(&board.footprints, other) {
+                match footprint_index(board, other) {
                     Some(index) => covered.add_outline(geometry.hull(board, index)?.coutline(0)),
                     None => covered.add_outline(bounding_hull(board, other)?.coutline(0)),
                 };

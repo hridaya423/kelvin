@@ -386,7 +386,7 @@ fn items_response(items: Vec<Any>) -> cmd::GetItemsResponse {
 fn items_of<'a>(board: &'a Board, kind: KicadT) -> Vec<ItemRef<'a>> {
     const DIMENSIONS: [KicadT; 5] = [KicadT::PcbDimAligned, KicadT::PcbDimOrthogonal, KicadT::PcbDimRadial, KicadT::PcbDimLeader, KicadT::PcbDimCenter];
     match kind {
-        KicadT::PcbFootprint => board.footprints.iter().map(ItemRef::Footprint).collect(),
+        KicadT::PcbFootprint => board.footprints.iter().map(|footprint| ItemRef::Footprint(footprint)).collect(),
         KicadT::PcbPad => board.footprints.iter().flat_map(|fp| fp.pads.iter().map(move |pad| ItemRef::Pad(pad, fp))).collect(),
         KicadT::PcbTrace | KicadT::PcbArc | KicadT::PcbVia => {
             board.tracks.iter().map(ItemRef::Track).filter(|item| item.kicad_type() == Some(kind)).collect()
@@ -484,7 +484,7 @@ fn run_script(tally: &mut Tally, client: &mut RequestClient, name: &str, snapsho
     let get = cmd::GetItems { header: header.clone(), types: SCRIPT_TYPES.iter().map(|kind| kicad_t_to_proto(*kind) as i32).collect() };
     send("GetItems all", request("", &get), ok(token, &items_response(all)));
 
-    let mut by_id: Vec<ItemRef> = board.footprints.iter().map(ItemRef::Footprint).collect();
+    let mut by_id: Vec<ItemRef> = board.footprints.iter().map(|footprint| ItemRef::Footprint(footprint)).collect();
     by_id.extend(items_of(board, KicadT::PcbPad));
     by_id.extend(board.tracks.iter().map(ItemRef::Track));
     by_id.extend(board.footprints.iter().flat_map(|fp| fp.fields.iter().map(move |field| ItemRef::Field(field, fp))));

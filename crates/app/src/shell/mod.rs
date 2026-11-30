@@ -1094,8 +1094,9 @@ impl State {
     }
 
     fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
+        let mut rebuild = None;
         if board != BoardChange::None {
-            self.rebuild_board(board);
+            rebuild = self.prepare_board_rebuild(board);
             self.viewer3d.board_changed();
             if self.ui.view == View::Board3d && self.ui.pcbnew.pcb_display_live_3d_refresh {
                 self.start_3d_build(false);
@@ -1141,11 +1142,27 @@ impl State {
         net_navigator::refresh(self);
         net_inspector::refresh(self);
         search_pane::refresh(self);
+        if let Some(job) = rebuild {
+            self.start_board_rebuild(job);
+        }
     }
 
     fn rebuild_board(&mut self, change: BoardChange) {
+        if let Some(job) = self.prepare_board_rebuild(change) {
+            self.start_board_rebuild(job);
+        }
+    }
+
+    fn start_board_rebuild(&mut self, job: Rebuild) {
+        self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
+        if let Some(engine) = &self.engine {
+            engine.prepare_board_lookups_later();
+        }
+    }
+
+    fn prepare_board_rebuild(&mut self, change: BoardChange) -> Option<Rebuild> {
         self.finish_board_rebuild();
-        let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
+        let (_, board) = self.engine.as_ref().and_then(|e| e.design().board.as_ref())?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
@@ -1166,12 +1183,8 @@ impl State {
                 drop_later(old);
             }
             let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, uploaded: canvas.scene.clone() };
-            self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
             self.connecting = None;
-            if let Some(engine) = &self.engine {
-                engine.prepare_board_lookups_later();
-            }
-            return;
+            return Some(job);
         }
         let carried = match (change, self.pcb.take()) {
             (BoardChange::Items(ids), Some(mut old)) => {
@@ -1193,6 +1206,7 @@ impl State {
         }
         self.read_layer_alphas();
         self.mark_board();
+        None
     }
 
     fn board_change(&self, diff: &Diff) -> BoardChange {
@@ -1594,18 +1608,19 @@ impl State {
                 self.saved(&files);
                 true
             }
-            Ok((files, Some(board))) => {
+            Ok((files, Some(writes))) => {
                 let waker = self.waker.clone();
+                let documents = writes.documents();
                 let writing = std::thread::Builder::new().name("kelvin-save".into()).spawn(move || {
-                    let written = board.write().map_err(|error| error.to_string());
+                    let written = writes.write().map_err(|error| error.to_string());
                     if let Some(waker) = waker {
                         waker();
                     }
                     written
                 });
                 match writing {
-                    Ok(writing) => self.saving = Some(Saving { files, writing: Some(writing) }),
-                    Err(error) => self.save_failed(error.to_string()),
+                    Ok(writing) => self.saving = Some(Saving { files, documents, writing: Some(writing) }),
+                    Err(error) => self.save_failed(&documents, error.to_string()),
                 }
                 if self.waker.is_some() && self.first_frame {
                     return true;
@@ -1635,9 +1650,11 @@ impl State {
         crate::project_manager::saved(self);
     }
 
-    fn save_failed(&mut self, error: String) {
+    fn save_failed(&mut self, documents: &[DocId], error: String) {
         if let Some(engine) = self.engine.as_mut() {
-            engine.mark_unsaved(DocId::Board);
+            for &doc in documents {
+                engine.mark_unsaved(doc);
+            }
         }
         self.toast("Not saved", error, false);
     }
@@ -1661,7 +1678,7 @@ impl State {
         }
         match written {
             Ok(_) => self.saved(&saving.files),
-            Err(error) => self.save_failed(error),
+            Err(error) => self.save_failed(&saving.documents, error),
         }
     }
 
@@ -2508,7 +2525,8 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
 
 struct Saving {
     files: Vec<PathBuf>,
-    writing: Option<JoinHandle<Result<PathBuf, String>>>,
+    documents: Vec<DocId>,
+    writing: Option<JoinHandle<Result<(), String>>>,
 }
 
 impl Drop for Saving {

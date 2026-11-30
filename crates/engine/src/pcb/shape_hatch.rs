@@ -125,7 +125,7 @@ fn hatching_knockouts(board: &Board, shape: &Shape, parent: Option<&Footprint>) 
         }
     }
     for footprint in &board.footprints {
-        if parent.is_some_and(|parent| std::ptr::eq(parent, footprint)) {
+        if parent.is_some_and(|parent| std::ptr::eq(parent, &**footprint)) {
             continue;
         }
         if layer == F_CRTYD || layer == B_CRTYD {

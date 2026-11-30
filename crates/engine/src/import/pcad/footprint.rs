@@ -344,6 +344,6 @@ impl PcadFootprint {
                 }
             }
         }
-        board.footprints.push(footprint);
+        board.footprints.push(footprint.into());
     }
 }

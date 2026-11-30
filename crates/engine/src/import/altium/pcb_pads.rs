@@ -215,7 +215,7 @@ impl AltiumPcb<'_> {
         let mut footprint = Footprint::new();
         footprint.set_position(elem.position);
         footprint.attributes = FP_BOARD_ONLY | FP_EXCLUDE_FROM_BOM | FP_EXCLUDE_FROM_POS_FILES;
-        self.board.footprints.push(footprint);
+        self.board.footprints.push(footprint.into());
         self.convert_pads6_to_footprint_item_on_copper(self.board.footprints.len() - 1, elem)
     }
 

@@ -241,7 +241,7 @@ struct Context<'a> {
 impl Context<'_> {
     fn footprint_of<'b>(&self, board: &'b crate::pcb::board::Board, id: Kiid) -> Option<&'b Footprint> {
         let parent = self.parents.get(&id)?;
-        board.footprints.iter().find(|footprint| footprint.uuid == *parent)
+        board.footprints.iter().find(|footprint| footprint.uuid == *parent).map(|footprint| &**footprint)
     }
 
     fn closed_graphics(&mut self, board: &crate::pcb::board::Board, items: &[Selected], strategy: Strategy) -> ShapePolySet {

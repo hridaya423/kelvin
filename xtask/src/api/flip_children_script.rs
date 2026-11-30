@@ -43,7 +43,7 @@ fn symmetric_pad(pad: &Pad) -> bool {
 }
 
 fn footprint_of(board: &Board, id: Kiid) -> Footprint {
-    board.footprints.iter().find(|footprint| footprint.uuid == id).expect("the footprint stays").clone()
+    board.footprints.iter().find(|footprint| footprint.uuid == id).map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).expect("the footprint stays")
 }
 
 pub(super) fn run(

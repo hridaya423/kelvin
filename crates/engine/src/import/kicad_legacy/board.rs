@@ -296,7 +296,7 @@ impl LegacyBoard {
             if line.testline("$MODULE") {
                 let name = replace_illegal_file_name_chars(str_purge(line.c_str(7)));
                 let footprint = self.load_footprint(&from_utf8(&name))?;
-                self.board.footprints.push(footprint);
+                self.board.footprints.push(footprint.into());
             } else if line.testline("$DRAWSEGMENT") {
                 self.load_pcb_line()?;
             } else if line.testline("$EQUIPOT") {

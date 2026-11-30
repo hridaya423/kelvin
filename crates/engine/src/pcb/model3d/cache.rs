@@ -11,6 +11,7 @@ use rayon::prelude::*;
 
 use crate::geom::mmh3_hash::{Hash128, Mmh3Hash};
 use crate::pcb::footprint::Footprint;
+use crate::pcb::shared::Shared;
 use crate::project::env_vars::Environment;
 use crate::project::pcm::user_cache_base;
 use crate::project::Project;
@@ -90,7 +91,7 @@ impl ModelCache {
         self.entries.get(full).is_none_or(|entry| entry.mod_time != mod_time)
     }
 
-    pub fn preload_footprints(&mut self, footprints: &[Footprint]) {
+    pub fn preload_footprints(&mut self, footprints: &[Shared<Footprint>]) {
         let base_paths: Vec<String> = footprints.iter().map(|footprint| self.footprint_library_path(footprint)).collect();
         let requests: Vec<(&str, &str)> = footprints
             .iter()

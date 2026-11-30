@@ -9,7 +9,7 @@ Programs (`C:/kelvin-build/tmp-speed-ui/`):
 - `a20-before/kelvin-app.exe`: `perf` build of the start commit `52aab4c44`.
 - `a20-after/kelvin-app.exe`, `xtask.exe`, `board_mem.exe`: `perf` builds of `661564753` (the code; `f5039d908` changes only test and xtask sites).
 - `a20-start/board_mem.exe`: `board_mem` of the start commit, built from `git archive 52aab4c44` in `D:/kelvin/build/src-speed-ui-start` with its own build directory.
-- `a20-probe1` … `a20-probe7`: builds with temporary timers (never committed). `probe1` has the engine changes and the start commit's app code; `probe7` has all changes except the zone damage cut.
+- `a20-probe1` … `a20-probe7` (deleted after the measurement): builds with temporary timers (never committed). `probe1` has the engine changes and the start commit's app code; `probe7` has all changes except the zone damage cut.
 
 ## Tools
 
@@ -105,19 +105,33 @@ The "before" of this table is the `board_mem` of A16's branch (footprints alread
 
 ### Batch side (`board_mem`, jetson and vme-wren)
 
-BOARD_MEM_TABLE
+`a20-start/board_mem.exe` (start commit) against `a20-after/board_mem.exe`, `board_mem <board> 5`, runs 1 to 4 of each call (run 0 warms the cache).
+
+| Board | Measure | start | after | change |
+| --- | --- | ---: | ---: | ---: |
+| jetson | parse, median of 12 (start first in each pair, 5 to 6 compilers beside) | 0.168 s | 0.180 s | +7 % |
+| jetson | parse, median of 32 (after first in each pair, 3 to 5 compilers beside) | 0.167 s | 0.168 s | +0.6 % |
+| jetson | peak during parse | 221.7 MB | 221.7 MB | 0 |
+| jetson | model | 114.0 MB | 114.0 MB | 0 |
+| jetson | allocations | 1,850,439 | 1,850,778 | +339 (+0.02 %) |
+| vme-wren | parse, median of 12 (start first, 4 to 5 compilers beside) | 0.259 s | 0.256 s | −1 % |
+| vme-wren | peak during parse | 194.8 MB | 194.8 MB | 0 |
+| vme-wren | model | 125.9 MB | 125.9 MB | 0 |
+| vme-wren | allocations | 2,483,880 | 2,484,072 | +192 (+0.01 %) |
+
+The +7 % of the first jetson set follows the order of the calls: with the order reversed, the second program of each pair was again the slower one, and the medians are equal. The parse code itself did not change. The extra allocations are one `Arc` for each of the three lists of each parse piece (`piece_seed` and the `append` in `join_pieces` copy the empty shared list of the seed once). The connectivity peak over the model (`board_mem` line `connectivity`) varies from run to run in both programs (start 179 to 304 MB, after 185 to 373 MB), because the connectivity search runs on threads; its data sizes are equal (75.2 and 128.0 MB). No measure rises over 3 %.
 
 ## Proof of identical results
 
 - Snapshots (`snaps.py`, RTX, jetson, `a20-before` against `a20-after`): 0 different pixels in each of the 8 pairs (board, selection, menu, drag, dropped, edit-click, click-menu, click-end). Files `C:/kelvin-build/tmp-speed-ui/snaps/a20-before/*.png`, `.../a20-after/*.png`.
 - End state of the action run with Ctrl+S: `work-actions/end-a20-before-4070.png` against `end-a20-after-4070.png` 0 different pixels; the same for the UHD 770 pair: 0. Opened and judged `end-a20-after-4070.png`: U21 back with its ratsnest lines, the toasts "Undone", "Delete items" and "Saved" (21 files), the status "Saved".
-- Saved files of that run (`work-actions/kept-a20s-before` against `kept-a20s-after`): 24 files, 23 byte-identical; `power.kicad_sch` differs in line 11329 only (the random uuid of a table without uuid in the source file). The saved board differs from the source board, so the edits are in it.
+- Saved files of that run (`work-actions/kept-a20s-before` against `kept-a20s-after`, deleted after the comparison to keep the scratch folder under 500 MB): 24 files, 23 byte-identical; `power.kicad_sch` differs in line 11329 only (the random uuid of a table without uuid in the source file). The saved board differs from the source board, so the edits are in it.
 - Engine (`cargo test --profile perf -p kelvin-engine` built, every test program run directly by `tools/a20-engine-tests.sh`): library 2,810 pass, 1 fail, 16 ignored; the failure, `library::tests::migrating_a_legacy_library_writes_the_current_format_next_to_it` (`tests.rs:179`, a temporary folder of the process), passes when run again alone, and this item does not touch the library code. The 12 integration test programs: 100 pass, 0 fail. Among the library tests the new `a_ratsnest_rebuilt_on_its_thread_after_each_edit_equals_the_ratsnest_rebuilt_in_the_commit` (pic_programmer; two engines, in line and thread; the action script's edits: move, rotate, flip, undo, redo, lock, unlock, delete, undo, delete of a track; after each, the named ratsnest edges and the written board are equal): passes.
 - App (`kelvin-app --bin kelvin-app`, filters `move snap select pick click drag save autosave history props group board stage inspector undo connect ratsnest kiway vcs footprint component net`): 806 pass, 1 fail, 7 ignored. The failure is the known `select_actions_tests::a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in` (`C:/kelvin-build/tmp-shell` does not exist).
 - `perf` xtask (`a20-after/xtask.exe`, run directly with the environment of `.cargo/config.toml`):
   - `comments`: 0 forbidden in 0 files.
   - `pcb-roundtrip`: 602 identical (4 of them up to KiCad's heap-address order), 47 identical to the `kicad-cli` re-save only, 3 rejected by both, 0 different, 0 errors.
-  - `drc-compare`: DRC_RESULT
+  - `drc-compare`: boards equal 301, different 0, no oracle 6, errors 0 (the differences file is empty).
   - `zones-digest`: 26 of 26 equal to `C:/kelvin-build/tmp-speed-zones/runs/b2.txt` by digest and board name.
   - `connectivity-digest` on the 27 boards of `a20-conn-boards.txt`: 27 of 27 equal to `C:/kelvin-build/tmp-bench/clip/proof/con.out`. That file is the recorded proof of an earlier item (00:31 today), not a run of the start commit; no program of the start commit ran this gate.
 - `cargo check --profile perf --workspace --all-targets`: passes (at `f5039d908`).
@@ -134,6 +148,10 @@ The bar is 8.33 ms (RTX) and 16.7 ms (UHD 770). Every action frame is still over
 - **The component list, 4.4 to 6.6 ms**, when a footprint's reference, value, footprint id or path changes or the schematic changes.
 - **The board copy on a track edit, 4.3 ms**: the track vector (25,386 tracks) is one `Shared` vector. Chunks or `Vec<Shared<BoardTrack>>` would cut it; both change how hundreds of sites match on tracks, and the time did not allow it. A footprint edit copies 0.9 to 1.1 ms.
 - **The install frame after an edit, 100 to 300 ms**: `Renderer::sync` of the new scene (A19).
+
+## Clean-up
+
+The scratch folder is 476 MB: deleted the probe builds, the kept files of the action runs, the work board copy, and the superseded programs `a16-before`, `a16-after` and `a13-save` of this stream. The start-commit source copy `D:/kelvin/build/src-speed-ui-start` and its build directory `D:/kelvin/build/target-speed-ui-start` are deleted.
 
 ## Decisions
 

@@ -38,6 +38,7 @@ const PART_BUDGET_MS: f32 = 12.0;
 const MIN_PART_MS: f32 = 4.0;
 const FRAME_MS: f32 = 16.0;
 const GUESS_MS_PER_UNIT: f64 = 8.6e-6;
+const GUESS_MS_PER_UNIT_DISCRETE: f64 = 4.2e-7;
 const CLEAR_UNITS: f64 = 15_000.0;
 const LAYER_PIXELS_PER_UNIT: f64 = 110.0;
 const MEASURED_SHARE: f32 = 0.15;
@@ -113,6 +114,7 @@ pub struct Renderer {
     pending: Option<Pending>,
     camera: Option<Camera>,
     full_ms: Option<f32>,
+    guess_ms_per_unit: f64,
     ui_ms: [f32; 4],
     ui_at: usize,
     share: f32,
@@ -511,6 +513,7 @@ impl Renderer {
             pending: None,
             camera: None,
             full_ms: None,
+            guess_ms_per_unit: if device.adapter_info().device_type == wgpu::DeviceType::DiscreteGpu { GUESS_MS_PER_UNIT_DISCRETE } else { GUESS_MS_PER_UNIT },
             ui_ms: [0.0; 4],
             ui_at: 0,
             share: 0.0,

@@ -13,3 +13,6 @@ rayon = "1"
 png = "0.18"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 pollster = "1"
+
+[target.'cfg(windows)'.dependencies]
+wgpu-hal = { version = "30.0.1", features = ["dx12"] }

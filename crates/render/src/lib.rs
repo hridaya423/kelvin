@@ -14,3 +14,8 @@ pub use camera::Camera;
 pub use headless::{adapter_names, render_png, render_png_moves, render_rgba, render_timings, Edit, FrameTiming};
 pub use renderer::{CompositeTarget, Overflow, Renderer};
 pub use scene::{Corners, Emphasis, Encoded, Handle, Image, Knockout, LayerId, LayerStyle, Rgb, Scene, Shape};
+
+#[cfg(windows)]
+pub fn keep_compiled_shaders_in(directory: std::path::PathBuf) {
+    wgpu_hal::dx12::set_shader_cache_directory(directory);
+}

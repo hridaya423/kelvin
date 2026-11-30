@@ -1,6 +1,6 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::mem::{size_of, take};
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
 
 use kelvin_engine::pcb::board::Board;
@@ -20,9 +20,13 @@ struct Counting;
 static LIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
 static COUNT: AtomicUsize = AtomicUsize::new(0);
+static COUNTING: AtomicBool = AtomicBool::new(true);
 
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if !COUNTING.load(Relaxed) {
+            return unsafe { System.alloc(layout) };
+        }
         let live = LIVE.fetch_add(layout.size(), Relaxed) + layout.size();
         PEAK.fetch_max(live, Relaxed);
         COUNT.fetch_add(1, Relaxed);
@@ -30,11 +34,17 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if !COUNTING.load(Relaxed) {
+            return unsafe { System.dealloc(ptr, layout) };
+        }
         LIVE.fetch_sub(layout.size(), Relaxed);
         unsafe { System.dealloc(ptr, layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if !COUNTING.load(Relaxed) {
+            return unsafe { System.realloc(ptr, layout, new_size) };
+        }
         if new_size >= layout.size() {
             let live = LIVE.fetch_add(new_size - layout.size(), Relaxed) + new_size - layout.size();
             PEAK.fetch_max(live, Relaxed);
@@ -124,6 +134,33 @@ fn main() {
         let xml = xml.text();
         println!("xml {}", mb(xml.len()));
         stage("end");
+        return;
+    }
+    if args.first().map(String::as_str) == Some("time") {
+        let text = std::fs::read_to_string(&args[1]).expect("readable board");
+        let runs: usize = args.get(2).and_then(|text| text.parse().ok()).unwrap_or(3);
+        COUNTING.store(false, Relaxed);
+        for _ in 0..runs {
+            let started = Instant::now();
+            let board = kelvin_engine::pcb::parse_board(&text).expect("a board");
+            let parse = started.elapsed().as_secs_f64();
+            let started = Instant::now();
+            drop(board);
+            println!("parse {parse:.3} s, drop {:.3} s", started.elapsed().as_secs_f64());
+        }
+        return;
+    }
+    if args.first().map(String::as_str) == Some("lex") {
+        let text = std::fs::read_to_string(&args[1]).expect("readable board");
+        for _ in 0..3 {
+            let started = Instant::now();
+            let mut lexer = kelvin_engine::pcb::lexer::Lexer::new(&text);
+            let mut tokens = 0usize;
+            while lexer.next_tok().expect("a token") != kelvin_engine::pcb::lexer::Tok::Eof {
+                tokens += 1;
+            }
+            println!("lex {:.3} s, {tokens} tokens", started.elapsed().as_secs_f64());
+        }
         return;
     }
     let path = &args[0];

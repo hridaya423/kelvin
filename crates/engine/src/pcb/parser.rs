@@ -76,6 +76,8 @@ pub struct Parser<'a> {
     pub net_index: HashMap<String, i32>,
     pub undefined_layers: BTreeSet<String>,
     pub board: Option<Board>,
+    pub piece_nets: Option<usize>,
+    pub unsure: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -109,6 +111,8 @@ impl<'a> Parser<'a> {
             net_index: HashMap::new(),
             undefined_layers: BTreeSet::new(),
             board: None,
+            piece_nets: None,
+            unsure: false,
         }
     }
 
@@ -361,10 +365,7 @@ impl<'a> Parser<'a> {
         if tok == Tok::Number {
             let code = if on_copper { self.get_net_code(self.lx.parse_int_cur()).max(0) } else { 0 };
             self.need_right()?;
-            return Ok(match &self.board {
-                Some(board) => ((code as usize) < board.nets.len()).then_some(code),
-                None => Some(0),
-            });
+            return Ok(self.net_count(code).map(|count| ((code as usize) < count).then_some(code)).unwrap_or(Some(0)));
         }
         if !Lexer::is_symbol(tok) {
             return Err(self.lx.expecting("net name"));
@@ -376,6 +377,13 @@ impl<'a> Parser<'a> {
         let code = if self.board.is_some() { self.find_or_add_net(&name) } else { 0 };
         self.need_right()?;
         Ok(Some(code))
+    }
+
+    pub fn net_count(&mut self, code: i32) -> Option<usize> {
+        if self.piece_nets.is_some_and(|known| code >= known as i32) {
+            self.unsure = true;
+        }
+        self.board.as_ref().map(|board| board.nets.len())
     }
 
     pub fn find_or_add_net(&mut self, name: &str) -> i32 {

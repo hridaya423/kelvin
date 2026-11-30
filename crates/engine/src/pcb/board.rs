@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::kiid::Kiid;
 
+use super::board_pieces::is_piece_item;
 use super::embedded::{EmbeddedFile, EmbeddedFileType, EmbeddedFiles};
 use super::footprint::Footprint;
 use super::generator::Generator;
@@ -28,6 +29,7 @@ const BOARD_FILE_HOST_VERSION: i32 = 20200825;
 const DEFAULT_VARIANT_NAME: &str = "< Default >";
 const DEFAULT_COPPER_LAYER_COUNT: i32 = 2;
 const DEFAULT_USER_DEFINED_LAYER_COUNT: i32 = 4;
+const PIECE_TRIES: u32 = 4;
 
 #[derive(Debug, Clone)]
 pub struct Board {
@@ -258,10 +260,10 @@ struct ParsedLayer {
 }
 
 impl Parser<'_> {
-    pub fn parse_board_file(&mut self, board: Board) -> Result<Board> {
+    pub fn parse_board_file(&mut self, board: Board, piece_bytes: usize) -> Result<Board> {
         self.net_index = board.nets.iter().enumerate().map(|(code, name)| (name.clone(), code as i32)).collect();
         self.board = Some(board);
-        let result = self.parse_board_unchecked();
+        let result = self.parse_board_unchecked(piece_bytes);
         if self.too_recent {
             if let Err(error) = result {
                 return Err(PcbError {
@@ -280,139 +282,39 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn parse_board_unchecked(&mut self) -> Result<Board> {
+    fn parse_board_unchecked(&mut self, piece_bytes: usize) -> Result<Board> {
         self.parse_board_header()?;
         let mut properties = BTreeMap::new();
         let mut net_classes = BTreeSet::new();
-        while self.next()? != Tok::Right {
+        let mut piece_tries = if piece_bytes > 0 { PIECE_TRIES } else { 0 };
+        loop {
+            let before = self.lx.clone();
+            if self.next()? == Tok::Right {
+                break;
+            }
             if self.lx.cur_tok() != Tok::Left {
                 return Err(self.lx.expecting("("));
             }
+            let (open, open_line) = (self.lx.cur_start(), self.lx.line());
             self.next()?;
             let key = if self.is("page") && self.required_version <= 20200119 { Keyword::new("paper") } else { self.keyword() };
             if self.lx.cur_tok() != Tok::Symbol {
                 return Err(self.lx.error(format!("Unknown token '{key}'")));
             }
-            match key.as_str() {
-                "host" => {
-                    self.lx.need_symbol()?;
-                    self.board_mut().generator = self.text();
-                    if self.required_version < BOARD_FILE_HOST_VERSION {
-                        self.lx.need_symbol()?;
+            if piece_tries > 0 && is_piece_item(&key) {
+                piece_tries -= 1;
+                match self.parse_pieces(&before, open, open_line, piece_bytes) {
+                    Some(resume) => {
+                        self.lx = resume.lexer;
+                        if !resume.retry {
+                            piece_tries = 0;
+                        }
+                        continue;
                     }
-                    self.need_right()?;
+                    None => piece_tries = 0,
                 }
-                "generator" => {
-                    self.lx.need_symbol()?;
-                    self.board_mut().generator = self.text();
-                    self.need_right()?;
-                }
-                "generator_version" => {
-                    self.lx.need_symbol()?;
-                    self.need_right()?;
-                    self.check_version()?;
-                }
-                "general" => {
-                    self.check_version()?;
-                    self.parse_general_section()?;
-                }
-                "paper" => {
-                    let page = self.parse_page_info()?;
-                    self.board_mut().page = page;
-                }
-                "title_block" => {
-                    let block = self.parse_title_block()?;
-                    self.board_mut().title_block = block;
-                }
-                "layers" => self.parse_layers()?,
-                "setup" => self.parse_setup()?,
-                "property" => {
-                    self.lx.need_symbol()?;
-                    let name = self.text();
-                    self.lx.need_symbol()?;
-                    let value = self.text();
-                    self.need_right()?;
-                    properties.entry(name).or_insert(value);
-                }
-                "variants" => self.parse_variants()?,
-                "net" => self.parse_netinfo_item()?,
-                "net_class" => self.parse_net_class(&mut net_classes)?,
-                "gr_arc" | "gr_curve" | "gr_line" | "gr_poly" | "gr_circle" | "gr_rect" => {
-                    let shape = self.parse_pcb_shape(None)?;
-                    self.board_mut().drawings.push(Drawing::Shape(shape));
-                }
-                "gr_text" => {
-                    let text = self.parse_board_text()?;
-                    self.board_mut().drawings.push(Drawing::Text(text));
-                }
-                "dimension" => {
-                    let dimension = self.parse_dimension(None)?;
-                    self.board_mut().drawings.push(Drawing::Dimension(Box::new(dimension)));
-                }
-                "target" => {
-                    let target = self.parse_target()?;
-                    self.board_mut().drawings.push(Drawing::Target(target));
-                }
-                "gr_text_box" => {
-                    let textbox = self.parse_text_box(None)?;
-                    self.board_mut().drawings.push(Drawing::TextBox(Box::new(textbox)));
-                }
-                "image" => {
-                    let image = self.parse_reference_image()?;
-                    self.board_mut().drawings.push(Drawing::ReferenceImage(image));
-                }
-                "table" => {
-                    let table = self.parse_table(None)?;
-                    self.board_mut().drawings.push(Drawing::Table(table));
-                }
-                "barcode" => {
-                    let barcode = self.parse_barcode()?;
-                    self.board_mut().drawings.push(Drawing::Barcode(barcode));
-                }
-                "module" | "footprint" => {
-                    let footprint = self.parse_footprint_body(Vec::new())?;
-                    self.board_mut().footprints.push(footprint);
-                }
-                "segment" | "arc" => {
-                    if let Some(track) = self.parse_track(key == "arc")? {
-                        self.board_mut().tracks.push(BoardTrack::Track(track));
-                    }
-                }
-                "via" => {
-                    let via = self.parse_via()?;
-                    self.board_mut().tracks.push(BoardTrack::Via(via));
-                }
-                "embedded_fonts" => {
-                    let embedded = self.parse_bool()?;
-                    self.board_mut().embedded_fonts = embedded;
-                    self.need_right()?;
-                }
-                "embedded_files" => {
-                    let mut files = std::mem::take(&mut self.board_mut().embedded_files);
-                    self.parse_embedded_files(&mut files)?;
-                    self.board_mut().embedded_files = files;
-                }
-                "point" => {
-                    let point = self.parse_point()?;
-                    self.board_mut().points.push(point);
-                }
-                "zone" => {
-                    let zone = self.parse_zone()?;
-                    if zone.total_vertices() > 0 {
-                        self.board_mut().zones.push(zone);
-                    }
-                }
-                "group" => {
-                    let group = self.parse_group()?;
-                    self.board_mut().groups.push(group);
-                }
-                "generated" => {
-                    if let Some(generator) = self.parse_generator()? {
-                        self.board_mut().generators.push(generator);
-                    }
-                }
-                _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
             }
+            self.parse_board_item(&key, &mut properties, &mut net_classes)?;
         }
         self.board_mut().properties = properties;
         if !self.undefined_layers.is_empty() {
@@ -443,6 +345,130 @@ impl Parser<'_> {
         }
         board.fixup_embedded_data();
         Ok(board)
+    }
+
+    pub(super) fn parse_board_item(&mut self, key: &str, properties: &mut BTreeMap<String, String>, net_classes: &mut BTreeSet<String>) -> Result<()> {
+        match key {
+            "host" => {
+                self.lx.need_symbol()?;
+                self.board_mut().generator = self.text();
+                if self.required_version < BOARD_FILE_HOST_VERSION {
+                    self.lx.need_symbol()?;
+                }
+                self.need_right()?;
+            }
+            "generator" => {
+                self.lx.need_symbol()?;
+                self.board_mut().generator = self.text();
+                self.need_right()?;
+            }
+            "generator_version" => {
+                self.lx.need_symbol()?;
+                self.need_right()?;
+                self.check_version()?;
+            }
+            "general" => {
+                self.check_version()?;
+                self.parse_general_section()?;
+            }
+            "paper" => {
+                let page = self.parse_page_info()?;
+                self.board_mut().page = page;
+            }
+            "title_block" => {
+                let block = self.parse_title_block()?;
+                self.board_mut().title_block = block;
+            }
+            "layers" => self.parse_layers()?,
+            "setup" => self.parse_setup()?,
+            "property" => {
+                self.lx.need_symbol()?;
+                let name = self.text();
+                self.lx.need_symbol()?;
+                let value = self.text();
+                self.need_right()?;
+                properties.entry(name).or_insert(value);
+            }
+            "variants" => self.parse_variants()?,
+            "net" => self.parse_netinfo_item()?,
+            "net_class" => self.parse_net_class(net_classes)?,
+            "gr_arc" | "gr_curve" | "gr_line" | "gr_poly" | "gr_circle" | "gr_rect" => {
+                let shape = self.parse_pcb_shape(None)?;
+                self.board_mut().drawings.push(Drawing::Shape(shape));
+            }
+            "gr_text" => {
+                let text = self.parse_board_text()?;
+                self.board_mut().drawings.push(Drawing::Text(text));
+            }
+            "dimension" => {
+                let dimension = self.parse_dimension(None)?;
+                self.board_mut().drawings.push(Drawing::Dimension(Box::new(dimension)));
+            }
+            "target" => {
+                let target = self.parse_target()?;
+                self.board_mut().drawings.push(Drawing::Target(target));
+            }
+            "gr_text_box" => {
+                let textbox = self.parse_text_box(None)?;
+                self.board_mut().drawings.push(Drawing::TextBox(Box::new(textbox)));
+            }
+            "image" => {
+                let image = self.parse_reference_image()?;
+                self.board_mut().drawings.push(Drawing::ReferenceImage(image));
+            }
+            "table" => {
+                let table = self.parse_table(None)?;
+                self.board_mut().drawings.push(Drawing::Table(table));
+            }
+            "barcode" => {
+                let barcode = self.parse_barcode()?;
+                self.board_mut().drawings.push(Drawing::Barcode(barcode));
+            }
+            "module" | "footprint" => {
+                let footprint = self.parse_footprint_body(Vec::new())?;
+                self.board_mut().footprints.push(footprint);
+            }
+            "segment" | "arc" => {
+                if let Some(track) = self.parse_track(key == "arc")? {
+                    self.board_mut().tracks.push(BoardTrack::Track(track));
+                }
+            }
+            "via" => {
+                let via = self.parse_via()?;
+                self.board_mut().tracks.push(BoardTrack::Via(via));
+            }
+            "embedded_fonts" => {
+                let embedded = self.parse_bool()?;
+                self.board_mut().embedded_fonts = embedded;
+                self.need_right()?;
+            }
+            "embedded_files" => {
+                let mut files = std::mem::take(&mut self.board_mut().embedded_files);
+                self.parse_embedded_files(&mut files)?;
+                self.board_mut().embedded_files = files;
+            }
+            "point" => {
+                let point = self.parse_point()?;
+                self.board_mut().points.push(point);
+            }
+            "zone" => {
+                let zone = self.parse_zone()?;
+                if zone.total_vertices() > 0 {
+                    self.board_mut().zones.push(zone);
+                }
+            }
+            "group" => {
+                let group = self.parse_group()?;
+                self.board_mut().groups.push(group);
+            }
+            "generated" => {
+                if let Some(generator) = self.parse_generator()? {
+                    self.board_mut().generators.push(generator);
+                }
+            }
+            _ => return Err(self.lx.error(format!("Unknown token '{key}'"))),
+        }
+        Ok(())
     }
 
     fn parse_board_header(&mut self) -> Result<()> {

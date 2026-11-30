@@ -31,6 +31,7 @@ impl std::error::Error for PcbError {}
 
 pub type Result<T> = std::result::Result<T, PcbError>;
 
+#[derive(Clone)]
 pub struct Lexer<'a> {
     src: &'a [u8],
     next: usize,
@@ -144,6 +145,30 @@ impl<'a> Lexer<'a> {
             knows_bar: false,
             comments_are_tokens: false,
         }
+    }
+
+    pub fn source(&self) -> &'a [u8] {
+        self.src
+    }
+
+    pub fn cur_start(&self) -> usize {
+        self.cur_start
+    }
+
+    pub fn line(&self) -> usize {
+        self.line
+    }
+
+    pub fn resume_after_right(&mut self, at: usize, line: usize, line_start: usize) {
+        self.next = at;
+        self.line = line;
+        self.line_start = line_start;
+        self.at_line_start = false;
+        self.cur_tok = Tok::Right;
+        self.prev_tok = Tok::Right;
+        self.cur_start = at;
+        self.cur_end = at;
+        self.decoded = None;
     }
 
     pub fn knows_bar(&self) -> bool {

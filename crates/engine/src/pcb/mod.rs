@@ -3,6 +3,7 @@
 pub mod barcode;
 pub mod barcode_geom;
 pub mod board;
+mod board_pieces;
 pub mod board_bbox;
 pub mod board_connected_item;
 pub mod board_outline;
@@ -126,7 +127,7 @@ pub fn parse_footprint(source: &str) -> Result<Footprint, PcbError> {
 }
 
 pub fn parse_board(source: &str) -> Result<board::Board, PcbError> {
-    parse_board_from(source, board::Board::default())
+    parse_board_from(source, board::Board::default(), board_pieces::PIECE_BYTES)
 }
 
 pub fn parse_board_items(board: &board::Board, text: &str) -> Result<board::Board, PcbError> {
@@ -138,11 +139,11 @@ pub fn parse_board_items(board: &board::Board, text: &str) -> Result<board::Boar
     let header = written.trim_end().strip_suffix(')').expect("the header ends with its closing parenthesis");
     let header_lines = header.matches('\n').count();
     let seed = board::Board { nets: board.nets.clone(), ..board::Board::default() };
-    parse_board_from(&format!("{header}{text}\n)"), seed)
+    parse_board_from(&format!("{header}{text}\n)"), seed, board_pieces::PIECE_BYTES)
         .map_err(|error| PcbError { line: error.line.saturating_sub(header_lines), ..error })
 }
 
-fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, PcbError> {
+pub(crate) fn parse_board_from(source: &str, board: board::Board, piece_bytes: usize) -> Result<board::Board, PcbError> {
     let mut parser = Parser::new(source);
     parser.lx.read_comment_lines()?;
     match parser.lx.cur_tok() {
@@ -154,7 +155,7 @@ fn parse_board_from(source: &str, board: board::Board) -> Result<board::Board, P
     if !parser.is("kicad_pcb") {
         return Err(parser.lx.error(format!("Unknown token '{}'", parser.lx.text())));
     }
-    parser.parse_board_file(board)
+    parser.parse_board_file(board, piece_bytes)
 }
 
 pub fn is_valid_board_header(source: &str) -> bool {

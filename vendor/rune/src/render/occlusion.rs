@@ -39,7 +39,7 @@ fn empty(r: &Px) -> bool { r[2] <= r[0] || r[3] <= r[1] }
 fn meet(a: &Px, b: &Px) -> Px { [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])] }
 
 /// `r` without `o`, as up to four rectangles.
-fn subtract(r: &Px, o: &Px, out: &mut Vec<Px>) {
+pub(super) fn subtract(r: &Px, o: &Px, out: &mut Vec<Px>) {
     let m = meet(r, o);
     if empty(&m) {
         out.push(*r);
@@ -85,7 +85,7 @@ pub(super) fn reach(i: &Instance) -> Px {
 /// its corners' reach, and inside its clip and the clip's corners, with a margin of a pixel that
 /// keeps interpolation error out. A band window (negative `uv.z`) draws only part of its
 /// rectangle; a faded clip edge lets the pixels under it through.
-fn opaque_fill(i: &Instance) -> Option<Px> {
+pub(super) fn opaque_fill(i: &Instance) -> Option<Px> {
     opaque_bands(i).map(|[wide, tall]| meet(&wide, &tall))
 }
 

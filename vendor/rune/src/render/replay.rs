@@ -20,8 +20,13 @@ use wgpu::util::DeviceExt;
 const HELD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
 const WGSL: &str = "
-struct Quad { @location(0) rect: vec4<f32>, @location(1) at: vec4<f32> };
-struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) shift: vec2<f32> };
+struct Quad { @location(0) rect: vec4<f32>, @location(1) at: vec4<f32>, @location(2) colour: vec4<f32> };
+struct Out {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) @interpolate(flat) shift: vec2<f32>,
+    @location(1) @interpolate(flat) colour: vec4<f32>,
+    @location(2) @interpolate(flat) constant: f32,
+};
 @group(0) @binding(0) var held: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> viewport: vec4<f32>;
 fn place(vi: u32, xy: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
@@ -32,15 +37,26 @@ fn place(vi: u32, xy: vec2<f32>, size: vec2<f32>) -> vec4<f32> {
     var o: Out;
     o.pos = place(vi, q.rect.xy, q.rect.zw);
     o.shift = q.at.xy - q.rect.xy;
+    o.colour = q.colour;
+    o.constant = q.at.z;
+    return o;
+}
+@vertex fn vs_zero(@builtin(vertex_index) vi: u32, q: Quad) -> Out {
+    var o = vs(vi, q);
+    if (q.at.z > 0.5) { o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0); }
     return o;
 }
 @vertex fn vs_pack(@builtin(vertex_index) vi: u32, q: Quad) -> Out {
     var o: Out;
     o.pos = place(vi, q.at.xy, q.rect.zw);
+    if (q.at.z > 0.5) { o.pos = vec4<f32>(-2.0, -2.0, 0.0, 1.0); }
     o.shift = q.rect.xy - q.at.xy;
+    o.colour = q.colour;
+    o.constant = 0.0;
     return o;
 }
 @fragment fn fs(o: Out) -> @location(0) vec4<f32> {
+    if (o.constant > 0.5) { return o.colour; }
     return textureLoad(held, vec2<i32>(floor(o.pos.xy + o.shift)), 0);
 }
 @fragment fn zero(o: Out) -> @location(0) vec4<f32> {
@@ -63,6 +79,9 @@ const STILL_FRAMES: u32 = 8;
 const QUICK_LAYOUT: usize = 512;
 /// The kept pixels that one frame fills at most (at least one run).
 const FILL_BUDGET: i64 = 256 * 1024;
+/// A smaller inside of an opaque rectangle is kept in the texture with the rest of it.
+const MIN_CONSTANT: i64 = 256;
+const QUAD_FLOATS: usize = 12;
 
 #[derive(Default)]
 pub(super) struct Replay {
@@ -111,10 +130,16 @@ struct Gpu {
     layout: wgpu::BindGroupLayout,
     texture: Option<(wgpu::Texture, wgpu::TextureView)>,
     group: Option<wgpu::BindGroup>,
-    /// One quad for each strip: where it is in the window, and where it is in the texture. The
-    /// strips of slot `s` are `quad_at[s]..quad_at[s + 1]`.
+    /// One quad for each strip: where it is in the window, and where it is in the texture; or for
+    /// the inside of an opaque rectangle, its colour. The quads of slot `s` are
+    /// `quad_at[s]..quad_at[s + 1]`.
     quads: Option<wgpu::Buffer>,
     quad_at: Vec<u32>,
+    /// The parts of slot `s` kept in the texture, `kept[kept_at[s]..kept_at[s + 1]]`, and whether
+    /// it fills inside a scissor on each.
+    kept: Vec<Px>,
+    kept_at: Vec<u32>,
+    scissored: Vec<bool>,
     /// The held instances, drawn into the scratch target by slot.
     instances: Option<wgpu::Buffer>,
     scratch: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup)>,
@@ -155,6 +180,14 @@ fn empty(r: &Px) -> bool {
 
 fn area(r: &Px) -> i64 {
     (r[2] - r[0]).max(0) * (r[3] - r[1]).max(0)
+}
+
+/// The pixels where a plain opaque rectangle without a border returns its `fill` exactly: its
+/// coverage and its clip's are both exactly 1 there (the cull's opaque fill), and the uber shader
+/// returns `fill * 1.0 * 1.0`.
+fn constant_inside(i: &Instance, target: &Px) -> Option<Px> {
+    if i.params[1] != KIND_RECT || i.params[0] != 0.0 { return None; }
+    super::occlusion::opaque_fill(i).map(|o| [o[0].max(target[0]), o[1].max(target[1]), o[2].min(target[2]), o[3].min(target[3])]).filter(|o| !empty(o))
 }
 
 fn parts<'a>(pieces: &'a [Px], at: &[u32], k: usize) -> &'a [Px] {
@@ -357,6 +390,10 @@ impl Renderer {
         gpu.runs.clear();
         gpu.run_px.clear();
         gpu.quad_at.clear();
+        gpu.kept.clear();
+        gpu.kept_at.clear();
+        gpu.kept_at.push(0);
+        gpu.scissored.clear();
         let (columns, rows) = ((target[2] + CELL - 1) / CELL, (target[3] + CELL - 1) / CELL);
         let mut used = vec![false; (columns * rows) as usize];
         let mut touched: Vec<usize> = Vec::new();
@@ -364,14 +401,31 @@ impl Renderer {
             let (x0, y0, x1, y1) = (q[0] / CELL, q[1] / CELL, (q[2] - 1) / CELL, (q[3] - 1) / CELL);
             (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (y * columns + x) as usize))
         };
-        let mut quads: Vec<[f32; 8]> = Vec::new();
+        let mut quads: Vec<[f32; QUAD_FLOATS]> = Vec::new();
         let mut run_start = 0usize;
         let mut run_px = 0i64;
         for slot in 0..r.held.len() {
+            let i = &r.held[slot];
             let pieces = parts(&r.held_pieces, &r.held_piece_at, slot);
-            let whole = [quad_px(&r.held[slot], target)];
-            let writes: &[Px] = if r.held_cut[slot] { pieces } else { &whole };
-            let px = pieces.iter().map(area).sum::<i64>();
+            gpu.quad_at.push(quads.len() as u32);
+            let inside = constant_inside(i, target);
+            let first = gpu.kept.len();
+            for p in pieces {
+                let c = inside.map(|o| [p[0].max(o[0]), p[1].max(o[1]), p[2].min(o[2]), p[3].min(o[3])]).filter(|c| area(c) >= MIN_CONSTANT);
+                let Some(c) = c else {
+                    gpu.kept.push(*p);
+                    continue;
+                };
+                quads.push([c[0] as f32, c[1] as f32, (c[2] - c[0]) as f32, (c[3] - c[1]) as f32, 0.0, 0.0, 1.0, 0.0, i.fill[0], i.fill[1], i.fill[2], i.fill[3]]);
+                super::occlusion::subtract(p, &c, &mut gpu.kept);
+            }
+            let scissored = r.held_cut[slot] || gpu.kept[first..] != *pieces;
+            gpu.kept_at.push(gpu.kept.len() as u32);
+            gpu.scissored.push(scissored);
+            let kept = &gpu.kept[first..];
+            let whole = [quad_px(i, target)];
+            let writes: &[Px] = if scissored { kept } else { &whole };
+            let px = kept.iter().map(area).sum::<i64>();
             let overlaps = writes.iter().filter(|w| !empty(w)).any(|w| cells(w).any(|c| used[c]));
             if slot > run_start && (overlaps || run_px + px > FILL_BUDGET) {
                 gpu.runs.push(run_start as u32..slot as u32);
@@ -387,12 +441,11 @@ impl Renderer {
                 }
             }
             run_px += px;
-            gpu.quad_at.push(quads.len() as u32);
-            for p in pieces {
+            for p in kept {
                 let mut y = p[1];
                 while y < p[3] {
                     let h = STRIP.min(p[3] - y);
-                    quads.push([p[0] as f32, y as f32, (p[2] - p[0]) as f32, h as f32, 0.0, 0.0, 0.0, 0.0]);
+                    quads.push([p[0] as f32, y as f32, (p[2] - p[0]) as f32, h as f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
                     y += h;
                 }
             }
@@ -401,7 +454,7 @@ impl Renderer {
         gpu.runs.push(run_start as u32..r.held.len() as u32);
         gpu.run_px.push(run_px);
         let width = viewport.0 as f32;
-        let mut order: Vec<usize> = (0..quads.len()).collect();
+        let mut order: Vec<usize> = (0..quads.len()).filter(|&q| quads[q][6] == 0.0).collect();
         order.sort_unstable_by(|&a, &b| quads[b][3].total_cmp(&quads[a][3]).then(quads[b][2].total_cmp(&quads[a][2])));
         let (mut x, mut y, mut row) = (0.0f32, 0.0f32, 0.0f32);
         for q in order {
@@ -505,9 +558,9 @@ impl Renderer {
                 entry_point: Some(vertex),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 32,
+                    array_stride: (QUAD_FLOATS * 4) as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4],
                 })],
             },
             primitive: metallib::uber_primitive(),
@@ -523,7 +576,7 @@ impl Renderer {
             cache: None,
         });
         let pipeline = quad_pipeline("vs", "fs", self.format, Some(Blend::SourceOver.state()));
-        let zero = quad_pipeline("vs", "zero", HELD_FORMAT, None);
+        let zero = quad_pipeline("vs_zero", "zero", HELD_FORMAT, None);
         let pack = quad_pipeline("vs_pack", "fs", HELD_FORMAT, None);
         let fill = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("kept instance fill"),
@@ -547,7 +600,7 @@ impl Renderer {
             cache: None,
         });
         Gpu { format: self.format, uber: self.pipeline.clone(), pipeline, fill, zero, pack, layout, texture: None, group: None, quads: None,
-            quad_at: Vec::new(), instances: None, scratch: None, texture_size: (0, 0), runs: Vec::new(), run_px: Vec::new() }
+            quad_at: Vec::new(), kept: Vec::new(), kept_at: Vec::new(), scissored: Vec::new(), instances: None, scratch: None, texture_size: (0, 0), runs: Vec::new(), run_px: Vec::new() }
     }
 
     /// Fills this frame's planned runs: each run's held instances draw into the scratch target
@@ -588,8 +641,8 @@ impl Renderer {
                 pass.set_vertex_buffer(0, held.slice(..));
                 let mut slot = slots.start;
                 while slot < slots.end {
-                    if r.held_cut[slot as usize] {
-                        for p in parts(&r.held_pieces, &r.held_piece_at, slot as usize) {
+                    if gpu.scissored[slot as usize] {
+                        for p in parts(&gpu.kept, &gpu.kept_at, slot as usize) {
                             pass.set_scissor_rect(p[0] as u32, p[1] as u32, (p[2] - p[0]) as u32, (p[3] - p[1]) as u32);
                             pass.draw(0..4, slot..slot + 1);
                         }
@@ -598,7 +651,7 @@ impl Renderer {
                         continue;
                     }
                     let start = slot;
-                    while slot < slots.end && !r.held_cut[slot as usize] { slot += 1; }
+                    while slot < slots.end && !gpu.scissored[slot as usize] { slot += 1; }
                     pass.draw(0..4, start..slot);
                 }
             }

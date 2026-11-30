@@ -26,6 +26,7 @@ pub(crate) mod gpu_events;
 mod gpu_loss;
 pub(crate) mod layer_blur;
 mod layers;
+mod occlusion;
 mod metallib;
 mod outlines;
 mod pass;
@@ -787,6 +788,8 @@ pub struct Renderer {
     backdrops: Vec<Backdrop>,
     /// The last prepared frame had an effect reading the backdrop: a rest keeps the copies.
     backdrop_used: bool,
+    /// Instances of the window's pass that later opaque ones cover.
+    occlusion: occlusion::Occlusion,
     /// Pipelines and pyramid for backdrop blur records, built on the first one.
     backdrop_blur: Option<backdrop_blur::BackdropBlur>,
     /// Which lazily built pipelines the device took (`breaker`).
@@ -888,6 +891,7 @@ impl Renderer {
         self.encode_layers_with_backdrop(encoder, hook);
         let clear = wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 };
         self.draw_target_range_with(encoder, view, self.format, wgpu::LoadOp::Clear(clear), 0..self.count, hook);
+        self.draw_kept(encoder, view, self.format);
     }
 
     /// Draws `range` into `view` (opening the pass with `load`), splitting the pass on `encoder`
@@ -960,7 +964,15 @@ impl Renderer {
         self.draw_instances(pass, format, cursor..range.end, target);
     }
 
-    fn draw_instances(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat, range: std::ops::Range<u32>, target: Option<usize>) {
+    fn draw_instances(&self, pass: &mut ActivePass<'_, '_>, format: wgpu::TextureFormat, range: std::ops::Range<u32>, target: Option<usize>) {
+        if target.is_none() && !self.occlusion.hidden.is_empty() && !self.occlusion.whole.load(std::sync::atomic::Ordering::Relaxed) {
+            self.draw_shown(pass, format, range);
+        } else {
+            self.draw_batches(pass, format, range, target);
+        }
+    }
+
+    fn draw_batches(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat, range: std::ops::Range<u32>, target: Option<usize>) {
         if range.is_empty() {
             return;
         }
@@ -1098,7 +1110,7 @@ impl Offscreen {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());

@@ -238,6 +238,7 @@ impl Renderer {
         }
         // The first page's texture grows with what its shelves hold; a new one starts empty, so
         // every placed row goes up again and every GPU-filled mask is filled again (`invalidate`).
+        let atlas_moved = atlas.dirty.is_some() || atlas.pages.iter().any(|p| p.dirty.is_some()) || atlas.pages.len() != self.atlas_pages.len();
         let rows = atlas.page_rows(0);
         if rows > self.atlas.height() {
             let height = rows.next_power_of_two().clamp(ATLAS_START_ROWS, ATLAS_SIZE);
@@ -269,6 +270,7 @@ impl Renderer {
         if atlas_changed { self.images_changed(); }
         self.upload_outlines(device, &staging, atlas);
         self.fill_atlas(device, queue, &staging, atlas);
+        let atlas_moved = atlas_moved || self.fills.lock().unwrap().is_some();
         if instances.len() > self.capacity {
             self.capacity = instances.len().next_power_of_two();
             self.instances = Self::instance_buffer(device, self.capacity);
@@ -312,6 +314,7 @@ impl Renderer {
             }
         }
         self.prepare_backdrop_blur(device, queue, viewport);
+        self.find_hidden(device, instances, viewport, atlas_moved, byte_source);
         #[cfg(all(feature = "alloc-sites", not(target_arch = "wasm32")))]
         self.report_pools();
     }

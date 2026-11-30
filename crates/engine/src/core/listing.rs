@@ -3,7 +3,9 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use crate::kiid::Kiid;
+use crate::pcb::board::Board;
 use crate::pcb::layer::{Lset, PcbLayerId, parse_hex_bits};
+use crate::project::Project;
 use crate::sch::common::KiidPath;
 use crate::sch::connectivity::netclass::NetClasses;
 use crate::sch::field::FieldId;
@@ -85,7 +87,11 @@ pub fn components(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
 
 pub fn layers(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
     let Some((_, board)) = engine.design().board.as_ref() else { return Ok(json!({ "layers": [] })) };
-    let local = engine.project.as_ref().and_then(|project| project.local_settings.as_ref()).map(|local| local.board());
+    Ok(board_layers(board, engine.project.as_ref()))
+}
+
+pub fn board_layers(board: &Board, project: Option<&Project>) -> Value {
+    let local = project.and_then(|project| project.local_settings.as_ref()).map(|local| local.board());
     let visible = local
         .as_ref()
         .and_then(|local| parse_hex_bits(&local.visible_layers, 128))
@@ -107,14 +113,14 @@ pub fn layers(engine: &Engine, _: &Args) -> Result<Value, CommandError> {
         .collect();
     let active = local.as_ref().map_or(0, |local| local.active_layer);
     let active = if board.enabled_layers.contains(PcbLayerId(active as i32)) { active } else { 0 };
-    Ok(json!({
+    json!({
         "layers": layers,
         "copper_layers": board.copper_layer_count,
         "active": active,
         "opacity": local.as_ref().map(|local| local.opacity).unwrap_or_default(),
         "high_contrast_mode": local.as_ref().map_or(0, |local| local.high_contrast_mode),
         "visible_items": local.as_ref().map(|local| local.visible_items.clone()).unwrap_or_default(),
-    }))
+    })
 }
 
 pub fn history(engine: &Engine, _: &Args) -> Result<Value, CommandError> {

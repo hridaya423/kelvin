@@ -865,6 +865,10 @@ impl State {
         self.install(open::open(path, self.look(), None).unwrap());
     }
 
+    pub(crate) fn waits_for_loads(&self) -> bool {
+        self.loads_wait
+    }
+
     pub(crate) fn install(&mut self, mut opened: Opened) {
         self.finish_saving();
         self.rebuilding = None;

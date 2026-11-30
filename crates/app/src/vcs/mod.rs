@@ -470,7 +470,7 @@ impl State {
         };
         self.vcs.busy = busy;
         self.vcs.job = Some(receive);
-        if rune::is_headless() {
+        if rune::is_headless() && self.waits_for_loads() {
             work();
             self.vcs_take();
             return;

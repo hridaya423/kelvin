@@ -751,6 +751,15 @@ impl Scene {
         self.index();
     }
 
+    pub fn adopt_hit_index(&mut self, built: Scene) {
+        let same = Arc::ptr_eq(&self.slots, &built.slots)
+            && self.layers.len() == built.layers.len()
+            && self.layers.iter().zip(&built.layers).all(|(a, b)| Arc::ptr_eq(&a.prims.items, &b.prims.items) && Arc::ptr_eq(&a.tris.items, &b.tris.items));
+        if same && let Some(index) = built.index.into_inner() {
+            let _ = self.index.set(index);
+        }
+    }
+
     pub fn hit_test(&self, at: V2, slop: i32) -> Vec<(Handle, f64)> {
         self.hits(at, slop, &|_| true, false)
     }

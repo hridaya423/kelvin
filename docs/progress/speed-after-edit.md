@@ -2,7 +2,7 @@
 
 Branch `speed/after-edit` (from `dev` `1bc7ce55a`), worktree `t3-3fc94123-f41b2bd724aec0fa`. Build directory `C:/kelvin-build/target-speed-ui` (profile `perf` only), scratch `C:/kelvin-build/tmp-speed-ui`. Board: jetson-agx-thor-baseboard, a fresh copy for each run.
 
-Programs: "before" is a `perf` build of `1bc7ce55a` (`C:/kelvin-build/tmp-speed-ui/a13-before/kelvin-app.exe`). "After" is a `perf` build of `b97b807e4` (`C:/kelvin-build/tmp-speed-ui/a13-after2/kelvin-app.exe`); `961412507` adds only a test.
+Programs: "before" is a `perf` build of `1bc7ce55a` (`C:/kelvin-build/tmp-speed-ui/a13-before/kelvin-app.exe`). "After" is a `perf` build of `b97b807e4` (`C:/kelvin-build/tmp-speed-ui/a13-after2/kelvin-app.exe`); `961412507` adds only a test. "Save" is a `perf` build of `9bc84deea` plus one temporary timer line in `Design::pcb_mut` (`C:/kelvin-build/tmp-speed-ui/a13-save/kelvin-app.exe`; the timer only prints).
 
 ## The tools
 
@@ -29,6 +29,7 @@ Programs: "before" is a `perf` build of `1bc7ce55a` (`C:/kelvin-build/tmp-speed-
    - Before the first full frame (scene setups) and without a waker (unit tests) the rebuild stays on the frame, as before.
    - `Pcb::picks` and `Pcb::nets` are behind `Arc`, so the carry clones no map on the frame.
 3. **No schematic refresh for a board-only edit** (`c60a174d0`, `State::refresh_after`, `board_only`). When every change of the diff names the board document, `refresh` keeps the `Sheets` state and the sheet scene: both are functions of the schematic and the project, which the diff did not touch. Used by `engine_apply`, `history_apply` and the properties panel (`inspector::edit::send`); the other callers of `refresh` are unchanged.
+5. **The explicit Save writes the board on a thread** (`9bc84deea`). Engine: `Engine::save_board_later` is `save` except for the board: it names the board file in the written list at its place, marks the board saved, and returns a `BoardWrite` (path and `Arc<Board>`); `BoardWrite::write` formats and writes it with the same `write_replacing`. `Engine::save` is unchanged; `Engine::mark_unsaved` puts the board back when the write fails. App (`State::save`): the board is written on the thread `kelvin-save`; when it ends (`take_saved`, `finish_saving`) the app runs the old save tail: the "Saved" toast with the same file list, the dirty flag (now read from the engine, so an edit made during the write keeps it set), `autosave_saved`, the VCS refresh, the project backup. A failed write shows "Not saved" and marks the board unsaved. A new save, a project open (`open_project`, `install`), `reopen`, every VCS job (`vcs_spawn`) and the kiway save mail (`save_now`, which answers "success") wait for the write first; the drop of `State` joins it. Without a waker or before the first frame the save stays on the frame. Headless runs wait for the write at the next poll and log `kelvin: headless save wait`.
 4. **The lookups start at open** (`c60a174d0`, `shell/open.rs`): `prepare_board_lookups_later` runs in the open thread right after `Engine::open`, beside the scene build, and no longer at install.
 
 ## Numbers (jetson, 2026-11-30 02:20 to 02:50, back to back, before against after)
@@ -50,6 +51,9 @@ Frame CPU in ms. "Action" is the worst frame of the action; "install" is the wor
 | undo of the delete | 2,888 (then 1,671) | 432 / 192 | 3,373 | 406 / 282 |
 | delete of a track segment | 3,878 (then 2,116) | 137 / 272 | 3,586 | 214 / 246 |
 | the second autosave (about 11.6 s) | 2,228 | none over 30 | 2,252 | none over 30 |
+| explicit Save (Ctrl+S, all 21 files: the schematic is upgraded) | 1,593 | 364 (then 35; the board write, 1,670 ms, on the thread) | 1,723 | 434 (then 31; the write, 1,902 ms, on the thread) |
+
+The Save row comes from the "save" program (`9bc84deea`), with 6 (RTX) and 4 (UHD 770) compiler processes beside it; the other rows of that run match the "after" column within the load noise.
 
 ### Edit loop (`edit_loop.py`)
 
@@ -80,7 +84,7 @@ Timers after the change (RTX, `a13-wip2-probed.patch`): drop frame = engine `app
 
 ## Still over the bar, with the measured cause
 
-- **The action frame of an edit, 140 to 430 ms.** The engine commit (`apply_batch`) 100 to 180 ms is the largest part; not profiled inside this item (no engine build fitted the disk floor). The rest: `Document::from_engine` 31 to 60 ms, `set_selection` 15 to 20 ms, `Pcb::repaint` 5 to 12 ms.
+- **The action frame of an edit, 140 to 430 ms.** The largest part is the engine commit (`apply_batch`, 100 to 180 ms), and nearly all of it is one clone of the whole board: a temporary timer in `Design::pcb_mut` measured `Arc::make_mut` at 89 to 179 ms on each edit of the action run (615 ms on the undo of the delete). The clone happens because the shown `Pcb`, the connectivity and rebuild threads and the engine's lookup caches hold the old `Arc<Board>` (A12's copy on write). The cure is in `crates/engine`: board lists whose items are shared (an `Arc` per footprint, or chunks), so that a write copies only the edited item. Not done here: it changes the board model that every engine file reads. The rest of the frame: `Document::from_engine` 31 to 60 ms, `set_selection` 15 to 20 ms, `Pcb::repaint` 5 to 12 ms.
 - **The install frame, 130 to 280 ms**: `Renderer::sync` uploads the whole new scene (110 to 167 ms). That is `crates/render` (A3e's area). The function this needs, for A3e or a later item:
 
   ```rust
@@ -90,7 +94,7 @@ Timers after the change (RTX, `a13-wip2-probed.patch`): drop frame = engine `app
   ```
 
   Behaviour: `uploaded` is the scene whose content the renderer holds now. For each layer at the same index with the same capacity, mark dirty only the ranges of `prims`, `tris`, `emphasis`, `lods` and `tints` whose bytes differ from `uploaded`, and the palette and images only when they differ; a layer that is new or changed in size stays dirty whole. The app calls it at install, with the shown scene, before the swap (or on the rebuild thread against a copy, then adds the ranges that the shown scene marked since). After it, `Renderer::sync` writes only the changed ranges, and the drawn pixels are the same as after a full upload.
-- **The explicit Save, 1.6 to 2.1 s on one frame** (RTX, jetson; before 1,593 ms, after 2,092 ms in the same run, with other load). `Engine::save` formats and writes each modified document on the frame. Moving it needs a split of `Engine::save` in `crates/engine` (write the board from its `Arc` on a thread, mark the documents saved when the write ends, run `autosave_saved`, the VCS refresh and the project backup after it). Not done: see "Decisions".
+- **The explicit Save frame, 364 ms (RTX) and 434 ms (UHD 770)**: the 20 schematic sheets, which the save upgrades from format 20250114, and the project file are formatted and written on the frame. A schematic has no shared snapshot (`Schematic` is not behind an `Arc`), so its write cannot move to a thread without a copy; a save after board edits keeps only the small files on the frame.
 - **Drag frames** (not this item): RTX p50 11 to 13 ms.
 
 ## Decisions
@@ -99,14 +103,23 @@ Timers after the change (RTX, `a13-wip2-probed.patch`): drop frame = engine `app
 - The rebuild thread runs only after the first full frame: scene setups that edit before the first frame keep the old frame path and draw as before.
 - Hover may use the old pick data until the install (at most the rebuild time, 0.3 to 2.3 s on jetson). A press or a key waits for the install, so a pick, a tool start or an edit never uses old data.
 - An added item (undo of a delete, paste) shows at the install, not on the action frame: the old scene has no handles for it.
-- The explicit Save stays on the frame: its split touches `Engine::save` and the order of the save tail (autosave cleanup, VCS status, backup zip), and the engine build did not fit the disk floor in the time left.
+- The explicit Save shows no extra busy toast: the status keeps "Edited" until the write ends, then the "Saved" toast comes as before. A toast of its own would change the toasts that the snapshots show.
+- Save: the board file is written after the project file now. Each file's bytes are the same; only the order of the writes on disk changes.
 
 ## Rule breach
 
 - At 02:41 the app test build started with drive C at 19.6 GB free, under the 21 GB floor: the command chain printed the free space but did not stop on it. Later build commands stop under 21 GB. Freed: my own kept board folders, the build `a13-after1`, and one stale test program in my build directory (about 0.6 GB).
 
+## Tests and proof at the final head `9bc84deea`
+
+- Engine `cargo test --profile perf -p kelvin-engine --lib core::`: 803 pass, 0 fail, 2 ignored. That is A12's 802 plus `save_board_later_tests::a_save_that_writes_the_board_later_writes_the_files_of_a_save_and_names_them_in_the_same_order` (pic_programmer, a footprint move; `save` against `save_board_later` plus `write`: the same files byte for byte, the same written list).
+- App `cargo test --profile perf -p kelvin-app --bin kelvin-app -- move snap select pick click drag save autosave history props group board stage inspector undo connect ratsnest kiway vcs`: 728 pass, 1 fail (the known `a_dropped_svg...` test, `C:/kelvin-build/tmp-shell` missing), 6 ignored.
+- `cargo check --profile perf --bin kelvin-app` before each commit: passes.
+- Snapshots `snaps.py`, `a13-before` against `a13-save`: 0 different pixels in each of the 8 pairs. End of the action run with Ctrl+S (`end-before2.png` against `end-save.png`): 0 different pixels.
+- Saved files of that run, before against the save build (`cmp`): all 21 files equal except one line of `power.kicad_sch`: the uuid of a table that has no uuid in the source file (format 20250114). The loader gives such a table a new random uuid on each load, so every run of any program writes a different uuid there; the rest of the file is equal. The history mirror file of the autosave: equal.
+
 ## Still open
 
-- Engine `core::` tests at this head: not run yet (drive C under the floor at 02:54).
-- The explicit Save on a thread.
-- The engine commit (`apply_batch`) on the drop frame: profile inside the engine.
+- The whole-board clone in `Arc::make_mut` on each edit (89 to 179 ms, see above): an engine model change.
+- `Scene::inherit_upload` in `crates/render` (see above): the 110 to 167 ms upload on the install frame.
+- The schematic part of the explicit Save (364 to 434 ms on jetson).

@@ -86,6 +86,7 @@ What the install frame holds now (temporary timers, never committed, RTX):
 - A14's `px.sh` (as `px2.sh`, programs `bin-swap` against `bin-dev`; `pxall.sh`): 6 cases (plain; `--select 62,86,71.5,92 --move 0.1,0.05`; `--select … --dim`; first selection in parts at rest; deselection in parts at rest; first picture in parts at rest) × 5 views × 2 adapters: 0 different pixels in each of the 60 pictures (`pxall.log`).
 - `snaps.py` (copy of `tmp-speed-ui/tools`, output `tmp-speed-gpu/snaps/a17-*`): RTX: `drag`, `dropped`, `edit-click`, `click-menu`, `click-end` 0 different pixels; `board`, `selection`, `menu` 426,400, 817,946 and 293,168: A14's first RTX picture (the same three numbers that A14 measured), and `snaps_rest.py` gives 0 in all three. UHD 770: 0 different pixels in all cases except `drag`, 3,829: A14's timing-dependent UHD drag snapshot (A14 measured 137 to 4,122 between two runs of one program). `snaps_rest.py` UHD: 0 in all three.
 - `cargo test --profile perf -p kelvin-render`: 78 pass, 0 fail (A14's 77 and the new inherit test).
+- `cargo test --profile perf -p kelvin-app --bin kelvin-app -- move snap select pick click drag save autosave history props group board stage inspector undo connect ratsnest kiway vcs` (A13's groups): 728 pass, 1 fails, 6 ignored. The failure is the known `select_actions_tests::a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in` (`C:/kelvin-build/tmp-shell` does not exist; A12 and A13 report it). A13's `board_rebuild_tests::a_board_rebuilt_on_a_thread_after_an_edit_draws_the_scene_of_a_rebuild_on_the_frame`, extended, passes.
 - `cargo check --profile perf --workspace --all-targets`: passes (exit 0) at `010503afb`; the later commits add a test and this file. No new warning in a changed file (`path_shown` never used is a warning on `dev` too).
 - New comments: none.
 
@@ -95,6 +96,22 @@ What the install frame holds now (temporary timers, never committed, RTX):
 - **Install frame of a move or rotate** (17 to 30 ms, bar 8.33 ms): `emphasize` 5.5 to 12 ms and `refresh_net_colors` 5 to 10.6 ms. The second is the engine query `board.net_colors` (net settings of every net) and returns the same colours; caching it is in `crates/engine` (A16's area now). A board-only `emphasize` at the install (no sheet, symbol and footprint editor emphasis) was measured and gave no gain (5.5 to 12 ms again): the time is in the board part (the selected footprint's fields painted again by `select_footprints`, the emphasis of its 11,960 handles). Reverted.
 - **Action frame** (150 to 475 ms): unchanged by this item. A13 measured its parts: the engine commit (the board clone in `Arc::make_mut`, A16's item), `Document::from_engine`, `set_selection`.
 - **Thread build of a structural edit** (delete, track delete: 2.0 to 3.3 s): `BoardScene::rebuild` falls back to a whole build when the item list changes (A14's rule).
+
+## Before → after (jetson; `dev` → this branch; ms)
+
+| Measurement | RTX 4070 Ti | UHD 770 |
+| --- | --- | --- |
+| action frame (worst of the 10 actions) | 134 to 468 → 153 to 475 (not changed) | 132 to 327 → 152 to 271 (not changed) |
+| thread build (move, rotate, flip, undo, redo, lock, unlock: headless wait + 500) | 1,254 to 1,974 → 1,021 to 1,424 | 805 to 1,503 → 500 to 709 |
+| swap (install) frame, move and rotate | 154 to 189 → 17 to 22 | 162 to 171 → 22 to 24 |
+| swap frame, flip, undo, redo, lock, unlock | 156 to 206 → 54 to 97 | 199 to 713 → 49 to 116 |
+| swap frame, delete, undo of the delete, track delete | 210 to 249 → 153 to 175 | 199 to 265 → 142 to 182 |
+| `Renderer::sync` of the swap frame | 178 (145 MB) → 2 to 142 (0.5 to 121 MB) | not timed |
+| drag frame (A14's numbers; this item does not change the drag path) | 11.64 → 10.25 p50 | 13.45 → 12.09 p50 |
+
+## Disk
+
+Drive C stayed between 20.1 and 21.1 GB free from 05:52 to 06:43 (other agents' builds). The guard stopped four cargo commands; none started under 21 GB. It never stayed under 21 GB for 30 minutes in a row, so the build did not move to drive D. Freed in my own folders: A14's old programs (`bin-start`, `bin-new`), the board copies of the runs, stale engine artifacts of the render-edit build, `xtask.exe` and two old render test programs in `target-speed-gpu` (about 0.9 GB).
 
 ## Decisions
 

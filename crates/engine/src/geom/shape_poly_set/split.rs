@@ -90,6 +90,33 @@ fn overlapping_pairs(boxes: &[[i32; 4]], mut visit: impl FnMut(usize, usize) -> 
     false
 }
 
+fn vertices_in_segment_boxes(pts: &[V2], mut visit: impl FnMut(usize, usize) -> bool) -> bool {
+    let count = pts.len();
+    let mut by_x: Vec<(i32, u32)> = pts.iter().enumerate().map(|(i, p)| (p.x, i as u32)).collect();
+    let mut by_y: Vec<(i32, u32)> = pts.iter().enumerate().map(|(i, p)| (p.y, i as u32)).collect();
+    by_x.sort_unstable();
+    by_y.sort_unstable();
+    for seg_idx in 0..count {
+        let [min_x, min_y, max_x, max_y] = segment_box(pts[seg_idx], pts[(seg_idx + 1) % count]);
+        let narrow_x = (max_x as i64 - min_x as i64) <= (max_y as i64 - min_y as i64);
+        let (order, low, high) = if narrow_x { (&by_x, min_x, max_x) } else { (&by_y, min_y, max_y) };
+        let start = order.partition_point(|&(key, _)| key < low);
+        for &(key, vert_idx) in &order[start..] {
+            if key > high {
+                break;
+            }
+            let p = pts[vert_idx as usize];
+            if p.x < min_x || p.x > max_x || p.y < min_y || p.y > max_y {
+                continue;
+            }
+            if visit(seg_idx, vert_idx as usize) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn segment_box(a: V2, b: V2) -> [i32; 4] {
     [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)]
 }
@@ -113,17 +140,7 @@ fn find_pinch(outline: &ShapeLineChain) -> Option<(usize, usize)> {
         }
         return None;
     }
-    let mut boxes: Vec<[i32; 4]> = (0..count).map(|i| segment_box(outline.cpoint(i as i32), outline.cpoint(((i + 1) % count) as i32))).collect();
-    boxes.extend((0..count).map(|i| {
-        let pt = outline.cpoint(i as i32);
-        [pt.x, pt.y, pt.x, pt.y]
-    }));
-    let any_pinch = overlapping_pairs(&boxes, |i, j| {
-        let (seg_idx, vert_idx) = match (i < count, j < count) {
-            (true, false) => (i, j - count),
-            (false, true) => (j, i - count),
-            _ => return false,
-        };
+    let any_pinch = vertices_in_segment_boxes(outline.cpoints(), |seg_idx, vert_idx| {
         seg_idx != (vert_idx + count - 1) % count && seg_idx != vert_idx && areas.is_pinch(vert_idx, seg_idx)
     });
     if !any_pinch {

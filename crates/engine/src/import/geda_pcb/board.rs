@@ -533,7 +533,7 @@ pub(super) fn load_board(bytes: &[u8]) -> R<Board> {
             parse_via(&mut board, &parameters, conv_unit)?;
         } else if is_keyword(keyword, "Element") {
             let footprint = parse_element(&board, &parameters, &mut reader, conv_unit)?;
-            board.footprints.push(footprint);
+            board.footprints.push(footprint.into());
         } else if is_keyword(keyword, "Layer") {
             parse_layer(&mut board, &parameters, &mut reader, conv_unit, &mut copper_layers)?;
         } else if is_keyword(keyword, "NetList") {

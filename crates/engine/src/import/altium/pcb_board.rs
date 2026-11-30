@@ -512,7 +512,7 @@ impl AltiumPcb<'_> {
             field_mut(&mut footprint, FieldId::Value).text.base.visible = elem.commenton;
             footprint.layer = if elem.layer == layer::TOP_LAYER { F_CU } else { B_CU };
             self.components.push(self.board.footprints.len());
-            self.board.footprints.push(footprint);
+            self.board.footprints.push(footprint.into());
         }
         if reader.get_remaining_bytes() != 0 {
             return Err(not_fully_parsed("Components6"));

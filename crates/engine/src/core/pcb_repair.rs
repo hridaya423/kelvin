@@ -139,7 +139,7 @@ fn replace_changed(commit: &mut Commit, repaired: &Board) {
             replacements.push((slot, new));
         }
     };
-    repaired.footprints.iter().enumerate().for_each(|(at, item)| compare(List::Footprints, at, BoardItem::Footprint(item.clone())));
+    repaired.footprints.iter().enumerate().for_each(|(at, item)| compare(List::Footprints, at, BoardItem::Footprint(Footprint::clone(item))));
     repaired.drawings.iter().enumerate().for_each(|(at, item)| compare(List::Drawings, at, BoardItem::Drawing(item.clone())));
     repaired.tracks.iter().enumerate().for_each(|(at, item)| compare(List::Tracks, at, BoardItem::Track(item.clone())));
     repaired.zones.iter().enumerate().for_each(|(at, item)| compare(List::Zones, at, BoardItem::Zone(item.clone())));

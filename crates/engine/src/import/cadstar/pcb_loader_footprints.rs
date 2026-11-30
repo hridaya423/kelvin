@@ -568,7 +568,7 @@ impl CadstarPcbArchiveLoader {
             if !comp.part_id.is_empty() && comp.part_id != "NO_PART" {
                 footprint.lib_description = self.get_part(&comp.part_id).definition.name;
             }
-            self.board.footprints.push(footprint);
+            self.board.footprints.push(footprint.into());
             self.component_map.entry(comp.id.clone()).or_insert(self.board.footprints.len() - 1);
         }
         Ok(())

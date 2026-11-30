@@ -206,7 +206,7 @@ impl PcbParser {
                     field.text.base.set_text_size(hidden_text_size());
                 }
                 footprint.pads.push(pad);
-                board.footprints.push(footprint);
+                board.footprints.push(footprint.into());
             }
         }
     }

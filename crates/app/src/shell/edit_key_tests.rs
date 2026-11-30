@@ -50,7 +50,7 @@ fn press(s: &mut State, id: &str) -> String {
 }
 
 fn footprint(s: &State, reference: &str) -> kelvin_engine::pcb::footprint::Footprint {
-    s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|footprint| footprint.reference() == reference).unwrap().clone()
+    s.engine.as_ref().unwrap().design().pcb().footprints.iter().find(|footprint| footprint.reference() == reference).map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).unwrap()
 }
 
 fn select_footprints(s: &mut State, references: &[&str]) {

@@ -34,7 +34,7 @@ pub struct LoadedGedaBoard {
 pub fn load_board_with_cache(path: &Path) -> Result<LoadedGedaBoard, String> {
     let bytes = fs::read(path).map_err(|_| format!("Unable to open filename '{}' for reading", path.display()))?;
     let board = board::load_board(&bytes)?;
-    let cached_footprints = board.footprints.clone();
+    let cached_footprints = board.footprints.iter().map(|footprint| Footprint::clone(footprint)).collect();
     Ok(LoadedGedaBoard { board, cached_footprints })
 }
 

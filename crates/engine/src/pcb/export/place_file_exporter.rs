@@ -247,7 +247,7 @@ impl<'a> PlaceFileExporter<'a> {
         buffer.push_str("\n$BOARD\n");
         let _ = writeln!(buffer, "upper_left_corner {:9.6} {:9.6}", bbbox.x() as f64 * conv_unit, bbbox.y() as f64 * conv_unit);
         buffer.push_str("$EndBOARD\n\n");
-        let mut sorted_footprints: Vec<&Footprint> = self.board.footprints.iter().collect();
+        let mut sorted_footprints: Vec<&Footprint> = self.board.footprints.iter().map(|footprint| &**footprint).collect();
         stl_sort::sort_by(&mut sorted_footprints, |a, b| str_num_cmp_ignore_case(a.reference(), b.reference()).is_lt());
         for footprint in sorted_footprints {
             let reference = field_shown_text(self.board, footprint, footprint.field(FieldId::Reference), 0);

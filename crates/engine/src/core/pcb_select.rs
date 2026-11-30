@@ -537,7 +537,7 @@ impl<'a> Scope<'a> {
 
     fn pad_flashes(&self, footprint: &Footprint, pad: &Pad, layer: PcbLayerId) -> bool {
         let board = self.board;
-        let index = board.footprints.iter().position(|item| std::ptr::eq(item, footprint)).expect("a footprint of the board");
+        let index = board.footprints.iter().position(|item| std::ptr::eq(&**item, footprint)).expect("a footprint of the board");
         let pad = footprint.pads.iter().position(|item| std::ptr::eq(item, pad)).expect("a pad of the footprint");
         self.connectivity().flash_layer(board, ItemRef::Pad { footprint: index as u32, pad: pad as u32 }, layer)
     }
@@ -641,7 +641,7 @@ fn footprint_selectable(board: &Board, visible: Lset, footprint: &Footprint) -> 
 
 pub(super) fn item_id(board: &Board, candidate: Candidate) -> ItemId {
     let index = |found: Option<usize>| found.expect("a candidate is an item of the board") as u32;
-    let footprint_index = |footprint: &Footprint| index(board.footprints.iter().position(|item| std::ptr::eq(item, footprint)));
+    let footprint_index = |footprint: &Footprint| index(board.footprints.iter().position(|item| std::ptr::eq(&**item, footprint)));
     match candidate {
         Candidate::Field(footprint, field) => {
             ItemId::Field { footprint: footprint_index(footprint), field: index(footprint.fields.iter().position(|item| std::ptr::eq(item, field))) }
@@ -856,7 +856,7 @@ pub(super) fn select_pad_connections(scope: &Scope, selection: &mut Selection, m
 }
 
 fn board_refs(board: &Board) -> impl Iterator<Item = BoardRef<'_>> {
-    let footprints = board.footprints.iter().map(BoardRef::Footprint);
+    let footprints = board.footprints.iter().map(|footprint| BoardRef::Footprint(footprint));
     let drawings = board.drawings.iter().map(BoardRef::Drawing);
     let tracks = board.tracks.iter().map(BoardRef::Track);
     let zones = board.zones.iter().map(BoardRef::Zone);

@@ -366,7 +366,7 @@ pub fn parse_board(
                 reference_field(&mut footprint).text.base.visible = true;
                 value_field(&mut footprint).text.base.visible = true;
                 auto_position_fields(board, &mut footprint);
-                board.footprints.push(footprint);
+                board.footprints.push(footprint.into());
             }
             "IMAGE" => parse_image(board, line)?,
             "OBJ" => {
@@ -654,7 +654,7 @@ fn place_component(
             _ => {}
         }
     }
-    board.footprints.push(footprint);
+    board.footprints.push(footprint.into());
     Ok(())
 }
 

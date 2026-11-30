@@ -167,7 +167,7 @@ impl PcbIoEagle {
             }
             self.orient_footprint_and_text(&mut footprint, &e, name_attr.as_ref(), value_attr.as_ref());
             self.adjust_footprint_for_design_rules(&mut footprint);
-            self.board.footprints.push(footprint);
+            self.board.footprints.push(footprint.into());
         }
         self.xpath.pop();
         Ok(())

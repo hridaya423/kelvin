@@ -207,7 +207,7 @@ impl State {
             Some(_) => self.footprint_editor.board.as_ref().and_then(|board| board.footprints.first()),
             None => self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).and_then(|(_, board)| board.footprints.iter().find(|footprint| footprint.uuid == panel.footprint)),
         };
-        let footprint = found.cloned().map(|mut footprint| {
+        let footprint = found.map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).map(|mut footprint| {
             footprint.models = models;
             Ok(footprint)
         });

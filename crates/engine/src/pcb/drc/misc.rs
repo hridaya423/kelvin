@@ -162,7 +162,7 @@ fn test_text_vars(run: &mut DrcRun) {
         if test_assertion(run, Some(item), &text.base.text, position, MarkerLayer::Board(layer)) {
             continue;
         }
-        let footprint = item.parent_footprint().map(|fp| &pcb.footprints[fp]);
+        let footprint = item.parent_footprint().map(|fp| &*pcb.footprints[fp]);
         if has_unresolved_variable(&environment.expand(&shown_text(pcb, footprint, &text, 0), false)) {
             let violation = run.item(DrcCode::UnresolvedVariable, &[item], position, layer);
             run.report_violation(violation);

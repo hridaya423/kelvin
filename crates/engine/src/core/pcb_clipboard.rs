@@ -193,7 +193,7 @@ pub(super) fn parse(text: &str) -> Option<Board> {
     }
     if trimmed.starts_with("(footprint") || trimmed.starts_with("(module") {
         let footprint = crate::pcb::parse_footprint(text).ok()?;
-        return Some(Board { footprints: vec![footprint], ..Board::default() });
+        return Some(Board { footprints: vec![footprint.into()], ..Board::default() });
     }
     None
 }

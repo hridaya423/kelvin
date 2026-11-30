@@ -14,6 +14,7 @@ use crate::sch::connectivity::graph::wx_cmp;
 use super::expr::item::ItemId;
 use super::expr::{evaluate_for, ExprBoard, PcbExpr, PcbExprHost};
 use super::footprint::Footprint;
+use super::shared::Shared;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConditionType {
@@ -65,7 +66,7 @@ impl ComponentClassSettings {
         settings
     }
 
-    pub fn all_assignments(&self, footprints: &[Footprint]) -> Vec<ComponentClassAssignment> {
+    pub fn all_assignments(&self, footprints: &[Shared<Footprint>]) -> Vec<ComponentClassAssignment> {
         let mut all = self.assignments.clone();
         if self.enable_sheet_component_classes {
             let sheet_names: BTreeSet<&str> = footprints.iter().map(|fp| fp.sheetname.as_str()).collect();

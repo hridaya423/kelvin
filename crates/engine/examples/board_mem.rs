@@ -126,6 +126,10 @@ fn main() {
         stage("end");
         return;
     }
+    if args.first().map(String::as_str) == Some("clone") {
+        clone_times(&args[1]);
+        return;
+    }
     let path = &args[0];
     let runs: usize = args.get(1).and_then(|text| text.parse().ok()).unwrap_or(1);
     for run in 0..runs {
@@ -248,4 +252,55 @@ fn report(mut board: Board) {
     println!("nets: {} nets, {}", nets.len(), mb(freed(nets)));
     println!("groups {}, generators {}", mb(freed(take(&mut board.groups))), mb(freed(take(&mut board.generators))));
     println!("board rest {}", mb(freed(board)));
+}
+
+fn timed<T>(runs: usize, mut work: impl FnMut() -> T) -> String {
+    let mut times: Vec<f64> = (0..runs)
+        .map(|_| {
+            let started = Instant::now();
+            let kept = work();
+            let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+            drop(kept);
+            elapsed
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    format!("min {:.2} ms, median {:.2} ms", times[0], times[runs / 2])
+}
+
+fn clone_times(path: &str) {
+    let text = std::fs::read_to_string(path).expect("readable board");
+    let mut board = kelvin_engine::pcb::parse_board(&text).expect("a board");
+    drop(text);
+    let connectivity = build_connectivity(&mut board);
+    let board = std::sync::Arc::new(board);
+    let reference = |fp: &Footprint| fp.fields.first().map(|field| field.text.base.text.clone()).unwrap_or_default();
+    let target = board.footprints.iter().position(|fp| reference(fp) == "U21").unwrap_or(0);
+    let track = board.tracks.len() / 2;
+    let runs = 7;
+    println!("whole board: {}", timed(runs, || (*board).clone()));
+    println!("footprints ({}): {}", board.footprints.len(), timed(runs, || board.footprints.clone()));
+    println!("drawings ({}): {}", board.drawings.len(), timed(runs, || board.drawings.clone()));
+    println!("tracks ({}): {}", board.tracks.len(), timed(runs, || board.tracks.clone()));
+    println!("zones ({}): {}", board.zones.len(), timed(runs, || board.zones.clone()));
+    println!("zone triangulations: {}", timed(runs, || board.zone_triangulations.clone()));
+    println!("one footprint (U21, index {target}): {}", timed(runs, || board.footprints[target].clone()));
+    println!("edit: move U21: {}", timed(runs, || {
+        let mut shared = board.clone();
+        std::sync::Arc::make_mut(&mut shared).footprints[target].pos.x += 1;
+        shared
+    }));
+    println!("edit: track width: {}", timed(runs, || {
+        let mut shared = board.clone();
+        if let BoardTrack::Track(t) = &mut std::sync::Arc::make_mut(&mut shared).tracks[track] {
+            t.width += 1;
+        }
+        shared
+    }));
+    println!("edit: delete U21: {}", timed(runs, || {
+        let mut shared = board.clone();
+        std::sync::Arc::make_mut(&mut shared).footprints.remove(target);
+        shared
+    }));
+    drop(connectivity);
 }

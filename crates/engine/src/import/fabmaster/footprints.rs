@@ -350,7 +350,7 @@ impl Fabmaster {
                     mod_ref.push_str(&format!("_{i}"));
                 }
                 let fp = self.load_footprint(board, src, mod_ref, nets, context);
-                board.footprints.push(fp);
+                board.footprints.push(fp.into());
             }
         }
         self.components = components;

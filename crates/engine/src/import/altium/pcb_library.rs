@@ -45,7 +45,7 @@ impl AltiumPcb<'_> {
 
     pub fn parse_footprint(&mut self, lib_file: &mut AltiumPcbCompoundFile, footprint_name: &str) -> Result<Footprint, AltiumError> {
         let footprint = self.board.footprints.len();
-        self.board.footprints.push(Footprint::new());
+        self.board.footprints.push(Footprint::new().into());
         self.unicode_strings.clear();
         self.extended_primitive_information_maps.clear();
 
@@ -145,7 +145,7 @@ impl AltiumPcb<'_> {
             primitive_index += 1;
         }
 
-        let mut fp = self.board.footprints.remove(footprint);
+        let mut fp = self.board.footprints.remove(footprint).into_inner();
         fold_region_pads(&mut fp);
         number_jumpered_pads(&mut fp, &*self.board);
         auto_position_fields(&*self.board, &mut fp);

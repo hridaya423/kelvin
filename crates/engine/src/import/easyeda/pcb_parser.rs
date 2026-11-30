@@ -312,7 +312,7 @@ impl PcbParser {
                 self.base.rel_origin = pcb_origin;
                 let delta = self.base.rel_pos_i(fp_origin);
                 crate::core::pcb_item::move_footprint(&mut fp, delta);
-                board.footprints.push(fp);
+                board.footprints.push(fp.into());
             } else if el_type == "TRACK" {
                 let width = self.convert_size(at(&arr, 1))?;
                 let layer = layer_to_ki(at(&arr, 2));

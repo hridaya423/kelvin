@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::kiid::Kiid;
 use crate::pcb::board::Board;
+use crate::pcb::shared::Shared;
 use crate::pcb::board_bbox::board_edges_bbox;
 use crate::pcb::component_class::ComponentClass;
 use crate::pcb::footprint::{FP_BOARD_ONLY, Footprint, LibId, UnitInfo};
@@ -635,7 +636,7 @@ impl<'a> Updater<'a> {
     fn push(&mut self) -> Vec<usize> {
         let replaced: Vec<usize> = self.exchanged.iter().map(|(index, _)| *index).collect();
         for (index, footprint) in std::mem::take(&mut self.exchanged) {
-            self.board.footprints[index] = footprint;
+            self.board.footprints[index] = footprint.into();
         }
         let mut removed: Vec<usize> = self.removed.iter().copied().filter(|index| !replaced.contains(index)).collect();
         removed.sort_unstable();
@@ -649,7 +650,7 @@ impl<'a> Updater<'a> {
         let removed_groups = std::mem::take(&mut self.removed_groups);
         self.board.groups.retain(|group| !removed_groups.contains(&group.uuid));
         let first = self.board.footprints.len();
-        self.board.footprints.append(&mut self.added);
+        self.board.footprints.extend(self.added.drain(..).map(Shared::new));
         (first..self.board.footprints.len()).collect()
     }
 

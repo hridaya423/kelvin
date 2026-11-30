@@ -575,7 +575,7 @@ impl<'a> Context<'a> {
                 if ref_area.design_block.is_none() && !shape.as_ref().collide(&ShapeRef::PolySet(&ref_poly), 0, None, None) {
                     continue;
                 }
-                if env.is_locked(&BoardItem::Footprint(target_fp.clone())) && !options.include_locked {
+                if env.is_locked(&BoardItem::Footprint(Footprint::clone(target_fp))) && !options.include_locked {
                     continue;
                 }
                 plan.footprints.insert(target_at, placed_footprint(board, self.max_error, ref_fp, target_fp, rot, disp));

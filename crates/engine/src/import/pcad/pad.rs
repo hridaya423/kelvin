@@ -284,7 +284,7 @@ impl PcadPad {
                 let mut footprint = Footprint::new();
                 footprint.set_position(V2::new(self.base.position_x, self.base.position_y));
                 self.add_to_footprint(board, &mut footprint, ANGLE_0, true);
-                board.footprints.push(footprint);
+                board.footprints.push(footprint.into());
             }
         }
     }

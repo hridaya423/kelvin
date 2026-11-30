@@ -133,7 +133,7 @@ pub(in super::super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), Co
         Some(clip) => {
             items.groups.extend(clip.groups);
             for footprint in clip.footprints {
-                absorb(&mut items, footprint, &editor, max_error);
+                absorb(&mut items, footprint.into_inner(), &editor, max_error);
             }
             for drawing in clip.drawings {
                 if !matches!(drawing, Drawing::Target(_) | Drawing::ReferenceImage(_)) {

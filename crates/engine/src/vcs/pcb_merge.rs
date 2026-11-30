@@ -53,7 +53,7 @@ fn item_set(board: &Board) -> Vec<Item<'_>> {
     items.extend(board.tracks.iter().map(Item::Track));
     items.extend(board.zones.iter().map(Item::Zone));
     items.extend(board.generators.iter().map(Item::Generator));
-    items.extend(board.footprints.iter().map(Item::Footprint));
+    items.extend(board.footprints.iter().map(|footprint| Item::Footprint(footprint)));
     items.extend(board.drawings.iter().map(Item::Drawing));
     items.extend(board.groups.iter().map(Item::Group));
     items.extend(board.points.iter().map(Item::Point));

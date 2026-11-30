@@ -139,7 +139,7 @@ impl State {
             None => return,
         };
         let mut board = Board::default();
-        board.footprints.push(footprint);
+        board.footprints.push(footprint.into());
         let board_dir = engine.design().board.as_ref().and_then(|(path, _)| path.parent().map(Path::to_path_buf)).unwrap_or_default();
         if viewer.preview.cache.as_ref().is_none_or(|(dir, _)| *dir != board_dir) {
             let cache = ModelCache::new(engine.project.as_ref(), &board_dir);

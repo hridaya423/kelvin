@@ -226,14 +226,14 @@ impl ExprBoard<'_> {
             ItemRef::Via(via) => via.bounding_box(),
             ItemRef::PcbShape(shape) => shape.base.bounding_box(self.design.max_error),
             ItemRef::Zone(zone) => zone_bbox(zone),
-            ItemRef::PcbText(text) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), text),
-            ItemRef::PcbField(field) => text_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), &field.text),
+            ItemRef::PcbText(text) => text_bbox(board, item.parent_footprint().map(|fp| &*board.footprints[fp]), text),
+            ItemRef::PcbField(field) => text_bbox(board, item.parent_footprint().map(|fp| &*board.footprints[fp]), &field.text),
             ItemRef::PcbTextBox(textbox) => textbox.shape.bounding_box(self.design.max_error),
             ItemRef::PcbTableCell(cell) => cell.textbox.shape.bounding_box(self.design.max_error),
             ItemRef::PcbTable(table) => table_bbox(table, self.design.max_error),
-            ItemRef::Dimension(dimension) => dimension_bbox(board, item.parent_footprint().map(|fp| &board.footprints[fp]), dimension),
+            ItemRef::Dimension(dimension) => dimension_bbox(board, item.parent_footprint().map(|fp| &*board.footprints[fp]), dimension),
             ItemRef::Target(target) => target_bbox(target),
-            ItemRef::Barcode(barcode) => barcode.bounding_box(board, item.parent_footprint().map(|fp| &board.footprints[fp])),
+            ItemRef::Barcode(barcode) => barcode.bounding_box(board, item.parent_footprint().map(|fp| &*board.footprints[fp])),
             ItemRef::Point(point) => Box2I::by_center(point.pos, V2L::new(point.size as i64, point.size as i64)),
             _ => Box2I::default(),
         }
@@ -324,7 +324,7 @@ impl ExprBoard<'_> {
             ItemRef::PcbText(text) => self.text_effective_shape(item, text),
             ItemRef::PcbField(field) => self.text_effective_shape(item, &field.text),
             ItemRef::PcbTextBox(textbox) => {
-                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
                 Shape::Compound(textbox_effective_shape(board, footprint, textbox))
             }
             ItemRef::PcbTableCell(cell) => {
@@ -335,16 +335,16 @@ impl ExprBoard<'_> {
                 };
                 let drawings = footprint.map_or(&board.drawings, |footprint| &board.footprints[footprint].drawings);
                 let Drawing::Table(table) = &drawings[table as usize] else { unreachable!("a table cell names a table") };
-                let shown = table_cell_shown_text(board, footprint.map(|footprint| &board.footprints[footprint]), table, index as usize, 0);
+                let shown = table_cell_shown_text(board, footprint.map(|footprint| &*board.footprints[footprint]), table, index as usize, 0);
                 Shape::Compound(textbox_shown_effective_shape(board, &cell.textbox, &shown))
             }
             ItemRef::PcbTable(table) => Shape::Compound(table_effective_shape(board, table)),
             ItemRef::Dimension(dimension) => {
-                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
                 Shape::Compound(dimension_effective_shape(board, footprint, dimension))
             }
             ItemRef::Barcode(barcode) => {
-                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
                 Shape::PolySet(barcode.effective_shape(board, footprint, layer))
             }
             ItemRef::Zone(zone) => {
@@ -361,7 +361,7 @@ impl ExprBoard<'_> {
     }
 
     fn text_effective_shape(&self, item: ItemId, text: &Text) -> Shape {
-        let footprint = item.parent_footprint().map(|index| &self.board.footprints[index]);
+        let footprint = item.parent_footprint().map(|index| &*self.board.footprints[index]);
         text_effective_shape(self.board, footprint, text, self.design.max_error)
     }
 
@@ -430,11 +430,11 @@ impl ExprBoard<'_> {
             ItemRef::PcbTable(table) => table_to_polygon(table, buffer, clearance, error, error_loc),
             ItemRef::Target(target) => target_to_polygon(target, buffer, clearance, error, error_loc, false),
             ItemRef::Dimension(dimension) => {
-                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
                 dimension_to_polygon(board, footprint, dimension, buffer, clearance, error, error_loc);
             }
             ItemRef::Barcode(barcode) => {
-                let footprint = item.parent_footprint().map(|index| &board.footprints[index]);
+                let footprint = item.parent_footprint().map(|index| &*board.footprints[index]);
                 barcode.transform_shape_to_polygon(board, footprint, buffer, layer, clearance, error, error_loc);
             }
             ItemRef::Zone(zone) => {

@@ -8,7 +8,7 @@ use super::{Active, edit};
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
 fn footprints(s: &State) -> Vec<Footprint> {
-    s.engine.as_ref().unwrap().design().pcb().footprints.clone()
+    s.engine.as_ref().unwrap().design().pcb().footprints.iter().map(|footprint| kelvin_engine::pcb::footprint::Footprint::clone(footprint)).collect()
 }
 
 fn gap_form(s: &mut State, size: &str) {

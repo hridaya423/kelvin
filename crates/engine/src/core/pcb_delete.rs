@@ -56,6 +56,7 @@ fn footprint_of(design: &Design, id: Kiid) -> Option<&Footprint> {
                 || footprint.points.iter().any(|point| point.uuid == id)
                 || footprint.groups.iter().any(|group| group.uuid == id))
     })
+    .map(|footprint| &**footprint)
 }
 
 fn table_of(design: &Design, id: Kiid) -> Option<Kiid> {

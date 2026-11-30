@@ -116,7 +116,7 @@ fn check_text_thickness(run: &mut DrcRun, item: ItemId, text: &Text) {
         if !constraint.value.has_min() || constraint.value.min() <= 0 {
             return;
         }
-        let footprint = item.parent_footprint().map(|fp| &board.footprints[fp]);
+        let footprint = item.parent_footprint().map(|fp| &*board.footprints[fp]);
         let shown = shown_text(board, footprint, text, 0);
         if outline_glyphs_too_thin(&outline_glyphs(base, &shown, footprint.is_some()), constraint.value.min()) {
             let mut violation = run.item(DrcCode::TextThickness, &[item], position, layer);

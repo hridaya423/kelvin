@@ -174,7 +174,7 @@ fn selected(board: &crate::pcb::board::Board, chosen: &HashSet<Kiid>, visit: &Vi
 }
 
 fn footprint_of<'a>(board: &'a crate::pcb::board::Board, visit: &Visit) -> Option<&'a Footprint> {
-    visit.footprint.and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id))
+    visit.footprint.and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id)).map(|footprint| &**footprint)
 }
 
 fn skipped(error: &CommandError) -> bool {

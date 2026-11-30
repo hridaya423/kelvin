@@ -231,10 +231,10 @@ fn spread_new_footprints(board: &mut Board, added: &[usize]) -> Result<(), Comma
     }
     let offsets = spread_footprints(&items, V2::default());
     for (&index, offset) in added.iter().zip(offsets) {
-        let mut item = BoardItem::Footprint(board.footprints[index].clone());
+        let mut item = BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(&board.footprints[index]));
         move_item(&mut item, offset);
         let BoardItem::Footprint(footprint) = item else { unreachable!("the item is a footprint") };
-        board.footprints[index] = footprint;
+        board.footprints[index] = footprint.into();
     }
     Ok(())
 }
@@ -254,10 +254,10 @@ fn stage_board(commit: &mut Commit, updated: Board) -> Result<(), CommandError> 
         match old_footprints.get(&footprint.uuid) {
             Some(&index) if board.footprints[index] == *footprint => {}
             Some(_) => {
-                let new = footprint.clone();
+                let new = crate::pcb::footprint::Footprint::clone(footprint);
                 commit.modify(DocId::Board, footprint.uuid, |item| *item = Item::Board(BoardItem::Footprint(new)))?;
             }
-            None => commit.add(DocId::Board, Item::Board(BoardItem::Footprint(footprint.clone())))?,
+            None => commit.add(DocId::Board, Item::Board(BoardItem::Footprint(crate::pcb::footprint::Footprint::clone(footprint))))?,
         }
     }
     let new_groups = positions(&mut updated.groups.iter().map(|group| group.uuid));

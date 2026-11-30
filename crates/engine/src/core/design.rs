@@ -487,7 +487,7 @@ impl Design {
     pub fn board_items(&self) -> impl Iterator<Item = (Slot, BoardRef<'_>)> {
         let board = self.pcb();
         let slots = |list, len| (0..len).map(move |index| Slot { list, index });
-        let footprints = slots(List::Footprints, board.footprints.len()).zip(board.footprints.iter().map(BoardRef::Footprint));
+        let footprints = slots(List::Footprints, board.footprints.len()).zip(board.footprints.iter().map(|footprint| BoardRef::Footprint(footprint)));
         let drawings = slots(List::Drawings, board.drawings.len()).zip(board.drawings.iter().map(BoardRef::Drawing));
         let tracks = slots(List::Tracks, board.tracks.len()).zip(board.tracks.iter().map(BoardRef::Track));
         let zones = slots(List::Zones, board.zones.len()).zip(board.zones.iter().map(BoardRef::Zone));
@@ -567,7 +567,7 @@ impl Design {
                 let board = self.pcb();
                 let index = slot.index;
                 Item::Board(match slot.list {
-                    List::Footprints => BoardItem::Footprint(board.footprints[index].clone()),
+                    List::Footprints => BoardItem::Footprint(Footprint::clone(&board.footprints[index])),
                     List::Drawings => BoardItem::Drawing(board.drawings[index].clone()),
                     List::Tracks => BoardItem::Track(board.tracks[index].clone()),
                     List::Zones => BoardItem::Zone(board.zones[index].clone()),
@@ -643,7 +643,7 @@ impl Design {
             (DocId::Board, Item::Board(item)) => {
                 let board = self.pcb_mut();
                 match item {
-                    BoardItem::Footprint(item) => board.footprints.insert(index, item),
+                    BoardItem::Footprint(item) => board.footprints.insert(index, item.into()),
                     BoardItem::Drawing(item) => board.drawings.insert(index, item),
                     BoardItem::Track(item) => board.tracks.insert(index, item),
                     BoardItem::Zone(item) => board.zones.insert(index, item),
@@ -677,7 +677,7 @@ impl Design {
                 }
                 let board = self.pcb_mut();
                 Item::Board(match slot.list {
-                    List::Footprints => BoardItem::Footprint(board.footprints.remove(index)),
+                    List::Footprints => BoardItem::Footprint(board.footprints.remove(index).into_inner()),
                     List::Drawings => BoardItem::Drawing(board.drawings.remove(index)),
                     List::Tracks => BoardItem::Track(board.tracks.remove(index)),
                     List::Zones => BoardItem::Zone(board.zones.remove(index)),
@@ -704,7 +704,7 @@ impl Design {
                 }
                 let board = self.pcb_mut();
                 let old = Item::Board(match item {
-                    BoardItem::Footprint(item) => BoardItem::Footprint(std::mem::replace(&mut board.footprints[index], item)),
+                    BoardItem::Footprint(item) => BoardItem::Footprint(std::mem::replace(&mut board.footprints[index], item.into()).into_inner()),
                     BoardItem::Drawing(item) => BoardItem::Drawing(std::mem::replace(&mut board.drawings[index], item)),
                     BoardItem::Track(item) => BoardItem::Track(std::mem::replace(&mut board.tracks[index], item)),
                     BoardItem::Zone(item) => BoardItem::Zone(std::mem::replace(&mut board.zones[index], item)),

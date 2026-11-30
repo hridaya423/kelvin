@@ -305,7 +305,7 @@ impl Ipc2581Writer<'_> {
 
     fn add_feature_text(&mut self, layer_node: NodeId, fi: Option<usize>, text: &Text) {
         let board = self.board;
-        let fp = fi.map(|i| &board.footprints[i]);
+        let fp = fi.map(|i| &*board.footprints[i]);
         let shown = shown_text(board, fp, text, 0);
         if !text.base.visible || shown.is_empty() {
             return;
@@ -340,7 +340,7 @@ impl Ipc2581Writer<'_> {
 
     fn add_feature_textbox(&mut self, layer_node: NodeId, fi: Option<usize>, textbox: &TextBox) {
         let board = self.board;
-        let fp = fi.map(|i| &board.footprints[i]);
+        let fp = fi.map(|i| &*board.footprints[i]);
         let shown = textbox_shown_text(board, fp, textbox, 0);
         if !textbox.text.visible || shown.is_empty() {
             return;

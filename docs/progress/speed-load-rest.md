@@ -1,6 +1,6 @@
 # Speed item E4: the rest of the board load, small boards, render, DRC start burst, bench
 
-Branch `speed/load-rest` from `dev` `b06e71f83` (2026-11-30). Build directory `D:/kelvin/build/target-speed-parse` (profile `perf`), scratch `C:/kelvin-build/tmp-speed-parse/e4` (board copies with their project files in `e4/boards`, the 21 digest boards of `qa/data` and `demos` in `e4/tri`), run output `D:/kelvin/build/run-speed-parse/e4`. The binaries of the start commit are in `D:/kelvin/build/run-speed-parse/base`, the head's in `run-speed-parse/e4/xtask-final.exe` and `kelvin-final.exe`.
+Branch `speed/load-rest` from `dev` `b06e71f83` (2026-11-30). Build directory `D:/kelvin/build/target-speed-parse` (profile `perf`), scratch `C:/kelvin-build/tmp-speed-parse/e4` (board copies with their project files were in `e4/boards`, removed at the end to keep the folder under 300 MB: copy them again from `C:/kelvin-build/bench/boards`; the 21 digest boards of `qa/data` and `demos` in `e4/tri`), run output `D:/kelvin/build/run-speed-parse/e4`. The binaries of the start commit are in `D:/kelvin/build/run-speed-parse/base`, the head's in `run-speed-parse/e4/xtask-final.exe` and `kelvin-final.exe`.
 
 The machine was loaded during the whole item: 0 to 8 `rustc` and 0 to 5 `cargo` processes of other agents, and at times 100 % CPU from other programs (virtual machines, WSL). Each number below says what ran beside it. Single runs vary by 10 to 30 %, so every comparison is interleaved: before, after, before, after.
 

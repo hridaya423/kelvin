@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_items.cpp, connectivity_items.h and connectivity_rtree.h.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use crate::geom::box2::Box2I;
 use crate::geom::rtree::RTree;
@@ -125,7 +126,7 @@ impl ZoneLayer {
 
 pub struct CnItem {
     pub parent: ItemRef,
-    pub zone: Option<Box<ZoneLayer>>,
+    pub zone: Option<Arc<ZoneLayer>>,
     pub geometry: ItemGeometry,
     pub kicad_type: i32,
     can_change_net: bool,
@@ -440,12 +441,12 @@ impl CnList {
         id
     }
 
-    pub fn add_zone_layer(&mut self, board: &Board, parent: ItemRef, zone_layer: ZoneLayer) -> ItemId {
+    pub fn add_zone_layer(&mut self, board: &Board, parent: ItemRef, zone_layer: Arc<ZoneLayer>) -> ItemId {
         let Item::Zone(zone) = board.item(parent) else { unreachable!() };
         let mut item = CnItem::new(board, parent, PCB_ZONE_T, false);
         item.bbox = zone_bbox(zone);
         item.set_layers(zone_layer.layer, zone_layer.layer);
-        item.zone = Some(Box::new(zone_layer));
+        item.zone = Some(zone_layer);
         let id = self.push_item(item);
         self.add_item_to_tree(id);
         id

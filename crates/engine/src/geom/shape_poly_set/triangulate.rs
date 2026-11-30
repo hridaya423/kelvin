@@ -63,7 +63,7 @@ fn partition_poly_into_regular_cell_grid(poly: &ShapePolySet, size: i32) -> Shap
     if ps1.outline_count() > 0 { ps1 } else { poly.clone() }
 }
 
-const PARALLEL_POINTS: i32 = 20_000;
+const PARALLEL_POINTS: i32 = 4_096;
 const PARALLEL_PARTITION_POINTS: i32 = 4_096;
 
 fn tesselate(polygon: &[ShapeLineChain], for_outline: i32) -> Option<TriangulatedPolygon> {
@@ -72,12 +72,7 @@ fn tesselate(polygon: &[ShapeLineChain], for_outline: i32) -> Option<Triangulate
 }
 
 fn tesselate_on_threads(polys: &[Vec<ShapeLineChain>], for_outline: i32) -> Vec<Option<TriangulatedPolygon>> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(polys.len());
-    let chunk = polys.len().div_ceil(threads.max(1)).max(1);
-    std::thread::scope(|scope| {
-        let handles: Vec<_> = polys.chunks(chunk).map(|part| scope.spawn(move || part.iter().map(|p| tesselate(p, for_outline)).collect::<Vec<_>>())).collect();
-        handles.into_iter().flat_map(|handle| handle.join().expect("an earcut thread does not panic")).collect()
-    })
+    polys.par_iter().map(|p| tesselate(p, for_outline)).collect()
 }
 
 fn triangulate_cells(poly_set: &mut ShapePolySet, for_outline: i32, dest: &mut Vec<TriangulatedPolygon>) -> bool {

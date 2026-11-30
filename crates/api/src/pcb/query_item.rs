@@ -12,7 +12,7 @@ use kelvin_engine::pcb::drc::describe::{item_description_full, item_map};
 use kelvin_engine::pcb::drc::engine::DrcEngine;
 use kelvin_engine::pcb::export::vrml::layer_contours::convert_brd_layer_to_polygonal_contours;
 use kelvin_engine::pcb::expr::ExprBoard;
-use kelvin_engine::pcb::footprint::{Footprint, StackupMode};
+use kelvin_engine::pcb::footprint::StackupMode;
 use kelvin_engine::pcb::net_settings::NetSettings;
 use kelvin_engine::pcb::text_polygons::{text_to_polygon, transform_text_to_poly_set};
 use kelvin_engine::properties::ItemRef;

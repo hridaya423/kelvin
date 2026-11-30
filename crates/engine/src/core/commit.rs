@@ -343,7 +343,7 @@ impl<'a> Commit<'a> {
         self.watch_board(doc);
         let id = item.uuid();
         let new_ids = item.ids();
-        let taken = self.design.reader_ids(doc);
+        let taken = self.design.reader_ids_among(doc, &new_ids);
         for (at, new_id) in new_ids.iter().enumerate() {
             if taken.contains(new_id) || new_ids[..at].contains(new_id) {
                 return Err(CommandError::DuplicateItem(*new_id));
@@ -406,12 +406,14 @@ impl<'a> Commit<'a> {
         let slot = self.design.locate(doc, id).ok_or(CommandError::UnknownItem(id))?;
         let mut item = self.design.get(doc, slot);
         let (kind, old_lib, old_ids) = (item.kind(), lib_name(&item), item.ids());
-        let unchanged = item.clone();
+        let is_shape = |item: &Item| matches!(item, Item::Board(BoardItem::Drawing(Drawing::Shape(_))));
+        let was_shape = is_shape(&item);
+        let unchanged = only_if_changed.then(|| item.clone());
         change(&mut item);
-        if only_if_changed && item == unchanged {
+        if unchanged.as_ref() == Some(&item) {
             return Ok(());
         }
-        let both_shapes = matches!((&item, &unchanged), (Item::Board(BoardItem::Drawing(Drawing::Shape(_))), Item::Board(BoardItem::Drawing(Drawing::Shape(_)))));
+        let both_shapes = was_shape && is_shape(&item);
         if item.uuid() != id || (item.kind() != kind && !both_shapes) {
             return Err(CommandError::Refused(format!("a change keeps the identifier and the kind of {kind} {id}")));
         }
@@ -573,10 +575,11 @@ impl<'a> Commit<'a> {
         }
     }
 
-    pub(super) fn touched(&self) -> Vec<(DocId, Option<Item>, Option<Item>)> {
+    pub(super) fn touched(&self, wanted: impl Fn(DocId) -> bool) -> Vec<(DocId, Option<Item>, Option<Item>)> {
         let now = |doc: DocId, id: Kiid| self.design.locate(doc, id).map(|slot| self.design.get(doc, slot));
         self.pickers
             .iter()
+            .filter(|picker| picker.doc().is_some_and(&wanted))
             .filter_map(|picker| match picker {
                 Picker::New { doc, id, .. } => Some((*doc, None, now(*doc, *id))),
                 Picker::Deleted { doc, item, .. } => Some((*doc, Some(item.clone()), None)),

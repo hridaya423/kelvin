@@ -42,10 +42,7 @@ fn drawing_copper(edit: &mut TeardropEdit, board: &Board, footprint: Option<&Foo
 
 fn collect(commit: &Commit, board: &Board, max_error: i32) -> TeardropEdit {
     let mut items = Vec::new();
-    for (doc, before, after) in commit.touched() {
-        if doc != DocId::Board {
-            continue;
-        }
+    for (_, before, after) in commit.touched(|doc| doc == DocId::Board) {
         for item in [before, after] {
             if let Some(Item::Board(item)) = item {
                 items.push(item);

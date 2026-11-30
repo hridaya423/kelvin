@@ -65,6 +65,9 @@ mod pcb_autoplace_tests;
 #[cfg(test)]
 mod pcb_autoroute_tests;
 mod pcb_courtyard_conflicts;
+pub use pcb_courtyard_conflicts::Conflict;
+#[cfg(test)]
+mod edit_speed_tests;
 mod revision_cache;
 #[cfg(test)]
 mod pcb_courtyard_conflicts_tests;
@@ -1195,6 +1198,10 @@ impl Engine {
 
     pub fn route_preview(&self) -> Option<crate::router::pns_kicad_iface::Preview> {
         self.route.tool.as_ref().map(|tool| tool.preview())
+    }
+
+    pub fn courtyard_conflicts(&self, items: &[Kiid], offset: crate::geom::V2, highlight_moved: bool) -> Result<Vec<Conflict>, Kiid> {
+        pcb_courtyard_conflicts::moving_conflicts(self, items, offset, highlight_moved)
     }
 
     pub fn route_courtyard_conflicts(&self) -> Result<Vec<Kiid>, CommandError> {

@@ -1,6 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_algo.cpp and connectivity_algo.h.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
@@ -14,6 +15,7 @@ use crate::pcb::board_connected_item::{Item, ItemRef};
 use crate::pcb::item::{Drawing, PCB_ARC_T, PCB_PAD_T, PCB_TRACE_T, PCB_VIA_T, PCB_ZONE_T};
 use crate::pcb::layer::*;
 use crate::pcb::pad::ZoneLayerOverride;
+use crate::pcb::pad_geom::PadShapes;
 use crate::pcb::polyline::LineChain;
 use crate::pcb::zone::{TeardropType, Zone};
 
@@ -261,6 +263,23 @@ impl ConnectivityAlgo {
     }
 
     pub fn add(&mut self, board: &Board, item: ItemRef) -> bool {
+        self.add_with(board, item, None)
+    }
+
+    pub fn add_footprint_pads(&mut self, board: &Board, pads: &[ItemRef]) {
+        let shapes: Vec<Option<PadShapes>> = pads
+            .par_iter()
+            .map(|&pad| match board.item(pad) {
+                Item::Pad(found) if board.item_is_on_copper(pad) && found.is_on_copper_layer() => Some(found.build_effective_shapes(board.design.max_error)),
+                _ => None,
+            })
+            .collect();
+        for (&pad, shapes) in pads.iter().zip(shapes) {
+            self.add_with(board, pad, shapes);
+        }
+    }
+
+    fn add_with(&mut self, board: &Board, item: ItemRef, pad_shapes: Option<PadShapes>) -> bool {
         if !board.item_is_on_copper(item) {
             return false;
         }
@@ -269,7 +288,10 @@ impl ConnectivityAlgo {
         }
         match board.item(item) {
             Item::Pad(_) => {
-                let id = self.list.add_pad(board, item);
+                let id = match pad_shapes {
+                    Some(shapes) => self.list.add_pad_shapes(board, item, shapes),
+                    None => self.list.add_pad(board, item),
+                };
                 self.item_map.insert(item, id.into_iter().collect());
             }
             Item::Track(_) => {
@@ -542,37 +564,55 @@ impl ConnectivityAlgo {
                     && !(exclude_zones && item.kicad_type == PCB_ZONE_T)
             })
             .collect();
-        let mut visited = vec![false; items.len()];
-        let mut clusters = Vec::new();
-        let mut queue = VecDeque::new();
-        for root in item_set {
-            if visited[root] {
-                continue;
-            }
-            let mut cluster = CnCluster::new(*serial);
-            *serial += 1;
-            visited[root] = true;
-            let root_net = nets[root];
-            queue.clear();
-            queue.push_back(root);
-            while let Some(current) = queue.pop_front() {
-                cluster.add(current, nets[current], items, board);
-                for &n in items[current].connected_items() {
-                    let ni = &items[n];
-                    if within_any_net && nets[n] != root_net {
-                        continue;
-                    }
-                    if exclude_zones && ni.kicad_type == PCB_ZONE_T {
-                        continue;
-                    }
-                    if !visited[n] && ni.valid() {
-                        visited[n] = true;
-                        queue.push_back(n);
-                    }
+        let walkable = |id: ItemId| items[id].valid() && !(exclude_zones && items[id].kicad_type == PCB_ZONE_T);
+        let joined = |a: ItemId, b: ItemId| !(within_any_net && nets[a] != nets[b]);
+        let parents: Vec<AtomicUsize> = (0..items.len()).map(AtomicUsize::new).collect();
+        self.list.order.par_iter().filter(|&&a| walkable(a)).for_each(|&a| {
+            for &b in items[a].connected_items() {
+                if b != a && walkable(b) && joined(a, b) {
+                    union(&parents, a, b);
                 }
             }
-            clusters.push(cluster);
+        });
+        let mut first_of = vec![usize::MAX; items.len()];
+        let mut roots = Vec::new();
+        for root in item_set {
+            let component = find(&parents, root);
+            if first_of[component] == usize::MAX {
+                first_of[component] = roots.len();
+                roots.push(root);
+            }
         }
+        let visited: Vec<AtomicBool> = (0..items.len()).map(|_| AtomicBool::new(false)).collect();
+        let first_serial = *serial;
+        let clusters: Vec<CnCluster> = roots
+            .par_iter()
+            .enumerate()
+            .map(|(at, &root)| {
+                let mut cluster = CnCluster::new(first_serial + at as u64);
+                visited[root].store(true, Ordering::Relaxed);
+                let root_net = nets[root];
+                let mut queue = VecDeque::from([root]);
+                while let Some(current) = queue.pop_front() {
+                    cluster.add(current, nets[current], items, board);
+                    for &n in items[current].connected_items() {
+                        let ni = &items[n];
+                        if within_any_net && nets[n] != root_net {
+                            continue;
+                        }
+                        if exclude_zones && ni.kicad_type == PCB_ZONE_T {
+                            continue;
+                        }
+                        if !visited[n].load(Ordering::Relaxed) && ni.valid() {
+                            visited[n].store(true, Ordering::Relaxed);
+                            queue.push_back(n);
+                        }
+                    }
+                }
+                cluster
+            })
+            .collect();
+        *serial += roots.len() as u64;
         let mut order: Vec<usize> = (0..clusters.len()).collect();
         stl_sort::sort_by(&mut order, |&a, &b| clusters[a].origin_net() < clusters[b].origin_net());
         let mut slots: Vec<Option<CnCluster>> = clusters.into_iter().map(Some).collect();
@@ -681,6 +721,31 @@ impl ConnectivityAlgo {
             if not_in_connectivity && layer.is_copper() {
                 layer_islands.isolated_outlines.push(0);
             }
+        }
+    }
+}
+
+fn find(parents: &[AtomicUsize], mut item: usize) -> usize {
+    loop {
+        let parent = parents[item].load(Ordering::Relaxed);
+        if parent == item {
+            return item;
+        }
+        let grandparent = parents[parent].load(Ordering::Relaxed);
+        let _ = parents[item].compare_exchange(parent, grandparent, Ordering::Relaxed, Ordering::Relaxed);
+        item = parent;
+    }
+}
+
+fn union(parents: &[AtomicUsize], a: usize, b: usize) {
+    loop {
+        let (a, b) = (find(parents, a), find(parents, b));
+        if a == b {
+            return;
+        }
+        let (low, high) = (a.min(b), a.max(b));
+        if parents[high].compare_exchange(high, low, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
+            return;
         }
     }
 }

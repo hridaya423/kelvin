@@ -449,8 +449,13 @@ impl CnList {
         if !pad.is_on_copper_layer() {
             return None;
         }
-        let mut item = CnItem::new(board, parent, PCB_PAD_T, false);
         let shapes = pad.build_effective_shapes(board.design.max_error);
+        self.add_pad_shapes(board, parent, shapes)
+    }
+
+    pub fn add_pad_shapes(&mut self, board: &Board, parent: ItemRef, shapes: PadShapes) -> Option<ItemId> {
+        let Item::Pad(pad) = board.item(parent) else { unreachable!() };
+        let mut item = CnItem::new(board, parent, PCB_PAD_T, false);
         item.bbox = shapes.bbox;
         item.geometry = ItemGeometry::Pad(Box::new(shapes));
         item.set_layers(F_CU, B_CU);

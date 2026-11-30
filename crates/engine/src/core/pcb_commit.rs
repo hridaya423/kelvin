@@ -45,8 +45,17 @@ pub(super) fn inserted(data: &mut ConnectivityData, board: &Board, slot: Slot, l
     if slot.index + 1 < len {
         shift(data, slot.list, slot.index, 1);
     }
-    for item in connected(board, slot) {
-        data.add(board, item);
+    add_connected(data, board, slot);
+}
+
+fn add_connected(data: &mut ConnectivityData, board: &Board, slot: Slot) {
+    let items = connected(board, slot);
+    if slot.list == List::Footprints {
+        data.add_footprint_pads(board, &items);
+    } else {
+        for item in items {
+            data.add(board, item);
+        }
     }
 }
 
@@ -66,9 +75,7 @@ pub(super) fn changing(data: &mut ConnectivityData, board: &Board, slot: Slot) {
 }
 
 pub(super) fn changed(data: &mut ConnectivityData, board: &Board, slot: Slot) {
-    for item in connected(board, slot) {
-        data.add(board, item);
-    }
+    add_connected(data, board, slot);
 }
 
 fn holder(item: ItemRef) -> Slot {

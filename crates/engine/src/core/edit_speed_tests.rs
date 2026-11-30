@@ -1,0 +1,242 @@
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use serde_json::json;
+
+use super::design::{DocId, Item};
+use super::{Call, Engine};
+use crate::geom::V2;
+use crate::sch::screen::SchItem;
+
+const JETSON: &str = "C:/kelvin-build/bench/boards/jetson-agx-thor-baseboard";
+const CORPUS: &str = "D:/kelvin/checks/menu-corpus";
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        let text = name.to_string_lossy();
+        if text.starts_with('~') || text.ends_with(".lck") {
+            continue;
+        }
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &to.join(&name));
+        } else {
+            std::fs::copy(entry.path(), to.join(&name)).unwrap();
+        }
+    }
+}
+
+fn copied(from: &str, project: &str, tag: &str) -> Option<(Engine, PathBuf)> {
+    Path::new(from).is_dir().then_some(())?;
+    let dir = std::env::temp_dir().join(format!("kelvin-edit-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(Path::new(from), &dir);
+    let mut engine = Engine::open(&dir.join(project)).unwrap();
+    engine.set_ratsnest_later(true);
+    Some((engine, dir))
+}
+
+fn call(command: &str, args: serde_json::Value) -> Call {
+    Call { command: command.into(), args }
+}
+
+enum Step {
+    Apply(Call),
+    Undo,
+    Redo,
+}
+
+fn edits(engine: &Engine) -> Vec<Step> {
+    let design = engine.design();
+    let pcb = design.pcb();
+    let footprint = json!([pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid.to_string()]);
+    let first_track = json!([pcb.tracks[0].uuid().to_string()]);
+    let middle_track = json!([pcb.tracks[pcb.tracks.len() / 2].uuid().to_string()]);
+    let symbol = design.documents().into_iter().find_map(|doc| match doc {
+        DocId::Screen(_) => design.entries(doc).into_iter().find(|(slot, _, _)| matches!(design.get(doc, *slot), Item::Sch(SchItem::Symbol(_)))).map(|(_, id, _)| id.to_string()),
+        _ => None,
+    });
+    let mut steps = vec![
+        Step::Apply(call("item.move", json!({ "ids": footprint, "dx": 1_270_000, "dy": -635_000 }))),
+        Step::Apply(call("board_item.rotate", json!({ "ids": footprint, "angle": 90.0 }))),
+        Step::Apply(call("board_item.flip", json!({ "ids": footprint, "direction": "left_right" }))),
+        Step::Undo,
+        Step::Redo,
+        Step::Apply(call("board_item.lock", json!({ "ids": footprint, "mode": "toggle" }))),
+        Step::Apply(call("board_item.lock", json!({ "ids": footprint, "mode": "toggle" }))),
+        Step::Apply(call("item.delete", json!({ "ids": footprint }))),
+        Step::Undo,
+        Step::Apply(call("item.delete", json!({ "ids": middle_track }))),
+        Step::Apply(call("item.delete", json!({ "ids": first_track }))),
+        Step::Undo,
+        Step::Apply(call("board.add_line", json!({ "layer": "F.Cu", "start": [1_000_000, 1_000_000], "end": [9_000_000, 1_000_000] }))),
+        Step::Undo,
+        Step::Redo,
+        Step::Undo,
+        Step::Undo,
+    ];
+    if let Some(symbol) = symbol {
+        steps.push(Step::Apply(call("item.move", json!({ "ids": [symbol], "dx": 1_270_000, "dy": 0 }))));
+        steps.push(Step::Undo);
+        steps.push(Step::Redo);
+    }
+    steps
+}
+
+fn run(engine: &mut Engine, step: &Step) {
+    match step {
+        Step::Apply(call) => {
+            engine.apply_batch(std::slice::from_ref(call)).unwrap();
+        }
+        Step::Undo => {
+            engine.undo().unwrap();
+        }
+        Step::Redo => {
+            engine.redo().unwrap();
+        }
+    }
+}
+
+#[test]
+fn the_uuid_index_of_find_equals_a_scan_of_every_document_after_each_edit_undo_and_redo() {
+    let boards = [("video", "video.kicad_pro"), ("complex_hierarchy", "complex_hierarchy.kicad_pro")];
+    let mut used = 0;
+    for (name, project) in boards {
+        let Some((mut engine, dir)) = copied(&format!("{CORPUS}/{name}"), project, name) else { continue };
+        used += 1;
+        let probes: Vec<_> = {
+            let design = engine.design();
+            design.documents().into_iter().filter_map(|doc| design.entries(doc).into_iter().nth(3).map(|(_, id, _)| id)).collect()
+        };
+        for (at, step) in edits(&engine).iter().enumerate() {
+            run(&mut engine, step);
+            for &id in &probes {
+                engine.design().find(id);
+            }
+            assert!(engine.design().uuid_index_is_current(), "{name}: step {at}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    assert!(used > 0 || !Path::new(CORPUS).is_dir());
+}
+
+#[test]
+#[ignore]
+fn the_engine_time_of_each_edit_on_jetson() {
+    let Some((mut engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "speed") else { return };
+    let names = ["move", "rotate", "flip", "undo", "redo", "lock", "unlock", "delete", "undo-delete", "track-delete", "track-delete-2", "undo-track", "add-line", "undo-line", "redo-line", "undo-line-2", "undo-track-2"];
+    let steps = edits(&engine);
+    for round in 0..3 {
+        for (name, step) in names.iter().zip(&steps) {
+            let held = engine.design().board.as_ref().map(|(_, board)| board.clone());
+            let _ = engine.design().connectivity();
+            eprintln!("kstep {name} round {round}");
+            let start = Instant::now();
+            run(&mut engine, step);
+            eprintln!("kframe {name} {:.3}", start.elapsed().as_secs_f64() * 1000.0);
+            drop(held);
+        }
+        while engine.undo_depth() > 0 {
+            engine.undo().unwrap();
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore]
+fn the_courtyard_shades_of_a_drag_on_jetson_equal_those_of_a_fresh_cache() {
+    let Some((engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "courtyard") else { return };
+    let pcb = engine.design().pcb();
+    let moving = [pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid];
+    let path: Vec<V2> = (0..40).map(|step| V2::new(step * 250_000, (step % 7) * -180_000)).collect();
+    let mut shown = Vec::new();
+    for &offset in &path {
+        let start = Instant::now();
+        shown.push(engine.courtyard_conflicts(&moving, offset, true).unwrap());
+        eprintln!("kdrag {:.3}", start.elapsed().as_secs_f64() * 1000.0);
+    }
+    for (&offset, shown) in path.iter().zip(&shown) {
+        *engine.courtyard_cache.0.lock().unwrap() = None;
+        assert_eq!(*shown, engine.courtyard_conflicts(&moving, offset, true).unwrap(), "{offset:?}");
+    }
+    eprintln!("kdrag positions in conflict: {}", shown.iter().filter(|conflicts| !conflicts.is_empty()).count());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+fn sequential_clusters(algo: &crate::pcb::connectivity::algo::ConnectivityAlgo, board: &crate::pcb::board::Board, within_any_net: bool, exclude_zones: bool, single_net: i32) -> Vec<(u64, Vec<usize>, i32, bool, bool)> {
+    use crate::pcb::connectivity::items::CnCluster;
+    use crate::pcb::item::PCB_ZONE_T;
+    let items = &algo.list.items;
+    let nets: Vec<i32> = items.iter().map(|item| item.net()).collect();
+    let mut visited = vec![false; items.len()];
+    let mut clusters = Vec::new();
+    for &root in &algo.list.order {
+        let (item, net) = (&items[root], nets[root]);
+        if (within_any_net && net <= 0) || !item.valid() || (single_net >= 0 && net != single_net) || (exclude_zones && item.kicad_type == PCB_ZONE_T) || visited[root] {
+            continue;
+        }
+        let mut cluster = CnCluster::new(clusters.len() as u64);
+        visited[root] = true;
+        let mut queue = std::collections::VecDeque::from([root]);
+        while let Some(current) = queue.pop_front() {
+            cluster.add(current, nets[current], items, board);
+            for &n in items[current].connected_items() {
+                if (within_any_net && nets[n] != net) || (exclude_zones && items[n].kicad_type == PCB_ZONE_T) || visited[n] || !items[n].valid() {
+                    continue;
+                }
+                visited[n] = true;
+                queue.push_back(n);
+            }
+        }
+        clusters.push(cluster);
+    }
+    let mut order: Vec<usize> = (0..clusters.len()).collect();
+    crate::geom::stl_sort::sort_by(&mut order, |&a, &b| clusters[a].origin_net() < clusters[b].origin_net());
+    order.into_iter().map(|at| &clusters[at]).map(|c| (c.serial, c.items().to_vec(), c.origin_net(), c.is_conflicting(), c.is_orphaned())).collect()
+}
+
+fn clusters_match_the_sequential_search(engine: &Engine) -> bool {
+    use crate::pcb::connectivity::algo::ClusterSearchMode;
+    let design = engine.design();
+    let (algo, board) = (&design.connectivity().unwrap().algo, design.pcb());
+    let some_net = board.footprints.iter().flat_map(|f| &f.pads).map(|pad| pad.net).find(|&net| net > 0).unwrap_or(1);
+    let searches = [(ClusterSearchMode::Propagate, true, -1), (ClusterSearchMode::Ratsnest, false, -1), (ClusterSearchMode::ConnectivityCheck, false, -1), (ClusterSearchMode::Ratsnest, false, some_net), (ClusterSearchMode::Propagate, true, some_net)];
+    searches.iter().all(|&(mode, exclude_zones, single_net)| {
+        let parallel = algo.search_clean_clusters(board, mode, exclude_zones, single_net);
+        let first = parallel.iter().map(|c| c.serial).min().unwrap_or(0);
+        let parallel: Vec<_> = parallel.iter().map(|c| (c.serial - first, c.items().to_vec(), c.origin_net(), c.is_conflicting(), c.is_orphaned())).collect();
+        parallel == sequential_clusters(algo, board, mode != ClusterSearchMode::Propagate, exclude_zones, single_net)
+    })
+}
+
+#[test]
+fn the_parallel_cluster_search_equals_the_sequential_search_after_each_edit_undo_and_redo() {
+    let boards = [("video", "video.kicad_pro"), ("complex_hierarchy", "complex_hierarchy.kicad_pro"), ("kit-dev-coldfire-xilinx_5213", "kit-dev-coldfire-xilinx_5213.kicad_pro")];
+    let mut used = 0;
+    for (name, project) in boards {
+        let Some((mut engine, dir)) = copied(&format!("{CORPUS}/{name}"), project, &format!("clusters-{name}")) else { continue };
+        used += 1;
+        assert!(clusters_match_the_sequential_search(&engine), "{name}: opened");
+        for (at, step) in edits(&engine).iter().enumerate() {
+            run(&mut engine, step);
+            assert!(clusters_match_the_sequential_search(&engine), "{name}: step {at}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    assert!(used > 0 || !Path::new(CORPUS).is_dir());
+}
+
+#[test]
+#[ignore]
+fn the_parallel_cluster_search_equals_the_sequential_search_on_jetson() {
+    let Some((mut engine, dir)) = copied(JETSON, "jetson-agx-thor-baseboard.kicad_pro", "clusters") else { return };
+    assert!(clusters_match_the_sequential_search(&engine), "opened");
+    for (at, step) in edits(&engine).iter().enumerate() {
+        run(&mut engine, step);
+        assert!(clusters_match_the_sequential_search(&engine), "step {at}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

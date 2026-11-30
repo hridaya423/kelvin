@@ -48,6 +48,8 @@ pub struct RnDynamicLine {
     pub b: V2,
 }
 
+pub struct StaleNetRefs(bool);
+
 #[derive(Default)]
 pub struct ConnectivityData {
     pub algo: ConnectivityAlgo,
@@ -195,6 +197,10 @@ impl ConnectivityData {
         true
     }
 
+    pub fn add_footprint_pads(&mut self, board: &Board, pads: &[ItemRef]) {
+        self.algo.add_footprint_pads(board, pads);
+    }
+
     pub fn remove(&mut self, board: &Board, item: ItemRef) -> bool {
         self.algo.remove(board, item);
         true
@@ -212,10 +218,27 @@ impl ConnectivityData {
 
     fn remove_invalid_net_refs(&mut self) {
         if self.algo.list.is_dirty() {
-            for net in &mut self.nets {
-                net.remove_invalid_refs(&self.algo.list);
-            }
+            self.drop_invalid_net_refs();
         }
+    }
+
+    fn drop_invalid_net_refs(&mut self) {
+        for net in &mut self.nets {
+            net.remove_invalid_refs(&self.algo.list);
+        }
+    }
+
+    pub fn propagate_nets_before_ratsnest(&mut self, board: &mut impl NetTarget) -> StaleNetRefs {
+        let stale = StaleNetRefs(self.algo.list.is_dirty());
+        self.algo.propagate_nets(board);
+        stale
+    }
+
+    pub fn rebuild_ratsnest_after(&mut self, stale: StaleNetRefs, board: &mut impl NetTarget) {
+        if stale.0 {
+            self.drop_invalid_net_refs();
+        }
+        self.rebuild_ratsnest(board);
     }
 
     pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {

@@ -101,6 +101,9 @@ impl<S: 'static> CanvasCompositor<S> {
             if let (Some((renderer, &share)), None) = (sharing.next(), sharing.next()) {
                 renderer.measured(scene, share);
             }
+            for renderer in &mut gpu.renderers {
+                renderer.frame_overhead(ui);
+            }
             self.stats.scene_gpu_ms.push(scene);
             self.stats.ui_gpu_ms.push(ui);
             for canvas in canvases.iter_mut() {

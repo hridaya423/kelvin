@@ -459,6 +459,23 @@ fn prim_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) i
     return prim_out(vi, listed[ii]);
 }
 
+@vertex
+fn prim_lit_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
+    return prim_lit_out(vi, ii);
+}
+
+@vertex
+fn prim_lit_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> PrimOut {
+    return prim_lit_out(vi, listed[ii]);
+}
+
+fn prim_lit_out(vi: u32, ii: u32) -> PrimOut {
+    if base_tone(prims[ii].shape).y == 0.0 {
+        return culled();
+    }
+    return prim_out(vi, ii);
+}
+
 fn prim_out(vi: u32, ii: u32) -> PrimOut {
     let p = prims[ii];
     let kind = p.kind & 255u;
@@ -612,12 +629,6 @@ fn cross_coverage(i: PrimOut, d: vec2<f32>) -> f32 {
     return clamp(0.5 - min(horizontal, vertical), 0.0, 1.0);
 }
 
-fn emit(c: f32, tone: vec2<f32>) -> vec4<f32> {
-    let cov = c * tone.x;
-    let lit = c * tone.y;
-    return vec4<f32>(cov, lit, cov, lit);
-}
-
 fn prim_cover(i: PrimOut) -> f32 {
     let d = i.pos.xy - view.anchor;
     var c = 0.0;
@@ -632,21 +643,21 @@ fn prim_cover(i: PrimOut) -> f32 {
 }
 
 @fragment
-fn prim_fragment(i: PrimOut) -> @location(0) vec4<f32> {
-    let c = prim_cover(i);
-    if c <= 0.0 {
-        discard;
-    }
-    return emit(c, i.tone);
-}
-
-@fragment
 fn prim_cover_fragment(i: PrimOut) -> @location(0) vec4<f32> {
     let c = prim_cover(i);
     if c <= 0.0 {
         discard;
     }
     return vec4<f32>(c * i.tone.x);
+}
+
+@fragment
+fn prim_lit_fragment(i: PrimOut) -> @location(0) vec4<f32> {
+    let c = prim_cover(i);
+    if c <= 0.0 {
+        discard;
+    }
+    return vec4<f32>(c * i.tone.y);
 }
 
 @fragment
@@ -683,6 +694,25 @@ fn tri_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
 @vertex
 fn tri_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> TriOut {
     return tri_out(vi, listed[ii]);
+}
+
+@vertex
+fn tri_lit_vertex(@builtin(vertex_index) vi: u32) -> TriOut {
+    return tri_lit_out(vi % 3u, vi / 3u);
+}
+
+@vertex
+fn tri_lit_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> TriOut {
+    return tri_lit_out(vi, listed[ii]);
+}
+
+fn tri_lit_out(corner: u32, index: u32) -> TriOut {
+    if base_tone(tris[index].shape).y == 0.0 {
+        var out: TriOut;
+        out.pos = CULLED;
+        return out;
+    }
+    return tri_out(corner, index);
 }
 
 fn tri_out(corner: u32, index: u32) -> TriOut {
@@ -735,21 +765,21 @@ fn tri_cover(i: TriOut) -> f32 {
 }
 
 @fragment
-fn tri_fragment(i: TriOut) -> @location(0) vec4<f32> {
-    let c = tri_cover(i);
-    if c <= 0.0 {
-        discard;
-    }
-    return emit(c, i.tone);
-}
-
-@fragment
 fn tri_cover_fragment(i: TriOut) -> @location(0) vec4<f32> {
     let c = tri_cover(i);
     if c <= 0.0 {
         discard;
     }
     return vec4<f32>(c * i.tone.x);
+}
+
+@fragment
+fn tri_lit_fragment(i: TriOut) -> @location(0) vec4<f32> {
+    let c = tri_cover(i);
+    if c <= 0.0 {
+        discard;
+    }
+    return vec4<f32>(c * i.tone.y);
 }
 
 @fragment

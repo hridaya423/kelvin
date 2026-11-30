@@ -93,9 +93,7 @@ pub(super) struct Active {
     pub outrec: Option<u32>,
     pub prev_in_ael: Option<u32>,
     pub next_in_ael: Option<u32>,
-    pub prev_in_sel: Option<u32>,
     pub next_in_sel: Option<u32>,
-    pub jump: Option<u32>,
     pub vertex_top: u32,
     pub local_min: u32,
     pub is_left_bound: bool,
@@ -107,6 +105,13 @@ pub(super) struct IntersectNode {
     pub(super) pt: Point64,
     pub(super) edge1: u32,
     pub(super) edge2: u32,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SelEntry {
+    pub x: i64,
+    pub edge: u32,
+    pub at_top: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -140,6 +145,11 @@ pub struct Clipper64<'a> {
     pub(super) horz_seg_list: Vec<HorzSegment>,
     pub(super) horz_join_list: Vec<HorzJoin>,
     pub(super) ae: Vec<Active>,
+    pub(super) ae_free: Vec<u32>,
+    pub(super) sel_order: Vec<SelEntry>,
+    pub(super) sel_merged: Vec<SelEntry>,
+    pub(super) sel_order_y: Option<i64>,
+    pub(super) top_edges: Vec<u32>,
     pub(super) op: Vec<OutPt>,
     pub(super) outrec_list: Vec<OutRec>,
     pub(super) preserve_collinear: bool,
@@ -226,6 +236,11 @@ impl<'a> Clipper64<'a> {
             horz_seg_list: Vec::new(),
             horz_join_list: Vec::new(),
             ae: Vec::new(),
+            ae_free: Vec::new(),
+            sel_order: Vec::new(),
+            sel_merged: Vec::new(),
+            sel_order_y: None,
+            top_edges: Vec::new(),
             op: Vec::new(),
             outrec_list: Vec::new(),
             preserve_collinear: true,
@@ -301,6 +316,7 @@ impl<'a> Clipper64<'a> {
     pub(super) fn clean_up(&mut self) {
         self.actives = None;
         self.ae.clear();
+        self.ae_free.clear();
         self.scanline_list.clear();
         self.intersect_nodes.clear();
         self.outrec_list.clear();
@@ -575,27 +591,6 @@ impl<'a> Clipper64<'a> {
         if a.wind_dx > 0 { self.verts[vt.prev as usize].prev } else { self.verts[vt.next as usize].next }
     }
 
-    pub(super) fn extract_from_sel(&mut self, ae: u32) -> Option<u32> {
-        let res = self.ae[ae as usize].next_in_sel;
-        let prev = self.ae[ae as usize].prev_in_sel;
-        if let Some(r) = res {
-            self.ae[r as usize].prev_in_sel = prev;
-        }
-        self.ae[prev.unwrap() as usize].next_in_sel = res;
-        res
-    }
-
-    pub(super) fn insert1_before2_in_sel(&mut self, ae1: u32, ae2: u32) {
-        let p = self.ae[ae2 as usize].prev_in_sel;
-        self.ae[ae1 as usize].prev_in_sel = p;
-        if let Some(p) = p {
-            self.ae[p as usize].next_in_sel = Some(ae1);
-        }
-        self.ae[ae1 as usize].next_in_sel = Some(ae2);
-        self.ae[ae2 as usize].prev_in_sel = Some(ae1);
-    }
-
-    #[inline]
     pub(super) fn is_maxima_vertex(&self, v: u32) -> bool {
         self.verts[v as usize].flags & LOCAL_MAX != 0
     }

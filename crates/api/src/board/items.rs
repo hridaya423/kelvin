@@ -302,13 +302,13 @@ pub fn unpack_drawing(any: &Any, frame: Option<(V2, PcbLayerId)>, nets: &mut Net
         return Some(Drawing::Text(unpack_board_text(&msg, base)));
     }
     if let Some(msg) = unpack_any::<bt::BoardTextBox>(any) {
-        return Some(Drawing::TextBox(unpack_board_text_box(&msg, TextBox::default())));
+        return Some(Drawing::TextBox(Box::new(unpack_board_text_box(&msg, TextBox::default()))));
     }
     if let Some(msg) = unpack_any::<bc::KelvinTarget>(any) {
         return Some(Drawing::Target(unpack_target(&msg)));
     }
     if let Some(msg) = unpack_any::<bt::Dimension>(any) {
-        return unpack_dimension(&msg, new_dimension(&msg)?).map(Drawing::Dimension);
+        return unpack_dimension(&msg, new_dimension(&msg)?).map(|dimension| Drawing::Dimension(Box::new(dimension)));
     }
     if let Some(msg) = unpack_any::<bt::Table>(any) {
         return unpack_table(&msg).map(Drawing::Table);

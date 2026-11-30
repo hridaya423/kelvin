@@ -272,7 +272,7 @@ impl Parser<'_> {
             if self.lx.cur_tok() == Tok::Left {
                 self.next()?;
             }
-            let token = self.text();
+            let token = self.keyword();
             match token.as_str() {
                 "at" => {
                     let v = xyz(self)?;
@@ -314,7 +314,7 @@ impl Parser<'_> {
             if self.lx.cur_tok() == Tok::Left {
                 self.next()?;
             }
-            let token = self.text();
+            let token = self.keyword();
             match token.as_str() {
                 "version" => {
                     let version = self.parse_int("version")?;
@@ -494,12 +494,12 @@ impl Parser<'_> {
                 "dimension" => {
                     let frame = fp.frame();
                     let dimension = self.parse_dimension(Some(&frame))?;
-                    fp.drawings.push(Drawing::Dimension(dimension));
+                    fp.drawings.push(Drawing::Dimension(Box::new(dimension)));
                 }
                 "fp_text_box" => {
                     let frame = fp.frame();
                     let textbox = self.parse_text_box(Some(&frame))?;
-                    fp.drawings.push(Drawing::TextBox(textbox));
+                    fp.drawings.push(Drawing::TextBox(Box::new(textbox)));
                 }
                 "table" => {
                     let frame = fp.frame();
@@ -577,6 +577,9 @@ impl Parser<'_> {
         }
         fp.attributes = attributes;
         fp.fpid = fpid;
+        fp.drawings.shrink_to_fit();
+        fp.pads.shrink_to_fit();
+        fp.fields.shrink_to_fit();
         Ok(fp)
     }
 

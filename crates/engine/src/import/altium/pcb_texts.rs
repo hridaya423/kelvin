@@ -257,7 +257,7 @@ impl AltiumPcb<'_> {
             convert_texts6_to_eda_text_settings(elem, &mut textbox.text);
             helper_set_textbox_alignment_and_pos(elem, &mut textbox, self.board.design.max_error);
             textbox.knockout = elem.is_inverted;
-            self.board.drawings.push(Drawing::TextBox(textbox));
+            self.board.drawings.push(Drawing::TextBox(Box::new(textbox)));
             return;
         }
         let mut text = Text::new_on_board();
@@ -303,7 +303,7 @@ impl AltiumPcb<'_> {
         let is_designator_or_comment = elem.is_designator || elem.is_comment;
         match target {
             FootprintTextTarget::TextBox(textbox) if !is_designator_or_comment => {
-                self.board.footprints[footprint].drawings.push(Drawing::TextBox(textbox));
+                self.board.footprints[footprint].drawings.push(Drawing::TextBox(Box::new(textbox)));
             }
             FootprintTextTarget::Text(text) => self.board.footprints[footprint].drawings.push(Drawing::Text(text)),
             _ => {}

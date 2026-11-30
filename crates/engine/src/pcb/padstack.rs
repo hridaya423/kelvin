@@ -323,7 +323,7 @@ impl Parser<'_> {
             if self.lx.cur_tok() == Tok::Left {
                 self.next()?;
             }
-            let token = self.text();
+            let token = self.keyword();
             match token.as_str() {
                 "enabled" => td.enabled = self.parse_maybe_absent_bool(true)?,
                 "allow_two_segments" => td.allow_two_tracks = self.parse_maybe_absent_bool(true)?,

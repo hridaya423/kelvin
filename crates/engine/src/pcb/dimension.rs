@@ -458,7 +458,7 @@ impl Parser<'_> {
                 return Err(self.lx.expecting("("));
             }
             self.next()?;
-            let key = self.text();
+            let key = self.keyword();
             match key.as_str() {
                 "layer" => {
                     dim.text.layer = self.parse_board_item_layer()?;

@@ -580,7 +580,7 @@ impl PcbIoEagle {
                 if pt1.y > pt2.y { offset } else { -offset }
             };
         }
-        self.board.drawings.push(Drawing::Dimension(dimension));
+        self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
     }
 
     fn load_polygon(&mut self, node: &XmlNode) -> Result<Option<Zone>> {

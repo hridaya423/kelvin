@@ -544,9 +544,7 @@ impl Parser<'_> {
     }
 
     pub fn parse_pcb_shape(&mut self, frame: Option<&FpFrame>) -> Result<Shape> {
-        let keyword = self.text();
-        let kind = keyword.trim_start_matches("fp_").trim_start_matches("gr_").to_string();
-        let shape_type = match kind.as_str() {
+        let shape_type = match self.lx.text().trim_start_matches("fp_").trim_start_matches("gr_") {
             "arc" => ShapeType::Arc,
             "circle" => ShapeType::Circle,
             "curve" => ShapeType::Bezier,
@@ -640,7 +638,7 @@ impl Parser<'_> {
                 return Err(self.lx.expecting("("));
             }
             self.next()?;
-            let token = self.text();
+            let token = self.keyword();
             match token.as_str() {
                 "angle" => {
                     self.parse_double("arc angle")?;

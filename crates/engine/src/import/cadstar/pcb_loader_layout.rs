@@ -175,7 +175,7 @@ impl CadstarPcbArchiveLoader {
                             _ => {}
                         }
                         dimension.update();
-                        self.board.drawings.push(Drawing::Dimension(dimension));
+                        self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
                     }
                     _ => {
                         self.error(format!("Unexpected Dimension type (ID {}). This was not imported.", cs_dim.id));
@@ -194,7 +194,7 @@ impl CadstarPcbArchiveLoader {
                             *height = 0;
                         }
                         dimension.update();
-                        self.board.drawings.push(Drawing::Dimension(dimension));
+                        self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
                     } else {
                         let mut leader_dim = KicadDimension::new(DimensionKind::Leader { text_border: 0 });
                         self.apply_dimension_settings(&cs_dim, &mut leader_dim);
@@ -220,7 +220,7 @@ impl CadstarPcbArchiveLoader {
                         leader_dim.text.base.h_align = if orient_x == 1.0 { HAlign::Right } else { HAlign::Left };
                         leader_dim.extension_offset = 0;
                         leader_dim.update();
-                        self.board.drawings.push(Drawing::Dimension(leader_dim));
+                        self.board.drawings.push(Drawing::Dimension(Box::new(leader_dim)));
                     }
                 }
                 DimensionType::AngleDim => {

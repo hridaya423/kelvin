@@ -640,7 +640,7 @@ impl PcbIoPads<'_> {
             }
 
             dimension.update();
-            self.board.drawings.push(Drawing::Dimension(dimension));
+            self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
         }
     }
 

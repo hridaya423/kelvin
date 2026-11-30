@@ -289,7 +289,7 @@ impl<'a> Ipc2581Writer<'a> {
         ecad
     }
 
-    fn save_board(&mut self) -> String {
+    fn save_board(&mut self) -> NodeId {
         self.root = self.generate_xml_header();
         self.generate_content_section();
         self.generate_logistic_section();
@@ -299,7 +299,7 @@ impl<'a> Ipc2581Writer<'a> {
         let avl = self.generate_avl_section();
         if bom.is_some() || avl.is_some() {
             let content = self.content_node;
-            let insert_before = self.doc.children(content).iter().copied().find(|&child| self.doc.name(child).starts_with("Dictionary"));
+            let insert_before = self.doc.children(content).find(|&child| self.doc.name(child).starts_with("Dictionary"));
             for (name, section) in [("BomRef", bom), ("AvlRef", avl)] {
                 let Some(section) = section else { continue };
                 let reference = self.doc.new_node(name);
@@ -311,11 +311,22 @@ impl<'a> Ipc2581Writer<'a> {
                 }
             }
         }
+        self.root
+    }
+}
+
+pub struct Ipc2581Xml {
+    doc: XmlDoc,
+    root: NodeId,
+}
+
+impl Ipc2581Xml {
+    pub fn text(&self) -> String {
         self.doc.save(self.root)
     }
 }
 
-pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name: &str, options: &Ipc2581Options, now: &DateTime) -> (String, Reporter) {
+pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name: &str, options: &Ipc2581Options, now: &DateTime) -> (Ipc2581Xml, Reporter) {
     let (units_str, scale) = match options.units {
         Ipc2581Units::Mm => ("MILLIMETER", 1.0 / IU_PER_MM),
         Ipc2581Units::Inch => ("INCH", (1.0 / 25.4) / IU_PER_MM),
@@ -372,8 +383,8 @@ pub fn write_ipc2581(board: &Board, connectivity: &ConnectivityData, board_name:
         generated_names: HashMap::new(),
         reporter: Reporter::default(),
     };
-    let text = writer.save_board();
-    (text, writer.reporter)
+    let root = writer.save_board();
+    (Ipc2581Xml { doc: writer.doc, root }, writer.reporter)
 }
 
 #[cfg(test)]

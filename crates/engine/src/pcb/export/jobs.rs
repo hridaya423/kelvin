@@ -258,6 +258,9 @@ fn job_export_ipc2581(job: &ExportPcbIpc2581, reporter: &mut Reporter) -> i32 {
     };
     let now = DateTime::now();
     let (xml, messages) = write_ipc2581(&board, &connectivity, &board_file.name(), &options, &now);
+    drop(connectivity);
+    drop(board);
+    let xml = xml.text();
     reporter.messages.extend(messages.messages);
     let bytes = if job.compress {
         let entry = out_path.with_extension("xml");

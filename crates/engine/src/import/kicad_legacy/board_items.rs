@@ -199,7 +199,7 @@ impl LegacyBoard {
                     dim.kind = DimensionKind::Aligned { height: value as i32, extension_height };
                 }
                 dim.update();
-                self.board.drawings.push(Drawing::Dimension(dim));
+                self.board.drawings.push(Drawing::Dimension(Box::new(dim)));
                 return Ok(());
             } else if line.testline("Va") {
                 self.biu_parse(&line, 2)?;

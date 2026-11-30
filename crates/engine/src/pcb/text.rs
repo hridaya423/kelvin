@@ -377,7 +377,7 @@ impl Parser<'_> {
             if self.lx.cur_tok() == Tok::Left {
                 self.next()?;
             }
-            let token = self.text();
+            let token = self.keyword();
             match token.as_str() {
                 "at" => {
                     has_pos = true;

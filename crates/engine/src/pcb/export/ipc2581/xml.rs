@@ -1,111 +1,269 @@
 // Port of the parts of wxWidgets 3.2 src/xml/xml.cpp that KiCad 10.0.8 pcbnew/pcb_io/ipc2581/pcb_io_ipc2581.cpp
 // uses: element nodes with attributes, child insertion and removal, and wxXmlDocument::Save with an indent step of 2.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NodeId(usize);
+use std::collections::HashMap;
 
-#[derive(Debug, Default)]
+const NONE: u32 = u32::MAX;
+const PAGE_BITS: u32 = 16;
+const VALUE_PAGE_BITS: u32 = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeId(u32);
+
+#[derive(Debug, Clone, Copy)]
 struct Node {
-    name: String,
-    attributes: Vec<(String, String)>,
-    children: Vec<NodeId>,
-    parent: Option<NodeId>,
+    name: u32,
+    first_attribute: u32,
+    last_attribute: u32,
+    parent: u32,
+    first_child: u32,
+    last_child: u32,
+    prev: u32,
+    next: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Attribute {
+    name: u32,
+    next: u32,
+    value_at: u32,
+    value_len: u32,
+}
+
+#[derive(Debug)]
+struct Pages<T> {
+    pages: Vec<Vec<T>>,
+    len: u32,
+}
+
+impl<T> Default for Pages<T> {
+    fn default() -> Pages<T> {
+        Pages { pages: Vec::new(), len: 0 }
+    }
+}
+
+impl<T> Pages<T> {
+    fn push(&mut self, value: T) -> u32 {
+        let index = self.len;
+        assert!(index != NONE, "fewer than 4 billion XML entries");
+        if index & ((1 << PAGE_BITS) - 1) == 0 {
+            self.pages.push(Vec::with_capacity(1 << PAGE_BITS));
+        }
+        self.pages.last_mut().expect("a page").push(value);
+        self.len += 1;
+        index
+    }
+
+    fn get(&self, index: u32) -> &T {
+        &self.pages[(index >> PAGE_BITS) as usize][(index & ((1 << PAGE_BITS) - 1)) as usize]
+    }
+
+    fn get_mut(&mut self, index: u32) -> &mut T {
+        &mut self.pages[(index >> PAGE_BITS) as usize][(index & ((1 << PAGE_BITS) - 1)) as usize]
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct XmlDoc {
-    nodes: Vec<Node>,
+    nodes: Pages<Node>,
+    attributes: Pages<Attribute>,
+    values: Vec<String>,
+    names: Vec<String>,
+    name_index: HashMap<String, u32>,
 }
 
 impl XmlDoc {
+    fn intern(&mut self, name: &str) -> u32 {
+        if let Some(&index) = self.name_index.get(name) {
+            return index;
+        }
+        let index = self.names.len() as u32;
+        self.names.push(name.to_string());
+        self.name_index.insert(name.to_string(), index);
+        index
+    }
+
+    fn node(&self, node: NodeId) -> &Node {
+        self.nodes.get(node.0)
+    }
+
+    fn node_mut(&mut self, node: u32) -> &mut Node {
+        self.nodes.get_mut(node)
+    }
+
+    fn store_value(&mut self, value: &str) -> u32 {
+        const PAGE: usize = 1 << VALUE_PAGE_BITS;
+        let fits = self.values.last().is_some_and(|page| page.capacity() - page.len() >= value.len());
+        if !fits {
+            self.values.push(String::with_capacity(PAGE.max(value.len())));
+        }
+        let page_index = u32::try_from(self.values.len() - 1)
+            .ok()
+            .filter(|index| *index < 1 << (32 - VALUE_PAGE_BITS))
+            .expect("fewer than 4 GB of XML attribute text");
+        let page = self.values.last_mut().expect("a value page");
+        let offset = page.len() as u32;
+        page.push_str(value);
+        page_index << VALUE_PAGE_BITS | offset
+    }
+
     pub fn new_node(&mut self, name: &str) -> NodeId {
-        self.nodes.push(Node { name: name.to_string(), ..Node::default() });
-        NodeId(self.nodes.len() - 1)
+        let name = self.intern(name);
+        let node = Node { name, first_attribute: NONE, last_attribute: NONE, parent: NONE, first_child: NONE, last_child: NONE, prev: NONE, next: NONE };
+        NodeId(self.nodes.push(node))
     }
 
     pub fn name(&self, node: NodeId) -> &str {
-        &self.nodes[node.0].name
+        &self.names[self.node(node).name as usize]
     }
 
     pub fn add_attribute(&mut self, node: NodeId, name: &str, value: &str) {
-        self.nodes[node.0].attributes.push((name.to_string(), value.to_string()));
+        let name = self.intern(name);
+        let value_at = self.store_value(value);
+        let index = self.attributes.push(Attribute { name, next: NONE, value_at, value_len: value.len() as u32 });
+        match self.node(node).last_attribute {
+            NONE => self.node_mut(node.0).first_attribute = index,
+            last => self.attributes.get_mut(last).next = index,
+        }
+        self.node_mut(node.0).last_attribute = index;
+    }
+
+    fn node_attributes(&self, node: NodeId) -> impl Iterator<Item = (&str, &str)> {
+        let mut next = self.node(node).first_attribute;
+        std::iter::from_fn(move || {
+            if next == NONE {
+                return None;
+            }
+            let attribute = self.attributes.get(next);
+            next = attribute.next;
+            let page = &self.values[(attribute.value_at >> VALUE_PAGE_BITS) as usize];
+            let offset = (attribute.value_at & ((1 << VALUE_PAGE_BITS) - 1)) as usize;
+            Some((self.names[attribute.name as usize].as_str(), &page[offset..offset + attribute.value_len as usize]))
+        })
     }
 
     pub fn attribute(&self, node: NodeId, name: &str) -> String {
-        self.nodes[node.0].attributes.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone()).unwrap_or_default()
+        self.node_attributes(node).find(|(n, _)| *n == name).map(|(_, v)| v.to_string()).unwrap_or_default()
     }
 
-    pub fn children(&self, node: NodeId) -> &[NodeId] {
-        &self.nodes[node.0].children
+    pub fn children(&self, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        let mut next = self.node(node).first_child;
+        std::iter::from_fn(move || {
+            if next == NONE {
+                return None;
+            }
+            let child = NodeId(next);
+            next = self.node(child).next;
+            Some(child)
+        })
     }
 
     pub fn has_children(&self, node: NodeId) -> bool {
-        !self.nodes[node.0].children.is_empty()
+        self.node(node).first_child != NONE
+    }
+
+    fn link(&mut self, parent: u32, child: u32, prev: u32, next: u32) {
+        let node = self.node_mut(child);
+        node.parent = parent;
+        node.prev = prev;
+        node.next = next;
+        match prev {
+            NONE => self.node_mut(parent).first_child = child,
+            prev => self.node_mut(prev).next = child,
+        }
+        match next {
+            NONE => self.node_mut(parent).last_child = child,
+            next => self.node_mut(next).prev = child,
+        }
     }
 
     pub fn add_child(&mut self, parent: NodeId, child: NodeId) {
-        self.nodes[parent.0].children.push(child);
-        self.nodes[child.0].parent = Some(parent);
+        let last = self.node(parent).last_child;
+        self.link(parent.0, child.0, last, NONE);
     }
 
     pub fn insert_first(&mut self, parent: NodeId, child: NodeId) {
-        self.nodes[parent.0].children.insert(0, child);
-        self.nodes[child.0].parent = Some(parent);
+        let first = self.node(parent).first_child;
+        self.link(parent.0, child.0, NONE, first);
     }
 
     pub fn insert_before(&mut self, parent: NodeId, child: NodeId, before: NodeId) {
-        let index = self.position(parent, before);
-        self.nodes[parent.0].children.insert(index, child);
-        self.nodes[child.0].parent = Some(parent);
+        assert!(self.node(before).parent == parent.0, "the node is a child of its parent");
+        let prev = self.node(before).prev;
+        self.link(parent.0, child.0, prev, before.0);
     }
 
     pub fn insert_after(&mut self, prev: NodeId, child: NodeId) {
-        let parent = self.nodes[prev.0].parent.expect("the previous node has a parent");
-        let index = self.position(parent, prev) + 1;
-        self.nodes[parent.0].children.insert(index, child);
-        self.nodes[child.0].parent = Some(parent);
+        let parent = self.node(prev).parent;
+        assert!(parent != NONE, "the previous node has a parent");
+        let next = self.node(prev).next;
+        self.link(parent, child.0, prev.0, next);
     }
 
     pub fn remove_child(&mut self, parent: NodeId, child: NodeId) {
-        let index = self.position(parent, child);
-        self.nodes[parent.0].children.remove(index);
-        self.nodes[child.0].parent = None;
-    }
-
-    fn position(&self, parent: NodeId, child: NodeId) -> usize {
-        self.nodes[parent.0].children.iter().position(|&c| c == child).expect("the node is a child of its parent")
+        let Node { parent: owner, prev, next, .. } = *self.node(child);
+        assert!(owner == parent.0, "the node is a child of its parent");
+        match prev {
+            NONE => self.node_mut(parent.0).first_child = next,
+            prev => self.node_mut(prev).next = next,
+        }
+        match next {
+            NONE => self.node_mut(parent.0).last_child = prev,
+            next => self.node_mut(next).prev = prev,
+        }
+        let node = self.node_mut(child.0);
+        node.parent = NONE;
+        node.prev = NONE;
+        node.next = NONE;
     }
 
     pub fn save(&self, root: NodeId) -> String {
-        let mut out = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+        let mut out = String::with_capacity(HEADER.len() + self.node_len(root, 0) + 1);
+        out.push_str(HEADER);
         self.output_node(&mut out, root, 0);
         out.push('\n');
         out
     }
 
+    fn node_len(&self, node: NodeId, indent: usize) -> usize {
+        let name = self.name(node).len();
+        let mut len = 1 + name;
+        for (attribute, value) in self.node_attributes(node) {
+            len += attribute.len() + 4 + value.chars().map(escaped_len).sum::<usize>();
+        }
+        if !self.has_children(node) {
+            return len + 2;
+        }
+        len += 1;
+        for child in self.children(node) {
+            len += 1 + indent + 2 + self.node_len(child, indent + 2);
+        }
+        len + 1 + indent + 3 + name
+    }
+
     fn output_node(&self, out: &mut String, node: NodeId, indent: usize) {
-        let node = &self.nodes[node.0];
         out.push('<');
-        out.push_str(&node.name);
-        for (name, value) in &node.attributes {
+        out.push_str(self.name(node));
+        for (name, value) in self.node_attributes(node) {
             out.push(' ');
             out.push_str(name);
             out.push_str("=\"");
             escape(out, value);
             out.push('"');
         }
-        if node.children.is_empty() {
+        if !self.has_children(node) {
             out.push_str("/>");
             return;
         }
         out.push('>');
-        for &child in &node.children {
+        for child in self.children(node) {
             indentation(out, indent + 2);
             self.output_node(out, child, indent + 2);
         }
         indentation(out, indent);
         out.push_str("</");
-        out.push_str(&node.name);
+        out.push_str(self.name(node));
         out.push('>');
     }
 }
@@ -113,6 +271,15 @@ impl XmlDoc {
 fn indentation(out: &mut String, indent: usize) {
     out.push('\n');
     out.extend(std::iter::repeat_n(' ', indent));
+}
+
+fn escaped_len(c: char) -> usize {
+    match c {
+        '<' | '>' => 4,
+        '&' | '\t' | '\n' | '\r' => 5,
+        '"' => 6,
+        c => c.len_utf8(),
+    }
 }
 
 fn escape(out: &mut String, value: &str) {

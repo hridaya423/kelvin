@@ -6,7 +6,7 @@ use std::ops::{Add, Neg, Sub};
 const MAXNODES: usize = 8;
 const MINNODES: usize = MAXNODES / 2;
 
-pub trait RTreeElem: Copy + Ord {
+pub trait RTreeElem: Copy + Ord + Default {
     type Real: Copy + PartialOrd + Add<Output = Self::Real> + Sub<Output = Self::Real> + Neg<Output = Self::Real>;
 
     fn real(v: i32) -> Self::Real;
@@ -78,7 +78,7 @@ struct Rect<E, const N: usize> {
 
 #[derive(Debug, Clone, Copy)]
 enum Link<D> {
-    Child(usize),
+    Child(u32),
     Data(D),
 }
 
@@ -91,8 +91,31 @@ struct Branch<E, D, const N: usize> {
 #[derive(Debug, Clone)]
 struct Node<E, D, const N: usize> {
     level: i32,
-    branch: Vec<Branch<E, D, N>>,
-    stale: Vec<Branch<E, D, N>>,
+    count: u8,
+    written: u8,
+    branch: [Branch<E, D, N>; MAXNODES],
+}
+
+impl<E: RTreeElem, D: Copy, const N: usize> Node<E, D, N> {
+    fn new(level: i32) -> Node<E, D, N> {
+        let empty = Branch { rect: Rect { min: [E::default(); N], max: [E::default(); N] }, link: Link::Child(0) };
+        Node { level, count: 0, written: 0, branch: [empty; MAXNODES] }
+    }
+
+    fn branches(&self) -> &[Branch<E, D, N>] {
+        &self.branch[..self.count as usize]
+    }
+
+    fn push(&mut self, branch: Branch<E, D, N>) {
+        self.branch[self.count as usize] = branch;
+        self.count += 1;
+        self.written = self.written.max(self.count);
+    }
+
+    fn disconnect(&mut self, index: usize) {
+        self.count -= 1;
+        self.branch[index] = self.branch[self.count as usize];
+    }
 }
 
 struct PartitionVars<E: RTreeElem, D, const N: usize> {
@@ -138,11 +161,11 @@ impl<D: Copy, E: RTreeElem, const N: usize> Default for RTree<D, E, N> {
 
 impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     pub fn new() -> RTree<D, E, N> {
-        RTree { nodes: vec![Node { level: 0, branch: Vec::with_capacity(MAXNODES), stale: Vec::new() }], root: 0 }
+        RTree { nodes: vec![Node::new(0)], root: 0 }
     }
 
     fn alloc_node(&mut self) -> usize {
-        self.nodes.push(Node { level: -1, branch: Vec::with_capacity(MAXNODES), stale: Vec::new() });
+        self.nodes.push(Node::new(-1));
         self.nodes.len() - 1
     }
 
@@ -165,9 +188,9 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 
     fn collect(&self, node: usize, out: &mut Vec<D>) {
-        for b in &self.nodes[node].branch {
+        for b in self.nodes[node].branches() {
             match b.link {
-                Link::Child(child) => self.collect(child, out),
+                Link::Child(child) => self.collect(child as usize, out),
                 Link::Data(id) => out.push(id),
             }
         }
@@ -177,6 +200,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         if self.nodes[node].level > level {
             let index = self.pick_branch(&branch.rect, node);
             let Link::Child(child) = self.nodes[node].branch[index].link else { unreachable!() };
+            let child = child as usize;
             match self.insert_rect_rec(branch, child, level) {
                 None => {
                     let b = &mut self.nodes[node].branch[index];
@@ -185,7 +209,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
                 }
                 Some(other_node) => {
                     self.nodes[node].branch[index].rect = self.node_cover(child);
-                    let new_branch = Branch { rect: self.node_cover(other_node), link: Link::Child(other_node) };
+                    let new_branch = Branch { rect: self.node_cover(other_node), link: Link::Child(other_node as u32) };
                     self.add_branch(&new_branch, node)
                 }
             }
@@ -202,9 +226,9 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
             Some(new_node) => {
                 let new_root = self.alloc_node();
                 self.nodes[new_root].level = self.nodes[root].level + 1;
-                let branch = Branch { rect: self.node_cover(root), link: Link::Child(root) };
+                let branch = Branch { rect: self.node_cover(root), link: Link::Child(root as u32) };
                 self.add_branch(&branch, new_root);
-                let branch = Branch { rect: self.node_cover(new_node), link: Link::Child(new_node) };
+                let branch = Branch { rect: self.node_cover(new_node), link: Link::Child(new_node as u32) };
                 self.add_branch(&branch, new_root);
                 self.root = new_root;
                 true
@@ -214,7 +238,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 
     fn node_cover(&self, node: usize) -> Rect<E, N> {
-        let branches = &self.nodes[node].branch;
+        let branches = self.nodes[node].branches();
         let mut rect = branches[0].rect;
         for b in &branches[1..] {
             rect = combine_rect(&rect, &b.rect);
@@ -223,8 +247,8 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 
     fn add_branch(&mut self, branch: &Branch<E, D, N>, node: usize) -> Option<usize> {
-        if self.nodes[node].branch.len() < MAXNODES {
-            self.nodes[node].branch.push(*branch);
+        if (self.nodes[node].count as usize) < MAXNODES {
+            self.nodes[node].push(*branch);
             None
         } else {
             Some(self.split_node(node, branch))
@@ -236,7 +260,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
         let mut best_incr = E::real(-1);
         let mut best_area = E::real(0);
         let mut best = 0;
-        for (index, b) in self.nodes[node].branch.iter().enumerate() {
+        for (index, b) in self.nodes[node].branches().iter().enumerate() {
             let area = calc_rect_volume(&b.rect);
             let temp_rect = combine_rect(rect, &b.rect);
             let increase = calc_rect_volume(&temp_rect) - area;
@@ -269,10 +293,9 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 
     fn get_branches(&mut self, node: usize, branch: &Branch<E, D, N>) -> PartitionVars<E, D, N> {
-        let mut branch_buf = std::mem::take(&mut self.nodes[node].branch);
-        self.nodes[node].stale = branch_buf.clone();
+        let mut branch_buf = self.nodes[node].branches().to_vec();
         branch_buf.push(*branch);
-        self.nodes[node].branch = Vec::with_capacity(MAXNODES);
+        self.nodes[node].count = 0;
         self.nodes[node].level = -1;
         let mut cover_split = branch_buf[0].rect;
         for b in &branch_buf[1..] {
@@ -292,13 +315,13 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     }
 
     fn search_rec(&self, node: usize, rect: &Rect<E, N>, found_count: &mut i32, visitor: &mut impl FnMut(D) -> bool) -> bool {
-        for b in &self.nodes[node].branch {
+        for b in self.nodes[node].branches() {
             if !overlap(rect, &b.rect) {
                 continue;
             }
             match b.link {
                 Link::Child(child) => {
-                    if !self.search_rec(child, rect, found_count, visitor) {
+                    if !self.search_rec(child as usize, rect, found_count, visitor) {
                         return false;
                     }
                 }
@@ -328,41 +351,43 @@ impl<D: Copy + PartialEq, E: RTreeElem, const N: usize> RTree<D, E, N> {
         }
         while let Some(node) = reinsert.pop() {
             let level = self.nodes[node].level;
-            let branches = std::mem::take(&mut self.nodes[node].branch);
+            let branches = self.nodes[node].branches().to_vec();
+            self.nodes[node].count = 0;
             for branch in &branches {
                 self.insert_rect(branch, level);
             }
         }
         let root = self.root;
-        if self.nodes[root].branch.len() == 1 && self.nodes[root].level > 0 {
+        if self.nodes[root].count == 1 && self.nodes[root].level > 0 {
             let Link::Child(child) = self.nodes[root].branch[0].link else { unreachable!() };
-            self.root = child;
+            self.root = child as usize;
         }
         false
     }
 
     fn remove_rect_rec(&mut self, rect: &Rect<E, N>, data_id: D, node: usize, reinsert: &mut Vec<usize>) -> bool {
         if self.nodes[node].level > 0 {
-            for index in 0..self.nodes[node].branch.len() {
+            for index in 0..self.nodes[node].count as usize {
                 if !overlap(rect, &self.nodes[node].branch[index].rect) {
                     continue;
                 }
                 let Link::Child(child) = self.nodes[node].branch[index].link else { unreachable!() };
+                let child = child as usize;
                 if !self.remove_rect_rec(rect, data_id, child, reinsert) {
-                    if self.nodes[child].branch.len() >= MINNODES {
+                    if self.nodes[child].count as usize >= MINNODES {
                         self.nodes[node].branch[index].rect = self.node_cover(child);
                     } else {
                         reinsert.push(child);
-                        self.nodes[node].branch.swap_remove(index);
+                        self.nodes[node].disconnect(index);
                     }
                     return false;
                 }
             }
             true
         } else {
-            match self.nodes[node].branch.iter().position(|b| matches!(b.link, Link::Data(id) if id == data_id)) {
+            match self.nodes[node].branches().iter().position(|b| matches!(b.link, Link::Data(id) if id == data_id)) {
                 Some(index) => {
-                    self.nodes[node].branch.swap_remove(index);
+                    self.nodes[node].disconnect(index);
                     false
                 }
                 None => true,
@@ -457,7 +482,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
     pub fn cursor(&self, min: [E; N], max: [E; N]) -> Cursor<E, N> {
         let mut cursor = Cursor { rect: Rect { min, max }, stack: Vec::new() };
         let root = &self.nodes[self.root];
-        if root.branch.is_empty() {
+        if root.count == 0 {
             return cursor;
         }
         cursor.stack.push((self.root, 0));
@@ -481,12 +506,12 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
 
     fn slot(&self, node: usize, index: usize) -> Option<&Branch<E, D, N>> {
         let node = &self.nodes[node];
-        node.branch.get(index).or_else(|| node.stale.get(index))
+        (index < node.written as usize).then(|| &node.branch[index])
     }
 
     fn find_next_data(&self, cursor: &mut Cursor<E, N>) {
         while let Some((node, branch_index)) = cursor.stack.pop() {
-            let branches = &self.nodes[node].branch;
+            let branches = self.nodes[node].branches();
             let overlapping = (branch_index + 1..branches.len()).find(|&i| overlap(&cursor.rect, &branches[i].rect));
             if self.nodes[node].level == 0 {
                 if let Some(i) = overlapping {
@@ -499,6 +524,7 @@ impl<D: Copy, E: RTreeElem, const N: usize> RTree<D, E, N> {
                 cursor.stack.push((node, i));
             }
             let Some(Link::Child(child)) = self.slot(node, branch_index).map(|b| b.link) else { continue };
+            let child = child as usize;
             cursor.stack.push((child, 0));
             let child_node = &self.nodes[child];
             if child_node.level == 0 && overlap(&cursor.rect, &child_node.branch[0].rect) {

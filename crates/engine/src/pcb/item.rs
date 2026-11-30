@@ -41,9 +41,9 @@ pub const PCB_POINT_T: i32 = 27;
 pub enum Drawing {
     Shape(Shape),
     Text(Text),
-    Dimension(Dimension),
+    Dimension(Box<Dimension>),
     Target(Target),
-    TextBox(TextBox),
+    TextBox(Box<TextBox>),
     ReferenceImage(ReferenceImage),
     Table(Table),
     Barcode(Barcode),

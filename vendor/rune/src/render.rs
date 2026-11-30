@@ -976,7 +976,7 @@ impl Renderer {
     }
 
     fn draw_batches(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat, range: std::ops::Range<u32>, target: Option<usize>) {
-        if target.is_some() || format != self.format || !self.replay.active() || self.occlusion.whole.load(std::sync::atomic::Ordering::Relaxed) {
+        if target.is_some() || format != self.format || !self.replay.active() {
             self.draw_uber_batches(pass, format, range, target);
             return;
         }

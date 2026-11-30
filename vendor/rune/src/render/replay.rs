@@ -341,7 +341,7 @@ impl Renderer {
     /// common start and end of the two frames' lists). The kept texture is laid out again when
     /// they are not, in their order, among the instances it holds.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn find_replay(&mut self, device: &wgpu::Device, instances: &[Instance], scopes: &[(u32, u32)], hidden: &[(u32, u32, u32)], shown: &[[u32; 4]], viewport: (u32, u32), plain: bool) {
+    pub(super) fn find_replay(&mut self, device: &wgpu::Device, instances: &[Instance], scopes: &[(u32, u32)], hidden: &[(u32, u32, u32)], shown: &[[u32; 4]], regions: &[super::occlusion::Region], viewport: (u32, u32), plain: bool) {
         let mut r = std::mem::take(&mut self.replay);
         r.at.clear();
         let done = r.gpu.as_ref().is_none_or(|g| r.filled.load(Ordering::Relaxed) >= g.runs.len());
@@ -382,8 +382,14 @@ impl Renderer {
             r.work.clear();
             match hidden.binary_search_by_key(&at, |h| h.0) {
                 Ok(k) if hidden[k].1 == hidden[k].2 => continue,
-                Ok(k) => r.work.extend(shown[hidden[k].1 as usize..hidden[k].2 as usize].iter()
-                    .map(|&[x, y, w, h]| [i64::from(x), i64::from(y), i64::from(x + w), i64::from(y + h)])),
+                Ok(k) => {
+                    r.work.extend(shown[hidden[k].1 as usize..hidden[k].2 as usize].iter()
+                        .map(|&[x, y, w, h]| [i64::from(x), i64::from(y), i64::from(x + w), i64::from(y + h)]));
+                    for region in regions.iter().filter(|g| g.runs.iter().any(|run| run.contains(&at))) {
+                        let inside = [reach[0].max(region.rect[0]), reach[1].max(region.rect[1]), reach[2].min(region.rect[2]), reach[3].min(region.rect[3])];
+                        if !empty(&inside) { r.work.push(inside); }
+                    }
+                }
                 Err(_) => r.work.push(reach),
             }
             if area(&reach) >= MIN_COVERED { r.uncover(at); }

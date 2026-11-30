@@ -154,9 +154,9 @@ struct Kept {
 
 /// The inside of an opaque rectangle, the runs of instances that draw there (the rectangle and
 /// each later instance that reaches it), and the pixels of it that the kept texture lacks.
-struct Region {
-    rect: Px,
-    runs: Vec<std::ops::Range<u32>>,
+pub(super) struct Region {
+    pub(super) rect: Px,
+    pub(super) runs: Vec<std::ops::Range<u32>>,
     damage: Option<Px>,
 }
 
@@ -198,7 +198,7 @@ impl Renderer {
             o.find(instances, target);
         }
         let plain = o.keep && self.springs.is_none() && !self.backdrop_used && !byte_source && self.surfaces.as_ref().is_none_or(|s| s.draws_nothing());
-        self.find_replay(device, instances, &o.scopes, &o.hidden, &o.shown, viewport, plain);
+        self.find_replay(device, instances, &o.scopes, &o.hidden, &o.shown, &o.regions, viewport, plain);
         self.occlusion = o;
     }
 

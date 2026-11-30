@@ -130,6 +130,10 @@ fn main() {
         clone_times(&args[1]);
         return;
     }
+    if args.first().map(String::as_str) == Some("undo") {
+        undo_memory(&args[1], args.get(2).and_then(|text| text.parse().ok()).unwrap_or(20));
+        return;
+    }
     let path = &args[0];
     let runs: usize = args.get(1).and_then(|text| text.parse().ok()).unwrap_or(1);
     for run in 0..runs {
@@ -303,4 +307,20 @@ fn clone_times(path: &str) {
         shared
     }));
     drop(connectivity);
+}
+
+fn undo_memory(project: &str, edits: usize) {
+    let mut engine = kelvin_engine::core::Engine::open(std::path::Path::new(project)).expect("the project opens");
+    let footprint = {
+        let board = engine.design().pcb();
+        board.footprints.iter().find(|fp| fp.reference() == "U21").unwrap_or(&board.footprints[0]).uuid.to_string()
+    };
+    let opened = live();
+    for edit in 0..edits {
+        let dx = if edit % 2 == 0 { 1_270_000 } else { -635_000 };
+        let call = kelvin_engine::core::Call { command: "item.move".into(), args: serde_json::json!({ "ids": [footprint], "dx": dx, "dy": 0 }) };
+        engine.apply_batch(&[call]).expect("the move applies");
+    }
+    let edited = live();
+    println!("undo depth {}, live after open {}, after {edits} edits {}, rise {}", engine.undo_depth(), mb(opened), mb(edited), mb(edited.saturating_sub(opened)));
 }

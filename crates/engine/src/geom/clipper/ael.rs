@@ -94,8 +94,7 @@ impl Clipper64<'_> {
     pub(super) fn new_active(&mut self, local_minima: u32, vertex_top: u32, wind_dx: i32) -> u32 {
         let bot = self.verts[self.locmins[local_minima as usize].vertex as usize].pt;
         let top = self.verts[vertex_top as usize].pt;
-        let idx = self.ae.len() as u32;
-        self.ae.push(Active {
+        let active = Active {
             bot,
             top,
             curr_x: bot.x,
@@ -106,15 +105,22 @@ impl Clipper64<'_> {
             outrec: None,
             prev_in_ael: None,
             next_in_ael: None,
-            prev_in_sel: None,
             next_in_sel: None,
-            jump: None,
             vertex_top,
             local_min: local_minima,
             is_left_bound: false,
             join_with: JoinWith::NoJoin,
-        });
-        idx
+        };
+        match self.ae_free.pop() {
+            Some(idx) => {
+                self.ae[idx as usize] = active;
+                idx
+            }
+            None => {
+                self.ae.push(active);
+                (self.ae.len() - 1) as u32
+            }
+        }
     }
 
     pub(super) fn pop_local_minima(&mut self, y: i64) -> Option<u32> {
@@ -788,18 +794,23 @@ impl Clipper64<'_> {
         }
         self.ae[e as usize].prev_in_ael = None;
         self.ae[e as usize].next_in_ael = None;
+        self.ae_free.push(e);
     }
 
-    pub(super) fn adjust_curr_x_and_copy_to_sel(&mut self, top_y: i64) {
+    pub(super) fn adjust_curr_x_and_copy_to_sel(&mut self, top_y: i64) -> bool {
+        self.sel_order.clear();
+        self.sel_order_y = Some(top_y);
         let mut e = self.actives;
-        self.sel = e;
+        let mut sorted = true;
+        let mut last_x = i64::MIN;
         while let Some(x) = e {
             let a = &mut self.ae[x as usize];
-            a.prev_in_sel = a.prev_in_ael;
-            a.next_in_sel = a.next_in_ael;
-            a.jump = a.next_in_sel;
             a.curr_x = top_x(a, top_y);
+            sorted &= a.curr_x >= last_x;
+            last_x = a.curr_x;
+            self.sel_order.push(SelEntry { x: a.curr_x, edge: x, at_top: a.top.y == top_y });
             e = a.next_in_ael;
         }
+        sorted
     }
 }

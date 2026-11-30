@@ -47,7 +47,15 @@ impl Clipper64<'_> {
     }
 
     pub(super) fn pop_scanline(&mut self) -> Option<i64> {
-        let y = self.scanline_list.pop()?;
+        let y = match (self.minima_ys.last(), self.scanline_list.peek()) {
+            (Some(&a), Some(&b)) => a.max(b),
+            (Some(&a), None) => a,
+            (None, Some(&b)) => b,
+            (None, None) => return None,
+        };
+        while self.minima_ys.last() == Some(&y) {
+            self.minima_ys.pop();
+        }
         while self.scanline_list.peek() == Some(&y) {
             self.scanline_list.pop();
         }
@@ -57,6 +65,13 @@ impl Clipper64<'_> {
     pub(super) fn do_intersections(&mut self, top_y: i64) {
         if self.build_intersect_list(top_y) {
             self.process_intersect_list();
+            for i in 0..self.intersect_nodes.len() {
+                let node = self.intersect_nodes[i];
+                for edge in [node.edge1, node.edge2] {
+                    let a = &mut self.ae[edge as usize];
+                    a.curr_x = top_x(a, top_y);
+                }
+            }
             self.intersect_nodes.clear();
         }
     }
@@ -98,59 +113,52 @@ impl Clipper64<'_> {
     }
 
     pub(super) fn build_intersect_list(&mut self, top_y: i64) -> bool {
+        self.sel_order_y = None;
         match self.actives {
             Some(a) if self.ae[a as usize].next_in_ael.is_some() => {}
             _ => return false,
         }
 
-        self.adjust_curr_x_and_copy_to_sel(top_y);
+        if self.adjust_curr_x_and_copy_to_sel(top_y) {
+            return false;
+        }
 
-        let mut left = self.sel;
-        while let Some(l) = left.filter(|&l| self.ae[l as usize].jump.is_some()) {
-            let mut prev_base: Option<u32> = None;
-            let mut left_inner = Some(l);
-            while let Some(mut lft) = left_inner.filter(|&l| self.ae[l as usize].jump.is_some()) {
-                let mut curr_base = lft;
-                let mut right = self.ae[lft as usize].jump;
-                let mut l_end = right;
-                let r_end = self.ae[right.unwrap() as usize].jump;
-                self.ae[lft as usize].jump = r_end;
-                let mut lft_opt = Some(lft);
-                while lft_opt != l_end && right != r_end {
-                    lft = lft_opt.unwrap();
-                    let r = right.unwrap();
-                    if self.ae[r as usize].curr_x < self.ae[lft as usize].curr_x {
-                        let mut tmp = self.ae[r as usize].prev_in_sel.unwrap();
-                        loop {
-                            self.add_new_intersect_node(tmp, r, top_y);
-                            if tmp == lft {
-                                break;
-                            }
-                            tmp = self.ae[tmp as usize].prev_in_sel.unwrap();
-                        }
-
-                        let tmp = r;
-                        right = self.extract_from_sel(tmp);
-                        l_end = right;
-                        self.insert1_before2_in_sel(tmp, lft);
-                        if lft == curr_base {
-                            curr_base = tmp;
-                            self.ae[curr_base as usize].jump = r_end;
-                            match prev_base {
-                                None => self.sel = Some(curr_base),
-                                Some(pb) => self.ae[pb as usize].jump = Some(curr_base),
-                            }
-                        }
-                    } else {
-                        lft_opt = self.ae[lft as usize].next_in_sel;
-                    }
+        let count = self.sel_order.len();
+        let mut width = 1;
+        while width < count {
+            let mut start = 0;
+            while start + width < count {
+                let mid = start + width;
+                if self.sel_order[mid].x < self.sel_order[mid - 1].x {
+                    self.merge_sel_runs(start, mid, (start + 2 * width).min(count), top_y);
                 }
-                prev_base = Some(curr_base);
-                left_inner = r_end;
+                start += 2 * width;
             }
-            left = self.sel;
+            width *= 2;
         }
         !self.intersect_nodes.is_empty()
+    }
+
+    fn merge_sel_runs(&mut self, start: usize, mid: usize, end: usize, top_y: i64) {
+        let mut merged = std::mem::take(&mut self.sel_merged);
+        merged.clear();
+        let (mut left, mut right) = (start, mid);
+        while left < mid && right < end {
+            let r = self.sel_order[right];
+            if r.x < self.sel_order[left].x {
+                for k in (left..mid).rev() {
+                    self.add_new_intersect_node(self.sel_order[k].edge, r.edge, top_y);
+                }
+                merged.push(r);
+                right += 1;
+            } else {
+                merged.push(self.sel_order[left]);
+                left += 1;
+            }
+        }
+        merged.extend_from_slice(&self.sel_order[left..mid]);
+        self.sel_order[start..start + merged.len()].copy_from_slice(&merged);
+        self.sel_merged = merged;
     }
 
     pub(super) fn edges_adjacent_in_ael(&self, inode: &IntersectNode) -> bool {
@@ -379,28 +387,51 @@ impl Clipper64<'_> {
 
     pub(super) fn do_top_of_scanbeam(&mut self, y: i64) {
         self.sel = None;
+        if self.sel_order_y == Some(y) {
+            let mut top_edges = std::mem::take(&mut self.top_edges);
+            top_edges.clear();
+            top_edges.extend(self.sel_order.iter().filter(|s| s.at_top).map(|s| s.edge));
+            for &x in &top_edges {
+                if self.is_in_ael(x) {
+                    self.do_top_edge(x);
+                }
+            }
+            self.top_edges = top_edges;
+            return;
+        }
         let mut e = self.actives;
         while let Some(x) = e {
             if self.ae[x as usize].top.y == y {
-                self.ae[x as usize].curr_x = self.ae[x as usize].top.x;
-                if self.is_maxima(x) {
-                    e = self.do_maxima(x);
+                if let Some(next) = self.do_top_edge(x) {
+                    e = next;
                     continue;
-                } else {
-                    if self.is_hot_edge(x) {
-                        let top = self.ae[x as usize].top;
-                        self.add_out_pt(x, top);
-                    }
-                    self.update_edge_into_ael(x);
-                    if is_horizontal(&self.ae[x as usize]) {
-                        self.push_horz(x);
-                    }
                 }
             } else {
                 self.ae[x as usize].curr_x = top_x(&self.ae[x as usize], y);
             }
             e = self.ae[x as usize].next_in_ael;
         }
+    }
+
+    fn is_in_ael(&self, e: u32) -> bool {
+        let a = &self.ae[e as usize];
+        a.prev_in_ael.is_some() || a.next_in_ael.is_some() || self.actives == Some(e)
+    }
+
+    fn do_top_edge(&mut self, x: u32) -> Option<Option<u32>> {
+        self.ae[x as usize].curr_x = self.ae[x as usize].top.x;
+        if self.is_maxima(x) {
+            return Some(self.do_maxima(x));
+        }
+        if self.is_hot_edge(x) {
+            let top = self.ae[x as usize].top;
+            self.add_out_pt(x, top);
+        }
+        self.update_edge_into_ael(x);
+        if is_horizontal(&self.ae[x as usize]) {
+            self.push_horz(x);
+        }
+        None
     }
 
     pub(super) fn do_maxima(&mut self, e: u32) -> Option<u32> {

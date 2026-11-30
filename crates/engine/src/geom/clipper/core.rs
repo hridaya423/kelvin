@@ -90,14 +90,34 @@ pub fn trunc_i32(value: f64) -> i32 {
     }
 }
 
+const TWO_POW_52: f64 = 4_503_599_627_370_496.0;
+
 #[inline]
 pub fn nearbyint_i64(value: f64) -> i64 {
-    trunc_i64(value.round_ties_even())
+    let magnitude = value.abs();
+    if magnitude < TWO_POW_52 {
+        let rounded = ((magnitude + TWO_POW_52) - TWO_POW_52) as i64;
+        if value < 0.0 { -rounded } else { rounded }
+    } else {
+        trunc_i64(value.round_ties_even())
+    }
 }
 
 #[inline]
 pub fn round_i64(value: f64) -> i64 {
-    trunc_i64(value.round())
+    if value.abs() < TWO_POW_52 {
+        let whole = value as i64;
+        let fraction = value - whole as f64;
+        if fraction >= 0.5 {
+            whole + 1
+        } else if fraction <= -0.5 {
+            whole - 1
+        } else {
+            whole
+        }
+    } else {
+        trunc_i64(value.round())
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]

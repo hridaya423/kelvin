@@ -20,6 +20,8 @@ struct Options {
     corpus: Option<PathBuf>,
     dump: PathBuf,
     replay: Option<PathBuf>,
+    bench: Option<PathBuf>,
+    runs: usize,
 }
 
 fn parse_args() -> Options {
@@ -29,6 +31,8 @@ fn parse_args() -> Options {
         corpus: Some(PathBuf::from("D:/kelvin/ref/kicad/demos")),
         dump: PathBuf::from("D:/kelvin/tmp/clipper-mismatch"),
         replay: None,
+        bench: None,
+        runs: 3,
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -39,6 +43,8 @@ fn parse_args() -> Options {
             "--no-corpus" => o.corpus = None,
             "--dump" => o.dump = PathBuf::from(args.next().unwrap()),
             "--replay" => o.replay = Some(PathBuf::from(args.next().unwrap())),
+            "--bench" => o.bench = Some(PathBuf::from(args.next().unwrap())),
+            "--runs" => o.runs = args.next().unwrap().parse().unwrap(),
             other => panic!("unknown argument {other}"),
         }
     }
@@ -73,8 +79,42 @@ fn check(input: &[i64]) -> (bool, i64, i64, usize, Option<String>) {
     }
 }
 
+fn bench(dir: &std::path::Path, runs: usize) {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    files.sort();
+    println!("{:<48} {:>10} {:>10} {:>10} {:>6} {:>6}", "call", "in words", "c++ ms", "rust ms", "ratio", "equal");
+    let (mut cpp_total, mut rust_total, mut unequal) = (0.0, 0.0, 0);
+    for file in files {
+        let input = from_bytes(&std::fs::read(&file).unwrap());
+        let mut cpp_ms = f64::MAX;
+        let mut rust_ms = f64::MAX;
+        let mut equal = true;
+        for _ in 0..runs {
+            let cpp = wire::run_cpp(&input);
+            let rust = wire::run_rust(&input);
+            equal &= cpp.words == rust.words;
+            cpp_ms = cpp_ms.min(cpp.ns as f64 / 1e6);
+            rust_ms = rust_ms.min(rust.ns as f64 / 1e6);
+        }
+        unequal += !equal as usize;
+        cpp_total += cpp_ms;
+        rust_total += rust_ms;
+        let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        println!("{name:<48} {:>10} {cpp_ms:>10.1} {rust_ms:>10.1} {:>6.2} {equal:>6}", input.len(), rust_ms / cpp_ms);
+    }
+    println!("{:<48} {:>10} {cpp_total:>10.1} {rust_total:>10.1} {:>6.2} {:>6}", "total", "", rust_total / cpp_total, unequal == 0);
+    if unequal > 0 {
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let o = parse_args();
+
+    if let Some(dir) = &o.bench {
+        bench(dir, o.runs);
+        return;
+    }
 
     if let Some(file) = &o.replay {
         let input = from_bytes(&std::fs::read(file).unwrap());

@@ -39,7 +39,7 @@ fn empty(r: &Px) -> bool { r[2] <= r[0] || r[3] <= r[1] }
 fn meet(a: &Px, b: &Px) -> Px { [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])] }
 
 /// `r` without `o`, as up to four rectangles.
-fn subtract(r: &Px, o: &Px, out: &mut Vec<Px>) {
+pub(super) fn subtract(r: &Px, o: &Px, out: &mut Vec<Px>) {
     let m = meet(r, o);
     if empty(&m) {
         out.push(*r);
@@ -85,14 +85,14 @@ pub(super) fn reach(i: &Instance) -> Px {
 /// its corners' reach, and inside its clip and the clip's corners, with a margin of a pixel that
 /// keeps interpolation error out. A band window (negative `uv.z`) draws only part of its
 /// rectangle; a faded clip edge lets the pixels under it through.
-fn opaque_fill(i: &Instance) -> Option<Px> {
+pub(super) fn opaque_fill(i: &Instance) -> Option<Px> {
     opaque_bands(i).map(|[wide, tall]| meet(&wide, &tall))
 }
 
 /// The two bands of a rounded rectangle's opaque fill: the wide one leaves out the corners'
 /// reach at the top and bottom, the tall one at the left and right. Away from a corner, the
 /// distance to the shape (and to a rounded clip) is the distance to the nearer straight edge.
-fn opaque_bands(i: &Instance) -> Option<[Px; 2]> {
+pub(super) fn opaque_bands(i: &Instance) -> Option<[Px; 2]> {
     let plain = i.params[1] == KIND_RECT && i.fill[3] == 1.0 && i.fade[..3] == [0; 3] && i.uv[2] >= 0.0;
     if !plain { return None; }
     let clip_corner = if i.fade[3] == 0 { 0.0 } else { super::unpack_clip_radii(i.fade[3]).iter().fold(0.0f32, |m, r| m.max(corner_extent(*r))) };
@@ -154,9 +154,9 @@ struct Kept {
 
 /// The inside of an opaque rectangle, the runs of instances that draw there (the rectangle and
 /// each later instance that reaches it), and the pixels of it that the kept texture lacks.
-struct Region {
-    rect: Px,
-    runs: Vec<std::ops::Range<u32>>,
+pub(super) struct Region {
+    pub(super) rect: Px,
+    pub(super) runs: Vec<std::ops::Range<u32>>,
     damage: Option<Px>,
 }
 
@@ -198,7 +198,7 @@ impl Renderer {
             o.find(instances, target);
         }
         let plain = o.keep && self.springs.is_none() && !self.backdrop_used && !byte_source && self.surfaces.as_ref().is_none_or(|s| s.draws_nothing());
-        self.find_replay(device, instances, &o.scopes, &o.hidden, viewport, plain);
+        self.find_replay(device, instances, &o.scopes, &o.hidden, &o.shown, &o.regions, viewport, plain);
         self.occlusion = o;
     }
 

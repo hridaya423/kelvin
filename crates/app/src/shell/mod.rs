@@ -333,7 +333,7 @@ pub use viewer3d::preview::slot as footprint_3d_slot;
 use keymap::{Action, Keymap, Preset};
 use model::{Document, Units, length};
 use open::{Look, Opened, Opening};
-use pcb::{Connected, Pcb, spawn_connectivity, visible_layers};
+use pcb::{Connected, Pcb, Rebuild, spawn_connectivity, spawn_rebuild, visible_layers};
 use sheets::Sheets;
 use toasts::Toast;
 
@@ -348,6 +348,7 @@ pub const SYMBOL: usize = 4;
 pub const PREVIEW: usize = 5;
 pub const PREVIEW_FOOTPRINT: usize = 6;
 const HEADLESS_OPEN_AT: f64 = 0.3;
+const HEADLESS_REBUILD_WAIT: f64 = 0.5;
 const SCHEMATIC_GRID: usize = 1;
 const BOARD_GRID: usize = 15;
 const POINTS_PER_INCH: f64 = 96.0;
@@ -483,6 +484,7 @@ pub struct State {
     pub calculator: Option<Box<crate::calculator::Calculator>>,
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
+    rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
     pub navlib: crate::navlib::Navlib,
@@ -732,6 +734,7 @@ impl State {
             calculator: None,
             report: None,
             connecting: None,
+            rebuilding: None,
             library_load: None,
             waker: None,
             navlib: crate::navlib::Navlib::default(),
@@ -870,9 +873,6 @@ impl State {
             self.canvases[BOARD].scene = scene;
             self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
-            if let Some(engine) = &self.engine {
-                engine.prepare_board_lookups_later();
-            }
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
         self.show_appearance();
@@ -1009,15 +1009,81 @@ impl State {
             Ok(connected) => Some(connected),
         };
         self.connecting = None;
+        let rules = self.ratsnest_rules();
         let (Some(connected), Some(pcb), Some((_, board))) = (connected, self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return false };
-        let rules = ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved };
         pcb.set_ratsnest_rules(&mut self.canvases[BOARD].scene, rules);
         pcb.connect(&mut self.canvases[BOARD].scene, board, connected);
         self.refresh_net_colors();
         true
     }
 
+    fn ratsnest_rules(&self) -> ratsnest::Rules {
+        ratsnest::Rules { global: self.ui.pcbnew.pcb_display_ratsnest_global, mode: self.appearance.ratsnest_mode, curved: self.ui.pcbnew.pcb_display_ratsnest_curved }
+    }
+
+    fn take_rebuilt(&mut self) -> bool {
+        let Some((done, since)) = &self.rebuilding else { return false };
+        let received = match (rune::is_headless(), self.ui.now >= since + HEADLESS_REBUILD_WAIT) {
+            (true, false) => return false,
+            (true, true) => {
+                let started = std::time::Instant::now();
+                let received = done.recv().map_err(|_| TryRecvError::Disconnected);
+                eprintln!("kelvin: headless rebuild wait {:.3} ms at {:.3} ms", started.elapsed().as_secs_f64() * 1000.0, self.ui.now * 1000.0);
+                received
+            }
+            (false, _) => done.try_recv(),
+        };
+        match received {
+            Err(TryRecvError::Empty) => false,
+            Err(TryRecvError::Disconnected) => {
+                self.rebuilding = None;
+                self.rebuild_board(BoardChange::Whole);
+                true
+            }
+            Ok(built) => {
+                self.rebuilding = None;
+                self.install_board(built);
+                true
+            }
+        }
+    }
+
+    pub(crate) fn finish_board_rebuild(&mut self) {
+        let Some((done, _)) = self.rebuilding.take() else { return };
+        match done.recv() {
+            Ok(built) => self.install_board(built),
+            Err(_) => self.rebuild_board(BoardChange::Whole),
+        }
+    }
+
+    fn install_board(&mut self, (pcb, scene): (Pcb, Scene)) {
+        let old = (std::mem::replace(&mut self.canvases[BOARD].scene, scene), self.pcb.replace(Box::new(pcb)));
+        drop_later(old);
+        self.read_layer_alphas();
+        self.mark_board();
+        self.emphasize();
+        self.refresh_net_colors();
+    }
+
     pub(crate) fn refresh(&mut self, board: BoardChange) {
+        self.refresh_parts(board, true);
+    }
+
+    pub(crate) fn refresh_after(&mut self, diff: &Diff) {
+        let board = self.board_change(diff);
+        let sheets = !self.board_only(diff);
+        self.refresh_parts(board, sheets);
+    }
+
+    fn board_only(&self, diff: &Diff) -> bool {
+        let Some(engine) = &self.engine else { return false };
+        let design = engine.design();
+        let Some(_) = &design.board else { return false };
+        let name = design.name(DocId::Board);
+        diff.added.iter().chain(&diff.removed).chain(&diff.modified).all(|change| change.document == name)
+    }
+
+    fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
         if board != BoardChange::None {
             self.rebuild_board(board);
             self.viewer3d.board_changed();
@@ -1026,7 +1092,7 @@ impl State {
             }
         }
         let Some(engine) = &self.engine else { return };
-        if let (Some(schematic), Some(old)) = (engine.design().schematic.as_ref(), self.sheets.as_mut()) {
+        if let (true, Some(schematic), Some(old)) = (sheets, engine.design().schematic.as_ref(), self.sheets.as_mut()) {
             let mut fresh = Sheets::new(schematic, engine.project.as_ref());
             let path = &old.entries[old.current].path;
             fresh.current = fresh.entries.iter().position(|e| e.path == *path).unwrap_or(0);
@@ -1054,7 +1120,9 @@ impl State {
         doc.agent = std::mem::take(&mut self.doc.agent);
         doc.violations = std::mem::take(&mut self.doc.violations);
         self.doc = doc;
-        self.rebuild_sheet();
+        if sheets {
+            self.rebuild_sheet();
+        }
         self.rebuild_footprint(false);
         self.rebuild_symbol(false);
         let ids = std::mem::take(&mut self.selected);
@@ -1066,19 +1134,41 @@ impl State {
     }
 
     fn rebuild_board(&mut self, change: BoardChange) {
+        self.finish_board_rebuild();
         let Some((_, board)) = self.engine.as_ref().and_then(|e| e.design().board.as_ref()) else { return };
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
         let a = &self.appearance;
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
+        let in_background = self.waker.is_some() && !tools::any_active(self);
+        let rules = self.ratsnest_rules();
         let canvas = &mut self.canvases[BOARD];
+        if let (true, BoardChange::Items(ids), Some(old)) = (in_background, &change, self.pcb.as_mut())
+            && let Some(carry) = old.carry(board, ids)
+        {
+            old.repaint(&mut canvas.scene, board, ids);
+            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry: Some(carry), rules };
+            self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
+            self.connecting = None;
+            if let Some(engine) = &self.engine {
+                engine.prepare_board_lookups_later();
+            }
+            return;
+        }
         let carried = match (change, self.pcb.take()) {
-            (BoardChange::Items(ids), Some(old)) => old.carry(board, &ids),
-            _ => None,
+            (BoardChange::Items(ids), Some(old)) => {
+                let carry = old.carry(board, &ids);
+                drop_later(old);
+                carry.map(|carry| carry.carried(board))
+            }
+            (_, old) => {
+                drop_later(old);
+                None
+            }
         };
         let (pcb, scene) = Pcb::rebuilt(board, view, canvas.viewport(), FIT_MARGIN, carried);
-        canvas.scene = scene;
+        drop_later(std::mem::replace(&mut canvas.scene, scene));
         self.pcb = Some(Box::new(pcb));
         self.connecting = Some(spawn_connectivity(board.clone(), self.waker.clone()));
         if let Some(engine) = &self.engine {
@@ -1318,8 +1408,7 @@ impl State {
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 repeat::remember(self, calls, &applied.diff);
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
-                let board = self.board_change(&applied.diff);
-                self.refresh(board);
+                self.refresh_after(&applied.diff);
                 Ok(Some((applied.description, count)))
             }
             Err(error) => Err(error.error.to_string()),
@@ -1377,8 +1466,7 @@ impl State {
         let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
         let Some(applied) = applied else { return Err("The history has no step in that direction.") };
-        let board = self.board_change(&applied.diff);
-        self.refresh(board);
+        self.refresh_after(&applied.diff);
         Ok(applied.description)
     }
 
@@ -2303,6 +2391,7 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.finish_board_rebuild();
     if confirm::on_key(s, ev, tx) {
         return true;
     }
@@ -2340,6 +2429,10 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
+fn drop_later<T: Send + 'static>(value: T) {
+    let _ = std::thread::Builder::new().name("kelvin-drop".into()).spawn(move || drop(value));
+}
+
 pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if s.ds.is_some() {
         return drawing_sheet_editor::poll(s, now, tx);
@@ -2349,7 +2442,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     if opened {
         tx.animated();
     }
-    let connected = s.take_connected() | s.take_libraries() | tools::select::take_pick(s, tx);
+    let connected = s.take_rebuilt() | s.take_connected() | s.take_libraries() | tools::select::take_pick(s, tx);
     s.take_preferences_reveal(tx);
     if let Some(point) = s.pointer_warp.take() {
         tx.warp_pointer(point);

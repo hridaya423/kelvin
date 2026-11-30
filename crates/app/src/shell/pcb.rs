@@ -748,6 +748,10 @@ impl Pcb {
             .map(|(_, value)| value)
     }
 
+    pub fn holds_board(&self, board: &Board) -> bool {
+        std::ptr::eq(&*self.snapshot, board)
+    }
+
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {
         self.picks.get(id).map_or(&[], |(_, items)| items)
     }

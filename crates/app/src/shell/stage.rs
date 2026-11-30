@@ -200,7 +200,10 @@ impl State {
                 (groups, props::item_actions(&picked))
             }
             (View::Board, _, _, Some((_, board))) => {
-                let picked = props::board_items(board, &self.selected);
+                let picked = match self.pcb.as_ref().filter(|pcb| pcb.holds_board(board)) {
+                    Some(pcb) => props::painted_board_items(board, &self.selected, |id| pcb.painted(id)),
+                    None => props::board_items(board, &self.selected),
+                };
                 (props::groups(&picked, Some(board), Some(self.display_origin_transforms())), props::item_actions(&picked))
             }
             (View::Footprint, ..) => match self.footprint_editor.board.as_ref() {

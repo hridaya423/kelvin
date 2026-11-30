@@ -923,12 +923,46 @@ impl Editor for BoardEditor {
     fn moving(&self, s: &State) -> Moving {
         let Some(host) = host(s) else { return Moving::default() };
         let (pcb, board) = (host.pcb, host.board);
+        if pcb.holds_board(board) {
+            return moving_of_painted(&host, &s.selected);
+        }
         let painted: Vec<(Painted, ItemId)> = board_items(board).into_iter().filter_map(|p| Some((p, engine_item(p)?))).collect();
         let picked: BTreeSet<ItemId> = painted.iter().map(|&(_, item)| item).filter(|&item| s.selected.contains(&item.uuid(board))).map(|item| host.top(item)).collect();
         let (locked, kept): (BTreeSet<ItemId>, BTreeSet<ItemId>) = picked.into_iter().partition(|&item| !host.footprint_editor && locked(board, item));
         let handles = painted.iter().filter(|&&(_, item)| kept.contains(&host.top(item))).flat_map(|&(p, _)| pcb.handles(p).iter().copied()).collect();
         Moving { ids: kept.iter().map(|item| item.uuid(board)).collect(), handles, locked: locked.len() }
     }
+}
+
+fn board_order(item: Painted) -> (u8, usize, u8, usize) {
+    match item {
+        Painted::Track(i) => (0, i, 0, 0),
+        Painted::Drawing(i) => (1, i, 0, 0),
+        Painted::Zone(i) => (2, i, 0, 0),
+        Painted::Point(i) => (3, i, 0, 0),
+        Painted::Footprint(f) => (4, f, 0, 0),
+        Painted::FpPad(f, i) => (4, f, 1, i),
+        Painted::FpDrawing(f, i) => (4, f, 2, i),
+        Painted::FpField(f, i) => (4, f, 3, i),
+        Painted::FpZone(f, i) => (4, f, 4, i),
+        Painted::FpPoint(f, i) => (4, f, 5, i),
+        Painted::BoardOutline => (5, 0, 0, 0),
+    }
+}
+
+fn moving_of_painted(host: &Host, selected: &HashSet<Kiid>) -> Moving {
+    let (pcb, board) = (host.pcb, host.board);
+    let picked: BTreeSet<ItemId> = selected
+        .iter()
+        .flat_map(|id| pcb.painted(id).iter().filter_map(|&p| engine_item(p)).filter(move |item| item.uuid(board) == *id))
+        .map(|item| host.top(item))
+        .collect();
+    let (locked, kept): (BTreeSet<ItemId>, BTreeSet<ItemId>) = picked.into_iter().partition(|&item| !host.footprint_editor && locked(board, item));
+    let mut moved: Vec<Painted> = kept.iter().flat_map(|&top| pcb.painted(&top.uuid(board)).iter().copied().filter(move |&p| engine_item(p).is_some_and(|item| host.top(item) == top))).collect();
+    moved.sort_by_key(|&p| board_order(p));
+    moved.dedup();
+    let handles = moved.into_iter().flat_map(|p| pcb.handles(p).iter().copied()).collect();
+    Moving { ids: kept.iter().map(|item| item.uuid(board)).collect(), handles, locked: locked.len() }
 }
 
 pub fn kind(board: &Board, item: ItemId) -> BoardKind {

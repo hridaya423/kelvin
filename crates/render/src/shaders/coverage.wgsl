@@ -17,8 +17,6 @@ struct Prim {
     p2: vec2<i32>,
     i0: i32,
     i1: i32,
-    f0: f32,
-    f1: f32,
     kind: u32,
     shape: u32,
 };
@@ -361,7 +359,7 @@ fn disc_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
 fn rect_vertex(p: Prim, corner: vec2<f32>, out: ptr<function, PrimOut>) {
     let s = view.scale;
     let o = rel(p.p0) * s;
-    let rot = vec2<f32>(p.f0, p.f1);
+    let rot = bitcast<vec2<f32>>(p.p2);
     let h = vec2<f32>(p.p1) * s;
     let he = max(h, vec2<f32>(0.5));
     let fade = min(h.x * 2.0, 1.0) * min(h.y * 2.0, 1.0);

@@ -39,7 +39,8 @@ pub(crate) fn prim_hit(prim: &GpuPrim, at: V2, slop: f64) -> bool {
         }
         KIND_RECT => {
             let (dx, dy) = (p[0] - f64::from(prim.p0[0]), p[1] - f64::from(prim.p0[1]));
-            let (cos, sin) = (f64::from(prim.f0), f64::from(prim.f1));
+            let (cos, sin) = prim.rotation();
+            let (cos, sin) = (f64::from(cos), f64::from(sin));
             let local = [dx * cos + dy * sin, -dx * sin + dy * cos];
             local[0].abs() <= f64::from(prim.p1[0]) + slop && local[1].abs() <= f64::from(prim.p1[1]) + slop
         }
@@ -70,7 +71,8 @@ pub(crate) fn prim_bounds(prim: &GpuPrim) -> (V2, V2) {
         KIND_CROSS => grow(prim.p0, prim.p0, 0),
         KIND_ARC => grow(prim.p2, prim.p2, prim.i1 + prim.i0 / 2),
         KIND_RECT => {
-            let (cos, sin) = (f64::from(prim.f0).abs(), f64::from(prim.f1).abs());
+            let (cos, sin) = prim.rotation();
+            let (cos, sin) = (f64::from(cos).abs(), f64::from(sin).abs());
             let (hx, hy) = (f64::from(prim.p1[0]), f64::from(prim.p1[1]));
             let extent = [(hx * cos + hy * sin).ceil() as i32, (hx * sin + hy * cos).ceil() as i32];
             let c = prim.p0;
@@ -104,7 +106,8 @@ pub(crate) fn prim_distance(prim: &GpuPrim, at: V2) -> f64 {
         }
         KIND_RECT => {
             let (dx, dy) = (p[0] - f64::from(prim.p0[0]), p[1] - f64::from(prim.p0[1]));
-            let (cos, sin) = (f64::from(prim.f0), f64::from(prim.f1));
+            let (cos, sin) = prim.rotation();
+            let (cos, sin) = (f64::from(cos), f64::from(sin));
             let local = [dx * cos + dy * sin, -dx * sin + dy * cos];
             let outside = [(local[0].abs() - f64::from(prim.p1[0])).max(0.0), (local[1].abs() - f64::from(prim.p1[1])).max(0.0)];
             outside[0].hypot(outside[1])

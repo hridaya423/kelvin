@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::*;
+use crate::encode::KIND_RECT;
 
 impl Scene {
     pub fn digest(&self) -> Vec<u64> {
@@ -15,7 +16,7 @@ impl Scene {
                 floats(&mut h, &[layer.style.opacity]);
                 layer.style.visible.hash(&mut h);
                 layer.palette.iter().for_each(|c| floats(&mut h, c));
-                bytemuck::cast_slice::<GpuPrim, u8>(&layer.prims.items).hash(&mut h);
+                record_bytes(&layer.prims.items).as_slice().hash(&mut h);
                 bytemuck::cast_slice::<GpuTri, u8>(&layer.tris.items).hash(&mut h);
                 layer.prims.live.hash(&mut h);
                 layer.tris.live.hash(&mut h);
@@ -98,4 +99,12 @@ impl Scene {
         (self.dim_normal, self.mirror).hash(&mut h);
         h.finish()
     }
+}
+
+fn record_bytes(prims: &[GpuPrim]) -> Vec<u8> {
+    let record = |p: &GpuPrim| {
+        let (center, turn) = if p.kind & 0xFF == KIND_RECT { ([0, 0], p.p2) } else { (p.p2, [0, 0]) };
+        [p.p0[0], p.p0[1], p.p1[0], p.p1[1], center[0], center[1], p.i0, p.i1, turn[0], turn[1], p.kind as i32, p.shape as i32]
+    };
+    prims.iter().flat_map(|p| record(p).into_iter().flat_map(i32::to_ne_bytes)).collect()
 }

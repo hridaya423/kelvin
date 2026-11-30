@@ -41,6 +41,7 @@ mod net_inspector;
 mod search_pane;
 mod net_navigator;
 mod sch_highlight;
+mod edit_tail;
 mod history;
 mod hud;
 pub(crate) mod icons;
@@ -246,6 +247,8 @@ pub(crate) mod plugin_runner;
 mod board_display_tests;
 #[cfg(test)]
 mod board_rebuild_tests;
+#[cfg(test)]
+mod edit_tail_tests;
 #[cfg(test)]
 mod cross_probing_tests;
 mod cross_flash;
@@ -490,6 +493,8 @@ pub struct State {
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
+    edit_tail: Option<edit_tail::EditTail>,
+    pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
     library_load: Option<library_load::LibraryLoad>,
@@ -744,6 +749,8 @@ impl State {
             report: None,
             connecting: None,
             rebuilding: None,
+            edit_tail: None,
+            defer_refresh: false,
             net_colors: None,
             saving: None,
             library_load: None,
@@ -1102,6 +1109,7 @@ impl State {
     }
 
     fn refresh_parts(&mut self, board: BoardChange, sheets: bool) {
+        self.finish_edit();
         let mut rebuild = None;
         if board != BoardChange::None {
             rebuild = self.prepare_board_rebuild(board);
@@ -1422,6 +1430,7 @@ impl State {
     }
 
     fn engine_apply_calls(&mut self, calls: &[Call], append_undo: bool) -> Result<Option<(String, usize)>, String> {
+        self.finish_edit();
         if self.plugin_locks_board() {
             return Err("A plugin is running: the board is locked until it ends.".to_owned());
         }
@@ -1466,7 +1475,7 @@ impl State {
                 self.last_added = applied.diff.added.iter().filter_map(|change| kelvin_engine::kiid::Kiid::parse(&change.id)).collect();
                 repeat::remember(self, calls, &applied.diff);
                 let count = applied.diff.removed.len() + applied.diff.modified.len() + applied.diff.added.len();
-                self.refresh_after(&applied.diff);
+                self.refresh_later(applied.diff);
                 Ok(Some((applied.description, count)))
             }
             Err(error) => Err(error.error.to_string()),
@@ -1518,13 +1527,14 @@ impl State {
     }
 
     pub(crate) fn history_apply(&mut self, redo: bool) -> Result<String, &'static str> {
+        self.finish_edit();
         if self.plugin_locks_board() {
             return Err("A plugin is running: the board is locked until it ends.");
         }
         let Some(engine) = self.engine.as_mut() else { return Err("No project is open.") };
         let applied = if redo { engine.redo() } else { engine.undo() };
         let Some(applied) = applied else { return Err("The history has no step in that direction.") };
-        self.refresh_after(&applied.diff);
+        self.refresh_later(applied.diff);
         Ok(applied.description)
     }
 
@@ -2512,6 +2522,7 @@ pub fn frame_drawn(s: &mut State) {
 }
 
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    s.finish_edit();
     s.finish_board_rebuild();
     if confirm::on_key(s, ev, tx) {
         return true;
@@ -2543,9 +2554,12 @@ pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     tx.instant();
     let idle = s.tools.active.is_none();
-    s.run(a);
+    s.run_deferred(a);
     if idle {
         tools::prime(s, tx);
+    }
+    if s.edit_tail.is_some() {
+        tx.live_only();
     }
     true
 }
@@ -2573,6 +2587,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         return drawing_sheet_editor::poll(s, now, tx);
     }
     s.ui.now = now;
+    let finished = s.finish_edit();
     let opened = s.take_opened(now);
     if opened {
         tx.animated();
@@ -2619,7 +2634,7 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     {
         tx.focus_when_shown(inspector::cell_key(&first), true);
     }
-    opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || before != s.ui.toasts.len() || inspected
+    finished || opened || connected || copied || checked || versioned || asked || built || called || ticked || detailed || tooled || flashed || gerbers || before != s.ui.toasts.len() || inspected
 }
 
 fn tooltip(t: &Theme) -> HelpLook {

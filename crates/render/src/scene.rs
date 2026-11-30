@@ -698,6 +698,14 @@ impl Scene {
     }
 
     pub fn hit_test(&self, at: V2, slop: i32) -> Vec<(Handle, f64)> {
+        self.hits(at, slop, &|_| true, false)
+    }
+
+    pub fn first_hit(&self, at: V2, slop: i32, accept: &dyn Fn(Handle) -> bool) -> Option<Handle> {
+        self.hits(at, slop, accept, true).first().map(|&(handle, _)| handle)
+    }
+
+    fn hits(&self, at: V2, slop: i32, accept: &dyn Fn(Handle) -> bool, first: bool) -> Vec<(Handle, f64)> {
         let reach = (f64::from(slop) * std::f64::consts::SQRT_2).ceil() as i32;
         let (lo, hi) = (V2::new(at.x.saturating_sub(reach), at.y.saturating_sub(reach)), V2::new(at.x.saturating_add(reach), at.y.saturating_add(reach)));
         let slop = f64::from(slop);
@@ -708,7 +716,7 @@ impl Scene {
         let near = |(lo, hi): (V2, V2)| lo.x.saturating_sub(margin) <= target.x && target.x <= hi.x.saturating_add(margin) && lo.y.saturating_sub(margin) <= target.y && target.y <= hi.y.saturating_add(margin);
         for run in self.entries(lo, hi).chunk_by(|a, b| a.0 == b.0) {
             let id = run[0].0;
-            if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) {
+            if !self.layers[self.slots[id as usize].layer as usize].style.visible || self.zoomed_out(id) || !self.bounds(Handle(id)).is_some_and(near) || !accept(Handle(id)) {
                 continue;
             }
             let at = if self.is_moving(id) { target - moved } else { target };
@@ -718,6 +726,9 @@ impl Scene {
             }
             let distances = chunks().flat_map(|(prims, tris)| prims.iter().map(|p| hit::prim_distance(p, at)).chain(tris.iter().map(|t| hit::tri_distance(t, at))));
             found.push((Handle(id), distances.fold(f64::INFINITY, f64::min)));
+            if first {
+                break;
+            }
         }
         found
     }
@@ -917,6 +928,8 @@ mod tests {
                     .collect();
                 let found: Vec<u32> = scene.hit_test(at, slop).iter().map(|(h, _)| h.0).collect();
                 assert_eq!(found, brute, "hits at {at:?}, slop {slop}");
+                let first = scene.first_hit(at, slop, &|h| h.0 % 3 == 1).map(|h| h.0);
+                assert_eq!(first, brute.iter().copied().find(|id| id % 3 == 1), "first accepted hit at {at:?}, slop {slop}");
             }
         }
     }

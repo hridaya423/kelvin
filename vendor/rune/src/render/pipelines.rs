@@ -89,7 +89,7 @@ impl Renderer {
             backdrops: Vec::new(),
             backdrop_used: false,
             occlusion: Default::default(),
-            replay: Default::default(),
+            replay: super::replay::Replay::new(device),
             backdrop_blur: None,
             breakers: Default::default(),
             uploads: Default::default(),

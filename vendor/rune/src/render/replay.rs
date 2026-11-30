@@ -64,6 +64,8 @@ pub(super) struct Replay {
     gpu: Option<Gpu>,
     /// Set while the held colours wait for `fill` to draw them.
     pending: std::sync::atomic::AtomicBool,
+    /// Kept colours draw faster than the uber shader only on an integrated adapter.
+    integrated: bool,
 }
 
 struct Gpu {
@@ -113,6 +115,10 @@ fn area(r: &[i64; 4]) -> i64 {
 }
 
 impl Replay {
+    pub(super) fn new(device: &wgpu::Device) -> Replay {
+        Replay { integrated: device.adapter_info().device_type == wgpu::DeviceType::IntegratedGpu, ..Default::default() }
+    }
+
     /// Whether this frame draws kept instances: some were picked, and their colours are in place.
     pub(super) fn active(&self) -> bool {
         !self.at.is_empty() && !self.pending.load(std::sync::atomic::Ordering::Relaxed)
@@ -135,7 +141,7 @@ impl Renderer {
         if !r.pending.load(std::sync::atomic::Ordering::Relaxed) {
             if let Some(gpu) = &mut r.gpu { gpu.scratch = None; }
         }
-        if !plain || self.lcd_frame || viewport.0 == 0 || viewport.1 == 0 {
+        if !plain || !r.integrated || self.lcd_frame || viewport.0 == 0 || viewport.1 == 0 {
             r.clear();
             self.replay = r;
             return;

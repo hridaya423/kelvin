@@ -1,0 +1,175 @@
+use std::ops::Range;
+
+use super::*;
+
+pub(super) struct Grown {
+    pub(super) buffer: wgpu::Buffer,
+    pub(super) bytes: u64,
+    pub(super) label: &'static str,
+    pub(super) limit: u64,
+}
+
+pub(super) struct Lists {
+    pub(super) of: Vec<bool>,
+    pub(super) lean: Grown,
+    pub(super) rest: Grown,
+    pub(super) counts: [u32; 2],
+    pub(super) binds: [wgpu::BindGroup; 2],
+}
+
+pub(super) struct Coverage {
+    pub(super) texture: wgpu::Texture,
+    pub(super) sample: wgpu::TextureView,
+    pub(super) slices: Vec<wgpu::TextureView>,
+    pub(super) size: (u32, u32),
+}
+
+impl Grown {
+    pub(super) fn new(device: &wgpu::Device, label: &'static str, bytes: u64, limit: u64) -> Grown {
+        Grown { buffer: storage_buffer(device, label, bytes.min(limit)), bytes: bytes.min(limit), label, limit }
+    }
+
+    pub(super) fn write<T: Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, items: &[T], dirty: Option<Vec<Range<u32>>>) -> bool {
+        let item = std::mem::size_of::<T>() as u64;
+        let items = &items[..items.len().min((self.limit / item) as usize)];
+        let needed = items.len() as u64 * item;
+        let grew = needed > self.bytes;
+        if grew {
+            self.bytes = needed.next_power_of_two().max(self.bytes * 2).min(self.limit);
+            self.buffer = storage_buffer(device, self.label, self.bytes);
+        }
+        match dirty {
+            Some(ranges) if !grew => {
+                for r in ranges {
+                    let end = (r.end as usize).min(items.len());
+                    if (r.start as usize) < end {
+                        queue.write_buffer(&self.buffer, u64::from(r.start) * item, bytemuck::cast_slice(&items[r.start as usize..end]));
+                    }
+                }
+            }
+            _ => {
+                if !items.is_empty() {
+                    queue.write_buffer(&self.buffer, 0, bytemuck::cast_slice(items));
+                }
+            }
+        }
+        grew
+    }
+}
+
+pub(super) fn is_lean(kind: u32) -> bool {
+    matches!(kind & 0xFF, KIND_SEGMENT | KIND_EDGE)
+}
+
+impl Lists {
+    pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, limit: u64) -> Lists {
+        let lean = Grown::new(device, "kelvin lean list", 64 * 4, limit);
+        let rest = Grown::new(device, "kelvin rest list", 64 * 4, limit);
+        let binds = [list_bind(device, layout, &lean), list_bind(device, layout, &rest)];
+        Lists { of: Vec::new(), lean, rest, counts: [0; 2], binds }
+    }
+
+    pub(super) fn holds(&self, prims: &[GpuPrim], range: &Range<u32>) -> bool {
+        let end = (range.end as usize).min(prims.len());
+        let start = (range.start as usize).min(end);
+        prims[start..end].iter().zip(&self.of[start..end]).all(|(p, &lean)| p.kind & 0xFF == 0 || is_lean(p.kind) == lean)
+    }
+
+    pub(super) fn sort(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, prims: &[GpuPrim]) {
+        self.of = prims.iter().map(|p| is_lean(p.kind)).collect();
+        let (lean, rest): (Vec<u32>, Vec<u32>) = (0..prims.len() as u32).partition(|&k| self.of[k as usize]);
+        if self.lean.write(device, queue, &lean, None) {
+            self.binds[0] = list_bind(device, layout, &self.lean);
+        }
+        if self.rest.write(device, queue, &rest, None) {
+            self.binds[1] = list_bind(device, layout, &self.rest);
+        }
+        self.counts = [lean.len() as u32, rest.len() as u32];
+    }
+}
+
+pub(super) fn list_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, list: &Grown) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("kelvin list"), layout, entries: &[wgpu::BindGroupEntry { binding: 0, resource: list.buffer.as_entire_binding() }] })
+}
+
+impl Coverage {
+    pub(super) fn new(device: &wgpu::Device, size: (u32, u32), slices: u32, format: wgpu::TextureFormat, label: &'static str) -> Coverage {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: slices },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let sample = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let slices = (0..slices)
+            .map(|k| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::D2),
+                    base_array_layer: k,
+                    array_layer_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        Coverage { texture, sample, slices, size }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Extent {
+    pub(super) lo: [f64; 2],
+    pub(super) hi: [f64; 2],
+}
+
+impl Extent {
+    pub(super) const EMPTY: Extent = Extent { lo: [f64::INFINITY; 2], hi: [f64::NEG_INFINITY; 2] };
+
+    pub(super) fn join(self, other: Extent) -> Extent {
+        Extent { lo: [self.lo[0].min(other.lo[0]), self.lo[1].min(other.lo[1])], hi: [self.hi[0].max(other.hi[0]), self.hi[1].max(other.hi[1])] }
+    }
+
+    pub(super) fn add(self, p: [i32; 2]) -> Extent {
+        let p = [f64::from(p[0]), f64::from(p[1])];
+        Extent { lo: [self.lo[0].min(p[0]), self.lo[1].min(p[1])], hi: [self.hi[0].max(p[0]), self.hi[1].max(p[1])] }
+    }
+
+    pub(super) fn area(self) -> f64 {
+        (self.hi[0] - self.lo[0]).max(0.0) * (self.hi[1] - self.lo[1]).max(0.0)
+    }
+}
+
+pub(super) fn scan_layer(prims: &[GpuPrim], tris: &[GpuTri], prim_ranges: &[Range<u32>], tri_ranges: &[Range<u32>], lods: &[[f32; 2]]) -> (f32, Extent) {
+    let shape_lod = |shape: u32| lods.get(shape as usize).map_or(f32::NEG_INFINITY, |l| l[0]);
+    let clip = |len: usize, r: &Range<u32>| (r.start as usize).min(len)..(r.end as usize).min(len);
+    let live_prims = prim_ranges.iter().flat_map(|r| &prims[clip(prims.len(), r)]).filter(|p| p.kind & 0xFF != 0).map(|p| (shape_lod(p.shape), p.p0));
+    let all_tris = tri_ranges.iter().flat_map(|r| &tris[clip(tris.len(), r)]).map(|t| (shape_lod(t.shape), t.v[0]));
+    live_prims.chain(all_tris).fold((f32::INFINITY, Extent::EMPTY), |(floor, extent), (lod, at)| (floor.min(lod), extent.add(at)))
+}
+
+pub(super) fn storage_buffer(device: &wgpu::Device, label: &'static str, bytes: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size: bytes.max(16),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+pub(super) fn layer_bind(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, prims: &Grown, tris: &Grown, palette: &Grown) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("kelvin layer"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: prims.buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: tris.buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 2, resource: palette.buffer.as_entire_binding() },
+        ],
+    })
+}

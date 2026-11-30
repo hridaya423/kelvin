@@ -676,6 +676,10 @@ impl Scene {
         ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
+    pub(crate) fn lod_of(&self, handle: Handle) -> f32 {
+        self.lods.items[handle.0 as usize][0]
+    }
+
     pub(crate) fn placed(&self, handle: Handle) -> Placed<'_> {
         let id = handle.0;
         let (prims, tris) = self.elements(id);

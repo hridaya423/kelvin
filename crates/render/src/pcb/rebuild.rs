@@ -7,6 +7,8 @@ use kelvin_engine::pcb::board::Board;
 
 use super::*;
 
+const LOD_SLACK: f64 = 1e-6;
+
 pub(super) struct Built {
     view: ViewOptions,
     plain: bool,
@@ -18,6 +20,11 @@ impl Built {
     pub(super) fn of(board: &Board, inputs: &Inputs, view: &ViewOptions, pixels_per_nm: f64) -> Built {
         Built { view: view.clone(), plain: plain(inputs), pixels_per_nm, uuids: top_uuids(board) }
     }
+}
+
+fn same_painting(a: &ViewOptions, b: &ViewOptions) -> bool {
+    (&a.display, &a.visibility, a.active_layer, a.high_contrast, a.flipped) == (&b.display, &b.visibility, b.active_layer, b.high_contrast, b.flipped)
+        && (&a.net_color_index, &a.selected_footprints, &a.forced_transparency) == (&b.net_color_index, &b.selected_footprints, &b.forced_transparency)
 }
 
 fn plain(inputs: &Inputs) -> bool {
@@ -56,7 +63,7 @@ impl BoardScene {
 
     fn repaint_for(&self, board: &Board, inputs: &Inputs, view: &ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Option<HashSet<ItemId>> {
         let built = &self.built;
-        if !plain(inputs) || !built.plain || built.view != *view || built.pixels_per_nm != pixels_per_nm || built.uuids != top_uuids(board) {
+        if !plain(inputs) || !built.plain || !same_painting(&built.view, view) || built.uuids != top_uuids(board) {
             return None;
         }
         let items = board_items(board);
@@ -67,6 +74,12 @@ impl BoardScene {
         let mut found: HashSet<Kiid> = HashSet::new();
         let mut repaint = self.repainted.clone();
         repaint.insert(ItemId::BoardOutline);
+        if built.pixels_per_nm != pixels_per_nm {
+            let (a, b) = (view_scale(built.pixels_per_nm), view_scale(pixels_per_nm));
+            let (lo, hi) = (a.min(b) * (1.0 - LOD_SLACK), a.max(b) * (1.0 + LOD_SLACK));
+            let crossing = |entry: &Entry| entry.handles.iter().any(|&h| (lo..=hi).contains(&f64::from(self.scene.lod_of(h))));
+            repaint.extend(self.items.par_iter().filter(|(_, entry)| crossing(entry)).map(|(&item, _)| item).collect::<Vec<ItemId>>());
+        }
         let mut mark = |uuid: Kiid, item: ItemId, repaint: &mut HashSet<ItemId>| {
             if wanted.contains(&uuid) {
                 found.insert(uuid);
@@ -165,6 +178,15 @@ mod tests {
             assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[fp, track]).digest(), whole, "footprint and track, flipped {flipped}");
             let old = BoardScene::build(&board, &plain, view.clone(), zoom);
             assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[pad, track]).digest(), whole, "named by its pad, flipped {flipped}");
+            for other in [zoom / 1000.0, zoom / 50.0, zoom / 4.0, zoom * 6.0, zoom * 200.0] {
+                let old = BoardScene::build(&board, &plain, view.clone(), zoom);
+                let wanted = BoardScene::build(&edited, &plain, view.clone(), other).digest();
+                assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), other, &[fp, track]).digest(), wanted, "built at {zoom}, rebuilt at {other}, flipped {flipped}");
+            }
+            let styled = ViewOptions { palette: Palette::KiCadClassic, opacity: Opacities { zone: 0.3, ..Opacities::default() }, ..view.clone() };
+            let old = BoardScene::build(&board, &plain, styled, zoom);
+            assert!(old.repaint_for(&edited, &plain, &view, zoom, &[fp, track]).is_some(), "colours do not change the painting");
+            assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[fp, track]).digest(), whole, "built with other colours, flipped {flipped}");
             let mut old = BoardScene::build(&board, &plain, view.clone(), zoom);
             old.set_selected_footprints(&board, &plain, [board.footprints[f].uuid].into_iter().collect());
             assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[fp, track]).digest(), whole, "with a selection painted after the build, flipped {flipped}");

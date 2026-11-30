@@ -354,6 +354,7 @@ pub fn collapsed(s: &State) -> El {
 
 impl State {
     pub fn show_appearance(&mut self) {
+        self.settle_shown_board();
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let a = &self.appearance;
         let mut hidden = a.hidden.clone();
@@ -389,6 +390,7 @@ impl State {
     }
 
     pub fn flip_board(&mut self) {
+        self.settle_shown_board();
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         self.appearance.flipped = !self.appearance.flipped;
         let canvas = &mut self.canvases[super::BOARD];

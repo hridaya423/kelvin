@@ -493,6 +493,7 @@ pub struct State {
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
+    board_waiting: Option<BoardChange>,
     edit_tail: Option<edit_tail::EditTail>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
@@ -751,6 +752,7 @@ impl State {
             report: None,
             connecting: None,
             rebuilding: None,
+            board_waiting: None,
             edit_tail: None,
             defer_refresh: false,
             net_colors: None,
@@ -868,6 +870,7 @@ impl State {
     pub(crate) fn install(&mut self, mut opened: Opened) {
         self.finish_saving();
         self.rebuilding = None;
+        self.board_waiting = None;
         if std::mem::take(&mut self.empty_drawing_sheet_pending) {
             opened.engine.use_empty_drawing_sheet();
             opened.sheet_ready = None;
@@ -956,7 +959,18 @@ impl State {
         self.show_layers();
     }
 
+    pub(crate) fn settle_shown_board(&mut self) {
+        let stale = match (&self.pcb, self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+            (Some(pcb), Some((_, board))) => !pcb.indexes_board(board),
+            _ => false,
+        };
+        if stale {
+            self.finish_board_rebuild();
+        }
+    }
+
     pub fn show_layers(&mut self) {
+        self.settle_shown_board();
         let theme = self.board_theme();
         let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) else { return };
         let layers = visible_layers(&self.doc.layers);
@@ -1078,6 +1092,7 @@ impl State {
             Err(TryRecvError::Empty) => false,
             Err(TryRecvError::Disconnected) => {
                 self.rebuilding = None;
+                self.board_waiting = None;
                 self.rebuild_board(BoardChange::Whole);
                 true
             }
@@ -1090,10 +1105,21 @@ impl State {
     }
 
     pub(crate) fn finish_board_rebuild(&mut self) {
-        let Some((done, _)) = self.rebuilding.take() else { return };
-        match done.recv() {
-            Ok(built) => self.install_board(built),
-            Err(_) => self.rebuild_board(BoardChange::Whole),
+        loop {
+            if let Some((done, _)) = self.rebuilding.take() {
+                match done.recv() {
+                    Ok(built) => self.install_board(built),
+                    Err(_) => {
+                        self.board_waiting = None;
+                        self.rebuild_board(BoardChange::Whole);
+                    }
+                }
+            }
+            match self.board_waiting.take() {
+                Some(change) => self.rebuild_board(change),
+                None if self.rebuilding.is_none() => return,
+                None => {}
+            }
         }
     }
 
@@ -1106,6 +1132,9 @@ impl State {
         self.mark_board();
         self.emphasize();
         self.refresh_net_colors();
+        if let Some(change) = self.board_waiting.take() {
+            self.rebuild_board(change);
+        }
     }
 
     pub(crate) fn refresh(&mut self, board: BoardChange) {
@@ -1217,6 +1246,11 @@ impl State {
     }
 
     fn prepare_board_rebuild_beside(&mut self, change: BoardChange, beside: &mut Option<impl FnOnce(&mut State) -> bool>) -> Option<Rebuild> {
+        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
+        if in_background && self.rebuilding.is_some() {
+            self.board_waiting = Some(self.board_waiting.take().unwrap_or(BoardChange::None).and(change));
+            return None;
+        }
         self.finish_board_rebuild();
         let (_, board) = self.engine.as_ref().and_then(|e| e.design().board.as_ref())?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
@@ -1224,7 +1258,6 @@ impl State {
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
-        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
         let rules = self.ratsnest_rules();
         let emphasis = self.board_emphasis();
         if in_background {
@@ -2546,9 +2579,26 @@ pub fn frame_drawn(s: &mut State) {
     }
 }
 
+fn edit_key_on_shown_board(s: &State, ev: &KeyEvent, tx: &Tx) -> bool {
+    if s.tools.active.is_some() {
+        return false;
+    }
+    let shown_board_current = || match (&s.pcb, s.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
+        (Some(pcb), Some((_, board))) => s.ui.view == View::Board && pcb.indexes_board(board) && !s.shown_selection().is_empty(),
+        _ => false,
+    };
+    match s.keymap.actions(ev, tx, s.area()).as_slice() {
+        [Action::Undo | Action::Redo] => true,
+        [action] => edit_tail::defers(*action) && shown_board_current(),
+        _ => false,
+    }
+}
+
 pub fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     s.finish_edit();
-    s.finish_board_rebuild();
+    if !edit_key_on_shown_board(s, ev, tx) {
+        s.finish_board_rebuild();
+    }
     if confirm::on_key(s, ev, tx) {
         return true;
     }

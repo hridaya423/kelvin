@@ -89,6 +89,7 @@ impl State {
     }
 
     pub fn apply_board_display(&mut self) {
+        self.settle_shown_board();
         let options = self.board_display_options();
         if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
             pcb.display(&mut self.canvases[BOARD].scene, board, options);
@@ -132,9 +133,10 @@ impl State {
     pub fn refresh_net_colors(&mut self) {
         let (Some(pcb), Some(engine)) = (self.pcb.as_mut(), self.engine.as_ref()) else { return };
         let Some((_, board)) = engine.design().board.as_ref() else { return };
+        let board = if pcb.indexes_board(board) { board.clone() } else { pcb.drawn_board() };
         let mode = self.appearance.net_color_mode;
         let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine, &mut self.net_colors) };
-        pcb.set_net_colors(&mut self.canvases[BOARD].scene, board, mode, colors);
+        pcb.set_net_colors(&mut self.canvases[BOARD].scene, &board, mode, colors);
     }
 
     pub fn cycle_net_color_mode(&mut self) {

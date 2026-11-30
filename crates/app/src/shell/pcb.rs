@@ -170,9 +170,9 @@ pub struct Carried {
 }
 
 impl Carried {
-    fn fresh(board: &Board, shown: Option<Shown>) -> Carried {
+    fn fresh(board: &Board, geometry: PickGeometry, shown: Option<Shown>) -> Carried {
         Carried {
-            geometry: PickGeometry::new(board),
+            geometry,
             owners: Arc::new(OnceLock::new()),
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
             picks: Arc::new(picks(board)),
@@ -206,9 +206,6 @@ impl Shown {
 
 struct PickCarry {
     footprints: Vec<usize>,
-    drawings: Vec<usize>,
-    zones: Vec<usize>,
-    geometry: Arc<PickGeometry>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: Arc<Picks>,
@@ -217,17 +214,19 @@ struct PickCarry {
 
 pub struct Carry {
     picks: Option<PickCarry>,
+    geometry: Arc<PickGeometry>,
     shown: Shown,
 }
 
 impl Carry {
     pub fn carried(self, board: &Board) -> Carried {
-        let Some(c) = self.picks else { return Carried::fresh(board, Some(self.shown)) };
+        let geometry = PickGeometry::carried(self.geometry, &self.shown.board, board);
+        let Some(c) = self.picks else { return Carried::fresh(board, geometry, Some(self.shown)) };
         let mut footprint_boxes = c.footprint_boxes;
         for &f in &c.footprints {
             footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
         }
-        Carried { geometry: PickGeometry::carried(c.geometry, board, &c.footprints, &c.drawings, &c.zones), owners: c.owners, footprint_boxes, picks: c.picks, nets: c.nets, shown: Some(self.shown) }
+        Carried { geometry, owners: c.owners, footprint_boxes, picks: c.picks, nets: c.nets, shown: Some(self.shown) }
     }
 }
 
@@ -296,15 +295,15 @@ impl Pcb {
         if ids.is_empty() || !same_lists(old, board) {
             return None;
         }
-        let (mut footprints, mut drawings, mut zones) = (Vec::new(), Vec::new(), Vec::new());
+        let mut footprints = Vec::new();
         for id in ids {
             if let Some(f) = board.footprints.iter().position(|footprint| footprint.uuid == *id) {
                 same_footprint_parts(&old.footprints[f], &board.footprints[f]).then(|| footprints.push(f))?;
             } else if let Some(d) = board.drawings.iter().position(|drawing| drawing.uuid() == *id) {
                 let kept = old.drawings[d].uuid() == *id && !matches!(board.drawings[d], Drawing::Table(_)) && std::mem::discriminant(&old.drawings[d]) == std::mem::discriminant(&board.drawings[d]);
-                kept.then(|| drawings.push(d))?;
+                kept.then_some(())?;
             } else if let Some(z) = board.zones.iter().position(|zone| zone.uuid == *id) {
-                (old.zones[z].uuid == *id && old.zones[z].net == board.zones[z].net).then(|| zones.push(z))?;
+                (old.zones[z].uuid == *id && old.zones[z].net == board.zones[z].net).then_some(())?;
             } else if let Some(t) = board.tracks.iter().position(|track| track.uuid() == *id) {
                 (old.tracks[t].uuid() == *id && net_of(old, ItemId::Track(t)) == net_of(board, ItemId::Track(t))).then_some(())?;
             } else {
@@ -315,15 +314,12 @@ impl Pcb {
         self.carried_to = Some(board.clone());
         let picks = PickCarry {
             footprints,
-            drawings,
-            zones,
-            geometry: self.geometry.clone(),
             owners: self.owners.clone(),
             footprint_boxes: self.footprint_boxes.clone(),
             picks: self.picks.clone(),
             nets: self.nets.clone(),
         };
-        Some(Carry { picks: Some(picks), shown: self.shown(scene, ids) })
+        Some(Carry { picks: Some(picks), geometry: self.geometry.clone(), shown: self.shown(scene, ids) })
     }
 
     pub fn hand_over(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) -> Carry {
@@ -335,7 +331,7 @@ impl Pcb {
         }
         let mut shown = self.shown(scene, ids);
         shown.drawn.extend(early);
-        Carry { picks: None, shown }
+        Carry { picks: None, geometry: self.geometry.clone(), shown }
     }
 
     fn shown(&self, scene: &Scene, ids: &[Kiid]) -> Shown {
@@ -361,7 +357,7 @@ impl Pcb {
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let patched = carried.as_mut().and_then(|c| c.shown.take()).and_then(|shown| shown.patched(board, view.clone(), zoom));
         let ((mut builder, inputs, kept), carried) = std::thread::scope(|s| {
-            let carried = carried.ok_or_else(|| s.spawn(|| Carried::fresh(board, None)));
+            let carried = carried.ok_or_else(|| s.spawn(|| Carried::fresh(board, PickGeometry::new(board), None)));
             let built = match patched {
                 Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
                 None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
@@ -902,6 +898,20 @@ impl Pcb {
 
     pub fn indexes_board(&self, board: &Board) -> bool {
         self.holds_board(board) || self.carried_to.as_ref().is_some_and(|carried| std::ptr::eq(&**carried, board))
+    }
+
+    pub fn drawn_board(&self) -> Arc<Board> {
+        self.carried_to.clone().unwrap_or_else(|| self.snapshot.clone())
+    }
+
+    #[cfg(test)]
+    pub fn drawn_digest(&mut self, scene: &mut Scene) -> (Vec<u64>, usize, usize) {
+        let mut board = scene.clone();
+        self.ratsnest_shapes.iter().map(|&(h, _)| h).chain(self.marker_shapes.iter().copied()).chain(self.path_shapes.iter().copied()).for_each(|h| board.remove(h));
+        std::mem::swap(&mut board, &mut self.builder.scene);
+        let digest = self.builder.drawn_digest();
+        std::mem::swap(&mut board, &mut self.builder.scene);
+        (digest, self.ratsnest_shapes.len(), self.marker_shapes.len())
     }
 
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {

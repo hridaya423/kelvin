@@ -72,7 +72,8 @@ impl State {
         }
         let emphasis = self.board_emphasis();
         if let (Some(pcb), Some((_, board))) = (self.pcb.as_mut(), self.engine.as_ref().and_then(|e| e.design().board.as_ref())) {
-            pcb.select_footprints(&mut self.canvases[BOARD].scene, board, &emphasis.selected);
+            let board = if pcb.indexes_board(board) { board.clone() } else { pcb.drawn_board() };
+            pcb.select_footprints(&mut self.canvases[BOARD].scene, &board, &emphasis.selected);
         }
         if let Some(pcb) = self.pcb.as_mut() {
             pcb.emphasize(&mut self.canvases[BOARD].scene, &emphasis.brightened, &emphasis.nets);

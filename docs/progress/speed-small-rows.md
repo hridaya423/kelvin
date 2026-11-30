@@ -15,6 +15,7 @@ Branch `speed/small-rows`, made from `dev` `fd637e36d`. Build directory `C:/kelv
 - KiCad's peak working set is measured too. The table has the columns KiCad peak memory and memory ratio (process rows only).
 - A `derived` row whose KiCad difference is zero or less has no KiCad time: it prints n/a and the notes give the reason.
 - Freshness: a binary is stale when it is older than the newest file of its sources (modification times of `crates/engine`, `crates/render`, `crates/api`, `crates/cli`, `vendor`, `Cargo.toml`, `Cargo.lock`, and for `xtask` also `xtask/src` and `xtask/Cargo.toml`). Before, the check used the last commit, so an uncommitted edit was not seen.
+- Open point: with the warm-up, a side that times out costs the timeout 4 times (warm-up and 3 runs). KiCad's `pcb export ipc2581` on jetson times out at 600 s, so a whole `--runs 3` run takes about 125 min. The bench should skip the timed runs of a side whose warm-up timed out; this needs a build of `xtask`, which the disk floor stopped. The final run of this item used `--timeout 300` (the slowest KiCad row that ends, `pcb drc --refill-zones` on vme-wren, took 212 s on `dev`).
 - `--quiet-check` refuses to start while another `rustc`, `cargo` (other than the bench's own) or `kelvin*.exe` process runs. The header counts `kelvin*.exe` too.
 
 ## 2. `pcb render`: 3D model cache and the render profile
@@ -103,6 +104,44 @@ Connectivity of pic_programmer: about 7 ms against KiCad's 15 ms. No change beyo
 
 - The 3D model cache is a new file Kelvin writes outside the project. It is a cache in Kelvin's own folder and changes no output, so no entry in `docs/deviations.md` was written. If the orchestrator wants one, the reason class is none of the three: it is a speed cache, like KiCad's own `.3dc` files.
 
+## Final bench (2026-11-30)
+
+Whole run: `bench --runs 3 --timeout 300` on HEAD `40bc68ff1`, 05:40 UTC, 122.2 min, 2 to 3 compiler processes of other agents beside it. The harness stopped the parent shell at its 2-hour limit at 05:38; the bench itself ended and wrote its files, but every process that it started after 05:38 failed with exit code `-1073741502` (`0xC0000142`, no console): the `phase` rows of pic_programmer, kit-dev, video and vme-wren. Those rows come from a cut `bench --job phase --runs 3 --timeout 300` (05:56 UTC, 14.8 min, 3 `kelvin*.exe` processes of other agents beside it). Files: `C:/kelvin-build/tmp-speed-zones/e1/final-scoreboard.md`, `final-scoreboard.json`, `phase-scoreboard.md`; not committed.
+
+`dev` column: the scoreboard of `dev` `7f3d52021` (2026-11-30 01:36, one run, no warm-up, quiet machine). Both sides of the phase rows were slower in the loaded final runs, KiCad more than Kelvin, so a part of the change in those ratios is load and not code.
+
+| Row | `dev` KiCad / Kelvin | ratio | final KiCad / Kelvin | ratio |
+| --- | --- | ---: | --- | ---: |
+| pcb render, kit-dev | 1.29 / 1.04 s | 0.81 | 1.47 / 0.76 s | 0.52 |
+| phase connectivity, pic_programmer | 0.01 / 0.01 s | 0.68 | 15.1 / 10.2 ms | 0.67 |
+| phase zone-fill, kit-dev | 0.57 / 0.35 s | 0.61 | 0.85 / 0.46 s | 0.54 |
+| phase board-load, pic_programmer | 0.07 / 0.04 s | 0.54 | 0.12 / 0.05 s | 0.45 |
+| pcb export dxf, video | 1.11 / 0.56 s | 0.50 | 1.33 / 0.44 s | 0.33 |
+| pcb render, video | 2.73 / 1.30 s | 0.47 | 2.49 / 1.16 s | 0.47 |
+| phase zone-fill, pic_programmer | 0.31 / 0.14 s | 0.47 | 0.46 / 0.23 s | 0.49 |
+| phase board-load, kit-dev | 0.16 / 0.08 s | 0.47 | 0.24 / 0.10 s | 0.42 |
+| phase zone-fill, video | 1.97 / 0.86 s | 0.44 | 2.74 / 1.03 s | 0.38 |
+| sch export pdf, vme-wren | 4.94 / 2.16 s | 0.44 | 6.70 / 1.59 s | 0.24 |
+| pcb export step, pic_programmer | 1.96 / 0.84 s | 0.43 | 2.60 / 0.91 s | 0.35 |
+| pcb render, pic_programmer | 1.01 / 0.42 s | 0.42 | 1.00 / 0.40 s | 0.40 |
+
+No change of this branch reaches `pcb export dxf`, `sch export pdf` or `pcb export step` apart from the partition threads; their lower ratios come from the warm-up and the load.
+
+### Rows still over 0.4, and what holds them
+
+| Row | Ratio | What holds it |
+| --- | ---: | --- |
+| phase connectivity, pic_programmer | 0.67 | 10 ms against 15 ms. The build of the cluster lists and the R-tree of 376 tracks and 63 footprints; no stage over 3 ms. A gain needs a different item store, outside a port of `CN_CONNECTIVITY_ALGO`. |
+| phase zone-fill, kit-dev | 0.54 | The first pass of the largest zone (182 ms): the thermal-spoke test areas (57 ms) and the inflate of the fill (44 ms), both in the Clipper port, which `speed/clipper` owns. The speculative fill with every spoke was slower (see point 3). |
+| pcb render, kit-dev | 0.52 | The trace (about 280 ms, KiCad's 5-ray anti-aliasing on all cores), `init_settings` about 100 ms, board load and connectivity about 80 ms. |
+| phase zone-fill, pic_programmer | 0.49 | The same Clipper stages as kit-dev, and the triangulation of the 9,750-point fill (about 20 ms). |
+| pcb render, video | 0.47 | The trace and `init_settings`, as on kit-dev. |
+| phase board-load, pic_programmer | 0.45 | The triangulation of the fill (18 to 21 ms of about 40 ms); the parser (6 ms) belongs to `speed/memory`. |
+| phase board-load, kit-dev | 0.42 | The same: fill triangulation and the R-trees of the zone layers. |
+
+`pcb render` on pic_programmer is at 0.398. KiCad's `pcb export ipc2581` on jetson times out (also on `dev`), and KiCad's `pcb export step` on video exits with code 2 (also on `dev`); both rows have no ratio.
+
 ## Remaining
 
-- The final whole `bench --runs 3` (see below).
+- The bench should skip the timed runs of a side whose warm-up timed out (see point 1).
+- The compile check of the workspace, when drive C has 21 GB free.

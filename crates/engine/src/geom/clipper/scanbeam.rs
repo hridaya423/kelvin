@@ -47,7 +47,15 @@ impl Clipper64<'_> {
     }
 
     pub(super) fn pop_scanline(&mut self) -> Option<i64> {
-        let y = self.scanline_list.pop()?;
+        let y = match (self.minima_ys.last(), self.scanline_list.peek()) {
+            (Some(&a), Some(&b)) => a.max(b),
+            (Some(&a), None) => a,
+            (None, Some(&b)) => b,
+            (None, None) => return None,
+        };
+        while self.minima_ys.last() == Some(&y) {
+            self.minima_ys.pop();
+        }
         while self.scanline_list.peek() == Some(&y) {
             self.scanline_list.pop();
         }

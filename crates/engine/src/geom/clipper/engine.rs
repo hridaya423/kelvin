@@ -141,6 +141,7 @@ pub struct Clipper64<'a> {
     pub(super) minima_list: Vec<u32>,
     pub(super) current_locmin_iter: usize,
     pub(super) scanline_list: BinaryHeap<i64>,
+    pub(super) minima_ys: Vec<i64>,
     pub(super) intersect_nodes: Vec<IntersectNode>,
     pub(super) horz_seg_list: Vec<HorzSegment>,
     pub(super) horz_join_list: Vec<HorzJoin>,
@@ -232,6 +233,7 @@ impl<'a> Clipper64<'a> {
             minima_list: Vec::new(),
             current_locmin_iter: 0,
             scanline_list: BinaryHeap::new(),
+            minima_ys: Vec::new(),
             intersect_nodes: Vec::new(),
             horz_seg_list: Vec::new(),
             horz_join_list: Vec::new(),
@@ -318,6 +320,7 @@ impl<'a> Clipper64<'a> {
         self.ae.clear();
         self.ae_free.clear();
         self.scanline_list.clear();
+        self.minima_ys.clear();
         self.intersect_nodes.clear();
         self.outrec_list.clear();
         self.op.clear();
@@ -346,9 +349,10 @@ impl<'a> Clipper64<'a> {
             });
             self.minima_list_sorted = true;
         }
+        self.minima_ys.clear();
         for i in (0..self.minima_list.len()).rev() {
             let y = self.verts[self.locmins[self.minima_list[i] as usize].vertex as usize].pt.y;
-            self.scanline_list.push(y);
+            self.minima_ys.push(y);
         }
         self.current_locmin_iter = 0;
         self.actives = None;

@@ -7,6 +7,42 @@ use crate::model3d::glm::{add, scale, sub, Mat4, Vec3};
 use super::fastmath::{next_float_down, next_float_up};
 use super::ray::Ray;
 
+macro_rules! by_sign_class {
+    ($class:expr, $($f:ident)::+($($arg:expr),*)) => {
+        match $class {
+            0 => $($f)::+::<-1, -1, -1>($($arg),*),
+            1 => $($f)::+::<-1, -1, 0>($($arg),*),
+            2 => $($f)::+::<-1, -1, 1>($($arg),*),
+            3 => $($f)::+::<-1, 0, -1>($($arg),*),
+            4 => $($f)::+::<-1, 0, 0>($($arg),*),
+            5 => $($f)::+::<-1, 0, 1>($($arg),*),
+            6 => $($f)::+::<-1, 1, -1>($($arg),*),
+            7 => $($f)::+::<-1, 1, 0>($($arg),*),
+            8 => $($f)::+::<-1, 1, 1>($($arg),*),
+            9 => $($f)::+::<0, -1, -1>($($arg),*),
+            10 => $($f)::+::<0, -1, 0>($($arg),*),
+            11 => $($f)::+::<0, -1, 1>($($arg),*),
+            12 => $($f)::+::<0, 0, -1>($($arg),*),
+            13 => $($f)::+::<0, 0, 0>($($arg),*),
+            14 => $($f)::+::<0, 0, 1>($($arg),*),
+            15 => $($f)::+::<0, 1, -1>($($arg),*),
+            16 => $($f)::+::<0, 1, 0>($($arg),*),
+            17 => $($f)::+::<0, 1, 1>($($arg),*),
+            18 => $($f)::+::<1, -1, -1>($($arg),*),
+            19 => $($f)::+::<1, -1, 0>($($arg),*),
+            20 => $($f)::+::<1, -1, 1>($($arg),*),
+            21 => $($f)::+::<1, 0, -1>($($arg),*),
+            22 => $($f)::+::<1, 0, 0>($($arg),*),
+            23 => $($f)::+::<1, 0, 1>($($arg),*),
+            24 => $($f)::+::<1, 1, -1>($($arg),*),
+            25 => $($f)::+::<1, 1, 0>($($arg),*),
+            _ => $($f)::+::<1, 1, 1>($($arg),*),
+        }
+    };
+}
+
+pub(crate) use by_sign_class;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BoundingBox3d {
     pub min: Vec3,
@@ -161,39 +197,11 @@ impl BoundingBox3d {
     }
 
     pub fn intersect(&self, ray: &Ray) -> Option<f32> {
-        match ray.sign_class {
-            0 => self.slope_test::<-1, -1, -1>(ray),
-            1 => self.slope_test::<-1, -1, 0>(ray),
-            2 => self.slope_test::<-1, -1, 1>(ray),
-            3 => self.slope_test::<-1, 0, -1>(ray),
-            4 => self.slope_test::<-1, 0, 0>(ray),
-            5 => self.slope_test::<-1, 0, 1>(ray),
-            6 => self.slope_test::<-1, 1, -1>(ray),
-            7 => self.slope_test::<-1, 1, 0>(ray),
-            8 => self.slope_test::<-1, 1, 1>(ray),
-            9 => self.slope_test::<0, -1, -1>(ray),
-            10 => self.slope_test::<0, -1, 0>(ray),
-            11 => self.slope_test::<0, -1, 1>(ray),
-            12 => self.slope_test::<0, 0, -1>(ray),
-            13 => self.slope_test::<0, 0, 0>(ray),
-            14 => self.slope_test::<0, 0, 1>(ray),
-            15 => self.slope_test::<0, 1, -1>(ray),
-            16 => self.slope_test::<0, 1, 0>(ray),
-            17 => self.slope_test::<0, 1, 1>(ray),
-            18 => self.slope_test::<1, -1, -1>(ray),
-            19 => self.slope_test::<1, -1, 0>(ray),
-            20 => self.slope_test::<1, -1, 1>(ray),
-            21 => self.slope_test::<1, 0, -1>(ray),
-            22 => self.slope_test::<1, 0, 0>(ray),
-            23 => self.slope_test::<1, 0, 1>(ray),
-            24 => self.slope_test::<1, 1, -1>(ray),
-            25 => self.slope_test::<1, 1, 0>(ray),
-            _ => self.slope_test::<1, 1, 1>(ray),
-        }
+        by_sign_class!(ray.sign_class, Self::slope_test(self, ray))
     }
 
     #[inline(always)]
-    fn slope_test<const SX: i8, const SY: i8, const SZ: i8>(&self, ray: &Ray) -> Option<f32> {
+    pub fn slope_test<const SX: i8, const SY: i8, const SZ: i8>(&self, ray: &Ray) -> Option<f32> {
         let signs = [SX, SY, SZ];
         for axis in 0..3 {
             let origin = ray.origin[axis];

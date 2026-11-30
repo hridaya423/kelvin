@@ -3,7 +3,7 @@
 // std::partition and std::nth_element of the C++ do not fix the order of equal elements; the tree can differ from
 // KiCad's in that order, the nearest hit does not.
 
-use super::bbox_3d::BoundingBox3d;
+use super::bbox_3d::{by_sign_class, BoundingBox3d};
 use super::container_3d::Container3d;
 use super::hit_info::HitInfo;
 use super::object_3d::Object3d;
@@ -156,13 +156,17 @@ impl BvhPbrt {
         if self.nodes.is_empty() {
             return false;
         }
+        by_sign_class!(ray.sign_class, Self::traverse_signed(self, objects, ray, hit_info, start_node, record_node))
+    }
+
+    fn traverse_signed<const SX: i8, const SY: i8, const SZ: i8>(&self, objects: &[Object3d], ray: &Ray, hit_info: &mut HitInfo, start_node: usize, record_node: bool) -> bool {
         let mut hit = false;
         let mut todo = [0usize; MAX_TODOS];
         let mut todo_offset = 0;
         let mut node_num = start_node;
         loop {
             let node = &self.nodes[node_num];
-            let hit_box = node.bounds.intersect(ray);
+            let hit_box = node.bounds.slope_test::<SX, SY, SZ>(ray);
             if hit_box.is_some_and(|distance| distance < hit_info.t_hit) {
                 if node.axis_or_leaf_size > LEAF {
                     let first = node.offset as usize;
@@ -200,12 +204,16 @@ impl BvhPbrt {
         if self.nodes.is_empty() {
             return false;
         }
+        by_sign_class!(ray.sign_class, Self::intersect_p_signed(self, objects, ray, max_distance))
+    }
+
+    fn intersect_p_signed<const SX: i8, const SY: i8, const SZ: i8>(&self, objects: &[Object3d], ray: &Ray, max_distance: f32) -> bool {
         let mut todo = [0usize; MAX_TODOS];
         let mut todo_offset = 0;
         let mut node_num = 0;
         loop {
             let node = &self.nodes[node_num];
-            let hit_box = node.bounds.intersect(ray);
+            let hit_box = node.bounds.slope_test::<SX, SY, SZ>(ray);
             if hit_box.is_some_and(|distance| distance < max_distance) {
                 if node.axis_or_leaf_size > LEAF {
                     let first = node.offset as usize;

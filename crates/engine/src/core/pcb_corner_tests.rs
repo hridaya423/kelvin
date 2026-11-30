@@ -207,7 +207,7 @@ fn text_box(angle: i32) -> String {
 
 fn drawn_text_box(engine: &Engine) -> crate::pcb::textbox::TextBox {
     match &engine.design().pcb().drawings[0] {
-        Drawing::TextBox(text_box) => text_box.clone(),
+        Drawing::TextBox(text_box) => (**text_box).clone(),
         _ => panic!("a text box"),
     }
 }
@@ -243,7 +243,7 @@ fn a_text_box_turned_by_90_degrees_keeps_its_text_width_on_the_horizontal_axis()
 
 fn dimension(engine: &Engine) -> crate::pcb::dimension::Dimension {
     match engine.design().pcb().drawings.last().unwrap() {
-        Drawing::Dimension(dimension) => dimension.clone(),
+        Drawing::Dimension(dimension) => (**dimension).clone(),
         other => panic!("not a dimension: {other:?}"),
     }
 }

@@ -293,7 +293,7 @@ impl Parser<'_> {
                 return Err(self.lx.expecting("("));
             }
             self.next()?;
-            let token = self.text();
+            let token = self.keyword();
             match token.as_str() {
                 "size" => {
                     let size = self.parse_xy_values()?;
@@ -634,7 +634,7 @@ impl Parser<'_> {
                 return Err(self.lx.expecting("("));
             }
             self.next()?;
-            let token = self.text();
+            let token = self.keyword();
             match token.as_str() {
                 "shape" => {
                     self.next()?;

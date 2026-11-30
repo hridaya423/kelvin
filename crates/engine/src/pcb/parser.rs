@@ -13,6 +13,52 @@ use super::trigo::EdaAngle;
 use super::units::{ki_round, IU_PER_MM};
 
 const INT_LIMIT: f64 = (i32::MAX - 10) as f64;
+const KEYWORD_INLINE: usize = 30;
+
+#[derive(Debug, Clone)]
+pub enum Keyword {
+    Short([u8; KEYWORD_INLINE], u8),
+    Long(String),
+}
+
+impl Keyword {
+    pub fn new(text: &str) -> Keyword {
+        if text.len() <= KEYWORD_INLINE {
+            let mut bytes = [0; KEYWORD_INLINE];
+            bytes[..text.len()].copy_from_slice(text.as_bytes());
+            Keyword::Short(bytes, text.len() as u8)
+        } else {
+            Keyword::Long(text.to_string())
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Keyword::Short(bytes, len) => std::str::from_utf8(&bytes[..*len as usize]).expect("a keyword is copied from a str"),
+            Keyword::Long(text) => text,
+        }
+    }
+}
+
+impl std::ops::Deref for Keyword {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl PartialEq<&str> for Keyword {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+impl std::fmt::Display for Keyword {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FpFrame {
@@ -76,6 +122,10 @@ impl<'a> Parser<'a> {
 
     pub fn text(&self) -> String {
         self.lx.text().to_string()
+    }
+
+    pub fn keyword(&self) -> Keyword {
+        Keyword::new(self.lx.text())
     }
 
     pub fn need_left(&mut self) -> Result<()> {

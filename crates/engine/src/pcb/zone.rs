@@ -308,7 +308,7 @@ impl Parser<'_> {
             if tok == Tok::Left {
                 self.next()?;
             }
-            let key = self.text();
+            let key = self.keyword();
             match key.as_str() {
                 "net" => {
                     let on_copper = zone.is_on_copper_layer();
@@ -469,6 +469,8 @@ impl Parser<'_> {
                     while self.next()? != Tok::Right {
                         self.parse_outline_points(&mut chain)?;
                     }
+                    chain.points.shrink_to_fit();
+                    chain.shapes.shrink_to_fit();
                     fill.outlines.push(chain);
                     self.need_right()?;
                     added_filled_polygons = true;
@@ -538,7 +540,7 @@ impl Parser<'_> {
             if self.lx.cur_tok() == Tok::Left {
                 self.next()?;
             }
-            let key = self.text();
+            let key = self.keyword();
             match key.as_str() {
                 "yes" => zone.is_filled = true,
                 "mode" => {

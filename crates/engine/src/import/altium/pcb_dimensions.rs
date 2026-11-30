@@ -110,7 +110,7 @@ impl AltiumPcb<'_> {
         dimension.text.base.italic = elem.textitalic;
         set_bold_thickness(&mut dimension.text, elem.textbold);
         set_dimension_units(&mut dimension, elem.textunit);
-        self.board.drawings.push(Drawing::Dimension(dimension));
+        self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
         Ok(())
     }
 
@@ -148,7 +148,7 @@ impl AltiumPcb<'_> {
         dimension.text.base.pos = dimension.text.base.pos + V2::new(0, y_adjust + elem.textgap as i32);
         dimension.text.base.v_align = VAlign::Center;
         self.radial_dimensions.push(self.board.drawings.len());
-        self.board.drawings.push(Drawing::Dimension(dimension));
+        self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
         Ok(())
     }
 
@@ -196,7 +196,7 @@ impl AltiumPcb<'_> {
         dimension.line_thickness = elem.linewidth as i32;
         dimension.start = elem.xy1;
         dimension.end = elem.xy1 + vec;
-        self.board.drawings.push(Drawing::Dimension(dimension));
+        self.board.drawings.push(Drawing::Dimension(Box::new(dimension)));
     }
 
     pub(super) fn parse_dimensions6_data(&mut self, reader: &mut AltiumBinaryParser) -> Result<(), AltiumError> {

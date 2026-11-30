@@ -232,5 +232,5 @@ fn add_text_box(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     if let Some(border) = args.opt_bool("border") {
         text_box.border_enabled = border;
     }
-    add_drawing(commit, args, Drawing::TextBox(text_box))
+    add_drawing(commit, args, Drawing::TextBox(Box::new(text_box)))
 }

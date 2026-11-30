@@ -13,7 +13,7 @@ use super::layer::{LayerType, Lset, PcbLayerId, *};
 use super::lexer::{Lexer, PcbError, Result, Tok};
 use super::out::{iu, quote, Out};
 use super::page::{PageInfo, TitleBlock};
-use super::parser::Parser;
+use super::parser::{Keyword, Parser};
 use super::plot::PlotParams;
 use super::point::{cmp_points, Point};
 use super::zone::{ptr_cmp_zones, Zone};
@@ -289,7 +289,7 @@ impl Parser<'_> {
                 return Err(self.lx.expecting("("));
             }
             self.next()?;
-            let key = if self.is("page") && self.required_version <= 20200119 { "paper".to_string() } else { self.text() };
+            let key = if self.is("page") && self.required_version <= 20200119 { Keyword::new("paper") } else { self.keyword() };
             if self.lx.cur_tok() != Tok::Symbol {
                 return Err(self.lx.error(format!("Unknown token '{key}'")));
             }
@@ -347,7 +347,7 @@ impl Parser<'_> {
                 }
                 "dimension" => {
                     let dimension = self.parse_dimension(None)?;
-                    self.board_mut().drawings.push(Drawing::Dimension(dimension));
+                    self.board_mut().drawings.push(Drawing::Dimension(Box::new(dimension)));
                 }
                 "target" => {
                     let target = self.parse_target()?;
@@ -355,7 +355,7 @@ impl Parser<'_> {
                 }
                 "gr_text_box" => {
                     let textbox = self.parse_text_box(None)?;
-                    self.board_mut().drawings.push(Drawing::TextBox(textbox));
+                    self.board_mut().drawings.push(Drawing::TextBox(Box::new(textbox)));
                 }
                 "image" => {
                     let image = self.parse_reference_image()?;
@@ -423,6 +423,10 @@ impl Parser<'_> {
             )));
         }
         let mut board = self.board.take().expect("a board is being parsed");
+        board.footprints.shrink_to_fit();
+        board.tracks.shrink_to_fit();
+        board.drawings.shrink_to_fit();
+        board.zones.shrink_to_fit();
         for zone in &mut board.zones {
             let layers = zone.layers.and(board.enabled_layers);
             if layers.any() {

@@ -193,7 +193,7 @@ fn set_arrow_direction(dimension: &mut Dimension, args: &Args) {
 }
 
 fn add_dimension(commit: &mut Commit, args: &Args, dimension: Dimension) -> Result<(), CommandError> {
-    add_drawing(commit, args, Drawing::Dimension(dimension))
+    add_drawing(commit, args, Drawing::Dimension(Box::new(dimension)))
 }
 
 fn height(args: &Args) -> Result<i32, CommandError> {

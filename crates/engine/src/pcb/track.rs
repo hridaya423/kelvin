@@ -287,7 +287,7 @@ impl Parser<'_> {
                 return Err(self.lx.expecting("("));
             }
             self.next()?;
-            let key = self.text();
+            let key = self.keyword();
             match key.as_str() {
                 "start" | "end" => {
                     let point = V2 { x: self.parse_board_units(&key)?, y: self.parse_board_units(&key)? };
@@ -358,7 +358,7 @@ impl Parser<'_> {
             if tok == Tok::Left {
                 self.next()?;
             }
-            let key = self.text();
+            let key = self.keyword();
             match key.as_str() {
                 "blind" | "buried" | "micro" => {
                     via.via_type = match key.as_str() {

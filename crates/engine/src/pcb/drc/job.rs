@@ -188,6 +188,7 @@ impl DrcBoard {
     }
 
     pub fn rebuild_connectivity(&mut self) {
+        self.connectivity = ConnectivityData::default();
         let board = &mut self.board;
         let mut connectivity = ConnectivityData::build(board);
         let mut map = BTreeMap::new();

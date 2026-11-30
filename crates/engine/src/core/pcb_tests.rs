@@ -872,7 +872,7 @@ fn dimension_commands_take_the_board_defaults() {
     let mm = |value: i32| value * 1_000_000;
     let place = |engine: &mut Engine, command: &str, args: Value| engine.apply_batch(&[call(command, args)]);
     let last_dimension = |engine: &Engine| match engine.design().pcb().drawings.last().unwrap() {
-        Drawing::Dimension(dimension) => dimension.clone(),
+        Drawing::Dimension(dimension) => (**dimension).clone(),
         other => panic!("not a dimension: {other:?}"),
     };
     let aligned_args = json!({ "layer": "Cmts.User", "start": [0, 0], "end": [mm(10), 0], "height": mm(2) });

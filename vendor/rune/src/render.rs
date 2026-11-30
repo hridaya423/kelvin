@@ -891,6 +891,7 @@ impl Renderer {
         self.encode_layers_with_backdrop(encoder, hook);
         let clear = wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 };
         self.draw_target_range_with(encoder, view, self.format, wgpu::LoadOp::Clear(clear), 0..self.count, hook);
+        self.draw_kept(encoder, view, self.format);
     }
 
     /// Draws `range` into `view` (opening the pass with `load`), splitting the pass on `encoder`
@@ -964,7 +965,7 @@ impl Renderer {
     }
 
     fn draw_instances(&self, pass: &mut ActivePass<'_, '_>, format: wgpu::TextureFormat, range: std::ops::Range<u32>, target: Option<usize>) {
-        if target.is_none() && !self.occlusion.hidden.is_empty() {
+        if target.is_none() && !self.occlusion.hidden.is_empty() && !self.occlusion.whole.load(std::sync::atomic::Ordering::Relaxed) {
             self.draw_shown(pass, format, range);
         } else {
             self.draw_batches(pass, format, range, target);
@@ -1109,7 +1110,7 @@ impl Offscreen {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());

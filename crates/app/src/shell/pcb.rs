@@ -900,6 +900,20 @@ impl Pcb {
         self.holds_board(board) || self.carried_to.as_ref().is_some_and(|carried| std::ptr::eq(&**carried, board))
     }
 
+    pub fn drawn_board(&self) -> Arc<Board> {
+        self.carried_to.clone().unwrap_or_else(|| self.snapshot.clone())
+    }
+
+    #[cfg(test)]
+    pub fn drawn_digest(&mut self, scene: &mut Scene) -> (Vec<u64>, usize, usize) {
+        let mut board = scene.clone();
+        self.ratsnest_shapes.iter().map(|&(h, _)| h).chain(self.marker_shapes.iter().copied()).chain(self.path_shapes.iter().copied()).for_each(|h| board.remove(h));
+        std::mem::swap(&mut board, &mut self.builder.scene);
+        let digest = self.builder.drawn_digest();
+        std::mem::swap(&mut board, &mut self.builder.scene);
+        (digest, self.ratsnest_shapes.len(), self.marker_shapes.len())
+    }
+
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {
         self.picks.get(id).map_or(&[], |(_, items)| items)
     }

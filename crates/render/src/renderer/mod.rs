@@ -387,7 +387,7 @@ impl Renderer {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("kelvin lean"),
                 layout: Some(&listed_pipeline_layout),
-                vertex: wgpu::VertexState { module: &coverage_shader, entry_point: Some("lean_listed_vertex"), compilation_options: Default::default(), buffers: &[] },
+                vertex: wgpu::VertexState { module: &coverage_shader, entry_point: Some("lean_vertex"), compilation_options: Default::default(), buffers: &[] },
                 primitive: wgpu::PrimitiveState { topology: list, ..Default::default() },
                 depth_stencil: None,
                 multisample: wgpu::MultisampleState::default(),

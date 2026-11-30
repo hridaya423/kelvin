@@ -12,10 +12,9 @@ pub(super) struct Grown {
 
 pub(super) struct Lists {
     pub(super) of: Vec<bool>,
-    pub(super) lean: Grown,
     pub(super) rest: Grown,
     pub(super) counts: [u32; 2],
-    pub(super) binds: [wgpu::BindGroup; 2],
+    pub(super) bind: wgpu::BindGroup,
 }
 
 pub(super) struct Coverage {
@@ -68,10 +67,9 @@ pub(super) fn is_lean(kind: u32) -> bool {
 
 impl Lists {
     pub(super) fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, limit: u64, empty: &wgpu::Buffer) -> Lists {
-        let lean = Grown::empty(empty, "kelvin lean list", 64 * 4, limit);
         let rest = Grown::empty(empty, "kelvin rest list", 64 * 4, limit);
-        let binds = [list_bind(device, layout, &lean), list_bind(device, layout, &rest)];
-        Lists { of: Vec::new(), lean, rest, counts: [0; 2], binds }
+        let bind = list_bind(device, layout, &rest);
+        Lists { of: Vec::new(), rest, counts: [0; 2], bind }
     }
 
     pub(super) fn holds(&self, prims: &[GpuPrim], range: &Range<u32>) -> bool {
@@ -82,14 +80,11 @@ impl Lists {
 
     pub(super) fn sort(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, prims: &[GpuPrim]) {
         self.of = prims.iter().map(|p| is_lean(p.kind)).collect();
-        let (lean, rest): (Vec<u32>, Vec<u32>) = (0..prims.len() as u32).partition(|&k| self.of[k as usize]);
-        if self.lean.write(device, queue, &lean, None) {
-            self.binds[0] = list_bind(device, layout, &self.lean);
-        }
+        let rest: Vec<u32> = (0..prims.len() as u32).filter(|&k| !self.of[k as usize]).collect();
         if self.rest.write(device, queue, &rest, None) {
-            self.binds[1] = list_bind(device, layout, &self.rest);
+            self.bind = list_bind(device, layout, &self.rest);
         }
-        self.counts = [lean.len() as u32, rest.len() as u32];
+        self.counts = [(prims.len() - rest.len()) as u32, rest.len() as u32];
     }
 }
 

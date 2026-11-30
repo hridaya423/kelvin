@@ -83,12 +83,12 @@ impl Renderer {
                 let [lean, rest] = layer.lean.counts;
                 if lean > 0 {
                     pass.set_pipeline(&self.lean_pipelines[pipeline]);
-                    pass.set_bind_group(2, &layer.lean.binds[0], &[]);
-                    pass.draw(0..PRIM_VERTICES, 0..lean);
+                    pass.set_bind_group(2, &layer.lean.bind, &[]);
+                    pass.draw(0..PRIM_VERTICES, 0..layer.prim_count);
                 }
                 if rest > 0 {
                     pass.set_pipeline(&self.listed_pipelines[pipeline]);
-                    pass.set_bind_group(2, &layer.lean.binds[1], &[]);
+                    pass.set_bind_group(2, &layer.lean.bind, &[]);
                     pass.draw(0..PRIM_VERTICES, 0..rest);
                 }
                 if layer.tri_count > 0 {

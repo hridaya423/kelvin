@@ -545,10 +545,10 @@ struct LeanOut {
 };
 
 @vertex
-fn lean_listed_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LeanOut {
+fn lean_vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> LeanOut {
     var out: LeanOut;
     out.pos = CULLED;
-    let p = placed(prims[listed[ii]]);
+    let p = placed(prims[ii]);
     let kind = p.kind & 255u;
     if (kind != KIND_SEGMENT && kind != KIND_EDGE) || zoomed_out(p.shape) || off_screen(p, kind) {
         return out;

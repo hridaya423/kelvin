@@ -245,6 +245,8 @@ pub(crate) mod plugin_runner;
 #[cfg(test)]
 mod board_display_tests;
 #[cfg(test)]
+mod board_rebuild_tests;
+#[cfg(test)]
 mod cross_probing_tests;
 mod cross_flash;
 #[cfg(test)]

@@ -61,6 +61,9 @@ impl<T: Pod + Zeroable> Pool<T> {
 
     pub(super) fn rewrite(&mut self, range: Range<u32>, items: &[T]) -> Range<u32> {
         if (range.end - range.start) as usize == items.len() {
+            if bytemuck::cast_slice::<T, u8>(&self.items[range.start as usize..range.end as usize]) == bytemuck::cast_slice::<T, u8>(items) {
+                return range;
+            }
             Arc::make_mut(&mut self.items)[range.start as usize..range.end as usize].copy_from_slice(items);
             self.mark(range.clone());
             return range;
@@ -108,10 +111,11 @@ impl<T: Pod + Zeroable> Pool<T> {
     }
 
     pub(super) fn inherit(&mut self, uploaded: &mut Pool<T>) {
-        let Some((base, ranges)) = self.base.take() else { return };
-        if !Arc::ptr_eq(&base, &uploaded.items) {
+        let whole = 0..self.items.len() as u32;
+        let Some((_, ranges)) = self.base.take().filter(|(base, _)| Arc::ptr_eq(base, &uploaded.items)) else {
+            self.dirty = vec![whole];
             return;
-        }
+        };
         self.dirty = ranges;
         self.dirty.extend(uploaded.dirty.iter().cloned());
         if Arc::ptr_eq(&self.items, &uploaded.items) {

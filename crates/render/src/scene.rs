@@ -87,7 +87,7 @@ impl Encoded {
         self.ends.push((self.prims.len(), self.tris.len()));
     }
 
-    fn part(&self, k: usize) -> (&[GpuPrim], &[GpuTri]) {
+    pub(crate) fn part(&self, k: usize) -> (&[GpuPrim], &[GpuTri]) {
         let (prims, tris) = self.ends[k];
         let (prims_start, tris_start) = if k == 0 { (0, 0) } else { self.ends[k - 1] };
         (&self.prims[prims_start..prims], &self.tris[tris_start..tris])
@@ -407,6 +407,52 @@ impl Scene {
         handle
     }
 
+    pub(crate) fn shape_of(&self, handle: Handle) -> (LayerId, usize, usize) {
+        let slot = &self.slots[handle.0 as usize];
+        (LayerId(slot.layer), slot.prims.len(), slot.tris.len())
+    }
+
+    pub(crate) fn rewrite_encoded(&mut self, handle: Handle, image: Option<&Shape>, encoded: &Encoded, k: usize, lod: f64, fade: f64, tint: u32) {
+        let id = handle.0;
+        let (prims, tris) = encoded.part(k);
+        self.scratch_prims.clear();
+        self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
+        self.scratch_tris.clear();
+        self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+        let lod = [lod as f32, fade as f32];
+        let slot = self.slots[id as usize].clone();
+        let had_image = self.layers[slot.layer as usize].images.iter().any(|placed| placed.handle == id);
+        let (old_prims, old_tris) = self.elements(id);
+        let same = bytemuck::cast_slice::<GpuPrim, u8>(old_prims) == bytemuck::cast_slice::<GpuPrim, u8>(&self.scratch_prims)
+            && bytemuck::cast_slice::<GpuTri, u8>(old_tris) == bytemuck::cast_slice::<GpuTri, u8>(&self.scratch_tris)
+            && self.lods.items[id as usize] == lod
+            && self.tints.items[id as usize] == tint
+            && !had_image
+            && image.is_none();
+        if same {
+            return;
+        }
+        self.settle();
+        self.damage_slot(id);
+        let target = &mut self.layers[slot.layer as usize];
+        let prims = target.prims.rewrite(slot.prims.clone(), &self.scratch_prims);
+        let tris = target.tris.rewrite(slot.tris.clone(), &self.scratch_tris);
+        if (&prims, &tris) != (&slot.prims, &slot.tris) {
+            Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
+        }
+        if had_image || image.is_some() {
+            self.place_image(slot.layer, id, image);
+        }
+        self.place_box(id);
+        if self.lods.items[id as usize] != lod {
+            self.lods.write(id, lod);
+        }
+        if self.tints.items[id as usize] != tint {
+            self.tints.write(id, tint);
+        }
+        self.damage_slot(id);
+    }
+
     fn zoomed_out(&self, id: u32) -> bool {
         self.lod_scale <= self.lods.items[id as usize][0]
     }
@@ -439,7 +485,9 @@ impl Scene {
     fn place_box(&mut self, id: u32) {
         let (prims, tris) = self.elements(id);
         let bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
-        Arc::make_mut(&mut self.slots)[id as usize].bounds = bounds;
+        if self.slots[id as usize].bounds != bounds {
+            Arc::make_mut(&mut self.slots)[id as usize].bounds = bounds;
+        }
         if self.index.get().is_none() {
             return;
         }
@@ -774,12 +822,9 @@ impl Scene {
             layer.prims.inherit(&mut old.prims);
             layer.tris.inherit(&mut old.tris);
             let same = |a: &PlacedImage, b: &PlacedImage| (a.handle, a.min, a.max) == (b.handle, b.min, b.max) && Arc::ptr_eq(&a.image, &b.image);
-            if layer.images.len() == old.images.len() && layer.images.iter().zip(&old.images).all(|(a, b)| same(a, b)) {
-                layer.images_dirty = old.images_dirty;
-            }
-            if layer.palette == old.palette {
-                layer.palette_dirty = old.palette_dirty;
-            }
+            let same_images = layer.images.len() == old.images.len() && layer.images.iter().zip(&old.images).all(|(a, b)| same(a, b));
+            layer.images_dirty = if same_images { old.images_dirty } else { true };
+            layer.palette_dirty = if layer.palette == old.palette { old.palette_dirty } else { true };
         }
         std::thread::spawn(move || drop(uploaded));
     }

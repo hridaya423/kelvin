@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use kelvin_engine::core::Engine;
 use kelvin_engine::geom::V2;
+use kelvin_engine::pcb::legacy_settings::LegacySettings;
 use kelvin_engine::settings::footprint_editor_settings::new_footprint_editor_settings;
 use kelvin_engine::settings::layer_ids::LAYER_RATSNEST;
 use kelvin_engine::settings::pcbnew_settings::new_pcbnew_settings;
@@ -24,7 +25,25 @@ fn track_clearance(mode: i32) -> TrackClearanceMode {
     }
 }
 
-fn net_colors(engine: &Engine) -> HashMap<i32, [f32; 4]> {
+pub(crate) type NetColors = (NetColorInputs, HashMap<i32, [f32; 4]>);
+
+type NetColorInputs = (Vec<String>, Option<serde_json::Value>, LegacySettings, bool);
+
+fn net_colors(engine: &Engine, known: &mut Option<NetColors>) -> HashMap<i32, [f32; 4]> {
+    let design = engine.design();
+    let project = engine.project.as_ref().and_then(|project| project.file.get("net_settings").cloned());
+    let inputs = design.board.as_ref().map(|(_, board)| (board.nets.clone(), project, board.legacy.clone(), design.connectivity().is_some()));
+    if let (Some(inputs), Some((cached, colors))) = (&inputs, known.as_ref())
+        && inputs == cached
+    {
+        return colors.clone();
+    }
+    let colors = query_net_colors(engine);
+    *known = inputs.map(|inputs| (inputs, colors.clone()));
+    colors
+}
+
+fn query_net_colors(engine: &Engine) -> HashMap<i32, [f32; 4]> {
     let Ok(reply) = engine.query("board.net_colors", &serde_json::json!({})) else { return HashMap::new() };
     let channel = |net: &serde_json::Value, at: usize| net["color"][at].as_f64().unwrap_or(0.0) as f32;
     reply["nets"]
@@ -114,7 +133,7 @@ impl State {
         let (Some(pcb), Some(engine)) = (self.pcb.as_mut(), self.engine.as_ref()) else { return };
         let Some((_, board)) = engine.design().board.as_ref() else { return };
         let mode = self.appearance.net_color_mode;
-        let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine) };
+        let colors = if mode == ratsnest::NetColorMode::Off { HashMap::new() } else { net_colors(engine, &mut self.net_colors) };
         pcb.set_net_colors(&mut self.canvases[BOARD].scene, board, mode, colors);
     }
 

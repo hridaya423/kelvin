@@ -488,6 +488,7 @@ pub struct State {
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
+    net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
@@ -739,6 +740,7 @@ impl State {
             report: None,
             connecting: None,
             rebuilding: None,
+            net_colors: None,
             saving: None,
             library_load: None,
             waker: None,
@@ -1153,6 +1155,7 @@ impl State {
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
         let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
         let rules = self.ratsnest_rules();
+        let emphasis = self.board_emphasis();
         let canvas = &mut self.canvases[BOARD];
         if in_background {
             let carry = match (&change, self.pcb.as_mut()) {
@@ -1177,7 +1180,7 @@ impl State {
                 }
                 (None, None) => None,
             };
-            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, uploaded: canvas.scene.clone() };
+            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, emphasis, uploaded: canvas.scene.clone() };
             self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
             self.connecting = None;
             if let Some(engine) = &self.engine {

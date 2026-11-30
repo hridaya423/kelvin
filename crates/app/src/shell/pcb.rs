@@ -21,7 +21,7 @@ use kelvin_engine::project::read_drawing_sheet;
 use kelvin_engine::settings::color4d::Color4d;
 use kelvin_engine::settings::layer_ids::{LAYER_DRC_ERROR, LAYER_DRC_EXCLUSION, LAYER_DRC_SHAPES, LAYER_DRC_WARNING, LAYER_MARKER_SHADOWS, LAYER_PCB_BACKGROUND, LAYER_RATSNEST};
 use kelvin_render::pcb::paint::board_outline_loops;
-use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items};
+use kelvin_render::pcb::{BoardScene, DisplayOptions, HighContrastMode, Inputs, ItemClass, ItemId, Opacities, Paint, Palette, ViewOptions, Visibility, board_items, footprint_items};
 use kelvin_render::{Emphasis, Handle, LayerId, LayerStyle, Scene, Shape};
 use rune::Waker;
 
@@ -177,6 +177,7 @@ impl Carried {
 
 struct Shown {
     builder: BoardScene,
+    inputs: Inputs,
     board: Arc<Board>,
     changed: Vec<Kiid>,
     ratsnest: LayerId,
@@ -188,11 +189,11 @@ struct Shown {
 type ViewLayers = (LayerId, [LayerId; 5], Vec<(LayerId, [f32; 4])>);
 
 impl Shown {
-    fn patched(self, board: &Board, inputs: &Inputs, view: ViewOptions, zoom: f64) -> Option<(BoardScene, ViewLayers)> {
-        let Shown { mut builder, board: old, changed, ratsnest, marker_layers, colored, drawn } = self;
+    fn patched(self, board: &Board, view: ViewOptions, zoom: f64) -> Option<(BoardScene, Inputs, ViewLayers)> {
+        let Shown { mut builder, inputs, board: old, changed, ratsnest, marker_layers, colored, drawn } = self;
         drawn.into_iter().for_each(|h| builder.scene.remove(h));
-        let builder = builder.patched(&old, board, inputs, view, zoom, &changed).ok()?;
-        Some((builder, (ratsnest, marker_layers, colored)))
+        let builder = builder.patched(&old, board, &inputs, view, zoom, &changed).ok()?;
+        Some((builder, inputs, (ratsnest, marker_layers, colored)))
     }
 }
 
@@ -223,6 +224,12 @@ impl Carry {
     }
 }
 
+pub struct BoardEmphasis {
+    pub selected: HashSet<Kiid>,
+    pub brightened: HashSet<Kiid>,
+    pub nets: Vec<i32>,
+}
+
 pub struct Rebuild {
     pub snapshot: Arc<Board>,
     pub view: ViewOptions,
@@ -230,6 +237,7 @@ pub struct Rebuild {
     pub margin: f64,
     pub carry: Option<Carry>,
     pub rules: Rules,
+    pub emphasis: BoardEmphasis,
     pub uploaded: Scene,
 }
 
@@ -245,6 +253,8 @@ pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene
                 pcb.set_ratsnest_rules(&mut scene, job.rules);
                 pcb.connect(&mut scene, &job.snapshot, connected);
             }
+            pcb.select_footprints(&mut scene, &job.snapshot, &job.emphasis.selected);
+            pcb.emphasize(&mut scene, &job.emphasis.brightened, &job.emphasis.nets);
             scene.share_with(&job.uploaded);
             drop(job.uploaded);
             let _ = send.send((pcb, scene));
@@ -310,14 +320,21 @@ impl Pcb {
 
     pub fn hand_over(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) -> Carry {
         self.hide_removed(scene, board);
-        Carry { picks: None, shown: self.shown(scene, ids) }
+        let added = added_items(&self.snapshot, board);
+        let mut early = Vec::new();
+        if !added.is_empty() {
+            self.with(scene, |b, inputs| early = b.show_items(board, inputs, &added));
+        }
+        let mut shown = self.shown(scene, ids);
+        shown.drawn.extend(early);
+        Carry { picks: None, shown }
     }
 
     fn shown(&self, scene: &Scene, ids: &[Kiid]) -> Shown {
         let mut builder = self.builder.clone();
         builder.scene = scene.clone();
         let drawn = self.ratsnest_shapes.iter().map(|&(h, _)| h).chain(self.marker_shapes.iter().copied()).chain(self.path_shapes.iter().copied()).collect();
-        Shown { builder, board: self.snapshot.clone(), changed: ids.to_vec(), ratsnest: self.ratsnest, marker_layers: self.marker_layers, colored: self.colored.clone(), drawn }
+        Shown { builder, inputs: self.inputs.clone(), board: self.snapshot.clone(), changed: ids.to_vec(), ratsnest: self.ratsnest, marker_layers: self.marker_layers, colored: self.colored.clone(), drawn }
     }
 
     fn repaint(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) {
@@ -335,14 +352,13 @@ impl Pcb {
 
     pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, mut carried: Option<Carried>) -> (Pcb, Scene) {
         let board: &Board = snapshot;
-        let inputs = Inputs::default();
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
-        let patched = carried.as_mut().and_then(|c| c.shown.take()).and_then(|shown| shown.patched(board, &inputs, view.clone(), zoom));
-        let (mut builder, kept) = match patched {
-            Some((builder, layers)) => (builder, Some(layers)),
-            None => (BoardScene::build(board, &inputs, view, zoom), None),
+        let patched = carried.as_mut().and_then(|c| c.shown.take()).and_then(|shown| shown.patched(board, view.clone(), zoom));
+        let (mut builder, inputs, kept) = match patched {
+            Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
+            None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
         };
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
@@ -355,7 +371,7 @@ impl Pcb {
         let carried = carried.unwrap_or_else(|| Carried::fresh(board, None));
         let owners = carried.owners;
         let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry);
-        let mut pcb = Pcb {
+        let pcb = Pcb {
             builder,
             inputs,
             highlighted: Vec::new(),
@@ -489,8 +505,8 @@ impl Pcb {
     }
 
     pub fn connect(&mut self, scene: &mut Scene, board: &Board, connected: Connected) {
-        self.inputs = connected.inputs;
-        let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().map(|&(uuid, _)| uuid).collect();
+        let before = std::mem::replace(&mut self.inputs, connected.inputs);
+        let stripped: HashSet<Kiid> = self.inputs.unconnected.iter().chain(&before.unconnected).map(|&(uuid, _)| uuid).collect();
         let items: Vec<ItemId> = board_items(board).into_iter().filter(|&item| flashed(board, item).is_some_and(|uuid| stripped.contains(&uuid))).collect();
         self.with(scene, |b, inputs| {
             for &item in &items {
@@ -1013,6 +1029,18 @@ fn nets(board: &Board) -> HashMap<i32, Vec<ItemId>> {
         }
     }
     nets
+}
+
+fn added_items(old: &Board, board: &Board) -> Vec<ItemId> {
+    let known: HashSet<Kiid> = top_level_ids(old).collect();
+    let new = |uuid: Kiid| !known.contains(&uuid);
+    let mut items: Vec<ItemId> = board.tracks.iter().enumerate().filter(|(_, t)| new(t.uuid())).map(|(i, _)| ItemId::Track(i)).collect();
+    items.extend(board.drawings.iter().enumerate().filter(|(_, d)| new(d.uuid())).map(|(i, _)| ItemId::Drawing(i)));
+    items.extend(board.points.iter().enumerate().filter(|(_, p)| new(p.uuid)).map(|(i, _)| ItemId::Point(i)));
+    for f in (0..board.footprints.len()).filter(|&f| new(board.footprints[f].uuid)) {
+        items.extend(footprint_items(board, f).filter(|item| !matches!(item, ItemId::FpZone(..))));
+    }
+    items
 }
 
 fn top_level_ids(board: &Board) -> impl Iterator<Item = Kiid> + '_ {

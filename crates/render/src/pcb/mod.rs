@@ -8,6 +8,8 @@ mod page;
 pub mod paint;
 mod rebuild;
 
+pub use rebuild::footprint_items;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -203,7 +205,7 @@ impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
         let board_page = BoardPage::of(board, view.drawing_sheet.clone(), &view.file_name);
-        let built = rebuild::Built::of(board, inputs, &view, pixels_per_nm);
+        let built = rebuild::Built::of(board, &view, pixels_per_nm);
         let mut bs = BoardScene {
             scene: Scene::new(rgb(&settings.background)),
             view,
@@ -369,8 +371,14 @@ impl BoardScene {
 
     pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
         self.repainted.insert(item);
-        self.release(item);
-        self.paint(board, inputs, item);
+        let painted = self.painted(board, inputs, item);
+        match self.items.get(&item).cloned() {
+            Some(entry) if self.fits(&entry, &painted) => self.rewrite(item, &entry, painted),
+            _ => {
+                self.release(item);
+                self.commit(item, painted);
+            }
+        }
     }
 
     fn release(&mut self, item: ItemId) {
@@ -470,7 +478,7 @@ impl BoardScene {
         }
     }
 
-    fn commit(&mut self, item: ItemId, painted: Painted) {
+    fn insert_painted(&mut self, painted: &Painted) -> Vec<Handle> {
         let mut handles = Vec::with_capacity(painted.prims.len());
         let mut images = painted.images.iter().peekable();
         for (k, prim) in painted.prims.iter().enumerate() {
@@ -482,22 +490,29 @@ impl BoardScene {
             if tint != 0 {
                 self.scene.set_tint(handle, tint);
             }
-            let owners = Arc::make_mut(&mut self.owners);
-            if owners.len() <= handle.0 as usize {
-                owners.resize(handle.0 as usize + 1, None);
-            }
-            owners[handle.0 as usize] = Some(item);
             handles.push(handle);
         }
+        handles
+    }
+
+    pub fn show_items(&mut self, board: &Board, inputs: &Inputs, items: &[ItemId]) -> Vec<Handle> {
+        let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
+        painted.iter().flat_map(|painted| self.insert_painted(painted)).collect()
+    }
+
+    fn commit(&mut self, item: ItemId, painted: Painted) {
+        let handles = self.insert_painted(&painted);
+        let owners = Arc::make_mut(&mut self.owners);
+        if let Some(&last) = handles.iter().max()
+            && owners.len() <= last.0 as usize
+        {
+            owners.resize(last.0 as usize + 1, None);
+        }
+        handles.iter().for_each(|h| owners[h.0 as usize] = Some(item));
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }
         Arc::make_mut(&mut self.items).insert(item, Entry { handles, deps: painted.items[0].1, bounds: painted.items[0].2 });
-    }
-
-    fn paint(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
-        let painted = self.painted(board, inputs, item);
-        self.commit(item, painted);
     }
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {

@@ -13,24 +13,19 @@ const LOD_SLACK: f64 = 1e-6;
 #[derive(Clone)]
 pub(super) struct Built {
     view: ViewOptions,
-    plain: bool,
     pixels_per_nm: f64,
     uuids: Vec<Kiid>,
 }
 
 impl Built {
-    pub(super) fn of(board: &Board, inputs: &Inputs, view: &ViewOptions, pixels_per_nm: f64) -> Built {
-        Built { view: view.clone(), plain: plain(inputs), pixels_per_nm, uuids: top_uuids(board) }
+    pub(super) fn of(board: &Board, view: &ViewOptions, pixels_per_nm: f64) -> Built {
+        Built { view: view.clone(), pixels_per_nm, uuids: top_uuids(board) }
     }
 }
 
 fn same_painting(a: &ViewOptions, b: &ViewOptions) -> bool {
     (&a.display, &a.visibility, a.active_layer, a.high_contrast, a.flipped) == (&b.display, &b.visibility, b.active_layer, b.high_contrast, b.flipped)
         && (&a.net_color_index, &a.selected_footprints, &a.forced_transparency) == (&b.net_color_index, &b.selected_footprints, &b.forced_transparency)
-}
-
-fn plain(inputs: &Inputs) -> bool {
-    inputs.unconnected.is_empty() && inputs.clearance.is_empty() && inputs.net_names.is_empty()
 }
 
 fn top_uuids(board: &Board) -> Vec<Kiid> {
@@ -41,7 +36,7 @@ fn top_uuids(board: &Board) -> Vec<Kiid> {
     tracks.chain(drawings).chain(zones).chain(points).chain(board.footprints.iter().map(|f| f.uuid)).collect()
 }
 
-fn footprint_items(board: &Board, f: usize) -> impl Iterator<Item = ItemId> {
+pub fn footprint_items(board: &Board, f: usize) -> impl Iterator<Item = ItemId> {
     let fp = &board.footprints[f];
     let pads = (0..fp.pads.len()).map(move |i| ItemId::FpPad(f, i));
     let drawings = (0..fp.drawings.len()).map(move |i| ItemId::FpDrawing(f, i));
@@ -89,14 +84,13 @@ struct Plan {
     remap: Remap,
     released: HashSet<ItemId>,
     painted: HashSet<ItemId>,
+    again: HashMap<ItemId, ItemId>,
 }
 
 struct Pairing<'a> {
     wanted: &'a HashSet<Kiid>,
     found: HashSet<Kiid>,
-    remap: Remap,
-    released: HashSet<ItemId>,
-    painted: HashSet<ItemId>,
+    plan: Plan,
 }
 
 impl Pairing<'_> {
@@ -120,25 +114,24 @@ impl Pairing<'_> {
             match at.get(uuid) {
                 Some(&i) if !wanted => {
                     map[i] = Some(j);
-                    self.remap.shifted |= i != j;
+                    self.plan.remap.shifted |= i != j;
                 }
                 Some(&i) => {
-                    self.released.insert(item(i));
-                    self.painted.insert(item(j));
+                    self.plan.again.insert(item(i), item(j));
                 }
                 None => {
-                    self.painted.insert(item(j));
+                    self.plan.painted.insert(item(j));
                 }
             }
         }
         for (i, uuid) in old.iter().enumerate() {
             if !fresh.contains(uuid) {
                 self.note(*uuid);
-                self.released.insert(item(i));
+                self.plan.released.insert(item(i));
             }
         }
-        self.remap.shifted |= old.len() != new.len();
-        self.remap.tops[kind] = map;
+        self.plan.remap.shifted |= old.len() != new.len();
+        self.plan.remap.tops[kind] = map;
         Some(())
     }
 
@@ -154,15 +147,17 @@ impl Pairing<'_> {
             match at.get(&fp.uuid) {
                 Some(&f) => {
                     let touched_old = part_uuids(&old.footprints[f]).fold(false, |touched, uuid| self.note(uuid) | touched);
-                    if touched_new || touched_old || part_counts(&old.footprints[f]) != part_counts(fp) {
-                        self.released.extend(footprint_items(old, f));
-                        self.painted.extend(footprint_items(new, g));
+                    if part_counts(&old.footprints[f]) != part_counts(fp) {
+                        self.plan.released.extend(footprint_items(old, f));
+                        self.plan.painted.extend(footprint_items(new, g));
+                    } else if touched_new || touched_old {
+                        self.plan.again.extend(footprint_items(old, f).zip(footprint_items(new, g)));
                     } else {
                         map[f] = Some(g);
-                        self.remap.shifted |= f != g;
+                        self.plan.remap.shifted |= f != g;
                     }
                 }
-                None => self.painted.extend(footprint_items(new, g)),
+                None => self.plan.painted.extend(footprint_items(new, g)),
             }
         }
         for (f, fp) in old.footprints.iter().enumerate() {
@@ -170,60 +165,103 @@ impl Pairing<'_> {
                 part_uuids(fp).for_each(|uuid| {
                     self.note(uuid);
                 });
-                self.released.extend(footprint_items(old, f));
+                self.plan.released.extend(footprint_items(old, f));
             }
         }
-        self.remap.shifted |= old.footprints.len() != new.footprints.len();
-        self.remap.tops[4] = map;
+        self.plan.remap.shifted |= old.footprints.len() != new.footprints.len();
+        self.plan.remap.tops[4] = map;
         Some(())
     }
 }
 
 impl BoardScene {
     pub fn patched(mut self, old_board: &Board, board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Result<BoardScene, BoardScene> {
-        let Some(plan) = self.plan(old_board, board, inputs, &view, pixels_per_nm, changed) else { return Err(self) };
+        let Some(plan) = self.plan(old_board, board, &view, pixels_per_nm, changed) else { return Err(self) };
         self.scene.clear_emphasis();
         self.scene.redraw_whole();
         let old_items = std::mem::take(&mut self.items);
-        let owners = Arc::make_mut(&mut self.owners);
         for item in &plan.released {
-            for &h in old_items.get(item).map_or(&[][..], |e| e.handles.as_slice()) {
-                self.scene.remove(h);
-                owners[h.0 as usize] = None;
-            }
+            self.drop_shapes(old_items.get(item).map_or(&[][..], |e| e.handles.as_slice()));
         }
         let remap = &plan.remap;
-        let kept = |item: &ItemId| !plan.released.contains(item);
+        let kept = |item: &ItemId| !plan.released.contains(item) && !plan.again.contains_key(item);
         self.items = Arc::new(old_items.par_iter().filter(|(item, _)| kept(item)).map(|(&item, e)| (remap.of(item).expect("a kept item has a place on the new board"), e.clone())).collect());
         if remap.shifted {
-            owners.par_iter_mut().for_each(|owner| *owner = owner.and_then(|item| remap.of(item)));
+            Arc::make_mut(&mut self.owners).par_iter_mut().for_each(|owner| *owner = owner.and_then(|item| remap.of(item)));
         }
-        std::thread::spawn(move || drop(old_items));
         self.view = view;
         self.settings = BoardScene::settings_for(&self.view);
         self.pixels_per_nm = pixels_per_nm;
         self.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         self.scene.faint_alpha = self.settings.faint_text_alpha as f32;
-        let order: Vec<ItemId> = board_items(board).into_iter().filter(|item| plan.painted.contains(item)).collect();
+        let again: HashMap<ItemId, ItemId> = plan.again.iter().map(|(&old, &new)| (new, old)).collect();
+        let order: Vec<ItemId> = board_items(board).into_iter().filter(|item| plan.painted.contains(item) || again.contains_key(item)).collect();
         let painted: Vec<Painted> = order.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
+        let mut placed = Vec::new();
         for (item, painted) in order.into_iter().zip(painted) {
+            match again.get(&item).map(|old| &old_items[old]) {
+                Some(entry) if self.fits(entry, &painted) => self.rewrite(item, entry, painted),
+                Some(entry) => {
+                    self.drop_shapes(&entry.handles);
+                    placed.push((item, painted));
+                }
+                None => placed.push((item, painted)),
+            }
+        }
+        for (item, painted) in placed {
             self.commit(item, painted);
         }
+        std::thread::spawn(move || drop(old_items));
         self.bounds = self.items.par_iter().filter_map(|(_, e)| e.bounds).reduce_with(|a, b| join_bounds(Some(a), b));
         self.board_page = BoardPage::of(board, self.view.drawing_sheet.clone(), &self.view.file_name);
-        self.built = Built::of(board, inputs, &self.view, pixels_per_nm);
+        self.built = Built::of(board, &self.view, pixels_per_nm);
         self.repainted.clear();
         self.restyle();
         Ok(self)
     }
 
-    fn plan(&self, old: &Board, board: &Board, inputs: &Inputs, view: &ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Option<Plan> {
+    fn drop_shapes(&mut self, handles: &[Handle]) {
+        let owners = Arc::make_mut(&mut self.owners);
+        for &h in handles {
+            self.scene.remove(h);
+            owners[h.0 as usize] = None;
+        }
+    }
+
+    pub(super) fn fits(&self, entry: &Entry, painted: &Painted) -> bool {
+        entry.handles.len() == painted.prims.len()
+            && entry.handles.iter().zip(&painted.prims).enumerate().all(|(k, (&h, prim))| {
+                let (layer, prims, tris) = self.scene.shape_of(h);
+                let (new_prims, new_tris) = painted.encoded.part(k);
+                let key = (prim.layer, Paint { net_color: u16::from(prim.paint.net_color != 0), ..prim.paint });
+                self.layers.get(&key) == Some(&layer) && (prims, tris) == (new_prims.len(), new_tris.len())
+            })
+    }
+
+    pub(super) fn rewrite(&mut self, item: ItemId, entry: &Entry, painted: Painted) {
+        let mut images = painted.images.iter().peekable();
+        for (k, (&h, prim)) in entry.handles.iter().zip(&painted.prims).enumerate() {
+            let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
+            self.scene.rewrite_encoded(h, image, &painted.encoded, k, prim.lod, prim.fade, u32::from(prim.paint.net_color));
+        }
+        if entry.handles.iter().any(|h| self.owners.get(h.0 as usize).copied().flatten() != Some(item)) {
+            let owners = Arc::make_mut(&mut self.owners);
+            entry.handles.iter().for_each(|h| owners[h.0 as usize] = Some(item));
+        }
+        let (_, deps, bounds) = painted.items[0];
+        if !self.items.get(&item).is_some_and(|known| known.handles == entry.handles && known.deps == deps && known.bounds == bounds) {
+            Arc::make_mut(&mut self.items).insert(item, Entry { handles: entry.handles.clone(), deps, bounds });
+        }
+    }
+
+    fn plan(&self, old: &Board, board: &Board, view: &ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Option<Plan> {
         let built = &self.built;
-        if !plain(inputs) || !built.plain || !same_painting(&built.view, view) || built.uuids != top_uuids(old) {
+        if !same_painting(&built.view, view) || built.uuids != top_uuids(old) {
             return None;
         }
         let wanted: HashSet<Kiid> = changed.iter().copied().collect();
-        let mut pairing = Pairing { wanted: &wanted, found: HashSet::new(), remap: Remap::default(), released: HashSet::new(), painted: HashSet::new() };
+        let plan = Plan { remap: Remap::default(), released: HashSet::new(), painted: HashSet::new(), again: HashMap::new() };
+        let mut pairing = Pairing { wanted: &wanted, found: HashSet::new(), plan };
         let tracks = |b: &Board| b.tracks.iter().map(|t| t.uuid()).collect::<Vec<Kiid>>();
         let drawings = |b: &Board| b.drawings.iter().map(|d| d.uuid()).collect::<Vec<Kiid>>();
         let zones = |b: &Board| b.zones.iter().map(|z| z.uuid).collect::<Vec<Kiid>>();
@@ -236,7 +274,7 @@ impl BoardScene {
         if pairing.found.len() != wanted.len() {
             return None;
         }
-        let Pairing { remap, mut released, mut painted, .. } = pairing;
+        let mut plan = pairing.plan;
         let mut repaint: Vec<ItemId> = self.repainted.iter().copied().collect();
         repaint.push(ItemId::BoardOutline);
         if built.pixels_per_nm != pixels_per_nm {
@@ -246,15 +284,14 @@ impl BoardScene {
             repaint.extend(self.items.par_iter().filter(|(_, entry)| crossing(entry)).map(|(&item, _)| item).collect::<Vec<ItemId>>());
         }
         for item in repaint {
-            if released.contains(&item) || !self.items.contains_key(&item) {
+            if plan.released.contains(&item) || plan.again.contains_key(&item) || !self.items.contains_key(&item) {
                 continue;
             }
-            if let Some(new) = remap.of(item) {
-                released.insert(item);
-                painted.insert(new);
+            if let Some(new) = plan.remap.of(item) {
+                plan.again.insert(item, new);
             }
         }
-        Some(Plan { remap, released, painted })
+        Some(plan)
     }
 }
 

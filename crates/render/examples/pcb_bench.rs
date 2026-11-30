@@ -5,11 +5,56 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::{render_timings, Camera};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--grow (with --resize: the window grows by 6 x 4 px each frame)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)] [--rebuild REF,dx,dy (mm; move footprint REF and the first track, then compare BoardScene::rebuild with a whole build: digests and times, no GPU)]";
 
 fn mm_box(value: &str) -> (V2, V2) {
     let v: Vec<i32> = value.split(',').map(|s| (s.parse::<f64>().expect("box number") * 1e6).round() as i32).collect();
     (V2::new(v[0].min(v[2]), v[1].min(v[3])), V2::new(v[0].max(v[2]), v[1].max(v[3])))
+}
+
+fn rebuild_bench(board: &kelvin_engine::pcb::board::Board, spec: &str, options: ViewOptions, zoom: f64, rounds: usize) {
+    use kelvin_engine::core::pcb_item::{move_item, BoardItem};
+    let parts: Vec<&str> = spec.split(',').collect();
+    let mm = |v: &str| (v.parse::<f64>().expect("--rebuild number") * 1e6).round() as i32;
+    let delta = V2::new(mm(parts[1]), mm(parts[2]));
+    let plain = Inputs::default();
+    let mut edited = board.clone();
+    let f = edited.footprints.iter().position(|fp| fp.reference() == parts[0]).expect("--rebuild reference on the board");
+    let mut moved = BoardItem::Footprint(edited.footprints[f].clone());
+    move_item(&mut moved, delta);
+    let BoardItem::Footprint(footprint) = moved else { unreachable!("a footprint stays a footprint") };
+    edited.footprints[f] = footprint;
+    let mut changed = vec![edited.footprints[f].uuid];
+    if !edited.tracks.is_empty() {
+        let mut track = BoardItem::Track(edited.tracks[0].clone());
+        move_item(&mut track, delta);
+        let BoardItem::Track(track) = track else { unreachable!("a track stays a track") };
+        edited.tracks[0] = track;
+        changed.push(edited.tracks[0].uuid());
+    }
+    let ms = |started: Instant| started.elapsed().as_secs_f64() * 1e3;
+    let (mut wholes, mut rebuilds) = (Vec::new(), Vec::new());
+    let mut equal = true;
+    for _ in 0..rounds {
+        let old = BoardScene::build(board, &plain, options.clone(), zoom);
+        let started = Instant::now();
+        let whole = BoardScene::build(&edited, &plain, options.clone(), zoom);
+        wholes.push(ms(started));
+        let started = Instant::now();
+        let rebuilt = BoardScene::rebuild(old, &edited, &plain, options.clone(), zoom, &changed);
+        rebuilds.push(ms(started));
+        equal &= rebuilt.digest() == whole.digest();
+    }
+    let fresh = BoardScene::build(board, &plain, options.clone(), zoom);
+    let unchanged = BoardScene::rebuild(BoardScene::build(board, &plain, options.clone(), zoom), board, &plain, options, zoom, &[]);
+    println!(
+        "rebuild of {} after moving {} and a track: digest equal to a whole build {equal}; whole build {:.0?} ms, rebuild {:.0?} ms; rebuild with nothing changed equal {}",
+        board.footprints.len(),
+        parts[0],
+        wholes,
+        rebuilds,
+        unchanged.digest() == fresh.digest()
+    );
 }
 
 fn main() {
@@ -26,6 +71,7 @@ fn main() {
     let mut pan = 1.0f64;
     let mut zoom_steps = 0usize;
     let mut resize = 0usize;
+    let mut grow = false;
     let mut split = false;
     let mut select: Option<(V2, V2)> = None;
     let mut moved: Option<(V2, V2)> = None;
@@ -33,6 +79,7 @@ fn main() {
     let mut trace = false;
     let mut first = false;
     let mut keep: Option<(V2, V2)> = None;
+    let mut rebuild: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -48,6 +95,10 @@ fn main() {
             "--pan" => pan = value.parse().expect("--pan PX"),
             "--zoom-steps" => zoom_steps = value.parse().expect("--zoom-steps N"),
             "--resize" => resize = value.parse().expect("--resize N"),
+            "--grow" => {
+                grow = true;
+                i -= 1;
+            }
             "--split" => {
                 split = true;
                 i -= 1;
@@ -67,6 +118,7 @@ fn main() {
             "--select" => select = Some(mm_box(&value)),
             "--move" => moved = Some(mm_box(&value)),
             "--keep" => keep = Some(mm_box(&value)),
+            "--rebuild" => rebuild = Some(value),
             other => panic!("unknown option {other}\n{USAGE}"),
         }
         i += 2;
@@ -88,6 +140,10 @@ fn main() {
     let mut camera = Camera::fit(lo, hi, size, 24.0);
     camera.pixels_per_nm *= zoom;
     let options = ViewOptions::default();
+    if let Some(spec) = rebuild {
+        rebuild_bench(&board, &spec, options, camera.pixels_per_nm, build_count.max(1));
+        return;
+    }
     let mut builds = Vec::new();
     let mut built = None;
     for _ in 0..=build_count.max(2) {
@@ -132,10 +188,12 @@ fn main() {
     if editing {
         pan = 0.0;
     }
+    let mut edit_ms: Vec<f64> = Vec::new();
     let mut edit = |frame: usize, s: &mut kelvin_render::Scene| {
         if frame < warm {
             return;
         }
+        let started = Instant::now();
         let period = if first { 8 } else { 1 };
         if (frame - warm) % period != 0 {
             return;
@@ -144,13 +202,14 @@ fn main() {
         if first {
             s.dim_normal = on;
         }
-        for &h in &picked {
-            if select.is_some() {
+        if select.is_some() {
+            for &h in &picked {
                 s.set_emphasis(h, if on { kelvin_render::Emphasis::Highlight } else { kelvin_render::Emphasis::Normal });
-            } else {
-                s.translate(h, V2::new(if on { 100_000 } else { -100_000 }, 0));
             }
+        } else {
+            s.translate_all(&picked, V2::new(if on { 100_000 } else { -100_000 }, 0));
         }
+        edit_ms.push(started.elapsed().as_secs_f64() * 1e3);
     };
     let sequence: Vec<(Camera, (u32, u32))> = if zoom_steps > 0 || resize > 0 {
         let mut at = camera;
@@ -163,7 +222,7 @@ fn main() {
                     (at, size)
                 } else {
                     let k = k as u32;
-                    (at, (size.0 - 6 * (k % 40), size.1 - 4 * (k % 40)))
+                    (at, if grow { (size.0 + 6 * k, size.1 + 4 * k) } else { (size.0 - 6 * (k % 40), size.1 - 4 * (k % 40)) })
                 }
             })
             .collect();
@@ -185,12 +244,16 @@ fn main() {
     if editing {
         let mut gpu: Vec<f64> = times[warm..].iter().filter_map(|t| t.gpu).collect();
         gpu.sort_by(f64::total_cmp);
+        let mut cpu: Vec<f64> = times[warm..].iter().zip(&edit_ms).map(|(t, e)| t.encoded + e).collect();
+        cpu.sort_by(f64::total_cmp);
         println!(
-            "{} frames ({} shapes): GPU p50 {:.2} ms, max {:.2} ms; first frame {:.2} ms; at {}x{} zoom {zoom} dim {dim}",
+            "{} frames ({} shapes): GPU p50 {:.2} ms, max {:.2} ms; CPU (edit, sync, encode) p50 {:.2} ms, max {:.2} ms; first frame {:.2} ms; at {}x{} zoom {zoom} dim {dim}",
             if select.is_some() { "selection" } else { "move" },
             picked.len(),
             gpu[gpu.len() / 2],
             gpu[gpu.len() - 1],
+            cpu[cpu.len() / 2],
+            cpu[cpu.len() - 1],
             times[0].gpu.unwrap_or(f64::NAN),
             size.0,
             size.1

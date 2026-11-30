@@ -251,11 +251,9 @@ fn main() {
             s.dim_normal = on;
         }
         let emphasis = if toggle == Some(false) { kelvin_render::Emphasis::Normal } else { kelvin_render::Emphasis::Highlight };
-        for &h in &picked {
-            match shift {
-                Some(by) => s.translate(h, by),
-                None => s.set_emphasis(h, emphasis),
-            }
+        match shift {
+            Some(by) => s.translate_all(&picked, by),
+            None => picked.iter().for_each(|&h| s.set_emphasis(h, emphasis)),
         }
     };
     if last && select.is_some() {

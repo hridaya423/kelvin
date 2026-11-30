@@ -159,6 +159,7 @@ pub struct Carried {
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
+    scene: Option<(BoardScene, Vec<Kiid>)>,
 }
 
 pub struct Carry {
@@ -170,6 +171,7 @@ pub struct Carry {
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
+    scene: (BoardScene, Vec<Kiid>),
 }
 
 impl Carry {
@@ -178,7 +180,7 @@ impl Carry {
         for &f in &self.footprints {
             footprint_boxes[f] = (footprint_bbox(board, &board.footprints[f], false), footprint_bbox(board, &board.footprints[f], true));
         }
-        Carried { geometry: PickGeometry::carried(self.geometry, board, &self.footprints, &self.drawings, &self.zones), owners: self.owners, footprint_boxes, picks: self.picks, nets: self.nets }
+        Carried { geometry: PickGeometry::carried(self.geometry, board, &self.footprints, &self.drawings, &self.zones), owners: self.owners, footprint_boxes, picks: self.picks, nets: self.nets, scene: Some(self.scene) }
     }
 }
 
@@ -189,6 +191,7 @@ pub struct Rebuild {
     pub margin: f64,
     pub carry: Option<Carry>,
     pub rules: Rules,
+    pub uploaded: Scene,
 }
 
 pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene)> {
@@ -203,6 +206,8 @@ pub fn spawn_rebuild(job: Rebuild, waker: Option<Waker>) -> Receiver<(Pcb, Scene
                 pcb.set_ratsnest_rules(&mut scene, job.rules);
                 pcb.connect(&mut scene, &job.snapshot, connected);
             }
+            scene.share_with(&job.uploaded);
+            drop(job.uploaded);
             let _ = send.send((pcb, scene));
             if let Some(waker) = waker {
                 waker();
@@ -230,7 +235,7 @@ fn same_footprint_parts(a: &Footprint, b: &Footprint) -> bool {
 }
 
 impl Pcb {
-    pub fn carry(&self, board: &Board, ids: &[Kiid]) -> Option<Carry> {
+    pub fn carry(&mut self, board: &Board, ids: &[Kiid], scene: &mut Scene) -> Option<Carry> {
         let old = &*self.snapshot;
         if ids.is_empty() || !same_lists(old, board) {
             return None;
@@ -250,6 +255,9 @@ impl Pcb {
                 return None;
             }
         }
+        self.repaint(scene, board, ids);
+        let mut old = self.builder.clone();
+        old.scene = scene.clone();
         Some(Carry {
             footprints,
             drawings,
@@ -259,10 +267,11 @@ impl Pcb {
             footprint_boxes: self.footprint_boxes.clone(),
             picks: self.picks.clone(),
             nets: self.nets.clone(),
+            scene: (old, ids.to_vec()),
         })
     }
 
-    pub fn repaint(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) {
+    fn repaint(&mut self, scene: &mut Scene, board: &Board, ids: &[Kiid]) {
         let items: Vec<ItemId> = ids.iter().flat_map(|id| self.painted(id)).copied().filter(|item| !matches!(item, ItemId::Zone(_) | ItemId::FpZone(..))).collect();
         self.with(scene, |b, inputs| {
             for &item in &items {
@@ -275,13 +284,16 @@ impl Pcb {
         Pcb::rebuilt(snapshot, view, viewport, margin, None)
     }
 
-    pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, carried: Option<Carried>) -> (Pcb, Scene) {
+    pub fn rebuilt(snapshot: &Arc<Board>, view: ViewOptions, viewport: [f64; 2], margin: f64, mut carried: Option<Carried>) -> (Pcb, Scene) {
         let board: &Board = snapshot;
         let inputs = Inputs::default();
         let outline = outline_box(board);
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
-        let mut builder = BoardScene::build(board, &inputs, view, zoom);
+        let mut builder = match carried.as_mut().and_then(|c| c.scene.take()) {
+            Some((old, changed)) => BoardScene::rebuild(old, board, &inputs, view, zoom, &changed),
+            None => BoardScene::build(board, &inputs, view, zoom),
+        };
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let (ratsnest, marker_layers) = add_view_layers(&builder, &mut scene);
@@ -292,6 +304,7 @@ impl Pcb {
             footprint_boxes: board.footprints.iter().map(|fp| (footprint_bbox(board, fp, false), footprint_bbox(board, fp, true))).collect(),
             picks: Arc::new(picks(board)),
             nets: Arc::new(nets(board)),
+            scene: None,
         });
         let owners = carried.owners;
         let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry);

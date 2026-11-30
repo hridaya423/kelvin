@@ -1064,9 +1064,11 @@ impl State {
         }
     }
 
-    fn install_board(&mut self, (pcb, scene): (Pcb, Scene)) {
-        let old = (std::mem::replace(&mut self.canvases[BOARD].scene, scene), self.pcb.replace(Box::new(pcb)));
-        drop_later(old);
+    fn install_board(&mut self, (pcb, mut scene): (Pcb, Scene)) {
+        let canvas = &mut self.canvases[BOARD].scene;
+        scene.inherit_upload(std::mem::replace(canvas, Scene::new([0.0; 3])));
+        *canvas = scene;
+        drop_later(self.pcb.replace(Box::new(pcb)));
         self.read_layer_alphas();
         self.mark_board();
         self.emphasize();
@@ -1154,7 +1156,7 @@ impl State {
         let canvas = &mut self.canvases[BOARD];
         if in_background {
             let carry = match (&change, self.pcb.as_mut()) {
-                (BoardChange::Items(ids), Some(old)) => old.carry(board, ids).inspect(|_| old.repaint(&mut canvas.scene, board, ids)),
+                (BoardChange::Items(ids), Some(old)) => old.carry(board, ids, &mut canvas.scene),
                 _ => None,
             };
             if carry.is_none()
@@ -1163,7 +1165,7 @@ impl State {
                 old.hide_removed(&mut canvas.scene, board);
                 drop_later(old);
             }
-            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules };
+            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, uploaded: canvas.scene.clone() };
             self.rebuilding = Some((spawn_rebuild(job, self.waker.clone()), self.ui.now));
             self.connecting = None;
             if let Some(engine) = &self.engine {
@@ -1172,8 +1174,8 @@ impl State {
             return;
         }
         let carried = match (change, self.pcb.take()) {
-            (BoardChange::Items(ids), Some(old)) => {
-                let carry = old.carry(board, &ids);
+            (BoardChange::Items(ids), Some(mut old)) => {
+                let carry = old.carry(board, &ids, &mut canvas.scene);
                 drop_later(old);
                 carry.map(|carry| carry.carried(board))
             }

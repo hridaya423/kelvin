@@ -78,6 +78,7 @@ pub struct Paint {
     pub transparency: u8,
 }
 
+#[derive(Clone)]
 pub struct RenderSettings {
     pub colors: HashMap<i32, Color4d>,
     pub background: Color4d,

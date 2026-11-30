@@ -1074,7 +1074,7 @@ impl State {
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
         let canvas = &mut self.canvases[BOARD];
         let carried = match (change, self.pcb.take()) {
-            (BoardChange::Items(ids), Some(old)) => old.carry(board, &ids),
+            (BoardChange::Items(ids), Some(old)) => old.carry(board, &ids, &mut canvas.scene),
             _ => None,
         };
         let (pcb, scene) = Pcb::rebuilt(board, view, canvas.viewport(), FIT_MARGIN, carried);

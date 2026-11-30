@@ -5,11 +5,56 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::{render_timings, Camera};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)] [--rebuild REF,dx,dy (mm; move footprint REF and the first track, then compare BoardScene::rebuild with a whole build: digests and times, no GPU)]";
 
 fn mm_box(value: &str) -> (V2, V2) {
     let v: Vec<i32> = value.split(',').map(|s| (s.parse::<f64>().expect("box number") * 1e6).round() as i32).collect();
     (V2::new(v[0].min(v[2]), v[1].min(v[3])), V2::new(v[0].max(v[2]), v[1].max(v[3])))
+}
+
+fn rebuild_bench(board: &kelvin_engine::pcb::board::Board, spec: &str, options: ViewOptions, zoom: f64, rounds: usize) {
+    use kelvin_engine::core::pcb_item::{move_item, BoardItem};
+    let parts: Vec<&str> = spec.split(',').collect();
+    let mm = |v: &str| (v.parse::<f64>().expect("--rebuild number") * 1e6).round() as i32;
+    let delta = V2::new(mm(parts[1]), mm(parts[2]));
+    let plain = Inputs::default();
+    let mut edited = board.clone();
+    let f = edited.footprints.iter().position(|fp| fp.reference() == parts[0]).expect("--rebuild reference on the board");
+    let mut moved = BoardItem::Footprint(edited.footprints[f].clone());
+    move_item(&mut moved, delta);
+    let BoardItem::Footprint(footprint) = moved else { unreachable!("a footprint stays a footprint") };
+    edited.footprints[f] = footprint;
+    let mut changed = vec![edited.footprints[f].uuid];
+    if !edited.tracks.is_empty() {
+        let mut track = BoardItem::Track(edited.tracks[0].clone());
+        move_item(&mut track, delta);
+        let BoardItem::Track(track) = track else { unreachable!("a track stays a track") };
+        edited.tracks[0] = track;
+        changed.push(edited.tracks[0].uuid());
+    }
+    let ms = |started: Instant| started.elapsed().as_secs_f64() * 1e3;
+    let (mut wholes, mut rebuilds) = (Vec::new(), Vec::new());
+    let mut equal = true;
+    for _ in 0..rounds {
+        let old = BoardScene::build(board, &plain, options.clone(), zoom);
+        let started = Instant::now();
+        let whole = BoardScene::build(&edited, &plain, options.clone(), zoom);
+        wholes.push(ms(started));
+        let started = Instant::now();
+        let rebuilt = BoardScene::rebuild(old, &edited, &plain, options.clone(), zoom, &changed);
+        rebuilds.push(ms(started));
+        equal &= rebuilt.digest() == whole.digest();
+    }
+    let fresh = BoardScene::build(board, &plain, options.clone(), zoom);
+    let unchanged = BoardScene::rebuild(BoardScene::build(board, &plain, options.clone(), zoom), board, &plain, options, zoom, &[]);
+    println!(
+        "rebuild of {} after moving {} and a track: digest equal to a whole build {equal}; whole build {:.0?} ms, rebuild {:.0?} ms; rebuild with nothing changed equal {}",
+        board.footprints.len(),
+        parts[0],
+        wholes,
+        rebuilds,
+        unchanged.digest() == fresh.digest()
+    );
 }
 
 fn main() {
@@ -33,6 +78,7 @@ fn main() {
     let mut trace = false;
     let mut first = false;
     let mut keep: Option<(V2, V2)> = None;
+    let mut rebuild: Option<String> = None;
     let mut i = 1;
     while i < args.len() {
         let value = args.get(i + 1).cloned().unwrap_or_default();
@@ -67,6 +113,7 @@ fn main() {
             "--select" => select = Some(mm_box(&value)),
             "--move" => moved = Some(mm_box(&value)),
             "--keep" => keep = Some(mm_box(&value)),
+            "--rebuild" => rebuild = Some(value),
             other => panic!("unknown option {other}\n{USAGE}"),
         }
         i += 2;
@@ -88,6 +135,10 @@ fn main() {
     let mut camera = Camera::fit(lo, hi, size, 24.0);
     camera.pixels_per_nm *= zoom;
     let options = ViewOptions::default();
+    if let Some(spec) = rebuild {
+        rebuild_bench(&board, &spec, options, camera.pixels_per_nm, build_count.max(1));
+        return;
+    }
     let mut builds = Vec::new();
     let mut built = None;
     for _ in 0..=build_count.max(2) {

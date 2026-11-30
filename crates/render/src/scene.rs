@@ -82,6 +82,12 @@ impl Encoded {
         self.ends.push((self.prims.len(), self.tris.len()));
     }
 
+    pub(crate) fn push_encoded(&mut self, prims: &[GpuPrim], tris: &[GpuTri]) {
+        self.prims.extend_from_slice(prims);
+        self.tris.extend_from_slice(tris);
+        self.ends.push((self.prims.len(), self.tris.len()));
+    }
+
     fn part(&self, k: usize) -> (&[GpuPrim], &[GpuTri]) {
         let (prims, tris) = self.ends[k];
         let (prims_start, tris_start) = if k == 0 { (0, 0) } else { self.ends[k - 1] };
@@ -670,6 +676,14 @@ impl Scene {
         ids.into_iter().filter(|&id| meets(id)).map(Handle).collect()
     }
 
+    pub(crate) fn placed(&self, handle: Handle) -> Placed<'_> {
+        let id = handle.0;
+        let (prims, tris) = self.elements(id);
+        let layer = self.slots[id as usize].layer;
+        let image = self.layers[layer as usize].images.iter().find(|placed| placed.handle == id).map(|placed| Shape::Image { min: placed.min, max: placed.max, image: placed.image.clone() });
+        Placed { layer: LayerId(layer), prims, tris, lod: self.lods.items[id as usize], tint: self.tints.items[id as usize], image }
+    }
+
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
         let (lo, hi) = self.slots[handle.0 as usize].bounds?;
         let by = if self.is_moving(handle.0) { self.moved() } else { V2::ZERO };
@@ -793,6 +807,15 @@ fn merge_lit_ranges(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
         return vec![start..end];
     }
     merged
+}
+
+pub(crate) struct Placed<'a> {
+    pub(crate) layer: LayerId,
+    pub(crate) prims: &'a [GpuPrim],
+    pub(crate) tris: &'a [GpuTri],
+    pub(crate) lod: [f32; 2],
+    pub(crate) tint: u32,
+    pub(crate) image: Option<Shape>,
 }
 
 pub(crate) struct Pool<T> {

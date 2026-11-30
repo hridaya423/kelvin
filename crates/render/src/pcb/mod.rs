@@ -6,6 +6,7 @@ pub mod kelvin;
 pub mod layers;
 mod page;
 pub mod paint;
+mod rebuild;
 
 use std::collections::{HashMap, HashSet};
 
@@ -69,6 +70,7 @@ impl Default for ViewOptions {
 struct Entry {
     handles: Vec<Handle>,
     deps: u8,
+    bounds: Option<(V2, V2)>,
 }
 
 struct PaintedPrim {
@@ -83,7 +85,7 @@ struct Painted {
     prims: Vec<PaintedPrim>,
     images: Vec<(usize, Shape)>,
     encoded: Encoded,
-    items: Vec<(usize, u8)>,
+    items: Vec<(usize, u8, Option<(V2, V2)>)>,
     bounds: Option<(V2, V2)>,
 }
 
@@ -100,6 +102,8 @@ pub struct BoardScene {
     bounds: Option<(V2, V2)>,
     board_page: BoardPage,
     page: Page,
+    built: rebuild::Built,
+    repainted: HashSet<ItemId>,
 }
 
 fn rgb(c: &Color4d) -> [f32; 3] {
@@ -194,8 +198,13 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
 
 impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
+        BoardScene::build_with(board, inputs, view, pixels_per_nm, |bs, items| bs.paint_runs(board, inputs, items))
+    }
+
+    fn build_with(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, runs: impl FnOnce(&BoardScene, &[ItemId]) -> Vec<Painted>) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
         let board_page = BoardPage::of(board, view.drawing_sheet.clone(), &view.file_name);
+        let built = rebuild::Built::of(board, inputs, &view, pixels_per_nm);
         let mut bs = BoardScene {
             scene: Scene::new(rgb(&settings.background)),
             view,
@@ -207,11 +216,13 @@ impl BoardScene {
             bounds: None,
             board_page: board_page,
             page: Page::default(),
+            built,
+            repainted: HashSet::new(),
         };
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
-        let runs = bs.paint_runs(board, inputs, &items);
+        let runs = runs(&bs, &items);
         bs.commit_all(&items, &runs);
         bs.restyle();
         bs
@@ -327,6 +338,7 @@ impl BoardScene {
     }
 
     pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
+        self.repainted.insert(item);
         self.release(item);
         self.paint(board, inputs, item);
     }
@@ -372,16 +384,21 @@ impl BoardScene {
             prims.iter_mut().for_each(|prim| prim.shape = mirror(&prim.shape));
         }
         out.encoded.extend(prims.iter().map(|prim| &prim.shape));
-        out.items.push((prims.len(), deps));
+        let count = prims.len();
         let scale = view_scale(self.pixels_per_nm);
+        let mut bounds = None;
         for Prim { layer, paint, lod, fade, shape } in prims {
             if lod < scale {
-                out.bounds = Some(join_bounds(out.bounds, shape_bounds(&shape)));
+                bounds = Some(join_bounds(bounds, shape_bounds(&shape)));
             }
             if matches!(shape, Shape::Image { .. }) {
                 out.images.push((out.prims.len(), shape));
             }
             out.prims.push(PaintedPrim { layer, paint, lod, fade });
+        }
+        out.items.push((count, deps, bounds));
+        if let Some(b) = bounds {
+            out.bounds = Some(join_bounds(out.bounds, b));
         }
     }
 
@@ -413,9 +430,9 @@ impl BoardScene {
         self.owners.reserve(inserts.len());
         self.items.reserve(items.len());
         let mut next = 0u32;
-        for (&item, &(count, deps)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
+        for (&item, &(count, deps, bounds)) in items.iter().zip(runs.iter().flat_map(|run| &run.items)) {
             let count = count as u32;
-            self.items.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps });
+            self.items.insert(item, Entry { handles: (next..next + count).map(Handle).collect(), deps, bounds });
             self.owners.extend(std::iter::repeat_n(Some(item), count as usize));
             next += count;
         }
@@ -442,7 +459,7 @@ impl BoardScene {
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }
-        self.items.insert(item, Entry { handles, deps: painted.items[0].1 });
+        self.items.insert(item, Entry { handles, deps: painted.items[0].1, bounds: painted.items[0].2 });
     }
 
     fn paint(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
@@ -453,6 +470,7 @@ impl BoardScene {
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {
         let items: Vec<ItemId> = self.items.iter().filter(|(_, e)| keep(e)).map(|(&i, _)| i).collect();
         let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
+        self.repainted.extend(items.iter().copied());
         for (item, painted) in items.into_iter().zip(painted) {
             self.release(item);
             self.commit(item, painted);

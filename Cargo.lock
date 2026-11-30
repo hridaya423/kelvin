@@ -2399,6 +2399,7 @@ dependencies = [
  "pollster",
  "rayon",
  "wgpu",
+ "wgpu-hal",
 ]
 
 [[package]]
@@ -6065,7 +6066,6 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "30.0.1"
-source = "git+https://github.com/anomalyco/rune?rev=eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90#eb5ae6c9f77b1a0051d8e1e5ee936ebea086bb90"
 dependencies = [
  "android_system_properties",
  "arrayvec",

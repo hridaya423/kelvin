@@ -63,15 +63,17 @@ struct TeardropManager<'r> {
     caches: Option<ExprState>,
 }
 
-pub fn update_teardrops(board: &mut Board, rules: &FillRules) {
+pub fn update_teardrops(board: &mut Board, rules: &FillRules) -> Option<ConnectivityData> {
     if board.legacy_teardrops {
-        return;
+        return None;
     }
+    let zones = board.zones.len();
     board.zones.retain(|zone| !zone.is_teardrop_area());
-    rebuild(board, rules, None);
+    let unchanged = board.zones.len() == zones;
+    rebuild(board, rules, None).filter(|_| unchanged)
 }
 
-pub(super) fn rebuild(board: &mut Board, rules: &FillRules, dirty: Option<&TeardropEdit>) {
+pub(super) fn rebuild(board: &mut Board, rules: &FillRules, dirty: Option<&TeardropEdit>) -> Option<ConnectivityData> {
     let connectivity = ConnectivityData::build(board);
     let (engine, max_clearance, caches) = {
         let expr = expr_board(board, rules, &connectivity);
@@ -121,6 +123,8 @@ pub(super) fn rebuild(board: &mut Board, rules: &FillRules, dirty: Option<&Teard
         manager.add_teardrops_on_tracks(board, dirty.map(|dirty| &dirty.tracks));
     }
     manager.set_teardrop_priorities(board);
+    let created = !manager.created_td_list.is_empty();
+    (!created).then_some(connectivity)
 }
 
 fn teardrop_uuid(track: &Track, candidate: Kiid, slot: i32) -> Kiid {

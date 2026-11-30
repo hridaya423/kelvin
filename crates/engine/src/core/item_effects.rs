@@ -73,7 +73,7 @@ fn apply_label_shapes(commit: &mut Commit, doc: DocId, effects: &[Effect]) -> Re
 }
 
 fn copy_of<'a>(copies: &'a mut BTreeMap<usize, Screen>, schematic: &Schematic, index: usize) -> &'a mut Screen {
-    copies.entry(index).or_insert_with(|| schematic.screens[index].screen.clone())
+    copies.entry(index).or_insert_with(|| Screen::clone(&schematic.screens[index].screen))
 }
 
 fn apply_members(commit: &mut Commit, holder: Kiid, effects: &[Effect]) -> Result<(), CommandError> {

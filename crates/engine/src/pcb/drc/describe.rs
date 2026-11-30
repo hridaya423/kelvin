@@ -226,7 +226,7 @@ pub fn item_description_full(board: &Board, item: ItemId, units: EdaUnits, full:
         }
         ItemRef::PcbTableCell(_) => {
             let (drawings, table, cell) = match item {
-                ItemId::TableCell { table, cell } => (&board.drawings, table, cell),
+                ItemId::TableCell { table, cell } => (&*board.drawings, table, cell),
                 ItemId::FpTableCell { footprint, table, cell } => (&board.footprints[footprint as usize].drawings, table, cell),
                 _ => unreachable!("a table cell item names its table"),
             };

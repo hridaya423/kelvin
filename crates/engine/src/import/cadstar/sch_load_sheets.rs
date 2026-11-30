@@ -122,7 +122,7 @@ impl SchLoad<'_> {
         path.0.push(sheet.uuid);
 
         let screen = self.screens.len();
-        self.screens.push(LoadedScreen { file: self.project_dir.join(&filename), screen: Screen::new() });
+        self.screens.push(LoadedScreen { file: self.project_dir.join(&filename), screen: Screen::new().into() });
         self.sheet_screens.push(Vec::new());
         let parent_items = &mut self.screens[parent_screen].screen.items;
         parent_items.push(SchItem::Sheet(sheet));

@@ -235,7 +235,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str) 
     root.root_page = Some("1".to_string());
     let root_uuid = root.uuid;
     let root_path = KiidPath(vec![root_uuid]);
-    let mut screens = vec![LoadedScreen { file: project_dir.join(format!("{project_name}.kicad_sch")), screen: root }];
+    let mut screens = vec![LoadedScreen { file: project_dir.join(format!("{project_name}.kicad_sch")), screen: root.into() }];
     let mut sheet_screens = vec![Vec::new()];
 
     if matches!(file.doc_type, DocType::SchematicSheet | DocType::SchematicList) {
@@ -260,7 +260,7 @@ pub fn load_schematic_file(path: &Path, project_dir: &Path, project_name: &str) 
                 set_references(&mut screen, &sheet_path);
                 sheet_screens[0].push(screens.len());
                 sheet_screens.push(Vec::new());
-                screens.push(LoadedScreen { file: project_dir.join(&file_name), screen });
+                screens.push(LoadedScreen { file: project_dir.join(&file_name), screen: screen.into() });
                 screens[0].screen.items.push(SchItem::Sheet(sheet));
             } else {
                 parser.parse_schematic(&mut screens[0].screen, &root_path, &data_str_doc.shape).map_err(wrap)?;

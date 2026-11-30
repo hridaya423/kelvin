@@ -229,6 +229,10 @@ impl ConnectivityData {
 
     fn internal_recalculate_ratsnest(&mut self, board: &mut impl NetTarget) {
         self.propagate_nets(board);
+        self.rebuild_ratsnest(board);
+    }
+
+    pub fn rebuild_ratsnest(&mut self, board: &mut impl NetTarget) {
         let last_net = self.algo.net_count();
         if last_net >= self.nets.len() {
             self.nets.resize_with(last_net + 1, RnNet::default);

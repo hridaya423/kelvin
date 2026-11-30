@@ -64,6 +64,7 @@ pub struct Pcb {
     footprint_boxes: Vec<(Option<Box2I>, Option<Box2I>)>,
     geometry: Arc<PickGeometry>,
     snapshot: Arc<Board>,
+    carried_to: Option<Arc<Board>>,
     owners: Arc<OnceLock<HashMap<Kiid, usize>>>,
     picks: Arc<HashMap<Kiid, (usize, Vec<ItemId>)>>,
     nets: Arc<HashMap<i32, Vec<ItemId>>>,
@@ -235,7 +236,7 @@ fn same_footprint_parts(a: &Footprint, b: &Footprint) -> bool {
 }
 
 impl Pcb {
-    pub fn carry(&mut self, board: &Board, ids: &[Kiid], scene: &mut Scene) -> Option<Carry> {
+    pub fn carry(&mut self, board: &Arc<Board>, ids: &[Kiid], scene: &mut Scene) -> Option<Carry> {
         let old = &*self.snapshot;
         if ids.is_empty() || !same_lists(old, board) {
             return None;
@@ -258,6 +259,7 @@ impl Pcb {
         self.repaint(scene, board, ids);
         let mut old = self.builder.clone();
         old.scene = scene.clone();
+        self.carried_to = Some(board.clone());
         Some(Carry {
             footprints,
             drawings,
@@ -334,6 +336,7 @@ impl Pcb {
             footprint_boxes: carried.footprint_boxes,
             geometry,
             snapshot: snapshot.clone(),
+            carried_to: None,
             owners,
             picks: carried.picks,
             nets: carried.nets,
@@ -828,6 +831,10 @@ impl Pcb {
 
     pub fn holds_board(&self, board: &Board) -> bool {
         std::ptr::eq(&*self.snapshot, board)
+    }
+
+    pub fn indexes_board(&self, board: &Board) -> bool {
+        self.holds_board(board) || self.carried_to.as_ref().is_some_and(|carried| std::ptr::eq(&**carried, board))
     }
 
     pub fn painted(&self, id: &Kiid) -> &[ItemId] {

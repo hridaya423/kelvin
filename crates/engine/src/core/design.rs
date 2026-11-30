@@ -196,6 +196,45 @@ struct SheetLink {
 }
 
 #[derive(Debug)]
+struct LiveConnectivity {
+    ready: std::sync::OnceLock<ConnectivityData>,
+    computing: std::sync::Mutex<Option<std::thread::JoinHandle<ConnectivityData>>>,
+}
+
+impl LiveConnectivity {
+    fn new(data: ConnectivityData) -> LiveConnectivity {
+        LiveConnectivity { ready: std::sync::OnceLock::from(data), computing: std::sync::Mutex::new(None) }
+    }
+
+    fn get(&self) -> &ConnectivityData {
+        self.ready.get_or_init(|| {
+            let computing = self.computing.lock().expect("the ratsnest thread handle is not poisoned").take();
+            computing.expect("connectivity is ready or computing").join().expect("the ratsnest thread ends")
+        })
+    }
+
+    fn get_mut(&mut self) -> &mut ConnectivityData {
+        self.get();
+        self.ready.get_mut().expect("connectivity is ready")
+    }
+
+    fn rebuild_ratsnest_later(&mut self, board: Arc<Board>) {
+        self.get();
+        let mut data = self.ready.take().expect("connectivity is ready");
+        let computing = std::thread::Builder::new()
+            .name("kelvin-ratsnest".into())
+            .spawn(move || {
+                let mut shared = crate::pcb::connectivity::algo::ReadOnly { board: &board, wrote: false };
+                data.rebuild_ratsnest(&mut shared);
+                assert!(!shared.wrote, "the ratsnest rebuild after the net propagation writes no net");
+                data
+            })
+            .expect("the ratsnest thread starts");
+        *self.computing.get_mut().expect("the ratsnest thread handle is not poisoned") = Some(computing);
+    }
+}
+
+#[derive(Debug)]
 pub struct Design {
     pub dir: PathBuf,
     pub schematic: Option<Schematic>,
@@ -203,7 +242,7 @@ pub struct Design {
     pub drawing_sheet_doc: Option<DsDocument>,
     sheet_links: BTreeMap<SheetLink, usize>,
     pub net_settings: Option<crate::project::project_file::NetSettings>,
-    connectivity: Option<ConnectivityData>,
+    connectivity: Option<LiveConnectivity>,
     pub library_footprints: Vec<LibraryFootprint>,
     pub footprint_editor: crate::pcb::footprint_editor::EditorState,
     pub(super) group_widths: BTreeMap<Kiid, (f64, i32)>,
@@ -219,6 +258,7 @@ pub struct Design {
     pub drawing_sheet: DrawingSheet,
     pub libraries: Vec<LibraryDoc>,
     pub keep_nets_on_commit: bool,
+    pub ratsnest_later: bool,
 }
 
 impl Design {
@@ -234,7 +274,7 @@ impl Design {
         let connectivity = board.as_mut().map(|(_, board)| {
             let mut data = build_connectivity(board);
             data.algo.net_changes.clear();
-            data
+            LiveConnectivity::new(data)
         });
         Design {
             dir,
@@ -259,6 +299,7 @@ impl Design {
             drawing_sheet: DrawingSheet::default_sheet(),
             libraries: Vec::new(),
             keep_nets_on_commit: false,
+            ratsnest_later: false,
         }
     }
 
@@ -608,32 +649,41 @@ impl Design {
     }
 
     pub(super) fn live(&mut self) -> Option<(&mut ConnectivityData, &Board)> {
-        self.connectivity.as_mut().zip(self.board.as_ref().map(|(_, board)| &**board))
+        self.connectivity.as_mut().map(LiveConnectivity::get_mut).zip(self.board.as_ref().map(|(_, board)| &**board))
     }
 
     pub fn connectivity(&self) -> Option<&ConnectivityData> {
-        self.connectivity.as_ref()
+        self.connectivity.as_ref().map(LiveConnectivity::get)
     }
 
     pub(super) fn board_and_connectivity_mut(&mut self) -> Option<(&mut Board, &mut ConnectivityData)> {
-        self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board)).zip(self.connectivity.as_mut())
+        self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board)).zip(self.connectivity.as_mut().map(LiveConnectivity::get_mut))
     }
 
     pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
-        let keep_nets = self.keep_nets_on_commit;
-        let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board)))?;
-        data.algo.keep_nets = keep_nets;
-        data.recalculate_ratsnest(board);
-        data.algo.keep_nets = false;
-        Some(std::mem::take(&mut data.algo.net_changes))
+        self.recalculate_ratsnest(self.keep_nets_on_commit)
     }
 
     pub(super) fn refresh_board(&mut self) {
-        if let Some((data, board)) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board))) {
-            data.algo.keep_nets = true;
-            data.recalculate_ratsnest(board);
-            data.algo.keep_nets = false;
+        self.recalculate_ratsnest(true);
+    }
+
+    fn recalculate_ratsnest(&mut self, keep_nets: bool) -> Option<Vec<(ItemRef, i32)>> {
+        let later = self.ratsnest_later;
+        let (live, (_, board)) = self.connectivity.as_mut().zip(self.board.as_mut())?;
+        let data = live.get_mut();
+        data.algo.keep_nets = keep_nets;
+        if later {
+            data.propagate_nets(Arc::make_mut(board));
+        } else {
+            data.recalculate_ratsnest(Arc::make_mut(board));
         }
+        data.algo.keep_nets = false;
+        let changes = std::mem::take(&mut data.algo.net_changes);
+        if later {
+            live.rebuild_ratsnest_later(board.clone());
+        }
+        Some(changes)
     }
 
     pub(super) fn insert(&mut self, doc: DocId, index: usize, item: Item) {
@@ -792,7 +842,7 @@ impl Design {
 
     pub(super) fn push_screen(&mut self, screen: Screen) -> usize {
         let schematic = self.schematic.as_mut().expect("a new screen belongs to a loaded schematic");
-        schematic.screens.push(crate::sch::hierarchy::LoadedScreen { file: PathBuf::new(), screen });
+        schematic.screens.push(crate::sch::hierarchy::LoadedScreen { file: PathBuf::new(), screen: screen.into() });
         schematic.sheet_screens.push(Vec::new());
         schematic.screens.len() - 1
     }

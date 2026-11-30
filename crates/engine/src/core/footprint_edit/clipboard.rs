@@ -135,7 +135,7 @@ pub(in super::super) fn paste(commit: &mut Commit, args: &Args) -> Result<(), Co
             for footprint in clip.footprints {
                 absorb(&mut items, footprint.into_inner(), &editor, max_error);
             }
-            for drawing in clip.drawings {
+            for drawing in clip.drawings.into_inner() {
                 if !matches!(drawing, Drawing::Target(_) | Drawing::ReferenceImage(_)) {
                     items.drawings.push(drawing);
                 }

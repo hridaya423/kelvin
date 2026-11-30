@@ -62,7 +62,7 @@ pub fn page_preview(page: &PageInfo, title_block: &TitleBlock, drawing_sheet: Dr
     screen.title_block = title_block.clone();
     let uuid = screen.uuid;
     let mut schematic = Schematic {
-        screens: vec![LoadedScreen { file: PathBuf::new(), screen }],
+        screens: vec![LoadedScreen { file: PathBuf::new(), screen: screen.into() }],
         top_levels: vec![TopLevel { screen: 0, uuid }],
         sheet_screens: vec![Vec::new()],
         hierarchy: Vec::new(),
@@ -92,7 +92,7 @@ pub fn color_preview_sheet(drawing_sheet: DrawingSheet, size: (u32, u32), style:
     let screen = kelvin_engine::sch::parse_schematic(COLOR_PREVIEW_SHEET).ok()?;
     let uuid = screen.uuid;
     let mut schematic = Schematic {
-        screens: vec![LoadedScreen { file: PathBuf::new(), screen }],
+        screens: vec![LoadedScreen { file: PathBuf::new(), screen: screen.into() }],
         top_levels: vec![TopLevel { screen: 0, uuid }],
         sheet_screens: vec![Vec::new()],
         hierarchy: Vec::new(),
@@ -168,7 +168,7 @@ pub(crate) fn symbol_schematic(lib: &LibSymbol, unit: i32, body_style: i32) -> S
     screen.items.push(SchItem::Symbol(symbol));
     let uuid = screen.uuid;
     let mut schematic = Schematic {
-        screens: vec![LoadedScreen { file: PathBuf::new(), screen }],
+        screens: vec![LoadedScreen { file: PathBuf::new(), screen: screen.into() }],
         top_levels: vec![TopLevel { screen: 0, uuid }],
         sheet_screens: vec![Vec::new()],
         hierarchy: Vec::new(),
@@ -235,8 +235,8 @@ pub fn zone_preview(board: &Board, chosen: Kiid, size: (u32, u32)) -> Option<Pre
         copper_layer_count: board.copper_layer_count,
         design: board.design.clone(),
         nets: board.nets.clone(),
-        drawings: board.drawings.iter().filter(|drawing| drawing.layer() == kelvin_engine::pcb::layer::EDGE_CUTS).cloned().collect(),
-        zones: vec![zone.clone()],
+        drawings: board.drawings.iter().filter(|drawing| drawing.layer() == kelvin_engine::pcb::layer::EDGE_CUTS).cloned().collect::<Vec<_>>().into(),
+        zones: vec![zone.clone()].into(),
         ..Board::default()
     };
     let connectivity = build_connectivity(&mut shown);

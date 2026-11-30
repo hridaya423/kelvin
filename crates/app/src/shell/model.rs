@@ -5,6 +5,10 @@ use kelvin_engine::sch::field::FieldId;
 use kelvin_engine::sch::screen::SchItem;
 use kelvin_engine::geom::V2;
 use kelvin_engine::kiid::Kiid;
+use kelvin_engine::pcb::board::Board;
+use kelvin_engine::project::project_file::NetSettings;
+use kelvin_engine::sch::connectivity::netclass::NetClasses;
+use std::collections::{BTreeMap, HashMap};
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -273,8 +277,19 @@ fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_owned()
 }
 
+pub fn same_components(old: &Board, new: &Board) -> bool {
+    old.footprints.len() == new.footprints.len()
+        && old.footprints.iter().zip(&new.footprints).all(|(a, b)| {
+            a.uuid == b.uuid && a.reference() == b.reference() && a.value() == b.value() && a.fpid == b.fpid && a.path == b.path
+        })
+}
+
 impl Document {
     pub fn from_engine(engine: &Engine, hierarchy: &[String]) -> Document {
+        Document::from_engine_keeping(engine, hierarchy, None, &mut None)
+    }
+
+    pub fn from_engine_keeping(engine: &Engine, hierarchy: &[String], kept: Option<Vec<ComponentEntry>>, classes: &mut Option<NetClassCache>) -> Document {
         let design = engine.design();
         let directory = design.dir.to_string_lossy();
         let project = engine.project.as_ref().map(|project| project.name.clone()).unwrap_or_else(|| {
@@ -297,50 +312,8 @@ impl Document {
             .collect();
         layers.sort_by_key(|l| stackup_rank(l.id));
         let stackup = layers.iter().filter(|l| stackup_rank(l.id).0 == 0).count();
-        let nets = query(engine, "nets")["nets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|n| NetEntry {
-                code: n["code"].as_i64().unwrap_or(0) as i32,
-                name: text(&n["name"]),
-                pads: n["pads"].as_u64().unwrap_or(0) as u32,
-                class: text(&n["class"]),
-            })
-            .collect();
-        let mut components: Vec<ComponentEntry> = Vec::new();
-        let mut by_path: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-        for footprint in design.board.iter().flat_map(|(_, board)| &board.footprints) {
-            by_path.insert(footprint.path.clone(), components.len());
-            components.push(ComponentEntry {
-                reference: footprint.reference().to_owned(),
-                value: footprint.value().to_owned(),
-                footprint: footprint.fpid.format(),
-                footprint_id: Some(footprint.uuid),
-                symbols: Vec::new(),
-            });
-        }
-        for sheet_path in design.schematic.iter().flat_map(|schematic| &schematic.hierarchy) {
-            let sheet_name = sheet_path.path.as_string();
-            let sheet = hierarchy.iter().position(|path| *path == sheet_name).unwrap_or(0);
-            for item in &design.screen(DocId::Screen(sheet_path.screen)).items {
-                let SchItem::Symbol(symbol) = item else { continue };
-                let field = |id| symbol.fields.iter().find(|field| field.id == id).map_or("", |field| field.text.text.as_str());
-                let reference = symbol.instance(&sheet_path.path).map_or(field(FieldId::Reference), |instance| instance.reference.as_str());
-                if reference.starts_with('#') {
-                    continue;
-                }
-                let entry = SymbolRef { id: symbol.uuid, sheet };
-                let path = symbol_path(&sheet_path.path, symbol.uuid);
-                match by_path.get(&path) {
-                    Some(&k) => components[k].symbols.push(entry),
-                    None => {
-                        by_path.insert(path, components.len());
-                        components.push(ComponentEntry { reference: reference.to_owned(), value: field(FieldId::Value).to_owned(), footprint: String::new(), footprint_id: None, symbols: vec![entry] });
-                    }
-                }
-            }
-        }
+        let nets = nets(engine, classes);
+        let components = kept.unwrap_or_else(|| components(engine, hierarchy));
         Document {
             project,
             layers,
@@ -356,6 +329,82 @@ impl Document {
     pub fn layer(&self, id: LayerId) -> Option<&LayerRow> {
         self.layers.iter().find(|l| l.id == id)
     }
+}
+
+pub struct NetClassCache {
+    settings: NetSettings,
+    classes: NetClasses,
+    names: HashMap<String, String>,
+}
+
+fn nets(engine: &Engine, cache: &mut Option<NetClassCache>) -> Vec<NetEntry> {
+    let Some((_, board)) = engine.design().board.as_ref() else { return Vec::new() };
+    let mut pads = vec![0u32; board.nets.len()];
+    for pad in board.footprints.iter().flat_map(|footprint| &footprint.pads) {
+        if let Some(count) = usize::try_from(pad.net).ok().and_then(|code| pads.get_mut(code)) {
+            *count += 1;
+        }
+    }
+    let settings = engine.project.as_ref().map(|project| project.file.net_settings());
+    match settings {
+        Some(settings) if cache.as_ref().is_some_and(|cache| cache.settings == settings) => {}
+        Some(settings) => *cache = Some(NetClassCache { classes: NetClasses::new(&settings, BTreeMap::new()), settings, names: HashMap::new() }),
+        None => *cache = None,
+    }
+    let mut cache = cache.as_mut().map(|cache| (&cache.classes, &mut cache.names));
+    board
+        .nets
+        .iter()
+        .enumerate()
+        .filter(|(code, name)| *code > 0 && !name.is_empty())
+        .map(|(code, name)| NetEntry {
+            code: code as i32,
+            name: name.clone(),
+            pads: pads[code],
+            class: match cache.as_mut() {
+                Some((classes, names)) => names.entry(name.clone()).or_insert_with(|| classes.effective_name(name)).clone(),
+                None => "Default".to_string(),
+            },
+        })
+        .collect()
+}
+
+fn components(engine: &Engine, hierarchy: &[String]) -> Vec<ComponentEntry> {
+    let design = engine.design();
+    let mut components: Vec<ComponentEntry> = Vec::new();
+    let mut by_path: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for footprint in design.board.iter().flat_map(|(_, board)| &board.footprints) {
+        by_path.insert(footprint.path.clone(), components.len());
+        components.push(ComponentEntry {
+            reference: footprint.reference().to_owned(),
+            value: footprint.value().to_owned(),
+            footprint: footprint.fpid.format(),
+            footprint_id: Some(footprint.uuid),
+            symbols: Vec::new(),
+        });
+    }
+    for sheet_path in design.schematic.iter().flat_map(|schematic| &schematic.hierarchy) {
+        let sheet_name = sheet_path.path.as_string();
+        let sheet = hierarchy.iter().position(|path| *path == sheet_name).unwrap_or(0);
+        for item in &design.screen(DocId::Screen(sheet_path.screen)).items {
+            let SchItem::Symbol(symbol) = item else { continue };
+            let field = |id| symbol.fields.iter().find(|field| field.id == id).map_or("", |field| field.text.text.as_str());
+            let reference = symbol.instance(&sheet_path.path).map_or(field(FieldId::Reference), |instance| instance.reference.as_str());
+            if reference.starts_with('#') {
+                continue;
+            }
+            let entry = SymbolRef { id: symbol.uuid, sheet };
+            let path = symbol_path(&sheet_path.path, symbol.uuid);
+            match by_path.get(&path) {
+                Some(&k) => components[k].symbols.push(entry),
+                None => {
+                    by_path.insert(path, components.len());
+                    components.push(ComponentEntry { reference: reference.to_owned(), value: field(FieldId::Value).to_owned(), footprint: String::new(), footprint_id: None, symbols: vec![entry] });
+                }
+            }
+        }
+    }
+    components
 }
 
 fn stackup_rank(id: LayerId) -> (u8, u8) {

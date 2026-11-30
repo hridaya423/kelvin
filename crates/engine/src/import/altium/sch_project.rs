@@ -209,7 +209,7 @@ pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir
     loader.project_dir = project_dir.to_path_buf();
     loader.project_name = project_name.to_string();
     loader.root_file_path = Some(PathBuf::new());
-    loader.screens.push(LoadedScreen { file: PathBuf::new(), screen: Screen::new() });
+    loader.screens.push(LoadedScreen { file: PathBuf::new(), screen: Screen::new().into() });
     loader.sheet_path.push(SheetFrame { screen: 0, uuid: Kiid::NIL, item: None });
     let (sheets, pages) = loader.load_schematic_project(properties).map_err(|error: AltiumError| error.0)?;
     if sheets.is_empty() {
@@ -233,7 +233,7 @@ pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir
     let new_index: HashMap<usize, usize> = kept.iter().enumerate().map(|(new, &old)| (old, new)).collect();
     let targets: HashMap<Kiid, usize> = sheet_targets.iter().filter_map(|(uuid, old)| new_index.get(old).map(|&new| (*uuid, new))).collect();
     let mut targets = targets;
-    let mut screens: Vec<LoadedScreen> = kept.iter().map(|&old| std::mem::replace(&mut screens[old], LoadedScreen { file: PathBuf::new(), screen: Screen::new() })).collect();
+    let mut screens: Vec<LoadedScreen> = kept.iter().map(|&old| std::mem::replace(&mut screens[old], LoadedScreen { file: PathBuf::new(), screen: Screen::new().into() })).collect();
     let unplaced: Vec<Kiid> = screens
         .iter()
         .flat_map(|loaded| loaded.screen.items.iter())
@@ -243,7 +243,7 @@ pub fn load_schematic_project(properties: &BTreeMap<String, String>, project_dir
         })
         .collect();
     for uuid in unplaced {
-        screens.push(LoadedScreen { file: PathBuf::new(), screen: Screen::new() });
+        screens.push(LoadedScreen { file: PathBuf::new(), screen: Screen::new().into() });
         targets.insert(uuid, screens.len() - 1);
     }
     update_symbol_links(&mut screens, &mut parts);

@@ -224,7 +224,7 @@ fn from_session(board: &mut Board, project: Option<&ProjectFile>, session: &Sess
     let locked_by_group = locked_by_group(board);
     let mut tracks = Vec::new();
     let mut deleted = HashSet::new();
-    for track in std::mem::take(&mut board.tracks) {
+    for track in std::mem::take(&mut board.tracks).into_inner() {
         if is_locked(&track, &locked_by_group) {
             tracks.push(track);
         } else {
@@ -323,6 +323,6 @@ fn from_session(board: &mut Board, project: Option<&ProjectFile>, session: &Sess
     }
 
     tracks.reverse();
-    board.tracks = tracks;
+    board.tracks = tracks.into();
     Ok(skipped)
 }

@@ -855,7 +855,7 @@ pub(crate) fn current_document(s: &State) -> Option<String> {
     match (s.ui.view, &s.sheets, &design.schematic) {
         (View::Schematic, Some(sheets), Some(schematic)) => {
             let screen = sheets.screen(schematic);
-            let index = schematic.screens.iter().position(|loaded| std::ptr::eq(&loaded.screen, screen))?;
+            let index = schematic.screens.iter().position(|loaded| std::ptr::eq(&*loaded.screen, screen))?;
             Some(design.name(DocId::Screen(index)))
         }
         (View::Board, _, _) if design.board.is_some() => Some(design.name(DocId::Board)),

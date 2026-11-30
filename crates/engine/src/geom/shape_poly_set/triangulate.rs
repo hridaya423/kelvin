@@ -48,7 +48,7 @@ fn partition_poly_into_regular_cell_grid(poly: &ShapePolySet, size: i32) -> Shap
         ps.boolean_intersection(mask);
         ps.fracture(true);
     };
-    if poly.total_vertices() >= PARALLEL_POINTS {
+    if poly.total_vertices() >= PARALLEL_PARTITION_POINTS {
         std::thread::scope(|scope| {
             scope.spawn(|| cut(&mut ps2, &mask_set_even));
             cut(&mut ps1, &mask_set_odd);
@@ -64,6 +64,7 @@ fn partition_poly_into_regular_cell_grid(poly: &ShapePolySet, size: i32) -> Shap
 }
 
 const PARALLEL_POINTS: i32 = 20_000;
+const PARALLEL_PARTITION_POINTS: i32 = 4_096;
 
 fn tesselate(polygon: &[ShapeLineChain], for_outline: i32) -> Option<TriangulatedPolygon> {
     let mut result = TriangulatedPolygon::new(for_outline);

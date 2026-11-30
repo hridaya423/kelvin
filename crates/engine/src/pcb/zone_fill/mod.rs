@@ -72,9 +72,9 @@ pub struct FillReport {
 }
 
 pub fn fill_all_zones(board: &mut Board, rules: &FillRules) -> FillReport {
-    update_teardrops(board, rules);
-    let report = fill_every_zone(board, rules);
-    report
+    let connectivity = update_teardrops(board, rules);
+    let zones: Vec<u32> = (0..board.zones.len() as u32).collect();
+    fill_with_connectivity(board, rules, &zones, connectivity)
 }
 
 fn fill_every_zone(board: &mut Board, rules: &FillRules) -> FillReport {
@@ -500,7 +500,11 @@ fn first_pass(board: &Board, rules: &FillRules, connectivity: &ConnectivityData,
 }
 
 pub fn fill(board: &mut Board, rules: &FillRules, zones: &[u32]) -> FillReport {
-    let mut connectivity = ConnectivityData::build(board);
+    fill_with_connectivity(board, rules, zones, None)
+}
+
+fn fill_with_connectivity(board: &mut Board, rules: &FillRules, zones: &[u32], connectivity: Option<ConnectivityData>) -> FillReport {
+    let mut connectivity = connectivity.unwrap_or_else(|| ConnectivityData::build(board));
     let board_cu = Lset::all_cu_mask(board.copper_layer_count);
     set_conditional_flashing(board, board_cu, rules.design.max_error);
 

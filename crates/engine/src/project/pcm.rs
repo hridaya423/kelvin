@@ -178,14 +178,17 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-pub fn user_cache_path() -> Option<PathBuf> {
-    let base = match std::env::var_os("KICAD_CACHE_HOME").filter(|v| !v.is_empty()) {
+pub fn user_cache_base() -> Option<PathBuf> {
+    Some(match std::env::var_os("KICAD_CACHE_HOME").filter(|v| !v.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None if cfg!(windows) => PathBuf::from(std::env::var_os("LOCALAPPDATA")?),
         None if cfg!(target_os = "macos") => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches"),
         None => std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")))?,
-    };
-    Some(base.join("kicad").join("10.0"))
+    })
+}
+
+pub fn user_cache_path() -> Option<PathBuf> {
+    Some(user_cache_base()?.join("kicad").join("10.0"))
 }
 
 pub fn validate_json(json: &Value, schema_version: i32, uri: &str) -> Result<(), String> {

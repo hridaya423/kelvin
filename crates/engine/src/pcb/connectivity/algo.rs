@@ -139,6 +139,9 @@ fn zone_layer_jobs(board: &Board) -> Vec<(usize, PcbLayerId)> {
 }
 
 fn largest_first<T: Send>(board: &Board, jobs: &[(usize, PcbLayerId)], job: impl Fn(usize, PcbLayerId) -> T + Sync) -> Vec<T> {
+    if let [(zi, layer)] = *jobs {
+        return vec![job(zi, layer)];
+    }
     let points = |&(zi, layer): &(usize, PcbLayerId)| board.zones[zi].fills.get(&layer).map_or(0, |fill| fill.outlines.iter().map(|o| o.points.len()).sum::<usize>());
     let mut order: Vec<usize> = (0..jobs.len()).collect();
     order.sort_by_key(|&j| std::cmp::Reverse(points(&jobs[j])));

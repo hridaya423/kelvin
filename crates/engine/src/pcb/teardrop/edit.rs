@@ -108,7 +108,7 @@ pub fn update_teardrops_after_edit(board: &mut Board, rules: &FillRules, anchors
     if edit.pads_and_vias.is_empty() && edit.tracks.is_empty() {
         return;
     }
-    rebuild(board, rules, Some(&edit));
+    let _ = rebuild(board, rules, Some(&edit));
 }
 
 fn max_clearance(board: &mut Board, rules: &FillRules) -> i32 {

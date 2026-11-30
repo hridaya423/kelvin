@@ -557,9 +557,27 @@ impl Design {
     pub fn find(&self, id: Kiid) -> Vec<(DocId, Slot)> {
         let mut found = Vec::new();
         for doc in self.documents() {
-            found.extend(self.uuids(doc).filter(|(_, uuid)| *uuid == id).map(|(slot, _)| (doc, slot)));
+            found.extend(self.slots_of(doc, id).into_iter().map(|slot| (doc, slot)));
         }
         found
+    }
+
+    fn slots_of(&self, doc: DocId, id: Kiid) -> Vec<Slot> {
+        match doc {
+            DocId::Screen(_) => matching(&self.screen(doc).items, List::Screen, |item| item.uuid() == id),
+            DocId::Board => {
+                let board = self.pcb();
+                let mut slots = matching(&board.footprints, List::Footprints, |footprint| BoardRef::Footprint(footprint).uuid() == id);
+                slots.extend(matching(&board.drawings, List::Drawings, |drawing| BoardRef::Drawing(drawing).uuid() == id));
+                slots.extend(matching(&board.tracks, List::Tracks, |track| BoardRef::Track(track).uuid() == id));
+                slots.extend(matching(&board.zones, List::Zones, |zone| BoardRef::Zone(zone).uuid() == id));
+                slots.extend(matching(&board.points, List::Points, |point| BoardRef::Point(point).uuid() == id));
+                slots.extend(matching(&board.groups, List::Groups, |group| BoardRef::Group(group).uuid() == id));
+                slots.extend(matching(&board.generators, List::Generators, |generator| BoardRef::Generator(generator).uuid() == id));
+                slots
+            }
+            _ => self.uuids(doc).filter(|(_, uuid)| *uuid == id).map(|(slot, _)| slot).collect(),
+        }
     }
 
     fn uuids(&self, doc: DocId) -> Box<dyn Iterator<Item = (Slot, Kiid)> + '_> {
@@ -1019,6 +1037,11 @@ pub struct ScreenSettings {
 }
 
 const FOOTPRINT_SLOT: Slot = Slot { list: List::Footprints, index: 0 };
+
+fn matching<T: Sync>(items: &[T], list: List, hit: impl Fn(&T) -> bool + Sync) -> Vec<Slot> {
+    use rayon::prelude::*;
+    items.par_iter().enumerate().filter(|(_, item)| hit(item)).map(|(index, _)| Slot { list, index }).collect()
+}
 
 fn link(parent: usize, sheet: &Sheet) -> SheetLink {
     SheetLink { parent, uuid: sheet.uuid, file_name: sheet.file_name().to_string() }

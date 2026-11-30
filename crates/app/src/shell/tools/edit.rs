@@ -13,7 +13,6 @@ use kelvin_render::Handle;
 use rune::{Drag, El, LineCap, Mods, Phase, Shape, canvas};
 use serde_json::json;
 
-use super::super::edit_tail::Restore;
 use super::super::palette::form::sheet_of;
 use super::super::{State, View};
 use super::grid::{self, Anchor, Snapper};
@@ -725,10 +724,7 @@ pub(in crate::shell) fn commit(s: &mut State) {
         return;
     }
     let staged_for = m.api_client.clone().filter(|_| s.ui.view == View::Board && m.shown != V2::ZERO && m.drop.is_none() && m.individually.is_none());
-    let defer = s.ui.view == View::Board && !m.keep_connections && !m.patterned && staged_for.is_none() && m.individually.is_none() && m.drop.is_none() && m.shown != V2::ZERO;
-    if defer {
-        s.edit_restore = Some(Restore { canvas: editor(s).canvas(), handles: m.handles.clone(), by: m.shown });
-    } else if !m.keep_connections && staged_for.is_none() {
+    if !m.keep_connections && staged_for.is_none() {
         restore(s, &m);
     }
     if m.individually.is_some() {
@@ -761,20 +757,13 @@ pub(in crate::shell) fn commit(s: &mut State) {
                     let call = Call { command: command.into(), args: move_args };
                     match staged_for {
                         Some(client) => s.stage_api_call(&client, call),
-                        None => {
-                            s.defer_refresh = defer;
-                            s.engine_call(call);
-                            s.defer_refresh = false;
-                        }
+                        None => s.engine_call(call),
                     }
                 }
             }
         }
     }
-    let left = s.edit_restore.take();
-    s.restore_moved(left);
     if m.hover {
-        s.finish_edit();
         s.set_selection(HashSet::new());
     }
 }

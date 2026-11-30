@@ -1,6 +1,4 @@
 use kelvin_engine::core::Diff;
-use kelvin_engine::geom::V2;
-use kelvin_render::Handle;
 
 use super::{State, View};
 use super::keymap::Action;
@@ -8,13 +6,6 @@ use super::tools::edit_keys::{self, Edit};
 
 pub(crate) struct EditTail {
     diff: Diff,
-    restore: Option<Restore>,
-}
-
-pub(crate) struct Restore {
-    pub canvas: usize,
-    pub handles: Vec<Handle>,
-    pub by: V2,
 }
 
 pub(crate) fn defers(action: Action) -> bool {
@@ -29,27 +20,18 @@ pub(crate) fn defers(action: Action) -> bool {
 impl State {
     pub(crate) fn finish_edit(&mut self) -> bool {
         let Some(tail) = self.edit_tail.take() else { return false };
-        self.restore_moved(tail.restore);
         self.refresh_after(&tail.diff);
         true
     }
 
-    pub(crate) fn restore_moved(&mut self, restore: Option<Restore>) {
-        if let Some(restore) = restore {
-            self.canvases[restore.canvas].scene.translate_all(&restore.handles, -restore.by);
-        }
-    }
-
     pub(crate) fn refresh_later(&mut self, diff: Diff) {
-        let restore = self.edit_restore.take();
         if std::mem::take(&mut self.defer_refresh) && self.waker.is_some() && self.first_frame && self.ui.view == View::Board {
-            self.edit_tail = Some(EditTail { diff, restore });
+            self.edit_tail = Some(EditTail { diff });
             if let Some(wake) = &self.waker {
                 wake();
             }
             return;
         }
-        self.restore_moved(restore);
         self.refresh_after(&diff);
     }
 

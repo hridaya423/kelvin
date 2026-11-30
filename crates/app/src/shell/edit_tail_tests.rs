@@ -3,6 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use kelvin_engine::core::{Call, DocId};
+use kelvin_engine::geom::V2;
 use rune::{Key, KeyEvent, KeyPlatform, Mods, Tx};
 use serde_json::json;
 
@@ -11,13 +12,13 @@ use super::{State, View, open};
 
 const PIC: &str = "D:/kelvin/shell/projects/pic_programmer/pic_programmer.kicad_pro";
 
-fn board() -> Option<State> {
+fn board(deferring: bool) -> Option<State> {
     Path::new(PIC).is_file().then_some(())?;
     let mut s = State::blank();
     s.install(open::open(Path::new(PIC), s.look(), None).unwrap());
     s.keymap = Keymap::new(Preset::KiCad);
     s.set_view(View::Board);
-    s.waker = Some(Arc::new(|| {}));
+    s.waker = deferring.then(|| Arc::new(|| {}) as super::Waker);
     s.first_frame = true;
     Some(s)
 }
@@ -48,11 +49,7 @@ fn key_of(s: &State, id: &str) -> KeyEvent {
 
 fn send(s: &mut State, step: Step, footprint: &str) {
     match step {
-        Step::Move => {
-            s.defer_refresh = true;
-            s.engine_call(Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 }) });
-            s.defer_refresh = false;
-        }
+        Step::Move => s.engine_call(Call { command: "item.move".into(), args: json!({ "ids": [footprint], "dx": 1_270_000, "dy": -635_000 }) }),
         Step::Key(id) => {
             let event = key_of(s, id);
             assert!(super::on_key(s, &event, &mut Tx::default()), "{id} is taken");
@@ -74,9 +71,14 @@ fn board_text(s: &State) -> String {
     s.engine.as_ref().unwrap().design().render(DocId::Board)
 }
 
+fn drawn_footprints(s: &State) -> Vec<Option<(V2, V2)>> {
+    let pcb = s.pcb.as_ref().unwrap();
+    (0..s.engine.as_ref().unwrap().design().pcb().footprints.len()).map(|f| pcb.footprint_box(f, true)).collect()
+}
+
 #[test]
 fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_run_one_at_a_time() {
-    let (Some(mut fast), Some(mut one)) = (board(), board()) else { return };
+    let (Some(mut fast), Some(mut one)) = (board(true), board(false)) else { return };
     let pcb = one.engine.as_ref().unwrap().design().pcb();
     let footprint = pcb.footprints.iter().max_by_key(|f| f.pads.len()).unwrap().uuid;
     let selected = HashSet::from([footprint]);
@@ -98,13 +100,14 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
     let mut deferred = 0;
     for step in steps {
         send(&mut fast, step, &footprint);
-        deferred += usize::from(fast.edit_tail_pending());
+        deferred += usize::from(fast.edit_tail_pending() != matches!(step, Step::Move));
         send(&mut one, step, &footprint);
         settled(&mut one);
     }
     assert_eq!(deferred, steps.len(), "every edit of the fast run left its refresh to the next event");
     settled(&mut fast);
     assert_eq!(board_text(&fast), board_text(&one), "the board of the fast run");
+    assert_eq!(drawn_footprints(&fast), drawn_footprints(&one), "the drawn footprints of the fast run");
     assert_eq!(fast.doc.components, one.doc.components);
     assert_eq!(fast.selected, one.selected);
     let depth = one.engine.as_ref().unwrap().undo_depth();
@@ -112,6 +115,9 @@ fn edits_sent_before_the_last_one_ends_leave_the_board_and_the_history_of_edits_
     for _ in 0..depth {
         fast.history_apply(false).unwrap();
         one.history_apply(false).unwrap();
+        settled(&mut fast);
+        settled(&mut one);
         assert_eq!(board_text(&fast), board_text(&one), "the board after an undo");
+        assert_eq!(drawn_footprints(&fast), drawn_footprints(&one), "the drawn footprints after an undo");
     }
 }

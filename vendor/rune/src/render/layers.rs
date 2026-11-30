@@ -409,6 +409,7 @@ impl Renderer {
                     begin: index as u32, end: 0, parent,
                     edges: [i.rect[0], i.rect[1], i.rect[0] + i.rect[2], i.rect[1] + i.rect[3]],
                     vis: [0.0; 4],
+                    content: [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
                     clip: i.clip,
                     limit,
                     fade: i.fade,
@@ -450,12 +451,19 @@ impl Renderer {
                 } else {
                     l.edges = vis;
                 }
-                let edges = match l.turn {
-                    Some((angle, pivot)) if l.edges[2] > l.edges[0] && l.edges[3] > l.edges[1] => turned_bounds(l.edges, angle, pivot),
-                    _ => l.edges,
+                if l.cache.is_some() || l.blur != 0.0 || l.turn.is_some() || l.free {
+                    l.content = l.edges;
+                }
+                let (edges, content) = match l.turn {
+                    Some((angle, pivot)) if l.edges[2] > l.edges[0] && l.edges[3] > l.edges[1] => {
+                        let turned = turned_bounds(l.edges, angle, pivot);
+                        (turned, turned)
+                    }
+                    _ => (l.edges, l.content),
                 };
                 if let Some(parent) = l.parent.filter(|&p| self.layers.plan[p].cache.is_none()) {
                     union(&mut self.layers.plan[parent].edges, edges);
+                    union(&mut self.layers.plan[parent].content, content);
                 }
             } else if let Some(&at) = self.layers.stack.last() {
                 if self.layers.plan[at].cache.is_some() { continue; }
@@ -473,11 +481,14 @@ impl Renderer {
                     KIND_RECT | KIND_GRADIENT | KIND_DASHED | KIND_RADIAL => 1.0 + i.params[2] * 2.0,
                     _ => 1.0,
                 };
-                union(&mut self.layers.plan[at].edges, [
+                let reach = [
                     (rect[0] - grow).max(i.clip[0]), (rect[1] - grow).max(i.clip[1]),
                     (rect[0] + rect[2] + grow).min(i.clip[2]),
                     (rect[1] + rect[3] + grow).min(i.clip[3]),
-                ]);
+                ];
+                union(&mut self.layers.plan[at].edges, reach);
+                let content = if i.params[1] == KIND_EFFECT || i.params[1] == KIND_BACKDROP_BLUR { i.clip } else { reach };
+                union(&mut self.layers.plan[at].content, content);
             }
         }
         assert!(self.layers.stack.is_empty(), "unclosed layer scope");
@@ -851,11 +862,20 @@ impl Renderer {
                 let pipeline = if self.layer_blend(target) == Blend::PlusLighter {
                     &self.layers.additive.as_ref().expect("prepared dissolve").1
                 } else { &self.layers.pipelines.iter().find(|(f, _)| *f == format).expect("Renderer::add_format first").1 };
+                let outer = pass.scissor();
+                let (origin, size) = self.target_frame(target);
+                let content = self.composite_scissor(l, outer, origin, size);
+                if content.is_some_and(|[_, _, w, h]| w == 0 || h == 0) {
+                    cursor = l.end + 1;
+                    continue;
+                }
                 pass.set_pipeline(pipeline);
                 if let Some(properties) = &self.springs { pass.set_bind_group(1, &properties.group, &[]); }
                 pass.set_bind_group(0, &t.composite, &[]);
                 pass.set_vertex_buffer(0, t.quad.slice(..));
+                if content.is_some() { pass.set_scissor(content, size); }
                 pass.draw(0..4, 0..1);
+                if content.is_some() { pass.set_scissor(outer, size); }
             } else if disposition == Disposition::Inline {
                 // An opaque group that needs no target, or any group while layers can't isolate
                 // (`breaker`).
@@ -882,6 +902,23 @@ impl Renderer {
         }
         let include_end = range.end == self.count || self.layers.plan.iter().any(|l| l.end == range.end);
         self.draw_plain(pass, format, cursor..range.end, target, include_end, hook);
+    }
+
+    /// The scissor that holds every pixel a layer's composite changes: its content, grown by two
+    /// pixels, inside the pass's own scissor. `None` for a turned, free, blurred or cached layer,
+    /// and while springs move instances on the GPU or a native surface draws.
+    fn composite_scissor(&self, l: &plan::Layer, outer: Option<[u32; 4]>, origin: [f32; 2], size: [u32; 2]) -> Option<[u32; 4]> {
+        if self.springs.is_some() || self.surfaces.as_ref().is_some_and(|s| !s.draws_nothing()) { return None; }
+        if l.turn.is_some() || l.free || l.blur != 0.0 || l.cache.is_some() { return None; }
+        let c = l.content;
+        if c[2] <= c[0] || c[3] <= c[1] { return Some([0, 0, 0, 0]); }
+        let edge = |v: f32, o: f32, max: u32| (v - o).clamp(0.0, max as f32) as u32;
+        let [ox, oy, ow, oh] = outer.unwrap_or([0, 0, size[0], size[1]]);
+        let x0 = edge(c[0].floor() - 2.0, origin[0], size[0]).max(ox);
+        let y0 = edge(c[1].floor() - 2.0, origin[1], size[1]).max(oy);
+        let x1 = edge(c[2].ceil() + 2.0, origin[0], size[0]).min(ox + ow);
+        let y1 = edge(c[3].ceil() + 2.0, origin[1], size[1]).min(oy + oh);
+        Some([x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0)])
     }
 
     pub(super) fn validate_layer_range(&self, range: &Range<u32>) {

@@ -18,6 +18,10 @@ pub(super) struct Layer {
     pub(super) edges: [f32; 4],
     /// The part of `edges` that can show, which a cache that doesn't fit falls back to.
     pub(super) vis: [f32; 4],
+    /// The edges of what its members draw, without the scope's own rectangle: outside them its
+    /// target stays clear, so its composite leaves the pixels under it as they are. `edges` for
+    /// a cached, blurred, turned or free layer.
+    pub(super) content: [f32; 4],
     pub(super) clip: [f32; 4],
     pub(super) limit: [f32; 4], // ancestor output needed by their filters; never a replacement rounded clip
     pub(super) fade: [u32; 4],

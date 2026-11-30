@@ -12,18 +12,20 @@
 //! inside are drawn there, inside a scissor, only when one of them changed (or the glyph atlas or
 //! the target did), and the inside is copied into the target after the pass. The same pipeline
 //! draws the same instances over the same opaque fill, so the copy is what the pass would draw.
+//! When only a run of plain instances in the middle changed, the scissor is the pixels that the
+//! old and the new run reach: every pixel inside it meets the same instances in the same order.
 
 use super::*;
 
 /// Smaller instances are drawn as they are: what culling saves on them is less than it costs.
 const MIN_PIXELS: i64 = 16 * 1024;
 /// The occluders kept, the largest ones.
-const MAX_OCCLUDERS: usize = 8;
+const MAX_OCCLUDERS: usize = 16;
 /// The pieces a rectangle may break into while occluders are taken out of it.
 const MAX_PIECES: usize = 16;
 /// The scissored draws of one instance at most; past them it draws inside one scissor around
 /// all of its pieces.
-const MAX_DRAWS: usize = 6;
+const MAX_DRAWS: usize = 8;
 /// A kept region is at least this large, and there are at most `MAX_KEPT` of them.
 const MIN_KEPT: i64 = 32 * 1024;
 const MAX_KEPT: usize = 4;
@@ -54,7 +56,7 @@ fn subtract(r: &Px, o: &Px, out: &mut Vec<Px>) {
 
 /// The pixels an instance can change: its quad as the vertex shader grows it, inside its clip
 /// (a clip edge lets half a pixel through), as whole pixels.
-fn reach(i: &Instance) -> Px {
+pub(super) fn reach(i: &Instance) -> Px {
     let kind = i.params[1];
     let grow = if kind > 0.5 && kind < 1.5 {
         i.params[2] * 3.0 + 1.0
@@ -84,18 +86,28 @@ fn reach(i: &Instance) -> Px {
 /// keeps interpolation error out. A band window (negative `uv.z`) draws only part of its
 /// rectangle; a faded clip edge lets the pixels under it through.
 fn opaque_fill(i: &Instance) -> Option<Px> {
+    opaque_bands(i).map(|[wide, tall]| meet(&wide, &tall))
+}
+
+/// The two bands of a rounded rectangle's opaque fill: the wide one leaves out the corners'
+/// reach at the top and bottom, the tall one at the left and right. Away from a corner, the
+/// distance to the shape (and to a rounded clip) is the distance to the nearer straight edge.
+fn opaque_bands(i: &Instance) -> Option<[Px; 2]> {
     let plain = i.params[1] == KIND_RECT && i.fill[3] == 1.0 && i.fade[..3] == [0; 3] && i.uv[2] >= 0.0;
     if !plain { return None; }
-    let clip_corner = if i.fade[3] == 0 { 0.0 } else { super::unpack_clip_radii(i.fade[3]).iter().fold(0.0f32, |m, r| m.max(r.abs())) };
+    let clip_corner = if i.fade[3] == 0 { 0.0 } else { super::unpack_clip_radii(i.fade[3]).iter().fold(0.0f32, |m, r| m.max(corner_extent(*r))) };
     let border = if i.params[0] > 0.0 { i.uv.iter().fold(i.params[0], |m, w| m.max(*w)) } else { 0.0 };
-    let inset = i.radii.iter().fold(0.0f32, |m, r| m.max(r.abs())) + i.params[2].max(0.5) + border + 1.0;
+    let edge = i.params[2].max(0.5) + border + 1.0;
+    let corner = i.radii.iter().fold(0.0f32, |m, r| m.max(corner_extent(*r))) + edge;
     let [x, y, w, h] = i.rect;
-    let clip_inset = clip_corner + 1.5;
-    let x0 = (x + inset).max(i.clip[0] + clip_inset);
-    let y0 = (y + inset).max(i.clip[1] + clip_inset);
-    let x1 = (x + w - inset).min(i.clip[2] - clip_inset);
-    let y1 = (y + h - inset).min(i.clip[3] - clip_inset);
-    Some([(x0 - 0.5).ceil() as i64, (y0 - 0.5).ceil() as i64, (x1 - 0.5).floor() as i64 + 1, (y1 - 0.5).floor() as i64 + 1])
+    let band = |across: f32, along: f32, clip_across: f32, clip_along: f32| {
+        let x0 = (x + across).max(i.clip[0] + clip_across);
+        let y0 = (y + along).max(i.clip[1] + clip_along);
+        let x1 = (x + w - across).min(i.clip[2] - clip_across);
+        let y1 = (y + h - along).min(i.clip[3] - clip_along);
+        [(x0 - 0.5).ceil() as i64, (y0 - 0.5).ceil() as i64, (x1 - 0.5).floor() as i64 + 1, (y1 - 0.5).floor() as i64 + 1]
+    };
+    Some([band(edge, corner, 1.5, clip_corner + 1.5), band(corner, edge, clip_corner + 1.5, 1.5)])
 }
 
 /// The pixels a declared opaque effect slot fills: whole pixels of its rectangle, inside the
@@ -128,22 +140,24 @@ pub(super) struct Occlusion {
     occluders: Vec<Px>,
     pieces: Vec<Px>,
     next: Vec<Px>,
+    spare_runs: Vec<Vec<std::ops::Range<u32>>>,
 }
 
-/// The kept texture, and for each region it holds, the instances it was drawn with.
+/// The kept texture, and for each region it holds, the instances it is drawn with. `pending` is
+/// set while `prepare` recorded instances that `draw_kept` has not drawn yet.
 #[derive(Default)]
 struct Kept {
     texture: Option<(wgpu::Texture, wgpu::TextureView)>,
     held: Vec<(Px, Vec<Instance>)>,
+    pending: bool,
 }
 
-/// The inside of an opaque rectangle, and the runs of instances that draw there: the rectangle
-/// and each later instance that reaches it.
+/// The inside of an opaque rectangle, the runs of instances that draw there (the rectangle and
+/// each later instance that reaches it), and the pixels of it that the kept texture lacks.
 struct Region {
     rect: Px,
     runs: Vec<std::ops::Range<u32>>,
-    drawn: Vec<Instance>,
-    fresh: bool,
+    damage: Option<Px>,
 }
 
 /// What else the kept pixels depend on: the viewport, sRGB blending, byte sources and LCD text.
@@ -170,7 +184,10 @@ impl Renderer {
         o.hidden.clear();
         o.shown.clear();
         o.occluders.clear();
-        o.regions.clear();
+        o.spare_runs.extend(o.regions.drain(..).map(|mut r| {
+            r.runs.clear();
+            r.runs
+        }));
         if self.springs.is_none() && !self.backdrop_used && self.surfaces.as_ref().is_none_or(|s| s.draws_nothing()) {
             self.layer_scopes(&mut o.scopes);
             let target = [0, 0, viewport.0 as i64, viewport.1 as i64];
@@ -180,6 +197,8 @@ impl Renderer {
             }
             o.find(instances, target);
         }
+        let plain = o.keep && self.springs.is_none() && !self.backdrop_used && !byte_source && self.surfaces.as_ref().is_none_or(|s| s.draws_nothing());
+        self.find_replay(device, instances, &o.scopes, &o.hidden, viewport, plain);
         self.occlusion = o;
     }
 
@@ -214,15 +233,16 @@ impl Renderer {
         if regions.is_empty() { return; }
         let target = view.texture();
         let mut kept = self.occlusion.kept.lock().unwrap();
+        kept.pending = false;
         let copyable = target.usage().contains(wgpu::TextureUsages::COPY_DST) && format == self.format
             && target.format().remove_srgb_suffix() == self.format.remove_srgb_suffix();
         let Some((texture, kept_view)) = kept.texture.as_ref().filter(|(t, _)| copyable && t.size() == target.size()) else {
-            self.draw_regions(encoder, view, format, regions.iter());
+            self.draw_regions(encoder, view, format, regions.iter().map(|r| (r.rect, r)));
             kept.held.clear();
             return;
         };
-        if regions.iter().any(|r| !r.fresh) {
-            self.draw_regions(encoder, kept_view, format, regions.iter().filter(|r| !r.fresh));
+        if regions.iter().any(|r| r.damage.is_some()) {
+            self.draw_regions(encoder, kept_view, format, regions.iter().filter_map(|r| r.damage.map(|d| (d, r))));
         }
         for r in regions {
             let [x0, y0, x1, y1] = r.rect.map(|v| v as u32);
@@ -233,11 +253,9 @@ impl Renderer {
                 wgpu::Extent3d { width: x1 - x0, height: y1 - y0, depth_or_array_layers: 1 },
             );
         }
-        kept.held.retain(|(rect, _)| regions.iter().any(|r| r.rect == *rect && r.fresh));
-        kept.held.extend(regions.iter().filter(|r| !r.fresh).map(|r| (r.rect, r.drawn.clone())));
     }
 
-    fn draw_regions<'r>(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, format: wgpu::TextureFormat, regions: impl Iterator<Item = &'r Region>) {
+    fn draw_regions<'r>(&self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, format: wgpu::TextureFormat, regions: impl Iterator<Item = (Px, &'r Region)>) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("kept regions"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -253,8 +271,8 @@ impl Renderer {
         });
         let size = self.target_frame(None).1;
         self.occlusion.whole.store(true, std::sync::atomic::Ordering::Relaxed);
-        for r in regions {
-            let [x0, y0, x1, y1] = r.rect.map(|v| v as u32);
+        for (scissor, r) in regions {
+            let [x0, y0, x1, y1] = scissor.map(|v| v as u32);
             let mut active = ActivePass::borrowed_within(&mut pass, [x0, y0, x1 - x0, y1 - y0]);
             active.set_scissor(None, size);
             for run in &r.runs {
@@ -263,6 +281,42 @@ impl Renderer {
         }
         self.occlusion.whole.store(false, std::sync::atomic::Ordering::Relaxed);
     }
+}
+
+fn same(a: &Instance, b: &Instance) -> bool {
+    bytemuck::bytes_of(a) == bytemuck::bytes_of(b)
+}
+
+/// Records the instances of region `rect` as the kept texture will hold them, and returns the
+/// pixels to draw again: none when nothing changed, the whole region when its rectangle or a
+/// layer scope changed, else the pixels that the changed run reached before and reaches now.
+fn hold(held: &mut Vec<(Px, Vec<Instance>)>, rect: Px, runs: &[std::ops::Range<u32>], instances: &[Instance]) -> Option<Px> {
+    let new = || runs.iter().flat_map(|r| instances[r.start as usize..r.end as usize].iter());
+    let count = runs.iter().map(|r| r.len()).sum::<usize>();
+    let Some(at) = held.iter().position(|(r, _)| *r == rect) else {
+        held.push((rect, new().copied().collect()));
+        return Some(rect);
+    };
+    let old = &mut held[at].1;
+    let prefix = new().zip(old.iter()).take_while(|(a, b)| same(a, b)).count();
+    if prefix == count && prefix == old.len() { return None; }
+    let most = count.min(old.len()) - prefix;
+    let suffix = runs.iter().rev().flat_map(|r| instances[r.start as usize..r.end as usize].iter().rev())
+        .zip(old.iter().rev()).take(most).take_while(|(a, b)| same(a, b)).count();
+    let depth = old[..prefix].iter().fold(0i32, |d, i| d + i32::from(i.params[1] == KIND_LAYER) - i32::from(i.params[1] == KIND_LAYER_END));
+    let mut whole = prefix == 0 || depth != 0;
+    let mut around: Option<Px> = None;
+    let mut widen = |i: &Instance| {
+        whole |= i.params[1] == KIND_LAYER || i.params[1] == KIND_LAYER_END;
+        let r = reach(i);
+        around = Some(around.map_or(r, |a| [a[0].min(r[0]), a[1].min(r[1]), a[2].max(r[2]), a[3].max(r[3])]));
+    };
+    old[prefix..old.len() - suffix].iter().for_each(&mut widen);
+    new().skip(prefix).take(count - suffix - prefix).for_each(&mut widen);
+    old.clear();
+    old.extend(new().copied());
+    if whole { return Some(rect); }
+    around.map(|a| meet(&a, &rect)).filter(|a| !empty(a))
 }
 
 fn in_scope(scopes: &[(u32, u32)], at: u32) -> bool {
@@ -286,8 +340,8 @@ impl Occlusion {
         });
         let view = texture.create_view(&Default::default());
         kept.texture = Some((texture, view));
-        kept.held.clear();
-        for r in &mut self.regions { r.fresh = false; }
+        kept.pending = true;
+        for r in &mut self.regions { r.damage = Some(r.rect); }
     }
 
     /// The insides of large opaque rectangles of the window's pass that only plain instances and
@@ -295,7 +349,7 @@ impl Occlusion {
     /// each one as this frame draws it.
     fn find_regions(&mut self, instances: &[Instance], target: Px, key: Key, atlas_moved: bool) {
         let kept = self.kept.get_mut().unwrap();
-        if self.last_key != Some(key) || atlas_moved {
+        if self.last_key != Some(key) || atlas_moved || kept.pending {
             kept.held.clear();
         }
         self.last_key = Some(key);
@@ -305,8 +359,8 @@ impl Occlusion {
             if in_scope(&self.scopes, at) { continue; }
             let Some(rect) = opaque_fill(i).map(|r| meet(&r, &target)).filter(|r| area(r) >= MIN_KEPT) else { continue };
             if self.regions.iter().any(|r| !empty(&meet(&r.rect, &rect))) { continue; }
-            let mut runs = vec![at..at + 1];
-            let mut drawn = vec![*i];
+            let mut runs = self.spare_runs.pop().unwrap_or_default();
+            runs.push(at..at + 1);
             let mut plain = true;
             let mut later = at + 1;
             while (later as usize) < instances.len() {
@@ -330,14 +384,18 @@ impl Occlusion {
                     Some(run) if run.end == later => run.end = last + 1,
                     _ => runs.push(later..last + 1),
                 }
-                drawn.extend_from_slice(members);
                 later = last + 1;
             }
-            if !plain { continue; }
-            let bytes: &[u8] = bytemuck::cast_slice(&drawn);
-            let fresh = kept.held.iter().any(|(r, held)| *r == rect && bytemuck::cast_slice::<Instance, u8>(held) == bytes);
-            self.regions.push(Region { rect, runs, drawn, fresh });
+            if !plain {
+                runs.clear();
+                self.spare_runs.push(runs);
+                continue;
+            }
+            let damage = hold(&mut kept.held, rect, &runs, instances);
+            self.regions.push(Region { rect, runs, damage });
         }
+        kept.held.retain(|(rect, _)| self.regions.iter().any(|r| r.rect == *rect));
+        kept.pending = self.regions.iter().any(|r| r.damage.is_some());
     }
 
     fn find(&mut self, instances: &[Instance], target: Px) {
@@ -359,13 +417,16 @@ impl Occlusion {
                 }
             }
             let opaque = if kind == KIND_EFFECT {
-                self.opaque_effects.contains(&super::effect_mark(i)).then(|| opaque_effect(i))
+                self.opaque_effects.contains(&super::effect_mark(i)).then(|| [opaque_effect(i); 2])
             } else {
-                opaque_fill(i)
+                opaque_bands(i)
             };
-            if let Some(o) = opaque.map(|o| meet(&o, &target)).filter(|o| area(o) >= MIN_PIXELS) {
-                self.occluders.push(o);
+            let large = opaque.into_iter().flatten().map(|o| meet(&o, &target)).filter(|o| area(o) >= MIN_PIXELS);
+            let before = self.occluders.len();
+            self.occluders.extend(large);
+            if self.occluders.len() > before {
                 self.occluders.sort_unstable_by_key(|o| std::cmp::Reverse(area(o)));
+                self.occluders.dedup();
                 self.occluders.truncate(MAX_OCCLUDERS);
             }
         }

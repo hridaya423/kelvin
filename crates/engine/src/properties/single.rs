@@ -38,7 +38,7 @@ pub struct Surroundings {
 impl Surroundings {
     pub fn of_board(board: &Board, net_classes: Vec<String>, id: Kiid) -> Surroundings {
         let mut locked = locked_by_group(&board.groups, &[]);
-        for footprint in &board.footprints {
+        for footprint in board.footprints.iter().filter(|footprint| !footprint.groups.is_empty()) {
             locked.extend(locked_by_group(&footprint.groups, &board.groups));
         }
         let generator = board

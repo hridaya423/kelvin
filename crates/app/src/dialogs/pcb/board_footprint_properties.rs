@@ -113,7 +113,7 @@ fn edit_3d_models(s: &mut State) {
 }
 
 fn selected<'a>(s: &'a State, ids: &[String]) -> Option<&'a Footprint> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
     board.footprints.iter().find(|footprint| ids.iter().any(|id| *id == footprint.uuid.to_string()))
 }
 

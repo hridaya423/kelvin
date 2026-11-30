@@ -190,6 +190,7 @@ pub fn shape_hit_area(shape: &EdaShape, area: Area, accuracy: i32, max_error: i3
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct TextHitBox {
     rect: Box2I,
     margin: i32,

@@ -92,7 +92,7 @@ pub fn edited(s: &mut State) {
 }
 
 fn board(s: &State) -> Option<&Board> {
-    s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board)
+    s.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board)
 }
 
 fn board_choices(engine: &kelvin_engine::core::Engine) -> Choices {
@@ -277,7 +277,7 @@ impl State {
         match engine.apply(Transaction { label: LABEL.into(), author: Author::Human, calls: vec![call] }) {
             Ok(applied) if applied.diff.is_empty() => {}
             Ok(_) => {
-                self.refresh(false);
+                self.refresh(crate::shell::BoardChange::None);
                 let e = editor(self);
                 e.note = Some(format!("Rules saved. {} changes when you save the board.", e.file));
             }

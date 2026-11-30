@@ -426,12 +426,12 @@ fn the_board_takes_the_drawing_sheet_file_of_the_project_at_each_rebuild() {
     let default_items = DrawingSheet::parse(DEFAULT_DRAWING_SHEET).unwrap().items.len();
     std::fs::write(&path, DEFAULT_DRAWING_SHEET).unwrap();
     s.engine.as_mut().unwrap().project.as_mut().unwrap().board_drawing_sheet_file = Some(path.clone());
-    s.rebuild_board();
+    s.rebuild_board(crate::shell::BoardChange::Whole);
     assert_eq!(sheet_items(&s), Some(default_items), "the rebuild reads the file of the project");
     let extra = DEFAULT_DRAWING_SHEET.trim_end().trim_end_matches(')').to_owned() + "(line (name \"\") (start 0 0) (end 10 10))\n)\n";
     std::fs::write(&path, extra).unwrap();
     assert_eq!(sheet_items(&s), Some(default_items), "the open board keeps the sheet that it drew");
-    s.rebuild_board();
+    s.rebuild_board(crate::shell::BoardChange::Whole);
     assert_eq!(sheet_items(&s), Some(default_items + 1), "the next rebuild draws the changed file");
     let _ = std::fs::remove_file(&path);
 }

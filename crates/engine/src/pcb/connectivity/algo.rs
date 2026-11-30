@@ -20,6 +20,36 @@ use super::items::{CnCluster, CnItem, CnList, ItemId, ZoneLayer};
 
 type Link = (ItemId, ItemId, Option<(ItemId, i32)>);
 
+pub trait NetTarget {
+    fn board(&self) -> &Board;
+    fn write_item_net(&mut self, item: ItemRef, net: i32);
+}
+
+impl NetTarget for Board {
+    fn board(&self) -> &Board {
+        self
+    }
+
+    fn write_item_net(&mut self, item: ItemRef, net: i32) {
+        self.set_item_net(item, net);
+    }
+}
+
+pub struct ReadOnly<'a> {
+    pub board: &'a Board,
+    pub wrote: bool,
+}
+
+impl NetTarget for ReadOnly<'_> {
+    fn board(&self) -> &Board {
+        self.board
+    }
+
+    fn write_item_net(&mut self, _: ItemRef, _: i32) {
+        self.wrote = true;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClusterSearchMode {
     Propagate,
@@ -300,12 +330,12 @@ impl ConnectivityAlgo {
         }
     }
 
-    pub fn search_connections(&mut self, board: &mut Board) {
+    pub fn search_connections(&mut self, board: &mut impl NetTarget) {
         self.remove_invalid_refs();
         self.list.remove_invalid_items();
         let dirty_items: Vec<ItemId> = self.list.order.iter().copied().filter(|&id| self.list.items[id].dirty()).collect();
         if self.list.is_dirty() {
-            let shared: &Board = board;
+            let shared: &Board = board.board();
             let pairs: Vec<(ItemId, ItemId)> = dirty_items
                 .par_iter()
                 .flat_map_iter(|&id| {
@@ -332,7 +362,7 @@ impl ConnectivityAlgo {
                 let has_non_zone = items[cn_item].connected_items().iter().any(|&c| items[c].kicad_type != PCB_ZONE_T);
                 if !has_non_zone {
                     let parent = items[cn_item].parent;
-                    let existing = board.item_net(parent);
+                    let existing = board.board().item_net(parent);
                     let keep_existing = deferred[it..group_end].iter().any(|e| e.1 == existing);
                     if !keep_existing && !self.keep_nets {
                         let best = deferred[it..group_end].iter().map(|e| e.1).min().unwrap_or(i32::MAX);
@@ -346,9 +376,9 @@ impl ConnectivityAlgo {
         self.list.clear_dirty_flags();
     }
 
-    fn set_parent_net(&mut self, board: &mut Board, parent: ItemRef, net: i32) {
-        board.set_item_net(parent, net);
-        let net = board.item_net(parent);
+    fn set_parent_net(&mut self, board: &mut impl NetTarget, parent: ItemRef, net: i32) {
+        board.write_item_net(parent, net);
+        let net = board.board().item_net(parent);
         for &id in self.item_map.get(&parent).into_iter().flatten() {
             self.list.items[id].set_net(net);
         }
@@ -434,13 +464,13 @@ impl ConnectivityAlgo {
         Some((zone_id, item_id, defer))
     }
 
-    pub fn search_clusters(&mut self, board: &mut Board, mode: ClusterSearchMode) -> Vec<CnCluster> {
+    pub fn search_clusters(&mut self, board: &mut impl NetTarget, mode: ClusterSearchMode) -> Vec<CnCluster> {
         self.search_clusters_filtered(board, mode, mode == ClusterSearchMode::Propagate, -1)
     }
 
     pub fn search_clusters_filtered(
         &mut self,
-        board: &mut Board,
+        board: &mut impl NetTarget,
         mode: ClusterSearchMode,
         exclude_zones: bool,
         single_net: i32,
@@ -449,7 +479,7 @@ impl ConnectivityAlgo {
             self.search_connections(board);
         }
         let mut serial = self.next_cluster_serial;
-        let clusters = self.collect_clusters(board, mode, exclude_zones, single_net, &mut serial);
+        let clusters = self.collect_clusters(board.board(), mode, exclude_zones, single_net, &mut serial);
         self.next_cluster_serial = serial;
         clusters
     }
@@ -521,13 +551,13 @@ impl ConnectivityAlgo {
         order.into_iter().map(|i| slots[i].take().expect("each cluster once")).collect()
     }
 
-    pub fn propagate_nets(&mut self, board: &mut Board) {
-        self.update_jumper_pads(board);
+    pub fn propagate_nets(&mut self, board: &mut impl NetTarget) {
+        self.update_jumper_pads(board.board());
         self.conn_clusters = self.search_clusters(board, ClusterSearchMode::Propagate);
         self.propagate_connections(board);
     }
 
-    fn propagate_connections(&mut self, board: &mut Board) {
+    fn propagate_connections(&mut self, board: &mut impl NetTarget) {
         let clusters = std::mem::take(&mut self.conn_clusters);
         for cluster in &clusters {
             if cluster.is_conflicting() || !cluster.has_valid_net() {
@@ -551,7 +581,7 @@ impl ConnectivityAlgo {
         self.conn_clusters = clusters;
     }
 
-    pub fn get_clusters(&mut self, board: &mut Board) -> &[CnCluster] {
+    pub fn get_clusters(&mut self, board: &mut impl NetTarget) -> &[CnCluster] {
         self.ratsnest_clusters = self.search_clusters(board, ClusterSearchMode::Ratsnest);
         &self.ratsnest_clusters
     }

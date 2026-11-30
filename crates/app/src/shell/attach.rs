@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::model::{AgentSession, Proposal};
 use super::sheets::box_of;
-use super::{SHEET, State, View};
+use super::{BoardChange, SHEET, State, View};
 use crate::theme::schematic::sheet_colors;
 
 pub const DEFAULT_PORT: u16 = 47913;
@@ -170,13 +170,13 @@ impl State {
                     let _ = reply.send(Err(format!("there is nothing to {tool}")));
                     return;
                 };
-                let board = self.touches_board(&applied.diff);
+                let board = self.board_change(&applied.diff);
                 self.refresh(board);
                 Ok(to_value(applied))
             }
             "save" => {
                 let written = engine.save().map(|files| json!({ "written": files })).map_err(|error| error.to_string());
-                self.refresh(false);
+                self.refresh(BoardChange::None);
                 written
             }
             _ => match calls_of(tool, args) {
@@ -270,7 +270,7 @@ impl State {
         let tx = Transaction { label: title.clone(), author: Author::Agent { name: pending.author.clone() }, calls: pending.calls };
         let board = match engine.apply(tx) {
             Ok(applied) => {
-                let board = self.touches_board(&applied.diff);
+                let board = self.board_change(&applied.diff);
                 let _ = pending.reply.send(Ok(to_value(applied)));
                 self.toast("Proposal accepted", format!("{title}, by {}.", pending.author), true);
                 board
@@ -278,7 +278,7 @@ impl State {
             Err(error) => {
                 let _ = pending.reply.send(Err(error.to_string()));
                 self.toast("Proposal failed", error.to_string(), false);
-                false
+                BoardChange::None
             }
         };
         self.refresh(board);

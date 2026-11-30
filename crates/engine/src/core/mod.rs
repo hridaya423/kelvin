@@ -581,9 +581,9 @@ pub struct Engine {
     empty_drawing_sheet_pending: bool,
     free_pads: bool,
     pending_fill: Option<Board>,
-    courtyard_cache: pcb_courtyard_conflicts::CourtyardCache,
-    snap_index: revision_cache::RevisionCache<pcb_snap::SnapIndex>,
-    board_items: revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>,
+    courtyard_cache: std::sync::Arc<pcb_courtyard_conflicts::CourtyardCache>,
+    snap_index: std::sync::Arc<revision_cache::RevisionCache<pcb_snap::SnapIndex>>,
+    board_items: std::sync::Arc<revision_cache::RevisionCache<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>>>,
     app_host: Option<fn(&str) -> bool>,
     app_requests: Vec<AppRequest>,
 }
@@ -771,13 +771,7 @@ impl Engine {
 
     fn board_items(&self) -> std::sync::Arc<std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId>> {
         let board = self.design.pcb();
-        self.board_items.get(self.revision, || {
-            let mut map = std::collections::HashMap::new();
-            for item in crate::pcb::expr::item::all_items(board) {
-                map.entry(item.uuid(board)).or_insert(item);
-            }
-            map
-        })
+        self.board_items.get(self.revision, || board_item_map(board))
     }
 
     pub fn prepare_board_lookups(&self) {
@@ -785,6 +779,22 @@ impl Engine {
             self.board_items();
             pcb_snap::snap_index(self);
         }
+    }
+
+    pub fn prepare_board_lookups_later(&self) {
+        let Some(board) = self.design.board_snapshot() else { return };
+        let revision = self.revision;
+        let (items, snap, courtyard) = (self.board_items.clone(), self.snap_index.clone(), self.courtyard_cache.clone());
+        let file = self.project.as_ref().map(|project| project.file.clone());
+        let rules_path = self.design.file(DocId::Board).with_extension("kicad_dru");
+        std::thread::Builder::new()
+            .name("kelvin-board-lookups".into())
+            .spawn(move || {
+                items.prepare(revision, || board_item_map(&board));
+                snap.prepare(revision, || pcb_snap::SnapIndex::build(&board));
+                pcb_courtyard_conflicts::prepare(&courtyard, revision, &board, file.as_ref(), &rules_path);
+            })
+            .expect("the board lookup thread starts");
     }
 
     pub fn revision(&self) -> u64 {
@@ -1171,7 +1181,7 @@ impl Engine {
     }
 
     pub fn dynamic_ratsnest(&mut self, moved: &[Kiid], offset: crate::geom::V2) -> Vec<RnDynamicLine> {
-        let Some((board, connectivity)) = self.design.board_and_connectivity_mut() else { return Vec::new() };
+        let Some((connectivity, board)) = self.design.live() else { return Vec::new() };
         let mut pads: Vec<ItemRef> = board
             .footprints
             .iter()
@@ -1184,7 +1194,13 @@ impl Engine {
         if pads.is_empty() {
             return Vec::new();
         }
-        let mut dynamic = ConnectivityData::local_build(board, &pads);
+        let mut shared = crate::pcb::connectivity::algo::ReadOnly { board, wrote: false };
+        let mut dynamic = ConnectivityData::local_build(&mut shared, &pads);
+        if shared.wrote {
+            let (board, _) = self.design.board_and_connectivity_mut().expect("the board and its connectivity were just read");
+            dynamic = ConnectivityData::local_build(board, &pads);
+        }
+        let (connectivity, board) = self.design.live().expect("the board and its connectivity were just read");
         dynamic.move_by(offset);
         connectivity.block_ratsnest_items(&pads);
         connectivity.compute_local_ratsnest(board, &pads, &dynamic, offset);
@@ -1198,7 +1214,7 @@ impl Engine {
 
     fn clear_route_ratsnest(&mut self) {
         if std::mem::take(&mut self.route.ratsnest_blocked)
-            && let Some((_, connectivity)) = self.design.board_and_connectivity_mut()
+            && let Some((connectivity, _)) = self.design.live()
         {
             connectivity.clear_local_ratsnest();
         }
@@ -1374,6 +1390,14 @@ fn no_libraries() -> LibraryManager {
 
 fn load_fixed(root: &Path) -> Result<sch::Schematic, LoadError> {
     sch::eeschema_helpers::load_schematic(root).map(|loaded| loaded.schematic)
+}
+
+fn board_item_map(board: &Board) -> std::collections::HashMap<crate::kiid::Kiid, crate::pcb::expr::item::ItemId> {
+    let mut map = std::collections::HashMap::new();
+    for item in crate::pcb::expr::item::all_items(board) {
+        map.entry(item.uuid(board)).or_insert(item);
+    }
+    map
 }
 
 fn load_board(path: PathBuf) -> Result<(PathBuf, Board), OpenError> {

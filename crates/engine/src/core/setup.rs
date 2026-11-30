@@ -333,7 +333,7 @@ fn setup_query(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     if args.text("page") == "custom_rules" && design.board.is_some() {
         return Ok(rules::custom_rules_page(design.drc_rules.as_deref()));
     }
-    let board = design.board.as_ref().map(|(path, board)| (path.as_path(), board));
+    let board = design.board.as_ref().map(|(path, board)| (path.as_path(), &**board));
     read_page(args.text("page"), project, board).ok_or_else(|| CommandError::argument("page", "no such page".to_string()))
 }
 
@@ -504,7 +504,7 @@ fn write_severities(commit: &mut Commit, path: &str, rows: Vec<Value>, changes: 
 fn board_severities_set(commit: &mut Commit, args: &Args) -> Result<(), CommandError> {
     let keys: Vec<&str> = DrcCode::WITH_SEVERITIES.iter().map(|code| code.settings_key()).collect();
     let changes = given_severities(args, &keys)?;
-    let rows = board_severities(commit.project_file()?, commit.design().board.as_ref().map(|(_, board)| board));
+    let rows = board_severities(commit.project_file()?, commit.design().board.as_ref().map(|(_, board)| &**board));
     write_severities(commit, &format!("{DESIGN_SETTINGS}.rule_severities"), rows, changes)
 }
 

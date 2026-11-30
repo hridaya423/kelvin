@@ -199,7 +199,7 @@ struct SheetLink {
 pub struct Design {
     pub dir: PathBuf,
     pub schematic: Option<Schematic>,
-    pub board: Option<(PathBuf, Board)>,
+    pub board: Option<(PathBuf, std::sync::Arc<Board>)>,
     pub drawing_sheet_doc: Option<DsDocument>,
     sheet_links: BTreeMap<SheetLink, usize>,
     pub net_settings: Option<crate::project::project_file::NetSettings>,
@@ -239,7 +239,7 @@ impl Design {
         Design {
             dir,
             schematic,
-            board,
+            board: board.map(|(path, board)| (path, std::sync::Arc::new(board))),
             drawing_sheet_doc: None,
             sheet_links,
             connectivity,
@@ -463,7 +463,11 @@ impl Design {
     }
 
     pub(super) fn pcb_mut(&mut self) -> &mut Board {
-        &mut self.board.as_mut().expect("the board document belongs to a loaded board").1
+        std::sync::Arc::make_mut(&mut self.board.as_mut().expect("the board document belongs to a loaded board").1)
+    }
+
+    pub fn board_snapshot(&self) -> Option<std::sync::Arc<Board>> {
+        self.board.as_ref().map(|(_, board)| board.clone())
     }
 
     pub fn screen(&self, doc: DocId) -> &Screen {
@@ -603,8 +607,8 @@ impl Design {
         Slot { list, index }
     }
 
-    fn live(&mut self) -> Option<(&mut ConnectivityData, &Board)> {
-        self.connectivity.as_mut().zip(self.board.as_ref().map(|(_, board)| board))
+    pub(super) fn live(&mut self) -> Option<(&mut ConnectivityData, &Board)> {
+        self.connectivity.as_mut().zip(self.board.as_ref().map(|(_, board)| &**board))
     }
 
     pub fn connectivity(&self) -> Option<&ConnectivityData> {
@@ -612,12 +616,12 @@ impl Design {
     }
 
     pub(super) fn board_and_connectivity_mut(&mut self) -> Option<(&mut Board, &mut ConnectivityData)> {
-        self.board.as_mut().map(|(_, board)| board).zip(self.connectivity.as_mut())
+        self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board)).zip(self.connectivity.as_mut())
     }
 
     pub(super) fn recalculate_board(&mut self) -> Option<Vec<(ItemRef, i32)>> {
         let keep_nets = self.keep_nets_on_commit;
-        let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board))?;
+        let (data, board) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board)))?;
         data.algo.keep_nets = keep_nets;
         data.recalculate_ratsnest(board);
         data.algo.keep_nets = false;
@@ -625,7 +629,7 @@ impl Design {
     }
 
     pub(super) fn refresh_board(&mut self) {
-        if let Some((data, board)) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| board)) {
+        if let Some((data, board)) = self.connectivity.as_mut().zip(self.board.as_mut().map(|(_, board)| std::sync::Arc::make_mut(board))) {
             data.algo.keep_nets = true;
             data.recalculate_ratsnest(board);
             data.algo.keep_nets = false;

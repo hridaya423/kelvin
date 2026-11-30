@@ -9,6 +9,7 @@ use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::track::BoardTrack;
 use kelvin_engine::properties::core::{HIDE_DESIGN_EDITORS, HIDE_PROPERTIES_MANAGER, accessor_of, is_writable};
 use kelvin_engine::properties::single::Surroundings;
+use kelvin_render::pcb::ItemId as Painted;
 use kelvin_engine::properties::symbol_view::Owner;
 use kelvin_engine::properties::{self, Choices, Cx, Display, ItemRef, PropError, Property as Prop, Value, ValueKind};
 use kelvin_engine::sch::common::{KiidPath, unescape_string};
@@ -109,27 +110,62 @@ pub fn screen_items<'a>(screen: &'a Screen, ids: &[Kiid], sheet_path: &KiidPath)
 
 const LINEAR_IDS: usize = 8;
 
+fn drawing_ref(d: &Drawing) -> ItemRef<'_> {
+    match d {
+        Drawing::Shape(s) => ItemRef::PcbShape(s),
+        Drawing::Text(t) => ItemRef::PcbText(t),
+        Drawing::Dimension(d) => ItemRef::Dimension(d),
+        Drawing::Target(t) => ItemRef::Target(t),
+        Drawing::TextBox(t) => ItemRef::PcbTextBox(t),
+        Drawing::ReferenceImage(i) => ItemRef::ReferenceImage(i),
+        Drawing::Table(t) => ItemRef::PcbTable(t),
+        Drawing::Barcode(b) => ItemRef::Barcode(b),
+    }
+}
+
+fn track_ref(t: &BoardTrack) -> (ItemRef<'_>, Kiid) {
+    match t {
+        BoardTrack::Track(t) => (ItemRef::Track(t), t.uuid),
+        BoardTrack::Via(v) => (ItemRef::Via(v), v.uuid),
+    }
+}
+
+pub fn painted_board_items<'a, 'p>(board: &'a Board, ids: &HashSet<Kiid>, painted: impl Fn(&Kiid) -> &'p [Painted]) -> Vec<Picked<'a>> {
+    let mut found: Vec<((u8, usize, usize, usize), ItemRef<'a>, Kiid)> = Vec::new();
+    for id in ids {
+        let before = found.len();
+        for &item in painted(id) {
+            let entry = match item {
+                Painted::Footprint(f) => ((0, f, 0, 0), ItemRef::Footprint(&board.footprints[f]), board.footprints[f].uuid),
+                Painted::Drawing(i) => ((1, 0, i, 0), drawing_ref(&board.drawings[i]), board.drawings[i].uuid()),
+                Painted::FpDrawing(f, i) => ((1, 1, f, i), drawing_ref(&board.footprints[f].drawings[i]), board.footprints[f].drawings[i].uuid()),
+                Painted::Track(i) => {
+                    let (item, uuid) = track_ref(&board.tracks[i]);
+                    ((2, i, 0, 0), item, uuid)
+                }
+                Painted::Zone(i) => ((3, i, 0, 0), ItemRef::Zone(&board.zones[i]), board.zones[i].uuid),
+                Painted::Point(i) => ((4, i, 0, 0), ItemRef::Point(&board.points[i]), board.points[i].uuid),
+                Painted::FpPad(f, i) => ((5, f, i, 0), ItemRef::Pad(&board.footprints[f].pads[i]), board.footprints[f].pads[i].uuid),
+                Painted::FpField(..) | Painted::FpZone(..) | Painted::FpPoint(..) | Painted::BoardOutline => continue,
+            };
+            if entry.2 == *id {
+                found.push(entry);
+            }
+        }
+        if found.len() == before {
+            return board_items(board, ids);
+        }
+    }
+    found.sort_by_key(|&(key, ..)| key);
+    found.into_iter().map(|(_, item, id)| Picked { item, around: Surroundings::of_board(board, Vec::new(), id), owner: Owner::default() }).collect()
+}
+
 pub fn board_items<'a>(board: &'a Board, ids: &HashSet<Kiid>) -> Vec<Picked<'a>> {
     let few: Vec<Kiid> = if ids.len() <= LINEAR_IDS { ids.iter().copied().collect() } else { Vec::new() };
     let wanted = |id: &Kiid| if few.is_empty() { ids.contains(id) } else { few.contains(id) };
     let footprints = board.footprints.iter().filter(|f| wanted(&f.uuid)).map(|f| (ItemRef::Footprint(f), f.uuid));
-    let drawings = board.drawings.iter().chain(board.footprints.iter().flat_map(|f| f.drawings.iter())).filter(|d| wanted(&d.uuid())).map(|d| {
-        let item = match d {
-            Drawing::Shape(s) => ItemRef::PcbShape(s),
-            Drawing::Text(t) => ItemRef::PcbText(t),
-            Drawing::Dimension(d) => ItemRef::Dimension(d),
-            Drawing::Target(t) => ItemRef::Target(t),
-            Drawing::TextBox(t) => ItemRef::PcbTextBox(t),
-            Drawing::ReferenceImage(i) => ItemRef::ReferenceImage(i),
-            Drawing::Table(t) => ItemRef::PcbTable(t),
-            Drawing::Barcode(b) => ItemRef::Barcode(b),
-        };
-        (item, d.uuid())
-    });
-    let tracks = board.tracks.iter().filter(|t| wanted(&t.uuid())).map(|t| match t {
-        BoardTrack::Track(t) => (ItemRef::Track(t), t.uuid),
-        BoardTrack::Via(v) => (ItemRef::Via(v), v.uuid),
-    });
+    let drawings = board.drawings.iter().chain(board.footprints.iter().flat_map(|f| f.drawings.iter())).filter(|d| wanted(&d.uuid())).map(|d| (drawing_ref(d), d.uuid()));
+    let tracks = board.tracks.iter().filter(|t| wanted(&t.uuid())).map(track_ref);
     let zones = board.zones.iter().filter(|z| wanted(&z.uuid)).map(|z| (ItemRef::Zone(z), z.uuid));
     let points = board.points.iter().filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Point(p), p.uuid));
     let pads = board.footprints.iter().flat_map(|f| &f.pads).filter(|p| wanted(&p.uuid)).map(|p| (ItemRef::Pad(p), p.uuid));

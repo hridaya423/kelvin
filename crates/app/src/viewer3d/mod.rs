@@ -158,7 +158,7 @@ fn viewer_settings() -> Eda3dViewerSettings {
     Eda3dViewerSettings::default()
 }
 
-fn build(board: Board, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
+fn build(board: Arc<Board>, project: Option<ProjectFile>, cfg: Eda3dViewerSettings, colors: ColorSettings, cache: &Mutex<ModelCache>, stage: &AtomicU8) -> Result<Built, String> {
     let started = Instant::now();
     let (board, connectivity) = loaded_board(&board, project.as_ref());
     let board = Arc::new(board);
@@ -826,7 +826,7 @@ mod tests {
         let mut board = Board::default();
         board.footprints.push(footprint);
         let cache = Mutex::new(ModelCache::new(engine.project.as_ref(), Path::new("")));
-        let built = build(board, engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
+        let built = build(std::sync::Arc::new(board), engine.project.as_ref().map(|project| project.file.clone()), Eda3dViewerSettings::default(), ColorSettings::default(), &cache, &AtomicU8::new(0)).expect("a board without an outline builds");
         assert!(!built.lists.vertices.is_empty(), "the scene holds the model");
     }
 

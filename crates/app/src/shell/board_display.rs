@@ -334,7 +334,7 @@ impl State {
 
     pub fn net_colors_shape_scene(&mut self) {
         self.set_view(View::Board);
-        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board) else { return };
         let Some((net, at)) = board.footprints.iter().flat_map(|footprint| &footprint.pads).find(|pad| pad.net > 0).map(|pad| (pad.net, pad.pos)) else { return };
         let Some(name) = self.doc.nets.iter().find(|row| row.code == net).map(|row| row.name.clone()) else { return };
         let layer = self.doc.layer(self.doc.active_layer).map(|row| row.name.clone()).unwrap_or_default();
@@ -370,7 +370,7 @@ impl State {
 
     pub fn ratsnest_scene(&mut self, local: bool) {
         self.set_view(View::Board);
-        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| board) else { return };
+        let Some(board) = self.engine.as_ref().and_then(|engine| engine.design().board.as_ref()).map(|(_, board)| &**board) else { return };
         let ids: Vec<String> = board.tracks.iter().map(|track| track.uuid().to_string()).collect();
         let footprint = board.footprints.iter().max_by_key(|footprint| footprint.pads.len()).map(|footprint| footprint.uuid);
         self.engine_call(kelvin_engine::core::Call { command: "item.delete".into(), args: serde_json::json!({ "ids": ids }) });

@@ -39,7 +39,7 @@ fn auto_assigned_priorities(engine: &Engine, _args: &Args) -> Result<serde_json:
     let Some((_, board)) = &engine.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };
-    let mut assigned = board.clone();
+    let mut assigned = crate::pcb::board::Board::clone(board);
     let changed = auto_assign_zone_priorities(&mut assigned);
     let priorities: serde_json::Map<String, serde_json::Value> = assigned.zones.iter().map(|zone| (zone.uuid.to_string(), json!(zone.priority))).collect();
     Ok(json!({ "changed": changed, "priorities": priorities }))
@@ -49,7 +49,7 @@ fn auto_assign_priorities(commit: &mut Commit, _args: &Args) -> Result<(), Comma
     let Some((_, board)) = &commit.design().board else {
         return Err(CommandError::Refused("the project has no board".to_string()));
     };
-    let mut assigned = board.clone();
+    let mut assigned = crate::pcb::board::Board::clone(board);
     let changed = auto_assign_zone_priorities(&mut assigned);
     let changes: Vec<(Kiid, Zone)> = board
         .zones

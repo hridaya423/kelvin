@@ -96,3 +96,34 @@ fn high_contrast_leaves_only_the_active_layer_to_the_click() {
     let active = select(&engine, json!({ "point": [5_000_000, 2_000_000], "pixel": 10_000.0, "high_contrast": true, "layer": "B.Cu" }));
     assert_eq!(active["ids"], json!([id(2)]));
 }
+
+#[test]
+fn a_pick_cache_carried_over_an_edit_of_one_footprint_equals_a_fresh_one() {
+    use std::sync::Arc;
+
+    use crate::geom::V2;
+    use crate::pcb::item::Drawing;
+
+    use super::PickGeometry;
+    use super::pcb_item::move_footprint;
+
+    let file = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join("kicad/demos/pic_programmer/pic_programmer.kicad_pcb");
+    let before = crate::pcb::parse_board(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let old = Arc::new(PickGeometry::new(&before));
+    old.fill(&before, || true);
+    old.warm(&before, &(0..before.footprints.len() as u32).map(crate::pcb::expr::item::ItemId::Footprint).collect::<Vec<_>>(), 2_000.0);
+    let mut after = before.clone();
+    let moved = (0..after.footprints.len()).max_by_key(|&f| after.footprints[f].pads.len()).unwrap();
+    move_footprint(&mut after.footprints[moved], V2::new(1_270_000, -2_540_000));
+    let text = after.drawings.iter().position(|drawing| matches!(drawing, Drawing::Text(_)));
+    if let Some(Drawing::Text(text)) = text.map(|d| &mut after.drawings[d]) {
+        text.base.pos = text.base.pos + V2::new(500_000, 0);
+    }
+    let carried = PickGeometry::carried(old, &after, &[moved], &text.into_iter().collect::<Vec<_>>(), &[]);
+    let fresh = PickGeometry::new(&after);
+    for geometry in [&carried, &fresh] {
+        geometry.fill(&after, || true);
+        geometry.warm(&after, &(0..after.footprints.len() as u32).map(crate::pcb::expr::item::ItemId::Footprint).collect::<Vec<_>>(), 2_000.0);
+    }
+    assert!(carried.same_content(&fresh));
+}

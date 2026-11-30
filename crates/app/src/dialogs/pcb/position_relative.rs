@@ -145,7 +145,7 @@ fn reset(s: &mut State) {
     let values = form.values();
     let ids: Vec<Kiid> = form.ids.iter().filter_map(|id| Kiid::parse(id)).collect();
     let Some(design) = s.engine.as_ref().map(|engine| engine.design()) else { return };
-    let Some(board) = design.board.as_ref().map(|(_, board)| board) else { return };
+    let Some(board) = design.board.as_ref().map(|(_, board)| &**board) else { return };
     let reference = match text(&values, "reference") {
         "item" => Kiid::parse(text(&values, "reference_item")).and_then(|id| board.footprints.iter().find(|footprint| footprint.uuid == id)).map(|footprint| footprint.pos),
         "point" => Some(V2::new(number(&values, "reference_x").round() as i32, number(&values, "reference_y").round() as i32)),

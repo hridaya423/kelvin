@@ -414,7 +414,7 @@ impl State {
                 let sections = applied.diff.modified.len();
                 let noun = if sections == 1 { "section" } else { "sections" };
                 self.toast(label, format!("{sections} settings {noun} changed."), true);
-                self.refresh(false);
+                self.refresh(crate::shell::BoardChange::None);
                 self.refresh_net_colors();
             }
             Err(error) => {

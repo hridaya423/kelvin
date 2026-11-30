@@ -169,7 +169,7 @@ impl State {
         engine.set_autoplace_options(self.ui.eeschema.autoplace_fields_allow_rejustify, self.ui.eeschema.autoplace_fields_align_to_grid);
         let applied = engine.apply(tx).map_err(|error| refused(&error.error))?;
         if !applied.diff.is_empty() {
-            let board = self.touches_board(&applied.diff);
+            let board = self.board_change(&applied.diff);
             self.refresh(board);
         }
         Ok(())

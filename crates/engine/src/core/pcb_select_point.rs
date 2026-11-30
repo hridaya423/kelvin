@@ -184,6 +184,83 @@ impl PickGeometry {
         }
     }
 
+    pub fn carried(old: std::sync::Arc<PickGeometry>, board: &Board, footprints: &[usize], drawings: &[usize], zones: &[usize]) -> PickGeometry {
+        let touched = |item: ItemId| match item {
+            ItemId::Drawing(d) => drawings.contains(&(d as usize)),
+            ItemId::Zone(z) => zones.contains(&(z as usize)),
+            ItemId::Footprint(f) => footprints.contains(&(f as usize)),
+            other => other.parent_footprint().is_some_and(|f| footprints.contains(&f)),
+        };
+        let old = std::sync::Arc::try_unwrap(old).unwrap_or_else(|shared| shared.copy());
+        let PickGeometry { mut hulls, mut zone_areas, texts, rendered, text_covers, text_areas, own_covers } = old;
+        for &f in footprints {
+            hulls[f] = OnceLock::new();
+        }
+        for &z in zones {
+            zone_areas[z] = OnceLock::new();
+        }
+        let carried_texts = OnceLock::new();
+        if let Some(old_boxes) = texts.into_inner() {
+            let mut kept: HashMap<ItemId, TextHitBox> = old_boxes.into_iter().filter(|&(item, _)| !touched(item)).collect();
+            let boxes = board_texts(board).into_iter().map(|(item, footprint, text)| (item, kept.remove(&item).unwrap_or_else(|| TextHitBox::of(board, footprint, text)))).collect();
+            let _ = carried_texts.set(boxes);
+        }
+        let keep = |cache: Mutex<(i32, HashMap<ItemId, ShapePolySet>)>| {
+            let (margin, mut entries) = cache.into_inner().unwrap_or_else(PoisonError::into_inner);
+            entries.retain(|&item, _| !touched(item));
+            Mutex::new((margin, entries))
+        };
+        let (rendered_margin, mut rendered_entries) = rendered.into_inner().unwrap_or_else(PoisonError::into_inner);
+        rendered_entries.retain(|&(item, _), _| !touched(item));
+        let (areas_margin, mut areas) = text_areas.into_inner().unwrap_or_else(PoisonError::into_inner);
+        areas.retain(|&item, _| !touched(item));
+        let (covers_margin, mut covers) = own_covers.into_inner().unwrap_or_else(PoisonError::into_inner);
+        covers.retain(|f, _| !footprints.contains(f));
+        PickGeometry {
+            hulls,
+            zone_areas,
+            texts: carried_texts,
+            rendered: Mutex::new((rendered_margin, rendered_entries)),
+            text_covers: keep(text_covers),
+            text_areas: Mutex::new((areas_margin, areas)),
+            own_covers: Mutex::new((covers_margin, covers)),
+        }
+    }
+
+    fn copy(&self) -> PickGeometry {
+        fn locked<T: Clone>(cache: &Mutex<T>) -> Mutex<T> {
+            Mutex::new(cache.lock().unwrap_or_else(PoisonError::into_inner).clone())
+        }
+        PickGeometry {
+            hulls: self.hulls.clone(),
+            zone_areas: self.zone_areas.clone(),
+            texts: self.texts.clone(),
+            rendered: locked(&self.rendered),
+            text_covers: locked(&self.text_covers),
+            text_areas: locked(&self.text_areas),
+            own_covers: locked(&self.own_covers),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn same_content(&self, other: &PickGeometry) -> bool {
+        fn entries<K: Ord + Clone + Hash + Eq, T: std::fmt::Debug>(cache: &Mutex<(i32, HashMap<K, T>)>) -> (i32, Vec<(K, String)>) {
+            let held = cache.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut listed: Vec<(K, String)> = held.1.iter().map(|(key, value)| (key.clone(), format!("{value:?}"))).collect();
+            listed.sort_by(|a, b| a.0.cmp(&b.0));
+            (held.0, listed)
+        }
+        let cells = |hulls: &[OnceLock<Option<ShapePolySet>>]| hulls.iter().map(|cell| format!("{:?}", cell.get())).collect::<Vec<_>>();
+        let areas = |zones: &[OnceLock<f64>]| zones.iter().map(|cell| cell.get().map(|area| area.to_bits())).collect::<Vec<_>>();
+        cells(&self.hulls) == cells(&other.hulls)
+            && areas(&self.zone_areas) == areas(&other.zone_areas)
+            && self.texts.get() == other.texts.get()
+            && entries(&self.rendered) == entries(&other.rendered)
+            && entries(&self.text_covers) == entries(&other.text_covers)
+            && entries(&self.text_areas) == entries(&other.text_areas)
+            && entries(&self.own_covers) == entries(&other.own_covers)
+    }
+
     pub fn fill(&self, board: &Board, going: impl Fn() -> bool + Sync) {
         let texts = board_texts(board);
         self.texts.get_or_init(|| hit_boxes(board, &texts));

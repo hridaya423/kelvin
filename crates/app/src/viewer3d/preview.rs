@@ -152,7 +152,7 @@ impl State {
         std::thread::Builder::new()
             .name("kelvin-footprint-3d".into())
             .spawn(move || {
-                let _ = send.send(build(board, project, cfg, colors, &cache, &AtomicU8::new(0)));
+                let _ = send.send(build(Arc::new(board), project, cfg, colors, &cache, &AtomicU8::new(0)));
                 if let Some(waker) = waker {
                     waker();
                 }

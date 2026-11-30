@@ -290,12 +290,15 @@ pub fn finish_later(s: &State, geometry: &Arc<PickGeometry>, decided: Decided) -
     Some(finish(host.pcb, host.board, decided))
 }
 
-pub fn warm_later(s: &State, at: V2, accuracy: f64) -> Option<Receiver<()>> {
+pub fn under(s: &State, at: V2, accuracy: f64) -> Vec<(Handle, f64)> {
+    host(s).map_or_else(Vec::new, |host| s.canvases[host.canvas].scene.hit_test(at, accuracy.round() as i32))
+}
+
+pub fn warm_later(s: &State, at: V2, accuracy: f64, under: &[(Handle, f64)]) -> Option<Receiver<()>> {
     let host = host(s).filter(|host| !host.footprint_editor && s.engine.is_some())?;
     let (pcb, board) = (host.pcb, host.board);
     let reach = accuracy.round() as i32;
-    let scene = &s.canvases[host.canvas].scene;
-    let mut items: Vec<ItemId> = scene.hit_test(at, reach).into_iter().filter_map(|(h, _)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
+    let mut items: Vec<ItemId> = under.iter().copied().filter_map(|(h, _)| pcb.item_of(h).and_then(engine_item)).filter(|item| matches!(item, ItemId::Zone(_) | ItemId::Drawing(_))).collect();
     items.extend(text_box_hits(board, pcb.geometry(), at, reach));
     for (f, footprint) in board.footprints.iter().enumerate() {
         let Some((lo, hi)) = pcb.footprint_box(f, true) else { continue };
@@ -325,6 +328,10 @@ pub fn point(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Picked {
 }
 
 pub fn gather(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Gathered {
+    gather_under(s, at, accuracy, mods, &under(s, at, accuracy))
+}
+
+pub fn gather_under(s: &State, at: V2, accuracy: f64, mods: Modifiers, under: &[(Handle, f64)]) -> Gathered {
     let Some(host) = host(s) else { return Gathered::Picked(Picked::default()) };
     let (pcb, board) = (host.pcb, host.board);
     let scene = &s.canvases[host.canvas].scene;
@@ -343,7 +350,7 @@ pub fn gather(s: &State, at: V2, accuracy: f64, mods: Modifiers) -> Gathered {
     };
     let mut inside_hull: HashMap<usize, bool> = HashMap::new();
     let mut accurate = |f: usize| *inside_hull.entry(f).or_insert_with(|| pcb.geometry().hit_test_accurate(board, f, at, reach).unwrap_or(true));
-    for (h, distance) in scene.hit_test(at, reach) {
+    for &(h, distance) in under {
         let Some(item) = pcb.item_of(h).and_then(engine_item) else { continue };
         if item.parent_footprint().is_some_and(|f| !footprint_shown(&host, f)) {
             continue;
@@ -916,12 +923,46 @@ impl Editor for BoardEditor {
     fn moving(&self, s: &State) -> Moving {
         let Some(host) = host(s) else { return Moving::default() };
         let (pcb, board) = (host.pcb, host.board);
+        if pcb.holds_board(board) {
+            return moving_of_painted(&host, &s.selected);
+        }
         let painted: Vec<(Painted, ItemId)> = board_items(board).into_iter().filter_map(|p| Some((p, engine_item(p)?))).collect();
         let picked: BTreeSet<ItemId> = painted.iter().map(|&(_, item)| item).filter(|&item| s.selected.contains(&item.uuid(board))).map(|item| host.top(item)).collect();
         let (locked, kept): (BTreeSet<ItemId>, BTreeSet<ItemId>) = picked.into_iter().partition(|&item| !host.footprint_editor && locked(board, item));
         let handles = painted.iter().filter(|&&(_, item)| kept.contains(&host.top(item))).flat_map(|&(p, _)| pcb.handles(p).iter().copied()).collect();
         Moving { ids: kept.iter().map(|item| item.uuid(board)).collect(), handles, locked: locked.len() }
     }
+}
+
+fn board_order(item: Painted) -> (u8, usize, u8, usize) {
+    match item {
+        Painted::Track(i) => (0, i, 0, 0),
+        Painted::Drawing(i) => (1, i, 0, 0),
+        Painted::Zone(i) => (2, i, 0, 0),
+        Painted::Point(i) => (3, i, 0, 0),
+        Painted::Footprint(f) => (4, f, 0, 0),
+        Painted::FpPad(f, i) => (4, f, 1, i),
+        Painted::FpDrawing(f, i) => (4, f, 2, i),
+        Painted::FpField(f, i) => (4, f, 3, i),
+        Painted::FpZone(f, i) => (4, f, 4, i),
+        Painted::FpPoint(f, i) => (4, f, 5, i),
+        Painted::BoardOutline => (5, 0, 0, 0),
+    }
+}
+
+fn moving_of_painted(host: &Host, selected: &HashSet<Kiid>) -> Moving {
+    let (pcb, board) = (host.pcb, host.board);
+    let picked: BTreeSet<ItemId> = selected
+        .iter()
+        .flat_map(|id| pcb.painted(id).iter().filter_map(|&p| engine_item(p)).filter(move |item| item.uuid(board) == *id))
+        .map(|item| host.top(item))
+        .collect();
+    let (locked, kept): (BTreeSet<ItemId>, BTreeSet<ItemId>) = picked.into_iter().partition(|&item| !host.footprint_editor && locked(board, item));
+    let mut moved: Vec<Painted> = kept.iter().flat_map(|&top| pcb.painted(&top.uuid(board)).iter().copied().filter(move |&p| engine_item(p).is_some_and(|item| host.top(item) == top))).collect();
+    moved.sort_by_key(|&p| board_order(p));
+    moved.dedup();
+    let handles = moved.into_iter().flat_map(|p| pcb.handles(p).iter().copied()).collect();
+    Moving { ids: kept.iter().map(|item| item.uuid(board)).collect(), handles, locked: locked.len() }
 }
 
 pub fn kind(board: &Board, item: ItemId) -> BoardKind {

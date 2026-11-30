@@ -76,7 +76,7 @@ fn check_rules(engine: &Engine, args: &Args) -> Result<Value, CommandError> {
     let host = PcbExprHost;
     let text = match engine.design().board.as_ref() {
         Some((path, board)) => {
-            let mut board = board.clone();
+            let mut board = crate::pcb::board::Board::clone(board);
             crate::pcb::text_vars::set_project(&mut board, path);
             crate::pcb::drc::engine::expand_rules_text(&board, args.text("text"))
         }

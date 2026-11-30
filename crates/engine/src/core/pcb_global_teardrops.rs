@@ -237,7 +237,7 @@ fn edit_teardrops(commit: &mut Commit, args: &Args) -> Result<(), CommandError> 
         round_defaults: pad_defaults(file, true),
         rect_defaults: pad_defaults(file, false),
     };
-    let mut filled = board.clone();
+    let mut filled = crate::pcb::board::Board::clone(board);
     let remove_all = action == Action::RemoveAll;
     if targets.vias || remove_all {
         for (slot, original) in filled.tracks.iter_mut().zip(&board.tracks) {

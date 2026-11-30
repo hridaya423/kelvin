@@ -274,7 +274,7 @@ fn shown(values: &Values, name: &str) -> bool {
 }
 
 fn selected_zone<'a>(s: &'a State, ids: &[String]) -> Option<&'a Zone> {
-    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| board)?;
+    let board = s.engine.as_ref()?.design().board.as_ref().map(|(_, board)| &**board)?;
     board.zones.iter().find(|zone| ids.iter().any(|id| *id == zone.uuid.to_string()))
 }
 

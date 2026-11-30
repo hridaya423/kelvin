@@ -432,7 +432,7 @@ impl State {
             Ok(files) => {
                 let names: Vec<String> = files.iter().filter_map(|file| file.file_name()).map(|name| name.to_string_lossy().into_owned()).collect();
                 self.toast("Saved", names.join(", "), false);
-                self.refresh(false);
+                self.refresh(crate::shell::BoardChange::None);
             }
             Err(error) => self.toast("Not saved", error.to_string(), false),
         }
@@ -653,7 +653,7 @@ impl State {
                 if !applied.diff.is_empty() {
                     self.toast(applied.description, "The library holds the change. Save writes it.", true);
                 }
-                self.refresh(false);
+                self.refresh(crate::shell::BoardChange::None);
                 Ok(())
             }
             Err(error) => {
@@ -870,7 +870,7 @@ pub fn scene(s: &mut State, name: &str) {
             if let Some(engine) = s.engine.as_mut() {
                 let _ = engine.apply_batch(&[call]);
             }
-            s.refresh(false);
+            s.refresh(crate::shell::BoardChange::None);
         }
         "selected" | "selected-field" | "selected-all" | "tool-pin" | "tool-rectangle" | "tool-circle" | "tool-arc" | "tool-lines" | "tool-polygon" | "tool-textbox" | "tool-anchor" => {
             s.open_library_symbol("Device:R".into(), true);

@@ -92,7 +92,7 @@ pub(super) fn opaque_fill(i: &Instance) -> Option<Px> {
 /// The two bands of a rounded rectangle's opaque fill: the wide one leaves out the corners'
 /// reach at the top and bottom, the tall one at the left and right. Away from a corner, the
 /// distance to the shape (and to a rounded clip) is the distance to the nearer straight edge.
-fn opaque_bands(i: &Instance) -> Option<[Px; 2]> {
+pub(super) fn opaque_bands(i: &Instance) -> Option<[Px; 2]> {
     let plain = i.params[1] == KIND_RECT && i.fill[3] == 1.0 && i.fade[..3] == [0; 3] && i.uv[2] >= 0.0;
     if !plain { return None; }
     let clip_corner = if i.fade[3] == 0 { 0.0 } else { super::unpack_clip_radii(i.fade[3]).iter().fold(0.0f32, |m, r| m.max(corner_extent(*r))) };

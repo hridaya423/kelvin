@@ -221,7 +221,8 @@ impl Renderer {
         let preview = self.target.is_some() && self.board.as_ref().is_some_and(|b| b.fresh && self.target == Some((b.format, b.linear)));
         let opening = self.board.is_none();
         let split = continuing || (reuse.is_none() && parts > 1 && (preview || opening));
-        if split && !continuing && !still && preview {
+        let over = reuse.is_none() && full_ms > budget_ms;
+        if (split || over) && !continuing && !still && preview {
             self.base = None;
             self.exact_due = true;
             return;

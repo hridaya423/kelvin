@@ -1,9 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rayon::prelude::*;
 
 use kelvin_engine::kiid::Kiid;
 use kelvin_engine::pcb::board::Board;
+use kelvin_engine::pcb::footprint::Footprint;
 
 use super::*;
 
@@ -12,24 +13,19 @@ const LOD_SLACK: f64 = 1e-6;
 #[derive(Clone)]
 pub(super) struct Built {
     view: ViewOptions,
-    plain: bool,
     pixels_per_nm: f64,
     uuids: Vec<Kiid>,
 }
 
 impl Built {
-    pub(super) fn of(board: &Board, inputs: &Inputs, view: &ViewOptions, pixels_per_nm: f64) -> Built {
-        Built { view: view.clone(), plain: plain(inputs), pixels_per_nm, uuids: top_uuids(board) }
+    pub(super) fn of(board: &Board, view: &ViewOptions, pixels_per_nm: f64) -> Built {
+        Built { view: view.clone(), pixels_per_nm, uuids: top_uuids(board) }
     }
 }
 
 fn same_painting(a: &ViewOptions, b: &ViewOptions) -> bool {
     (&a.display, &a.visibility, a.active_layer, a.high_contrast, a.flipped) == (&b.display, &b.visibility, b.active_layer, b.high_contrast, b.flipped)
         && (&a.net_color_index, &a.selected_footprints, &a.forced_transparency) == (&b.net_color_index, &b.selected_footprints, &b.forced_transparency)
-}
-
-fn plain(inputs: &Inputs) -> bool {
-    inputs.unconnected.is_empty() && inputs.clearance.is_empty() && inputs.net_names.is_empty()
 }
 
 fn top_uuids(board: &Board) -> Vec<Kiid> {
@@ -40,7 +36,7 @@ fn top_uuids(board: &Board) -> Vec<Kiid> {
     tracks.chain(drawings).chain(zones).chain(points).chain(board.footprints.iter().map(|f| f.uuid)).collect()
 }
 
-fn footprint_items(board: &Board, f: usize) -> impl Iterator<Item = ItemId> {
+pub fn footprint_items(board: &Board, f: usize) -> impl Iterator<Item = ItemId> {
     let fp = &board.footprints[f];
     let pads = (0..fp.pads.len()).map(move |i| ItemId::FpPad(f, i));
     let drawings = (0..fp.drawings.len()).map(move |i| ItemId::FpDrawing(f, i));
@@ -50,94 +46,252 @@ fn footprint_items(board: &Board, f: usize) -> impl Iterator<Item = ItemId> {
     std::iter::once(ItemId::Footprint(f)).chain(pads).chain(drawings).chain(fields).chain(zones).chain(points)
 }
 
-impl BoardScene {
-    pub fn rebuild(mut old: BoardScene, board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> BoardScene {
-        let Some(repaint) = old.repaint_for(board, inputs, &view, pixels_per_nm, changed) else {
-            drop(old);
-            return BoardScene::build(board, inputs, view, pixels_per_nm);
-        };
-        old.scene.settle();
-        let built = BoardScene::build_with(board, inputs, view, pixels_per_nm, |bs, items| bs.copied_runs(&old, board, inputs, items, &repaint));
-        std::thread::spawn(move || drop(old));
-        built
+fn part_uuids(fp: &Footprint) -> impl Iterator<Item = Kiid> + '_ {
+    std::iter::once(fp.uuid).chain(fp.pads.iter().map(|p| p.uuid)).chain(fp.drawings.iter().map(|d| d.uuid())).chain(fp.zones.iter().map(|z| z.uuid)).chain(fp.points.iter().map(|p| p.uuid))
+}
+
+fn part_counts(fp: &Footprint) -> [usize; 5] {
+    [fp.pads.len(), fp.drawings.len(), fp.fields.len(), fp.zones.len(), fp.points.len()]
+}
+
+#[derive(Default)]
+struct Remap {
+    tops: [Vec<Option<usize>>; 5],
+    shifted: bool,
+}
+
+impl Remap {
+    fn of(&self, item: ItemId) -> Option<ItemId> {
+        let [tracks, drawings, zones, points, footprints] = &self.tops;
+        let at = |list: &Vec<Option<usize>>, i: usize| list.get(i).copied().flatten();
+        Some(match item {
+            ItemId::Track(i) => ItemId::Track(at(tracks, i)?),
+            ItemId::Drawing(i) => ItemId::Drawing(at(drawings, i)?),
+            ItemId::Zone(i) => ItemId::Zone(at(zones, i)?),
+            ItemId::Point(i) => ItemId::Point(at(points, i)?),
+            ItemId::Footprint(f) => ItemId::Footprint(at(footprints, f)?),
+            ItemId::FpPad(f, i) => ItemId::FpPad(at(footprints, f)?, i),
+            ItemId::FpDrawing(f, i) => ItemId::FpDrawing(at(footprints, f)?, i),
+            ItemId::FpField(f, i) => ItemId::FpField(at(footprints, f)?, i),
+            ItemId::FpZone(f, i) => ItemId::FpZone(at(footprints, f)?, i),
+            ItemId::FpPoint(f, i) => ItemId::FpPoint(at(footprints, f)?, i),
+            ItemId::BoardOutline => ItemId::BoardOutline,
+        })
+    }
+}
+
+struct Plan {
+    remap: Remap,
+    released: HashSet<ItemId>,
+    painted: HashSet<ItemId>,
+    again: HashMap<ItemId, ItemId>,
+}
+
+struct Pairing<'a> {
+    wanted: &'a HashSet<Kiid>,
+    found: HashSet<Kiid>,
+    plan: Plan,
+}
+
+impl Pairing<'_> {
+    fn note(&mut self, uuid: Kiid) -> bool {
+        let wanted = self.wanted.contains(&uuid);
+        if wanted {
+            self.found.insert(uuid);
+        }
+        wanted
     }
 
-    fn repaint_for(&self, board: &Board, inputs: &Inputs, view: &ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Option<HashSet<ItemId>> {
-        let built = &self.built;
-        if !plain(inputs) || !built.plain || !same_painting(&built.view, view) || built.uuids != top_uuids(board) {
+    fn pair(&mut self, kind: usize, old: &[Kiid], new: &[Kiid], item: fn(usize) -> ItemId) -> Option<()> {
+        let at: HashMap<Kiid, usize> = old.iter().enumerate().map(|(i, &uuid)| (uuid, i)).collect();
+        let fresh: HashSet<Kiid> = new.iter().copied().collect();
+        if at.len() != old.len() || fresh.len() != new.len() {
             return None;
         }
-        let items = board_items(board);
-        if items.len() != self.items.len() || !items.iter().all(|item| self.items.contains_key(item)) {
+        let mut map = vec![None; old.len()];
+        for (j, uuid) in new.iter().enumerate() {
+            let wanted = self.note(*uuid);
+            match at.get(uuid) {
+                Some(&i) if !wanted => {
+                    map[i] = Some(j);
+                    self.plan.remap.shifted |= i != j;
+                }
+                Some(&i) => {
+                    self.plan.again.insert(item(i), item(j));
+                }
+                None => {
+                    self.plan.painted.insert(item(j));
+                }
+            }
+        }
+        for (i, uuid) in old.iter().enumerate() {
+            if !fresh.contains(uuid) {
+                self.note(*uuid);
+                self.plan.released.insert(item(i));
+            }
+        }
+        self.plan.remap.shifted |= old.len() != new.len();
+        self.plan.remap.tops[kind] = map;
+        Some(())
+    }
+
+    fn pair_footprints(&mut self, old: &Board, new: &Board) -> Option<()> {
+        let at: HashMap<Kiid, usize> = old.footprints.iter().enumerate().map(|(i, fp)| (fp.uuid, i)).collect();
+        let fresh: HashSet<Kiid> = new.footprints.iter().map(|fp| fp.uuid).collect();
+        if at.len() != old.footprints.len() || fresh.len() != new.footprints.len() {
+            return None;
+        }
+        let mut map = vec![None; old.footprints.len()];
+        for (g, fp) in new.footprints.iter().enumerate() {
+            let touched_new = part_uuids(fp).fold(false, |touched, uuid| self.note(uuid) | touched);
+            match at.get(&fp.uuid) {
+                Some(&f) => {
+                    let touched_old = part_uuids(&old.footprints[f]).fold(false, |touched, uuid| self.note(uuid) | touched);
+                    if part_counts(&old.footprints[f]) != part_counts(fp) {
+                        self.plan.released.extend(footprint_items(old, f));
+                        self.plan.painted.extend(footprint_items(new, g));
+                    } else if touched_new || touched_old {
+                        self.plan.again.extend(footprint_items(old, f).zip(footprint_items(new, g)));
+                    } else {
+                        map[f] = Some(g);
+                        self.plan.remap.shifted |= f != g;
+                    }
+                }
+                None => self.plan.painted.extend(footprint_items(new, g)),
+            }
+        }
+        for (f, fp) in old.footprints.iter().enumerate() {
+            if !fresh.contains(&fp.uuid) {
+                part_uuids(fp).for_each(|uuid| {
+                    self.note(uuid);
+                });
+                self.plan.released.extend(footprint_items(old, f));
+            }
+        }
+        self.plan.remap.shifted |= old.footprints.len() != new.footprints.len();
+        self.plan.remap.tops[4] = map;
+        Some(())
+    }
+}
+
+impl BoardScene {
+    pub fn patched(mut self, old_board: &Board, board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Result<BoardScene, BoardScene> {
+        let Some(plan) = self.plan(old_board, board, &view, pixels_per_nm, changed) else { return Err(self) };
+        self.scene.clear_emphasis();
+        self.scene.redraw_whole();
+        let old_items = std::mem::take(&mut self.items);
+        for item in &plan.released {
+            self.drop_shapes(old_items.get(item).map_or(&[][..], |e| e.handles.as_slice()));
+        }
+        let remap = &plan.remap;
+        let kept = |item: &ItemId| !plan.released.contains(item) && !plan.again.contains_key(item);
+        self.items = Arc::new(old_items.par_iter().filter(|(item, _)| kept(item)).map(|(&item, e)| (remap.of(item).expect("a kept item has a place on the new board"), e.clone())).collect());
+        if remap.shifted {
+            Arc::make_mut(&mut self.owners).par_iter_mut().for_each(|owner| *owner = owner.and_then(|item| remap.of(item)));
+        }
+        self.view = view;
+        self.settings = BoardScene::settings_for(&self.view);
+        self.pixels_per_nm = pixels_per_nm;
+        self.scene.lod_scale = view_scale(pixels_per_nm) as f32;
+        self.scene.faint_alpha = self.settings.faint_text_alpha as f32;
+        let again: HashMap<ItemId, ItemId> = plan.again.iter().map(|(&old, &new)| (new, old)).collect();
+        let order: Vec<ItemId> = board_items(board).into_iter().filter(|item| plan.painted.contains(item) || again.contains_key(item)).collect();
+        let painted: Vec<Painted> = order.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
+        let mut placed = Vec::new();
+        for (item, painted) in order.into_iter().zip(painted) {
+            match again.get(&item).map(|old| &old_items[old]) {
+                Some(entry) if self.fits(entry, &painted) => self.rewrite(item, entry, painted),
+                Some(entry) => {
+                    self.drop_shapes(&entry.handles);
+                    placed.push((item, painted));
+                }
+                None => placed.push((item, painted)),
+            }
+        }
+        for (item, painted) in placed {
+            self.commit(item, painted);
+        }
+        std::thread::spawn(move || drop(old_items));
+        self.bounds = self.items.par_iter().filter_map(|(_, e)| e.bounds).reduce_with(|a, b| join_bounds(Some(a), b));
+        self.board_page = BoardPage::of(board, self.view.drawing_sheet.clone(), &self.view.file_name);
+        self.built = Built::of(board, &self.view, pixels_per_nm);
+        self.repainted.clear();
+        self.restyle();
+        Ok(self)
+    }
+
+    fn drop_shapes(&mut self, handles: &[Handle]) {
+        let owners = Arc::make_mut(&mut self.owners);
+        for &h in handles {
+            self.scene.remove(h);
+            owners[h.0 as usize] = None;
+        }
+    }
+
+    pub(super) fn fits(&self, entry: &Entry, painted: &Painted) -> bool {
+        entry.handles.len() == painted.prims.len()
+            && entry.handles.iter().zip(&painted.prims).enumerate().all(|(k, (&h, prim))| {
+                let (layer, prims, tris) = self.scene.shape_of(h);
+                let (new_prims, new_tris) = painted.encoded.part(k);
+                let key = (prim.layer, Paint { net_color: u16::from(prim.paint.net_color != 0), ..prim.paint });
+                self.layers.get(&key) == Some(&layer) && (prims, tris) == (new_prims.len(), new_tris.len())
+            })
+    }
+
+    pub(super) fn rewrite(&mut self, item: ItemId, entry: &Entry, painted: Painted) {
+        let mut images = painted.images.iter().peekable();
+        for (k, (&h, prim)) in entry.handles.iter().zip(&painted.prims).enumerate() {
+            let image = images.next_if(|(at, _)| *at == k).map(|(_, shape)| shape);
+            self.scene.rewrite_encoded(h, image, &painted.encoded, k, prim.lod, prim.fade, u32::from(prim.paint.net_color));
+        }
+        if entry.handles.iter().any(|h| self.owners.get(h.0 as usize).copied().flatten() != Some(item)) {
+            let owners = Arc::make_mut(&mut self.owners);
+            entry.handles.iter().for_each(|h| owners[h.0 as usize] = Some(item));
+        }
+        let (_, deps, bounds) = painted.items[0];
+        if !self.items.get(&item).is_some_and(|known| known.handles == entry.handles && known.deps == deps && known.bounds == bounds) {
+            Arc::make_mut(&mut self.items).insert(item, Entry { handles: entry.handles.clone(), deps, bounds });
+        }
+    }
+
+    fn plan(&self, old: &Board, board: &Board, view: &ViewOptions, pixels_per_nm: f64, changed: &[Kiid]) -> Option<Plan> {
+        let built = &self.built;
+        if !same_painting(&built.view, view) || built.uuids != top_uuids(old) {
             return None;
         }
         let wanted: HashSet<Kiid> = changed.iter().copied().collect();
-        let mut found: HashSet<Kiid> = HashSet::new();
-        let mut repaint = self.repainted.clone();
-        repaint.insert(ItemId::BoardOutline);
+        let plan = Plan { remap: Remap::default(), released: HashSet::new(), painted: HashSet::new(), again: HashMap::new() };
+        let mut pairing = Pairing { wanted: &wanted, found: HashSet::new(), plan };
+        let tracks = |b: &Board| b.tracks.iter().map(|t| t.uuid()).collect::<Vec<Kiid>>();
+        let drawings = |b: &Board| b.drawings.iter().map(|d| d.uuid()).collect::<Vec<Kiid>>();
+        let zones = |b: &Board| b.zones.iter().map(|z| z.uuid).collect::<Vec<Kiid>>();
+        let points = |b: &Board| b.points.iter().map(|p| p.uuid).collect::<Vec<Kiid>>();
+        pairing.pair(0, &tracks(old), &tracks(board), ItemId::Track)?;
+        pairing.pair(1, &drawings(old), &drawings(board), ItemId::Drawing)?;
+        pairing.pair(2, &zones(old), &zones(board), ItemId::Zone)?;
+        pairing.pair(3, &points(old), &points(board), ItemId::Point)?;
+        pairing.pair_footprints(old, board)?;
+        if pairing.found.len() != wanted.len() {
+            return None;
+        }
+        let mut plan = pairing.plan;
+        let mut repaint: Vec<ItemId> = self.repainted.iter().copied().collect();
+        repaint.push(ItemId::BoardOutline);
         if built.pixels_per_nm != pixels_per_nm {
             let (a, b) = (view_scale(built.pixels_per_nm), view_scale(pixels_per_nm));
             let (lo, hi) = (a.min(b) * (1.0 - LOD_SLACK), a.max(b) * (1.0 + LOD_SLACK));
             let crossing = |entry: &Entry| entry.handles.iter().any(|&h| (lo..=hi).contains(&f64::from(self.scene.lod_of(h))));
             repaint.extend(self.items.par_iter().filter(|(_, entry)| crossing(entry)).map(|(&item, _)| item).collect::<Vec<ItemId>>());
         }
-        let mut mark = |uuid: Kiid, item: ItemId, repaint: &mut HashSet<ItemId>| {
-            if wanted.contains(&uuid) {
-                found.insert(uuid);
-                repaint.insert(item);
+        for item in repaint {
+            if plan.released.contains(&item) || plan.again.contains_key(&item) || !self.items.contains_key(&item) {
+                continue;
             }
-        };
-        board.tracks.iter().enumerate().for_each(|(i, t)| mark(t.uuid(), ItemId::Track(i), &mut repaint));
-        board.drawings.iter().enumerate().for_each(|(i, d)| mark(d.uuid(), ItemId::Drawing(i), &mut repaint));
-        board.zones.iter().enumerate().for_each(|(i, z)| mark(z.uuid, ItemId::Zone(i), &mut repaint));
-        board.points.iter().enumerate().for_each(|(i, p)| mark(p.uuid, ItemId::Point(i), &mut repaint));
-        for (f, fp) in board.footprints.iter().enumerate() {
-            let parts = std::iter::once(fp.uuid).chain(fp.pads.iter().map(|p| p.uuid)).chain(fp.drawings.iter().map(|d| d.uuid())).chain(fp.zones.iter().map(|z| z.uuid)).chain(fp.points.iter().map(|p| p.uuid));
-            let hits: Vec<Kiid> = parts.filter(|uuid| wanted.contains(uuid)).collect();
-            if !hits.is_empty() {
-                found.extend(hits);
-                repaint.extend(footprint_items(board, f));
+            if let Some(new) = plan.remap.of(item) {
+                plan.again.insert(item, new);
             }
         }
-        (found.len() == wanted.len()).then_some(repaint)
-    }
-
-    fn copied_runs(&self, old: &BoardScene, board: &Board, inputs: &Inputs, items: &[ItemId], repaint: &HashSet<ItemId>) -> Vec<Painted> {
-        let mut keys: Vec<Option<(i32, Paint)>> = vec![None; old.scene.layer_count()];
-        for (&key, &id) in &old.layers {
-            keys[id.0 as usize] = Some(key);
-        }
-        items
-            .par_chunks(RUN_ITEMS)
-            .map(|run| {
-                let mut out = Painted::default();
-                for &item in run {
-                    if repaint.contains(&item) {
-                        self.paint_into(board, inputs, item, &mut out);
-                    } else {
-                        old.copy_into(item, &keys, &mut out);
-                    }
-                }
-                out
-            })
-            .collect()
-    }
-
-    fn copy_into(&self, item: ItemId, keys: &[Option<(i32, Paint)>], out: &mut Painted) {
-        let entry = &self.items[&item];
-        for &handle in &entry.handles {
-            let placed = self.scene.placed(handle);
-            let (layer, paint) = keys[placed.layer.0 as usize].expect("an item's shape lies on a board layer");
-            if let Some(image) = placed.image {
-                out.images.push((out.prims.len(), image));
-            }
-            out.prims.push(PaintedPrim { layer, paint: Paint { net_color: placed.tint as u16, ..paint }, lod: f64::from(placed.lod[0]), fade: f64::from(placed.lod[1]) });
-            out.encoded.push_encoded(placed.prims, placed.tris);
-        }
-        out.items.push((entry.handles.len(), entry.deps, entry.bounds));
-        if let Some(b) = entry.bounds {
-            out.bounds = Some(join_bounds(out.bounds, b));
-        }
+        Some(plan)
     }
 }
 
@@ -160,8 +314,14 @@ mod tests {
         edited
     }
 
+    fn patch(old: &Board, board: &Board, view: &ViewOptions, built: f64, zoom: f64, changed: &[Kiid]) -> BoardScene {
+        let plain = Inputs::default();
+        let scene = BoardScene::build(old, &plain, view.clone(), built);
+        scene.patched(old, board, &plain, view.clone(), zoom, changed).unwrap_or_else(|_| panic!("the edit is patched"))
+    }
+
     #[test]
-    fn a_scene_rebuilt_from_the_old_one_after_an_edit_of_items_equals_a_whole_build() {
+    fn a_scene_patched_after_an_edit_draws_the_content_of_a_whole_build() {
         let board = kelvin_engine::pcb::parse_board(include_str!("../color_preview_board.kicad_pcb")).expect("the preview board parses");
         let plain = Inputs::default();
         let zoom = 2e-5;
@@ -169,33 +329,35 @@ mod tests {
         let edited = moved(&board, f, V2::new(1_270_000, -635_000));
         let (fp, track) = (edited.footprints[f].uuid, edited.tracks[0].uuid());
         let pad = edited.footprints[f].pads[0].uuid;
+        let mut deleted = board.clone();
+        deleted.footprints.remove(f);
+        deleted.tracks.remove(0);
+        let removed = [board.footprints[f].uuid, board.tracks[0].uuid()];
         for flipped in [false, true] {
             let view = ViewOptions { flipped, ..ViewOptions::default() };
-            let whole = BoardScene::build(&edited, &plain, view.clone(), zoom).digest();
-            let old = BoardScene::build(&board, &plain, view.clone(), zoom);
-            let stale = BoardScene::build(&board, &plain, view.clone(), zoom).digest();
-            assert_ne!(stale, whole, "the edit changes the scene, flipped {flipped}");
-            assert!(old.repaint_for(&edited, &plain, &view, zoom, &[fp, track]).is_some(), "an edit of items is rebuilt in place");
-            assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[fp, track]).digest(), whole, "footprint and track, flipped {flipped}");
-            let old = BoardScene::build(&board, &plain, view.clone(), zoom);
-            assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[pad, track]).digest(), whole, "named by its pad, flipped {flipped}");
+            let whole = |b: &Board, z: f64| BoardScene::build(b, &plain, view.clone(), z).drawn_digest();
+            assert_ne!(whole(&board, zoom), whole(&edited, zoom), "the edit changes the scene, flipped {flipped}");
+            assert_eq!(patch(&board, &edited, &view, zoom, zoom, &[fp, track]).drawn_digest(), whole(&edited, zoom), "footprint and track, flipped {flipped}");
+            assert_eq!(patch(&board, &edited, &view, zoom, zoom, &[pad, track]).drawn_digest(), whole(&edited, zoom), "named by its pad, flipped {flipped}");
             for other in [zoom / 1000.0, zoom / 50.0, zoom / 4.0, zoom * 6.0, zoom * 200.0] {
-                let old = BoardScene::build(&board, &plain, view.clone(), zoom);
-                let wanted = BoardScene::build(&edited, &plain, view.clone(), other).digest();
-                assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), other, &[fp, track]).digest(), wanted, "built at {zoom}, rebuilt at {other}, flipped {flipped}");
+                assert_eq!(patch(&board, &edited, &view, zoom, other, &[fp, track]).drawn_digest(), whole(&edited, other), "built at {zoom}, patched at {other}, flipped {flipped}");
             }
+            let gone = patch(&board, &deleted, &view, zoom, zoom, &removed);
+            assert_eq!(gone.drawn_digest(), whole(&deleted, zoom), "a footprint and a track deleted, flipped {flipped}");
+            let back = gone.patched(&deleted, &board, &plain, view.clone(), zoom, &removed).unwrap_or_else(|_| panic!("the undo is patched"));
+            assert_eq!(back.drawn_digest(), whole(&board, zoom), "the delete undone, flipped {flipped}");
+            let again = back.patched(&board, &edited, &plain, view.clone(), zoom, &[fp, track]).unwrap_or_else(|_| panic!("a move after the undo is patched"));
+            assert_eq!(again.drawn_digest(), whole(&edited, zoom), "a move after the undo, flipped {flipped}");
             let styled = ViewOptions { palette: Palette::KiCadClassic, opacity: Opacities { zone: 0.3, ..Opacities::default() }, ..view.clone() };
             let old = BoardScene::build(&board, &plain, styled, zoom);
-            assert!(old.repaint_for(&edited, &plain, &view, zoom, &[fp, track]).is_some(), "colours do not change the painting");
-            assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[fp, track]).digest(), whole, "built with other colours, flipped {flipped}");
+            assert_eq!(old.patched(&board, &edited, &plain, view.clone(), zoom, &[fp, track]).unwrap_or_else(|_| panic!("colours do not change the painting")).drawn_digest(), whole(&edited, zoom), "built with other colours, flipped {flipped}");
             let mut old = BoardScene::build(&board, &plain, view.clone(), zoom);
             old.set_selected_footprints(&board, &plain, [board.footprints[f].uuid].into_iter().collect());
-            assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[fp, track]).digest(), whole, "with a selection painted after the build, flipped {flipped}");
+            assert_eq!(old.patched(&board, &edited, &plain, view.clone(), zoom, &[fp, track]).unwrap_or_else(|_| panic!("a selection painted after the build")).drawn_digest(), whole(&edited, zoom), "with a selection painted after the build, flipped {flipped}");
             let old = BoardScene::build(&board, &plain, view.clone(), zoom);
-            assert!(old.repaint_for(&edited, &plain, &view, zoom, &[Kiid::default()]).is_none(), "an unknown id falls back to a whole build");
-            assert_eq!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[Kiid::default()]).digest(), whole, "fallback, flipped {flipped}");
-            let old = BoardScene::build(&board, &plain, view.clone(), zoom);
-            assert_ne!(BoardScene::rebuild(old, &edited, &plain, view.clone(), zoom, &[fp]).digest(), whole, "a change left out of the list stays stale: the list decides");
+            assert!(old.patched(&board, &edited, &plain, view.clone(), zoom, &[Kiid::default()]).is_err(), "an unknown id falls back to a whole build");
+            let stale = patch(&board, &edited, &view, zoom, zoom, &[fp]).drawn_digest();
+            assert_ne!(stale, whole(&edited, zoom), "a change left out of the list stays stale: the list decides");
         }
     }
 }

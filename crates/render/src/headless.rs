@@ -644,6 +644,74 @@ mod tests {
     }
 
     #[test]
+    fn a_board_scene_patched_on_a_thread_after_deletes_undos_and_moves_draws_the_pixels_of_a_whole_build() {
+        use kelvin_engine::core::pcb_item::{move_item, BoardItem};
+        use kelvin_engine::pcb::board::Board;
+
+        use crate::pcb::{BoardScene, Inputs, ViewOptions};
+        use crate::scene::{Emphasis, Handle};
+
+        let board = kelvin_engine::pcb::parse_board(include_str!("color_preview_board.kicad_pcb")).expect("the preview board parses");
+        let plain = Inputs::default();
+        let f = board.footprints.iter().position(|fp| fp.reference() == "R74").expect("R74 is on the board");
+        let mut deleted = board.clone();
+        deleted.footprints.remove(f);
+        deleted.tracks.remove(0);
+        let removed = vec![board.footprints[f].uuid, board.tracks[0].uuid()];
+        let mut moved = board.clone();
+        let mut item = BoardItem::Footprint((*moved.footprints[f]).clone());
+        move_item(&mut item, V2::new(2_540_000, -1_270_000));
+        let BoardItem::Footprint(footprint) = item else { unreachable!("a footprint stays a footprint") };
+        moved.footprints[f] = footprint.into();
+        let steps: [(&Board, &Board, Vec<kelvin_engine::kiid::Kiid>); 3] = [(&board, &deleted, removed.clone()), (&deleted, &board, removed), (&board, &moved, vec![board.footprints[f].uuid])];
+        let size = (240, 160);
+        for flipped in [false, true] {
+            let view = ViewOptions { flipped, ..ViewOptions::default() };
+            let probe = BoardScene::build(&board, &plain, view.clone(), 1e-5);
+            let (lo, hi) = probe.bounds().expect("the board has bounds");
+            let pixels_per_nm = f64::from(size.0) / f64::from(hi.x - lo.x).max(f64::from(hi.y - lo.y) * 1.5);
+            let camera = Camera { center: [(f64::from(lo.x) + f64::from(hi.x)) / 2.0, (f64::from(lo.y) + f64::from(hi.y)) / 2.0], pixels_per_nm };
+            let mut builder = BoardScene::build(&board, &plain, view.clone(), pixels_per_nm);
+            let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
+            let mut waiting: Option<Scene> = None;
+            let mut step = |frame: usize, shown: &mut Scene| {
+                if let (3, Some(new)) = (frame, waiting.take()) {
+                    let uploaded = std::mem::replace(shown, new);
+                    shown.inherit_upload(uploaded);
+                }
+                let k = match frame {
+                    1 => 0,
+                    2 => 1,
+                    4 => 2,
+                    _ => return,
+                };
+                let (old, new, ids) = &steps[k];
+                let mut copy = builder.clone();
+                copy.scene = shown.clone();
+                let uploaded = shown.clone();
+                let mut patched = copy.patched(old, new, &plain, view.clone(), pixels_per_nm, ids).unwrap_or_else(|_| panic!("step {k} is patched"));
+                patched.scene.share_with(&uploaded);
+                drop(uploaded);
+                let new_scene = std::mem::replace(&mut patched.scene, Scene::new([0.0; 3]));
+                builder = patched;
+                if frame == 2 {
+                    (0..400).for_each(|h| shown.set_emphasis(Handle(h), Emphasis::Hidden));
+                    waiting = Some(new_scene);
+                } else {
+                    let uploaded = std::mem::replace(shown, new_scene);
+                    shown.inherit_upload(uploaded);
+                }
+            };
+            let patched = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 8], size, false, None, false);
+            let whole_of = |b: &Board| render_rgba(&BoardScene::build(b, &plain, view.clone(), pixels_per_nm).scene, &camera, size);
+            let (before, whole) = (whole_of(&board), whole_of(&moved));
+            let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+            assert!(differ(&before, &whole) > 20, "the move changes the picture, flipped {flipped}");
+            assert_eq!(differ(&patched, &whole), 0, "pixels that differ between the patched scenes and a whole build, flipped {flipped}");
+        }
+    }
+
+    #[test]
     fn a_drag_drawn_with_the_moving_offset_equals_the_shapes_moved_one_by_one_in_picture_hits_and_queries() {
         let size = (120, 80);
         let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };

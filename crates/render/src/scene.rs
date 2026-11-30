@@ -8,6 +8,7 @@ use kelvin_engine::geom::V2;
 use crate::encode::{self, GpuPrim, GpuTri, KIND_ARC, KIND_EDGE, KIND_SEGMENT};
 use crate::hit::{self, HitIndex, join};
 
+mod digest;
 mod pool;
 
 pub(crate) use pool::Pool;
@@ -86,13 +87,7 @@ impl Encoded {
         self.ends.push((self.prims.len(), self.tris.len()));
     }
 
-    pub(crate) fn push_encoded(&mut self, prims: &[GpuPrim], tris: &[GpuTri]) {
-        self.prims.extend_from_slice(prims);
-        self.tris.extend_from_slice(tris);
-        self.ends.push((self.prims.len(), self.tris.len()));
-    }
-
-    fn part(&self, k: usize) -> (&[GpuPrim], &[GpuTri]) {
+    pub(crate) fn part(&self, k: usize) -> (&[GpuPrim], &[GpuTri]) {
         let (prims, tris) = self.ends[k];
         let (prims_start, tris_start) = if k == 0 { (0, 0) } else { self.ends[k - 1] };
         (&self.prims[prims_start..prims], &self.tris[tris_start..tris])
@@ -412,6 +407,52 @@ impl Scene {
         handle
     }
 
+    pub(crate) fn shape_of(&self, handle: Handle) -> (LayerId, usize, usize) {
+        let slot = &self.slots[handle.0 as usize];
+        (LayerId(slot.layer), slot.prims.len(), slot.tris.len())
+    }
+
+    pub(crate) fn rewrite_encoded(&mut self, handle: Handle, image: Option<&Shape>, encoded: &Encoded, k: usize, lod: f64, fade: f64, tint: u32) {
+        let id = handle.0;
+        let (prims, tris) = encoded.part(k);
+        self.scratch_prims.clear();
+        self.scratch_prims.extend(prims.iter().map(|p| GpuPrim { shape: id, ..*p }));
+        self.scratch_tris.clear();
+        self.scratch_tris.extend(tris.iter().map(|t| GpuTri { shape: id, ..*t }));
+        let lod = [lod as f32, fade as f32];
+        let slot = self.slots[id as usize].clone();
+        let had_image = self.layers[slot.layer as usize].images.iter().any(|placed| placed.handle == id);
+        let (old_prims, old_tris) = self.elements(id);
+        let same = bytemuck::cast_slice::<GpuPrim, u8>(old_prims) == bytemuck::cast_slice::<GpuPrim, u8>(&self.scratch_prims)
+            && bytemuck::cast_slice::<GpuTri, u8>(old_tris) == bytemuck::cast_slice::<GpuTri, u8>(&self.scratch_tris)
+            && self.lods.items[id as usize] == lod
+            && self.tints.items[id as usize] == tint
+            && !had_image
+            && image.is_none();
+        if same {
+            return;
+        }
+        self.settle();
+        self.damage_slot(id);
+        let target = &mut self.layers[slot.layer as usize];
+        let prims = target.prims.rewrite(slot.prims.clone(), &self.scratch_prims);
+        let tris = target.tris.rewrite(slot.tris.clone(), &self.scratch_tris);
+        if (&prims, &tris) != (&slot.prims, &slot.tris) {
+            Arc::make_mut(&mut self.slots)[id as usize] = Slot { layer: slot.layer, prims, tris, bounds: None };
+        }
+        if had_image || image.is_some() {
+            self.place_image(slot.layer, id, image);
+        }
+        self.place_box(id);
+        if self.lods.items[id as usize] != lod {
+            self.lods.write(id, lod);
+        }
+        if self.tints.items[id as usize] != tint {
+            self.tints.write(id, tint);
+        }
+        self.damage_slot(id);
+    }
+
     fn zoomed_out(&self, id: u32) -> bool {
         self.lod_scale <= self.lods.items[id as usize][0]
     }
@@ -444,7 +485,9 @@ impl Scene {
     fn place_box(&mut self, id: u32) {
         let (prims, tris) = self.elements(id);
         let bounds = prims.iter().map(hit::prim_bounds).chain(tris.iter().map(hit::tri_bounds)).reduce(join);
-        Arc::make_mut(&mut self.slots)[id as usize].bounds = bounds;
+        if self.slots[id as usize].bounds != bounds {
+            Arc::make_mut(&mut self.slots)[id as usize].bounds = bounds;
+        }
         if self.index.get().is_none() {
             return;
         }
@@ -688,14 +731,6 @@ impl Scene {
         self.lods.items[handle.0 as usize][0]
     }
 
-    pub(crate) fn placed(&self, handle: Handle) -> Placed<'_> {
-        let id = handle.0;
-        let (prims, tris) = self.elements(id);
-        let layer = self.slots[id as usize].layer;
-        let image = self.layers[layer as usize].images.iter().find(|placed| placed.handle == id).map(|placed| Shape::Image { min: placed.min, max: placed.max, image: placed.image.clone() });
-        Placed { layer: LayerId(layer), prims, tris, lod: self.lods.items[id as usize], tint: self.tints.items[id as usize], image }
-    }
-
     pub fn bounds(&self, handle: Handle) -> Option<(V2, V2)> {
         let (lo, hi) = self.slots[handle.0 as usize].bounds?;
         let by = if self.is_moving(handle.0) { self.moved() } else { V2::ZERO };
@@ -755,60 +790,18 @@ impl Scene {
         self.damage.replace(Vec::new())
     }
 
-    pub fn digest(&self) -> Vec<u64> {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let floats = |h: &mut DefaultHasher, values: &[f32]| values.iter().for_each(|v| v.to_bits().hash(h));
-        let mut out: Vec<u64> = self
-            .layers
-            .iter()
-            .map(|layer| {
-                let mut h = DefaultHasher::new();
-                floats(&mut h, &layer.style.color);
-                floats(&mut h, &[layer.style.opacity]);
-                layer.style.visible.hash(&mut h);
-                layer.palette.iter().for_each(|c| floats(&mut h, c));
-                bytemuck::cast_slice::<GpuPrim, u8>(&layer.prims.items).hash(&mut h);
-                bytemuck::cast_slice::<GpuTri, u8>(&layer.tris.items).hash(&mut h);
-                layer.prims.live.hash(&mut h);
-                layer.tris.live.hash(&mut h);
-                layer.prims.free.hash(&mut h);
-                layer.tris.free.hash(&mut h);
-                merge_dirty(layer.prims.dirty.clone()).hash(&mut h);
-                merge_dirty(layer.tris.dirty.clone()).hash(&mut h);
-                for placed in &layer.images {
-                    (placed.handle, placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba).hash(&mut h);
-                }
-                layer.knockout.map(|k| (k.group, k.clear)).hash(&mut h);
-                layer.diff.hash(&mut h);
-                h.finish()
-            })
-            .collect();
-        let mut h = DefaultHasher::new();
-        floats(&mut h, &self.background);
-        floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
-        (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
-        for slot in self.slots.iter() {
-            (slot.layer, &slot.prims, &slot.tris, slot.bounds).hash(&mut h);
+    pub fn clear_emphasis(&mut self) {
+        self.settle();
+        let lit: Vec<u32> = self.emphasis.items.par_iter().enumerate().filter(|(_, word)| **word != 0).map(|(k, _)| k as u32).collect();
+        for word in lit {
+            self.emphasis.write(word, 0);
         }
-        self.emphasis.items.hash(&mut h);
-        self.lods.items.iter().for_each(|l| floats(&mut h, l));
-        self.tints.items.hash(&mut h);
-        (merge_dirty(self.emphasis.dirty.clone()), merge_dirty(self.lods.dirty.clone()), merge_dirty(self.tints.dirty.clone())).hash(&mut h);
-        out.push(h.finish());
-        out
+        self.layers.iter_mut().for_each(|layer| layer.highlighted.clear());
+        self.dim_normal = false;
     }
 
-    pub fn digest_drawn(&self) -> Vec<u64> {
-        let mut drawn = self.clone();
-        for pool in [&mut drawn.emphasis.dirty, &mut drawn.tints.dirty] {
-            pool.clear();
-        }
-        drawn.lods.dirty.clear();
-        for layer in &mut drawn.layers {
-            layer.prims.dirty.clear();
-            layer.tris.dirty.clear();
-        }
-        drawn.digest()
+    pub(crate) fn redraw_whole(&mut self) {
+        self.damage = None;
     }
 
     pub fn share_with(&mut self, base: &Scene) {
@@ -829,12 +822,9 @@ impl Scene {
             layer.prims.inherit(&mut old.prims);
             layer.tris.inherit(&mut old.tris);
             let same = |a: &PlacedImage, b: &PlacedImage| (a.handle, a.min, a.max) == (b.handle, b.min, b.max) && Arc::ptr_eq(&a.image, &b.image);
-            if layer.images.len() == old.images.len() && layer.images.iter().zip(&old.images).all(|(a, b)| same(a, b)) {
-                layer.images_dirty = old.images_dirty;
-            }
-            if layer.palette == old.palette {
-                layer.palette_dirty = old.palette_dirty;
-            }
+            let same_images = layer.images.len() == old.images.len() && layer.images.iter().zip(&old.images).all(|(a, b)| same(a, b));
+            layer.images_dirty = if same_images { old.images_dirty } else { true };
+            layer.palette_dirty = if layer.palette == old.palette { old.palette_dirty } else { true };
         }
         std::thread::spawn(move || drop(uploaded));
     }
@@ -885,15 +875,6 @@ impl Clone for Scene {
             moving: self.moving.clone(),
         }
     }
-}
-
-pub(crate) struct Placed<'a> {
-    pub(crate) layer: LayerId,
-    pub(crate) prims: &'a [GpuPrim],
-    pub(crate) tris: &'a [GpuTri],
-    pub(crate) lod: [f32; 2],
-    pub(crate) tint: u32,
-    pub(crate) image: Option<Shape>,
 }
 
 #[cfg(test)]

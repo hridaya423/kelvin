@@ -8,6 +8,8 @@ mod page;
 pub mod paint;
 mod rebuild;
 
+pub use rebuild::footprint_items;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -201,13 +203,9 @@ pub(crate) fn shape_bounds(shape: &Shape) -> (V2, V2) {
 
 impl BoardScene {
     pub fn build(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64) -> BoardScene {
-        BoardScene::build_with(board, inputs, view, pixels_per_nm, |bs, items| bs.paint_runs(board, inputs, items))
-    }
-
-    fn build_with(board: &Board, inputs: &Inputs, view: ViewOptions, pixels_per_nm: f64, runs: impl FnOnce(&BoardScene, &[ItemId]) -> Vec<Painted>) -> BoardScene {
         let settings = BoardScene::settings_for(&view);
         let board_page = BoardPage::of(board, view.drawing_sheet.clone(), &view.file_name);
-        let built = rebuild::Built::of(board, inputs, &view, pixels_per_nm);
+        let built = rebuild::Built::of(board, &view, pixels_per_nm);
         let mut bs = BoardScene {
             scene: Scene::new(rgb(&settings.background)),
             view,
@@ -225,7 +223,7 @@ impl BoardScene {
         bs.scene.lod_scale = view_scale(pixels_per_nm) as f32;
         bs.scene.faint_alpha = bs.settings.faint_text_alpha as f32;
         let items = board_items(board);
-        let runs = runs(&bs, &items);
+        let runs = bs.paint_runs(board, inputs, &items);
         bs.commit_all(&items, &runs);
         bs.restyle();
         bs
@@ -289,6 +287,37 @@ impl BoardScene {
         out
     }
 
+    pub fn drawn_digest(&self) -> Vec<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let contents = self.scene.slot_contents();
+        let mut by_layer: Vec<Vec<u64>> = vec![Vec::new(); self.scene.layer_count()];
+        contents.iter().flatten().for_each(|&(layer, h)| by_layer[layer as usize].push(h));
+        let drawn: Vec<bool> = by_layer.iter().map(|shapes| !shapes.is_empty()).collect();
+        let mut names: HashMap<u32, (i32, Option<Paint>)> = self.layers.iter().map(|(&(layer, paint), id)| (id.0, (layer, Some(paint)))).collect();
+        names.extend(self.page.layers().into_iter().filter(|id| drawn[id.0 as usize]).enumerate().map(|(k, id)| (id.0, (k as i32, None))));
+        let name = |layer: u32| names.get(&layer).copied().expect("a drawn layer belongs to the board or the page");
+        let mut layers: Vec<((i32, Option<Paint>), u64, Vec<u64>)> = by_layer
+            .into_iter()
+            .enumerate()
+            .filter(|(_, shapes)| !shapes.is_empty())
+            .map(|(i, mut shapes)| {
+                shapes.sort_unstable();
+                (name(i as u32), self.scene.layer_look(i), shapes)
+            })
+            .collect();
+        layers.sort_unstable();
+        let order: Vec<(i32, Option<Paint>)> = self.scene.draw_order().into_iter().filter(|&i| drawn[i]).map(|i| name(i as u32)).collect();
+        let shape = |h: &Handle| contents[h.0 as usize].map(|(layer, content)| (name(layer), content));
+        let mut items: Vec<_> = self.items.iter().map(|(item, e)| (*item, e.handles.iter().map(shape).collect::<Vec<_>>(), e.deps, e.bounds)).collect();
+        items.sort_unstable();
+        let hash = |value: &dyn Fn(&mut DefaultHasher)| {
+            let mut h = DefaultHasher::new();
+            value(&mut h);
+            h.finish()
+        };
+        vec![hash(&|h| layers.hash(h)), hash(&|h| order.hash(h)), hash(&|h| items.hash(h)), hash(&|h| self.bounds.hash(h)), self.scene.look()]
+    }
+
     pub fn set_emphasis(&mut self, item: ItemId, emphasis: Emphasis) {
         if let Some(e) = self.items.get(&item) {
             for &h in &e.handles {
@@ -342,8 +371,14 @@ impl BoardScene {
 
     pub fn update_item(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
         self.repainted.insert(item);
-        self.release(item);
-        self.paint(board, inputs, item);
+        let painted = self.painted(board, inputs, item);
+        match self.items.get(&item).cloned() {
+            Some(entry) if self.fits(&entry, &painted) => self.rewrite(item, &entry, painted),
+            _ => {
+                self.release(item);
+                self.commit(item, painted);
+            }
+        }
     }
 
     fn release(&mut self, item: ItemId) {
@@ -443,7 +478,7 @@ impl BoardScene {
         }
     }
 
-    fn commit(&mut self, item: ItemId, painted: Painted) {
+    fn insert_painted(&mut self, painted: &Painted) -> Vec<Handle> {
         let mut handles = Vec::with_capacity(painted.prims.len());
         let mut images = painted.images.iter().peekable();
         for (k, prim) in painted.prims.iter().enumerate() {
@@ -455,22 +490,29 @@ impl BoardScene {
             if tint != 0 {
                 self.scene.set_tint(handle, tint);
             }
-            let owners = Arc::make_mut(&mut self.owners);
-            if owners.len() <= handle.0 as usize {
-                owners.resize(handle.0 as usize + 1, None);
-            }
-            owners[handle.0 as usize] = Some(item);
             handles.push(handle);
         }
+        handles
+    }
+
+    pub fn show_items(&mut self, board: &Board, inputs: &Inputs, items: &[ItemId]) -> Vec<Handle> {
+        let painted: Vec<Painted> = items.par_iter().map(|&item| self.painted(board, inputs, item)).collect();
+        painted.iter().flat_map(|painted| self.insert_painted(painted)).collect()
+    }
+
+    fn commit(&mut self, item: ItemId, painted: Painted) {
+        let handles = self.insert_painted(&painted);
+        let owners = Arc::make_mut(&mut self.owners);
+        if let Some(&last) = handles.iter().max()
+            && owners.len() <= last.0 as usize
+        {
+            owners.resize(last.0 as usize + 1, None);
+        }
+        handles.iter().for_each(|h| owners[h.0 as usize] = Some(item));
         if let Some(b) = painted.bounds {
             self.bounds = Some(join_bounds(self.bounds, b));
         }
         Arc::make_mut(&mut self.items).insert(item, Entry { handles, deps: painted.items[0].1, bounds: painted.items[0].2 });
-    }
-
-    fn paint(&mut self, board: &Board, inputs: &Inputs, item: ItemId) {
-        let painted = self.painted(board, inputs, item);
-        self.commit(item, painted);
     }
 
     fn repaint_where(&mut self, board: &Board, inputs: &Inputs, keep: impl Fn(&Entry) -> bool) {

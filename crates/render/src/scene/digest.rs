@@ -1,0 +1,101 @@
+use std::collections::HashSet;
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use super::*;
+
+impl Scene {
+    pub fn digest(&self) -> Vec<u64> {
+        let floats = |h: &mut DefaultHasher, values: &[f32]| values.iter().for_each(|v| v.to_bits().hash(h));
+        let mut out: Vec<u64> = self
+            .layers
+            .iter()
+            .map(|layer| {
+                let mut h = DefaultHasher::new();
+                floats(&mut h, &layer.style.color);
+                floats(&mut h, &[layer.style.opacity]);
+                layer.style.visible.hash(&mut h);
+                layer.palette.iter().for_each(|c| floats(&mut h, c));
+                bytemuck::cast_slice::<GpuPrim, u8>(&layer.prims.items).hash(&mut h);
+                bytemuck::cast_slice::<GpuTri, u8>(&layer.tris.items).hash(&mut h);
+                layer.prims.live.hash(&mut h);
+                layer.tris.live.hash(&mut h);
+                layer.prims.free.hash(&mut h);
+                layer.tris.free.hash(&mut h);
+                merge_dirty(layer.prims.dirty.clone()).hash(&mut h);
+                merge_dirty(layer.tris.dirty.clone()).hash(&mut h);
+                for placed in &layer.images {
+                    (placed.handle, placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba).hash(&mut h);
+                }
+                layer.knockout.map(|k| (k.group, k.clear)).hash(&mut h);
+                layer.diff.hash(&mut h);
+                h.finish()
+            })
+            .collect();
+        let mut h = DefaultHasher::new();
+        floats(&mut h, &self.background);
+        floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
+        (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
+        for slot in self.slots.iter() {
+            (slot.layer, &slot.prims, &slot.tris, slot.bounds).hash(&mut h);
+        }
+        self.emphasis.items.hash(&mut h);
+        self.lods.items.iter().for_each(|l| floats(&mut h, l));
+        self.tints.items.hash(&mut h);
+        (merge_dirty(self.emphasis.dirty.clone()), merge_dirty(self.lods.dirty.clone()), merge_dirty(self.tints.dirty.clone())).hash(&mut h);
+        out.push(h.finish());
+        out
+    }
+
+    pub fn digest_drawn(&self) -> Vec<u64> {
+        let mut drawn = self.clone();
+        for pool in [&mut drawn.emphasis.dirty, &mut drawn.tints.dirty] {
+            pool.clear();
+        }
+        drawn.lods.dirty.clear();
+        for layer in &mut drawn.layers {
+            layer.prims.dirty.clear();
+            layer.tris.dirty.clear();
+        }
+        drawn.digest()
+    }
+
+    pub(crate) fn slot_contents(&self) -> Vec<Option<(u32, u64)>> {
+        let free: HashSet<u32> = self.free_slots.iter().copied().collect();
+        (0..self.slots.len() as u32)
+            .into_par_iter()
+            .map(|id| {
+                if free.contains(&id) {
+                    return None;
+                }
+                let layer = self.slots[id as usize].layer;
+                let (prims, tris) = self.elements(id);
+                let mut h = DefaultHasher::new();
+                prims.iter().for_each(|p| bytemuck::bytes_of(&GpuPrim { shape: 0, ..*p }).hash(&mut h));
+                tris.iter().for_each(|t| bytemuck::bytes_of(&GpuTri { shape: 0, ..*t }).hash(&mut h));
+                self.lods.items[id as usize].map(f32::to_bits).hash(&mut h);
+                self.tints.items[id as usize].hash(&mut h);
+                ((self.emphasis.items[id as usize / 4] >> ((id % 4) * 8)) & 0xFF).hash(&mut h);
+                let image = self.layers[layer as usize].images.iter().find(|placed| placed.handle == id);
+                image.map(|placed| (placed.min, placed.max, placed.image.width, placed.image.height, &placed.image.rgba)).hash(&mut h);
+                Some((layer, h.finish()))
+            })
+            .collect()
+    }
+
+    pub(crate) fn layer_look(&self, layer: usize) -> u64 {
+        let layer = &self.layers[layer];
+        let mut h = DefaultHasher::new();
+        layer.style.color.map(f32::to_bits).hash(&mut h);
+        (layer.style.opacity.to_bits(), layer.style.visible, layer.knockout.map(|k| (k.group, k.clear)), layer.diff).hash(&mut h);
+        layer.palette.iter().for_each(|c| c.map(f32::to_bits).hash(&mut h));
+        h.finish()
+    }
+
+    pub(crate) fn look(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        self.background.map(f32::to_bits).hash(&mut h);
+        [self.lod_scale, self.faint_alpha, self.min_line_px].map(f32::to_bits).hash(&mut h);
+        (self.dim_normal, self.mirror).hash(&mut h);
+        h.finish()
+    }
+}

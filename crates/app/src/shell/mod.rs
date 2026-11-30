@@ -490,6 +490,7 @@ pub struct State {
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
+    net_colors: Option<board_display::NetColors>,
     saving: Option<Saving>,
     library_load: Option<library_load::LibraryLoad>,
     pub waker: Option<Waker>,
@@ -743,6 +744,7 @@ impl State {
             report: None,
             connecting: None,
             rebuilding: None,
+            net_colors: None,
             saving: None,
             library_load: None,
             waker: None,
@@ -1182,27 +1184,40 @@ impl State {
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
         let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
         let rules = self.ratsnest_rules();
+        let emphasis = self.board_emphasis();
         let canvas = &mut self.canvases[BOARD];
         if in_background {
             let carry = match (&change, self.pcb.as_mut()) {
                 (BoardChange::Items(ids), Some(old)) => old.carry(board, ids, &mut canvas.scene),
                 _ => None,
             };
-            if carry.is_none()
-                && let Some(mut old) = self.pcb.take()
-            {
-                old.hide_removed(&mut canvas.scene, board);
-                drop_later(old);
-            }
-            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, uploaded: canvas.scene.clone() };
+            let carry = match (carry, self.pcb.take()) {
+                (Some(carry), old) => {
+                    self.pcb = old;
+                    Some(carry)
+                }
+                (None, Some(mut old)) => {
+                    let carry = match &change {
+                        BoardChange::Items(ids) => Some(old.hand_over(&mut canvas.scene, board, ids)),
+                        _ => {
+                            old.hide_removed(&mut canvas.scene, board);
+                            None
+                        }
+                    };
+                    drop_later(old);
+                    carry
+                }
+                (None, None) => None,
+            };
+            let job = Rebuild { snapshot: board.clone(), view, viewport: canvas.viewport(), margin: FIT_MARGIN, carry, rules, emphasis, uploaded: canvas.scene.clone() };
             self.connecting = None;
             return Some(job);
         }
         let carried = match (change, self.pcb.take()) {
             (BoardChange::Items(ids), Some(mut old)) => {
-                let carry = old.carry(board, &ids, &mut canvas.scene);
+                let carry = old.carry(board, &ids, &mut canvas.scene).unwrap_or_else(|| old.hand_over(&mut canvas.scene, board, &ids));
                 drop_later(old);
-                carry.map(|carry| carry.carried(board))
+                Some(carry.carried(board))
             }
             (_, old) => {
                 drop_later(old);
@@ -1231,10 +1246,10 @@ impl State {
         if !all().any(|change| change.document == name || project.as_deref() == Some(change.document.as_str())) {
             return BoardChange::None;
         }
-        if project.as_deref().is_some_and(|project| all().any(|change| change.document == project)) || diff.added.iter().chain(&diff.removed).any(|change| change.document == name) {
+        if project.as_deref().is_some_and(|project| all().any(|change| change.document == project)) {
             return BoardChange::Whole;
         }
-        let ids: Option<Vec<Kiid>> = diff.modified.iter().filter(|change| change.document == name).map(|change| Kiid::parse(&change.id)).collect();
+        let ids: Option<Vec<Kiid>> = all().filter(|change| change.document == name).map(|change| Kiid::parse(&change.id)).collect();
         ids.map_or(BoardChange::Whole, BoardChange::Items)
     }
 

@@ -5,7 +5,7 @@ use kelvin_render::pcb::paint::board_outline_loops;
 use kelvin_render::pcb::{BoardScene, Inputs, ViewOptions};
 use kelvin_render::{render_timings, Camera};
 
-const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--grow (with --resize: the window grows by 6 x 4 px each frame)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)] [--rebuild REF,dx,dy (mm; move footprint REF and the first track, then compare BoardScene::rebuild with a whole build: digests and times, no GPU)]";
+const USAGE: &str = "usage: pcb_bench <board.kicad_pcb> [--size WxH] [--frames N] [--zoom F (fit zoom times F, centred)] [--pan PX (camera moves by PX on every other frame; 0 draws a still view)] [--builds N] [--digest out.txt (write the scene digest and skip the GPU)] [--zoom-steps N (a zoom gesture of N frames, then the rest)] [--resize N (a resize of N frames, then the rest)] [--grow (with --resize: the window grows by 6 x 4 px each frame)] [--split (spread a full draw that is over the frame budget over frames)] [--select x0,y0,x1,y1 (mm; the shapes in the box are highlighted and normal on alternate frames)] [--move x0,y0,x1,y1 (mm; the shapes in the box move by 0.1 mm and back on alternate frames)] [--dim (dim the shapes that are not highlighted, as with a selection)] [--keep x0,y0,x1,y1 (mm; the shapes in the box stay highlighted, as an item selected before)] [--trace (print the GPU time of every frame)] [--first (with --select: dimming turns on and off with the selection, as a first selection and a deselection)] [--rebuild REF,dx,dy (mm; move footprint REF and the first track, then delete REF, and compare BoardScene::patched with a whole build: drawn digests and times, no GPU)]";
 
 fn mm_box(value: &str) -> (V2, V2) {
     let v: Vec<i32> = value.split(',').map(|s| (s.parse::<f64>().expect("box number") * 1e6).round() as i32).collect();
@@ -32,28 +32,36 @@ fn rebuild_bench(board: &kelvin_engine::pcb::board::Board, spec: &str, options: 
         edited.tracks[0] = track;
         changed.push(edited.tracks[0].uuid());
     }
+    let mut deleted = board.clone();
+    deleted.footprints.remove(f);
+    let removed = [board.footprints[f].uuid];
     let ms = |started: Instant| started.elapsed().as_secs_f64() * 1e3;
-    let (mut wholes, mut rebuilds) = (Vec::new(), Vec::new());
-    let mut equal = true;
+    let (mut wholes, mut moves, mut deletes) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut moved_equal, mut deleted_equal) = (true, true);
+    let gone = BoardScene::build(&deleted, &plain, options.clone(), zoom).drawn_digest();
     for _ in 0..rounds {
         let old = BoardScene::build(board, &plain, options.clone(), zoom);
         let started = Instant::now();
         let whole = BoardScene::build(&edited, &plain, options.clone(), zoom);
         wholes.push(ms(started));
         let started = Instant::now();
-        let rebuilt = BoardScene::rebuild(old, &edited, &plain, options.clone(), zoom, &changed);
-        rebuilds.push(ms(started));
-        equal &= rebuilt.digest() == whole.digest();
+        let patched = old.patched(board, &edited, &plain, options.clone(), zoom, &changed).unwrap_or_else(|_| panic!("the move is patched"));
+        moves.push(ms(started));
+        moved_equal &= patched.drawn_digest() == whole.drawn_digest();
+        let old = BoardScene::build(board, &plain, options.clone(), zoom);
+        let started = Instant::now();
+        let patched = old.patched(board, &deleted, &plain, options.clone(), zoom, &removed).unwrap_or_else(|_| panic!("the delete is patched"));
+        deletes.push(ms(started));
+        deleted_equal &= patched.drawn_digest() == gone;
     }
-    let fresh = BoardScene::build(board, &plain, options.clone(), zoom);
-    let unchanged = BoardScene::rebuild(BoardScene::build(board, &plain, options.clone(), zoom), board, &plain, options, zoom, &[]);
     println!(
-        "rebuild of {} after moving {} and a track: digest equal to a whole build {equal}; whole build {:.0?} ms, rebuild {:.0?} ms; rebuild with nothing changed equal {}",
+        "patch of {} footprints: move of {} and a track: drawn digest equal to a whole build {moved_equal}; delete of {}: equal {deleted_equal}; whole build {:.0?} ms, move patch {:.0?} ms, delete patch {:.0?} ms",
         board.footprints.len(),
         parts[0],
+        parts[0],
         wholes,
-        rebuilds,
-        unchanged.digest() == fresh.digest()
+        moves,
+        deletes
     );
 }
 

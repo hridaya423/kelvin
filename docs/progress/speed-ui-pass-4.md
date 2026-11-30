@@ -114,7 +114,7 @@ The part that varies is the layer encode: it correlates with the whole UI time a
   - RTX 4070 Ti: 0 different pixels in each of the 14 (`a8-4070` against `s22-4070`). The start against a second start run: 0 in each of the 14.
   - UHD 770: 0 different pixels in 13 of the 14. `drag`: 138 pixels. The UHD `drag` case is not repeatable: two runs of the start program differ by 156 pixels, and two runs of the final program by 173.
   - Files: `D:/kelvin/build/run-speed-rune/snaps4/` (`s22-UHD`, `s22b-UHD`, `s22-4070`, `s22b-4070`, `a8-UHD`, `a8b-UHD`, `a8-4070`).
-- `cargo test --profile perf -p kelvin-app --no-fail-fast`: see the last line of this section.
+- `cargo test --profile perf -p kelvin-app --no-fail-fast`: 1,525 passed, 1 failed (the known `a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`), 24 ignored.
 - `cargo check --profile perf --workspace --all-targets`: passes (2 min 53 s).
 
 ### Snapshots that I judged
@@ -133,4 +133,4 @@ The part that varies is the layer encode: it correlates with the whole UI time a
 
 ## Tests
 
-`cargo test --profile perf -p kelvin-app --no-fail-fast` on `e8e120e84`: RESULT_PENDING
+`cargo test --profile perf -p kelvin-app --no-fail-fast` on `e8e120e84`: 1,525 passed, 1 failed, 24 ignored (274.65 s). The failure is the known `select_actions_tests::a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`. The same result on `6bc453761` (225.19 s).

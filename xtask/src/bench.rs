@@ -218,6 +218,9 @@ pub fn run(args: &[&str]) -> ExitCode {
                 let program = if kelvin_side { Command::new(&kelvin) } else { crate::kicad_cli::command() };
                 let sample = run_job(program, job, board, boards, &scratch, options.timeout);
                 println!("{} | {} | {} | warm-up | {:.2} s | {}", job.name, board.unwrap_or("-"), if kelvin_side { "kelvin" } else { "kicad" }, sample.seconds, sample.status.text());
+                if matches!(sample.status, Status::Timeout) {
+                    if kelvin_side { row.kelvin.add(&sample) } else { row.kicad.add(&sample) }
+                }
             }
             for _ in 0..options.runs {
                 for kelvin_side in [false, true] {
@@ -477,29 +480,37 @@ fn add_phases(rows: &mut BTreeMap<String, Row>, sample: &Sample, kelvin_side: bo
     }
 }
 
+fn timed_out(rows: &BTreeMap<String, Row>, kelvin_side: bool) -> bool {
+    rows.values().any(|row| matches!((if kelvin_side { &row.kelvin } else { &row.kicad }).status, Some(Status::Timeout)))
+}
+
 fn pcb_phases(board: &str, boards: &Path, phases_program: &Path, scratch: &Path, options: &Options) -> Vec<Row> {
     let path = boards.join(board).join(format!("{board}.kicad_pcb"));
     let mut rows = phase_rows(board, &PCB_PHASES, "phase");
     for run in 0..=options.runs {
         let label = if run == 0 { "warm-up | " } else { "" };
-        let _ = fs::remove_dir_all(scratch);
-        let _ = fs::create_dir_all(scratch.join("out"));
-        let (interpreter, environment) = crate::kicad_cli::python();
-        let mut python = Command::new(interpreter);
-        python.arg("-I").arg(PHASE_SCRIPT).arg(&path).envs(environment);
-        let sample = measure(python, &scratch.join("out"), scratch, options.timeout);
-        println!("phases | {board} | kicad | {label}{:.2} s | {}", sample.seconds, sample.status.text());
-        if run > 0 {
-            add_phases(&mut rows, &sample, false);
+        if !timed_out(&rows, false) {
+            let _ = fs::remove_dir_all(scratch);
+            let _ = fs::create_dir_all(scratch.join("out"));
+            let (interpreter, environment) = crate::kicad_cli::python();
+            let mut python = Command::new(interpreter);
+            python.arg("-I").arg(PHASE_SCRIPT).arg(&path).envs(environment);
+            let sample = measure(python, &scratch.join("out"), scratch, options.timeout);
+            println!("phases | {board} | kicad | {label}{:.2} s | {}", sample.seconds, sample.status.text());
+            if run > 0 || matches!(sample.status, Status::Timeout) {
+                add_phases(&mut rows, &sample, false);
+            }
         }
-        let _ = fs::remove_dir_all(scratch);
-        let _ = fs::create_dir_all(scratch.join("out"));
-        let mut kelvin = Command::new(phases_program);
-        kelvin.args(["bench-phases", "pcb"]).arg(&path).arg(scratch.join("out").join("drc.rpt"));
-        let sample = measure(kelvin, &scratch.join("out"), scratch, options.timeout);
-        println!("phases | {board} | kelvin | {label}{:.2} s | {}", sample.seconds, sample.status.text());
-        if run > 0 {
-            add_phases(&mut rows, &sample, true);
+        if !timed_out(&rows, true) {
+            let _ = fs::remove_dir_all(scratch);
+            let _ = fs::create_dir_all(scratch.join("out"));
+            let mut kelvin = Command::new(phases_program);
+            kelvin.args(["bench-phases", "pcb"]).arg(&path).arg(scratch.join("out").join("drc.rpt"));
+            let sample = measure(kelvin, &scratch.join("out"), scratch, options.timeout);
+            println!("phases | {board} | kelvin | {label}{:.2} s | {}", sample.seconds, sample.status.text());
+            if run > 0 || matches!(sample.status, Status::Timeout) {
+                add_phases(&mut rows, &sample, true);
+            }
         }
     }
     if let Some(row) = rows.get_mut("drc") {
@@ -514,13 +525,16 @@ fn sch_phases(board: &str, boards: &Path, phases_program: &Path, scratch: &Path,
     let path = boards.join(board).join(format!("{board}.kicad_sch"));
     let mut rows = phase_rows(board, &SCH_PHASES, "derived");
     for run in 0..=options.runs {
+        if timed_out(&rows, true) {
+            break;
+        }
         let _ = fs::remove_dir_all(scratch);
         let _ = fs::create_dir_all(scratch.join("out"));
         let mut kelvin = Command::new(phases_program);
         kelvin.args(["bench-phases", "sch"]).arg(&path);
         let sample = measure(kelvin, &scratch.join("out"), scratch, options.timeout);
         println!("phases | {board} | kelvin | {}{:.2} s | {}", if run == 0 { "warm-up | " } else { "" }, sample.seconds, sample.status.text());
-        if run > 0 {
+        if run > 0 || matches!(sample.status, Status::Timeout) {
             add_phases(&mut rows, &sample, true);
         }
     }
@@ -711,7 +725,7 @@ fn report(rows: &mut Vec<Row>, machine: &Machine, options: &Options, elapsed: Du
     md.push_str(&format!("- Command: `{COMMAND}`\n"));
     md.push_str("- Kelvin: `perf` profile. KiCad: 10.0.8 `kicad-cli`, and KiCad's Python for the `phase` rows. Boards: copies on drive C.\n");
     md.push_str("- Kind: `process` = whole process (start, load, work, write) on both sides; `phase` = in-process timers on both sides; `derived` = KiCad's time is a difference of process times (see the notes).\n");
-    md.push_str("- Each job and side runs once as a warm-up before the timed runs; the warm-up is not counted.\n");
+    md.push_str("- Each job and side runs once as a warm-up before the timed runs; the warm-up is not counted. A side whose warm-up times out has no timed runs and is marked as a timeout.\n");
     md.push_str("- Ratio = Kelvin / KiCad; under 1.0 means Kelvin is faster. Peak memory: peak working set of each side's process (`phase` rows: KiCad's Python process and Kelvin's xtask). Memory ratio = Kelvin / KiCad, for `process` rows.\n\n");
     md.push_str("| Job | Board | Kind | KiCad | Kelvin | Ratio | KiCad peak memory | Kelvin peak memory | Memory ratio |\n| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |\n");
     let ratio_text = |ratio: Option<f64>| ratio.map_or("n/a".into(), |ratio| format!("{ratio:.2}"));

@@ -24,6 +24,7 @@ use crate::sexpr::{ParseError, ParseErrorKind};
 
 use super::super::board::Board;
 use super::super::component_class::{combined_component_classes, ComponentClassSettings};
+use super::super::connectivity::algo::cache_zone_triangulations;
 use super::super::connectivity::{build_connectivity, ConnectivityData};
 use super::super::design_settings::BoardDesignSettings;
 use super::super::export::jobs::{absolute, ensure_path_exists, full_output_path, JobOutcome, ERR_INVALID_INPUT_FILE, ERR_INVALID_OUTPUT_CONFLICT, OK};
@@ -140,17 +141,27 @@ impl DrcBoard {
     pub fn load(path: &Path) -> Result<DrcBoard, String> {
         let mut board = read_board(path)?;
         text_vars::set_project(&mut board, path);
-        let project = fs::read_to_string(absolute(path).with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok());
+        let (project, ()) = rayon::join(
+            || fs::read_to_string(absolute(path).with_extension("kicad_pro")).ok().and_then(|text| ProjectFile::parse(&text).ok()),
+            || cache_zone_triangulations(&board),
+        );
         Ok(DrcBoard::new(path, board, project))
     }
 
     pub fn new(path: &Path, mut board: Board, project: Option<ProjectFile>) -> DrcBoard {
         let full = absolute(path);
-        let design = BoardDesignSettings::load(project.as_ref(), &board);
-        let net_settings = NetSettings::load(project.as_ref(), &board.legacy);
-        let visible_layers = visible_layers(&board, &full.with_extension("kicad_prl"));
+        let ((design, net_settings, visible_layers, footprint_libraries), ()) = rayon::join(
+            || {
+                (
+                    BoardDesignSettings::load(project.as_ref(), &board),
+                    NetSettings::load(project.as_ref(), &board.legacy),
+                    visible_layers(&board, &full.with_extension("kicad_prl")),
+                    FootprintLibraries::load(full.parent().unwrap_or(Path::new(""))),
+                )
+            },
+            || cache_zone_triangulations(&board),
+        );
         let connectivity = build_connectivity(&mut board);
-        let footprint_libraries = FootprintLibraries::load(full.parent().unwrap_or(Path::new("")));
         let profiles = project.as_ref().map(read_tuning_profiles).unwrap_or_default();
         let mut length_calculation = LengthDelayCalculation::new(length_board(&board, &design));
         length_calculation.synchronize_tuning_profile_properties(&profiles);

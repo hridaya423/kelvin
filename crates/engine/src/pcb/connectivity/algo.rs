@@ -1,7 +1,7 @@
 // Port of KiCad 10.0.8 pcbnew/connectivity/connectivity_algo.cpp and connectivity_algo.h.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
 
@@ -76,8 +76,10 @@ pub struct ConnectivityAlgo {
     next_cluster_serial: u64,
 }
 
+type ZoneLayers = Arc<OnceLock<(bool, Vec<Arc<ZoneLayer>>)>>;
+
 #[derive(Default)]
-pub struct ZoneTriangulations(Mutex<HashMap<(usize, PcbLayerId), (Vec<(Vec<V2>, bool)>, Arc<ShapePolySet>)>>);
+pub struct ZoneTriangulations(Mutex<HashMap<(usize, PcbLayerId), (Vec<(Vec<V2>, bool)>, Arc<ShapePolySet>, ZoneLayers)>>);
 
 fn same_outlines(source: &[(Vec<V2>, bool)], outlines: &[LineChain]) -> bool {
     source.len() == outlines.len() && source.iter().zip(outlines).all(|((points, closed), outline)| *closed == outline.closed && *points == outline.points)
@@ -100,27 +102,44 @@ impl std::fmt::Debug for ZoneTriangulations {
 }
 
 pub(crate) fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) -> Arc<ShapePolySet> {
+    zone_fill_entry(board, zone, layer).0
+}
+
+fn zone_fill_entry(board: &Board, zone: usize, layer: PcbLayerId) -> (Arc<ShapePolySet>, ZoneLayers) {
     let outlines = board.zones[zone].fills.get(&layer).map_or(&[][..], |fill| &fill.outlines[..]);
     let cache = &board.zone_triangulations.0;
-    let cached = cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).filter(|(source, _)| same_outlines(source, outlines)).map(|(_, poly)| poly.clone());
-    if let Some(poly) = cached {
-        return poly;
+    let cached = cache
+        .lock()
+        .expect("no thread panics while it holds the zone triangulations")
+        .get(&(zone, layer))
+        .filter(|(source, _, _)| same_outlines(source, outlines))
+        .map(|(_, poly, layers)| (poly.clone(), layers.clone()));
+    if let Some(entry) = cached {
+        return entry;
     }
     let mut poly = board.zones[zone].fill_poly_set(layer);
     poly.cache_triangulation(true, false);
-    let poly = Arc::new(poly);
-    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), poly.clone()));
-    poly
+    let entry = (Arc::new(poly), ZoneLayers::default());
+    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(outlines), entry.0.clone(), entry.1.clone()));
+    entry
+}
+
+fn zone_layer_items(board: &Board, zone: usize, layer: PcbLayerId) -> Vec<Arc<ZoneLayer>> {
+    let teardrop = is_teardrop(&board.zones[zone]);
+    let (fill, layers) = zone_fill_entry(board, zone, layer);
+    let build = || (0..fill.outline_count()).map(|j| Arc::new(ZoneLayer::new(&fill, layer, j, teardrop))).collect::<Vec<_>>();
+    let (built_for_teardrop, built) = layers.get_or_init(|| (teardrop, build()));
+    if *built_for_teardrop == teardrop { built.clone() } else { build() }
 }
 
 pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>) {
     let cache = &board.zone_triangulations.0;
-    if cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _)| same_outlines(source, &outlines)) {
+    if cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _, _)| same_outlines(source, &outlines)) {
         return;
     }
     let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
     poly.cache_triangulation(true, false);
-    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly)));
+    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outline_points(&outlines), Arc::new(poly), ZoneLayers::default()));
 }
 
 fn is_teardrop(zone: &Zone) -> bool {
@@ -160,16 +179,12 @@ fn largest_first<T: Send>(board: &Board, jobs: &[(usize, PcbLayerId)], job: impl
 
 pub fn cache_zone_triangulations(board: &Board) {
     largest_first(board, &zone_layer_jobs(board), |zi, layer| {
-        zone_fill_poly_set(board, zi, layer);
+        zone_layer_items(board, zi, layer);
     });
 }
 
-fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<Vec<ZoneLayer>> {
-    largest_first(board, jobs, |zi, layer| {
-        let zone = &board.zones[zi];
-        let fill = zone_fill_poly_set(board, zi, layer);
-        (0..fill.outline_count()).map(|j| ZoneLayer::new(&fill, layer, j, is_teardrop(zone))).collect()
-    })
+fn zone_layers_in_parallel(board: &Board, jobs: &[(usize, PcbLayerId)]) -> Vec<Vec<Arc<ZoneLayer>>> {
+    largest_first(board, jobs, |zi, layer| zone_layer_items(board, zi, layer))
 }
 
 impl ConnectivityAlgo {
@@ -277,9 +292,7 @@ impl ConnectivityAlgo {
                 let layers = board.enabled_layers.and(zone.layers);
                 let ItemRef::Zone(zi) = item else { unreachable!() };
                 for layer in layers.seq() {
-                    let fill = zone_fill_poly_set(board, zi as usize, layer);
-                    for j in 0..fill.outline_count() {
-                        let zl = ZoneLayer::new(&fill, layer, j, is_teardrop(zone));
+                    for zl in zone_layer_items(board, zi as usize, layer) {
                         let id = self.list.add_zone_layer(board, item, zl);
                         self.list.add_zone_layer_anchors(id);
                         self.item_map.entry(item).or_default().push(id);

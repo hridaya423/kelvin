@@ -19,6 +19,7 @@ use super::provider::{for_each_geometry_item, DrcRun};
 const SLIVER_WIDTH_TOLERANCE: i64 = 80_000;
 const SLIVER_MINIMUM_LENGTH: i32 = 800;
 const SLIVER_ANGLE_TOLERANCE: f64 = 20.0;
+const SLIVER_LAYERS_AT_ONCE: usize = 4;
 
 fn layer_poly(board: &ExprBoard, layer: PcbLayerId) -> ShapePolySet {
     let pcb = board.board;
@@ -110,10 +111,15 @@ fn slivers(pts: &[V2]) -> Vec<V2> {
 pub fn find_slivers(board: &ExprBoard) -> Vec<Vec<V2>> {
     let layers = Lset::all_cu_mask(board.board.copper_layer_count).seq();
     layers
-        .par_iter()
-        .map(|&layer| {
-            let poly = layer_poly(board, layer);
-            (0..poly.outline_count()).flat_map(|jj| slivers(poly.coutline(jj).cpoints())).collect()
+        .chunks(SLIVER_LAYERS_AT_ONCE)
+        .flat_map(|chunk| {
+            chunk
+                .par_iter()
+                .map(|&layer| {
+                    let poly = layer_poly(board, layer);
+                    (0..poly.outline_count()).flat_map(|jj| slivers(poly.coutline(jj).cpoints())).collect::<Vec<V2>>()
+                })
+                .collect::<Vec<_>>()
         })
         .collect()
 }

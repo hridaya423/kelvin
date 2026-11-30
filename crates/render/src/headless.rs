@@ -11,7 +11,7 @@ pub fn render_png(scene: &Scene, camera: &Camera, size: (u32, u32)) -> Vec<u8> {
 pub type Edit<'a> = &'a mut dyn FnMut(usize, &mut Scene);
 
 pub fn render_png_moves(scene: &mut Scene, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool, edit: Edit) -> Vec<u8> {
-    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms, rest), size)
+    png_of(&render_rgba_cameras(Frames::Edited(scene, edit), cameras, size, redraw_all, split_ms.map(|ms| (1, ms)), rest), size)
 }
 
 enum Frames<'a> {
@@ -41,7 +41,7 @@ fn render_rgba_frames(scene: &Scene, camera: &Camera, size: (u32, u32), frames: 
 
 const REST_FRAMES: usize = 64;
 
-fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<f32>, rest: bool) -> Vec<u8> {
+fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32), redraw_all: bool, split_ms: Option<(usize, f32)>, rest: bool) -> Vec<u8> {
     let (device, queue) = headless_device();
     let mut renderer = Renderer::new(&device);
     if split_ms.is_none() {
@@ -86,10 +86,8 @@ fn render_rgba_cameras(mut frames: Frames, cameras: &[Camera], size: (u32, u32),
         if redraw_all {
             renderer.redraw_all();
         }
-        if frame == 1 {
-            if let Some(ms) = split_ms {
-                renderer.set_full_draw_ms(ms);
-            }
+        if let Some((_, ms)) = split_ms.filter(|s| s.0 == frame) {
+            renderer.set_full_draw_ms(ms);
         }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("kelvin png") });
         renderer.render_layers(&device, &queue, &mut encoder, scene, camera, size);
@@ -517,8 +515,8 @@ mod tests {
             }
             let last = cameras.last().expect("a gesture");
             let whole = render_rgba(&scene, last, size);
-            let preview = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some(40.0), false);
-            let rested = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some(40.0), true);
+            let preview = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some((1, 40.0)), false);
+            let rested = render_rgba_cameras(Frames::Shared(&scene), &cameras, size, false, Some((1, 40.0)), true);
             let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
             assert!(differ(&preview, &whole) > 100, "the gesture's last frame shows the preview, mirror {mirror}");
             assert_eq!(differ(&rested, &whole), 0, "pixels that differ between the rested and the whole frame, mirror {mirror}");
@@ -554,7 +552,7 @@ mod tests {
         scene.set_emphasis(handles[5], crate::scene::Emphasis::Highlight);
         let before = render_rgba(&scene, &camera, size);
         let mut step = |frame: usize, s: &mut Scene| edit(frame.saturating_sub(1), s, &handles);
-        let edited = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 5], size, false, None, false);
+        let edited = render_rgba_cameras(Frames::Edited(&mut scene, &mut step), &[camera; 6], size, false, None, false);
         let whole = render_rgba(&scene, &camera, size);
         let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
         (differ(&before, &whole), differ(&edited, &whole))
@@ -595,6 +593,96 @@ mod tests {
             });
             assert!(changed > 20, "the edit changes the picture: {changed} pixels, mirror {mirror}");
             assert_eq!(wrong, 0, "pixels that differ between the edit drawn in place and a whole draw, mirror {mirror}");
+        }
+    }
+
+    #[test]
+    fn a_layer_that_gains_or_loses_its_highlight_is_drawn_in_place_equal_to_a_whole_draw() {
+        for mirror in [false, true] {
+            let (changed, wrong) = edited_against_whole(mirror, &mut |frame, scene, handles| {
+                use crate::scene::Emphasis;
+                match frame {
+                    1 => scene.set_emphasis(handles[5], Emphasis::Normal),
+                    2 => scene.set_emphasis(handles[2], Emphasis::Highlight),
+                    3 => {
+                        scene.set_emphasis(handles[2], Emphasis::Normal);
+                        scene.set_emphasis(handles[0], Emphasis::Highlight);
+                    }
+                    4 => {
+                        scene.insert(crate::scene::LayerId(0), &Shape::Circle { center: V2::new(450_000, 300_000), radius: 50_000 });
+                    }
+                    _ => {}
+                }
+            });
+            assert!(changed > 20, "the highlight changes the picture: {changed} pixels, mirror {mirror}");
+            assert_eq!(wrong, 0, "pixels that differ between the highlight drawn in place and a whole draw, mirror {mirror}");
+        }
+    }
+
+    fn probed(mirror: bool, select: bool) -> (Scene, Vec<crate::scene::Handle>) {
+        let mut scene = busy_scene(mirror);
+        let probe = scene.add_layer(LayerStyle { color: [0.9, 0.9, 0.2], opacity: 0.9, visible: true });
+        let handles: Vec<crate::scene::Handle> = (0..4).map(|k| scene.insert(probe, &Shape::Circle { center: V2::new(-500_000 + k * 190_000, 300_000), radius: 30_000 })).collect();
+        scene.dim_normal = !select;
+        if !select {
+            scene.set_emphasis(handles[0], crate::scene::Emphasis::Highlight);
+        }
+        (scene, handles)
+    }
+
+    fn dim_step(frame: usize, scene: &mut Scene, handles: &[crate::scene::Handle], select: bool) {
+        use crate::scene::Emphasis;
+        match frame {
+            2 => {
+                scene.dim_normal = select;
+                scene.set_emphasis(handles[0], if select { Emphasis::Highlight } else { Emphasis::Normal });
+            }
+            3 => {
+                scene.translate(handles[2], V2::new(40_000, -30_000));
+                scene.insert(crate::scene::LayerId(0), &Shape::Circle { center: V2::new(-200_000, -250_000), radius: 60_000 });
+            }
+            _ => {}
+        }
+    }
+
+    fn dimmed_in_parts(mirror: bool, select: bool) -> (usize, usize, usize) {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        let (mut first, handles) = probed(mirror, select);
+        let before = render_rgba(&first, &camera, size);
+        let between = render_rgba_cameras(Frames::Edited(&mut first, &mut |frame, s| dim_step(frame, s, &handles, select)), &[camera; 3], size, false, Some((2, 40.0)), false);
+        let (mut scene, handles) = probed(mirror, select);
+        let rested = render_rgba_cameras(Frames::Edited(&mut scene, &mut |frame, s| dim_step(frame, s, &handles, select)), &[camera; 4], size, false, Some((2, 40.0)), true);
+        let whole = render_rgba(&scene, &camera, size);
+        let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+        (differ(&before, &whole), differ(&between, &before), differ(&rested, &whole))
+    }
+
+    #[test]
+    fn a_first_selection_and_a_deselection_show_the_old_picture_until_their_parts_end_and_then_equal_a_whole_draw() {
+        for mirror in [false, true] {
+            for select in [true, false] {
+                let (changed, between, wrong) = dimmed_in_parts(mirror, select);
+                assert!(changed > 1000, "dimming changes the picture: {changed} pixels, mirror {mirror}, select {select}");
+                assert_eq!(between, 0, "the frame of the first part shows the old picture, mirror {mirror}, select {select}");
+                assert_eq!(wrong, 0, "pixels that differ between the rest frame and a whole draw, mirror {mirror}, select {select}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_picture_after_open_is_drawn_in_parts_over_the_background_and_then_equals_a_whole_draw() {
+        let size = (120, 80);
+        let camera = Camera { center: [0.0, 0.0], pixels_per_nm: 120.0 / 1_300_000.0 };
+        for mirror in [false, true] {
+            let scene = busy_scene(mirror);
+            let whole = render_rgba(&scene, &camera, size);
+            let first = render_rgba_cameras(Frames::Shared(&scene), &[camera], size, false, Some((0, 40.0)), false);
+            let rested = render_rgba_cameras(Frames::Shared(&scene), &[camera], size, false, Some((0, 40.0)), true);
+            assert!(first.chunks(4).all(|p| p == &first[..4]), "the first part shows only the background colour, mirror {mirror}");
+            assert!(first.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count() > 100, "the first part is not the picture yet, mirror {mirror}");
+            let different = rested.chunks(4).zip(whole.chunks(4)).filter(|(a, b)| a != b).count();
+            assert_eq!(different, 0, "pixels that differ between the first picture and a whole draw, mirror {mirror}");
         }
     }
 

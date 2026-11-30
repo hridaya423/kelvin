@@ -69,7 +69,7 @@ The Save row comes from the "save" program (`9bc84deea`), with 6 (RTX) and 4 (UH
 
 Timers after the change (RTX, `a13-wip2-probed.patch`): drop frame = engine `apply_batch` 100 to 178 ms + `refresh` 75 to 93 ms (`Document::from_engine` 31 to 60, `set_selection` 15 to 20, `Pcb::repaint` 5 to 12); install frame = `Renderer::sync` of the new scene 110 to 167 ms (`kprobe upload`) + `refresh_net_colors` 5 to 7 ms; `install_board` swap under 1 ms.
 
-## Proof of identical results
+## Proof of identical results (at `b97b807e4`)
 
 - Snapshots (`snaps.py`, RTX, jetson, `a13-before` against `a13-after`): 0 different pixels in each of the 8 pairs (board, selection, menu, drag, dropped, edit-click, click-menu, click-end). Files `C:/kelvin-build/tmp-speed-ui/snaps/a13-before/*.png` and `.../a13-after/*.png`.
 - The end state of the whole action run (every action above, then Ctrl+S): `work-actions/end-before.png` against `end-after2.png`, 0 different pixels. Opened and judged: the +12V segment is gone, U21 is back after the undo, the toasts "Delete items" and "Saved" show.
@@ -79,7 +79,7 @@ Timers after the change (RTX, `a13-wip2-probed.patch`): drop frame = engine `app
   - filters `move snap select pick click drag save autosave`: 484 pass, 1 fails, 2 ignored. The failure is `select_actions_tests::a_dropped_svg_opens_the_import_form_of_the_editor_with_the_file_filled_in`, `NotFound` at line 182: it writes to `C:/kelvin-build/tmp-shell`, which does not exist on this machine (A12 reported the same failure). This item does not touch that code.
   - filters `history props group board stage inspector undo connect ratsnest`: 362 pass, 0 fail.
   - new `board_rebuild_tests::a_board_rebuilt_on_a_thread_after_an_edit_draws_the_scene_of_a_rebuild_on_the_frame` (pic_programmer: a move, a rotate, a track delete, three undos; it asserts that the thread path ran and compares `Scene::digest` with the frame path): passes.
-- Engine tests: this item changes no file in `crates/engine` (`git diff 1bc7ce55a HEAD -- crates/engine` is empty). See "Still open" for the run.
+- Engine tests: up to `b97b807e4` this item changed no file in `crates/engine`; the run at the final head is in "Tests and proof at the final head".
 - New comments: none (scan of the added lines).
 
 ## Still over the bar, with the measured cause

@@ -125,7 +125,7 @@ fn a_pick_cache_carried_over_an_edit_of_one_footprint_equals_a_fresh_one() {
         geometry.fill(&after, || true);
         geometry.warm(&after, &(0..after.footprints.len() as u32).map(crate::pcb::expr::item::ItemId::Footprint).collect::<Vec<_>>(), 2_000.0);
     }
-    assert!(carried.same_content(&fresh));
+    assert_eq!(carried.differing_content(&fresh), Vec::<String>::new());
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn a_pick_cache_carried_over_deletes_undos_and_moves_equals_a_fresh_one_after_ea
             let fresh = PickGeometry::new(&after);
             filled(&carried, &after);
             filled(&fresh, &after);
-            assert!(carried.same_content(&fresh), "{name}: {step}");
+            assert_eq!(carried.differing_content(&fresh), Vec::<String>::new(), "{name}: {step}");
             geometry = Arc::new(carried);
             before = after;
         }

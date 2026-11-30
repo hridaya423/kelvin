@@ -266,7 +266,7 @@ impl PickGeometry {
     }
 
     #[cfg(test)]
-    pub(super) fn same_content(&self, other: &PickGeometry) -> bool {
+    pub(super) fn differing_content(&self, other: &PickGeometry) -> Vec<String> {
         fn entries<K: Ord + Clone + Hash + Eq, T: std::fmt::Debug>(cache: &Mutex<(i32, HashMap<K, T>)>) -> (i32, Vec<(K, String)>) {
             let held = cache.lock().unwrap_or_else(PoisonError::into_inner);
             let mut listed: Vec<(K, String)> = held.1.iter().map(|(key, value)| (key.clone(), format!("{value:?}"))).collect();
@@ -275,13 +275,32 @@ impl PickGeometry {
         }
         let cells = |hulls: &[OnceLock<Option<ShapePolySet>>]| hulls.iter().map(|cell| format!("{:?}", cell.get())).collect::<Vec<_>>();
         let areas = |zones: &[OnceLock<f64>]| zones.iter().map(|cell| cell.get().map(|area| area.to_bits())).collect::<Vec<_>>();
-        cells(&self.hulls) == cells(&other.hulls)
-            && areas(&self.zone_areas) == areas(&other.zone_areas)
-            && self.texts.get() == other.texts.get()
-            && entries(&self.rendered) == entries(&other.rendered)
-            && entries(&self.text_covers) == entries(&other.text_covers)
-            && entries(&self.text_areas) == entries(&other.text_areas)
-            && entries(&self.own_covers) == entries(&other.own_covers)
+        let mut differing = Vec::new();
+        let (a, b) = (cells(&self.hulls), cells(&other.hulls));
+        differing.extend((0..a.len().max(b.len())).filter(|&f| a.get(f) != b.get(f)).map(|f| format!("hull {f}")));
+        if areas(&self.zone_areas) != areas(&other.zone_areas) {
+            differing.push("zone areas".into());
+        }
+        let (a, b) = (self.texts.get().map(Vec::as_slice).unwrap_or_default(), other.texts.get().map(Vec::as_slice).unwrap_or_default());
+        differing.extend((0..a.len().max(b.len())).filter(|&k| a.get(k) != b.get(k)).map(|k| format!("text box {k}: {:?} / {:?}", a.get(k).map(|t| t.0), b.get(k).map(|t| t.0))));
+        let keyed = |name: &str, a: (i32, Vec<(String, String)>), b: (i32, Vec<(String, String)>)| -> Vec<String> {
+            if a.0 != b.0 && !(a.1.is_empty() && b.1.is_empty()) {
+                return vec![format!("{name} margin {} / {}", a.0, b.0)];
+            }
+            let (a, b): (HashMap<String, String>, HashMap<String, String>) = (a.1.into_iter().collect(), b.1.into_iter().collect());
+            let mut keys: Vec<&String> = a.keys().chain(b.keys()).collect();
+            keys.sort();
+            keys.dedup();
+            keys.into_iter().filter(|key| a.get(*key) != b.get(*key)).map(|key| format!("{name} {key}")).collect()
+        };
+        let text = |cache: (i32, Vec<(ItemId, String)>)| (cache.0, cache.1.into_iter().map(|(key, value)| (format!("{key:?}"), value)).collect::<Vec<_>>());
+        let pair = |cache: (i32, Vec<((ItemId, bool), String)>)| (cache.0, cache.1.into_iter().map(|(key, value)| (format!("{key:?}"), value)).collect::<Vec<_>>());
+        let index = |cache: (i32, Vec<(usize, String)>)| (cache.0, cache.1.into_iter().map(|(key, value)| (format!("{key}"), value)).collect::<Vec<_>>());
+        differing.extend(keyed("rendered", pair(entries(&self.rendered)), pair(entries(&other.rendered))));
+        differing.extend(keyed("text cover", text(entries(&self.text_covers)), text(entries(&other.text_covers))));
+        differing.extend(keyed("text area", text(entries(&self.text_areas)), text(entries(&other.text_areas))));
+        differing.extend(keyed("own cover", index(entries(&self.own_covers)), index(entries(&other.own_covers))));
+        differing
     }
 
     pub fn fill(&self, board: &Board, going: impl Fn() -> bool + Sync) {

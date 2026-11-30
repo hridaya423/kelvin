@@ -1,54 +1,42 @@
 {
   "command": "TMP=C:/kelvin-build/tmp-bench TEMP=C:/kelvin-build/tmp-bench CARGO_TARGET_DIR=C:/kelvin-build/target-bench sh -c 'cargo build --profile perf -p kelvin-cli -p xtask && cargo xtask bench'",
-  "compilers_at_start": "3 rustc.exe, 2 cargo.exe (the cargo that runs this bench is one of them)",
+  "compilers_at_start": "0 rustc.exe, 0 cargo.exe (the cargo that runs this bench is one of them)",
   "cpu": "13th Gen Intel(R) Core(TM) i9-13900K",
-  "date": "2026-11-29T18:14:40",
-  "dev": "9397b8baf",
-  "head": "6f631f399",
+  "date": "2026-11-30T01:36:50",
+  "dev": "7f3d52021",
+  "head": "7f3d52021",
   "logical_processors": 32,
   "rows": [
     {
-      "board": "vme-wren",
-      "job": "phase connectivity",
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb render",
       "kelvin": {
         "counts": {
-          "drc unconnected": 0,
-          "drc violations": 610,
-          "fill outlines": 142,
-          "filled zones": 122,
-          "footprints": 1508,
-          "tracks": 31024,
-          "zones": 128
+          "bytes": 138283,
+          "files": 1
         },
-        "median_s": 4.4991617,
-        "peak_bytes": 1197543424,
+        "median_s": 1.0392281,
+        "peak_bytes": 296988672,
         "runs_s": [
-          4.2374499,
-          4.5138417,
-          4.4991617
+          1.0392281
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "fill outlines": 142,
-          "filled zones": 122,
-          "footprints": 1508,
-          "tracks": 31024,
-          "zones": 128
+          "bytes": 146753,
+          "files": 1
         },
-        "median_s": 0.6311737999785691,
-        "peak_bytes": 1215823872,
+        "median_s": 1.2872114,
+        "peak_bytes": 453279744,
         "runs_s": [
-          0.7896499000489712,
-          0.6017560999607667,
-          0.6311737999785691
+          1.2872114
         ],
         "status": "ok"
       },
-      "kind": "phase",
+      "kind": "process",
       "note": "",
-      "ratio": 7.128245342491663
+      "ratio": 0.8073484277718487
     },
     {
       "board": "pic_programmer",
@@ -63,12 +51,10 @@
           "tracks": 376,
           "zones": 1
         },
-        "median_s": 0.0431534,
-        "peak_bytes": 83902464,
+        "median_s": 0.0064594,
+        "peak_bytes": 55877632,
         "runs_s": [
-          0.0446369,
-          0.0431534,
-          0.0426202
+          0.0064594
         ],
         "status": "ok"
       },
@@ -80,182 +66,16 @@
           "tracks": 376,
           "zones": 1
         },
-        "median_s": 0.007728399941697717,
-        "peak_bytes": 190574592,
+        "median_s": 0.009525400004349649,
+        "peak_bytes": 190275584,
         "runs_s": [
-          0.007587699918076396,
-          0.007728399941697717,
-          0.00799479999113828
+          0.009525400004349649
         ],
         "status": "ok"
       },
       "kind": "phase",
       "note": "",
-      "ratio": 5.583743119603667
-    },
-    {
-      "board": "video",
-      "job": "phase connectivity",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 0,
-          "fill outlines": 3,
-          "filled zones": 2,
-          "footprints": 189,
-          "tracks": 8740,
-          "zones": 2
-        },
-        "median_s": 0.386365,
-        "peak_bytes": 231727104,
-        "runs_s": [
-          0.386365,
-          0.3776695,
-          0.3926008
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 3,
-          "filled zones": 2,
-          "footprints": 189,
-          "tracks": 8740,
-          "zones": 2
-        },
-        "median_s": 0.10556079994421452,
-        "peak_bytes": 313950208,
-        "runs_s": [
-          0.1077555000083521,
-          0.10556079994421452,
-          0.10543929995037615
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 3.660118151853543
-    },
-    {
-      "board": "video",
-      "job": "phase zone-fill",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 0,
-          "fill outlines": 3,
-          "filled zones": 2,
-          "footprints": 189,
-          "tracks": 8740,
-          "zones": 2
-        },
-        "median_s": 6.4191066,
-        "peak_bytes": 231727104,
-        "runs_s": [
-          6.4191066,
-          6.5417838,
-          6.2294418
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 3,
-          "filled zones": 2,
-          "footprints": 189,
-          "tracks": 8740,
-          "zones": 2
-        },
-        "median_s": 1.7699070000089705,
-        "peak_bytes": 313950208,
-        "runs_s": [
-          1.8642089000204578,
-          1.7699070000089705,
-          1.7311179999960586
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 3.6268044591989668
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "phase zone-fill",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 578,
-          "fill outlines": 120,
-          "filled zones": 97,
-          "footprints": 1125,
-          "tracks": 25386,
-          "zones": 125
-        },
-        "median_s": 50.4116243,
-        "peak_bytes": 922312704,
-        "runs_s": [
-          88.3404841,
-          50.4116243,
-          48.8549311
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 120,
-          "filled zones": 97,
-          "footprints": 1125,
-          "tracks": 25386,
-          "zones": 125
-        },
-        "median_s": 16.22293319995515,
-        "peak_bytes": 961630208,
-        "runs_s": [
-          17.229497599997558,
-          16.22293319995515,
-          13.741511299973354
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 3.107429690959916
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb render",
-      "kelvin": {
-        "counts": {
-          "bytes": 138283,
-          "files": 1
-        },
-        "median_s": 4.6337802,
-        "peak_bytes": 395063296,
-        "runs_s": [
-          4.7074007,
-          4.3195234,
-          4.6337802
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 146753,
-          "files": 1
-        },
-        "median_s": 1.5342484,
-        "peak_bytes": 454451200,
-        "runs_s": [
-          2.4556594,
-          1.4301393,
-          1.5342484
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 3.0202281455858127
+      "ratio": 0.678123753023537
     },
     {
       "board": "kit-dev-coldfire-xilinx_5213",
@@ -270,12 +90,10 @@
           "tracks": 3187,
           "zones": 3
         },
-        "median_s": 1.5822055000000002,
-        "peak_bytes": 150372352,
+        "median_s": 0.3471667,
+        "peak_bytes": 143167488,
         "runs_s": [
-          1.493469,
-          1.5984722,
-          1.5822055000000002
+          0.3471667
         ],
         "status": "ok"
       },
@@ -287,96 +105,86 @@
           "tracks": 3187,
           "zones": 3
         },
-        "median_s": 0.5359344000462443,
-        "peak_bytes": 246747136,
+        "median_s": 0.5737599999411032,
+        "peak_bytes": 243855360,
         "runs_s": [
-          0.5229942000005394,
-          0.5359344000462443,
-          0.6404245999874547
+          0.5737599999411032
         ],
         "status": "ok"
       },
       "kind": "phase",
       "note": "",
-      "ratio": 2.9522372511700614
+      "ratio": 0.6050730271117486
     },
     {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb render",
+      "board": "pic_programmer",
+      "job": "phase board-load",
       "kelvin": {
         "counts": {
-          "bytes": 241034,
-          "files": 1
+          "drc unconnected": 0,
+          "drc violations": 41,
+          "fill outlines": 3,
+          "filled zones": 1,
+          "footprints": 63,
+          "tracks": 376,
+          "zones": 1
         },
-        "median_s": 26.4707553,
-        "peak_bytes": 15179120640,
+        "median_s": 0.0364329,
+        "peak_bytes": 55877632,
         "runs_s": [
-          27.6018356,
-          26.4707553,
-          25.4066723
+          0.0364329
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 269912,
-          "files": 1
+          "fill outlines": 3,
+          "filled zones": 1,
+          "footprints": 63,
+          "tracks": 376,
+          "zones": 1
         },
-        "median_s": 11.4126807,
-        "peak_bytes": 1200611328,
+        "median_s": 0.06765470001846552,
+        "peak_bytes": 190275584,
         "runs_s": [
-          11.3333202,
-          11.4126807,
-          11.4687928
+          0.06765470001846552
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.5385124757046603
+    },
+    {
+      "board": "video",
+      "job": "pcb export dxf",
+      "kelvin": {
+        "counts": {
+          "bytes": 12407967,
+          "files": 2
+        },
+        "median_s": 0.5558063,
+        "peak_bytes": 113029120,
+        "runs_s": [
+          0.5558063
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 14119905,
+          "files": 2
+        },
+        "median_s": 1.1079029,
+        "peak_bytes": 307273728,
+        "runs_s": [
+          1.1079029
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 2.319416094765536
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "phase connectivity",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 103,
-          "fill outlines": 44,
-          "filled zones": 3,
-          "footprints": 160,
-          "tracks": 3187,
-          "zones": 3
-        },
-        "median_s": 0.0940815,
-        "peak_bytes": 150372352,
-        "runs_s": [
-          0.0869113,
-          0.0945105,
-          0.0940815
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 44,
-          "filled zones": 3,
-          "footprints": 160,
-          "tracks": 3187,
-          "zones": 3
-        },
-        "median_s": 0.04102269990835339,
-        "peak_bytes": 246747136,
-        "runs_s": [
-          0.04102269990835339,
-          0.040067599969916046,
-          0.04614430002402514
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 2.2934009758056497
+      "ratio": 0.5016741990656401
     },
     {
       "board": "video",
@@ -386,12 +194,10 @@
           "bytes": 114065,
           "files": 1
         },
-        "median_s": 5.7346917,
-        "peak_bytes": 876699648,
+        "median_s": 1.2961737,
+        "peak_bytes": 416231424,
         "runs_s": [
-          10.3028873,
-          5.7346917,
-          5.6682351
+          1.2961737
         ],
         "status": "ok"
       },
@@ -400,22 +206,366 @@
           "bytes": 118873,
           "files": 1
         },
-        "median_s": 2.5222952,
-        "peak_bytes": 612200448,
+        "median_s": 2.7327103,
+        "peak_bytes": 588500992,
         "runs_s": [
-          6.1857511,
-          2.5222952,
-          2.3291973
+          2.7327103
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 2.2736005285979215
+      "ratio": 0.47431800582740147
+    },
+    {
+      "board": "pic_programmer",
+      "job": "phase zone-fill",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 41,
+          "fill outlines": 3,
+          "filled zones": 1,
+          "footprints": 63,
+          "tracks": 376,
+          "zones": 1
+        },
+        "median_s": 0.1445091,
+        "peak_bytes": 55877632,
+        "runs_s": [
+          0.1445091
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 3,
+          "filled zones": 1,
+          "footprints": 63,
+          "tracks": 376,
+          "zones": 1
+        },
+        "median_s": 0.3058608000865206,
+        "peak_bytes": 190275584,
+        "runs_s": [
+          0.3058608000865206
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.4724668867639197
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "phase board-load",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 103,
+          "fill outlines": 44,
+          "filled zones": 3,
+          "footprints": 160,
+          "tracks": 3187,
+          "zones": 3
+        },
+        "median_s": 0.0768799,
+        "peak_bytes": 143167488,
+        "runs_s": [
+          0.0768799
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 44,
+          "filled zones": 3,
+          "footprints": 160,
+          "tracks": 3187,
+          "zones": 3
+        },
+        "median_s": 0.16320269997231662,
+        "peak_bytes": 243855360,
+        "runs_s": [
+          0.16320269997231662
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.47107002526943986
+    },
+    {
+      "board": "video",
+      "job": "phase zone-fill",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 0,
+          "fill outlines": 3,
+          "filled zones": 2,
+          "footprints": 189,
+          "tracks": 8740,
+          "zones": 2
+        },
+        "median_s": 0.8635072,
+        "peak_bytes": 231669760,
+        "runs_s": [
+          0.8635072
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 3,
+          "filled zones": 2,
+          "footprints": 189,
+          "tracks": 8740,
+          "zones": 2
+        },
+        "median_s": 1.970474100089632,
+        "peak_bytes": 302845952,
+        "runs_s": [
+          1.970474100089632
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.4382230651804666
+    },
+    {
+      "board": "vme-wren",
+      "job": "sch export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 8775947,
+          "files": 1
+        },
+        "median_s": 2.1600619,
+        "peak_bytes": 205778944,
+        "runs_s": [
+          2.1600619
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 8767590,
+          "files": 1
+        },
+        "median_s": 4.9377855,
+        "peak_bytes": 1000583168,
+        "runs_s": [
+          4.9377855
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.4374555962384352
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export step",
+      "kelvin": {
+        "counts": {
+          "bytes": 36671754,
+          "files": 1
+        },
+        "median_s": 0.8424871,
+        "peak_bytes": 160256000,
+        "runs_s": [
+          0.8424871
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 3501761,
+          "files": 1
+        },
+        "median_s": 1.9588665,
+        "peak_bytes": 152707072,
+        "runs_s": [
+          1.9588665
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.4300890846823916
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb render",
+      "kelvin": {
+        "counts": {
+          "bytes": 115361,
+          "files": 1
+        },
+        "median_s": 0.4182082,
+        "peak_bytes": 114466816,
+        "runs_s": [
+          0.4182082
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 118995,
+          "files": 1
+        },
+        "median_s": 1.0076038,
+        "peak_bytes": 345071616,
+        "runs_s": [
+          1.0076038
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.415052225884817
+    },
+    {
+      "board": "video",
+      "job": "pcb export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 322433,
+          "files": 1
+        },
+        "median_s": 0.4293063,
+        "peak_bytes": 90972160,
+        "runs_s": [
+          0.4293063
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 315753,
+          "files": 1
+        },
+        "median_s": 1.0628832,
+        "peak_bytes": 292007936,
+        "runs_s": [
+          1.0628832
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.4039073154980717
+    },
+    {
+      "board": "vme-wren",
+      "job": "phase sch-load",
+      "kelvin": {
+        "counts": {
+          "erc markers": 3993
+        },
+        "median_s": 0.4164862,
+        "peak_bytes": 207626240,
+        "runs_s": [
+          0.4164862
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 1.1202381,
+        "peak_bytes": null,
+        "runs_s": [
+          1.1202381
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
+      "ratio": 0.37178364135267317
+    },
+    {
+      "board": "video",
+      "job": "phase connectivity",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 0,
+          "fill outlines": 3,
+          "filled zones": 2,
+          "footprints": 189,
+          "tracks": 8740,
+          "zones": 2
+        },
+        "median_s": 0.04288,
+        "peak_bytes": 231669760,
+        "runs_s": [
+          0.04288
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 3,
+          "filled zones": 2,
+          "footprints": 189,
+          "tracks": 8740,
+          "zones": 2
+        },
+        "median_s": 0.1167520999442786,
+        "peak_bytes": 302845952,
+        "runs_s": [
+          0.1167520999442786
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.36727390788229947
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "phase connectivity",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 103,
+          "fill outlines": 44,
+          "filled zones": 3,
+          "footprints": 160,
+          "tracks": 3187,
+          "zones": 3
+        },
+        "median_s": 0.016842,
+        "peak_bytes": 143167488,
+        "runs_s": [
+          0.016842
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 44,
+          "filled zones": 3,
+          "footprints": 160,
+          "tracks": 3187,
+          "zones": 3
+        },
+        "median_s": 0.04644880001433194,
+        "peak_bytes": 243855360,
+        "runs_s": [
+          0.04644880001433194
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.3625927902293136
     },
     {
       "board": "jetson-agx-thor-baseboard",
-      "job": "phase connectivity",
+      "job": "phase zone-fill",
       "kelvin": {
         "counts": {
           "drc unconnected": 0,
@@ -426,12 +576,10 @@
           "tracks": 25386,
           "zones": 125
         },
-        "median_s": 1.0301299,
-        "peak_bytes": 922312704,
+        "median_s": 4.8102257,
+        "peak_bytes": 1005318144,
         "runs_s": [
-          1.0321121,
-          1.0301299,
-          0.9099661
+          4.8102257
         ],
         "status": "ok"
       },
@@ -443,59 +591,78 @@
           "tracks": 25386,
           "zones": 125
         },
-        "median_s": 0.4963761999970302,
-        "peak_bytes": 961630208,
+        "median_s": 13.28410339995753,
+        "peak_bytes": 961060864,
         "runs_s": [
-          0.4911189000122249,
-          0.505426499992609,
-          0.4963761999970302
+          13.28410339995753
         ],
         "status": "ok"
       },
       "kind": "phase",
       "note": "",
-      "ratio": 2.0753007497260407
+      "ratio": 0.36210390382954855
     },
     {
-      "board": "video",
-      "job": "pcb drc --refill-zones",
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export pdf",
       "kelvin": {
         "counts": {
-          "bytes": 1143,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 0
+          "bytes": 208707,
+          "files": 1
         },
-        "median_s": 8.9309991,
-        "peak_bytes": 229322752,
+        "median_s": 0.175794,
+        "peak_bytes": 52948992,
         "runs_s": [
-          8.3806595,
-          9.6079093,
-          8.9309991
+          0.175794
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 1184,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 0
+          "bytes": 206931,
+          "files": 1
         },
-        "median_s": 5.4809862,
-        "peak_bytes": 691646464,
+        "median_s": 0.49075,
+        "peak_bytes": 208162816,
         "runs_s": [
-          10.1473392,
-          3.9039958,
-          5.4809862
+          0.49075
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.6294511195813628
+      "ratio": 0.3582149770759042
+    },
+    {
+      "board": "vme-wren",
+      "job": "pcb render",
+      "kelvin": {
+        "counts": {
+          "bytes": 371901,
+          "files": 1
+        },
+        "median_s": 8.0961495,
+        "peak_bytes": 1746653184,
+        "runs_s": [
+          8.0961495
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 360694,
+          "files": 1
+        },
+        "median_s": 22.6884911,
+        "peak_bytes": 1979715584,
+        "runs_s": [
+          22.6884911
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.3568394859012902
     },
     {
       "board": "kit-dev-coldfire-xilinx_5213",
@@ -508,12 +675,10 @@
           "unconnected": 0,
           "violations": 103
         },
-        "median_s": 2.3792188,
-        "peak_bytes": 147836928,
+        "median_s": 0.6022507,
+        "peak_bytes": 134361088,
         "runs_s": [
-          2.3792188,
-          2.3380352,
-          2.5085275
+          0.6022507
         ],
         "status": "ok"
       },
@@ -525,244 +690,309 @@
           "unconnected": 0,
           "violations": 103
         },
-        "median_s": 1.5730458999999999,
-        "peak_bytes": 573173760,
+        "median_s": 1.7298642,
+        "peak_bytes": 570421248,
         "runs_s": [
-          3.1037137,
-          1.5646553,
-          1.5730458999999999
+          1.7298642
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.5124916571093063
+      "ratio": 0.3481491206072708
+    },
+    {
+      "board": "video",
+      "job": "pcb drc --refill-zones",
+      "kelvin": {
+        "counts": {
+          "bytes": 1143,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 0
+        },
+        "median_s": 1.5529560999999998,
+        "peak_bytes": 220102656,
+        "runs_s": [
+          1.5529560999999998
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 1184,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 0
+        },
+        "median_s": 4.476001,
+        "peak_bytes": 637427712,
+        "runs_s": [
+          4.476001
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.3469516874549402
+    },
+    {
+      "board": "video",
+      "job": "pcb export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 862159,
+          "files": 1
+        },
+        "median_s": 0.2861723,
+        "peak_bytes": 89513984,
+        "runs_s": [
+          0.2861723
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 900788,
+          "files": 1
+        },
+        "median_s": 0.829877,
+        "peak_bytes": 290709504,
+        "runs_s": [
+          0.829877
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.34483700596594435
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export dxf",
+      "kelvin": {
+        "counts": {
+          "bytes": 6155108,
+          "files": 2
+        },
+        "median_s": 0.2155192,
+        "peak_bytes": 65372160,
+        "runs_s": [
+          0.2155192
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 7011506,
+          "files": 2
+        },
+        "median_s": 0.6513107,
+        "peak_bytes": 219471872,
+        "runs_s": [
+          0.6513107
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.33090075136183084
+    },
+    {
+      "board": "video",
+      "job": "pcb upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.3002221,
+        "peak_bytes": 77815808,
+        "runs_s": [
+          0.3002221
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.9100075,
+        "peak_bytes": 291151872,
+        "runs_s": [
+          0.9100075
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.32991167655211634
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.1171615,
+        "peak_bytes": 41955328,
+        "runs_s": [
+          0.1171615
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.3784636,
+        "peak_bytes": 108494848,
+        "runs_s": [
+          0.3784636
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.30957138282254887
     },
     {
       "board": "pic_programmer",
-      "job": "pcb render",
-      "kelvin": {
-        "counts": {
-          "bytes": 115361,
-          "files": 1
-        },
-        "median_s": 1.3399976,
-        "peak_bytes": 195190784,
-        "runs_s": [
-          1.5645065,
-          1.3327839,
-          1.3399976
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 119040,
-          "files": 1
-        },
-        "median_s": 0.9243142,
-        "peak_bytes": 345411584,
-        "runs_s": [
-          1.4446321,
-          0.9237487,
-          0.9243142
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 1.4497208849544885
-    },
-    {
-      "board": "vme-wren",
-      "job": "pcb render",
-      "kelvin": {
-        "counts": {
-          "bytes": 371901,
-          "files": 1
-        },
-        "median_s": 39.4794513,
-        "peak_bytes": 8459513856,
-        "runs_s": [
-          36.7806937,
-          39.4794513,
-          39.9422447
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 360693,
-          "files": 1
-        },
-        "median_s": 27.2391874,
-        "peak_bytes": 1994043392,
-        "runs_s": [
-          49.4849108,
-          27.2391874,
-          27.1251678
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 1.4493622999928406
-    },
-    {
-      "board": "vme-wren",
-      "job": "phase zone-fill",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 610,
-          "fill outlines": 142,
-          "filled zones": 122,
-          "footprints": 1508,
-          "tracks": 31024,
-          "zones": 128
-        },
-        "median_s": 127.7283964,
-        "peak_bytes": 1197543424,
-        "runs_s": [
-          109.0844195,
-          127.7283964,
-          127.91190280000001
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 142,
-          "filled zones": 122,
-          "footprints": 1508,
-          "tracks": 31024,
-          "zones": 128
-        },
-        "median_s": 89.75505849998444,
-        "peak_bytes": 1215823872,
-        "runs_s": [
-          93.42076639994048,
-          72.0167877000058,
-          89.75505849998444
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 1.4230774124003511
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
       "job": "sch export svg",
       "kelvin": {
         "counts": {
-          "bytes": 43177620,
-          "files": 15
+          "bytes": 4191127,
+          "files": 2
         },
-        "median_s": 3.8211158,
-        "peak_bytes": 134131712,
+        "median_s": 0.089928,
+        "peak_bytes": 32337920,
         "runs_s": [
-          3.6913168,
-          3.8211158,
-          4.8204281
+          0.089928
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 43177620,
-          "files": 15
+          "bytes": 4191127,
+          "files": 2
         },
-        "median_s": 2.7661137,
-        "peak_bytes": 710557696,
+        "median_s": 0.2924796,
+        "peak_bytes": 172179456,
         "runs_s": [
-          2.7903437,
-          2.677762,
-          2.7661137
+          0.2924796
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.3814022901517027
+      "ratio": 0.30746759774015003
     },
     {
-      "board": "vme-wren",
-      "job": "phase drc",
+      "board": "video",
+      "job": "phase board-load",
       "kelvin": {
         "counts": {
           "drc unconnected": 0,
-          "drc violations": 610,
-          "fill outlines": 142,
-          "filled zones": 122,
-          "footprints": 1508,
-          "tracks": 31024,
-          "zones": 128
-        },
-        "median_s": 65.8894738,
-        "peak_bytes": 1197543424,
-        "runs_s": [
-          65.8894738,
-          57.8897546,
-          73.1112766
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 54.275231599979705,
-        "peak_bytes": null,
-        "runs_s": [
-          54.275231599979705
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
-      "ratio": 1.2139878883543012
-    },
-    {
-      "board": "pic_programmer",
-      "job": "phase zone-fill",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 41,
+          "drc violations": 0,
           "fill outlines": 3,
-          "filled zones": 1,
-          "footprints": 63,
-          "tracks": 376,
-          "zones": 1
+          "filled zones": 2,
+          "footprints": 189,
+          "tracks": 8740,
+          "zones": 2
         },
-        "median_s": 0.3094527,
-        "peak_bytes": 83902464,
+        "median_s": 0.2005194,
+        "peak_bytes": 231669760,
         "runs_s": [
-          0.3068669,
-          0.309504,
-          0.3094527
+          0.2005194
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
           "fill outlines": 3,
-          "filled zones": 1,
-          "footprints": 63,
-          "tracks": 376,
-          "zones": 1
+          "filled zones": 2,
+          "footprints": 189,
+          "tracks": 8740,
+          "zones": 2
         },
-        "median_s": 0.2595053999684751,
-        "peak_bytes": 190574592,
+        "median_s": 0.6533749999944121,
+        "peak_bytes": 302845952,
         "runs_s": [
-          0.25704380008392036,
-          0.34603630006313324,
-          0.2595053999684751
+          0.6533749999944121
         ],
         "status": "ok"
       },
       "kind": "phase",
       "note": "",
-      "ratio": 1.1924711394737548
+      "ratio": 0.30689787641356786
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb render",
+      "kelvin": {
+        "counts": {
+          "bytes": 241034,
+          "files": 1
+        },
+        "median_s": 3.2782901,
+        "peak_bytes": 1346330624,
+        "runs_s": [
+          3.2782901
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 269922,
+          "files": 1
+        },
+        "median_s": 10.6997919,
+        "peak_bytes": 1199083520,
+        "runs_s": [
+          10.6997919
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.3063882111576394
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 524003,
+          "files": 1
+        },
+        "median_s": 0.1171472,
+        "peak_bytes": 53235712,
+        "runs_s": [
+          0.1171472
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 548065,
+          "files": 1
+        },
+        "median_s": 0.3823772,
+        "peak_bytes": 206159872,
+        "runs_s": [
+          0.3823772
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.3063655468997629
     },
     {
       "board": "vme-wren",
@@ -772,12 +1002,10 @@
           "bytes": 10305365,
           "files": 1
         },
-        "median_s": 3.3043504,
-        "peak_bytes": 309587968,
+        "median_s": 0.8743657,
+        "peak_bytes": 285933568,
         "runs_s": [
-          3.3043504,
-          3.2186946,
-          3.3955798
+          0.8743657
         ],
         "status": "ok"
       },
@@ -786,18 +1014,1565 @@
           "bytes": 10305365,
           "files": 1
         },
-        "median_s": 2.9669723,
-        "peak_bytes": 1102630912,
+        "median_s": 3.1679055,
+        "peak_bytes": 1102221312,
         "runs_s": [
-          3.0453623,
-          2.7506794,
-          2.9669723
+          3.1679055
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.113711240243126
+      "ratio": 0.2760075071683799
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export dxf",
+      "kelvin": {
+        "counts": {
+          "bytes": 3132277,
+          "files": 2
+        },
+        "median_s": 0.1177044,
+        "peak_bytes": 36265984,
+        "runs_s": [
+          0.1177044
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 3568367,
+          "files": 2
+        },
+        "median_s": 0.4356652,
+        "peak_bytes": 175820800,
+        "runs_s": [
+          0.4356652
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.27017168229181493
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb drc --refill-zones",
+      "kelvin": {
+        "counts": {
+          "bytes": 22529,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 41
+        },
+        "median_s": 0.2621107,
+        "peak_bytes": 61542400,
+        "runs_s": [
+          0.2621107
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 23178,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 41
+        },
+        "median_s": 0.9732344,
+        "peak_bytes": 279080960,
+        "runs_s": [
+          0.9732344
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.26931918970393975
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "sch export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 6421435,
+          "files": 3
+        },
+        "median_s": 0.1152073,
+        "peak_bytes": 37527552,
+        "runs_s": [
+          0.1152073
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 6421435,
+          "files": 3
+        },
+        "median_s": 0.4349515,
+        "peak_bytes": 204476416,
+        "runs_s": [
+          0.4349515
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.26487389973364844
+    },
+    {
+      "board": "vme-wren",
+      "job": "sch export bom",
+      "kelvin": {
+        "counts": {
+          "bytes": 110190,
+          "files": 1
+        },
+        "median_s": 0.8174182,
+        "peak_bytes": 206934016,
+        "runs_s": [
+          0.8174182
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 110190,
+          "files": 1
+        },
+        "median_s": 3.1396574,
+        "peak_bytes": 1007271936,
+        "runs_s": [
+          3.1396574
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.26035267414845964
+    },
+    {
+      "board": "video",
+      "job": "pcb export gerbers",
+      "kelvin": {
+        "counts": {
+          "bytes": 5072938,
+          "files": 23
+        },
+        "median_s": 0.3513585,
+        "peak_bytes": 96575488,
+        "runs_s": [
+          0.3513585
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 5276963,
+          "files": 23
+        },
+        "median_s": 1.3574526,
+        "peak_bytes": 298889216,
+        "runs_s": [
+          1.3574526
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.2588366621420151
+    },
+    {
+      "board": "video",
+      "job": "sch export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 15825201,
+          "files": 8
+        },
+        "median_s": 0.1843597,
+        "peak_bytes": 52912128,
+        "runs_s": [
+          0.1843597
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 15825201,
+          "files": 8
+        },
+        "median_s": 0.7381341,
+        "peak_bytes": 269418496,
+        "runs_s": [
+          0.7381341
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.24976450756034707
+    },
+    {
+      "board": "vme-wren",
+      "job": "phase connectivity",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 610,
+          "fill outlines": 142,
+          "filled zones": 122,
+          "footprints": 1508,
+          "tracks": 31024,
+          "zones": 128
+        },
+        "median_s": 0.1503005,
+        "peak_bytes": 1340956672,
+        "runs_s": [
+          0.1503005
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 142,
+          "filled zones": 122,
+          "footprints": 1508,
+          "tracks": 31024,
+          "zones": 128
+        },
+        "median_s": 0.631885499926284,
+        "peak_bytes": 1213804544,
+        "runs_s": [
+          0.631885499926284
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.23786034023178904
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export gerbers",
+      "kelvin": {
+        "counts": {
+          "bytes": 2956290,
+          "files": 21
+        },
+        "median_s": 0.1755476,
+        "peak_bytes": 60547072,
+        "runs_s": [
+          0.1755476
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 3075585,
+          "files": 21
+        },
+        "median_s": 0.7519309,
+        "peak_bytes": 221790208,
+        "runs_s": [
+          0.7519309
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.23346240991027234
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 175362,
+          "files": 1
+        },
+        "median_s": 0.0654968,
+        "peak_bytes": 31035392,
+        "runs_s": [
+          0.0654968
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 183887,
+          "files": 1
+        },
+        "median_s": 0.2807774,
+        "peak_bytes": 171352064,
+        "runs_s": [
+          0.2807774
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.23326948678917886
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "sch export netlist",
+      "kelvin": {
+        "counts": {
+          "bytes": 3222622,
+          "files": 1
+        },
+        "median_s": 0.3745978,
+        "peak_bytes": 125964288,
+        "runs_s": [
+          0.3745978
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 3222622,
+          "files": 1
+        },
+        "median_s": 1.6179461000000002,
+        "peak_bytes": 749666304,
+        "runs_s": [
+          1.6179461000000002
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.23152674863519862
+    },
+    {
+      "board": "video",
+      "job": "sch export netlist",
+      "kelvin": {
+        "counts": {
+          "bytes": 640609,
+          "files": 1
+        },
+        "median_s": 0.1367772,
+        "peak_bytes": 47284224,
+        "runs_s": [
+          0.1367772
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 640609,
+          "files": 1
+        },
+        "median_s": 0.5912732,
+        "peak_bytes": 276623360,
+        "runs_s": [
+          0.5912732
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.23132656782008718
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.0580952,
+        "peak_bytes": 22413312,
+        "runs_s": [
+          0.0580952
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.2524189,
+        "peak_bytes": 65564672,
+        "runs_s": [
+          0.2524189
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.23015392270547094
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export gerbers",
+      "kelvin": {
+        "counts": {
+          "bytes": 770858,
+          "files": 21
+        },
+        "median_s": 0.1453615,
+        "peak_bytes": 34754560,
+        "runs_s": [
+          0.1453615
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 802002,
+          "files": 21
+        },
+        "median_s": 0.6531881,
+        "peak_bytes": 186372096,
+        "runs_s": [
+          0.6531881
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.22254156191761607
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 60491,
+          "files": 1
+        },
+        "median_s": 0.079295,
+        "peak_bytes": 30416896,
+        "runs_s": [
+          0.079295
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 60389,
+          "files": 1
+        },
+        "median_s": 0.3645101,
+        "peak_bytes": 172273664,
+        "runs_s": [
+          0.3645101
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.21753855380138987
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "sch export netlist",
+      "kelvin": {
+        "counts": {
+          "bytes": 319591,
+          "files": 1
+        },
+        "median_s": 0.0770833,
+        "peak_bytes": 33165312,
+        "runs_s": [
+          0.0770833
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 319591,
+          "files": 1
+        },
+        "median_s": 0.3663065,
+        "peak_bytes": 208121856,
+        "runs_s": [
+          0.3663065
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.2104338852845909
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "sch export bom",
+      "kelvin": {
+        "counts": {
+          "bytes": 61300,
+          "files": 1
+        },
+        "median_s": 0.3472665,
+        "peak_bytes": 107646976,
+        "runs_s": [
+          0.3472665
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 61300,
+          "files": 1
+        },
+        "median_s": 1.6715939,
+        "peak_bytes": 718524416,
+        "runs_s": [
+          1.6715939
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.2077457329797626
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "sch export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 3440490,
+          "files": 3
+        },
+        "median_s": 0.0606258,
+        "peak_bytes": 29478912,
+        "runs_s": [
+          0.0606258
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 3440490,
+          "files": 3
+        },
+        "median_s": 0.2923721,
+        "peak_bytes": 166739968,
+        "runs_s": [
+          0.2923721
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.2073583628533639
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "sch export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 636046,
+          "files": 1
+        },
+        "median_s": 0.13558,
+        "peak_bytes": 31502336,
+        "runs_s": [
+          0.13558
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 635399,
+          "files": 1
+        },
+        "median_s": 0.6643695,
+        "peak_bytes": 205733888,
+        "runs_s": [
+          0.6643695
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.20407318517782652
+    },
+    {
+      "board": "video",
+      "job": "sch export bom",
+      "kelvin": {
+        "counts": {
+          "bytes": 13373,
+          "files": 1
+        },
+        "median_s": 0.0949239,
+        "peak_bytes": 42045440,
+        "runs_s": [
+          0.0949239
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 13373,
+          "files": 1
+        },
+        "median_s": 0.475408,
+        "peak_bytes": 268595200,
+        "runs_s": [
+          0.475408
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.19966828492579006
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "phase connectivity",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 578,
+          "fill outlines": 120,
+          "filled zones": 97,
+          "footprints": 1125,
+          "tracks": 25386,
+          "zones": 125
+        },
+        "median_s": 0.1068922,
+        "peak_bytes": 1005318144,
+        "runs_s": [
+          0.1068922
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 120,
+          "filled zones": 97,
+          "footprints": 1125,
+          "tracks": 25386,
+          "zones": 125
+        },
+        "median_s": 0.544084099936299,
+        "peak_bytes": 961060864,
+        "runs_s": [
+          0.544084099936299
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.19646264247110853
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 1896335,
+          "files": 1
+        },
+        "median_s": 1.6573379,
+        "peak_bytes": 413659136,
+        "runs_s": [
+          1.6573379
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 1980779,
+          "files": 1
+        },
+        "median_s": 8.7514387,
+        "peak_bytes": 621789184,
+        "runs_s": [
+          8.7514387
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.18937890749323308
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "sch export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 222387,
+          "files": 1
+        },
+        "median_s": 0.0978521,
+        "peak_bytes": 25165824,
+        "runs_s": [
+          0.0978521
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 222224,
+          "files": 1
+        },
+        "median_s": 0.5169074,
+        "peak_bytes": 167432192,
+        "runs_s": [
+          0.5169074
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.1893029583248373
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 1340523,
+          "files": 1
+        },
+        "median_s": 1.3749879,
+        "peak_bytes": 422506496,
+        "runs_s": [
+          1.3749879
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 1335960,
+          "files": 1
+        },
+        "median_s": 7.3398533,
+        "peak_bytes": 618438656,
+        "runs_s": [
+          7.3398533
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.18733179585482998
+    },
+    {
+      "board": "pic_programmer",
+      "job": "sch export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 294183,
+          "files": 1
+        },
+        "median_s": 0.1104632,
+        "peak_bytes": 26513408,
+        "runs_s": [
+          0.1104632
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 293932,
+          "files": 1
+        },
+        "median_s": 0.5945605,
+        "peak_bytes": 172068864,
+        "runs_s": [
+          0.5945605
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.18578967153048342
+    },
+    {
+      "board": "video",
+      "job": "sch export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 1446320,
+          "files": 1
+        },
+        "median_s": 0.2664836,
+        "peak_bytes": 44773376,
+        "runs_s": [
+          0.2664836
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 1445262,
+          "files": 1
+        },
+        "median_s": 1.4457902,
+        "peak_bytes": 266338304,
+        "runs_s": [
+          1.4457902
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.18431692233077798
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "sch export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 43177620,
+          "files": 15
+        },
+        "median_s": 0.9399432,
+        "peak_bytes": 287215616,
+        "runs_s": [
+          0.9399432
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 43177620,
+          "files": 15
+        },
+        "median_s": 5.1358517,
+        "peak_bytes": 707813376,
+        "runs_s": [
+          5.1358517
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.18301603218021267
+    },
+    {
+      "board": "vme-wren",
+      "job": "pcb export gerbers",
+      "kelvin": {
+        "counts": {
+          "bytes": 31433616,
+          "files": 40
+        },
+        "median_s": 3.6871451,
+        "peak_bytes": 487391232,
+        "runs_s": [
+          3.6871451
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 32679070,
+          "files": 40
+        },
+        "median_s": 20.4416547,
+        "peak_bytes": 725008384,
+        "runs_s": [
+          20.4416547
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.18037410151537292
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export dxf",
+      "kelvin": {
+        "counts": {
+          "bytes": 20238853,
+          "files": 2
+        },
+        "median_s": 1.5573894,
+        "peak_bytes": 456208384,
+        "runs_s": [
+          1.5573894
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 23115639,
+          "files": 2
+        },
+        "median_s": 8.684834500000001,
+        "peak_bytes": 638447616,
+        "runs_s": [
+          8.684834500000001
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.17932286447139548
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "sch export bom",
+      "kelvin": {
+        "counts": {
+          "bytes": 10118,
+          "files": 1
+        },
+        "median_s": 0.0547012,
+        "peak_bytes": 30171136,
+        "runs_s": [
+          0.0547012
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 10118,
+          "files": 1
+        },
+        "median_s": 0.3127016,
+        "peak_bytes": 204996608,
+        "runs_s": [
+          0.3127016
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.1749309885206855
+    },
+    {
+      "board": "video",
+      "job": "pcb export odb",
+      "kelvin": {
+        "counts": {
+          "bytes": 913795,
+          "files": 1
+        },
+        "median_s": 0.5655092,
+        "peak_bytes": 124313600,
+        "runs_s": [
+          0.5655092
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 914774,
+          "files": 1
+        },
+        "median_s": 3.2418563,
+        "peak_bytes": 316022784,
+        "runs_s": [
+          3.2418563
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.17443993430553972
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 1.9113841,
+        "peak_bytes": 567316480,
+        "runs_s": [
+          1.9113841
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 11.0042255,
+        "peak_bytes": 810946560,
+        "runs_s": [
+          11.0042255
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.17369546816357043
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export odb",
+      "kelvin": {
+        "counts": {
+          "bytes": 523866,
+          "files": 1
+        },
+        "median_s": 0.2858754,
+        "peak_bytes": 77303808,
+        "runs_s": [
+          0.2858754
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 523093,
+          "files": 1
+        },
+        "median_s": 1.6715127,
+        "peak_bytes": 231960576,
+        "runs_s": [
+          1.6715127
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.17102795569546075
+    },
+    {
+      "board": "vme-wren",
+      "job": "sch export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 83124120,
+          "files": 73
+        },
+        "median_s": 0.7916762,
+        "peak_bytes": 207056896,
+        "runs_s": [
+          0.7916762
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 83124120,
+          "files": 73
+        },
+        "median_s": 5.0097705,
+        "peak_bytes": 957263872,
+        "runs_s": [
+          5.0097705
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.15802644053255535
+    },
+    {
+      "board": "pic_programmer",
+      "job": "sch export netlist",
+      "kelvin": {
+        "counts": {
+          "bytes": 115461,
+          "files": 1
+        },
+        "median_s": 0.0465022,
+        "peak_bytes": 26099712,
+        "runs_s": [
+          0.0465022
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 115461,
+          "files": 1
+        },
+        "median_s": 0.3017711,
+        "peak_bytes": 172380160,
+        "runs_s": [
+          0.3017711
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.15409759251300073
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export odb",
+      "kelvin": {
+        "counts": {
+          "bytes": 7120779,
+          "files": 1
+        },
+        "median_s": 5.9373548,
+        "peak_bytes": 1038098432,
+        "runs_s": [
+          5.9373548
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 7129012,
+          "files": 1
+        },
+        "median_s": 39.4597148,
+        "peak_bytes": 1222524928,
+        "runs_s": [
+          39.4597148
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.15046623702409526
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "sch erc",
+      "kelvin": {
+        "counts": {
+          "bytes": 2048167,
+          "files": 1,
+          "violations": 3012
+        },
+        "median_s": 0.506684,
+        "peak_bytes": 105680896,
+        "runs_s": [
+          0.506684
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 2048167,
+          "files": 1,
+          "violations": 3012
+        },
+        "median_s": 3.478304,
+        "peak_bytes": 719720448,
+        "runs_s": [
+          3.478304
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.1456698436939382
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "phase erc",
+      "kelvin": {
+        "counts": {
+          "erc markers": 3012
+        },
+        "median_s": 0.2493925,
+        "peak_bytes": 107454464,
+        "runs_s": [
+          0.2493925
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 1.7276470000000002,
+        "peak_bytes": null,
+        "runs_s": [
+          1.7276470000000002
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
+      "ratio": 0.1443538523784083
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export step",
+      "kelvin": {
+        "counts": {
+          "bytes": 3788930,
+          "files": 1
+        },
+        "median_s": 1.4651928,
+        "peak_bytes": 613363712,
+        "runs_s": [
+          1.4651928
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 277626,
+          "files": 1
+        },
+        "median_s": 10.1939659,
+        "peak_bytes": 622333952,
+        "runs_s": [
+          10.1939659
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.1437313813262805
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "sch export netlist",
+      "kelvin": {
+        "counts": {
+          "bytes": 94173,
+          "files": 1
+        },
+        "median_s": 0.038786,
+        "peak_bytes": 24928256,
+        "runs_s": [
+          0.038786
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 94173,
+          "files": 1
+        },
+        "median_s": 0.275062,
+        "peak_bytes": 167555072,
+        "runs_s": [
+          0.275062
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.14100820905832143
+    },
+    {
+      "board": "vme-wren",
+      "job": "pcb upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 2.2045833,
+        "peak_bytes": 481890304,
+        "runs_s": [
+          2.2045833
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 16.0100912,
+        "peak_bytes": 860774400,
+        "runs_s": [
+          16.0100912
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.1376996091065365
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export pos",
+      "kelvin": {
+        "counts": {
+          "bytes": 25637,
+          "files": 1
+        },
+        "median_s": 0.0532113,
+        "peak_bytes": 20869120,
+        "runs_s": [
+          0.0532113
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 25796,
+          "files": 1
+        },
+        "median_s": 0.4019069,
+        "peak_bytes": 101392384,
+        "runs_s": [
+          0.4019069
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.13239708002027337
+    },
+    {
+      "board": "pic_programmer",
+      "job": "sch export bom",
+      "kelvin": {
+        "counts": {
+          "bytes": 4030,
+          "files": 1
+        },
+        "median_s": 0.032466,
+        "peak_bytes": 25206784,
+        "runs_s": [
+          0.032466
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 4030,
+          "files": 1
+        },
+        "median_s": 0.2463659,
+        "peak_bytes": 171413504,
+        "runs_s": [
+          0.2463659
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.13177960099185806
+    },
+    {
+      "board": "vme-wren",
+      "job": "phase zone-fill",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 610,
+          "fill outlines": 142,
+          "filled zones": 122,
+          "footprints": 1508,
+          "tracks": 31024,
+          "zones": 128
+        },
+        "median_s": 11.7870075,
+        "peak_bytes": 1340956672,
+        "runs_s": [
+          11.7870075
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "fill outlines": 142,
+          "filled zones": 122,
+          "footprints": 1508,
+          "tracks": 31024,
+          "zones": 128
+        },
+        "median_s": 89.44505090010352,
+        "peak_bytes": 1213804544,
+        "runs_s": [
+          89.44505090010352
+        ],
+        "status": "ok"
+      },
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.1317793145778886
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "sch export bom",
+      "kelvin": {
+        "counts": {
+          "bytes": 5160,
+          "files": 1
+        },
+        "median_s": 0.030664,
+        "peak_bytes": 23998464,
+        "runs_s": [
+          0.030664
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 5160,
+          "files": 1
+        },
+        "median_s": 0.2377,
+        "peak_bytes": 166543360,
+        "runs_s": [
+          0.2377
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.12900294488851494
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export pos",
+      "kelvin": {
+        "counts": {
+          "bytes": 161113,
+          "files": 1
+        },
+        "median_s": 0.8713005,
+        "peak_bytes": 315326464,
+        "runs_s": [
+          0.8713005
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 162115,
+          "files": 1
+        },
+        "median_s": 6.7910781,
+        "peak_bytes": 619077632,
+        "runs_s": [
+          6.7910781
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.1283007627316199
+    },
+    {
+      "board": "vme-wren",
+      "job": "sch erc",
+      "kelvin": {
+        "counts": {
+          "bytes": 2212489,
+          "files": 1,
+          "violations": 3276
+        },
+        "median_s": 1.0827219,
+        "peak_bytes": 208015360,
+        "runs_s": [
+          1.0827219
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 2212489,
+          "files": 1,
+          "violations": 3276
+        },
+        "median_s": 8.9263263,
+        "peak_bytes": 1014652928,
+        "runs_s": [
+          8.9263263
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.12129535305022403
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export drill",
+      "kelvin": {
+        "counts": {
+          "bytes": 9706,
+          "files": 1
+        },
+        "median_s": 0.0473037,
+        "peak_bytes": 20881408,
+        "runs_s": [
+          0.0473037
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 10264,
+          "files": 1
+        },
+        "median_s": 0.4024518,
+        "peak_bytes": 101228544,
+        "runs_s": [
+          0.4024518
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.1175387959502231
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export odb",
+      "kelvin": {
+        "counts": {
+          "bytes": 157124,
+          "files": 1
+        },
+        "median_s": 0.1033403,
+        "peak_bytes": 37490688,
+        "runs_s": [
+          0.1033403
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 157200,
+          "files": 1
+        },
+        "median_s": 0.8857477,
+        "peak_bytes": 197029888,
+        "runs_s": [
+          0.8857477
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.11667013078329189
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb export step",
+      "kelvin": {
+        "counts": {
+          "bytes": 56099018,
+          "files": 1
+        },
+        "median_s": 1.2753492,
+        "peak_bytes": 263315456,
+        "runs_s": [
+          1.2753492
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 16409001,
+          "files": 1
+        },
+        "median_s": 11.0456848,
+        "peak_bytes": 280158208,
+        "runs_s": [
+          11.0456848
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.11546130666339492
     },
     {
       "board": "jetson-agx-thor-baseboard",
@@ -810,12 +2585,10 @@
           "unconnected": 0,
           "violations": 222
         },
-        "median_s": 76.1651613,
-        "peak_bytes": 909725696,
+        "median_s": 8.0208599,
+        "peak_bytes": 1032794112,
         "runs_s": [
-          76.1651613,
-          69.5907344,
-          84.4303703
+          8.0208599
         ],
         "status": "ok"
       },
@@ -827,170 +2600,464 @@
           "unconnected": 0,
           "violations": 222
         },
-        "median_s": 68.5969269,
-        "peak_bytes": 1146310656,
+        "median_s": 74.3096387,
+        "peak_bytes": 1131458560,
         "runs_s": [
-          68.5969269,
-          64.305038,
-          72.8387835
+          74.3096387
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.110329059070429
+      "ratio": 0.10793835147525754
     },
     {
-      "board": "vme-wren",
-      "job": "sch export svg",
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "sch upgrade (load only)",
       "kelvin": {
         "counts": {
-          "bytes": 83124120,
-          "files": 73
+          "bytes": 0,
+          "files": 0
         },
-        "median_s": 5.1582053,
-        "peak_bytes": 235048960,
+        "median_s": 0.0336587,
+        "peak_bytes": 18386944,
         "runs_s": [
-          5.4061064,
-          5.0575303,
-          5.1582053
+          0.0336587
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 83124120,
-          "files": 73
+          "bytes": 0,
+          "files": 0
         },
-        "median_s": 4.6836208,
-        "peak_bytes": 975667200,
+        "median_s": 0.3143884,
+        "peak_bytes": 203620352,
         "runs_s": [
-          5.0841628,
-          4.6836208,
-          4.6269473
+          0.3143884
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.1013285490576008
+      "ratio": 0.1070608839257428
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export drill",
+      "kelvin": {
+        "counts": {
+          "bytes": 4974,
+          "files": 1
+        },
+        "median_s": 0.0356542,
+        "peak_bytes": 13570048,
+        "runs_s": [
+          0.0356542
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 5262,
+          "files": 1
+        },
+        "median_s": 0.3358499,
+        "peak_bytes": 63782912,
+        "runs_s": [
+          0.3358499
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.10616111542686182
     },
     {
       "board": "video",
-      "job": "phase drc",
+      "job": "sch erc",
+      "kelvin": {
+        "counts": {
+          "bytes": 14188,
+          "files": 1,
+          "violations": 18
+        },
+        "median_s": 0.1435442,
+        "peak_bytes": 46931968,
+        "runs_s": [
+          0.1435442
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 14188,
+          "files": 1,
+          "violations": 18
+        },
+        "median_s": 1.3584489,
+        "peak_bytes": 449396736,
+        "runs_s": [
+          1.3584489
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.10566772147262957
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "sch erc",
+      "kelvin": {
+        "counts": {
+          "bytes": 17809,
+          "files": 1,
+          "violations": 25
+        },
+        "median_s": 0.042406,
+        "peak_bytes": 24608768,
+        "runs_s": [
+          0.042406
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 17809,
+          "files": 1,
+          "violations": 25
+        },
+        "median_s": 0.4074926,
+        "peak_bytes": 190926848,
+        "runs_s": [
+          0.4074926
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.10406569346289969
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "sch upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.0363488,
+        "peak_bytes": 18952192,
+        "runs_s": [
+          0.0363488
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.3640592,
+        "peak_bytes": 221364224,
+        "runs_s": [
+          0.3640592
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.0998431024404822
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "phase board-load",
       "kelvin": {
         "counts": {
           "drc unconnected": 0,
-          "drc violations": 0,
-          "fill outlines": 3,
-          "filled zones": 2,
-          "footprints": 189,
-          "tracks": 8740,
-          "zones": 2
+          "drc violations": 578,
+          "fill outlines": 120,
+          "filled zones": 97,
+          "footprints": 1125,
+          "tracks": 25386,
+          "zones": 125
         },
-        "median_s": 1.4521354,
-        "peak_bytes": 231727104,
+        "median_s": 0.8389755,
+        "peak_bytes": 1005318144,
         "runs_s": [
-          1.4163819,
-          1.4521354,
-          1.539399
+          0.8389755
         ],
         "status": "ok"
       },
       "kicad": {
-        "counts": null,
-        "median_s": 1.3201139000244724,
-        "peak_bytes": null,
+        "counts": {
+          "fill outlines": 120,
+          "filled zones": 97,
+          "footprints": 1125,
+          "tracks": 25386,
+          "zones": 125
+        },
+        "median_s": 8.567235000082292,
+        "peak_bytes": 961060864,
         "runs_s": [
-          1.3201139000244724
+          8.567235000082292
         ],
         "status": "ok"
       },
-      "kind": "derived",
-      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
-      "ratio": 1.1000076584096874
+      "kind": "phase",
+      "note": "",
+      "ratio": 0.09792838646213642
     },
     {
-      "board": "video",
-      "job": "pcb drc",
+      "board": "pic_programmer",
+      "job": "sch upgrade --force",
       "kelvin": {
         "counts": {
-          "bytes": 1143,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 0
+          "bytes": 0,
+          "files": 0
         },
-        "median_s": 2.2110971,
-        "peak_bytes": 172220416,
+        "median_s": 0.0266238,
+        "peak_bytes": 15249408,
         "runs_s": [
-          2.8417638,
-          2.2110971,
-          2.0943225
+          0.0266238
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 1184,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 0
+          "bytes": 0,
+          "files": 0
         },
-        "median_s": 2.0330815,
-        "peak_bytes": 635699200,
+        "median_s": 0.2754936,
+        "peak_bytes": 179032064,
         "runs_s": [
-          13.0867411,
-          2.0330815,
-          1.6918856
+          0.2754936
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.0875595001971143
+      "ratio": 0.09664035752554687
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export pos",
+      "kelvin": {
+        "counts": {
+          "bytes": 9825,
+          "files": 1
+        },
+        "median_s": 0.0270457,
+        "peak_bytes": 13496320,
+        "runs_s": [
+          0.0270457
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 9887,
+          "files": 1
+        },
+        "median_s": 0.2943864,
+        "peak_bytes": 63811584,
+        "runs_s": [
+          0.2943864
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.09187143156069709
+    },
+    {
+      "board": "pic_programmer",
+      "job": "sch upgrade (load only)",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.0241541,
+        "peak_bytes": 15290368,
+        "runs_s": [
+          0.0241541
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.2674758,
+        "peak_bytes": 179474432,
+        "runs_s": [
+          0.2674758
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.09030387048099306
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export drill",
+      "kelvin": {
+        "counts": {
+          "bytes": 50709,
+          "files": 1
+        },
+        "median_s": 0.7358936,
+        "peak_bytes": 315019264,
+        "runs_s": [
+          0.7358936
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 54129,
+          "files": 1
+        },
+        "median_s": 8.1614183,
+        "peak_bytes": 615337984,
+        "runs_s": [
+          8.1614183
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.09016736711068958
     },
     {
       "board": "vme-wren",
-      "job": "pcb drc",
+      "job": "pcb export odb",
       "kelvin": {
         "counts": {
-          "bytes": 489484,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 610
+          "bytes": 4133803,
+          "files": 1
         },
-        "median_s": 72.5644461,
-        "peak_bytes": 771588096,
+        "median_s": 2.9547546000000002,
+        "peak_bytes": 573132800,
         "runs_s": [
-          67.5648106,
-          72.5644461,
-          73.9798768
+          2.9547546000000002
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 502654,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 610
+          "bytes": 4148038,
+          "files": 1
         },
-        "median_s": 70.4648746,
-        "peak_bytes": 1293172736,
+        "median_s": 33.1787742,
+        "peak_bytes": 877199360,
         "runs_s": [
-          69.2681534,
-          74.9471951,
-          70.4648746
+          33.1787742
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 1.0297960013683185
+      "ratio": 0.08905556854478368
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "pcb export gerbers",
+      "kelvin": {
+        "counts": {
+          "bytes": 64261618,
+          "files": 38
+        },
+        "median_s": 1.7913639,
+        "peak_bytes": 478715904,
+        "runs_s": [
+          1.7913639
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 66827222,
+          "files": 38
+        },
+        "median_s": 20.5985626,
+        "peak_bytes": 625233920,
+        "runs_s": [
+          20.5985626
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.08696548078553791
+    },
+    {
+      "board": "pic_programmer",
+      "job": "sch erc",
+      "kelvin": {
+        "counts": {
+          "bytes": 30389,
+          "files": 1,
+          "violations": 44
+        },
+        "median_s": 0.0402047,
+        "peak_bytes": 26398720,
+        "runs_s": [
+          0.0402047
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 30389,
+          "files": 1,
+          "violations": 44
+        },
+        "median_s": 0.4676454,
+        "peak_bytes": 212914176,
+        "runs_s": [
+          0.4676454
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.08597261942488904
+    },
+    {
+      "board": "vme-wren",
+      "job": "pcb export dxf",
+      "kelvin": {
+        "counts": {
+          "bytes": 34544693,
+          "files": 2
+        },
+        "median_s": 2.0146662,
+        "peak_bytes": 496238592,
+        "runs_s": [
+          2.0146662
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 39304091,
+          "files": 2
+        },
+        "median_s": 23.4821078,
+        "peak_bytes": 764731392,
+        "runs_s": [
+          23.4821078
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.0857957989614544
     },
     {
       "board": "vme-wren",
@@ -1003,625 +3070,277 @@
           "unconnected": 0,
           "violations": 446
         },
-        "median_s": 394.5362284,
-        "peak_bytes": 1188065280,
+        "median_s": 18.1248086,
+        "peak_bytes": 1337860096,
         "runs_s": [
-          263.455976,
-          591.8876271,
-          394.5362284
+          18.1248086
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 349208,
+          "bytes": 349224,
           "files": 1,
           "parity": 0,
           "unconnected": 0,
           "violations": 446
         },
-        "median_s": 408.3477025,
-        "peak_bytes": 1458352128,
+        "median_s": 211.8138096,
+        "peak_bytes": 1450512384,
         "runs_s": [
-          224.9727543,
-          408.3477025,
-          425.8962259
+          211.8138096
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.9661771720143326
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "sch export netlist",
-      "kelvin": {
-        "counts": {
-          "bytes": 3222622,
-          "files": 1
-        },
-        "median_s": 1.3340443,
-        "peak_bytes": 154984448,
-        "runs_s": [
-          1.3340443,
-          1.2550384,
-          1.3773659999999999
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 3222622,
-          "files": 1
-        },
-        "median_s": 1.4410673,
-        "peak_bytes": 749367296,
-        "runs_s": [
-          1.4910407,
-          1.4215724,
-          1.4410673
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.9257335170952806
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "phase drc",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 578,
-          "fill outlines": 120,
-          "filled zones": 97,
-          "footprints": 1125,
-          "tracks": 25386,
-          "zones": 125
-        },
-        "median_s": 28.7750366,
-        "peak_bytes": 922312704,
-        "runs_s": [
-          34.4419918,
-          28.7750366,
-          24.771932
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 32.99016789997163,
-        "peak_bytes": null,
-        "runs_s": [
-          32.99016789997163
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
-      "ratio": 0.872230680584828
-    },
-    {
-      "board": "pic_programmer",
-      "job": "phase board-load",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 41,
-          "fill outlines": 3,
-          "filled zones": 1,
-          "footprints": 63,
-          "tracks": 376,
-          "zones": 1
-        },
-        "median_s": 0.0498661,
-        "peak_bytes": 83902464,
-        "runs_s": [
-          0.0487884,
-          0.05104,
-          0.0498661
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 3,
-          "filled zones": 1,
-          "footprints": 63,
-          "tracks": 376,
-          "zones": 1
-        },
-        "median_s": 0.06134470005054027,
-        "peak_bytes": 190574592,
-        "runs_s": [
-          0.06134470005054027,
-          0.06090140005107969,
-          0.06243200006429106
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 0.8128835899257253
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "phase drc",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 103,
-          "fill outlines": 44,
-          "filled zones": 3,
-          "footprints": 160,
-          "tracks": 3187,
-          "zones": 3
-        },
-        "median_s": 0.5864935,
-        "peak_bytes": 150372352,
-        "runs_s": [
-          0.5762253,
-          0.5864935,
-          0.6045732
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.7411937000429376,
-        "peak_bytes": null,
-        "runs_s": [
-          0.7411937000429376
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
-      "ratio": 0.7912823597475589
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export step",
-      "kelvin": {
-        "counts": {
-          "bytes": 36671754,
-          "files": 1
-        },
-        "median_s": 1.0909648,
-        "peak_bytes": 147599360,
-        "runs_s": [
-          1.0909648,
-          1.0879749,
-          1.0946634
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 3501761,
-          "files": 1
-        },
-        "median_s": 1.4246382,
-        "peak_bytes": 148353024,
-        "runs_s": [
-          1.4246382,
-          1.3763816,
-          1.42899
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.7657837618000136
+      "ratio": 0.08556953219541169
     },
     {
       "board": "vme-wren",
-      "job": "sch export bom",
+      "job": "phase erc",
       "kelvin": {
         "counts": {
-          "bytes": 110190,
-          "files": 1
+          "erc markers": 3993
         },
-        "median_s": 2.7035504,
-        "peak_bytes": 234082304,
+        "median_s": 0.5045689,
+        "peak_bytes": 207626240,
         "runs_s": [
-          2.4037091,
-          2.8310456,
-          2.7035504
+          0.5045689
         ],
         "status": "ok"
       },
       "kicad": {
-        "counts": {
-          "bytes": 110190,
-          "files": 1
-        },
-        "median_s": 3.580711,
-        "peak_bytes": 1012629504,
+        "counts": null,
+        "median_s": 5.923418999999999,
+        "peak_bytes": null,
         "runs_s": [
-          3.0735254,
-          3.580711,
-          3.8796649
+          5.923418999999999
         ],
         "status": "ok"
       },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.7550317241464056
-    },
-    {
-      "board": "video",
-      "job": "phase board-load",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 0,
-          "fill outlines": 3,
-          "filled zones": 2,
-          "footprints": 189,
-          "tracks": 8740,
-          "zones": 2
-        },
-        "median_s": 0.4322958,
-        "peak_bytes": 231727104,
-        "runs_s": [
-          0.4330907,
-          0.4322958,
-          0.426145
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 3,
-          "filled zones": 2,
-          "footprints": 189,
-          "tracks": 8740,
-          "zones": 2
-        },
-        "median_s": 0.5758131999755278,
-        "peak_bytes": 313950208,
-        "runs_s": [
-          0.5758131999755278,
-          0.6007013999624178,
-          0.5621035000076517
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 0.7507570163698447
-    },
-    {
-      "board": "video",
-      "job": "sch export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 15825201,
-          "files": 8
-        },
-        "median_s": 0.4988986,
-        "peak_bytes": 80769024,
-        "runs_s": [
-          0.4970648,
-          0.4988986,
-          0.5498669
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 15825201,
-          "files": 8
-        },
-        "median_s": 0.6717083,
-        "peak_bytes": 267911168,
-        "runs_s": [
-          0.6661871,
-          0.6717083,
-          0.6821878
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.742731033694239
+      "kind": "derived",
+      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
+      "ratio": 0.08518203760362049
     },
     {
       "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "phase board-load",
+      "job": "sch erc",
       "kelvin": {
         "counts": {
-          "drc unconnected": 0,
-          "drc violations": 103,
-          "fill outlines": 44,
-          "filled zones": 3,
-          "footprints": 160,
-          "tracks": 3187,
-          "zones": 3
+          "bytes": 70003,
+          "files": 1,
+          "violations": 103
         },
-        "median_s": 0.109735,
-        "peak_bytes": 150372352,
+        "median_s": 0.0718756,
+        "peak_bytes": 32587776,
         "runs_s": [
-          0.1089736,
-          0.1106453,
-          0.109735
+          0.0718756
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "fill outlines": 44,
-          "filled zones": 3,
-          "footprints": 160,
-          "tracks": 3187,
-          "zones": 3
+          "bytes": 70003,
+          "files": 1,
+          "violations": 103
         },
-        "median_s": 0.1487834999570623,
-        "peak_bytes": 246747136,
+        "median_s": 0.8806368,
+        "peak_bytes": 350875648,
         "runs_s": [
-          0.14259850000962615,
-          0.1487834999570623,
-          0.15792389994021505
+          0.8806368
         ],
         "status": "ok"
       },
-      "kind": "phase",
+      "kind": "process",
       "note": "",
-      "ratio": 0.737548182638993
+      "ratio": 0.08161775660522022
     },
     {
       "board": "video",
+      "job": "pcb export pos",
+      "kelvin": {
+        "counts": {
+          "bytes": 29726,
+          "files": 1
+        },
+        "median_s": 0.076536,
+        "peak_bytes": 31313920,
+        "runs_s": [
+          0.076536
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 29914,
+          "files": 1
+        },
+        "median_s": 0.9741531,
+        "peak_bytes": 291688448,
+        "runs_s": [
+          0.9741531
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.0785667057878274
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "sch upgrade (load only)",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.016821,
+        "peak_bytes": 12943360,
+        "runs_s": [
+          0.016821
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.226829,
+        "peak_bytes": 165924864,
+        "runs_s": [
+          0.226829
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.0741571844869924
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "sch upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.0185696,
+        "peak_bytes": 12959744,
+        "runs_s": [
+          0.0185696
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.2527246,
+        "peak_bytes": 170102784,
+        "runs_s": [
+          0.2527246
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.07347761159776293
+    },
+    {
+      "board": "vme-wren",
       "job": "pcb export pdf",
       "kelvin": {
         "counts": {
-          "bytes": 322433,
+          "bytes": 2948231,
           "files": 1
         },
-        "median_s": 0.6200371,
-        "peak_bytes": 110555136,
+        "median_s": 1.7116936,
+        "peak_bytes": 450002944,
         "runs_s": [
-          0.638383,
-          0.6200371,
-          0.6067518
+          1.7116936
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 315753,
+          "bytes": 2939022,
           "files": 1
         },
-        "median_s": 0.8544948,
-        "peak_bytes": 295997440,
+        "median_s": 24.240313,
+        "peak_bytes": 715096064,
         "runs_s": [
-          0.8582358,
-          0.848877,
-          0.8544948
+          24.240313
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.7256183419723561
+      "ratio": 0.07061351064237496
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb export ipc2581",
+      "kelvin": {
+        "counts": {
+          "bytes": 2277893,
+          "files": 1
+        },
+        "median_s": 0.0954365,
+        "peak_bytes": 48226304,
+        "runs_s": [
+          0.0954365
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 2277893,
+          "files": 1
+        },
+        "median_s": 1.3713090000000001,
+        "peak_bytes": 187142144,
+        "runs_s": [
+          1.3713090000000001
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.06959518241329998
     },
     {
       "board": "video",
-      "job": "pcb export dxf",
+      "job": "pcb export drill",
       "kelvin": {
         "counts": {
-          "bytes": 12407967,
-          "files": 2
+          "bytes": 29783,
+          "files": 1
         },
-        "median_s": 0.6767081,
-        "peak_bytes": 137003008,
+        "median_s": 0.0699448,
+        "peak_bytes": 31326208,
         "runs_s": [
-          0.8045262,
-          0.6767081,
-          0.6695383
+          0.0699448
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 14119905,
-          "files": 2
+          "bytes": 31534,
+          "files": 1
         },
-        "median_s": 0.9331415,
-        "peak_bytes": 305889280,
+        "median_s": 1.0351819,
+        "peak_bytes": 291106816,
         "runs_s": [
-          0.9331415,
-          1.1098208,
-          0.8809471
+          1.0351819
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.725193446010064
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb drc",
-      "kelvin": {
-        "counts": {
-          "bytes": 55499,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 103
-        },
-        "median_s": 0.7395814,
-        "peak_bytes": 125489152,
-        "runs_s": [
-          0.7600141,
-          0.7395814,
-          0.736901
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 57078,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 103
-        },
-        "median_s": 1.0271316,
-        "peak_bytes": 493649920,
-        "runs_s": [
-          3.0372475,
-          1.0271316,
-          0.9988737
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.7200454157967685
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "sch export bom",
-      "kelvin": {
-        "counts": {
-          "bytes": 61300,
-          "files": 1
-        },
-        "median_s": 1.0386542,
-        "peak_bytes": 128798720,
-        "runs_s": [
-          1.0386542,
-          1.1872324,
-          0.9877899
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 61300,
-          "files": 1
-        },
-        "median_s": 1.49222,
-        "peak_bytes": 716382208,
-        "runs_s": [
-          1.49222,
-          1.6652764,
-          1.4321474
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.6960462934419858
-    },
-    {
-      "board": "vme-wren",
-      "job": "sch export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 8775947,
-          "files": 1
-        },
-        "median_s": 3.6227,
-        "peak_bytes": 235184128,
-        "runs_s": [
-          3.5892451,
-          3.7920423,
-          3.6227
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 8767590,
-          "files": 1
-        },
-        "median_s": 5.3027381,
-        "peak_bytes": 1013641216,
-        "runs_s": [
-          5.3027381,
-          5.3030006,
-          5.1674189
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.6831753580287135
-    },
-    {
-      "board": "video",
-      "job": "pcb upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.6989487,
-        "peak_bytes": 58908672,
-        "runs_s": [
-          0.6989487,
-          0.661635,
-          0.7335475
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 1.0342134,
-        "peak_bytes": 294318080,
-        "runs_s": [
-          1.0342134,
-          1.1619556,
-          0.972149
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.67582638167326
-    },
-    {
-      "board": "video",
-      "job": "pcb export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 862159,
-          "files": 1
-        },
-        "median_s": 0.501508,
-        "peak_bytes": 109178880,
-        "runs_s": [
-          0.5089876,
-          0.501508,
-          0.4898716
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 900788,
-          "files": 1
-        },
-        "median_s": 0.7442414,
-        "peak_bytes": 294842368,
-        "runs_s": [
-          0.7988862,
-          0.7442414,
-          0.7185692
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.6738512531014801
+      "ratio": 0.06756764197673858
     },
     {
       "board": "jetson-agx-thor-baseboard",
@@ -1634,12 +3353,10 @@
           "unconnected": 0,
           "violations": 578
         },
-        "median_s": 25.8617553,
-        "peak_bytes": 827617280,
+        "median_s": 2.2202139,
+        "peak_bytes": 884367360,
         "runs_s": [
-          32.1136495,
-          25.8617553,
-          24.9722273
+          2.2202139
         ],
         "status": "ok"
       },
@@ -1651,383 +3368,29 @@
           "unconnected": 0,
           "violations": 578
         },
-        "median_s": 39.0508522,
-        "peak_bytes": 1074671616,
+        "median_s": 33.7546356,
+        "peak_bytes": 1028640768,
         "runs_s": [
-          41.6484247,
-          39.0508522,
-          38.4158862
+          33.7546356
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.6622584103299031
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb drc --refill-zones",
-      "kelvin": {
-        "counts": {
-          "bytes": 22529,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 41
-        },
-        "median_s": 0.6042101,
-        "peak_bytes": 82673664,
-        "runs_s": [
-          0.6221003,
-          0.6042101,
-          0.5840927
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 23178,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 41
-        },
-        "median_s": 0.9430399,
-        "peak_bytes": 273391616,
-        "runs_s": [
-          2.7505642999999997,
-          0.9415357,
-          0.9430399
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.640704704010933
-    },
-    {
-      "board": "vme-wren",
-      "job": "phase sch-load",
-      "kelvin": {
-        "counts": {
-          "erc markers": 3993
-        },
-        "median_s": 2.0695772,
-        "peak_bytes": 249630720,
-        "runs_s": [
-          2.1388881,
-          2.0341351,
-          2.0695772
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 3.2411572,
-        "peak_bytes": null,
-        "runs_s": [
-          3.2411572
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
-      "ratio": 0.6385303372511522
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "sch export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 4361038,
-          "files": 1
-        },
-        "median_s": 1.6060322,
-        "peak_bytes": 134922240,
-        "runs_s": [
-          1.6640492,
-          1.6060322,
-          1.5364782
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 4355330,
-          "files": 1
-        },
-        "median_s": 2.6495447,
-        "peak_bytes": 715378688,
-        "runs_s": [
-          3.3509143,
-          2.6280037,
-          2.6495447
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.6061540309170855
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export dxf",
-      "kelvin": {
-        "counts": {
-          "bytes": 6155108,
-          "files": 2
-        },
-        "median_s": 0.2491627,
-        "peak_bytes": 100323328,
-        "runs_s": [
-          0.248793,
-          0.2568428,
-          0.2491627
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 7011506,
-          "files": 2
-        },
-        "median_s": 0.419282,
-        "peak_bytes": 220585984,
-        "runs_s": [
-          0.4048755,
-          0.4321105,
-          0.419282
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.5942604261570971
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "sch export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 6421435,
-          "files": 3
-        },
-        "median_s": 0.2313688,
-        "peak_bytes": 75214848,
-        "runs_s": [
-          0.2342107,
-          0.2311157,
-          0.2313688
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 6421435,
-          "files": 3
-        },
-        "median_s": 0.4017498,
-        "peak_bytes": 206999552,
-        "runs_s": [
-          0.4839037,
-          0.4005491,
-          0.4017498
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.5759027135794468
+      "ratio": 0.065775081275059
     },
     {
       "board": "video",
-      "job": "pcb export gerbers",
-      "kelvin": {
-        "counts": {
-          "bytes": 5072938,
-          "files": 23
-        },
-        "median_s": 0.6747087,
-        "peak_bytes": 115724288,
-        "runs_s": [
-          0.7161994,
-          0.6747087,
-          0.6693058
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 5276963,
-          "files": 23
-        },
-        "median_s": 1.232129,
-        "peak_bytes": 308121600,
-        "runs_s": [
-          1.2863106,
-          1.0665722,
-          1.232129
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.5475958280342399
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 208707,
-          "files": 1
-        },
-        "median_s": 0.227093,
-        "peak_bytes": 85680128,
-        "runs_s": [
-          0.227093,
-          0.2316212,
-          0.224984
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 206931,
-          "files": 1
-        },
-        "median_s": 0.4195669,
-        "peak_bytes": 208519168,
-        "runs_s": [
-          0.470575,
-          0.4195669,
-          0.3839341
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.5412557568292445
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 524003,
-          "files": 1
-        },
-        "median_s": 0.1720509,
-        "peak_bytes": 84578304,
-        "runs_s": [
-          0.1720509,
-          0.1752251,
-          0.1718112
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 548065,
-          "files": 1
-        },
-        "median_s": 0.3439838,
-        "peak_bytes": 208621568,
-        "runs_s": [
-          0.3439838,
-          0.3360487,
-          0.3477013
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.5001715197052885
-    },
-    {
-      "board": "pic_programmer",
-      "job": "sch export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 4191127,
-          "files": 2
-        },
-        "median_s": 0.1493125,
-        "peak_bytes": 71610368,
-        "runs_s": [
-          0.1630757,
-          0.1493125,
-          0.1483068
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 4191127,
-          "files": 2
-        },
-        "median_s": 0.3006322,
-        "peak_bytes": 171597824,
-        "runs_s": [
-          0.3466333,
-          0.2955471,
-          0.3006322
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.49666170157421585
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "sch export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 3440490,
-          "files": 3
-        },
-        "median_s": 0.1355803,
-        "peak_bytes": 68009984,
-        "runs_s": [
-          0.1356573,
-          0.1336771,
-          0.1355803
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 3440490,
-          "files": 3
-        },
-        "median_s": 0.2736052,
-        "peak_bytes": 166793216,
-        "runs_s": [
-          0.2689464,
-          0.2736052,
-          0.2776076
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.49553261414622235
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb upgrade --force",
+      "job": "sch upgrade (load only)",
       "kelvin": {
         "counts": {
           "bytes": 0,
           "files": 0
         },
-        "median_s": 0.1932735,
-        "peak_bytes": 35250176,
+        "median_s": 0.0286681,
+        "peak_bytes": 32768000,
         "runs_s": [
-          0.1931676,
-          0.1932735,
-          0.2028519
+          0.0286681
         ],
         "status": "ok"
       },
@@ -2036,1406 +3399,16 @@
           "bytes": 0,
           "files": 0
         },
-        "median_s": 0.3914489,
-        "peak_bytes": 108851200,
+        "median_s": 0.4410416,
+        "peak_bytes": 267603968,
         "runs_s": [
-          0.4183779,
-          0.3914489,
-          0.3858445
+          0.4410416
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.493738774077536
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export step",
-      "kelvin": {
-        "counts": {
-          "bytes": 56099018,
-          "files": 1
-        },
-        "median_s": 3.0733267,
-        "peak_bytes": 238006272,
-        "runs_s": [
-          3.0733267,
-          3.0044446,
-          3.2439629
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 16409001,
-          "files": 1
-        },
-        "median_s": 6.4962303,
-        "peak_bytes": 282734592,
-        "runs_s": [
-          7.6411534,
-          6.4962303,
-          6.4338844
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.4730938649142411
-    },
-    {
-      "board": "video",
-      "job": "phase sch-load",
-      "kelvin": {
-        "counts": {
-          "erc markers": 18
-        },
-        "median_s": 0.1413395,
-        "peak_bytes": 85528576,
-        "runs_s": [
-          0.1460494,
-          0.1413395,
-          0.1373314
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.30214589999999997,
-        "peak_bytes": null,
-        "runs_s": [
-          0.30214589999999997
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
-      "ratio": 0.4677855962963589
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export gerbers",
-      "kelvin": {
-        "counts": {
-          "bytes": 2956290,
-          "files": 21
-        },
-        "median_s": 0.2671399,
-        "peak_bytes": 87695360,
-        "runs_s": [
-          0.2743336,
-          0.2671399,
-          0.2390533
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 3075585,
-          "files": 21
-        },
-        "median_s": 0.5801857,
-        "peak_bytes": 221995008,
-        "runs_s": [
-          0.6260835,
-          0.5801857,
-          0.5460258
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.4604386147400737
-    },
-    {
-      "board": "video",
-      "job": "sch export netlist",
-      "kelvin": {
-        "counts": {
-          "bytes": 640609,
-          "files": 1
-        },
-        "median_s": 0.2221232,
-        "peak_bytes": 86306816,
-        "runs_s": [
-          0.225002,
-          0.2200988,
-          0.2221232
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 640609,
-          "files": 1
-        },
-        "median_s": 0.4899977,
-        "peak_bytes": 277229568,
-        "runs_s": [
-          0.5020925,
-          0.4804507,
-          0.4899977
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.4533147808652979
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "phase sch-load",
-      "kelvin": {
-        "counts": {
-          "erc markers": 103
-        },
-        "median_s": 0.0711759,
-        "peak_bytes": 73424896,
-        "runs_s": [
-          0.0743649,
-          0.0711199,
-          0.0711759
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.1580296,
-        "peak_bytes": null,
-        "runs_s": [
-          0.1580296
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
-      "ratio": 0.4503960017616953
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export dxf",
-      "kelvin": {
-        "counts": {
-          "bytes": 3132277,
-          "files": 2
-        },
-        "median_s": 0.1357208,
-        "peak_bytes": 75091968,
-        "runs_s": [
-          0.133557,
-          0.1357208,
-          0.1375786
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 3568367,
-          "files": 2
-        },
-        "median_s": 0.3016367,
-        "peak_bytes": 176082944,
-        "runs_s": [
-          0.2993983,
-          0.3016367,
-          0.3077795
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.4499479009019791
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "phase sch-load",
-      "kelvin": {
-        "counts": {
-          "erc markers": 3012
-        },
-        "median_s": 0.7781632,
-        "peak_bytes": 146108416,
-        "runs_s": [
-          0.8057954,
-          0.762697,
-          0.7781632
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 1.7480651,
-        "peak_bytes": null,
-        "runs_s": [
-          1.7480651
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
-      "ratio": 0.4451568765945845
-    },
-    {
-      "board": "vme-wren",
-      "job": "pcb export gerbers",
-      "kelvin": {
-        "counts": {
-          "bytes": 31433616,
-          "files": 40
-        },
-        "median_s": 6.9525386000000005,
-        "peak_bytes": 403906560,
-        "runs_s": [
-          6.8024449,
-          6.9525386000000005,
-          6.9588843
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 32679070,
-          "files": 40
-        },
-        "median_s": 15.6693441,
-        "peak_bytes": 727203840,
-        "runs_s": [
-          13.3741764,
-          15.6693441,
-          15.7461681
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.4437032306923428
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "phase sch-load",
-      "kelvin": {
-        "counts": {
-          "erc markers": 44
-        },
-        "median_s": 0.038589,
-        "peak_bytes": 65609728,
-        "runs_s": [
-          0.0376621,
-          0.0391649,
-          0.038589
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.09350159999999999,
-        "peak_bytes": null,
-        "runs_s": [
-          0.09350159999999999
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
-      "ratio": 0.4127095151312919
-    },
-    {
-      "board": "video",
-      "job": "sch export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 1446320,
-          "files": 1
-        },
-        "median_s": 0.3222913,
-        "peak_bytes": 80998400,
-        "runs_s": [
-          0.3159909,
-          0.3222913,
-          0.3337411
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 1445262,
-          "files": 1
-        },
-        "median_s": 0.8029719,
-        "peak_bytes": 270655488,
-        "runs_s": [
-          0.8029719,
-          0.7974125,
-          0.8708106
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.4013730742009777
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 3.7158398,
-        "peak_bytes": 505729024,
-        "runs_s": [
-          4.234249,
-          3.5165312,
-          3.7158398
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 9.3863497,
-        "peak_bytes": 814899200,
-        "runs_s": [
-          9.3863497,
-          10.139982,
-          8.6193735
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.39587698293405793
-    },
-    {
-      "board": "pic_programmer",
-      "job": "phase sch-load",
-      "kelvin": {
-        "counts": {
-          "erc markers": 44
-        },
-        "median_s": 0.0437184,
-        "peak_bytes": 67174400,
-        "runs_s": [
-          0.0437184,
-          0.0431471,
-          0.0444616
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.1144713,
-        "peak_bytes": null,
-        "runs_s": [
-          0.1144713
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
-      "ratio": 0.3819158164535565
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb drc",
-      "kelvin": {
-        "counts": {
-          "bytes": 22529,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 41
-        },
-        "median_s": 0.2775415,
-        "peak_bytes": 79937536,
-        "runs_s": [
-          0.2716179,
-          0.2999875,
-          0.2775415
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 23178,
-          "files": 1,
-          "parity": 0,
-          "unconnected": 0,
-          "violations": 41
-        },
-        "median_s": 0.730051,
-        "peak_bytes": 264863744,
-        "runs_s": [
-          2.5857976000000003,
-          0.7060319,
-          0.730051
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.38016727598482847
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 60491,
-          "files": 1
-        },
-        "median_s": 0.1060328,
-        "peak_bytes": 67338240,
-        "runs_s": [
-          0.1214987,
-          0.1060328,
-          0.1045519
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 60389,
-          "files": 1
-        },
-        "median_s": 0.2815092,
-        "peak_bytes": 172634112,
-        "runs_s": [
-          0.2815092,
-          0.2893103,
-          0.2789876
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3766583827455728
-    },
-    {
-      "board": "video",
-      "job": "sch export bom",
-      "kelvin": {
-        "counts": {
-          "bytes": 13373,
-          "files": 1
-        },
-        "median_s": 0.1935692,
-        "peak_bytes": 77901824,
-        "runs_s": [
-          0.1927966,
-          0.1935692,
-          0.215853
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 13373,
-          "files": 1
-        },
-        "median_s": 0.5145844,
-        "peak_bytes": 269889536,
-        "runs_s": [
-          0.4987111,
-          0.5145844,
-          0.5323835
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3761660866516746
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export dxf",
-      "kelvin": {
-        "counts": {
-          "bytes": 20238853,
-          "files": 2
-        },
-        "median_s": 1.9479094,
-        "peak_bytes": 434741248,
-        "runs_s": [
-          1.9501870000000001,
-          1.9478237,
-          1.9479094
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 23115639,
-          "files": 2
-        },
-        "median_s": 5.2392859,
-        "peak_bytes": 665698304,
-        "runs_s": [
-          5.2154876,
-          5.2392859,
-          5.2532601
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3717891020224722
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 175362,
-          "files": 1
-        },
-        "median_s": 0.0978524,
-        "peak_bytes": 66891776,
-        "runs_s": [
-          0.1034088,
-          0.0978524,
-          0.0974584
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 183887,
-          "files": 1
-        },
-        "median_s": 0.2639171,
-        "peak_bytes": 171679744,
-        "runs_s": [
-          0.2711577,
-          0.2639171,
-          0.253117
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3707694575304139
-    },
-    {
-      "board": "vme-wren",
-      "job": "sch erc",
-      "kelvin": {
-        "counts": {
-          "bytes": 2212489,
-          "files": 1,
-          "violations": 3276
-        },
-        "median_s": 3.4507412,
-        "peak_bytes": 249098240,
-        "runs_s": [
-          3.0393742,
-          3.4507412,
-          3.7247331
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 2212489,
-          "files": 1,
-          "violations": 3276
-        },
-        "median_s": 9.3174628,
-        "peak_bytes": 1012744192,
-        "runs_s": [
-          9.3174628,
-          8.8231074,
-          10.0518676
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3703520232997335
-    },
-    {
-      "board": "pic_programmer",
-      "job": "phase drc",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 41,
-          "fill outlines": 3,
-          "filled zones": 1,
-          "footprints": 63,
-          "tracks": 376,
-          "zones": 1
-        },
-        "median_s": 0.1920944,
-        "peak_bytes": 83902464,
-        "runs_s": [
-          0.1920944,
-          0.1918085,
-          0.2017592
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.5315518999494597,
-        "peak_bytes": null,
-        "runs_s": [
-          0.5315518999494597
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
-      "ratio": 0.36138409065655575
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "sch erc",
-      "kelvin": {
-        "counts": {
-          "bytes": 2048167,
-          "files": 1,
-          "violations": 3012
-        },
-        "median_s": 1.368854,
-        "peak_bytes": 146522112,
-        "runs_s": [
-          1.368854,
-          1.3840696000000001,
-          1.2825421000000001
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 2048167,
-          "files": 1,
-          "violations": 3012
-        },
-        "median_s": 3.8259837,
-        "peak_bytes": 720117760,
-        "runs_s": [
-          3.8259837,
-          3.4842489,
-          4.1329086
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3577783146331753
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "sch export netlist",
-      "kelvin": {
-        "counts": {
-          "bytes": 319591,
-          "files": 1
-        },
-        "median_s": 0.1171958,
-        "peak_bytes": 73822208,
-        "runs_s": [
-          0.1165762,
-          0.1171958,
-          0.1207621
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 319591,
-          "files": 1
-        },
-        "median_s": 0.3283265,
-        "peak_bytes": 208818176,
-        "runs_s": [
-          0.329312,
-          0.3283265,
-          0.3146928
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.35694895172945224
-    },
-    {
-      "board": "video",
-      "job": "pcb export odb",
-      "kelvin": {
-        "counts": {
-          "bytes": 913797,
-          "files": 1
-        },
-        "median_s": 1.0422667,
-        "peak_bytes": 145657856,
-        "runs_s": [
-          0.779789,
-          1.0422667,
-          1.0738164000000001
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 914987,
-          "files": 1
-        },
-        "median_s": 2.9286178,
-        "peak_bytes": 325210112,
-        "runs_s": [
-          2.7771407999999997,
-          2.9286178,
-          4.000175
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3558903111221956
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export gerbers",
-      "kelvin": {
-        "counts": {
-          "bytes": 770858,
-          "files": 21
-        },
-        "median_s": 0.1503312,
-        "peak_bytes": 69386240,
-        "runs_s": [
-          0.1458884,
-          0.1514483,
-          0.1503312
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 802002,
-          "files": 21
-        },
-        "median_s": 0.4317444,
-        "peak_bytes": 186261504,
-        "runs_s": [
-          0.4317444,
-          0.4368697,
-          0.3753293
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3481949042072115
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 1340523,
-          "files": 1
-        },
-        "median_s": 1.8766487,
-        "peak_bytes": 398888960,
-        "runs_s": [
-          1.8766487,
-          1.7360388,
-          2.0020503
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 1335960,
-          "files": 1
-        },
-        "median_s": 5.4648161,
-        "peak_bytes": 624410624,
-        "runs_s": [
-          5.4648161,
-          5.3386124,
-          6.2997009
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3434056454342535
-    },
-    {
-      "board": "vme-wren",
-      "job": "pcb export dxf",
-      "kelvin": {
-        "counts": {
-          "bytes": 34544693,
-          "files": 2
-        },
-        "median_s": 3.8406184,
-        "peak_bytes": 457093120,
-        "runs_s": [
-          3.8406184,
-          3.8296067000000003,
-          3.854085
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 39304091,
-          "files": 2
-        },
-        "median_s": 12.0325989,
-        "peak_bytes": 780333056,
-        "runs_s": [
-          11.8095002,
-          12.9408988,
-          12.0325989
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.31918444485006475
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "sch export bom",
-      "kelvin": {
-        "counts": {
-          "bytes": 10118,
-          "files": 1
-        },
-        "median_s": 0.1088762,
-        "peak_bytes": 69033984,
-        "runs_s": [
-          0.1088762,
-          0.1090117,
-          0.0986451
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 10118,
-          "files": 1
-        },
-        "median_s": 0.3487102,
-        "peak_bytes": 203767808,
-        "runs_s": [
-          0.3627757,
-          0.3487102,
-          0.3483867
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3122254525390998
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0801521,
-        "peak_bytes": 18468864,
-        "runs_s": [
-          0.0823453,
-          0.0780467,
-          0.0801521
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.2586623,
-        "peak_bytes": 65376256,
-        "runs_s": [
-          0.2519391,
-          0.3267345,
-          0.2586623
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.30987159705917716
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export step",
-      "kelvin": {
-        "counts": {
-          "bytes": 3788930,
-          "files": 1
-        },
-        "median_s": 1.5663784,
-        "peak_bytes": 563552256,
-        "runs_s": [
-          1.78316,
-          1.5524092,
-          1.5663784
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 277626,
-          "files": 1
-        },
-        "median_s": 5.1822333,
-        "peak_bytes": 654675968,
-        "runs_s": [
-          5.1822333,
-          5.1946604,
-          5.0565776
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.30225933672264427
-    },
-    {
-      "board": "pic_programmer",
-      "job": "sch export bom",
-      "kelvin": {
-        "counts": {
-          "bytes": 4030,
-          "files": 1
-        },
-        "median_s": 0.0859099,
-        "peak_bytes": 64937984,
-        "runs_s": [
-          0.0887599,
-          0.0859099,
-          0.0695016
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 4030,
-          "files": 1
-        },
-        "median_s": 0.2861861,
-        "peak_bytes": 171560960,
-        "runs_s": [
-          0.2967214,
-          0.2861861,
-          0.25976
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.3001889330054814
-    },
-    {
-      "board": "vme-wren",
-      "job": "pcb upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 6.6483931,
-        "peak_bytes": 385703936,
-        "runs_s": [
-          6.3024085,
-          7.7553406,
-          6.6483931
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 22.3697746,
-        "peak_bytes": 869236736,
-        "runs_s": [
-          18.7740644,
-          22.3697746,
-          22.6149648
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.29720429547823873
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "sch export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 636046,
-          "files": 1
-        },
-        "median_s": 0.1611996,
-        "peak_bytes": 70541312,
-        "runs_s": [
-          0.1609294,
-          0.168377,
-          0.1611996
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 635399,
-          "files": 1
-        },
-        "median_s": 0.554125,
-        "peak_bytes": 206385152,
-        "runs_s": [
-          0.6159678,
-          0.5300653,
-          0.554125
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.29090836905030454
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "phase board-load",
-      "kelvin": {
-        "counts": {
-          "drc unconnected": 0,
-          "drc violations": 578,
-          "fill outlines": 120,
-          "filled zones": 97,
-          "footprints": 1125,
-          "tracks": 25386,
-          "zones": 125
-        },
-        "median_s": 1.7226101,
-        "peak_bytes": 922312704,
-        "runs_s": [
-          1.8272610999999999,
-          1.7226101,
-          1.5617344
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "fill outlines": 120,
-          "filled zones": 97,
-          "footprints": 1125,
-          "tracks": 25386,
-          "zones": 125
-        },
-        "median_s": 5.92352990002837,
-        "peak_bytes": 961630208,
-        "runs_s": [
-          5.92352990002837,
-          8.505779099999927,
-          5.234148900024593
-        ],
-        "status": "ok"
-      },
-      "kind": "phase",
-      "note": "",
-      "ratio": 0.29080803660529336
-    },
-    {
-      "board": "pic_programmer",
-      "job": "sch export netlist",
-      "kelvin": {
-        "counts": {
-          "bytes": 115461,
-          "files": 1
-        },
-        "median_s": 0.0722877,
-        "peak_bytes": 67137536,
-        "runs_s": [
-          0.0768897,
-          0.0722877,
-          0.0718972
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 115461,
-          "files": 1
-        },
-        "median_s": 0.2500223,
-        "peak_bytes": 173195264,
-        "runs_s": [
-          0.2563528,
-          0.2449325,
-          0.2500223
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.2891250100491036
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 1896335,
-          "files": 1
-        },
-        "median_s": 1.6372089,
-        "peak_bytes": 393629696,
-        "runs_s": [
-          1.5936455,
-          1.6372089,
-          1.7403022
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 1980779,
-          "files": 1
-        },
-        "median_s": 5.9944746,
-        "peak_bytes": 623112192,
-        "runs_s": [
-          6.5786295,
-          5.5834926,
-          5.9944746
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.2731196659003276
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export gerbers",
-      "kelvin": {
-        "counts": {
-          "bytes": 64261618,
-          "files": 38
-        },
-        "median_s": 3.5262446,
-        "peak_bytes": 438497280,
-        "runs_s": [
-          3.6938437,
-          3.5262446,
-          3.285517
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 66827222,
-          "files": 38
-        },
-        "median_s": 13.010548,
-        "peak_bytes": 624758784,
-        "runs_s": [
-          13.010548,
-          13.0246463,
-          10.9925341
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.2710296753065282
-    },
-    {
-      "board": "vme-wren",
-      "job": "pcb export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 2948231,
-          "files": 1
-        },
-        "median_s": 3.6097853,
-        "peak_bytes": 390672384,
-        "runs_s": [
-          4.1930105,
-          3.4106922,
-          3.6097853
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 2939022,
-          "files": 1
-        },
-        "median_s": 13.5020677,
-        "peak_bytes": 736014336,
-        "runs_s": [
-          13.5020677,
-          13.1199569,
-          15.5387627
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.2673505555004735
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "sch export netlist",
-      "kelvin": {
-        "counts": {
-          "bytes": 94173,
-          "files": 1
-        },
-        "median_s": 0.0641778,
-        "peak_bytes": 65753088,
-        "runs_s": [
-          0.0641778,
-          0.0639023,
-          0.0658322
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 94173,
-          "files": 1
-        },
-        "median_s": 0.2406637,
-        "peak_bytes": 167780352,
-        "runs_s": [
-          0.2334107,
-          0.2406637,
-          0.2423398
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.26667004620971085
-    },
-    {
-      "board": "vme-wren",
-      "job": "pcb export svg",
-      "kelvin": {
-        "counts": {
-          "bytes": 2737403,
-          "files": 1
-        },
-        "median_s": 3.5278642,
-        "peak_bytes": 384192512,
-        "runs_s": [
-          3.1075391,
-          3.6587132,
-          3.5278642
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 2844257,
-          "files": 1
-        },
-        "median_s": 13.5287615,
-        "peak_bytes": 725381120,
-        "runs_s": [
-          14.2857585,
-          13.5287615,
-          12.6690821
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.2607677132899416
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export odb",
-      "kelvin": {
-        "counts": {
-          "bytes": 7120780,
-          "files": 1
-        },
-        "median_s": 9.8391695,
-        "peak_bytes": 1014513664,
-        "runs_s": [
-          7.1135759,
-          11.7336445,
-          9.8391695
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 7129479,
-          "files": 1
-        },
-        "median_s": 40.4249573,
-        "peak_bytes": 1222942720,
-        "runs_s": [
-          36.8289725,
-          40.4249573,
-          56.094129
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.2433934420012362
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "sch export bom",
-      "kelvin": {
-        "counts": {
-          "bytes": 5160,
-          "files": 1
-        },
-        "median_s": 0.0619429,
-        "peak_bytes": 63647744,
-        "runs_s": [
-          0.069322,
-          0.0567682,
-          0.0619429
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 5160,
-          "files": 1
-        },
-        "median_s": 0.2601604,
-        "peak_bytes": 166453248,
-        "runs_s": [
-          0.3425756,
-          0.2503782,
-          0.2601604
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.23809503675424853
+      "ratio": 0.06500089787448622
     },
     {
       "board": "vme-wren",
@@ -3450,12 +3423,10 @@
           "tracks": 31024,
           "zones": 128
         },
-        "median_s": 3.6004044,
-        "peak_bytes": 1197543424,
+        "median_s": 0.9504929,
+        "peak_bytes": 1340956672,
         "runs_s": [
-          3.8514017000000003,
-          3.6004044,
-          3.2862074
+          0.9504929
         ],
         "status": "ok"
       },
@@ -3467,261 +3438,148 @@
           "tracks": 31024,
           "zones": 128
         },
-        "median_s": 16.052488600020297,
-        "peak_bytes": 1215823872,
+        "median_s": 15.400047200033441,
+        "peak_bytes": 1213804544,
         "runs_s": [
-          18.70878410001751,
-          13.9749923000345,
-          16.052488600020297
+          15.400047200033441
         ],
         "status": "ok"
       },
       "kind": "phase",
       "note": "",
-      "ratio": 0.22428948493353532
+      "ratio": 0.06172012901349653
+    },
+    {
+      "board": "vme-wren",
+      "job": "pcb export svg",
+      "kelvin": {
+        "counts": {
+          "bytes": 2737403,
+          "files": 1
+        },
+        "median_s": 1.2815613,
+        "peak_bytes": 441790464,
+        "runs_s": [
+          1.2815613
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 2844257,
+          "files": 1
+        },
+        "median_s": 22.4188785,
+        "peak_bytes": 730439680,
+        "runs_s": [
+          22.4188785
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.05716438045730075
+    },
+    {
+      "board": "video",
+      "job": "sch upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.0301006,
+        "peak_bytes": 31666176,
+        "runs_s": [
+          0.0301006
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.5674298,
+        "peak_bytes": 299311104,
+        "runs_s": [
+          0.5674298
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.05304726681608897
     },
     {
       "board": "jetson-agx-thor-baseboard",
-      "job": "phase erc",
+      "job": "phase drc",
       "kelvin": {
         "counts": {
-          "erc markers": 3012
+          "drc unconnected": 0,
+          "drc violations": 578,
+          "fill outlines": 120,
+          "filled zones": 97,
+          "footprints": 1125,
+          "tracks": 25386,
+          "zones": 125
         },
-        "median_s": 0.4278418,
-        "peak_bytes": 146108416,
+        "median_s": 1.2091166,
+        "peak_bytes": 1005318144,
         "runs_s": [
-          0.4278418,
-          0.3935526,
-          0.436076
+          1.2091166
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": null,
-        "median_s": 1.9407642,
+        "median_s": 23.30473139991771,
         "peak_bytes": null,
         "runs_s": [
-          1.9407642
+          23.30473139991771
         ],
         "status": "ok"
       },
       "kind": "derived",
-      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
-      "ratio": 0.22045017112331317
-    },
-    {
-      "board": "pic_programmer",
-      "job": "sch export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 294183,
-          "files": 1
-        },
-        "median_s": 0.0971501,
-        "peak_bytes": 66277376,
-        "runs_s": [
-          0.0986548,
-          0.0911041,
-          0.0971501
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 293932,
-          "files": 1
-        },
-        "median_s": 0.5007469,
-        "peak_bytes": 173375488,
-        "runs_s": [
-          0.5007947,
-          0.5007469,
-          0.4931118
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.19401038728347594
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export odb",
-      "kelvin": {
-        "counts": {
-          "bytes": 157125,
-          "files": 1
-        },
-        "median_s": 0.1675872,
-        "peak_bytes": 75087872,
-        "runs_s": [
-          0.1746708,
-          0.1675872,
-          0.1645462
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 156988,
-          "files": 1
-        },
-        "median_s": 0.8821841,
-        "peak_bytes": 198049792,
-        "runs_s": [
-          0.8821841,
-          0.9943164,
-          0.8787962
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.18996851110782884
+      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
+      "ratio": 0.0518828807443054
     },
     {
       "board": "vme-wren",
-      "job": "pcb export odb",
+      "job": "pcb drc",
       "kelvin": {
         "counts": {
-          "bytes": 4133805,
-          "files": 1
+          "bytes": 489484,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 610
         },
-        "median_s": 7.7576806000000005,
-        "peak_bytes": 525824000,
+        "median_s": 3.671111,
+        "peak_bytes": 1113382912,
         "runs_s": [
-          11.0804834,
-          5.9328928,
-          7.7576806000000005
+          3.671111
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 4147981,
-          "files": 1
+          "bytes": 502652,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 610
         },
-        "median_s": 41.4777402,
-        "peak_bytes": 876740608,
+        "median_s": 71.3899066,
+        "peak_bytes": 1247633408,
         "runs_s": [
-          68.1586653,
-          41.4777402,
-          34.6227142
+          71.3899066
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.18703238321551569
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "sch erc",
-      "kelvin": {
-        "counts": {
-          "bytes": 17809,
-          "files": 1,
-          "violations": 25
-        },
-        "median_s": 0.0670018,
-        "peak_bytes": 66011136,
-        "runs_s": [
-          0.0654614,
-          0.0686433,
-          0.0670018
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 17809,
-          "files": 1,
-          "violations": 25
-        },
-        "median_s": 0.3619401,
-        "peak_bytes": 190996480,
-        "runs_s": [
-          1.1363379,
-          0.3619401,
-          0.3551526
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.18511847678662852
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "sch export pdf",
-      "kelvin": {
-        "counts": {
-          "bytes": 222387,
-          "files": 1
-        },
-        "median_s": 0.0796028,
-        "peak_bytes": 65507328,
-        "runs_s": [
-          0.0966265,
-          0.0786721,
-          0.0796028
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 222224,
-          "files": 1
-        },
-        "median_s": 0.4346251,
-        "peak_bytes": 167526400,
-        "runs_s": [
-          0.4267452,
-          0.4346251,
-          0.4875684
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.18315279076150917
-    },
-    {
-      "board": "pic_programmer",
-      "job": "sch erc",
-      "kelvin": {
-        "counts": {
-          "bytes": 30389,
-          "files": 1,
-          "violations": 44
-        },
-        "median_s": 0.0815526,
-        "peak_bytes": 67592192,
-        "runs_s": [
-          0.0815526,
-          0.0748248,
-          0.0891416
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 30389,
-          "files": 1,
-          "violations": 44
-        },
-        "median_s": 0.4466171,
-        "peak_bytes": 213110784,
-        "runs_s": [
-          3.563242,
-          0.4400047,
-          0.4466171
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.18260071098934635
+      "ratio": 0.05142338987175534
     },
     {
       "board": "vme-wren",
@@ -3731,12 +3589,10 @@
           "bytes": 49054423,
           "files": 1
         },
-        "median_s": 5.7982353,
-        "peak_bytes": 670633984,
+        "median_s": 2.5590498999999998,
+        "peak_bytes": 774176768,
         "runs_s": [
-          5.7982353,
-          5.8994478,
-          5.6878283
+          2.5590498999999998
         ],
         "status": "ok"
       },
@@ -3745,576 +3601,47 @@
           "bytes": 29123668,
           "files": 1
         },
-        "median_s": 32.4236881,
-        "peak_bytes": 1047588864,
+        "median_s": 54.7600606,
+        "peak_bytes": 1046425600,
         "runs_s": [
-          31.9716089,
-          32.4236881,
-          33.6454523
+          54.7600606
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.17882713657117866
-    },
-    {
-      "board": "video",
-      "job": "sch erc",
-      "kelvin": {
-        "counts": {
-          "bytes": 14188,
-          "files": 1,
-          "violations": 18
-        },
-        "median_s": 0.2440494,
-        "peak_bytes": 86126592,
-        "runs_s": [
-          0.2440494,
-          0.2378851,
-          0.3721274
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 14188,
-          "files": 1,
-          "violations": 18
-        },
-        "median_s": 1.4119986,
-        "peak_bytes": 449331200,
-        "runs_s": [
-          15.7566805,
-          1.4119986,
-          1.2907511999999999
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.17283968978439498
+      "ratio": 0.04673205018330458
     },
     {
       "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export odb",
-      "kelvin": {
-        "counts": {
-          "bytes": 523868,
-          "files": 1
-        },
-        "median_s": 0.4001609,
-        "peak_bytes": 110239744,
-        "runs_s": [
-          0.451972,
-          0.4001609,
-          0.3903889
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 523147,
-          "files": 1
-        },
-        "median_s": 2.3387421,
-        "peak_bytes": 231882752,
-        "runs_s": [
-          2.3387421,
-          2.6118403,
-          2.0489076
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.17110090933070388
-    },
-    {
-      "board": "vme-wren",
-      "job": "phase erc",
-      "kelvin": {
-        "counts": {
-          "erc markers": 3993
-        },
-        "median_s": 0.8793478,
-        "peak_bytes": 249630720,
-        "runs_s": [
-          0.9500869,
-          0.8793478,
-          0.8653672
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 5.9391511999999995,
-        "peak_bytes": null,
-        "runs_s": [
-          5.9391511999999995
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
-      "ratio": 0.14805950722386055
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "sch erc",
-      "kelvin": {
-        "counts": {
-          "bytes": 70003,
-          "files": 1,
-          "violations": 103
-        },
-        "median_s": 0.1257998,
-        "peak_bytes": 73637888,
-        "runs_s": [
-          0.1318889,
-          0.1257998,
-          0.1204245
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 70003,
-          "files": 1,
-          "violations": 103
-        },
-        "median_s": 0.9229273,
-        "peak_bytes": 352366592,
-        "runs_s": [
-          3.7737123,
-          0.9229273,
-          0.8157585
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.13630521060542905
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export drill",
-      "kelvin": {
-        "counts": {
-          "bytes": 50709,
-          "files": 1
-        },
-        "median_s": 0.6168805,
-        "peak_bytes": 315088896,
-        "runs_s": [
-          0.621983,
-          0.5587639,
-          0.6168805
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 54129,
-          "files": 1
-        },
-        "median_s": 4.7593146,
-        "peak_bytes": 617246720,
-        "runs_s": [
-          5.1353744,
-          4.6981878,
-          4.7593146
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.1296154072269146
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "pcb export pos",
-      "kelvin": {
-        "counts": {
-          "bytes": 161113,
-          "files": 1
-        },
-        "median_s": 0.5695074,
-        "peak_bytes": 315633664,
-        "runs_s": [
-          0.5695074,
-          0.5617443,
-          0.5825931
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 162115,
-          "files": 1
-        },
-        "median_s": 4.4854849,
-        "peak_bytes": 619143168,
-        "runs_s": [
-          4.4854849,
-          5.1163045,
-          4.4449308
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.1269667410986045
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export pos",
-      "kelvin": {
-        "counts": {
-          "bytes": 25637,
-          "files": 1
-        },
-        "median_s": 0.0344916,
-        "peak_bytes": 21229568,
-        "runs_s": [
-          0.0344916,
-          0.0346681,
-          0.0323408
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 25796,
-          "files": 1
-        },
-        "median_s": 0.2926966,
-        "peak_bytes": 101040128,
-        "runs_s": [
-          0.2926966,
-          0.2841453,
-          0.3012816
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.11784079487086628
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export drill",
-      "kelvin": {
-        "counts": {
-          "bytes": 9706,
-          "files": 1
-        },
-        "median_s": 0.0327493,
-        "peak_bytes": 21225472,
-        "runs_s": [
-          0.0327493,
-          0.0311245,
-          0.0334884
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 10264,
-          "files": 1
-        },
-        "median_s": 0.2881341,
-        "peak_bytes": 102277120,
-        "runs_s": [
-          0.2947738,
-          0.2860297,
-          0.2881341
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.11365992431996075
-    },
-    {
-      "board": "pic_programmer",
       "job": "pcb export ipc2581",
       "kelvin": {
         "counts": {
-          "bytes": 2277893,
+          "bytes": 8510415,
           "files": 1
         },
-        "median_s": 0.1400142,
-        "peak_bytes": 85508096,
+        "median_s": 0.2322388,
+        "peak_bytes": 117035008,
         "runs_s": [
-          0.1395242,
-          0.1400142,
-          0.14933
+          0.2322388
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 2277893,
+          "bytes": 8510415,
           "files": 1
         },
-        "median_s": 1.3760362,
-        "peak_bytes": 187858944,
+        "median_s": 5.1295332,
+        "peak_bytes": 266567680,
         "runs_s": [
-          1.3592322000000001,
-          1.3760362,
-          1.3902576
+          5.1295332
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.10175182891264054
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "sch upgrade (load only)",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0299665,
-        "peak_bytes": 16785408,
-        "runs_s": [
-          0.0299665,
-          0.0319018,
-          0.0294113
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.295184,
-        "peak_bytes": 204214272,
-        "runs_s": [
-          0.295184,
-          0.2906703,
-          0.2971797
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.10151803620792454
-    },
-    {
-      "board": "-",
-      "job": "start (version)",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0138759,
-        "peak_bytes": 9822208,
-        "runs_s": [
-          0.0138759,
-          0.0100598,
-          0.0153913
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.1371544,
-        "peak_bytes": 35868672,
-        "runs_s": [
-          0.1365147,
-          0.1371544,
-          0.1414896
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.10116992236486762
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "sch upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0348423,
-        "peak_bytes": 16764928,
-        "runs_s": [
-          0.036565,
-          0.0321852,
-          0.0348423
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.3757365,
-        "peak_bytes": 221556736,
-        "runs_s": [
-          0.4284603,
-          0.3757365,
-          0.3462278
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.09273067695046928
-    },
-    {
-      "board": "pic_programmer",
-      "job": "sch upgrade (load only)",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0232047,
-        "peak_bytes": 14057472,
-        "runs_s": [
-          0.0232047,
-          0.0199575,
-          0.0902185
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.2516257,
-        "peak_bytes": 179130368,
-        "runs_s": [
-          0.2523727,
-          0.2432629,
-          0.2516257
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.09221911752257421
-    },
-    {
-      "board": "pic_programmer",
-      "job": "sch upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.02452,
-        "peak_bytes": 13991936,
-        "runs_s": [
-          0.0256126,
-          0.02452,
-          0.0225141
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.2770447,
-        "peak_bytes": 179343360,
-        "runs_s": [
-          0.2770447,
-          0.2781942,
-          0.2761806
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.08850557328835383
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export pos",
-      "kelvin": {
-        "counts": {
-          "bytes": 9825,
-          "files": 1
-        },
-        "median_s": 0.0182539,
-        "peak_bytes": 13582336,
-        "runs_s": [
-          0.0197738,
-          0.0182539,
-          0.0178734
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 9887,
-          "files": 1
-        },
-        "median_s": 0.2075001,
-        "peak_bytes": 63897600,
-        "runs_s": [
-          0.2044391,
-          0.2075001,
-          0.2110507
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.08797056001418795
-    },
-    {
-      "board": "jetson-agx-thor-baseboard",
-      "job": "sch upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.1581491,
-        "peak_bytes": 37335040,
-        "runs_s": [
-          0.1581491,
-          0.1550161,
-          0.1624997
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 1.8452777,
-        "peak_bytes": 1071554560,
-        "runs_s": [
-          1.7563743,
-          1.9382920000000001,
-          1.8452777
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.08570476953143691
+      "ratio": 0.04527484099332859
     },
     {
       "board": "vme-wren",
@@ -4324,12 +3651,10 @@
           "bytes": 0,
           "files": 0
         },
-        "median_s": 0.2854377,
-        "peak_bytes": 61386752,
+        "median_s": 0.1312128,
+        "peak_bytes": 114245632,
         "runs_s": [
-          0.2799221,
-          0.4130084,
-          0.2854377
+          0.1312128
         ],
         "status": "ok"
       },
@@ -4338,187 +3663,47 @@
           "bytes": 0,
           "files": 0
         },
-        "median_s": 3.3783116,
-        "peak_bytes": 1302634496,
+        "median_s": 3.0029073,
+        "peak_bytes": 1300209664,
         "runs_s": [
-          2.9560201,
-          3.5328427,
-          3.3783116
+          3.0029073
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.08449122928743459
+      "ratio": 0.043695254928448835
     },
     {
       "board": "video",
-      "job": "sch upgrade (load only)",
+      "job": "pcb export ipc2581",
       "kelvin": {
         "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0368106,
-        "peak_bytes": 18665472,
-        "runs_s": [
-          0.0376721,
-          0.0368106,
-          0.0352853
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.4393003,
-        "peak_bytes": 268857344,
-        "runs_s": [
-          0.4527296,
-          0.4393003,
-          0.4356412
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.08379370558135289
-    },
-    {
-      "board": "pic_programmer",
-      "job": "pcb export drill",
-      "kelvin": {
-        "counts": {
-          "bytes": 4974,
+          "bytes": 15761469,
           "files": 1
         },
-        "median_s": 0.0203873,
-        "peak_bytes": 13467648,
+        "median_s": 0.524162,
+        "peak_bytes": 207306752,
         "runs_s": [
-          0.0211882,
-          0.0203873,
-          0.0186529
+          0.524162
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 5262,
+          "bytes": 15761469,
           "files": 1
         },
-        "median_s": 0.2485317,
-        "peak_bytes": 63569920,
+        "median_s": 12.3767764,
+        "peak_bytes": 353763328,
         "runs_s": [
-          0.2667344,
-          0.2485317,
-          0.2200909
+          12.3767764
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.08203098437744562
-    },
-    {
-      "board": "vme-wren",
-      "job": "sch upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.278549,
-        "peak_bytes": 61079552,
-        "runs_s": [
-          0.2859349,
-          0.278549,
-          0.276548
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 3.5348344000000003,
-        "peak_bytes": 1299734528,
-        "runs_s": [
-          3.5348344000000003,
-          3.0201197,
-          3.8584602
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.07880114553598323
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "phase erc",
-      "kelvin": {
-        "counts": {
-          "erc markers": 44
-        },
-        "median_s": 0.0102122,
-        "peak_bytes": 65609728,
-        "runs_s": [
-          0.0099001,
-          0.0119107,
-          0.0102122
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.1312841,
-        "peak_bytes": null,
-        "runs_s": [
-          0.1312841
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
-      "ratio": 0.07778702828446095
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "sch upgrade --force",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0181036,
-        "peak_bytes": 11702272,
-        "runs_s": [
-          0.019276,
-          0.0181036,
-          0.0170819
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.2421563,
-        "peak_bytes": 170680320,
-        "runs_s": [
-          0.2464629,
-          0.2421563,
-          0.2326066
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.07475997940173351
+      "ratio": 0.04235044595295428
     },
     {
       "board": "video",
@@ -4527,62 +3712,62 @@
         "counts": {
           "erc markers": 18
         },
-        "median_s": 0.071569,
-        "peak_bytes": 85528576,
+        "median_s": 0.036998,
+        "peak_bytes": 46776320,
         "runs_s": [
-          0.0759823,
-          0.0675618,
-          0.071569
+          0.036998
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": null,
-        "median_s": 0.9726983,
+        "median_s": 0.9174073,
         "peak_bytes": null,
         "runs_s": [
-          0.9726983
+          0.9174073
         ],
         "status": "ok"
       },
       "kind": "derived",
       "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
-      "ratio": 0.07357779899481678
+      "ratio": 0.04032887028476883
     },
     {
-      "board": "video",
-      "job": "pcb export drill",
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "pcb drc",
       "kelvin": {
         "counts": {
-          "bytes": 29783,
-          "files": 1
+          "bytes": 55499,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 103
         },
-        "median_s": 0.0510437,
-        "peak_bytes": 31588352,
+        "median_s": 0.1861355,
+        "peak_bytes": 105897984,
         "runs_s": [
-          0.0553771,
-          0.0498047,
-          0.0510437
+          0.1861355
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 31534,
-          "files": 1
+          "bytes": 57078,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 103
         },
-        "median_s": 0.6994002,
-        "peak_bytes": 291516416,
+        "median_s": 4.7995733000000005,
+        "peak_bytes": 338378752,
         "runs_s": [
-          0.6994002,
-          0.7020546,
-          0.6773089
+          4.7995733000000005
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.07298210666797063
+      "ratio": 0.03878167669613463
     },
     {
       "board": "jetson-agx-thor-baseboard",
@@ -4592,12 +3777,10 @@
           "bytes": 0,
           "files": 0
         },
-        "median_s": 0.1362589,
-        "peak_bytes": 37314560,
+        "median_s": 0.0654081,
+        "peak_bytes": 106078208,
         "runs_s": [
-          0.1362589,
-          0.1406665,
-          0.1352003
+          0.0654081
         ],
         "status": "ok"
       },
@@ -4606,132 +3789,29 @@
           "bytes": 0,
           "files": 0
         },
-        "median_s": 1.8852195,
-        "peak_bytes": 1074630656,
+        "median_s": 1.750657,
+        "peak_bytes": 1071738880,
         "runs_s": [
-          2.0246125,
-          1.8852195,
-          1.8330920000000002
+          1.750657
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.07227747219886066
+      "ratio": 0.03736203036916998
     },
     {
-      "board": "video",
-      "job": "pcb export pos",
-      "kelvin": {
-        "counts": {
-          "bytes": 29726,
-          "files": 1
-        },
-        "median_s": 0.0507438,
-        "peak_bytes": 31522816,
-        "runs_s": [
-          0.0498645,
-          0.0511652,
-          0.0507438
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 29914,
-          "files": 1
-        },
-        "median_s": 0.7028667,
-        "peak_bytes": 294039552,
-        "runs_s": [
-          0.7168599,
-          0.6967434,
-          0.7028667
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.07219548173216914
-    },
-    {
-      "board": "pic_programmer",
-      "job": "phase erc",
-      "kelvin": {
-        "counts": {
-          "erc markers": 44
-        },
-        "median_s": 0.0138173,
-        "peak_bytes": 67174400,
-        "runs_s": [
-          0.0140447,
-          0.0138173,
-          0.0133614
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.19499139999999998,
-        "peak_bytes": null,
-        "runs_s": [
-          0.19499139999999998
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
-      "ratio": 0.07086107387300158
-    },
-    {
-      "board": "complex_hierarchy",
-      "job": "sch upgrade (load only)",
-      "kelvin": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.0163291,
-        "peak_bytes": 11685888,
-        "runs_s": [
-          0.0164143,
-          0.0159242,
-          0.0163291
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 0,
-          "files": 0
-        },
-        "median_s": 0.230656,
-        "peak_bytes": 166400000,
-        "runs_s": [
-          0.2243606,
-          0.230656,
-          0.23197
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.07079416967258602
-    },
-    {
-      "board": "video",
+      "board": "jetson-agx-thor-baseboard",
       "job": "sch upgrade --force",
       "kelvin": {
         "counts": {
           "bytes": 0,
           "files": 0
         },
-        "median_s": 0.0393982,
-        "peak_bytes": 18616320,
+        "median_s": 0.0621955,
+        "peak_bytes": 105930752,
         "runs_s": [
-          0.0374171,
-          0.0393982,
-          0.0414783
+          0.0621955
         ],
         "status": "ok"
       },
@@ -4740,53 +3820,117 @@
           "bytes": 0,
           "files": 0
         },
-        "median_s": 0.5922164,
-        "peak_bytes": 300355584,
+        "median_s": 1.6842232,
+        "peak_bytes": 1069363200,
         "runs_s": [
-          0.5175078,
-          0.5922164,
-          0.6727189
+          1.6842232
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.06652669530934976
+      "ratio": 0.0369283002395407
     },
     {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "pcb export ipc2581",
+      "board": "video",
+      "job": "pcb drc",
       "kelvin": {
         "counts": {
-          "bytes": 8510415,
-          "files": 1
+          "bytes": 1143,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 0
         },
-        "median_s": 0.3096594,
-        "peak_bytes": 148783104,
+        "median_s": 0.4570199,
+        "peak_bytes": 156184576,
         "runs_s": [
-          0.311297,
-          0.3096594,
-          0.2999786
+          0.4570199
         ],
         "status": "ok"
       },
       "kicad": {
         "counts": {
-          "bytes": 8510415,
-          "files": 1
+          "bytes": 1184,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 0
         },
-        "median_s": 5.4110571,
-        "peak_bytes": 266948608,
+        "median_s": 12.7448577,
+        "peak_bytes": 430936064,
         "runs_s": [
-          5.3187913,
-          5.5203333,
-          5.4110571
+          12.7448577
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.057227154376175406
+      "ratio": 0.03585916067152323
+    },
+    {
+      "board": "vme-wren",
+      "job": "phase drc",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 610,
+          "fill outlines": 142,
+          "filled zones": 122,
+          "footprints": 1508,
+          "tracks": 31024,
+          "zones": 128
+        },
+        "median_s": 1.9260885,
+        "peak_bytes": 1340956672,
+        "runs_s": [
+          1.9260885
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 54.10719019996657,
+        "peak_bytes": null,
+        "runs_s": [
+          54.10719019996657
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
+      "ratio": 0.035597644100195586
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "sch export pdf",
+      "kelvin": {
+        "counts": {
+          "bytes": 4361038,
+          "files": 1
+        },
+        "median_s": 0.9171062,
+        "peak_bytes": 107085824,
+        "runs_s": [
+          0.9171062
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 4355330,
+          "files": 1
+        },
+        "median_s": 27.6695059,
+        "peak_bytes": 701222912,
+        "runs_s": [
+          27.6695059
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.033145015430145426
     },
     {
       "board": "vme-wren",
@@ -4796,12 +3940,10 @@
           "bytes": 99189927,
           "files": 1
         },
-        "median_s": 6.1957933,
-        "peak_bytes": 1162088448,
+        "median_s": 3.0001129,
+        "peak_bytes": 1210425344,
         "runs_s": [
-          6.1957933,
-          5.4189847,
-          10.1266245
+          3.0001129
         ],
         "status": "ok"
       },
@@ -4810,82 +3952,16 @@
           "bytes": 99189927,
           "files": 1
         },
-        "median_s": 109.0243869,
-        "peak_bytes": 1393356800,
+        "median_s": 98.1391348,
+        "peak_bytes": 1367359488,
         "runs_s": [
-          109.0243869,
-          83.4211687,
-          110.6993551
+          98.1391348
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.0568294257474976
-    },
-    {
-      "board": "video",
-      "job": "pcb export ipc2581",
-      "kelvin": {
-        "counts": {
-          "bytes": 15761469,
-          "files": 1
-        },
-        "median_s": 1.0032792,
-        "peak_bytes": 230416384,
-        "runs_s": [
-          1.2954955,
-          1.0032792,
-          0.7048384
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": {
-          "bytes": 15761469,
-          "files": 1
-        },
-        "median_s": 18.5947482,
-        "peak_bytes": 342044672,
-        "runs_s": [
-          19.2888989,
-          18.5947482,
-          14.6965391
-        ],
-        "status": "ok"
-      },
-      "kind": "process",
-      "note": "",
-      "ratio": 0.05395497638413839
-    },
-    {
-      "board": "kit-dev-coldfire-xilinx_5213",
-      "job": "phase erc",
-      "kelvin": {
-        "counts": {
-          "erc markers": 103
-        },
-        "median_s": 0.0308829,
-        "peak_bytes": 73424896,
-        "runs_s": [
-          0.0307953,
-          0.0308829,
-          0.0318312
-        ],
-        "status": "ok"
-      },
-      "kicad": {
-        "counts": null,
-        "median_s": 0.6277433,
-        "peak_bytes": null,
-        "runs_s": [
-          0.6277433
-        ],
-        "status": "ok"
-      },
-      "kind": "derived",
-      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
-      "ratio": 0.04919670190028313
+      "ratio": 0.030569995406154734
     },
     {
       "board": "vme-wren",
@@ -4895,12 +3971,10 @@
           "bytes": 87237,
           "files": 1
         },
-        "median_s": 0.494389,
-        "peak_bytes": 231821312,
+        "median_s": 0.5980234,
+        "peak_bytes": 231583744,
         "runs_s": [
-          0.494389,
-          0.4957743,
-          0.4478826
+          0.5980234
         ],
         "status": "ok"
       },
@@ -4909,18 +3983,134 @@
           "bytes": 92190,
           "files": 1
         },
-        "median_s": 12.4822238,
-        "peak_bytes": 715190272,
+        "median_s": 20.2198505,
+        "peak_bytes": 704991232,
         "runs_s": [
-          13.2666025,
-          12.4822238,
-          11.7485954
+          20.2198505
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.03960744558994368
+      "ratio": 0.02957605448170846
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "phase drc",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 103,
+          "fill outlines": 44,
+          "filled zones": 3,
+          "footprints": 160,
+          "tracks": 3187,
+          "zones": 3
+        },
+        "median_s": 0.0805901,
+        "peak_bytes": 143167488,
+        "runs_s": [
+          0.0805901
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 2.753701400027684,
+        "peak_bytes": null,
+        "runs_s": [
+          2.753701400027684
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
+      "ratio": 0.02926609980268369
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "phase erc",
+      "kelvin": {
+        "counts": {
+          "erc markers": 103
+        },
+        "median_s": 0.014847,
+        "peak_bytes": 32837632,
+        "runs_s": [
+          0.014847
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.5662484,
+        "peak_bytes": null,
+        "runs_s": [
+          0.5662484
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
+      "ratio": 0.026219941636921183
+    },
+    {
+      "board": "pic_programmer",
+      "job": "phase erc",
+      "kelvin": {
+        "counts": {
+          "erc markers": 44
+        },
+        "median_s": 0.0051138,
+        "peak_bytes": 26558464,
+        "runs_s": [
+          0.0051138
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.2001696,
+        "peak_bytes": null,
+        "runs_s": [
+          0.2001696
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
+      "ratio": 0.025547335859191406
+    },
+    {
+      "board": "vme-wren",
+      "job": "sch upgrade --force",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.1501699,
+        "peak_bytes": 115077120,
+        "runs_s": [
+          0.1501699
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 5.936466,
+        "peak_bytes": 1285988352,
+        "runs_s": [
+          5.936466
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.025296177894390363
     },
     {
       "board": "vme-wren",
@@ -4930,12 +4120,10 @@
           "bytes": 212349,
           "files": 1
         },
-        "median_s": 0.4370821,
-        "peak_bytes": 231763968,
+        "median_s": 0.5056307,
+        "peak_bytes": 231239680,
         "runs_s": [
-          0.4439186,
-          0.4370821,
-          0.4345
+          0.5056307
         ],
         "status": "ok"
       },
@@ -4944,18 +4132,177 @@
           "bytes": 213855,
           "files": 1
         },
-        "median_s": 11.1063469,
-        "peak_bytes": 732299264,
+        "median_s": 20.3075704,
+        "peak_bytes": 707194880,
         "runs_s": [
-          11.5438857,
-          10.8442922,
-          11.1063469
+          20.3075704
         ],
         "status": "ok"
       },
       "kind": "process",
       "note": "",
-      "ratio": 0.039354263281655644
+      "ratio": 0.024898630906629776
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "phase erc",
+      "kelvin": {
+        "counts": {
+          "erc markers": 44
+        },
+        "median_s": 0.003991,
+        "peak_bytes": 24653824,
+        "runs_s": [
+          0.003991
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.18066359999999998,
+        "peak_bytes": null,
+        "runs_s": [
+          0.18066359999999998
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch erc` minus `sch upgrade` without `--force`; Kelvin: the ERC tests after the connection graph",
+      "ratio": 0.02209078087672337
+    },
+    {
+      "board": "pic_programmer",
+      "job": "pcb drc",
+      "kelvin": {
+        "counts": {
+          "bytes": 22529,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 41
+        },
+        "median_s": 0.0975723,
+        "peak_bytes": 54775808,
+        "runs_s": [
+          0.0975723
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 23178,
+          "files": 1,
+          "parity": 0,
+          "unconnected": 0,
+          "violations": 41
+        },
+        "median_s": 5.8922934,
+        "peak_bytes": 228921344,
+        "runs_s": [
+          5.8922934
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.01655930779007033
+    },
+    {
+      "board": "video",
+      "job": "phase drc",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 0,
+          "fill outlines": 3,
+          "filled zones": 2,
+          "footprints": 189,
+          "tracks": 8740,
+          "zones": 2
+        },
+        "median_s": 0.1582665,
+        "peak_bytes": 231669760,
+        "runs_s": [
+          0.1582665
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 10.208813500005588,
+        "peak_bytes": null,
+        "runs_s": [
+          10.208813500005588
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
+      "ratio": 0.015502927935740365
+    },
+    {
+      "board": "-",
+      "job": "start (version)",
+      "kelvin": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 0.0189813,
+        "peak_bytes": 9859072,
+        "runs_s": [
+          0.0189813
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": {
+          "bytes": 0,
+          "files": 0
+        },
+        "median_s": 1.8826692,
+        "peak_bytes": 35860480,
+        "runs_s": [
+          1.8826692
+        ],
+        "status": "ok"
+      },
+      "kind": "process",
+      "note": "",
+      "ratio": 0.010082121702527454
+    },
+    {
+      "board": "pic_programmer",
+      "job": "phase drc",
+      "kelvin": {
+        "counts": {
+          "drc unconnected": 0,
+          "drc violations": 41,
+          "fill outlines": 3,
+          "filled zones": 1,
+          "footprints": 63,
+          "tracks": 376,
+          "zones": 1
+        },
+        "median_s": 0.0321161,
+        "peak_bytes": 55877632,
+        "runs_s": [
+          0.0321161
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 3.941969499981534,
+        "peak_bytes": null,
+        "runs_s": [
+          3.941969499981534
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `pcb drc` process time minus `start (version)` minus the Python `LoadBoard` time; `pcbnew.WriteDRCReport` asserts in `Pgm()` outside the GUI",
+      "ratio": 0.008147221839273603
     },
     {
       "board": "jetson-agx-thor-baseboard",
@@ -4965,12 +4312,10 @@
           "bytes": 226801777,
           "files": 1
         },
-        "median_s": 7.8327817,
-        "peak_bytes": 2082017280,
+        "median_s": 6.3473789,
+        "peak_bytes": 2098040832,
         "runs_s": [
-          8.6012111,
-          7.3241979,
-          7.8327817
+          6.3473789
         ],
         "status": "ok"
       },
@@ -4996,12 +4341,10 @@
           "bytes": 56927349,
           "files": 1
         },
-        "median_s": 3.0037029,
-        "peak_bytes": 273874944,
+        "median_s": 1.3797668,
+        "peak_bytes": 301699072,
         "runs_s": [
-          3.0037029,
-          3.1918935,
-          2.9668008
+          1.3797668
         ],
         "status": "ok"
       },
@@ -5018,8 +4361,143 @@
       "kind": "process",
       "note": "",
       "ratio": null
+    },
+    {
+      "board": "complex_hierarchy",
+      "job": "phase sch-load",
+      "kelvin": {
+        "counts": {
+          "erc markers": 44
+        },
+        "median_s": 0.0137302,
+        "peak_bytes": 24653824,
+        "runs_s": [
+          0.0137302
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.0,
+        "peak_bytes": null,
+        "runs_s": [
+          0.0
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
+      "ratio": null
+    },
+    {
+      "board": "jetson-agx-thor-baseboard",
+      "job": "phase sch-load",
+      "kelvin": {
+        "counts": {
+          "erc markers": 3012
+        },
+        "median_s": 0.2174538,
+        "peak_bytes": 107454464,
+        "runs_s": [
+          0.2174538
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.0,
+        "peak_bytes": null,
+        "runs_s": [
+          0.0
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
+      "ratio": null
+    },
+    {
+      "board": "kit-dev-coldfire-xilinx_5213",
+      "job": "phase sch-load",
+      "kelvin": {
+        "counts": {
+          "erc markers": 103
+        },
+        "median_s": 0.0325001,
+        "peak_bytes": 32837632,
+        "runs_s": [
+          0.0325001
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.0,
+        "peak_bytes": null,
+        "runs_s": [
+          0.0
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
+      "ratio": null
+    },
+    {
+      "board": "pic_programmer",
+      "job": "phase sch-load",
+      "kelvin": {
+        "counts": {
+          "erc markers": 44
+        },
+        "median_s": 0.0177758,
+        "peak_bytes": 26558464,
+        "runs_s": [
+          0.0177758
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.0,
+        "peak_bytes": null,
+        "runs_s": [
+          0.0
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
+      "ratio": null
+    },
+    {
+      "board": "video",
+      "job": "phase sch-load",
+      "kelvin": {
+        "counts": {
+          "erc markers": 18
+        },
+        "median_s": 0.0624909,
+        "peak_bytes": 46776320,
+        "runs_s": [
+          0.0624909
+        ],
+        "status": "ok"
+      },
+      "kicad": {
+        "counts": null,
+        "median_s": 0.0,
+        "peak_bytes": null,
+        "runs_s": [
+          0.0
+        ],
+        "status": "ok"
+      },
+      "kind": "derived",
+      "note": "KiCad: `sch upgrade` without `--force` (load and connection graph, no save) minus `start (version)`; Kelvin: load plus connection graph",
+      "ratio": null
     }
   ],
-  "runs": 3,
+  "runs": 1,
   "timeout_s": 600
 }

@@ -162,9 +162,8 @@ pub fn job_export_render(job: &PcbRender, reporter: &mut Reporter) -> i32 {
     }
 }
 
-fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<(BoardAdapter, Option<Project>)> {
-    let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
-    let (board, connectivity) = loaded_board(board, project.as_ref().map(|project| &project.file));
+fn prepare_adapter(job: &PcbRender, board: &Board, project: Option<&Project>, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<BoardAdapter> {
+    let (board, connectivity) = loaded_board(board, project.map(|project| &project.file));
     let (board, connectivity) = (Arc::new(board), Arc::new(connectivity));
     let (user, theme) = user_settings();
     let mut cfg = render_settings(job, user);
@@ -194,7 +193,18 @@ fn prepare_adapter(job: &PcbRender, board: &Board, board_file: &BoardFile, repor
     }
     reporter.report("Load Raytracing: board", Severity::Info);
     reporter.report("Load Raytracing: layers", Severity::Info);
-    Some((adapter, project))
+    Some(adapter)
+}
+
+fn prepared_with_models(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter, opengl_copper_thickness: bool) -> Option<(BoardAdapter, ModelCache)> {
+    let project = Project::open(&board_file.path.with_extension("kicad_pro")).ok();
+    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
+    let mut cache = ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl();
+    let adapter = std::thread::scope(|scope| {
+        scope.spawn(|| cache.preload_footprints(&board.footprints));
+        prepare_adapter(job, board, project.as_ref(), reporter, opengl_copper_thickness)
+    })?;
+    Some((adapter, cache))
 }
 
 fn new_camera(job: &PcbRender) -> TrackBall {
@@ -221,12 +231,11 @@ fn place_camera(job: &PcbRender, adapter: &BoardAdapter, camera: &mut TrackBall)
 }
 
 pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, reporter: &mut Reporter) -> Option<TracedPicture> {
-    let (adapter, project) = prepare_adapter(job, board, board_file, reporter, false)?;
+    let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, false)?;
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
-    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
     reporter.report("Loading 3D models...", Severity::Info);
-    let scene = raytrace_scene::reload(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl(), &mut camera);
+    let scene = raytrace_scene::reload(&adapter, &mut cache, &mut camera);
     reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
     place_camera(job, &adapter, &mut camera);
     reporter.report("Rendering: 100 ", Severity::Info);
@@ -238,6 +247,7 @@ pub fn trace_picture(job: &PcbRender, board: &Board, board_file: &BoardFile, rep
         reporter.report("Rendering: Post processing shader", Severity::Info);
     }
     reporter.report(format!("Rendering time {:.3} s", render_started.elapsed().as_secs_f64()), Severity::Info);
+    std::thread::spawn(move || drop((scene, adapter, cache)));
     picture
 }
 
@@ -248,13 +258,12 @@ fn with_scene<R>(
     reporter: &mut Reporter,
     draw: impl FnOnce(&BoardAdapter, &OpenglScene, &mut TrackBall) -> R,
 ) -> Option<R> {
-    let (adapter, project) = prepare_adapter(job, board, board_file, reporter, true)?;
+    let (adapter, mut cache) = prepared_with_models(job, board, board_file, reporter, true)?;
     let reload_started = Instant::now();
     let mut camera = new_camera(job);
     let mut scene = create_scene::reload(&adapter, &mut camera);
-    let board_dir = board_file.path.parent().unwrap_or(Path::new(""));
     reporter.report("Loading 3D models...", Severity::Info);
-    scene.models = create_scene::load_3d_models(&adapter, &mut ModelCache::new(project.as_ref(), board_dir).substituting_missing_wrl());
+    scene.models = create_scene::load_3d_models(&adapter, &mut cache);
     reporter.report(format!("Reload time {:.3} s", reload_started.elapsed().as_secs_f64()), Severity::Info);
     place_camera(job, &adapter, &mut camera);
     reporter.report("Rendering: 100 ", Severity::Info);

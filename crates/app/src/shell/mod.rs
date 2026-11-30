@@ -512,6 +512,7 @@ pub struct State {
     save_board_requested: Option<bool>,
     keep_view: Option<View>,
     first_frame: bool,
+    loads_wait: bool,
     pub palette: palette::Session,
     pub translations: kelvin_engine::i18n::Translations,
     pub plugins: plugin_runner::Plugins,
@@ -609,6 +610,7 @@ pub fn init() -> State {
     let extra: Vec<String> = rune::extra_args().iter().filter(|argument| *argument != crate::project_manager::files::NEW_DRAWING_SHEET_FLAG).cloned().collect();
     let (calculator, path) = crate::calculator::from_args(&extra);
     let mut s = State::blank();
+    s.loads_wait &= !std::env::args().any(|argument| argument == "--realtime");
     s.calculator = calculator.map(Box::new);
     s.ui.advanced = kelvin_engine::project::advanced_config::AdvancedConfig::from_user_settings();
     s.ui.common = Box::new(crate::dialogs::app_settings(new_common_settings));
@@ -768,6 +770,7 @@ impl State {
             background_list: false,
             keep_view: None,
             first_frame: false,
+            loads_wait: rune::is_headless(),
             palette: palette::Session::default(),
             translations: language::load(),
             plugins: plugin_runner::Plugins::default(),
@@ -867,6 +870,7 @@ impl State {
         self.rebuilding = None;
         if std::mem::take(&mut self.empty_drawing_sheet_pending) {
             opened.engine.use_empty_drawing_sheet();
+            opened.sheet_ready = None;
             let colors = self.look();
             if let Some(sheets) = opened.sheets.as_mut() {
                 sheets.set_drawing_sheet(kelvin_engine::project::drawing_sheet::DrawingSheet::empty_sheet());
@@ -890,15 +894,20 @@ impl State {
         self.sheets = opened.sheets;
         if let Some(scene) = opened.sheet_scene {
             self.canvases[SHEET].scene = scene;
+            self.canvases[SHEET].prepared = opened.sheet_ready;
         }
         if let Some((pcb, scene)) = opened.pcb {
             self.canvases[BOARD].scene = scene;
+            self.canvases[BOARD].prepared = opened.board_ready;
             self.pcb = Some(Box::new(pcb));
             self.read_layer_alphas();
         }
         self.appearance = self.engine.as_ref().map(layers_panel::Appearance::from_engine).unwrap_or_default();
         self.show_appearance();
         self.connecting = opened.connecting;
+        if opened.connected {
+            self.refresh_net_colors();
+        }
         self.ui.view = if self.board_drawn() || self.sheets.is_none() { View::Board } else { View::Schematic };
         if let Some(view) = self.keep_view.take() {
             self.ui.view = view;
@@ -933,6 +942,8 @@ impl State {
             eeschema: (*self.ui.eeschema).clone(),
             display: self.board_display_options(),
             hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor,
+            ratsnest_global: self.ui.pcbnew.pcb_display_ratsnest_global,
+            ratsnest_curved: self.ui.pcbnew.pcb_display_ratsnest_curved,
         }
     }
 
@@ -1008,8 +1019,15 @@ impl State {
     }
 
     fn take_opened(&mut self, now: f64) -> bool {
-        let Opening::Loading { result, path } = &self.opening else { return false };
-        let received = match (rune::is_headless(), now >= HEADLESS_OPEN_AT) {
+        let Opening::Loading { result, path, gpu } = &mut self.opening else { return false };
+        if let Some(sender) = gpu.take() {
+            match self.canvases[BOARD].gpu.clone() {
+                Some(parts) => drop(sender.send(parts)),
+                None if self.loads_wait && now >= HEADLESS_OPEN_AT => {}
+                None => *gpu = Some(sender),
+            }
+        }
+        let received = match (self.loads_wait, now >= HEADLESS_OPEN_AT) {
             (true, false) => return false,
             (true, true) => result.recv().map_err(|_| TryRecvError::Disconnected),
             (false, _) => result.try_recv(),
@@ -1025,7 +1043,7 @@ impl State {
 
     fn take_connected(&mut self) -> bool {
         let Some(result) = &self.connecting else { return false };
-        let received = if rune::is_headless() { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
+        let received = if self.loads_wait { result.recv().map_err(|_| TryRecvError::Disconnected) } else { result.try_recv() };
         let connected = match received {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => None,

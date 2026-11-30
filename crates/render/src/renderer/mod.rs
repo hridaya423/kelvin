@@ -291,7 +291,7 @@ impl Renderer {
             bind_group_layouts: &[Some(&image_layout)],
             immediate_size: 0,
         });
-        let image_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_image = || device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("kelvin image"),
             layout: Some(&image_pipeline_layout),
             vertex: wgpu::VertexState { module: &image_shader, entry_point: Some("image_vertex"), compilation_options: Default::default(), buffers: &[] },
@@ -381,16 +381,7 @@ impl Renderer {
         };
         let list = wgpu::PrimitiveTopology::TriangleList;
         let pipelines = |layout: &wgpu::PipelineLayout, vertex: &str, fragment: &str| single.map(|m| coverage_pipeline(layout, vertex, fragment, list, m));
-        let listed_pipelines = pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment");
-        let tri_pipelines = pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment");
-        let listed_tri_pipelines = pipelines(&listed_pipeline_layout, "tri_listed_vertex", "tri_cover_fragment");
-        let lit_pipelines = [
-            pipelines(&coverage_pipeline_layout, "prim_lit_vertex", "prim_lit_fragment"),
-            pipelines(&listed_pipeline_layout, "prim_lit_listed_vertex", "prim_lit_fragment"),
-            pipelines(&coverage_pipeline_layout, "tri_lit_vertex", "tri_lit_fragment"),
-            pipelines(&listed_pipeline_layout, "tri_lit_listed_vertex", "tri_lit_fragment"),
-        ];
-        let lean_pipelines = single.map(|m| {
+        let make_lean = || single.map(|m| {
             let max = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Max };
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("kelvin lean"),
@@ -410,7 +401,7 @@ impl Renderer {
             })
         });
         let clear_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kelvin clear"), bind_group_layouts: &[], immediate_size: 0 });
-        let clear_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_clear = || device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("kelvin clear"),
             layout: Some(&clear_layout),
             vertex: wgpu::VertexState { module: &coverage_shader, entry_point: Some("clear_vertex"), compilation_options: Default::default(), buffers: &[] },
@@ -436,9 +427,24 @@ impl Renderer {
                 cache: None,
             })
         };
-        let cull_pipeline = cull_pipeline_for("cull_prims");
-        let cull_tri_pipeline = cull_pipeline_for("cull_tris");
-        let tint_pipelines = [tint_pipeline("prim_vertex", "prim_tint_fragment", list), tint_pipeline("tri_vertex", "tri_tint_fragment", list)];
+        let (image_pipeline, listed_pipelines, tri_pipelines, listed_tri_pipelines, lit_pipelines, lean_pipelines, clear_pipeline, cull_pipeline, cull_tri_pipeline, tint_pipelines) = std::thread::scope(|s| {
+            let image = s.spawn(make_image);
+            let listed = s.spawn(|| pipelines(&listed_pipeline_layout, "prim_listed_vertex", "prim_cover_fragment"));
+            let tri = s.spawn(|| pipelines(&coverage_pipeline_layout, "tri_vertex", "tri_cover_fragment"));
+            let listed_tri = s.spawn(|| pipelines(&listed_pipeline_layout, "tri_listed_vertex", "tri_cover_fragment"));
+            let lit = [
+                s.spawn(|| pipelines(&coverage_pipeline_layout, "prim_lit_vertex", "prim_lit_fragment")),
+                s.spawn(|| pipelines(&listed_pipeline_layout, "prim_lit_listed_vertex", "prim_lit_fragment")),
+                s.spawn(|| pipelines(&coverage_pipeline_layout, "tri_lit_vertex", "tri_lit_fragment")),
+                s.spawn(|| pipelines(&listed_pipeline_layout, "tri_lit_listed_vertex", "tri_lit_fragment")),
+            ];
+            let lean = s.spawn(make_lean);
+            let clear = s.spawn(make_clear);
+            let cull = s.spawn(|| cull_pipeline_for("cull_prims"));
+            let cull_tri = s.spawn(|| cull_pipeline_for("cull_tris"));
+            let tint = [s.spawn(|| tint_pipeline("prim_vertex", "prim_tint_fragment", list)), s.spawn(|| tint_pipeline("tri_vertex", "tri_tint_fragment", list))];
+            (joined(image), joined(listed), joined(tri), joined(listed_tri), lit.map(joined), joined(lean), joined(clear), joined(cull), joined(cull_tri), tint.map(joined))
+        });
         let view = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("kelvin view"),
             size: VIEW_STRIDE * VIEW_SLOTS,
@@ -741,6 +747,21 @@ impl Renderer {
         self.changed = true;
     }
 
+    pub fn prepare_targets(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
+        if self.composite_pipelines.iter().any(|(f, _)| *f == format) {
+            return;
+        }
+        let (composite, board) = std::thread::scope(|s| {
+            let composite = s.spawn(|| self.composite_pipeline(device, format));
+            let board = s.spawn(|| self.board_pipeline(device, format));
+            (joined(composite), joined(board))
+        });
+        self.composite_pipelines.push((format, composite));
+        if !self.board_pipelines.iter().any(|(f, _)| *f == format) {
+            self.board_pipelines.push((format, board));
+        }
+    }
+
     pub fn composite(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, target: CompositeTarget, rect: [f32; 4]) {
         self.target = (!target.format.is_srgb()).then_some((target.format, target.linear));
         let fits = rect[2] as u32 == self.used.0 && rect[3] as u32 == self.used.1;
@@ -893,6 +914,10 @@ fn target_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, shader:
         multiview_mask: None,
         cache: None,
     })
+}
+
+fn joined<T>(handle: std::thread::ScopedJoinHandle<'_, T>) -> T {
+    handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 fn texture_type(view_dimension: wgpu::TextureViewDimension) -> wgpu::BindingType {

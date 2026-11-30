@@ -292,6 +292,26 @@ pub fn kept_components(old: &Board, new: &Board, mut kept: Vec<ComponentEntry>) 
     Some(kept)
 }
 
+pub fn layer_rows(engine: &Engine) -> (Vec<LayerRow>, LayerId) {
+    let layer_info = query(engine, "layers");
+    let mut layers: Vec<LayerRow> = layer_info["layers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|l| {
+            let user_name = text(&l["user_name"]);
+            LayerRow {
+                id: LayerId(l["id"].as_u64().unwrap_or(0) as u8),
+                name: if user_name.is_empty() { text(&l["name"]) } else { user_name },
+                visible: l["visible"].as_bool().unwrap_or(true),
+                opacity: 100,
+            }
+        })
+        .collect();
+    layers.sort_by_key(|l| stackup_rank(l.id));
+    (layers, LayerId(layer_info["active"].as_u64().unwrap_or(0) as u8))
+}
+
 impl Document {
     pub fn from_engine(engine: &Engine, hierarchy: &[String]) -> Document {
         Document::from_engine_keeping(engine, hierarchy, None, &mut None)
@@ -303,22 +323,7 @@ impl Document {
         let project = engine.project.as_ref().map(|project| project.name.clone()).unwrap_or_else(|| {
             std::path::Path::new(directory.as_ref()).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
         });
-        let layer_info = query(engine, "layers");
-        let mut layers: Vec<LayerRow> = layer_info["layers"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|l| {
-                let user_name = text(&l["user_name"]);
-                LayerRow {
-                    id: LayerId(l["id"].as_u64().unwrap_or(0) as u8),
-                    name: if user_name.is_empty() { text(&l["name"]) } else { user_name },
-                    visible: l["visible"].as_bool().unwrap_or(true),
-                    opacity: 100,
-                }
-            })
-            .collect();
-        layers.sort_by_key(|l| stackup_rank(l.id));
+        let (layers, active_layer) = layer_rows(engine);
         let stackup = layers.iter().filter(|l| stackup_rank(l.id).0 == 0).count();
         let nets = nets(engine, classes);
         let components = kept.unwrap_or_else(|| components(engine, hierarchy));
@@ -326,7 +331,7 @@ impl Document {
             project,
             layers,
             stackup,
-            active_layer: LayerId(layer_info["active"].as_u64().unwrap_or(0) as u8),
+            active_layer,
             nets,
             components,
             dirty: design.documents().iter().any(|doc| engine.modified().contains(doc)) || engine.drc_rules_modified(),

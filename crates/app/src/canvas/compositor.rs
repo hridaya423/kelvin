@@ -5,7 +5,7 @@ use rune::compose::{Compositor, DeviceKey, Frame};
 use rune::render::{EffectHook, Instance, KIND_EFFECT};
 
 use super::timer::Timer;
-use super::{CANVAS_MARK, Canvas};
+use super::{CANVAS_MARK, Canvas, GpuParts};
 
 #[derive(Default)]
 struct FrameStats {
@@ -90,6 +90,7 @@ impl<S: 'static> CanvasCompositor<S> {
         let (device, queue) = (f.device, f.queue);
         let scale = f64::from(f.rt.env.scale);
         let clock = f.rt.t;
+        let format = f.format;
         let canvases = (self.access)(&mut f.rt.state);
         let slots: Vec<Option<[f32; 4]>> = (0..canvases.len()).map(|i| slot_rect(&f.rt.instances, CANVAS_MARK + i as u32)).collect();
         gpu.renderers.resize_with(canvases.len().max(gpu.renderers.len()), || None);
@@ -115,6 +116,12 @@ impl<S: 'static> CanvasCompositor<S> {
             t.stamp(f.encoder, 0);
         }
         for ((canvas, slot), renderer) in canvases.iter_mut().zip(&slots).zip(&mut gpu.renderers) {
+            if canvas.gpu.as_ref().is_none_or(|parts| parts.key != key) {
+                canvas.gpu = Some(GpuParts { key, device: device.clone(), queue: queue.clone(), format });
+            }
+            if let Some(prepared) = canvas.prepared.take() {
+                *renderer = (prepared.key == key).then_some(prepared.renderer);
+            }
             self.moving |= canvas.step(clock);
             let Some(rect) = slot else { continue };
             let renderer = renderer.get_or_insert_with(|| Renderer::new(device));

@@ -56,7 +56,7 @@ fn subtract(r: &Px, o: &Px, out: &mut Vec<Px>) {
 
 /// The pixels an instance can change: its quad as the vertex shader grows it, inside its clip
 /// (a clip edge lets half a pixel through), as whole pixels.
-fn reach(i: &Instance) -> Px {
+pub(super) fn reach(i: &Instance) -> Px {
     let kind = i.params[1];
     let grow = if kind > 0.5 && kind < 1.5 {
         i.params[2] * 3.0 + 1.0

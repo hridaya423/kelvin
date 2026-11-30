@@ -1,19 +1,20 @@
-//! Shadows of the window's pass that stay the same from frame to frame, drawn from a texture.
+//! Shadows and plain rectangles of the window's pass that stay the same from frame to frame,
+//! drawn from a texture.
 //!
-//! A shadow's colour at a pixel depends on its instance, the globals and the pixel alone, never on
-//! what lies under it. When the window's pass has the same shadows (byte for byte) in two frames
-//! running, each one is drawn once with the uber pipeline into a float target of the window's
-//! size (the same pixels, the same coordinates), and the 32-bit float colour of each pixel it
-//! reaches is kept in a texture. The frame pass then draws a quad that returns those bits for
-//! each kept shadow at its place: the blend unit gets the same source as from the uber shader,
-//! and computes `src + dst * (1 - src.a)` from the same two operands, so the target gets the same
-//! bytes. A pixel of the quad that the shadow's own quad does not cover holds zero, and a zero
-//! source leaves the target as it is.
+//! The colour of a shadow or a rectangle at a pixel depends on its instance, the globals and the
+//! pixel alone, never on what lies under it. When the window's pass has the same ones (byte for
+//! byte) in two frames running, each is drawn once with the uber pipeline into a float target of
+//! the window's size (the same pixels, the same coordinates), and the 32-bit float colour of each
+//! pixel it reaches is kept in a texture. The frame pass then draws a quad that returns those
+//! bits at its place: the blend unit gets the same source as from the uber shader, and computes
+//! `src + dst * (1 - src.a)` from the same two operands, so the target gets the same bytes. A
+//! pixel of the quad that the instance's own quad does not cover holds zero, and a zero source
+//! leaves the target as it is.
 
 use super::*;
 use wgpu::util::DeviceExt;
 
-/// Smaller shadows are drawn as they are.
+/// Smaller ones are drawn as they are.
 const MIN_PIXELS: i64 = 4096;
 const HELD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
@@ -61,20 +62,17 @@ struct Gpu {
     group: Option<wgpu::BindGroup>,
     quads: Option<wgpu::Buffer>,
     scratch: Option<wgpu::Texture>,
-    /// For each slot: the pixels its shadow reaches, and where they lie in `texture`.
+    /// For each slot: the pixels its instance reaches, and where they lie in `texture`.
     places: Vec<([u32; 4], [u32; 2])>,
 }
 
 fn reach_px(i: &Instance, target: &[i64; 4]) -> [i64; 4] {
-    let [x, y, w, h] = i.rect;
-    let grow = i.params[2] * 3.0 + 1.0;
-    let r = [(x - grow).max(i.clip[0] - 0.5).floor() as i64, (y - grow).max(i.clip[1] - 0.5).floor() as i64,
-        (x + w + grow).min(i.clip[2] + 0.5).ceil() as i64, (y + h + grow).min(i.clip[3] + 0.5).ceil() as i64];
+    let r = super::occlusion::reach(i);
     [r[0].max(target[0]), r[1].max(target[1]), r[2].min(target[2]), r[3].min(target[3])]
 }
 
 impl Replay {
-    /// Whether this frame draws kept shadows: some were picked, and their colours are in place.
+    /// Whether this frame draws kept instances: some were picked, and their colours are in place.
     pub(super) fn active(&self) -> bool {
         !self.at.is_empty() && !self.pending.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -86,8 +84,9 @@ impl Replay {
 }
 
 impl Renderer {
-    /// Picks the window-pass shadows to draw from the kept texture this frame: those of a frame
-    /// whose shadows are the ones of the frame before, outside layer scopes and not wholly hidden.
+    /// Picks the window-pass shadows and rectangles to draw from the kept texture this frame: those
+    /// of a frame whose picks are the ones of the frame before, outside layer scopes and not wholly
+    /// hidden.
     pub(super) fn find_replay(&mut self, device: &wgpu::Device, instances: &[Instance], scopes: &[(u32, u32)], hidden: &[(u32, u32, u32)], viewport: (u32, u32), plain: bool) {
         let mut r = std::mem::take(&mut self.replay);
         r.at.clear();
@@ -102,7 +101,7 @@ impl Renderer {
         let target = [0, 0, i64::from(viewport.0), i64::from(viewport.1)];
         r.candidates.clear();
         for (index, i) in instances.iter().enumerate() {
-            if i.params[1] != KIND_SHADOW { continue; }
+            if i.params[1] != KIND_SHADOW && i.params[1] != KIND_RECT { continue; }
             let at = index as u32;
             let reach = reach_px(i, &target);
             if (reach[2] - reach[0]).max(0) * (reach[3] - reach[1]).max(0) < MIN_PIXELS { continue; }
@@ -151,7 +150,7 @@ impl Renderer {
         }
         let height = (y + row).max(1);
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("kept shadows"),
+            label: Some("kept instances"),
             size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -161,7 +160,7 @@ impl Renderer {
             view_formats: &[],
         });
         let scratch = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow fill"),
+            label: Some("kept instance fill"),
             size: wgpu::Extent3d { width: viewport.0, height: viewport.1, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
@@ -171,13 +170,13 @@ impl Renderer {
             view_formats: &[],
         });
         let size = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("kept shadows viewport"),
+            label: Some("kept instances viewport"),
             contents: bytemuck::cast_slice(&[viewport.0 as f32, viewport.1 as f32, 0.0, 0.0]),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         let view = texture.create_view(&Default::default());
         gpu.group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("kept shadows"),
+            label: Some("kept instances"),
             layout: &gpu.layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
@@ -185,7 +184,7 @@ impl Renderer {
             ],
         }));
         gpu.quads = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("kept shadow quads"),
+            label: Some("kept instance quads"),
             contents: bytemuck::cast_slice(&quads),
             usage: wgpu::BufferUsages::VERTEX,
         }));
@@ -195,9 +194,9 @@ impl Renderer {
     }
 
     fn replay_gpu(&self, device: &wgpu::Device) -> Gpu {
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("kept shadows"), source: wgpu::ShaderSource::Wgsl(WGSL.into()) });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("kept instances"), source: wgpu::ShaderSource::Wgsl(WGSL.into()) });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("kept shadows"),
+            label: Some("kept instances"),
             entries: &[
                 wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
                     ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false } },
@@ -205,9 +204,9 @@ impl Renderer {
                     ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None } },
             ],
         });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kept shadows"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("kept instances"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("kept shadows"),
+            label: Some("kept instances"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
@@ -232,7 +231,7 @@ impl Renderer {
             cache: None,
         });
         let fill = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow fill"),
+            label: Some("kept instance fill"),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
                 module: &self.shader.vertex,
@@ -255,7 +254,7 @@ impl Renderer {
         Gpu { format: self.format, uber: self.pipeline.clone(), pipeline, fill, layout, texture: None, group: None, quads: None, scratch: None, places: Vec::new() }
     }
 
-    /// Draws each held shadow alone into the scratch target and copies the pixels it reaches into
+    /// Draws each held instance alone into the scratch target and copies the pixels it reaches into
     /// the kept texture, once after `find_replay` laid them out.
     pub(super) fn fill_replay(&self, encoder: &mut wgpu::CommandEncoder) {
         let r = &self.replay;
@@ -266,7 +265,7 @@ impl Renderer {
         for (&(index, _), &(reach, at)) in r.at.iter().zip(&gpu.places) {
             {
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("shadow fill"),
+                    label: Some("kept instance fill"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                         view: &view,
                         depth_slice: None,
@@ -292,7 +291,7 @@ impl Renderer {
         }
     }
 
-    /// Draws held shadow `slot` from the kept texture.
+    /// Draws held instance `slot` from the kept texture.
     pub(super) fn draw_replayed(&self, pass: &mut wgpu::RenderPass<'_>, slot: u32) {
         let Some(gpu) = &self.replay.gpu else { return };
         let (Some(group), Some(quads)) = (&gpu.group, &gpu.quads) else { return };

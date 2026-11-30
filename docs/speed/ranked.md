@@ -86,3 +86,17 @@ A12 is merged (`1bc7ce55a`). Open app items after it:
 | First press after board open | 0.4 s | 8.33 ms | A13 |
 | Drag frames, p50 | 10.8 ms RTX, 12.4 ms UHD 770 | 8.33 / 16.7 ms | after A3e (`Scene::translate`, `HitIndex`, `Renderer::sync`) |
 | Memory at rest, jetson | 1,525 MB | 1,273 MB | E2 (board model), then a new item |
+
+## State 2026-11-30 15:10 (round 3)
+
+Batch scoreboard on `dev` `2ca3da894`: 136 of 138 rows at 0.5 or lower; peak memory below KiCad's on every row.
+
+| Item | Measured | Bar | Owner |
+| --- | --- | --- | --- |
+| `phase board-load`, pic_programmer | 0.59 | 0.5 | E7 (triangulation kernel, fixed costs) |
+| `phase zone-fill`, kit-dev | 0.55 | 0.5 | E7 (Clipper sweep, triangulation kernel) |
+| Action frame of an edit, jetson | 43–140 ms | 8.33 / 16.7 ms | A24 (commands on a worker thread) |
+| Swap frame after a delete, UHD 770 | 35–52 ms (regression) | 16.7 ms | A24 |
+| Drag frame, RTX | 10.0 ms p50 | 8.33 ms | A24 |
+| App memory at rest, jetson | 1,300 MB RTX, 1,907 MB UHD 770 | 700 / 1,000 MB (orchestrator's target) | A23 |
+| App start | 529 ms | 250 ms (orchestrator's target) | A23 |

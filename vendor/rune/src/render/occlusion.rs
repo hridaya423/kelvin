@@ -197,6 +197,8 @@ impl Renderer {
             }
             o.find(instances, target);
         }
+        let plain = o.keep && self.springs.is_none() && !self.backdrop_used && !byte_source && self.surfaces.as_ref().is_none_or(|s| s.draws_nothing());
+        self.find_replay(device, instances, &o.scopes, &o.hidden, viewport, plain);
         self.occlusion = o;
     }
 

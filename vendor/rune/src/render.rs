@@ -32,6 +32,7 @@ mod outlines;
 mod pass;
 use pass::{ActivePass, Backdrop};
 mod pipelines;
+mod replay;
 pub(crate) mod surface_alpha;
 pub(crate) mod translucency;
 mod uber_wgsl;
@@ -790,6 +791,7 @@ pub struct Renderer {
     backdrop_used: bool,
     /// Instances of the window's pass that later opaque ones cover.
     occlusion: occlusion::Occlusion,
+    replay: replay::Replay,
     /// Pipelines and pyramid for backdrop blur records, built on the first one.
     backdrop_blur: Option<backdrop_blur::BackdropBlur>,
     /// Which lazily built pipelines the device took (`breaker`).
@@ -889,6 +891,7 @@ impl Renderer {
         hook: &mut EffectBackdropHook<'_>,
     ) {
         self.encode_layers_with_backdrop(encoder, hook);
+        self.fill_replay(encoder);
         let clear = wgpu::Color { r: clear[0] as f64, g: clear[1] as f64, b: clear[2] as f64, a: clear[3] as f64 };
         self.draw_target_range_with(encoder, view, self.format, wgpu::LoadOp::Clear(clear), 0..self.count, hook);
         self.draw_kept(encoder, view, self.format);
@@ -973,6 +976,22 @@ impl Renderer {
     }
 
     fn draw_batches(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat, range: std::ops::Range<u32>, target: Option<usize>) {
+        if target.is_some() || format != self.format || !self.replay.active() {
+            self.draw_uber_batches(pass, format, range, target);
+            return;
+        }
+        let at = &self.replay.at;
+        let first = at.partition_point(|(index, _)| *index < range.start);
+        let mut cursor = range.start;
+        for &(index, slot) in at[first..].iter().take_while(|(index, _)| *index < range.end) {
+            self.draw_uber_batches(pass, format, cursor..index, target);
+            self.draw_replayed(pass, slot);
+            cursor = index + 1;
+        }
+        self.draw_uber_batches(pass, format, cursor..range.end, target);
+    }
+
+    fn draw_uber_batches(&self, pass: &mut wgpu::RenderPass<'_>, format: wgpu::TextureFormat, range: std::ops::Range<u32>, target: Option<usize>) {
         if range.is_empty() {
             return;
         }

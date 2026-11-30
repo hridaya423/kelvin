@@ -28,7 +28,7 @@ fn load(name: &str, project_stem: &str) -> EagleSchematic {
 }
 
 fn screens_in_page_order(imported: &EagleSchematic) -> impl Iterator<Item = &crate::sch::Screen> {
-    imported.schematic.hierarchy.iter().map(|path| &imported.schematic.screens[path.screen].screen)
+    imported.schematic.hierarchy.iter().map(|path| &*imported.schematic.screens[path.screen].screen)
 }
 
 #[test]

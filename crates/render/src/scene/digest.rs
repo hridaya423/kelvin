@@ -35,8 +35,8 @@ impl Scene {
         floats(&mut h, &self.background);
         floats(&mut h, &[self.lod_scale, self.faint_alpha, self.min_line_px]);
         (self.dim_normal, self.mirror, &self.order, &self.free_slots).hash(&mut h);
-        for slot in self.slots.iter() {
-            (slot.layer, &slot.prims, &slot.tris, slot.bounds).hash(&mut h);
+        for (id, slot) in self.slots.iter().enumerate() {
+            (slot.layer, &slot.prims, &slot.tris, self.slot_bounds(id as u32)).hash(&mut h);
         }
         self.emphasis.items.hash(&mut h);
         self.lods.items.iter().for_each(|l| floats(&mut h, l));

@@ -128,6 +128,12 @@ pub struct Connected {
     edges: Vec<UnconnectedEdge>,
 }
 
+impl Connected {
+    pub fn from_connectivity(board: &Board, connectivity: &ConnectivityData) -> Connected {
+        Connected { inputs: Inputs::from_connectivity(board, connectivity), edges: connectivity.unconnected_edges() }
+    }
+}
+
 pub fn spawn_connectivity(snapshot: Arc<Board>, waker: Option<Waker>) -> Receiver<Connected> {
     let (send, result) = channel();
     std::thread::Builder::new()
@@ -354,10 +360,14 @@ impl Pcb {
         let zoom = outline.map_or(1e-5, |(lo, hi)| fit_scale(lo, hi, viewport, margin));
         let outline = outline.map(|(lo, hi)| if view.flipped { (V2::new(-hi.x, lo.y), V2::new(-lo.x, hi.y)) } else { (lo, hi) });
         let patched = carried.as_mut().and_then(|c| c.shown.take()).and_then(|shown| shown.patched(board, view.clone(), zoom));
-        let (mut builder, inputs, kept) = match patched {
-            Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
-            None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
-        };
+        let ((mut builder, inputs, kept), carried) = std::thread::scope(|s| {
+            let carried = carried.ok_or_else(|| s.spawn(|| Carried::fresh(board, None)));
+            let built = match patched {
+                Some((builder, inputs, layers)) => (builder, inputs, Some(layers)),
+                None => (BoardScene::build(board, &Inputs::default(), view, zoom), Inputs::default(), None),
+            };
+            (built, carried.unwrap_or_else(|thread| thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))))
+        });
         let extent = outline.or(builder.bounds()).unwrap_or((V2::ZERO, V2::ZERO));
         let mut scene = std::mem::replace(&mut builder.scene, Scene::new([0.0; 3]));
         let restyle = kept.is_some();
@@ -366,7 +376,6 @@ impl Pcb {
             (ratsnest, marker_layers, Vec::new())
         });
         scene.build_hit_index();
-        let carried = carried.unwrap_or_else(|| Carried::fresh(board, None));
         let owners = carried.owners;
         let geometry = spawn_pick_fill(snapshot, owners.clone(), carried.geometry);
         let pcb = Pcb {

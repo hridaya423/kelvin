@@ -63,7 +63,7 @@ pub(super) fn pad_can_flash_layer(pad: &Pad, layer: PcbLayerId) -> bool {
     true
 }
 
-impl Filler<'_, '_> {
+impl Filler<'_> {
     pub(super) fn add_item_knockout(&self, item: ItemId, layer: PcbLayerId, gap: i32, holes: &mut ShapePolySet) {
         match item.view(self.board()) {
             ItemRef::Pad(pad) => {

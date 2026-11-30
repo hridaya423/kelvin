@@ -372,3 +372,85 @@ pub fn compare(rest: &[&str]) -> ExitCode {
     );
     if boards_different == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
 }
+
+const DIGEST_BOARDS: [&str; 26] = [
+    "demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pcb",
+    "demos/vme-wren/vme-wren.kicad_pcb",
+    "demos/video/video.kicad_pcb",
+    "demos/kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pcb",
+    "demos/pic_programmer/pic_programmer.kicad_pcb",
+    "demos/complex_hierarchy/complex_hierarchy.kicad_pcb",
+    "demos/openair-max/One-Air-Max.kicad_pcb",
+    "demos/tiny_tapeout/tinytapeout-demo.kicad_pcb",
+    "demos/cm5_minima/CM5_MINIMA_3.kicad_pcb",
+    "demos/stickhub/StickHub.kicad_pcb",
+    "demos/ecc83/ecc83-pp_v2.kicad_pcb",
+    "demos/interf_u/interf_u.kicad_pcb",
+    "qa/data/pcbnew/issue14559.kicad_pcb",
+    "qa/data/pcbnew/issue11814.kicad_pcb",
+    "qa/data/pcbnew/issue5093.kicad_pcb",
+    "qa/data/pcbnew/issue8909.kicad_pcb",
+    "qa/data/pcbnew/issue3812.kicad_pcb",
+    "qa/data/pcbnew/issue2568.kicad_pcb",
+    "qa/data/pcbnew/teardrop_qfn_thermal_pad_zone.kicad_pcb",
+    "qa/data/pcbnew/large_circle_teardrop.kicad_pcb",
+    "qa/data/pcbnew/api_kitchen_sink.kicad_pcb",
+    "qa/data/pcbnew/zone_filler.kicad_pcb",
+    "qa/data/pcbnew/notched_zones.kicad_pcb",
+    "qa/data/pcbnew/stonehenge.kicad_pcb",
+    "qa/data/pcbnew/issue23790/issue23790.kicad_pcb",
+    "qa/data/pcbnew/issue24758/issue24758.kicad_pcb",
+];
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+fn quoted_uuids(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.match_indices("(uuid \"").filter_map(|(at, marker)| {
+        let start = at + marker.len();
+        text[start..].find('"').map(|length| (start, &text[start..start + length]))
+    })
+}
+
+fn without_new_uuids(source: &str, written: &str) -> String {
+    let known: HashSet<&str> = quoted_uuids(source).map(|(_, uuid)| uuid).collect();
+    let mut fresh: HashMap<&str, usize> = HashMap::new();
+    let mut out = String::with_capacity(written.len());
+    let mut copied = 0;
+    for (start, uuid) in quoted_uuids(written) {
+        if known.contains(uuid) {
+            continue;
+        }
+        let next = fresh.len();
+        let number = *fresh.entry(uuid).or_insert(next);
+        out.push_str(&written[copied..start]);
+        out.push_str(&format!("new-{number}"));
+        copied = start + uuid.len();
+    }
+    out.push_str(&written[copied..]);
+    out
+}
+
+pub fn digest(rest: &[&str]) -> ExitCode {
+    let root = ref_root();
+    let mut failed = false;
+    for shown in DIGEST_BOARDS.iter().filter(|shown| rest.first().is_none_or(|filter| shown.contains(filter))) {
+        let path = root.join(shown);
+        let source = fs::read_to_string(&path).unwrap_or_default();
+        let mut board = match read_board(&path) {
+            Ok(board) => board,
+            Err(e) => {
+                println!("{shown}: does not load: {e}");
+                failed = true;
+                continue;
+            }
+        };
+        let started = Instant::now();
+        fill_board_zones(&mut board, &path);
+        let seconds = started.elapsed().as_secs_f64();
+        let written = without_new_uuids(&source, &kelvin_engine::pcb::write_board(&board));
+        println!("{:016x} {seconds:9.3} s {shown}", fnv1a(written.as_bytes()));
+    }
+    if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}

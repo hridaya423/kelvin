@@ -3,6 +3,8 @@
 
 use std::collections::HashMap;
 
+use rayon::prelude::*;
+
 use crate::geom::convert_basic_shapes_to_polygon::transform_ring_to_polygon;
 use crate::geom::corner_strategy::CornerStrategy;
 use crate::geom::eda_angle::EdaAngle;
@@ -20,7 +22,7 @@ use super::super::padstack::PadShape;
 use super::super::units::{ki_round, mm_to_iu};
 use super::super::zone::ZoneFillMode;
 use super::copper::drop_sub_resolution_outlines;
-use super::{Filler, FillKey, EXTRA_CLEARANCE};
+use super::{FillKey, Filler, Refilled, EXTRA_CLEARANCE};
 
 const SMOOTH_MIN_VAL_MM: f64 = 0.02;
 const SMOOTH_SMALL_VAL_MM: f64 = 0.04;
@@ -34,7 +36,7 @@ fn add_hash(hash: &mut Mmh3Hash, poly: &ShapePolySet) {
     }
 }
 
-impl Filler<'_, '_> {
+impl Filler<'_> {
     pub(super) fn build_hatch_zone_thermal_rings(
         &self,
         zone: usize,
@@ -219,14 +221,14 @@ impl Filler<'_, '_> {
         fill.boolean_subtract(&holes);
     }
 
-    pub(super) fn refill_zone_from_cache(&mut self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<ShapePolySet> {
+    pub(super) fn refill_zone_from_cache(&self, zone: usize, layer: PcbLayerId, snapshot: &HashMap<FillKey, ShapePolySet>) -> Option<Refilled> {
         let key = (zone, layer);
         let mut fill = self.state.pre_knockout_fill.get(&key)?.clone();
         let this = &self.zones[zone];
         let mut zone_bbox = this.bbox;
         zone_bbox.inflate_by(self.state.worst_clearance + EXTRA_CLEARANCE);
 
-        let mut knockouts_applied = false;
+        let mut diff_net_sources: Vec<(&ShapePolySet, i32)> = Vec::new();
         let mut diff_net_knockouts = ShapePolySet::new();
         let mut same_net_knockouts = ShapePolySet::new();
         for other in 0..self.zones.len() {
@@ -260,12 +262,22 @@ impl Filler<'_, '_> {
             } else {
                 let mut gap = self.eval_rules_for_items(DrcConstraintType::PhysicalClearance, this.item, other_info.item, layer).max(0);
                 gap = gap.max(self.eval_rules_for_items(DrcConstraintType::Clearance, this.item, other_info.item, layer));
-                let mut inflated = other_fill.clone();
-                inflated.inflate(gap + EXTRA_CLEARANCE + self.max_error, CornerStrategy::RoundAllCorners, self.max_error, false);
-                diff_net_knockouts.append_set(&inflated);
-                knockouts_applied = true;
+                diff_net_sources.push((other_fill, gap + EXTRA_CLEARANCE + self.max_error));
             }
         }
+        let max_error = self.max_error;
+        let inflated: Vec<ShapePolySet> = diff_net_sources
+            .par_iter()
+            .map(|&(other_fill, amount)| {
+                let mut inflated = other_fill.clone();
+                inflated.inflate(amount, CornerStrategy::RoundAllCorners, max_error, false);
+                inflated
+            })
+            .collect();
+        for poly in &inflated {
+            diff_net_knockouts.append_set(poly);
+        }
+        let knockouts_applied = !inflated.is_empty();
 
         let mut hash = Mmh3Hash::new(REFILL_HASH_SEED);
         add_hash(&mut hash, &diff_net_knockouts);
@@ -274,7 +286,7 @@ impl Filler<'_, '_> {
         let knockout_hash = (digest.value64[0] as u128) | ((digest.value64[1] as u128) << 64);
         if let Some((cached_hash, cached)) = self.state.refill_results.get(&key) {
             if *cached_hash == knockout_hash {
-                return Some(cached.clone());
+                return Some(Refilled { fill: cached.clone(), cache: None });
             }
         }
 
@@ -305,7 +317,6 @@ impl Filler<'_, '_> {
         }
         drop_sub_resolution_outlines(&mut fill, self.max_error);
         fill.fracture(true);
-        self.state.refill_results.insert(key, (knockout_hash, fill.clone()));
-        Some(fill)
+        Some(Refilled { cache: Some((knockout_hash, fill.clone())), fill })
     }
 }

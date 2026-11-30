@@ -35,7 +35,7 @@ fn flattened(filler: &Filler, zone: usize) -> ShapePolySet {
     poly
 }
 
-impl Filler<'_, '_> {
+impl Filler<'_> {
     pub(super) fn interacting_zones(&self, zone: usize, layer: PcbLayerId) -> (Vec<usize>, Vec<usize>) {
         let this = &self.zones[zone];
         let mut bbox = this.bbox;
@@ -160,19 +160,23 @@ impl Filler<'_, '_> {
         buffer.append_set(&poly);
     }
 
-    pub(super) fn transform_zone_to_polygon(&self, zone: usize, buffer: &mut ShapePolySet, layer: PcbLayerId, mut clearance: i32, error_loc: ErrorLoc) {
+    pub(super) fn transform_zone_to_polygon(&self, zone: usize, buffer: &mut ShapePolySet, layer: PcbLayerId, clearance: i32, error_loc: ErrorLoc) {
         let Some(fill) = self.live_fill(zone, layer) else { return };
-        if clearance == 0 {
-            buffer.append_set(&fill);
-            return;
-        }
-        let mut temp = fill.clone_drop_triangulation();
-        if clearance > 0 || error_loc == ErrorLoc::Outside {
-            if error_loc == ErrorLoc::Outside {
-                clearance += self.max_error;
-            }
-            temp.inflate_with_linked_holes(clearance, CornerStrategy::RoundAllCorners, self.max_error);
-        }
-        buffer.append_set(&temp);
+        zone_fill_to_polygon(&fill, buffer, clearance, error_loc, self.max_error);
     }
+}
+
+pub(super) fn zone_fill_to_polygon(fill: &ShapePolySet, buffer: &mut ShapePolySet, mut clearance: i32, error_loc: ErrorLoc, max_error: i32) {
+    if clearance == 0 {
+        buffer.append_set(fill);
+        return;
+    }
+    let mut temp = fill.clone_drop_triangulation();
+    if clearance > 0 || error_loc == ErrorLoc::Outside {
+        if error_loc == ErrorLoc::Outside {
+            clearance += max_error;
+        }
+        temp.inflate_with_linked_holes(clearance, CornerStrategy::RoundAllCorners, max_error);
+    }
+    buffer.append_set(&temp);
 }

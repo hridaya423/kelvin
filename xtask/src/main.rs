@@ -253,6 +253,7 @@ fn run() -> ExitCode {
         ["vcs"] => vcs::gate(),
         ["zones-oracle", rest @ ..] if rest.len() <= 1 => zones::oracle(rest),
         ["zones-compare", rest @ ..] if rest.len() <= 1 => zones::compare(rest),
+        ["zones-digest", rest @ ..] if rest.len() <= 1 => zones::digest(rest),
         ["sync-compare", rest @ ..] if rest.len() <= 1 => sync::compare(rest),
         ["generators-compare", rest @ ..] if rest.len() <= 1 => generators::compare(rest),
         ["generators-pcbnew", rest @ ..] if rest.len() <= 1 => generators::pcbnew_compare(rest),

@@ -74,6 +74,16 @@ pub(crate) fn zone_fill_poly_set(board: &Board, zone: usize, layer: PcbLayerId) 
     poly
 }
 
+pub fn cache_zone_fill_triangulation(board: &Board, zone: usize, layer: PcbLayerId, outlines: Vec<LineChain>) {
+    let cache = &board.zone_triangulations.0;
+    if cache.lock().expect("no thread panics while it holds the zone triangulations").get(&(zone, layer)).is_some_and(|(source, _)| *source == outlines) {
+        return;
+    }
+    let mut poly = crate::pcb::board_connected_item::fill_outlines_poly_set(&outlines);
+    poly.cache_triangulation(true, false);
+    cache.lock().expect("no thread panics while it holds the zone triangulations").insert((zone, layer), (outlines, Arc::new(poly)));
+}
+
 fn is_teardrop(zone: &Zone) -> bool {
     zone.teardrop_type != TeardropType::None
 }
@@ -237,6 +247,32 @@ impl ConnectivityAlgo {
         }
         self.mark_item_net_as_dirty(board, item);
         true
+    }
+
+    pub fn add_zones(&mut self, board: &Board, zones: &[u32]) {
+        let zones: Vec<u32> = zones
+            .iter()
+            .copied()
+            .filter(|&z| board.item_is_on_copper(ItemRef::Zone(z)) && !self.item_map.get(&ItemRef::Zone(z)).is_some_and(|e| !e.is_empty()))
+            .collect();
+        let jobs: Vec<(usize, PcbLayerId)> = zones
+            .iter()
+            .flat_map(|&z| board.enabled_layers.and(board.zones[z as usize].layers).seq().into_iter().map(move |layer| (z as usize, layer)))
+            .collect();
+        let zone_layers = zone_layers_in_parallel(board, &jobs);
+        let mut zone_layers = jobs.iter().map(|&(z, _)| z as u32).zip(zone_layers).peekable();
+        for &z in &zones {
+            let item = ItemRef::Zone(z);
+            self.item_map.insert(item, Vec::new());
+            while let Some((_, layers)) = zone_layers.next_if(|(owner, _)| *owner == z) {
+                for zl in layers {
+                    let id = self.list.add_zone_layer(board, item, zl);
+                    self.list.add_zone_layer_anchors(id);
+                    self.item_map.entry(item).or_default().push(id);
+                }
+            }
+            self.mark_item_net_as_dirty(board, item);
+        }
     }
 
     pub fn remove(&mut self, board: &Board, item: ItemRef) -> bool {
@@ -560,29 +596,32 @@ impl ConnectivityAlgo {
 
     pub fn fill_isolated_islands_map(&mut self, board: &mut Board, map: &mut BTreeMap<u32, BTreeMap<PcbLayerId, IsolatedIslands>>) {
         self.conn_clusters = self.search_clusters(board, ClusterSearchMode::ConnectivityCheck);
+        let mut wanted: HashMap<(u32, PcbLayerId), (&mut IsolatedIslands, bool)> = HashMap::new();
         for (&zone, zone_islands) in map.iter_mut() {
             for (&layer, layer_islands) in zone_islands.iter_mut() {
                 if board.zones[zone as usize].fills.get(&layer).is_none_or(|f| f.outlines.is_empty()) {
                     continue;
                 }
-                let mut not_in_connectivity = true;
-                for cluster in &self.conn_clusters {
-                    for &id in cluster.items() {
-                        let item = &self.list.items[id];
-                        if item.parent == ItemRef::Zone(zone) && item.board_layer() == layer {
-                            let z = item.zone.as_ref().expect("a zone item has a zone layer");
-                            not_in_connectivity = false;
-                            if cluster.is_orphaned() {
-                                layer_islands.isolated_outlines.push(z.subpoly_index);
-                            } else if item.has_single_connection(&self.list.items) {
-                                layer_islands.single_connection_outlines.push(z.subpoly_index);
-                            }
-                        }
-                    }
+                wanted.insert((zone, layer), (layer_islands, true));
+            }
+        }
+        for cluster in &self.conn_clusters {
+            for &id in cluster.items() {
+                let item = &self.list.items[id];
+                let ItemRef::Zone(zone) = item.parent else { continue };
+                let Some((layer_islands, not_in_connectivity)) = wanted.get_mut(&(zone, item.board_layer())) else { continue };
+                let z = item.zone.as_ref().expect("a zone item has a zone layer");
+                *not_in_connectivity = false;
+                if cluster.is_orphaned() {
+                    layer_islands.isolated_outlines.push(z.subpoly_index);
+                } else if item.has_single_connection(&self.list.items) {
+                    layer_islands.single_connection_outlines.push(z.subpoly_index);
                 }
-                if not_in_connectivity && layer.is_copper() {
-                    layer_islands.isolated_outlines.push(0);
-                }
+            }
+        }
+        for ((_, layer), (layer_islands, not_in_connectivity)) in wanted {
+            if not_in_connectivity && layer.is_copper() {
+                layer_islands.isolated_outlines.push(0);
             }
         }
     }

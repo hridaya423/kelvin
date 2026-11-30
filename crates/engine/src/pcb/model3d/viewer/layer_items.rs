@@ -372,46 +372,61 @@ impl BoardAdapter {
             layers.layer_item_runs.insert(layer, runs);
         }
 
-        for &layer in &layer_ids {
-            let mut hole_container = layers.layer_hole_map.remove(&layer).unwrap_or_default();
+        let mut front_plated = layers.front_plated_copper_polys.take();
+        let mut back_plated = layers.back_plated_copper_polys.take();
+        let plated_tracks = |polys: &mut Option<ShapePolySet>, layer: PcbLayerId| {
+            if !differentiate || !layer_ids.contains(&layer) {
+                return;
+            }
+            let polys = polys.as_mut().expect("plated polygons");
             for &(_, track) in &track_list {
-                if !self.track_is_on_layer(track, layer) {
-                    continue;
-                }
-                if let BoardTrack::Via(via) = track {
-                    let holediameter = f64::from(via.drill_value(&self.board.legacy, self.board.net_name(via.net))) * biu;
-                    let viasize = f64::from(via.width(layer)) * biu;
-                    let plating_3du = f64::from(plating) * biu;
-                    let thickness = (plating_3du / 2.0) as f32;
-                    let hole_inner_radius = (holediameter / 2.0) as f32;
-                    let ring_radius = (viasize / 2.0) as f32;
-                    let via_center = [(f64::from(via.pos.x) * biu) as f32, (-f64::from(via.pos.y) * biu) as f32];
-                    if via.via_type != ViaType::Through {
-                        hole_container.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
-                    } else if layer == layer_ids[0] {
-                        let capped = via.padstack.drill.is_capped == Some(true);
-                        if !capped || !is_external_copper_layer(layer) {
-                            layers.th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
-                            layers.via_th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
-                        }
-                        if self.cfg.render_clip_silk_on_via_annulus && ring_radius > 0.0 {
-                            layers.via_annuli.push(Object2d::FilledCircle { center: via_center, radius: ring_radius });
-                        }
-                        if hole_inner_radius > 0.0 {
-                            layers.th_ids.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius });
-                        }
-                    }
-                    let at = ViaCenter { center: via_center, hole_inner_radius, thickness };
-                    self.via_cutouts(&mut layers, &mut hole_container, via, layer, &layer_ids, &at);
-                }
-                if differentiate && layer == F_CU {
-                    self.track_to_polygon(track, layers.front_plated_copper_polys.as_mut().expect("plated polygons"), F_CU, 0);
-                } else if differentiate && layer == B_CU {
-                    self.track_to_polygon(track, layers.back_plated_copper_polys.as_mut().expect("plated polygons"), B_CU, 0);
+                if self.track_is_on_layer(track, layer) {
+                    self.track_to_polygon(track, polys, layer, 0);
                 }
             }
-            layers.layer_hole_map.insert(layer, hole_container);
-        }
+        };
+        rayon::join(
+            || rayon::join(|| plated_tracks(&mut front_plated, F_CU), || plated_tracks(&mut back_plated, B_CU)),
+            || {
+                for &layer in &layer_ids {
+                    let mut hole_container = layers.layer_hole_map.remove(&layer).unwrap_or_default();
+                    for &(_, track) in &track_list {
+                        if !self.track_is_on_layer(track, layer) {
+                            continue;
+                        }
+                        if let BoardTrack::Via(via) = track {
+                            let holediameter = f64::from(via.drill_value(&self.board.legacy, self.board.net_name(via.net))) * biu;
+                            let viasize = f64::from(via.width(layer)) * biu;
+                            let plating_3du = f64::from(plating) * biu;
+                            let thickness = (plating_3du / 2.0) as f32;
+                            let hole_inner_radius = (holediameter / 2.0) as f32;
+                            let ring_radius = (viasize / 2.0) as f32;
+                            let via_center = [(f64::from(via.pos.x) * biu) as f32, (-f64::from(via.pos.y) * biu) as f32];
+                            if via.via_type != ViaType::Through {
+                                hole_container.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                            } else if layer == layer_ids[0] {
+                                let capped = via.padstack.drill.is_capped == Some(true);
+                                if !capped || !is_external_copper_layer(layer) {
+                                    layers.th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                                    layers.via_th_ods.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius + thickness });
+                                }
+                                if self.cfg.render_clip_silk_on_via_annulus && ring_radius > 0.0 {
+                                    layers.via_annuli.push(Object2d::FilledCircle { center: via_center, radius: ring_radius });
+                                }
+                                if hole_inner_radius > 0.0 {
+                                    layers.th_ids.push(Object2d::FilledCircle { center: via_center, radius: hole_inner_radius });
+                                }
+                            }
+                            let at = ViaCenter { center: via_center, hole_inner_radius, thickness };
+                            self.via_cutouts(&mut layers, &mut hole_container, via, layer, &layer_ids, &at);
+                        }
+                    }
+                    layers.layer_hole_map.insert(layer, hole_container);
+                }
+            },
+        );
+        layers.front_plated_copper_polys = front_plated;
+        layers.back_plated_copper_polys = back_plated;
 
         for &layer in &layer_ids {
             let mut outer = layers.layer_hole_od_polys.remove(&layer).unwrap_or_default();

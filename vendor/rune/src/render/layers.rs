@@ -792,6 +792,13 @@ impl Renderer {
     }
 
     /// Origin and size of a pass's target: a layer's bounds, or the frame viewport.
+    /// The first and last instance of each layer's scope, sorted by the first.
+    pub(super) fn layer_scopes(&self, scopes: &mut Vec<(u32, u32)>) {
+        scopes.clear();
+        scopes.extend(self.layers.plan.iter().map(|l| (l.begin, l.end)));
+        scopes.sort_unstable();
+    }
+
     pub(super) fn target_frame(&self, target: Option<usize>) -> ([f32; 2], [u32; 2]) {
         match target {
             Some(index) => {

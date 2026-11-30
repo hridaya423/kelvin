@@ -5,6 +5,7 @@
 // EnableSnapAnchorsDebug of the advanced settings shows).
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
 use kelvin_engine::action::construction_manager::{ConstructionItem, ConstructionManager};
 use kelvin_engine::action::grid_helper::{GridHelper, GridHelperGrids, SNAPPABLE};
@@ -20,10 +21,11 @@ use kelvin_engine::pcb::expr::item::ItemId;
 use kelvin_engine::pcb::layer::PcbLayerId;
 use kelvin_engine::pcb::shape::{EdaShape, ShapeType};
 use kelvin_engine::properties::ItemRef;
+use kelvin_render::{Handle, Scene, SlotsStamp};
 use rune::{Color, El, LineCap, Mods, Shape, canvas, el, text};
 
 use super::super::{State, View};
-use super::{board, construction, per_point, screen};
+use super::{Active, board, construction, per_point, screen};
 use crate::theme::text as ty;
 
 const SNAP_SIZE: f64 = 25.0;
@@ -351,15 +353,84 @@ fn footprint_anchors(s: &State, host: &board::Host, f: usize, out: &mut Vec<Anch
     let fp = &host.board.footprints[f];
     out.extend(fp.points.iter().map(|p| Anchor { pos: p.pos, types: PT_CENTER }));
     out.push(Anchor { pos: fp.pos, types: PT_CENTER });
-    let (pcb, scene) = (host.pcb, &s.canvases[host.canvas].scene);
-    let parts = (0..fp.pads.len()).map(|p| kelvin_render::pcb::ItemId::FpPad(f, p)).chain((0..fp.drawings.len()).map(|d| kelvin_render::pcb::ItemId::FpDrawing(f, d)));
-    if let Some((lo, hi)) = parts.filter_map(|part| super::super::sheets::box_of(scene, pcb.handles(part))).reduce(super::super::sheets::join) {
+    let scene = &s.canvases[host.canvas].scene;
+    let live = || part_handles(host, f).filter_map(|h| scene.bounds(h)).reduce(super::super::sheets::join);
+    let parts = match part_boxes(s, host) {
+        Some(boxes) => boxes.box_of(scene, host, f, live),
+        None => live(),
+    };
+    if let Some((lo, hi)) = parts {
         let center = board::mirror(s, V2::new(lo.x + (hi.x - lo.x) / 2, lo.y + (hi.y - lo.y) / 2));
         let grid = s.grid() as f64;
         if f64::from(center.x - fp.pos.x).hypot(f64::from(center.y - fp.pos.y)) > grid * std::f64::consts::SQRT_2 {
             out.push(Anchor { pos: center, types: PT_CENTER });
         }
     }
+}
+
+fn part_handles<'a>(host: &'a board::Host, f: usize) -> impl Iterator<Item = Handle> + 'a {
+    let fp = &host.board.footprints[f];
+    let parts = (0..fp.pads.len()).map(move |p| kelvin_render::pcb::ItemId::FpPad(f, p)).chain((0..fp.drawings.len()).map(move |d| kelvin_render::pcb::ItemId::FpDrawing(f, d)));
+    parts.flat_map(|part| host.pcb.handles(part).iter().copied())
+}
+
+pub struct PartBoxes {
+    stamp: SlotsStamp,
+    revision: u64,
+    moving: Vec<u32>,
+    boxes: Vec<OnceLock<PartBox>>,
+}
+
+#[derive(Clone, Copy)]
+enum PartBox {
+    Fixed(Option<(V2, V2)>),
+    Carried(Option<(V2, V2)>, V2),
+    Live,
+}
+
+impl PartBoxes {
+    pub fn current(s: &State, kept: Option<PartBoxes>) -> Option<PartBoxes> {
+        let host = board::host(s).filter(|host| !host.footprint_editor)?;
+        let scene = &s.canvases[host.canvas].scene;
+        let revision = s.engine.as_ref()?.revision();
+        if let Some(kept) = kept.filter(|kept| kept.fits(scene, revision)) {
+            return Some(kept);
+        }
+        let boxes = (0..host.board.footprints.len()).map(|_| OnceLock::new()).collect();
+        Some(PartBoxes { stamp: scene.slots_stamp(), revision, moving: scene.moving_handles().to_vec(), boxes })
+    }
+
+    fn fits(&self, scene: &Scene, revision: u64) -> bool {
+        self.revision == revision && scene.slots_stamp() == self.stamp && scene.moving_handles() == self.moving.as_slice()
+    }
+
+    fn box_of(&self, scene: &Scene, host: &board::Host, f: usize, live: impl Fn() -> Option<(V2, V2)>) -> Option<(V2, V2)> {
+        let Some(cell) = self.boxes.get(f) else { return live() };
+        let entry = *cell.get_or_init(|| {
+            let (mut shown, mut moving) = (0, 0);
+            for h in part_handles(host, f).filter(|&h| scene.bounds(h).is_some()) {
+                shown += 1;
+                moving += usize::from(scene.handle_moves(h));
+            }
+            match moving {
+                0 => PartBox::Fixed(live()),
+                _ if moving == shown => PartBox::Carried(live(), scene.moved()),
+                _ => PartBox::Live,
+            }
+        });
+        match entry {
+            PartBox::Fixed(parts) => parts,
+            PartBox::Carried(parts, by) => parts.map(|(lo, hi)| (lo - by + scene.moved(), hi - by + scene.moved())),
+            PartBox::Live => live(),
+        }
+    }
+}
+
+fn part_boxes<'a>(s: &'a State, host: &board::Host) -> Option<&'a PartBoxes> {
+    let Some(Active::Move(m)) = &s.tools.active else { return None };
+    let boxes = m.boxes.as_ref()?;
+    let revision = s.engine.as_ref()?.revision();
+    (!host.footprint_editor && boxes.fits(&s.canvases[host.canvas].scene, revision)).then_some(boxes)
 }
 
 #[derive(Clone, Copy)]

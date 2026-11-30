@@ -86,3 +86,59 @@ One footprint of jetson holds about 330,000 line shapes: each is a `Drawing` of 
 5. DRC: `DrcBoard::rebuild_connectivity` drops the old connectivity data before it builds the new one.
 6. Zone triangulation cache (`pcb/connectivity/algo.rs`, private type): the cache key keeps the points and the closed flag of each outline (the only inputs of `fill_outlines_poly_set`) in place of a full copy of the fill (points, arc shapes, arcs).
 7. Parser: `Parser::keyword()` returns a `Keyword` (new public type in `pcb/parser.rs`) that holds keywords of up to 30 bytes on the stack; the keyword loops of shapes, tracks, vias, pads, pad stacks, texts, footprints, zones, dimensions and the board use it in place of a `String` for each keyword. `parse_pcb_shape` matches its keyword without two strings.
+
+## After (head `a5995049e`, 2026-11-30; other agents' builds ran beside every measurement)
+
+### Struct sizes
+
+`Drawing` 440 → 232 bytes. The other sizes of the table above did not change.
+
+### The loaded board (counting allocator)
+
+| Part | jetson before | jetson after | vme-wren before | vme-wren after |
+| --- | ---: | ---: | ---: | ---: |
+| Model after the parse | 272.7 MB | 114.0 MB | 153.0 MB | 125.8 MB |
+| Heap peak during the parse | 354.9 MB | 197.9 MB | 222.0 MB | 194.8 MB |
+| Allocations during the parse | 3,798,011 | 1,482,577 | 3,148,424 | 2,223,114 |
+| Footprint drawings | 219.8 MB | 73.8 MB | 15.3 MB | 6.3 MB |
+| Connectivity data | 89.8 MB | 75.2 MB | 145.4 MB | 128.0 MB |
+| Zone triangulation cache | 37.0 MB | 29.1 MB | 65.4 MB | 51.3 MB |
+
+### Process peaks (peak working set, `jobs.sh`, one run each)
+
+| Job | Board | Kelvin before | Kelvin after | KiCad 10.0.8 |
+| --- | --- | ---: | ---: | ---: |
+| bench-phases (load, connectivity, DRC, fill) | jetson | 960 MB | 753 MB | 916 MB |
+| bench-phases | vme-wren | 1,269 MB | 1,106 MB | 1,157 MB |
+| pcb export ipc2581 | jetson | 1,998 MB | 535 MB | timeout (600 s) |
+| pcb export ipc2581 | vme-wren | 1,150 MB | 474 MB | 1,304 MB |
+| pcb drc | jetson | 954 MB | 756 MB | 980 MB |
+| pcb drc | vme-wren | 1,043 MB | 977 MB | 1,189 MB |
+| pcb export odb | jetson | 985 MB | 860 MB | 1,165 MB |
+| pcb export odb | vme-wren | 544 MB | 483 MB | 836 MB |
+| pcb upgrade --force | jetson | 535 MB | 432 MB | 773 MB |
+| pcb upgrade --force | vme-wren | 460 MB | 431 MB | 820 MB |
+
+The parallel DRC peak varies by about 50 MB from run to run (the overlap of the providers changes).
+
+### Parse time
+
+Back to back, `xtask bench-phases`, dev binary against this head, 3 runs each, the machine busy: jetson board-load (parse and connectivity) 1.18, 1.19, 1.17 s against 0.88, 1.07, 1.15 s; vme-wren 1.29, 1.44, 1.63 s against 1.45, 1.30, 1.60 s (no measurable change). The allocations of the jetson parse fell by 61 %.
+
+## Proof
+
+- `xtask roundtrip`: byte-identical 768, legacy format 349, failed 3 (the 3 known failures).
+- `xtask pcb-roundtrip`: identical 602 (3 up to KiCad's heap order), re-save only 47, rejected by both 3, different 0, error 0 (the record).
+- Output files (`C:/kelvin-build/tmp-speed-mem/proof.sh` and `compare.py`): gerbers, drill, svg, pdf, pos, step, ipc2581, odb (the zip entries), `pcb drc` JSON and text report and the logs, on the 6 bench boards and 20 boards of `qa/data/pcbnew` (copies; among them the boards with dimensions and text boxes), dev `02f644287` against this head: all threads 3,799 same, 0 different; `RAYON_NUM_THREADS=1` 3,799 same, 0 different. The comparison removes dates, the ODB `CREATION_DATE` and `SAVE_DATE`, and the output folder name. The DRC report of issue4257 (format 20200119) differs only in random UUIDs of items that have none in the file; dev against dev differs in the same lines.
+- `xtask drc-compare`: equal 301, different 0, no oracle 6, errors 0.
+- `xtask zones-digest`: 26 of 26 digests equal to `C:/kelvin-build/tmp-speed-zones/runs/b2.txt`.
+- Engine unit tests (`perf`): 2,803 passed, 0 failed, 16 ignored.
+- `cargo check --profile perf --workspace --all-targets`: exit 0 on the tree before the temporary probes were removed. After that removal, `cargo build --profile perf` of the engine, the CLI, xtask and the example, and `cargo test --no-run` of the engine library passed; drive C was at 20.0 GB (under the 21 GB start floor of the brief) at the end, so the workspace check did not run again.
+- `xtask comments`: 0.
+
+## What remains
+
+- DRC on vme-wren: 977 MB against the target of 736 MB. With one thread the providers peak at about 640 MB; the rest is the overlap of the providers in the parallel run (`run_units` in `drc/provider.rs` runs every provider at once). A cure: run the memory-heavy providers (`connection_width`, `copper_clearance`, `silk_clearance`) with less overlap, or build the `connection_width` polygons per key in the units in place of all keys at once. Not done for lack of time.
+- Board-load at half of today's time: not reached. The parse is one thread; a parallel parse (split at top-level parentheses, parse footprints, tracks and zones on all cores, join in file order, assign net codes in order) is the next step. The bench row of board-load on jetson and vme-wren is already 0.06 to 0.10 against KiCad.
+- The load of vme-wren and jetson under 700 MB: `bench-phases` peaks at 753 MB (jetson) and 1,106 MB (vme-wren), and the peak is in the zone fill and the DRC of that process, not in the load (the load and connectivity alone peak at about 450 MB on vme-wren).
+- vme-wren keeps 48 MB of embedded files as base64 text (`EmbeddedFile::compressed_encoded_data`); decoding them would save a quarter but changes a public field.

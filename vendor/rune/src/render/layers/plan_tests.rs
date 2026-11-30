@@ -121,7 +121,7 @@ fn plan_of(scene: &[Spec], held: &[Held]) -> Vec<Layer> {
         });
         Layer {
             begin: begin[index], end: end[index], parent: spec.parent,
-            edges: spec.edges, vis: spec.vis, clip: spec.clip, limit: NO_CLIP,
+            edges: spec.edges, vis: spec.vis, content: spec.edges, clip: spec.clip, limit: NO_CLIP,
             fade: [0, 0, 0, spec.fade], opacity: spec.opacity, blend: spec.blend, blur: spec.blur,
             support: 0.0, cache: spec.cache, planned: planned[index], turn: spec.turn,
             free: spec.turn.is_some(), frame: spec.edges, hole: spec.hole,

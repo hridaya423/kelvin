@@ -493,6 +493,7 @@ pub struct State {
     pub report: Option<crate::report_dialog::Report>,
     connecting: Option<Receiver<Connected>>,
     rebuilding: Option<(Receiver<(Pcb, Scene)>, f64)>,
+    board_waiting: Option<BoardChange>,
     edit_tail: Option<edit_tail::EditTail>,
     pub(crate) defer_refresh: bool,
     net_colors: Option<board_display::NetColors>,
@@ -751,6 +752,7 @@ impl State {
             report: None,
             connecting: None,
             rebuilding: None,
+            board_waiting: None,
             edit_tail: None,
             defer_refresh: false,
             net_colors: None,
@@ -868,6 +870,7 @@ impl State {
     pub(crate) fn install(&mut self, mut opened: Opened) {
         self.finish_saving();
         self.rebuilding = None;
+        self.board_waiting = None;
         if std::mem::take(&mut self.empty_drawing_sheet_pending) {
             opened.engine.use_empty_drawing_sheet();
             opened.sheet_ready = None;
@@ -1063,6 +1066,12 @@ impl State {
     }
 
     fn take_rebuilt(&mut self) -> bool {
+        if self.rebuilding.is_none()
+            && let Some(change) = self.board_waiting.take()
+        {
+            self.rebuild_board(change);
+            return true;
+        }
         let Some((done, since)) = &self.rebuilding else { return false };
         let received = match (rune::is_headless(), self.ui.now >= since + HEADLESS_REBUILD_WAIT) {
             (true, false) => return false,
@@ -1078,22 +1087,39 @@ impl State {
             Err(TryRecvError::Empty) => false,
             Err(TryRecvError::Disconnected) => {
                 self.rebuilding = None;
+                self.board_waiting = None;
                 self.rebuild_board(BoardChange::Whole);
                 true
             }
             Ok(built) => {
                 self.rebuilding = None;
                 self.install_board(built);
+                if self.board_waiting.is_some()
+                    && let Some(wake) = &self.waker
+                {
+                    wake();
+                }
                 true
             }
         }
     }
 
     pub(crate) fn finish_board_rebuild(&mut self) {
-        let Some((done, _)) = self.rebuilding.take() else { return };
-        match done.recv() {
-            Ok(built) => self.install_board(built),
-            Err(_) => self.rebuild_board(BoardChange::Whole),
+        loop {
+            if let Some((done, _)) = self.rebuilding.take() {
+                match done.recv() {
+                    Ok(built) => self.install_board(built),
+                    Err(_) => {
+                        self.board_waiting = None;
+                        self.rebuild_board(BoardChange::Whole);
+                    }
+                }
+            }
+            match self.board_waiting.take() {
+                Some(change) => self.rebuild_board(change),
+                None if self.rebuilding.is_none() => return,
+                None => {}
+            }
         }
     }
 
@@ -1201,6 +1227,11 @@ impl State {
     }
 
     fn prepare_board_rebuild(&mut self, change: BoardChange) -> Option<Rebuild> {
+        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
+        if in_background && self.rebuilding.is_some() {
+            self.board_waiting = Some(self.board_waiting.take().unwrap_or(BoardChange::None).and(change));
+            return None;
+        }
         self.finish_board_rebuild();
         let (_, board) = self.engine.as_ref().and_then(|e| e.design().board.as_ref())?;
         let (drawing_sheet, file_name) = self.engine.as_ref().map(pcb::board_page_source).unwrap_or_default();
@@ -1208,7 +1239,6 @@ impl State {
         let visibility = Visibility { layers: visible_layers(&self.doc.layers), hidden_elements: a.hidden.iter().copied().filter(|&layer| layer != kelvin_engine::settings::layer_ids::LAYER_RATSNEST).collect() };
         let active_layer = i32::from(self.doc.active_layer.0);
         let view = ViewOptions { visibility, active_layer, palette: self.ui.layer_colors.board(), high_contrast: a.high_contrast, flipped: a.flipped, display: self.board_display_options(), opacity: a.opacities(), hi_contrast_factor: 1.0 - self.ui.common.appearance_hicontrast_dimming_factor, theme: self.board_theme(), drawing_sheet, file_name, ..ViewOptions::default() };
-        let in_background = self.waker.is_some() && self.first_frame && !tools::any_active(self);
         let rules = self.ratsnest_rules();
         let emphasis = self.board_emphasis();
         let canvas = &mut self.canvases[BOARD];

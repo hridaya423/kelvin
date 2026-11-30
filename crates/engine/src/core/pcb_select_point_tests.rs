@@ -119,11 +119,73 @@ fn a_pick_cache_carried_over_an_edit_of_one_footprint_equals_a_fresh_one() {
     if let Some(Drawing::Text(text)) = text.map(|d| &mut after.drawings[d]) {
         text.base.pos = text.base.pos + V2::new(500_000, 0);
     }
-    let carried = PickGeometry::carried(old, &after, &[moved], &text.into_iter().collect::<Vec<_>>(), &[]);
+    let carried = PickGeometry::carried(old, &before, &after);
     let fresh = PickGeometry::new(&after);
     for geometry in [&carried, &fresh] {
         geometry.fill(&after, || true);
         geometry.warm(&after, &(0..after.footprints.len() as u32).map(crate::pcb::expr::item::ItemId::Footprint).collect::<Vec<_>>(), 2_000.0);
     }
     assert!(carried.same_content(&fresh));
+}
+
+#[test]
+fn a_pick_cache_carried_over_deletes_undos_and_moves_equals_a_fresh_one_after_each_edit() {
+    use std::sync::Arc;
+
+    use crate::geom::V2;
+    use crate::pcb::board::Board;
+    use crate::pcb::expr::item::ItemId;
+    use crate::pcb::item::Drawing;
+
+    use super::PickGeometry;
+    use super::pcb_item::move_footprint;
+
+    let filled = |geometry: &PickGeometry, board: &Board| {
+        geometry.fill(board, || true);
+        geometry.warm(board, &(0..board.footprints.len() as u32).map(ItemId::Footprint).collect::<Vec<_>>(), 2_000.0);
+        let texts: Vec<ItemId> = (0..board.drawings.len() as u32).map(ItemId::Drawing).chain((0..board.zones.len() as u32).map(ItemId::Zone)).collect();
+        geometry.warm(board, &texts, 2_000.0);
+    };
+    for name in ["pic_programmer", "video"] {
+        let file = std::path::PathBuf::from(std::env::var("KELVIN_REF").expect("KELVIN_REF is set in .cargo/config.toml")).join(format!("kicad/demos/{name}/{name}.kicad_pcb"));
+        let start = crate::pcb::parse_board(&std::fs::read_to_string(file).unwrap()).unwrap();
+        let largest = (0..start.footprints.len()).max_by_key(|&f| start.footprints[f].pads.len()).unwrap();
+        let other = (largest + 1) % start.footprints.len();
+        let mut steps: Vec<(&str, Board)> = Vec::new();
+        let mut board = start.clone();
+        let deleted = board.footprints.remove(largest);
+        steps.push(("delete of a footprint", board.clone()));
+        board.footprints.insert(largest, deleted);
+        steps.push(("undo of the delete", board.clone()));
+        move_footprint(&mut board.footprints[other], V2::new(1_270_000, -2_540_000));
+        steps.push(("move of another footprint", board.clone()));
+        board.footprints.remove(0);
+        steps.push(("delete of the first footprint", board.clone()));
+        if let Some(text) = board.drawings.iter().position(|drawing| matches!(drawing, Drawing::Text(_))) {
+            let removed = board.drawings.remove(text);
+            steps.push(("delete of a text", board.clone()));
+            board.drawings.insert(text, removed);
+            steps.push(("undo of the text delete", board.clone()));
+        }
+        if !board.zones.is_empty() {
+            let removed = board.zones.remove(0);
+            steps.push(("delete of a zone", board.clone()));
+            board.zones.push(removed);
+            steps.push(("the zone added at the end", board.clone()));
+        }
+        let mut geometry = Arc::new(PickGeometry::new(&start));
+        filled(&geometry, &start);
+        let mut before = start;
+        for (step, after) in steps {
+            let carried = PickGeometry::carried(geometry, &before, &after);
+            let footprints: Vec<ItemId> = (0..after.footprints.len() as u32).map(ItemId::Footprint).collect();
+            assert!(carried.cold(&after, &footprints, 2_000.0).len() <= 1, "{name}: {step} keeps the footprints that it does not change");
+            let fresh = PickGeometry::new(&after);
+            filled(&carried, &after);
+            filled(&fresh, &after);
+            assert!(carried.same_content(&fresh), "{name}: {step}");
+            geometry = Arc::new(carried);
+            before = after;
+        }
+    }
 }

@@ -165,6 +165,15 @@ fn par_map<T: Sync, R: Send>(items: &[T], threads: usize, work: impl Fn(&T) -> R
     done.into_iter().map(|(_, result)| result).collect()
 }
 
+fn kept_places<T>(old: &[T], new: &[T], uuid: impl Fn(&T) -> Kiid, same: impl Fn(&T, &T) -> bool) -> Vec<Option<usize>> {
+    let at: HashMap<Kiid, usize> = new.iter().enumerate().map(|(j, item)| (uuid(item), j)).collect();
+    let olds: HashMap<Kiid, usize> = old.iter().enumerate().map(|(i, item)| (uuid(item), i)).collect();
+    if at.len() != new.len() || olds.len() != old.len() {
+        return vec![None; old.len()];
+    }
+    old.iter().map(|item| at.get(&uuid(item)).copied().filter(|&j| same(item, &new[j]))).collect()
+}
+
 fn cores() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get())
 }
@@ -188,46 +197,56 @@ impl PickGeometry {
         }
     }
 
-    pub fn carried(old: std::sync::Arc<PickGeometry>, board: &Board, footprints: &[usize], drawings: &[usize], zones: &[usize]) -> PickGeometry {
-        let touched = |item: ItemId| match item {
-            ItemId::Drawing(d) => drawings.contains(&(d as usize)),
-            ItemId::Zone(z) => zones.contains(&(z as usize)),
-            ItemId::Footprint(f) => footprints.contains(&(f as usize)),
-            other => other.parent_footprint().is_some_and(|f| footprints.contains(&f)),
+    pub fn carried(old: std::sync::Arc<PickGeometry>, old_board: &Board, board: &Board) -> PickGeometry {
+        let footprints = kept_places(&old_board.footprints, &board.footprints, |fp| fp.uuid, |a, b| std::ptr::eq::<Footprint>(&**a, &**b) || a == b);
+        let drawings = if std::ptr::eq(&*old_board.drawings, &*board.drawings) { (0..board.drawings.len()).map(Some).collect() } else { kept_places(&old_board.drawings, &board.drawings, Drawing::uuid, |a, b| a == b) };
+        let zones = if std::ptr::eq(&*old_board.zones, &*board.zones) { (0..board.zones.len()).map(Some).collect() } else { kept_places(&old_board.zones, &board.zones, |zone| zone.uuid, |a, b| a == b) };
+        let place = |list: &[Option<usize>], i: u32| list.get(i as usize).copied().flatten().map(|j| j as u32);
+        let moved = |item: ItemId| -> Option<ItemId> {
+            Some(match item {
+                ItemId::Drawing(d) => ItemId::Drawing(place(&drawings, d)?),
+                ItemId::TableCell { table, cell } => ItemId::TableCell { table: place(&drawings, table)?, cell },
+                ItemId::Zone(z) => ItemId::Zone(place(&zones, z)?),
+                ItemId::Footprint(f) => ItemId::Footprint(place(&footprints, f)?),
+                ItemId::Field { footprint, field } => ItemId::Field { footprint: place(&footprints, footprint)?, field },
+                ItemId::Pad { footprint, pad } => ItemId::Pad { footprint: place(&footprints, footprint)?, pad },
+                ItemId::FpDrawing { footprint, drawing } => ItemId::FpDrawing { footprint: place(&footprints, footprint)?, drawing },
+                ItemId::FpTableCell { footprint, table, cell } => ItemId::FpTableCell { footprint: place(&footprints, footprint)?, table, cell },
+                ItemId::FpZone { footprint, zone } => ItemId::FpZone { footprint: place(&footprints, footprint)?, zone },
+                ItemId::FpPoint { footprint, point } => ItemId::FpPoint { footprint: place(&footprints, footprint)?, point },
+                ItemId::FpGroup { footprint, group } => ItemId::FpGroup { footprint: place(&footprints, footprint)?, group },
+                ItemId::Track(_) | ItemId::Group(_) | ItemId::Generator(_) | ItemId::Point(_) => return None,
+            })
         };
+        fn moved_cells<T>(cells: Vec<T>, places: &[Option<usize>], len: usize, empty: impl Fn() -> T) -> Vec<T> {
+            let mut fresh: Vec<T> = (0..len).map(|_| empty()).collect();
+            for (cell, place) in cells.into_iter().zip(places) {
+                if let Some(at) = place {
+                    fresh[*at] = cell;
+                }
+            }
+            fresh
+        }
+        fn moved_entries<K: Hash + Eq, T>(cache: Mutex<(i32, HashMap<K, T>)>, moved: impl Fn(K) -> Option<K>) -> Mutex<(i32, HashMap<K, T>)> {
+            let (margin, entries) = cache.into_inner().unwrap_or_else(PoisonError::into_inner);
+            Mutex::new((margin, entries.into_iter().filter_map(|(key, value)| Some((moved(key)?, value))).collect()))
+        }
         let old = std::sync::Arc::try_unwrap(old).unwrap_or_else(|shared| shared.copy());
-        let PickGeometry { mut hulls, mut zone_areas, texts, rendered, text_covers, text_areas, own_covers } = old;
-        for &f in footprints {
-            hulls[f] = OnceLock::new();
-        }
-        for &z in zones {
-            zone_areas[z] = OnceLock::new();
-        }
+        let PickGeometry { hulls, zone_areas, texts, rendered, text_covers, text_areas, own_covers } = old;
         let carried_texts = OnceLock::new();
         if let Some(old_boxes) = texts.into_inner() {
-            let mut kept: HashMap<ItemId, TextHitBox> = old_boxes.into_iter().filter(|&(item, _)| !touched(item)).collect();
+            let mut kept: HashMap<ItemId, TextHitBox> = old_boxes.into_iter().filter_map(|(item, hit_box)| Some((moved(item)?, hit_box))).collect();
             let boxes = board_texts(board).into_iter().map(|(item, footprint, text)| (item, kept.remove(&item).unwrap_or_else(|| TextHitBox::of(board, footprint, text)))).collect();
             let _ = carried_texts.set(boxes);
         }
-        let keep = |cache: Mutex<(i32, HashMap<ItemId, ShapePolySet>)>| {
-            let (margin, mut entries) = cache.into_inner().unwrap_or_else(PoisonError::into_inner);
-            entries.retain(|&item, _| !touched(item));
-            Mutex::new((margin, entries))
-        };
-        let (rendered_margin, mut rendered_entries) = rendered.into_inner().unwrap_or_else(PoisonError::into_inner);
-        rendered_entries.retain(|&(item, _), _| !touched(item));
-        let (areas_margin, mut areas) = text_areas.into_inner().unwrap_or_else(PoisonError::into_inner);
-        areas.retain(|&item, _| !touched(item));
-        let (covers_margin, mut covers) = own_covers.into_inner().unwrap_or_else(PoisonError::into_inner);
-        covers.retain(|f, _| !footprints.contains(f));
         PickGeometry {
-            hulls,
-            zone_areas,
+            hulls: moved_cells(hulls, &footprints, board.footprints.len(), OnceLock::new),
+            zone_areas: moved_cells(zone_areas, &zones, board.zones.len(), OnceLock::new),
             texts: carried_texts,
-            rendered: Mutex::new((rendered_margin, rendered_entries)),
-            text_covers: keep(text_covers),
-            text_areas: Mutex::new((areas_margin, areas)),
-            own_covers: Mutex::new((covers_margin, covers)),
+            rendered: moved_entries(rendered, |(item, outside)| Some((moved(item)?, outside))),
+            text_covers: moved_entries(text_covers, moved),
+            text_areas: moved_entries(text_areas, moved),
+            own_covers: moved_entries(own_covers, |f| place(&footprints, f as u32).map(|g| g as usize)),
         }
     }
 
